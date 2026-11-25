@@ -258,12 +258,14 @@ ClikgateProvider.yoco: static var yoco: ClikgateProvider { get }
 ClikgateProvider: struct ClikgateProvider
 ClikgateReferral.!=(_:_:): static func != (lhs: Self, rhs: Self) -> Bool
 ClikgateReferral.createdAt: var createdAt: Date? { get }
+ClikgateReferral.isAlreadyReferred: var isAlreadyReferred: Bool { get }
 ClikgateReferral.programId: let programId: String
 ClikgateReferral.referralId: let referralId: String
 ClikgateReferral.referrerDisplayName: let referrerDisplayName: String?
 ClikgateReferral.referrerId: let referrerId: String
 ClikgateReferral.source: let source: String?
 ClikgateReferral.status: let status: String
+ClikgateReferral.winningReferralId: let winningReferralId: String?
 ClikgateReferral: struct ClikgateReferral
 ClikgateReferrals.applyCode(programId:code:): func applyCode(programId: String, code: String) async throws -> ClikgateReferral
 ClikgateReferrals.applyCode(programId:code:completion:): func applyCode(programId: String, code: String, completion: @escaping @MainActor (Result<ClikgateReferral, ClikgateError>) -> Void)

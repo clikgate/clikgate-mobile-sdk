@@ -1,6 +1,23 @@
 # Changelog
 
 
+## 2.1.8: Default referral programme, "already referred"
+
+- `engage.referrals.createLink()` takes an optional `programId` (the options object is optional too). Without it,
+  the link is for the app's default referral programme, or the organisation's default when the app has none of its
+  own, so an app can share referral links with no programme ID in its code. That link is saved on the phone under
+  its own key and never mixed with the link of a programme named by ID. `myStats` and `myLink` still need a
+  `programId`: the stats read names one programme.
+- New error codes `EngageErrorCodes.noDestination` (409: the organisation has no website or app yet, so a link has
+  nowhere to send people) and `EngageErrorCodes.planFeatureUnavailable` (403: the organisation's plan doesn't
+  include referrals; `feature` is `referrals`). `program_not_found` when there is no default programme.
+- `Referral` has `winningReferralId` and `isAlreadyReferred`. A new user is credited in one programme only: a later
+  link or code from another programme is recorded as `already_referred` (final, never qualifies).
+  `Clikgate.referrals.applyCode` resolves it as a `Referral` with that status (not an error), and `referredBy`,
+  deep links and Engage `codes.redeem` carry it too, so the app can say "You were already invited by someone else".
+  Typing a code twice in the same programme still rejects with `already_referred`. Native SDKs 2.1.8. Nothing
+  removed or renamed.
+
 ## 2.1.7: myStats without waiting, new myLink
 
 - `engage.referrals.myStats` no longer waits for the first install or a pending `identifyUser`: when a customer ID

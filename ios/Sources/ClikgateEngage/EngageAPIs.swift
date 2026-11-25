@@ -6,6 +6,8 @@ import Foundation
 private let referralsFeature = "referrals"
 private let leaderboardsFeature = "leaderboards"
 private let codesFeature = "offline_codes"
+/// The saved-link key of `createLink()` without a program ID (program IDs are `rpg_...`, so it never meets one).
+private let defaultLinkKey = "default"
 
 private func requireNonBlank(_ value: String, _ name: String, param: String) throws {
     if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -35,27 +37,32 @@ public final class ClikgateEngageReferrals: Sendable {
     }
 
     /// Gets or creates the current user's referral link and code (`POST /v1/sdk/referrals/link`,
-    /// idempotent per program and user). Errors include `client_link_creation_disabled` and
-    /// `referral_link_limit`. The link saved on the phone for the signed-in customer answers at once (offline
-    /// too) and is refreshed in the background.
-    public func createLink(programId: String, displayName: String? = nil) async throws -> ClikgateReferralLink {
-        try requireNonBlank(programId, "programId", param: "program_id")
+    /// idempotent per program and user). Without `programId`, the app's default programme (the organisation's
+    /// when the app has none of its own). Errors include `client_link_creation_disabled`, `referral_link_limit`,
+    /// `program_not_found` (no default programme), ``ClikgateError/noDestination`` and
+    /// ``ClikgateError/planFeatureUnavailable``. The link saved on the phone for the signed-in customer answers at
+    /// once (offline too) and is refreshed in the background; the default programme's link is saved apart from
+    /// links of programmes named by ID.
+    public func createLink(programId: String? = nil, displayName: String? = nil) async throws -> ClikgateReferralLink {
+        if let p = programId { try requireNonBlank(p, "programId", param: "program_id") }
         register()
         if displayName == nil,
-           let link = EngageJSON(client.host.savedLink(programId).0).flatMap(ClikgateReferralLink.init(json:)) {
+           let link = EngageJSON(client.host.savedLink(programId ?? defaultLinkKey).0).flatMap(ClikgateReferralLink.init(json:)) {
             Task { _ = try? await self.fetch(programId, nil) }
             return link
         }
         return try await fetch(programId, displayName)
     }
 
-    private func fetch(_ programId: String, _ displayName: String?) async throws -> ClikgateReferralLink {
-        let token = client.host.savedLink(programId).1
-        var body: [String: Any] = ["program_id": programId]
+    private func fetch(_ programId: String?, _ displayName: String?) async throws -> ClikgateReferralLink {
+        let key = programId ?? defaultLinkKey
+        let token = client.host.savedLink(key).1
+        var body: [String: Any] = [:]
+        if let p = programId { body["program_id"] = p }
         if let d = displayName { body["display_name"] = d }
         let j = try await client.call(feature: referralsFeature, method: "POST", path: "v1/sdk/referrals/link", body: body,
                                       needsUser: true, cacheable: false)
-        client.host.saveLink(programId, j.o, token: token)
+        client.host.saveLink(key, j.o, token: token)
         return try EngageClient.decode(j, ClikgateReferralLink.init(json:))
     }
 
@@ -87,7 +94,7 @@ public final class ClikgateEngageReferrals: Sendable {
         return ClikgateReferralLink(referrerId: s.referrerId, programId: s.programId, code: s.code, url: s.url, shortUrl: s.shortUrl)
     }
 
-    public func createLink(programId: String, displayName: String? = nil,
+    public func createLink(programId: String? = nil, displayName: String? = nil,
                            completion: @escaping @MainActor @Sendable (Result<ClikgateReferralLink, ClikgateError>) -> Void) {
         EngageAsync.run(completion) { try await self.createLink(programId: programId, displayName: displayName) }
     }

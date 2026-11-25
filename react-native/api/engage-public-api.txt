@@ -30,8 +30,10 @@ EngageErrorCodes.hostedPageUnavailable
 EngageErrorCodes.identityRequired
 EngageErrorCodes.invalidSegment
 EngageErrorCodes.leaderboardNotFound
+EngageErrorCodes.noDestination
 EngageErrorCodes.notIdentified
 EngageErrorCodes.periodNotFound
+EngageErrorCodes.planFeatureUnavailable
 EngageErrorCodes.redemptionLimitReached
 EngageErrorCodes.referrerNotFound
 EngageErrorCodes.serverError

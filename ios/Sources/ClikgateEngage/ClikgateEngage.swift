@@ -26,7 +26,7 @@ import Foundation
 /// errors are ``ClikgateError``s. Engage has no UI components.
 public enum ClikgateEngage {
     /// Version of the Engage features (the SDK version).
-    public static var version: String { "2.1.7" }
+    public static var version: String { "2.1.8" }
 
     /// The user's referral link and stats (feature `referrals`).
     public static let referrals = ClikgateEngageReferrals(client: .live)
@@ -52,6 +52,10 @@ extension ClikgateError {
     public static var hostedPageUnavailable: String { "hosted_page_unavailable" }
     public static var clientLinkCreationDisabled: String { "client_link_creation_disabled" }
     public static var referralLinkLimit: String { "referral_link_limit" }
+    /// `referrals.createLink`: the organisation has no website or app yet, so a referral link has nowhere to send people.
+    public static var noDestination: String { "no_destination" }
+    /// `referrals.createLink`: the organisation's plan doesn't include referrals (``feature`` is `referrals`).
+    public static var planFeatureUnavailable: String { "plan_feature_unavailable" }
     public static var referrerNotFound: String { "referrer_not_found" }
     public static var leaderboardNotFound: String { "leaderboard_not_found" }
     public static var periodNotFound: String { "period_not_found" }

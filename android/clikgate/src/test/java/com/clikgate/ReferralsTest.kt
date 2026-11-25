@@ -50,6 +50,36 @@ class ReferralsTest {
     }
 
     @Test
+    fun applyCodeAnswersAlreadyReferredWhenAnotherProgrammeWasFirst() {
+        installed()
+        env.api.on("POST /v1/sdk/referrals/apply-code", ok(Fixtures.text("referral_already_referred")))
+        val referral = await<Referral> { Clikgate.referrals.applyCode(program, "ADA42", it) }.getOrThrow()
+        assertEquals(Referral.STATUS_ALREADY_REFERRED, referral.status)
+        assertTrue(referral.isAlreadyReferred)
+        assertEquals("ref_01JAB3C4D5E6F7G8H9JKMNPQRT", referral.winningReferralId)
+        val plain = await<Referral> { Clikgate.referrals.applyCode(program, "ADA42", it) }
+        assertTrue(plain.isSuccess)
+    }
+
+    @Test
+    fun referredByCarriesAlreadyReferred() {
+        installed()
+        env.api.on("GET /v1/sdk/referrals/referred-by", ok(Fixtures.text("referred_by_response_already_referred")))
+        val info = await<ReferredBy> { Clikgate.referrals.referredBy(it) }.getOrThrow()
+        assertTrue(info.referred)
+        assertTrue(info.referral!!.isAlreadyReferred)
+        assertEquals("ref_01JAB3C4D5E6F7G8H9JKMNPQRT", info.referral!!.winningReferralId)
+    }
+
+    @Test
+    fun aReferralWithoutWinnerHasNone() {
+        installed()
+        val referral = await<Referral> { Clikgate.referrals.applyCode(program, "ADA42", it) }.getOrThrow()
+        assertFalse(referral.isAlreadyReferred)
+        assertNull(referral.winningReferralId)
+    }
+
+    @Test
     fun applyCodeErrorIsMappedAndNotRetried() {
         installed()
         env.api.on("POST /v1/sdk/referrals/apply-code", error(404, Fixtures.text("error_code_not_found")))

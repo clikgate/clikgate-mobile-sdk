@@ -205,6 +205,7 @@ class Referral {
     this.source,
     this.referrerDisplayName,
     this.createdAt,
+    this.winningReferralId,
   });
 
   factory Referral.fromMap(Map<String, dynamic> m) => Referral(
@@ -215,13 +216,19 @@ class Referral {
         referrerId: m['referrerId'] as String? ?? '',
         referrerDisplayName: m['referrerDisplayName'] as String?,
         createdAt: _date(m['createdAt']),
+        winningReferralId: m['winningReferralId'] as String?,
       );
+
+  /// [status] of a person credited in another programme (or to another
+  /// referrer) first.
+  static const statusAlreadyReferred = 'already_referred';
 
   final String referralId;
   final String programId;
 
   /// `installed`, `signed_up`, `in_progress`, `holding`, `qualified`,
-  /// `disqualified` or `rejected`.
+  /// `disqualified`, `rejected` or `already_referred` (credited to someone
+  /// else first; see [isAlreadyReferred]).
   final String status;
 
   /// `link`, `code_entry`, `byo_code` or `offline_code`.
@@ -229,6 +236,15 @@ class Referral {
   final String referrerId;
   final String? referrerDisplayName;
   final DateTime? createdAt;
+
+  /// For `already_referred`: the referral that got the credit (another
+  /// referrer or programme), when the server names it.
+  final String? winningReferralId;
+
+  /// This person was already invited by someone else (credited in another
+  /// programme or by another referrer first): show "You were already invited
+  /// by someone else". Final: it never qualifies.
+  bool get isAlreadyReferred => status == statusAlreadyReferred;
 }
 
 /// A deep link: deferred (first launch after install) or direct (App Link,

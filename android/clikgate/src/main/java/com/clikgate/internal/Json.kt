@@ -93,6 +93,7 @@ internal object Json {
             referrerId = o.str("referrer_id") ?: "",
             referrerDisplayName = o.str("referrer_display_name"),
             createdAt = o.str("created_at"),
+            winningReferralId = o.str("winning_referral_id"),
         )
     }
 

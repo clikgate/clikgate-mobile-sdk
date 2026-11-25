@@ -370,6 +370,7 @@ class ClikgateFlutterPlugin :
             "referrerId" to r.referrerId,
             "referrerDisplayName" to r.referrerDisplayName,
             "createdAt" to r.createdAt,
+            "winningReferralId" to r.winningReferralId,
         )
 
         fun deepLinkMap(d: ClikgateDeepLink): Map<String, Any?> = mapOf(

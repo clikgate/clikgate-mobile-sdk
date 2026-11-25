@@ -75,24 +75,32 @@ public object EngageReferrals {
 
     /**
      * Gets or creates the current user's referral link and code in [programId] (idempotent per
-     * program and user). Needs [com.clikgate.Clikgate.identifyUser]. Errors include
-     * `client_link_creation_disabled`, `referral_link_limit`, `identity_required`, `program_not_found`.
+     * program and user). Without [programId] (null), the app's default programme, or the organisation's when
+     * the app has none of its own. Needs [com.clikgate.Clikgate.identifyUser]. Errors include
+     * `client_link_creation_disabled`, `referral_link_limit`, `identity_required`, `program_not_found` (no default
+     * programme), [EngageErrors.NO_DESTINATION] and [EngageErrors.PLAN_FEATURE_UNAVAILABLE].
      */
-    public fun createLink(programId: String, displayName: String? = null, callback: ClikgateCallback<ReferralLink>) {
-        if (programId.isBlank()) return client.invalid(callback, "programId is required", "program_id")
+    public fun createLink(programId: String? = null, displayName: String? = null, callback: ClikgateCallback<ReferralLink>) {
+        if (programId != null && programId.isBlank()) return client.invalid(callback, "programId is required", "program_id")
         client.prepareLinks()
-        val body = JSONObject().put("program_id", programId)
+        val body = JSONObject()
+        if (programId != null) body.put("program_id", programId)
         if (displayName != null) body.put("display_name", displayName)
         // The link saved for this customer answers at once (offline too) and is refreshed
         // in the background; the API is called first only when nothing is saved (or to set a display name).
-        val saved = if (displayName == null) com.clikgate.Clikgate.coreOrNull()?.savedLink(programId) else null
+        // The default programme's link is saved under its own key, never under a program ID.
+        val saved = if (displayName == null) {
+            com.clikgate.Clikgate.coreOrNull()?.savedLink(programId ?: com.clikgate.internal.DEFAULT_LINK_KEY)
+        } else {
+            null
+        }
         if (saved != null) client.deliver(callback, ClikgateResult.Success(EngageJson.referralLink(saved)))
         client.call(FEATURE, "POST", "/v1/sdk/referrals/link", body, userCall = true, cacheable = false, write = true,
             kind = EngageJson.LINK, callback = if (saved != null) null else callback, byToken = false)
     }
 
     /** Suspending [createLink]. */
-    public suspend fun createLink(programId: String, displayName: String? = null): ReferralLink =
+    public suspend fun createLink(programId: String? = null, displayName: String? = null): ReferralLink =
         suspendCoroutine { createLink(programId, displayName, Resume(it)) }
 
     /** The current user's code, link and stats in [programId]; `referrer_not_found` if they have no link yet. */

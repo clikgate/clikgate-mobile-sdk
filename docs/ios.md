@@ -16,7 +16,7 @@ features** (`ClikgateEngage`, section 7b), which ship in the same package. See [
 ## 1. Install
 
 **Swift Package Manager**: add `https://github.com/clikgate/clikgate-ios-sdk` (the SPM mirror: `Package.swift`,
-`Sources`, `LICENSE` and `ios/README.md` from this repository) from version `2.1.7`, and link the `Clikgate` product. It contains two modules: `Clikgate` (core) and
+`Sources`, `LICENSE` and `ios/README.md` from this repository) from version `2.1.8`, and link the `Clikgate` product. It contains two modules: `Clikgate` (core) and
 `ClikgateEngage` (the Engage features, section 7b; `import ClikgateEngage` only if you use them).
 
 **CocoaPods**
@@ -474,7 +474,20 @@ let referredBy = try await Clikgate.shared.referrals.referredBy()
 ```
 
 Both are tied to this installation and need the first install to have completed. Each has a
-completion-handler variant. Errors are `ClikgateError` with `code`, `message`, `status` and `param`:
+completion-handler variant.
+
+**Already invited by someone else.** A new user is credited in one referral programme only: the first
+whose link or code they used. A later link or code from another programme is recorded with status
+`already_referred` (final: it never qualifies), and `applyCode` returns that referral as a success, not an error.
+`referredBy()`, the deferred deep link and the attribution carry it too, with `winningReferralId` (the referral that
+got the credit) when the server names it. Check `isAlreadyReferred` and show "You were already invited by someone
+else" instead of a thank-you. The `already_referred` *error* is different: a code typed twice in the same programme.
+
+```swift
+if referral.isAlreadyReferred { showMessage("You were already invited by someone else") }
+```
+
+Errors are `ClikgateError` with `code`, `message`, `status` and `param`:
 - Backend codes (`code_not_found`, `already_referred`, `window_expired`, `self_referral`,
   `program_paused`, `manual_entry_disabled`, `referrer_blocked`, …).
 - SDK codes:
@@ -520,6 +533,7 @@ import ClikgateEngage   // SPM and the XCFramework; with CocoaPods, Engage is pa
 #endif
 
 let link = try await ClikgateEngage.referrals.createLink(programId: "rpg_...", displayName: "Ada")  // code, url, shortUrl
+let byDefault = try await ClikgateEngage.referrals.createLink()                  // the default referral programme, no ID needed
 let stats = try await ClikgateEngage.referrals.myStats(programId: "rpg_...")     // clicks, installs, qualified, …
 let mine = try await ClikgateEngage.referrals.myLink(programId: "rpg_...")       // code, url, shortUrl from the device
 try await ClikgateEngage.share.referralLink(link, message: "Join me on MyApp:")  // share sheet; each app gets its own version
@@ -535,6 +549,13 @@ let embed = try await lb.hostedPageUrl(id: "lb_...")     // signed URL of the ho
 
 let redemption = try await ClikgateEngage.codes.redeem("LAGOS50")   // offlineTouchId, code.kind, referral
 ```
+
+`createLink()` without a `programId` uses the app's default referral programme (the organisation's when the app
+has none of its own), so you can ship invites with no programme ID in the app. Its link is saved on the phone apart
+from links of programmes named by ID. `myStats` and `myLink` still take a `programId` (the stats read names one
+programme). Link errors to handle: `ClikgateError.noDestination` (the organisation has no website or app yet, so
+the link has nowhere to send people), `ClikgateError.planFeatureUnavailable` (the plan doesn't include referrals;
+`error.feature` is `referrals`) and `program_not_found` (no default programme).
 
 Engage has no state of its own: it calls the same `/v1/sdk/*` endpoints with the core SDK's context
 (installation id, SDK key, identity token), so `Clikgate.configure` must have run and the first install

@@ -4,7 +4,9 @@ Clikgate ClikgateError.codeExpired: static var codeExpired: String { get }
 Clikgate ClikgateError.hostedPageUnavailable: static var hostedPageUnavailable: String { get }
 Clikgate ClikgateError.invalidSegment: static var invalidSegment: String { get }
 Clikgate ClikgateError.leaderboardNotFound: static var leaderboardNotFound: String { get }
+Clikgate ClikgateError.noDestination: static var noDestination: String { get }
 Clikgate ClikgateError.periodNotFound: static var periodNotFound: String { get }
+Clikgate ClikgateError.planFeatureUnavailable: static var planFeatureUnavailable: String { get }
 Clikgate ClikgateError.redemptionLimitReached: static var redemptionLimitReached: String { get }
 Clikgate ClikgateError.referralLinkLimit: static var referralLinkLimit: String { get }
 Clikgate ClikgateError.referrerNotFound: static var referrerNotFound: String { get }
@@ -30,8 +32,8 @@ ClikgateEngageLeaderboards.setOptOut(programId:optOut:completion:): func setOptO
 ClikgateEngageLeaderboards.top(id:period:segment:limit:): func top(id: String, period: ClikgateLeaderboardPeriodSelector = .current, segment: String? = nil, limit: Int = 50) async throws -> ClikgateLeaderboardPage
 ClikgateEngageLeaderboards.top(id:period:segment:limit:completion:): func top(id: String, period: ClikgateLeaderboardPeriodSelector = .current, segment: String? = nil, limit: Int = 50, completion: @escaping @MainActor (Result<ClikgateLeaderboardPage, ClikgateError>) -> Void)
 ClikgateEngageLeaderboards: final class ClikgateEngageLeaderboards
-ClikgateEngageReferrals.createLink(programId:displayName:): func createLink(programId: String, displayName: String? = nil) async throws -> ClikgateReferralLink
-ClikgateEngageReferrals.createLink(programId:displayName:completion:): func createLink(programId: String, displayName: String? = nil, completion: @escaping @MainActor (Result<ClikgateReferralLink, ClikgateError>) -> Void)
+ClikgateEngageReferrals.createLink(programId:displayName:): func createLink(programId: String? = nil, displayName: String? = nil) async throws -> ClikgateReferralLink
+ClikgateEngageReferrals.createLink(programId:displayName:completion:): func createLink(programId: String? = nil, displayName: String? = nil, completion: @escaping @MainActor (Result<ClikgateReferralLink, ClikgateError>) -> Void)
 ClikgateEngageReferrals.myLink(programId:): func myLink(programId: String) async throws -> ClikgateReferralLink
 ClikgateEngageReferrals.myLink(programId:completion:): func myLink(programId: String, completion: @escaping @MainActor (Result<ClikgateReferralLink, ClikgateError>) -> Void)
 ClikgateEngageReferrals.myStats(programId:): func myStats(programId: String) async throws -> ClikgateReferralStats

@@ -1,6 +1,22 @@
 # Changelog — Clikgate iOS SDK
 
 
+## 2.1.8: Default referral programme, "already referred"
+
+- `ClikgateEngage.referrals.createLink(programId:displayName:)` takes an optional `programId` (async and completion).
+  Without it, the link is for the app's default referral programme, or the organisation's default when the app has
+  none of its own, so an app can share referral links with no programme ID in its code. That link is saved on the
+  phone under its own key and never mixed with the link of a programme named by ID. `myStats` and `myLink` still need
+  a `programId`: the stats read names one programme.
+- New error codes `ClikgateError.noDestination` (409: the organisation has no website or app yet, so a link has
+  nowhere to send people) and `ClikgateError.planFeatureUnavailable` (403: the organisation's plan doesn't include
+  referrals; `feature` is `referrals`). `program_not_found` when there is no default programme.
+- `ClikgateReferral` has `winningReferralId` and `isAlreadyReferred`. A new user is credited in one programme only: a
+  later link or code from another programme is recorded as `already_referred` (final, never qualifies).
+  `referrals.applyCode` returns it as a `ClikgateReferral` with that status (not an error), and `referredBy`, the
+  deferred deep link and attribution carry it too, so the app can say "You were already invited by someone else".
+  Typing a code twice in the same programme is still the `already_referred` error. Nothing removed or renamed.
+
 ## 2.1.7: myStats without waiting, new myLink
 
 - `ClikgateEngage.referrals.myStats` no longer waits for a pending `identifyUser` round trip (or fails with

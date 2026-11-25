@@ -291,6 +291,28 @@ describe('referrals', () => {
     expect(r.createdAt?.toISOString()).toBe('2026-10-20T10:00:00.000Z');
   });
 
+  it('applyCode answers already_referred with the winning referral', async () => {
+    mockModule.referralsApplyCode.mockResolvedValueOnce({
+      ...referralMap,
+      status: 'already_referred',
+      winningReferralId: 'ref_01JAB3C4D5E6F7G8H9JKMNPQRT',
+    });
+    const r = await Clikgate.referrals.applyCode({
+      programId: 'rpg_1',
+      code: 'ADA42',
+    });
+    expect(r.status).toBe('already_referred');
+    expect(r.isAlreadyReferred).toBe(true);
+    expect(r.winningReferralId).toBe('ref_01JAB3C4D5E6F7G8H9JKMNPQRT');
+    mockModule.referralsApplyCode.mockResolvedValueOnce(referralMap);
+    const plain = await Clikgate.referrals.applyCode({
+      programId: 'rpg_1',
+      code: 'ADA42',
+    });
+    expect(plain.isAlreadyReferred).toBe(false);
+    expect(plain.winningReferralId).toBeNull();
+  });
+
   it('referredBy', async () => {
     mockModule.referralsReferredBy.mockResolvedValueOnce({
       referred: true,
@@ -532,6 +554,8 @@ describe('deep links', () => {
       referrerId: 'rfr_1',
       referrerDisplayName: null,
       createdAt: null,
+      winningReferralId: null,
+      isAlreadyReferred: false,
     });
   });
 });

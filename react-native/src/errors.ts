@@ -26,6 +26,9 @@ export type ClikgateErrorCode =
   | 'self_referral'
   | 'program_paused'
   | 'existing_user'
+  // Engage referral links
+  | 'no_destination'
+  | 'plan_feature_unavailable'
   | (string & {});
 
 /**

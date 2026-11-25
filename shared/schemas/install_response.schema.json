@@ -198,7 +198,8 @@
                 "holding",
                 "qualified",
                 "disqualified",
-                "rejected"
+                "rejected",
+                "already_referred"
               ]
             },
             "source": {
@@ -230,6 +231,10 @@
                   "type": "null"
                 }
               ]
+            },
+            "winning_referral_id": {
+              "type": "string",
+              "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$"
             }
           },
           "additionalProperties": true,

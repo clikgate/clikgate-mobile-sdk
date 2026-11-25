@@ -303,6 +303,7 @@ const programId = 'rpg_...';
 
 try {
   const referral = await Clikgate.referrals.applyCode({ programId, code: 'ADA42' });
+  if (referral.isAlreadyReferred) showMessage('You were already invited by someone else');
 } catch (e) {
   if (e instanceof ClikgateError) {
     switch (e.code) {
@@ -316,6 +317,13 @@ try {
 
 const info = await Clikgate.referrals.referredBy(); // info.referred, info.referral
 ```
+
+**Already invited by someone else.** A new user is credited in one referral programme only: the first
+whose link or code they used. A later link or code from another programme is recorded with status
+`already_referred` (final: it never qualifies), and `applyCode` returns that referral as a success, not an error.
+`referredBy`, the deferred deep link and the attribution carry it too, with `winningReferralId` (the referral that
+got the credit) when the server names it. Check `isAlreadyReferred` and show "You were already invited by someone
+else" instead of a thank-you. The `already_referred` *error* is different: a code typed twice in the same programme.
 
 `ClikgateError` has `code` (backend code or `not_configured`, `network_error`, `opted_out`,
 `invalid_argument`, `timeout`, `install_pending`, `unsupported_platform`, `feature_disabled`), `message`,
@@ -364,6 +372,7 @@ await Clikgate.identifyUser({ customerId: 'user_42', identityToken }); // user c
 
 // Referrer side (feature `referrals`)
 const link = await engage.referrals.createLink({ programId: 'rpg_...', displayName: 'Ada' }); // code, url, shortUrl
+const byDefault = await engage.referrals.createLink(); // the default referral programme, no ID needed
 const stats = await engage.referrals.myStats({ programId: 'rpg_...' }); // clicks, installs, signups, qualified, ...
 const mine = await engage.referrals.myLink({ programId: 'rpg_...' }); // code, url, shortUrl from the device
 await engage.share.referralLink(link, { message: 'Join me on MyApp:' }); // share menu; each app gets its own version
@@ -380,6 +389,13 @@ const url = await engage.leaderboards.hostedPageUrl('lb_...');    // signed host
 // Promo / offline codes typed in the app (feature `offline_codes`)
 const redemption = await engage.codes.redeem('LAGOS50');           // offlineTouchId, code, referral
 ```
+
+`createLink()` without a `programId` uses the app's default referral programme (the organisation's when the app
+has none of its own), so you can ship invites with no programme ID in the app. Its link is saved on the phone apart
+from links of programmes named by ID. `myStats` and `myLink` still take a `programId` (the stats read names one
+programme). Link errors to handle: `EngageErrorCodes.noDestination` (the organisation has no website or app yet,
+so the link has nowhere to send people), `EngageErrorCodes.planFeatureUnavailable` (the plan doesn't include
+referrals; `e.feature` is `referrals`) and `program_not_found` (no default programme).
 
 Rules:
 

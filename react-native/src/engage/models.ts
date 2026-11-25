@@ -143,14 +143,17 @@ function isObject(v: unknown): boolean {
 
 export function referralFromJson(input: unknown): Referral {
   const m = asJson(input);
+  const status = str(m.status, 'installed');
   return {
     referralId: str(m.referral_id, ''),
     programId: str(m.program_id, ''),
-    status: str(m.status, 'installed'),
+    status,
     source: optStr(m.source),
     referrerId: str(m.referrer_id, ''),
     referrerDisplayName: optStr(m.referrer_display_name),
     createdAt: date(m.created_at),
+    winningReferralId: optStr(m.winning_referral_id),
+    isAlreadyReferred: status === 'already_referred',
   };
 }
 

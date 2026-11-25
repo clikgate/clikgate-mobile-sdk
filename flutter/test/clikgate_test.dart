@@ -223,6 +223,23 @@ void main() {
       }
     });
 
+    test('applyCode and referredBy carry already_referred', () async {
+      handlers['referrals.applyCode'] = (_) => camel(fixture('referral_already_referred'));
+      final r = await Clikgate.referrals.applyCode(programId: program, code: 'ADA42');
+      expect(r.status, Referral.statusAlreadyReferred);
+      expect(r.isAlreadyReferred, isTrue);
+      expect(r.winningReferralId, 'ref_01JAB3C4D5E6F7G8H9JKMNPQRT');
+      handlers['referrals.referredBy'] =
+          (_) => camel(fixture('referred_by_response_already_referred'));
+      final info = await Clikgate.referrals.referredBy();
+      expect(info.referral!.isAlreadyReferred, isTrue);
+      expect(info.referral!.winningReferralId, 'ref_01JAB3C4D5E6F7G8H9JKMNPQRT');
+      handlers['referrals.applyCode'] = (_) => camel(fixture('referral'));
+      final plain = await Clikgate.referrals.applyCode(programId: program, code: 'ADA42');
+      expect(plain.isAlreadyReferred, isFalse);
+      expect(plain.winningReferralId, isNull);
+    });
+
     test('referredBy', () async {
       handlers['referrals.referredBy'] = (_) => camel(fixture('referred_by_response'));
       final info = await Clikgate.referrals.referredBy();

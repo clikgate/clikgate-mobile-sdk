@@ -38,6 +38,26 @@ final class ReferralTests: XCTestCase {
         XCTAssertNotNil(referral.createdAt)
     }
 
+    func testApplyCodeAndReferredByCarryAlreadyReferred() async throws {
+        let core = await startedCore()
+        server.on("POST /v1/sdk/referrals/apply-code", .fixture("referral_already_referred"))
+        server.on("GET /v1/sdk/referrals/referred-by", .fixture("referred_by_response_already_referred"))
+        let body = JSON.data(["program_id": "rpg_1", "code": "ADA42"])
+        let referral = try await core.referralCall({ ClikgateReferral(json: $0) }, method: "POST", path: "v1/sdk/referrals/apply-code", body: body)
+        XCTAssertEqual(referral.status, "already_referred")
+        XCTAssertTrue(referral.isAlreadyReferred)
+        XCTAssertEqual(referral.winningReferralId, "ref_01JAB3C4D5E6F7G8H9JKMNPQRT")
+        let by = try await core.referralCall({ ClikgateReferredBy(json: $0) }, method: "GET", path: "v1/sdk/referrals/referred-by", body: nil)
+        XCTAssertEqual(by.referral?.isAlreadyReferred, true)
+        XCTAssertEqual(by.referral?.winningReferralId, "ref_01JAB3C4D5E6F7G8H9JKMNPQRT")
+    }
+
+    func testAReferralWithoutWinnerHasNone() throws {
+        let r = try XCTUnwrap(ClikgateReferral(json: Fixtures.json("referral")))
+        XCTAssertFalse(r.isAlreadyReferred)
+        XCTAssertNil(r.winningReferralId)
+    }
+
     func testReferralErrorsSurfaceBackendCodeWithoutRetry() async throws {
         let core = await startedCore()
         server.on("POST /v1/sdk/referrals/apply-code", .fixture("error_code_not_found", status: 404))

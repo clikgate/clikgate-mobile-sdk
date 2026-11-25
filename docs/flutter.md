@@ -43,7 +43,7 @@ By hand: add the dependency and follow the sections below (configure, deep links
 
 ```yaml
 dependencies:
-  clikgate_flutter: ^2.1.7
+  clikgate_flutter: ^2.1.8
 ```
 
 ## 2. Configure
@@ -310,6 +310,7 @@ const programId = 'rpg_...';
 
 try {
   final referral = await Clikgate.referrals.applyCode(programId: programId, code: 'ADA42');
+  if (referral.isAlreadyReferred) showMessage('You were already invited by someone else');
 } on ClikgateException catch (e) {
   switch (e.code) {
     case 'code_not_found': ...
@@ -321,6 +322,13 @@ try {
 
 final info = await Clikgate.referrals.referredBy();   // info.referred, info.referral
 ```
+
+**Already invited by someone else.** A new user is credited in one referral programme only: the first
+whose link or code they used. A later link or code from another programme is recorded with status
+`already_referred` (final: it never qualifies), and `applyCode` returns that referral as a success, not an error.
+`referredBy`, the deferred deep link and the attribution carry it too, with `winningReferralId` (the referral that
+got the credit) when the server names it. Check `isAlreadyReferred` and show "You were already invited by someone
+else" instead of a thank-you. The `already_referred` *error* is different: a code typed twice in the same programme.
 
 `ClikgateException` has `code` (backend code or `not_configured`, `network_error`, `opted_out`,
 `invalid_argument`, `timeout`, `install_pending`, `unsupported_platform`, `feature_disabled`, and
@@ -362,6 +370,7 @@ final engage = ClikgateEngage();
 
 // Referrer side (needs Clikgate.identifyUser)
 final link = await engage.referrals.createLink(programId: programId, displayName: 'Ada');   // code, url, shortUrl
+final byDefault = await engage.referrals.createLink();   // the default referral programme, no ID needed
 final stats = await engage.referrals.myStats(programId: programId);    // clicks, installs, signups, inProgress, qualified, ...
 final mine = await engage.referrals.myLink(programId: programId);      // code, url, shortUrl from the device
 await engage.share.referralLink(link, message: 'Join me on MyApp:');   // share menu; each app gets its own version
@@ -386,6 +395,13 @@ try {
   // invalid_argument (not 3-30 chars), feature_disabled, referral errors (e.offlineTouchId set)
 }
 ```
+
+`createLink()` without a `programId` uses the app's default referral programme (the organisation's when the app
+has none of its own), so you can ship invites with no programme ID in the app. Its link is saved on the phone apart
+from links of programmes named by ID. `myStats` and `myLink` still take a `programId` (the stats read names one
+programme). Link errors to handle: `ClikgateEngageErrors.noDestination` (the organisation has no website or app
+yet, so the link has nowhere to send people), `ClikgateEngageErrors.planFeatureUnavailable` (the plan doesn't
+include referrals; `e.feature` is `referrals`) and `program_not_found` (no default programme).
 
 Rules:
 

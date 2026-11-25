@@ -73,7 +73,7 @@ class ClikgateEngage {
   final EngageClient _client;
 
   /// Version of this package.
-  static const String version = '2.1.7';
+  static const String version = '2.1.8';
 
   /// Referrer side: the user's link and stats (feature `referrals`).
   final EngageReferrals referrals;
@@ -110,6 +110,10 @@ class ClikgateEngage {
 ClikgateException _invalid(String message, String param) =>
     ClikgateException(ClikgateException.invalidArgument, message, param: param);
 
+/// The saved-link key of `createLink()` without a program ID (program IDs are
+/// `rpg_...`, so it never meets one).
+const _defaultLinkKey = 'default';
+
 void _requireId(String value, String param) {
   if (value.trim().isEmpty || value.contains('/')) {
     throw _invalid('$param is required', param);
@@ -126,14 +130,20 @@ class EngageReferrals {
   /// Gets or creates the current user's referral link and code. Needs
   /// `Clikgate.identifyUser`.
   ///
+  /// Without [programId], the app's default programme (the organisation's
+  /// when the app has none of its own). Errors include `program_not_found`
+  /// (no default programme), [ClikgateEngageErrors.noDestination] and
+  /// [ClikgateEngageErrors.planFeatureUnavailable]. The default programme's
+  /// link is saved apart from links of programmes named by ID.
+  ///
   /// The link saved on the phone for the signed-in customer answers at once
   /// (offline too) and is refreshed in the background; links are prepared
   /// after `Clikgate.identifyUser` once Engage is used, and cleared on
   /// sign-out or when another customer signs in.
   Future<ReferralLink> createLink(
-      {required String programId, String? displayName}) async {
-    _requireId(programId, 'program_id');
-    final saved = await _savedLinks.saved(programId);
+      {String? programId, String? displayName}) async {
+    if (programId != null) _requireId(programId, 'program_id');
+    final saved = await _savedLinks.saved(programId ?? _defaultLinkKey);
     final link = saved.link;
     if (displayName == null && link != null) {
       unawaited(_fetch(programId, null, saved.token).then((_) {}, onError: (_) {}));
@@ -143,16 +153,19 @@ class EngageReferrals {
   }
 
   Future<ReferralLink> _fetch(
-      String programId, String? displayName, String? token) async {
+      String? programId, String? displayName, String? token) async {
     final j = await _client.call(
       feature: ClikgateFeatures.referrals,
       method: 'POST',
       path: '/v1/sdk/referrals/link',
-      body: {'program_id': programId, if (displayName != null) 'display_name': displayName},
+      body: {
+        if (programId != null) 'program_id': programId,
+        if (displayName != null) 'display_name': displayName,
+      },
       needsUser: true,
       write: true,
     );
-    await _savedLinks.save(programId, j, token);
+    await _savedLinks.save(programId ?? _defaultLinkKey, j, token);
     return ReferralLink.fromJson(j);
   }
 

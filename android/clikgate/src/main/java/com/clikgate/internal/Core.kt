@@ -1685,7 +1685,9 @@ internal class Core(
      * answer names its `program_id`, made for [customerId].
      */
     fun saveLinkAnswer(body: JSONObject?, customerId: String?, link: JSONObject) {
-        val program = body?.optString("program_id") ?: link.optString("program_id").ifEmpty { return }
+        // A link request without a program ID (the default programme) is saved under its own key
+        val program = if (body != null) body.optString("program_id").ifEmpty { DEFAULT_LINK_KEY }
+        else link.optString("program_id").ifEmpty { return }
         saveLink(program, customerId, JSONObject(link, arrayOf("referrer_id", "program_id", "code", "url", "short_url")))
     }
 
@@ -2068,3 +2070,9 @@ internal class Core(
 internal interface LinkPreparer {
     fun prepareLink(programId: String)
 }
+
+/**
+ * The saved-link key of Engage `createLink()` without a program ID (the default programme). Program IDs are
+ * `rpg_...`, so it never meets one: the default programme's link is never mixed with a programme named by ID.
+ */
+internal const val DEFAULT_LINK_KEY: String = "default"

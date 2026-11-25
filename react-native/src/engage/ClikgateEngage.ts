@@ -30,6 +30,8 @@ import { VERSION } from './version';
 
 /** The fields of a stats answer saved as the user's link (`myLink`). */
 const LINK_FIELDS = ['referrer_id', 'program_id', 'code', 'url', 'short_url'];
+/** The saved-link key of `createLink()` without a program ID (program IDs are `rpg_...`, so it never meets one). */
+const DEFAULT_LINK_KEY = 'default';
 
 /** Largest `limit` of `leaderboards.top` (API maximum; larger values are clamped). */
 export const MAX_LEADERBOARD_LIMIT = 100;
@@ -181,18 +183,25 @@ export class ClikgateEngage {
   /** Referrer side (feature `referrals`); both need `Clikgate.identifyUser`. */
   readonly referrals = {
     /**
-     * Gets or creates the current user's referral link and code. Errors: `not_identified`,
-     * `identity_required`, `client_link_creation_disabled`, `referral_link_limit`, ...
+     * Gets or creates the current user's referral link and code. Without `programId`, the app's
+     * default programme (the organisation's when the app has none of its own). Errors:
+     * `not_identified`, `identity_required`, `client_link_creation_disabled`, `referral_link_limit`,
+     * `program_not_found` (no default programme), `no_destination` (no website or app yet),
+     * `plan_feature_unavailable` (the plan doesn't include referrals), ...
      */
-    createLink: async (options: {
-      programId: string;
+    createLink: async (options?: {
+      programId?: string | null;
       displayName?: string | null;
     }): Promise<ReferralLink> => {
-      const programId = requireString(options?.programId, 'programId');
-      const displayName = options.displayName ?? null;
+      const programId =
+        options?.programId == null
+          ? null
+          : requireString(options.programId, 'programId');
+      const displayName = options?.displayName ?? null;
       // The link saved for the signed-in customer answers at once (offline too)
-      // and is refreshed in the background
-      const saved = await this.savedLinks.saved(programId);
+      // and is refreshed in the background. The default programme's link is saved
+      // under its own key, never mixed with a programme named by ID.
+      const saved = await this.savedLinks.saved(programId ?? DEFAULT_LINK_KEY);
       if (displayName == null && saved.link != null) {
         this.fetchLink(programId, null, saved.token).catch(() => undefined);
         return referralLinkFromJson(saved.link);
@@ -263,11 +272,12 @@ export class ClikgateEngage {
   }
 
   private async fetchLink(
-    programId: string,
+    programId: string | null,
     displayName: string | null,
     token: string | null
   ): Promise<ReferralLink> {
-    const body: Record<string, unknown> = { program_id: programId };
+    const body: Record<string, unknown> = {};
+    if (programId != null) body.program_id = programId;
     if (displayName != null) body.display_name = displayName;
     const raw = await this.client.call({
       feature: 'referrals',
@@ -280,7 +290,9 @@ export class ClikgateEngage {
     });
     const link = referralLinkFromJson(raw);
     if (token != null) {
-      await this.savedLinks.save(programId, raw, token).catch(() => undefined);
+      await this.savedLinks
+        .save(programId ?? DEFAULT_LINK_KEY, raw, token)
+        .catch(() => undefined);
     }
     return link;
   }

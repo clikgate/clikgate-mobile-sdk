@@ -651,6 +651,7 @@ class ClikgateFake {
         'referrerId': r.referrerId,
         'referrerDisplayName': r.referrerDisplayName,
         'createdAt': r.createdAt?.toIso8601String(),
+        'winningReferralId': r.winningReferralId,
       };
 
   static Map<String, Object?> _attributionMap(ClikgateAttribution a) => {
