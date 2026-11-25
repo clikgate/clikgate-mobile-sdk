@@ -25,6 +25,7 @@ public final class com/clikgate/BuildConfig {
 public final class com/clikgate/Clikgate {
 	public static final field INSTANCE Lcom/clikgate/Clikgate;
 	public static final field sdkVersion Ljava/lang/String;
+	public static final fun afterIdentify (Lkotlin/jvm/functions/Function0;)V
 	public static final fun attribution (Lcom/clikgate/AttributionListener;)V
 	public static final fun attributionMetadata ()Ljava/util/Map;
 	public static final fun awaitAttribution (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;

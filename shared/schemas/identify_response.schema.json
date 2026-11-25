@@ -38,6 +38,43 @@
         "not_yet_valid",
         null
       ]
+    },
+    "referral_links": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "referrer_id": {
+            "type": "string",
+            "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "program_id": {
+            "type": "string",
+            "pattern": "^[a-z]{2,4}_[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "code": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "short_url": {
+            "type": "string"
+          },
+          "is_default": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "referrer_id",
+          "program_id",
+          "code",
+          "url",
+          "short_url",
+          "is_default"
+        ]
+      }
     }
   },
   "additionalProperties": true,

@@ -568,10 +568,14 @@ Rules:
   fail with `not_identified` until `Clikgate.shared.identifyUser(customerId:identityToken:)` was called.
   If the program requires a verified identity token, the server answers `identity_required` /
   `identity_invalid`.
-- `myLink`: the code and share links, returned instantly from the device after the first time (no
-  network, no waiting; refreshed in the background at most once a minute); use it for share buttons.
-  `myStats`: live counts. With an identity token stored, `myStats` (and `myLink` the first time) is sent at
-  once, without waiting for the first install or identify.
+- `myLink`: the code and share links, returned instantly from the device (no network, no waiting); use it
+  for share buttons. `identifyUser` brings the signed-in customer's referral links with its answer and they
+  are saved on the device, so even the first `myLink` usually answers at once; if that identify is still on
+  its way, `myLink` waits for it rather than sending a request of its own. Only a link that still isn't on the
+  device is read from the server (the link alone, without counts). Saved links are refreshed in the
+  background at most once a minute, and belong to the signed-in customer (cleared on sign-out or when
+  another customer signs in). `myStats`: live counts. With an identity token stored, `myStats` (and a `myLink`
+  read) is sent at once, without waiting for the first install or identify.
 - Reads (`myStats`, `top`, `me`, `aroundMe`) are cached in memory for 60 s (never on disk);
   `ClikgateEngage.clearCache()` drops them, and every write clears them.
 - A network error is retried once; nothing else is retried (a long `Retry-After` comes back as `rate_limited`).

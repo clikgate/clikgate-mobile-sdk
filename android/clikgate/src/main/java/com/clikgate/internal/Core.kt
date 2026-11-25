@@ -1638,7 +1638,10 @@ internal class Core(
             if (done && seq == identifySeq) {
                 storage.identifyPending = false
                 if (storage.pendingLabel == label) storage.pendingLabel = null
-                if (r is ApiResult.Success) notifyIdentified()
+                if (r is ApiResult.Success) {
+                    saveIdentifyLinks(userId, r.body)
+                    notifyIdentified()
+                }
             }
             if (seq == identifySeq) {
                 val ws = ArrayList(identifyWaiters)
@@ -1663,6 +1666,42 @@ internal class Core(
         if (!storage.identifyPending) notifyIdentified()
     }
 
+    /** [cb] (serial thread) once the identify on its way now has answered, or at once when none is. */
+    fun afterIdentify(cb: () -> Unit) = runSerial { if (identifyInFlight) identifyWaiters.add(cb) else cb() }
+
+    /** [LinkPreparer.prepareLink] for [programId] and [callback] once the identify on its way has answered. */
+    fun afterIdentify(to: LinkPreparer, programId: String, callback: com.clikgate.ClikgateCallback<*>) =
+        afterIdentify { to.prepareLink(programId, callback) }
+
+    private fun linksAllowed() = storage.trackingEnabled && !config.privateMode && isFeatureEnabled("referrals")
+
+    private fun savedLinks(): JSONObject? = storage.savedLinksJson?.let { try { JSONObject(it) } catch (_: Exception) { null } }
+
+    /**
+     * An identify answer's `referral_links` (absent from older servers: the saved links are kept) are saved for
+     * [customerId] if still signed in: each under its program ID, the default one also under [DEFAULT_LINK_KEY].
+     * With `identity_verified` they replace the saved links; otherwise (only programmes that need no token are
+     * listed) they are added to them.
+     */
+    private fun saveIdentifyLinks(customerId: String?, body: JSONObject) {
+        val list = body.optJSONArray("referral_links") ?: return
+        if (customerId == null || customerId != storage.customerUserId || !linksAllowed()) return
+        val h = hash(customerId)
+        synchronized(this) {
+            val kept = if (body.optBoolean("identity_verified")) null else savedLinks()?.takeIf { it.optString("c") == h }
+            val links = kept?.optJSONObject("l") ?: JSONObject()
+            for (i in 0 until list.length()) {
+                val o = list.optJSONObject(i) ?: continue
+                val program = o.optString("program_id")
+                if (program.isEmpty()) continue
+                val link = JSONObject(o, LINK_FIELDS)
+                links.put(program, link)
+                if (o.optBoolean("is_default")) links.put(DEFAULT_LINK_KEY, link)
+            }
+            storage.savedLinksJson = JSONObject().put("c", h).put("l", links).toString()
+        }
+    }
+
     /** Asks Engage for each active program's link the signed-in customer has none saved for yet. */
     private fun notifyIdentified() {
         val listener = identifyListener ?: return
@@ -1673,9 +1712,9 @@ internal class Core(
 
     /** The saved link JSON for [programId] when it belongs to the customer signed in now (any thread). */
     fun savedLink(programId: String): JSONObject? {
-        if (!storage.trackingEnabled || config.privateMode || !isFeatureEnabled("referrals")) return null
+        if (!linksAllowed()) return null
         val customer = storage.customerUserId ?: return null
-        val saved = storage.savedLinksJson?.let { try { JSONObject(it) } catch (_: Exception) { null } } ?: return null
+        val saved = savedLinks() ?: return null
         if (saved.optString("c") != hash(customer)) return null
         return saved.optJSONObject("l")?.optJSONObject(programId)
     }
@@ -1688,7 +1727,10 @@ internal class Core(
         // A link request without a program ID (the default programme) is saved under its own key
         val program = if (body != null) body.optString("program_id").ifEmpty { DEFAULT_LINK_KEY }
         else link.optString("program_id").ifEmpty { return }
-        saveLink(program, customerId, JSONObject(link, arrayOf("referrer_id", "program_id", "code", "url", "short_url")))
+        val fields = JSONObject(link, LINK_FIELDS)
+        saveLink(program, customerId, fields)
+        // A read naming the default programme (`is_default`) refreshes its link too
+        if (body == null && link.optBoolean("is_default")) saveLink(DEFAULT_LINK_KEY, customerId, fields)
     }
 
     /** Saves [link] for [programId] if [customerId] is still the customer signed in (any thread). */
@@ -1706,8 +1748,7 @@ internal class Core(
         if (!storage.trackingEnabled) return
         val h = hash(customer)
         if (token != h) return
-        val saved = storage.savedLinksJson?.let { try { JSONObject(it) } catch (_: Exception) { null } }
-            ?.takeIf { it.optString("c") == h } ?: JSONObject().put("c", h)
+        val saved = savedLinks()?.takeIf { it.optString("c") == h } ?: JSONObject().put("c", h)
         val links = saved.optJSONObject("l") ?: JSONObject()
         links.put(programId, link)
         storage.savedLinksJson = saved.put("l", links).toString()
@@ -2069,7 +2110,13 @@ internal class Core(
 /** Engage's "prepare this program's referral link" (the core never creates links itself). */
 internal interface LinkPreparer {
     fun prepareLink(programId: String)
+
+    /** Engage `myLink` with nothing saved, once the identify on its way (which brings the links) has answered. */
+    fun prepareLink(programId: String, callback: com.clikgate.ClikgateCallback<*>)
 }
+
+/** The fields of a link answer saved on the device. */
+private val LINK_FIELDS = arrayOf("referrer_id", "program_id", "code", "url", "short_url")
 
 /**
  * The saved-link key of Engage `createLink()` without a program ID (the default programme). Program IDs are

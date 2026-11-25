@@ -18,7 +18,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/** `referrals.myLink`: the saved link at once, a background refresh, and the stats read when nothing is saved. */
+/** `referrals.myLink`: the saved link at once, a background refresh, and the link read when nothing is saved. */
 @RunWith(RobolectricTestRunner::class)
 class MyLinkTest {
     private lateinit var env: TestEnv
@@ -30,6 +30,7 @@ class MyLinkTest {
         // Links prepared after identifyUser() are not part of these cases
         env.api.on("POST /v1/sdk/referrals/link", MockResponse().setResponseCode(503))
         env.api.on("GET /v1/sdk/referrals/me", ok(Fixtures.text("referral_stats_response")))
+        env.api.on("GET /v1/sdk/referrals/me/link", ok(Fixtures.text("referral_my_link_response")))
         ClikgateEngage.client.source = CoreContextSource
         ClikgateEngage.client.clock = { now }
         ClikgateEngage.client.retryDelayMs = 1
@@ -52,7 +53,7 @@ class MyLinkTest {
 
     private fun myLink() = await<ReferralLink> { ClikgateEngage.referrals.myLink(program, it) }
 
-    private fun meCalls() = env.api.calls("GET /v1/sdk/referrals/me")
+    private fun meCalls() = env.api.calls("GET /v1/sdk/referrals/me/link")
 
     private fun signedIn(customer: String = "user_42") {
         env.configure()
@@ -71,7 +72,8 @@ class MyLinkTest {
         assertEquals(program, link.programId)
         assertEquals("user_42", meCalls().single().getHeader("Clikgate-Customer-User-Id"))
         val saved = env.core().savedLink(program)!!
-        assertNull("only the link fields are saved", saved.opt("stats"))
+        assertNull("only the link fields are saved", saved.opt("status"))
+        assertTrue("no stats read", env.api.calls("GET /v1/sdk/referrals/me").isEmpty())
     }
 
     @Test
@@ -79,7 +81,7 @@ class MyLinkTest {
         signedIn()
         myLink().getOrThrow()
         assertEquals(1, meCalls().size)
-        env.api.on("GET /v1/sdk/referrals/me", MockResponse().setResponseCode(503))
+        env.api.on("GET /v1/sdk/referrals/me/link", MockResponse().setResponseCode(503))
         val calls = env.api.requests.size
         // The answer is delivered before any request is made
         var result: ClikgateResult<ReferralLink>? = null
@@ -101,9 +103,9 @@ class MyLinkTest {
     fun aBackgroundRefreshUpdatesAChangedUrl() {
         signedIn()
         myLink().getOrThrow()
-        val renamed = Fixtures.json("referral_stats_response")
+        val renamed = Fixtures.json("referral_my_link_response")
             .put("url", "https://go.myapp.com/r/ADA42X").put("short_url", "https://go.myapp.com/a8K2bq")
-        env.api.on("GET /v1/sdk/referrals/me", ok(renamed.toString()))
+        env.api.on("GET /v1/sdk/referrals/me/link", ok(renamed.toString()))
         now += 60_000
         assertEquals("https://inv.myapp.com/r/ADA42X", myLink().getOrThrow().url)
         eventually { env.core().savedLink(program)?.optString("url") == "https://go.myapp.com/r/ADA42X" }
@@ -119,7 +121,7 @@ class MyLinkTest {
         Clikgate.identifyUser(customerId = "user_77", identityToken = "sig.1760954401")
         eventually { env.storage.customerUserId == "user_77" }
         assertNull(env.core().savedLink(program))
-        env.api.on("GET /v1/sdk/referrals/me", errorCode(404, "referrer_not_found"))
+        env.api.on("GET /v1/sdk/referrals/me/link", errorCode(404, "referrer_not_found"))
         assertEquals("referrer_not_found", myLink().errorOrNull()!!.code)
         assertEquals("user_77", meCalls().last().getHeader("Clikgate-Customer-User-Id"))
     }
@@ -129,7 +131,7 @@ class MyLinkTest {
         signedIn()
         await<ReferralStats> { ClikgateEngage.referrals.myStats(program, it) }.getOrThrow()
         assertNotNull(env.core().savedLink(program))
-        env.api.on("GET /v1/sdk/referrals/me", MockResponse().setResponseCode(503))
+        env.api.on("GET /v1/sdk/referrals/me/link", MockResponse().setResponseCode(503))
         assertEquals("ADA42X", myLink().getOrThrow().code)
     }
 

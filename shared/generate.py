@@ -598,6 +598,21 @@ SCHEMAS: dict[str, dict] = {
             # The token check on this call; a bad token no longer fails identify
             "verified": {"type": "boolean"},
             "reason": {"enum": ["expired", "bad_signature", "secret_rotated", "no_secret_set", "not_yet_valid", None]},
+            # The customer's referral links, one per programme (absent from older servers: keep the saved links).
+            # With identity_verified the list replaces the saved links; otherwise it holds only programmes
+            # that need no identity token and is added to them.
+            "referral_links": {"type": "array", "items": obj(
+                {
+                    "referrer_id": ID,
+                    "program_id": ID,
+                    "code": {"type": "string"},
+                    "url": {"type": "string"},
+                    "short_url": {"type": "string"},
+                    # The programme a link request without a program ID uses (also saved under that key)
+                    "is_default": {"type": "boolean"},
+                },
+                ["referrer_id", "program_id", "code", "url", "short_url", "is_default"],
+            )},
         },
         ["customer_user_id", "identity_verified"],
     ),
@@ -662,6 +677,19 @@ SCHEMAS: dict[str, dict] = {
             "short_url": {"type": "string"},
         },
         ["referrer_id", "program_id", "code", "url", "short_url"],
+    ),
+    # GET /v1/sdk/referrals/me/link (program_id left out: the default programme): the link without counters
+    "referral_my_link_response": obj(
+        {
+            "referrer_id": ID,
+            "program_id": ID,
+            "code": {"type": "string"},
+            "url": {"type": "string"},
+            "short_url": {"type": "string"},
+            "status": {"enum": ["active", "blocked"]},
+            "is_default": {"type": "boolean"},
+        },
+        ["referrer_id", "program_id", "code", "url", "short_url", "status", "is_default"],
     ),
     "referral_stats_response": obj(
         {
@@ -1670,6 +1698,31 @@ FIXTURES["identify_response_token_expired"] = {
     **FIXTURES["identify_response"], "identity_verified": False, "verified": False, "reason": "expired",
 }
 FIXTURE_SCHEMA["identify_response_token_expired"] = "identify_response"
+# ---- identify brings the customer's referral links; the link read without counters ----
+FIXTURES["identify_response_referral_links"] = {
+    **FIXTURES["identify_response"],
+    "verified": True,
+    "referral_links": [
+        {**FIXTURES["referral_link_response"], "is_default": True},
+        {
+            "referrer_id": f"rfr_{ULID[:-1]}T",
+            "program_id": f"rpg_{ULID[:-1]}T",
+            "code": "ADA42Y",
+            "url": "https://inv.myapp.com/r/ADA42Y",
+            "short_url": "https://inv.myapp.com/b9L3cr",
+            "is_default": False,
+        },
+    ],
+}
+FIXTURES["identify_response_referral_links_unverified"] = {
+    **FIXTURES["identify_response_token_expired"], "referral_links": [],
+}
+FIXTURES["referral_my_link_response"] = {**FIXTURES["referral_link_response"], "status": "active", "is_default": True}
+FIXTURE_SCHEMA.update({
+    "identify_response_referral_links": "identify_response",
+    "identify_response_referral_links_unverified": "identify_response",
+    "referral_my_link_response": "referral_my_link_response",
+})
 # Test cases for every share.link implementation (Android, iOS, the web script): the URL each app gets.
 # Internal test data, not documentation.
 FIXTURES["share_cases"] = {

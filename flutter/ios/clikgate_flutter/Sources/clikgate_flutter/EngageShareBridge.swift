@@ -36,8 +36,16 @@ final class EngageShareBridge: NSObject, FlutterPlugin {
         case "savedLink":
             _ = ClikgateEngage.referrals   // prepares links after identifyUser() from now on
             let programId = args["programId"] as? String ?? ""
-            let (data, token) = Clikgate.shared.savedLinkJSON(programId: programId)
-            result(["link": data.flatMap { String(data: $0, encoding: .utf8) } as Any, "token": token as Any])
+            func answer() {
+                let (data, token) = Clikgate.shared.savedLinkJSON(programId: programId)
+                result(["link": data.flatMap { String(data: $0, encoding: .utf8) } as Any, "token": token as Any])
+            }
+            // myLink with nothing saved: an identify on its way brings the customer's links
+            if args["wait"] as? Bool != true || Clikgate.shared.savedLinkJSON(programId: programId).0 != nil { return answer() }
+            Task { @MainActor in
+                _ = try? await Clikgate.shared.requestContext()
+                answer()
+            }
         case "saveLink":
             let programId = args["programId"] as? String ?? ""
             if let link = (args["link"] as? String)?.data(using: .utf8) {

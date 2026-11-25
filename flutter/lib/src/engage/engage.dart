@@ -137,19 +137,40 @@ class EngageReferrals {
   /// link is saved apart from links of programmes named by ID.
   ///
   /// The link saved on the phone for the signed-in customer answers at once
-  /// (offline too) and is refreshed in the background; links are prepared
-  /// after `Clikgate.identifyUser` once Engage is used, and cleared on
-  /// sign-out or when another customer signs in.
+  /// (offline too) and is refreshed in the background at most once a minute;
+  /// `Clikgate.identifyUser` brings the customer's links, links are prepared
+  /// after it once Engage is used, and they are cleared on sign-out or when
+  /// another customer signs in.
   Future<ReferralLink> createLink(
       {String? programId, String? displayName}) async {
     if (programId != null) _requireId(programId, 'program_id');
-    final saved = await _savedLinks.saved(programId ?? _defaultLinkKey);
-    final link = saved.link;
-    if (displayName == null && link != null) {
-      unawaited(_fetch(programId, null, saved.token).then((_) {}, onError: (_) {}));
-      return ReferralLink.fromJson(link);
+    if (displayName == null) {
+      final saved = await _saved(programId);
+      return saved.link ?? _fetch(programId, null, saved.token);
     }
+    final saved = await _savedLinks.saved(programId ?? _defaultLinkKey);
     return _fetch(programId, displayName, saved.token);
+  }
+
+  /// The link saved for [programId] (null: the default programme) and the
+  /// token to save an answer with. A saved link is refreshed in the
+  /// background (at most once a minute) by the link read. [wait]: with
+  /// nothing saved, an identify on its way (which brings the customer's
+  /// links) is waited for first.
+  Future<({ReferralLink? link, String? token})> _saved(String? programId,
+      {bool wait = false}) async {
+    final key = programId ?? _defaultLinkKey;
+    final saved = await _savedLinks.saved(key, wait: wait);
+    final link = saved.link;
+    if (link == null ||
+        !await _client.core.isFeatureEnabled(ClikgateFeatures.referrals)) {
+      return (link: null, token: saved.token);
+    }
+    if (_client.claimRefresh('$key|${saved.token}')) {
+      // Best effort: the answer updates the saved link, errors are dropped
+      unawaited(_readLink(programId, saved.token).then((_) {}, onError: (_) {}));
+    }
+    return (link: ReferralLink.fromJson(link), token: saved.token);
   }
 
   Future<ReferralLink> _fetch(
@@ -179,23 +200,17 @@ class EngageReferrals {
   }
 
   /// The current user's code and share links, returned at once from the
-  /// phone after the first time (no network, no waiting) and refreshed in the
+  /// phone (no network, no waiting): `Clikgate.identifyUser` brings the
+  /// signed-in customer's links, and the first call waits only for an
+  /// identify already on its way, else reads the link. Refreshed in the
   /// background at most once a minute. Use it for share buttons; [myStats]
   /// has the live counts. Errors as [myStats] (`referrer_not_found` until the
   /// user has a link).
   Future<ReferralLink> myLink({required String programId}) async {
     _requireId(programId, 'program_id');
-    final saved = await _savedLinks.saved(programId);
-    final link = saved.link;
-    if (link != null &&
-        await _client.core.isFeatureEnabled(ClikgateFeatures.referrals)) {
-      if (_client.claimRefresh('$programId|${saved.token}')) {
-        // Best effort: the answer updates the saved link, errors are dropped
-        unawaited(_stats(programId, saved.token).then((_) {}, onError: (_) {}));
-      }
-      return ReferralLink.fromJson(link);
-    }
-    return ReferralLink.fromJson(await _stats(programId, saved.token));
+    final saved = await _saved(programId, wait: true);
+    return saved.link ??
+        ReferralLink.fromJson(await _readLink(programId, saved.token));
   }
 
   Future<Map<String, dynamic>> _stats(String programId, String? token) async {
@@ -208,12 +223,29 @@ class EngageReferrals {
       cacheable: true,
       byToken: true,
     );
-    await _savedLinks.save(programId, {
-      for (final k in const ['referrer_id', 'program_id', 'code', 'url', 'short_url'])
-        if (j.containsKey(k)) k: j[k],
-    }, token);
+    await _savedLinks.save(programId, _linkFields(j), token);
     return j;
   }
+
+  /// `GET /v1/sdk/referrals/me/link`: the link alone (no stats), sent at once
+  /// when an identity token is stored; the answer is saved.
+  Future<Map<String, dynamic>> _readLink(String? programId, String? token) async {
+    final j = await _client.call(
+      feature: ClikgateFeatures.referrals,
+      method: 'GET',
+      path: '/v1/sdk/referrals/me/link',
+      query: {if (programId != null) 'program_id': programId},
+      needsUser: true,
+      byToken: true,
+    );
+    await _savedLinks.save(programId ?? _defaultLinkKey, _linkFields(j), token);
+    return j;
+  }
+
+  static Map<String, dynamic> _linkFields(Map<String, dynamic> j) => {
+        for (final k in const ['referrer_id', 'program_id', 'code', 'url', 'short_url'])
+          if (j.containsKey(k)) k: j[k],
+      };
 }
 
 /// Share helpers (`engage.share`). No feature check.
@@ -456,11 +488,13 @@ class _SavedLinks {
 
   static const MethodChannel _channel = MethodChannel('com.clikgate/engage');
 
+  /// [wait]: with nothing saved, the native side answers once an identify
+  /// on its way has answered.
   Future<({Map<String, dynamic>? link, String? token})> saved(
-      String programId) async {
+      String programId, {bool wait = false}) async {
     try {
       final r = await _channel.invokeMapMethod<String, Object?>(
-          'savedLink', {'programId': programId});
+          'savedLink', {'programId': programId, if (wait) 'wait': true});
       final raw = r?['link'] as String?;
       final decoded = raw == null ? null : jsonDecode(raw);
       return (

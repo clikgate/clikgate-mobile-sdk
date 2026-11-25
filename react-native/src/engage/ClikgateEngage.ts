@@ -28,7 +28,7 @@ import {
 } from './models';
 import { VERSION } from './version';
 
-/** The fields of a stats answer saved as the user's link (`myLink`). */
+/** The fields of a stats or link answer saved as the user's link (`myLink`). */
 const LINK_FIELDS = ['referrer_id', 'program_id', 'code', 'url', 'short_url'];
 /** The saved-link key of `createLink()` without a program ID (program IDs are `rpg_...`, so it never meets one). */
 const DEFAULT_LINK_KEY = 'default';
@@ -201,12 +201,15 @@ export class ClikgateEngage {
       // The link saved for the signed-in customer answers at once (offline too)
       // and is refreshed in the background. The default programme's link is saved
       // under its own key, never mixed with a programme named by ID.
-      const saved = await this.savedLinks.saved(programId ?? DEFAULT_LINK_KEY);
-      if (displayName == null && saved.link != null) {
-        this.fetchLink(programId, null, saved.token).catch(() => undefined);
-        return referralLinkFromJson(saved.link);
+      if (displayName == null) {
+        const saved = await this.saved(programId, false);
+        if (saved.link != null) return saved.link;
+        return this.fetchLink(programId, null, saved.token);
       }
-      return this.fetchLink(programId, displayName, saved.token);
+      const { token } = await this.savedLinks.saved(
+        programId ?? DEFAULT_LINK_KEY
+      );
+      return this.fetchLink(programId, displayName, token);
     },
 
     /**
@@ -223,29 +226,77 @@ export class ClikgateEngage {
     },
 
     /**
-     * The user's code and share links, returned at once from the phone after the first time (no
-     * network, no waiting) and refreshed in the background at most once a minute. Use it for
-     * share buttons; `myStats` has the live counts. Errors as `myStats` (`referrer_not_found`
-     * until the user has a link).
+     * The user's code and share links, returned at once from the phone (no network, no waiting):
+     * `identifyUser` brings the signed-in customer's links, and the first call waits only for an
+     * identify already on its way, else reads the link. Refreshed in the background at most once a
+     * minute. Use it for share buttons; `myStats` has the live counts. Errors as `myStats`
+     * (`referrer_not_found` until the user has a link).
      */
     myLink: async (options: { programId: string }): Promise<ReferralLink> => {
       const programId = requireString(options?.programId, 'programId');
-      const saved = await this.savedLinks.saved(programId);
-      if (
-        saved.link != null &&
-        (await this.core.isFeatureEnabled('referrals'))
-      ) {
-        if (this.client.claimRefresh(`${programId}|${saved.token ?? ''}`)) {
-          // Best effort: the answer updates the saved link, errors are dropped
-          this.fetchStats(programId, saved.token).catch(() => undefined);
-        }
-        return referralLinkFromJson(saved.link);
-      }
-      return referralLinkFromJson(
-        await this.fetchStats(programId, saved.token)
+      const saved = await this.saved(programId, true);
+      return (
+        saved.link ??
+        referralLinkFromJson(await this.readLink(programId, saved.token))
       );
     },
   };
+
+  /**
+   * The link saved for `programId` (null: the default programme) and the token to save an answer
+   * with. A saved link is refreshed in the background (at most once a minute) by the link read.
+   * `wait`: with nothing saved, an identify on its way (which brings the customer's links) is
+   * waited for first.
+   */
+  private async saved(
+    programId: string | null,
+    wait: boolean
+  ): Promise<{ link: ReferralLink | null; token: string | null }> {
+    const key = programId ?? DEFAULT_LINK_KEY;
+    const saved = await this.savedLinks.saved(key, wait);
+    if (
+      saved.link == null ||
+      !(await this.core.isFeatureEnabled('referrals'))
+    ) {
+      return { link: null, token: saved.token };
+    }
+    if (this.client.claimRefresh(`${key}|${saved.token ?? ''}`)) {
+      // Best effort: the answer updates the saved link, errors are dropped
+      this.readLink(programId, saved.token).catch(() => undefined);
+    }
+    return { link: referralLinkFromJson(saved.link), token: saved.token };
+  }
+
+  /** `GET /v1/sdk/referrals/me/link`: the link alone (no stats); the answer is saved on the phone. */
+  private async readLink(
+    programId: string | null,
+    token: string | null
+  ): Promise<unknown> {
+    const raw = await this.client.call({
+      feature: 'referrals',
+      method: 'GET',
+      path: '/v1/sdk/referrals/me/link',
+      query: { program_id: programId },
+      identified: true,
+      cacheable: false,
+      byToken: true,
+      parse: (b: unknown) => b,
+    });
+    await this.saveLinkFields(programId ?? DEFAULT_LINK_KEY, raw, token);
+    return raw;
+  }
+
+  private async saveLinkFields(
+    key: string,
+    raw: unknown,
+    token: string | null
+  ): Promise<void> {
+    if (token == null) return;
+    const j = asJson(raw);
+    const link: Record<string, unknown> = {};
+    for (const k of LINK_FIELDS) if (k in j) link[k] = j[k];
+    await this.savedLinks.save(key, link, token).catch(() => undefined);
+  }
 
   /** The stats read (raw JSON, cached 60 s); its link fields are saved on the phone. */
   private async fetchStats(
@@ -262,12 +313,7 @@ export class ClikgateEngage {
       byToken: true,
       parse: (b: unknown) => b,
     });
-    if (token != null) {
-      const j = asJson(raw);
-      const link: Record<string, unknown> = {};
-      for (const k of LINK_FIELDS) if (k in j) link[k] = j[k];
-      await this.savedLinks.save(programId, link, token).catch(() => undefined);
-    }
+    await this.saveLinkFields(programId, raw, token);
     return raw;
   }
 
@@ -550,15 +596,21 @@ async function nativeShareLink(
 
 /** The referral links the native SDK keeps for the signed-in customer. */
 export interface EngageSavedLinks {
-  saved(programId: string): Promise<{ link: unknown; token: string | null }>;
+  /** `wait`: with nothing saved, answers once an identify on its way has answered. */
+  saved(
+    programId: string,
+    wait?: boolean
+  ): Promise<{ link: unknown; token: string | null }>;
   save(programId: string, link: unknown, token: string): Promise<void>;
 }
 
 const nativeSavedLinks: EngageSavedLinks = {
-  async saved(programId) {
+  async saved(programId, wait) {
     try {
-      const r = (await NativeClikgateEngage?.savedLink(programId)) as
-        { link?: unknown; token?: unknown } | undefined;
+      const r = (await NativeClikgateEngage?.savedLink(
+        programId,
+        wait === true
+      )) as { link?: unknown; token?: unknown } | undefined;
       const link =
         typeof r?.link === 'string' ? (JSON.parse(r.link) as unknown) : null;
       return { link, token: typeof r?.token === 'string' ? r.token : null };

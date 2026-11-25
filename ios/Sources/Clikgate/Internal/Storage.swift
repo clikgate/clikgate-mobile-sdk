@@ -309,15 +309,35 @@ final class SavedLinks: @unchecked Sendable {
 
     /// The saved link (JSON) for `programId` and the token to save an answer with.
     func link(_ programId: String) -> (Data?, String?) {
+        let (l, o) = object(programId)
+        return (l.flatMap(JSON.data), o)
+    }
+
+    /// ``link(_:)`` as a JSON object.
+    func object(_ programId: String) -> (JSONObject?, String?) {
         lock.lock(); defer { lock.unlock() }
-        guard let o = owner, let j = file.load() as? JSONObject, j.str("c") == o, let l = j.obj("l")?.obj(programId)
-        else { return (nil, owner) }
-        return (JSON.data(l), o)
+        guard let o = owner, let j = file.load() as? JSONObject, j.str("c") == o else { return (nil, owner) }
+        return (j.obj("l")?.obj(programId), o)
     }
 
     func save(_ programId: String, _ data: Data, token: String?) {
+        if let link = JSON.object(data) { put(programId, link, token) }
+    }
+
+    /// An identify answer's `referral_links` are saved: each under its program ID, the default programme's also under
+    /// `"default"`. `verified` (a trusted identity): they replace the saved links; else they are added to them.
+    func replace(_ list: [JSONObject], verified: Bool) {
+        if verified { file.delete() }
+        for x in list {
+            put(x.str("program_id") ?? "", x, owner)
+            if x.bool("is_default") == true { put("default", x, owner) }
+        }
+    }
+
+    /// Saves `link` unless another customer than `token`'s owns the links now (or nobody does).
+    func put(_ programId: String, _ link: JSONObject, _ token: String?) {
         lock.lock(); defer { lock.unlock() }
-        guard let o = owner, token == o, let link = JSON.object(data) else { return }
+        guard let o = owner, token == o else { return }
         var j = (file.load() as? JSONObject).flatMap { $0.str("c") == o ? $0 : nil } ?? ["c": o]
         var l = j.obj("l") ?? [:]
         l[programId] = link

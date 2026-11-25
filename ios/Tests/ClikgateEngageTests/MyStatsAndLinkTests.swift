@@ -6,6 +6,7 @@ import XCTest
 final class MyStatsAndLinkTests: XCTestCase {
     static let program = "rpg_01JAB3C4D5E6F7G8H9JKMNPQRS"
     static let me = "GET /v1/sdk/referrals/me"
+    static let meLink = "GET /v1/sdk/referrals/me/link"
     var rig: EngageRig!
 
     override func setUp() { super.setUp(); rig = EngageRig() }
@@ -97,38 +98,69 @@ final class MyStatsAndLinkTests: XCTestCase {
 
     // MARK: myLink
 
-    func testMyLinkFirstCallFetchesAndSaves() async throws {
-        rig.transport.on(Self.me, .fixture("referral_stats_response"))
+    private func linkHeader(_ i: Int) -> String? {
+        rig.transport.requests(Self.meLink)[i].request.value(forHTTPHeaderField: "Clikgate-Customer-User-Id")
+    }
+
+    func testMyLinkFirstCallReadsTheLinkWithoutStatsAndSaves() async throws {
+        rig.transport.on(Self.meLink, .fixture("referral_my_link_response"))
         let link = try await rig.referrals.myLink(programId: Self.program)
         XCTAssertEqual(link.code, "ADA42X")
         XCTAssertEqual(link.url, "https://inv.myapp.com/r/ADA42X")
         XCTAssertEqual(link.shortUrl, "https://inv.myapp.com/a8K2bq")
-        XCTAssertEqual(header(0), "user_42")
+        XCTAssertEqual(linkHeader(0), "user_42")
+        XCTAssertEqual(rig.transport.requests(Self.meLink)[0].request.url?.query, "program_id=\(Self.program)")
+        XCTAssertTrue(rig.transport.requests(Self.me).isEmpty, "no stats read")
         XCTAssertEqual(rig.host.savedLink(Self.program).0?["code"] as? String, "ADA42X")
+    }
+
+    func testMyLinkWithNothingSavedWaitsForTheIdentifyOnItsWayAndSendsNoRead() async throws {
+        rig.host.identifyBrings = (Self.program, EFixtures.json("referral_link_response"))
+        rig.transport.on(Self.meLink, .offline)
+        let link = try await rig.referrals.myLink(programId: Self.program)
+        XCTAssertEqual(link.code, "ADA42X")
+        XCTAssertEqual(rig.host.contextCalls, 1)
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertTrue(rig.transport.requests.allSatisfy { $0.request.url?.path == "/v1/sdk/referrals/me/link" },
+                      "at most the minute's background refresh")
     }
 
     func testMyLinkAnswersTheSavedLinkThenRefreshesAtMostOncePerMinute() async throws {
         rig.host.saveLink(Self.program, EFixtures.json("referral_link_response"), token: "user_42")
         rig.host.holdWaiting = true
-        rig.transport.on(Self.me, .offline)
+        rig.transport.on(Self.meLink, .offline)
         let link = try await rig.referrals.myLink(programId: Self.program)
         XCTAssertEqual(link.code, "ADA42X")
-        await waitUntil { self.rig.transport.requests(Self.me).count >= 1 }
+        await waitUntil { self.rig.transport.requests(Self.meLink).count >= 1 }
         _ = try await rig.referrals.myLink(programId: Self.program)
         try await Task.sleep(nanoseconds: 100_000_000)
-        XCTAssertEqual(rig.transport.requests(Self.me).count, 2, "one refresh (one network retry) within 60 s")
+        XCTAssertEqual(rig.transport.requests(Self.meLink).count, 2, "one refresh (one network retry) within 60 s")
         rig.clock.advance(60)
         _ = try await rig.referrals.myLink(programId: Self.program)
-        await waitUntil { self.rig.transport.requests(Self.me).count == 4 }
+        await waitUntil { self.rig.transport.requests(Self.meLink).count == 4 }
+        XCTAssertTrue(rig.transport.requests(Self.me).isEmpty)
+        XCTAssertEqual(rig.host.contextCalls, 0, "a saved link never waits")
+    }
+
+    func testCreateLinkRefreshesASavedLinkByReadingIt() async throws {
+        rig.host.saveLink("default", EFixtures.json("referral_link_response"), token: "user_42")
+        rig.transport.on(Self.meLink, .offline)
+        _ = try await rig.referrals.createLink()
+        _ = try await rig.referrals.createLink()
+        await waitUntil { self.rig.transport.requests(Self.meLink).count >= 1 }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(rig.transport.requests(Self.meLink).count, 2, "one refresh (one network retry) within 60 s")
+        XCTAssertNil(rig.transport.requests(Self.meLink)[0].request.url?.query, "the default programme")
+        XCTAssertTrue(rig.transport.requests("POST /v1/sdk/referrals/link").isEmpty)
     }
 
     func testMyLinkRefreshUpdatesAChangedUrl() async throws {
         rig.host.saveLink(Self.program, EFixtures.json("referral_link_response"), token: "user_42")
-        var renamed = EFixtures.json("referral_stats_response")
+        var renamed = EFixtures.json("referral_my_link_response")
         renamed["url"] = "https://go.myapp.com/r/ADA42X"
         renamed["short_url"] = "https://go.myapp.com/a8K2bq"
         let body = String(data: try JSONSerialization.data(withJSONObject: renamed), encoding: .utf8)!
-        rig.transport.on(Self.me, .json(body))
+        rig.transport.on(Self.meLink, .json(body))
         let first = try await rig.referrals.myLink(programId: Self.program)
         XCTAssertEqual(first.url, "https://inv.myapp.com/r/ADA42X")
         await waitUntil { self.rig.host.savedLink(Self.program).0?["url"] as? String == "https://go.myapp.com/r/ADA42X" }
@@ -140,9 +172,9 @@ final class MyStatsAndLinkTests: XCTestCase {
     func testMyLinkSavedLinksAreKeptPerCustomer() async throws {
         rig.host.saveLink(Self.program, EFixtures.json("referral_link_response"), token: "user_42")
         rig.host.customerUserId = "user_77"
-        rig.transport.on(Self.me, errorBody("referrer_not_found", 404))
+        rig.transport.on(Self.meLink, errorBody("referrer_not_found", 404))
         _ = await expectEngageError("referrer_not_found") { try await rig.referrals.myLink(programId: Self.program) }
-        XCTAssertEqual(header(0), "user_77")
+        XCTAssertEqual(linkHeader(0), "user_77")
     }
 
     func testMyLinkNeedsAnIdentifiedUser() async throws {
@@ -164,7 +196,7 @@ final class MyStatsAndLinkTests: XCTestCase {
     func testMyStatsSavesTheLink() async throws {
         rig.transport.on(Self.me, .fixture("referral_stats_response"))
         _ = try await rig.referrals.myStats(programId: Self.program)
-        rig.transport.on(Self.me, .offline)
+        rig.transport.on(Self.meLink, .offline)
         let link = try await rig.referrals.myLink(programId: Self.program)
         XCTAssertEqual(link.code, "ADA42X")
     }

@@ -86,17 +86,12 @@ public object EngageReferrals {
         val body = JSONObject()
         if (programId != null) body.put("program_id", programId)
         if (displayName != null) body.put("display_name", displayName)
-        // The link saved for this customer answers at once (offline too) and is refreshed
-        // in the background; the API is called first only when nothing is saved (or to set a display name).
-        // The default programme's link is saved under its own key, never under a program ID.
-        val saved = if (displayName == null) {
-            com.clikgate.Clikgate.coreOrNull()?.savedLink(programId ?: com.clikgate.internal.DEFAULT_LINK_KEY)
-        } else {
-            null
-        }
-        if (saved != null) client.deliver(callback, ClikgateResult.Success(EngageJson.referralLink(saved)))
+        // The link saved for this customer answers at once (offline too) and is refreshed in the background
+        // (at most once a minute, by the link read); the API is called first only when nothing is saved (or to set a
+        // display name). The default programme's link is saved under its own key, never under a program ID.
+        if (displayName == null && client.savedLink(programId, callback, wait = false)) return
         client.call(FEATURE, "POST", "/v1/sdk/referrals/link", body, userCall = true, cacheable = false, write = true,
-            kind = EngageJson.LINK, callback = if (saved != null) null else callback, byToken = false)
+            kind = EngageJson.LINK, callback = callback, byToken = false)
     }
 
     /** Suspending [createLink]. */
@@ -114,14 +109,15 @@ public object EngageReferrals {
     public suspend fun myStats(programId: String): ReferralStats = suspendCoroutine { myStats(programId, Resume(it)) }
 
     /**
-     * The current user's code and share links in [programId], answered at once from the device after the
-     * first time (no network, no waiting) and refreshed in the background at most once a minute. Use it for
+     * The current user's code and share links in [programId], answered at once from the device (no network, no
+     * waiting): identifyUser() brings the signed-in customer's links, and the first call waits only for an identify
+     * already on its way, else reads the link. Refreshed in the background at most once a minute. Use it for
      * share buttons; [myStats] has the live counts. Errors as [myStats] (`referrer_not_found` until the user
      * has a link); `not_identified` before [com.clikgate.Clikgate.identifyUser].
      */
     public fun myLink(programId: String, callback: ClikgateCallback<ReferralLink>) {
         if (programId.isBlank()) return client.invalid(callback, "programId is required", "program_id")
-        client.myLink(programId, "/v1/sdk/referrals/me" + query("program_id" to programId), callback)
+        client.savedLink(programId, callback, wait = true)
     }
 
     /** Suspending [myLink]. */

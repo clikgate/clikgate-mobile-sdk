@@ -10,6 +10,9 @@ engage.callShareLink()
 engage.clearCache()
 engage.fetchLink()
 engage.fetchStats()
+engage.readLink()
+engage.saveLinkFields()
+engage.saved()
 engage.referrals.createLink
 engage.referrals.myLink
 engage.referrals.myStats

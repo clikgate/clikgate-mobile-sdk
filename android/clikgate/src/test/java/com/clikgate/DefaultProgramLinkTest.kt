@@ -77,12 +77,15 @@ class DefaultProgramLinkTest {
         createLink().getOrThrow()
         val before = env.api.calls(link).size
         env.api.on(link, MockResponse().setResponseCode(503))
-        // Saved: answered at once, refreshed in the background
+        env.api.on("GET /v1/sdk/referrals/me/link", MockResponse().setResponseCode(503))
+        // Saved: answered at once, refreshed in the background by reading the default programme's link
         assertEquals("ADA42X", createLink().getOrThrow().code)
+        eventually { env.api.calls("GET /v1/sdk/referrals/me/link").isNotEmpty() }
+        assertNull(env.api.calls("GET /v1/sdk/referrals/me/link").single().requestUrl!!.queryParameter("program_id"))
         // A programme named by ID has nothing saved: the API answers (here, an outage)
         assertEquals(ClikgateError.SERVER_ERROR, createLink(program).errorOrNull()!!.code)
-        eventually { env.api.calls(link).size >= before + 2 }
-        assertTrue(env.api.calls(link).drop(before).any { env.api.body(it).optString("program_id") == program })
+        assertEquals(before + 1, env.api.calls(link).size)
+        assertEquals(program, env.api.body(env.api.calls(link).last()).optString("program_id"))
     }
 
     @Test

@@ -407,10 +407,14 @@ Rules:
   an identity token, the server answers `identity_required` until `identifyUser` got a valid token.
 - Calls also reject with the core's `not_configured`, `opted_out` or `install_pending` (first install not
   recorded yet).
-- `myLink`: the code and share links, returned instantly from the device after the first time (no
-  network, no waiting; refreshed in the background at most once a minute); use it for share buttons.
-  `myStats`: live counts. With an identity token stored, `myStats` (and `myLink` the first time) is sent at
-  once, without waiting for the first install or identify.
+- `myLink`: the code and share links, returned instantly from the device (no network, no waiting); use it
+  for share buttons. `identifyUser` brings the signed-in customer's referral links with its answer and they
+  are saved on the device, so even the first `myLink` usually answers at once; if that identify is still on
+  its way, `myLink` waits for it rather than sending a request of its own. Only a link that still isn't on the
+  device is read from the server (the link alone, without counts). Saved links are refreshed in the
+  background at most once a minute, and belong to the signed-in customer (cleared on sign-out or when
+  another customer signs in). `myStats`: live counts. With an identity token stored, `myStats` (and a `myLink`
+  read) is sent at once, without waiting for the first install or identify.
 - Reads (`myStats`, `top`, `me`, `aroundMe`) are cached in memory for 60 s per user; any write
   (`createLink`, `setOptOut`, `redeem`) and `engage.clearCache()` drop the cache. Nothing is persisted.
 - At most one retry, only for network errors (no connection, 10 s timeout); HTTP errors (429, 5xx, ...)

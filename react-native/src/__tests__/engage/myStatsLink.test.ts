@@ -5,6 +5,7 @@ import { BASE, context, fixture, fixtureText } from './harness';
 
 const PROGRAM = 'rpg_01JAB3C4D5E6F7G8H9JKMNPQRS';
 const ME = 'GET /v1/sdk/referrals/me';
+const ME_LINK = 'GET /v1/sdk/referrals/me/link';
 type Reply = { status: number; body: string };
 const ok = (body: string): Reply => ({ status: 200, body });
 const err = (status: number, code: string): Reply => ({
@@ -22,7 +23,10 @@ function setup() {
     features: {} as Record<string, boolean>,
     hold: null as Promise<void> | null,
     clock: 1_000_000,
+    /** A link the identify on its way brings (saved when the native side is asked to wait). */
+    identifyBrings: null as unknown,
   };
+  const savedWaits: Array<boolean> = [];
   let release = () => {};
   const waits: Array<boolean> = [];
   const replies: Reply[] = [];
@@ -60,7 +64,18 @@ function setup() {
     now: () => state.clock,
     retryDelayMs: 0,
     savedLinks: {
-      saved: async (programId) => {
+      saved: async (programId, wait) => {
+        savedWaits.push(wait === true);
+        if (
+          wait === true &&
+          state.identifyBrings != null &&
+          state.userId != null
+        ) {
+          saved.set(programId, {
+            owner: state.userId,
+            link: state.identifyBrings,
+          });
+        }
         const e = saved.get(programId);
         return {
           link: e != null && e.owner === state.userId ? e.link : null,
@@ -81,7 +96,9 @@ function setup() {
     calls,
     saved,
     waits,
+    savedWaits,
     me: () => calls.filter((c) => c.key === ME),
+    meLink: () => calls.filter((c) => c.key === ME_LINK),
     holdWaiting() {
       state.hold = new Promise<void>((r) => {
         release = r;
@@ -186,10 +203,10 @@ describe('myStats without waiting', () => {
 });
 
 describe('myLink', () => {
-  it('fetches the first time without waiting and saves only the link fields', async () => {
+  it('reads the link without stats the first time without waiting and saves only the link fields', async () => {
     const t = setup();
     t.holdWaiting();
-    t.replies.push(ok(fixtureText('referral_stats_response')));
+    t.replies.push(ok(fixtureText('referral_my_link_response')));
     const link = await t.engage.referrals.myLink({ programId: PROGRAM });
     expect(link).toEqual({
       referrerId: 'rfr_01JAB3C4D5E6F7G8H9JKMNPQRS',
@@ -198,10 +215,33 @@ describe('myLink', () => {
       url: 'https://inv.myapp.com/r/ADA42X',
       shortUrl: 'https://inv.myapp.com/a8K2bq',
     });
-    expect(t.me()[0]!.headers['Clikgate-Customer-User-Id']).toBe('user_42');
+    expect(t.me()).toHaveLength(0);
+    expect(t.meLink()[0]!.headers['Clikgate-Customer-User-Id']).toBe('user_42');
     expect(t.saved.get(PROGRAM)!.link).toEqual(
       fixture('referral_link_response')
     );
+  });
+
+  it('asks the native side to wait for an identify on its way, and answers from what it saved', async () => {
+    const t = setup();
+    t.state.identifyBrings = fixture('referral_link_response');
+    t.replies.push({ status: 503, body: '' });
+    const link = await t.engage.referrals.myLink({ programId: PROGRAM });
+    expect(link.code).toBe('ADA42X');
+    expect(t.savedWaits).toEqual([true]);
+    expect(t.calls.filter((c) => c.key !== ME_LINK)).toHaveLength(0);
+  });
+
+  it('only myLink waits for the identify', async () => {
+    const t = setup();
+    t.replies.push(ok(fixtureText('referral_stats_response')));
+    await t.engage.referrals.myStats({ programId: PROGRAM });
+    t.replies.splice(0, 1, ok(fixtureText('referral_link_response')));
+    await t.engage.referrals.createLink({
+      programId: PROGRAM,
+      displayName: 'Ada',
+    });
+    expect(t.savedWaits.every((w) => !w)).toBe(true);
   });
 
   it('answers the saved link with no network, then refreshes at most once a minute', async () => {
@@ -214,14 +254,15 @@ describe('myLink', () => {
     const link = await t.engage.referrals.myLink({ programId: PROGRAM });
     expect(link.code).toBe('ADA42X');
     await flush();
-    expect(t.me()).toHaveLength(1);
+    expect(t.meLink()).toHaveLength(1);
     await t.engage.referrals.myLink({ programId: PROGRAM });
     await flush();
-    expect(t.me()).toHaveLength(1);
+    expect(t.meLink()).toHaveLength(1);
     t.state.clock += 60_000;
     await t.engage.referrals.myLink({ programId: PROGRAM });
     await flush();
-    expect(t.me()).toHaveLength(2);
+    expect(t.meLink()).toHaveLength(2);
+    expect(t.me()).toHaveLength(0);
   });
 
   it('a background refresh updates a changed url', async () => {
@@ -233,7 +274,7 @@ describe('myLink', () => {
     t.replies.push(
       ok(
         JSON.stringify({
-          ...fixture('referral_stats_response'),
+          ...fixture('referral_my_link_response'),
           url: 'https://go.myapp.com/r/ADA42X',
           short_url: 'https://go.myapp.com/a8K2bq',
         })
@@ -258,7 +299,7 @@ describe('myLink', () => {
     await expect(
       t.engage.referrals.myLink({ programId: PROGRAM })
     ).rejects.toMatchObject({ code: 'referrer_not_found' });
-    expect(t.me()[0]!.headers['Clikgate-Customer-User-Id']).toBe('user_77');
+    expect(t.meLink()[0]!.headers['Clikgate-Customer-User-Id']).toBe('user_77');
   });
 
   it('fails with not_identified without a customer, with no network and no wait', async () => {

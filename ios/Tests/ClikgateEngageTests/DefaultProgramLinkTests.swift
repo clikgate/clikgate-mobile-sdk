@@ -25,6 +25,7 @@ final class DefaultProgramLinkTests: XCTestCase {
     func testTheDefaultSavedLinkAnswersOnlyTheDefaultCase() async throws {
         rig.host.saveLink("default", EFixtures.json("referral_link_response"), token: "user_42")
         rig.transport.on(Self.link, .json(#"{"error":{"type":"server","code":"server_error","message":"down"}}"#, status: 503))
+        rig.transport.on("GET /v1/sdk/referrals/me/link", .offline)
         let saved = try await rig.referrals.createLink()
         XCTAssertEqual(saved.code, "ADA42X")
         _ = await expectEngageError(ClikgateError.serverError) { try await rig.referrals.createLink(programId: Self.program) }

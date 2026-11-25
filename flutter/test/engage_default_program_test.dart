@@ -60,8 +60,10 @@ void main() {
 
   http.Response reply(String body, [int status = 200]) =>
       http.Response(body, status, headers: {'content-type': 'application/json'});
-  List<Map<String, dynamic>> bodies() =>
-      requests.map((r) => jsonDecode(r.body) as Map<String, dynamic>).toList();
+  List<Map<String, dynamic>> bodies() => requests
+      .where((r) => r.method == 'POST')
+      .map((r) => jsonDecode(r.body) as Map<String, dynamic>)
+      .toList();
 
   setUp(() {
     core = _Core();
@@ -97,6 +99,10 @@ void main() {
     replies = [reply('{"error":{"type":"server","code":"server_error","message":"down"}}', 503)];
     final e = engage();
     expect((await e.referrals.createLink()).code, 'ADA42X');
+    await pumpEventQueue();
+    // The background refresh reads the default programme's link (no program ID)
+    expect(requests.first.url.path, '/v1/sdk/referrals/me/link');
+    expect(requests.first.url.queryParameters, isEmpty);
     await expectLater(e.referrals.createLink(programId: program),
         throwsA(isA<ClikgateException>().having((x) => x.code, 'code', 'server_error')));
     expect(bodies().any((b) => b['program_id'] == program), isTrue);

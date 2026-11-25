@@ -594,6 +594,16 @@ public object Clikgate {
         return c.savedLink(programId)?.toString() to c.linkToken()
     }
 
+    /**
+     * Internal (Flutter / React Native Engage `myLink`): runs [callback] (on a background thread) once the identify
+     * on its way now has answered (it brings the customer's referral links), or at once when none is.
+     */
+    @ClikgateInternalApi
+    @JvmStatic
+    public fun afterIdentify(callback: () -> Unit) {
+        core?.afterIdentify(callback) ?: callback()
+    }
+
     /** Internal: saves a link answer unless another customer signed in since [token] was read. */
     @ClikgateInternalApi
     @JvmStatic

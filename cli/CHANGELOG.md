@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Installs the 2.1.8 SDKs (`clikgate-android` 2.1.8, `Clikgate` 2.1.8, `clikgate_flutter` ^2.1.8, `@clikgate/react-native` ^2.1.8): `createLink` works without a programme ID (the default referral programme), and referrals report `already_referred` when someone else invited the person first.
+- Installs the 2.1.8 SDKs (`clikgate-android` 2.1.8, `Clikgate` 2.1.8, `clikgate_flutter` ^2.1.8, `@clikgate/react-native` ^2.1.8): `createLink` works without a programme ID (the default referral programme), referrals report `already_referred` when someone else invited the person first, and `myLink` answers from the device even the first time (sign-in brings the user's referral links).
 - Installs the 2.1.7 SDKs (`clikgate-android` 2.1.7, `Clikgate` 2.1.7, `clikgate_flutter` ^2.1.7, `@clikgate/react-native` ^2.1.7): `myStats` answers without waiting for the install, and the new `myLink` returns the user's code and share links from the device.
 
 ## 2.1.6

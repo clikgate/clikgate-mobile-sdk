@@ -12,11 +12,19 @@ import ClikgateEngage
 @objc(ClikgateEngageRN)
 public final class ClikgateEngageRN: NSObject {
     /// The referral link saved for the signed-in customer (`{link, token}`).
-    @objc public static func savedLink(_ programId: String, resolve: @escaping (NSDictionary) -> Void) {
+    /// `wait`: with nothing saved, answers once an identify on its way has answered (it brings the customer's links).
+    @objc public static func savedLink(_ programId: String, wait: Bool, resolve: @escaping (NSDictionary) -> Void) {
         _ = ClikgateEngage.referrals   // prepares links after identifyUser() from now on
-        let (data, token) = Clikgate.shared.savedLinkJSON(programId: programId)
-        let link: Any = data.flatMap { String(data: $0, encoding: .utf8) } ?? NSNull()
-        resolve(["link": link, "token": token ?? NSNull()])
+        func answer() {
+            let (data, token) = Clikgate.shared.savedLinkJSON(programId: programId)
+            let link: Any = data.flatMap { String(data: $0, encoding: .utf8) } ?? NSNull()
+            resolve(["link": link, "token": token ?? NSNull()])
+        }
+        if !wait || Clikgate.shared.savedLinkJSON(programId: programId).0 != nil { return answer() }
+        Task {
+            _ = try? await Clikgate.shared.requestContext()   // waits for a pending identify
+            answer()
+        }
     }
 
     @objc public static func saveLink(_ programId: String, link: String, token: String, resolve: @escaping () -> Void) {
