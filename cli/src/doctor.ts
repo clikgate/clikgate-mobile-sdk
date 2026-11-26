@@ -14,10 +14,12 @@ import { exists, findFiles, read, readIfExists, rel } from './fsutil';
 import { isDebugSourceSet, type AndroidModule } from './project/android';
 import type { IosProject } from './project/ios';
 import { targetSwiftFiles } from './project/ios';
+import { TEST_KEYS_FIELD, reportsTestBuilds, teamTestingChecks, type LocalBuild } from './testBuilds';
 
 /**
  * `doctor`: local checks of the project files, then (when signed in) Clikgate's
- * setup-check, then an optional wait for the first test event. Never changes anything.
+ * setup-check, then an optional wait for the first test event. Changes nothing, except that
+ * `--fix` adds this computer's debug key and debug app IDs to the app's test builds in Clikgate.
  * The JSON form (`--json`) is a stable interface for CI and AI assistants: schema_version 1.
  */
 
@@ -372,17 +374,23 @@ function pushChecks(input: DoctorInput, ios: IosProject, add: (c: Omit<Check, 'g
   }
 }
 
-/** Plain-language fixes for setup-check `problem` codes (the code itself stays in `code`). */
-const PROBLEM_FIXES: Record<string, (host: string, platform: 'android' | 'ios') => string> = {
+/** Plain-language fixes for setup-check `problem` codes (the code itself stays in `code`). `test`: the app's test host. */
+const PROBLEM_FIXES: Record<string, (host: string, platform: 'android' | 'ios', test: boolean) => string> = {
   domain_not_active: (h) => `${h} isn't active yet: finish its setup in the dashboard (Connect › Branded domains).`,
   unreachable: (h) => `Clikgate couldn't reach https://${h}. Check the domain's DNS record and certificate in the dashboard (Connect › Branded domains).`,
   not_served: (h, p) => `https://${h} doesn't serve the ${p === 'ios' ? 'apple-app-site-association' : 'assetlinks.json'} file yet. Check the domain's status in the dashboard.`,
   redirected: (h) => `https://${h}/.well-known/… redirects; app-links files must be served without redirects. Check the domain's DNS points at Clikgate (not another service).`,
   invalid_json: (h) => `The app-links file on ${h} isn't valid JSON. Contact Clikgate support.`,
   missing_team_id: () => 'Add your Apple Team ID (10 characters) to the iOS app in the dashboard, or rerun `' + setupCommand() + '`.',
-  missing_fingerprints: () => 'Add your signing SHA-256 fingerprints (debug and Play App Signing) to the Android app in the dashboard, or rerun `' + setupCommand() + '`.',
+  missing_fingerprints: (_h, _p, test) =>
+    test
+      ? `No test signing keys yet, so test links can't open debug builds. Run \`${setupSubcommand('doctor')} --fix\` to add this computer's debug key, or add your team's debug keys in ${TEST_KEYS_FIELD}.`
+      : 'Add your Play App Signing SHA-256 (Play Console › Protected with Play › Play Store protection › Manage Play app signing) to the Android app in the dashboard (Connect › Apps › your app › Identifiers and store links), or rerun `' + setupCommand() + '`. Debug keys go in the test keys.',
   app_not_listed: (h) => `${h}'s app-links file doesn't list this app yet. Check the app's identifiers in the dashboard, then run doctor again in a few minutes.`,
-  wrong_fingerprint: () => 'The fingerprints in Clikgate don\'t match your signing certificate. Add the SHA-256 from `keytool` (debug) and Play Console › Protected with Play › Play Store protection › Manage Play app signing (release).',
+  wrong_fingerprint: (_h, _p, test) =>
+    test
+      ? `The test keys in Clikgate don't match the key your debug build is signed with. Run \`${setupSubcommand('doctor')} --fix\` to add this computer's debug key (from keytool), or add it in ${TEST_KEYS_FIELD}.`
+      : "The fingerprints in Clikgate don't match your release signing certificate. Add the SHA-256 from Play Console › Protected with Play › Play Store protection › Manage Play app signing. Debug keys (from `keytool`) belong in the test keys, not here.",
   link_subdomain_not_confirmed: () => 'Confirm the app\'s link subdomain in the dashboard (Connect › Apps › your app › Link subdomain), or run `' + setupCommand() + '` and confirm it.',
 };
 
@@ -396,14 +404,28 @@ function fileCheck(platform: 'android' | 'ios', d: { aasa?: FileCheck; assetlink
   return platform === 'ios' ? candidates[0] : candidates[1];
 }
 
-export function serverChecks(app: { id: string; platform: 'android' | 'ios' }, report: SetupCheck): { checks: Check[]; next: { message: string; doc_url: string | null }[] } {
+/**
+ * Clikgate's setup-check for one app. With `local` (this computer's debug key and debug app IDs), also the
+ * team-testing checks: test keys, test build IDs and the test build link.
+ */
+export function serverChecks(app: { id: string; platform: 'android' | 'ios' }, report: SetupCheck, local?: LocalBuild): { checks: Check[]; next: { message: string; doc_url: string | null }[] } {
   const checks: Check[] = [];
   const label = app.platform === 'ios' ? 'iOS' : 'Android';
   const add = (c: Omit<Check, 'group'>) => checks.push({ group: 'clikgate', ...c });
   const a = report.app ?? {};
   if (app.platform === 'android') {
     const ok = a.fingerprints_present ?? (a.sha256_cert_fingerprints?.length ?? 0) > 0;
-    add({ id: `clikgate.${app.platform}.fingerprints`, status: ok ? 'pass' : 'fail', title: `${label} app: signing fingerprints`, ...(ok ? {} : { fix: 'Add the SHA-256 of your signing certificates (debug and Play App Signing) in the dashboard or rerun setup.' }) });
+    const testKeys = a.test_sha256_cert_fingerprints?.length ?? 0;
+    if (ok) add({ id: `clikgate.${app.platform}.fingerprints`, status: 'pass', title: `${label} app: release signing fingerprints` });
+    else {
+      add({
+        id: `clikgate.${app.platform}.fingerprints`,
+        // Test keys alone open debug builds from test links; live links need the release key.
+        status: testKeys ? 'warn' : 'fail',
+        title: testKeys ? `${label} app: no release signing fingerprint yet (live links won't open the app)` : `${label} app: signing fingerprints`,
+        fix: 'Add the Play App Signing SHA-256 (Play Console › Protected with Play › Play Store protection › Manage Play app signing) in the dashboard (Connect › Apps › your app › Identifiers and store links) or rerun setup.',
+      });
+    }
   } else {
     const ok = a.team_id_present ?? Boolean(a.team_id);
     add({ id: `clikgate.${app.platform}.team_id`, status: ok ? 'pass' : 'fail', title: `${label} app: Team ID`, ...(ok ? {} : { fix: 'Add your Apple Team ID (10 characters) in the dashboard or rerun setup.' }) });
@@ -412,7 +434,7 @@ export function serverChecks(app: { id: string; platform: 'android' | 'ios' }, r
   if (a.link_subdomain) {
     const hosts = a.link_hostnames ?? { live: `${a.link_subdomain}.ciz.to`, test: `${a.link_subdomain}.dev.ciz.to` };
     if (a.link_subdomain_confirmed === false) {
-      add({ id: `clikgate.${app.platform}.link_subdomain`, status: 'fail', title: `${label} app: link subdomain ${hosts.live} isn't confirmed`, fix: PROBLEM_FIXES.link_subdomain_not_confirmed(hosts.live, app.platform), code: 'link_subdomain_not_confirmed' });
+      add({ id: `clikgate.${app.platform}.link_subdomain`, status: 'fail', title: `${label} app: link subdomain ${hosts.live} isn't confirmed`, fix: PROBLEM_FIXES.link_subdomain_not_confirmed(hosts.live, app.platform, false), code: 'link_subdomain_not_confirmed' });
     } else {
       add({ id: `clikgate.${app.platform}.link_subdomain`, status: 'pass', title: `${label} app: link subdomain ${hosts.live} (debug builds ${hosts.test})` });
     }
@@ -429,9 +451,10 @@ export function serverChecks(app: { id: string; platform: 'android' | 'ios' }, r
       continue;
     }
     const problem = c.problem ?? (c.served ? 'app_not_listed' : 'not_served');
-    const fix = PROBLEM_FIXES[problem]?.(d.hostname, app.platform) ?? `Clikgate reports: ${problem}. See the dashboard (Connect › Branded domains).`;
+    const fix = PROBLEM_FIXES[problem]?.(d.hostname, app.platform, d.mode === 'test' || isTestHost(d.hostname)) ?? `Clikgate reports: ${problem}. See the dashboard (Connect › Branded domains).`;
     add({ id, status: 'fail', title: `${d.hostname}: ${fileName} ${c.served ? "doesn't list this app" : 'not served'}`, fix, code: problem });
   }
+  if (local && reportsTestBuilds(a)) checks.push(...teamTestingChecks(app.platform, a, local));
   for (const w of report.sdk?.warnings ?? []) {
     add({ id: `clikgate.sdk.${w.code ?? 'warning'}`, status: w.severity === 'error' ? 'fail' : 'warn', title: w.message ?? w.code ?? 'SDK warning' });
   }

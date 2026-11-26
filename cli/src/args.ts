@@ -1,4 +1,5 @@
 import { setupCommand, setupSubcommand } from './command';
+import { isHttpsUrl } from './testBuilds';
 
 export type Platform = 'flutter' | 'react-native' | 'expo' | 'android' | 'ios';
 export const PLATFORMS: Platform[] = ['flutter', 'react-native', 'expo', 'android', 'ios'];
@@ -29,6 +30,10 @@ export interface Options {
   /** Extra (documented) flags: skip the package install / the doctor live-event wait. */
   install: boolean;
   wait: boolean;
+  /** doctor: apply the safe additions (this computer's debug key and debug app IDs) to Clikgate. */
+  fix: boolean;
+  /** setup: where teammates get the test build, for every app (`all`) or per platform. */
+  testBuildUrl?: { all?: string; android?: string; ios?: string };
 }
 
 export class UsageError extends Error {}
@@ -43,8 +48,9 @@ const BOOLEAN: Record<string, keyof Options> = {
   '-v': 'version',
   '--help': 'help',
   '-h': 'help',
+  '--fix': 'fix',
 };
-const VALUE = new Set(['--cwd', '--platform', '--app', '--sdk-key', '--domain', '--api-url', '--website-server', '--web-key']);
+const VALUE = new Set(['--cwd', '--platform', '--app', '--sdk-key', '--domain', '--api-url', '--website-server', '--web-key', '--test-build-url']);
 
 export function parseArgs(argv: string[], cwd = process.cwd()): Options {
   const o: Options = {
@@ -58,6 +64,7 @@ export function parseArgs(argv: string[], cwd = process.cwd()): Options {
     help: false,
     install: true,
     wait: true,
+    fix: false,
   };
   let sawCommand = false;
   for (let i = 0; i < argv.length; i++) {
@@ -103,6 +110,7 @@ export function parseArgs(argv: string[], cwd = process.cwd()): Options {
           break;
         }
         case '--web-key': o.webKey = value.trim(); break;
+        case '--test-build-url': o.testBuildUrl = { ...o.testBuildUrl, ...parseTestBuildUrl(value) }; break;
       }
       continue;
     }
@@ -117,6 +125,10 @@ export function parseArgs(argv: string[], cwd = process.cwd()): Options {
     throw new UsageError(`Unknown option ${arg}`);
   }
   if (o.json && o.command !== 'doctor') throw new UsageError('--json works with doctor only');
+  if (o.fix && o.command !== 'doctor') throw new UsageError('--fix works with doctor only');
+  if (o.fix && o.json) throw new UsageError("--fix signs in to Clikgate, which --json never does: run doctor --fix in a terminal");
+  if (o.testBuildUrl && o.command !== 'setup') throw new UsageError('--test-build-url works with setup only');
+  if (o.testBuildUrl && o.sdkKey !== undefined) throw new UsageError('--test-build-url needs sign-in; offline mode (--sdk-key) sends nothing to Clikgate');
   if ((o.websiteServer || o.webKey !== undefined) && o.command !== 'website') throw new UsageError('--website-server and --web-key work with the website command only (' + setupSubcommand('website') + ')');
   if (o.command === 'website' && (o.platform || o.sdkKey !== undefined || o.domains || o.app)) {
     throw new UsageError('--platform, --app, --sdk-key and --domain are for app projects, not the website command');
@@ -127,6 +139,19 @@ export function parseArgs(argv: string[], cwd = process.cwd()): Options {
     if (bad) throw new UsageError(`"${bad}" isn't a host name (expected e.g. yourapp.ciz.to or go.acme.com)`);
   }
   return o;
+}
+
+/** `<url>` for every app, or `android=<url>,ios=<url>` per platform. */
+function parseTestBuildUrl(value: string): { all?: string; android?: string; ios?: string } {
+  const out: { all?: string; android?: string; ios?: string } = {};
+  for (const part of value.split(',').map((p) => p.trim()).filter(Boolean)) {
+    const m = /^(android|ios)=(.+)$/i.exec(part);
+    const url = (m ? m[2] : part).trim();
+    if (!isHttpsUrl(url)) throw new UsageError(`--test-build-url: "${url}" isn't an https link (e.g. a TestFlight public link, Firebase App Distribution or Play internal app sharing)`);
+    if (m) out[m[1].toLowerCase() as 'android' | 'ios'] = url;
+    else out.all = url;
+  }
+  return out;
 }
 
 export function normaliseHost(d: string): string {
@@ -142,7 +167,7 @@ export function normaliseHost(d: string): string {
 export function helpText(env: NodeJS.ProcessEnv = process.env): string {
   const usage = [
     [`${setupCommand(env)} [options]`, 'interactive setup'],
-    [`${setupSubcommand('doctor', env)} [options]`, 'checks only, changes nothing'],
+    [`${setupSubcommand('doctor', env)} [options]`, 'checks only; --fix adds missing test-build details to Clikgate'],
     [`${setupSubcommand('website', env)} [options]`, 'add the web script (and, with your own server, the /cg/keep route)'],
   ];
   const width = Math.max(...usage.map(([c]) => c.length)) + 2;
@@ -162,6 +187,11 @@ Options
                      builds get yourapp.dev.ciz.to) and custom domains, never a shared domain
                      (ciz.to, ciz.ng, dev.ciz.to)
   --json             machine-readable output (doctor only)
+  --fix              doctor: add this computer's debug signing key and debug app IDs to your
+                     Clikgate app's test builds (adds only; never removes anything)
+  --test-build-url <https url> | android=<url>,ios=<url>
+                     setup: where teammates get your test build (TestFlight public link, Firebase
+                     App Distribution, Play internal app sharing); test links go there without the app
   --api-url <url>    for Clikgate's own development
   --no-install       don't run the package manager (you run it yourself)
   --no-wait          doctor: don't wait for the first event from your app

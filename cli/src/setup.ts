@@ -30,6 +30,7 @@ import { runLocalChecks, serverChecks, waitForFirstEvent, type Check } from './d
 import { exists, read, rel } from './fsutil';
 import { backupFiles, treeState } from './git';
 import { debugFingerprint, defaultDebugKeystore, normaliseFingerprint } from './keytool';
+import { LIVE_KEYS_FIELD, debugAppIds, isHttpsUrl, testBuildAdditions } from './testBuilds';
 import { changes, renderDiffs, renderPlan, type Plan } from './plan';
 import { buildPlan } from './platforms';
 import { loadProject, needsPlatforms, type Project } from './project/load';
@@ -169,7 +170,8 @@ async function pickApps(opts: Options, deps: Deps, project: Project, clikgate: C
       }
       const body: Record<string, unknown> = { platform, name: project.name };
       if (platform === 'android') {
-        const fp = (deps.debugFingerprint ?? debugFingerprint)(project.android?.debugKeystore ?? defaultDebugKeystore());
+        // The debug key is a test key: Clikgate lists it only on the app's test host, never on live hosts.
+        const fp = readDebugKey(deps, project);
         const fps = fp ? [fp] : [];
         if (!fp) {
           const pasted = await askFingerprint(ui, 'keytool or the debug keystore wasn\'t found. Paste your debug signing SHA-256 (or press Enter to skip):');
@@ -180,7 +182,7 @@ async function pickApps(opts: Options, deps: Deps, project: Project, clikgate: C
           continue;
         }
         body.package_name = id;
-        body.sha256_cert_fingerprints = fps;
+        body.test_sha256_cert_fingerprints = fps;
       } else {
         let team = project.iosTeamId;
         if (!team) team = (await ui.ask('Your Apple Team ID (10 characters, from developer.apple.com › Membership), or Enter to skip:')).toUpperCase() || undefined;
@@ -191,6 +193,8 @@ async function pickApps(opts: Options, deps: Deps, project: Project, clikgate: C
         body.bundle_id = id;
         body.team_id = team;
       }
+      const debugIds = debugAppIds(platform, project, id);
+      if (debugIds.length) body.test_identifiers = debugIds;
       app = await clikgate.createApp(body);
       ui.out(`${paint(ui, 'green', '✓')} Created the ${label} app ${app.name} (${app.id})`);
     }
@@ -199,35 +203,95 @@ async function pickApps(opts: Options, deps: Deps, project: Project, clikgate: C
   return out;
 }
 
+const debugKeys = new WeakMap<Project, string | null>();
+
+/** This computer's debug signing SHA-256 (keytool), read once per run. */
+function readDebugKey(deps: Deps, project: Project): string | undefined {
+  if (!debugKeys.has(project)) debugKeys.set(project, (deps.debugFingerprint ?? debugFingerprint)(project.android?.debugKeystore ?? defaultDebugKeystore()) ?? null);
+  return debugKeys.get(project) ?? undefined;
+}
+
 async function sendSigningDetails(opts: Options, deps: Deps, project: Project, clikgate: Clikgate, apps: Partial<Record<'android' | 'ios', App>>, manual: ManualNote[]): Promise<void> {
   const { ui } = deps;
   const android = apps.android;
   if (android) {
-    const have = new Set((android.sha256_cert_fingerprints ?? []).map((f) => f.toUpperCase()));
-    const add: string[] = [];
-    const debug = (deps.debugFingerprint ?? debugFingerprint)(project.android?.debugKeystore ?? defaultDebugKeystore());
-    if (debug && !have.has(debug)) add.push(debug);
-    if (debug) ui.out(`${paint(ui, 'green', '✓')} Debug signing SHA-256 ${have.has(debug) ? 'already in Clikgate' : 'read with keytool'}`);
+    const live = new Set((android.sha256_cert_fingerprints ?? []).map((f) => f.toUpperCase()));
+    const test = new Set((android.test_sha256_cert_fingerprints ?? []).map((f) => f.toUpperCase()));
+    const addLive: string[] = [];
+    // The debug key goes to the test keys (listed only on the test host); release keys stay in the live list.
+    let debug = readDebugKey(deps, project);
+    if (debug) ui.out(`${paint(ui, 'green', '✓')} Debug signing SHA-256 ${test.has(debug) ? 'already in the test signing keys' : 'read with keytool (a test key: listed only on your test host)'}`);
+    else if (test.size === 0 && !opts.yes && ui.interactive) {
+      debug = await askFingerprint(ui, "keytool or the debug keystore wasn't found. Paste your debug signing SHA-256 for test links (or press Enter to skip):");
+    }
+    if (debug && live.has(debug)) {
+      manual.push({ label: 'Debug key on live domains', detail: `Your debug signing key is in the live SHA-256 list, so your live domains publish it. It belongs in the test keys only: remove it from ${LIVE_KEYS_FIELD} (setup never removes keys).` });
+    }
     ui.out('Production App Links need the Play App Signing SHA-256 (Play Console › Protected with Play › Play Store protection › Manage Play app signing).');
     const play = opts.yes ? undefined : await askFingerprint(ui, 'Paste it now, or press Enter to add it later:');
-    if (play && !have.has(play)) add.push(play);
+    if (play && !live.has(play)) addLive.push(play);
     if (!play) manual.push({ label: 'Play App Signing fingerprint', detail: 'Add the Play App Signing SHA-256 to the Android app in the dashboard (Connect › Apps › your app › Identifiers and store links › SHA-256 certificate fingerprints). Without it, App Links open the browser in Play Store installs.' });
-    if (add.length && !opts.dryRun) {
-      apps.android = await clikgate.updateApp(android.id, { sha256_cert_fingerprints: [...(android.sha256_cert_fingerprints ?? []), ...add] });
-      ui.out(`${paint(ui, 'green', '✓')} Sent ${add.length} signing fingerprint${add.length > 1 ? 's' : ''} to Clikgate`);
-    }
+    const body: Record<string, unknown> = {};
+    if (addLive.length) body.sha256_cert_fingerprints = [...(android.sha256_cert_fingerprints ?? []), ...addLive];
+    const sent = await sendTestBuilds(opts, deps, project, clikgate, 'android', android, { debugKey: debug }, body);
+    if (sent) apps.android = sent;
+    if (addLive.length && !opts.dryRun) ui.out(`${paint(ui, 'green', '✓')} Sent ${addLive.length} release signing fingerprint${addLive.length > 1 ? 's' : ''} to Clikgate`);
   }
   const ios = apps.ios;
   if (ios) {
+    const body: Record<string, unknown> = {};
     if (!ios.team_id) {
       let team = project.iosTeamId;
       if (!team) team = (await ui.ask('Your Apple Team ID (10 characters), or Enter to skip:')).toUpperCase() || undefined;
       if (team && /^[A-Z0-9]{10}$/.test(team)) {
-        if (!opts.dryRun) apps.ios = await clikgate.updateApp(ios.id, { team_id: team });
+        body.team_id = team;
         ui.out(`${paint(ui, 'green', '✓')} Team ID ${team} sent to Clikgate`);
       } else manual.push({ label: 'Apple Team ID', detail: 'Add your Team ID to the iOS app in the dashboard so Universal Links can verify.' });
     } else ui.out(`${paint(ui, 'green', '✓')} Team ID ${ios.team_id} is set in Clikgate`);
+    const sent = await sendTestBuilds(opts, deps, project, clikgate, 'ios', ios, {}, body);
+    if (sent) apps.ios = sent;
   }
+}
+
+/**
+ * Test builds: this computer's debug key (Android) and debug app IDs, added to the app's test keys and
+ * test build IDs, and the test build link (flag, or asked once when Clikgate has none). One PATCH with
+ * `extra` (the other signing details); adds only.
+ */
+async function sendTestBuilds(opts: Options, deps: Deps, project: Project, clikgate: Clikgate, platform: PlatformKey, app: App, local: { debugKey?: string }, extra: Record<string, unknown>): Promise<App | undefined> {
+  const { ui } = deps;
+  const own = platform === 'android' ? app.package_name ?? project.androidAppId : app.bundle_id ?? project.iosBundleId;
+  const { body, added } = testBuildAdditions(platform, app, { debugKey: local.debugKey, debugIds: debugAppIds(platform, project, own ?? undefined) });
+  const url = await chooseTestBuildUrl(opts, ui, platform, app);
+  if (url) body.test_build_url = url;
+  Object.assign(body, extra);
+  if (Object.keys(body).length === 0 || opts.dryRun) {
+    for (const a of added) ui.out(`${paint(ui, 'dim', '·')} Would add ${a}`);
+    return undefined;
+  }
+  const updated = await clikgate.updateApp(app.id, body);
+  for (const a of added) ui.out(`${paint(ui, 'green', '✓')} Added ${a}`);
+  if (url) ui.out(`${paint(ui, 'green', '✓')} ${LABEL[platform]} test build link: ${url}`);
+  return updated;
+}
+
+/** --test-build-url, else asked once when the app has none (not with --yes or outside a terminal). */
+async function chooseTestBuildUrl(opts: Options, ui: UI, platform: PlatformKey, app: App): Promise<string | undefined> {
+  const flag = opts.testBuildUrl?.[platform] ?? opts.testBuildUrl?.all;
+  if (flag) return flag === app.test_build_url ? undefined : flag;
+  if (app.test_build_url) {
+    ui.out(`${paint(ui, 'green', '✓')} ${LABEL[platform]} test build link: ${app.test_build_url}`);
+    return undefined;
+  }
+  if (opts.yes || opts.dryRun || !ui.interactive) return undefined;
+  const where = platform === 'ios' ? 'a TestFlight public link' : 'Firebase App Distribution or Play internal app sharing';
+  for (let i = 0; i < 3; i++) {
+    const a = (await ui.ask(`Where do teammates get your ${LABEL[platform]} test build? Test links send people without the app there (${where}, https://…; Enter to skip):`)).trim();
+    if (!a) return undefined;
+    if (isHttpsUrl(a)) return a;
+    ui.out("That isn't an https link. Try again, or press Enter to skip.");
+  }
+  return undefined;
 }
 
 type PlatformKey = 'android' | 'ios';
@@ -460,7 +524,13 @@ export async function runSetup(opts: Options, deps: Deps): Promise<number> {
   if (online) {
     for (const [platform, app] of Object.entries(online.apps) as ['android' | 'ios', App][]) {
       try {
-        const r = serverChecks({ id: app.id, platform }, await online.clikgate.setupCheck(app.id));
+        const own = (platform === 'android' ? app.package_name ?? project.androidAppId : app.bundle_id ?? project.iosBundleId) ?? undefined;
+        const local = {
+          debugKey: platform === 'android' && project.android ? readDebugKey(deps, project) : undefined,
+          debugKeyApplies: platform !== 'android' || Boolean(project.android),
+          debugIds: debugAppIds(platform, project, own),
+        };
+        const r = serverChecks({ id: app.id, platform }, await online.clikgate.setupCheck(app.id), local);
         checks.push(...r.checks);
         next.push(...r.next);
       } catch (e) {

@@ -128,12 +128,17 @@ describe('signed-in setup (Flutter fixture)', () => {
     expect(code, ui.text).toBe(0);
     const create = server.requests.filter((r) => r.method === 'POST' && r.path === '/v1/apps').map((r) => r.body);
     expect(create).toEqual([
-      { platform: 'android', name: 'flutter_app', package_name: 'com.example.flutter_app', sha256_cert_fingerprints: [FP] },
+      // The debug key is a test key (listed only on the test host), never a live one.
+      { platform: 'android', name: 'flutter_app', package_name: 'com.example.flutter_app', test_sha256_cert_fingerprints: [FP] },
       { platform: 'ios', name: 'flutter_app', bundle_id: 'com.example.flutterApp', team_id: '723T38P4P4' },
     ]);
-    // Play App Signing fingerprint added (add-only).
+    // Play App Signing fingerprint added to the live list (add-only).
     const patch = server.requests.find((r) => r.method === 'PATCH' && r.path === '/v1/apps/app_1');
-    expect(patch?.body).toEqual({ sha256_cert_fingerprints: [FP, PLAY] });
+    expect(patch?.body).toEqual({ sha256_cert_fingerprints: [PLAY] });
+    expect(server.apps[0].sha256_cert_fingerprints).toEqual([PLAY]);
+    expect(server.apps[0].test_sha256_cert_fingerprints).toEqual([FP]);
+    expect(ui.text).toContain("Android: this computer's debug key is in the test signing keys");
+    expect(ui.text).toContain('Android: teammates without the app go to the store; add a test build link');
     // No shared-domain opt-in any more.
     expect(server.requests.some((r) => r.path.endsWith('/sdk-settings'))).toBe(false);
     // Only allow-listed endpoints, always with the token.
