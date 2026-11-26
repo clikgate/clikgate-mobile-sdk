@@ -16,7 +16,7 @@ describe('the command it prints', () => {
     expect(setupCommand({})).toBe(DEFAULT_SETUP_COMMAND);
     expect(setupSubcommand('doctor', {})).toBe('npx @clikgate/setup doctor');
     expect(setupSubcommand('website', {})).toBe('npx @clikgate/setup website');
-    expect(helpText({})).toContain('\n  npx @clikgate/setup [options]          interactive setup\n  npx @clikgate/setup doctor [options]   checks only');
+    expect(helpText({})).toContain('\n  npx @clikgate/setup [options]          interactive setup\n  npx @clikgate/setup doctor [options]   checks and certifies readiness');
   });
 
   it('dart run clikgate_flutter: doctor is its own executable', () => {
@@ -26,7 +26,7 @@ describe('the command it prints', () => {
     expect(setupSubcommand('website', env)).toBe('dart run clikgate_flutter website');
     expect(setupSubcommand('doctor', { CLIKGATE_SETUP_COMMAND: 'fvm dart run clikgate_flutter' })).toBe('fvm dart run clikgate_flutter:doctor');
     const help = helpText(env);
-    expect(help).toContain('\n  dart run clikgate_flutter [options]          interactive setup\n  dart run clikgate_flutter:doctor [options]   checks only');
+    expect(help).toContain('\n  dart run clikgate_flutter [options]          interactive setup\n  dart run clikgate_flutter:doctor [options]   checks and certifies readiness');
     expect(help).not.toContain('npx');
   });
 

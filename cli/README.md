@@ -4,7 +4,7 @@ Set up [Clikgate](https://clikgate.com) in your app project with one command: Fl
 
 ```sh
 npx @clikgate/setup          # set up (shows every change and asks first)
-npx @clikgate/setup doctor   # check an existing setup; changes nothing (--fix adds missing test-build details)
+npx @clikgate/setup doctor   # check a setup and certify it; --fix fixes what it safely can
 npx @clikgate/setup website  # a website: the web script and, with your own server, the /cg/keep route
 ```
 
@@ -24,13 +24,29 @@ Every file change is shown as a diff before anything is written. It uses only yo
 - `--yes` applies without asking (the diffs are still printed).
 - Offline, without signing in (for AI assistants and CI): `npx @clikgate/setup --sdk-key cg_sdk_test_… --domain ciz.to,go.yourbrand.com`.
 - `--test-build-url <https link>` saves where teammates get your test build (a TestFlight public link, Firebase App Distribution or Play internal app sharing). Test links opened without the app go there instead of the store. Use `android=<link>,ios=<link>` for a different link per platform.
-- `doctor --json` prints a machine-readable report (schema: `schema/doctor-report.schema.json`).
+- `doctor --json` prints a machine-readable report (schema: `schema/doctor-report.schema.json`), with the readiness certificate in `readiness` and `steps`, `fixable` and `fix_command` per check.
+- `doctor --require live-release,test-debug` exits 1 unless those readiness cells are ready (`all` for every cell; `--strict` also refuses warnings).
 
-Testing with your team: when you sign in, `doctor` compares this computer's build with Clikgate. It checks that your debug signing key is in the app's test keys (it warns when the key is on your live domains instead), that a debug build with its own app ID is in the test build IDs, and that a test build link is set. `doctor --fix` adds this computer's debug key and debug app ID to Clikgate and prints what it changed. It only adds, never removes. You can edit all of these in the dashboard under **Connect › Apps › your app › Test builds**.
+**Readiness certificate.** `doctor` ends with one verdict on whether Clikgate and deep links are good to go, for live links (your link subdomain and custom domains) and test links (`yourapp.dev.ciz.to`), in release builds (Play, App Store, TestFlight) and debug builds. Signed in, it also asks the platforms themselves: Google's Digital Asset Links API for each Android host, and Apple's CDN copy of the file that App Store and TestFlight installs read. It compares your release signing key with the keys in Clikgate, so a missing Play app signing key is caught before Play installs open the browser. It never certifies without checking Clikgate's side, so sign in when it asks.
+
+```
+Readiness
+  live·release  Ready
+  test·debug    Ready
+  test·release  Not used: release builds open live links
+  live·debug    Not used: debug builds open test links
+Certified: ready for live links in release builds and test links in debug builds.
+```
+
+Each problem comes with numbered steps (where to click, what to copy where, and how to confirm it worked). `doctor --fix`, or answering yes to "Fix these problems now?", fixes what it safely can: app links in your manifests and entitlements (it asks before removing anything), and your debug key, release key, debug app IDs and Team ID in Clikgate. Paste the Play app signing key when asked, or pass `--play-signing-sha256 <SHA-256>`. Then it checks again and prints the table.
+
+Testing with your team: when you sign in, `doctor` compares this computer's build with Clikgate. It checks that your debug signing key is in the app's test keys (it warns when the key is on your live domains instead), that a debug build with its own app ID is in the test build IDs, and that a test build link is set. `doctor --fix` adds this computer's debug key and debug app ID to Clikgate and prints what it changed. In Clikgate it only adds, never removes. You can edit all of these in the dashboard under **Connect › Apps › your app › Test builds**.
 
 ```
   ✗ Android: this computer's debug key isn't in Clikgate  (AA:BB:CC…88:99)
       Test links won't open debug builds signed on this computer. Run `npx @clikgate/setup doctor --fix` or `npx @clikgate/setup`, or add it in Connect › Apps › your app › Test builds › Test signing keys (SHA-256).
+      1. Run `npx @clikgate/setup doctor --fix` (adds this computer's debug key and debug app ID), or add them in Connect › Apps › your app › Test builds › Test signing keys (SHA-256).
+      2. Run `npx @clikgate/setup doctor` again in a few minutes.
   ! Android: teammates without the app go to the store; add a test build link
 ```
 
@@ -38,4 +54,4 @@ Websites: `website` finds the Clikgate script tag (or adds it to your layout) an
 
 Exit codes: 0 success, 1 problems found or a step failed, 2 cancelled, 3 sign-in failed.
 
-Node.js 18 or newer. No telemetry. MIT licence. Docs: https://clikgate.com/docs/setup-command
+Node.js 18 or newer. No telemetry. Signed in, `doctor` also asks Google's Digital Asset Links API and Apple's CDN about your link hosts (host names, package name, bundle ID and public signing fingerprints only). MIT licence. Docs: https://clikgate.com/docs/setup-command

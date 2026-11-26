@@ -34,7 +34,7 @@ the Clikgate setup command (the same program as `npx @clikgate/setup`, without N
 configures app links on Android and iOS and adds the start-up code, showing every change before it writes
 anything. The first run downloads the program for your computer once (about 41 MB; up to 55 MB on Linux and Windows), checks its SHA-256
 against the checksum in this package, and keeps it in `~/.clikgate/setup/` (Windows:
-`%LOCALAPPDATA%\clikgate\setup\`). `dart run clikgate_flutter:doctor` checks the setup and changes nothing.
+`%LOCALAPPDATA%\clikgate\setup\`). `dart run clikgate_flutter:doctor` checks the setup and certifies whether live and test links open release and debug builds; it changes nothing unless you pass `--fix` or agree to its fixes.
 Flags such as `--dry-run`, `--yes` or `doctor --json` work as with npx
 ([setup command docs](https://clikgate.com/docs/setup-command)). With fvm: `fvm dart run clikgate_flutter`.
 `npx @clikgate/setup` still works if you have Node.js.

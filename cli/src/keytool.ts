@@ -16,7 +16,7 @@ export function defaultDebugKeystore(): string {
   return path.join(os.homedir(), '.android', 'debug.keystore');
 }
 
-function keytoolBinary(): string {
+export function keytoolBinary(): string {
   const home = process.env.JAVA_HOME;
   if (home) {
     const p = path.join(home, 'bin', os.platform() === 'win32' ? 'keytool.exe' : 'keytool');

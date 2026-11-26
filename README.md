@@ -41,7 +41,7 @@ call Engage don't ship it (R8, the linker and Dart tree-shaking drop it).
 
 `npx @clikgate/setup` sets up Clikgate in a Flutter, React Native, Expo, Android or iOS app project
 (the SDK dependency, start-up code, app links on the app's link subdomain and custom domains, with the test subdomain in debug builds only), and
-`npx @clikgate/setup doctor` checks one. It lives in this repository because it
+`npx @clikgate/setup doctor` checks and certifies one (and fixes what it safely can with `--fix`). It lives in this repository because it
 writes these SDKs' versions and configure snippets, so an SDK change and the matching command change
 land in one PR. `scripts/check_cli_sdk_versions.mjs` fails when the versions in
 `cli/src/constants.ts` drift from `android/gradle.properties`, `ios/Clikgate.podspec`,

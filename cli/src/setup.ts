@@ -36,6 +36,8 @@ import { buildPlan } from './platforms';
 import { loadProject, needsPlatforms, type Project } from './project/load';
 import { chooseUriScheme, fillAppStoreId, saveUriScheme, type SchemeChoice } from './storeAndScheme';
 import { paint, type UI } from './ui';
+import type { AndroidModule } from './project/android';
+import type { ReleaseKey } from './releaseSigning';
 
 export interface Deps {
   ui: UI;
@@ -44,6 +46,8 @@ export interface Deps {
   now?: () => number;
   openBrowser?: (url: string) => void;
   debugFingerprint?: (keystore?: string) => string | undefined;
+  /** doctor: the release signing key (tests pass a fake; default reads the keystore with keytool). */
+  releaseFingerprint?: (android: AndroidModule) => ReleaseKey;
   apply?: ApplyDeps;
   /** Doctor's first-event wait (ms); 5 minutes by default. */
   liveWaitMs?: number;

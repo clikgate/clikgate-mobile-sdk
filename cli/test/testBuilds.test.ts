@@ -197,7 +197,7 @@ describe('doctor --fix', () => {
     server = await startMockServer({ apps: [androidApp()] });
     const dir = composeWithDebugSuffix();
     const clock = fakeClock();
-    const ui = new ScriptedUI();
+    const ui = new ScriptedUI([[/^Fix /, false]]);
     expect(await main(['doctor', '--no-wait', '--cwd', dir, '--api-url', server.url], { ui, ...clock, openBrowser: () => undefined, debugFingerprint: () => FP })).toBe(1);
     expect(server.requests.some((r) => r.method === 'PATCH')).toBe(false);
     expect(ui.text).toContain("✗ Android: this computer's debug key isn't in Clikgate");

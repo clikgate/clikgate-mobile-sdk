@@ -1,5 +1,7 @@
 import { setupCommand, setupSubcommand } from './command';
 import { isHttpsUrl } from './testBuilds';
+import { normaliseFingerprint } from './keytool';
+import { parseCells, type Cell } from './readiness';
 
 export type Platform = 'flutter' | 'react-native' | 'expo' | 'android' | 'ios';
 export const PLATFORMS: Platform[] = ['flutter', 'react-native', 'expo', 'android', 'ios'];
@@ -34,6 +36,12 @@ export interface Options {
   fix: boolean;
   /** setup: where teammates get the test build, for every app (`all`) or per platform. */
   testBuildUrl?: { all?: string; android?: string; ios?: string };
+  /** doctor: exit 1 unless these readiness cells are ready. */
+  require?: Cell[];
+  /** doctor --require: warnings count as not ready. */
+  strict: boolean;
+  /** doctor --fix: the Play app signing key's SHA-256, added to the app's live signing keys. */
+  playSigningSha256?: string;
 }
 
 export class UsageError extends Error {}
@@ -49,8 +57,9 @@ const BOOLEAN: Record<string, keyof Options> = {
   '--help': 'help',
   '-h': 'help',
   '--fix': 'fix',
+  '--strict': 'strict',
 };
-const VALUE = new Set(['--cwd', '--platform', '--app', '--sdk-key', '--domain', '--api-url', '--website-server', '--web-key', '--test-build-url']);
+const VALUE = new Set(['--cwd', '--platform', '--app', '--sdk-key', '--domain', '--api-url', '--website-server', '--web-key', '--test-build-url', '--require', '--play-signing-sha256']);
 
 export function parseArgs(argv: string[], cwd = process.cwd()): Options {
   const o: Options = {
@@ -65,6 +74,7 @@ export function parseArgs(argv: string[], cwd = process.cwd()): Options {
     install: true,
     wait: true,
     fix: false,
+    strict: false,
   };
   let sawCommand = false;
   for (let i = 0; i < argv.length; i++) {
@@ -111,6 +121,18 @@ export function parseArgs(argv: string[], cwd = process.cwd()): Options {
         }
         case '--web-key': o.webKey = value.trim(); break;
         case '--test-build-url': o.testBuildUrl = { ...o.testBuildUrl, ...parseTestBuildUrl(value) }; break;
+        case '--require': {
+          const cells = parseCells(value);
+          if (typeof cells === 'string') throw new UsageError(`--require: "${cells}" isn't a readiness cell (live-release, test-debug, test-release, live-debug or all)`);
+          o.require = [...(o.require ?? []), ...cells];
+          break;
+        }
+        case '--play-signing-sha256': {
+          const fp = normaliseFingerprint(value);
+          if (!fp) throw new UsageError('--play-signing-sha256 needs a SHA-256 fingerprint (32 bytes, like AB:CD:…), from Play Console › your app › Setup › App signing');
+          o.playSigningSha256 = fp;
+          break;
+        }
       }
       continue;
     }
@@ -127,6 +149,9 @@ export function parseArgs(argv: string[], cwd = process.cwd()): Options {
   if (o.json && o.command !== 'doctor') throw new UsageError('--json works with doctor only');
   if (o.fix && o.command !== 'doctor') throw new UsageError('--fix works with doctor only');
   if (o.fix && o.json) throw new UsageError("--fix signs in to Clikgate, which --json never does: run doctor --fix in a terminal");
+  if ((o.require || o.strict) && o.command !== 'doctor') throw new UsageError('--require and --strict work with doctor only');
+  if (o.strict && !o.require) throw new UsageError('--strict is used with --require <cells>');
+  if (o.playSigningSha256 && !(o.command === 'doctor' && o.fix)) throw new UsageError('--play-signing-sha256 works with doctor --fix');
   if (o.testBuildUrl && o.command !== 'setup') throw new UsageError('--test-build-url works with setup only');
   if (o.testBuildUrl && o.sdkKey !== undefined) throw new UsageError('--test-build-url needs sign-in; offline mode (--sdk-key) sends nothing to Clikgate');
   if ((o.websiteServer || o.webKey !== undefined) && o.command !== 'website') throw new UsageError('--website-server and --web-key work with the website command only (' + setupSubcommand('website') + ')');
@@ -167,7 +192,7 @@ export function normaliseHost(d: string): string {
 export function helpText(env: NodeJS.ProcessEnv = process.env): string {
   const usage = [
     [`${setupCommand(env)} [options]`, 'interactive setup'],
-    [`${setupSubcommand('doctor', env)} [options]`, 'checks only; --fix adds missing test-build details to Clikgate'],
+    [`${setupSubcommand('doctor', env)} [options]`, 'checks and certifies readiness; --fix fixes what it safely can'],
     [`${setupSubcommand('website', env)} [options]`, 'add the web script (and, with your own server, the /cg/keep route)'],
   ];
   const width = Math.max(...usage.map(([c]) => c.length)) + 2;
@@ -187,8 +212,11 @@ Options
                      builds get yourapp.dev.ciz.to) and custom domains, never a shared domain
                      (ciz.to, ciz.ng, dev.ciz.to)
   --json             machine-readable output (doctor only)
-  --fix              doctor: add this computer's debug signing key and debug app IDs to your
-                     Clikgate app's test builds (adds only; never removes anything)
+  --fix              doctor: fix what it safely can: app links in your project files, and your
+                     keys, debug app IDs and Team ID in Clikgate (adds; asks before removing)
+  --play-signing-sha256 <SHA-256>   doctor --fix: add Play's app signing key to the live keys
+  --require <cells>  doctor: exit 1 unless these readiness cells are ready (live-release,
+                     test-debug, test-release, live-debug or all); with --strict, no warnings
   --test-build-url <https url> | android=<url>,ios=<url>
                      setup: where teammates get your test build (TestFlight public link, Firebase
                      App Distribution, Play internal app sharing); test links go there without the app
