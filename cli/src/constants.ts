@@ -123,6 +123,13 @@ export const SERVER_SDK = {
   dotnet: 'Clikgate.AspNetCore',
 } as const;
 
+/**
+ * Where the Play app signing key's SHA-256 is. Play Console's menu names have changed over time, so every message
+ * uses this one text with the older name and a search hint.
+ */
+export const PLAY_SIGNING_PATH =
+  "Play Console › your app › App integrity › App signing (in older menus: Setup › App signing) › App signing key certificate › SHA-256 (or search Play Console for 'App signing')";
+
 export const SUCCESS_LINE = 'Clikgate sees every click. Setup complete.';
 
 export const EXIT = { OK: 0, PROBLEMS: 1, CANCELLED: 2, SIGN_IN_FAILED: 3 } as const;
@@ -131,6 +138,29 @@ export const SDK_KEY_TEST = /^cg_sdk_test_[A-Za-z0-9_-]+$/;
 export const SDK_KEY_LIVE = /^cg_sdk_live_[A-Za-z0-9_-]+$/;
 /** Any Clikgate SDK key as it appears in source code. */
 export const SDK_KEY_ANY = /cg_sdk_(test|live)_[A-Za-z0-9_-]+/;
+
+/** A secret API key (`cg_live_…` / `cg_test_…`), for doctor in CI (`CLIKGATE_API_KEY` or `--api-key`). */
+export const API_KEY = /^cg_(live|test)_[A-Za-z0-9_-]+$/;
+/** The environment variable doctor reads an API key from. */
+export const API_KEY_ENV = 'CLIKGATE_API_KEY';
+/** The scope setup-check and the apps list (and changing an app) need. */
+export const APPS_SCOPE = 'apps:manage';
+/** Where to create a key with that scope (the dashboard's navigation and labels). */
+export const API_KEY_PATH = 'Developers › API keys & clients › Create API key › Scopes › Manage apps and SDK keys';
+
+/** `cg_live_abcd…`: never more of an API key than its prefix and four characters. */
+export function maskApiKey(key: string): string {
+  const m = /^(cg_(?:live|test)_)(.*)$/.exec(key);
+  return m ? `${m[1]}${m[2].slice(0, 4)}…` : '••••';
+}
+
+/** Checks an API key; the message never contains the key. */
+export function apiKeyProblem(key: string, source: string): string | undefined {
+  if (API_KEY.test(key)) return undefined;
+  if (/^cg_sdk_/.test(key)) return `${source} is an SDK key (cg_sdk_…); doctor needs a secret API key (cg_live_… or cg_test_…) with the ${APPS_SCOPE} scope (${API_KEY_PATH}).`;
+  if (/^cg_cli_/.test(key)) return `${source} is a setup-command sign-in token; use a secret API key (cg_live_… or cg_test_…) with the ${APPS_SCOPE} scope (${API_KEY_PATH}).`;
+  return `${source} isn't a Clikgate API key (cg_live_… or cg_test_…). Create one with the ${APPS_SCOPE} scope: ${API_KEY_PATH}.`;
+}
 
 export function maskKey(key: string): string {
   const m = /^(cg_sdk_(?:test|live)_)(.*)$/.exec(key);

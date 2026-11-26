@@ -2,7 +2,7 @@ import type { Fetch } from './api/client';
 import { userAgent } from './api/client';
 import type { SetupCheck } from './api/clikgate';
 import { setupSubcommand } from './command';
-import { isTestHost } from './constants';
+import { PLAY_SIGNING_PATH, isTestHost } from './constants';
 import type { Check } from './doctor';
 import type { ReleaseKey } from './releaseSigning';
 import { LIVE_KEYS_FIELD, shortKey, type LocalBuild } from './testBuilds';
@@ -15,7 +15,7 @@ import { LIVE_KEYS_FIELD, shortKey, type LocalBuild } from './testBuilds';
 
 export const DAL_API = 'https://digitalassetlinks.googleapis.com/v1/assetlinks:check';
 export const APPLE_CDN = 'https://app-site-association.cdn-apple.com/a/v1/';
-export const PLAY_SIGNING_PATH = 'Play Console › your app › Setup › App signing › App signing key certificate › SHA-256 certificate fingerprint';
+export { PLAY_SIGNING_PATH };
 const MAX_PAIRS_PER_HOST = 8;
 const TIMEOUT_MS = 10_000;
 

@@ -1,6 +1,7 @@
 import { setupCommand, setupSubcommand } from './command';
 import { isHttpsUrl } from './testBuilds';
 import { normaliseFingerprint } from './keytool';
+import { API_KEY_ENV, PLAY_SIGNING_PATH, apiKeyProblem } from './constants';
 import { parseCells, type Cell } from './readiness';
 
 export type Platform = 'flutter' | 'react-native' | 'expo' | 'android' | 'ios';
@@ -42,6 +43,8 @@ export interface Options {
   strict: boolean;
   /** doctor --fix: the Play app signing key's SHA-256, added to the app's live signing keys. */
   playSigningSha256?: string;
+  /** doctor: a secret API key instead of signing in (CI). Never printed. */
+  apiKey?: string;
 }
 
 export class UsageError extends Error {}
@@ -59,7 +62,7 @@ const BOOLEAN: Record<string, keyof Options> = {
   '--fix': 'fix',
   '--strict': 'strict',
 };
-const VALUE = new Set(['--cwd', '--platform', '--app', '--sdk-key', '--domain', '--api-url', '--website-server', '--web-key', '--test-build-url', '--require', '--play-signing-sha256']);
+const VALUE = new Set(['--cwd', '--platform', '--app', '--sdk-key', '--domain', '--api-url', '--website-server', '--web-key', '--test-build-url', '--require', '--play-signing-sha256', '--api-key']);
 
 export function parseArgs(argv: string[], cwd = process.cwd()): Options {
   const o: Options = {
@@ -121,6 +124,12 @@ export function parseArgs(argv: string[], cwd = process.cwd()): Options {
         }
         case '--web-key': o.webKey = value.trim(); break;
         case '--test-build-url': o.testBuildUrl = { ...o.testBuildUrl, ...parseTestBuildUrl(value) }; break;
+        case '--api-key': {
+          const problem = apiKeyProblem(value.trim(), '--api-key');
+          if (problem) throw new UsageError(problem);
+          o.apiKey = value.trim();
+          break;
+        }
         case '--require': {
           const cells = parseCells(value);
           if (typeof cells === 'string') throw new UsageError(`--require: "${cells}" isn't a readiness cell (live-release, test-debug, test-release, live-debug or all)`);
@@ -129,7 +138,7 @@ export function parseArgs(argv: string[], cwd = process.cwd()): Options {
         }
         case '--play-signing-sha256': {
           const fp = normaliseFingerprint(value);
-          if (!fp) throw new UsageError('--play-signing-sha256 needs a SHA-256 fingerprint (32 bytes, like AB:CD:…), from Play Console › your app › Setup › App signing');
+          if (!fp) throw new UsageError('--play-signing-sha256 needs a SHA-256 fingerprint (32 bytes, like AB:CD:…), from ' + PLAY_SIGNING_PATH);
           o.playSigningSha256 = fp;
           break;
         }
@@ -148,7 +157,9 @@ export function parseArgs(argv: string[], cwd = process.cwd()): Options {
   }
   if (o.json && o.command !== 'doctor') throw new UsageError('--json works with doctor only');
   if (o.fix && o.command !== 'doctor') throw new UsageError('--fix works with doctor only');
-  if (o.fix && o.json) throw new UsageError("--fix signs in to Clikgate, which --json never does: run doctor --fix in a terminal");
+  if (o.apiKey && o.command !== 'doctor') throw new UsageError(`--api-key works with doctor only (setup signs in through your browser)`);
+  if (o.apiKey && o.sdkKey !== undefined) throw new UsageError('--api-key and --sdk-key: pick one');
+  if (o.fix && o.json) throw new UsageError("--fix changes things and asks questions, which --json never does: run doctor --fix without --json");
   if ((o.require || o.strict) && o.command !== 'doctor') throw new UsageError('--require and --strict work with doctor only');
   if (o.strict && !o.require) throw new UsageError('--strict is used with --require <cells>');
   if (o.playSigningSha256 && !(o.command === 'doctor' && o.fix)) throw new UsageError('--play-signing-sha256 works with doctor --fix');
@@ -215,6 +226,8 @@ Options
   --fix              doctor: fix what it safely can: app links in your project files, and your
                      keys, debug app IDs and Team ID in Clikgate (adds; asks before removing)
   --play-signing-sha256 <SHA-256>   doctor --fix: add Play's app signing key to the live keys
+  --api-key <cg_live_…|cg_test_…>   doctor without signing in (CI): a secret API key with the
+                     apps:manage scope; prefer the ${API_KEY_ENV} environment variable
   --require <cells>  doctor: exit 1 unless these readiness cells are ready (live-release,
                      test-debug, test-release, live-debug or all); with --strict, no warnings
   --test-build-url <https url> | android=<url>,ios=<url>

@@ -67,6 +67,7 @@ const PROBLEM_STEPS: Record<string, (host: string, ctx: GuideContext) => string[
 /** Steps for one check; undefined when it passed. */
 export function guideFor(c: Check, ctx: GuideContext): string[] | undefined {
   if (c.status === 'pass' || (c.status === 'skip' && c.optional && c.id !== 'android.play_app_signing')) return undefined;
+  if (c.steps?.length) return c.steps;
   const id = c.id;
   const again = `Run ${doctor()} again to confirm.`;
   if (c.code && PROBLEM_STEPS[c.code]) {

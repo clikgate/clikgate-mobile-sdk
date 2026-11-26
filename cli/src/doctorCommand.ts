@@ -1,6 +1,9 @@
 import type { Options } from './args';
 import { setupCommand, setupSubcommand } from './command';
-import { EXIT } from './constants';
+import { API_KEY_ENV, API_KEY_PATH, APPS_SCOPE, DEFAULT_API_URL, EXIT, apiKeyProblem, maskApiKey } from './constants';
+import { ApiClient, ApiError } from './api/client';
+import { Clikgate as ClikgateClient } from './api/clikgate';
+import { Exit } from './setup';
 import { runLocalChecksWithFacts, serverChecks, summarise, waitForFirstEvent, type Check, type DoctorReport, type ExpectedHosts } from './doctor';
 import { apiFix, fixCount, hostsFor, markFixable, planFileFixes, wantsPlayKey, type FixPlan, type ServerApp } from './doctorFix';
 import { loadProject, needsPlatforms, type Project } from './project/load';
@@ -38,9 +41,38 @@ interface Evaluation {
   expectedHosts: Partial<Record<AppPlatform, ExpectedHosts>>;
 }
 
-async function evaluate(opts: Options, deps: Deps, candidate: Candidate, project: Project, clikgate: Clikgate | undefined, justChanged: Set<string>): Promise<Evaluation> {
+/** A check for an API key Clikgate refused (401) or that lacks the scope (403); other errors are thrown. */
+export function apiKeyCheck(e: unknown, masked: string): Check | undefined {
+  if (!(e instanceof ApiError) || (e.status !== 401 && e.status !== 403)) return undefined;
+  const refused = e.status === 401;
+  return {
+    id: 'clikgate.api_key',
+    group: 'clikgate',
+    status: 'fail',
+    title: refused ? `Clikgate refused the API key ${masked}` : `The API key ${masked} can't read your apps: it needs the ${APPS_SCOPE} scope`,
+    detail: refused ? 'revoked, mistyped, or from another organisation' : `${e.code}: ${e.message}`,
+    fix: `Create a key in the dashboard: ${API_KEY_PATH} (${APPS_SCOPE}), and give it to doctor as ${API_KEY_ENV}.`,
+    steps: [
+      `In the dashboard open ${API_KEY_PATH.replace(' › Scopes › Manage apps and SDK keys', '')}; under Scopes tick "Manage apps and SDK keys" (${APPS_SCOPE}). Live or test mode both work.`,
+      `Save the key as a CI secret and pass it as the ${API_KEY_ENV} environment variable (avoid --api-key in shared logs or shell history).`,
+      'Run doctor again: the apps list and setup check then answer.',
+    ],
+  };
+}
+
+async function evaluate(opts: Options, deps: Deps, candidate: Candidate, project: Project, clikgate: Clikgate | undefined, justChanged: Set<string>, keyMask?: string): Promise<Evaluation> {
   const servers: ServerApp[] = [];
   const pre: Check[] = [];
+  try {
+    await collect();
+  } catch (e) {
+    const c = keyMask ? apiKeyCheck(e, keyMask) : undefined;
+    if (!c) throw e;
+    servers.length = 0;
+    pre.length = 0;
+    pre.push(c);
+  }
+  async function collect(): Promise<void> {
   if (clikgate) {
     const all = await clikgate.listApps();
     for (const platform of needsPlatforms(project)) {
@@ -61,6 +93,7 @@ async function evaluate(opts: Options, deps: Deps, candidate: Candidate, project
       const releaseKey = platform === 'android' && project.android ? (deps.releaseFingerprint ?? releaseFingerprint)(project.android) : undefined;
       servers.push({ platform, app, report, local, releaseKey });
     }
+  }
   }
   const expectedHosts: Partial<Record<AppPlatform, ExpectedHosts>> = {};
   for (const s of servers) {
@@ -157,7 +190,7 @@ function describePlan(ui: UI, plan: FixPlan): void {
 }
 
 /** Applies the plan. Returns what changed in Clikgate (for the summary) and the app IDs whose details changed. */
-async function applyFixes(ui: UI, deps: Deps, opts: Options, project: Project, plan: FixPlan, clikgate: Clikgate | undefined): Promise<{ api: string[]; files: string[]; changedApps: Set<string> }> {
+async function applyFixes(ui: UI, deps: Deps, opts: Options, project: Project, plan: FixPlan, clikgate: Clikgate | undefined, keyMask?: string): Promise<{ api: string[]; files: string[]; changedApps: Set<string> }> {
   const tree = treeState(project.root);
   const files: string[] = [];
   const write = async (p: typeof plan.files, label: string) => {
@@ -170,8 +203,11 @@ async function applyFixes(ui: UI, deps: Deps, opts: Options, project: Project, p
     if (!r.ok) throw new Error(r.failure);
     files.push(...r.written, ...r.created);
   };
-  await write(plan.files, 'Project file changes:');
-  if (changes(plan.removals).length) {
+  const filesAllowed = ui.interactive || opts.yes;
+  if (!filesAllowed && (changes(plan.files).length || changes(plan.removals).length)) {
+    ui.out(paint(ui, 'yellow', `Project files not changed (they need a terminal or --yes): ${[...changes(plan.files), ...changes(plan.removals)].map((c) => c.file).join(', ')}`));
+  } else await write(plan.files, 'Project file changes:');
+  if (filesAllowed && changes(plan.removals).length) {
     const ok = opts.yes || (ui.interactive && (await ui.confirm(`Remove ${changes(plan.removals).map((c) => c.summary).join('; ')}?`, true)));
     if (ok) await write(plan.removals, 'Removals:');
     else ui.out(paint(ui, 'yellow', `Not removed (doctor asks first in a terminal; --yes allows it): ${changes(plan.removals).map((c) => c.file).join(', ')}`));
@@ -180,7 +216,13 @@ async function applyFixes(ui: UI, deps: Deps, opts: Options, project: Project, p
   const changedApps = new Set<string>();
   if (clikgate) {
     for (const a of plan.api) {
-      await clikgate.updateApp(a.appId, a.body);
+      try {
+        await clikgate.updateApp(a.appId, a.body);
+      } catch (e) {
+        if (!(e instanceof ApiError) || e.status !== 403) throw e;
+        ui.out(paint(ui, 'yellow', `Clikgate not changed: ${keyMask ? `the API key ${keyMask} can't change apps (it needs the ${APPS_SCOPE} scope: ${API_KEY_PATH})` : `${e.code}: ${e.message}`}.`));
+        continue;
+      }
       changedApps.add(a.appId);
       for (const x of a.added) api.push(`${a.platform === 'ios' ? 'iOS' : 'Android'} app: added ${x}`);
     }
@@ -228,13 +270,24 @@ export async function runDoctor(opts: Options, deps: Deps): Promise<{ code: numb
   let project = await loadProject(ui, candidate);
 
   // Clikgate's side needs sign-in: in a terminal when the person agrees, or because they asked for --fix.
+  // CI: a secret API key (CLIKGATE_API_KEY or --api-key) instead of signing in, also with --json.
+  const envKey = process.env[API_KEY_ENV]?.trim();
+  if (!opts.apiKey && envKey && !opts.sdkKey) {
+    const problem = apiKeyProblem(envKey, API_KEY_ENV);
+    if (problem) throw new Exit(EXIT.PROBLEMS, problem);
+  }
+  const apiKey = opts.apiKey ?? (opts.sdkKey ? undefined : envKey || undefined);
+  const keyMask = apiKey ? maskApiKey(apiKey) : undefined;
   const canSignIn = (ui.interactive || opts.fix) && !opts.json && !opts.sdkKey;
   let clikgate: Clikgate | undefined;
-  if (canSignIn && (opts.fix || (await ui.confirm("Sign in to Clikgate to also check your app's links on Clikgate's side?", true)))) {
+  if (apiKey) {
+    clikgate = new ClikgateClient(new ApiClient({ baseUrl: opts.apiUrl ?? DEFAULT_API_URL, fetch: deps.fetch, sleep: deps.sleep, token: apiKey }));
+    if (!opts.json) ui.out(`Using the API key ${keyMask} (${opts.apiKey ? '--api-key' : API_KEY_ENV}).`);
+  } else if (canSignIn && (opts.fix || (await ui.confirm("Sign in to Clikgate to also check your app's links on Clikgate's side?", true)))) {
     clikgate = (await connect(opts, deps, project)).clikgate;
   }
   const canFix = !opts.json && (opts.fix || ui.interactive);
-  let ev = await evaluate(opts, deps, candidate, project, clikgate, new Set());
+  let ev = await evaluate(opts, deps, candidate, project, clikgate, new Set(), keyMask);
   let plan = buildPlan(project, ev, opts);
   let done = finish(ev, project, plan, opts, canFix);
 
@@ -260,7 +313,7 @@ export async function runDoctor(opts: Options, deps: Deps): Promise<{ code: numb
           const play = await askPlayKey(ui);
           if (play) plan = buildPlan(project, ev, opts, play);
         }
-        fixed = await applyFixes(ui, deps, opts, project, plan, clikgate);
+        fixed = await applyFixes(ui, deps, opts, project, plan, clikgate, keyMask);
       }
     }
     if (opts.fix && clikgate) {
@@ -272,7 +325,7 @@ export async function runDoctor(opts: Options, deps: Deps): Promise<{ code: numb
     }
     if (fixed && (fixed.api.length || fixed.files.length)) {
       project = await loadProject(quiet(ui), candidate);
-      ev = await evaluate(opts, deps, candidate, project, clikgate, fixed.changedApps);
+      ev = await evaluate(opts, deps, candidate, project, clikgate, fixed.changedApps, keyMask);
       plan = buildPlan(project, ev, opts);
       done = finish(ev, project, plan, opts, canFix);
       ui.out('');

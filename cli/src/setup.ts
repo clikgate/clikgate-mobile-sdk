@@ -13,6 +13,7 @@ import {
   IDENTIFY_GUIDE_URL,
   IDENTIFY_SNIPPET,
   INSTALLATION_ID_SNIPPET,
+  PLAY_SIGNING_PATH,
   SDK_KEY_LIVE,
   SDK_KEY_TEST,
   SHARED_DOMAIN_FIX,
@@ -231,7 +232,7 @@ async function sendSigningDetails(opts: Options, deps: Deps, project: Project, c
     if (debug && live.has(debug)) {
       manual.push({ label: 'Debug key on live domains', detail: `Your debug signing key is in the live SHA-256 list, so your live domains publish it. It belongs in the test keys only: remove it from ${LIVE_KEYS_FIELD} (setup never removes keys).` });
     }
-    ui.out('Production App Links need the Play App Signing SHA-256 (Play Console › Protected with Play › Play Store protection › Manage Play app signing).');
+    ui.out(`Production App Links need the Play App Signing SHA-256 (${PLAY_SIGNING_PATH}).`);
     const play = opts.yes ? undefined : await askFingerprint(ui, 'Paste it now, or press Enter to add it later:');
     if (play && !live.has(play)) addLive.push(play);
     if (!play) manual.push({ label: 'Play App Signing fingerprint', detail: 'Add the Play App Signing SHA-256 to the Android app in the dashboard (Connect › Apps › your app › Identifiers and store links › SHA-256 certificate fingerprints). Without it, App Links open the browser in Play Store installs.' });

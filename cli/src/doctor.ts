@@ -2,7 +2,7 @@ import * as path from 'node:path';
 import { setupCommand, setupSubcommand } from './command';
 import type { Platform } from './args';
 import { Clikgate, type SetupCheck, type FileCheck } from './api/clikgate';
-import { CLI_VERSION, DOCS_URL, SDK, SDK_KEY_ANY, SHARED_DOMAIN_FIX, SHARED_PLATFORM_DOMAINS, TEST_LINK_DOMAIN, isTestHost, maskKey } from './constants';
+import { CLI_VERSION, DOCS_URL, PLAY_SIGNING_PATH, SDK, SDK_KEY_ANY, SHARED_DOMAIN_FIX, SHARED_PLATFORM_DOMAINS, TEST_LINK_DOMAIN, isTestHost, maskKey } from './constants';
 import { allLinkHosts, verifiedHosts } from './edit/androidManifest';
 import { backupDeclarations, backupProblems } from './edit/backupRules';
 import { catalogAliasFor, hasClikgateDependency } from './edit/gradle';
@@ -482,12 +482,12 @@ const PROBLEM_FIXES: Record<string, (host: string, platform: 'android' | 'ios', 
   missing_fingerprints: (_h, _p, test) =>
     test
       ? `No test signing keys yet, so test links can't open debug builds. Run \`${setupSubcommand('doctor')} --fix\` to add this computer's debug key, or add your team's debug keys in ${TEST_KEYS_FIELD}.`
-      : 'Add your Play App Signing SHA-256 (Play Console › Protected with Play › Play Store protection › Manage Play app signing) to the Android app in the dashboard (Connect › Apps › your app › Identifiers and store links), or rerun `' + setupCommand() + '`. Debug keys go in the test keys.',
+      : `Add your Play App Signing SHA-256 (${PLAY_SIGNING_PATH}) to the Android app in the dashboard (Connect › Apps › your app › Identifiers and store links), or rerun \`${setupCommand()}\`. Debug keys go in the test keys.`,
   app_not_listed: (h) => `${h}'s app-links file doesn't list this app yet. Check the app's identifiers in the dashboard, then run doctor again in a few minutes.`,
   wrong_fingerprint: (_h, _p, test) =>
     test
       ? `The test keys in Clikgate don't match the key your debug build is signed with. Run \`${setupSubcommand('doctor')} --fix\` to add this computer's debug key (from keytool), or add it in ${TEST_KEYS_FIELD}.`
-      : "The fingerprints in Clikgate don't match your release signing certificate. Add the SHA-256 from Play Console › Protected with Play › Play Store protection › Manage Play app signing. Debug keys (from `keytool`) belong in the test keys, not here.",
+      : `The fingerprints in Clikgate don't match your release signing certificate. Add the SHA-256 from ${PLAY_SIGNING_PATH}. Debug keys (from \`keytool\`) belong in the test keys, not here.`,
   link_subdomain_not_confirmed: () => 'Confirm the app\'s link subdomain in the dashboard (Connect › Apps › your app › Link subdomain), or run `' + setupCommand() + '` and confirm it.',
 };
 
@@ -520,7 +520,7 @@ export function serverChecks(app: { id: string; platform: 'android' | 'ios' }, r
         // Test keys alone open debug builds from test links; live links need the release key.
         status: testKeys ? 'warn' : 'fail',
         title: testKeys ? `${label} app: no release signing fingerprint yet (live links won't open the app)` : `${label} app: signing fingerprints`,
-        fix: 'Add the Play App Signing SHA-256 (Play Console › Protected with Play › Play Store protection › Manage Play app signing) in the dashboard (Connect › Apps › your app › Identifiers and store links) or rerun setup.',
+        fix: `Add the Play App Signing SHA-256 (${PLAY_SIGNING_PATH}) in the dashboard (Connect › Apps › your app › Identifiers and store links) or rerun setup.`,
       });
     }
   } else {

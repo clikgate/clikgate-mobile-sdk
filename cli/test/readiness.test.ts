@@ -210,7 +210,7 @@ describe('doctor readiness: signed in', () => {
     assetLinksVerdicts.set(`myapp.dev.ciz.to ${PKG} ${DEBUG}`, false);
     const { code, ui } = await doctor(dir, ['--require', 'test-debug']);
     expect(ui.text).toContain('! Android: the Play app signing key is probably missing (only your upload key is registered)');
-    expect(ui.text).toContain('Play Console › your app › Setup › App signing › App signing key certificate');
+    expect(ui.text).toContain("Play Console › your app › App integrity › App signing (in older menus: Setup › App signing) › App signing key certificate › SHA-256 (or search Play Console for 'App signing')");
     expect(ui.text).toContain("✗ Google doesn't link myapp.dev.ciz.to to com.example.myapplication");
     expect(ui.text).toContain('adb shell pm verify-app-links --re-verify com.example.myapplication');
     expect(ui.text).toContain("✗ test·debug: Google doesn't link myapp.dev.ciz.to to com.example.myapplication");
@@ -448,5 +448,87 @@ describe('fix helpers and steps', () => {
       expect(steps.length, id).toBeGreaterThan(1);
       expect(steps.join(' '), id).toMatch(/doctor/);
     }
+  });
+});
+
+describe('doctor in CI with an API key', () => {
+  const KEY = 'cg_live_SECRETkey123456';
+
+  async function json(dir: string, args: string[]): Promise<{ code: number; report: DoctorReport; out: string }> {
+    let out = '';
+    const spy = vi.spyOn(process.stdout, 'write').mockImplementation((chunk: string | Uint8Array) => {
+      out += chunk.toString();
+      return true;
+    });
+    try {
+      const code = await main(['doctor', '--json', '--no-wait', '--cwd', dir, '--api-url', server!.url, ...args], { ui: new ScriptedUI([], false), releaseFingerprint: () => ({ status: 'found', fingerprint: UPLOAD, keystore: 'k' }), debugFingerprint: () => DEBUG });
+      return { code, report: JSON.parse(out) as DoctorReport, out };
+    } finally {
+      spy.mockRestore();
+    }
+  }
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('--api-key / CLIKGATE_API_KEY: SDK keys and sign-in tokens are refused without echoing them; doctor only', () => {
+    expect(parseArgs(['doctor', '--api-key', KEY]).apiKey).toBe(KEY);
+    expect(() => parseArgs(['doctor', '--api-key', 'cg_sdk_test_abc123'])).toThrow(/SDK key.*apps:manage.*Developers › API keys & clients/);
+    try {
+      parseArgs(['doctor', '--api-key', 'cg_sdk_test_abc123']);
+    } catch (e) {
+      expect((e as Error).message).not.toContain('abc123');
+    }
+    expect(() => parseArgs(['--api-key', KEY])).toThrow(/doctor only/);
+  });
+
+  it('--json with CLIKGATE_API_KEY checks Clikgate, certifies, and --require passes; the key is never printed', async () => {
+    const app = androidApp();
+    server = await startMockServer({ apps: [app], apiKeys: { [KEY]: ['apps:manage'] } });
+    const dir = await composeProject();
+    googleLinksAll(app);
+    vi.stubEnv('CLIKGATE_API_KEY', KEY);
+    const before = server.requests.length;
+    const { code, report, out } = await json(dir, ['--require', 'live-release,test-debug']);
+    expect(validate(report), JSON.stringify(validate.errors)).toBe(true);
+    expect(report.checks.some((x) => x.id === 'clikgate.signed_in')).toBe(false);
+    expect(report.readiness).toMatchObject({ certified: true, headline: 'Certified: ready for live links in release builds and test links in debug builds.' });
+    expect(code).toBe(0);
+    expect(out).not.toContain('SECRETkey');
+    expect(server.requests.slice(before).filter((r) => r.path.startsWith('/v1/cli/setup-check')).length).toBeGreaterThan(0);
+    expect(server.requests.slice(before).filter((r) => r.path.startsWith('/v1/cli/setup-check')).every((r) => r.auth === `Bearer ${KEY}`)).toBe(true);
+  });
+
+  it('a key without apps:manage, or a refused key, is a failing check with the scope and where to create one', async () => {
+    server = await startMockServer({ apps: [androidApp()], apiKeys: { [KEY]: ['links:write'] } });
+    const dir = await composeProject();
+    let r = await json(dir, ['--api-key', KEY, '--require', 'live-release']);
+    const c = r.report.checks.find((x) => x.id === 'clikgate.api_key')!;
+    expect(c).toMatchObject({ status: 'fail', title: "The API key cg_live_SECR… can't read your apps: it needs the apps:manage scope" });
+    expect(c.steps![0]).toContain('Developers › API keys & clients › Create API key');
+    expect(c.steps![0]).toContain('Manage apps and SDK keys');
+    expect(r.report.readiness!.cells[0].failing).toContain(c.title);
+    expect(r.code).toBe(1);
+    expect(r.out).not.toContain('SECRETkey');
+    r = await json(dir, ['--api-key', 'cg_live_unknownkey99']);
+    expect(r.report.checks.find((x) => x.id === 'clikgate.api_key')?.title).toBe('Clikgate refused the API key cg_live_unkn…');
+    vi.stubEnv('CLIKGATE_API_KEY', 'cg_sdk_test_zzz');
+    const ui = new ScriptedUI([], false);
+    expect(await main(['doctor', '--no-wait', '--cwd', dir, '--api-url', server.url], { ui })).toBe(1);
+    expect(ui.text).toContain('CLIKGATE_API_KEY is an SDK key');
+  });
+
+  it('--fix with an API key outside a terminal updates Clikgate but leaves project files alone (they need --yes)', async () => {
+    server = await startMockServer({ apps: [androidApp({ sha256_cert_fingerprints: [PLAY] })], apiKeys: { [KEY]: ['apps:manage'] } });
+    const dir = await composeProject();
+    fs.rmSync(path.join(dir, 'app/src/debug/AndroidManifest.xml'));
+    const ui = new ScriptedUI([], false);
+    await main(['doctor', '--fix', '--no-wait', '--cwd', dir, '--api-url', server.url, '--api-key', KEY], { ui, releaseFingerprint: () => ({ status: 'found', fingerprint: UPLOAD, keystore: 'k' }), debugFingerprint: () => DEBUG });
+    expect(ui.text).toContain('Using the API key cg_live_SECR… (--api-key).');
+    expect(ui.text).toContain('Project files not changed (they need a terminal or --yes): app/src/debug/AndroidManifest.xml');
+    expect(fs.existsSync(path.join(dir, 'app/src/debug/AndroidManifest.xml'))).toBe(false);
+    expect(server.apps[0].sha256_cert_fingerprints).toEqual([PLAY, UPLOAD]);
+    expect(ui.text).not.toContain('SECRETkey');
+    const ui2 = new ScriptedUI([], false);
+    await main(['doctor', '--fix', '--yes', '--no-wait', '--cwd', dir, '--api-url', server.url, '--api-key', KEY], { ui: ui2, releaseFingerprint: () => ({ status: 'found', fingerprint: UPLOAD, keystore: 'k' }), debugFingerprint: () => DEBUG });
+    expect(fs.existsSync(path.join(dir, 'app/src/debug/AndroidManifest.xml'))).toBe(true);
   });
 });
