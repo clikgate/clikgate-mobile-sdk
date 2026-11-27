@@ -11,6 +11,7 @@ import { apsEnvironment, applinksEntries, applinksHosts } from './edit/plistEdit
 import { hasPushTokenForward } from './edit/source';
 import { dependencyConstraint } from './edit/pubspec';
 import { exists, findFiles, read, readIfExists, rel } from './fsutil';
+import { configKeyChecks, configKeys } from './keyConfig';
 import { isDebugSourceSet, type AndroidModule } from './project/android';
 import type { IosProject } from './project/ios';
 import { targetSwiftFiles } from './project/ios';
@@ -142,7 +143,13 @@ function keyChecks(input: DoctorInput, files: string[], keys: Set<string>, add: 
     if (inBuild.some((k) => k.startsWith('cg_sdk_live_')) && inBuild.some((k) => k.startsWith('cg_sdk_test_'))) switched = true;
   }
   if (keys.size === 0) {
-    add({ id: 'sdk.key', status: 'warn', title: 'SDK key', detail: 'no cg_sdk_ key found in the start-up code (read from elsewhere?)', cells: ['live-release', 'test-debug'] });
+    // Keys passed in at build time (--dart-define-from-file, .env, xcconfig): which file feeds which build
+    const fromConfig = configKeyChecks(configKeys(input.root));
+    if (fromConfig.length) {
+      for (const c of fromConfig) add(c);
+      return;
+    }
+    add({ id: 'sdk.key', status: 'warn', title: 'SDK key', detail: 'no cg_sdk_ key found in the start-up code or config files (read from elsewhere?)', cells: ['live-release', 'test-debug'] });
     return;
   }
   const live = [...keys].filter((k) => k.startsWith('cg_sdk_live_'));

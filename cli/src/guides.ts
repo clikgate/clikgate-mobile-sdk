@@ -79,10 +79,15 @@ export function guideFor(c: Check, ctx: GuideContext): string[] | undefined {
   if (id === 'sdk.key.release')
     return [
       `In the dashboard switch to Live (top bar), open ${SDK_KEYS_PATH} and copy the live key (cg_sdk_live_…). The setup command never handles live keys.`,
-      `Use the live key in release builds only, ${keySnippet(ctx.platform)}.`,
+      c.fix?.startsWith('Put the live key') ? `${c.fix} Keep the test key in the debug build's file.` : `Use the live key in release builds only, ${keySnippet(ctx.platform)}.`,
       `Build a release version and run ${doctor()} again.`,
     ];
-  if (id === 'sdk.key.debug') return [`In the dashboard switch to Test, open ${SDK_KEYS_PATH} and copy the test key (cg_sdk_test_…).`, `Use it in debug builds, ${keySnippet(ctx.platform)}.`, again];
+  if (id === 'sdk.key.debug')
+    return [
+      `In the dashboard switch to Test, open ${SDK_KEYS_PATH} and copy the test key (cg_sdk_test_…).`,
+      c.fix?.startsWith('Put the test key') ? c.fix : `Use it in debug builds, ${keySnippet(ctx.platform)}.`,
+      again,
+    ];
   if (id === 'sdk.key') return [`Choose the key by build type, ${keySnippet(ctx.platform)}.`, 'If the key comes from elsewhere (environment, --dart-define, build config), make sure release builds get the live key and debug builds the test key.', again];
   if (id === 'android.release_no_test_domain')
     return [
