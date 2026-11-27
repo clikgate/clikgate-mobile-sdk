@@ -471,7 +471,7 @@ describe('doctor in CI with an API key', () => {
 
   it('--api-key / CLIKGATE_API_KEY: SDK keys and sign-in tokens are refused without echoing them; doctor only', () => {
     expect(parseArgs(['doctor', '--api-key', KEY]).apiKey).toBe(KEY);
-    expect(() => parseArgs(['doctor', '--api-key', 'cg_sdk_test_abc123'])).toThrow(/SDK key.*apps:manage.*Developers › API keys & clients/);
+    expect(() => parseArgs(['doctor', '--api-key', 'cg_sdk_test_abc123'])).toThrow(/SDK key.*apps:read.*Developers › API keys & clients/);
     try {
       parseArgs(['doctor', '--api-key', 'cg_sdk_test_abc123']);
     } catch (e) {
@@ -482,7 +482,7 @@ describe('doctor in CI with an API key', () => {
 
   it('--json with CLIKGATE_API_KEY checks Clikgate, certifies, and --require passes; the key is never printed', async () => {
     const app = androidApp();
-    server = await startMockServer({ apps: [app], apiKeys: { [KEY]: ['apps:manage'] } });
+    server = await startMockServer({ apps: [app], apiKeys: { [KEY]: ['apps:read'] } });
     const dir = await composeProject();
     googleLinksAll(app);
     vi.stubEnv('CLIKGATE_API_KEY', KEY);
@@ -497,14 +497,15 @@ describe('doctor in CI with an API key', () => {
     expect(server.requests.slice(before).filter((r) => r.path.startsWith('/v1/cli/setup-check')).every((r) => r.auth === `Bearer ${KEY}`)).toBe(true);
   });
 
-  it('a key without apps:manage, or a refused key, is a failing check with the scope and where to create one', async () => {
+  it('a key without apps:read, or a refused key, is a failing check with the scope and where to create one', async () => {
     server = await startMockServer({ apps: [androidApp()], apiKeys: { [KEY]: ['links:write'] } });
     const dir = await composeProject();
     let r = await json(dir, ['--api-key', KEY, '--require', 'live-release']);
     const c = r.report.checks.find((x) => x.id === 'clikgate.api_key')!;
-    expect(c).toMatchObject({ status: 'fail', title: "The API key cg_live_SECR… can't read your apps: it needs the apps:manage scope" });
+    expect(c).toMatchObject({ status: 'fail', title: "The API key cg_live_SECR… can't read your apps: it needs the apps:read scope" });
     expect(c.steps![0]).toContain('Developers › API keys & clients › Create API key');
-    expect(c.steps![0]).toContain('Manage apps and SDK keys');
+    expect(c.steps![0]).toContain('"View apps" (apps:read)');
+    expect(c.steps![1]).toContain('Manage apps and SDK keys');
     expect(r.report.readiness!.cells[0].failing).toContain(c.title);
     expect(r.code).toBe(1);
     expect(r.out).not.toContain('SECRETkey');
@@ -530,5 +531,15 @@ describe('doctor in CI with an API key', () => {
     const ui2 = new ScriptedUI([], false);
     await main(['doctor', '--fix', '--yes', '--no-wait', '--cwd', dir, '--api-url', server.url, '--api-key', KEY], { ui: ui2, releaseFingerprint: () => ({ status: 'found', fingerprint: UPLOAD, keystore: 'k' }), debugFingerprint: () => DEBUG });
     expect(fs.existsSync(path.join(dir, 'app/src/debug/AndroidManifest.xml'))).toBe(true);
+  });
+
+  it('--fix with a read-only key (apps:read) checks but leaves Clikgate unchanged, naming the scope --fix needs', async () => {
+    server = await startMockServer({ apps: [androidApp({ sha256_cert_fingerprints: [PLAY] })], apiKeys: { [KEY]: ['apps:read'] } });
+    const dir = await composeProject();
+    const ui = new ScriptedUI([], false);
+    await main(['doctor', '--fix', '--no-wait', '--cwd', dir, '--api-url', server.url, '--api-key', KEY], { ui, releaseFingerprint: () => ({ status: 'found', fingerprint: UPLOAD, keystore: 'k' }), debugFingerprint: () => DEBUG });
+    expect(ui.text).toContain("can't change apps (--fix needs the apps:manage scope: Developers › API keys & clients › Create API key › Scopes › Manage apps and SDK keys)");
+    expect(server.apps[0].sha256_cert_fingerprints).toEqual([PLAY]);
+    expect(ui.text).not.toContain('SECRETkey');
   });
 });

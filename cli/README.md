@@ -26,7 +26,7 @@ Every file change is shown as a diff before anything is written. It uses only yo
 - `--test-build-url <https link>` saves where teammates get your test build (a TestFlight public link, Firebase App Distribution or Play internal app sharing). Test links opened without the app go there instead of the store. Use `android=<link>,ios=<link>` for a different link per platform.
 - `doctor --json` prints a machine-readable report (schema: `schema/doctor-report.schema.json`), with the readiness certificate in `readiness` and `steps`, `fixable` and `fix_command` per check.
 - `doctor --require live-release,test-debug` exits 1 unless those readiness cells are ready (`all` for every cell; `--strict` also refuses warnings).
-- In CI, give doctor a secret API key instead of signing in: `CLIKGATE_API_KEY` (or `--api-key`). It needs the `apps:manage` scope: create it under **Developers › API keys & clients › Create API key**, with **Manage apps and SDK keys** ticked. The key is never printed. With a key, `--fix` outside a terminal updates Clikgate only; project files need a terminal or `--yes`.
+- In CI, give doctor a secret API key instead of signing in: `CLIKGATE_API_KEY` (or `--api-key`). It needs the read-only `apps:read` scope: create it under **Developers › API keys & clients › Create API key**, with **View apps** ticked. That key can't change anything. Only if CI also runs `--fix`, tick **Manage apps and SDK keys** (`apps:manage`) instead. The key is never printed. With a key, `--fix` outside a terminal updates Clikgate only; project files need a terminal or `--yes`.
 
 ```yaml
 # .github/workflows/deep-links.yml

@@ -1,6 +1,6 @@
 import type { Options } from './args';
 import { setupCommand, setupSubcommand } from './command';
-import { API_KEY_ENV, API_KEY_PATH, APPS_SCOPE, DEFAULT_API_URL, EXIT, apiKeyProblem, maskApiKey } from './constants';
+import { API_KEY_ENV, API_KEY_PATH, API_KEYS_PAGE, APPS_MANAGE_LABEL, APPS_READ_LABEL, APPS_READ_SCOPE, APPS_SCOPE, DEFAULT_API_URL, EXIT, apiKeyProblem, maskApiKey } from './constants';
 import { ApiClient, ApiError } from './api/client';
 import { Clikgate as ClikgateClient } from './api/clikgate';
 import { Exit } from './setup';
@@ -49,11 +49,12 @@ export function apiKeyCheck(e: unknown, masked: string): Check | undefined {
     id: 'clikgate.api_key',
     group: 'clikgate',
     status: 'fail',
-    title: refused ? `Clikgate refused the API key ${masked}` : `The API key ${masked} can't read your apps: it needs the ${APPS_SCOPE} scope`,
+    title: refused ? `Clikgate refused the API key ${masked}` : `The API key ${masked} can't read your apps: it needs the ${APPS_READ_SCOPE} scope`,
     detail: refused ? 'revoked, mistyped, or from another organisation' : `${e.code}: ${e.message}`,
-    fix: `Create a key in the dashboard: ${API_KEY_PATH} (${APPS_SCOPE}), and give it to doctor as ${API_KEY_ENV}.`,
+    fix: `Create a key in the dashboard: ${API_KEY_PATH} (${APPS_READ_SCOPE}, read-only), and give it to doctor as ${API_KEY_ENV}.`,
     steps: [
-      `In the dashboard open ${API_KEY_PATH.replace(' › Scopes › Manage apps and SDK keys', '')}; under Scopes tick "Manage apps and SDK keys" (${APPS_SCOPE}). Live or test mode both work.`,
+      `In the dashboard open ${API_KEYS_PAGE}; under Scopes tick "${APPS_READ_LABEL}" (${APPS_READ_SCOPE}). It can't change anything. Live or test mode both work.`,
+      `Only if CI also runs doctor --fix: tick "${APPS_MANAGE_LABEL}" (${APPS_SCOPE}) instead, which can also change apps.`,
       `Save the key as a CI secret and pass it as the ${API_KEY_ENV} environment variable (avoid --api-key in shared logs or shell history).`,
       'Run doctor again: the apps list and setup check then answer.',
     ],
@@ -220,7 +221,7 @@ async function applyFixes(ui: UI, deps: Deps, opts: Options, project: Project, p
         await clikgate.updateApp(a.appId, a.body);
       } catch (e) {
         if (!(e instanceof ApiError) || e.status !== 403) throw e;
-        ui.out(paint(ui, 'yellow', `Clikgate not changed: ${keyMask ? `the API key ${keyMask} can't change apps (it needs the ${APPS_SCOPE} scope: ${API_KEY_PATH})` : `${e.code}: ${e.message}`}.`));
+        ui.out(paint(ui, 'yellow', `Clikgate not changed: ${keyMask ? `the API key ${keyMask} can't change apps (--fix needs the ${APPS_SCOPE} scope: ${API_KEYS_PAGE} › Scopes › ${APPS_MANAGE_LABEL})` : `${e.code}: ${e.message}`}.`));
         continue;
       }
       changedApps.add(a.appId);

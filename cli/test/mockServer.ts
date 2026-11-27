@@ -47,7 +47,7 @@ export interface MockOptions {
   downloadLinks?: boolean;
   /** Status the download link has (someone paused or archived it in the dashboard). */
   downloadLinkStatus?: string;
-  /** Secret API keys (`cg_live_…`) and their scopes; app routes need apps:manage, as on the server. */
+  /** Secret API keys (`cg_live_…`) and their scopes; reading apps and setup-check takes apps:read or apps:manage, changing apps apps:manage, as on the server. */
   apiKeys?: Record<string, string[]>;
 }
 
@@ -124,7 +124,10 @@ export async function startMockServer(opts: MockOptions = {}): Promise<MockServe
       const bearer = (req.headers.authorization ?? '').replace(/^Bearer /, '');
       const keyScopes = opts.apiKeys?.[bearer];
       if (/^cg_(live|test)_/.test(bearer) && !keyScopes) return error(res, 401, 'invalid_api_key', 'Invalid API key.');
-      if (keyScopes && !keyScopes.includes('apps:manage') && (url.pathname.startsWith('/v1/apps') || url.pathname === '/v1/cli/setup-check')) return error(res, 403, 'insufficient_scope', 'Missing required scope: apps:manage.');
+      const appRoute = url.pathname.startsWith('/v1/apps') || url.pathname === '/v1/cli/setup-check';
+      const canRead = keyScopes?.includes('apps:read') || keyScopes?.includes('apps:manage');
+      if (keyScopes && appRoute && req.method === 'GET' && !canRead) return error(res, 403, 'insufficient_scope', 'Requires one of: apps:read, apps:manage.');
+      if (keyScopes && appRoute && req.method !== 'GET' && !keyScopes.includes('apps:manage')) return error(res, 403, 'insufficient_scope', 'Missing required scope: apps:manage.');
       const authed = req.headers.authorization === `Bearer ${TOKEN}` || Boolean(keyScopes);
       const p = url.pathname;
       if (req.method === 'POST' && p === '/v1/cli/device-codes') {

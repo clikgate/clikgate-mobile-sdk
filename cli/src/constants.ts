@@ -143,10 +143,17 @@ export const SDK_KEY_ANY = /cg_sdk_(test|live)_[A-Za-z0-9_-]+/;
 export const API_KEY = /^cg_(live|test)_[A-Za-z0-9_-]+$/;
 /** The environment variable doctor reads an API key from. */
 export const API_KEY_ENV = 'CLIKGATE_API_KEY';
-/** The scope setup-check and the apps list (and changing an app) need. */
+/** The read-only scope doctor needs in CI: the apps list and the setup check, nothing changed. */
+export const APPS_READ_SCOPE = 'apps:read';
+/** The scope changing an app needs (doctor --fix with an API key). */
 export const APPS_SCOPE = 'apps:manage';
-/** Where to create a key with that scope (the dashboard's navigation and labels). */
-export const API_KEY_PATH = 'Developers › API keys & clients › Create API key › Scopes › Manage apps and SDK keys';
+/** Where API keys are created (the dashboard's navigation). */
+export const API_KEYS_PAGE = 'Developers › API keys & clients › Create API key';
+/** The dashboard's labels for the two scopes. */
+export const APPS_READ_LABEL = 'View apps';
+export const APPS_MANAGE_LABEL = 'Manage apps and SDK keys';
+/** Where to create a read-only key for doctor in CI. */
+export const API_KEY_PATH = `${API_KEYS_PAGE} › Scopes › ${APPS_READ_LABEL}`;
 
 /** `cg_live_abcd…`: never more of an API key than its prefix and four characters. */
 export function maskApiKey(key: string): string {
@@ -157,9 +164,9 @@ export function maskApiKey(key: string): string {
 /** Checks an API key; the message never contains the key. */
 export function apiKeyProblem(key: string, source: string): string | undefined {
   if (API_KEY.test(key)) return undefined;
-  if (/^cg_sdk_/.test(key)) return `${source} is an SDK key (cg_sdk_…); doctor needs a secret API key (cg_live_… or cg_test_…) with the ${APPS_SCOPE} scope (${API_KEY_PATH}).`;
-  if (/^cg_cli_/.test(key)) return `${source} is a setup-command sign-in token; use a secret API key (cg_live_… or cg_test_…) with the ${APPS_SCOPE} scope (${API_KEY_PATH}).`;
-  return `${source} isn't a Clikgate API key (cg_live_… or cg_test_…). Create one with the ${APPS_SCOPE} scope: ${API_KEY_PATH}.`;
+  if (/^cg_sdk_/.test(key)) return `${source} is an SDK key (cg_sdk_…); doctor needs a secret API key (cg_live_… or cg_test_…) with the ${APPS_READ_SCOPE} scope (${API_KEY_PATH}).`;
+  if (/^cg_cli_/.test(key)) return `${source} is a setup-command sign-in token; use a secret API key (cg_live_… or cg_test_…) with the ${APPS_READ_SCOPE} scope (${API_KEY_PATH}).`;
+  return `${source} isn't a Clikgate API key (cg_live_… or cg_test_…). Create one with the ${APPS_READ_SCOPE} scope: ${API_KEY_PATH}.`;
 }
 
 export function maskKey(key: string): string {

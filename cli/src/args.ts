@@ -227,7 +227,7 @@ Options
                      keys, debug app IDs and Team ID in Clikgate (adds; asks before removing)
   --play-signing-sha256 <SHA-256>   doctor --fix: add Play's app signing key to the live keys
   --api-key <cg_live_…|cg_test_…>   doctor without signing in (CI): a secret API key with the
-                     apps:manage scope; prefer the ${API_KEY_ENV} environment variable
+                     apps:read scope (apps:manage for --fix); prefer the ${API_KEY_ENV} environment variable
   --require <cells>  doctor: exit 1 unless these readiness cells are ready (live-release,
                      test-debug, test-release, live-debug or all); with --strict, no warnings
   --test-build-url <https url> | android=<url>,ios=<url>
