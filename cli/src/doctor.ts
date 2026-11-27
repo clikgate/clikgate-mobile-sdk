@@ -2,22 +2,25 @@ import * as path from 'node:path';
 import { setupCommand, setupSubcommand } from './command';
 import type { Platform } from './args';
 import { Clikgate, type SetupCheck, type FileCheck } from './api/clikgate';
-import { CLI_VERSION, DOCS_URL, SDK, SDK_KEY_ANY, SHARED_DOMAIN_FIX, SHARED_PLATFORM_DOMAINS, TEST_LINK_DOMAIN, isTestHost, maskKey } from './constants';
+import { CLI_VERSION, DOCS_URL, PLAY_SIGNING_PATH, SDK, SDK_KEY_ANY, SHARED_DOMAIN_FIX, SHARED_PLATFORM_DOMAINS, TEST_LINK_DOMAIN, isTestHost, maskKey } from './constants';
 import { allLinkHosts, verifiedHosts } from './edit/androidManifest';
 import { backupDeclarations, backupProblems } from './edit/backupRules';
 import { catalogAliasFor, hasClikgateDependency } from './edit/gradle';
 import { expoRoot, findClikgatePlugin, parseJsonc } from './edit/json';
-import { apsEnvironment, applinksHosts } from './edit/plistEdit';
+import { apsEnvironment, applinksEntries, applinksHosts } from './edit/plistEdit';
 import { hasPushTokenForward } from './edit/source';
 import { dependencyConstraint } from './edit/pubspec';
 import { exists, findFiles, read, readIfExists, rel } from './fsutil';
 import { isDebugSourceSet, type AndroidModule } from './project/android';
 import type { IosProject } from './project/ios';
 import { targetSwiftFiles } from './project/ios';
+import type { Cell, Readiness } from './readiness';
+import { TEST_KEYS_FIELD, reportsTestBuilds, teamTestingChecks, type LocalBuild } from './testBuilds';
 
 /**
  * `doctor`: local checks of the project files, then (when signed in) Clikgate's
- * setup-check, then an optional wait for the first test event. Never changes anything.
+ * setup-check, then an optional wait for the first test event. Changes nothing, except that
+ * `--fix` adds this computer's debug key and debug app IDs to the app's test builds in Clikgate.
  * The JSON form (`--json`) is a stable interface for CI and AI assistants: schema_version 1.
  */
 
@@ -34,6 +37,20 @@ export interface Check {
   doc_url?: string;
   /** Machine-readable problem code from Clikgate (setup-check `problem`), for --json. */
   code?: string;
+  /** The app platform the check is about (absent: both). */
+  platform?: 'android' | 'ios';
+  /** Readiness cells this check affects (src/readiness.ts). */
+  cells?: Cell[];
+  /** A warning that still stops its cells from being ready (links won't open those builds). */
+  blocking?: boolean;
+  /** A skipped check that doesn't make its cells "not checked". */
+  optional?: boolean;
+  /** `doctor --fix` can fix it. */
+  fixable?: boolean;
+  /** The command that fixes it, when one exists. */
+  fix_command?: string;
+  /** Numbered steps to resolve it by hand, and how to confirm it worked. */
+  steps?: string[];
 }
 
 export interface DoctorReport {
@@ -45,6 +62,14 @@ export interface DoctorReport {
   summary: { passed: number; warnings: number; failed: number; skipped: number };
   checks: Check[];
   next_steps: { message: string; doc_url: string | null }[];
+  /** The readiness certificate (added in 2.1.7; schema_version stays 1). */
+  readiness?: Readiness;
+}
+
+/** Hosts a platform's builds should declare: release (live hosts) and debug (the test host). */
+export interface ExpectedHosts {
+  release: string[];
+  debug: string[];
 }
 
 export interface DoctorInput {
@@ -54,7 +79,15 @@ export interface DoctorInput {
   ios?: IosProject;
   /** Domains the project should cover (from --domain or Clikgate); otherwise inferred. */
   expectedLiveDomains?: string[];
+  /** Per platform, from Clikgate (`app_link_domains`): overrides expectedLiveDomains for that platform. */
+  expectedHosts?: Partial<Record<'android' | 'ios', ExpectedHosts>>;
   appConfig?: string;
+}
+
+/** What the project files say about the off-diagonal readiness cells. */
+export interface LocalFacts {
+  android?: { releaseTestHost: boolean };
+  ios?: { releaseTestHost: boolean; debugOpensLive: boolean };
 }
 
 export interface ServerInput {
@@ -93,9 +126,52 @@ function startupFiles(input: DoctorInput): string[] {
   }
 }
 
-function localChecks(input: DoctorInput): { checks: Check[]; liveHostsFound: Set<string> } {
+/** A build-type switch around the SDK key (Flutter, React Native, Android, iOS). */
+const BUILD_SWITCH = /\b(kReleaseMode|kDebugMode|kProfileMode|__DEV__|BuildConfig\.DEBUG|BuildConfig\.BUILD_TYPE)\b|#if\s+DEBUG\b/;
+
+/**
+ * SDK keys per build type: the live key in release builds, the test key in debug builds. Keys in the start-up code
+ * and, on Android, in the build file (buildConfigField / resValue per build type).
+ */
+function keyChecks(input: DoctorInput, files: string[], keys: Set<string>, add: (c: Omit<Check, 'group'>) => void): void {
+  let switched = files.some((f) => SDK_KEY_ANY.test(read(f)) && BUILD_SWITCH.test(read(f)));
+  if (input.android) {
+    const build = read(input.android.buildFile);
+    const inBuild = [...build.matchAll(new RegExp(SDK_KEY_ANY.source, 'g'))].map((m) => m[0]);
+    inBuild.forEach((k) => keys.add(k));
+    if (inBuild.some((k) => k.startsWith('cg_sdk_live_')) && inBuild.some((k) => k.startsWith('cg_sdk_test_'))) switched = true;
+  }
+  if (keys.size === 0) {
+    add({ id: 'sdk.key', status: 'warn', title: 'SDK key', detail: 'no cg_sdk_ key found in the start-up code (read from elsewhere?)', cells: ['live-release', 'test-debug'] });
+    return;
+  }
+  const live = [...keys].filter((k) => k.startsWith('cg_sdk_live_'));
+  const test = [...keys].filter((k) => k.startsWith('cg_sdk_test_'));
+  const masked = [...keys].map(maskKey).join(', ');
+  if (live.length && test.length) {
+    if (switched) add({ id: 'sdk.key', status: 'pass', title: 'SDK keys: live key in release builds, test key in debug builds', detail: masked, cells: ['live-release', 'test-debug'] });
+    else add({ id: 'sdk.key', status: 'warn', title: "SDK keys: both keys found, but doctor can't see which build uses which", detail: masked, fix: 'Choose the key by build type (live in release builds, test in debug builds).', cells: ['live-release', 'test-debug'] });
+    return;
+  }
+  add({
+    id: 'sdk.key',
+    status: 'pass',
+    title: live.length ? 'Live SDK key in use' : 'Test SDK key in use',
+    detail: masked,
+    ...(live.length ? { fix: 'Use the test key (cg_sdk_test_…) in debug builds; the live key is for release builds.' } : {}),
+    cells: live.length ? ['live-release'] : ['test-debug'],
+  });
+  if (live.length) {
+    add({ id: 'sdk.key.debug', status: 'warn', blocking: true, title: 'Debug builds use the live SDK key', detail: 'their installs and clicks are counted as live, and test links are test mode', cells: ['test-debug'] });
+  } else {
+    add({ id: 'sdk.key.release', status: 'warn', blocking: true, title: 'Release builds use the test SDK key', detail: 'live links open the app, but installs and clicks are counted in test mode', cells: ['live-release'] });
+  }
+}
+
+function localChecks(input: DoctorInput): { checks: Check[]; liveHostsFound: Set<string>; facts: LocalFacts } {
   const checks: Check[] = [];
   const add = (c: Omit<Check, 'group'> & { group?: CheckGroup }) => checks.push({ group: 'project', ...c });
+  const addAll = add;
   // Shared domains list no customer app, so they can never open this one.
   const sharedCheck = (id: string, name: string, hosts: string[], prefix = '') => {
     const shared = [...new Set(hosts.map((h) => h.toLowerCase()))].filter((h) => SHARED_PLATFORM_DOMAINS.includes(h));
@@ -164,25 +240,15 @@ function localChecks(input: DoctorInput): { checks: Check[]; liveHostsFound: Set
   }
   const keys = new Set<string>();
   for (const f of withConfigure) for (const m of read(f).matchAll(new RegExp(SDK_KEY_ANY.source, 'g'))) keys.add(m[0]);
-  if (withConfigure.length) {
-    if (keys.size === 0) add({ id: 'sdk.key', status: 'warn', title: 'SDK key', detail: 'no cg_sdk_ key found in the start-up code (read from elsewhere?)' });
-    else {
-      const live = [...keys].filter((k) => k.startsWith('cg_sdk_live_'));
-      const masked = [...keys].map(maskKey).join(', ');
-      add({
-        id: 'sdk.key',
-        status: 'pass',
-        title: live.length ? 'Live SDK key in use' : 'Test SDK key in use',
-        detail: masked,
-        ...(live.length ? { fix: 'Use the test key (cg_sdk_test_…) in debug builds; the live key is for release builds.' } : {}),
-      });
-    }
-  }
+  if (withConfigure.length) keyChecks(input, withConfigure, keys, add);
 
   // ---- App links (Android)
   const liveHosts = new Set<string>();
   const expected = new Set(input.expectedLiveDomains ?? []);
   const androidRelease: Set<string>[] = [];
+  const androidUnverified = new Set<string>();
+  const facts: LocalFacts = {};
+  const exp = input.expectedHosts ?? {};
   if (input.android) {
     const mod = input.android;
     const main = readIfExists(mod.mainManifest);
@@ -199,6 +265,10 @@ function localChecks(input: DoctorInput): { checks: Check[]; liveHostsFound: Set
         }
       }
       const releaseTest = [...releaseAll].filter(isTestHost);
+      facts.android = { releaseTestHost: releaseTest.length > 0 };
+      releaseAll.forEach((h) => {
+        if (!release.has(h)) androidUnverified.add(h);
+      });
       if (releaseTest.length) {
         add({ id: 'android.release_no_test_domain', status: 'fail', title: `Android: ${releaseTest.join(', ')} in a release manifest`, fix: `Move the ${releaseTest.join(', ')} intent filter to src/debug/AndroidManifest.xml: test links must only open debug builds.` });
       } else {
@@ -208,7 +278,9 @@ function localChecks(input: DoctorInput): { checks: Check[]; liveHostsFound: Set
       release.forEach((h) => liveHosts.add(h));
       androidRelease.push(release);
       const debugTest = [...debugHosts].filter((h) => h.endsWith(`.${TEST_LINK_DOMAIN}`));
-      if (debugTest.length) add({ id: 'android.debug_test_domain', status: 'pass', title: `Android: ${debugTest.join(', ')} in debug builds` });
+      const wantDebug = (exp.android?.debug ?? []).filter((h) => !debugHosts.has(h) && !release.has(h));
+      if (wantDebug.length) add({ id: 'android.debug_test_domain', status: 'warn', title: `Android: ${wantDebug.join(', ')} missing from debug builds`, fix: "Test links won't open debug builds. Run `" + setupSubcommand('doctor') + ' --fix` to add it to src/debug/AndroidManifest.xml.' });
+      else if (debugTest.length) add({ id: 'android.debug_test_domain', status: 'pass', title: `Android: ${debugTest.join(', ')} in debug builds` });
       else add({ id: 'android.debug_test_domain', status: 'warn', title: `Android: your app's test subdomain (<link_subdomain>.${TEST_LINK_DOMAIN}) missing from debug builds`, fix: 'Test links won\'t open debug builds. Run `' + setupCommand() + '` to add it to src/debug/AndroidManifest.xml.' });
       sharedCheck('android', 'Android', [...releaseAll, ...debugHosts]);
       // Auto Backup: the app's own rules need Clikgate's excludes and tools:replace (else the
@@ -240,7 +312,11 @@ function localChecks(input: DoctorInput): { checks: Check[]; liveHostsFound: Set
   if (input.ios) {
     const ios = input.ios;
     const iosAll: string[] = [];
+    const releaseBundles = new Set(ios.configs.filter((c) => !c.debug && c.bundleId).map((c) => c.bundleId!.toLowerCase()));
+    facts.ios = { releaseTestHost: false, debugOpensLive: false };
     for (const c of ios.configs) {
+      const cells: Cell[] = c.debug ? ['test-debug', 'live-debug'] : ['live-release'];
+      const add = (x: Omit<Check, 'group'>) => addAll({ cells, ...(c.debug && x.status === 'warn' ? { blocking: true } : {}), ...x });
       if (!c.entitlements) {
         add({ id: `ios.entitlements.${c.name}`, status: c.debug ? 'warn' : 'fail', title: `iOS ${c.name}: no entitlements file`, fix: 'Run `' + setupCommand() + '` to add Associated Domains for this build configuration.' });
         continue;
@@ -261,11 +337,27 @@ function localChecks(input: DoctorInput): { checks: Check[]; liveHostsFound: Set
       iosAll.push(...hosts);
       const testHosts = hosts.filter(isTestHost);
       const appTest = hosts.filter((h) => h.endsWith(`.${TEST_LINK_DOMAIN}`));
-      if (c.debug) {
+      if (c.debug && hosts.some((h) => !isTestHost(h)) && (!c.bundleId || releaseBundles.size === 0 || releaseBundles.has(c.bundleId.toLowerCase()))) facts.ios!.debugOpensLive = true;
+      if (!c.debug) {
+        const dev = applinksEntries(text).filter((e) => e.mode === 'developer').map((e) => e.host);
+        if (dev.length) {
+          add({
+            id: `ios.developer_mode.${c.name}`,
+            status: 'fail',
+            title: `iOS ${c.name}: ${dev.map((h) => `applinks:${h}?mode=developer`).join(', ')} in a release configuration`,
+            fix: `App Store and TestFlight builds ignore ?mode=developer entries, so these links won't open them. Run \`${setupSubcommand('doctor')} --fix\` to remove ?mode=developer from ${c.entitlements}.`,
+          });
+        }
+      }
+      const wantDebug = c.debug ? (exp.ios?.debug ?? []).filter((h) => !hosts.includes(h)) : [];
+      if (c.debug && wantDebug.length) {
+        add({ id: `ios.entitlements.${c.name}`, status: 'warn', title: `iOS ${c.name}: ${wantDebug.join(', ')} missing`, detail: hosts.join(', ') || 'none', fix: "Test links won't open Debug builds. Run `" + setupSubcommand('doctor') + ' --fix`.' });
+      } else if (c.debug) {
         if (appTest.length) add({ id: `ios.entitlements.${c.name}`, status: 'pass', title: `iOS ${c.name}: associated domains include ${appTest.join(', ')}`, detail: hosts.join(', ') });
         else add({ id: `ios.entitlements.${c.name}`, status: 'warn', title: `iOS ${c.name}: your app's test subdomain (<link_subdomain>.${TEST_LINK_DOMAIN}) missing`, fix: 'Test links won\'t open Debug builds. Run `' + setupCommand() + '`.' });
       } else if (testHosts.length) {
-        add({ id: `ios.entitlements.${c.name}`, status: 'fail', title: `iOS ${c.name}: ${testHosts.join(', ')} in a release configuration`, fix: `Remove ${testHosts.map((h) => `applinks:${h}`).join(', ')} from ${c.entitlements}; keep test domains in the Debug entitlements only.` });
+        facts.ios!.releaseTestHost = true;
+        add({ id: `ios.entitlements.${c.name}`, cells: ['live-release', 'test-release'], status: 'fail', title: `iOS ${c.name}: ${testHosts.join(', ')} in a release configuration`, fix: `Remove ${testHosts.map((h) => `applinks:${h}`).join(', ')} from ${c.entitlements}; keep test domains in the Debug entitlements only.` });
       } else {
         const set = new Set(hosts);
         set.forEach((h) => liveHosts.add(h));
@@ -274,7 +366,7 @@ function localChecks(input: DoctorInput): { checks: Check[]; liveHostsFound: Set
       }
     }
     sharedCheck('ios', 'iOS', iosAll, 'applinks:');
-    pushChecks(input, ios, add);
+    pushChecks(input, ios, addAll);
   }
 
   // ---- Expo config plugin
@@ -290,6 +382,8 @@ function localChecks(input: DoctorInput): { checks: Check[]; liveHostsFound: Set
       if (!found) add({ id: 'expo.plugin', status: 'fail', title: 'Expo config plugin', detail: 'not in app.json', fix: 'Run `' + setupCommand() + '`.' });
       else if (domains.some(isTestHost)) {
         const t = domains.filter(isTestHost);
+        facts.android = { releaseTestHost: true };
+        facts.ios = { releaseTestHost: true, debugOpensLive: facts.ios?.debugOpensLive ?? false };
         add({ id: 'expo.plugin', status: 'fail', title: 'Expo config plugin', detail: `${t.join(', ')} is in linkDomains (all builds)`, fix: `Move it to "testLinkDomain" (development/preview builds only).` });
       } else {
         domains.forEach((d) => liveHosts.add(d));
@@ -301,20 +395,25 @@ function localChecks(input: DoctorInput): { checks: Check[]; liveHostsFound: Set
     }
   }
 
-  // ---- Every live domain covered on each platform
-  const want = expected.size ? expected : new Set([...liveHosts].filter((h) => !SHARED_PLATFORM_DOMAINS.includes(h)));
-  const sides: [string, Set<string>[]][] = [['Android', androidRelease], ['iOS', iosRelease]];
-  for (const [name, sets] of sides) {
+  // ---- Every live domain covered on each platform (per release build type / configuration)
+  const inferred = expected.size ? expected : new Set([...liveHosts].filter((h) => !SHARED_PLATFORM_DOMAINS.includes(h)));
+  const sides: [string, 'android' | 'ios', Set<string>[]][] = [['Android', 'android', androidRelease], ['iOS', 'ios', iosRelease]];
+  for (const [name, key, sets] of sides) {
+    const fromServer = exp[key]?.release.filter((h) => !SHARED_PLATFORM_DOMAINS.includes(h));
+    const want = fromServer?.length ? new Set(fromServer) : inferred;
+    const authoritative = Boolean(fromServer?.length) || expected.size > 0;
     if (sets.length === 0 || want.size === 0) continue;
     const missing = [...want].filter((h) => sets.some((s) => !s.has(h)));
     const id = `${name.toLowerCase()}.release_domains`;
     if (missing.length) {
-      add({ id, status: expected.size ? 'fail' : 'warn', title: `${name}: release builds miss ${missing.join(', ')}`, fix: 'Run `' + setupCommand() + '` to add every live link domain.' });
+      const unverified = key === 'android' ? missing.filter((h) => androidUnverified.has(h)) : [];
+      const why = unverified.length ? ` (${unverified.join(', ')} ${unverified.length > 1 ? 'have' : 'has'} an intent filter without android:autoVerify="true")` : '';
+      add({ id, status: authoritative ? 'fail' : 'warn', title: `${name}: release builds miss ${missing.join(', ')}${why}`, fix: 'Run `' + setupSubcommand('doctor') + ' --fix` (or `' + setupCommand() + '`) to add every live link domain.' });
     } else {
       add({ id, status: 'pass', title: `${name}: release builds cover ${[...want].join(', ')}` });
     }
   }
-  return { checks, liveHostsFound: liveHosts };
+  return { checks, liveHostsFound: liveHosts, facts };
 }
 
 /**
@@ -372,17 +471,23 @@ function pushChecks(input: DoctorInput, ios: IosProject, add: (c: Omit<Check, 'g
   }
 }
 
-/** Plain-language fixes for setup-check `problem` codes (the code itself stays in `code`). */
-const PROBLEM_FIXES: Record<string, (host: string, platform: 'android' | 'ios') => string> = {
+/** Plain-language fixes for setup-check `problem` codes (the code itself stays in `code`). `test`: the app's test host. */
+const PROBLEM_FIXES: Record<string, (host: string, platform: 'android' | 'ios', test: boolean) => string> = {
   domain_not_active: (h) => `${h} isn't active yet: finish its setup in the dashboard (Connect › Branded domains).`,
   unreachable: (h) => `Clikgate couldn't reach https://${h}. Check the domain's DNS record and certificate in the dashboard (Connect › Branded domains).`,
   not_served: (h, p) => `https://${h} doesn't serve the ${p === 'ios' ? 'apple-app-site-association' : 'assetlinks.json'} file yet. Check the domain's status in the dashboard.`,
   redirected: (h) => `https://${h}/.well-known/… redirects; app-links files must be served without redirects. Check the domain's DNS points at Clikgate (not another service).`,
   invalid_json: (h) => `The app-links file on ${h} isn't valid JSON. Contact Clikgate support.`,
   missing_team_id: () => 'Add your Apple Team ID (10 characters) to the iOS app in the dashboard, or rerun `' + setupCommand() + '`.',
-  missing_fingerprints: () => 'Add your signing SHA-256 fingerprints (debug and Play App Signing) to the Android app in the dashboard, or rerun `' + setupCommand() + '`.',
+  missing_fingerprints: (_h, _p, test) =>
+    test
+      ? `No test signing keys yet, so test links can't open debug builds. Run \`${setupSubcommand('doctor')} --fix\` to add this computer's debug key, or add your team's debug keys in ${TEST_KEYS_FIELD}.`
+      : `Add your Play App Signing SHA-256 (${PLAY_SIGNING_PATH}) to the Android app in the dashboard (Connect › Apps › your app › Identifiers and store links), or rerun \`${setupCommand()}\`. Debug keys go in the test keys.`,
   app_not_listed: (h) => `${h}'s app-links file doesn't list this app yet. Check the app's identifiers in the dashboard, then run doctor again in a few minutes.`,
-  wrong_fingerprint: () => 'The fingerprints in Clikgate don\'t match your signing certificate. Add the SHA-256 from `keytool` (debug) and Play Console › Protected with Play › Play Store protection › Manage Play app signing (release).',
+  wrong_fingerprint: (_h, _p, test) =>
+    test
+      ? `The test keys in Clikgate don't match the key your debug build is signed with. Run \`${setupSubcommand('doctor')} --fix\` to add this computer's debug key (from keytool), or add it in ${TEST_KEYS_FIELD}.`
+      : `The fingerprints in Clikgate don't match your release signing certificate. Add the SHA-256 from ${PLAY_SIGNING_PATH}. Debug keys (from \`keytool\`) belong in the test keys, not here.`,
   link_subdomain_not_confirmed: () => 'Confirm the app\'s link subdomain in the dashboard (Connect › Apps › your app › Link subdomain), or run `' + setupCommand() + '` and confirm it.',
 };
 
@@ -396,14 +501,28 @@ function fileCheck(platform: 'android' | 'ios', d: { aasa?: FileCheck; assetlink
   return platform === 'ios' ? candidates[0] : candidates[1];
 }
 
-export function serverChecks(app: { id: string; platform: 'android' | 'ios' }, report: SetupCheck): { checks: Check[]; next: { message: string; doc_url: string | null }[] } {
+/**
+ * Clikgate's setup-check for one app. With `local` (this computer's debug key and debug app IDs), also the
+ * team-testing checks: test keys, test build IDs and the test build link.
+ */
+export function serverChecks(app: { id: string; platform: 'android' | 'ios' }, report: SetupCheck, local?: LocalBuild): { checks: Check[]; next: { message: string; doc_url: string | null }[] } {
   const checks: Check[] = [];
   const label = app.platform === 'ios' ? 'iOS' : 'Android';
   const add = (c: Omit<Check, 'group'>) => checks.push({ group: 'clikgate', ...c });
   const a = report.app ?? {};
   if (app.platform === 'android') {
     const ok = a.fingerprints_present ?? (a.sha256_cert_fingerprints?.length ?? 0) > 0;
-    add({ id: `clikgate.${app.platform}.fingerprints`, status: ok ? 'pass' : 'fail', title: `${label} app: signing fingerprints`, ...(ok ? {} : { fix: 'Add the SHA-256 of your signing certificates (debug and Play App Signing) in the dashboard or rerun setup.' }) });
+    const testKeys = a.test_sha256_cert_fingerprints?.length ?? 0;
+    if (ok) add({ id: `clikgate.${app.platform}.fingerprints`, status: 'pass', title: `${label} app: release signing fingerprints` });
+    else {
+      add({
+        id: `clikgate.${app.platform}.fingerprints`,
+        // Test keys alone open debug builds from test links; live links need the release key.
+        status: testKeys ? 'warn' : 'fail',
+        title: testKeys ? `${label} app: no release signing fingerprint yet (live links won't open the app)` : `${label} app: signing fingerprints`,
+        fix: `Add the Play App Signing SHA-256 (${PLAY_SIGNING_PATH}) in the dashboard (Connect › Apps › your app › Identifiers and store links) or rerun setup.`,
+      });
+    }
   } else {
     const ok = a.team_id_present ?? Boolean(a.team_id);
     add({ id: `clikgate.${app.platform}.team_id`, status: ok ? 'pass' : 'fail', title: `${label} app: Team ID`, ...(ok ? {} : { fix: 'Add your Apple Team ID (10 characters) in the dashboard or rerun setup.' }) });
@@ -412,7 +531,7 @@ export function serverChecks(app: { id: string; platform: 'android' | 'ios' }, r
   if (a.link_subdomain) {
     const hosts = a.link_hostnames ?? { live: `${a.link_subdomain}.ciz.to`, test: `${a.link_subdomain}.dev.ciz.to` };
     if (a.link_subdomain_confirmed === false) {
-      add({ id: `clikgate.${app.platform}.link_subdomain`, status: 'fail', title: `${label} app: link subdomain ${hosts.live} isn't confirmed`, fix: PROBLEM_FIXES.link_subdomain_not_confirmed(hosts.live, app.platform), code: 'link_subdomain_not_confirmed' });
+      add({ id: `clikgate.${app.platform}.link_subdomain`, status: 'fail', title: `${label} app: link subdomain ${hosts.live} isn't confirmed`, fix: PROBLEM_FIXES.link_subdomain_not_confirmed(hosts.live, app.platform, false), code: 'link_subdomain_not_confirmed' });
     } else {
       add({ id: `clikgate.${app.platform}.link_subdomain`, status: 'pass', title: `${label} app: link subdomain ${hosts.live} (debug builds ${hosts.test})` });
     }
@@ -429,14 +548,15 @@ export function serverChecks(app: { id: string; platform: 'android' | 'ios' }, r
       continue;
     }
     const problem = c.problem ?? (c.served ? 'app_not_listed' : 'not_served');
-    const fix = PROBLEM_FIXES[problem]?.(d.hostname, app.platform) ?? `Clikgate reports: ${problem}. See the dashboard (Connect › Branded domains).`;
+    const fix = PROBLEM_FIXES[problem]?.(d.hostname, app.platform, d.mode === 'test' || isTestHost(d.hostname)) ?? `Clikgate reports: ${problem}. See the dashboard (Connect › Branded domains).`;
     add({ id, status: 'fail', title: `${d.hostname}: ${fileName} ${c.served ? "doesn't list this app" : 'not served'}`, fix, code: problem });
   }
+  if (local && reportsTestBuilds(a)) checks.push(...teamTestingChecks(app.platform, a, local));
   for (const w of report.sdk?.warnings ?? []) {
     add({ id: `clikgate.sdk.${w.code ?? 'warning'}`, status: w.severity === 'error' ? 'fail' : 'warn', title: w.message ?? w.code ?? 'SDK warning' });
   }
   const next = (report.next_steps ?? []).map((n) => ({ message: n.message, doc_url: n.doc_url ?? null }));
-  return { checks, next };
+  return { checks: checks.map((c) => ({ ...c, platform: c.platform ?? app.platform })), next };
 }
 
 export function summarise(root: string, platform: Platform | null, checks: Check[], next: { message: string; doc_url: string | null }[]): DoctorReport {
@@ -500,4 +620,9 @@ export async function waitForFirstEvent(clikgate: Clikgate, apps: { id: string; 
 
 export function runLocalChecks(input: DoctorInput): Check[] {
   return localChecks(input).checks;
+}
+
+/** Local checks with what they found (live hosts, readiness facts). */
+export function runLocalChecksWithFacts(input: DoctorInput): { checks: Check[]; liveHostsFound: Set<string>; facts: LocalFacts } {
+  return localChecks(input);
 }

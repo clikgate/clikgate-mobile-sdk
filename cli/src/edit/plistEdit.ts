@@ -22,6 +22,38 @@ export function applinksHosts(text: string): string[] {
     .map((d) => d.slice('applinks:'.length).replace(/\?.*$/, '').toLowerCase());
 }
 
+/** `applinks:` entries with their `?mode=` (e.g. `developer`), hosts lower-cased. */
+export function applinksEntries(text: string): { host: string; mode?: string }[] {
+  return associatedDomains(text)
+    .filter((d) => d.startsWith('applinks:'))
+    .map((d) => {
+      const [host, query] = d.slice('applinks:'.length).split('?');
+      const mode = query ? new URLSearchParams(query).get('mode') ?? undefined : undefined;
+      return { host: host.toLowerCase(), ...(mode ? { mode } : {}) };
+    });
+}
+
+/**
+ * Removes `applinks:` entries whose host matches `drop`, and the `?mode=…` suffix of entries whose host matches
+ * `plain` (an entry that becomes a duplicate is removed). Other entries and the file's formatting are kept.
+ */
+export function editApplinks(text: string, opts: { drop?: (host: string) => boolean; plain?: (host: string) => boolean }): string {
+  const present = new Set(associatedDomains(text));
+  let out = text.replace(/([ \t]*)<string>applinks:([^<?]+)(\?[^<]*)?<\/string>(\r?\n)?/g, (m, indent: string, host: string, query: string | undefined, nl: string | undefined) => {
+    const h = host.toLowerCase();
+    if (opts.drop?.(h)) return '';
+    if (query && opts.plain?.(h)) {
+      if (present.has(`applinks:${host}`)) return '';
+      present.add(`applinks:${host}`);
+      return `${indent}<string>applinks:${host}</string>${nl ?? ''}`;
+    }
+    return m;
+  });
+  if (out !== text) readPlist(out);
+  else out = text;
+  return out;
+}
+
 function rootDict(root: XmlElement): XmlElement {
   const dict = children(root, 'dict')[0];
   if (!dict) throw new Error('The plist root is not a dictionary');

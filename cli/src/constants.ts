@@ -58,10 +58,10 @@ export const MARKER_START = 'clikgate-setup:start';
 export const MARKER_END = 'clikgate-setup:end';
 
 export const SDK = {
-  flutter: { package: 'clikgate_flutter', constraint: '^2.1.7', minimum: '2.1.7' },
-  reactNative: { package: '@clikgate/react-native', constraint: '^2.1.7', minimum: '2.1.7' },
-  android: { group: 'com.clikgate', artifact: 'clikgate-android', version: '2.1.7' },
-  ios: { pod: 'Clikgate', podConstraint: '~> 2.1', spm: 'https://github.com/clikgate/clikgate-ios-sdk', version: '2.1.7' },
+  flutter: { package: 'clikgate_flutter', constraint: '^2.1.8', minimum: '2.1.8' },
+  reactNative: { package: '@clikgate/react-native', constraint: '^2.1.8', minimum: '2.1.8' },
+  android: { group: 'com.clikgate', artifact: 'clikgate-android', version: '2.1.8' },
+  ios: { pod: 'Clikgate', podConstraint: '~> 2.1', spm: 'https://github.com/clikgate/clikgate-ios-sdk', version: '2.1.8' },
 } as const;
 
 /**
@@ -123,6 +123,13 @@ export const SERVER_SDK = {
   dotnet: 'Clikgate.AspNetCore',
 } as const;
 
+/**
+ * Where the Play app signing key's SHA-256 is. Play Console's menu names have changed over time, so every message
+ * uses this one text with the older name and a search hint.
+ */
+export const PLAY_SIGNING_PATH =
+  "Play Console › your app › App integrity › App signing (in older menus: Setup › App signing) › App signing key certificate › SHA-256 (or search Play Console for 'App signing')";
+
 export const SUCCESS_LINE = 'Clikgate sees every click. Setup complete.';
 
 export const EXIT = { OK: 0, PROBLEMS: 1, CANCELLED: 2, SIGN_IN_FAILED: 3 } as const;
@@ -131,6 +138,36 @@ export const SDK_KEY_TEST = /^cg_sdk_test_[A-Za-z0-9_-]+$/;
 export const SDK_KEY_LIVE = /^cg_sdk_live_[A-Za-z0-9_-]+$/;
 /** Any Clikgate SDK key as it appears in source code. */
 export const SDK_KEY_ANY = /cg_sdk_(test|live)_[A-Za-z0-9_-]+/;
+
+/** A secret API key (`cg_live_…` / `cg_test_…`), for doctor in CI (`CLIKGATE_API_KEY` or `--api-key`). */
+export const API_KEY = /^cg_(live|test)_[A-Za-z0-9_-]+$/;
+/** The environment variable doctor reads an API key from. */
+export const API_KEY_ENV = 'CLIKGATE_API_KEY';
+/** The read-only scope doctor needs in CI: the apps list and the setup check, nothing changed. */
+export const APPS_READ_SCOPE = 'apps:read';
+/** The scope changing an app needs (doctor --fix with an API key). */
+export const APPS_SCOPE = 'apps:manage';
+/** Where API keys are created (the dashboard's navigation). */
+export const API_KEYS_PAGE = 'Developers › API keys & clients › Create API key';
+/** The dashboard's labels for the two scopes. */
+export const APPS_READ_LABEL = 'View apps';
+export const APPS_MANAGE_LABEL = 'Manage apps and SDK keys';
+/** Where to create a read-only key for doctor in CI. */
+export const API_KEY_PATH = `${API_KEYS_PAGE} › Scopes › ${APPS_READ_LABEL}`;
+
+/** `cg_live_abcd…`: never more of an API key than its prefix and four characters. */
+export function maskApiKey(key: string): string {
+  const m = /^(cg_(?:live|test)_)(.*)$/.exec(key);
+  return m ? `${m[1]}${m[2].slice(0, 4)}…` : '••••';
+}
+
+/** Checks an API key; the message never contains the key. */
+export function apiKeyProblem(key: string, source: string): string | undefined {
+  if (API_KEY.test(key)) return undefined;
+  if (/^cg_sdk_/.test(key)) return `${source} is an SDK key (cg_sdk_…); doctor needs a secret API key (cg_live_… or cg_test_…) with the ${APPS_READ_SCOPE} scope (${API_KEY_PATH}).`;
+  if (/^cg_cli_/.test(key)) return `${source} is a setup-command sign-in token; use a secret API key (cg_live_… or cg_test_…) with the ${APPS_READ_SCOPE} scope (${API_KEY_PATH}).`;
+  return `${source} isn't a Clikgate API key (cg_live_… or cg_test_…). Create one with the ${APPS_READ_SCOPE} scope: ${API_KEY_PATH}.`;
+}
 
 export function maskKey(key: string): string {
   const m = /^(cg_sdk_(?:test|live)_)(.*)$/.exec(key);

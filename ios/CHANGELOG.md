@@ -1,6 +1,31 @@
 # Changelog — Clikgate iOS SDK
 
 
+## 2.1.8: Default referral programme, "already referred"
+
+- `ClikgateEngage.referrals.myLink(programId:)` never makes the app wait, even the first time:
+  `Clikgate.shared.identifyUser` now brings the signed-in customer's referral links with its answer (servers that
+  send them) and they are saved on the phone, under each programme ID and, for the default programme, under the key
+  `createLink()` without a programme ID uses. A `myLink` call made while that identify is on its way waits for it
+  instead of sending a request of its own, and only one identify is ever on its way at a time. A link that still
+  isn't saved, and the background refresh (at most once a minute), use the lighter link read without counts. With a
+  verified identity, the identify answer replaces the saved links, so links removed on the server go away; an answer
+  for an unverified identity only adds links. `createLink` with a saved link answers at once and refreshes it the
+  same way (a read, at most once a minute). `myStats` is unchanged.
+- `ClikgateEngage.referrals.createLink(programId:displayName:)` takes an optional `programId` (async and completion).
+  Without it, the link is for the app's default referral programme, or the organisation's default when the app has
+  none of its own, so an app can share referral links with no programme ID in its code. That link is saved on the
+  phone under its own key and never mixed with the link of a programme named by ID. `myStats` and `myLink` still need
+  a `programId`: the stats read names one programme.
+- New error codes `ClikgateError.noDestination` (409: the organisation has no website or app yet, so a link has
+  nowhere to send people) and `ClikgateError.planFeatureUnavailable` (403: the organisation's plan doesn't include
+  referrals; `feature` is `referrals`). `program_not_found` when there is no default programme.
+- `ClikgateReferral` has `winningReferralId` and `isAlreadyReferred`. A new user is credited in one programme only: a
+  later link or code from another programme is recorded as `already_referred` (final, never qualifies).
+  `referrals.applyCode` returns it as a `ClikgateReferral` with that status (not an error), and `referredBy`, the
+  deferred deep link and attribution carry it too, so the app can say "You were already invited by someone else".
+  Typing a code twice in the same programme is still the `already_referred` error. Nothing removed or renamed.
+
 ## 2.1.7: myStats without waiting, new myLink
 
 - `ClikgateEngage.referrals.myStats` no longer waits for a pending `identifyUser` round trip (or fails with

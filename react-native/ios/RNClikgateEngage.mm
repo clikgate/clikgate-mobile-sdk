@@ -27,9 +27,9 @@
   }];
 }
 
-- (void)savedLink:(NSString *)programId resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
+- (void)savedLink:(NSString *)programId wait:(BOOL)wait resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
 {
-  [ClikgateEngageRN savedLink:programId resolve:^(NSDictionary *result) {
+  [ClikgateEngageRN savedLink:programId wait:wait resolve:^(NSDictionary *result) {
     resolve(result);
   }];
 }

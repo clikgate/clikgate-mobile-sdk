@@ -11,6 +11,10 @@ export const EngageErrorCodes = {
   notIdentified: 'not_identified',
   identityRequired: 'identity_required',
   referrerNotFound: 'referrer_not_found',
+  /** `referrals.createLink`: the organisation has no website or app yet (a link has nowhere to send people). */
+  noDestination: 'no_destination',
+  /** `referrals.createLink`: the organisation's plan doesn't include referrals (`feature` is `referrals`). */
+  planFeatureUnavailable: 'plan_feature_unavailable',
   leaderboardNotFound: 'leaderboard_not_found',
   invalidSegment: 'invalid_segment',
   periodNotFound: 'period_not_found',

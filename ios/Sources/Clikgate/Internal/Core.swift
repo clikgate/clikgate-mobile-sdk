@@ -1012,7 +1012,14 @@ actor ClikgateCore {
         return nil
     }
 
+    private var identifying = false
+
+    /// One identify at a time: a caller while one is on its way waits for it (no second request).
     private func sendIdentify() async {
+        if identifying {
+            while identifying { await deps.clock.sleep(seconds: 0.1) }
+            return
+        }
         let label = config.allowLabels ? state.pendingLabel : nil
         var b = JSONBuilder()
         if config.privateMode {   // never a customer ID or token; a label only when allowed
@@ -1027,10 +1034,13 @@ actor ClikgateCore {
         b.set("label", label)
         b.set("consent", state.consent.json())
         let sentUser = state.customerUserId, tokenSent = state.identityToken != nil
+        identifying = true
         let result = await call("POST", "v1/sdk/identify", body: encode(b.object), retry: .attempts(5))
+        identifying = false
+        var j: JSONObject?
         switch result {
         case .success(let d):
-            let j = JSON.object(d)
+            j = JSON.object(d)
             if j?.str("label_ignored") == "plan" { logger.warning("label not stored: labels need Growth") }
             // A bad token answers 200 with `verified: false` + `reason`; no `verified` = older server.
             if tokenSent, j?.bool("verified") == false { logger.warning(Self.tokenNotVerifiedMessage(j?.str("reason"))) }
@@ -1040,7 +1050,8 @@ actor ClikgateCore {
         }
         if state.customerUserId == sentUser {
             state.identifyPending = false; state.pendingLabel = nil
-            if case .success = result { refreshLinksOwner(); links.prepare() }
+            // `referral_links` (absent from older servers) replace the customer's saved links
+            if case .success = result { refreshLinksOwner(); if let j = j, j["referral_links"] != nil { links.replace(j.objects("referral_links"), verified: j.bool("identity_verified") == true) }; links.prepare() }
         }
         save()
     }

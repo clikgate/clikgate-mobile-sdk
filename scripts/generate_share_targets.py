@@ -70,7 +70,7 @@ def kotlin_packages(t: dict) -> str:
         "    // <generated:packages> (scripts/generate_share_targets.py; do not edit by hand)\n"
         "    /** Android packages Clikgate knows, in the order a direct share tries them, and their apps. */\n"
         f"    internal val PACKAGES: Array<String> = arrayOf({packages})\n"
-        f"    internal val PACKAGE_APPS: Array<ShareApp> = arrayOf({apps})\n"
+        f"    private val PACKAGE_APPS: Array<ShareApp> = arrayOf({apps})\n"
         "    // </generated:packages>"
     )
 

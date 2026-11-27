@@ -25,6 +25,7 @@ public final class com/clikgate/BuildConfig {
 public final class com/clikgate/Clikgate {
 	public static final field INSTANCE Lcom/clikgate/Clikgate;
 	public static final field sdkVersion Ljava/lang/String;
+	public static final fun afterIdentify (Lkotlin/jvm/functions/Function0;)V
 	public static final fun attribution (Lcom/clikgate/AttributionListener;)V
 	public static final fun attributionMetadata ()Ljava/util/Map;
 	public static final fun awaitAttribution (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -526,7 +527,10 @@ public final class com/clikgate/PushProvider : java/lang/Enum {
 }
 
 public final class com/clikgate/Referral {
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public static final field Companion Lcom/clikgate/Referral$Companion;
+	public static final field STATUS_ALREADY_REFERRED Ljava/lang/String;
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()Ljava/lang/String;
@@ -534,8 +538,9 @@ public final class com/clikgate/Referral {
 	public final fun component5 ()Ljava/lang/String;
 	public final fun component6 ()Ljava/lang/String;
 	public final fun component7 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/clikgate/Referral;
-	public static synthetic fun copy$default (Lcom/clikgate/Referral;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/clikgate/Referral;
+	public final fun component8 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/clikgate/Referral;
+	public static synthetic fun copy$default (Lcom/clikgate/Referral;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/clikgate/Referral;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getCreatedAt ()Ljava/lang/String;
 	public final fun getProgramId ()Ljava/lang/String;
@@ -544,8 +549,13 @@ public final class com/clikgate/Referral {
 	public final fun getReferrerId ()Ljava/lang/String;
 	public final fun getSource ()Ljava/lang/String;
 	public final fun getStatus ()Ljava/lang/String;
+	public final fun getWinningReferralId ()Ljava/lang/String;
 	public fun hashCode ()I
+	public final fun isAlreadyReferred ()Z
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/clikgate/Referral$Companion {
 }
 
 public final class com/clikgate/ReferredBy {
@@ -587,7 +597,9 @@ public final class com/clikgate/engage/EngageErrors {
 	public static final field INVALID_SEGMENT Ljava/lang/String;
 	public static final field LEADERBOARD_NOT_FOUND Ljava/lang/String;
 	public static final field NOT_IDENTIFIED Ljava/lang/String;
+	public static final field NO_DESTINATION Ljava/lang/String;
 	public static final field PERIOD_NOT_FOUND Ljava/lang/String;
+	public static final field PLAN_FEATURE_UNAVAILABLE Ljava/lang/String;
 	public static final field RATE_LIMITED Ljava/lang/String;
 	public static final field REDEMPTION_LIMIT_REACHED Ljava/lang/String;
 	public static final field REFERRER_NOT_FOUND Ljava/lang/String;

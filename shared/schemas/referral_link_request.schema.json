@@ -16,8 +16,5 @@
       "maxLength": 100
     }
   },
-  "additionalProperties": false,
-  "required": [
-    "program_id"
-  ]
+  "additionalProperties": false
 }

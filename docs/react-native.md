@@ -303,6 +303,7 @@ const programId = 'rpg_...';
 
 try {
   const referral = await Clikgate.referrals.applyCode({ programId, code: 'ADA42' });
+  if (referral.isAlreadyReferred) showMessage('You were already invited by someone else');
 } catch (e) {
   if (e instanceof ClikgateError) {
     switch (e.code) {
@@ -316,6 +317,13 @@ try {
 
 const info = await Clikgate.referrals.referredBy(); // info.referred, info.referral
 ```
+
+**Already invited by someone else.** A new user is credited in one referral programme only: the first
+whose link or code they used. A later link or code from another programme is recorded with status
+`already_referred` (final: it never qualifies), and `applyCode` returns that referral as a success, not an error.
+`referredBy`, the deferred deep link and the attribution carry it too, with `winningReferralId` (the referral that
+got the credit) when the server names it. Check `isAlreadyReferred` and show "You were already invited by someone
+else" instead of a thank-you. The `already_referred` *error* is different: a code typed twice in the same programme.
 
 `ClikgateError` has `code` (backend code or `not_configured`, `network_error`, `opted_out`,
 `invalid_argument`, `timeout`, `install_pending`, `unsupported_platform`, `feature_disabled`), `message`,
@@ -364,6 +372,7 @@ await Clikgate.identifyUser({ customerId: 'user_42', identityToken }); // user c
 
 // Referrer side (feature `referrals`)
 const link = await engage.referrals.createLink({ programId: 'rpg_...', displayName: 'Ada' }); // code, url, shortUrl
+const byDefault = await engage.referrals.createLink(); // the default referral programme, no ID needed
 const stats = await engage.referrals.myStats({ programId: 'rpg_...' }); // clicks, installs, signups, qualified, ...
 const mine = await engage.referrals.myLink({ programId: 'rpg_...' }); // code, url, shortUrl from the device
 await engage.share.referralLink(link, { message: 'Join me on MyApp:' }); // share menu; each app gets its own version
@@ -381,6 +390,13 @@ const url = await engage.leaderboards.hostedPageUrl('lb_...');    // signed host
 const redemption = await engage.codes.redeem('LAGOS50');           // offlineTouchId, code, referral
 ```
 
+`createLink()` without a `programId` uses the app's default referral programme (the organisation's when the app
+has none of its own), so you can ship invites with no programme ID in the app. Its link is saved on the phone apart
+from links of programmes named by ID. `myStats` and `myLink` still take a `programId` (the stats read names one
+programme). Link errors to handle: `EngageErrorCodes.noDestination` (the organisation has no website or app yet,
+so the link has nowhere to send people), `EngageErrorCodes.planFeatureUnavailable` (the plan doesn't include
+referrals; `e.feature` is `referrals`) and `program_not_found` (no default programme).
+
 Rules:
 
 - Every call checks `Clikgate.isFeatureEnabled` first and rejects with `feature_disabled` without a
@@ -391,10 +407,14 @@ Rules:
   an identity token, the server answers `identity_required` until `identifyUser` got a valid token.
 - Calls also reject with the core's `not_configured`, `opted_out` or `install_pending` (first install not
   recorded yet).
-- `myLink`: the code and share links, returned instantly from the device after the first time (no
-  network, no waiting; refreshed in the background at most once a minute); use it for share buttons.
-  `myStats`: live counts. With an identity token stored, `myStats` (and `myLink` the first time) is sent at
-  once, without waiting for the first install or identify.
+- `myLink`: the code and share links, returned instantly from the device (no network, no waiting); use it
+  for share buttons. `identifyUser` brings the signed-in customer's referral links with its answer and they
+  are saved on the device, so even the first `myLink` usually answers at once; if that identify is still on
+  its way, `myLink` waits for it rather than sending a request of its own. Only a link that still isn't on the
+  device is read from the server (the link alone, without counts). Saved links are refreshed in the
+  background at most once a minute, and belong to the signed-in customer (cleared on sign-out or when
+  another customer signs in). `myStats`: live counts. With an identity token stored, `myStats` (and a `myLink`
+  read) is sent at once, without waiting for the first install or identify.
 - Reads (`myStats`, `top`, `me`, `aroundMe`) are cached in memory for 60 s per user; any write
   (`createLink`, `setOptOut`, `redeem`) and `engage.clearCache()` drop the cache. Nothing is persisted.
 - At most one retry, only for network errors (no connection, 10 s timeout); HTTP errors (429, 5xx, ...)

@@ -123,6 +123,48 @@
           "code": {
             "type": "string",
             "description": "Machine-readable problem code from Clikgate's setup check (e.g. not_listed_on_shared_domain)"
+          },
+          "platform": {
+            "enum": [
+              "android",
+              "ios"
+            ],
+            "description": "The app platform the check is about; absent: both"
+          },
+          "cells": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "live-release",
+                "test-debug",
+                "test-release",
+                "live-debug"
+              ]
+            },
+            "description": "Readiness cells this check affects (see readiness)"
+          },
+          "blocking": {
+            "type": "boolean",
+            "description": "A warning that still stops its cells from being ready (links won't open those builds)"
+          },
+          "optional": {
+            "type": "boolean",
+            "description": "A skipped check that doesn't make its cells not checked"
+          },
+          "fixable": {
+            "type": "boolean",
+            "description": "true when `doctor --fix` can fix it"
+          },
+          "fix_command": {
+            "type": "string",
+            "description": "The command that fixes it (doctor --fix, or the setup command)"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Steps to resolve it by hand, in order, ending with how to confirm it worked"
           }
         },
         "additionalProperties": false
@@ -149,6 +191,121 @@
         },
         "additionalProperties": false
       }
+    },
+    "readiness": {
+      "type": "object",
+      "description": "The readiness certificate: which links open which builds. live = the app's live hosts, test = its test host (<link_subdomain>.dev.ciz.to); release = release-signed builds (Play, App Store, TestFlight, shared release builds), debug = debug builds. Never certified without Clikgate's side (sign-in).",
+      "required": [
+        "certified",
+        "headline",
+        "cells"
+      ],
+      "properties": {
+        "certified": {
+          "type": "boolean",
+          "description": "true when every used cell is ready"
+        },
+        "headline": {
+          "type": "string"
+        },
+        "cells": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "cell",
+              "links",
+              "build",
+              "status",
+              "platforms",
+              "failing",
+              "not_checked",
+              "warnings"
+            ],
+            "properties": {
+              "cell": {
+                "enum": [
+                  "live-release",
+                  "test-debug",
+                  "test-release",
+                  "live-debug"
+                ]
+              },
+              "links": {
+                "enum": [
+                  "live",
+                  "test"
+                ]
+              },
+              "build": {
+                "enum": [
+                  "release",
+                  "debug"
+                ]
+              },
+              "status": {
+                "enum": [
+                  "ready",
+                  "ready_with_warnings",
+                  "not_ready",
+                  "not_checked",
+                  "not_used"
+                ]
+              },
+              "platforms": {
+                "type": "object",
+                "properties": {
+                  "android": {
+                    "enum": [
+                      "ready",
+                      "ready_with_warnings",
+                      "not_ready",
+                      "not_checked",
+                      "not_used"
+                    ]
+                  },
+                  "ios": {
+                    "enum": [
+                      "ready",
+                      "ready_with_warnings",
+                      "not_ready",
+                      "not_checked",
+                      "not_used"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              "failing": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Titles of the checks that make the cell not ready"
+              },
+              "not_checked": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Titles of the needed checks that were skipped"
+              },
+              "warnings": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "note": {
+                "type": "string",
+                "description": "Why a cell is not used (debug builds open test links; release builds open live links)"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false

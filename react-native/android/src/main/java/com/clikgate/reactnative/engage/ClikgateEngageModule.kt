@@ -50,9 +50,18 @@ class ClikgateEngageModule(reactContext: ReactApplicationContext) : NativeClikga
 
   /** The referral link saved for the signed-in customer, and its token. */
   @OptIn(com.clikgate.ClikgateInternalApi::class)
-  override fun savedLink(programId: String, promise: Promise) {
+  override fun savedLink(programId: String, wait: Boolean, promise: Promise) {
     ClikgateEngage.referrals // prepares links after identifyUser() from now on
     val (link, token) = com.clikgate.Clikgate.savedLinkJson(programId)
+    if (link != null || !wait) return resolveLink(promise, link, token)
+    // myLink with nothing saved: an identify on its way brings the customer's links
+    com.clikgate.Clikgate.afterIdentify {
+      val (l, t) = com.clikgate.Clikgate.savedLinkJson(programId)
+      resolveLink(promise, l, t)
+    }
+  }
+
+  private fun resolveLink(promise: Promise, link: String?, token: String?) {
     promise.resolve(com.facebook.react.bridge.Arguments.createMap().apply {
       if (link != null) putString("link", link) else putNull("link")
       if (token != null) putString("token", token) else putNull("token")

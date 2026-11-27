@@ -11,10 +11,10 @@ Clikgate SDK API (`/v1/sdk/*` on `sdk.clikgate.com`).
 
 | Package | Path | Distribution | Current version | Guide |
 |---|---|---|---|---|
-| Android SDK (Kotlin, minSdk 21) | [`android/`](android) | Maven Central `com.clikgate:clikgate-android` | 2.1.7 | [docs/android.md](docs/android.md) |
-| iOS SDK (Swift, iOS 13+) | [`ios/`](ios) | Swift Package Manager, CocoaPods `Clikgate`, XCFramework | 2.1.7 | [docs/ios.md](docs/ios.md) |
-| Flutter plugin | [`flutter/`](flutter) | pub.dev `clikgate_flutter` | 2.1.7 | [docs/flutter.md](docs/flutter.md), [iOS setup](docs/flutter_ios_setup.md) |
-| React Native | [`react-native/`](react-native) | npm `@clikgate/react-native` (+ Expo config plugin) | 2.1.7 | [docs/react-native.md](docs/react-native.md) |
+| Android SDK (Kotlin, minSdk 21) | [`android/`](android) | Maven Central `com.clikgate:clikgate-android` | 2.1.8 | [docs/android.md](docs/android.md) |
+| iOS SDK (Swift, iOS 13+) | [`ios/`](ios) | Swift Package Manager, CocoaPods `Clikgate`, XCFramework | 2.1.8 | [docs/ios.md](docs/ios.md) |
+| Flutter plugin | [`flutter/`](flutter) | pub.dev `clikgate_flutter` | 2.1.8 | [docs/flutter.md](docs/flutter.md), [iOS setup](docs/flutter_ios_setup.md) |
+| React Native | [`react-native/`](react-native) | npm `@clikgate/react-native` (+ Expo config plugin) | 2.1.8 | [docs/react-native.md](docs/react-native.md) |
 | Setup command (TypeScript, Node 18+, **MIT**) | [`cli/`](cli) | npm `@clikgate/setup` (`npx @clikgate/setup`, bin `clikgate-setup`) | 2.1.6 | [docs/SETUP_COMMAND.md](docs/SETUP_COMMAND.md) |
 
 These are the **core SDKs**: only what must happen on the device (deep links, attribution,
@@ -41,7 +41,7 @@ call Engage don't ship it (R8, the linker and Dart tree-shaking drop it).
 
 `npx @clikgate/setup` sets up Clikgate in a Flutter, React Native, Expo, Android or iOS app project
 (the SDK dependency, start-up code, app links on the app's link subdomain and custom domains, with the test subdomain in debug builds only), and
-`npx @clikgate/setup doctor` checks one. It lives in this repository because it
+`npx @clikgate/setup doctor` checks and certifies one (and fixes what it safely can with `--fix`). It lives in this repository because it
 writes these SDKs' versions and configure snippets, so an SDK change and the matching command change
 land in one PR. `scripts/check_cli_sdk_versions.mjs` fails when the versions in
 `cli/src/constants.ts` drift from `android/gradle.properties`, `ios/Clikgate.podspec`,

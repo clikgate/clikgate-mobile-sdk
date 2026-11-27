@@ -51,8 +51,17 @@ internal class EngageShareBridge : FlutterPlugin, ActivityAware, MethodChannel.M
         when (call.method) {
             "savedLink" -> {
                 ClikgateEngage.referrals // prepares links after identifyUser() from now on
-                val (link, token) = com.clikgate.Clikgate.savedLinkJson(call.argument<String>("programId") ?: "")
-                return result.success(mapOf("link" to link, "token" to token))
+                val programId = call.argument<String>("programId") ?: ""
+                val (link, token) = com.clikgate.Clikgate.savedLinkJson(programId)
+                if (link != null || call.argument<Boolean>("wait") != true) {
+                    return result.success(mapOf("link" to link, "token" to token))
+                }
+                // myLink with nothing saved: an identify on its way brings the customer's links
+                com.clikgate.Clikgate.afterIdentify {
+                    val (l, t) = com.clikgate.Clikgate.savedLinkJson(programId)
+                    android.os.Handler(android.os.Looper.getMainLooper()).post { result.success(mapOf("link" to l, "token" to t)) }
+                }
+                return
             }
             "saveLink" -> {
                 com.clikgate.Clikgate.saveLinkJson(

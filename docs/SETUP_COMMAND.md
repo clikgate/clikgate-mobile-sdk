@@ -11,24 +11,47 @@ The command sets up Clikgate in a Flutter, React Native, Expo, native Android or
 ## Commands, flags, exit codes
 
 ```
-npx @clikgate/setup                 # interactive setup
-npx @clikgate/setup doctor          # checks only, changes nothing
-npx @clikgate/setup website         # a website: the web script and, with its own server, the /cg/keep route
-Flags:
+Set up Clikgate in this app project.
+
+Usage
+  npx @clikgate/setup [options]          interactive setup
+  npx @clikgate/setup doctor [options]   checks and certifies readiness; --fix fixes what it safely can
+  npx @clikgate/setup website [options]  add the web script (and, with your own server, the /cg/keep route)
+
+Options
   --dry-run          show the plan and diffs, change nothing
   --yes              apply without the confirmation prompt (diffs are still printed)
   --cwd <path>       project folder (default: current)
   --platform <flutter|react-native|expo|android|ios>   skip detection
   --app <app_id>     use this Clikgate app
-  --sdk-key <cg_sdk_test_…> --domain <host>[,<host>]   offline mode (app subdomain + custom domains)
+  --sdk-key <cg_sdk_test_…> --domain <host>[,<host>]   offline mode: no sign-in. Hosts: your app's
+                     link subdomain (yourapp.ciz.to, or yourapp.ciz.ng on the Free plan; debug
+                     builds get yourapp.dev.ciz.to) and custom domains, never a shared domain
+                     (ciz.to, ciz.ng, dev.ciz.to)
   --json             machine-readable output (doctor only)
+  --fix              doctor: fix what it safely can: app links in your project files, and your
+                     keys, debug app IDs and Team ID in Clikgate (adds; asks before removing)
+  --play-signing-sha256 <SHA-256>   doctor --fix: add Play's app signing key to the live keys
+  --api-key <cg_live_…|cg_test_…>   doctor without signing in (CI): a secret API key with the
+                     apps:read scope (apps:manage for --fix); prefer the CLIKGATE_API_KEY environment variable
+  --require <cells>  doctor: exit 1 unless these readiness cells are ready (live-release,
+                     test-debug, test-release, live-debug or all); with --strict, no warnings
+  --test-build-url <https url> | android=<url>,ios=<url>
+                     setup: where teammates get your test build (TestFlight public link, Firebase
+                     App Distribution, Play internal app sharing); test links go there without the app
   --api-url <url>    for Clikgate's own development
-  --no-install       don't run the package manager (you run it yourself)   [extra]
-  --no-wait          doctor: don't wait for the first event               [extra]
+  --no-install       don't run the package manager (you run it yourself)
+  --no-wait          doctor: don't wait for the first event from your app
+  --website-server <nextjs|express|laravel|django|spring-boot|aspnet-core|wordpress|shopify|none>
+                     website: skip detection and the "own server" question (none: no route)
+  --web-key <cgw_test_…>   website: the publishable web key for a new script tag
   --no-color, --verbose, --version, --help
+
+Exit codes: 0 success, 1 problems found or a step failed, 2 cancelled, 3 sign-in failed.
+Docs: https://clikgate.com/docs/setup-command
 ```
 
-`--no-install` and `--no-wait` are extra flags. They are needed for CI, for AI assistants, and while the SDK packages aren't on the registries yet. `--domain` is also accepted by `doctor`, where it gives the live domains every release build must cover.
+This is `--help`, printed from `cli/src/args.ts`. `--no-install` and `--no-wait` are needed for CI, for AI assistants, and while the SDK packages aren't on the registries yet. `--domain` is also accepted by `doctor`, where it gives the live domains every release build must cover.
 
 The device sign-in prints "If your account uses two-factor sign-in, the page also asks for your authenticator code (or a recovery code)." The code is entered on the browser approval page (`POST /v1/cli/device-codes/{user_code}/approve` takes `two_factor_code` or `recovery_code`); polling `/v1/cli/token` is unchanged, and after a minute of `authorization_pending` the command reminds the person to approve in the browser.
 
@@ -94,10 +117,13 @@ wrote and reports it as already set up (an older constraint than `SDK.flutter.mi
 3. **Sign in** with the RFC 8628 device flow. It prints the URL and code, opens the browser when it can (never in CI or over SSH), and polls `/v1/cli/token` at `interval`, adding 5 seconds on each `slow_down`.
    - The `cg_cli_` token stays in memory only: never printed, logged or written.
 4. **Apps.** It reads the Android `applicationId` (Expo: `android.package`) and the iOS `PRODUCT_BUNDLE_IDENTIFIER`/`DEVELOPMENT_TEAM` (Expo: `ios.bundleIdentifier`/`appleTeamId`), and asks when there are several (flavours, configurations).
-   - It matches existing apps or offers to create them. Android needs a signing SHA-256 to be created; iOS needs the Team ID.
-5. **Signing details.** It reads the debug keystore SHA-256 with `keytool`: the module's own keystore (React Native templates ship one), else `~/.android/debug.keystore`.
-   - It asks for the Play App Signing SHA-256 (Play Console › Protected with Play › Play Store protection › Manage Play app signing), or adds a reminder.
-   - Fingerprints are sent with `PATCH /v1/apps/{id}`, add-only (existing + new). The Team ID is sent when Clikgate doesn't have it.
+   - It matches existing apps or offers to create them. Android needs a signing SHA-256 to be created (the debug key is enough: it is sent as a test key); iOS needs the Team ID.
+5. **Signing details.** It reads the debug keystore SHA-256 with `keytool`: the module's own keystore (React Native templates ship one), else `~/.android/debug.keystore`. When keytool or the keystore is missing and the app has no test keys, it asks for the key to be pasted.
+   - The debug key goes to `test_sha256_cert_fingerprints` (the app's test keys). Clikgate lists test keys only in the app-links file of the test host `yourapp.dev.ciz.to`, never on live hosts. When the debug key is also in the live list (older setups), a manual step says to remove it there; the command never removes keys.
+   - It asks for the Play App Signing SHA-256 (Play Console › your app › App integrity › App signing, in older menus Setup › App signing › App signing key certificate › SHA-256; or search Play Console for 'App signing'), or adds a reminder. Release keys go to `sha256_cert_fingerprints`.
+   - **Test build IDs.** A debug build with its own app ID goes to `test_identifiers`: Android `applicationIdSuffix` or `applicationId` in the `debug` build type (Groovy `debug {` or Kotlin `getByName("debug") {`), iOS a Debug configuration whose `PRODUCT_BUNDLE_IDENTIFIER` differs from Release. Flavours and IDs computed in Gradle code aren't read.
+   - **Test build link** (`test_build_url`): `--test-build-url`, else, in a terminal without `--yes`, it asks once per app when Clikgate has none ("Where do teammates get your Android test build? …", https only, Enter skips). Test links opened without the app go there instead of the store.
+   - Everything is sent with one `PATCH /v1/apps/{id}` per app, add-only (existing + new; the server merges fingerprint and test-ID lists for the setup command's token). The Team ID is sent when Clikgate doesn't have it.
 6. **Link domains**. Each app's hosts come from `GET /v1/apps/{id}` `app_link_domains`: `release` is the app's live subdomain (`yourapp.ciz.to`; on the Free plan `yourapp.ciz.ng`) plus the organisation's active custom domains, `debug` the test subdomain (`yourapp.dev.ciz.to`, every plan). An app subdomain under `ciz.ng` is not a shared domain: the shared-domain check is an exact match on the four hosts. They never contain a shared domain (`ciz.to`, `ciz.ng`, `dev.ciz.to`), and the command filters them out anyway.
    - **Unconfirmed subdomain** (older apps carry a suggestion, `link_subdomain_confirmed: false`): it asks `Use "<name>"?`. No → it asks for another name, checks it with `GET /v1/link-subdomains/availability` (showing the reason and a suggestion), and confirms with `PATCH /v1/apps/{id} {"link_subdomain": "<name>"}`. `--yes` confirms the suggestion. Skipping it leaves a manual step and no app links for that app. `--dry-run` uses the suggestion without confirming.
    - Each platform's files get only its own app's hosts (the Android and iOS apps may have different subdomains; one app's subdomain files don't list the other). The start-up code's `linkDomains` lists every platform's release hosts and the first test subdomain; the SDKs add the rest from `/v1/sdk/config`.
@@ -176,13 +202,14 @@ The SDK's own `linkDomains` include the test subdomain only in debug builds too:
 
 ## doctor
 
-`npx @clikgate/setup doctor [--json] [--domain …] [--app …] [--no-wait]` changes nothing.
+`npx @clikgate/setup doctor [--json] [--domain …] [--app …] [--no-wait] [--fix [--play-signing-sha256 <SHA-256>]] [--require <cells> [--strict]]` checks the project and Clikgate, prints a readiness certificate, and fixes what it safely can with `--fix` (below). The Flutter runner runs the same binary: `dart run clikgate_flutter:doctor`.
 
 - **Project checks:**
   - the SDK dependency and its version against the minimum;
   - the start-up code;
-  - the SDK key in use, test or live, masked as `cg_sdk_test_abcd…`;
-  - every release manifest and release entitlements file covers every live domain;
+  - the SDK key in use, test or live, masked as `cg_sdk_test_abcd…`, per build type: both keys behind a build-type switch (`kReleaseMode`/`kDebugMode`, `__DEV__`, `BuildConfig.DEBUG`, `#if DEBUG`, or per build type in `build.gradle`) pass. Only the test key adds `sdk.key.release` ("Release builds use the test SDK key", warn, blocks live·release); only the live key adds `sdk.key.debug` (blocks test·debug). The command never handles live keys, so these get steps, not a fix;
+  - every release manifest (main + non-debug source sets, `autoVerify="true"` https filters) and every release configuration's entitlements cover every live host. Signed in, the hosts come from Clikgate's `app_link_domains` per platform (release = live hosts, debug = the test host); a live host in a filter without `autoVerify` is named;
+  - `ios.developer_mode.<configuration>`: `applinks:<host>?mode=developer` in a release configuration fails (App Store and TestFlight builds ignore those entries);
   - the app's test subdomain (`*.dev.ciz.to`) is in debug builds and never in release builds (it fails if it is);
   - no shared domain (`ciz.to`, `ciz.ng`, `dev.ciz.to`) in any manifest, entitlements file or Expo plugin entry: `android.shared_domains`, `ios.shared_domains`, `expo.shared_domains` warn "remove this: shared domains can't open your app";
   - a Free plan app subdomain (`yourapp.ciz.ng`) passes like `yourapp.ciz.to`: only the bare shared hosts warn;
@@ -194,9 +221,47 @@ The SDK's own `linkDomains` include the test subdomain only in debug builds too:
   - Only the file that applies to the app's platform is judged (`applies: true`).
   - `domains[]` holds the app's live and test subdomains plus the custom domains (shared domains are no longer checked), so doctor checks that the app subdomain's AASA / assetlinks contain the app.
   - `clikgate.<platform>.link_subdomain` passes for a confirmed subdomain and fails with `link_subdomain_not_confirmed` (fix: confirm it in the dashboard or rerun setup).
-  - It also shows the fingerprints and Team ID, SDK warnings, and `next_steps`.
+  - It also shows the fingerprints and Team ID, SDK warnings, and `next_steps`. An Android app with test keys but no release key warns (live links won't open it); with neither it fails.
+  - On the test host (`mode: test`) the `missing_fingerprints` and `wrong_fingerprint` fixes name the test keys and `doctor --fix`; on live hosts they name the Play App Signing key.
+- **Team testing** (signed in; compares this computer's build with Clikgate; edit the fields under Connect › Apps › your app › Test builds):
+  - `clikgate.android.test_signing_key`: this computer's debug key (keytool) is in the test keys (pass), is in the live list ("Your debug key is published on your live domains; it belongs in the test keys", warn), or is missing (fail). Skipped when keytool or the keystore isn't found.
+  - `clikgate.<platform>.test_identifiers`: a debug app ID that differs from release and isn't in the test build IDs fails.
+  - `clikgate.<platform>.test_build_url`: no test build link warns ("teammates without the app go to the store; add a test build link").
+  - `--fix` signs in without asking and adds only what is safe: this computer's debug key to the test keys and the debug app IDs to the test build IDs (`PATCH /v1/apps/{id}`). It never removes anything, prints what it changed ("Changed in Clikgate (--fix adds only, never removes):"), then runs the checks. Not with `--json`.
+- **Platform verdicts** (signed in; a network error is a skip with the reason, never a failure):
+  - `google.assetlinks.<host>`: Google's Digital Asset Links API (`assetlinks:check`, no API key) for each host whose assetlinks.json Clikgate found correct: the live keys and the package name on live hosts; the test keys on the test host, for this computer's debug app ID when it has its own. Pass when Google answers `linked: true`; fail when it says no for every key; warn when only some keys are linked. Right after `--fix` changed the test keys or IDs, the test host is skipped (Google re-reads the file within minutes).
+  - `apple.cdn.<host>` (iOS, live hosts): App Store and TestFlight installs read `https://app-site-association.cdn-apple.com/a/v1/<host>`. Pass when it lists `<TEAMID>.<bundle ID>`; warn "Apple's copy … is out of date" when Clikgate's file lists the app but the CDN doesn't (or answers 404). Debug builds read the origin file.
+  - `android.play_app_signing`: when the release signing keystore is readable (`signingConfigs` with literals, `key.properties`, Gradle properties such as `MYAPP_UPLOAD_*`, or `System.getenv`; keytool gets the password through its environment, never on the command line, and it is never printed), its SHA-256 is compared with the live keys. Only that key registered warns that the Play app signing key is probably missing; release builds signed with the debug key warn; not readable is an optional skip that says to confirm the Play key is registered.
 - **Live test:** it waits up to 5 minutes for the first test-mode SDK request: "Clikgate is receiving events from <platform> ✓".
-- `--json` prints one document to stdout, with human text on stderr. It never signs in, so it runs local checks only. Schema: `cli/schema/doctor-report.schema.json` (`schema_version: 1`, shipped in the npm package). The exit code is 0 when `ok`, else 1.
+- **Readiness certificate:** each check is tagged with the cells it affects: `live-release`, `test-debug`, `test-release`, `live-debug` (live = the app's live hosts, test = its test host; release = release-signed builds including Play, App Store, TestFlight and shared release builds, debug = debug builds). A cell is Ready (its checks pass), Ready with warnings, Not ready (a check fails, or a warning marked `blocking` stops links from opening those builds; the failing titles are listed), Not checked (a needed check was skipped, e.g. not signed in: it never certifies without Clikgate's side), or Not used. `live-debug` is not used unless debug builds really open live links (Android: a debug key is in the live keys and the debug build has no app ID of its own; iOS: a Debug configuration lists a live host with the release bundle ID). `test-release` is not used unless a release build declares the test host (which fails anyway). The human output ends with a table (one column per platform for Flutter, React Native and Expo), one headline ("Certified: ready for live links in release builds and test links in debug builds." only when every used cell is Ready) and "What's left", the open problems grouped by the cell they unblock.
+- **Resolutions:** every failing, warning or skipped check carries numbered steps (dashboard paths such as Connect › Apps › your app › Identifiers and store links, Connect › Branded domains, Developers › SDKs; Play Console and Apple Developer paths; and how to confirm, e.g. `adb shell pm get-app-links <package>` or re-running doctor). In JSON: `steps`, `fixable` and `fix_command` per check.
+- **Fixing:** `--fix` (or, in a terminal, "Fix these N problems now?", listed first, default yes) applies:
+  - project files, with the setup command's editors: Android App Links (live hosts with `autoVerify` in the main manifest, the test host in `src/debug`), backup rules, iOS Associated Domains per configuration (live hosts in Release, the test host in Debug, `CODE_SIGN_ENTITLEMENTS` links). Diffs are printed; outside git the files are backed up first. Removing a test host or `?mode=developer` from release entitlements is asked separately ("Remove …?"; `--yes` allows it without asking). A test host in a release Android manifest is left to the steps;
+  - Clikgate (adds only): this computer's debug key and debug app IDs (test builds), the local release key (live keys), the Team ID from the Xcode project, and the Play app signing key: pasted when asked in a terminal (validated) or given with `--play-signing-sha256 <SHA-256>`;
+  - then it checks again and prints the table after fixing ("After fixing:").
+- **`--require <cells>`** (comma list, or `all`): exit 1 unless those cells are Ready; Ready with warnings counts unless `--strict`. The exit code then depends only on those cells. Without Clikgate's side the cells are Not checked, so CI passes an API key (below).
+- **API key (CI):** `CLIKGATE_API_KEY` (preferred) or `--api-key <cg_live_…|cg_test_…>` replaces the browser sign-in, also with `--json` and outside a terminal. It is used for `GET /v1/apps`, `GET /v1/cli/setup-check` and, through them, the Google and Apple verdicts. Both endpoints take the read-only `apps:read` scope (dashboard label "View apps"), which can't change anything; `apps:manage` ("Manage apps and SDK keys") also works. `PATCH /v1/apps/{id}` needs `apps:manage`, so only a key with it can be used by `--fix`; a read-only key with `--fix` checks and prints which scope the change needs. Create one under Developers › API keys & clients › Create API key › Scopes › View apps (live or test mode both work). The key is never printed: output shows `cg_live_abcd…`. SDK keys (`cg_sdk_…`) and setup sign-in tokens (`cg_cli_…`) are refused with that path. A key Clikgate refuses (401) or that lacks the scope (403) becomes the failing check `clikgate.api_key` (all cells Not ready) with the steps. `--fix` with a key outside a terminal updates Clikgate only; project files need a terminal or `--yes`. `--fix` still doesn't combine with `--json`.
+
+```yaml
+# .github/workflows/deep-links.yml
+name: Deep links
+on: [push]
+jobs:
+  doctor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Clikgate readiness
+        env:
+          CLIKGATE_API_KEY: ${{ secrets.CLIKGATE_API_KEY }}
+        run: npx @clikgate/setup doctor --json --no-wait --require live-release,test-debug > doctor.json
+      - if: always()
+        run: jq -r '.readiness.headline, (.readiness.cells[] | "\(.cell): \(.status) \(.failing | join("; "))")' doctor.json
+```
+- `--json` prints one document to stdout, with human text on stderr. It never opens a browser to sign in and never fixes: without an API key (`CLIKGATE_API_KEY` or `--api-key`) it runs local checks only; with one it checks Clikgate too. Schema: `cli/schema/doctor-report.schema.json` (`schema_version: 1`, shipped in the npm package). Additive fields: `readiness` (`certified`, `headline`, `cells[]` with `cell`, `links`, `build`, `status`, `platforms`, `failing`, `not_checked`, `warnings`, `note`) and, per check, `platform`, `cells`, `blocking`, `optional`, `fixable`, `fix_command`, `steps`. The exit code is 0 when `ok`, else 1 (with `--require`: the required cells).
 
 ## Offline mode
 

@@ -109,8 +109,9 @@ class ClikgateLink
   final Map<String, dynamic> metadata
   bool get isReferral
 class Referral
-  const Referral({required this.referralId, required this.programId, required this.status, required this.referrerId, this.source, this.referrerDisplayName, this.createdAt,})
+  const Referral({required this.referralId, required this.programId, required this.status, required this.referrerId, this.source, this.referrerDisplayName, this.createdAt, this.winningReferralId,})
   factory Referral.fromMap(Map<String, dynamic> m)
+  static const statusAlreadyReferred
   final String referralId
   final String programId
   final String status
@@ -118,6 +119,8 @@ class Referral
   final String referrerId
   final String? referrerDisplayName
   final DateTime? createdAt
+  final String? winningReferralId
+  bool get isAlreadyReferred
 class ClikgateDeepLink
   const ClikgateDeepLink({this.url, this.path, this.data = const {}, this.isDeferred = false, this.clickId, this.matchType, this.link, this.referral, this.blockMessage,})
   factory ClikgateDeepLink.fromMap(Map<String, dynamic> m)

@@ -41,6 +41,7 @@ internal object BridgeMaps {
     "referrerId" to r.referrerId,
     "referrerDisplayName" to r.referrerDisplayName,
     "createdAt" to r.createdAt,
+    "winningReferralId" to r.winningReferralId,
   )
 
   fun deepLink(d: ClikgateDeepLink): Map<String, Any?> = mapOf(

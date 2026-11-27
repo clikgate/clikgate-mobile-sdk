@@ -48,6 +48,7 @@ leaderboard and promo-code screens without a server:
 ```dart
 final engage = ClikgateEngage();
 final link = await engage.referrals.createLink(programId: 'rpg_...', displayName: 'Ada');
+final byDefault = await engage.referrals.createLink();    // the default referral programme, no ID needed
 final stats = await engage.referrals.myStats(programId: 'rpg_...');
 final mine = await engage.referrals.myLink(programId: 'rpg_...');    // code and share links from the device
 await engage.share.referralLink(link, message: 'Join me on MyApp:');   // each app gets its own version
@@ -58,6 +59,12 @@ await engage.leaderboards.setOptOut(programId: 'rpg_...', optOut: true);
 final embedUrl = await engage.leaderboards.hostedPageUrl('lb_...');   // hosted page for a web view
 final redemption = await engage.codes.redeem('LAGOS50');
 ```
+
+Every organisation has a default referral programme, so `createLink()` works without a programme ID: the
+app's own default programme when it has one, else the organisation's. It fails with `no_destination` until the
+organisation has a website or an app (the link would have nowhere to send people), and with
+`plan_feature_unavailable` (`feature: "referrals"`) when the plan doesn't include referrals. `myStats` and
+`myLink` still take a programme ID.
 
 Kotlin (`ClikgateEngage.referrals.createLink(...)`, callback + `suspend`), Swift
 (`ClikgateEngage.referrals.createLink(programId:displayName:)`, async + completion) and TypeScript

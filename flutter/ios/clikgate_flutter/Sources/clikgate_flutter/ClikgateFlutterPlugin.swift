@@ -364,6 +364,7 @@ public final class ClikgateFlutterPlugin: NSObject, FlutterPlugin, FlutterStream
             "referrerId": r.referrerId,
             "referrerDisplayName": nullable(r.referrerDisplayName),
             "createdAt": nullable(r.createdAtRaw),
+            "winningReferralId": nullable(r.winningReferralId),
         ]
     }
 

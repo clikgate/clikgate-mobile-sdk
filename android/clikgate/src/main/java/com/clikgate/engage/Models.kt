@@ -141,6 +141,12 @@ public object EngageErrors {
     public const val HOSTED_PAGE_UNAVAILABLE: String = "hosted_page_unavailable"
 
     public const val REFERRER_NOT_FOUND: String = "referrer_not_found"
+
+    /** `referrals.createLink`: the organisation has no website or app yet, so a referral link has nowhere to send people. */
+    public const val NO_DESTINATION: String = "no_destination"
+
+    /** `referrals.createLink`: the organisation's plan doesn't include referrals ([ClikgateError.feature] is `referrals`). */
+    public const val PLAN_FEATURE_UNAVAILABLE: String = "plan_feature_unavailable"
     public const val LEADERBOARD_NOT_FOUND: String = "leaderboard_not_found"
     public const val PERIOD_NOT_FOUND: String = "period_not_found"
     public const val INVALID_SEGMENT: String = "invalid_segment"

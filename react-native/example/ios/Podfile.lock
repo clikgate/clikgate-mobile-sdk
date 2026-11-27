@@ -1,7 +1,7 @@
 PODS:
-  - Clikgate (2.1.7)
-  - clikgate-react-native (2.1.7):
-    - Clikgate (~> 2.1.7)
+  - Clikgate (2.1.8)
+  - clikgate-react-native (2.1.8):
+    - Clikgate (~> 2.1.8)
     - hermes-engine
     - RCTRequired
     - RCTTypeSafety
@@ -2159,8 +2159,8 @@ EXTERNAL SOURCES:
     :path: "../node_modules/react-native/ReactCommon/yoga"
 
 SPEC CHECKSUMS:
-  Clikgate: 043d0ed2cbe85fc3df6f18b284b12edf731a2ab3
-  clikgate-react-native: ef2334ebf644883205c56c9625149ffbaf852a00
+  Clikgate: fa881dfc2cecb7a1d1fe126d4055951897261e53
+  clikgate-react-native: fd53ad1ec1be43cd15656f9d06563b4552f63057
   FBLazyVector: 2138c6c2ab66c31bf5754dc18097fbc498a49c7f
   hermes-engine: 63c5db7d529c36335fada6582fd293ae2a105d77
   RCTDeprecation: 96f68ebf33f8762466b01d57d6e873c4f30efb07

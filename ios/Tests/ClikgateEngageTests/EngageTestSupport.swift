@@ -36,6 +36,8 @@ final class FakeHost: EngageHost, @unchecked Sendable {
     /// The waiting context holds its answer (an install still on its way) until ``releaseWaiting()``.
     var holdWaiting = false
     private var held: [CheckedContinuation<Void, Never>] = []
+    /// A link (program, link) the waiting context's identify saves, as the core does with `referral_links`.
+    var identifyBrings: (String, [String: Any])?
     /// Saved links: program → (owner, link); answered only to the owner (the signed-in customer).
     private(set) var links: [String: (owner: String, link: [String: Any])] = [:]
 
@@ -54,7 +56,11 @@ final class FakeHost: EngageHost, @unchecked Sendable {
                 lock.lock(); held.append(c); lock.unlock()
             }
         }
-        lock.lock(); let err = contextError; let user = customerUserId; let token = identityToken; lock.unlock()
+        lock.lock()
+        // The identify on its way (sent by the waiting context) brings the customer's links
+        if wait, let (p, l) = identifyBrings, let u = customerUserId { links[p] = (u, l) }
+        let err = contextError; let user = customerUserId; let token = identityToken
+        lock.unlock()
         if let e = err { throw e }
         return ClikgateRequestContext(installationId: "6a1f0c2e-0000-4000-8000-000000000001", sdkKey: "cg_sdk_test_abc",
                                       environment: "production", apiBaseUrl: URL(string: "https://sdk.example.test")!,

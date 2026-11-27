@@ -1,0 +1,10 @@
+{
+  "error": {
+    "type": "permission",
+    "code": "plan_feature_unavailable",
+    "message": "Referrals are not included in this organisation's plan.",
+    "param": "referrals",
+    "request_id": "req_01JAB3C4D5E6F7G8H9JKMNPQRS",
+    "feature": "referrals"
+  }
+}

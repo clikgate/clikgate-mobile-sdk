@@ -79,6 +79,10 @@ void main() {
   http.Response err(int status, String code) =>
       http.Response('{"error":{"type":"invalid_request","code":"$code","message":"x"}}', status);
   List<http.Request> me() => requests.where((r) => r.url.path == '/v1/sdk/referrals/me').toList();
+  List<http.Request> meLink() => requests.where((r) => r.url.path == '/v1/sdk/referrals/me/link').toList();
+  // `wait` of each native savedLink call; a link an identify on its way brings (saved when asked to wait)
+  late List<bool> savedWaits;
+  String? identifyBrings;
 
   setUp(() {
     core = NoWaitCore();
@@ -86,12 +90,18 @@ void main() {
     replies = [ok(fixture('referral_stats_response'))];
     now = DateTime.utc(2026, 10, 21, 10);
     saved = {};
+    savedWaits = [];
+    identifyBrings = null;
     messenger.setMockMethodCallHandler(engageChannel, (call) async {
       final args = (call.arguments as Map).cast<String, Object?>();
       final owner = core.userId;
       final program = args['programId'] as String;
       switch (call.method) {
         case 'savedLink':
+          final wait = args['wait'] == true;
+          savedWaits.add(wait);
+          final brought = identifyBrings;
+          if (wait && brought != null && owner != null) saved[program] = (owner, brought);
           final e = saved[program];
           return {'link': e != null && e.$1 == owner ? e.$2 : null, 'token': owner};
         case 'saveLink':
@@ -204,16 +214,38 @@ void main() {
   });
 
   group('myLink', () {
-    test('the first call fetches without waiting and saves the link fields', () async {
+    test('the first call reads the link without stats, without waiting, and saves the link fields', () async {
       core.hold = Completer<void>();
+      replies = [ok(fixture('referral_my_link_response'))];
       final link = await engage().referrals.myLink(programId: 'rpg_1');
       expect(link.code, 'ADA42X');
       expect(link.url, 'https://inv.myapp.com/r/ADA42X');
       expect(link.shortUrl, 'https://inv.myapp.com/a8K2bq');
-      expect(me().single.headers['Clikgate-Customer-User-Id'], 'user_42');
+      expect(me(), isEmpty);
+      expect(meLink().single.headers['Clikgate-Customer-User-Id'], 'user_42');
+      expect(meLink().single.url.queryParameters, {'program_id': 'rpg_1'});
       final stored = jsonDecode(saved['rpg_1']!.$2) as Map<String, dynamic>;
       expect(stored['code'], 'ADA42X');
-      expect(stored.containsKey('stats'), isFalse);
+      expect(stored.containsKey('status'), isFalse);
+      expect(stored.containsKey('is_default'), isFalse);
+    });
+
+    test('with nothing saved the native side waits for an identify on its way; its links answer', () async {
+      identifyBrings = fixture('referral_link_response');
+      replies = [http.Response('', 503)];
+      final link = await engage().referrals.myLink(programId: 'rpg_1');
+      expect(link.code, 'ADA42X');
+      expect(savedWaits, [true]);
+      expect(requests.where((r) => r.url.path != '/v1/sdk/referrals/me/link'), isEmpty);
+    });
+
+    test('only myLink asks the native side to wait', () async {
+      final e = engage();
+      await e.referrals.myStats(programId: 'rpg_1');
+      replies = [ok(fixture('referral_link_response'))];
+      await e.referrals.createLink(programId: 'rpg_2');
+      await e.referrals.createLink(programId: 'rpg_3', displayName: 'Ada');
+      expect(savedWaits, everyElement(isFalse));
     });
 
     test('the saved link answers with no network, then one refresh per minute', () async {
@@ -223,19 +255,30 @@ void main() {
       final link = await e.referrals.myLink(programId: 'rpg_1');
       expect(link.code, 'ADA42X');
       await pumpEventQueue();
-      expect(me(), hasLength(1));
+      expect(meLink(), hasLength(1));
       await e.referrals.myLink(programId: 'rpg_1');
       await pumpEventQueue();
-      expect(me(), hasLength(1));
+      expect(meLink(), hasLength(1));
       now = now.add(const Duration(seconds: 60));
       await e.referrals.myLink(programId: 'rpg_1');
       await pumpEventQueue();
-      expect(me(), hasLength(2));
+      expect(meLink(), hasLength(2));
+      expect(me(), isEmpty);
+    });
+
+    test('createLink refreshes a saved link by reading it, at most once a minute', () async {
+      saved['rpg_1'] = ('user_42', fixture('referral_link_response'));
+      replies = [http.Response('', 503)];
+      final e = engage();
+      expect((await e.referrals.createLink(programId: 'rpg_1')).code, 'ADA42X');
+      await e.referrals.createLink(programId: 'rpg_1');
+      await pumpEventQueue();
+      expect(requests.map((r) => '${r.method} ${r.url.path}'), ['GET /v1/sdk/referrals/me/link']);
     });
 
     test('a background refresh updates a changed url', () async {
       saved['rpg_1'] = ('user_42', fixture('referral_link_response'));
-      final renamed = jsonDecode(fixture('referral_stats_response')) as Map<String, dynamic>
+      final renamed = jsonDecode(fixture('referral_my_link_response')) as Map<String, dynamic>
         ..['url'] = 'https://go.myapp.com/r/ADA42X'
         ..['short_url'] = 'https://go.myapp.com/a8K2bq';
       replies = [ok(jsonEncode(renamed))];
@@ -253,7 +296,7 @@ void main() {
       replies = [err(404, 'referrer_not_found')];
       await expectLater(engage().referrals.myLink(programId: 'rpg_1'),
           throwsA(isA<ClikgateException>().having((e) => e.code, 'code', 'referrer_not_found')));
-      expect(me().single.headers['Clikgate-Customer-User-Id'], 'user_77');
+      expect(meLink().single.headers['Clikgate-Customer-User-Id'], 'user_77');
     });
 
     test('not_identified without a customer, no network and no wait', () async {

@@ -33,7 +33,7 @@ buildscript {
   }
 }
 
-def clikgateAndroidVersion = project.findProperty("clikgate.androidVersion") ?: "2.1.7"
+def clikgateAndroidVersion = project.findProperty("clikgate.androidVersion") ?: "2.1.8"
 
 apply plugin: "com.android.library"
 

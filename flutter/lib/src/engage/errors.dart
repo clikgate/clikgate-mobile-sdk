@@ -15,4 +15,12 @@ abstract final class ClikgateEngageErrors {
   /// `leaderboards.hostedPageUrl`: the server returned no `embed_url`
   /// (older server).
   static const hostedPageUnavailable = 'hosted_page_unavailable';
+
+  /// `referrals.createLink`: the organisation has no website or app yet, so
+  /// a referral link has nowhere to send people (409 from the server).
+  static const noDestination = 'no_destination';
+
+  /// `referrals.createLink`: the organisation's plan doesn't include
+  /// referrals (403 from the server; `feature` is `referrals`).
+  static const planFeatureUnavailable = 'plan_feature_unavailable';
 }

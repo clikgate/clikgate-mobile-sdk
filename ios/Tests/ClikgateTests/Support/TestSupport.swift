@@ -31,6 +31,8 @@ struct StubResponse {
     var body: Data
     var headers: [String: String] = [:]
     var networkError: URLError? = nil
+    /// Seconds before the answer arrives (a request still on its way).
+    var delay: Double = 0
 
     static func fixture(_ name: String, status: Int = 200, headers: [String: String] = [:]) -> StubResponse {
         StubResponse(status: status, body: Fixtures.data(name), headers: headers)
@@ -106,6 +108,14 @@ final class StubURLProtocol: URLProtocol {
 
     override func startLoading() {
         let r = StubServer.shared.respond(to: request)
+        if r.delay > 0 {
+            DispatchQueue.global().asyncAfter(deadline: .now() + r.delay) { self.answer(r) }
+        } else {
+            answer(r)
+        }
+    }
+
+    private func answer(_ r: StubResponse) {
         if let e = r.networkError {
             client?.urlProtocol(self, didFailWithError: e)
             return

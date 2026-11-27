@@ -27,11 +27,11 @@ import java.util.regex.Pattern
  * - [system] / [whatsApp]: plain text, no ending and nothing recorded.
  */
 public object EngageShare {
-    internal val WHATSAPP_PACKAGES = listOf("com.whatsapp", "com.whatsapp.w4b")
+    private val WHATSAPP_PACKAGES = listOf("com.whatsapp", "com.whatsapp.w4b")
     // <generated:packages> (scripts/generate_share_targets.py; do not edit by hand)
     /** Android packages Clikgate knows, in the order a direct share tries them, and their apps. */
     internal val PACKAGES: Array<String> = arrayOf("com.whatsapp", "com.whatsapp.w4b", "com.instagram.android", "com.facebook.katana", "com.facebook.orca", "com.zhiliaoapp.musically", "com.ss.android.ugc.trill", "com.zhiliaoapp.musically.go", "com.tiktok.lite.go", "com.twitter.android", "com.linkedin.android", "org.telegram.messenger", "org.thunderdog.challegram", "com.google.android.gm", "com.google.android.apps.messaging", "com.samsung.android.messaging")
-    internal val PACKAGE_APPS: Array<ShareApp> = arrayOf(ShareApp.WHATSAPP, ShareApp.WHATSAPP, ShareApp.INSTAGRAM, ShareApp.FACEBOOK, ShareApp.FACEBOOK, ShareApp.TIKTOK, ShareApp.TIKTOK, ShareApp.TIKTOK, ShareApp.TIKTOK, ShareApp.X, ShareApp.LINKEDIN, ShareApp.TELEGRAM, ShareApp.TELEGRAM, ShareApp.EMAIL, ShareApp.SMS, ShareApp.SMS)
+    private val PACKAGE_APPS: Array<ShareApp> = arrayOf(ShareApp.WHATSAPP, ShareApp.WHATSAPP, ShareApp.INSTAGRAM, ShareApp.FACEBOOK, ShareApp.FACEBOOK, ShareApp.TIKTOK, ShareApp.TIKTOK, ShareApp.TIKTOK, ShareApp.TIKTOK, ShareApp.X, ShareApp.LINKEDIN, ShareApp.TELEGRAM, ShareApp.TELEGRAM, ShareApp.EMAIL, ShareApp.SMS, ShareApp.SMS)
     // </generated:packages>
     internal const val EXTRA_URLS = "com.clikgate.engage.share.URLS"
     internal const val EXTRA_PLAIN = "com.clikgate.engage.share.PLAIN"
@@ -229,7 +229,7 @@ public object EngageShare {
         return intent
     }
 
-    internal fun chooser(context: Context, text: String, chooserTitle: CharSequence?): Intent =
+    private fun chooser(context: Context, text: String, chooserTitle: CharSequence?): Intent =
         newTask(context, Intent.createChooser(send(text), chooserTitle))
 }
 
@@ -248,7 +248,7 @@ internal class ClikgateShareReceiver : BroadcastReceiver() {
     /** Android 15+ `EXTRA_CHOOSER_RESULT` when present ("copy" counts as other), else `EXTRA_CHOSEN_COMPONENT`. */
     @Suppress("DEPRECATION")
     @android.annotation.SuppressLint("InlinedApi") // the callback only exists on API 22+
-    internal fun chosenApp(intent: Intent): ShareApp? {
+    private fun chosenApp(intent: Intent): ShareApp? {
         if (Build.VERSION.SDK_INT >= 35) {
             val result = intent.getParcelableExtra(Intent.EXTRA_CHOOSER_RESULT, android.service.chooser.ChooserResult::class.java)
             if (result?.type == android.service.chooser.ChooserResult.CHOOSER_RESULT_COPY) return ShareApp.OTHER

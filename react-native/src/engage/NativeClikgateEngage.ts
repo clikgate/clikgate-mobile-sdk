@@ -13,9 +13,10 @@ export interface Spec extends TurboModule {
   /**
    * The referral link the native SDK saved for the signed-in customer
    * (`{link: JSON string | null, token: string | null}`); the first call also starts preparing links
-   * after each `identifyUser()`.
+   * after each `identifyUser()`. `wait`: with nothing saved, answers once an identify on its way has
+   * answered (it brings the customer's links).
    */
-  savedLink(programId: string): Promise<UnsafeObject>;
+  savedLink(programId: string, wait: boolean): Promise<UnsafeObject>;
   /** Saves a link answer (JSON string) unless another customer signed in since `token` was read. */
   saveLink(programId: string, link: string, token: string): Promise<void>;
 }

@@ -315,6 +315,7 @@ public final class ClikgateRNImpl: NSObject {
             "referrerId": r.referrerId,
             "referrerDisplayName": nullable(r.referrerDisplayName),
             "createdAt": nullable(r.createdAtRaw),
+            "winningReferralId": nullable(r.winningReferralId),
         ]
     }
 

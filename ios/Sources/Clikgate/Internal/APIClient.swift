@@ -66,7 +66,7 @@ struct APIClient: Sendable {
             let retryAfter = ms.map { Double($0) / 1000 } ?? (http.value(forHTTPHeaderField: "Retry-After")).flatMap(Double.init)
             return .failure(CallFailure(error: Self.decodeError(data: data, status: http.statusCode), retryAfter: retryAfter))
         } catch {
-            let timedOut = (error as? URLError)?.code == .timedOut
+            let timedOut = (error as NSError).code == NSURLErrorTimedOut
             return .failure(CallFailure(error: ClikgateError(code: timedOut ? ClikgateError.timeout : ClikgateError.networkError,
                                                             message: "Network request failed"),
                                         retryAfter: nil, isNetwork: true))

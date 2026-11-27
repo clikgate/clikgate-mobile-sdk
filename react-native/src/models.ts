@@ -208,13 +208,23 @@ export interface ClikgateLink {
 export interface Referral {
   referralId: string;
   programId: string;
-  /** `installed`, `signed_up`, `in_progress`, `holding`, `qualified`, `disqualified` or `rejected`. */
+  /**
+   * `installed`, `signed_up`, `in_progress`, `holding`, `qualified`, `disqualified`, `rejected`
+   * or `already_referred` (credited to someone else first; see `isAlreadyReferred`).
+   */
   status: string;
   /** `link`, `code_entry` or `byo_code`. */
   source: string | null;
   referrerId: string;
   referrerDisplayName: string | null;
   createdAt: Date | null;
+  /** For `already_referred`: the referral that got the credit (another referrer or programme), when named. */
+  winningReferralId: string | null;
+  /**
+   * This person was already invited by someone else (credited in another programme or by
+   * another referrer first): show "You were already invited by someone else". Final.
+   */
+  isAlreadyReferred: boolean;
 }
 
 /**
@@ -346,14 +356,17 @@ export function linkFromMap(m: JsonMap): ClikgateLink {
 }
 
 export function referralFromMap(m: JsonMap): Referral {
+  const status = str(m.status, 'installed');
   return {
     referralId: str(m.referralId, ''),
     programId: str(m.programId, ''),
-    status: str(m.status, 'installed'),
+    status,
     source: optStr(m.source),
     referrerId: str(m.referrerId, ''),
     referrerDisplayName: optStr(m.referrerDisplayName),
     createdAt: date(m.createdAt),
+    winningReferralId: optStr(m.winningReferralId),
+    isAlreadyReferred: status === 'already_referred',
   };
 }
 

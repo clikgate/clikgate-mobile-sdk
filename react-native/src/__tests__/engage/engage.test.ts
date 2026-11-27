@@ -31,9 +31,18 @@ describe('saved referral links', () => {
     const s = store(fixture('referral_link_response'));
     const r = rig({ savedLinks: s.links });
     r.on('POST /v1/sdk/referrals/link', err(503, '{}'));
+    r.on('GET /v1/sdk/referrals/me/link', err(503, '{}'));
     const link = await r.engage.referrals.createLink({ programId: PROGRAM });
     expect(link.code).toBe('ADA42X');
     expect(link.shortUrl).toBe('https://inv.myapp.com/a8K2bq');
+    await new Promise((res) => setTimeout(res, 0));
+    // The refresh reads the link (at most once a minute); it never creates one
+    expect(r.calls.map((c) => `${c.method} ${c.url.split('?')[0]}`)).toEqual([
+      'GET https://sdk.test/v1/sdk/referrals/me/link',
+    ]);
+    await r.engage.referrals.createLink({ programId: PROGRAM });
+    await new Promise((res) => setTimeout(res, 0));
+    expect(r.calls).toHaveLength(1);
   });
 
   it('calls the API without a saved link and saves the answer with the token', async () => {

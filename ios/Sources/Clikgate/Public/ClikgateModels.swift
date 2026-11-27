@@ -33,13 +33,20 @@ public struct ClikgateLink: Sendable {
 public struct ClikgateReferral: Sendable, Equatable {
     public let referralId: String
     public let programId: String
-    /// `installed` | `signed_up` | `in_progress` | `holding` | `qualified` | `disqualified` | `rejected`.
+    /// `installed` | `signed_up` | `in_progress` | `holding` | `qualified` | `disqualified` | `rejected` |
+    /// `already_referred` (credited to someone else first; see ``isAlreadyReferred``).
     public let status: String
     /// `link` | `code_entry` | `byo_code`.
     public let source: String?
     public let referrerId: String
     public let referrerDisplayName: String?
+    /// For `already_referred`: the referral that got the credit (another referrer or programme), when the server names it.
+    public let winningReferralId: String?
     let createdAtString: String?
+
+    /// This person was already invited by someone else (credited in another programme or by another
+    /// referrer first): show "You were already invited by someone else". Final: it never qualifies.
+    public var isAlreadyReferred: Bool { status == ClikgateError.alreadyReferred }
 
     public var createdAt: Date? { ISO8601.parse(createdAtString) }
     /// The server's timestamp string (wrappers pass it through unchanged).
@@ -56,6 +63,7 @@ public struct ClikgateReferral: Sendable, Equatable {
         source = j.str("source")
         referrerId = j.str("referrer_id") ?? ""
         referrerDisplayName = j.str("referrer_display_name")
+        winningReferralId = j.str("winning_referral_id")
         createdAtString = j.str("created_at")
     }
 }

@@ -10,6 +10,7 @@ import com.clikgate.ClikgateError
 import com.clikgate.ClikgateRequestContext
 import com.clikgate.ClikgateResult
 import com.clikgate.engage.EngageJson.str
+import com.clikgate.internal.DEFAULT_LINK_KEY
 import org.json.JSONObject
 import java.io.IOException
 import java.io.InputStream
@@ -87,25 +88,42 @@ internal class EngageClient(
     fun clearCache() = cache.clear()
 
     /**
-     * [EngageReferrals.myLink]: the link saved on the device for the signed-in customer at once,
-     * then a background refresh (at most once per [CACHE_TTL_MS] per program and customer) through
-     * the stats read, which saves the answer; with nothing saved, that read answers.
+     * [EngageReferrals.myLink] ([wait] true) and [EngageReferrals.createLink]: delivers the link saved for
+     * [programId] (null: the default programme) for the signed-in customer at once, then refreshes it in the
+     * background through the link read (at most once per [CACHE_TTL_MS] per program and customer), which saves the
+     * answer. Nothing saved: false, or with [wait] an identify on its way (which brings the customer's links) is
+     * waited for, then the link read answers if the link is still missing.
      */
-    fun myLink(programId: String, path: String, callback: ClikgateCallback<ReferralLink>) {
-        // Null when the feature is off, tracking is off or nobody is signed in: the read below says why
-        val core = Clikgate.coreOrNull()
-        val saved = core?.savedLink(programId)
-        if (saved != null) {
-            deliver(callback, ClikgateResult.Success(EngageJson.referralLink(saved)))
-            // When the saved link (program and customer) was last refreshed, kept with the read cache
-            val key = "$programId|${core.linkToken()}"
-            val last = cache[key]
-            if (last != null && clock() - last.at in 0 until CACHE_TTL_MS) return
-            cache[key] = Entry(clock(), null)
-        }
-        call("referrals", "GET", path, null, userCall = true, cacheable = false, write = false, kind = EngageJson.LINK,
-            callback = if (saved != null) null else callback, byToken = true)
+    fun savedLink(programId: String?, callback: ClikgateCallback<ReferralLink>, wait: Boolean): Boolean {
+        if (answerSaved(programId, callback)) return true
+        if (!wait) return false
+        Clikgate.coreOrNull()?.afterIdentify(this, programId!!, callback) ?: readLink(programId, callback)
+        return true
     }
+
+    /** [savedLink] once the identify on its way has answered (an overload: the Engage size budget). */
+    @Suppress("UNCHECKED_CAST")
+    override fun prepareLink(programId: String, callback: ClikgateCallback<*>) {
+        val cb = callback as ClikgateCallback<ReferralLink>
+        if (!answerSaved(programId, cb)) readLink(programId, cb)
+    }
+
+    private fun answerSaved(programId: String?, callback: ClikgateCallback<ReferralLink>): Boolean {
+        val core = Clikgate.coreOrNull() ?: return false
+        val saved = core.savedLink(programId ?: DEFAULT_LINK_KEY) ?: return false
+        deliver(callback, ClikgateResult.Success(EngageJson.referralLink(saved)))
+        val key = "$programId|${core.linkToken()}"
+        val last = cache[key]
+        if (last != null && clock() - last.at in 0 until CACHE_TTL_MS) return true
+        cache[key] = Entry(clock(), null)
+        readLink(programId, null)
+        return true
+    }
+
+    /** `GET /v1/sdk/referrals/me/link` (no stats), sent at once with an identity token; the answer is saved. */
+    private fun readLink(programId: String?, callback: ClikgateCallback<ReferralLink>?) =
+        call(FEATURE, "GET", MY_LINK + query("program_id" to programId), null, userCall = true, cacheable = false,
+            write = false, kind = EngageJson.LINK, callback = callback, byToken = true)
 
     fun <T> fail(callback: ClikgateCallback<T>?, error: ClikgateError) = deliver(callback, ClikgateResult.Failure(error))
 
@@ -249,7 +267,7 @@ internal class EngageClient(
         attempts.incrementAndGet()
         var conn: HttpURLConnection? = null
         try {
-            conn = (URL(ctx.apiBaseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
+            conn = (URL(ctx.apiBaseUrl.trimEnd('/') + path).openConnection()!! as HttpURLConnection).apply {
                 requestMethod = method
                 connectTimeout = TIMEOUT_MS
                 readTimeout = TIMEOUT_MS
@@ -289,6 +307,10 @@ internal class EngageClient(
 
     companion object {
         const val CACHE_TTL_MS: Long = 60_000
+
+        /** The signed-in user's link without stats (`program_id` left out: the default programme). */
+        private const val MY_LINK = "/v1/sdk/referrals/me/link"
+        private const val FEATURE = "referrals"
         private const val TIMEOUT_MS = 10_000
         private val threadCount = AtomicInteger()
 

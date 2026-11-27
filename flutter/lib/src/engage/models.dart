@@ -319,6 +319,7 @@ Referral referralFromJson(Map<String, dynamic> j) => Referral(
       referrerId: _s(j['referrer_id']),
       referrerDisplayName: j['referrer_display_name'] as String?,
       createdAt: _date(j['created_at']),
+      winningReferralId: j['winning_referral_id'] as String?,
     );
 
 String _s(Object? v) => v is String ? v : (v?.toString() ?? '');

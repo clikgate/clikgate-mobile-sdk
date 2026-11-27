@@ -10,7 +10,14 @@ export interface App {
   bundle_id?: string | null;
   team_id?: string | null;
   package_name?: string | null;
+  /** Release signing keys (Play App Signing, upload key): listed on live hosts. */
   sha256_cert_fingerprints?: string[];
+  /** Signing keys of debug and shared test builds (Android): listed only on the test host. */
+  test_sha256_cert_fingerprints?: string[];
+  /** Extra package names / bundle IDs of test builds (e.g. `com.example.app.debug`). */
+  test_identifiers?: string[];
+  /** Where teammates get the test build; test links opened without the app go there. */
+  test_build_url?: string | null;
   /** Publishable test key; the CLI token never receives the live `sdk_key`. */
   sdk_key_test?: string;
   sdk_settings?: { shared_domain_app_links?: boolean; test_domain_app_links?: boolean; [k: string]: unknown };
@@ -80,6 +87,9 @@ export interface SetupCheck {
     team_id_present?: boolean;
     sha256_cert_fingerprints?: string[];
     fingerprints_present?: boolean;
+    test_sha256_cert_fingerprints?: string[];
+    test_identifiers?: string[];
+    test_build_url?: string | null;
     link_subdomain?: string | null;
     link_subdomain_confirmed?: boolean;
     link_hostnames?: { live: string; test: string } | null;

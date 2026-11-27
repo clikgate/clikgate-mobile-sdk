@@ -570,7 +570,7 @@ class ClikgateFake {
     final programId = body?['program_id'] as String? ?? q['program_id'] ?? 'rpg_fake';
     final link = 'https://$linkDomain/r/$referralCode';
 
-    if (path == '/v1/sdk/referrals/link' || path == '/v1/sdk/referrals/me') {
+    if (path == '/v1/sdk/referrals/link' || path == '/v1/sdk/referrals/me' || path == '/v1/sdk/referrals/me/link') {
       final error = createLinkError;
       if (error != null) return _error(error);
       final common = {
@@ -651,6 +651,7 @@ class ClikgateFake {
         'referrerId': r.referrerId,
         'referrerDisplayName': r.referrerDisplayName,
         'createdAt': r.createdAt?.toIso8601String(),
+        'winningReferralId': r.winningReferralId,
       };
 
   static Map<String, Object?> _attributionMap(ClikgateAttribution a) => {

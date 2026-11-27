@@ -10,6 +10,9 @@ engage.callShareLink()
 engage.clearCache()
 engage.fetchLink()
 engage.fetchStats()
+engage.readLink()
+engage.saveLinkFields()
+engage.saved()
 engage.referrals.createLink
 engage.referrals.myLink
 engage.referrals.myStats
@@ -30,8 +33,10 @@ EngageErrorCodes.hostedPageUnavailable
 EngageErrorCodes.identityRequired
 EngageErrorCodes.invalidSegment
 EngageErrorCodes.leaderboardNotFound
+EngageErrorCodes.noDestination
 EngageErrorCodes.notIdentified
 EngageErrorCodes.periodNotFound
+EngageErrorCodes.planFeatureUnavailable
 EngageErrorCodes.redemptionLimitReached
 EngageErrorCodes.referrerNotFound
 EngageErrorCodes.serverError

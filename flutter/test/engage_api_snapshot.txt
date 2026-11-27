@@ -19,7 +19,7 @@ class ClikgateEngage
   final EngageCodes codes
   void clearCache()
 class EngageReferrals
-  Future<ReferralLink> createLink({required String programId, String? displayName})
+  Future<ReferralLink> createLink({String? programId, String? displayName})
   Future<ReferralStats> myStats({required String programId})
   Future<ReferralLink> myLink({required String programId})
 class EngageShare
@@ -40,6 +40,8 @@ abstract final class ClikgateEngageErrors
   static const notIdentified
   static const shareUnavailable
   static const hostedPageUnavailable
+  static const noDestination
+  static const planFeatureUnavailable
 class ReferralLink
   const ReferralLink({required this.referrerId, required this.programId, required this.code, required this.url, required this.shortUrl,})
   factory ReferralLink.fromJson(Map<String, dynamic> j)

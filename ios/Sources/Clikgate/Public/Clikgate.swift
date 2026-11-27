@@ -12,7 +12,7 @@ import UIKit
 @objc(Clikgate)
 public final class Clikgate: NSObject, @unchecked Sendable {
     /// The native SDK version.
-    public static let sdkVersion = "2.1.7"
+    public static let sdkVersion = "2.1.8"
 
     @objc public static let shared = Clikgate()
 
@@ -178,7 +178,7 @@ public final class Clikgate: NSObject, @unchecked Sendable {
     /// **Internal**, for `ClikgateEngage`: the saved link as a JSON object (nil when none).
     @_spi(ClikgateEngage)
     public func savedLinkObject(programId: String) -> [String: Any]? {
-        JSON.object(savedLinkJSON(programId: programId).0)
+        currentCore?.links.object(programId).0
     }
 
     /// **Internal**, for `ClikgateEngage`: saves a link answer unless the customer changed since `token` was read.
@@ -190,7 +190,7 @@ public final class Clikgate: NSObject, @unchecked Sendable {
     /// **Internal**, for `ClikgateEngage`: ``saveLinkJSON(programId:json:token:)`` with a JSON object.
     @_spi(ClikgateEngage)
     public func saveLinkObject(programId: String, object: [String: Any], token: String?) {
-        if let d = JSON.data(object) { saveLinkJSON(programId: programId, json: d, token: token) }
+        currentCore?.links.put(programId, object, token)
     }
 
     /// **Internal**, for `ClikgateEngage`: called with the programs to prepare links for after each identify

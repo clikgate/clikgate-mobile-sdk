@@ -34,7 +34,7 @@ the Clikgate setup command (the same program as `npx @clikgate/setup`, without N
 configures app links on Android and iOS and adds the start-up code, showing every change before it writes
 anything. The first run downloads the program for your computer once (about 41 MB; up to 55 MB on Linux and Windows), checks its SHA-256
 against the checksum in this package, and keeps it in `~/.clikgate/setup/` (Windows:
-`%LOCALAPPDATA%\clikgate\setup\`). `dart run clikgate_flutter:doctor` checks the setup and changes nothing.
+`%LOCALAPPDATA%\clikgate\setup\`). `dart run clikgate_flutter:doctor` checks the setup and certifies whether live and test links open release and debug builds; it changes nothing unless you pass `--fix` or agree to its fixes.
 Flags such as `--dry-run`, `--yes` or `doctor --json` work as with npx
 ([setup command docs](https://clikgate.com/docs/setup-command)). With fvm: `fvm dart run clikgate_flutter`.
 `npx @clikgate/setup` still works if you have Node.js.
@@ -43,7 +43,7 @@ By hand: add the dependency and follow the sections below (configure, deep links
 
 ```yaml
 dependencies:
-  clikgate_flutter: ^2.1.7
+  clikgate_flutter: ^2.1.8
 ```
 
 ## 2. Configure
@@ -310,6 +310,7 @@ const programId = 'rpg_...';
 
 try {
   final referral = await Clikgate.referrals.applyCode(programId: programId, code: 'ADA42');
+  if (referral.isAlreadyReferred) showMessage('You were already invited by someone else');
 } on ClikgateException catch (e) {
   switch (e.code) {
     case 'code_not_found': ...
@@ -321,6 +322,13 @@ try {
 
 final info = await Clikgate.referrals.referredBy();   // info.referred, info.referral
 ```
+
+**Already invited by someone else.** A new user is credited in one referral programme only: the first
+whose link or code they used. A later link or code from another programme is recorded with status
+`already_referred` (final: it never qualifies), and `applyCode` returns that referral as a success, not an error.
+`referredBy`, the deferred deep link and the attribution carry it too, with `winningReferralId` (the referral that
+got the credit) when the server names it. Check `isAlreadyReferred` and show "You were already invited by someone
+else" instead of a thank-you. The `already_referred` *error* is different: a code typed twice in the same programme.
 
 `ClikgateException` has `code` (backend code or `not_configured`, `network_error`, `opted_out`,
 `invalid_argument`, `timeout`, `install_pending`, `unsupported_platform`, `feature_disabled`, and
@@ -362,6 +370,7 @@ final engage = ClikgateEngage();
 
 // Referrer side (needs Clikgate.identifyUser)
 final link = await engage.referrals.createLink(programId: programId, displayName: 'Ada');   // code, url, shortUrl
+final byDefault = await engage.referrals.createLink();   // the default referral programme, no ID needed
 final stats = await engage.referrals.myStats(programId: programId);    // clicks, installs, signups, inProgress, qualified, ...
 final mine = await engage.referrals.myLink(programId: programId);      // code, url, shortUrl from the device
 await engage.share.referralLink(link, message: 'Join me on MyApp:');   // share menu; each app gets its own version
@@ -387,6 +396,13 @@ try {
 }
 ```
 
+`createLink()` without a `programId` uses the app's default referral programme (the organisation's when the app
+has none of its own), so you can ship invites with no programme ID in the app. Its link is saved on the phone apart
+from links of programmes named by ID. `myStats` and `myLink` still take a `programId` (the stats read names one
+programme). Link errors to handle: `ClikgateEngageErrors.noDestination` (the organisation has no website or app
+yet, so the link has nowhere to send people), `ClikgateEngageErrors.planFeatureUnavailable` (the plan doesn't
+include referrals; `e.feature` is `referrals`) and `program_not_found` (no default programme).
+
 Rules:
 
 - Every network call checks `Clikgate.isFeatureEnabled` first: `feature_disabled` without a
@@ -395,10 +411,14 @@ Rules:
   `not_identified` (no network call) until `Clikgate.identifyUser` was called. Programs with
   `require_identity_token` answer `identity_required` from the server until a valid token was
   passed to `identifyUser`. `top` and `codes.redeem` don't need a user.
-- `myLink`: the code and share links, returned instantly from the device after the first time (no
-  network, no waiting; refreshed in the background at most once a minute); use it for share buttons.
-  `myStats`: live counts. With an identity token stored, `myStats` (and `myLink` the first time) is sent at
-  once, without waiting for the first install or identify.
+- `myLink`: the code and share links, returned instantly from the device (no network, no waiting); use it
+  for share buttons. `identifyUser` brings the signed-in customer's referral links with its answer and they
+  are saved on the device, so even the first `myLink` usually answers at once; if that identify is still on
+  its way, `myLink` waits for it rather than sending a request of its own. Only a link that still isn't on the
+  device is read from the server (the link alone, without counts). Saved links are refreshed in the
+  background at most once a minute, and belong to the signed-in customer (cleared on sign-out or when
+  another customer signs in). `myStats`: live counts. With an identity token stored, `myStats` (and a `myLink`
+  read) is sent at once, without waiting for the first install or identify.
 - Reads (`myStats`, `top`, `me`, `aroundMe`) are cached in memory for 60 s per installation and
   user; writes (`createLink`, `setOptOut`, `redeem`) and `engage.clearCache()` drop the cache.
   Nothing is persisted. `hostedPageUrl` is never cached (short-lived token).

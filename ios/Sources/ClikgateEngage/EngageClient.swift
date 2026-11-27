@@ -128,7 +128,7 @@ final class EngageClient: @unchecked Sendable {
     }
 
     static func networkError(_ error: Error) -> ClikgateError {
-        let timedOut = (error as? URLError)?.code == .timedOut
+        let timedOut = (error as NSError).code == NSURLErrorTimedOut
         return ClikgateError(code: timedOut ? ClikgateError.timeout : ClikgateError.networkError, message: "Network request failed")
     }
 

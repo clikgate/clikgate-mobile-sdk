@@ -18,7 +18,7 @@ promo codes and share helpers are **not** in it:
 // app/build.gradle.kts
 dependencies {
     // Includes the Engage features (com.clikgate.engage) for apps without a backend; R8 drops them if unused.
-    implementation("com.clikgate:clikgate-android:2.1.7")
+    implementation("com.clikgate:clikgate-android:2.1.8")
     // Optional, only if you enable Play Integrity attestation:
     // implementation("com.google.android.play:integrity:1.6.0")
 }
@@ -369,7 +369,8 @@ val programId = "rpg_..."
 
 Clikgate.referrals.applyCode(programId, "ADA42") { r ->
     when (r) {
-        is ClikgateResult.Success -> showReferral(r.value)
+        is ClikgateResult.Success ->
+            if (r.value.isAlreadyReferred) toast("You were already invited by someone else") else showReferral(r.value)
         is ClikgateResult.Failure -> when (r.error.code) {
             "code_not_found" -> toast("Unknown code")
             "already_referred" -> toast("Already referred")
@@ -384,6 +385,13 @@ Clikgate.referrals.referredBy { r -> r.getOrNull()?.referral?.let(::showInvitedB
 val referral = Clikgate.referrals.awaitApplyCode(programId, "ADA42")   // suspend; throws ClikgateError
 val info = Clikgate.referrals.awaitReferredBy()
 ```
+
+**Already invited by someone else.** A new user is credited in one referral programme only: the first
+whose link or code they used. A later link or code from another programme is recorded with status
+`already_referred` (final: it never qualifies), and `applyCode` returns that referral as a success, not an error.
+`referredBy`, the deferred deep link and the attribution carry it too, with `winningReferralId` (the referral that
+got the credit) when the server names it. Check `isAlreadyReferred` and show "You were already invited by someone
+else" instead of a thank-you. The `already_referred` *error* is different: a code typed twice in the same programme.
 
 Referral calls made before the first `/install` completes wait up to 10 s, then fail with
 `install_pending`. Errors are `ClikgateError(code, message, status, param)`; backend referral
@@ -431,6 +439,7 @@ Every call has a callback (main thread) and a `suspend` variant with the same na
 ```kotlin
 // Referrer side (needs Clikgate.identifyUser)
 ClikgateEngage.referrals.createLink(programId, displayName = "Ada") { r -> r.getOrNull()?.let { show(it.code, it.url, it.shortUrl) } }
+val link = ClikgateEngage.referrals.createLink()                 // suspend: the default referral programme, no ID needed
 val stats = ClikgateEngage.referrals.myStats(programId)          // suspend: clicks, installs, signups, qualified, ...
 val mine = ClikgateEngage.referrals.myLink(programId)            // suspend: code, url, shortUrl from the device
 
@@ -451,6 +460,13 @@ val url = ClikgateEngage.leaderboards.hostedPageUrl(board)       // signed hoste
 ClikgateEngage.codes.redeem(input.text.toString()) { r -> }      // offlineTouchId, code, referral?
 ```
 
+`createLink()` without a `programId` uses the app's default referral programme (the organisation's when the app
+has none of its own), so you can ship invites with no programme ID in the app. Its link is saved on the device
+apart from links of programmes named by ID. `myStats` and `myLink` still take a `programId` (the stats read names
+one programme). Link errors to handle: `EngageErrors.NO_DESTINATION` (the organisation has no website or app yet,
+so the link has nowhere to send people), `EngageErrors.PLAN_FEATURE_UNAVAILABLE` (the plan doesn't include
+referrals; `error.feature` is `referrals`) and `program_not_found` (no default programme).
+
 Rules:
 
 - A switched-off feature (`referrals`, `leaderboards`, `offline_codes`) fails with
@@ -460,10 +476,14 @@ Rules:
   they fail with `not_identified` (no network) until `Clikgate.identifyUser(customerId = userId, identityToken = token)`. Programs
   with `require_identity_token` answer `identity_required` until a valid token was given.
   `top` and `codes.redeem` don't need a user.
-- `myLink`: the code and share links, returned instantly from the device after the first time (no
-  network, no waiting; refreshed in the background at most once a minute); use it for share buttons.
-  `myStats`: live counts. With an identity token stored, `myStats` (and `myLink` the first time) is sent at
-  once, without waiting for the first install or identify.
+- `myLink`: the code and share links, returned instantly from the device (no network, no waiting); use it
+  for share buttons. `identifyUser` brings the signed-in customer's referral links with its answer and they
+  are saved on the device, so even the first `myLink` usually answers at once; if that identify is still on
+  its way, `myLink` waits for it rather than sending a request of its own. Only a link that still isn't on the
+  device is read from the server (the link alone, without counts). Saved links are refreshed in the
+  background at most once a minute, and belong to the signed-in customer (cleared on sign-out or when
+  another customer signs in). `myStats`: live counts. With an identity token stored, `myStats` (and a `myLink`
+  read) is sent at once, without waiting for the first install or identify.
 - Reads (`myStats`, `top`, `me`, `aroundMe`) are cached **in memory for 60 s** per user (nothing
   on disk); `createLink`, `setOptOut` and `redeem` clear the cache; `ClikgateEngage.clearCache()`
   drops it (e.g. pull to refresh). `hostedPageUrl` is never cached.
@@ -732,8 +752,8 @@ SDK leaves them unused in the app's data directory (delete them on first launch 
 | `Clikgate.attributionMetadata(): Map<String, String>` | 1.2.0; `cg_click_id`, `cg_link_id` |
 | `Clikgate.sdkVersion` | |
 | *Engage features* (`com.clikgate.engage`, in `clikgate-android`) | callback + same-name `suspend` variants |
-| `ClikgateEngage.referrals.createLink(programId, displayName?)` / `myStats(programId)` | `ReferralLink` / `ReferralStats` |
-| `ClikgateEngage.referrals.myLink(programId)` | 2.1.7; `ReferralLink`. `myLink`: the code and share links, returned instantly from the device after the first time; use it for share buttons. `myStats`: live counts. |
+| `ClikgateEngage.referrals.createLink(programId?, displayName?)` / `myStats(programId)` | `ReferralLink` / `ReferralStats`. `createLink` without `programId` (2.1.8): the app's default programme, else the organisation's |
+| `ClikgateEngage.referrals.myLink(programId)` | 2.1.7+; `ReferralLink`. `myLink`: the code and share links, returned instantly from the device after the first time; use it for share buttons. `myStats`: live counts. |
 | `ClikgateEngage.share.link(context, url, message?, app?, shareUrls?, chooserTitle?)` / `referralLink(context, link, message?, app?, chooserTitle?)` | `Boolean` (`app` itself opened); `ShareApp` |
 | `ClikgateEngage.share.system(context, text, chooserTitle?)` / `whatsApp(context, text)` | `Unit` / `Boolean` (WhatsApp opened) |
 | `ClikgateEngage.leaderboards.top(id, period, segment?, limit)` | `LeaderboardPage` |

@@ -16,6 +16,9 @@ export interface MockApp {
   bundle_id?: string | null;
   team_id?: string | null;
   sha256_cert_fingerprints: string[];
+  test_sha256_cert_fingerprints?: string[];
+  test_identifiers?: string[];
+  test_build_url?: string | null;
   uri_scheme?: string | null;
   store_url?: string | null;
   website_url?: string | null;
@@ -44,6 +47,8 @@ export interface MockOptions {
   downloadLinks?: boolean;
   /** Status the download link has (someone paused or archived it in the dashboard). */
   downloadLinkStatus?: string;
+  /** Secret API keys (`cg_live_…`) and their scopes; reading apps and setup-check takes apps:read or apps:manage, changing apps apps:manage, as on the server. */
+  apiKeys?: Record<string, string[]>;
 }
 
 export interface MockServer {
@@ -77,6 +82,9 @@ export async function startMockServer(opts: MockOptions = {}): Promise<MockServe
     const confirmed = a.link_subdomain_confirmed !== false;
     return {
       ...a,
+      test_sha256_cert_fingerprints: a.test_sha256_cert_fingerprints ?? [],
+      test_identifiers: a.test_identifiers ?? [],
+      test_build_url: a.test_build_url ?? null,
       sdk_key: null,
       link_subdomain: sub ?? null,
       link_subdomain_confirmed: confirmed,
@@ -113,7 +121,14 @@ export async function startMockServer(opts: MockOptions = {}): Promise<MockServe
       const url = new URL(req.url ?? '/', 'http://localhost');
       const body = raw ? JSON.parse(raw) : undefined;
       requests.push({ method: req.method ?? 'GET', path: url.pathname + url.search, body, auth: req.headers.authorization });
-      const authed = req.headers.authorization === `Bearer ${TOKEN}`;
+      const bearer = (req.headers.authorization ?? '').replace(/^Bearer /, '');
+      const keyScopes = opts.apiKeys?.[bearer];
+      if (/^cg_(live|test)_/.test(bearer) && !keyScopes) return error(res, 401, 'invalid_api_key', 'Invalid API key.');
+      const appRoute = url.pathname.startsWith('/v1/apps') || url.pathname === '/v1/cli/setup-check';
+      const canRead = keyScopes?.includes('apps:read') || keyScopes?.includes('apps:manage');
+      if (keyScopes && appRoute && req.method === 'GET' && !canRead) return error(res, 403, 'insufficient_scope', 'Requires one of: apps:read, apps:manage.');
+      if (keyScopes && appRoute && req.method !== 'GET' && !keyScopes.includes('apps:manage')) return error(res, 403, 'insufficient_scope', 'Missing required scope: apps:manage.');
+      const authed = req.headers.authorization === `Bearer ${TOKEN}` || Boolean(keyScopes);
       const p = url.pathname;
       if (req.method === 'POST' && p === '/v1/cli/device-codes') {
         return send(res, 200, {
@@ -150,6 +165,9 @@ export async function startMockServer(opts: MockOptions = {}): Promise<MockServe
           bundle_id: body.bundle_id ?? null,
           team_id: body.team_id ?? null,
           sha256_cert_fingerprints: body.sha256_cert_fingerprints ?? [],
+          test_sha256_cert_fingerprints: body.test_sha256_cert_fingerprints ?? [],
+          test_identifiers: body.test_identifiers ?? [],
+          test_build_url: body.test_build_url ?? null,
           sdk_key_test: `cg_sdk_test_${body.platform}${created}`,
           sdk_settings: { shared_domain_app_links: false, test_domain_app_links: true },
           // B2.1: a new app gets a confirmed subdomain; a same-named app on the other platform reuses it.
@@ -170,6 +188,10 @@ export async function startMockServer(opts: MockOptions = {}): Promise<MockServe
         }
         if (req.method === 'PATCH') {
           if (body.sha256_cert_fingerprints) app.sha256_cert_fingerprints = Array.from(new Set([...app.sha256_cert_fingerprints, ...body.sha256_cert_fingerprints]));
+          // CLI token: fingerprint and test-ID lists merge (add, never remove)
+          if (body.test_sha256_cert_fingerprints) app.test_sha256_cert_fingerprints = Array.from(new Set([...(app.test_sha256_cert_fingerprints ?? []), ...body.test_sha256_cert_fingerprints]));
+          if (body.test_identifiers) app.test_identifiers = Array.from(new Set([...(app.test_identifiers ?? []), ...body.test_identifiers]));
+          if (body.test_build_url !== undefined) app.test_build_url = body.test_build_url;
           if (body.team_id) app.team_id = body.team_id;
           // As clikgate_api's CLI allow-list: uri_scheme and store_url are set; ios_app_store_id is ignored
           if (body.uri_scheme !== undefined) app.uri_scheme = body.uri_scheme;
@@ -228,7 +250,13 @@ export async function startMockServer(opts: MockOptions = {}): Promise<MockServe
 
 export function defaultSetupCheck(app: MockApp, polls: number, customDomains: string[] = ['go.acme.com'], parent = 'ciz.to') {
   const ios = app.platform === 'ios';
-  const file = (applies: boolean) => ({ applies, served: true, contains_app: applies, problem: null });
+  const testKeys = app.test_sha256_cert_fingerprints ?? [];
+  // assetlinks: live hosts list the release keys; the test host lists release + test keys.
+  const file = (applies: boolean, test: boolean) => {
+    if (!applies || ios) return { applies, served: true, contains_app: applies, problem: null };
+    const keys = test ? [...app.sha256_cert_fingerprints, ...testKeys] : app.sha256_cert_fingerprints;
+    return keys.length ? { applies, served: true, contains_app: true, problem: null } : { applies, served: true, contains_app: false, problem: 'missing_fingerprints' };
+  };
   return {
     object: 'cli_setup_check',
     app: {
@@ -240,6 +268,9 @@ export function defaultSetupCheck(app: MockApp, polls: number, customDomains: st
       team_id_present: Boolean(app.team_id),
       sha256_cert_fingerprints: app.sha256_cert_fingerprints,
       fingerprints_present: app.sha256_cert_fingerprints.length > 0,
+      test_sha256_cert_fingerprints: testKeys,
+      test_identifiers: app.test_identifiers ?? [],
+      test_build_url: app.test_build_url ?? null,
       link_subdomain: app.link_subdomain ?? null,
       link_subdomain_confirmed: app.link_subdomain_confirmed !== false,
       link_hostnames: app.link_subdomain ? { live: `${app.link_subdomain}.${parent}`, test: `${app.link_subdomain}.dev.ciz.to` } : null,
@@ -248,8 +279,8 @@ export function defaultSetupCheck(app: MockApp, polls: number, customDomains: st
     domains: [...(app.link_subdomain ? [`${app.link_subdomain}.${parent}`, `${app.link_subdomain}.dev.ciz.to`] : []), ...customDomains].map((hostname) => ({
       hostname,
       mode: hostname.endsWith('.dev.ciz.to') ? 'test' : 'live',
-      aasa: file(ios),
-      assetlinks: file(!ios),
+      aasa: file(ios, hostname.endsWith('.dev.ciz.to')),
+      assetlinks: file(!ios, hostname.endsWith('.dev.ciz.to')),
     })),
     app_link_domains: app.link_subdomain ? { release: [`${app.link_subdomain}.${parent}`, ...customDomains], debug: [`${app.link_subdomain}.dev.ciz.to`] } : { release: [], debug: [] },
     shared_domains: ['ciz.to', 'ciz.ng', 'dev.ciz.to'],

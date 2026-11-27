@@ -74,7 +74,10 @@ public data class ClikgateLink(
 public data class Referral(
     val referralId: String,
     val programId: String,
-    /** `installed`, `signed_up`, `in_progress`, `holding`, `qualified`, `disqualified` or `rejected`. */
+    /**
+     * `installed`, `signed_up`, `in_progress`, `holding`, `qualified`, `disqualified`, `rejected` or
+     * `already_referred` (credited to someone else first; see [isAlreadyReferred]).
+     */
     val status: String,
     /** `link`, `code_entry`, `byo_code` or `offline_code`; null when the server didn't say. */
     val source: String?,
@@ -82,7 +85,20 @@ public data class Referral(
     val referrerDisplayName: String?,
     /** ISO 8601 UTC timestamp. */
     val createdAt: String?,
-)
+    /** For `already_referred`: the referral that got the credit (another referrer or programme), when the server names it. */
+    val winningReferralId: String? = null,
+) {
+    /**
+     * This person was already invited by someone else (credited in another programme or by another referrer
+     * first): show "You were already invited by someone else". Final: it never qualifies.
+     */
+    public val isAlreadyReferred: Boolean get() = status == STATUS_ALREADY_REFERRED
+
+    public companion object {
+        /** [status] of a person credited in another programme (or to another referrer) first. */
+        public const val STATUS_ALREADY_REFERRED: String = "already_referred"
+    }
+}
 
 /** A deep link delivered to [Clikgate.onDeepLink]: deferred (after install) or direct. */
 public data class ClikgateDeepLink(
