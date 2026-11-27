@@ -11,26 +11,47 @@ The command sets up Clikgate in a Flutter, React Native, Expo, native Android or
 ## Commands, flags, exit codes
 
 ```
-npx @clikgate/setup                 # interactive setup
-npx @clikgate/setup doctor          # checks only, changes nothing (--fix adds missing test-build details)
-npx @clikgate/setup website         # a website: the web script and, with its own server, the /cg/keep route
-Flags:
+Set up Clikgate in this app project.
+
+Usage
+  npx @clikgate/setup [options]          interactive setup
+  npx @clikgate/setup doctor [options]   checks and certifies readiness; --fix fixes what it safely can
+  npx @clikgate/setup website [options]  add the web script (and, with your own server, the /cg/keep route)
+
+Options
   --dry-run          show the plan and diffs, change nothing
   --yes              apply without the confirmation prompt (diffs are still printed)
   --cwd <path>       project folder (default: current)
   --platform <flutter|react-native|expo|android|ios>   skip detection
   --app <app_id>     use this Clikgate app
-  --sdk-key <cg_sdk_test_…> --domain <host>[,<host>]   offline mode (app subdomain + custom domains)
+  --sdk-key <cg_sdk_test_…> --domain <host>[,<host>]   offline mode: no sign-in. Hosts: your app's
+                     link subdomain (yourapp.ciz.to, or yourapp.ciz.ng on the Free plan; debug
+                     builds get yourapp.dev.ciz.to) and custom domains, never a shared domain
+                     (ciz.to, ciz.ng, dev.ciz.to)
   --json             machine-readable output (doctor only)
-  --fix              doctor: add this computer's debug key and debug app IDs to the app's test builds
-  --test-build-url <https url> | android=<url>,ios=<url>   setup: where teammates get the test build
+  --fix              doctor: fix what it safely can: app links in your project files, and your
+                     keys, debug app IDs and Team ID in Clikgate (adds; asks before removing)
+  --play-signing-sha256 <SHA-256>   doctor --fix: add Play's app signing key to the live keys
+  --api-key <cg_live_…|cg_test_…>   doctor without signing in (CI): a secret API key with the
+                     apps:read scope (apps:manage for --fix); prefer the CLIKGATE_API_KEY environment variable
+  --require <cells>  doctor: exit 1 unless these readiness cells are ready (live-release,
+                     test-debug, test-release, live-debug or all); with --strict, no warnings
+  --test-build-url <https url> | android=<url>,ios=<url>
+                     setup: where teammates get your test build (TestFlight public link, Firebase
+                     App Distribution, Play internal app sharing); test links go there without the app
   --api-url <url>    for Clikgate's own development
-  --no-install       don't run the package manager (you run it yourself)   [extra]
-  --no-wait          doctor: don't wait for the first event               [extra]
+  --no-install       don't run the package manager (you run it yourself)
+  --no-wait          doctor: don't wait for the first event from your app
+  --website-server <nextjs|express|laravel|django|spring-boot|aspnet-core|wordpress|shopify|none>
+                     website: skip detection and the "own server" question (none: no route)
+  --web-key <cgw_test_…>   website: the publishable web key for a new script tag
   --no-color, --verbose, --version, --help
+
+Exit codes: 0 success, 1 problems found or a step failed, 2 cancelled, 3 sign-in failed.
+Docs: https://clikgate.com/docs/setup-command
 ```
 
-`--no-install` and `--no-wait` are extra flags. They are needed for CI, for AI assistants, and while the SDK packages aren't on the registries yet. `--domain` is also accepted by `doctor`, where it gives the live domains every release build must cover.
+This is `--help`, printed from `cli/src/args.ts`. `--no-install` and `--no-wait` are needed for CI, for AI assistants, and while the SDK packages aren't on the registries yet. `--domain` is also accepted by `doctor`, where it gives the live domains every release build must cover.
 
 The device sign-in prints "If your account uses two-factor sign-in, the page also asks for your authenticator code (or a recovery code)." The code is entered on the browser approval page (`POST /v1/cli/device-codes/{user_code}/approve` takes `two_factor_code` or `recovery_code`); polling `/v1/cli/token` is unchanged, and after a minute of `authorization_pending` the command reminds the person to approve in the browser.
 
@@ -240,7 +261,7 @@ jobs:
       - if: always()
         run: jq -r '.readiness.headline, (.readiness.cells[] | "\(.cell): \(.status) \(.failing | join("; "))")' doctor.json
 ```
-- `--json` prints one document to stdout, with human text on stderr. It never signs in and never fixes, so it runs local checks only. Schema: `cli/schema/doctor-report.schema.json` (`schema_version: 1`, shipped in the npm package). Additive fields: `readiness` (`certified`, `headline`, `cells[]` with `cell`, `links`, `build`, `status`, `platforms`, `failing`, `not_checked`, `warnings`, `note`) and, per check, `platform`, `cells`, `blocking`, `optional`, `fixable`, `fix_command`, `steps`. The exit code is 0 when `ok`, else 1 (with `--require`: the required cells).
+- `--json` prints one document to stdout, with human text on stderr. It never opens a browser to sign in and never fixes: without an API key (`CLIKGATE_API_KEY` or `--api-key`) it runs local checks only; with one it checks Clikgate too. Schema: `cli/schema/doctor-report.schema.json` (`schema_version: 1`, shipped in the npm package). Additive fields: `readiness` (`certified`, `headline`, `cells[]` with `cell`, `links`, `build`, `status`, `platforms`, `failing`, `not_checked`, `warnings`, `note`) and, per check, `platform`, `cells`, `blocking`, `optional`, `fixable`, `fix_command`, `steps`. The exit code is 0 when `ok`, else 1 (with `--require`: the required cells).
 
 ## Offline mode
 

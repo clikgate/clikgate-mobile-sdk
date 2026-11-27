@@ -22,7 +22,7 @@ Every file change is shown as a diff before anything is written. It uses only yo
 
 - `--dry-run` shows the plan and the diffs and changes nothing.
 - `--yes` applies without asking (the diffs are still printed).
-- Offline, without signing in (for AI assistants and CI): `npx @clikgate/setup --sdk-key cg_sdk_test_… --domain ciz.to,go.yourbrand.com`.
+- Offline, without signing in (for AI assistants and CI): `npx @clikgate/setup --sdk-key cg_sdk_test_… --domain yourapp.ciz.to,go.yourbrand.com`.
 - `--test-build-url <https link>` saves where teammates get your test build (a TestFlight public link, Firebase App Distribution or Play internal app sharing). Test links opened without the app go there instead of the store. Use `android=<link>,ios=<link>` for a different link per platform.
 - `doctor --json` prints a machine-readable report (schema: `schema/doctor-report.schema.json`), with the readiness certificate in `readiness` and `steps`, `fixable` and `fix_command` per check.
 - `doctor --require live-release,test-debug` exits 1 unless those readiness cells are ready (`all` for every cell; `--strict` also refuses warnings).
