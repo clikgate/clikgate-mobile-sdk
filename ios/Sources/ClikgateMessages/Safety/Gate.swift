@@ -53,6 +53,7 @@ enum MsgRemoteState: Equatable, Sendable {
 /// 2. **Activation:** the `inapp_messages` switch in the configuration the core SDK already keeps. It is on only
 ///    after the organisation published its first message in this key's mode (Test and Live are separate), so
 ///    until then the module makes no network call, downloads nothing, reads nothing from disk and draws nothing.
+///    (A phone the developer paired as a test device counts as activated: that is how a preview reaches it.)
 /// 3. **Remote off switches:** the manifest's `active` flag ("Pause all", a Clikgate stop). The module keeps
 ///    asking for the manifest, so switching back on reaches phones, but downloads and draws nothing.
 /// 4. **Local safety stops:** the breaker (this session) and the crash sentinel (a day).
@@ -65,6 +66,7 @@ final class MsgGate: @unchecked Sendable {
     private let sentinel: MsgCrashSentinel?
     private let lock = NSLock()
     private var enabledInApp: Bool
+    private var paired = false
     private var remote = MsgRemoteState.unknown
     private var lastDraw = false
     private var listeners: [@Sendable (Bool) -> Void] = []
@@ -97,6 +99,17 @@ final class MsgGate: @unchecked Sendable {
         return enabledInApp
     }
 
+    /// This phone was paired with the dashboard as a test device (test keys only; the developer scanned or typed
+    /// the pairing code). A paired phone asks for the manifest even before the first message is published, so
+    /// "Preview on my phone" works on a brand-new organisation. Pairing itself is the developer's own, explicit
+    /// network call.
+    func setPairedTestDevice(_ value: Bool) {
+        lock.lock()
+        paired = value
+        lock.unlock()
+        refresh()
+    }
+
     /// The state the last verified manifest gave.
     func setRemote(_ state: MsgRemoteState) {
         lock.lock()
@@ -110,11 +123,11 @@ final class MsgGate: @unchecked Sendable {
     /// The first reason the module may not use the network, or nil when it may ask for the manifest.
     var networkBlock: MsgGateBlock? {
         lock.lock()
-        let enabled = enabledInApp
+        let enabled = enabledInApp, isPaired = paired
         lock.unlock()
         if !enabled { return .switchedOffInApp }
         if breaker.isOpen { return .circuitOpen }
-        if !host.isFeatureEnabled(Self.featureKey) { return .notActivated }
+        if !isPaired, !host.isFeatureEnabled(Self.featureKey) { return .notActivated }
         return nil
     }
 

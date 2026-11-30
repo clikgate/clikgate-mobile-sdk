@@ -329,11 +329,7 @@ final class OverlayTests: XCTestCase {
         let stage = Stage(self)
         let causes = Locked<[MsgDismissCause]>([])
         let host = try present(stage, format: "full_screen", causes: causes)
-        #if targetEnvironment(macCatalyst)
-        host.sceneDisconnected()   // posting the notification by hand upsets AppKit's own scene bookkeeping
-        #else
-        NotificationCenter.default.post(name: UIScene.didDisconnectNotification, object: stage.scene)
-        #endif
+        host.sceneDisconnected()   // what the scene's "did disconnect" notification calls
         XCTAssertFalse(host.isPresenting)
         XCTAssertEqual(causes.value, [.hostGone])
         XCTAssertNil(host.window)

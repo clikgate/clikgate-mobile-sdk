@@ -26,6 +26,8 @@ final class Stage {
         services.guardian.setReporter(reports)
         services.sentinel.load()
         runtime = MsgRuntime(services: services, ambient: ambient)
+        // Whatever state the test process itself is in, the app under test is in front and active
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
         window = UIWindow(frame: CGRect(origin: .zero, size: size))
         window.rootViewController = root
         window.isHidden = false

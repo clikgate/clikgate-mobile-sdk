@@ -123,8 +123,16 @@ final class MsgOverlayHost {
     /// False when an overlay shouldn't start now: one is already up, the scene isn't in front, or the person is
     /// typing (the keyboard is showing).
     var canPresent: Bool {
+        phase == .idle && sceneIsInFront && !ambient.keyboardIsShowing
+    }
+
+    /// The scene is in the foreground and active. An app that doesn't use scenes has one implicit scene that
+    /// isn't among the connected ones; then the app's own state is the one to follow.
+    private var sceneIsInFront: Bool {
         guard let scene = scene else { return false }
-        return phase == .idle && scene.activationState == .foregroundActive && !ambient.keyboardIsShowing
+        if scene.activationState == .foregroundActive { return true }
+        let connected = UIApplication.shared.connectedScenes.contains { $0 === scene }
+        return !connected && scene.activationState != .background && ambient.appIsActive
     }
 
     /// The width to build a message of `style` for, in this scene as it is now.

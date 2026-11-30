@@ -20,6 +20,22 @@ final class GateTests: XCTestCase {
         XCTAssertEqual(gate.downloadBlock, .waitingForManifest)
     }
 
+    func testAPairedTestPhoneIsAwakeBeforeAnythingIsPublished() {
+        let (gate, _, _) = gate(activated: false)
+        XCTAssertEqual(gate.networkBlock, .notActivated)
+        gate.setPairedTestDevice(true)
+        XCTAssertTrue(gate.mayUseNetwork)
+        XCTAssertEqual(gate.drawBlock, .waitingForManifest)
+        gate.setRemote(.active)
+        XCTAssertTrue(gate.mayDraw)
+        // The switch in the app still wins
+        gate.setEnabledInApp(false)
+        XCTAssertFalse(gate.mayUseNetwork)
+        gate.setEnabledInApp(true)
+        gate.setPairedTestDevice(false)
+        XCTAssertEqual(gate.networkBlock, .notActivated)
+    }
+
     func testAnUnknownFeatureKeyIsOff() {
         let host = FakeHost(activated: true)
         XCTAssertFalse(host.isFeatureEnabled("something_else"))
