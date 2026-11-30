@@ -50,6 +50,13 @@ struct MsgDeadline: Sendable {
         if isPast { throw reason }
     }
 
+    /// A tighter limit inside this one (the layout inside getting a message ready), reported with its own reason
+    /// when it is the one that passes first.
+    func within(milliseconds: Int, reason: MsgSkipReason) -> MsgDeadline {
+        let own = MsgDeadline(milliseconds: milliseconds, reason: reason, clock: clock)
+        return own.end <= end ? own : self
+    }
+
     /// The same limit, reported with another reason (a decode inside a layout budget, for example).
     func reporting(_ reason: MsgSkipReason) -> MsgDeadline {
         MsgDeadline(clock: clock, end: end, reason: reason)

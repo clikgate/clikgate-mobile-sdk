@@ -67,7 +67,8 @@ struct MsgPreparer: Sendable {
         try deadline.check()
 
         // 2. Every block's box
-        let surfaces = try engine.layout(request.layout, env: env, deadline: deadline)
+        let layoutLimit = MsgLimits.layoutMilliseconds * max(1, request.layout.slides.count)
+        let surfaces = try engine.layout(request.layout, env: env, deadline: deadline.within(milliseconds: layoutLimit, reason: .layoutTimeout))
 
         // 3. Every image, decoded at the size its box has on this screen
         var prepared = MsgPrepared(message: request.message, layout: request.layout, surfaces: surfaces, env: env,

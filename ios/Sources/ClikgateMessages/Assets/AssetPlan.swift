@@ -28,9 +28,9 @@ struct MsgNetwork: Sendable {
 /// When to download which image. Pure decisions; the loader acts on them.
 ///
 /// - Images are fetched in the background as soon as a manifest lists them, never when a message is about to
-///   show. Small ones (up to 100 KB) on any network. Larger ones wait for Wi-Fi: ten minutes for a message that
-///   is live now, and until six hours before the start for one scheduled later (messages starting within three
-///   days are in the manifest, so their images are ready the moment they begin).
+///   show. Small ones (up to 100 KB) on any network. Larger ones wait for Wi-Fi: two minutes for a message that
+///   is live now, and until 24 hours before the start for one scheduled later (messages starting within three
+///   days are in the manifest, so their images are ready the moment they begin). The same on every platform.
 /// - Nothing is downloaded while the phone is almost out of space or offline.
 /// - Live messages come first, by priority; then scheduled ones, soonest first.
 enum MsgAssetPlan {
@@ -41,8 +41,8 @@ enum MsgAssetPlan {
         case offline
     }
 
-    static let meteredGraceSeconds: Double = 10 * 60
-    static let prefetchAnyNetworkSeconds: Double = 6 * 60 * 60
+    static let meteredGraceSeconds: Double = 2 * 60
+    static let prefetchAnyNetworkSeconds: Double = 24 * 60 * 60
 
     static func decide(_ need: MsgAssetNeed, network: MsgNetwork, freeBytes: Int64?, now: Date) -> Decision {
         if !network.isOnline { return .offline }

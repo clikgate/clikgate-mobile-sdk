@@ -15,6 +15,13 @@ final class PresenterTests: XCTestCase {
         func handleLink(_ url: URL) -> Bool { handed.append(url); return true }
         func shareReferral(programId: String?, completion: @escaping @MainActor (Bool) -> Void) { shared += 1; completion(true) }
         func open(_ url: URL, completion: @escaping @MainActor (Bool) -> Void) { opened.append(url); completion(true) }
+        /// False: nothing in front to show the in-app browser from (the phone's browser opens the page instead).
+        var canBrowse = false
+        var browsed: [URL] = []
+        func browse(_ url: URL) -> Bool {
+            if canBrowse { browsed.append(url) }
+            return canBrowse
+        }
     }
 
     final class FakeFetcher: MsgAssetFetching, @unchecked Sendable {
@@ -113,6 +120,43 @@ final class PresenterTests: XCTestCase {
         let scheme = MsgActionRunner.schemeURL(path: "/offers/Black%20Friday?x=1", data: ["amount": "5000"], schemes: ["payease"])
         XCTAssertEqual(scheme?.absoluteString, "payease://offers/Black%20Friday?x=1&amount=5000")
         XCTAssertNil(MsgRuntimeSchemes.preferred([]))
+    }
+
+    func testAWebButtonOpensTheInAppBrowserOrThePhonesBrowserAsItSays() throws {
+        func card(_ action: [String: Any]) -> [String: Any] {
+            var card = TestManifest.card()
+            card["content"] = ["schema_version": 1, "design_mode": "custom", "root": ["id": "root", "type": "container", "children": [
+                ["id": "go", "type": "button", "text": "t_go", "action": action],
+            ]]]
+            return card
+        }
+        // Nothing said: the in-app browser
+        var rig = rig([card(["type": "web", "url": "https://pay.example.com/terms"])])
+        rig.links.canBrowse = true
+        wait(5, "the card", until: { rig.place.content != nil })
+        buttons(in: rig.place.content).first?.fire()
+        XCTAssertEqual(rig.links.browsed.map { $0.absoluteString }, ["https://pay.example.com/terms"])
+        XCTAssertTrue(rig.links.opened.isEmpty)
+        XCTAssertEqual(events(rig, "inapp_tap").first?["action_type"] as? String, "web")
+
+        // "In the phone's browser" is never the in-app one
+        rig = self.rig([card(["type": "web", "url": "https://pay.example.com/terms", "open_in": "browser"])])
+        rig.links.canBrowse = true
+        wait(5, "the card", until: { rig.place.content != nil })
+        buttons(in: rig.place.content).first?.fire()
+        XCTAssertTrue(rig.links.browsed.isEmpty)
+        XCTAssertEqual(rig.links.opened.map { $0.absoluteString }, ["https://pay.example.com/terms"])
+
+        // With nothing in front to show the in-app browser from, the phone's browser opens the page
+        rig = self.rig([card(["type": "web", "url": "https://pay.example.com/terms", "open_in": "in_app"])])
+        wait(5, "the card", until: { rig.place.content != nil })
+        buttons(in: rig.place.content).first?.fire()
+        XCTAssertTrue(rig.links.browsed.isEmpty)
+        XCTAssertEqual(rig.links.opened.map { $0.absoluteString }, ["https://pay.example.com/terms"])
+
+        // The live browser refuses anything but https, and shows nothing when the app has nothing in front
+        XCTAssertFalse(MsgLiveLinks().browse(try XCTUnwrap(URL(string: "http://pay.example.com/terms"))))
+        XCTAssertFalse(MsgLiveLinks().browse(try XCTUnwrap(URL(string: "payease://wallet"))))
     }
 
     func testAnImageMessageWaitsForItsImageAndNeverShowsHalfLoaded() throws {

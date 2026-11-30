@@ -5,6 +5,8 @@ struct MsgHTTPResponse: Sendable {
     var status: Int
     var headers: [String: String] = [:]
     var body = Data()
+    /// The host that answered. Nil when it isn't known.
+    var host: String?
 
     var isSuccess: Bool { (200..<300).contains(status) }
 

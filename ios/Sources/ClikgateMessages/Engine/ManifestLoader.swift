@@ -12,9 +12,10 @@ struct MsgAppFacts: Sendable {
 ///
 /// - **Small and cached.** The last manifest's ETag goes in `If-None-Match`; an unchanged manifest answers 304
 ///   and nothing else is downloaded.
-/// - **Signed.** The body is checked against `Clikgate-Signature` before it is read. A key id the SDK doesn't
-///   know is fetched from the keys endpoint of the same API host, at most once an hour. A manifest that fails is
-///   dropped and the last good one stays in use.
+/// - **Signed.** The body is checked against `Clikgate-Signature` before it is read. On Clikgate's own API only
+///   the keys pinned in the SDK are trusted; a key id the SDK doesn't know asks the keys endpoint (at most once an
+///   hour), whose answer counts only when a pinned key signed it. A manifest that fails is dropped and the last
+///   good one stays in use.
 /// - **Offline.** The last good manifest is kept on disk (per key mode) with its signature and checked again when
 ///   it is read back, so stored messages show offline within their schedule.
 /// - **Languages in headers.** `Clikgate-App-Language`, `Clikgate-App-Languages` and `Clikgate-Phone-Language`;
@@ -140,14 +141,15 @@ final class MsgManifestLoader: @unchecked Sendable {
         case 304:
             MsgDebugLog.note(nil, "manifest: no change")
         case 200:
-            accept(response.body, header: response.headers["clikgate-signature"], etag: response.headers["etag"], retried: false)
+            accept(response.body, header: response.headers["clikgate-signature"], etag: response.headers["etag"], host: response.host,
+                   retried: false)
         default:
             if response.status == 401 || response.status == 403, let code = response.errorCode { server.report(serverError: code) }
             MsgDebugLog.note(nil, "manifest: answer \(response.status), the last one stays")
         }
     }
 
-    private func accept(_ body: Data, header: String?, etag tag: String?, retried: Bool) {
+    private func accept(_ body: Data, header: String?, etag tag: String?, host: String?, retried: Bool) {
         lock.lock()
         let ring = keys
         lock.unlock()
@@ -169,15 +171,15 @@ final class MsgManifestLoader: @unchecked Sendable {
             guard !recent else { return refuse("unknown signing key") }
             server.get("v1/sdk/inapp/keys") { [self] answer in
                 queue.async { [self] in
-                    if let answer = answer, answer.isSuccess,
-                       let object = (try? JSONSerialization.jsonObject(with: answer.body)) as? [String: Any],
-                       let published = object["keys"] as? [String: String] {
+                    if let answer = answer, answer.isSuccess {
+                        // On Clikgate's own API the answer counts only when a pinned key signed it
                         lock.lock()
-                        keys.addFetched(published)
+                        keys.accept(answer: answer.body, signature: answer.headers["clikgate-signature"],
+                                    ownAPI: MsgManifestKeys.isOwnAPI(host: host) || MsgManifestKeys.isOwnAPI(host: answer.host))
                         lock.unlock()
                     }
-                    MsgDebugLog.note(nil, "manifest: fetched signing keys for \(id.prefix(40))")
-                    accept(body, header: header, etag: tag, retried: true)
+                    MsgDebugLog.note(nil, "manifest: asked for signing keys for \(id.prefix(40))")
+                    accept(body, header: header, etag: tag, host: host, retried: true)
                 }
             }
         case .failure:

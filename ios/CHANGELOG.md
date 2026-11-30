@@ -14,7 +14,12 @@
   `ClikgateMessages.setEnabled(false)` or `ClikgateInAppMessagesEnabled = NO` in Info.plist switch it off.
 - `ClikgateCore` product and `pod 'Clikgate/Core'`: the SDK without in-app messages, with every other API unchanged.
 - Test keys: `ClikgateMessages.pair(code:completion:)`, `clearCache()`, and `isDebugLogEnabled` (debug builds).
-- No new permissions, no web views, no third-party image libraries. The core SDK is unchanged.
+- Every font weight is drawn with the app font's own file of that weight (a variable font is set to it); a weight
+  the font doesn't have uses the nearest one it has, by the rule the dashboard's previews follow. Web buttons open
+  the system's in-app browser, or the phone's browser when the message says so.
+- Manifests are signed, and on Clikgate's API only the keys that ship in the SDK are trusted; a new key is accepted
+  only when one of those keys signed it.
+- No new permissions, no web views in the app's process, no third-party image libraries. The core SDK is unchanged.
 
 ## 2.1.8: Default referral programme, "already referred"
 

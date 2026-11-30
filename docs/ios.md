@@ -646,9 +646,11 @@ Info.plist. Deep links, attribution, goals and referrals are never affected.
    ```
 
    The SDK finds the weights of your font among the fonts your app registers and reports them, so the editor only
-   offers weights your app has; pass `fontWeights: [400, 600, 700]` to confirm or correct the list. If the font
-   isn't a Google font, upload its file once in In-app messages › Theme so previews use it (it is never sent to
-   phones).
+   offers weights your app has; pass `fontWeights: [400, 600, 700]` to confirm or correct the list. Every weight is
+   drawn with your font's own file of that weight (a variable font is set to it), never with a thickened regular;
+   a weight your font doesn't have is drawn with the nearest one it has, the same one the previews show. If the
+   font isn't a Google font, upload its file once in In-app messages › Theme so previews use it (it is never sent
+   to phones).
 
 2. **Pop-up messages.** SwiftUI: put `.clikgateMessages()` on your root view. UIKit: call
    `ClikgateMessages.attach()` once at start. Bottom sheets, dialogs and full-screen messages then show in a window
@@ -693,6 +695,9 @@ Info.plist. Deep links, attribution, goals and referrals are never affected.
    so apps that route their own scheme in `application(_:open:options:)` or `onOpenURL` need nothing more. Links on
    your Clikgate domains go through `Clikgate.shared.onDeepLink` as usual. Optionally list the paths your app opens
    for the editor's path picker: `ClikgateMessages.registerPaths(["/wallet/fund", "/offers"])`.
+
+   A button that opens a web page (`https` only) shows it in the system's in-app browser over your app, or in the
+   phone's browser when the message says so. Nothing to set up.
 
 6. **Custom actions** (optional): `ClikgateMessages.registerAction("open_kyc") { values in showKYC(values) }`. The keys
    you register are listed in the editor.
@@ -759,7 +764,8 @@ within 5 minutes.
 - The SDK sends message ids, event types, the language codes and the setup facts listed above. It never sends
   screen content, message text or anything that identifies the person. Images are stored in the app's cache folder
   (at most 10 MB).
-- No new permissions, no web views, no third-party image libraries.
+- No new permissions, no web views in your app's process (web pages open in the system's in-app browser, which
+  the SDK already uses for links), no third-party image libraries.
 
 ## 8. Push tokens and uninstall tracking
 

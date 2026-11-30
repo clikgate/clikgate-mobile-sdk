@@ -131,6 +131,17 @@ final class GuardTests: XCTestCase {
         XCTAssertThrowsError(try deadline.check()) { XCTAssertEqual($0 as? MsgSkipReason, .layoutTimeout) }
         XCTAssertThrowsError(try deadline.reporting(.imageDecodeFailed).check()) { XCTAssertEqual($0 as? MsgSkipReason, .imageDecodeFailed) }
         XCTAssertFalse(MsgDeadline.none.isPast)
+
+        // A tighter limit inside another one reports its own reason when it passes first, else the outer one's
+        let outer = MsgDeadline(milliseconds: 100, reason: .prepareTimeout, clock: clock)
+        let inner = outer.within(milliseconds: 30, reason: .layoutTimeout)
+        clock.advance(milliseconds: 31)
+        XCTAssertThrowsError(try inner.check()) { XCTAssertEqual($0 as? MsgSkipReason, .layoutTimeout) }
+        XCTAssertNoThrow(try outer.check())
+        let late = outer.within(milliseconds: 500, reason: .layoutTimeout)
+        clock.advance(milliseconds: 70)
+        XCTAssertThrowsError(try late.check()) { XCTAssertEqual($0 as? MsgSkipReason, .prepareTimeout) }
+        XCTAssertFalse(MsgDeadline.none.within(milliseconds: 50, reason: .layoutTimeout).isPast)
     }
 }
 

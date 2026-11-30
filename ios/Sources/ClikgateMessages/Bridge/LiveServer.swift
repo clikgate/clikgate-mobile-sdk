@@ -38,7 +38,7 @@ final class MsgLiveServer: NSObject, MsgServer, URLSessionTaskDelegate, @uncheck
                 for (key, value) in http.allHeaderFields {
                     if let key = key as? String, let value = value as? String { names[key.lowercased()] = value }
                 }
-                completion(MsgHTTPResponse(status: http.statusCode, headers: names, body: data))
+                completion(MsgHTTPResponse(status: http.statusCode, headers: names, body: data, host: http.url?.host))
             }.resume()
         }
     }

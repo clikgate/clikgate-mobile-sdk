@@ -65,7 +65,11 @@ final class FakeServer: MsgServer, @unchecked Sendable {
 /// Signs manifests the way the API does (Ed25519 over the exact body bytes).
 struct TestSigner {
     let key = Curve25519.Signing.PrivateKey()
-    let keyId = "t1"
+    var keyId = "t1"
+
+    init(keyId: String = "t1") {
+        self.keyId = keyId
+    }
 
     var keys: MsgManifestKeys { MsgManifestKeys(pinned: [keyId: key.publicKey.rawRepresentation]) }
 

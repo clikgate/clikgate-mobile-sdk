@@ -7,7 +7,8 @@
 # outright, so the module's code may not contain it, and this check fails the build when it does:
 #   - forced unwraps, `try!`, `as!`, implicitly unwrapped properties, `fatalError`, `precondition`, `assert`, `unowned`;
 #   - the main thread waiting for background work (`.sync`, semaphores), or sleeping outside the fault-injection code;
-#   - web views, script engines and anything else that could run downloaded content;
+#   - web views, script engines and anything else that could run downloaded content in the app (the system's in-app
+#     browser, SafariServices, runs outside the app's process and is allowed);
 #   - image libraries or any import outside the system frameworks and the core SDK;
 #   - APIs that would need a new permission or a privacy-manifest reason the module doesn't declare
 #     (camera, photos, location, notifications, tracking, UserDefaults, file dates, boot time);
@@ -28,7 +29,7 @@ if not sources:
 
 ALLOWED_IMPORTS = {
     "Foundation", "UIKit", "AppKit", "SwiftUI", "Combine", "CoreGraphics", "CoreText", "ImageIO", "QuartzCore", "CryptoKit",
-    "Network", "Dispatch", "os", "os.log", "Clikgate", "ClikgateEngage",
+    "Network", "Dispatch", "os", "os.log", "SafariServices", "Clikgate", "ClikgateEngage",
 }
 RULES = [
     ("a forced unwrap (use `guard let` and throw a reason)", re.compile(r"[A-Za-z0-9_\)\]\}>]!(?![=A-Za-z0-9_])")),
@@ -37,7 +38,10 @@ RULES = [
     ("an implicitly unwrapped type", re.compile(r":\s*[A-Z][A-Za-z0-9_<>\[\],.?]*!(?!=)\s*(=|$|\{|,|\))")),
     ("fatalError / precondition / assert (throw a reason instead)", re.compile(r"\b(fatalError|preconditionFailure|precondition|assertionFailure|assert)\s*\(")),
     ("unowned (use weak)", re.compile(r"\bunowned\b")),
-    ("the main thread waiting for other work", re.compile(r"\.sync\s*[\({]|DispatchSemaphore|DispatchGroup\(\)|\.wait\(\)|\.waitUntil")),
+    # A dispatch queue's `sync` takes a closure (`queue.sync { }`, `sync(execute:)`, `sync(flags:)`); a method of the
+    # module's own that is called `sync` and takes values (`loader.sync(needs, network: …)`) isn't one
+    ("the main thread waiting for other work",
+     re.compile(r"\.sync\s*\{|\.sync\s*\(\s*(?:execute|flags)\s*:|\.sync\s*\(\s*\)|DispatchSemaphore|DispatchGroup\(\)|\.wait\(\)|\.waitUntil")),
     ("a web view or a script engine", re.compile(r"\b(WKWebView|UIWebView|WebKit|JavaScriptCore|JSContext|SFSafariViewController\(coder)\b")),
     ("an API that needs a permission", re.compile(
         r"\b(AVCaptureDevice|PHPhotoLibrary|CLLocationManager|requestAuthorization|ATTrackingManager|CNContactStore|EKEventStore|CBCentralManager)\b")),
@@ -70,6 +74,17 @@ def code_of(line: str) -> str:
         out.append(c)
         i += 1
     return "".join(out)
+
+# The rules check themselves first: what must be caught is, and what is allowed passes
+WAITING = dict(RULES)["the main thread waiting for other work"]
+for sample, caught in [
+    ("queue.sync { work() }", True), ("DispatchQueue.main.sync(execute: item)", True), ("lock.sync(flags: .barrier) { }", True),
+    ("DispatchQueue.global().sync{ }", True), ("semaphore.wait()", True), ("let group = DispatchGroup()", True),
+    ("loader.sync(needs, network: network) { stored($0) }", False), ("assetLoader.sync([need], network: .wifi, stored: done)", False),
+    ("queue.async { work() }", False), ("func sync(_ needs: [MsgAssetNeed]) {", False),
+]:
+    if bool(WAITING.search(code_of(sample))) != caught:
+        sys.exit(f"error: the safety rule about waiting {'misses' if caught else 'wrongly flags'}: {sample}")
 
 problems = []
 for path in sources:

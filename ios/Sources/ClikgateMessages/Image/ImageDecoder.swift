@@ -122,7 +122,7 @@ final class MsgImageDecoder: @unchecked Sendable {
             dropRecent()
             guard budget.reserve(bytes) else { throw MsgSkipReason.memoryLow }
         }
-        try deadline.reporting(.imageDecodeFailed).checkOr { budget.release(bytes) }
+        try deadline.checkOr { budget.release(bytes) }   // out of time before decoding: the deadline's own reason
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,

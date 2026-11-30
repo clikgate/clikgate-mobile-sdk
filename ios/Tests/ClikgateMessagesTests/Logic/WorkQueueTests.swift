@@ -45,7 +45,7 @@ final class WorkQueueTests: XCTestCase {
             answered.fulfill()
         })
         wait(for: [answered], timeout: 5)
-        XCTAssertEqual(reports.reasons, [.layoutTimeout])
+        XCTAssertEqual(reports.reasons, [.prepareTimeout])
     }
 
     func testAThrowInTheBackgroundIsCaughtAndAnswersNil() {

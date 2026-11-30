@@ -125,28 +125,89 @@ final class EventsAndManifestLoaderTests: XCTestCase {
     }
 
     func testABadSignatureIsDroppedAndAnUnknownKeyIsFetchedOnceAnHour() throws {
+        // An API address of the developer's own (a test environment): the keys that server lists are used
         let p = parts()
         let signer = TestSigner(), other = TestSigner()
         let (loader, got) = loader(p, keys: MsgManifestKeys(pinned: [:]))
-        var tampered = signer.response(TestManifest.body([]))
+        func elsewhere(_ response: MsgHTTPResponse) -> MsgHTTPResponse {
+            var response = response
+            response.host = "sdk.staging.example.com"
+            return response
+        }
+        var tampered = elsewhere(signer.response(TestManifest.body([])))
         tampered.body.append(contentsOf: Array(" ".utf8))
         p.server.queue("v1/sdk/inapp/manifest", tampered)
-        p.server.queue("v1/sdk/inapp/keys", MsgHTTPResponse(status: 200, body: try JSONSerialization.data(withJSONObject: [
+        p.server.queue("v1/sdk/inapp/keys", elsewhere(MsgHTTPResponse(status: 200, body: try JSONSerialization.data(withJSONObject: [
             "keys": [signer.keyId: signer.key.publicKey.rawRepresentation.base64EncodedString()], "current": signer.keyId,
-        ])))
+        ]))))
         loader.fetch(facts)
         drain(p.queue)
         XCTAssertTrue(got.value.isEmpty, "a body that doesn't match its signature is never read")
         XCTAssertEqual(p.server.requests("v1/sdk/inapp/keys").count, 1)
-        p.server.queue("v1/sdk/inapp/manifest", signer.response(TestManifest.body([])))
+        p.server.queue("v1/sdk/inapp/manifest", elsewhere(signer.response(TestManifest.body([]))))
         loader.fetch(facts)
         drain(p.queue)
         XCTAssertEqual(got.value.count, 1, "the fetched key verifies it")
-        p.server.queue("v1/sdk/inapp/manifest", other.response(TestManifest.body([])))
+        p.server.queue("v1/sdk/inapp/manifest", elsewhere(other.response(TestManifest.body([]))))
         loader.fetch(facts)
         drain(p.queue)
         XCTAssertEqual(got.value.count, 1)
         XCTAssertEqual(p.server.requests("v1/sdk/inapp/keys").count, 1, "keys at most once an hour")
+    }
+
+    func testOnClikgatesOwnAPIAKeyNobodyPinnedIsNeverTrustedBecauseItIsServed() throws {
+        for host in ["sdk.clikgate.com", nil] as [String?] {
+            let p = parts()
+            let pinned = TestSigner(), stranger = TestSigner(keyId: "x9")
+            let (loader, got) = loader(p, keys: pinned.keys)
+            var manifest = stranger.response(TestManifest.body([]))
+            manifest.host = host
+            // The keys endpoint lists the stranger's key, unsigned, and then signed by the stranger itself
+            let listed = try JSONSerialization.data(withJSONObject: ["keys": [stranger.keyId: stranger.key.publicKey.rawRepresentation.base64EncodedString()]])
+            p.server.queue("v1/sdk/inapp/manifest", manifest)
+            p.server.queue("v1/sdk/inapp/keys", MsgHTTPResponse(status: 200, body: listed, host: host))
+            loader.fetch(facts)
+            drain(p.queue)
+            XCTAssertTrue(got.value.isEmpty, "an unsigned list of keys adds nothing (host \(host ?? "unknown"))")
+            XCTAssertEqual(p.server.requests("v1/sdk/inapp/keys").count, 1)
+
+            var keys = pinned.keys
+            XCTAssertEqual(keys.accept(answer: listed, signature: nil, ownAPI: true), 0)
+            XCTAssertEqual(keys.accept(answer: listed, signature: stranger.header(listed), ownAPI: true), 0, "signed by a key that isn't pinned")
+            var tampered = listed
+            tampered.append(contentsOf: Array(" ".utf8))
+            XCTAssertEqual(keys.accept(answer: tampered, signature: pinned.header(listed), ownAPI: true), 0, "the signature is over the exact bytes")
+            XCTAssertNil(keys.key(stranger.keyId))
+        }
+    }
+
+    func testANewKeyIsRotatedInWhenAPinnedKeySignsTheKeysAnswer() throws {
+        let p = parts()
+        let pinned = TestSigner(), next = TestSigner(keyId: "t2")
+        let (loader, got) = loader(p, keys: pinned.keys)
+        var manifest = next.response(TestManifest.body([]))
+        manifest.host = "sdk.clikgate.com"
+        let listed = try JSONSerialization.data(withJSONObject: ["keys": [
+            pinned.keyId: next.key.publicKey.rawRepresentation.base64EncodedString(),   // never replaces the pinned key
+            next.keyId: next.key.publicKey.rawRepresentation.base64EncodedString(),
+        ]])
+        p.server.queue("v1/sdk/inapp/manifest", manifest)
+        p.server.queue("v1/sdk/inapp/keys", MsgHTTPResponse(status: 200, headers: ["clikgate-signature": pinned.header(listed)], body: listed,
+                                                            host: "sdk.clikgate.com"))
+        loader.fetch(facts)
+        drain(p.queue)
+        XCTAssertEqual(got.value.count, 1, "the manifest signed with the new key is read")
+
+        var keys = pinned.keys
+        XCTAssertEqual(keys.accept(answer: listed, signature: pinned.header(listed), ownAPI: true), 1)
+        XCTAssertEqual(keys.key(next.keyId), next.key.publicKey.rawRepresentation)
+        XCTAssertEqual(keys.key(pinned.keyId), pinned.key.publicKey.rawRepresentation, "a pinned key is never replaced")
+        XCTAssertTrue(MsgManifestKeys.isOwnAPI(host: "sdk.clikgate.com"))
+        XCTAssertTrue(MsgManifestKeys.isOwnAPI(host: "SDK.Clikgate.com"))
+        XCTAssertTrue(MsgManifestKeys.isOwnAPI(host: nil), "an answer from nobody knows where gets the strict rules")
+        XCTAssertFalse(MsgManifestKeys.isOwnAPI(host: "sdk.clikgate.com.example.net"))
+        XCTAssertFalse(MsgManifestKeys.isOwnAPI(host: "notclikgate.com"))
+        XCTAssertFalse(MsgManifestKeys.isOwnAPI(host: "localhost"))
     }
 
     func testNothingIsAskedBeforeActivationAndTheLastManifestIsKeptForOfflineUse() throws {

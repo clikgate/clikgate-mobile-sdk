@@ -9,9 +9,11 @@ import Foundation
 ///
 /// Keys:
 /// - **Pinned keys** ship inside the SDK. A manifest that names a pinned key id must verify with that key; a key
-///   fetched later can never replace it.
-/// - **Fetched keys** come only from the keys endpoint of the same API host, over TLS, and only for key ids that
-///   aren't pinned (a rotation publishes the new key there before signing with it).
+///   that arrives later can never replace it.
+/// - **On Clikgate's own API nothing else is trusted.** A key id nobody pinned can't be made known by serving it:
+///   the keys endpoint's answer counts only when it is itself signed by a pinned key, which is how a new key is
+///   rotated in without an SDK release.
+/// - **On any other API address** (a test environment of the developer's own) the keys that server lists are used.
 struct MsgManifestKeys: Sendable {
     /// Key id → raw 32-byte Ed25519 public key.
     private(set) var pinned: [String: Data]
@@ -49,6 +51,26 @@ struct MsgManifestKeys: Sendable {
         return added
     }
 
+    /// Takes in the keys endpoint's answer (`{"keys": {"<key id>": "<base64url>"}}`), by the rules above. The
+    /// signature is the answer's `Clikgate-Signature` header, over the exact bytes of its body. Returns how many
+    /// keys are new.
+    @discardableResult
+    mutating func accept(answer body: Data, signature header: String?, ownAPI: Bool) -> Int {
+        if ownAPI {
+            guard let (id, signature) = MsgManifestSignature.parseHeader(header), let raw = pinned[id],
+                  let key = try? Curve25519.Signing.PublicKey(rawRepresentation: raw), key.isValidSignature(signature, for: body) else { return 0 }
+        }
+        guard let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
+              let listed = object["keys"] as? [String: String] else { return 0 }
+        return addFetched(listed)
+    }
+
+    /// True for Clikgate's own API, and for an answer whose host isn't known (the strict rules are the default).
+    static func isOwnAPI(host: String?) -> Bool {
+        guard let host = host?.lowercased() else { return true }
+        return host == "clikgate.com" || host.hasSuffix(".clikgate.com")
+    }
+
     static func base64URL(_ text: String) -> Data? {
         var s = text.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
         while s.count % 4 != 0 { s.append("=") }
@@ -60,7 +82,7 @@ enum MsgManifestSignature {
     enum Failure: Error, Equatable {
         /// No header, or one that can't be read.
         case missing
-        /// The key id isn't known yet: fetch the keys endpoint (at most once an hour) and try again.
+        /// The key id isn't known: ask the keys endpoint (at most once an hour) and try again.
         case unknownKey(String)
         /// The signature doesn't match the body.
         case invalid

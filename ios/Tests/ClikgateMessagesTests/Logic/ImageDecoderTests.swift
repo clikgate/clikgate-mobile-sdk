@@ -188,12 +188,12 @@ final class ImageDecoderTests: XCTestCase {
 
     func testAPassedDeadlineStopsBeforeDecoding() {
         let clock = ManualClock()
-        let deadline = MsgDeadline(milliseconds: 10, clock: clock)
+        let deadline = MsgDeadline(milliseconds: 10, reason: .prepareTimeout, clock: clock)
         clock.advance(milliseconds: 11)
         let file = TestImages.file(in: folder, width: 100, height: 100)
         let decoder = MsgImageDecoder()
         XCTAssertThrowsError(try decoder.decode(file.url, checksum: file.sha256, boxWidth: 100, boxHeight: 100, fit: .cover, deadline: deadline)) {
-            XCTAssertEqual($0 as? MsgSkipReason, .imageDecodeFailed)
+            XCTAssertEqual($0 as? MsgSkipReason, .prepareTimeout, "out of time, which says nothing against the image")
         }
         XCTAssertEqual(decoder.budget.usedBytes, 0)
     }

@@ -251,12 +251,19 @@ final class AssetPlanTests: XCTestCase {
         XCTAssertEqual(MsgAssetPlan.decide(large, network: .wifi, freeBytes: plenty, now: now), .now)
         XCTAssertEqual(MsgAssetPlan.decide(large, network: mobile, freeBytes: plenty, now: now), .waitForWifi)
         XCTAssertEqual(MsgAssetPlan.decide(large, network: lowData, freeBytes: plenty, now: now), .waitForWifi)
-        // A live message doesn't wait for Wi-Fi for ever
+        // A live message doesn't wait for Wi-Fi for ever: two minutes, the same on every platform
+        XCTAssertEqual(MsgAssetPlan.meteredGraceSeconds, 120)
+        let waiting = need("b", bytes: MsgLimits.largeAssetBytes + 1, seenAgo: 119)
+        XCTAssertEqual(MsgAssetPlan.decide(waiting, network: mobile, freeBytes: plenty, now: now), .waitForWifi)
         let waited = need("b", bytes: MsgLimits.largeAssetBytes + 1, seenAgo: MsgAssetPlan.meteredGraceSeconds)
         XCTAssertEqual(MsgAssetPlan.decide(waited, network: mobile, freeBytes: plenty, now: now), .now)
     }
 
     func testScheduledMessagesAreFetchedAheadOnWifiAndOnAnyNetworkCloseToTheStart() {
+        // Wi-Fi only until 24 hours before the start, the same on every platform
+        XCTAssertEqual(MsgAssetPlan.prefetchAnyNetworkSeconds, 86_400)
+        XCTAssertEqual(MsgLimits.maxSourceSide, 4_096)
+        XCTAssertEqual(MsgLimits.maxSourcePixels, 8_000_000)
         let far = need("c", bytes: 250_000, live: false, startsIn: 2 * 86_400, seenAgo: 3_600)
         XCTAssertEqual(MsgAssetPlan.decide(far, network: .wifi, freeBytes: plenty, now: now), .now)
         XCTAssertEqual(MsgAssetPlan.decide(far, network: mobile, freeBytes: plenty, now: now), .waitForWifi)

@@ -19,6 +19,8 @@ protocol MsgLinkSource: AnyObject {
     func handleLink(_ url: URL) -> Bool
     func shareReferral(programId: String?, completion: @escaping @MainActor (Bool) -> Void)
     func open(_ url: URL, completion: @escaping @MainActor (Bool) -> Void)
+    /// Shows a web page in the in-app browser, over the app. False when there is nowhere to show it.
+    func browse(_ url: URL) -> Bool
 }
 
 /// One named place as the presenter sees it: the public places (SwiftUI and UIKit) each own one.
@@ -341,10 +343,7 @@ final class MsgPresenter {
             }
         }
         let store = services.store
-        // The loader's own method (asynchronous: it hands the work to the work queue), named through a reference
-        // so the safety check's rule against `.sync(` on dispatch queues isn't tripped by it
-        let bringInLine = assetLoader.sync
-        bringInLine(needs, network, Date()) { [weak self] _ in
+        assetLoader.sync(needs, network: network) { [weak self] _ in
             MsgMain.run { [weak self] in self?.assetArrived() }
         }
         let snapshot = wanted

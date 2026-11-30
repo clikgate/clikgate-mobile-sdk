@@ -22,6 +22,8 @@ enum MsgSkipReason: String, Error, Sendable, CaseIterable {
     case actionUnsafe = "action_unsafe"
     /// A button names something this app can't do (an unregistered custom action, a link that isn't active).
     case actionUnavailable = "action_unavailable"
+    /// Carrying out an action that passed the check failed: nothing in the app or on the phone opened it.
+    case actionFailed = "action_failed"
 
     // Images
     case assetMissing = "asset_missing"
@@ -33,8 +35,14 @@ enum MsgSkipReason: String, Error, Sendable, CaseIterable {
     case imageTooLarge = "image_too_large"
     case imageFormatUnsupported = "image_format_unsupported"
     case memoryLow = "memory_low"
+    /// An allocation failed in message code and was caught. A platform that can't catch one (this one) reports
+    /// ``memoryLow`` when an image doesn't fit; the code is here so every platform has the same list.
+    case outOfMemory = "out_of_memory"
 
     // Layout and drawing
+    /// Getting the message ready didn't finish in time (a busy phone). It is tried again later.
+    case prepareTimeout = "prepare_timeout"
+    /// The layout itself ran out of time.
     case layoutTimeout = "layout_timeout"
     case layoutFailed = "layout_failed"
     case renderFailed = "render_failed"

@@ -38,7 +38,7 @@ final class MsgWorkQueue: @unchecked Sendable {
     /// still hasn't come back after ``MsgLimits/stuckWorkSeconds`` (a decoder stuck in a broken file, say), the
     /// module is switched off for the session and the late result is thrown away.
     func run<T: Sendable>(_ site: MsgSite, _ message: MsgRef? = nil, limitMilliseconds: Int,
-                          timeoutReason: MsgSkipReason = .layoutTimeout,
+                          timeoutReason: MsgSkipReason = .prepareTimeout,
                           _ work: @escaping @Sendable (MsgDeadline) throws -> T,
                           completion: @escaping @MainActor @Sendable (T?) -> Void) {
         let once = MsgOnce(completion)
