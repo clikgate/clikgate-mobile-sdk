@@ -1,0 +1,408 @@
+package com.clikgate.messages.internal.host
+
+import android.app.Activity
+import android.os.Build
+import android.view.View
+import android.view.ViewGroup
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import com.clikgate.messages.internal.gate.SafeAction
+import com.clikgate.messages.internal.layout.MessageFormat
+import com.clikgate.messages.internal.layout.MountContext
+import com.clikgate.messages.internal.layout.RenderInput
+import com.clikgate.messages.internal.runtime.ActionPerformer
+import com.clikgate.messages.internal.runtime.ActionSource
+import com.clikgate.messages.internal.runtime.DisplayListener
+import com.clikgate.messages.internal.runtime.MessagePipeline
+import com.clikgate.messages.internal.runtime.OverlayChrome
+import com.clikgate.messages.internal.runtime.Prepared
+import com.clikgate.messages.internal.safety.Guard
+import com.clikgate.messages.internal.safety.GuardSite
+import com.clikgate.messages.internal.safety.MessageRef
+import com.clikgate.messages.internal.safety.MessageSession
+import com.clikgate.messages.internal.safety.MessageThreads
+import com.clikgate.messages.internal.safety.Safety
+import com.clikgate.messages.internal.safety.SkipReason
+import com.clikgate.messages.internal.view.Mounter
+import java.lang.ref.WeakReference
+
+/** A bottom sheet, dialog or full-screen message to show over the screen in front. */
+internal class OverlayRequest(
+    @JvmField val ref: MessageRef,
+    @JvmField val format: MessageFormat,
+    /**
+     * State thread: everything the layout engine needs for a message [widthPx] wide and at least [minHeightPx]
+     * tall (0 unless full-screen), or null to give up. Called again after a rotation.
+     */
+    @JvmField val build: (widthPx: Int, minHeightPx: Int) -> RenderInput?,
+)
+
+/**
+ * The overlay host: shows one bottom sheet, dialog or full-screen message at a time over the screen in front, and
+ * takes it away again without leaving anything behind.
+ *
+ * - **Where:** a view added on top of the screen's own content (never a window of its own, so there is no window
+ *   token to go stale and nothing to leak when the screen closes).
+ * - **Back:** the back button and the back gesture close the message, in every format, before the app sees them.
+ * - **Keyboard:** no message opens while the keyboard is up; if it comes up later the message stays above it.
+ * - **Rotation, split screen, resizing:** the message is planned again for the new width and swapped in; when the
+ *   screen itself is rebuilt, the message comes back on the new one. It counts as the same showing.
+ * - **Screen closed, app in the background:** the message goes with its screen; work still running for it is
+ *   dropped. The host holds screens only weakly.
+ * - **Screen readers:** while a message is up, the screen underneath is hidden from the screen reader, and focus
+ *   returns to where it was when the message closes.
+ *
+ * Main thread only.
+ */
+internal class OverlayHost(
+    private val tracker: ActivityTracker,
+    private val pipeline: MessagePipeline,
+    private val mounter: Mounter,
+) : ScreenListener {
+
+    private class Showing(
+        val request: OverlayRequest,
+        val showId: Long,
+        val session: MessageSession,
+        val activity: WeakReference<Activity>,
+        val frameWidth: Int,
+        val frameHeight: Int,
+    ) {
+        var frame: OverlayFrameView? = null
+        var leaving = false
+        var reason = REASON_GONE
+        var back: Any? = null
+        var hidden: ArrayList<Pair<WeakReference<View>, Int>>? = null
+        var focus: WeakReference<View>? = null
+    }
+
+    /** A message accepted for a screen that hasn't been laid out yet (just created, just rotated). */
+    private class Waiting(val request: OverlayRequest, val showId: Long, val activity: WeakReference<Activity>) {
+        var content: WeakReference<View>? = null
+        var listener: View.OnLayoutChangeListener? = null
+    }
+
+    private var current: Showing? = null
+    private var preparing: Showing? = null
+    private var waiting: Waiting? = null
+    private var comeBack: Pair<OverlayRequest, Long>? = null
+    private var nextId = 1L
+
+    @JvmField var chrome: OverlayChrome? = null
+    @JvmField var actions: ActionPerformer? = null
+    @JvmField var listener: DisplayListener? = null
+
+    /** True while a message is up or about to be (carousels stop moving by themselves under it). */
+    val showing: Boolean get() = current != null || preparing != null || waiting != null
+
+    /** Told when [showing] changes. */
+    @JvmField var onChanged: (() -> Unit)? = null
+
+    init {
+        tracker.addListener(this)
+    }
+
+    /** True when a message could open right now: a usable screen in front, nothing else up, no keyboard. */
+    fun canShow(): Boolean {
+        if (showing) return false
+        val activity = tracker.current ?: return false
+        return usable(activity) && !keyboardUp(activity)
+    }
+
+    /** Shows [request] over the screen in front. False when it can't open now (see [canShow]). */
+    fun show(request: OverlayRequest): Boolean {
+        if (!canShow()) return false
+        val activity = tracker.current ?: return false
+        return present(activity, request, nextId++, null)
+    }
+
+    /** Closes the message that is up ([reason] goes to the events). */
+    fun dismiss(reason: String) {
+        val s = current ?: return
+        if (s.leaving) return
+        s.leaving = true
+        s.reason = reason
+        val frame = s.frame
+        if (frame == null) s.session.close() else frame.leave(true) { s.session.close() }
+    }
+
+    private fun usable(activity: Activity): Boolean =
+        !activity.isFinishing && !activity.isDestroyed && activity.window != null &&
+            !(Build.VERSION.SDK_INT >= 24 && activity.isInPictureInPictureMode)
+
+    private fun content(activity: Activity): ViewGroup? = activity.findViewById(android.R.id.content) as? ViewGroup
+
+    private fun keyboardUp(activity: Activity): Boolean {
+        val root = content(activity) ?: return false
+        return ViewCompat.getRootWindowInsets(root)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+    }
+
+    private fun present(activity: Activity, request: OverlayRequest, showId: Long, replace: Showing?): Boolean {
+        val content = content(activity)
+        if (content == null) {
+            // A screen without the usual content frame can't hold a pop-up
+            Safety.note(request.ref, SkipReason.HOST_UNAVAILABLE)
+            return false
+        }
+        val w = content.width
+        val h = content.height
+        // A screen that was only just created (or rebuilt after a rotation) has no size yet: wait for its layout
+        if (w <= 0 || h <= 0) return replace == null && waitForLayout(activity, content, request, showId)
+        val box = insetsOf(content)
+        val density = activity.resources.displayMetrics.density
+        val width = OverlayFrameView.availableWidth(request.format, w - box[0] - box[2], density)
+        val minHeight = if (request.format == MessageFormat.FULL_SCREEN) maxOf(0, h - box[1] - box[3]) else 0
+        val session = MessageSession(request.ref)
+        val s = Showing(request, showId, session, WeakReference(activity), w, h)
+        session.onHide = Runnable { remove(s) }
+        preparing = s
+        changed()
+        // If this is lost, the session ends and the host is free again (never stuck waiting for a message)
+        MessageThreads.onState({ session.close() }) {
+            val input = Guard.run(GuardSite.CALLBACK, session, null) { request.build(width, minHeight) }
+            if (input == null) session.close() else pipeline.prepare(session, input) { attach(s, it, replace) }
+        }
+        return true
+    }
+
+    private fun waitForLayout(activity: Activity, content: View, request: OverlayRequest, showId: Long): Boolean {
+        if (waiting != null) return false
+        val wait = Waiting(request, showId, WeakReference(activity))
+        val listener = View.OnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
+            if (right - left > 0 && bottom - top > 0 && waiting === wait) {
+                stopWaiting(wait)
+                // After this layout pass
+                MessageThreads.postMain({
+                    Guard.mainDo(GuardSite.PRESENT, null) {
+                        if (!showing && tracker.current === activity && usable(activity)) present(activity, request, showId, null)
+                    }
+                })
+            }
+        }
+        wait.content = WeakReference(content)
+        wait.listener = listener
+        content.addOnLayoutChangeListener(listener)
+        waiting = wait
+        // Not for ever: a screen that never gets a size gets no message
+        MessageThreads.postMain({ if (waiting === wait) stopWaiting(wait) }, LAYOUT_WAIT_MS)
+        changed()
+        return true
+    }
+
+    private fun stopWaiting(wait: Waiting) {
+        val listener = wait.listener
+        wait.listener = null
+        if (listener != null) wait.content?.get()?.removeOnLayoutChangeListener(listener)
+        if (waiting === wait) {
+            waiting = null
+            changed()
+        }
+    }
+
+    private fun attach(s: Showing, prepared: Prepared, replace: Showing?) {
+        val activity = s.activity.get()
+        val frames = prepared.plan.frames
+        if (activity == null || !usable(activity) || tracker.current !== activity || frames.isEmpty()) return s.session.close()
+        val plan = frames[0]
+        val ctx = MountContext(s.session, plan, prepared.input.env, prepared.input.texts, prepared.bitmaps) { action, block ->
+            act(s, action, ActionSource(s.session, plan, block, activity))
+        }
+        mounter.mount(activity, plan, ctx) { surface ->
+            val content = content(activity)
+            if (content == null || !usable(activity)) return@mount s.session.close()
+            val frame = OverlayFrameView(activity, s.request.format, prepared.plan.dismiss)
+            frame.session = s.session
+            val box = insetsOf(content)
+            frame.setInsets(box[0], box[1], box[2], box[3])
+            val root = plan.blocks.firstOrNull()?.style
+            val fill = if (root != null && root.gradientStops == null && root.backgroundImage == null) root.background else 0
+            frame.setContent(surface, plan.widthPx, plan.heightPx, fill)
+            chrome?.decorate(frame, prepared) { dismiss(REASON_CLOSE) }
+            frame.onDismissRequest = { reason -> dismiss(reason) }
+            frame.onResized = { w, h -> resized(s, w, h) }
+            // Above everything else in the screen's content, whatever its elevation
+            frame.elevation = TOP_ELEVATION_DP * activity.resources.displayMetrics.density
+            ViewCompat.setOnApplyWindowInsetsListener(frame) { _, insets ->
+                val now = insetsOf(content)
+                frame.setInsets(now[0], now[1], now[2], now[3])
+                insets
+            }
+            // Known to the host before it is attached: whatever happens next, remove() finds it and takes it out
+            s.frame = frame
+            content.addView(frame, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            takeOver(s, activity, content, frame, replace)
+            if (!s.session.alive) {
+                // It ended in the very moment it was attached: nothing of it may stay on the screen
+                remove(s)
+                return@mount
+            }
+            current = s
+            if (preparing === s) preparing = null
+            // The old drawing (before a rotation) goes only now that the new one is in
+            if (replace != null) {
+                replace.reason = REASON_REDRAW
+                replace.session.close()
+            }
+            frame.enter(replace == null)
+            pipeline.shown(s.session)
+            changed()
+            if (replace == null) listener?.onShown(s.request.ref, s.showId, frame)
+        }
+    }
+
+    private fun act(s: Showing, action: SafeAction, source: ActionSource) {
+        if (current !== s || s.leaving) return
+        val close = if (action.kind == SafeAction.Kind.CLOSE) true else actions?.perform(action, source) ?: false
+        if (close) dismiss(if (action.kind == SafeAction.Kind.CLOSE) REASON_CLOSE else REASON_ACTION)
+    }
+
+    /** Takes [s]'s views away and puts the screen back as it was. Runs when its session ends, however it ends. */
+    private fun remove(s: Showing) {
+        val frame = s.frame
+        s.frame = null
+        if (frame != null) {
+            try {
+                frame.stopMotion()
+                ViewCompat.setOnApplyWindowInsetsListener(frame, null)
+            } catch (_: Throwable) {
+            }
+            // The one step that must never be skipped: a frame left behind would cover the screen
+            try {
+                (frame.parent as? ViewGroup)?.removeView(frame)
+            } catch (_: Throwable) {
+                frame.visibility = View.GONE
+            }
+            Guard.mainDo(GuardSite.DETACH, null) { giveBack(s) }
+        }
+        val wasShown = current === s
+        if (current === s) current = null
+        if (preparing === s) preparing = null
+        changed()
+        if (wasShown && s.reason != REASON_REDRAW) listener?.onHidden(s.request.ref, s.showId, s.reason)
+    }
+
+    // ------------------------------------------------------------------------------------------ focus and back
+
+    private fun takeOver(s: Showing, activity: Activity, content: ViewGroup, frame: OverlayFrameView, replace: Showing?) {
+        if (replace != null) {
+            // The same showing, drawn again: what the first drawing remembered about the screen passes on
+            s.focus = replace.focus
+            s.hidden = replace.hidden
+            replace.focus = null
+            replace.hidden = null
+        } else {
+            s.focus = activity.currentFocus?.let { WeakReference(it) }
+            // The screen underneath is not there for a screen reader while the message is up
+            val hidden = ArrayList<Pair<WeakReference<View>, Int>>()
+            for (i in 0 until content.childCount) {
+                val sibling = content.getChildAt(i)
+                if (sibling === frame) continue
+                hidden.add(WeakReference(sibling) to sibling.importantForAccessibility)
+                sibling.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            }
+            s.hidden = hidden
+        }
+        frame.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        frame.requestFocus()
+        if (Build.VERSION.SDK_INT >= 33) {
+            val callback = OnBackInvokedCallback { Guard.mainDo(GuardSite.VIEW_TOUCH, s.session) { dismiss(OverlayFrameView.REASON_BACK) } }
+            try {
+                activity.onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback)
+                s.back = callback
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun giveBack(s: Showing) {
+        s.hidden?.forEach { (ref, was) -> ref.get()?.importantForAccessibility = was }
+        s.hidden = null
+        s.focus?.get()?.let { if (it.isAttachedToWindow) it.requestFocus() }
+        s.focus = null
+        val back = s.back
+        s.back = null
+        if (Build.VERSION.SDK_INT >= 33 && back is OnBackInvokedCallback) {
+            try {
+                s.activity.get()?.onBackInvokedDispatcher?.unregisterOnBackInvokedCallback(back)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------ the screen moves
+
+    /** The frame changed size on a screen that stayed (rotation the app handles itself, split screen). */
+    private fun resized(s: Showing, w: Int, h: Int) {
+        if (current !== s || s.leaving || preparing != null) return
+        val activity = s.activity.get() ?: return
+        val fullScreen = s.request.format == MessageFormat.FULL_SCREEN
+        if (w == s.frameWidth && (!fullScreen || h == s.frameHeight)) return
+        // After this layout pass, so the content's new size is in
+        MessageThreads.postMain({
+            if (current === s && !s.leaving && preparing == null && usable(activity)) {
+                Guard.mainDo(GuardSite.PRESENT, s.session) { present(activity, s.request, s.showId, s) }
+            }
+        })
+    }
+
+    override fun onDestroyed(activity: Activity) {
+        val wait = waiting
+        if (wait != null && wait.activity.get().let { it == null || it === activity }) {
+            if (activity.isChangingConfigurations) comeBack = wait.request to wait.showId
+            stopWaiting(wait)
+        }
+        for (s in listOfNotNull(current, preparing)) {
+            if (s.activity.get() !== activity) continue
+            // A screen rebuilt for a rotation brings the message back; a screen that is really closed doesn't
+            if (activity.isChangingConfigurations && !s.leaving) comeBack = s.request to s.showId
+            s.reason = REASON_GONE
+            s.session.close()
+        }
+    }
+
+    override fun onResumed(activity: Activity) {
+        val again = comeBack ?: return
+        comeBack = null
+        if (showing || !usable(activity)) return
+        // Once the new screen has been laid out
+        MessageThreads.postMain({
+            if (!showing && tracker.current === activity && usable(activity)) {
+                Guard.mainDo(GuardSite.PRESENT, null) { present(activity, again.first, again.second, null) }
+            }
+        })
+    }
+
+    private fun changed() {
+        Guard.mainDo(GuardSite.CALLBACK, null) { onChanged?.invoke() }
+    }
+
+    /** The parts of [content] under the system bars, a cutout and the keyboard: left, top, right, bottom. */
+    private fun insetsOf(content: View): IntArray {
+        val out = IntArray(4)
+        val root = content.rootView ?: return out
+        val insets = ViewCompat.getRootWindowInsets(content) ?: return out
+        val bars = insets.getInsets(
+            WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime(),
+        )
+        // The content may already sit inside the bars (a screen that isn't edge to edge): count only what overlaps
+        val at = IntArray(2)
+        content.getLocationInWindow(at)
+        out[0] = maxOf(0, bars.left - at[0])
+        out[1] = maxOf(0, bars.top - at[1])
+        out[2] = maxOf(0, bars.right - (root.width - at[0] - content.width))
+        out[3] = maxOf(0, bars.bottom - (root.height - at[1] - content.height))
+        return out
+    }
+
+    companion object {
+        const val REASON_CLOSE = "close"
+        const val REASON_ACTION = "action"
+        /** The screen closed, the app switched messages off, or the message failed. */
+        const val REASON_GONE = "gone"
+        private const val REASON_REDRAW = "redraw"
+        private const val TOP_ELEVATION_DP = 1000f
+        private const val LAYOUT_WAIT_MS = 5_000L
+    }
+}

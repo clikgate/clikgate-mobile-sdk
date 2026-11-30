@@ -199,7 +199,7 @@ jobs:
         working-directory: cli
       - name: Native Android SDK (this checkout) to Maven local
         run: |
-          (cd android && ./gradlew --no-daemon :clikgate:publishToMavenLocal)
+          (cd android && ./gradlew --no-daemon publishToMavenLocal)
           mkdir -p ~/.gradle/init.d
           cp cli/scripts/maven-local.init.gradle ~/.gradle/init.d/
       - name: Fresh project

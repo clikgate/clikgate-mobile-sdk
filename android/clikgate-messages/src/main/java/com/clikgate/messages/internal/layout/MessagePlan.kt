@@ -1,0 +1,62 @@
+package com.clikgate.messages.internal.layout
+
+import com.clikgate.messages.internal.gate.SafeAction
+
+/** One block, placed: its box on the design frame (already mirrored for right-to-left) and in pixels. */
+internal class PlacedBlock(
+    @JvmField val block: Block,
+    @JvmField val style: ResolvedStyle,
+    @JvmField val x: Float,
+    @JvmField val y: Float,
+    @JvmField val w: Float,
+    @JvmField val h: Float,
+    @JvmField val z: Int,
+    @JvmField val depth: Int,
+    /** The block's own opacity times its containers'. */
+    @JvmField val opacity: Float,
+    @JvmField val payload: Any?,
+    @JvmField val text: TextInfo?,
+    @JvmField val left: Int,
+    @JvmField val top: Int,
+    @JvmField val right: Int,
+    @JvmField val bottom: Int,
+) {
+    val widthPx: Int get() = right - left
+    val heightPx: Int get() = bottom - top
+}
+
+/**
+ * One frame, planned: the message, or one carousel slide. Everything the main thread needs to build the views
+ * without measuring anything again. [blocks] are in painting order.
+ */
+internal class FramePlan(
+    @JvmField val index: Int,
+    @JvmField val slideId: String?,
+    @JvmField val mode: DesignMode,
+    @JvmField val rootId: String,
+    @JvmField val widthUnits: Float,
+    @JvmField val heightUnits: Float,
+    @JvmField val pxPerUnit: Float,
+    @JvmField val widthPx: Int,
+    @JvmField val heightPx: Int,
+    @JvmField val blocks: List<PlacedBlock>,
+    /** The checked action of each button, by block id. */
+    @JvmField val actions: Map<String, SafeAction>,
+    /** The checked action of a tap on the whole frame, if any. */
+    @JvmField val tapAction: SafeAction?,
+    @JvmField val background: Int,
+    @JvmField val banner: Boolean,
+)
+
+/** A whole message, planned. */
+internal class MessagePlan(
+    @JvmField val format: MessageFormat,
+    @JvmField val frames: List<FramePlan>,
+    @JvmField val dismiss: Dismiss,
+    @JvmField val carousel: CarouselSettings?,
+    @JvmField val env: RenderEnvironment,
+) {
+    /** The height every frame takes: the tallest (a carousel never changes height between slides). */
+    val heightPx: Int get() = frames.maxOfOrNull { it.heightPx } ?: 0
+    val widthPx: Int get() = frames.firstOrNull()?.widthPx ?: 0
+}

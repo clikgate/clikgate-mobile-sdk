@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The in-app message module adds no permission, no component and no provider to the app. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" />

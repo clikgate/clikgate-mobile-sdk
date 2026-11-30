@@ -1,0 +1,113 @@
+package com.clikgate.messages.internal.runtime
+
+import android.graphics.Bitmap
+import com.clikgate.messages.internal.gate.ActivationGate
+import com.clikgate.messages.internal.image.ImageMemory
+import com.clikgate.messages.internal.image.MessageImages
+import com.clikgate.messages.internal.layout.BlockKind
+import com.clikgate.messages.internal.layout.LayoutEngine
+import com.clikgate.messages.internal.layout.MessagePlan
+import com.clikgate.messages.internal.layout.RenderInput
+import com.clikgate.messages.internal.safety.CrashSentinel
+import com.clikgate.messages.internal.safety.Deadline
+import com.clikgate.messages.internal.safety.GuardSite
+import com.clikgate.messages.internal.safety.MessageRef
+import com.clikgate.messages.internal.safety.MessageSession
+import com.clikgate.messages.internal.safety.MessageThreads
+import com.clikgate.messages.internal.safety.Refused
+import com.clikgate.messages.internal.safety.Releasable
+import com.clikgate.messages.internal.safety.Safety
+import com.clikgate.messages.internal.safety.SkipReason
+
+/** A message ready to be built on the main thread: planned, its images decoded, nothing left to wait for. */
+internal class Prepared(
+    @JvmField val session: MessageSession,
+    @JvmField val input: RenderInput,
+    @JvmField val plan: MessagePlan,
+    /** Decoded images by block id (and "<block id>$bg" for image fills). */
+    @JvmField val bitmaps: Map<String, Bitmap>,
+)
+
+/**
+ * Everything that happens to a message before the main thread sees it, on a work thread and within a time limit:
+ * the layout is read and checked, every action is checked, the frame is planned, every image is decoded at the
+ * size it will be shown (within the memory limits), and the message is noted as "being drawn" for the crash
+ * sentinel. Only then is the result handed to the main thread, which just builds views.
+ *
+ * If any step fails or runs out of time, the session ends with the reason and the main thread is never called.
+ */
+internal class MessagePipeline(
+    private val engine: LayoutEngine,
+    private val memory: ImageMemory,
+    private val gate: ActivationGate?,
+) {
+    /**
+     * Prepares [input] for [session]; [then] runs on the main thread, inside the guard, only while the session is
+     * still alive. A plan with no frames means "nothing to show now" (a carousel whose slides are all hidden).
+     */
+    fun prepare(session: MessageSession, input: RenderInput, then: (Prepared) -> Unit) {
+        if (!Safety.mayShow(session.ref)) {
+            if (Safety.tripped) Safety.note(session.ref, SkipReason.CIRCUIT_OPEN)
+            return session.close()
+        }
+        // Off, or paused by the organisation: nothing is prepared, whoever asked
+        if (gate != null && !gate.mayShow) return session.close()
+        MessageThreads.background(GuardSite.PLAN, session, PREPARE_TIMEOUT_MS, work@{
+            if (gate?.notBlocked(session.ref) == false) throw Refused(SkipReason.PREVIOUS_CRASH)
+            val plan = engine.plan(input, Deadline(Deadline.PLAN_MS))
+            val bitmaps = HashMap<String, Bitmap>()
+            if (plan.frames.isEmpty()) return@work Prepared(session, input, plan, bitmaps)
+            val images = MessageImages(session, memory)
+            for (frame in plan.frames) {
+                for (placed in frame.blocks) {
+                    val block = placed.block
+                    val asset = block.assetId
+                    if (block.kind == BlockKind.IMAGE && asset != null) {
+                        val source = input.images[asset] ?: throw Refused(SkipReason.ASSET_MISSING)
+                        bitmaps[block.id] = images.load(
+                            source.file, source.sha256, placed.widthPx, placed.heightPx, block.cover, Deadline(Deadline.DECODE_MS),
+                        )
+                    }
+                    val fill = placed.style.backgroundImage
+                    if (fill != null) {
+                        val source = input.images[fill] ?: throw Refused(SkipReason.ASSET_MISSING)
+                        bitmaps[block.id + BACKGROUND] = images.load(
+                            source.file, source.sha256, placed.widthPx, placed.heightPx, true, Deadline(Deadline.DECODE_MS),
+                        )
+                    }
+                }
+            }
+            arm(session)
+            Prepared(session, input, plan, bitmaps)
+        }, then)
+    }
+
+    /** Notes the message as "being drawn" until it has been on screen for a moment, or has left it. */
+    private fun arm(session: MessageSession) {
+        val sentinel: CrashSentinel = gate?.sentinel ?: return
+        val ref = session.ref
+        if (!sentinel.arm(ref)) throw Refused(SkipReason.INTERNAL_ERROR)
+        session.hold(Releasable { disarm(sentinel, ref) })
+    }
+
+    /**
+     * The message's views are on screen. Once it has stayed there for [CrashSentinel.SETTLE_MS], the note that it
+     * is "being drawn" is removed. Main thread.
+     */
+    fun shown(session: MessageSession) {
+        val sentinel: CrashSentinel = gate?.sentinel ?: return
+        val ref = session.ref
+        MessageThreads.postMain({ disarm(sentinel, ref) }, CrashSentinel.SETTLE_MS)
+    }
+
+    /** Removes the note, off the main thread; a note that stayed would wrongly blame the message next launch. */
+    private fun disarm(sentinel: CrashSentinel, ref: MessageRef) {
+        MessageThreads.onWork({ MessageThreads.onState { sentinel.disarm(ref) } }) { sentinel.disarm(ref) }
+    }
+
+    companion object {
+        /** The longest a message may take to prepare, images included. */
+        const val PREPARE_TIMEOUT_MS = 6_000L
+        const val BACKGROUND = "\$bg"
+    }
+}

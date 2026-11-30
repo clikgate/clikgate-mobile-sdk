@@ -19,7 +19,7 @@ defaults:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -33,14 +33,22 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Unit tests, core + Engage (JUnit + Robolectric + MockWebServer)
         run: ./gradlew :clikgate:testDebugUnitTest --stacktrace
-      - name: Public API snapshot (binary-compatibility-validator) + core code never uses Engage
+      - name: Unit tests, in-app message module (safety layer, renderer core, fault injection, stress, startup)
+        run: ./gradlew :clikgate-messages:testDebugUnitTest --stacktrace
+      - name: Public API snapshots (binary-compatibility-validator) + core code never uses Engage
         run: ./gradlew apiCheck :clikgate:checkNoEngageDependency
+      - name: Message module rules (no Compose, image library, permission or component added; no web views, code loading or unguarded views)
+        run: ./gradlew :clikgate-messages:checkNoForcedExtras :clikgate-messages:checkMessageSafetyRules
       - name: Lint
-        run: ./gradlew :clikgate:lintRelease
+        run: ./gradlew :clikgate:lintRelease :clikgate-messages:lintRelease
       - name: Build AARs, sample app and instrumented tests
-        run: ./gradlew :clikgate:assembleRelease :sample:assembleDebug :sample:assembleDebugAndroidTest
-      - name: Size budgets (core < 150 KB, Engage < 44 KB)
+        run: >-
+          ./gradlew :clikgate:assembleRelease :clikgate-messages:assembleRelease :clikgate-messages:copySizeClasspath
+          :sample:assembleDebug :sample:assembleDebugAndroidTest
+      - name: Size budgets (core < 150 KB, Engage < 44 KB, message module <= 300 KB) and the message module's startup figures
         run: ./scripts/check_size.sh --no-build | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: The core artifact is the same with and without the message module
+        run: ./scripts/check_core_unchanged.sh | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -48,8 +56,12 @@ jobs:
           path: |
             android/clikgate/build/reports/
             android/clikgate/build/outputs/aar/
+            android/clikgate-messages/build/reports/
+            android/clikgate-messages/build/outputs/aar/
 
-  # Publishes com.clikgate:clikgate-android (with the Engage features) to Maven Central (Central Portal) on android-v* tags.
+  # Publishes com.clikgate:clikgate-android (the full SDK: the core plus in-app messages) and
+  # com.clikgate:clikgate-android-core (the core, with the Engage features) to Maven Central (Central Portal) on
+  # android-v* tags. Both carry the same version and go up together: the full SDK depends on that exact core.
   # Secrets: MAVEN_CENTRAL_USERNAME / MAVEN_CENTRAL_PASSWORD (Central Portal user token),
   # SIGNING_KEY (ASCII-armored private key), SIGNING_KEY_ID, SIGNING_KEY_PASSWORD.
   # The deployment is uploaded but not auto-released (automaticRelease = false): release it in
@@ -79,11 +91,15 @@ jobs:
       # Nothing internal ships (TODO/FIXME, internal docs or hosts, staff references, debug code).
       - name: Scan the release packages
         run: |
-          ./gradlew :clikgate:assembleRelease :clikgate:releaseSourcesJar
+          ./gradlew :clikgate:assembleRelease :clikgate:releaseSourcesJar \
+            :clikgate-messages:assembleRelease :clikgate-messages:releaseSourcesJar
           python3 ../scripts/scan_release_packages.py clikgate/build/outputs/aar/clikgate-release.aar \
-            clikgate/build/libs/clikgate-sources.jar
+            clikgate/build/libs/clikgate-sources.jar \
+            clikgate-messages/build/outputs/aar/clikgate-messages-release.aar \
+            clikgate-messages/build/libs/clikgate-messages-sources.jar
+      # Fails while no manifest signing key is pinned in the message module (checkManifestKeysPinned).
       - name: Publish to Maven Central
-        run: ./gradlew :clikgate:publishToMavenCentral --no-configuration-cache
+        run: ./gradlew :clikgate:publishToMavenCentral :clikgate-messages:publishToMavenCentral --no-configuration-cache
         env:
           ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
           ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}

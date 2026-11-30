@@ -47,11 +47,15 @@ jobs:
           packages: platform-tools
       - uses: gradle/actions/setup-gradle@v4
       - name: Build the release AAR and sources jar
-        run: ./gradlew :clikgate:assembleRelease :clikgate:releaseSourcesJar
+        run: >-
+          ./gradlew :clikgate:assembleRelease :clikgate:releaseSourcesJar
+          :clikgate-messages:assembleRelease :clikgate-messages:releaseSourcesJar
       - name: Scan
         run: |
           python3 ../scripts/scan_release_packages.py clikgate/build/outputs/aar/clikgate-release.aar \
-            clikgate/build/libs/clikgate-sources.jar
+            clikgate/build/libs/clikgate-sources.jar \
+            clikgate-messages/build/outputs/aar/clikgate-messages-release.aar \
+            clikgate-messages/build/libs/clikgate-messages-sources.jar
 
   ios:
     runs-on: macos-15 # has Xcode 26.x (selected below); macos-26 runners got no capacity in Nov 2026

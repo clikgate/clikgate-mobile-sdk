@@ -23,6 +23,9 @@ vanniktech-publish = "0.34.0"
 binary-compatibility-validator = "0.17.0"
 firebase-bom = "35.0.2"
 appcompat = "1.7.1"
+# In-app message carousels (the message module only). An older stable line on purpose: an app that already has a
+# newer RecyclerView keeps its own version.
+recyclerview = "1.3.2"
 
 [libraries]
 installreferrer = { module = "com.android.installreferrer:installreferrer", version.ref = "installreferrer" }
@@ -44,6 +47,7 @@ firebase-messaging = { module = "com.google.firebase:firebase-messaging" }
 # Sample only: shows client-side Firebase forwarding (the SDK finds Firebase Analytics by reflection).
 firebase-analytics = { module = "com.google.firebase:firebase-analytics" }
 appcompat = { module = "androidx.appcompat:appcompat", version.ref = "appcompat" }
+recyclerview = { module = "androidx.recyclerview:recyclerview", version.ref = "recyclerview" }
 
 [plugins]
 android-library = { id = "com.android.library", version.ref = "agp" }

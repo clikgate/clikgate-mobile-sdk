@@ -1,0 +1,82 @@
+package com.clikgate.messages.internal.image
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import com.clikgate.messages.internal.safety.Deadline
+import com.clikgate.messages.internal.safety.Guard
+import com.clikgate.messages.internal.safety.GuardSite
+import com.clikgate.messages.internal.safety.Refused
+import com.clikgate.messages.internal.safety.SkipReason
+import java.io.File
+import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Decodes a stored image file with the platform's own decoder, at the size it is shown: never at the file's full
+ * size when the view is smaller, never larger than the file. Runs on a work thread.
+ */
+internal object ImageDecoder {
+    /** Files larger than this in either direction aren't decoded at all. */
+    const val MAX_SOURCE_PIXELS = 16_384
+
+    /**
+     * The size of the image in [file], without decoding it. Throws [Refused] when it isn't an image, isn't a PNG,
+     * JPEG or WebP, or is larger than a message image may be.
+     */
+    fun bounds(file: File): IntArray {
+        val o = BitmapFactory.Options()
+        o.inJustDecodeBounds = true
+        BitmapFactory.decodeFile(file.path, o)
+        if (o.outWidth <= 0 || o.outHeight <= 0) throw Refused(SkipReason.IMAGE_DECODE_FAILED)
+        val type = o.outMimeType
+        if (type != null && type != "image/png" && type != "image/jpeg" && type != "image/webp") {
+            throw Refused(SkipReason.IMAGE_FORMAT_UNSUPPORTED)
+        }
+        if (o.outWidth > MAX_SOURCE_PIXELS || o.outHeight > MAX_SOURCE_PIXELS) throw Refused(SkipReason.IMAGE_TOO_LARGE)
+        return intArrayOf(o.outWidth, o.outHeight)
+    }
+
+    /**
+     * The size to decode a [srcW] x [srcH] image at so it fills ([cover]) or fits a [viewW] x [viewH] view,
+     * divided by [shrink] (1, 2 or 4: used when memory is short). Never larger than the source.
+     */
+    fun targetSize(srcW: Int, srcH: Int, viewW: Int, viewH: Int, cover: Boolean, shrink: Int): IntArray {
+        val sx = viewW.toDouble() / srcW
+        val sy = viewH.toDouble() / srcH
+        val scale = min(1.0, if (cover) max(sx, sy) else min(sx, sy)) / shrink
+        return intArrayOf(max(1, ceil(srcW * scale).toInt()), max(1, ceil(srcH * scale).toInt()))
+    }
+
+    /**
+     * Decodes [file] to about [targetW] x [targetH] pixels: the decoder first skips pixels in whole steps (so the
+     * full image never sits in memory), then scales the rest to the exact size while it decodes.
+     */
+    fun decode(file: File, srcW: Int, srcH: Int, targetW: Int, targetH: Int, lowMemory: Boolean, deadline: Deadline?): Bitmap {
+        deadline?.check()
+        Guard.at(GuardSite.DECODE)
+        var sample = 1
+        while (srcW / (sample * 2) >= targetW && srcH / (sample * 2) >= targetH) sample *= 2
+        val o = BitmapFactory.Options()
+        o.inSampleSize = sample
+        val sampledW = max(1, srcW / sample)
+        if (sampledW > targetW) {
+            // Scale to the exact width during the decode (the density pair is only used as a ratio)
+            o.inScaled = true
+            o.inDensity = sampledW
+            o.inTargetDensity = targetW
+        } else {
+            o.inScaled = false
+        }
+        o.inPreferredConfig = if (lowMemory) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
+        o.inMutable = false
+        val bitmap = BitmapFactory.decodeFile(file.path, o) ?: throw Refused(SkipReason.IMAGE_DECODE_FAILED)
+        bitmap.density = Bitmap.DENSITY_NONE
+        if (bitmap.width <= 0 || bitmap.height <= 0) {
+            bitmap.recycle()
+            throw Refused(SkipReason.IMAGE_DECODE_FAILED)
+        }
+        deadline?.check()
+        return bitmap
+    }
+}

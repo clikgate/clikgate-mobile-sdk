@@ -1,0 +1,19 @@
+public final class com/clikgate/messages/ClikgateMessages {
+	public static final field INSTANCE Lcom/clikgate/messages/ClikgateMessages;
+	public static final fun attach (Landroid/content/Context;)V
+	public static final fun isEnabled ()Z
+	public static final fun setEnabled (Z)V
+}
+
+public final class com/clikgate/messages/ClikgatePlaceView : android/view/ViewGroup {
+	public fun <init> (Landroid/content/Context;)V
+	public fun <init> (Landroid/content/Context;Landroid/util/AttributeSet;)V
+	public fun <init> (Landroid/content/Context;Landroid/util/AttributeSet;I)V
+	public synthetic fun <init> (Landroid/content/Context;Landroid/util/AttributeSet;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun dispatchTouchEvent (Landroid/view/MotionEvent;)Z
+	public final fun getPlaceKey ()Ljava/lang/String;
+	public final fun setPlaceKey (Ljava/lang/String;)V
+	public fun setVisibility (I)V
+	public fun shouldDelayChildPressedState ()Z
+}
+

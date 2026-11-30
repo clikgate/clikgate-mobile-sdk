@@ -603,7 +603,7 @@ Developing against an unpublished SDK:
   ```
 
   (your app must use AGP 8.9.1 / Kotlin 2.1.0 like the SDK build, since Gradle can't mix AGP
-  versions in one build), or publish locally (`cd android && ./gradlew :clikgate:publishToMavenLocal`)
+  versions in one build), or publish locally (`cd android && ./gradlew publishToMavenLocal`)
   and set `clikgate.useMavenLocal=true` in your app's `android/gradle.properties`.
 
 ## 8. iOS setup

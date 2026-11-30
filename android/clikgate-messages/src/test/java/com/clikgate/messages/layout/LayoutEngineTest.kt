@@ -1,0 +1,428 @@
+package com.clikgate.messages.layout
+
+import com.clikgate.messages.internal.gate.ActionPolicy
+import com.clikgate.messages.internal.gate.SafeAction
+import com.clikgate.messages.internal.layout.BlockComponents
+import com.clikgate.messages.internal.layout.BlockKind
+import com.clikgate.messages.internal.layout.FramePlan
+import com.clikgate.messages.internal.layout.ImageSource
+import com.clikgate.messages.internal.layout.LayoutEngine
+import com.clikgate.messages.internal.layout.MessageFormat
+import com.clikgate.messages.internal.layout.MessagePlan
+import com.clikgate.messages.internal.layout.PlacedBlock
+import com.clikgate.messages.internal.layout.RenderEnvironment
+import com.clikgate.messages.internal.safety.BudgetExceeded
+import com.clikgate.messages.internal.safety.Deadline
+import com.clikgate.messages.internal.safety.Refused
+import com.clikgate.messages.internal.safety.SkipReason
+import com.clikgate.messages.internal.safety.WorkClock
+import com.clikgate.messages.testkit.Layouts
+import com.clikgate.messages.testkit.Layouts.arr
+import com.clikgate.messages.testkit.Layouts.block
+import com.clikgate.messages.testkit.Layouts.button
+import com.clikgate.messages.testkit.Layouts.container
+import com.clikgate.messages.testkit.Layouts.heading
+import com.clikgate.messages.testkit.Layouts.image
+import com.clikgate.messages.testkit.Layouts.message
+import com.clikgate.messages.testkit.Layouts.obj
+import com.clikgate.messages.testkit.Layouts.slide
+import com.clikgate.messages.testkit.Layouts.text
+import com.clikgate.messages.testkit.Rig
+import com.clikgate.messages.testkit.TestComponents
+import com.clikgate.messages.testkit.TestHooks
+import com.clikgate.messages.testkit.TestStyles
+import com.clikgate.messages.testkit.runningNanos
+import com.clikgate.messages.testkit.spin
+import java.io.File
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/**
+ * The layout engine against boxes worked out by hand from the design-frame rules. The test components use a
+ * fixed-width "font" (half an em per letter), so every number below can be checked on paper.
+ */
+@RunWith(RobolectricTestRunner::class)
+internal class LayoutEngineTest {
+    private val engine = LayoutEngine(TestComponents.all(), TestStyles)
+    private val pad = obj("padding" to 16, "spacing" to 8)
+
+    @Before
+    fun reset() = TestHooks.reset()
+
+    private fun plan(
+        content: JSONObject,
+        format: MessageFormat = MessageFormat.INLINE_CARD,
+        env: RenderEnvironment = Rig.env(),
+        images: Map<String, ImageSource> = emptyMap(),
+        policy: ActionPolicy = ActionPolicy(),
+        texts: Map<String, String> = Layouts.TEXTS,
+        deadline: Deadline = Deadline(10_000),
+    ): MessagePlan = engine.plan(Rig.input(content, format, texts, images, policy, env), deadline)
+
+    private fun refused(content: JSONObject, format: MessageFormat = MessageFormat.INLINE_CARD, env: RenderEnvironment = Rig.env(),
+                        texts: Map<String, String> = Layouts.TEXTS, policy: ActionPolicy = ActionPolicy(), custom: LayoutEngine = engine): SkipReason = try {
+        custom.plan(Rig.input(content, format, texts, emptyMap(), policy, env), Deadline(10_000))
+        fail("planned")
+        throw IllegalStateException()
+    } catch (e: Refused) {
+        e.reason
+    }
+
+    private fun FramePlan.box(id: String): PlacedBlock = blocks.first { it.block.id == id }
+    private fun PlacedBlock.units(): List<Float> = listOf(x, y, w, h)
+    private fun PlacedBlock.pixels(): List<Int> = listOf(left, top, right, bottom)
+
+    private fun assertBox(expected: List<Float>, actual: PlacedBlock) {
+        for (i in 0 until 4) assertEquals("${actual.block.id}[$i] of ${actual.units()}", expected[i], actual.units()[i], 0.001f)
+    }
+
+    private fun image(aspectW: Float, aspectH: Float) = ImageSource(File("unused"), "a".repeat(64), aspectW, aspectH)
+
+    @Test
+    fun aVerticalContainerStacksItsChildrenWithSpacingAndPadding() {
+        val card = message(container("root", heading(), text(), button(), style = pad))
+        val frame = plan(card).frames.single()
+        // 360 units wide; text is 328 wide (16 padding each side)
+        assertBox(listOf(0f, 0f, 360f, 140.5f), frame.box("root"))
+        assertBox(listOf(16f, 16f, 328f, 27.5f), frame.box("h"))
+        assertBox(listOf(16f, 51.5f, 328f, 21f), frame.box("b"))
+        // A button is as wide as its label plus padding, and at least 44 tall
+        assertBox(listOf(16f, 80.5f, 100f, 44f), frame.box("btn"))
+        // 720 pixels for 360 units: every unit is two pixels
+        assertEquals(listOf(0, 0, 720, 281), frame.box("root").pixels())
+        assertEquals(listOf(32, 32, 688, 87), frame.box("h").pixels())
+        assertEquals(listOf(32, 161, 232, 249), frame.box("btn").pixels())
+        assertEquals(720, frame.widthPx)
+        assertEquals(281, frame.heightPx)
+        assertEquals("root", frame.rootId)
+        assertEquals(listOf("root", "h", "b", "btn"), frame.blocks.map { it.block.id })
+        assertEquals(1, frame.box("h").text!!.lines)
+    }
+
+    @Test
+    fun theWholeMessageScalesEvenlyToTheWidthItGets() {
+        val card = message(container("root", heading(), text(), button(), style = pad))
+        val small = plan(card, env = Rig.env(widthPx = 360, density = 1f)).frames[0]
+        val large = plan(card, env = Rig.env(widthPx = 1080, density = 3f)).frames[0]
+        // The same boxes on the frame, whatever the screen
+        for (id in listOf("root", "h", "b", "btn")) assertBox(small.box(id).units(), large.box(id))
+        assertEquals(3f, large.pxPerUnit, 0f)
+        assertEquals(listOf(48, 48, 1032, 131), large.box("h").pixels())
+        assertEquals(1080, large.widthPx)
+        // "Match my app" isn't scaled: it is laid out at the width itself (411.43 dp on this phone)
+        val match = plan(message(container("root", heading(), text()), "match_app"), env = Rig.env(widthPx = 1080, density = 2.625f)).frames[0]
+        assertEquals(411.4286f, match.widthUnits, 0.001f)
+        assertEquals(2.625f, match.pxPerUnit, 0f)
+        assertEquals(411.4286f - 32f, match.box("h").w, 0.001f)
+        assertEquals(1080, match.widthPx)
+    }
+
+    @Test
+    fun largerTextGrowsTheTextButNotThePaddingOrSpacing() {
+        val card = message(container("root", heading(), text(), style = pad))
+        val frame = plan(card, env = Rig.env(textScale = 1.3f)).frames[0]
+        assertBox(listOf(16f, 16f, 328f, 27.5f * 1.3f), frame.box("h"))
+        assertBox(listOf(16f, 16f + 27.5f * 1.3f + 8f, 328f, 21f * 1.3f), frame.box("b"))
+        assertEquals(22f * 1.3f, frame.box("h").text!!.fontSize, 0.001f)
+    }
+
+    @Test
+    fun aHorizontalContainerGivesFixedChildrenTheirWidthAndSharesTheRest() {
+        val row = container(
+            "row", block("icon", "ic", "name" to "gift"), text("t"), button("go", "go"),
+            direction = "horizontal", style = obj("spacing" to 10),
+        )
+        val texts = Layouts.TEXTS + mapOf("go" to "Go")
+        val frame = plan(message(container("root", row)), texts = texts).frames[0]
+        // icon 24, button 2 x 7.5 + 40 = 55, two gaps of 10: the text gets 360 - 24 - 55 - 20 = 261
+        assertBox(listOf(0f, 10f, 24f, 24f), frame.box("ic"))
+        assertBox(listOf(34f, 11.5f, 261f, 21f), frame.box("t"))
+        assertBox(listOf(305f, 0f, 55f, 44f), frame.box("go"))
+        assertBox(listOf(0f, 0f, 360f, 44f), frame.box("row"))
+    }
+
+    @Test
+    fun fixedChildrenThatDoNotFitShareTheRowEqually() {
+        val long = "x".repeat(60)
+        val row = container(
+            "row", block("badge", "a", "text" to "long"), block("badge", "b2", "text" to "long"), block("badge", "c", "text" to "long"),
+            direction = "horizontal",
+        )
+        val frame = plan(message(container("root", row)), texts = mapOf("long" to long)).frames[0]
+        assertEquals(listOf(0f, 120f, 240f), listOf("a", "b2", "c").map { frame.box(it).x })
+        assertTrue(listOf("a", "b2", "c").all { frame.box(it).w == 120f })
+    }
+
+    @Test
+    fun dividersAndSpacersStretchToTheRowsHeight() {
+        val row = container("row", text("t1"), block("divider", "dv"), block("spacer", "sp", "size" to "small"), text("t2"), direction = "horizontal")
+        val frame = plan(message(container("root", row, block("divider", "line"), block("spacer", "gap")))).frames[0]
+        assertBox(listOf(175.5f, 0f, 1f, 21f), frame.box("dv"))
+        assertBox(listOf(176.5f, 0f, 8f, 21f), frame.box("sp"))
+        assertEquals(175.5f, frame.box("t1").w, 0.001f)
+        // In a vertical container a divider is one unit high and a spacer 16
+        assertBox(listOf(0f, 21f, 360f, 1f), frame.box("line"))
+        assertBox(listOf(0f, 22f, 360f, 16f), frame.box("gap"))
+    }
+
+    @Test
+    fun aLayeredContainerPutsEachChildAtItsPositionAndPaintsByZ() {
+        fun at(id: String, position: JSONObject?) = block("text", id, "text" to "body").also {
+            if (position != null) it.put("style", obj("position" to position))
+        }
+        val layers = container(
+            "layers",
+            at("top", obj("x" to 10, "y" to 20, "w" to 100, "h" to 50, "z" to 2)),
+            at("back", obj("x" to 0, "y" to 0, "w" to 360, "h" to 30)),
+            at("plain", null),
+            direction = "layered",
+        )
+        val frame = plan(message(container("root", layers))).frames[0]
+        assertBox(listOf(10f, 20f, 100f, 50f), frame.box("top"))
+        assertBox(listOf(0f, 0f, 360f, 30f), frame.box("back"))
+        assertBox(listOf(0f, 0f, 360f, 21f), frame.box("plain"))
+        // As tall as its lowest child
+        assertBox(listOf(0f, 0f, 360f, 70f), frame.box("layers"))
+        assertEquals("painted from the back", listOf("root", "layers", "back", "plain", "top"), frame.blocks.map { it.block.id })
+        assertEquals(2, frame.box("top").z)
+    }
+
+    @Test
+    fun alignmentWidthsHeightsAndOpacity() {
+        val root = container(
+            "root",
+            button("b1").put("style", obj("align" to "end")),
+            block("text", "narrow", "text" to "body", "style" to obj("width" to 100, "align" to "center", "opacity" to 0.5)),
+            container("tall", text("t"), style = obj("height" to 200, "opacity" to 0.5)),
+            style = obj("align" to "center"),
+        )
+        val frame = plan(message(root)).frames[0]
+        assertEquals(260f, frame.box("b1").x, 0.001f)
+        assertEquals(130f, frame.box("narrow").x, 0.001f)
+        assertEquals(100f, frame.box("narrow").w, 0.001f)
+        assertEquals(0.5f, frame.box("narrow").opacity, 0f)
+        // A height is a minimum, and opacity multiplies down the tree
+        assertEquals(200f, frame.box("tall").h, 0.001f)
+        assertEquals(0.5f, frame.box("t").opacity, 0f)
+    }
+
+    @Test
+    fun rightToLeftMirrorsEveryBox() {
+        val card = message(container("root", heading(), text(), button(), style = pad))
+        val frame = plan(card, env = Rig.env(rtl = true)).frames[0]
+        assertBox(listOf(244f, 80.5f, 100f, 44f), frame.box("btn"))
+        assertBox(listOf(16f, 16f, 328f, 27.5f), frame.box("h"))
+        assertEquals(listOf(488, 161, 688, 249), frame.box("btn").pixels())
+    }
+
+    @Test
+    fun imagesTakeTheirShapeFromTheFileUnlessGiven() {
+        val images = mapOf(Layouts.ASSET to image(200f, 100f))
+        val frame = plan(message(container("root", image())), images = images).frames[0]
+        assertBox(listOf(0f, 0f, 360f, 180f), frame.box("img"))
+        val shaped = plan(message(container("root", image().put("aspect", 3))), images = images).frames[0]
+        assertEquals(120f, shaped.box("img").h, 0.001f)
+    }
+
+    @Test
+    fun aFullScreenMessageFillsItsScreenAndADarkDesignIsUsedInTheDark() {
+        val full = plan(Layouts.card(), MessageFormat.FULL_SCREEN, env = Rig.env(minHeight = 1600)).frames[0]
+        assertEquals(800f, full.box("root").h, 0.001f)
+        assertEquals(1600, full.heightPx)
+        val design = message(container("root", text())).put("dark", obj("mode" to "custom", "root" to container("night", heading())))
+        assertEquals("root", plan(design).frames[0].rootId)
+        assertEquals("night", plan(design, env = Rig.env(dark = true)).frames[0].rootId)
+    }
+
+    @Test
+    fun aCountdownThatHasEndedAndHidesTakesNoSpace() {
+        val past = block("countdown", "cd", "to" to "2020-01-01T00:00:00Z")
+        val frame = plan(message(container("root", text(), past, heading(), style = obj("spacing" to 8)))).frames[0]
+        assertNull(frame.blocks.firstOrNull { it.block.id == "cd" })
+        assertEquals(29f, frame.box("h").y, 0.001f)
+        val shown = plan(message(container("root", text(), past.put("on_end", "show_zero")))).frames[0]
+        assertNotNull(shown.box("cd"))
+    }
+
+    // ------------------------------------------------------------------------------------------ carousels
+
+    @Test
+    fun everySlideIsAsTallAsTheTallestAndAnImageBannerIsCentred() {
+        val content = obj(
+            "schema_version" to 1,
+            "slides" to arr(
+                slide("a", heading("h0"), text("t0")),
+                slide("b", heading("h1")),
+                slide("c", heading("h2"), text("t2"), text("t3")),
+                slide("d", image(), mode = "image_banner"),
+            ),
+        )
+        // The image is 12 times as wide as it is high: 30 units on the frame
+        val plan = plan(content, MessageFormat.INLINE_CAROUSEL, images = mapOf(Layouts.ASSET to image(120f, 10f)))
+        assertEquals(4, plan.frames.size)
+        assertTrue(plan.frames.all { it.heightUnits == 69.5f && it.heightPx == 139 })
+        assertEquals(139, plan.heightPx)
+        assertEquals(listOf("a", "b", "c", "d"), plan.frames.map { it.slideId })
+        assertEquals(0f, plan.frames[1].box("h1").y, 0f)
+        assertBox(listOf(0f, 19.75f, 360f, 30f), plan.frames[3].box("img"))
+        assertNotNull(plan.carousel)
+    }
+
+    @Test
+    fun aPeekCarouselsSlidesAreNarrowerThanThePlace() {
+        val plan = plan(Layouts.carousel(3, "slide_size" to "peek"), MessageFormat.INLINE_CAROUSEL)
+        // 32 dp of the next slide and an 8 dp gap, at two pixels per dp
+        assertEquals(640, plan.frames[0].widthPx)
+        assertEquals(640f / 360f, plan.frames[0].pxPerUnit, 0.0001f)
+        assertEquals(720, plan.env.availableWidthPx)
+        assertEquals(720, LayoutEngine.slideWidth(720, false, 2f))
+    }
+
+    @Test
+    fun slidesThatAreNotForNowAreLeftOut() {
+        val now = Rig.env().clockMs
+        fun iso(ms: Long) = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US)
+            .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date(ms))
+        val content = obj(
+            "schema_version" to 1,
+            "slides" to arr(
+                slide("now", text("t0")),
+                slide("later", text("t1")).put("starts_at", iso(now + 3_600_000)),
+                slide("over", text("t2")).put("ends_at", iso(now - 3_600_000)),
+                slide("done", text("t3")).put("hide_when_goal", "kyc_completed"),
+                slide("todo", text("t4")).put("hide_when_goal", "funded_wallet"),
+                slide("loading", image("i5", Layouts.ASSET_2)),
+                slide("old_app", button("b6", action = obj("type" to "custom", "key" to "open_loans"))),
+            ),
+        )
+        val plan = plan(content, MessageFormat.INLINE_CAROUSEL, env = Rig.env(goals = setOf("kyc_completed")), policy = ActionPolicy(customKeys = setOf("open_kyc")))
+        // Not started, ended, goal reached, image not on the phone yet, and an action this app version lacks
+        assertEquals(listOf("now", "todo"), plan.frames.map { it.slideId })
+        assertEquals(listOf(0, 1), plan.frames.map { it.index })
+        // When nothing is left there is simply nothing to show
+        val none = obj("schema_version" to 1, "slides" to arr(slide("a", text()).put("hide_when_goal", "kyc_completed"), slide("b", text("t")).put("hide_when_goal", "kyc_completed")))
+        assertTrue(plan(none, MessageFormat.INLINE_CAROUSEL, env = Rig.env(goals = setOf("kyc_completed"))).frames.isEmpty())
+    }
+
+    // ------------------------------------------------------------------------------------------ actions
+
+    @Test
+    fun everyActionIsCheckedBeforeAMessageIsPlanned() {
+        val policy = ActionPolicy(ownsUri = { it.startsWith("payease://") })
+        val content = message(container("root", button(action = obj("type" to "deep_link", "path" to "/wallet/fund?amount=5000")))).put("tap_action", obj("type" to "close"))
+        val frame = plan(content, policy = policy).frames[0]
+        assertEquals(SafeAction.Kind.APP_PATH, frame.actions.getValue("btn").kind)
+        assertEquals(SafeAction.Kind.CLOSE, frame.tapAction!!.kind)
+        // One unsafe button and the whole message isn't shown
+        for (unsafe in listOf(
+            obj("type" to "web", "url" to "javascript:alert(1)"), obj("type" to "web", "url" to "http://x.example"),
+            obj("type" to "deep_link", "path" to "otherapp://steal"), obj("type" to "web", "url" to "https://10.0.0.1/"),
+        )) {
+            assertEquals(SkipReason.ACTION_UNSAFE, refused(message(container("root", text(), button(action = unsafe))), policy = policy))
+            assertEquals(SkipReason.ACTION_UNSAFE, refused(Layouts.card().put("tap_action", unsafe), policy = policy))
+            // In a carousel too: an unsafe slide stops the whole carousel, it isn't just left out
+            val slides = obj("schema_version" to 1, "slides" to arr(slide("a", text()), slide("b", button(action = unsafe))))
+            assertEquals(SkipReason.ACTION_UNSAFE, refused(slides, MessageFormat.INLINE_CAROUSEL, policy = policy))
+        }
+        // A kind of action this SDK doesn't know stops the message the same way, wherever it sits
+        val unknown = obj("type" to "run", "code" to "x")
+        assertEquals(SkipReason.UNKNOWN_ACTION, refused(message(container("root", text(), button(action = unknown))), policy = policy))
+        assertEquals(SkipReason.UNKNOWN_ACTION, refused(Layouts.card().put("tap_action", unknown), policy = policy))
+        val unknownSlide = obj("schema_version" to 1, "slides" to arr(slide("a", text()), slide("b", button(action = unknown))))
+        assertEquals(SkipReason.UNKNOWN_ACTION, refused(unknownSlide, MessageFormat.INLINE_CAROUSEL, policy = policy))
+        assertEquals(SkipReason.ACTION_UNAVAILABLE, refused(message(container("root", button(action = obj("type" to "custom", "key" to "open_kyc"))))))
+    }
+
+    // ------------------------------------------------------------------------------------------ hard limits
+
+    @Test
+    fun aMessageNeedsItsTextsItsImagesAndAComponentForEveryBlock() {
+        assertEquals(SkipReason.TEXT_MISSING, refused(Layouts.card(), texts = mapOf("heading" to "x", "body" to "y")))
+        assertEquals(SkipReason.ASSET_MISSING, refused(message(container("root", image()))))
+        val fill = message(container("root", text(), style = obj("background" to obj("image" to Layouts.ASSET))))
+        assertEquals(SkipReason.ASSET_MISSING, refused(fill))
+        val some = BlockComponents().also { it.register(BlockKind.TEXT, TestComponents.text) }
+        assertEquals(SkipReason.UNKNOWN_BLOCK, refused(Layouts.card(), custom = LayoutEngine(some, TestStyles)))
+    }
+
+    @Test
+    fun textAndSizeLimits() {
+        val much = mapOf("heading" to "x".repeat(900), "body" to "y".repeat(900), "button" to "z".repeat(300))
+        assertEquals(SkipReason.LIMIT_EXCEEDED, refused(Layouts.card(), texts = much))
+        // Three containers of the greatest height stacked: taller than a frame may be
+        val tall = obj("height" to 2000)
+        val towers = message(container("root", container("a", text("t1"), style = tall), container("b2", text("t2"), style = tall), container("c", text("t3"), style = tall)))
+        assertEquals(SkipReason.LIMIT_EXCEEDED, refused(towers))
+        // A component that answers nonsense can't get nonsense onto the screen
+        for (nonsense in listOf(Float.NaN, Float.POSITIVE_INFINITY, -5f, 1e9f)) {
+            TestHooks.forcedHeight = nonsense
+            assertEquals("$nonsense", SkipReason.LAYOUT_FAILED, refused(Layouts.card()))
+        }
+        TestHooks.forcedHeight = null
+        assertEquals(SkipReason.LAYOUT_FAILED, refused(Layouts.card(), env = Rig.env(widthPx = 0)))
+    }
+
+    @Test
+    fun planningStopsWhenItsTimeIsUp() {
+        try {
+            plan(Layouts.card(), deadline = Deadline.clock(0).also { Thread.sleep(2) })
+            fail("should have run out of time")
+        } catch (e: BudgetExceeded) {
+        }
+        // Slow measuring is cut off at the next block, however many blocks are left
+        TestHooks.slowMeasureMs = 30
+        val many = message(container("root", *Array(25) { text("t$it") }))
+        val start = runningNanos()
+        try {
+            plan(many, deadline = Deadline.clock(80))
+            fail("should have run out of time")
+        } catch (e: BudgetExceeded) {
+        }
+        assertTrue("stopped early, not after all 25 blocks", (runningNanos() - start) / 1_000_000 < 400)
+        // The same by the work's own running time
+        try {
+            plan(many, deadline = Deadline(80))
+            fail("should have run out of time")
+        } catch (e: BudgetExceeded) {
+        }
+        TestHooks.slowMeasureMs = 0
+        // A limit on work counts the time the thread itself ran: waiting for a processor on a busy phone isn't
+        // the layout being slow
+        assertTrue(WorkClock.running)
+        val limit = Deadline(50)
+        Thread.sleep(120)
+        assertFalse("waiting isn't working", limit.expired)
+        assertEquals(1, plan(Layouts.card(), deadline = limit).frames.size)
+        spin(60)
+        assertTrue(limit.expired)
+        try {
+            plan(Layouts.card(), deadline = limit)
+            fail("should have run out of time")
+        } catch (e: BudgetExceeded) {
+        }
+    }
+
+    @Test
+    fun aLayoutOfTheGreatestAllowedSizePlansWellWithinItsTime() {
+        // 30 blocks, containers three deep, rows and layers: the most a message may hold
+        val leaves = Array(8) { text("x$it") }
+        val row = container("row", *Array(6) { block("badge", "bd$it", "text" to "heading") }, direction = "horizontal")
+        val inner = container("inner", *leaves, row)
+        val layered = container("layered", *Array(10) { block("text", "l$it", "text" to "body", "style" to obj("position" to obj("x" to it * 10, "y" to it * 20, "w" to 200, "z" to it))) }, direction = "layered")
+        val content = message(container("root", inner, layered, button(), image()))
+        val start = System.nanoTime()
+        val frame = plan(content, images = mapOf(Layouts.ASSET to image(2f, 1f))).frames[0]
+        val ms = (System.nanoTime() - start) / 1_000_000
+        assertEquals(30, frame.blocks.size)
+        assertTrue("planned in $ms ms", ms < Deadline.PLAN_MS)
+    }
+}

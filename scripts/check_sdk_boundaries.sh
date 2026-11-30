@@ -71,14 +71,20 @@ android_api() {
   if [ $UPDATE = 1 ]; then
     heavy ./gradlew apiDump -q --console=plain
   else
-    # apiCheck: BCV snapshot (clikgate/api/clikgate.api: core + com.clikgate.engage).
+    # apiCheck: BCV snapshots (clikgate/api/clikgate.api: core + com.clikgate.engage;
+    # clikgate-messages/api/clikgate-messages.api: the in-app message module).
     # CoreBoundaryTest: forbidden names outside com.clikgate.engage in the snapshot.
     # checkNoEngageDependency: no core source (outside com/clikgate/engage) references com.clikgate.engage.
+    # checkNoForcedExtras: the message module adds no Compose, image library, permission or component.
+    # checkMessageSafetyRules: no web view, code loading, unguarded view, thread, log or network call of its own.
     heavy ./gradlew apiCheck :clikgate:checkNoEngageDependency \
+      :clikgate-messages:checkNoForcedExtras :clikgate-messages:checkMessageSafetyRules \
       :clikgate:testDebugUnitTest --tests com.clikgate.CoreBoundaryTest -q --console=plain
   fi
 }
 android_size() { cd "$ROOT/android" && heavy ./scripts/check_size.sh; }
+# The core artifact (clikgate-android-core) is byte for byte the same with and without the message module.
+android_core_unchanged() { cd "$ROOT/android" && heavy ./scripts/check_core_unchanged.sh; }
 android_stop() { cd "$ROOT/android" && ./gradlew --stop >/dev/null 2>&1 || true; }
 
 # ------------------------------------------------------------------ iOS
@@ -103,6 +109,7 @@ if want android; then
   android_sdk
   step "android: API snapshots + no Engage in core + dependency check" android_api
   [ $SIZE = 1 ] && [ $UPDATE = 0 ] && step "android: size budgets" android_size
+  [ $SIZE = 1 ] && [ $UPDATE = 0 ] && step "android: core artifact unchanged by the message module" android_core_unchanged
   android_stop
 fi
 if want ios; then
