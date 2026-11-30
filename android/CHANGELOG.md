@@ -1,6 +1,32 @@
 # Changelog — Clikgate Android SDK
 
 
+## Unreleased: In-app messages
+
+- **In-app messages** in the full SDK (`com.clikgate:clikgate-android`): messages your marketing team creates in
+  Clikgate and your app draws with its own views, in its own font and colours, light and dark. Inline banners, cards
+  and carousels in named places (`ClikgatePlaceView` with `app:clikgatePlace="home_top"`, or `ClikgatePlace("home_top")`
+  in Jetpack Compose; an empty place takes no space), and bottom sheets, dialogs and full-screen messages over the
+  screen in front. Setup: `ClikgateMessages.attach(context)`, `setTheme`, `setScreen`, `registerAction`,
+  `registerPaths`, `checkSetup`. Languages are read from the app's locale config and per-app language (Android 13+);
+  `configure(languages, language)` and `setLanguage(code)` set them on older versions or override them.
+- **The core SDK is now also published on its own** as `com.clikgate:clikgate-android-core`: every API except
+  in-app messages, byte for byte the same as the core inside the full SDK. Switching between the two is a change of
+  the dependency line only.
+- Nothing runs until your organisation publishes its first message (no network calls, downloads or drawing), and
+  `ClikgateMessages.setEnabled(false)` switches it off.
+- A button that opens a page of your app by path hands it to the listener you gave `Clikgate.onDeepLink`, as a
+  tapped Clikgate link would: no new code in the app. Web buttons open a browser tab inside the app (Custom Tabs) or
+  the browser.
+- Every font weight is drawn with your font's own file of that weight; a weight your font doesn't have uses the
+  nearest one it has, by the rule the dashboard's previews follow.
+- Test keys: `ClikgateMessages.pair(code, listener)` (or `pairFromClipboard` in debuggable builds), `clearCache()`
+  and `isDebugLogEnabled` (debuggable builds).
+- Jetpack Compose: `ClikgatePlace`, `ClikgateScreen` and `ClikgateMaterialTheme` in `com.clikgate.messages.compose`,
+  for apps that already use Compose 1.6 or later. The SDK is compiled against Compose but never adds it to an app.
+- No new permissions, no web views, no third-party image libraries; one new library, `androidx.recyclerview` 1.3.2
+  (carousels).
+
 ## 2.1.8: Default referral programme, "already referred"
 
 - `ClikgateEngage.referrals.myLink` never makes the app wait, even the first time: `Clikgate.identifyUser` now

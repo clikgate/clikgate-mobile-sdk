@@ -18,7 +18,7 @@ import kotlin.math.min
  */
 internal object ImageDecoder {
     /** Files larger than this in either direction aren't decoded at all. */
-    const val MAX_SOURCE_PIXELS = 16_384
+    const val MAX_SOURCE_PIXELS = 4_096
 
     /**
      * The size of the image in [file], without decoding it. Throws [Refused] when it isn't an image, isn't a PNG,

@@ -56,7 +56,7 @@ internal class AssetNeed(
             return null
         }
 
-        private const val MAX_PIXELS = 16_384
+        private const val MAX_PIXELS = 4_096
     }
 }
 

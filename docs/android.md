@@ -26,6 +26,10 @@ dependencies {
 
 The AAR ships its consumer R8 rules; nothing to add to your ProGuard files.
 
+`clikgate-android` also includes in-app messages (section 6e), which stay off until your organisation publishes a
+message. For the SDK without them, use `com.clikgate:clikgate-android-core` (same version, published from the release
+that adds in-app messages): every other API is the same.
+
 ## 2. Configure in `Application.onCreate`
 
 ```kotlin
@@ -510,6 +514,170 @@ Rules:
 - No UI components; no polling or push of rank changes (refresh while the screen is visible).
 - Engage models are plain classes (no data-class `equals`/`copy`, to keep the Engage code under its
   44 KB budget). From Java: `ClikgateEngage.INSTANCE.getReferrals().createLink(programId, null, callback)`.
+
+## 6e. In-app messages
+
+Messages your marketing team creates in Clikgate and your app draws itself, in your app's own font, colours and
+light or dark mode: inline banners, cards and carousels in named places inside your screens, and bottom sheets,
+dialogs and full-screen messages over them. They are standard Android views (no web views, no downloaded code), and a
+message only appears once its layout and every image are stored on the phone and checked.
+
+**Packages.** `com.clikgate:clikgate-android` includes in-app messages. For the SDK without them, depend on
+`com.clikgate:clikgate-android-core` instead; every other API is the same, so switching is a one-line change.
+
+**Nothing happens until you publish.** Until your organisation publishes its first message (separately for Test and
+Live keys), the message code makes no network calls, starts no thread, downloads nothing and draws nothing. You can
+also switch it off yourself with `ClikgateMessages.setEnabled(false)` (any time, from any thread; remembered across
+launches). Deep links, attribution, goals and referrals are never affected.
+
+### One-time setup
+
+1. **Attach and theme** (in `Application.onCreate`, after `Clikgate.configure`). "Match my app" messages take every
+   colour and size from the theme, and every message uses your font:
+
+   ```kotlin
+   ClikgateMessages.attach(this)
+   ClikgateMessages.setTheme(
+       ClikgateMessageTheme(
+           colors = mapOf(
+               ClikgateMessageTheme.PRIMARY to getColor(R.color.brand),
+               ClikgateMessageTheme.SURFACE to getColor(R.color.card),
+               ClikgateMessageTheme.TEXT to getColor(R.color.ink),
+           ),
+           darkColors = mapOf(ClikgateMessageTheme.SURFACE to 0xFF1C1C1E.toInt(), ClikgateMessageTheme.TEXT to 0xFFF2F2F2.toInt()),
+           cornerRadius = 12f,
+           font = R.font.inter,        // your font family resource; 0 for the phone's own font
+           fontName = "Inter",
+       ),
+   )
+   ```
+
+   The SDK reads the weights your font family resource lists (each `<font>` entry and its file) and reports them,
+   so the editor only offers weights your app has; pass `fontWeights = mapOf(400 to R.font.inter_regular, …)` to
+   confirm or correct them. Every weight is drawn with exactly that weight's file, never with a thickened regular; a
+   weight your font doesn't have is drawn with the nearest one it has, the same one the previews show. If the font
+   isn't a Google font, upload its file once in In-app messages › Theme so previews use it (it is never sent to
+   phones). Bottom sheets, dialogs and full-screen messages need nothing more: they appear over the screen in front,
+   inside its own content, and the back button or gesture closes them.
+
+   With Jetpack Compose and Material 3, call `ClikgateMaterialTheme()` inside your `MaterialTheme` instead of passing
+   colours (primary, secondary, surface, on surface, tertiary, on primary and outline are used).
+
+2. **Places.** Add a named place wherever an inline message may appear. An empty place is `GONE`: no height, no
+   margin, no gap. Give it the width the message should have and leave its height to it:
+
+   ```xml
+   <com.clikgate.messages.ClikgatePlaceView
+       android:layout_width="match_parent"
+       android:layout_height="wrap_content"
+       app:clikgatePlace="home_top" />
+   ```
+
+   ```kotlin
+   // In code
+   val place = ClikgatePlaceView(context).apply { placeKey = "wallet_card" }
+
+   // Jetpack Compose (apps that already use Compose 1.6 or later; the SDK never adds Compose)
+   ClikgatePlace("home_top", Modifier.fillMaxWidth())
+   ```
+
+   Places are listed in the dashboard the first time the app reports them. Keys are lowercase letters, digits and
+   `_`, starting with a letter.
+
+3. **Screens.** Report each screen by name, so pop-up messages can show "on screen X" or after some seconds on it,
+   and never on quiet screens (login, PIN, OTP, password, payment and any screen your organisation lists):
+
+   ```kotlin
+   override fun onResume() {
+       super.onResume()
+       ClikgateMessages.setScreen("wallet")
+   }
+
+   // Jetpack Compose
+   ClikgateScreen("wallet")
+   ```
+
+4. **Buttons that open a page in your app.** A button can name a path such as `/wallet/fund?amount=5000`. It reaches
+   the listener you already gave `Clikgate.onDeepLink`, exactly as a tapped Clikgate link does (its `matchType` is
+   `in_app_message`), so your existing deep link routing opens it with no new code. Links on your own scheme or your
+   Clikgate domains open your app's own activity for them; a message can never open another app. Optionally list the
+   paths your app opens, for the editor's path picker: `ClikgateMessages.registerPaths(listOf("/wallet/fund", "/offers"))`.
+
+   A button that opens a web page (`https` only) shows it in a browser tab inside your app (Custom Tabs), or in the
+   phone's browser when the message says so. Nothing to set up.
+
+5. **Custom actions** (optional): `ClikgateMessages.registerAction("open_kyc") { values -> showKyc(values) }`. The keys
+   you register are listed in the editor.
+
+6. **Check my setup.** In a debug build with your test SDK key, run it once and see the result in the dashboard:
+
+   ```kotlin
+   ClikgateMessages.checkSetup { steps -> steps.forEach { Log.d("Setup", "${it.name}: ${it.passed}") } }
+   ```
+
+   It checks the SDK version, the theme, that messages can appear over your screens, places, screens, every
+   button's page and custom action in the messages this phone has, languages, a language switch (redrawn within a
+   second) and whether your font has every letter of each language.
+
+### Languages
+
+The SDK follows your app's language, not the phone's. On Android 13 and later it reads your app's languages from its
+locale config (`android:localeConfig`) and the language chosen for your app (the per-app language, also set by
+`AppCompatDelegate.setApplicationLocales`). On older versions, or to override, tell it once; when your app switches
+language itself, tell it again, and messages on screen are redrawn in the new language within a second (or close
+when they have no version in it and no fallback):
+
+```kotlin
+ClikgateMessages.configure(languages = listOf("en-NG", "pcm", "yo", "ha", "ig"), language = "yo")
+ClikgateMessages.setLanguage("ha")
+```
+
+The version shown is the first that exists of: the exact code (`en-NG`), the base language (`en`), the message's
+own fallback, your organisation's default. Nigerian Pidgin (`pcm`) never falls back to English unless the message
+says so. A text can use one of your app's own translation keys (`wallet.fund_now` is the string resource
+`wallet_fund_now`); it is read from your app's resources in its language, and the typed text is used when the key
+isn't there. Right-to-left languages mirror the message.
+
+### When messages show
+
+Inline messages show whenever their place is on screen and a message is eligible (one per place; higher priority
+first, then the one shown least; a place your organisation sets to rotate shows up to five as a carousel). Pop-up
+messages show on app open, on a screen, after some seconds on a screen, after a goal is reached, or after the app is
+opened from a Clikgate link (also on the first open after install, once the deferred deep link is matched), at most
+one per session by default. Your organisation sets the limits (by default one message a day and three a week per
+person) and quiet screens in Settings › In-app messages. The SDK checks for changes when the app opens, every 5
+minutes while it is in front, and when the network comes back; pausing a message reaches phones within 5 minutes.
+
+### Test mode tools (test SDK keys)
+
+- **Preview on my phone / Show now:** pair the phone with the code the dashboard shows, or the text of its QR code
+  (`clikgate-pair:<code>`), from your own debug menu. The SDK never asks for the camera; in a debuggable build,
+  `pairFromClipboard` reads the code you copied after scanning the QR code with the camera app.
+
+  ```kotlin
+  ClikgateMessages.pair(code) { paired -> }
+  ClikgateMessages.pairFromClipboard(context) { paired -> }
+  ```
+
+- **Debug log** (debuggable builds with a test key): `ClikgateMessages.isDebugLogEnabled = true` explains in Logcat
+  (tag `ClikgateMessages`) why each message did or didn't show, with internal ids only.
+- **Clear cache:** `ClikgateMessages.clearCache()` deletes stored images and messages, to try the first download
+  again.
+
+### Safety, accessibility and privacy
+
+- All message work runs off the main thread except building the views, which is done in short slices between
+  frames. An error in a message hides that message and is reported as a skipped render, never a crash; repeated
+  failures switch messages off until the next launch.
+- TalkBack reads messages in order; headings are marked as headings, images read their description, buttons have
+  labels and touch areas of at least 44 pixels, and focus moves into pop-up messages and back on close. Text follows
+  the phone's font size (Custom designs up to your organisation's cap of 1.15× to 1.3×). Carousels don't move by
+  themselves with animations off or TalkBack on, announce "Slide 2 of 4", and their indicator moves between slides
+  with TalkBack's scroll actions.
+- The SDK sends message ids, event types, the language codes and the setup facts listed above. It never sends
+  screen content, message text or anything that identifies the person. Images are stored in the app's cache folder
+  (at most 10 MB); the SDK's own state is in the no-backup folder, never in backups.
+- No new permissions, no web views, no third-party image libraries; Compose is used only when your app has it.
 
 ## 7. Push token and uninstall tracking
 

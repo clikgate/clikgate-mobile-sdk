@@ -22,6 +22,13 @@ goals, identifyUser and the installation ID, apply code / referred-by, push toke
 Flutter and React Native packages are thin bridges over the native SDKs: all attribution,
 queueing and referral logic is in the native code.
 
+### In-app messages
+
+Messages a business's marketing team creates in Clikgate and its app draws with its own views, fonts and colours, in
+named places inside its screens and over them. They ship in the full SDK and stay off (no network calls, no
+downloads, nothing drawn) until the organisation publishes its first message. The Android SDK is also published
+without them as `com.clikgate:clikgate-android-core`. Setup: [docs/android.md](docs/android.md) (section 6e).
+
 ### Engage features (in every SDK, for apps without a backend)
 
 Referral links and stats, leaderboards, promo codes and share helpers ship in the same package as

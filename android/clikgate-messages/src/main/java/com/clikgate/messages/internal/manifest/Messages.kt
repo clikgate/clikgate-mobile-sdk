@@ -180,7 +180,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         }
         loadTheme()
         openPending = true
-        MessageThreads.onMain {
+        onMain {
             readLanguages()
             MessagesRuntime.core.context { ctx ->
                 if (ctx == null) return@context
@@ -663,7 +663,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     override fun onResumed(activity: Activity) {
         MessageThreads.onState {
             if (!MessagesRuntime.active) return@onState
-            MessageThreads.onMain { readLanguages() }
+            onMain { readLanguages() }
             considerOverlays(MOMENT_RESUME, null)
         }
     }
@@ -693,7 +693,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     private fun checkArrival() {
         for (delay in ARRIVAL_CHECKS) {
             MessageThreads.onStateLater(delay) {
-                MessageThreads.onMain {
+                onMain {
                     val click = try {
                         clickId()
                     } catch (_: Throwable) {
@@ -752,7 +752,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         scheduleReport()
         if (manifest == null) return
         MessagesRuntime.invalidate()
-        MessageThreads.onMain {
+        onMain {
             if (!MessagesRuntime.overlayShowing) return@onMain
             val ref = Safety.liveSessions().firstOrNull { it.ref.placeKey == null }?.ref ?: return@onMain
             MessagesRuntime.overlay.dismiss(REDRAW)
@@ -842,6 +842,10 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         var percent = 0
 
         override fun run() {
+            Guard.mainDo(GuardSite.TIMER, null) { step() }
+        }
+
+        private fun step() {
             if (!watching.containsKey(showId)) return
             val v = view.get() ?: return
             val r = android.graphics.Rect()
@@ -1024,6 +1028,11 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             }
         } catch (_: Throwable) {
         }
+    }
+
+    /** Runs [block] on the main thread, inside the guard. */
+    fun onMain(block: () -> Unit) {
+        MessageThreads.onMain { Guard.mainDo(GuardSite.CALLBACK, null, block) }
     }
 
     /** Tests only. */

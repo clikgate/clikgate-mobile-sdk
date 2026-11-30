@@ -49,6 +49,8 @@ jobs:
         run: ./scripts/check_size.sh --no-build | tee -a "$GITHUB_STEP_SUMMARY"
       - name: The core artifact is the same with and without the message module
         run: ./scripts/check_core_unchanged.sh | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Preview harness (the preview service draws Android previews with it)
+        run: ./gradlew :preview-harness:harnessJar && java -jar preview-harness/build/libs/clikgate-preview-harness-all.jar describe
       - uses: actions/upload-artifact@v4
         if: always()
         with:

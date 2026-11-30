@@ -92,7 +92,7 @@ public object ClikgateMessages {
         Guard.run(GuardSite.CALLBACK, null, Unit) {
             Messages.languagesOverride = languages?.filter { Languages.normalize(it) != null }
             if (language != null) Messages.languageOverride = language
-            if (MessagesRuntime.active) MessageThreads.onMain { Messages.readLanguages() }
+            if (MessagesRuntime.active) Messages.onMain { Messages.readLanguages() }
         }
     }
 
@@ -105,7 +105,7 @@ public object ClikgateMessages {
         Guard.run(GuardSite.CALLBACK, null, Unit) {
             if (Languages.normalize(code) == null) return@run
             Messages.languageOverride = code
-            if (MessagesRuntime.active) MessageThreads.onMain { Messages.readLanguages() }
+            if (MessagesRuntime.active) Messages.onMain { Messages.readLanguages() }
         }
     }
 
