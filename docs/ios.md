@@ -1,8 +1,8 @@
 # Clikgate iOS SDK — integration guide
 
 Deep links (Universal Links and custom schemes), deferred deep links, install attribution, goals,
-identifyUser, referee-side referral calls and push-token registration for uninstall tracking — the things
-that must happen on the device. Referrer-side features (the user's invite link and stats,
+identifyUser, referee-side referral calls, push-token registration for uninstall tracking, and in-app messages
+(section 7c) — the things that must happen on the device. Referrer-side features (the user's invite link and stats,
 leaderboards, promo codes, share helpers) are **not** in the core SDK: the recommended path is your
 backend calling the Clikgate control-plane API; apps without a backend can use the **Engage
 features** (`ClikgateEngage`, section 7b), which ship in the same package. See [engage.md](engage.md).
@@ -609,6 +609,157 @@ Details:
     <string>whatsapp</string>
 </array>
 ```
+
+## 7c. In-app messages
+
+Messages your marketing team creates in Clikgate and your app draws itself, in your app's own font, colours and
+light or dark mode: inline banners, cards and carousels in named places inside your screens, and bottom sheets,
+dialogs and full-screen messages over them. They are native views (no web views, no downloaded code), and a
+message only appears once its layout and every image are stored on the phone and checked.
+
+**Packages.** The full SDK (`Clikgate` product, `pod 'Clikgate'`) includes in-app messages. For the SDK without
+them, depend on the `ClikgateCore` product or `pod 'Clikgate/Core'`; every other API is the same, so switching is a
+one-line change. With Swift Package Manager the message API is in the `ClikgateMessages` module:
+
+```swift
+import Clikgate
+#if canImport(ClikgateMessages)
+import ClikgateMessages
+#endif
+```
+
+**Nothing happens until you publish.** Until your organisation publishes its first message (separately for Test and
+Live keys), the message code makes no network calls, downloads nothing and draws nothing. You can also switch it
+off yourself: `ClikgateMessages.setEnabled(false)` (any time), or `ClikgateInAppMessagesEnabled` = `NO` in
+Info.plist. Deep links, attribution, goals and referrals are never affected.
+
+### One-time setup
+
+1. **Theme** (once at start, after `Clikgate.configure`). "Match my app" messages take every colour and size from
+   it, and every message uses your font. Dynamic colours (asset catalogue colours) give both light and dark:
+
+   ```swift
+   ClikgateMessages.setTheme(ClikgateMessageTheme(
+       fontFamily: "Inter",                     // nil: the phone's system font
+       primary: UIColor(named: "Brand"), secondary: .systemTeal, surface: .systemBackground, text: .label,
+       accent: .systemOrange, cornerRadius: 12, appearance: .system))
+   ```
+
+   The SDK finds the weights of your font among the fonts your app registers and reports them, so the editor only
+   offers weights your app has; pass `fontWeights: [400, 600, 700]` to confirm or correct the list. If the font
+   isn't a Google font, upload its file once in In-app messages › Theme so previews use it (it is never sent to
+   phones).
+
+2. **Pop-up messages.** SwiftUI: put `.clikgateMessages()` on your root view. UIKit: call
+   `ClikgateMessages.attach()` once at start. Bottom sheets, dialogs and full-screen messages then show in a window
+   of their own above your app's, in the scene in front; your view controllers, keyboard and first responder are
+   left alone.
+
+3. **Places.** Add a named place wherever an inline message may appear. An empty place takes no space at all:
+
+   ```swift
+   // SwiftUI (iOS 14+)
+   VStack(spacing: 12) {
+       Header()
+       ClikgatePlace("home_top")
+       Balance()
+   }
+
+   // UIKit: in a stack view, a cell or anywhere with Auto Layout
+   let place = ClikgatePlaceView(key: "wallet_card", screen: "wallet")
+   stackView.addArrangedSubview(place)
+   ```
+
+   Places are listed in the dashboard the first time the app reports them. Keys are lowercase letters, digits and
+   `_`, starting with a letter. On iOS 13 with SwiftUI, wrap `ClikgatePlaceView` in a `UIViewRepresentable`.
+
+4. **Screens.** Report each screen by name, so pop-up messages can show "on screen X" or after some seconds on it,
+   and never on quiet screens (login, PIN, OTP, password, payment and any screen your organisation lists):
+
+   ```swift
+   SomeView().clikgateScreen("wallet")              // SwiftUI
+   ClikgateMessages.setScreen("wallet")             // UIKit, in viewDidAppear
+   ```
+
+5. **Buttons that open a page in your app.** A button can name a path such as `/wallet/fund?amount=5000`. Give the
+   SDK your router in one line; return `false` for a path your app doesn't know, and the button's fallback opens
+   instead:
+
+   ```swift
+   ClikgateMessages.onOpenPath { path, data in router.open(path, data) }
+   ```
+
+   Without a handler, the SDK opens `<your app's URL scheme>://<path>` through the system, as a tap on a link would,
+   so apps that route their own scheme in `application(_:open:options:)` or `onOpenURL` need nothing more. Links on
+   your Clikgate domains go through `Clikgate.shared.onDeepLink` as usual. Optionally list the paths your app opens
+   for the editor's path picker: `ClikgateMessages.registerPaths(["/wallet/fund", "/offers"])`.
+
+6. **Custom actions** (optional): `ClikgateMessages.registerAction("open_kyc") { values in showKYC(values) }`. The keys
+   you register are listed in the editor.
+
+7. **Check my setup.** In a debug build with your test SDK key, run it once and see the result in the dashboard:
+
+   ```swift
+   ClikgateMessages.checkSetup { steps in steps.forEach { print($0.name, $0.passed) } }
+   ```
+
+   It checks the SDK version, the theme, the pop-up host, places, screens, button paths, custom actions, languages,
+   a language switch (redrawn within a second) and whether your font has every character of each language.
+
+### Languages
+
+The SDK follows your app's language, not the phone's. It reads your app's localizations
+(`Bundle.main.localizations`) and the language in use (`Bundle.main.preferredLocalizations`) automatically. If your
+app switches language itself, tell the SDK; messages on screen are redrawn in the new language at once (or close
+when they have no version in it and no fallback):
+
+```swift
+ClikgateMessages.configure(languages: ["en-NG", "pcm", "yo", "ha", "ig"], language: "yo")   // optional override
+ClikgateMessages.setLanguage("ha")
+```
+
+The version shown is the first that exists of: the exact code (`en-NG`), the base language (`en`), the message's
+own fallback, your organisation's default. Nigerian Pidgin (`pcm`) never falls back to English unless the message
+says so. A text can use one of your app's own translation keys; it's resolved from your app's string files, and the
+typed text is used when the key isn't there. Right-to-left languages mirror the message.
+
+### When messages show
+
+Inline messages show whenever their place is on screen and a message is eligible (one per place; higher priority
+first, then the one shown least). Pop-up messages show on app open, on a screen, after some seconds on a screen,
+after a goal is reached, or after the app is opened from a Clikgate link (also on the first open after install,
+once the deferred link is matched), at most one per session by default. Your organisation sets the limits (by
+default one message a day and three a week per person) and quiet screens in Settings › In-app messages. The SDK
+checks the manifest when the app opens and every 5 minutes in the foreground; pausing a message reaches phones
+within 5 minutes.
+
+### Test mode tools (test SDK keys)
+
+- **Preview on my phone / Show now:** pair the phone with the code the dashboard shows (or its QR code's text,
+  `clikgate-pair:<code>`) from your own debug menu or scanner. The SDK never asks for the camera. Pairing lasts until
+  the app is closed.
+
+  ```swift
+  ClikgateMessages.pair(code: scannedText) { paired in }
+  ```
+
+- **Debug log** (debug builds of the SDK only): `ClikgateMessages.isDebugLogEnabled = true` explains in the Xcode
+  console why each message did or didn't show, with internal ids only.
+- **Clear cache:** `ClikgateMessages.clearCache()` deletes stored images and the manifest, to try the first download
+  again.
+
+### Safety, accessibility and privacy
+
+- All message work runs off the main thread except drawing; an error in a message hides that message and is
+  reported as a skipped render, never a crash. Repeated failures switch messages off for the session.
+- Screen readers read messages in order; images read their description; buttons have labels and at least 44-point
+  touch areas; focus moves into pop-up messages and back on close. Text follows the Dynamic Type setting (custom
+  designs up to your organisation's cap of 1.15× to 1.3×). Carousels don't move by themselves with Reduce Motion,
+  VoiceOver or Switch Control on, and their indicator moves between slides with a swipe up or down.
+- The SDK sends message ids, event types, the language codes and the setup facts listed above. It never sends
+  screen content, message text or anything that identifies the person. Images are stored in the app's cache folder
+  (at most 10 MB).
+- No new permissions, no web views, no third-party image libraries.
 
 ## 8. Push tokens and uninstall tracking
 

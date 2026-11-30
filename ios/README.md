@@ -8,7 +8,13 @@ iOS 13+, in Swift, with no third-party dependencies. Build with Xcode 26 or newe
 **Swift Package Manager:** add `https://github.com/clikgate/clikgate-ios-sdk` and link the `Clikgate` product. It
 includes the Engage features for apps without a backend (imports below).
 
-**CocoaPods:** `pod 'Clikgate', '~> 2.1'` (core and Engage).
+**CocoaPods:** `pod 'Clikgate', '~> 2.1'` (core, Engage and in-app messages).
+
+**In-app messages** are included: messages your marketing team creates in Clikgate and your app draws natively, in
+named places and over your screens. They do nothing until your organisation publishes its first message. For the
+SDK without them, use the `ClikgateCore` product or `pod 'Clikgate/Core'` (every other API is the same). Setup (a
+theme, `.clikgateMessages()` or `ClikgateMessages.attach()`, places with `ClikgatePlace("home_top")` or
+`ClikgatePlaceView(key:)`, screen names): see section 7c of the guide.
 
 ### Engage imports (SPM and CocoaPods)
 

@@ -496,7 +496,9 @@ final class MsgPresenter {
         if !force, slot.entryId == entry.id, slot.language == language, abs(slot.width - width) < 0.5 { return }
         slot.generation += 1
         let generation = slot.generation
-        prepare(entry, layout: layout, width: width, anchor: slot.place) { [weak self, weak slot] prepared, choice in
+        // A "peek" carousel's slides are narrower than the place
+        let layoutWidth = runtime.layoutWidth(for: layout, placeWidth: width)
+        prepare(entry, layout: layout, width: layoutWidth, anchor: slot.place) { [weak self, weak slot] prepared, choice in
             guard let self = self, let slot = slot, slot.generation == generation else { return }
             guard let prepared = prepared else { return self.clear(slot) }
             slot.language = choice?.key

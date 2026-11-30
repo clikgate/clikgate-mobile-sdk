@@ -1,6 +1,21 @@
 # Changelog — Clikgate iOS SDK
 
 
+## Unreleased: In-app messages
+
+- **In-app messages** in the full SDK (`Clikgate` product, `pod 'Clikgate'`): messages your marketing team creates in
+  Clikgate and the app draws natively, in its own font and colours, light and dark. Inline banners, cards and
+  carousels in named places (`ClikgatePlace("home_top")` in SwiftUI, `ClikgatePlaceView(key:)` in UIKit; an empty
+  place takes no space), and bottom sheets, dialogs and full-screen messages over the app (`.clikgateMessages()` or
+  `ClikgateMessages.attach()`). Setup: `ClikgateMessages.setTheme(_:)`, screen names (`.clikgateScreen(_:)`,
+  `ClikgateMessages.setScreen(_:)`), `onOpenPath`, `registerAction`, `registerPaths`, `checkSetup`. Languages are read
+  from the app's localizations; `configure(languages:language:)` and `setLanguage(_:)` override them.
+- Nothing runs until the organisation publishes its first message (no network calls, downloads or drawing), and
+  `ClikgateMessages.setEnabled(false)` or `ClikgateInAppMessagesEnabled = NO` in Info.plist switch it off.
+- `ClikgateCore` product and `pod 'Clikgate/Core'`: the SDK without in-app messages, with every other API unchanged.
+- Test keys: `ClikgateMessages.pair(code:completion:)`, `clearCache()`, and `isDebugLogEnabled` (debug builds).
+- No new permissions, no web views, no third-party image libraries. The core SDK is unchanged.
+
 ## 2.1.8: Default referral programme, "already referred"
 
 - `ClikgateEngage.referrals.myLink(programId:)` never makes the app wait, even the first time:
