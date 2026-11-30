@@ -1,0 +1,3 @@
+ClikgateMessages.isEnabled: static var isEnabled: Bool { get }
+ClikgateMessages.setEnabled(_:): static func setEnabled(_ enabled: Bool)
+ClikgateMessages: enum ClikgateMessages

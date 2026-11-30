@@ -1,0 +1,214 @@
+import UIKit
+import XCTest
+@testable import ClikgateMessages
+
+@MainActor
+final class CarouselTests: XCTestCase {
+    /// A prepared carousel in a place that is on screen.
+    private func carousel(_ stage: Stage, slides: Int = 6, settings: [String: Any] = [:], rtl: Bool = false, width: CGFloat = 358)
+        throws -> (carousel: MsgCarouselView, place: MsgPlaceView, prepared: MsgPrepared) {
+        let prepared = try XCTUnwrap(stage.prepare(self, stage.carouselContent(slides: slides, settings: settings), format: "inline_carousel",
+                                                   width: width, rtl: rtl))
+        let place = MsgPlaceView(frame: CGRect(x: 16, y: 100, width: width, height: 0))
+        stage.root.view.addSubview(place)
+        XCTAssertTrue(stage.runtime.show(prepared, in: place, animated: false))
+        place.frame.size.height = place.currentHeight
+        place.layoutIfNeeded()
+        let carousel = try XCTUnwrap(place.content as? MsgCarouselView)
+        carousel.layoutIfNeeded()
+        return (carousel, place, prepared)
+    }
+
+    func testOnlyTheSlideOnScreenAndItsNeighboursExistAsViews() throws {
+        let stage = Stage(self)
+        let (carousel, _, prepared) = try carousel(stage, slides: 8)
+        XCTAssertEqual(carousel.pageCount, 8)
+        XCTAssertEqual(prepared.surfaces.count, 8)
+        XCTAssertEqual(carousel.livePageCount, 2, "the first slide and the next")
+        var seen: [Int] = []
+        carousel.onPageChange = { seen.append($0) }
+        for page in 1..<8 {
+            carousel.go(to: page, animated: false)
+            XCTAssertEqual(carousel.currentPage, page)
+            XCTAssertLessThanOrEqual(carousel.livePageCount, 3)
+        }
+        XCTAssertEqual(seen, [1, 2, 3, 4, 5, 6, 7])
+        XCTAssertEqual(carousel.livePageCount, 2, "the last slide and the one before")
+        carousel.go(to: 99, animated: false)
+        carousel.go(to: -1, animated: false)
+        XCTAssertEqual(carousel.currentPage, 7)
+    }
+
+    func testEverySlideHasTheHeightOfTheTallest() throws {
+        let stage = Stage(self)
+        let (carousel, place, prepared) = try carousel(stage, slides: 4)
+        let heights = Set(prepared.surfaces.map { ($0.pointHeight * 100).rounded() / 100 })
+        XCTAssertEqual(heights.count, 1, "the engine made every slide as tall as the tallest")
+        let height = CGFloat(prepared.surfaces[0].pointHeight)
+        XCTAssertEqual(place.currentHeight, height, accuracy: 0.5)
+        for page in 0..<4 {
+            carousel.go(to: page, animated: false)
+            XCTAssertEqual(place.currentHeight, height, accuracy: 0.5, "the place never changes size while swiping")
+            XCTAssertEqual(carousel.scroll.contentSize.height, height, accuracy: 0.01)
+        }
+    }
+
+    func testFullWidthSlidesPageAndPeekSlidesShowTheNextOne() throws {
+        let stage = Stage(self)
+        let full = try carousel(stage, slides: 3).carousel
+        XCTAssertTrue(full.scroll.isPagingEnabled)
+        XCTAssertEqual(full.scroll.contentSize.width, 358 * 3, accuracy: 0.01)
+        let peek = try carousel(stage, slides: 3, settings: ["slide_size": "peek"])
+        XCTAssertFalse(peek.carousel.scroll.isPagingEnabled)
+        // 32 points of the next slide and an 8-point gap: slides are 40 points narrower than the place
+        XCTAssertEqual(MsgCarouselView.slideWidth(for: 358, settings: peek.prepared.layout.carousel!, pageCount: 3), 318)
+        XCTAssertEqual(peek.prepared.surfaces[0].pointWidth, 318, accuracy: 0.01)
+        XCTAssertEqual(stage.runtime.layoutWidth(for: peek.prepared.layout, placeWidth: 358), 318)
+        // Letting go of a drag lands on a slide, never between two
+        var target = CGPoint(x: 150, y: 0)
+        peek.carousel.scroll.contentOffset.x = 150
+        peek.carousel.scrollViewWillEndDragging(peek.carousel.scroll, withVelocity: .zero, targetContentOffset: &target)
+        XCTAssertEqual(target.x, 0)
+        target = CGPoint(x: 170, y: 0)
+        peek.carousel.scroll.contentOffset.x = 170
+        peek.carousel.scrollViewWillEndDragging(peek.carousel.scroll, withVelocity: .zero, targetContentOffset: &target)
+        XCTAssertEqual(target.x, 326)
+        peek.carousel.scrollViewWillEndDragging(peek.carousel.scroll, withVelocity: CGPoint(x: 2, y: 0), targetContentOffset: &target)
+        XCTAssertEqual(target.x, 652)
+    }
+
+    func testRightToLeftStartsAtTheRightAndSwipesTheOtherWay() throws {
+        let stage = Stage(self)
+        let (carousel, _, _) = try carousel(stage, slides: 4, rtl: true)
+        XCTAssertEqual(carousel.currentPage, 0)
+        XCTAssertEqual(carousel.scroll.contentOffset.x, 358 * 3, accuracy: 0.01, "the first slide is the rightmost")
+        carousel.go(to: 1, animated: false)
+        XCTAssertEqual(carousel.scroll.contentOffset.x, 358 * 2, accuracy: 0.01)
+        XCTAssertEqual(carousel.currentPage, 1)
+    }
+
+    func testItMovesByItselfOnlyWhileEveryConditionHolds() throws {
+        let stage = Stage(self)
+        let (carousel, place, _) = try carousel(stage, slides: 4)
+        carousel.refreshAutoSwipe()
+        XCTAssertTrue(carousel.conditions.isOnScreen)
+        XCTAssertTrue(carousel.isAutoSwipeScheduled)
+
+        // Under a pop-up message
+        stage.ambient.overlayIsOpen = true
+        XCTAssertFalse(carousel.isAutoSwipeScheduled)
+        stage.ambient.overlayIsOpen = false
+        XCTAssertTrue(carousel.isAutoSwipeScheduled)
+
+        // In the background
+        NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
+        XCTAssertFalse(carousel.isAutoSwipeScheduled)
+        NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        XCTAssertFalse(carousel.isAutoSwipeScheduled)
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        XCTAssertTrue(carousel.isAutoSwipeScheduled)
+
+        // While the person touches it, and until 5 seconds after
+        carousel.scrollViewWillBeginDragging(carousel.scroll)
+        XCTAssertFalse(carousel.isAutoSwipeScheduled)
+        carousel.scrollViewDidEndDragging(carousel.scroll, willDecelerate: false)
+        XCTAssertTrue(carousel.isAutoSwipeScheduled)
+
+        // Off screen: scrolled away, hidden, or its screen gone
+        place.frame.origin.y = stage.window.bounds.height + 50
+        carousel.refreshAutoSwipe()
+        XCTAssertFalse(carousel.isAutoSwipeScheduled)
+        place.frame.origin.y = 100
+        carousel.refreshAutoSwipe()
+        XCTAssertTrue(carousel.isAutoSwipeScheduled)
+        place.isHidden = true
+        carousel.refreshAutoSwipe()
+        XCTAssertFalse(carousel.isAutoSwipeScheduled)
+        place.isHidden = false
+        carousel.refreshAutoSwipe()
+        XCTAssertTrue(carousel.isAutoSwipeScheduled)
+        place.removeFromSuperview()
+        XCTAssertFalse(carousel.isAutoSwipeScheduled, "leaving the window stops the timer at once")
+        stage.root.view.addSubview(place)
+        wait(2, "the timer to start again") { carousel.isAutoSwipeScheduled }
+    }
+
+    func testScrollingItOffScreenInsideAScrollViewStopsTheTimerWithoutAnyPolling() throws {
+        let stage = Stage(self)
+        let (carousel, place, _) = try carousel(stage, slides: 3)
+        let page = UIScrollView(frame: stage.root.view.bounds)
+        page.contentSize = CGSize(width: page.bounds.width, height: 4_000)
+        stage.root.view.addSubview(page)
+        place.removeFromSuperview()
+        page.addSubview(place)
+        wait(2, "the timer to start") { carousel.isAutoSwipeScheduled }
+        page.contentOffset.y = 2_000   // the person scrolls the screen: the carousel is far above now
+        wait(2, "the timer to stop") { !carousel.isAutoSwipeScheduled }
+        page.contentOffset.y = 0
+        wait(2, "the timer to start again") { carousel.isAutoSwipeScheduled }
+    }
+
+    func testSwipeOnlyCarouselsAndSingleSlidesNeverMoveByThemselves() throws {
+        let stage = Stage(self)
+        let manual = try carousel(stage, slides: 3, settings: ["movement": "swipe"]).carousel
+        manual.refreshAutoSwipe()
+        XCTAssertFalse(manual.isAutoSwipeScheduled)
+        XCTAssertEqual(manual.conditions.movesByItself, false)
+        let alone = MsgCarouselView(pageCount: 1, settings: MsgCarouselSettings(), slideHeight: 100, isRTL: false, ambient: stage.ambient,
+                                    guardian: stage.services.guardian, message: stage.message) { _ in UIView() }
+        alone.frame = CGRect(x: 0, y: 0, width: 300, height: 100)
+        stage.root.view.addSubview(alone)
+        alone.layoutIfNeeded()
+        alone.refreshAutoSwipe()
+        XCTAssertFalse(alone.isAutoSwipeScheduled)
+        XCTAssertFalse(alone.scroll.isScrollEnabled)
+    }
+
+    func testWhenTheTimerRunsOutItShowsTheNextSlideAndLoops() throws {
+        let stage = Stage(self)
+        let (carousel, _, _) = try carousel(stage, slides: 3)
+        for expected in [1, 2, 0, 1] {
+            carousel.fire()
+            wait(3, "slide \(expected)") { carousel.currentPage == expected }
+            XCTAssertTrue(carousel.isAutoSwipeScheduled, "and the next move is counted down")
+        }
+        let once = try self.carousel(stage, slides: 2, settings: ["loop": false]).carousel
+        once.fire()
+        wait(3, "the last slide") { once.currentPage == 1 }
+        once.fire()
+        spin(0.4)
+        XCTAssertEqual(once.currentPage, 1, "no loop: it stays on the last slide")
+        XCTAssertFalse(once.isAutoSwipeScheduled)
+    }
+
+    func testASlideThatCannotBeBuiltHidesTheWholeCarousel() throws {
+        let stage = Stage(self)
+        let (carousel, place, _) = try carousel(stage, slides: 5)
+        XCTAssertFalse(place.isEmpty)
+        MsgFault.arm(.componentMake, .error(nil))
+        carousel.go(to: 3, animated: false)   // slides 2, 3 and 4 have to be built now
+        XCTAssertTrue(place.isEmpty, "the place collapses")
+        XCTAssertEqual(carousel.livePageCount, 0)
+        XCTAssertFalse(carousel.isAutoSwipeScheduled)
+        XCTAssertEqual(stage.reports.reasons, [.faultInjected])
+        MsgFault.disarmAll()
+    }
+
+    func testACarouselLetsGoOfEverythingWhenItsPlaceIsCleared() throws {
+        let stage = Stage(self)
+        weak var carouselView: MsgCarouselView?
+        var place: MsgPlaceView?
+        try autoreleasepool {
+            let made = try carousel(stage, slides: 6)
+            carouselView = made.carousel
+            place = made.place
+            for page in 0..<6 { made.carousel.go(to: page, animated: false) }
+            XCTAssertGreaterThan(stage.services.budget.usedBytes, 0)
+            made.place.clear(animated: false)
+        }
+        stage.services.decoder.dropRecent()
+        wait(3, "the carousel to be released") { carouselView == nil }
+        wait(3, "its pictures to be released") { stage.services.budget.usedBytes == 0 }
+        XCTAssertNotNil(place)
+    }
+}

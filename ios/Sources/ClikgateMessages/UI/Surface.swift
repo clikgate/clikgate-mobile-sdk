@@ -1,0 +1,216 @@
+import CoreText
+import UIKit
+
+/// What a component gets besides the box: the prepared message, where taps go, and the fonts.
+@MainActor
+struct MsgSurfaceContext {
+    let prepared: MsgPrepared
+    let surfaceIndex: Int
+    let fonts: MsgFontBook
+    /// A button was tapped. The runtime checks its action again and runs it.
+    let onTap: (MsgBox) -> Void
+
+    var surface: MsgSurfaceLayout { prepared.surfaces[surfaceIndex] }
+
+    func image(for box: MsgBox) -> MsgDecodedImage? {
+        prepared.image(surface: surfaceIndex, blockId: box.id)
+    }
+
+    /// The font the engine measured this box's text with.
+    func font(for box: MsgBox, size: Double? = nil, weight: Int? = nil) -> CTFont {
+        fonts.font(MsgFontSpec(family: prepared.env.fontFamily, weight: weight ?? box.style.fontWeight,
+                               size: size ?? box.fontSize ?? box.style.fontSize))
+    }
+}
+
+/// Draws one kind of block.
+///
+/// **Extension point.** The block code registers one component per block kind with ``MsgComponents``. A
+/// component only draws: it returns a view for the box, in the surface's layout units, and never positions or
+/// sizes it (the surface does, from the engine's numbers). It runs on the main thread inside the guard, so it may
+/// throw a ``MsgSkipReason``; then the whole message is hidden and reported.
+@MainActor
+protocol MsgBlockComponent {
+    func makeView(_ box: MsgBox, _ context: MsgSurfaceContext) throws -> UIView
+}
+
+/// The components by block kind. Starts with the core's plain ones for every kind, so a message can be drawn end
+/// to end; the block code replaces them (`register`) with the full components: icons, a ticking countdown, button
+/// states, theme, accessibility.
+@MainActor
+final class MsgComponents {
+    private var table: [MsgBlockKind: MsgBlockComponent] = [:]
+
+    init() {
+        let plain = MsgPlainComponent()
+        for kind in MsgBlockKind.allCases { table[kind] = plain }
+    }
+
+    func register(_ component: MsgBlockComponent, for kind: MsgBlockKind) {
+        table[kind] = component
+    }
+
+    func component(for kind: MsgBlockKind) -> MsgBlockComponent? { table[kind] }
+}
+
+/// The core's plain drawing of every block kind: the box (background, corners, border, shadow, opacity), its
+/// image, its text lines where the engine put them, a progress bar, and a tappable button. Icons are left empty.
+@MainActor
+struct MsgPlainComponent: MsgBlockComponent {
+    func makeView(_ box: MsgBox, _ context: MsgSurfaceContext) throws -> UIView {
+        let needsImage: Bool
+        if box.kind == .image { needsImage = true } else if case .image? = box.style.background { needsImage = true } else { needsImage = false }
+        let image = context.image(for: box)
+        // The asset gate already held; an image that still isn't here means the message can't be shown whole
+        if needsImage, image == nil { throw MsgSkipReason.assetMissing }
+        let view = MsgBoxView(box: box, image: image)
+        let ink = (box.style.color ?? MsgDesignFrameStyles.ink).cgColor
+        let pad = box.style.padding
+        var runs: [MsgTextRun] = []
+        var top = CGFloat(0)
+
+        if let caption = box.caption {
+            runs.append(MsgTextRun(lines: caption.text.lines, font: context.font(for: box, size: caption.fontSize, weight: 400),
+                                   color: ink, lineHeight: CGFloat(caption.fontSize * MsgDesignFrameStyles.captionLineHeight),
+                                   left: 0, width: CGFloat(box.w), top: 0, align: box.textAlign))
+            top = CGFloat(caption.height)
+        }
+        if let text = box.text, let lineHeight = box.lineHeight {
+            let height = CGFloat(Double(text.count) * lineHeight)
+            let centred = box.kind.isLabel
+            runs.append(MsgTextRun(lines: text.lines, font: context.font(for: box), color: ink, lineHeight: CGFloat(lineHeight),
+                                   left: CGFloat(pad.left), width: CGFloat(max(0, box.w - pad.left - pad.right)),
+                                   top: centred ? (CGFloat(box.h) - height) / 2 : CGFloat(pad.top),
+                                   align: centred ? (box.style.textAlign ?? .center) : box.textAlign,
+                                   letterSpacing: CGFloat(box.style.letterSpacing)))
+        } else if box.kind == .countdown, let digits = box.digits, let size = box.fontSize {
+            if box.caption != nil { top += CGFloat(MsgDesignFrameStyles.countdownGap) }
+            runs.append(MsgTextRun(lines: [digits], font: context.font(for: box, size: size), color: ink,
+                                   lineHeight: CGFloat(size * box.style.lineHeight), left: 0, width: CGFloat(box.w), top: top,
+                                   align: box.textAlign))
+        } else if box.kind == .progress {
+            if box.caption != nil { top += CGFloat(MsgDesignFrameStyles.progressGap) }
+            let share = box.progressTotal > 0 ? CGFloat(box.progressDone) / CGFloat(box.progressTotal) : 0
+            view.setBar(top: top, height: CGFloat(MsgDesignFrameStyles.progressBar),
+                        track: (box.style.track ?? MsgDesignFrameStyles.faint).cgColor, fill: ink, share: share)
+        }
+        if !runs.isEmpty { view.setRuns(runs) }
+        if box.kind == .button { view.onTap = context.onTap }
+        return view
+    }
+}
+
+/// One message (or one carousel slide) as views.
+///
+/// The engine's boxes become a flat list of views in paint order inside one content view that is as large as the
+/// layout (360 units wide on the design frame). The content view is scaled evenly to the width the surface gets,
+/// so positions, proportions and line breaks are the same on every screen. There is no Auto Layout and nothing
+/// measures itself: every frame is a number the engine worked out off the main thread.
+@MainActor
+final class MsgSurfaceView: UIView {
+    let surface: MsgSurfaceLayout
+    let message: MsgRef
+    private let content = UIView()
+    private var blockViews: [(box: MsgBox, view: UIView)] = []
+    private let screenScale: CGFloat
+    private(set) var scale: CGFloat
+    /// A tap on the whole message (inline banner, card or slide), when the layout allows one.
+    var onSurfaceTap: (() -> Void)? {
+        didSet { tapRecognizer.isEnabled = onSurfaceTap != nil }
+    }
+    private lazy var tapRecognizer: UITapGestureRecognizer = {
+        let tap = UITapGestureRecognizer(target: self, action: #selector(surfaceTapped))
+        tap.isEnabled = false
+        addGestureRecognizer(tap)
+        return tap
+    }()
+
+    /// Builds the views of one surface. Call inside the guard: any box that can't be drawn throws, and then
+    /// nothing of the message is shown.
+    init(prepared: MsgPrepared, index: Int, components: MsgComponents, fonts: MsgFontBook,
+         onTap: @escaping (MsgBox) -> Void) throws {
+        try MsgFault.hit(.surfaceBuild)
+        guard prepared.surfaces.indices.contains(index) else { throw MsgSkipReason.renderFailed }
+        surface = prepared.surfaces[index]
+        message = prepared.message
+        screenScale = CGFloat(prepared.screenScale)
+        scale = CGFloat(surface.scale)
+        super.init(frame: CGRect(origin: .zero, size: MsgGeometry.clean(CGSize(width: surface.pointWidth, height: surface.pointHeight))))
+        clipsToBounds = true
+        if let color = surface.background { backgroundColor = UIColor(cgColor: color.cgColor) }
+        content.bounds = try MsgGeometry.frame(x: 0, y: 0, w: surface.width, h: surface.height)
+        addSubview(content)
+
+        let context = MsgSurfaceContext(prepared: prepared, surfaceIndex: index, fonts: fonts, onTap: onTap)
+        for box in surface.boxes {
+            guard let component = components.component(for: box.kind) else { throw MsgSkipReason.unknownBlock }
+            try MsgFault.hit(.componentMake)
+            var frame = try MsgGeometry.frame(x: box.x, y: box.y, w: box.w, h: box.h)
+            if MsgFault.shouldCorrupt(.componentMake) { frame.origin.x = .nan }
+            guard frame.origin.x.isFinite, frame.origin.y.isFinite else { throw MsgSkipReason.layoutFailed }
+            let view = try component.makeView(box, context)
+            view.frame = frame
+            content.addSubview(view)
+            blockViews.append((box, view))
+        }
+        applyScale()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    override var intrinsicContentSize: CGSize { bounds.size }
+
+    /// The size of the surface at `width` points. Design-frame surfaces scale; others keep the size they were
+    /// laid out for (a new width needs a new layout).
+    func size(forWidth width: CGFloat) -> CGSize {
+        guard surface.mode.usesDesignFrame, width.isFinite, width > 0 else { return bounds.size }
+        let factor = width / CGFloat(surface.width)
+        return CGSize(width: width, height: CGFloat(surface.height) * factor)
+    }
+
+    /// True when the surface can take `width` without a new layout.
+    func fits(width: CGFloat) -> Bool {
+        surface.mode.usesDesignFrame || abs(width - bounds.width) < 0.5
+    }
+
+    /// Scales a design-frame surface to a new width (rotation, split view): no layout, no decoding.
+    func rescale(toWidth width: CGFloat) {
+        guard surface.mode.usesDesignFrame, width.isFinite, width > 0 else { return }
+        scale = width / CGFloat(surface.width)
+        bounds.size = size(forWidth: width)
+        applyScale()
+        invalidateIntrinsicContentSize()
+    }
+
+    private func applyScale() {
+        let factor = MsgGeometry.clean(scale, limit: 100, fallback: 1)
+        content.transform = CGAffineTransform(scaleX: factor, y: factor)
+        content.center = CGPoint(x: bounds.midX, y: bounds.midY)
+        for item in blockViews { (item.view as? MsgBoxView)?.setRenderScale(screenScale * factor, pointsPerUnit: factor) }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        content.center = CGPoint(x: bounds.midX, y: bounds.midY)
+    }
+
+    @objc private func surfaceTapped() { onSurfaceTap?() }
+
+    // MARK: Reporting what was drawn
+
+    /// Every block as it is on screen now: its box in the coordinates of `view` (nil: the window), in points,
+    /// with its resolved colours and text facts. The preview harness sends this with each screenshot; it is read
+    /// from the views themselves, so it says what was drawn, not what was meant.
+    func reportedBoxes(in view: UIView? = nil) -> [MsgReportedBox] {
+        blockViews.map { item in
+            var report = MsgReportedBox(item.box, scale: Double(scale))
+            let frame = item.view.convert(item.view.bounds, to: view)
+            report.x = Double(frame.minX)
+            report.y = Double(frame.minY)
+            report.w = Double(frame.width)
+            report.h = Double(frame.height)
+            return report
+        }
+    }
+}

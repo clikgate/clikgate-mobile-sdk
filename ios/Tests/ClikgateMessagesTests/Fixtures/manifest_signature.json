@@ -1,0 +1,11 @@
+{
+  "body": "{\"schema_version\":1,\"active\":true,\"mode\":\"test\",\"refresh_seconds\":300,\"messages\":[],\"generated_at\":\"2026-11-30T18:00:00+00:00\"}",
+  "header": "keyid=\"im1\", sig=\"ckGHD4FIEE2toLhVGyHgIpL8-SYU4U46FhJ9QNYndjhgWHGiKuRFTABaMttOQV5bEtEevpAXIC2u9XrmxSbFCg\"",
+  "keys": {
+    "im1": "fSIlH21xceBwQNrdYIXm2bCF-akpwWCxjSMWdwOO-bA"
+  },
+  "other_key": {
+    "im2": "AfT15PoAMVAu_xVzcAmc0KET4auRbY8Rh6jqPcy99Ms"
+  },
+  "other_header": "keyid=\"im2\", sig=\"WWAhkYaZOxbZi1ubndzoULkxUfSqYvVds5FGp11GU1Q2SqZMIOmmwEb1LZRkIUU65CmLqFBmJRKfr8gcd546Bg\""
+}

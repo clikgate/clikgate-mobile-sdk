@@ -34,6 +34,20 @@
                ReferencedContainer = "container:">
             </BuildableReference>
          </BuildActionEntry>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "YES"
+            buildForProfiling = "YES"
+            buildForArchiving = "YES"
+            buildForAnalyzing = "YES">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "ClikgateMessages"
+               BuildableName = "ClikgateMessages"
+               BlueprintName = "ClikgateMessages"
+               ReferencedContainer = "container:">
+            </BuildableReference>
+         </BuildActionEntry>
       </BuildActionEntries>
    </BuildAction>
    <TestAction
@@ -59,6 +73,16 @@
                BlueprintIdentifier = "ClikgateEngageTests"
                BuildableName = "ClikgateEngageTests"
                BlueprintName = "ClikgateEngageTests"
+               ReferencedContainer = "container:">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "ClikgateMessagesTests"
+               BuildableName = "ClikgateMessagesTests"
+               BlueprintName = "ClikgateMessagesTests"
                ReferencedContainer = "container:">
             </BuildableReference>
          </TestableReference>

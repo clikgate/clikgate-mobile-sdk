@@ -1,0 +1,161 @@
+import UIKit
+
+/// How much of a view is really on screen.
+@MainActor
+enum MsgVisibility {
+    /// The share of `view`'s area that is inside its window and inside every ancestor that clips (scroll views
+    /// included). Zero when the view, an ancestor or the window is hidden or transparent, or it isn't in a window.
+    static func fraction(of view: UIView) -> CGFloat {
+        guard let window = view.window, !window.isHidden, !view.isHidden, view.alpha > 0.01 else { return 0 }
+        let whole = view.convert(view.bounds, to: nil)
+        let area = whole.width * whole.height
+        guard area.isFinite, area > 0 else { return 0 }
+        var visible = whole.intersection(window.bounds)
+        var ancestor = view.superview
+        while let current = ancestor, !visible.isNull {
+            if current.isHidden || current.alpha <= 0.01 { return 0 }
+            if current.clipsToBounds || current is UIScrollView {
+                visible = visible.intersection(current.convert(current.bounds, to: nil))
+            }
+            ancestor = current.superview
+        }
+        guard !visible.isNull else { return 0 }
+        return min(1, max(0, visible.width * visible.height / area))
+    }
+}
+
+/// The view behind a named place: where an inline banner, card or carousel appears inside one of the app's
+/// screens.
+///
+/// **An empty place takes no space.** Its height is zero and it is hidden, so a stack view closes the gap
+/// entirely. It only ever changes height in one step: from nothing to a finished message (laid out for the place's
+/// width, with every image decoded, off the main thread), or from a message back to nothing. There is no
+/// in-between state, no placeholder and no second jump when an image arrives, because nothing is shown until
+/// everything is ready.
+///
+/// **Extension point.** The public places (`ClikgatePlace` for SwiftUI, a UIKit view) wrap this view. The wrapper
+/// asks for a message when ``onWidthChange`` reports a width, and follows ``onHeightChange`` (SwiftUI: animate a
+/// frame's height; a table or collection view: update its row).
+@MainActor
+final class MsgPlaceView: UIView {
+    static let animationSeconds = 0.25
+
+    /// The height the place takes now; zero when it is empty.
+    private(set) var currentHeight: CGFloat = 0
+    /// The message (a surface or a carousel) showing now.
+    private(set) var content: UIView?
+    /// The width to lay messages out for, whenever it becomes known or changes. Called at most once per layout.
+    var onWidthChange: ((CGFloat) -> Void)?
+    /// The new height and whether to animate to it. When this is nil the place animates its own superview.
+    var onHeightChange: ((CGFloat, Bool) -> Void)?
+    /// The place came on screen (ask for a message now; read ``layoutWidth``) or left it.
+    var onAttach: (() -> Void)?
+    var onDetach: (() -> Void)?
+    private var reportedWidth: CGFloat = -1
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        clipsToBounds = true
+        isHidden = true
+        backgroundColor = .clear
+        setContentHuggingPriority(.required, for: .vertical)
+        setContentCompressionResistancePriority(.required, for: .vertical)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    var isEmpty: Bool { content == nil }
+
+    /// The width a message should be laid out for: the place's own width once it has one, else its superview's
+    /// (a hidden view in a stack has no width of its own yet).
+    var layoutWidth: CGFloat {
+        if bounds.width > 1 { return bounds.width }
+        guard let parent = superview else { return 0 }
+        return max(0, parent.bounds.width - parent.layoutMargins.left - parent.layoutMargins.right)
+    }
+
+    // MARK: Showing and clearing
+
+    /// Shows a finished message. `height` is its height at the place's width.
+    func show(_ view: UIView, height: CGFloat, animated: Bool) {
+        let height = max(0, MsgGeometry.clean(height))
+        guard height > 0 else { return clear(animated: animated) }
+        let old = content
+        content = view
+        view.alpha = 1
+        addSubview(view)
+        view.frame = CGRect(x: 0, y: 0, width: max(bounds.width, view.bounds.width), height: height)
+        isHidden = false
+        setHeight(height, animated: animated && old == nil, fadeIn: old == nil ? view : nil)
+        old?.removeFromSuperview()
+    }
+
+    /// Collapses the place to nothing.
+    func clear(animated: Bool) {
+        guard let old = content else { return }
+        content = nil
+        setHeight(0, animated: animated, fadeIn: nil) { [weak self] in
+            old.removeFromSuperview()
+            if self?.content == nil { self?.isHidden = true }
+        }
+    }
+
+    private func setHeight(_ height: CGFloat, animated: Bool, fadeIn: UIView?, completion: (() -> Void)? = nil) {
+        let moves = animated && !UIAccessibility.isReduceMotionEnabled && window != nil
+        // Up to the next whole pixel: Auto Layout rounds frames to pixels, and rounding down would cut the last row
+        let pixels = max(1, (window?.screen ?? UIScreen.main).scale)
+        currentHeight = (height * pixels - 0.001).rounded(.up) / pixels
+        invalidateIntrinsicContentSize()
+        if let handler = onHeightChange {
+            handler(currentHeight, moves)
+            completion?()
+            return
+        }
+        guard moves else {
+            superview?.setNeedsLayout()
+            completion?()
+            return
+        }
+        fadeIn?.alpha = 0
+        UIView.animate(withDuration: Self.animationSeconds, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+            fadeIn?.alpha = 1
+            self.superview?.layoutIfNeeded()
+        } completion: { _ in completion?() }
+    }
+
+    // MARK: Sizing
+
+    override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: currentHeight) }
+
+    override func sizeThatFits(_ size: CGSize) -> CGSize { CGSize(width: size.width, height: currentHeight) }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if let view = content {
+            // A design-frame surface follows the width by scaling (no new layout); its height follows with it
+            if let surface = view as? MsgSurfaceView, surface.surface.mode.usesDesignFrame, bounds.width > 1,
+               abs(surface.bounds.width - bounds.width) > 0.5 {
+                surface.rescale(toWidth: bounds.width)
+                if abs(surface.bounds.height - currentHeight) > 1 { setHeight(surface.bounds.height, animated: false, fadeIn: nil) }
+            }
+            view.frame.origin = .zero
+            if !(view is MsgSurfaceView) { view.frame.size = CGSize(width: bounds.width, height: currentHeight) }
+        }
+        let width = layoutWidth
+        if width > 1, abs(width - reportedWidth) > 0.5 {
+            reportedWidth = width
+            onWidthChange?(width)
+        }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        let attached = window != nil
+        // A turn later: by then the screen around the place has been laid out, so `layoutWidth` is known
+        MsgMain.async { [weak self] in
+            guard let self = self, (self.window != nil) == attached else { return }
+            if attached { self.onAttach?() } else { self.onDetach?() }
+        }
+    }
+}

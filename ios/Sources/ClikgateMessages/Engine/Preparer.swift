@@ -1,0 +1,151 @@
+import Foundation
+
+/// What to prepare: one message, for one width, as the phone is right now.
+struct MsgPrepareRequest: Sendable {
+    var message: MsgRef
+    var layout: MsgLayout
+    /// The width, text size, direction, appearance, words and clock to lay out for (read on the main thread).
+    var env: MsgLayoutEnvironment
+    /// The image file of each asset id, for this phone's screen density and the language in use.
+    var assets: [String: MsgAssetRef] = [:]
+    /// Screen pixels per point (2 or 3).
+    var screenScale = 2.0
+}
+
+/// A message with nothing left to work out: every box placed, every image decoded at the size it is drawn.
+/// Building views from it on the main thread is quick and can't fail for lack of data.
+struct MsgPrepared: Sendable {
+    var message: MsgRef
+    var layout: MsgLayout
+    /// One surface, or one per carousel slide.
+    var surfaces: [MsgSurfaceLayout]
+    /// Decoded images by surface index and block id (an image block's picture, or a block's image background).
+    var images: [String: MsgDecodedImage] = [:]
+    var env: MsgLayoutEnvironment
+    var screenScale: Double
+
+    static func imageKey(surface: Int, blockId: String) -> String { "\(surface)|\(blockId)" }
+
+    func image(surface: Int, blockId: String) -> MsgDecodedImage? {
+        images[Self.imageKey(surface: surface, blockId: blockId)]
+    }
+
+    /// The memory the decoded images take.
+    var decodedBytes: Int { images.values.reduce(0) { $0 + $1.bytes } }
+}
+
+/// The off-main half of showing a message: the asset gate, the layout engine and image decoding, in that order,
+/// inside one time limit. Runs on the message work queue. Whatever goes wrong is thrown as a reason; the caller
+/// (always through the guard) hides the message.
+struct MsgPreparer: Sendable {
+    let engine: MsgLayoutEngine
+    let store: MsgAssetStore
+    let decoder: MsgImageDecoder
+    let sentinel: MsgCrashSentinel?
+
+    init(engine: MsgLayoutEngine, store: MsgAssetStore, decoder: MsgImageDecoder, sentinel: MsgCrashSentinel? = nil) {
+        self.engine = engine
+        self.store = store
+        self.decoder = decoder
+        self.sentinel = sentinel
+    }
+
+    func prepare(_ request: MsgPrepareRequest, deadline: MsgDeadline) throws -> MsgPrepared {
+        guard request.screenScale.isFinite, (1...4).contains(request.screenScale) else { throw MsgSkipReason.layoutFailed }
+        if sentinel?.isBlocked == true { throw MsgSkipReason.previousCrash }
+
+        // 1. The asset gate: every image the layout names must be stored and still match its checksum
+        var files: [String: (url: URL, ref: MsgAssetRef)] = [:]
+        var env = request.env
+        for assetId in request.layout.assetIds.sorted() {
+            guard let ref = request.assets[assetId] else { throw MsgSkipReason.assetMissing }
+            let file = try store.verifiedFile(ref)
+            let size = try MsgImageDecoder.pixelSize(file)
+            env.imageSizes[assetId] = MsgPixelSize(width: size.width, height: size.height)
+            files[assetId] = (file, ref)
+        }
+        try deadline.check()
+
+        // 2. Every block's box
+        let surfaces = try engine.layout(request.layout, env: env, deadline: deadline)
+
+        // 3. Every image, decoded at the size its box has on this screen
+        var prepared = MsgPrepared(message: request.message, layout: request.layout, surfaces: surfaces, env: env,
+                                   screenScale: request.screenScale)
+        var bytes = 0
+        for (index, surface) in surfaces.enumerated() {
+            for box in surface.boxes {
+                var assetId = box.kind == .image ? box.block.assetId : nil
+                var fit = box.block.fit
+                if case .image(let background)? = box.style.background { assetId = background; fit = .cover }
+                guard let id = assetId else { continue }
+                guard let file = files[id] else { throw MsgSkipReason.assetMissing }
+                let pixels = surface.scale * request.screenScale
+                let image = try decoder.decode(file.url, checksum: file.ref.sha256,
+                                               boxWidth: max(1, Int((box.w * pixels).rounded(.up))),
+                                               boxHeight: max(1, Int((box.h * pixels).rounded(.up))),
+                                               fit: fit == .cover ? .cover : .contain, deadline: deadline)
+                bytes += image.bytes
+                guard bytes <= MsgLimits.decodedImageBytesPerMessage else { throw MsgSkipReason.memoryLow }
+                prepared.images[MsgPrepared.imageKey(surface: index, blockId: box.id)] = image
+            }
+        }
+        try deadline.check()
+
+        // 4. From here the main thread draws: note it, so a crash while drawing can't repeat on every launch
+        sentinel?.willDraw()
+        return prepared
+    }
+}
+
+/// Everything that decides whether a carousel may move by itself right now.
+struct MsgAutoSwipeConditions: Sendable {
+    /// The layout says "auto" (not "swipe only").
+    var movesByItself = true
+    var slideCount = 0
+    /// At least half of the carousel is visible in a window.
+    var isOnScreen = false
+    /// The app is in the foreground and active.
+    var appIsActive = false
+    /// A bottom sheet, dialog or full-screen message is open.
+    var overlayIsOpen = false
+    var reduceMotion = false
+    /// VoiceOver or Switch Control is on.
+    var screenReader = false
+    var isTouching = false
+}
+
+/// When a carousel moves by itself. Pure rules; the carousel view owns the one timer and asks here every time
+/// something changes. When the answer is nil, no timer exists at all.
+///
+/// - Moves every `interval` seconds while it is on screen, the app is active and no pop-up message is open.
+/// - Stops while the person touches it, and starts again 5 seconds after they let go.
+/// - Never moves by itself with Reduce Motion, VoiceOver or Switch Control on (the person swipes, or uses next and
+///   previous). This can't be overridden.
+enum MsgAutoSwipe {
+    static let restartAfterTouchSeconds = 5.0
+
+    /// Seconds until the next move, or nil when the carousel must not move by itself now.
+    /// `sinceTouchEnded`: seconds since the person let go, when they touched it after the last automatic move.
+    static func nextMove(_ conditions: MsgAutoSwipeConditions, interval: Int, sinceTouchEnded: Double?) -> Double? {
+        guard conditions.movesByItself, conditions.slideCount > 1, conditions.isOnScreen, conditions.appIsActive,
+              !conditions.overlayIsOpen, !conditions.reduceMotion, !conditions.screenReader, !conditions.isTouching else {
+            return nil
+        }
+        if let since = sinceTouchEnded { return max(0.05, restartAfterTouchSeconds - max(0, since)) }
+        return Double(max(1, interval))
+    }
+
+    /// The page after `page`, or nil at the last page of a carousel that doesn't loop.
+    static func next(after page: Int, count: Int, loop: Bool) -> Int? {
+        guard count > 1 else { return nil }
+        if page + 1 < count { return max(0, page + 1) }
+        return loop ? 0 : nil
+    }
+
+    /// The page nearest to a scroll offset.
+    static func page(offset: Double, pageWidth: Double, count: Int) -> Int {
+        guard pageWidth > 0, offset.isFinite, count > 0 else { return 0 }
+        return min(count - 1, max(0, Int((offset / pageWidth).rounded())))
+    }
+}

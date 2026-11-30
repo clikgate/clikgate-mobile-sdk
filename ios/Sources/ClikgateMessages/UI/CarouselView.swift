@@ -1,0 +1,241 @@
+import UIKit
+
+/// The inline carousel: slides side by side in a paging scroll view, so swipes feel exactly as they do everywhere
+/// else on the phone.
+///
+/// - **Recycling.** Only the slide on screen and its two neighbours exist as views (and hold decoded images);
+///   the others are built when they come near and let go when they leave.
+/// - **Fixed height.** Every slide has the height of the tallest (the engine works that out), so the place never
+///   changes size while the person swipes.
+/// - **Auto-swipe that really stops.** One timer, and only while every condition in ``MsgAutoSwipe`` holds. Off
+///   screen, in the background, under a pop-up message, while touched, or with Reduce Motion, VoiceOver or Switch
+///   Control on, no timer exists at all.
+/// - **Guarded.** Building a slide runs inside the guard. If one fails, the whole carousel is hidden and reported;
+///   the app keeps running.
+///
+/// **Extension points.** `onPageChange` (slide view events, the dots), `go(to:animated:)`, `currentPage` and
+/// `pageCount` (next and previous for screen readers), and `indicatorHeight` to leave room for dots below.
+@MainActor
+final class MsgCarouselView: UIView, UIScrollViewDelegate {
+    static let peek: CGFloat = 32
+    static let gap: CGFloat = 8
+
+    let pageCount: Int
+    let settings: MsgCarouselSettings
+    private(set) var currentPage = 0
+    /// Called when another slide becomes the current one.
+    var onPageChange: ((Int) -> Void)?
+    /// Called once when a slide couldn't be built: the owner hides the carousel.
+    var onFailure: ((MsgSkipReason) -> Void)?
+
+    let scroll = UIScrollView()
+    private let slideHeight: CGFloat
+    private let isRTL: Bool
+    private let ambient: MsgAmbient
+    private let guardian: MsgGuard
+    private let message: MsgRef
+    private let makePage: (Int) throws -> UIView
+    private var pages: [Int: UIView] = [:]
+    private var timer: Timer?
+    private var isTouching = false
+    private var touchEnded: UInt64?
+    private var failed = false
+    private let clock: MsgClock
+    private lazy var watcher = MsgVisibilityWatcher(view: self) { [weak self] in self?.refreshAutoSwipe() }
+    private var laidOutWidth: CGFloat = -1
+
+    /// `makePage` builds the view of one slide, sized for ``slideWidth(for:)``; it may throw.
+    init(pageCount: Int, settings: MsgCarouselSettings, slideHeight: CGFloat, isRTL: Bool, ambient: MsgAmbient,
+         guardian: MsgGuard, message: MsgRef, clock: MsgClock = MsgSystemClock(), makePage: @escaping (Int) throws -> UIView) {
+        self.pageCount = max(0, min(pageCount, MsgLimits.maxSlides))
+        self.settings = settings
+        self.slideHeight = max(0, MsgGeometry.clean(slideHeight))
+        self.isRTL = isRTL
+        self.ambient = ambient
+        self.guardian = guardian
+        self.message = message
+        self.clock = clock
+        self.makePage = makePage
+        super.init(frame: .zero)
+        clipsToBounds = true
+        scroll.delegate = self
+        scroll.showsHorizontalScrollIndicator = false
+        scroll.showsVerticalScrollIndicator = false
+        scroll.scrollsToTop = false
+        scroll.alwaysBounceVertical = false
+        scroll.clipsToBounds = false
+        scroll.contentInsetAdjustmentBehavior = .never
+        scroll.isPagingEnabled = settings.slideSize == .full
+        scroll.decelerationRate = .fast
+        scroll.isScrollEnabled = self.pageCount > 1
+        addSubview(scroll)
+        ambient.listen(self) { [weak self] in self?.refreshAutoSwipe() }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    /// How wide one slide is when the carousel is `width` wide ("peek" shows a little of the next slide).
+    static func slideWidth(for width: CGFloat, settings: MsgCarouselSettings, pageCount: Int) -> CGFloat {
+        guard settings.slideSize == .peek, pageCount > 1 else { return max(0, width) }
+        return max(0, width - peek - gap)
+    }
+
+    private var slideWidth: CGFloat { Self.slideWidth(for: bounds.width, settings: settings, pageCount: pageCount) }
+    /// The distance from one slide to the next.
+    private var stride: CGFloat { settings.slideSize == .peek && pageCount > 1 ? slideWidth + Self.gap : bounds.width }
+
+    // MARK: Layout and recycling
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.width > 0, abs(bounds.width - laidOutWidth) > 0.5 else { return }
+        laidOutWidth = bounds.width
+        scroll.delegate = nil   // moving the content while laying out is not a swipe
+        scroll.frame = CGRect(x: 0, y: 0, width: bounds.width, height: slideHeight)
+        let extra = settings.slideSize == .peek && pageCount > 1 ? bounds.width - stride : 0
+        scroll.contentSize = CGSize(width: stride * CGFloat(pageCount) + extra, height: slideHeight)
+        for (index, view) in pages { view.frame = frame(ofPage: index) }
+        scroll.contentOffset = CGPoint(x: offset(ofPage: currentPage), y: 0)
+        scroll.delegate = self
+        updatePages()
+        refreshAutoSwipe()
+    }
+
+    /// Right-to-left languages start at the right and swipe the other way.
+    private func slot(_ page: Int) -> Int { isRTL ? pageCount - 1 - page : page }
+
+    private func offset(ofPage page: Int) -> CGFloat { stride * CGFloat(slot(page)) }
+
+    private func frame(ofPage page: Int) -> CGRect {
+        CGRect(x: offset(ofPage: page), y: 0, width: slideWidth, height: slideHeight)
+    }
+
+    /// Builds the current slide and its neighbours; lets go of the rest.
+    private func updatePages() {
+        guard !failed, pageCount > 0, bounds.width > 0 else { return }
+        let wanted = [currentPage - 1, currentPage, currentPage + 1].filter { $0 >= 0 && $0 < pageCount }
+        for index in Array(pages.keys) where !wanted.contains(index) {
+            pages.removeValue(forKey: index)?.removeFromSuperview()
+        }
+        for index in wanted where pages[index] == nil {
+            let made = guardian.runTimed(.carouselPage, message) { try makePage(index) }
+            guard let view = made else { return fail() }
+            view.frame = frame(ofPage: index)
+            scroll.addSubview(view)
+            pages[index] = view
+        }
+    }
+
+    private func fail() {
+        guard !failed else { return }
+        failed = true
+        stopTimer()
+        pages.values.forEach { $0.removeFromSuperview() }
+        pages.removeAll()
+        onFailure?(.renderFailed)
+    }
+
+    /// How many slides exist as views right now (never more than three).
+    var livePageCount: Int { pages.count }
+
+    // MARK: Moving
+
+    /// Shows `page` (next and previous for screen readers, and the automatic moves).
+    func go(to page: Int, animated: Bool) {
+        guard (0..<pageCount).contains(page), bounds.width > 0 else { return }
+        let moves = animated && !ambient.reduceMotion && window != nil
+        scroll.setContentOffset(CGPoint(x: offset(ofPage: page), y: 0), animated: moves)
+        if !moves { settle() }
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) { settle() }
+
+    private func settle() {
+        guard stride > 0 else { return }
+        let nearest = MsgAutoSwipe.page(offset: Double(scroll.contentOffset.x), pageWidth: Double(stride), count: pageCount)
+        let page = slot(nearest)
+        guard page != currentPage else { return }
+        currentPage = page
+        updatePages()
+        onPageChange?(page)
+    }
+
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        isTouching = true
+        refreshAutoSwipe()
+    }
+
+    func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint,
+                                   targetContentOffset: UnsafeMutablePointer<CGPoint>) {
+        // "Peek" slides are narrower than the scroll view, so the snapping is done here
+        guard !scroll.isPagingEnabled, stride > 0 else { return }
+        var target = MsgAutoSwipe.page(offset: Double(scroll.contentOffset.x), pageWidth: Double(stride), count: pageCount)
+        if abs(velocity.x) > 0.3 { target = slot(currentPage) + (velocity.x > 0 ? 1 : -1) }
+        target = min(pageCount - 1, max(0, target))
+        targetContentOffset.pointee.x = stride * CGFloat(target)
+    }
+
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if !decelerate { touchReleased() }
+    }
+
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { touchReleased() }
+
+    private func touchReleased() {
+        isTouching = false
+        touchEnded = clock.nowNanos()
+        refreshAutoSwipe()
+    }
+
+    // MARK: Auto-swipe
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        watcher.windowChanged()
+        if window == nil { stopTimer() }
+    }
+
+    /// The conditions as they are now.
+    var conditions: MsgAutoSwipeConditions {
+        MsgAutoSwipeConditions(movesByItself: settings.movement == .auto, slideCount: failed ? 0 : pageCount,
+                               isOnScreen: MsgVisibility.fraction(of: self) >= 0.5, appIsActive: ambient.appIsActive,
+                               overlayIsOpen: ambient.overlayIsOpen, reduceMotion: ambient.reduceMotion,
+                               screenReader: ambient.screenReader, isTouching: isTouching)
+    }
+
+    /// True while the one auto-swipe timer exists.
+    var isAutoSwipeScheduled: Bool { timer != nil }
+
+    /// Works out again whether the carousel may move by itself, and starts or stops the timer to match. Called
+    /// whenever something that matters changes; cheap enough to call often.
+    func refreshAutoSwipe() {
+        let since = touchEnded.map { clock.millisecondsSince($0) / 1_000 }
+        guard let delay = MsgAutoSwipe.nextMove(conditions, interval: settings.intervalSeconds, sinceTouchEnded: since) else {
+            return stopTimer()
+        }
+        if timer != nil { return }   // already counting down
+        let made = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.fire() }
+        }
+        timer = made
+        RunLoop.main.add(made, forMode: .default)
+    }
+
+    private func stopTimer() {
+        timer?.invalidate()
+        timer = nil
+    }
+
+    /// The timer ran out (tests call this instead of waiting).
+    func fire() {
+        timer = nil
+        touchEnded = nil
+        // The conditions may have changed since the timer was set
+        guard MsgAutoSwipe.nextMove(conditions, interval: settings.intervalSeconds, sinceTouchEnded: nil) != nil else { return }
+        if let next = MsgAutoSwipe.next(after: currentPage, count: pageCount, loop: settings.loop) {
+            go(to: next, animated: true)
+            refreshAutoSwipe()
+        }
+    }
+}
