@@ -4,6 +4,8 @@ import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)
+    // For the Compose layer only (com.clikgate.messages.compose), compiled against Compose with compileOnly
+    alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.vanniktech.publish)
 }
 
@@ -79,8 +81,15 @@ dependencies {
     api(project(":clikgate"))
     implementation(libs.androidx.core)
     implementation(libs.recyclerview)
+    // The Compose layer: used only by apps that already have Compose, never added to an app (checkNoForcedExtras)
+    compileOnly(libs.compose.runtime)
+    compileOnly(libs.compose.ui)
+    compileOnly(libs.compose.material3)
 
     testImplementation(libs.junit)
+    testImplementation(libs.compose.ui)
+    testImplementation(libs.compose.material3)
+    testImplementation(libs.activity.compose)
     testImplementation(libs.robolectric)
     testImplementation(libs.mockwebserver)
     testImplementation(libs.androidx.test.core)

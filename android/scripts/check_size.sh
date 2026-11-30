@@ -120,6 +120,13 @@ printf -- '-keep,allowobfuscation class com.clikgate.messages.internal.** { *; }
 cat clikgate-messages/consumer-rules.pro >> "$WORK/messages-all.pro"
 measure messages-all "$WORK/messages-aar/classes.jar" com.clikgate.messages "$MESSAGES_CP" "$WORK/messages-all.pro" > /dev/null
 printf "messages, nothing removed (upper bound, not the budget figure): %s KB\n" "$(kb "$(cat "$WORK/messages-all.r8")")"
+# The Compose layer (com.clikgate.messages.compose) is used only by apps that already have Compose. Measured as its own
+# configuration: the whole public API of the module plus the Compose layer kept (Compose itself isn't counted).
+printf -- '-keep public class com.clikgate.messages.compose.* { public protected *; }\n' > "$WORK/messages-compose.pro"
+cat clikgate-messages/consumer-rules.pro >> "$WORK/messages-compose.pro"
+measure messages-compose "$WORK/messages-aar/classes.jar" com.clikgate.messages "$MESSAGES_CP" "$WORK/messages-compose.pro" > /dev/null
+compose_total=$(( $(cat "$WORK/messages-compose.r8") + messages_res ))
+printf "messages with the Compose layer in use: %s KB (apps that have Compose; budget %s KB)\n" "$(kb "$compose_total")" "$MESSAGES_BUDGET_KB"
 printf "messages R8 dex %s KB + resources %s KB = %s KB (the full SDK minus the core SDK; budget %s KB)\n" \
   "$(kb "$(cat "$WORK/messages.r8")")" "$(kb "$messages_res")" "$(kb "$messages_total")" "$MESSAGES_BUDGET_KB"
 
@@ -135,5 +142,6 @@ engage_kb=$(( $(cat "$WORK/engage.r8") / 1024 ))
 [ "$core_kb" -lt "$CORE_BUDGET_KB" ] || { echo "FAIL: core R8 dex ${core_kb} KB >= ${CORE_BUDGET_KB} KB"; fail=1; }
 [ "$engage_kb" -lt "$ENGAGE_BUDGET_KB" ] || { echo "FAIL: engage R8 dex ${engage_kb} KB >= ${ENGAGE_BUDGET_KB} KB"; fail=1; }
 [ "$messages_total" -le $(( MESSAGES_BUDGET_KB * 1024 )) ] || { echo "FAIL: message module $(kb "$messages_total") KB > ${MESSAGES_BUDGET_KB} KB"; fail=1; }
+[ "$compose_total" -le $(( MESSAGES_BUDGET_KB * 1024 )) ] || { echo "FAIL: message module with its Compose layer $(kb "$compose_total") KB > ${MESSAGES_BUDGET_KB} KB"; fail=1; }
 [ $fail -eq 0 ] && echo "Size budgets OK (core < ${CORE_BUDGET_KB} KB, engage < ${ENGAGE_BUDGET_KB} KB, messages <= ${MESSAGES_BUDGET_KB} KB; R8 dex with public API kept)"
 exit $fail

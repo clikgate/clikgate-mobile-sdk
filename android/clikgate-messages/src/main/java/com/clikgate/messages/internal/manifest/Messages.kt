@@ -59,6 +59,7 @@ import com.clikgate.messages.internal.safety.SkipReason
 import com.clikgate.messages.internal.safety.SkipReporter
 import com.clikgate.messages.internal.safety.StateStore
 import com.clikgate.messages.internal.theme.AppTheme
+import com.clikgate.messages.internal.theme.RenderExtras
 import com.clikgate.messages.internal.theme.Styles
 import java.io.File
 import java.lang.ref.WeakReference
@@ -488,7 +489,11 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         return true
     }
 
-    /** Everything the layout engine needs to draw [e] [widthPx] wide, or null when it can't show now. State thread. */
+    /**
+     * Everything the layout engine needs to draw [e] [widthPx] wide, or null when it can't show now. State thread.
+     * A full-screen message keeps its designed height (the screen around it takes its colour), as in previews.
+     */
+    @Suppress("UNUSED_PARAMETER")
     fun input(e: Entry, widthPx: Int, minHeightPx: Int): RenderInput? {
         val m = manifest ?: return null
         val app = app ?: return null
@@ -520,7 +525,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         val context: Context = MessagesRuntime.tracker.current ?: app
         val scale = RenderEnvironment.textScale(context, m.textScaleCap)
         val env = RenderEnvironment(
-            widthPx, context.resources.displayMetrics.density, scale, scale, Languages.rtl(lang), dark(context), clock(), m.goalsDone, minHeightPx,
+            widthPx, context.resources.displayMetrics.density, scale, scale, Languages.rtl(lang), dark(context), clock(), RenderExtras.of(e.content, m.goalsDone), 0,
         )
         return RenderInput(e.format, e.content, texts, images, policy, env)
     }

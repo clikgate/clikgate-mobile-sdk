@@ -20,6 +20,7 @@ import com.clikgate.messages.internal.layout.ResolvedStyle
 import com.clikgate.messages.internal.safety.Guard
 import com.clikgate.messages.internal.safety.GuardSite
 import com.clikgate.messages.internal.safety.MessageThreads
+import com.clikgate.messages.internal.theme.Styles
 import com.clikgate.messages.internal.view.MessageShapeView
 
 /**
@@ -166,10 +167,16 @@ internal class BlockView(context: Context, @JvmField val placed: PlacedBlock, pr
             val sigma = s.shadowBlur * unit / 2f
             paint.color = if (s.background != 0) s.background else 0xFFFFFFFF.toInt()
             paint.setShadowLayer(maxOf(0.01f, (sigma - 0.5f) / 0.57735f), s.shadowX * unit, s.shadowY * unit, s.shadowColor)
-            // Only outside the box, as CSS draws it: a box without a fill shows what is under it
+            // Only outside the box, as CSS draws it: a box without a fill shows what is under it. The spread grows
+            // (or shrinks) the shape on every side, and its corners with it, before the blur
+            val grow = Styles.spread(s) * unit
+            val shape = if (grow == 0f) path else Path().also {
+                val r = maxOf(0f, radius + grow)
+                it.addRoundRect(RectF(-grow, -grow, w + grow, h + grow), r, r, Path.Direction.CW)
+            }
             canvas.save()
             if (Build.VERSION.SDK_INT >= 26) canvas.clipOutPath(path) else @Suppress("DEPRECATION") canvas.clipPath(path, Region.Op.DIFFERENCE)
-            canvas.drawPath(path, paint)
+            canvas.drawPath(shape, paint)
             canvas.restore()
             paint.clearShadowLayer()
         }

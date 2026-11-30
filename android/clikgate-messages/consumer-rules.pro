@@ -9,3 +9,7 @@
 -keepclassmembers class com.clikgate.internal.Dispatcher {
     public void dispatch(java.lang.Object);
 }
+
+# The Compose layer (com.clikgate.messages.compose) is compiled against Compose but never brings it: an app without
+# Compose doesn't use it, and R8 removes it.
+-dontwarn androidx.compose.**

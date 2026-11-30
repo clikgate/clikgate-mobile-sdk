@@ -114,6 +114,8 @@ internal object Languages {
                 val mine = key?.let(own)?.takeIf { it.isNotEmpty() }
                 val typed = words?.opt(id) as? String
                 if (mine != null) out[id] = mine else if (typed != null) out[id] = fill(typed, values, fallbacks)
+                // An image without a description in this language is still drawn (screen readers get no words)
+                else if (id == b.altId) out[id] = ""
             }
             for (c in b.children) walk(c)
         }

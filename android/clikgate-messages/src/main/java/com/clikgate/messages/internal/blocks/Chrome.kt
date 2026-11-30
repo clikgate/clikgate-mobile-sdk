@@ -131,7 +131,7 @@ internal object Chrome : OverlayChrome, CarouselChrome {
      * Dots with the current one stretched into a pill, plain dots, or a "2 / 4" counter. A screen reader hears
      * "Slide 2 of 4" whenever the slide changes and can move with the next and previous actions.
      */
-    private class Indicator(context: Context, private val settings: CarouselSettings, private val onSelect: (Int) -> Unit) :
+    class Indicator(context: Context, private val settings: CarouselSettings, private val onSelect: (Int) -> Unit) :
         MessageShapeView(context), CarouselIndicator {
         private val d = context.resources.displayMetrics.density
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -187,6 +187,13 @@ internal object Chrome : OverlayChrome, CarouselChrome {
                 select(index + if (forward) 1 else -1)
             }
             true
+        }
+
+        /** The part of the view the indicator draws on (its dots or its counter), in its own pixels. */
+        fun drawn(): RectF {
+            val dot = 6f * d
+            val total = if (settings.indicator == "counter") 48f * d else (count - 1) * (dot + 6f * d) + (if (settings.indicator == "pill") 16f * d else dot)
+            return RectF((width - total) / 2f, 0f, (width + total) / 2f, height.toFloat())
         }
 
         override fun onDraw(canvas: Canvas) {

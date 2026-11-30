@@ -39,12 +39,17 @@ internal abstract class FeatureTest : MessageTest() {
 
     private val started = System.nanoTime()
 
-    @After
-    fun stopBackend() {
+    /** Closes the screen, if there is one. */
+    protected fun closeScreen() {
         try {
             if (::controller.isInitialized) controller.pause().stop().destroy()
         } catch (_: Throwable) {
         }
+    }
+
+    @After
+    fun stopBackend() {
+        closeScreen()
         MessagesRuntime.resetForTests()
         Messages.resetForTests()
         Messages.wireForTests = false
