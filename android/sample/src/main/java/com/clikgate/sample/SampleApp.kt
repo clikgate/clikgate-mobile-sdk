@@ -8,6 +8,7 @@ import com.clikgate.ClikgateOptions
 import com.clikgate.FirebaseForwardingOptions
 import com.clikgate.LogLevel
 import com.clikgate.PushProvider
+import com.clikgate.messages.ClikgateMessages
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.messaging.FirebaseMessaging
@@ -40,6 +41,16 @@ class SampleApp : Application() {
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             }
+        }
+
+        // In-app messages: nothing runs until your organisation publishes its first message
+        ClikgateMessages.attach(this)
+        ClikgateMessages.registerAction("open_product") { values ->
+            startActivity(
+                Intent(this, ProductActivity::class.java)
+                    .putExtra(ProductActivity.EXTRA_PATH, "/products/" + (values["id"] ?: ""))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
         }
 
         initFirebase()

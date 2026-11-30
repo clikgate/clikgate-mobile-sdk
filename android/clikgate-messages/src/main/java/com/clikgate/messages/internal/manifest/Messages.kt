@@ -85,8 +85,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     @Volatile @JvmField var debugWanted = false
     @Volatile @JvmField var attachCalled = false
     @JvmField val actions = ConcurrentHashMap<String, (Map<String, String>) -> Unit>()
-    @JvmField val paths: MutableSet<String> = ConcurrentHashMap.newKeySet()
-    private val screens: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    @JvmField val paths: MutableSet<String> = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+    private val screens: MutableSet<String> = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
     private val places = ConcurrentHashMap<String, String>()
 
     /** Tests: wire the module to a core that isn't the real one. */
@@ -226,6 +226,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     private var network: ConnectivityManager.NetworkCallback? = null
 
     /** Back online: the manifest is asked again, waiting images and events go on. */
+    // The network state permission comes with the core SDK's manifest; without it nothing is registered
+    @android.annotation.SuppressLint("MissingPermission")
     private fun watchNetwork() {
         if (network != null || Build.VERSION.SDK_INT < 24) return
         val cb = object : ConnectivityManager.NetworkCallback() {
@@ -965,6 +967,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
 
     /** True when the app's font has every letter of every language version of [e]. */
     private fun covered(e: Entry): Boolean {
+        if (Build.VERSION.SDK_INT < 23) return true
         val p = android.graphics.Paint()
         p.typeface = Fonts.face(Fonts.picked(400))
         for (lang in e.translations.keys()) {

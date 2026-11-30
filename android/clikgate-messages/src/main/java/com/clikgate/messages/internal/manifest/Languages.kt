@@ -60,7 +60,10 @@ internal object Languages {
     ): Pair<String, Boolean>? {
         val wanted = normalize(app) ?: app
         val index = HashMap<String, String>()
-        for (key in available.sorted()) index.putIfAbsent((normalize(key) ?: key).lowercase(Locale.ROOT), key)
+        for (key in available.sorted()) {
+            val k = (normalize(key) ?: key).lowercase(Locale.ROOT)
+            if (k !in index) index[k] = key
+        }
         index[wanted.lowercase(Locale.ROOT)]?.let { return it to false }
         val wantedBase = base(wanted)
         index[wantedBase]?.let { return it to false }

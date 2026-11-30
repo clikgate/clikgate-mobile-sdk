@@ -7,6 +7,8 @@ import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import com.clikgate.messages.ClikgateMessages
+import com.clikgate.messages.ClikgatePlaceView
 import android.widget.ScrollView
 import android.widget.TextView
 import com.clikgate.Clikgate
@@ -28,6 +30,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(buildUi())
+        ClikgateMessages.setScreen("home")
         // App Links / scheme links that started the activity.
         Clikgate.handleIntent(this, intent)
         SampleApp.listeners.add(deepLinkListener)
@@ -77,6 +80,8 @@ class MainActivity : Activity() {
         }
         root.addView(status)
         root.addView(banner)
+        // An in-app message place: takes no space until a message is published for it
+        root.addView(ClikgatePlaceView(this).apply { placeKey = "home_top" })
 
         val userId = EditText(this).apply { hint = "Customer user id (e.g. user_42)" }
         val token = EditText(this).apply { hint = "Identity token from your backend (optional)" }

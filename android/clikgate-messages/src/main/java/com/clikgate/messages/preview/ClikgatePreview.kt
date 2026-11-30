@@ -100,7 +100,7 @@ public object ClikgatePreview {
     private fun altIds(o: Any?, texts: HashMap<String, String>) {
         when (o) {
             is JSONObject -> {
-                if (o.optString("type") == "image") (o.opt("alt") as? String)?.let { texts.putIfAbsent(it, "") }
+                if (o.optString("type") == "image") (o.opt("alt") as? String)?.let { if (it !in texts) texts[it] = "" }
                 for (k in o.keys()) altIds(o.opt(k), texts)
             }
             is JSONArray -> for (i in 0 until o.length()) altIds(o.opt(i), texts)

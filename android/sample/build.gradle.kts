@@ -59,7 +59,8 @@ kotlin {
 }
 
 dependencies {
-    implementation(project(":clikgate"))
+    // The full SDK: the core plus in-app messages (an app that wants links only depends on :clikgate)
+    implementation(project(":clikgate-messages"))
     // Includes the Engage features (com.clikgate.engage): invite link, stats and WhatsApp share without a backend.
     // FCM without the google-services plugin: the app builds and runs without
     // google-services.json; push registration is skipped when Firebase isn't configured.
