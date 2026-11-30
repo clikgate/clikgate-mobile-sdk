@@ -216,6 +216,16 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         XCTAssertNil(keys.key(third.keyId))
         XCTAssertEqual(keys.accept(answer: later, signature: next.header(later), ownAPI: true), 1)
         XCTAssertEqual(keys.key(third.keyId), third.key.publicKey.rawRepresentation)
+
+        // A key that some other API address listed counts for that address only, never for Clikgate's own API
+        let elsewhere = try JSONSerialization.data(withJSONObject: ["keys": [stranger.keyId: stranger.key.publicKey.rawRepresentation.base64EncodedString()]])
+        XCTAssertEqual(keys.accept(answer: elsewhere, signature: nil, ownAPI: false), 1)
+        XCTAssertNil(keys.key(stranger.keyId))
+        XCTAssertEqual(keys.key(stranger.keyId, ownAPI: false), stranger.key.publicKey.rawRepresentation)
+        let forged = Data("{\"schema_version\":1,\"active\":true}".utf8)
+        XCTAssertEqual(MsgManifestSignature.verify(body: forged, header: stranger.header(forged), keys: keys).failure, .unknownKey(stranger.keyId))
+        XCTAssertNoThrow(try MsgManifestSignature.verify(body: forged, header: stranger.header(forged), keys: keys, ownAPI: false).get())
+        XCTAssertNoThrow(try MsgManifestSignature.verify(body: forged, header: next.header(forged), keys: keys).get())
         XCTAssertTrue(MsgManifestKeys.isOwnAPI(host: "sdk.clikgate.com"))
         XCTAssertTrue(MsgManifestKeys.isOwnAPI(host: "SDK.Clikgate.com"))
         XCTAssertTrue(MsgManifestKeys.isOwnAPI(host: nil), "an answer from nobody knows where gets the strict rules")
@@ -247,6 +257,41 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         let (stranger, none) = self.loader(parts(), keys: TestSigner().keys)
         stranger.restore(from: folder.appendingPathComponent("manifest.json"))
         XCTAssertTrue(none.value.isEmpty)
+    }
+
+    func testAManifestKeptFromATestEnvironmentIsUsedOfflineWithTheKeysThatEnvironmentListed() throws {
+        let p = parts()
+        let signer = TestSigner(keyId: "dev1")
+        let file = TestFiles.folder(self).appendingPathComponent("manifest.json")
+        let (loader, got) = loader(p, keys: MsgManifestKeys(pinned: [:]))
+        loader.restore(from: file)
+        var manifest = signer.response(TestManifest.body([TestManifest.card()]))
+        manifest.host = "localhost"
+        p.server.queue("v1/sdk/inapp/manifest", manifest)
+        p.server.queue("v1/sdk/inapp/keys", MsgHTTPResponse(status: 200, body: try JSONSerialization.data(withJSONObject: [
+            "keys": [signer.keyId: signer.key.publicKey.rawRepresentation.base64EncodedString()],
+        ]), host: "localhost"))
+        loader.fetch(facts)
+        drain(p.queue)
+        XCTAssertEqual(got.value.count, 1, "the test environment's own key verifies its manifest")
+
+        // A later launch, offline: the kept manifest comes with where it came from and the keys listed there
+        let (offline, again) = self.loader(parts(), keys: MsgManifestKeys(pinned: [:]))
+        offline.restore(from: file)
+        XCTAssertEqual(again.value.first?.entries.first?.id, TestIds.make("iam_", "C"))
+
+        // The same file with its origin changed to Clikgate's own API (or removed) is refused: a listed key never
+        // counts there
+        for host in ["sdk.clikgate.com", nil] as [String?] {
+            var saved = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+            XCTAssertEqual(saved["host"] as? String, "localhost")
+            saved["host"] = host
+            let moved = TestFiles.folder(self).appendingPathComponent("moved-\(host ?? "none").json")
+            try JSONSerialization.data(withJSONObject: saved).write(to: moved)
+            let (strict, none) = self.loader(parts(), keys: MsgManifestKeys(pinned: [:]))
+            strict.restore(from: moved)
+            XCTAssertTrue(none.value.isEmpty, "host \(host ?? "unknown")")
+        }
     }
 }
 

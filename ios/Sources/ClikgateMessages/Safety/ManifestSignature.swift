@@ -14,11 +14,15 @@ import Foundation
 ///   the keys endpoint's answer counts only when it is itself signed by a key the phone already trusts (a pinned
 ///   one, or one that such an answer brought in earlier), which is how a new key is rotated in without an SDK
 ///   release.
-/// - **On any other API address** (a test environment of the developer's own) the keys that server lists are used.
+/// - **On any other API address** (a test environment of the developer's own) the keys that server lists are
+///   used, for that address's manifests only: they never count on Clikgate's own API.
 struct MsgManifestKeys: Sendable {
     /// Key id → raw 32-byte Ed25519 public key.
     private(set) var pinned: [String: Data]
+    /// Brought in by a keys answer that a trusted key signed.
     private(set) var fetched: [String: Data] = [:]
+    /// Listed by an API address that isn't Clikgate's own.
+    private(set) var listed: [String: Data] = [:]
 
     init(pinned: [String: Data] = MsgManifestKeys.shipped) {
         self.pinned = pinned
@@ -37,17 +41,21 @@ struct MsgManifestKeys: Sendable {
         return keys
     }
 
-    func key(_ id: String) -> Data? { pinned[id] ?? fetched[id] }
+    /// The key for a manifest (or a keys answer) from Clikgate's own API, or with `ownAPI` false from another
+    /// address.
+    func key(_ id: String, ownAPI: Bool = true) -> Data? {
+        pinned[id] ?? fetched[id] ?? (ownAPI ? nil : listed[id])
+    }
 
-    /// Adds the keys endpoint's answer (`{"keys": {"<key id>": "<base64url>"}}`). Pinned ids are never replaced.
-    /// Returns how many keys are new.
+    /// Adds keys (`{"<key id>": "<base64url>"}`) that a trusted key vouched for, or with `trusted` false keys that
+    /// another API address listed. Pinned ids are never replaced. Returns how many keys are new.
     @discardableResult
-    mutating func addFetched(_ keys: [String: String]) -> Int {
+    mutating func addFetched(_ keys: [String: String], trusted: Bool = true) -> Int {
         var added = 0
         for (id, text) in keys where pinned[id] == nil {
             guard id.utf8.count <= 40, let raw = Self.base64URL(text), raw.count == 32 else { continue }
-            if fetched[id] != raw { added += 1 }
-            fetched[id] = raw
+            if (trusted ? fetched[id] : listed[id]) != raw { added += 1 }
+            if trusted { fetched[id] = raw } else { listed[id] = raw }
         }
         return added
     }
@@ -62,8 +70,8 @@ struct MsgManifestKeys: Sendable {
                   let key = try? Curve25519.Signing.PublicKey(rawRepresentation: raw), key.isValidSignature(signature, for: body) else { return 0 }
         }
         guard let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
-              let listed = object["keys"] as? [String: String] else { return 0 }
-        return addFetched(listed)
+              let published = object["keys"] as? [String: String] else { return 0 }
+        return addFetched(published, trusted: ownAPI)
     }
 
     /// True for Clikgate's own API, and for an answer whose host isn't known (the strict rules are the default).
@@ -105,11 +113,12 @@ enum MsgManifestSignature {
         return (id, signature)
     }
 
-    /// Verifies `body` against the header with the known keys.
-    static func verify(body: Data, header: String?, keys: MsgManifestKeys) -> Result<Void, Failure> {
+    /// Verifies `body` against the header with the known keys. `ownAPI` false: the body came from an API address
+    /// that isn't Clikgate's own, where the keys that address listed count too.
+    static func verify(body: Data, header: String?, keys: MsgManifestKeys, ownAPI: Bool = true) -> Result<Void, Failure> {
         do { try MsgFault.hit(.manifestVerify) } catch { return .failure(.invalid) }
         guard let (id, signature) = parseHeader(header) else { return .failure(.missing) }
-        guard let raw = keys.key(id) else { return .failure(.unknownKey(id)) }
+        guard let raw = keys.key(id, ownAPI: ownAPI) else { return .failure(.unknownKey(id)) }
         guard let key = try? Curve25519.Signing.PublicKey(rawRepresentation: raw),
               key.isValidSignature(signature, for: body) else { return .failure(.invalid) }
         return .success(())

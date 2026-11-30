@@ -37,6 +37,8 @@ final class MsgManifestLoader: @unchecked Sendable {
     private var etag: String?
     private var lastBody: Data?
     private var lastHeader: String?
+    /// The host the kept manifest came from (what decides which keys count for it).
+    private var lastHost: String?
     private var file: URL?
     private var inFlight = false
     private var generation = 0
@@ -67,28 +69,36 @@ final class MsgManifestLoader: @unchecked Sendable {
         lock.unlock()
         guard let data = try? Data(contentsOf: url), let saved = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let text = saved["body"] as? String, let body = Data(base64Encoded: text), let header = saved["signature"] as? String else { return }
+        // A manifest kept from another API address is checked with the keys that address listed; one from
+        // Clikgate's own API (or from nobody knows where) only with keys that are trusted
+        let host = saved["host"] as? String
+        let own = MsgManifestKeys.isOwnAPI(host: host)
         lock.lock()
         keys.addFetched((saved["keys"] as? [String: String]) ?? [:])
+        if !own { keys.addFetched((saved["listed"] as? [String: String]) ?? [:], trusted: false) }
         let ring = keys
         lock.unlock()
-        guard case .success = MsgManifestSignature.verify(body: body, header: header, keys: ring) else { return }
+        guard case .success = MsgManifestSignature.verify(body: body, header: header, keys: ring, ownAPI: own) else { return }
         lock.lock()
         etag = saved["etag"] as? String
         lastBody = body
         lastHeader = header
+        lastHost = host
         lock.unlock()
         read(body)
     }
 
     private func persist() {
         lock.lock()
-        let target = file, body = lastBody, header = lastHeader, tag = etag
-        var fetched: [String: String] = [:]
+        let target = file, body = lastBody, header = lastHeader, tag = etag, host = lastHost
+        var fetched: [String: String] = [:], listed: [String: String] = [:]
         for (id, raw) in keys.fetched { fetched[id] = raw.base64EncodedString() }
+        for (id, raw) in keys.listed { listed[id] = raw.base64EncodedString() }
         lock.unlock()
         guard let target = target, let body = body, let header = header else { return }
-        // Fetched keys are kept in standard base64; base64URL reads both
-        let saved: [String: Any] = ["etag": tag ?? NSNull(), "signature": header, "body": body.base64EncodedString(), "keys": fetched]
+        // Keys are kept in standard base64; base64URL reads both
+        let saved: [String: Any] = ["etag": tag ?? NSNull(), "signature": header, "body": body.base64EncodedString(), "keys": fetched,
+                                    "listed": listed, "host": host ?? NSNull()]
         guard let data = try? JSONSerialization.data(withJSONObject: saved) else { return }
         try? FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: target, options: .atomic)
@@ -153,12 +163,13 @@ final class MsgManifestLoader: @unchecked Sendable {
         lock.lock()
         let ring = keys
         lock.unlock()
-        switch MsgManifestSignature.verify(body: body, header: header, keys: ring) {
+        switch MsgManifestSignature.verify(body: body, header: header, keys: ring, ownAPI: MsgManifestKeys.isOwnAPI(host: host)) {
         case .success:
             lock.lock()
             etag = tag
             lastBody = body
             lastHeader = header
+            lastHost = host
             lock.unlock()
             persist()
             read(body)
