@@ -587,16 +587,8 @@ final class MsgPresenter {
 
     /// The message's words, images and the phone's settings, worked out on the work queue, then prepared by the
     /// runtime. `done` gets nil when it can't be shown now (the reason was reported or noted).
-    @inline(never)
     func prepare(_ entry: MsgEntry, layout: MsgLayout, width: CGFloat, anchor: UIView?,
                  done: @escaping @MainActor @Sendable (MsgPrepared?, MsgLanguages.Choice?) -> Void) {
-        // Handed on as it is: one copy of the work below, whoever asks and whatever they do with the answer
-        prepareNow(entry, layout, width, anchor, done)
-    }
-
-    @inline(never)
-    private func prepareNow(_ entry: MsgEntry, _ layout: MsgLayout, _ width: CGFloat, _ anchor: UIView?,
-                            _ done: @escaping @MainActor @Sendable (MsgPrepared?, MsgLanguages.Choice?) -> Void) {
         guard let choice = choice(entry) else { return done(nil, nil) }
         let traits = anchor?.traitCollection ?? anchor?.window?.traitCollection ?? UIScreen.main.traitCollection
         var env = MsgLayoutEnvironment(width: Double(width))

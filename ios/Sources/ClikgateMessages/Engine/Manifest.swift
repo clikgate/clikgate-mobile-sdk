@@ -122,7 +122,9 @@ struct MsgManifestSettings: Sendable {
 /// The manifest's own fields are read leniently (a field this SDK doesn't know is left alone, a wrong value takes
 /// its default); each message's layout is read strictly (``MsgLayoutParser``), and a message that fails is left
 /// out with its reason while the rest of the manifest is used.
-struct MsgManifest: Sendable {
+///
+/// A reference type: read once and never changed afterwards.
+final class MsgManifest: @unchecked Sendable {
     var active = false
     var reason: String?
     var mode: String?
@@ -148,129 +150,126 @@ struct MsgManifest: Sendable {
     }
 
     static func parse(_ object: [String: Any]) throws -> MsgManifest {
-        let json = MsgJSON(object)
-        guard (try? json.int("schema_version")) == MsgLimits.supportedSchemaVersion else { throw MsgSkipReason.schemaVersionUnsupported }
-        var manifest = MsgManifest()
-        manifest.active = (try? json.bool("active")) == true
-        manifest.reason = try? json.string("reason")
-        manifest.mode = try? json.string("mode")
-        if let seconds = try? json.int("refresh_seconds") { manifest.refreshSeconds = min(3_600, max(60, seconds)) }
+        let r = MsgReader(lenient: true)
+        guard r.int(object, "schema_version") == MsgLimits.supportedSchemaVersion else { throw MsgSkipReason.schemaVersionUnsupported }
+        let manifest = MsgManifest()
+        manifest.active = r.bool(object, "active") == true
+        manifest.reason = r.string(object, "reason")
+        manifest.mode = r.string(object, "mode")
+        if let seconds = r.int(object, "refresh_seconds") { manifest.refreshSeconds = min(3_600, max(60, seconds)) }
         guard manifest.active else { return manifest }
-        if let settings = try? json.dictionary("settings") { manifest.settings = Self.settings(settings) }
-        if let links = try? json.dictionary("links") {
-            for (id, raw) in links.object {
-                guard let link = raw as? [String: Any] else { continue }
-                let entry = MsgJSON(link)
-                var target = MsgLinkTarget()
-                if let deep = try? entry.dictionary("deep_link") {
-                    target.path = try? deep.string("path")
-                    if let data = try? deep.dictionary("data") {
-                        for (name, value) in data.object { target.data[name] = Self.text(value) }
-                    }
-                }
-                target.webURL = try? entry.string("web_url")
-                target.isActive = (try? entry.bool("active")) ?? true
-                manifest.links[id] = target
-            }
+        manifest.settings = settings(r, r.object(object, "settings"))
+        for (id, raw) in r.object(object, "links") ?? [:] {
+            guard let link = raw as? [String: Any] else { continue }
+            var target = MsgLinkTarget()
+            let deep = r.object(link, "deep_link")
+            target.path = r.string(deep, "path")
+            for (name, value) in r.object(deep, "data") ?? [:] { target.data[name] = text(value) }
+            target.webURL = r.string(link, "web_url")
+            target.isActive = r.bool(link, "active") ?? true
+            manifest.links[id] = target
         }
-        manifest.values = Self.strings(object["values"])
-        if let show = try? json.dictionary("show_now"), let id = try? show.string("message_id") {
-            manifest.showNow = MsgShowNow(messageId: id, isPreview: (try? show.string("mode")) == "preview",
-                                          honoursRules: (try? show.bool("honour_rules")) == true)
+        manifest.values = strings(object["values"])
+        let show = r.object(object, "show_now")
+        if let id = r.string(show, "message_id") {
+            manifest.showNow = MsgShowNow(messageId: id, isPreview: r.string(show, "mode") == "preview", honoursRules: r.bool(show, "honour_rules") == true)
         }
-        manifest.limitsResetAt = (try? json.string("limits_reset_at")).flatMap { $0 }.flatMap(MsgJSON.date)
+        manifest.limitsResetAt = r.date(object, "limits_reset_at")
         // The goals this person reached: `{goal key: when}` (a plain list of keys is read too)
         let reached = (object["goals_done"] as? [String: Any]).map { Array($0.keys) } ?? object["goals_done"] as? [String] ?? []
         manifest.goalsDone = Set(reached.filter(MsgPattern.isTextId))
         for raw in (object["messages"] as? [Any] ?? []).prefix(200) {
             guard let message = raw as? [String: Any] else { continue }
-            let id = message["id"] as? String ?? ""
-            let ref = MsgRef(id: id, version: (message["version"] as? NSNumber)?.intValue, variant: message["variant"] as? String)
             do {
                 manifest.entries.append(try entry(message))
             } catch {
+                let ref = MsgRef(id: message["id"] as? String ?? "", version: (message["version"] as? NSNumber)?.intValue,
+                                 variant: message["variant"] as? String)
                 manifest.skipped.append((ref, MsgSkipReason.from(error)))
             }
         }
         return manifest
     }
 
-    private static func settings(_ json: MsgJSON) -> MsgManifestSettings {
+    private static func settings(_ r: MsgReader, _ json: [String: Any]?) -> MsgManifestSettings {
         var out = MsgManifestSettings()
-        if let limits = try? json.dictionary("limits") {
-            if let value = try? limits.int("per_day") { out.perDay = max(0, value) }
-            if let value = try? limits.int("per_week") { out.perWeek = max(0, value) }
-            if let value = try? limits.int("overlays_per_session") { out.overlaysPerSession = max(0, value) }
-        }
-        if let quiet = try? json.dictionary("quiet") {
-            out.quietScreens = Set(quiet.object["screens"] as? [String] ?? [])
-            if let words = quiet.object["words"] as? [String] { out.quietWords = words.map { $0.lowercased() } }
-        }
-        if let cap = try? json.number("text_scale_cap") { out.textScaleCap = min(1.3, max(1.15, cap)) }
-        out.rotatingPlaces = Set(json.object["rotating_places"] as? [String] ?? [])
-        out.defaultLanguage = (try? json.string("default_language")).flatMap { $0 }
-        if let policy = try? json.dictionary("action_policy") {
-            out.linkHosts = Set((policy.object["link_hosts"] as? [String] ?? []).map { $0.lowercased() })
-            if let domains = policy.object["allowed_web_domains"] as? [String] { out.allowedWebDomains = Set(domains.map { $0.lowercased() }) }
+        let limits = r.object(json, "limits")
+        if let value = r.int(limits, "per_day") { out.perDay = max(0, value) }
+        if let value = r.int(limits, "per_week") { out.perWeek = max(0, value) }
+        if let value = r.int(limits, "overlays_per_session") { out.overlaysPerSession = max(0, value) }
+        let quiet = r.object(json, "quiet")
+        out.quietScreens = Set(quiet?["screens"] as? [String] ?? [])
+        if let words = quiet?["words"] as? [String] { out.quietWords = words.map { $0.lowercased() } }
+        if let cap = r.number(json, "text_scale_cap") { out.textScaleCap = min(1.3, max(1.15, cap)) }
+        out.rotatingPlaces = Set(json?["rotating_places"] as? [String] ?? [])
+        out.defaultLanguage = r.string(json, "default_language")
+        if let policy = r.object(json, "action_policy") {
+            out.linkHosts = Set((policy["link_hosts"] as? [String] ?? []).map { $0.lowercased() })
+            if let domains = policy["allowed_web_domains"] as? [String] { out.allowedWebDomains = Set(domains.map { $0.lowercased() }) }
         }
         return out
     }
 
-    /// One message, strictly: its layout must parse with this SDK's schema version.
+    /// One message. What names it and its layout are read strictly (the layout must parse with this SDK's schema
+    /// version); the rest leniently.
     static func entry(_ message: [String: Any]) throws -> MsgEntry {
-        let json = MsgJSON(message)
-        guard let id = try json.string("id"), MsgPattern.isId(id, prefix: "iam_"), let version = try json.int("version"),
-              let formatName = try json.string("format"), let format = MsgFormat(name: formatName) else {
+        let strict = MsgReader()
+        guard let id = strict.string(message, "id"), MsgPattern.isId(id, prefix: "iam_"), let version = strict.int(message, "version"),
+              let formatName = strict.string(message, "format"), let format = MsgFormat(name: formatName) else {
             throw MsgSkipReason.invalidLayout
         }
-        if let schema = try json.int("schema_version"), schema > MsgLimits.supportedSchemaVersion { throw MsgSkipReason.schemaVersionUnsupported }
+        let schema = strict.int(message, "schema_version") ?? 0
+        try strict.finish()
+        if schema > MsgLimits.supportedSchemaVersion { throw MsgSkipReason.schemaVersionUnsupported }
         let layout = try MsgLayoutParser.parse(message["content"], format: formatName)
-        let entry = MsgEntry(id: id, version: version, variant: try? json.string("variant"), format: format, layout: layout)
-        entry.placeKey = try? json.string("place_key")
-        entry.screen = try? json.string("screen")
-        if let trigger = try? json.dictionary("trigger"), let name = try? trigger.string("type") {
+        let r = MsgReader(lenient: true)
+        let entry = MsgEntry(id: id, version: version, variant: r.string(message, "variant"), format: format, layout: layout)
+        entry.placeKey = r.string(message, "place_key")
+        entry.screen = r.string(message, "screen")
+        let trigger = r.object(message, "trigger")
+        if let name = r.string(trigger, "type") {
             guard let kind = MsgTrigger.Kind(rawValue: name) else { throw MsgSkipReason.invalidLayout }
-            entry.trigger = MsgTrigger(kind: kind, screen: try? trigger.string("screen"), goalKey: try? trigger.string("goal_key"),
-                                       seconds: try? trigger.int("seconds"))
+            entry.trigger = MsgTrigger(kind: kind, screen: r.string(trigger, "screen"), goalKey: r.string(trigger, "goal_key"),
+                                       seconds: r.int(trigger, "seconds"))
         }
-        entry.goalReachedAt = (try? json.string("goal_reached_at")).flatMap { $0 }.flatMap(MsgJSON.date)
-        entry.priority = ["high": 2, "low": 0][(try? json.string("priority")).flatMap { $0 } ?? ""] ?? 1
-        if let schedule = try? json.dictionary("schedule") {
-            entry.schedule.startsAt = (try? schedule.string("starts_at")).flatMap { $0 }.flatMap(MsgJSON.date)
-            entry.schedule.endsAt = (try? schedule.string("ends_at")).flatMap { $0 }.flatMap(MsgJSON.date)
-            for day in schedule.object["days_of_week"] as? [NSNumber] ?? [] where (1...7).contains(day.intValue) { entry.schedule.days.append(day.intValue) }
-            entry.schedule.hoursFrom = try? schedule.int("hours_from")
-            entry.schedule.hoursTo = try? schedule.int("hours_to")
-            entry.schedule.timeZone = (try? schedule.string("timezone")).flatMap { $0 }.flatMap { TimeZone(identifier: $0) }
+        entry.goalReachedAt = r.date(message, "goal_reached_at")
+        let priority = r.string(message, "priority")
+        entry.priority = priority == "high" ? 2 : (priority == "low" ? 0 : 1)
+        if let schedule = r.object(message, "schedule") {
+            entry.schedule.startsAt = r.date(schedule, "starts_at")
+            entry.schedule.endsAt = r.date(schedule, "ends_at")
+            for day in schedule["days_of_week"] as? [NSNumber] ?? [] where (1...7).contains(day.intValue) { entry.schedule.days.append(day.intValue) }
+            entry.schedule.hoursFrom = r.int(schedule, "hours_from")
+            entry.schedule.hoursTo = r.int(schedule, "hours_to")
+            entry.schedule.timeZone = r.string(schedule, "timezone").flatMap { TimeZone(identifier: $0) }
         }
-        entry.startsLater = (try? json.bool("starts_later")) == true
-        if let limits = try? json.dictionary("limits") {
-            entry.limits.maxPerPerson = try? limits.int("max_per_person")
-            entry.limits.stopAfterTap = (try? limits.bool("stop_after_tap")) == true
-            entry.limits.stopAfterGoal = (try? limits.bool("stop_after_goal")) == true
-            entry.limits.goalKey = try? limits.string("goal_key")
-            entry.limits.perDay = try? limits.int("per_day")
-            entry.limits.perWeek = try? limits.int("per_week")
-        }
-        if let conditions = try? json.dictionary("device_conditions") {
-            var out = MsgConditions(matchAll: (try? conditions.string("match")) != "any")
-            for raw in conditions.object["conditions"] as? [Any] ?? [] {
+        entry.startsLater = r.bool(message, "starts_later") == true
+        let limits = r.object(message, "limits")
+        entry.limits.maxPerPerson = r.int(limits, "max_per_person")
+        entry.limits.stopAfterTap = r.bool(limits, "stop_after_tap") == true
+        entry.limits.stopAfterGoal = r.bool(limits, "stop_after_goal") == true
+        entry.limits.goalKey = r.string(limits, "goal_key")
+        entry.limits.perDay = r.int(limits, "per_day")
+        entry.limits.perWeek = r.int(limits, "per_week")
+        if let conditions = r.object(message, "device_conditions") {
+            var out = MsgConditions(matchAll: r.string(conditions, "match") != "any")
+            for raw in conditions["conditions"] as? [Any] ?? [] {
                 guard let item = raw as? [String: Any], let type = item["type"] as? String else { continue }
                 out.items.append(MsgCondition(type: type, op: item["op"] as? String, value: item["value"] as? String,
                                               values: item["values"] as? [String] ?? [], negate: item["negate"] as? Bool ?? false))
             }
             entry.conditions = out.items.isEmpty ? nil : out
         }
-        for (language, words) in (message["translations"] as? [String: Any] ?? [:]) { entry.translations[language] = strings(words) }
-        for (language, map) in (message["image_overrides"] as? [String: Any] ?? [:]) { entry.imageOverrides[language] = strings(map) }
-        for (language, map) in (message["placeholder_fallbacks"] as? [String: Any] ?? [:]) { entry.placeholderFallbacks[language] = strings(map) }
-        entry.defaultLanguage = (try? json.string("default_language")).flatMap { $0 } ?? "en"
-        entry.hideIfUntranslated = (try? json.string("language_fallback")) == "hide"
-        entry.pidginFallsBackToEnglish = (try? json.bool("pcm_falls_back_to_english")) == true
+        for (language, words) in r.object(message, "translations") ?? [:] { entry.translations[language] = strings(words) }
+        for (language, map) in r.object(message, "image_overrides") ?? [:] { entry.imageOverrides[language] = strings(map) }
+        for (language, map) in r.object(message, "placeholder_fallbacks") ?? [:] { entry.placeholderFallbacks[language] = strings(map) }
+        entry.defaultLanguage = r.string(message, "default_language") ?? "en"
+        entry.hideIfUntranslated = r.string(message, "language_fallback") == "hide"
+        entry.pidginFallsBackToEnglish = r.bool(message, "pcm_falls_back_to_english") == true
         for raw in message["assets"] as? [Any] ?? [] {
             guard let asset = raw as? [String: Any], let assetId = asset["asset_id"] as? String else { continue }
             var info = MsgAssetInfo()
-            for (density, file) in asset["variants"] as? [String: Any] ?? [:] {
+            for (density, file) in r.object(asset, "variants") ?? [:] {
                 guard let scale = Int(density.replacingOccurrences(of: "x", with: "")), let file = file as? [String: Any],
                       let sha = file["sha256"] as? String, let bytes = (file["bytes"] as? NSNumber)?.intValue,
                       let ref = MsgAssetRef(sha256: sha, bytes: bytes) else { continue }
@@ -278,8 +277,8 @@ struct MsgManifest: Sendable {
             }
             entry.assets[assetId] = info
         }
-        entry.followOnOnly = (try? json.bool("follow_on_only")) == true
-        entry.isPreview = (try? json.bool("preview")) == true
+        entry.followOnOnly = r.bool(message, "follow_on_only") == true
+        entry.isPreview = r.bool(message, "preview") == true
         return entry
     }
 

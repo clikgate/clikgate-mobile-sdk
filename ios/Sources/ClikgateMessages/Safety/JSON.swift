@@ -1,66 +1,7 @@
 import Foundation
 
-/// Strict reads of a decoded JSON object: a value of the wrong type is an error, never a silent default.
-/// (JSON booleans and numbers are told apart; `true` is not `1`.)
-struct MsgJSON {
-    let object: [String: Any]
-
-    init(_ object: [String: Any]) { self.object = object }
-
-    init(any: Any?) throws {
-        guard let object = any as? [String: Any] else { throw MsgSkipReason.invalidLayout }
-        self.object = object
-    }
-
-    var keys: Dictionary<String, Any>.Keys { object.keys }
-
-    func has(_ key: String) -> Bool {
-        guard let value = object[key] else { return false }
-        return !(value is NSNull)
-    }
-
-    /// Refuses any key outside `allowed` (content this SDK version doesn't know is never half-drawn).
-    func allow(only allowed: Set<String>, else reason: MsgSkipReason = .unknownField) throws {
-        for key in object.keys where !allowed.contains(key) { throw reason }
-    }
-
-    func string(_ key: String) throws -> String? {
-        guard has(key) else { return nil }
-        guard let value = object[key] as? String else { throw MsgSkipReason.invalidLayout }
-        return value
-    }
-
-    func bool(_ key: String) throws -> Bool? {
-        guard has(key) else { return nil }
-        guard let number = object[key] as? NSNumber, Self.isBool(number) else { throw MsgSkipReason.invalidLayout }
-        return number.boolValue
-    }
-
-    /// A finite number (never a boolean, never NaN or infinity).
-    func number(_ key: String) throws -> Double? {
-        guard has(key) else { return nil }
-        guard let value = Self.number(object[key]) else { throw MsgSkipReason.invalidLayout }
-        return value
-    }
-
-    func int(_ key: String) throws -> Int? {
-        guard let value = try number(key) else { return nil }
-        guard value == value.rounded(), abs(value) < 1e9 else { throw MsgSkipReason.invalidLayout }
-        return Int(value)
-    }
-
-    func dictionary(_ key: String) throws -> MsgJSON? {
-        guard has(key) else { return nil }
-        guard let value = object[key] as? [String: Any] else { throw MsgSkipReason.invalidLayout }
-        return MsgJSON(value)
-    }
-
-    func array(_ key: String) throws -> [Any]? {
-        guard has(key) else { return nil }
-        guard let value = object[key] as? [Any] else { throw MsgSkipReason.invalidLayout }
-        return value
-    }
-
+/// What the readers below share: telling JSON's own kinds apart (`true` is not `1`), and dates.
+enum MsgJSON {
     static func isBool(_ number: NSNumber) -> Bool { CFGetTypeID(number) == CFBooleanGetTypeID() }
 
     static func number(_ any: Any?) -> Double? {
@@ -84,16 +25,24 @@ struct MsgJSON {
 /// A parser reads field after field without stopping: the first thing wrong is kept as the reason, every read
 /// after it answers nil, and the parser asks once at the end (``finish()``). An absent field (or `null`) is nil
 /// and not an error; a field of the wrong type is ``wrongType``.
+///
+/// A **lenient** reader is for content where a field this SDK doesn't understand takes its default instead: a
+/// field of the wrong type is simply absent, and nothing is ever wrong.
 final class MsgReader {
     private(set) var reason: MsgSkipReason?
     /// What a value of the wrong type is reported as.
     var wrongType = MsgSkipReason.invalidLayout
+    private let lenient: Bool
+
+    init(lenient: Bool = false) {
+        self.lenient = lenient
+    }
 
     var isBroken: Bool { reason != nil }
 
     @inline(never)
     func fail(_ why: MsgSkipReason) {
-        if reason == nil { reason = why }
+        if reason == nil, !lenient { reason = why }
     }
 
     /// Throws the first thing that was wrong, if anything was.
