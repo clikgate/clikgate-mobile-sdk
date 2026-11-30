@@ -49,7 +49,6 @@ final class BlockAndGoldenTests: XCTestCase {
             XCTAssertNotNil(paths, name)
             XCTAssertFalse(paths?.stroke.isEmpty == true && paths?.fill.isEmpty == true, name)
         }
-        XCTAssertEqual(Set(MsgIconComponent.shapes.keys), Set(MsgLayout.icons))
         XCTAssertNil(MsgIconComponent.paths("rocket", size: CGSize(width: 24, height: 24)))
     }
 

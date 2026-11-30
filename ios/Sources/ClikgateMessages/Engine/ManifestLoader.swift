@@ -67,8 +67,7 @@ final class MsgManifestLoader: @unchecked Sendable {
         lock.lock()
         file = url
         lock.unlock()
-        guard let data = try? Data(contentsOf: url), let saved = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let text = saved["body"] as? String, let body = Data(base64Encoded: text), let header = saved["signature"] as? String else { return }
+        guard let saved = MsgFile.read(url) as? [String: Any], let text = saved["body"] as? String, let body = Data(base64Encoded: text), let header = saved["signature"] as? String else { return }
         // A manifest kept from another API address is checked with the keys that address listed; one from
         // Clikgate's own API (or from nobody knows where) only with keys that are trusted
         let host = saved["host"] as? String
@@ -99,9 +98,7 @@ final class MsgManifestLoader: @unchecked Sendable {
         // Keys are kept in standard base64; base64URL reads both
         let saved: [String: Any] = ["etag": tag ?? NSNull(), "signature": header, "body": body.base64EncodedString(), "keys": fetched,
                                     "listed": listed, "host": host ?? NSNull()]
-        guard let data = try? JSONSerialization.data(withJSONObject: saved) else { return }
-        try? FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: target, options: .atomic)
+        MsgFile.write(saved, to: target)
     }
 
     /// Forgets the kept manifest (Clear cache in Test mode). Work queue.

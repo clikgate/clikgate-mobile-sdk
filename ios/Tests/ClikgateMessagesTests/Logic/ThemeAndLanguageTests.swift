@@ -117,14 +117,21 @@ final class ThemeAndLanguageTests: XCTestCase {
                 ["id": "i", "type": "image", "asset_id": TestIds.make("ias_"), "alt": "t_alt"],
             ]],
         ], format: "inline_card")
+        // The app's own string files: a bundle with one language folder
+        let folder = TestFiles.folder(self)
+        let lproj = folder.appendingPathComponent("pcm.lproj")
+        try FileManager.default.createDirectory(at: lproj, withIntermediateDirectories: true)
+        try Data("\"wallet.fund_now\" = \"Fund am now\";".utf8).write(to: lproj.appendingPathComponent("Localizable.strings"))
+        let bundle = try XCTUnwrap(Bundle(path: folder.path))
         let own = try MsgLanguages.texts(for: layout, words: ["t_title": "Fund", "t_body": "In {campaign_name}"], values: ["campaign_name": "Sallah"],
-                                         fallbacks: [:]) { $0 == "wallet.fund_now" ? "Fund am now" : nil }
+                                         fallbacks: [:], language: "pcm", bundle: bundle)
         XCTAssertEqual(own["t_title"], "Fund am now")
         XCTAssertEqual(own["t_body"], "In Sallah")
         XCTAssertNil(own["t_alt"], "a missing description isn't a reason by itself")
-        let typed = try MsgLanguages.texts(for: layout, words: ["t_title": "Fund", "t_body": "x"], values: [:], fallbacks: [:]) { _ in nil }
+        let typed = try MsgLanguages.texts(for: layout, words: ["t_title": "Fund", "t_body": "x"], values: [:], fallbacks: [:], language: "yo",
+                                           bundle: bundle)
         XCTAssertEqual(typed["t_title"], "Fund")
-        XCTAssertThrowsError(try MsgLanguages.texts(for: layout, words: ["t_title": "Fund"], values: [:], fallbacks: [:]) { _ in nil }) {
+        XCTAssertThrowsError(try MsgLanguages.texts(for: layout, words: ["t_title": "Fund"], values: [:], fallbacks: [:], language: nil)) {
             XCTAssertEqual($0 as? MsgSkipReason, .textMissing)
         }
     }

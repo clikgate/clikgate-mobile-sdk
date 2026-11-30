@@ -14,7 +14,7 @@ enum MsgFontReport {
         var colors: [String: String] = [:]
         for token in ["primary", "secondary", "surface", "text", "accent"] { colors[token] = theme.color(token, isDark: false).hex }
         var out: [String: Any] = ["system_font": theme.fontFamily == nil, "colors": colors, "corner_radius": theme.cornerRadius,
-                                  "mode": theme.appearance.rawValue]
+                                  "mode": theme.appearance.name]
         if let family = theme.fontFamily {
             out["font_family"] = String(family.prefix(100))
             out["weights"] = Array((theme.weights.isEmpty ? weights(of: family) : theme.weights).prefix(9))
@@ -22,6 +22,7 @@ enum MsgFontReport {
         return out
     }
 
+    #if DEBUG
     /// The characters of `text` the app's font can't draw (Yoruba tone marks, Hausa hooked letters, Igbo dotted
     /// letters…). The phone's system font covers them all.
     static func missingCharacters(_ text: String, family: String?) -> [Character] {
@@ -36,8 +37,12 @@ enum MsgFontReport {
         }
         return missing
     }
+    #endif
 }
 
+// "Check my setup" is a developer's tool, run in a debug build with a test SDK key: release builds of the SDK leave
+// it out (the public call then answers an empty list).
+#if DEBUG
 extension MsgPresenter {
     /// "Check my setup": each step passed or not, as the dashboard lists them. Sent to Clikgate from Test mode
     /// devices only.
@@ -49,11 +54,15 @@ extension MsgPresenter {
         let paths = specs.filter { $0.type == "deep_link" }.compactMap { $0.path }
         let canOpenPaths = pathHandler != nil || MsgRuntimeSchemes.preferred(runtime.actionPolicy.appSchemes) != nil
         steps.append(("paths", canOpenPaths && paths.allSatisfy { !$0.hasPrefix("/") || MsgActionSafety.isAppPath($0) }))
-        let keys = Set(specs.filter { $0.type == "custom" }.compactMap { $0.key })
-        steps.append(("custom_actions", keys.isSubset(of: Set(customActions.keys))))
+        var registered = true
+        for spec in specs where spec.type == "custom" {
+            if let key = spec.key, customActions[key] == nil { registered = false }
+        }
+        steps.append(("custom_actions", registered))
         steps.append(("languages", !appLanguages.isEmpty))
         if let switched = languageSwitchMilliseconds { steps.append(("language_switch", switched <= 1_000)) }
-        let words = entries.flatMap { $0.translations.values.flatMap { $0.values } }.joined()
+        var words = ""
+        for entry in entries { for language in entry.languages { words += entry.words(language).values.joined() } }
         steps.append(("font_coverage", MsgFontReport.missingCharacters(words, family: theme.fontFamily).isEmpty && !services.fonts.missedFamily))
         return steps
     }
@@ -68,3 +77,4 @@ extension MsgPresenter {
         report(setupCheck: check) { sent in completion(steps, sent) }
     }
 }
+#endif

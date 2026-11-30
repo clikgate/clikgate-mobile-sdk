@@ -1,19 +1,24 @@
 import Foundation
 
 /// When an overlay message shows.
-struct MsgTrigger: Sendable {
-    enum Kind: String, Sendable {
-        case appOpen = "app_open", screenView = "screen_view", goalReached = "goal_reached"
-        case secondsOnScreen = "seconds_on_screen", linkOpen = "link_open"
+final class MsgTrigger: @unchecked Sendable {
+    enum Kind: Int, Sendable {
+        case appOpen, screenView, goalReached, secondsOnScreen, linkOpen
+        static let names = "app_open screen_view goal_reached seconds_on_screen link_open"
+        init?(name: String) {
+            guard let index = MsgWords.index(of: name, in: Self.names) else { return nil }
+            self.init(rawValue: index)
+        }
     }
-    var kind: Kind
+    let kind: Kind
     var screen: String?
     var goalKey: String?
     var seconds: Int?
+    init(kind: Kind) { self.kind = kind }
 }
 
 /// Start and end, and optional days and hours, in the organisation's time zone.
-struct MsgSchedule: Sendable {
+final class MsgSchedule: @unchecked Sendable {
     var startsAt: Date?
     var endsAt: Date?
     /// 1 (Monday) to 7 (Sunday); empty: every day.
@@ -24,7 +29,7 @@ struct MsgSchedule: Sendable {
 }
 
 /// A message's own limits (the organisation's apply to what isn't set).
-struct MsgEntryLimits: Sendable {
+final class MsgEntryLimits: @unchecked Sendable {
     var maxPerPerson: Int?
     var stopAfterTap = false
     var stopAfterGoal = false
@@ -34,33 +39,52 @@ struct MsgEntryLimits: Sendable {
 }
 
 /// One condition the phone checks itself (app version, app language, phone language).
-struct MsgCondition: Sendable {
-    var type: String
+final class MsgCondition: @unchecked Sendable {
+    let type: String
     var op: String?
     var value: String?
     var values: [String] = []
     var negate = false
-}
-
-struct MsgConditions: Sendable {
-    var matchAll = true
-    var items: [MsgCondition] = []
-}
-
-/// One image of a message: its file for each screen density.
-struct MsgAssetInfo: Sendable {
-    var variants: [Int: MsgAssetRef] = [:]
-
-    /// The file for a screen of `scale` (the exact density, else the nearest larger, else the largest).
-    func ref(scale: Double) -> MsgAssetRef? {
-        let wanted = Int(max(1, min(3, scale.rounded(.up))))
-        if let exact = variants[wanted] { return exact }
-        if let larger = variants.keys.filter({ $0 > wanted }).min() { return variants[larger] }
-        return variants.keys.max().flatMap { variants[$0] }
+    init(type: String, op: String? = nil, value: String? = nil, values: [String] = [], negate: Bool = false) {
+        self.type = type
+        self.op = op
+        self.value = value
+        self.values = values
+        self.negate = negate
     }
 }
 
-/// One message of the manifest, with its layout already parsed and checked.
+final class MsgConditions: @unchecked Sendable {
+    let matchAll: Bool
+    let items: [MsgCondition]
+    init(matchAll: Bool, items: [MsgCondition]) {
+        self.matchAll = matchAll
+        self.items = items
+    }
+}
+
+/// One image of a message: its file for each screen density (1x, 2x, 3x).
+final class MsgAssetInfo: @unchecked Sendable {
+    var x1: MsgAssetRef?
+    var x2: MsgAssetRef?
+    var x3: MsgAssetRef?
+
+    func set(_ ref: MsgAssetRef, scale: Int) {
+        if scale == 1 { x1 = ref } else if scale == 2 { x2 = ref } else if scale == 3 { x3 = ref }
+    }
+
+    /// The file for a screen of `scale` (the exact density, else the nearest larger, else the largest).
+    func ref(scale: Double) -> MsgAssetRef? {
+        switch Int(max(1, min(3, scale.rounded(.up)))) {
+        case 1: return x1 ?? x2 ?? x3
+        case 2: return x2 ?? x3 ?? x1
+        default: return x3 ?? x2 ?? x1
+        }
+    }
+}
+
+/// One message of the manifest, with its layout already parsed and checked. Its words, per-language images and
+/// placeholder fallbacks are read from the message itself when they're needed, not copied.
 final class MsgEntry: @unchecked Sendable {
     let id: String
     let version: Int
@@ -77,12 +101,11 @@ final class MsgEntry: @unchecked Sendable {
     var startsLater = false
     var limits = MsgEntryLimits()
     var conditions: MsgConditions?
-    var translations: [String: [String: String]] = [:]
-    var imageOverrides: [String: [String: String]] = [:]
+    /// The message as the manifest sent it.
+    var raw: [String: Any] = [:]
     var defaultLanguage = "en"
     var hideIfUntranslated = false
     var pidginFallsBackToEnglish = false
-    var placeholderFallbacks: [String: [String: String]] = [:]
     var assets: [String: MsgAssetInfo] = [:]
     var followOnOnly = false
     var isPreview = false
@@ -96,25 +119,45 @@ final class MsgEntry: @unchecked Sendable {
     }
 
     var ref: MsgRef { MsgRef(id: id, version: version, variant: variant, placeKey: placeKey, isPreview: isPreview) }
+
+    /// The languages it has words in.
+    var languages: [String] { Array((raw["translations"] as? [String: Any] ?? [:]).keys) }
+
+    /// The words of one language version, by text id.
+    func words(_ language: String) -> [String: String] { MsgManifest.strings((raw["translations"] as? [String: Any])?[language]) }
+
+    /// The other image an asset id shows in one language, if it has one.
+    func imageOverride(_ language: String?, _ assetId: String) -> String? {
+        guard let language = language else { return nil }
+        return ((raw["image_overrides"] as? [String: Any])?[language] as? [String: Any])?[assetId] as? String
+    }
+
+    /// The fallback words of the placeholders in one language.
+    func fallbacks(_ language: String) -> [String: String] { MsgManifest.strings((raw["placeholder_fallbacks"] as? [String: Any])?[language]) }
 }
 
-struct MsgShowNow: Sendable {
-    var messageId: String
-    var isPreview: Bool
-    var honoursRules: Bool
+final class MsgShowNow: @unchecked Sendable {
+    let messageId: String
+    let isPreview: Bool
+    let honoursRules: Bool
+    init(messageId: String, isPreview: Bool, honoursRules: Bool) {
+        self.messageId = messageId
+        self.isPreview = isPreview
+        self.honoursRules = honoursRules
+    }
 }
 
-struct MsgManifestSettings: Sendable {
+final class MsgManifestSettings: @unchecked Sendable {
     var perDay = 1
     var perWeek = 3
     var overlaysPerSession = 1
-    var quietScreens: Set<String> = []
+    var quietScreens: [String] = []
     var quietWords: [String] = ["login", "pin", "otp", "password", "payment"]
     var textScaleCap = 1.3
-    var rotatingPlaces: Set<String> = []
+    var rotatingPlaces: [String] = []
     var defaultLanguage: String?
-    var linkHosts: Set<String> = []
-    var allowedWebDomains: Set<String>?
+    var linkHosts: [String] = []
+    var allowedWebDomains: [String]?
 }
 
 /// A verified manifest, read.
@@ -137,7 +180,7 @@ final class MsgManifest: @unchecked Sendable {
     var showNow: MsgShowNow?
     var limitsResetAt: Date?
     /// The goals this person reached, when the manifest says (progress blocks, "hide when goal reached").
-    var goalsDone: Set<String> = []
+    var goalsDone: [String] = []
 
     var remoteState: MsgRemoteState { .from(active: active, reason: reason) }
 
@@ -177,7 +220,7 @@ final class MsgManifest: @unchecked Sendable {
         manifest.limitsResetAt = r.date(object, "limits_reset_at")
         // The goals this person reached: `{goal key: when}` (a plain list of keys is read too)
         let reached = (object["goals_done"] as? [String: Any]).map { Array($0.keys) } ?? object["goals_done"] as? [String] ?? []
-        manifest.goalsDone = Set(reached.filter(MsgPattern.isTextId))
+        manifest.goalsDone = reached.filter(MsgPattern.isTextId)
         for raw in (object["messages"] as? [Any] ?? []).prefix(200) {
             guard let message = raw as? [String: Any] else { continue }
             do {
@@ -192,20 +235,20 @@ final class MsgManifest: @unchecked Sendable {
     }
 
     private static func settings(_ r: MsgReader, _ json: [String: Any]?) -> MsgManifestSettings {
-        var out = MsgManifestSettings()
+        let out = MsgManifestSettings()
         let limits = r.object(json, "limits")
         if let value = r.int(limits, "per_day") { out.perDay = max(0, value) }
         if let value = r.int(limits, "per_week") { out.perWeek = max(0, value) }
         if let value = r.int(limits, "overlays_per_session") { out.overlaysPerSession = max(0, value) }
         let quiet = r.object(json, "quiet")
-        out.quietScreens = Set(quiet?["screens"] as? [String] ?? [])
+        out.quietScreens = quiet?["screens"] as? [String] ?? []
         if let words = quiet?["words"] as? [String] { out.quietWords = words.map { $0.lowercased() } }
         if let cap = r.number(json, "text_scale_cap") { out.textScaleCap = min(1.3, max(1.15, cap)) }
-        out.rotatingPlaces = Set(json?["rotating_places"] as? [String] ?? [])
+        out.rotatingPlaces = json?["rotating_places"] as? [String] ?? []
         out.defaultLanguage = r.string(json, "default_language")
         if let policy = r.object(json, "action_policy") {
-            out.linkHosts = Set((policy["link_hosts"] as? [String] ?? []).map { $0.lowercased() })
-            if let domains = policy["allowed_web_domains"] as? [String] { out.allowedWebDomains = Set(domains.map { $0.lowercased() }) }
+            out.linkHosts = (policy["link_hosts"] as? [String] ?? []).map { $0.lowercased() }
+            if let domains = policy["allowed_web_domains"] as? [String] { out.allowedWebDomains = domains.map { $0.lowercased() } }
         }
         return out
     }
@@ -228,9 +271,12 @@ final class MsgManifest: @unchecked Sendable {
         entry.screen = r.string(message, "screen")
         let trigger = r.object(message, "trigger")
         if let name = r.string(trigger, "type") {
-            guard let kind = MsgTrigger.Kind(rawValue: name) else { throw MsgSkipReason.invalidLayout }
-            entry.trigger = MsgTrigger(kind: kind, screen: r.string(trigger, "screen"), goalKey: r.string(trigger, "goal_key"),
-                                       seconds: r.int(trigger, "seconds"))
+            guard let kind = MsgTrigger.Kind(name: name) else { throw MsgSkipReason.invalidLayout }
+            let made = MsgTrigger(kind: kind)
+            made.screen = r.string(trigger, "screen")
+            made.goalKey = r.string(trigger, "goal_key")
+            made.seconds = r.int(trigger, "seconds")
+            entry.trigger = made
         }
         entry.goalReachedAt = r.date(message, "goal_reached_at")
         let priority = r.string(message, "priority")
@@ -252,28 +298,26 @@ final class MsgManifest: @unchecked Sendable {
         entry.limits.perDay = r.int(limits, "per_day")
         entry.limits.perWeek = r.int(limits, "per_week")
         if let conditions = r.object(message, "device_conditions") {
-            var out = MsgConditions(matchAll: r.string(conditions, "match") != "any")
+            var items: [MsgCondition] = []
             for raw in conditions["conditions"] as? [Any] ?? [] {
                 guard let item = raw as? [String: Any], let type = item["type"] as? String else { continue }
-                out.items.append(MsgCondition(type: type, op: item["op"] as? String, value: item["value"] as? String,
-                                              values: item["values"] as? [String] ?? [], negate: item["negate"] as? Bool ?? false))
+                items.append(MsgCondition(type: type, op: item["op"] as? String, value: item["value"] as? String,
+                                          values: item["values"] as? [String] ?? [], negate: item["negate"] as? Bool ?? false))
             }
-            entry.conditions = out.items.isEmpty ? nil : out
+            entry.conditions = items.isEmpty ? nil : MsgConditions(matchAll: r.string(conditions, "match") != "any", items: items)
         }
-        for (language, words) in r.object(message, "translations") ?? [:] { entry.translations[language] = strings(words) }
-        for (language, map) in r.object(message, "image_overrides") ?? [:] { entry.imageOverrides[language] = strings(map) }
-        for (language, map) in r.object(message, "placeholder_fallbacks") ?? [:] { entry.placeholderFallbacks[language] = strings(map) }
+        entry.raw = message
         entry.defaultLanguage = r.string(message, "default_language") ?? "en"
         entry.hideIfUntranslated = r.string(message, "language_fallback") == "hide"
         entry.pidginFallsBackToEnglish = r.bool(message, "pcm_falls_back_to_english") == true
         for raw in message["assets"] as? [Any] ?? [] {
             guard let asset = raw as? [String: Any], let assetId = asset["asset_id"] as? String else { continue }
-            var info = MsgAssetInfo()
+            let info = MsgAssetInfo()
             for (density, file) in r.object(asset, "variants") ?? [:] {
                 guard let scale = Int(density.replacingOccurrences(of: "x", with: "")), let file = file as? [String: Any],
                       let sha = file["sha256"] as? String, let bytes = (file["bytes"] as? NSNumber)?.intValue,
                       let ref = MsgAssetRef(sha256: sha, bytes: bytes) else { continue }
-                info.variants[scale] = ref
+                info.set(ref, scale: scale)
             }
             entry.assets[assetId] = info
         }
@@ -282,7 +326,7 @@ final class MsgManifest: @unchecked Sendable {
         return entry
     }
 
-    private static func strings(_ any: Any?) -> [String: String] {
+    static func strings(_ any: Any?) -> [String: String] {
         var out: [String: String] = [:]
         for (key, value) in any as? [String: Any] ?? [:] {
             if let text = text(value) { out[key] = text }

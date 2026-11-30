@@ -70,53 +70,64 @@ struct MsgQuietComponent: MsgBlockComponent {
 /// dashboard's previews draw).
 @MainActor
 struct MsgIconComponent: MsgBlockComponent {
-    /// (kind, numbers, filled): `l` a line through points, `p` a closed shape, `r` a rounded box (two corners),
-    /// `e` an ellipse (two corners), `d` a dot (its centre).
-    static let shapes: [String: [(Character, [CGFloat], Bool)]] = [
-        "arrow_right": [("l", [4, 12, 19, 12], false), ("l", [13, 6, 19, 12, 13, 18], false)],
-        "bell": [("l", [6, 17, 6, 11, 8, 6, 12, 4, 16, 6, 18, 11, 18, 17, 6, 17], false), ("l", [10, 20, 14, 20], false)],
-        "calendar": [("r", [4, 6, 20, 20], false), ("l", [4, 10, 20, 10], false), ("l", [8, 3, 8, 7], false)],
-        "check": [("l", [5, 12, 10, 17, 19, 7], false)],
-        "clock": [("e", [3, 3, 21, 21], false), ("l", [12, 7, 12, 12, 16, 14], false)],
-        "close": [("l", [6, 6, 18, 18], false), ("l", [18, 6, 6, 18], false)],
-        "gift": [("r", [4, 10, 20, 20], false), ("r", [3, 7, 21, 10], false), ("l", [12, 7, 12, 20], false)],
-        "heart": [("p", [12, 20, 4, 12, 4, 8, 7, 5, 10, 5, 12, 8, 14, 5, 17, 5, 20, 8, 20, 12], true)],
-        "info": [("e", [3, 3, 21, 21], false), ("l", [12, 11, 12, 17], false), ("d", [12, 7.5], true)],
-        "lock": [("r", [5, 11, 19, 20], true), ("l", [8, 11, 8, 7, 12, 4, 16, 7, 16, 11], false)],
-        "megaphone": [("p", [4, 10, 14, 5, 14, 19, 4, 14], true), ("l", [17, 9, 20, 7], false)],
-        "phone": [("r", [7, 3, 17, 21], false), ("l", [11, 18, 13, 18], false)],
-        "shield": [("p", [12, 3, 19, 6, 19, 12, 12, 21, 5, 12, 5, 6], false)],
-        "shopping_bag": [("r", [5, 8, 19, 20], false), ("l", [9, 8, 9, 6, 12, 4, 15, 6, 15, 8], false)],
-        "star": [("p", [12, 3, 14.6, 9, 21, 9.3, 16, 13.4, 17.6, 20, 12, 16.4, 6.4, 20, 8, 13.4, 3, 9.3, 9.4, 9], true)],
-        "tag": [("p", [3, 12, 12, 3, 21, 3, 21, 12, 12, 21], false), ("d", [16.5, 7.5], true)],
-        "ticket": [("r", [3, 7, 21, 17], false), ("l", [14, 7, 14, 17], false)],
-        "trophy": [("p", [7, 4, 17, 4, 16, 11, 12, 14, 8, 11], true), ("l", [12, 14, 12, 18, 8, 20, 16, 20], false)],
-        "user": [("e", [8, 4, 16, 12], false), ("l", [4, 21, 6, 16, 12, 14, 18, 16, 20, 21], false)],
-        "users": [("e", [4, 5, 11, 12], false), ("e", [13, 5, 20, 12], false), ("l", [2, 20, 7, 15, 12, 18, 17, 15, 22, 20], false)],
-        "wallet": [("r", [3, 6, 21, 19], false), ("r", [14, 10, 21, 15], true)],
-        "warning": [("p", [12, 3, 22, 20, 2, 20], false), ("l", [12, 9, 12, 14], false), ("d", [12, 17], true)],
-    ]
+    /// Each icon as `;`-separated shapes on a 24 × 24 grid: a letter, then numbers. `l` a line through points,
+    /// `p` a closed shape, `r` a rounded box (two corners), `e` an ellipse (two corners), `d` a dot (its centre);
+    /// upper case is filled.
+    static func shape(_ name: String) -> String? {
+        switch name {
+        case "arrow_right": return "l 4 12 19 12;l 13 6 19 12 13 18"
+        case "bell": return "l 6 17 6 11 8 6 12 4 16 6 18 11 18 17 6 17;l 10 20 14 20"
+        case "calendar": return "r 4 6 20 20;l 4 10 20 10;l 8 3 8 7"
+        case "check": return "l 5 12 10 17 19 7"
+        case "clock": return "e 3 3 21 21;l 12 7 12 12 16 14"
+        case "close": return "l 6 6 18 18;l 18 6 6 18"
+        case "gift": return "r 4 10 20 20;r 3 7 21 10;l 12 7 12 20"
+        case "heart": return "P 12 20 4 12 4 8 7 5 10 5 12 8 14 5 17 5 20 8 20 12"
+        case "info": return "e 3 3 21 21;l 12 11 12 17;D 12 7.5"
+        case "lock": return "R 5 11 19 20;l 8 11 8 7 12 4 16 7 16 11"
+        case "megaphone": return "P 4 10 14 5 14 19 4 14;l 17 9 20 7"
+        case "phone": return "r 7 3 17 21;l 11 18 13 18"
+        case "shield": return "p 12 3 19 6 19 12 12 21 5 12 5 6"
+        case "shopping_bag": return "r 5 8 19 20;l 9 8 9 6 12 4 15 6 15 8"
+        case "star": return "P 12 3 14.6 9 21 9.3 16 13.4 17.6 20 12 16.4 6.4 20 8 13.4 3 9.3 9.4 9"
+        case "tag": return "p 3 12 12 3 21 3 21 12 12 21;D 16.5 7.5"
+        case "ticket": return "r 3 7 21 17;l 14 7 14 17"
+        case "trophy": return "P 7 4 17 4 16 11 12 14 8 11;l 12 14 12 18 8 20 16 20"
+        case "user": return "e 8 4 16 12;l 4 21 6 16 12 14 18 16 20 21"
+        case "users": return "e 4 5 11 12;e 13 5 20 12;l 2 20 7 15 12 18 17 15 22 20"
+        case "wallet": return "r 3 6 21 19;R 14 10 21 15"
+        case "warning": return "p 12 3 22 20 2 20;l 12 9 12 14;D 12 17"
+        default: return nil
+        }
+    }
 
     /// The icon's outline and fill in a box of `size`.
+    @inline(never)
     static func paths(_ name: String, size: CGSize) -> (stroke: CGPath, fill: CGPath, width: CGFloat)? {
-        guard let shapes = shapes[name], size.width > 0, size.height > 0 else { return nil }
+        guard let text = shape(name), size.width > 0, size.height > 0 else { return nil }
         let unit = min(size.width, size.height) / 24
         let left = (size.width - 24 * unit) / 2, top = (size.height - 24 * unit) / 2
-        func point(_ values: [CGFloat], _ index: Int) -> CGPoint {
-            CGPoint(x: left + values[index] * unit, y: top + values[index + 1] * unit)
-        }
         let stroke = CGMutablePath(), fill = CGMutablePath()
-        for (kind, values, filled) in shapes {
+        for item in text.components(separatedBy: ";") {
+            var words = item.components(separatedBy: " ")
+            guard let kind = words.first?.lowercased(), let first = words.first else { continue }
+            let filled = first != kind
+            words.removeFirst()
+            var values: [CGFloat] = []
+            for word in words { if let number = Double(word) { values.append(CGFloat(number)) } }
             guard values.count >= 2, values.count % 2 == 0 else { continue }
+            func point(_ index: Int) -> CGPoint { CGPoint(x: left + values[index] * unit, y: top + values[index + 1] * unit) }
             let shape = CGMutablePath()
-            switch kind {
-            case "l", "p":
-                shape.move(to: point(values, 0))
-                for index in Swift.stride(from: 2, to: values.count, by: 2) { shape.addLine(to: point(values, index)) }
+            if kind == "l" || kind == "p" {
+                shape.move(to: point(0))
+                var index = 2
+                while index < values.count {
+                    shape.addLine(to: point(index))
+                    index += 2
+                }
                 if kind == "p" { shape.closeSubpath() }
-            case "r", "e":
-                guard values.count == 4 else { continue }
-                let a = point(values, 0), b = point(values, 2)
+            } else if kind == "r" || kind == "e", values.count == 4 {
+                let a = point(0), b = point(2)
                 let rect = CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y)
                 if kind == "r" {
                     let radius = min(2 * unit, rect.width / 2, rect.height / 2)
@@ -124,8 +135,8 @@ struct MsgIconComponent: MsgBlockComponent {
                 } else {
                     shape.addEllipse(in: rect)
                 }
-            default:
-                let centre = point(values, 0), radius = 1.3 * unit
+            } else {
+                let centre = point(0), radius = 1.3 * unit
                 fill.addEllipse(in: CGRect(x: centre.x - radius, y: centre.y - radius, width: 2 * radius, height: 2 * radius))
                 continue
             }
@@ -223,15 +234,15 @@ final class MsgTicker: UIView {
         timer = nil
         guard window != nil, target > Date() else { return }
         tick(at: Date())
-        let made = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.tick(at: Date()) }
-        }
+        let made = Timer(timeInterval: 1, target: self, selector: #selector(second), userInfo: nil, repeats: true)
         made.tolerance = 0.1
         RunLoop.main.add(made, forMode: .common)
         timer = made
     }
 
     var isTicking: Bool { timer != nil }
+
+    @objc private func second() { tick(at: Date()) }
 
     func tick(at now: Date) {
         draw(now)

@@ -106,6 +106,25 @@ final class PresenterTests: XCTestCase {
         XCTAssertEqual(tap["action_type"] as? String, "deep_link")
     }
 
+    func testARotatingPlaceShowsItsEligibleMessagesAsOneCarouselAndCountsEachSlidesMessage() throws {
+        let a = TestIds.make("iam_", "A"), b = TestIds.make("iam_", "B")
+        let rig = rig([TestManifest.card(a, extra: ["priority": "high"]), TestManifest.card(b)],
+                      extra: ["settings": ["rotating_places": ["home_top"], "limits": ["per_day": 10, "per_week": 10, "overlays_per_session": 1],
+                                           "default_language": "en"]])
+        wait(5, "the carousel", until: { rig.place.content is MsgCarouselView })
+        let carousel = try XCTUnwrap(rig.place.content as? MsgCarouselView)
+        XCTAssertEqual(carousel.pageCount, 2)
+        wait(3, "a view of the first slide's message", until: { !self.events(rig, "inapp_view").isEmpty })
+        XCTAssertEqual(events(rig, "inapp_view").first?["message_id"] as? String, a, "the higher priority first")
+        XCTAssertTrue(events(rig, "inapp_slide_view").isEmpty, "each slide is a message's view, not a slide of one message")
+        var opened: [String] = []
+        rig.presenter.pathHandler = { path, _ in opened.append(path); return true }
+        let slide = carousel.scroll.subviews.compactMap { $0 as? MsgSurfaceView }.first
+        buttons(in: slide).first?.fire()
+        XCTAssertEqual(opened, ["/wallet/fund"])
+        XCTAssertEqual(events(rig, "inapp_tap").first?["message_id"] as? String, a, "the tap is the slide's message's")
+    }
+
     func testWithoutAPathHandlerTheAppsSchemeOpensThePathAndAnUnknownPathOpensTheFallback() throws {
         var card = TestManifest.card()
         card["content"] = ["schema_version": 1, "design_mode": "custom", "root": ["id": "root", "type": "container", "children": [

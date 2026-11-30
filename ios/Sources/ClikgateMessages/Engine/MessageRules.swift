@@ -59,7 +59,7 @@ enum MsgRules {
     /// Negative, zero or positive, comparing dotted numbers (`3.4` equals `3.4.0`).
     static func compareVersions(_ a: String, _ b: String) -> Int {
         func numbers(_ text: String) -> [Int] {
-            text.split(separator: ".").map { Int($0.prefix { $0.isNumber }) ?? 0 }
+            text.components(separatedBy: ".").map { Int($0.prefix { $0.isNumber }) ?? 0 }
         }
         let left = numbers(a), right = numbers(b)
         for index in 0..<max(left.count, right.count) {
@@ -91,7 +91,7 @@ enum MsgRules {
 
     /// A carousel's slides as they are now: the ones inside their dates and not hidden by a reached goal, and only
     /// those whose images are ready. Nil when none is left. The layout's image list follows the slides kept.
-    static func slides(of layout: MsgLayout, now: Date, goalsDone: Set<String>, ready: (String) -> Bool) -> MsgLayout? {
+    static func slides(of layout: MsgLayout, now: Date, goalsDone: [String], ready: (String) -> Bool) -> MsgLayout? {
         guard layout.format == .inlineCarousel else { return layout }
         var slides: [MsgSlide] = []
         var images: [String] = []
@@ -125,12 +125,13 @@ final class MsgLedger: @unchecked Sendable {
     private let file: URL?
     private let lock = NSLock()
     private var views: [String: [Double]] = [:]
-    private var tapped = Set<String>()
-    private var goalMoments: [String: Double] = [:]
+    private var tapped: [String] = []
+    /// Message id → the goal moment last used (seconds since 1970).
+    private var goalMoments: [String: Any] = [:]
     private var arrivalClick: String?
     private var resetAt: Double = 0
     private var overlaysThisSession = 0
-    private var shownThisSession = Set<String>()
+    private var shownThisSession: [String] = []
     private var loaded = false
 
     init(file: URL?) { self.file = file }
@@ -140,11 +141,10 @@ final class MsgLedger: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         guard !loaded else { return }
         loaded = true
-        guard let file = file, let data = try? Data(contentsOf: file),
-              let saved = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return }
+        guard let saved = MsgFile.read(file) as? [String: Any] else { return }
         views = (saved["views"] as? [String: [Double]]) ?? [:]
-        tapped = Set((saved["tapped"] as? [String]) ?? [])
-        goalMoments = (saved["goals"] as? [String: Double]) ?? [:]
+        tapped = (saved["tapped"] as? [String]) ?? []
+        goalMoments = (saved["goals"] as? [String: Any]) ?? [:]
         arrivalClick = saved["arrival"] as? String
         resetAt = (saved["reset_at"] as? Double) ?? 0
     }
@@ -152,12 +152,10 @@ final class MsgLedger: @unchecked Sendable {
     /// Writes the file. Work queue.
     func save() {
         lock.lock()
-        let body: [String: Any] = ["views": views, "tapped": Array(tapped), "goals": goalMoments, "arrival": arrivalClick ?? NSNull(),
+        let body: [String: Any] = ["views": views, "tapped": tapped, "goals": goalMoments, "arrival": arrivalClick ?? NSNull(),
                                    "reset_at": resetAt]
         lock.unlock()
-        guard let file = file, let data = try? JSONSerialization.data(withJSONObject: body) else { return }
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: file, options: .atomic)
+        MsgFile.write(body, to: file)
     }
 
     func recordView(_ id: String, at date: Date) {
@@ -169,7 +167,7 @@ final class MsgLedger: @unchecked Sendable {
 
     func recordTap(_ id: String) {
         lock.lock(); defer { lock.unlock() }
-        tapped.insert(id)
+        if !tapped.contains(id) { tapped.append(id) }
     }
 
     /// An overlay was shown in this session (one counts against the per-session limit).
@@ -187,7 +185,7 @@ final class MsgLedger: @unchecked Sendable {
 
     func markShown(_ id: String) {
         lock.lock(); defer { lock.unlock() }
-        shownThisSession.insert(id)
+        if !shownThisSession.contains(id) { shownThisSession.append(id) }
     }
 
     func wasShownThisSession(_ id: String) -> Bool {
@@ -233,7 +231,7 @@ final class MsgLedger: @unchecked Sendable {
     func takeGoalMoment(_ id: String, at date: Date) -> Bool {
         lock.lock(); defer { lock.unlock() }
         let at = date.timeIntervalSince1970
-        guard (goalMoments[id] ?? 0) < at else { return false }
+        guard ((goalMoments[id] as? Double) ?? 0) < at else { return false }
         goalMoments[id] = at
         return true
     }

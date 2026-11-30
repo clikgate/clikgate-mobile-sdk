@@ -23,6 +23,12 @@ protocol MsgLinkSource: AnyObject {
     func browse(_ url: URL) -> Bool
 }
 
+/// Where a prepared message goes: one object handed through the preparation instead of a closure per caller.
+final class MsgPrepareDone: @unchecked Sendable {
+    let call: @MainActor @Sendable (MsgPrepared?, MsgLanguages.Choice?) -> Void
+    init(_ call: @escaping @MainActor @Sendable (MsgPrepared?, MsgLanguages.Choice?) -> Void) { self.call = call }
+}
+
 /// One named place as the presenter sees it: the public places (SwiftUI and UIKit) each own one.
 @MainActor
 final class MsgSlot {
@@ -40,6 +46,8 @@ final class MsgSlot {
     fileprivate var generation = 0
     fileprivate var tracker: MsgViewTracker?
     fileprivate var choice: MsgLanguages.Choice?
+    /// The messages of a rotating place's carousel now, in order.
+    fileprivate var members = ""
 
     init(key: String) { self.key = key }
 
@@ -75,10 +83,10 @@ final class MsgPresenter {
     var languagesOverride: [String]?
     var languageOverride: String?
     var pathHandler: (@MainActor (String, [String: String]) -> Bool)?
-    var customActions: [String: @MainActor ([String: Any]) -> Void] = [:] { didSet { customKeys.value = Set(customActions.keys) } }
-    var registeredPaths = Set<String>()
+    var customActions: [String: @MainActor ([String: Any]) -> Void] = [:] { didSet { customKeys.value = Array(customActions.keys) } }
+    var registeredPaths: [String] = []
     var overlayAttached = false
-    private(set) var screensSeen = Set<String>()
+    private(set) var screensSeen: [String] = []
     private(set) var placesSeen: [String: String] = [:]
     var appVersion: String? = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
 
@@ -92,19 +100,22 @@ final class MsgPresenter {
     private var slotRefs: [WeakSlot] = []
     /// The places on screen or alive now (a place that went away is dropped).
     private var slots: [MsgSlot] { slotRefs.compactMap { $0.slot } }
-    private let customKeys = MsgShared(Set<String>())
+    private let customKeys = MsgShared([String]())
     private var appSchemes: [String] = []
     /// Downloads message images (tests put a fake in).
     var assetFetcher: MsgAssetFetching = MsgLiveCoreHost().assetFetcher()
     private lazy var assetLoader = MsgAssetLoader(store: services.store, fetcher: assetFetcher, queue: services.queue, gate: services.gate)
-    private var usable = Set<String>()
-    private var readyAssets: [String: Set<String>] = [:]
-    private var closedInline = Set<String>()
+    private var usable: [String] = []
+    /// Message id → the asset ids of it that are stored and checked.
+    private var readyAssets: [String: [String]] = [:]
+    private var closedInline: [String] = []
+    /// Rotating places' carousels, by place key.
+    private var rotations: [String: MsgRotation] = [:]
     private var forced: [String: String] = [:]
     private var overlay: (entry: MsgEntry, host: MsgOverlayHost, tracker: MsgViewTracker?, choice: MsgLanguages.Choice?)?
     private var overlayBusy = false
     private var followOn: MsgEntry?
-    private var arrival: (ids: Set<String>, values: [String: String], until: Date, settled: Bool)?
+    private var arrival: (ids: [String], values: [String: String], until: Date, settled: Bool)?
     private var appOpenDone = false
     private var wasActive = false
     private var backgroundAt: Date?
@@ -254,15 +265,20 @@ final class MsgPresenter {
         let name = String(name.prefix(100))
         start()
         screen = name
-        if screensSeen.insert(name).inserted { scheduleReport() }
+        if !screensSeen.contains(name) {
+            screensSeen.append(name)
+            scheduleReport()
+        }
         screenTimers.forEach { $0.invalidate() }
         screenTimers.removeAll()
         guard let manifest = manifest else { return }
         trigger(.screen(name))
-        let waits = Set(manifest.entries.compactMap { entry -> Int? in
-            guard let trigger = entry.trigger, trigger.kind == .secondsOnScreen, trigger.screen == name else { return nil }
-            return trigger.seconds
-        })
+        var waits: [Int] = []
+        for entry in manifest.entries {
+            guard let trigger = entry.trigger, trigger.kind == .secondsOnScreen, trigger.screen == name, let seconds = trigger.seconds,
+                  !waits.contains(seconds) else { continue }
+            waits.append(seconds)
+        }
         for seconds in waits {
             let timer = Timer(timeInterval: Double(seconds), repeats: false) { [weak self] _ in
                 MainActor.assumeIsolated { self?.trigger(.seconds(name, seconds)) }
@@ -282,28 +298,28 @@ final class MsgPresenter {
     // MARK: Manifests
 
     /// The action check of every message (a message with an action that fails is never shown). Work queue.
-    nonisolated static func checkActions(_ manifest: MsgManifest, schemes: [String], customKeys: Set<String>, guardian: MsgGuard) -> Set<String> {
+    nonisolated static func checkActions(_ manifest: MsgManifest, schemes: [String], customKeys: [String], guardian: MsgGuard) -> [String] {
         let policy = MsgActionPolicy(appSchemes: schemes, linkHosts: Array(manifest.settings.linkHosts),
-                                     allowedWebDomains: manifest.settings.allowedWebDomains.map { Array($0) }, customKeys: Array(customKeys),
+                                     allowedWebDomains: manifest.settings.allowedWebDomains, customKeys: customKeys,
                                      links: manifest.links, messageIds: manifest.entries.map { $0.id })
-        var passed = Set<String>()
+        var passed: [String] = []
         for entry in manifest.entries {
             let ok: Bool? = guardian.run(.actionCheck, entry.ref) {
                 for spec in entry.layout.actions { _ = try MsgActionSafety.check(spec, policy: policy, values: manifest.values) }
                 return true
             }
-            if ok == true { passed.insert(entry.id) }
+            if ok == true { passed.append(entry.id) }
         }
         return passed
     }
 
-    func apply(_ manifest: MsgManifest, usable: Set<String>) {
+    func apply(_ manifest: MsgManifest, usable: [String]) {
         self.manifest = manifest
         self.usable = usable
         if let reset = manifest.limitsResetAt { ledger.reset(at: reset) }
         runtime.actionPolicy = MsgActionPolicy(appSchemes: appSchemes, linkHosts: Array(manifest.settings.linkHosts),
                                                allowedWebDomains: manifest.settings.allowedWebDomains.map { Array($0) },
-                                               customKeys: Array(customKeys.value), links: manifest.links, messageIds: manifest.entries.map { $0.id })
+                                               customKeys: customKeys.value, links: manifest.links, messageIds: manifest.entries.map { $0.id })
         runtime.actionValues = manifest.values.merging(arrival?.values ?? [:]) { _, new in new }
         MsgDebugLog.note(nil, "manifest: \(manifest.active ? "active" : "inactive (\(manifest.reason ?? "-"))"), \(manifest.entries.count) messages")
         keepRefreshing()
@@ -326,63 +342,64 @@ final class MsgPresenter {
     }
 
     /// Brings the image store in line with the manifest and works out which messages are ready.
-    private func syncAssets() {
-        guard let manifest = manifest else { return }
-        let scale = Double(UIScreen.main.scale)
-        var needs: [MsgAssetNeed] = []
-        let now = Date()
-        var wanted: [String: [String: MsgAssetRef]] = [:]
-        for entry in manifest.entries where usable.contains(entry.id) {
-            let refs = assetRefs(entry, layout: entry.layout, language: choice(entry)?.key, scale: scale)
-            wanted[entry.id] = refs
-            let seen = firstSeen[entry.id] ?? now
-            firstSeen[entry.id] = seen
-            for ref in refs.values {
-                needs.append(MsgAssetNeed(ref: ref, messageId: entry.id, isLive: !entry.startsLater, startsAt: entry.schedule.startsAt,
-                                          priority: entry.priority, firstSeen: seen))
-            }
-        }
-        let store = services.store
-        assetLoader.sync(needs, network: network) { [weak self] _ in
-            MsgMain.run { [weak self] in self?.assetArrived() }
-        }
-        let snapshot = wanted
-        services.queue.async { [weak self] in
-            var found: [String: Set<String>] = [:]
-            for (id, refs) in snapshot { found[id] = Set(refs.filter { store.isReady([$0.value]) }.keys) }
-            let ready = found
-            MsgMain.run { [weak self] in
-                self?.readyAssets = ready
-                self?.refreshAll()
-            }
-        }
-    }
+    private func syncAssets() { checkImages(download: true) }
 
     private func assetArrived() {
         guard !refreshScheduled else { return }
         refreshScheduled = true
         MsgMain.after(0.3) { [weak self] in
             self?.refreshScheduled = false
-            self?.syncReadiness()
+            self?.checkImages(download: false)
         }
     }
 
-    /// Works out again which images are ready (after downloads), then refreshes.
-    private func syncReadiness() {
+    /// One message's images for this phone and language, and (once checked) which of them are stored.
+    private final class Images: @unchecked Sendable {
+        let id: String
+        var assetIds: [String] = []
+        var refs: [MsgAssetRef] = []
+        var ready: [String] = []
+        init(id: String) { self.id = id }
+    }
+
+    /// Works out which images each message needs (and downloads what's missing when `download`), then which are
+    /// stored and checked, off the main thread, and shows what became ready.
+    private func checkImages(download: Bool) {
         guard let manifest = manifest else { return }
         let scale = Double(UIScreen.main.scale)
-        var wanted: [String: [String: MsgAssetRef]] = [:]
+        var needs: [MsgAssetNeed] = []
+        let now = Date()
+        var all: [Images] = []
         for entry in manifest.entries where usable.contains(entry.id) {
-            wanted[entry.id] = assetRefs(entry, layout: entry.layout, language: choice(entry)?.key, scale: scale)
+            let images = Images(id: entry.id)
+            for (asset, ref) in assetRefs(entry, layout: entry.layout, language: choice(entry)?.key, scale: scale) {
+                images.assetIds.append(asset)
+                images.refs.append(ref)
+            }
+            all.append(images)
+            guard download else { continue }
+            let seen = firstSeen[entry.id] ?? now
+            firstSeen[entry.id] = seen
+            for ref in images.refs {
+                needs.append(MsgAssetNeed(ref: ref, messageId: entry.id, isLive: !entry.startsLater, startsAt: entry.schedule.startsAt,
+                                          priority: entry.priority, firstSeen: seen))
+            }
         }
-        let store = services.store, snapshot = wanted
+        if download {
+            assetLoader.sync(needs, network: network) { [weak self] _ in
+                MsgMain.run { [weak self] in self?.assetArrived() }
+            }
+        }
+        let store = services.store, checked = all
         services.queue.async { [weak self] in
-            var found: [String: Set<String>] = [:]
-            for (id, refs) in snapshot { found[id] = Set(refs.filter { store.isReady([$0.value]) }.keys) }
-            let ready = found
+            for images in checked {
+                for (index, ref) in images.refs.enumerated() where store.isReady([ref]) { images.ready.append(images.assetIds[index]) }
+            }
             MsgMain.run { [weak self] in
-                self?.readyAssets = ready
-                self?.refreshAll()
+                guard let self = self else { return }
+                self.readyAssets.removeAll()
+                for images in checked { self.readyAssets[images.id] = images.ready }
+                self.refreshAll()
             }
         }
     }
@@ -390,9 +407,8 @@ final class MsgPresenter {
     /// The image file of each asset id of `layout`, for this screen and language (per-language images first).
     func assetRefs(_ entry: MsgEntry, layout: MsgLayout, language: String?, scale: Double) -> [String: MsgAssetRef] {
         var out: [String: MsgAssetRef] = [:]
-        let overrides = language.flatMap { entry.imageOverrides[$0] } ?? [:]
         for id in layout.assetIds {
-            if let ref = entry.assets[overrides[id] ?? id]?.ref(scale: scale) { out[id] = ref }
+            if let ref = entry.assets[entry.imageOverride(language, id) ?? id]?.ref(scale: scale) { out[id] = ref }
         }
         return out
     }
@@ -405,7 +421,7 @@ final class MsgPresenter {
     // MARK: Who sees what
 
     func choice(_ entry: MsgEntry) -> MsgLanguages.Choice? {
-        MsgLanguages.choose(app: appLanguage, available: Array(entry.translations.keys), messageDefault: entry.defaultLanguage,
+        MsgLanguages.choose(app: appLanguage, available: entry.languages, messageDefault: entry.defaultLanguage,
                             orgDefault: manifest?.settings.defaultLanguage, hideIfUntranslated: entry.hideIfUntranslated,
                             pidginFallsBackToEnglish: entry.pidginFallsBackToEnglish)
     }
@@ -488,11 +504,17 @@ final class MsgPresenter {
                     layouts[entry.id] = layout
                 }
             }
-            if let entry = MsgRules.pick(candidates, shown: ledger.viewCount), let layout = layouts[entry.id] { pick = (entry, layout) }
+            if candidates.count > 1, manifest.settings.rotatingPlaces.contains(slot.key), let rotation = rotation(slot.key, candidates) {
+                pick = (rotation.entry, rotation.entry.layout)
+            } else if let entry = MsgRules.pick(candidates, shown: ledger.viewCount), let layout = layouts[entry.id] {
+                pick = (entry, layout)
+            }
         }
         guard let (entry, layout) = pick else { return clear(slot) }
         let language = choice(entry)?.key
-        if !force, slot.entryId == entry.id, slot.language == language, abs(slot.width - width) < 0.5 { return }
+        let members = rotations[slot.key].map { $0.members.map { $0.id }.joined(separator: " ") } ?? ""
+        if !force, slot.entryId == entry.id, slot.language == language, slot.members == members, abs(slot.width - width) < 0.5 { return }
+        slot.members = members
         slot.generation += 1
         let generation = slot.generation
         // A "peek" carousel's slides are narrower than the place
@@ -528,6 +550,7 @@ final class MsgPresenter {
         ledger.markShown(entry.id)
         if entry.isPreview { MsgPreviewMark().pin(to: content) }
         let tracker = track(content, entry: entry, choice: slot.choice, overlay: false)
+        let rotation = entry.id.hasPrefix(MsgRotation.idPrefix) ? rotations[slot.key] : nil
         if let carousel = carousel {
             let previous = carousel.onPageChange
             carousel.onPageChange = { page in
@@ -535,9 +558,18 @@ final class MsgPresenter {
                 tracker.pageChanged(page)
             }
             let slides = prepared.layout.slides
+            if let rotation = rotation {
+                // A view for each message whose slide is seen (the carousel itself isn't a message)
+                tracker.onView = nil
+                tracker.onSlideView = { [weak self] index in
+                    guard index >= 0, index < rotation.members.count else { return }
+                    self?.counted(rotation.members[index], choice: rotation.choices[index], percent: Int((tracker.visibleShare * 100).rounded()))
+                }
+            } else {
             tracker.onSlideView = { [weak self] index in
                 guard slides.indices.contains(index) else { return }
                 self?.events.add("inapp_slide_view", message: self?.ref(entry) ?? entry.ref, fields: ["slide_id": slides[index].id])
+            }
             }
         }
         slot.tracker = tracker
@@ -587,9 +619,16 @@ final class MsgPresenter {
 
     /// The message's words, images and the phone's settings, worked out on the work queue, then prepared by the
     /// runtime. `done` gets nil when it can't be shown now (the reason was reported or noted).
+    @inline(never)
     func prepare(_ entry: MsgEntry, layout: MsgLayout, width: CGFloat, anchor: UIView?,
                  done: @escaping @MainActor @Sendable (MsgPrepared?, MsgLanguages.Choice?) -> Void) {
-        guard let choice = choice(entry) else { return done(nil, nil) }
+        prepareMessage(entry, layout: layout, width: width, anchor: anchor, done: MsgPrepareDone(done))
+    }
+
+    /// The work of ``prepare(_:layout:width:anchor:done:)``, taking its completion as one object, so the optimiser
+    /// doesn't copy this body into every caller with its closure.
+    private func prepareMessage(_ entry: MsgEntry, layout: MsgLayout, width: CGFloat, anchor: UIView?, done: MsgPrepareDone) {
+        guard let choice = choice(entry) else { return done.call(nil, nil) }
         let traits = anchor?.traitCollection ?? anchor?.window?.traitCollection ?? UIScreen.main.traitCollection
         var env = MsgLayoutEnvironment(width: Double(width))
         env.textScale = MsgRuntime.textScale(traits, cap: manifest?.settings.textScaleCap ?? 1.3)
@@ -600,11 +639,11 @@ final class MsgPresenter {
         case .system: env.isDark = traits.userInterfaceStyle == .dark
         }
         env.fontFamily = theme.fontFamily
-        env.goalsDone = Array(manifest?.goalsDone ?? [])
+        env.goalsDone = manifest?.goalsDone ?? []
         let scale = Double(anchor?.window?.screen.scale ?? UIScreen.main.scale)
-        let words = entry.translations[choice.key] ?? [:]
+        let words = entry.words(choice.key)
         let values = (manifest?.values ?? [:]).merging(entry.trigger?.kind == .linkOpen ? arrival?.values ?? [:] : [:]) { _, new in new }
-        let fallbacks = entry.placeholderFallbacks[choice.key] ?? [:]
+        let fallbacks = entry.fallbacks(choice.key)
         let assets = assetRefs(entry, layout: layout, language: choice.key, scale: scale)
         let language = appLanguage
         let guardian = services.guardian
@@ -614,17 +653,15 @@ final class MsgPresenter {
         services.queue.async { [weak self] in
             let made = MsgPrepareRequest(message: message, layout: layout, env: base, assets: assets, screenScale: scale)
             do {
-                made.env.texts = try MsgLanguages.texts(for: layout, words: words, values: values, fallbacks: fallbacks) {
-                    MsgLanguages.appString($0, language: language)
-                }
+                made.env.texts = try MsgLanguages.texts(for: layout, words: words, values: values, fallbacks: fallbacks, language: language)
             } catch {
                 guardian.failed(MsgSkipReason.from(error), message: message, site: .parse)
-                return MsgMain.run { done(nil, choice) }
+                return MsgMain.run { done.call(nil, choice) }
             }
             let request = made
             MsgMain.run { [weak self] in
-                guard let self = self else { return done(nil, choice) }
-                self.runtime.prepare(request) { prepared in done(prepared, choice) }
+                guard let self = self else { return done.call(nil, choice) }
+                self.runtime.prepare(request) { prepared in done.call(prepared, choice) }
             }
         }
     }
@@ -741,7 +778,7 @@ final class MsgPresenter {
 
     /// A "close" button in an inline message: it leaves its place for the rest of the session.
     func closeInline(_ message: MsgRef) {
-        closedInline.insert(message.id)
+        if !closedInline.contains(message.id) { closedInline.append(message.id) }
         events.add("inapp_dismiss", message: message, fields: ["reason": MsgDismissCause.action.name])
         for slot in slots where slot.entryId == message.id { update(slot) }
     }
@@ -762,24 +799,45 @@ final class MsgPresenter {
 
     private func track(_ view: UIView, entry: MsgEntry, choice: MsgLanguages.Choice?, overlay: Bool, counts: Bool = true) -> MsgViewTracker {
         let tracker = MsgViewTracker(view: view, ambient: runtime.ambient)
-        let ref = entry.ref
         tracker.onView = { [weak self] percent in
             guard let self = self else { return }
-            if counts && !entry.isPreview { self.ledger.recordView(entry.id, at: Date()) }
-            var fields: [String: Any] = ["visible_ms": 1_000, "visible_percent": percent]
-            if let choice = choice {
-                fields["language"] = choice.key
-                fields["used_fallback"] = choice.usedFallback
-            }
-            self.events.add("inapp_view", message: ref, fields: fields)
-            let ledger = self.ledger
-            self.services.queue.async { ledger.save() }
+            self.counted(entry, choice: choice, percent: percent, records: counts && !entry.isPreview)
         }
         return tracker
     }
 
+    /// A view of `entry` was counted: kept for the limits and sent.
+    func counted(_ entry: MsgEntry, choice: MsgLanguages.Choice?, percent: Int, records: Bool = true) {
+        if records { ledger.recordView(entry.id, at: Date()) }
+        var fields: [String: Any] = ["visible_ms": 1_000, "visible_percent": percent]
+        if let choice = choice {
+            fields["language"] = choice.key
+            fields["used_fallback"] = choice.usedFallback
+        }
+        events.add("inapp_view", message: entry.ref, fields: fields)
+        let ledger = self.ledger
+        services.queue.async { ledger.save() }
+    }
+
+    /// A rotating place's carousel: its members in priority order (each with its language), at most five.
+    private func rotation(_ key: String, _ candidates: [MsgEntry]) -> MsgRotation? {
+        var left = candidates
+        var members: [(MsgEntry, MsgLanguages.Choice)] = []
+        while members.count < MsgRotation.most, let next = MsgRules.pick(left, shown: ledger.viewCount) {
+            left.removeAll { $0 === next }
+            if let choice = choice(next) { members.append((next, choice)) }
+        }
+        rotations[key] = MsgRotation.make(key: key, members: members)
+        return rotations[key]
+    }
+
     /// A button or a tap on a message ran its action.
     func tapped(_ message: MsgRef, blockId: String?, action: MsgSafeAction) {
+        var message = message
+        if message.id.hasPrefix(MsgRotation.idPrefix), let rotation = rotations[String(message.id.dropFirst(MsgRotation.idPrefix.count))],
+           let index = rotation.member(blockId) {
+            message = rotation.members[index].ref
+        }
         ledger.recordTap(message.id)
         var fields: [String: Any] = ["action_type": action.type]
         if let block = blockId { fields["button_id"] = String(block.prefix(40)) }
@@ -809,7 +867,7 @@ final class MsgPresenter {
         server.post("v1/sdk/inapp/arrival", json: ["click_id": String(click.prefix(64))]) { [weak self] response in
             guard let response = response, response.isSuccess,
                   let object = (try? JSONSerialization.jsonObject(with: response.body)) as? [String: Any] else { return }
-            let ids = Set((object["message_ids"] as? [String]) ?? [])
+            let ids = (object["message_ids"] as? [String]) ?? []
             var found: [String: String] = [:]
             for (key, value) in object["values"] as? [String: Any] ?? [:] { if let text = value as? String { found[key] = text } }
             let values = found
@@ -818,7 +876,7 @@ final class MsgPresenter {
         }
     }
 
-    func arrived(ids: Set<String>, values: [String: String], until: Date) {
+    func arrived(ids: [String], values: [String: String], until: Date) {
         guard !ids.isEmpty, Date() < until else { return }
         arrival = (ids, values, until, false)
         runtime.actionValues.merge(values) { _, new in new }
@@ -892,9 +950,9 @@ final class MsgPresenter {
         }
         var body: [String: Any] = [
             "package": "full", "theme": MsgFontReport.theme(theme), "places": places,
-            "screens": Array(MsgOrder.ascending(Array(screensSeen)).prefix(500)),
+            "screens": Array(MsgOrder.ascending(screensSeen).prefix(500)),
             "custom_actions": Array(MsgOrder.ascending(Array(customActions.keys)).prefix(200)),
-            "paths": Array(MsgOrder.ascending(Array(registeredPaths)).prefix(500)), "languages": Array(appLanguages.prefix(100)),
+            "paths": Array(MsgOrder.ascending(registeredPaths).prefix(500)), "languages": Array(appLanguages.prefix(100)),
             "language": appLanguage,
         ]
         if let version = appVersion { body["app_version"] = String(version.prefix(50)) }

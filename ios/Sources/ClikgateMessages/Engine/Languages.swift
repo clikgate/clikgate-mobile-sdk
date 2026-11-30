@@ -7,31 +7,42 @@ import Foundation
 /// fallback, the organisation's default language. Nigerian Pidgin never falls back to English unless the message
 /// says so, and a message set to "don't show if not translated" is left out instead of falling back.
 enum MsgLanguages {
-    static let rightToLeft: Set<String> = ["ar", "arc", "dv", "fa", "he", "ks", "ku", "ps", "sd", "ug", "ur", "yi"]
+    static let rightToLeft = "ar arc dv fa he ks ku ps sd ug ur yi"
 
     /// `en_ng` → `en-NG`, `zh-hant-tw` → `zh-Hant-TW`. Nil unless it looks like a language code.
+    @inline(never)
     static func normalize(_ code: String) -> String? {
-        let parts = code.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "_", with: "-")
-            .split(separator: "-", omittingEmptySubsequences: false)
-        guard let first = parts.first, (2...3).contains(first.count), first.allSatisfy({ $0.isASCII && $0.isLetter }),
-              code.utf8.count <= 35 else { return nil }
-        var out = [first.lowercased()]
-        for part in parts.dropFirst() {
-            guard (1...8).contains(part.count), part.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else { return nil }
-            switch part.count {
-            case 2 where part.allSatisfy({ $0.isLetter }): out.append(part.uppercased())
-            case 4: out.append(part.prefix(1).uppercased() + part.dropFirst().lowercased())
-            default: out.append(part.lowercased())
+        guard code.utf8.count <= 35 else { return nil }
+        let parts = code.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "_", with: "-").components(separatedBy: "-")
+        var out: [String] = []
+        for (index, part) in parts.enumerated() {
+            var letters = true
+            for byte in part.utf8 {
+                if MsgPattern.isDigit(byte) { letters = false; continue }
+                guard MsgPattern.isAlphanumeric(byte) else { return nil }
+            }
+            if index == 0 {
+                guard letters, part.utf8.count == 2 || part.utf8.count == 3 else { return nil }
+                out.append(part.lowercased())
+            } else {
+                guard part.utf8.count >= 1, part.utf8.count <= 8 else { return nil }
+                if part.utf8.count == 2, letters {
+                    out.append(part.uppercased())
+                } else if part.utf8.count == 4 {
+                    out.append(part.prefix(1).uppercased() + part.dropFirst().lowercased())
+                } else {
+                    out.append(part.lowercased())
+                }
             }
         }
         return out.joined(separator: "-")
     }
 
     static func base(_ code: String) -> String {
-        String(code.split(separator: "-").first ?? Substring(code)).lowercased()
+        (code.components(separatedBy: "-").first ?? code).lowercased()
     }
 
-    static func isRTL(_ code: String) -> Bool { rightToLeft.contains(base(code)) }
+    static func isRTL(_ code: String) -> Bool { MsgWords.has(base(code), in: rightToLeft) }
 
     struct Choice: Equatable, Sendable {
         /// The translations key to use.
@@ -40,21 +51,32 @@ enum MsgLanguages {
         var usedFallback: Bool
     }
 
+    /// The key of `available` that is `code` (compared normalised), if any.
+    private static func find(_ code: String, in available: [String]) -> String? {
+        let wanted = (normalize(code) ?? code).lowercased()
+        var found: String?
+        for key in available where (normalize(key) ?? key).lowercased() == wanted {
+            if found.map({ key < $0 }) ?? true { found = key }
+        }
+        return found
+    }
+
     /// The version to show of a message translated into `available`, for an app in `app`. Nil: don't show it.
     static func choose(app: String, available: [String], messageDefault: String?, orgDefault: String?,
                        hideIfUntranslated: Bool, pidginFallsBackToEnglish: Bool) -> Choice? {
-        let wanted = normalize(app) ?? app
-        let keys = MsgOrder.ascending(available)
-        let index = Dictionary(keys.map { ((normalize($0) ?? $0).lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
-        if let key = index[wanted.lowercased()] { return Choice(key: key, usedFallback: false) }
-        let wantedBase = base(wanted)
-        if let key = index[wantedBase] { return Choice(key: key, usedFallback: false) }
-        if let key = keys.first(where: { base($0) == wantedBase }) { return Choice(key: key, usedFallback: false) }
+        if let key = find(app, in: available) { return Choice(key: key, usedFallback: false) }
+        let wantedBase = base(normalize(app) ?? app)
+        if let key = find(wantedBase, in: available) { return Choice(key: key, usedFallback: false) }
+        var sameBase: String?
+        for key in available where base(key) == wantedBase {
+            if sameBase.map({ key < $0 }) ?? true { sameBase = key }
+        }
+        if let key = sameBase { return Choice(key: key, usedFallback: false) }
         if hideIfUntranslated { return nil }
-        for fallback in [messageDefault, orgDefault].compactMap({ $0 }) {
+        for fallback in [messageDefault, orgDefault] {
+            guard let fallback = fallback else { continue }
             if wantedBase == "pcm", !pidginFallsBackToEnglish, base(fallback) == "en" { continue }
-            let normal = (normalize(fallback) ?? fallback).lowercased()
-            if let key = index[normal] ?? index[base(fallback)] { return Choice(key: key, usedFallback: true) }
+            if let key = find(fallback, in: available) ?? find(base(fallback), in: available) { return Choice(key: key, usedFallback: true) }
         }
         return nil
     }
@@ -99,12 +121,13 @@ enum MsgLanguages {
     /// The words of one language version, with placeholders filled. A text that uses one of the app's own
     /// translation keys takes the app's words when the key resolves, else the typed text. Throws `text_missing`
     /// when a text the layout shows has no words.
+    /// `language`: the app's language to resolve its own keys in (nil: typed text only, as previews draw).
     static func texts(for layout: MsgLayout, words: [String: String], values: [String: String], fallbacks: [String: String],
-                      resolveKey: (String) -> String?) throws -> [String: String] {
+                      language: String?, bundle: Bundle = .main) throws -> [String: String] {
         let keys = translationKeys(layout)
         var out: [String: String] = [:]
         for id in layout.textIds + layout.altTextIds {
-            if let key = keys[id], let own = resolveKey(key), !own.isEmpty {
+            if let key = keys[id], let language = language, let own = appString(key, language: language, bundle: bundle), !own.isEmpty {
                 out[id] = own
             } else if let typed = words[id] {
                 out[id] = fill(typed, values: values, fallbacks: fallbacks)

@@ -47,15 +47,23 @@ public struct ClikgateMessageTheme {
         theme.weights = (fontWeights ?? []).filter { (100...900).contains($0) && $0 % 100 == 0 }
         if theme.weights.isEmpty, let family = theme.fontFamily { theme.weights = MsgFontReport.weights(of: family) }
         theme.cornerRadius = Double(min(64, max(0, cornerRadius.isFinite ? cornerRadius : 12)))
-        theme.appearance = MsgTheme.Appearance(rawValue: appearance.rawValue) ?? .system
-        let tokens: [(String, UIColor?)] = [("primary", primary), ("secondary", secondary), ("surface", surface), ("text", text),
-                                            ("accent", accent), ("on_primary", onPrimary), ("muted", muted)]
-        for (token, color) in tokens {
-            guard let color = color, let light = Self.bytes(color, .light) else { continue }
-            let dark = Self.bytes(color, .dark)
-            theme.set(token, light: light, dark: dark == light ? nil : dark)
-        }
+        theme.appearance = appearance == .light ? .light : (appearance == .dark ? .dark : .system)
+        put(&theme, "primary", primary)
+        put(&theme, "secondary", secondary)
+        put(&theme, "surface", surface)
+        put(&theme, "text", text)
+        put(&theme, "accent", accent)
+        put(&theme, "on_primary", onPrimary)
+        put(&theme, "muted", muted)
         return theme
+    }
+
+    /// Sets a token from a colour that may be dynamic: its light and its dark version.
+    @inline(never)
+    private func put(_ theme: inout MsgTheme, _ token: String, _ color: UIColor?) {
+        guard let color = color, let light = Self.bytes(color, .light) else { return }
+        let dark = Self.bytes(color, .dark)
+        theme.set(token, light: light, dark: dark?.hex == light.hex ? nil : dark)
     }
 
     static func bytes(_ color: UIColor, _ style: UIUserInterfaceStyle) -> MsgColor? {
@@ -144,17 +152,23 @@ extension ClikgateMessages {
     @MainActor
     public static func registerPaths(_ paths: [String]) {
         let presenter = MsgPresenter.shared
-        presenter.registeredPaths.formUnion(paths.filter(MsgActionSafety.isAppPath).prefix(500))
+        for path in paths where MsgActionSafety.isAppPath(path) && !presenter.registeredPaths.contains(path) && presenter.registeredPaths.count < 500 {
+            presenter.registeredPaths.append(path)
+        }
         presenter.scheduleReport()
     }
 
-    /// "Check my setup": runs every check on this phone. With a test SDK key the result is also sent to Clikgate
+    /// "Check my setup" (debug builds of the SDK; a release build answers an empty list): runs every check on this phone. With a test SDK key the result is also sent to Clikgate
     /// and shown in the dashboard (Settings › In-app messages).
     @MainActor
     public static func checkSetup(completion: @escaping @MainActor @Sendable ([ClikgateSetupStep]) -> Void) {
+        #if DEBUG
         MsgPresenter.shared.runSetupCheck { steps, _ in
             completion(steps.map { ClikgateSetupStep(name: $0.step, passed: $0.passed) })
         }
+        #else
+        completion([])
+        #endif
     }
 
     // MARK: Test mode tools

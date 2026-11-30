@@ -26,7 +26,7 @@ final class ManifestAndRulesTests: XCTestCase {
         XCTAssertEqual(entry.trigger?.goalKey, "kyc_done")
         XCTAssertNotNil(entry.goalReachedAt)
         XCTAssertEqual(entry.priority, 2)
-        XCTAssertEqual(entry.translations["pcm"]?["t_title"], "Put moni for wallet")
+        XCTAssertEqual(entry.words("pcm")["t_title"], "Put moni for wallet")
     }
 
     func testAMessageThisSDKCantReadIsLeftOutWithItsReasonAndTheRestIsUsed() throws {
@@ -50,8 +50,9 @@ final class ManifestAndRulesTests: XCTestCase {
 
     func testTheImageFileForThePhonesDensityIsChosen() throws {
         let sha = { (c: Character) in String(repeating: c, count: 64) }
-        var info = MsgAssetInfo()
-        info.variants = [1: try XCTUnwrap(MsgAssetRef(sha256: sha("a"), bytes: 10)), 3: try XCTUnwrap(MsgAssetRef(sha256: sha("c"), bytes: 30))]
+        let info = MsgAssetInfo()
+        info.set(try XCTUnwrap(MsgAssetRef(sha256: sha("a"), bytes: 10)), scale: 1)
+        info.set(try XCTUnwrap(MsgAssetRef(sha256: sha("c"), bytes: 30)), scale: 3)
         XCTAssertEqual(info.ref(scale: 1)?.sha256, sha("a"))
         XCTAssertEqual(info.ref(scale: 2)?.sha256, sha("c"), "the nearest larger when the exact one is missing")
         XCTAssertEqual(info.ref(scale: 3)?.sha256, sha("c"))
@@ -62,7 +63,7 @@ final class ManifestAndRulesTests: XCTestCase {
     func testTheScheduleHoldsDatesDaysAndHoursInItsTimeZone() throws {
         let lagos = try XCTUnwrap(TimeZone(identifier: "Africa/Lagos"))
         let monday9 = try XCTUnwrap(MsgJSON.date("2026-11-30T08:30:00Z"))   // Monday 09:30 in Lagos
-        var schedule = MsgSchedule()
+        let schedule = MsgSchedule()
         XCTAssertTrue(MsgRules.scheduleAllows(schedule, now: monday9))
         schedule.startsAt = monday9.addingTimeInterval(60)
         XCTAssertFalse(MsgRules.scheduleAllows(schedule, now: monday9), "not started")
@@ -102,7 +103,8 @@ final class ManifestAndRulesTests: XCTestCase {
     }
 
     func testQuietScreensAreTheListedOnesAndAnyWithAQuietWord() {
-        let settings = MsgManifestSettings(quietScreens: ["checkout"])
+        let settings = MsgManifestSettings()
+        settings.quietScreens = ["checkout"]
         XCTAssertTrue(MsgRules.isQuiet("checkout", settings: settings))
         XCTAssertTrue(MsgRules.isQuiet("EnterPIN", settings: settings))
         XCTAssertTrue(MsgRules.isQuiet("bank_login", settings: settings))
@@ -161,7 +163,7 @@ final class ManifestAndRulesTests: XCTestCase {
         XCTAssertEqual(ledger.block(b, settings: manifest.settings, now: now, overlay: false), "daily_limit_reached")
         ledger.markShown(a.id)
         XCTAssertNil(ledger.block(a, settings: manifest.settings, now: now, overlay: false), "an inline message already showing stays")
-        var weekly = manifest.settings
+        let weekly = manifest.settings
         weekly.perDay = 10
         ledger.recordView(b.id, at: now.addingTimeInterval(-3 * 86_400))
         ledger.recordView(b.id, at: now.addingTimeInterval(-4 * 86_400))

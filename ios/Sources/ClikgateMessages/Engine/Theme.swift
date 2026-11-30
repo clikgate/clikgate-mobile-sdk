@@ -6,7 +6,11 @@ import Foundation
 /// Colours start from a neutral palette (the same one the dashboard's previews use); every colour the app gives
 /// replaces its token. A brand colour (primary, secondary, accent) given only once is used in dark mode too.
 struct MsgTheme: Sendable {
-    enum Appearance: String, Sendable { case light, dark, system }
+    enum Appearance: Int, Sendable {
+        case light, dark, system
+        static let names = "light dark system"
+        var name: String { MsgWords.word(rawValue, in: Self.names) }
+    }
 
     static let lightDefaults: [String: String] = [
         "primary": "#2563EB", "secondary": "#0F766E", "surface": "#FFFFFF", "text": "#111827", "accent": "#F59E0B",

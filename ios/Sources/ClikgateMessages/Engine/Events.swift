@@ -37,12 +37,9 @@ final class MsgEventQueue: MsgSkipReporting, @unchecked Sendable {
 
     /// Where events are kept for this key mode; what the file holds is added to what is waiting. Work queue.
     func use(file url: URL) {
-        var saved: [[String: Any]] = []
-        if let data = try? Data(contentsOf: url), let list = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] {
-            saved = list
-        }
+        let saved = MsgFile.read(url) as? [[String: Any]] ?? []
         lock.lock()
-        let known = Set(pending.compactMap { $0["event_id"] as? String })
+        let known = pending.compactMap { $0["event_id"] as? String }
         pending = saved.filter { !known.contains(($0["event_id"] as? String) ?? "") } + pending
         file = url
         lock.unlock()
@@ -122,14 +119,14 @@ final class MsgEventQueue: MsgSkipReporting, @unchecked Sendable {
         sending = true
         let batch = Array(pending.prefix(Self.batchSize))
         lock.unlock()
-        let ids = Set(batch.compactMap { $0["event_id"] as? String })
+        let ids = batch.compactMap { $0["event_id"] as? String }
         server.post("v1/sdk/inapp/events", json: ["events": batch]) { [weak self] response in
             guard let self = self else { return }
             self.queue.async { self.sent(ids, response) }
         }
     }
 
-    private func sent(_ ids: Set<String>, _ response: MsgHTTPResponse?) {
+    private func sent(_ ids: [String], _ response: MsgHTTPResponse?) {
         let status = response?.status ?? 0
         // Taken (2xx), or refused for good (4xx other than "too many" and "timeout"): either way, never again
         let done = (200..<300).contains(status) || ((400..<500).contains(status) && status != 408 && status != 429)
@@ -176,8 +173,6 @@ final class MsgEventQueue: MsgSkipReporting, @unchecked Sendable {
         saveScheduled = false
         let list = pending, target = file
         lock.unlock()
-        guard let target = target, let data = try? JSONSerialization.data(withJSONObject: list) else { return }
-        try? FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: target, options: .atomic)
+        MsgFile.write(list, to: target)
     }
 }
