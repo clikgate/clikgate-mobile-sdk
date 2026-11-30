@@ -36,7 +36,7 @@ let package = Package(
         ),
         .target(
             name: "ClikgateMessages",
-            dependencies: ["Clikgate"],
+            dependencies: ["Clikgate", "ClikgateEngage"],
             path: "Sources/ClikgateMessages",
             resources: [.copy("Resources/PrivacyInfo.xcprivacy")],
             swiftSettings: [.enableExperimentalFeature("StrictConcurrency")]

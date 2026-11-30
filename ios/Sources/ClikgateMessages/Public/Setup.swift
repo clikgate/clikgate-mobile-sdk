@@ -1,0 +1,181 @@
+import UIKit
+
+/// Your app's theme, used by every "Match my app" message: colours, corner radius, the font family and its
+/// weights, and light, dark or system appearance. Colours may be dynamic (`UIColor { traits in … }` or asset
+/// catalogue colours): their light and dark versions are both used.
+public struct ClikgateMessageTheme {
+    public enum Appearance: String {
+        case light, dark, system
+    }
+
+    /// The app's font family (for example `"Inter"`); nil for the phone's system font.
+    public var fontFamily: String?
+    /// The weights the app includes (100 to 900). Nil: the SDK finds them among the fonts registered in the app.
+    public var fontWeights: [Int]?
+    public var primary: UIColor?
+    public var secondary: UIColor?
+    public var surface: UIColor?
+    public var text: UIColor?
+    public var accent: UIColor?
+    /// Text and icons on the primary colour.
+    public var onPrimary: UIColor?
+    /// Secondary text, dividers and the unfilled part of progress bars.
+    public var muted: UIColor?
+    public var cornerRadius: CGFloat
+    public var appearance: Appearance
+
+    public init(fontFamily: String? = nil, fontWeights: [Int]? = nil, primary: UIColor? = nil, secondary: UIColor? = nil,
+                surface: UIColor? = nil, text: UIColor? = nil, accent: UIColor? = nil, onPrimary: UIColor? = nil,
+                muted: UIColor? = nil, cornerRadius: CGFloat = 12, appearance: Appearance = .system) {
+        self.fontFamily = fontFamily
+        self.fontWeights = fontWeights
+        self.primary = primary
+        self.secondary = secondary
+        self.surface = surface
+        self.text = text
+        self.accent = accent
+        self.onPrimary = onPrimary
+        self.muted = muted
+        self.cornerRadius = cornerRadius
+        self.appearance = appearance
+    }
+
+    var model: MsgTheme {
+        var theme = MsgTheme()
+        theme.isSet = true
+        theme.fontFamily = fontFamily.flatMap { $0.isEmpty ? nil : $0 }
+        theme.weights = (fontWeights ?? []).filter { (100...900).contains($0) && $0 % 100 == 0 }
+        if theme.weights.isEmpty, let family = theme.fontFamily { theme.weights = MsgFontReport.weights(of: family) }
+        theme.cornerRadius = Double(min(64, max(0, cornerRadius.isFinite ? cornerRadius : 12)))
+        theme.appearance = MsgTheme.Appearance(rawValue: appearance.rawValue) ?? .system
+        let tokens: [(String, UIColor?)] = [("primary", primary), ("secondary", secondary), ("surface", surface), ("text", text),
+                                            ("accent", accent), ("on_primary", onPrimary), ("muted", muted)]
+        for (token, color) in tokens {
+            guard let color = color, let light = Self.bytes(color, .light) else { continue }
+            let dark = Self.bytes(color, .dark)
+            theme.set(token, light: light, dark: dark == light ? nil : dark)
+        }
+        return theme
+    }
+
+    static func bytes(_ color: UIColor, _ style: UIUserInterfaceStyle) -> MsgColor? {
+        let resolved = color.resolvedColor(with: UITraitCollection(userInterfaceStyle: style)).cgColor
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let converted = resolved.converted(to: space, intent: .defaultIntent, options: nil),
+              let parts = converted.components, parts.count >= 3 else { return nil }
+        func byte(_ value: CGFloat) -> UInt8 { UInt8(min(255, max(0, (value * 255).rounded()))) }
+        return MsgColor(red: byte(parts[0]), green: byte(parts[1]), blue: byte(parts[2]), alpha: byte(parts.count > 3 ? parts[3] : 1))
+    }
+}
+
+/// One step of "Check my setup".
+public struct ClikgateSetupStep {
+    /// `sdk_version`, `theme`, `overlay_host`, `places`, `screens`, `paths`, `custom_actions`, `languages`,
+    /// `language_switch`, `font_coverage`.
+    public let name: String
+    public let passed: Bool
+}
+
+extension ClikgateMessages {
+    /// Your app's theme for "Match my app" messages, and its font for every message. Call once at start, and
+    /// again when the theme changes.
+    @MainActor
+    public static func setTheme(_ theme: ClikgateMessageTheme) {
+        MsgPresenter.shared.theme = theme.model
+        MsgPresenter.shared.start()
+    }
+
+    /// Overrides the languages the SDK reads from the app's own localizations (`Bundle.main.localizations`) and
+    /// the language in use (`Bundle.main.preferredLocalizations`). BCP-47 codes: `en-NG`, `pcm`, `yo`, `ha`, `ig`, `fr`.
+    @MainActor
+    public static func configure(languages: [String]? = nil, language: String? = nil) {
+        let presenter = MsgPresenter.shared
+        presenter.languagesOverride = languages
+        if let language = language { presenter.languageOverride = language }
+        presenter.start()
+    }
+
+    /// The app switched its language: messages on screen are drawn again in it at once (or close when they have no
+    /// version in it and no fallback).
+    @MainActor
+    public static func setLanguage(_ code: String) {
+        let presenter = MsgPresenter.shared
+        guard MsgLanguages.normalize(code) != nil else { return }
+        presenter.languageOverride = code
+        presenter.start()
+        presenter.languageChanged()
+    }
+
+    /// The screen the person is on, by the name you give it (for example `"wallet"`). Pop-up messages can show on
+    /// a screen, after some seconds on it, and never on quiet screens. Call when a screen appears, or use
+    /// `.clikgateScreen("wallet")` in SwiftUI.
+    @MainActor
+    public static func setScreen(_ name: String) {
+        MsgPresenter.shared.setScreen(name)
+    }
+
+    /// Lets messages show over your app: bottom sheets, dialogs and full-screen messages appear in a window of
+    /// their own above the app's, in the scene in front. Call once at start (UIKit), or use `.clikgateMessages()`
+    /// on your SwiftUI root view.
+    @MainActor
+    public static func attach() {
+        let presenter = MsgPresenter.shared
+        presenter.overlayAttached = true
+        presenter.start()
+    }
+
+    /// Opens a page in your app when a button names one by path (for example `/wallet/fund?amount=5000`). Return
+    /// false when the app doesn't know the path: the button's fallback opens instead. Without a handler, the SDK
+    /// opens `<your app's scheme>://<path>`, the way a tap on a link does.
+    @MainActor
+    public static func onOpenPath(_ handler: @escaping @MainActor (_ path: String, _ data: [String: String]) -> Bool) {
+        MsgPresenter.shared.pathHandler = handler
+    }
+
+    /// Registers a custom action (for example `open_kyc`) that buttons can run, with the values the message gives.
+    @MainActor
+    public static func registerAction(_ key: String, _ handler: @escaping @MainActor (_ values: [String: Any]) -> Void) {
+        guard MsgPattern.isKey(key) else { return }
+        MsgPresenter.shared.customActions[key] = handler
+        MsgPresenter.shared.scheduleReport()
+    }
+
+    /// Paths your app opens (for example `/wallet/fund`), suggested in the editor's path picker.
+    @MainActor
+    public static func registerPaths(_ paths: [String]) {
+        let presenter = MsgPresenter.shared
+        presenter.registeredPaths.formUnion(paths.filter(MsgActionSafety.isAppPath).prefix(500))
+        presenter.scheduleReport()
+    }
+
+    /// "Check my setup": runs every check on this phone. With a test SDK key the result is also sent to Clikgate
+    /// and shown in the dashboard (Settings › In-app messages).
+    @MainActor
+    public static func checkSetup(completion: @escaping @MainActor @Sendable ([ClikgateSetupStep]) -> Void) {
+        MsgPresenter.shared.runSetupCheck { steps, _ in
+            completion(steps.map { ClikgateSetupStep(name: $0.step, passed: $0.passed) })
+        }
+    }
+
+    // MARK: Test mode tools
+
+    /// Pairs this phone with the dashboard ("Preview on my phone", "Show now"), with the code shown there or the
+    /// text of its QR code (`clikgate-pair:<code>`). Test SDK keys only; pairing lasts until the app is closed.
+    @MainActor
+    public static func pair(code: String, completion: @escaping @MainActor @Sendable (_ paired: Bool) -> Void) {
+        MsgPresenter.shared.pair(code, completion: completion)
+    }
+
+    /// Deletes the stored message images and manifest, to try the first download again.
+    @MainActor
+    public static func clearCache() {
+        MsgPresenter.shared.clearCache()
+    }
+
+    /// Explains in the Xcode console why each message did or didn't show (internal ids only). Debug builds of the
+    /// SDK only: in release builds it stays off.
+    public static var isDebugLogEnabled: Bool {
+        get { MsgDebugLog.isEnabled }
+        set { MsgDebugLog.isEnabled = newValue }
+    }
+}
