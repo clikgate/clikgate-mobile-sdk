@@ -246,6 +246,7 @@ private struct Pass {
         try deadline.check()
         blocks += 1
         guard blocks <= MsgLimits.maxBlocks, depth <= MsgLimits.maxDepth + 1 else { throw MsgSkipReason.limitExceeded }
+        try MsgFault.hit(.style)
         let style = try engine.styles.style(for: block, mode: mode, isRoot: isRoot, isDark: env.isDark)
         var fixedHeight = fixedHeight
         if fixedHeight == nil, let height = style.height, block.kind.isText || block.kind.isLabel { fixedHeight = height }

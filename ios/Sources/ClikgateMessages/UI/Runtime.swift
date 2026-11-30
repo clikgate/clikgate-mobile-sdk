@@ -127,6 +127,7 @@ final class MsgRuntime {
             }
             return surface
         }
+        guard carousel.buildFirstPage() else { return nil }
         drawn()
         return carousel
     }

@@ -154,6 +154,21 @@ final class MsgCarouselView: UIView, UIScrollViewDelegate {
         onFailure?(.renderFailed)
     }
 
+    /// Builds the first slide now, before the carousel is shown anywhere: a carousel whose slides can't be built
+    /// never appears, not even for a moment. False when it failed (reported).
+    func buildFirstPage() -> Bool {
+        guard !failed, pageCount > 0 else { return false }
+        if pages[currentPage] != nil { return true }
+        let made = guardian.runTimed(.carouselPage, message) { try makePage(currentPage) }
+        guard let view = made else {
+            fail()
+            return false
+        }
+        scroll.addSubview(view)
+        pages[currentPage] = view
+        return true
+    }
+
     /// How many slides exist as views right now (never more than three).
     var livePageCount: Int { pages.count }
 

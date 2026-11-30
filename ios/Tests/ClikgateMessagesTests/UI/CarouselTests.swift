@@ -24,7 +24,7 @@ final class CarouselTests: XCTestCase {
         let (carousel, _, prepared) = try carousel(stage, slides: 8)
         XCTAssertEqual(carousel.pageCount, 8)
         XCTAssertEqual(prepared.surfaces.count, 8)
-        XCTAssertEqual(carousel.livePageCount, 2, "the first slide and the next")
+        XCTAssertEqual(carousel.livePageCount, 2, "the first slide (built before the carousel was shown) and the next")
         var seen: [Int] = []
         carousel.onPageChange = { seen.append($0) }
         for page in 1..<8 {

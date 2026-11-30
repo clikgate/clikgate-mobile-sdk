@@ -70,7 +70,6 @@ struct MsgDesignFrameStyles: MsgStyleResolving {
     init() {}
 
     func style(for block: MsgBlock, mode: MsgDesignMode, isRoot: Bool, isDark: Bool) throws -> MsgStyle {
-        try MsgFault.hit(.style)
         let style = Self.defaults(block)
         Self.apply(block.style, to: style) { value in
             // The design frame only knows exact colours; a theme token has no meaning here

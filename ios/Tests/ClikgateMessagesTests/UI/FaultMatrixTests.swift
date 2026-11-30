@@ -1,0 +1,206 @@
+import UIKit
+import XCTest
+@testable import ClikgateMessages
+
+/// Fault injection at every guarded step, one step at a time, through the whole life of messages: a manifest is
+/// checked, an image stored, a layout parsed and its actions checked, a card shown in a place and tapped, a carousel
+/// swiped, an overlay opened and resized. Whatever is injected (an error, broken data, a slow phone), the app keeps
+/// running, nothing half-drawn stays on screen, and nothing unchecked is ever run.
+///
+/// The test walks `MsgSite.all` and fails for any step the walk never reached, so a new guarded step can't be
+/// added without being proven here.
+@MainActor
+final class FaultMatrixTests: XCTestCase {
+    private final class Performer: MsgActionPerforming {
+        var count = 0
+        func perform(_ action: MsgSafeAction, message: MsgRef, blockId: String?) { count += 1 }
+    }
+
+    private struct Outcome {
+        var manifestAccepted = false
+        var imageStored = false
+        var parsed = false
+        var cardShown = false
+        var actionsRun = 0
+        var carouselShown = false
+        var carouselAlive = false
+        var overlayOpened = false
+        var overlayResized = false
+    }
+
+    /// Everything a message module does, once. Each step carries on when an earlier one failed.
+    private func walk(_ stage: Stage) throws -> Outcome {
+        var outcome = Outcome()
+        let performer = Performer()
+        stage.runtime.performer = performer
+        stage.services.setStyles(ReferenceStyles())
+
+        // A manifest arrives and is checked before anything in it is used
+        if let json = try TestFiles.json("manifest_signature.json") as? [String: Any], let body = json["body"] as? String,
+           let header = json["header"] as? String, let keys = json["keys"] as? [String: String] {
+            var ring = MsgManifestKeys(pinned: [:])
+            ring.addFetched(keys)
+            if case .success = MsgManifestSignature.verify(body: Data(body.utf8), header: header, keys: ring) { outcome.manifestAccepted = true }
+        }
+
+        // Its image is downloaded and stored; a later session reads it back
+        let picture = TestImages.data(width: 600, height: 300)
+        let ref = try XCTUnwrap(MsgAssetRef(sha256: MsgDigest.sha256Hex(picture), bytes: picture.count))
+        outcome.imageStored = stage.services.store.store(picture, as: ref) == .stored
+
+        // Its layout is parsed and every action checked before the message may ever show
+        let content = stage.cardContent()
+        let layout = stage.services.guardian.run(.parse, stage.message) { try MsgLayoutParser.parse(content, format: "inline_card") }
+        if let layout = layout {
+            let safe = stage.services.guardian.run(.actionCheck, stage.message) {
+                try layout.actions.map { try MsgActionSafety.check($0, policy: stage.runtime.actionPolicy) }
+            }
+            outcome.parsed = safe != nil
+        }
+
+        // An inline card in its place, and a tap on each of its buttons
+        let place = MsgPlaceView(frame: CGRect(x: 16, y: 80, width: 358, height: 0))
+        stage.root.view.addSubview(place)
+        if outcome.parsed, outcome.imageStored, let layout = layout {
+            var env = MsgLayoutEnvironment(width: 358)
+            env.texts = stage.texts
+            let request = MsgPrepareRequest(message: stage.message, layout: layout, env: env, assets: [stage.image: ref], screenScale: 2)
+            if let prepared = prepare(stage, request) {
+                outcome.cardShown = stage.runtime.show(prepared, in: place, animated: false)
+                let surface = place.content as? MsgSurfaceView
+                let buttons = surface?.subviews.flatMap { $0.subviews }.compactMap { $0 as? MsgBoxView }.filter { $0.box.kind == .button } ?? []
+                buttons.forEach { $0.fire() }
+                outcome.actionsRun = performer.count
+            }
+        }
+
+        // A carousel, swiped to its last slide
+        let row = MsgPlaceView(frame: CGRect(x: 16, y: 480, width: 358, height: 0))
+        stage.root.view.addSubview(row)
+        if outcome.imageStored, let carouselLayout = try? MsgLayoutParser.parse(stage.carouselContent(slides: 5), format: "inline_carousel") {
+            var env = MsgLayoutEnvironment(width: 358)
+            env.texts = stage.texts
+            let request = MsgPrepareRequest(message: stage.message, layout: carouselLayout, env: env, assets: [stage.image: ref], screenScale: 2)
+            if let prepared = prepare(stage, request), stage.runtime.show(prepared, in: row, animated: false) {
+                outcome.carouselShown = true
+                row.frame.size.height = row.currentHeight
+                row.layoutIfNeeded()
+                if let carousel = row.content as? MsgCarouselView {
+                    carousel.layoutIfNeeded()
+                    carousel.go(to: 4, animated: false)
+                    outcome.carouselAlive = !row.isEmpty && carousel.livePageCount > 0
+                }
+            }
+        }
+
+        // A dialog in Match my app, then the scene gets narrower and it is laid out again
+        let dialog = stage.cardContent(mode: "match_app", picture: false, suffix: "d")
+        if let host = stage.runtime.overlayHost(near: stage.root.view),
+           let request = try? stage.request(dialog, format: "dialog", width: host.contentWidth(for: .dialog)),
+           let prepared = prepare(stage, request) {
+            outcome.overlayOpened = stage.runtime.present(prepared, near: stage.root.view, relayout: { width, done in
+                guard let again = try? stage.request(dialog, format: "dialog", width: width) else { return done(nil) }
+                stage.runtime.prepare(again, completion: done)
+            }, onDismiss: { _ in })
+            if outcome.overlayOpened, let controller = host.controller, let first = controller.surface {
+                controller.view.frame.size.width = 320
+                controller.view.setNeedsLayout()
+                controller.view.layoutIfNeeded()
+                let end = Date().addingTimeInterval(3)
+                while host.isPresenting, controller.surface === first, Date() < end { spin(0.01) }
+                outcome.overlayResized = host.isPresenting && controller.surface !== first
+            }
+        }
+        return outcome
+    }
+
+    private func prepare(_ stage: Stage, _ request: MsgPrepareRequest) -> MsgPrepared? {
+        let done = expectation(description: "prepared")
+        let result = Locked<MsgPrepared?>(nil)
+        stage.runtime.prepare(request) { prepared in
+            result.value = prepared
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 15)
+        return result.value
+    }
+
+    func testWithoutAnyFaultTheWholeWalkSucceeds() throws {
+        let stage = Stage(self)
+        let outcome = try walk(stage)
+        XCTAssertTrue(outcome.manifestAccepted && outcome.imageStored && outcome.parsed && outcome.cardShown)
+        XCTAssertEqual(outcome.actionsRun, 2)
+        XCTAssertTrue(outcome.carouselShown && outcome.carouselAlive && outcome.overlayOpened && outcome.overlayResized)
+        XCTAssertEqual(stage.reports.count, 0)
+        // The walk reaches every guarded step there is
+        for site in MsgSite.all {
+            XCTAssertGreaterThan(MsgFault.hitCount(site), 0, "\(site.rawValue) is never reached by the walk: add it")
+        }
+    }
+
+    func testAnErrorAtAnyStepIsContained() throws {
+        for site in MsgSite.all {
+            let stage = Stage(self)
+            MsgFault.arm(site, .error(nil))
+            let outcome = try walk(stage)
+            XCTAssertGreaterThan(MsgFault.hitCount(site), 0, site.rawValue)
+            MsgFault.disarmAll()
+
+            // What must not have happened, step by step
+            switch site {
+            case .manifestVerify: XCTAssertFalse(outcome.manifestAccepted, "a manifest that couldn't be checked is never used")
+            case .assetWrite: XCTAssertFalse(outcome.imageStored || outcome.cardShown || outcome.carouselShown, site.rawValue)
+            case .parse, .actionCheck: XCTAssertFalse(outcome.cardShown, site.rawValue)
+            case .assetRead, .imageDecode, .surfaceBuild, .componentMake, .placeAttach:
+                XCTAssertFalse(outcome.cardShown || outcome.carouselShown, site.rawValue)
+            case .style, .textMeasure, .layout:
+                XCTAssertFalse(outcome.cardShown || outcome.carouselShown || outcome.overlayOpened, site.rawValue)
+            case .actionRun: XCTAssertEqual(outcome.actionsRun, 0, "an action that couldn't be checked is never run")
+            case .carouselPage: XCTAssertFalse(outcome.carouselShown || outcome.carouselAlive, "a carousel whose slides can't be built never appears")
+            case .overlayPresent: XCTAssertFalse(outcome.overlayOpened, site.rawValue)
+            case .overlayLayout: XCTAssertFalse(outcome.overlayResized, site.rawValue)
+            default: break
+            }
+            if site == .actionCheck { XCTAssertEqual(outcome.actionsRun, 0, "nothing runs unchecked") }
+            // Whatever failed, nothing half-drawn is left: a place is whole or empty, an overlay is open or gone
+            for place in stage.root.view.subviews.compactMap({ $0 as? MsgPlaceView }) {
+                XCTAssertEqual(place.isEmpty, place.isHidden, site.rawValue)
+                XCTAssertEqual(place.isEmpty, place.currentHeight == 0, site.rawValue)
+                XCTAssertEqual(place.subviews.count, place.isEmpty ? 0 : 1, site.rawValue)
+            }
+            let host = try XCTUnwrap(stage.runtime.overlayHost(near: stage.root.view))
+            XCTAssertEqual(host.isPresenting, host.window != nil, site.rawValue)
+            XCTAssertEqual(stage.ambient.overlayIsOpen, host.isPresenting, site.rawValue)
+            if site != .manifestVerify, site != .assetWrite {
+                XCTAssertGreaterThan(stage.reports.count, 0, "\(site.rawValue): the failure is reported")
+                XCTAssertTrue(stage.reports.reasons.allSatisfy { $0 == .faultInjected || $0 == .circuitOpen || $0 == .renderFailed }, "\(site.rawValue): \(stage.reports.reasons)")
+            }
+        }
+    }
+
+    func testBrokenDataAtAnyStepIsContained() throws {
+        for site in MsgSite.all {
+            let stage = Stage(self)
+            MsgFault.arm(site, .corrupt)
+            _ = try walk(stage)
+            MsgFault.disarmAll()
+            for place in stage.root.view.subviews.compactMap({ $0 as? MsgPlaceView }) {
+                XCTAssertEqual(place.isEmpty, place.isHidden, site.rawValue)
+                XCTAssertEqual(place.subviews.count, place.isEmpty ? 0 : 1, site.rawValue)
+            }
+            XCTAssertFalse(stage.reports.reasons.contains(.internalError), "\(site.rawValue): broken data is named, not a surprise")
+        }
+    }
+
+    func testASlowPhoneAtAnyStepStillShowsEverything() throws {
+        for site in MsgSite.all {
+            let stage = Stage(self)
+            MsgFault.arm(site, .delay(seconds: 0.002))
+            let outcome = try walk(stage)
+            MsgFault.disarmAll()
+            XCTAssertTrue(outcome.cardShown && outcome.carouselAlive && outcome.overlayOpened && outcome.overlayResized, site.rawValue)
+            XCTAssertEqual(outcome.actionsRun, 2, site.rawValue)
+            XCTAssertEqual(stage.reports.count, 0, site.rawValue)
+        }
+    }
+}
