@@ -7,7 +7,12 @@
 #      identity-signal API (forbidden-name check on the core snapshot);
 #   3. core code never uses Engage (imports; iOS also: one SPM product / one pod ship both);
 #   4. size budgets: core Android < 150 KB, Engage Android < 44 KB, core iOS < 410 KB,
-#      Engage iOS < 95 KB (methods: android/scripts/check_size.sh and ios/scripts/check_size.sh);
+#      Engage iOS < 98 KB, iOS in-app messages < 400 KB (methods: android/scripts/check_size.sh and
+#      ios/scripts/check_size.sh);
+#   4a. iOS in-app messages: the safety rules of the module's source (ios/scripts/check_messages_safety.sh), the
+#      SDK without messages unchanged byte for byte (ios/scripts/check_core_unchanged.sh), the startup budget on a
+#      release build (ios/scripts/check_startup.sh) and the module's platform-neutral tests
+#      (ios/scripts/test_messages_host.sh);
 #   5. the generated Provider types match shared/providers.json
 #      (scripts/generate_providers.py --check), and the published sources of each package pass the
 #      release scan (scripts/scan_release_packages.py: no TODO/FIXME, internal references, internal
@@ -84,6 +89,10 @@ android_stop() { cd "$ROOT/android" && ./gradlew --stop >/dev/null 2>&1 || true;
 # ------------------------------------------------------------------ iOS
 ios_api() { "$ROOT/ios/scripts/check_api.sh" $([ $UPDATE = 1 ] && echo --update); }
 ios_size() { heavy "$ROOT/ios/scripts/check_size.sh"; }
+ios_messages_safety() { "$ROOT/ios/scripts/check_messages_safety.sh"; }
+ios_core_unchanged() { heavy "$ROOT/ios/scripts/check_core_unchanged.sh"; }
+ios_startup() { heavy "$ROOT/ios/scripts/check_startup.sh"; }
+ios_messages_tests() { heavy "$ROOT/ios/scripts/test_messages_host.sh"; }
 
 # ------------------------------------------------------------------ Flutter
 flutter_api() { "$ROOT/flutter/tool/check_api.sh" $([ $UPDATE = 1 ] && echo --update); }
@@ -108,7 +117,11 @@ fi
 if want ios; then
   if [ "$(uname)" = Darwin ] && command -v xcrun >/dev/null; then
     step "ios: API snapshots + no Engage in core + dependency check" ios_api
+    [ $UPDATE = 0 ] && step "ios: in-app messages safety rules" ios_messages_safety
     [ $SIZE = 1 ] && [ $UPDATE = 0 ] && step "ios: size budgets" ios_size
+    [ $SIZE = 1 ] && [ $UPDATE = 0 ] && step "ios: the SDK without in-app messages is unchanged" ios_core_unchanged
+    [ $SIZE = 1 ] && [ $UPDATE = 0 ] && step "ios: in-app messages startup budget (release build)" ios_startup
+    [ $UPDATE = 0 ] && step "ios: in-app messages platform-neutral tests" ios_messages_tests
     [ $UPDATE = 0 ] && step "ios: release scan (CocoaPods source zip and SPM mirror files)" scan --pod "$ROOT/ios" --spm
   else
     echo "=== ios: skipped (needs macOS + Xcode)"

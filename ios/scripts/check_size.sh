@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Size budgets of the iOS SDK: core < 410 KB, Engage < 98 KB (95 KB before myLink and the token-only stats read; 80 KB before share.link).
+# Size budgets of the iOS SDK: core < 410 KB, Engage < 98 KB (95 KB before myLink and the token-only stats read; 80 KB
+# before share.link), in-app messages < 400 KB.
 #
 #   ios/scripts/check_size.sh
 #
@@ -10,6 +11,10 @@
 # (__bss/__common, no file size), __LD,__compact_unwind (the linker turns it into the much smaller
 # __unwind_info) and the __LLVM marker. No dead stripping is applied, so it is the contribution
 # with *every* public API in use (an app that uses less links less).
+#
+# The in-app message module is measured the same way, on its own: its figure is exactly what the full SDK
+# (`Clikgate`) adds to an app over the SDK without messages (`ClikgateCore`), because the core and Engage objects
+# are the same in both. The figures are printed (and written to the job summary) so each release can publish them.
 set -euo pipefail
 
 IOS_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -19,12 +24,13 @@ SDK="$(xcrun -sdk iphoneos --show-sdk-path)"
 TARGET="arm64-apple-ios13.0"
 CORE_BUDGET=$((410 * 1024))
 ENGAGE_BUDGET=$((98 * 1024))
+MESSAGES_BUDGET=$((400 * 1024))
 
 linked_bytes() { # $1 = object file
   size -m "$1" | awk '/Section/ && !/zerofill/ && !/__LD, __compact_unwind/ && !/__LLVM/ && !/__DWARF/ { gsub(/[():,]/, " "); s += $NF } END { print s + 0 }'
 }
 
-build() { # $1 = opt flag; sets CORE / ENGAGE
+build() { # $1 = opt flag; sets CORE / ENGAGE / MESSAGES
   local dir="$WORK/$1"
   mkdir -p "$dir"
   xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name Clikgate -parse-as-library -wmo "$1" -c \
@@ -32,19 +38,24 @@ build() { # $1 = opt flag; sets CORE / ENGAGE
     $(find "$IOS_DIR/Sources/Clikgate" -name '*.swift' | sort)
   xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name ClikgateEngage -parse-as-library -wmo "$1" -c \
     -I "$dir" -o "$dir/ClikgateEngage.o" $(find "$IOS_DIR/Sources/ClikgateEngage" -name '*.swift' | sort)
+  xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name ClikgateMessages -parse-as-library -wmo "$1" -c \
+    -I "$dir" -o "$dir/ClikgateMessages.o" $(find "$IOS_DIR/Sources/ClikgateMessages" -name '*.swift' | sort)
   CORE=$(linked_bytes "$dir/Clikgate.o")
   ENGAGE=$(linked_bytes "$dir/ClikgateEngage.o")
+  MESSAGES=$(linked_bytes "$dir/ClikgateMessages.o")
 }
 
 kb() { awk -v b="$1" 'BEGIN { printf "%.1f KB", b / 1024 }'; }
 
 build -O
-echo "-O     (info):   core $(kb "$CORE"), Engage $(kb "$ENGAGE")"
+echo "-O     (info):   core $(kb "$CORE"), Engage $(kb "$ENGAGE"), in-app messages $(kb "$MESSAGES")"
 build -Osize
-echo "-Osize (budget): core $(kb "$CORE") (< 410 KB), Engage $(kb "$ENGAGE") (< 98 KB)"
+echo "-Osize (budget): core $(kb "$CORE") (< 410 KB), Engage $(kb "$ENGAGE") (< 98 KB), in-app messages $(kb "$MESSAGES") (< 400 KB)"
+echo "full SDK = SDK without messages + $(kb "$MESSAGES")"
 
 fail=0
 [ "$CORE" -lt "$CORE_BUDGET" ] || { echo "error: core iOS SDK is $(kb "$CORE"), budget 410 KB (a hard ceiling: trim, do not raise it)" >&2; fail=1; }
 [ "$ENGAGE" -lt "$ENGAGE_BUDGET" ] || { echo "error: ClikgateEngage is $(kb "$ENGAGE"), budget 98 KB" >&2; fail=1; }
-[ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "iOS sizes (-Osize, arm64): core $(kb "$CORE"), Engage $(kb "$ENGAGE")" >> "$GITHUB_STEP_SUMMARY"
+[ "$MESSAGES" -lt "$MESSAGES_BUDGET" ] || { echo "error: in-app messages are $(kb "$MESSAGES"), budget 400 KB (trim, do not raise it)" >&2; fail=1; }
+[ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "iOS sizes (-Osize, arm64): core $(kb "$CORE"), Engage $(kb "$ENGAGE"), in-app messages $(kb "$MESSAGES") (the full SDK adds this over the SDK without messages)" >> "$GITHUB_STEP_SUMMARY"
 exit $fail

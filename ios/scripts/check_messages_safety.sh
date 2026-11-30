@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# Safety rules of the in-app message module, checked on its source (ios/Sources/ClikgateMessages).
+#
+#   ios/scripts/check_messages_safety.sh
+#
+# The module's guard turns anything that is *thrown* into a hidden message. It can't catch what stops a process
+# outright, so the module's code may not contain it, and this check fails the build when it does:
+#   - forced unwraps, `try!`, `as!`, implicitly unwrapped properties, `fatalError`, `precondition`, `assert`, `unowned`;
+#   - the main thread waiting for background work (`.sync`, semaphores), or sleeping outside the fault-injection code;
+#   - web views, script engines and anything else that could run downloaded content;
+#   - image libraries or any import outside the system frameworks and the core SDK;
+#   - APIs that would need a new permission or a privacy-manifest reason the module doesn't declare
+#     (camera, photos, location, notifications, tracking, UserDefaults, file dates, boot time);
+#   - printing (the debug log goes through the module's logger).
+# And the other way round: nothing in the core SDK or its Engage features may know the message module exists.
+set -euo pipefail
+
+IOS_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+python3 - "$IOS_DIR" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+ios = Path(sys.argv[1])
+sources = sorted((ios / "Sources/ClikgateMessages").rglob("*.swift"))
+if not sources:
+    sys.exit("error: no sources under Sources/ClikgateMessages")
+
+ALLOWED_IMPORTS = {
+    "Foundation", "UIKit", "AppKit", "SwiftUI", "Combine", "CoreGraphics", "CoreText", "ImageIO", "QuartzCore", "CryptoKit",
+    "Network", "Dispatch", "os", "os.log", "Clikgate", "ClikgateEngage",
+}
+RULES = [
+    ("a forced unwrap (use `guard let` and throw a reason)", re.compile(r"[A-Za-z0-9_\)\]\}>]!(?![=A-Za-z0-9_])")),
+    ("try!", re.compile(r"\btry!")),
+    ("as!", re.compile(r"\bas!")),
+    ("an implicitly unwrapped type", re.compile(r":\s*[A-Z][A-Za-z0-9_<>\[\],.?]*!(?!=)\s*(=|$|\{|,|\))")),
+    ("fatalError / precondition / assert (throw a reason instead)", re.compile(r"\b(fatalError|preconditionFailure|precondition|assertionFailure|assert)\s*\(")),
+    ("unowned (use weak)", re.compile(r"\bunowned\b")),
+    ("the main thread waiting for other work", re.compile(r"\.sync\s*[\({]|DispatchSemaphore|DispatchGroup\(\)|\.wait\(\)|\.waitUntil")),
+    ("a web view or a script engine", re.compile(r"\b(WKWebView|UIWebView|WebKit|JavaScriptCore|JSContext|SFSafariViewController\(coder)\b")),
+    ("an API that needs a permission", re.compile(
+        r"\b(AVCaptureDevice|PHPhotoLibrary|CLLocationManager|requestAuthorization|ATTrackingManager|CNContactStore|EKEventStore|CBCentralManager)\b")),
+    ("an API the privacy manifest doesn't declare", re.compile(
+        r"\b(UserDefaults|creationDate|modificationDate|contentModificationDate|creationDateKey|contentModificationDateKey|systemUptime|mach_absolute_time|activeInputModes)\b")),
+    ("printing", re.compile(r"(^|[^\w.])(print|debugPrint|dump|NSLog)\s*\(")),
+]
+SLEEP = re.compile(r"\bThread\.sleep\b|\busleep\(|\bsleep\(")
+
+def code_of(line: str) -> str:
+    """The line without string literals and without a trailing comment."""
+    out, i, quoted = [], 0, False
+    while i < len(line):
+        c = line[i]
+        if quoted:
+            if c == "\\":
+                i += 2
+                continue
+            if c == '"':
+                quoted = False
+            i += 1
+            continue
+        if c == '"':
+            quoted = True
+            out.append('""')
+            i += 1
+            continue
+        if line.startswith("//", i):
+            break
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+problems = []
+for path in sources:
+    rel = path.relative_to(ios)
+    in_block_comment = False
+    for number, raw in enumerate(path.read_text().splitlines(), 1):
+        line = raw
+        if in_block_comment:
+            if "*/" in line:
+                in_block_comment = False
+            continue
+        if line.strip().startswith("/*"):
+            in_block_comment = "*/" not in line
+            continue
+        code = code_of(line)
+        if not code.strip():
+            continue
+        imported = re.match(r"^\s*(?:@[_A-Za-z()]+\s+)*import\s+(?:(?:struct|class|enum|protocol|func|var|let|typealias)\s+)?([A-Za-z0-9_.]+)", code)
+        if imported and imported.group(1) not in ALLOWED_IMPORTS:
+            problems.append(f"{rel}:{number}: imports {imported.group(1)} (only system frameworks and the core SDK)")
+        for label, pattern in RULES:
+            if pattern.search(code):
+                problems.append(f"{rel}:{number}: {label}: {raw.strip()[:110]}")
+        if SLEEP.search(code) and rel.name != "Guard.swift":
+            problems.append(f"{rel}:{number}: sleeping (only the fault-injection code may): {raw.strip()[:110]}")
+
+# The core SDK and Engage never mention the message module
+for folder in ("Sources/Clikgate", "Sources/ClikgateEngage"):
+    for path in sorted((ios / folder).rglob("*.swift")):
+        for number, raw in enumerate(path.read_text().splitlines(), 1):
+            if "ClikgateMessages" in raw or re.search(r"\bMsg[A-Z]\w+", raw):
+                problems.append(f"{path.relative_to(ios)}:{number}: the core SDK refers to the message module: {raw.strip()[:110]}")
+
+for problem in problems:
+    print(problem)
+if problems:
+    sys.exit(f"\nerror: {len(problems)} safety problem(s) in the in-app message module")
+print(f"in-app message safety rules: {len(sources)} files, nothing found")
+PY

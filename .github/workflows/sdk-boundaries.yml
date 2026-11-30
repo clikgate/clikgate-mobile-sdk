@@ -3,7 +3,7 @@ name: SDK boundaries (core vs Engage)
 # Per core SDK a public-API snapshot check that also asserts
 # core has no leaderboard / referral-stats / link-creation / code / share / identity-signal API,
 # a dependency check (core never depends on Engage) and the size budgets
-# (core Android < 150 KB, Engage Android < 44 KB, core iOS < 410 KB, Engage iOS < 95 KB; since 2.1.0 Engage ships inside each core package, measured separately), plus the generated Provider types check and the release scan of each package's published sources.
+# (core Android < 150 KB, Engage Android < 44 KB, core iOS < 410 KB, Engage iOS < 98 KB, iOS in-app messages < 400 KB; since 2.1.0 Engage ships inside each core package, measured separately), plus the generated Provider types check and the release scan of each package's published sources. For iOS in-app messages also: the safety rules of the module's source, the SDK without messages unchanged byte for byte, the startup budget and the module's platform-neutral tests.
 # Same checks locally: scripts/check_sdk_boundaries.sh
 
 # Changes that touch only the setup command (cli/, its workflows and its version check) can't
@@ -42,9 +42,11 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the "unchanged" check compares the core SDK with where the branch left main
       - name: Select Xcode
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)" && xcodebuild -version
-      - name: API snapshots, dependency check, size budgets
+      - name: API snapshots, dependency check, size budgets, in-app message checks
         run: scripts/check_sdk_boundaries.sh --only ios
 
   flutter:

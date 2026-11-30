@@ -30,20 +30,41 @@ jobs:
           echo "SIMULATOR=platform=iOS Simulator,id=$id" >> "$GITHUB_ENV"
           xcrun simctl list devices available | grep "$id"
 
-      - name: Unit tests, core + Engage (simulator)
+      - name: Unit tests, core + Engage + in-app messages (simulator)
         working-directory: ios
         run: |
           set -o pipefail
           mkdir -p build
           xcodebuild test -scheme Clikgate-Package -destination "$SIMULATOR" -derivedDataPath build/dd | tee build/test.log | grep -E "Executed|error:|TEST (SUCC|FAIL)"
 
-      - name: Public API snapshots + core/Engage boundary
+      # The module's platform-neutral code (guard, gate, action check, image store, layout engine) on the Mac itself
+      - name: In-app messages, platform-neutral tests (no simulator)
+        working-directory: ios
+        run: |
+          set -o pipefail
+          ./scripts/test_messages_host.sh | grep -E "Executed|error:"
+
+      - name: In-app messages, safety rules of the source
+        working-directory: ios
+        run: ./scripts/check_messages_safety.sh
+
+      - name: Public API snapshots + module boundaries
         working-directory: ios
         run: ./scripts/check_api.sh
 
-      - name: Size budgets (core < 410 KB, Engage < 98 KB)
+      - name: Size budgets (core < 410 KB, Engage < 98 KB, in-app messages < 400 KB)
         working-directory: ios
         run: ./scripts/check_size.sh
+
+      - name: The SDK without in-app messages is unchanged, byte for byte
+        working-directory: ios
+        run: |
+          git fetch --no-tags --depth=200 origin main || true
+          ./scripts/check_core_unchanged.sh
+
+      - name: In-app messages startup budget (release build, at most 20 ms)
+        working-directory: ios
+        run: ./scripts/check_startup.sh
 
       - name: Build for devices (generic iOS)
         working-directory: ios
@@ -57,9 +78,11 @@ jobs:
             -destination "generic/platform=iOS Simulator" -derivedDataPath ../build/sample \
             CODE_SIGNING_ALLOWED=NO -quiet
 
-      - name: CocoaPods lint (one pod, core + Engage)
+      - name: CocoaPods lint (the full pod, and the pod without in-app messages)
         working-directory: ios
-        run: pod lib lint Clikgate.podspec --allow-warnings --platforms=ios
+        run: |
+          pod lib lint Clikgate.podspec --allow-warnings --platforms=ios
+          pod lib lint Clikgate.podspec --allow-warnings --platforms=ios --subspec=Core
 
       - name: XCFrameworks (Clikgate + ClikgateEngage) + size report
         working-directory: ios
