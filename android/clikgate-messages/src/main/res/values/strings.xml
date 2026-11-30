@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- In-app messages: what screen readers say for the controls around a message. -->
+    <string name="clikgate_msg_close">Close</string>
+    <string name="clikgate_msg_slide">Slide %1$d of %2$d</string>
+    <string name="clikgate_msg_preview">Preview</string>
+</resources>

@@ -1,0 +1,123 @@
+package com.clikgate.messages.features
+
+import com.clikgate.messages.internal.manifest.Entry
+import com.clikgate.messages.internal.manifest.Languages
+import com.clikgate.messages.internal.manifest.Ledger
+import com.clikgate.messages.internal.manifest.Manifest
+import com.clikgate.messages.internal.manifest.Rules
+import com.clikgate.messages.internal.layout.MessageFormat
+import com.clikgate.messages.internal.safety.MessageRef
+import com.clikgate.messages.testkit.Layouts.arr
+import com.clikgate.messages.testkit.Layouts.obj
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/** The rules the phone applies itself: schedules, phone conditions, limits, languages. */
+@RunWith(RobolectricTestRunner::class)
+internal class RulesTest {
+    private val monday9 = 1_764_579_600_000L // 2025-12-01T09:00:00Z, a Monday
+
+    @Test
+    fun schedulesKeepToTheirDatesDaysAndHoursInTheirTimeZone() {
+        assertTrue(Rules.scheduled(JSONObject(), monday9))
+        assertFalse(Rules.scheduled(obj("starts_at" to "2025-12-02T00:00:00Z"), monday9))
+        assertFalse(Rules.scheduled(obj("ends_at" to "2025-12-01T09:00:00Z"), monday9))
+        assertTrue(Rules.scheduled(obj("days_of_week" to arr(1), "timezone" to "UTC"), monday9))
+        assertFalse(Rules.scheduled(obj("days_of_week" to arr(6, 7), "timezone" to "UTC"), monday9))
+        assertTrue(Rules.scheduled(obj("hours_from" to 8, "hours_to" to 10, "timezone" to "UTC"), monday9))
+        assertFalse(Rules.scheduled(obj("hours_from" to 8, "hours_to" to 10, "timezone" to "Africa/Lagos"), monday9 + 3_600_000))
+        // Hours across midnight
+        assertTrue(Rules.scheduled(obj("hours_from" to 22, "hours_to" to 10, "timezone" to "UTC"), monday9))
+    }
+
+    @Test
+    fun phoneConditionsCheckTheAppVersionAndLanguages() {
+        val c = obj("match" to "all", "conditions" to arr(obj("type" to "app_version", "op" to "gte", "value" to "3.4"), obj("type" to "app_language", "values" to arr("yo"))))
+        assertTrue(Rules.conditions(c, "3.4.0", "yo-NG", "en"))
+        assertFalse(Rules.conditions(c, "3.3.9", "yo", "en"))
+        assertFalse(Rules.conditions(c, "3.5", "en", "yo"))
+        val any = obj("match" to "any", "conditions" to arr(obj("type" to "phone_language", "values" to arr("ha")), obj("type" to "app_language", "values" to arr("fr"), "negate" to true)))
+        assertTrue(Rules.conditions(any, null, "en", "en"))
+        assertFalse(Rules.conditions(any, null, "fr", "en"))
+        assertEquals(0, Rules.compareVersions("3.4", "3.4.0"))
+        assertTrue(Rules.languageIn("yo-NG", listOf("yo")))
+        assertFalse(Rules.languageIn("en", listOf("en-NG")))
+    }
+
+    @Test
+    fun theLanguageShownFollowsExactThenBaseThenTheMessagesThenTheOrganisationsDefault() {
+        val keys = listOf("en", "fr", "yo")
+        assertEquals("yo" to false, Languages.choose("yo-NG", keys, "en", "en", false, false))
+        assertEquals("fr" to false, Languages.choose("fr", keys, "en", "en", false, false))
+        assertEquals("en" to true, Languages.choose("ha", keys, "en", "fr", false, false))
+        assertEquals("fr" to true, Languages.choose("ha", keys, null, "fr", false, false))
+        assertNull("don't show if not translated", Languages.choose("ha", keys, "en", "en", true, false))
+        assertNull("Pidgin never falls back to English by itself", Languages.choose("pcm", keys, "en", "en", false, false))
+        assertEquals("en" to true, Languages.choose("pcm", keys, "en", "en", false, true))
+        assertEquals("fr" to true, Languages.choose("pcm", keys, "en", "fr", false, false))
+        assertEquals("en-NG", Languages.normalize("en_ng"))
+        assertEquals("zh-Hant-TW", Languages.normalize("zh-hant-tw"))
+        assertNull(Languages.normalize("english!"))
+        assertTrue(Languages.rtl("ar-EG"))
+        assertFalse(Languages.rtl("ha"))
+    }
+
+    @Test
+    fun placeholdersTakeTheirValueThenTheFallbackThenNothing() {
+        val text = "{first_name_of_referrer} invited you to {campaign_name} {not_a_placeholder}"
+        assertEquals("Ada invited you to Black Friday {not_a_placeholder}", Languages.fill(text, mapOf("first_name_of_referrer" to "Ada", "campaign_name" to "Black Friday"), null))
+        assertEquals("A friend invited you to  {not_a_placeholder}", Languages.fill(text, emptyMap(), obj("first_name_of_referrer" to "A friend")))
+    }
+
+    private fun entry(id: String, vararg extra: Pair<String, Any?>): Entry {
+        val o = obj("id" to id, "limits" to JSONObject(), *extra)
+        return Entry(o, MessageRef(id, 1), MessageFormat.DIALOG)
+    }
+
+    @Test
+    fun limitsCountEveryMessageOverARolling24HoursAnd7DaysAndOnePopUpASession() {
+        val m = Manifest(obj("active" to true, "settings" to obj("limits" to obj("per_day" to 1, "per_week" to 3, "overlays_per_session" to 1))))
+        val ledger = Ledger(null)
+        val a = entry("iam_a")
+        val now = 10 * Ledger.DAY_MS
+        assertNull(ledger.blocked(a, m, now, overlay = false))
+        ledger.view("iam_b", now - 1000)
+        assertEquals("daily limit reached", ledger.blocked(a, m, now, overlay = false))
+        assertNull("a day later", ledger.blocked(a, m, now + Ledger.DAY_MS, overlay = false))
+        ledger.view("iam_c", now - 2 * Ledger.DAY_MS)
+        ledger.view("iam_d", now - 3 * Ledger.DAY_MS)
+        assertEquals("weekly limit reached", ledger.blocked(a, m, now + Ledger.DAY_MS, overlay = false))
+        assertNull("eight days on", ledger.blocked(a, m, now + 8 * Ledger.DAY_MS, overlay = false))
+        ledger.overlays = 1
+        assertEquals("session limit reached", ledger.blocked(a, m, now + 8 * Ledger.DAY_MS, overlay = true))
+        // A message's own caps
+        val capped = entry("iam_e", "limits" to obj("max_per_person" to 1, "stop_after_tap" to true, "per_day" to 9, "per_week" to 9))
+        ledger.view("iam_e", now)
+        assertEquals("limit reached", ledger.blocked(capped, m, now, overlay = false))
+        // "Reset limits for this device"
+        assertTrue(ledger.reset(now + 1))
+        assertNull(ledger.blocked(capped, m, now + 2, overlay = false))
+        ledger.tap("iam_e")
+        assertEquals("tapped before", ledger.blocked(capped, m, now + 2, overlay = false))
+        // Kept on the phone
+        val again = Ledger(ledger.json())
+        assertEquals("tapped before", again.blocked(capped, m, now + 2, overlay = false))
+        assertTrue(again.takeGoal("iam_g", 5))
+        assertFalse(again.takeGoal("iam_g", 5))
+    }
+
+    @Test
+    fun quietScreensAreTheListedOnesAndAnyNamedWithAQuietWord() {
+        val m = Manifest(obj("active" to true, "settings" to obj("quiet" to obj("screens" to arr("checkout"), "words" to arr("login", "pin")))))
+        assertTrue(m.quiet("checkout"))
+        assertTrue(m.quiet("PinEntry"))
+        assertFalse(m.quiet("home"))
+        assertTrue("the default words", Manifest(obj("active" to true)).quiet("payment_review"))
+    }
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clikgate_msg_close">Fermer</string>
+    <string name="clikgate_msg_slide">Diapositive %1$d sur %2$d</string>
+    <string name="clikgate_msg_preview">Aperçu</string>
+</resources>

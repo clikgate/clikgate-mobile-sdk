@@ -1,9 +1,35 @@
 package com.clikgate.messages
 
+import android.content.ClipboardManager
 import android.content.Context
+import android.content.pm.ApplicationInfo
+import com.clikgate.messages.internal.gate.Pairing
+import com.clikgate.messages.internal.manifest.Languages
+import com.clikgate.messages.internal.manifest.Messages
 import com.clikgate.messages.internal.runtime.MessagesRuntime
 import com.clikgate.messages.internal.safety.Guard
 import com.clikgate.messages.internal.safety.GuardSite
+import com.clikgate.messages.internal.safety.MessageThreads
+import com.clikgate.messages.internal.safety.MsgLog
+import org.json.JSONObject
+
+/** Runs a custom action a message's button names (for example `open_kyc`), with the values the message gives. */
+public fun interface ClikgateActionHandler {
+    public fun onAction(values: Map<String, String>)
+}
+
+/** One step of "Check my setup", by name, and whether it passed. */
+public class ClikgateSetupStep internal constructor(public val name: String, public val passed: Boolean)
+
+/** Receives the steps of "Check my setup" on the main thread. */
+public fun interface ClikgateSetupListener {
+    public fun onChecked(steps: List<ClikgateSetupStep>)
+}
+
+/** Told on the main thread whether pairing worked. */
+public fun interface ClikgatePairingListener {
+    public fun onPaired(paired: Boolean)
+}
 
 /**
  * In-app messages: messages your team creates in the Clikgate dashboard and your app shows with its own views,
@@ -15,12 +41,17 @@ import com.clikgate.messages.internal.safety.GuardSite
 public object ClikgateMessages {
 
     /**
-     * Lets in-app messages appear in this app. Call it once from `Application.onCreate`, after
-     * `Clikgate.configure`. It only starts following your app's screens; it returns at once.
+     * Lets in-app messages appear in this app, in named places and over its screens. Call it once from
+     * `Application.onCreate`, after `Clikgate.configure`. It only starts following your app's screens; it returns
+     * at once.
      */
     @JvmStatic
     public fun attach(context: Context) {
-        Guard.run(GuardSite.CALLBACK, null, Unit) { MessagesRuntime.attach(context) }
+        Guard.run(GuardSite.CALLBACK, null, Unit) {
+            Messages.remember(context)
+            Messages.attachCalled = true
+            MessagesRuntime.attach(context)
+        }
     }
 
     /**
@@ -37,4 +68,144 @@ public object ClikgateMessages {
     @JvmStatic
     public val isEnabled: Boolean
         get() = MessagesRuntime.gate.enabledInCode
+
+    /**
+     * Your app's look for "Match my app" messages, and its font for every message. Call it at start (before or
+     * after [attach]) and again whenever your theme changes; messages on screen are drawn again with it.
+     */
+    @JvmStatic
+    public fun setTheme(theme: ClikgateMessageTheme) {
+        Guard.run(GuardSite.CALLBACK, null, Unit) {
+            Messages.themeSetup = theme
+            if (MessagesRuntime.active) MessageThreads.onState { Messages.loadTheme() }
+        }
+    }
+
+    /**
+     * Your app's languages and the one it is in, as BCP-47 codes (`en-NG`, `pcm`, `yo`, `ha`, `ig`, `fr`). Not
+     * needed on Android 13 and later when your app declares its languages in a locale config: the SDK reads them,
+     * and the language chosen for the app. Pass null to keep reading them.
+     */
+    @JvmStatic
+    @JvmOverloads
+    public fun configure(languages: List<String>? = null, language: String? = null) {
+        Guard.run(GuardSite.CALLBACK, null, Unit) {
+            Messages.languagesOverride = languages?.filter { Languages.normalize(it) != null }
+            if (language != null) Messages.languageOverride = language
+            if (MessagesRuntime.active) MessageThreads.onMain { Messages.readLanguages() }
+        }
+    }
+
+    /**
+     * Your app switched its language: a message on screen is drawn again in it at once, or closes when it has no
+     * version in that language and no fallback.
+     */
+    @JvmStatic
+    public fun setLanguage(code: String) {
+        Guard.run(GuardSite.CALLBACK, null, Unit) {
+            if (Languages.normalize(code) == null) return@run
+            Messages.languageOverride = code
+            if (MessagesRuntime.active) MessageThreads.onMain { Messages.readLanguages() }
+        }
+    }
+
+    /**
+     * The screen the person is on, by the name your team sees in the dashboard (for example `wallet`). Pop-up
+     * messages can show when a screen opens or after some seconds on it, and never on quiet screens (by default any
+     * screen whose name has `login`, `pin`, `otp`, `password` or `payment` in it). Call it when a screen appears.
+     */
+    @JvmStatic
+    public fun setScreen(name: String) {
+        Guard.run(GuardSite.CALLBACK, null, Unit) {
+            val n = name.trim()
+            if (n.isNotEmpty() && n.length <= 100) Messages.screenShown(n)
+        }
+    }
+
+    /**
+     * Registers a custom action (for example `open_kyc`: lowercase letters, digits and `_`) that buttons can run.
+     * Your team picks it in the editor; [handler] runs on the main thread with the values the message gives.
+     */
+    @JvmStatic
+    public fun registerAction(key: String, handler: ClikgateActionHandler) {
+        Guard.run(GuardSite.CALLBACK, null, Unit) {
+            val ok = key.length in 1..60 && key[0] in 'a'..'z' && key.all { it in 'a'..'z' || it in '0'..'9' || it == '_' }
+            if (ok && Messages.actions.size < 200) Messages.actions[key] = { values -> handler.onAction(values) }
+        }
+    }
+
+    /** Pages your app opens by path (for example `/wallet/fund`), suggested to your team in the editor. */
+    @JvmStatic
+    public fun registerPaths(paths: List<String>) {
+        Guard.run(GuardSite.CALLBACK, null, Unit) {
+            for (p in paths) if (p.startsWith("/") && !p.startsWith("//") && p.length <= 200 && Messages.paths.size < 500) Messages.paths.add(p)
+        }
+    }
+
+    /**
+     * "Check my setup": checks the theme, the places, the screens, every button's page and custom action in the
+     * messages this phone has, the languages and the font. With a test SDK key the result also appears in the
+     * dashboard. [listener] runs on the main thread.
+     */
+    @JvmStatic
+    public fun checkSetup(listener: ClikgateSetupListener) {
+        Guard.run(GuardSite.CALLBACK, null, Unit) {
+            val done = { steps: Map<String, Boolean> ->
+                MessageThreads.onMain { Guard.run(GuardSite.CALLBACK, null, Unit) { listener.onChecked(steps.map { ClikgateSetupStep(it.key, it.value) }) } }
+            }
+            if (!MessagesRuntime.active) return@run done(linkedMapOf("sdk_version" to true, "activated" to false))
+            MessageThreads.onState {
+                val steps = Messages.setupCheck()
+                Messages.report(JSONObject(steps as Map<*, *>))
+                done(steps)
+            }
+        }
+    }
+
+    /**
+     * Pairs this phone with the dashboard ("Preview on my phone", "Show now"), with the code the dashboard shows or
+     * the text of its QR code (`clikgate-pair:…`). Test SDK keys only: with a live key nothing is sent.
+     */
+    @JvmStatic
+    public fun pair(code: String, listener: ClikgatePairingListener) {
+        Guard.run(GuardSite.CALLBACK, null, Unit) {
+            val valid = Pairing.codeFrom(code) ?: return@run listener.onPaired(false)
+            Pairing.pair(valid, MessagesRuntime.http, MessagesRuntime.gate) { ok -> Guard.run(GuardSite.CALLBACK, null, Unit) { listener.onPaired(ok) } }
+        }
+    }
+
+    /**
+     * Pairs with the code on the clipboard: scan the dashboard's QR code with the camera, copy its text, then call
+     * this from a debug screen of your app. Debuggable builds only.
+     */
+    @JvmStatic
+    public fun pairFromClipboard(context: Context, listener: ClikgatePairingListener) {
+        Guard.run(GuardSite.CALLBACK, null, Unit) {
+            val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+            val clip = (context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.primaryClip
+            val text = if (clip != null && clip.itemCount > 0) clip.getItemAt(0).text?.toString() else null
+            if (!debuggable || text == null) return@run listener.onPaired(false)
+            pair(text, listener)
+        }
+    }
+
+    /** Deletes the stored images and messages and fetches them again, to try the first download (a test tool). */
+    @JvmStatic
+    public fun clearCache() {
+        Guard.run(GuardSite.CALLBACK, null, Unit) { if (MessagesRuntime.active) MessageThreads.onState { Messages.clearCache() } }
+    }
+
+    /**
+     * Explains in Logcat (tag `ClikgateMessages`) why each message did or didn't show, with internal ids only.
+     * It works in debuggable builds with a test SDK key; anywhere else it stays off.
+     */
+    @JvmStatic
+    public var isDebugLogEnabled: Boolean
+        get() = MsgLog.debug
+        set(value) {
+            Guard.run(GuardSite.CALLBACK, null, Unit) {
+                Messages.debugWanted = value
+                if (!value) MsgLog.debug = false else if (MessagesRuntime.active) MessageThreads.onState { Messages.refreshDebug() }
+            }
+        }
 }

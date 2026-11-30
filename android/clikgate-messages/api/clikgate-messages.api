@@ -1,8 +1,64 @@
+public abstract interface class com/clikgate/messages/ClikgateActionHandler {
+	public abstract fun onAction (Ljava/util/Map;)V
+}
+
+public final class com/clikgate/messages/ClikgateMessageTheme {
+	public static final field ACCENT Ljava/lang/String;
+	public static final field Companion Lcom/clikgate/messages/ClikgateMessageTheme$Companion;
+	public static final field DARK Ljava/lang/String;
+	public static final field LIGHT Ljava/lang/String;
+	public static final field MUTED Ljava/lang/String;
+	public static final field ON_PRIMARY Ljava/lang/String;
+	public static final field PRIMARY Ljava/lang/String;
+	public static final field SECONDARY Ljava/lang/String;
+	public static final field SURFACE Ljava/lang/String;
+	public static final field SYSTEM Ljava/lang/String;
+	public static final field TEXT Ljava/lang/String;
+	public fun <init> ()V
+	public fun <init> (Ljava/util/Map;)V
+	public fun <init> (Ljava/util/Map;Ljava/util/Map;)V
+	public fun <init> (Ljava/util/Map;Ljava/util/Map;F)V
+	public fun <init> (Ljava/util/Map;Ljava/util/Map;FLjava/lang/String;)V
+	public fun <init> (Ljava/util/Map;Ljava/util/Map;FLjava/lang/String;I)V
+	public fun <init> (Ljava/util/Map;Ljava/util/Map;FLjava/lang/String;ILjava/util/Map;)V
+	public fun <init> (Ljava/util/Map;Ljava/util/Map;FLjava/lang/String;ILjava/util/Map;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/util/Map;Ljava/util/Map;FLjava/lang/String;ILjava/util/Map;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAppearance ()Ljava/lang/String;
+	public final fun getColors ()Ljava/util/Map;
+	public final fun getCornerRadius ()F
+	public final fun getDarkColors ()Ljava/util/Map;
+	public final fun getFont ()I
+	public final fun getFontName ()Ljava/lang/String;
+	public final fun getFontWeights ()Ljava/util/Map;
+}
+
+public final class com/clikgate/messages/ClikgateMessageTheme$Companion {
+}
+
 public final class com/clikgate/messages/ClikgateMessages {
 	public static final field INSTANCE Lcom/clikgate/messages/ClikgateMessages;
 	public static final fun attach (Landroid/content/Context;)V
+	public static final fun checkSetup (Lcom/clikgate/messages/ClikgateSetupListener;)V
+	public static final fun clearCache ()V
+	public static final fun configure ()V
+	public static final fun configure (Ljava/util/List;)V
+	public static final fun configure (Ljava/util/List;Ljava/lang/String;)V
+	public static synthetic fun configure$default (Ljava/util/List;Ljava/lang/String;ILjava/lang/Object;)V
+	public static final fun isDebugLogEnabled ()Z
 	public static final fun isEnabled ()Z
+	public static final fun pair (Ljava/lang/String;Lcom/clikgate/messages/ClikgatePairingListener;)V
+	public static final fun pairFromClipboard (Landroid/content/Context;Lcom/clikgate/messages/ClikgatePairingListener;)V
+	public static final fun registerAction (Ljava/lang/String;Lcom/clikgate/messages/ClikgateActionHandler;)V
+	public static final fun registerPaths (Ljava/util/List;)V
+	public static final fun setDebugLogEnabled (Z)V
 	public static final fun setEnabled (Z)V
+	public static final fun setLanguage (Ljava/lang/String;)V
+	public static final fun setScreen (Ljava/lang/String;)V
+	public static final fun setTheme (Lcom/clikgate/messages/ClikgateMessageTheme;)V
+}
+
+public abstract interface class com/clikgate/messages/ClikgatePairingListener {
+	public abstract fun onPaired (Z)V
 }
 
 public final class com/clikgate/messages/ClikgatePlaceView : android/view/ViewGroup {
@@ -15,5 +71,14 @@ public final class com/clikgate/messages/ClikgatePlaceView : android/view/ViewGr
 	public final fun setPlaceKey (Ljava/lang/String;)V
 	public fun setVisibility (I)V
 	public fun shouldDelayChildPressedState ()Z
+}
+
+public abstract interface class com/clikgate/messages/ClikgateSetupListener {
+	public abstract fun onChecked (Ljava/util/List;)V
+}
+
+public final class com/clikgate/messages/ClikgateSetupStep {
+	public final fun getName ()Ljava/lang/String;
+	public final fun getPassed ()Z
 }
 

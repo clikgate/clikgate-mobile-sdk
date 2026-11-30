@@ -1,0 +1,105 @@
+package com.clikgate.messages.testkit
+
+import android.app.Activity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import com.clikgate.messages.ClikgateMessages
+import com.clikgate.messages.ClikgatePlaceView
+import com.clikgate.messages.internal.manifest.Messages
+import com.clikgate.messages.internal.runtime.MessagesRuntime
+import com.clikgate.messages.internal.view.MessageSurfaceView
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Before
+import org.robolectric.Robolectric
+import org.robolectric.android.controller.ActivityController
+
+/**
+ * The whole module as an app has it: the real block components, styles, formats' controls, manifest handling,
+ * rules, languages, events and actions, against [Backend] (a fake Clikgate API that signs its manifests).
+ */
+internal abstract class FeatureTest : MessageTest() {
+    protected lateinit var backend: Backend
+    protected lateinit var core: FakeCore
+    protected lateinit var controller: ActivityController<Activity>
+    protected lateinit var place: ClikgatePlaceView
+    protected var now = 1_780_000_000_000L
+
+    @Before
+    fun startBackend() {
+        backend = Backend()
+        Messages.resetForTests()
+        Messages.wireForTests = true
+        Messages.clock = { now + (System.nanoTime() - started) / 1_000_000 }
+        // The module's free space check: a phone with room for images
+        org.robolectric.shadows.ShadowStatFs.registerStats(app.cacheDir, 100_000, 100_000, 100_000)
+        if (System.getenv("CLIKGATE_TEST_LOG") != null) org.robolectric.shadows.ShadowLog.stream = System.out
+    }
+
+    private val started = System.nanoTime()
+
+    @After
+    fun stopBackend() {
+        try {
+            if (::controller.isInitialized) controller.pause().stop().destroy()
+        } catch (_: Throwable) {
+        }
+        MessagesRuntime.resetForTests()
+        Messages.resetForTests()
+        Messages.wireForTests = false
+        backend.close()
+    }
+
+    /** The module, attached as an app does, with the core saying a message is published ([sdkKey]'s mode). */
+    protected fun start(sdkKey: String = "cg_sdk_live_0123456789", screen: Boolean = true, key: String = "home_top"): FakeCore {
+        core = FakeCore(feature = true, sdkKey = sdkKey, apiBaseUrl = backend.url)
+        MessagesRuntime.core = core
+        animations(false)
+        if (screen) screen(key)
+        ClikgateMessages.attach(app)
+        await(what = "the module to wake") { MessagesRuntime.active }
+        // The developer's debug log, as in a debuggable build with a test key (its lines are built in every test)
+        com.clikgate.messages.internal.safety.MsgLog.debug = true
+        return core
+    }
+
+    /** A screen with one place across it (360 dp wide). */
+    protected fun screen(key: String = "home_top"): Activity {
+        controller = Robolectric.buildActivity(Activity::class.java)
+        val activity = controller.get()
+        val column = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        place = ClikgatePlaceView(activity)
+        place.placeKey = key
+        column.addView(place, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        activity.setContentView(column)
+        controller.setup()
+        controller.windowFocusChanged(true)
+        idle()
+        return activity
+    }
+
+    protected fun content(): ViewGroup = controller.get().findViewById(android.R.id.content)
+
+    /** The message in the place, once it is there. */
+    protected fun awaitMessage(what: String = "the message", timeoutMs: Long = 15_000): View {
+        await(timeoutMs, what) { place.childCount == 1 && place.visibility == View.VISIBLE }
+        idle()
+        return place.getChildAt(0)
+    }
+
+    protected fun surface(): MessageSurfaceView = place.getChildAt(0) as MessageSurfaceView
+
+    /** Lets the module ask for the manifest again now. */
+    protected fun refetch() {
+        com.clikgate.messages.internal.safety.MessageThreads.onState { Messages.fetch() }
+    }
+
+    protected fun events(type: String): List<JSONObject> = backend.events.filter { it.optString("type") == type }
+
+    /** Lets [ms] pass on the module's own clock and on the main thread's. */
+    protected fun pass(ms: Long) {
+        now += ms
+        advance(ms)
+    }
+}

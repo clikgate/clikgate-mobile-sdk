@@ -7,6 +7,7 @@ import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import com.clikgate.messages.internal.manifest.Messages
 import com.clikgate.messages.internal.place.PlaceController
 import com.clikgate.messages.internal.runtime.MessagesRuntime
 import com.clikgate.messages.internal.safety.Guard
@@ -54,6 +55,7 @@ public class ClikgatePlaceView @JvmOverloads constructor(
         // Nothing here touches a file, the network or a thread: an empty place costs nothing at startup
         clipChildren = false
         Guard.run(GuardSite.CALLBACK, null, Unit) {
+            Messages.remember(context)
             MessagesRuntime.attach(context)
             if (attrs != null) {
                 val a = context.obtainStyledAttributes(attrs, R.styleable.ClikgatePlaceView, defStyleAttr, 0)

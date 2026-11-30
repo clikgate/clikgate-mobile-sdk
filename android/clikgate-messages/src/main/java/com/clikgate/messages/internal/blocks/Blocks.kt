@@ -1,0 +1,228 @@
+package com.clikgate.messages.internal.blocks
+
+import android.content.Context
+import android.view.View
+import androidx.core.view.ViewCompat
+import com.clikgate.messages.internal.layout.Align
+import com.clikgate.messages.internal.layout.Block
+import com.clikgate.messages.internal.layout.BlockComponent
+import com.clikgate.messages.internal.layout.BlockComponents
+import com.clikgate.messages.internal.layout.BlockKind
+import com.clikgate.messages.internal.layout.Direction
+import com.clikgate.messages.internal.layout.MeasureContext
+import com.clikgate.messages.internal.layout.Measured
+import com.clikgate.messages.internal.layout.MountContext
+import com.clikgate.messages.internal.layout.PlacedBlock
+import com.clikgate.messages.internal.layout.ResolvedStyle
+import com.clikgate.messages.internal.layout.Space
+import com.clikgate.messages.internal.layout.TextBreaker
+import com.clikgate.messages.internal.layout.TextInfo
+import com.clikgate.messages.internal.runtime.MessagePipeline
+
+/** Text as laid out: its lines, their widths, the size and weight it is drawn at, and each line's height (units). */
+internal class Words(
+    @JvmField val lines: List<String>,
+    @JvmField val widths: FloatArray,
+    @JvmField val size: Float,
+    @JvmField val weight: Int,
+    @JvmField val lineH: Float,
+)
+
+/** A countdown's or a progress bar's own numbers. */
+internal class Gauge(@JvmField val caption: Words?, @JvmField val done: Int, @JvmField val total: Int, @JvmField val digits: Words?)
+
+/**
+ * The block components: one implementation for every block type, following the design-frame rules of the
+ * preview service's reference renderer (sizes, wrapping, shrinking, captions), so a message has the same boxes
+ * and lines on every platform. Views are [BlockView]s, the guarded shape view.
+ */
+internal object Blocks : BlockComponent {
+    const val EPS = 0.01f
+    const val CAPTION = 13f
+    const val CAPTION_LH = 1.4f
+    const val COUNTDOWN_GAP = 4f
+    const val PROGRESS_GAP = 6f
+    const val PROGRESS_BAR = 8f
+    private val SPACERS = floatArrayOf(8f, 16f, 24f)
+
+    /** Registers this component for every block type that has none yet. */
+    fun registerInto(into: BlockComponents) {
+        for (kind in BlockKind.values()) if (into.of(kind) == null) into.register(kind, this)
+    }
+
+    override fun visible(block: Block, ctx: MeasureContext): Boolean =
+        block.kind != BlockKind.COUNTDOWN || !(block.hideAtEnd && block.toMs <= ctx.env.clockMs)
+
+    private fun own(style: ResolvedStyle, max: Float): Float = if (style.width.isNaN()) max else minOf(style.width, max)
+
+    private fun or(value: Float, other: Float): Float = if (value.isNaN()) other else value
+
+    private fun words(text: String, width: Float, size: Float, weight: Int, lh: Float, spacing: Float, ctx: MeasureContext): Words {
+        val meter = Fonts.Meter(weight, size, spacing)
+        val laid = TextBreaker.breakLines(text, width, ctx.deadline) { meter.width(it) }
+        return Words(laid.lines, laid.widths, size, weight, size * lh)
+    }
+
+    private fun info(w: Words): TextInfo {
+        var widest = 0f
+        for (x in w.widths) if (x > widest) widest = x
+        return TextInfo(w.lines.size, widest, w.size, w.weight, false)
+    }
+
+    private fun caption(block: Block, width: Float, ctx: MeasureContext): Words? {
+        val id = block.labelId ?: return null
+        return words(ctx.texts[id].orEmpty(), width, CAPTION * ctx.textScale, Fonts.picked(400), CAPTION_LH, 0f, ctx)
+    }
+
+    override fun measure(block: Block, style: ResolvedStyle, space: Space, ctx: MeasureContext): Measured {
+        val maxW = space.maxWidth
+        val fixedW = space.fixedWidth
+        val kind = block.kind
+        val textual = kind == BlockKind.HEADING || kind == BlockKind.TEXT || kind == BlockKind.BADGE || kind == BlockKind.BUTTON
+        val fixedH = if (space.fixedHeight.isNaN() && textual) style.height else space.fixedHeight
+        val least = or(fixedH, 0f)
+        when (kind) {
+            BlockKind.HEADING, BlockKind.TEXT -> {
+                val width = or(fixedW, own(style, maxW))
+                val inner = maxOf(0f, width - style.padLeft - style.padRight)
+                val room = fixedH - style.padTop - style.padBottom
+                val text = ctx.texts[block.textId].orEmpty()
+                val weight = Fonts.picked(style.fontWeight)
+                val base = style.fontSize * ctx.textScale
+                var w = words(text, inner, base, weight, style.lineHeight, style.letterSpacing, ctx)
+                if (!room.isNaN() && ctx.shrinkText && w.lines.size * w.lineH > room + EPS) {
+                    for (step in SHRINK) {
+                        w = words(text, inner, base * step, weight, style.lineHeight, style.letterSpacing, ctx)
+                        if (w.lines.size * w.lineH <= room + EPS) break
+                    }
+                }
+                val h = maxOf(w.lines.size * w.lineH + style.padTop + style.padBottom, least)
+                return Measured(width, h, w, info(w))
+            }
+            BlockKind.BADGE, BlockKind.BUTTON -> {
+                val text = ctx.texts[block.textId].orEmpty()
+                val weight = Fonts.picked(style.fontWeight)
+                val base = style.fontSize * ctx.textScale
+                val given = if (!fixedW.isNaN()) fixedW else if (!style.width.isNaN()) minOf(style.width, maxW) else Float.NaN
+                val room = maxOf(0f, or(given, maxW) - style.padLeft - style.padRight)
+                var size = base
+                var natural = Fonts.Meter(weight, size, style.letterSpacing).width(text)
+                if (natural > room + EPS && ctx.shrinkText) {
+                    var factor = SHRINK[SHRINK.size - 1]
+                    for (step in SHRINK) {
+                        if (Fonts.Meter(weight, base * step, style.letterSpacing).width(text) <= room + EPS) {
+                            factor = step
+                            break
+                        }
+                    }
+                    size = base * factor
+                    natural = Fonts.Meter(weight, size, style.letterSpacing).width(text)
+                }
+                val w = words(text, room, size, weight, style.lineHeight, style.letterSpacing, ctx)
+                val width = when {
+                    !given.isNaN() -> given
+                    w.lines.size <= 1 -> minOf(maxW, natural + style.padLeft + style.padRight)
+                    else -> maxW
+                }
+                val h = maxOf(w.lines.size * w.lineH + style.padTop + style.padBottom, style.minHeight, least)
+                return Measured(width, h, w, info(w))
+            }
+            BlockKind.IMAGE -> {
+                val width = or(fixedW, own(style, maxW))
+                val src = ctx.images[block.assetId]
+                var aspect = block.aspect
+                if (aspect.isNaN() || aspect <= 0f) aspect = if (src != null && src.height > 0f) src.width / src.height else 16f / 9f
+                return Measured(width, or(fixedH, or(style.height, width / aspect)))
+            }
+            BlockKind.ICON -> {
+                val w = or(fixedW, minOf(or(style.width, style.iconSize), maxW))
+                return Measured(w, or(fixedH, or(style.height, style.iconSize)))
+            }
+            BlockKind.DIVIDER -> {
+                if (space.parent == Direction.HORIZONTAL) return Measured(or(style.width, 1f), 0f)
+                return Measured(or(fixedW, own(style, maxW)), or(fixedH, or(style.height, 1f)))
+            }
+            BlockKind.SPACER -> {
+                val size = SPACERS[block.size.coerceIn(0, 2)]
+                if (space.parent == Direction.HORIZONTAL) return Measured(size, 0f)
+                return Measured(or(fixedW, maxW), or(fixedH, size))
+            }
+            BlockKind.COUNTDOWN -> {
+                val width = or(fixedW, own(style, maxW))
+                val cap = caption(block, width, ctx)
+                val size = style.fontSize * ctx.textScale
+                val digits = Words(listOf(countdown(block.toMs, ctx.env.clockMs)), FloatArray(1), size, Fonts.picked(style.fontWeight), size * style.lineHeight)
+                val h = (cap?.let { it.lines.size * it.lineH + COUNTDOWN_GAP } ?: 0f) + digits.lineH
+                return Measured(width, maxOf(h, least), Gauge(cap, 0, 0, digits), TextInfo(1, 0f, size, digits.weight, false))
+            }
+            BlockKind.PROGRESS_BAR -> {
+                val width = or(fixedW, own(style, maxW))
+                val cap = caption(block, width, ctx)
+                val done = block.goalKeys.count { it in ctx.env.goalsDone }
+                val h = (cap?.let { it.lines.size * it.lineH + PROGRESS_GAP } ?: 0f) + PROGRESS_BAR
+                return Measured(width, maxOf(h, least), Gauge(cap, done, block.goalKeys.size, null))
+            }
+            // Containers are laid out by the engine; this draws their decoration only
+            BlockKind.CONTAINER -> return Measured(0f, 0f)
+        }
+    }
+
+    /** `1d 02:03:04`: days, then hours, minutes and seconds left (zero once it has ended). */
+    fun countdown(toMs: Long, nowMs: Long): String {
+        var left = maxOf(0L, (toMs - nowMs) / 1000L)
+        val d = left / 86_400
+        left %= 86_400
+        val h = left / 3_600
+        left %= 3_600
+        return d.toString() + "d " + two(h) + ":" + two(left / 60) + ":" + two(left % 60)
+    }
+
+    private fun two(n: Long): String = if (n < 10) "0$n" else n.toString()
+
+    override fun createView(context: Context, placed: PlacedBlock, ctx: MountContext): View? {
+        val block = placed.block
+        val s = placed.style
+        val root = block.id == ctx.frame.rootId
+        when (block.kind) {
+            BlockKind.SPACER -> return null
+            BlockKind.CONTAINER -> {
+                val decorated = s.background != 0 || s.gradientStops != null || s.backgroundImage != null ||
+                    (s.borderWidth > 0f && s.borderColor != 0) || s.shadowColor != 0
+                if (!decorated && !(root && (ctx.frame.tapAction != null || Chrome.marked(ctx.session.ref)))) return null
+            }
+            else -> Unit
+        }
+        val view = BlockView(context, placed, ctx)
+        val text = when (block.kind) {
+            BlockKind.IMAGE -> ctx.texts[block.altId]
+            BlockKind.HEADING, BlockKind.TEXT, BlockKind.BADGE, BlockKind.BUTTON -> ctx.texts[block.textId]
+            BlockKind.COUNTDOWN, BlockKind.PROGRESS_BAR -> block.labelId?.let { ctx.texts[it] }
+            else -> null
+        }
+        view.contentDescription = text
+        when (block.kind) {
+            BlockKind.ICON, BlockKind.DIVIDER, BlockKind.CONTAINER -> view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            BlockKind.HEADING -> ViewCompat.setAccessibilityHeading(view, true)
+            else -> Unit
+        }
+        val action = if (block.kind == BlockKind.BUTTON) ctx.frame.actions[block.id] else if (root) ctx.frame.tapAction else null
+        if (action != null) {
+            val source = if (block.kind == BlockKind.BUTTON) placed else null
+            view.setOnClickListener { ctx.onAction(action, source) }
+            view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        }
+        return view
+    }
+
+    private val SHRINK = FloatArray(15) { (99 - it) / 100f }
+
+    /** Where text of [placed] lines up across its box: the block's own alignment, else its container's. */
+    fun textAlign(placed: PlacedBlock, rtl: Boolean): Align {
+        val a = placed.style.textAlign ?: Align.START
+        if (!rtl || a == Align.CENTER) return a
+        return if (a == Align.START) Align.END else Align.START
+    }
+
+    /** The image fill's bitmap key. */
+    fun backgroundKey(id: String): String = id + MessagePipeline.BACKGROUND
+}

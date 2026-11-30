@@ -1,0 +1,301 @@
+package com.clikgate.messages.features
+
+import android.view.View
+import com.clikgate.messages.ClikgateMessages
+import com.clikgate.messages.internal.blocks.BlockView
+import com.clikgate.messages.internal.carousel.CarouselView
+import com.clikgate.messages.internal.manifest.Messages
+import com.clikgate.messages.internal.runtime.MessagesRuntime
+import com.clikgate.messages.internal.safety.MessageThreads
+import com.clikgate.messages.internal.safety.MessageRef
+import com.clikgate.messages.internal.safety.Safety
+import com.clikgate.messages.internal.safety.SkipReason
+import com.clikgate.messages.testkit.Backend.Companion.entry
+import com.clikgate.messages.testkit.Backend.Companion.id
+import com.clikgate.messages.testkit.FeatureTest
+import com.clikgate.messages.testkit.Layouts
+import com.clikgate.messages.testkit.Layouts.arr
+import com.clikgate.messages.testkit.Layouts.button
+import com.clikgate.messages.testkit.Layouts.container
+import com.clikgate.messages.testkit.Layouts.heading
+import com.clikgate.messages.testkit.Layouts.image
+import com.clikgate.messages.testkit.Layouts.message
+import com.clikgate.messages.testkit.Layouts.obj
+import com.clikgate.messages.testkit.Layouts.text
+import java.io.File
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** From a signed manifest to a message in its place, with the real components, styles, rules and events. */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w360dp-h800dp-xhdpi")
+internal class MessagesFlowTest : FeatureTest() {
+    private val card = message(container("root", heading(), text(), button(), style = obj("padding" to 16, "spacing" to 8, "background" to "#FFFFFF")))
+
+    @Test
+    fun aPublishedCardShowsInItsPlaceDrawnWithTheBlocksAndItsViewIsCountedOnce() {
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        start()
+        awaitMessage()
+        val s = surface()
+        assertTrue(s.viewOf("h") is BlockView)
+        assertEquals("Fund your wallet", s.viewOf("h")!!.contentDescription)
+        assertEquals("android.widget.Button", s.viewOf("btn")!!.accessibilityClassName)
+        // Custom design: 360 units scaled to 720 px; heading 22 x 1.25, text 15 x 1.4, button 44, padding 16, spacing 8
+        assertEquals(Math.round((16 + 27.5f + 8 + 21 + 8 + 44 + 16) * 2), place.height)
+        // On screen for a second, at least half of it: one view
+        repeat(6) { pass(250); Thread.sleep(5) }
+        await(what = "the view event") { events("inapp_view").isNotEmpty() }
+        val view = events("inapp_view").single()
+        assertEquals(id(1), view.getString("message_id"))
+        assertEquals("home_top", view.getString("place_key"))
+        assertEquals(1000, view.getInt("visible_ms"))
+        assertEquals("en", view.getString("language"))
+    }
+
+    @Test
+    fun aManifestWhoseSignatureFailsIsNeverUsed() {
+        backend.signatureBroken = true
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        start()
+        await(what = "the manifest call") { backend.manifestCalls.get() >= 1 }
+        settle(600)
+        assertEquals(View.GONE, place.visibility)
+        assertEquals(0, place.childCount)
+    }
+
+    @Test
+    fun theManifestIsAskedWithTheLanguagesAndAnUnchangedOneAnswersNotModified() {
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        ClikgateMessages.configure(listOf("en-NG", "yo", "fr"), "yo")
+        start()
+        awaitMessage()
+        val first = backend.headers.first()
+        assertEquals("yo", first["clikgate-app-language"])
+        assertEquals("en-NG,yo,fr", first["clikgate-app-languages"])
+        assertTrue(first.containsKey("clikgate-phone-language"))
+        refetch()
+        await(what = "a 304") { backend.notModified.get() == 1 }
+    }
+
+    @Test
+    fun aMessageWithANewerLayoutIsSkippedAndReportedWhileTheRestIsUsed() {
+        val newer = message(container("root", heading()), "custom").put("schema_version", 2)
+        backend.publish(
+            entry(id(1), "inline_card", newer, "home_top", "schema_version" to 2),
+            entry(id(2), "inline_banner", card, "home_top", "priority" to "low"),
+        )
+        start()
+        awaitMessage()
+        assertTrue(Safety.liveSessions().any { it.ref.messageId == id(2) })
+        await(what = "the skipped report") { events("inapp_render_skipped").isNotEmpty() }
+        val skipped = events("inapp_render_skipped").single()
+        assertEquals(id(1), skipped.getString("message_id"))
+        assertEquals("schema_version_unsupported", skipped.getString("reason"))
+    }
+
+    @Test
+    fun anUnsafeActionKeepsItsMessageOffTheScreen() {
+        val unsafe = message(container("root", heading(), button(action = obj("type" to "web", "url" to "http://example.com/x"))))
+        backend.publish(entry(id(1), "inline_card", unsafe, "home_top"))
+        start()
+        await(what = "the skipped report") { events("inapp_render_skipped").isNotEmpty() }
+        assertEquals("action_unsafe", events("inapp_render_skipped").single().getString("reason"))
+        assertEquals(View.GONE, place.visibility)
+    }
+
+    @Test
+    fun aMessageWaitsForItsImageThenShowsWholeWithItDownloadedOnce() {
+        val picture = backend.image(Layouts.ASSET, 600, 300)
+        val withImage = message(container("root", image(), heading()))
+        backend.publish(entry(id(1), "inline_card", withImage, "home_top", "assets" to arr(picture)))
+        start()
+        awaitMessage()
+        assertNotNull(surface().viewOf("img"))
+        assertEquals("A wallet", surface().viewOf("img")!!.contentDescription)
+        assertEquals(1, backend.assetCalls.get())
+        // Nothing is reported for an image that was still downloading
+        settle(300)
+        assertTrue(events("inapp_render_skipped").isEmpty())
+    }
+
+    @Test
+    fun theStoredManifestAndImagesShowTheMessageAgainOfflineAfterARestart() {
+        val picture = backend.image(Layouts.ASSET, 200, 100)
+        backend.publish(entry(id(1), "inline_card", message(container("root", image(), heading())), "home_top", "assets" to arr(picture)))
+        start()
+        awaitMessage()
+        quiesce()
+        // The app is closed and opened again with no network: nothing is deleted
+        controller.pause().stop().destroy()
+        MessagesRuntime.resetForTests()
+        Messages.resetForTests()
+        Messages.wireForTests = true
+        Safety.resetForTests()
+        MessageThreads.resetForTests()
+        backend.online = false
+        val calls = backend.assetCalls.get()
+        start()
+        awaitMessage("the message from the stored manifest")
+        assertEquals(calls, backend.assetCalls.get())
+    }
+
+    @Test
+    fun thePlaceShowsTheHighestPriorityThenTheOneShownLeast() {
+        val low = entry(id(1), "inline_card", card, "home_top", "priority" to "low")
+        val high = entry(id(2), "inline_card", card, "home_top", "priority" to "high")
+        backend.publish(low, high)
+        start()
+        awaitMessage()
+        assertTrue(Safety.liveSessions().any { it.ref.messageId == id(2) })
+    }
+
+    @Test
+    fun aPlaceSetToRotateShowsUpToFiveMessagesAsACarousel() {
+        val list = (1..6).map { entry(id(it), "inline_card", card, "home_top") }
+        backend.publish(*list.toTypedArray(), settings = obj("rotating_places" to arr("home_top")))
+        start()
+        val shown = awaitMessage()
+        assertTrue(shown is CarouselView)
+        assertEquals(5, (shown as CarouselView).count)
+    }
+
+    @Test
+    fun theDailyLimitKeepsASecondMessageAwayAfterTheFirstWasSeen() {
+        val a = entry(id(1), "inline_card", card, "home_top", "limits" to obj("per_day" to 1, "per_week" to 3))
+        backend.publish(a)
+        start()
+        awaitMessage()
+        repeat(6) { pass(250); Thread.sleep(5) }
+        await(what = "the view") { events("inapp_view").isNotEmpty() }
+        // A second message for another place: the limit of one a day is reached
+        backend.publish(a, entry(id(2), "inline_card", card, "other", "limits" to obj("per_day" to 1, "per_week" to 3)))
+        refetch()
+        await(what = "the new manifest") { backend.manifestCalls.get() >= 2 }
+        quiesce()
+        var answered: Any? = "unset"
+        MessageThreads.onState { answered = Messages.forPlace("other", 720) }
+        quiesce()
+        assertEquals(null, answered)
+    }
+
+    @Test
+    fun customActionsReachTheAppWithTheirValues() {
+        var got: Map<String, String>? = null
+        ClikgateMessages.registerAction("open_kyc") { got = it }
+        val withCustom = message(container("root", heading(), button(action = obj("type" to "custom", "key" to "open_kyc", "values" to obj("step" to "bvn")))))
+        backend.publish(entry(id(1), "inline_card", withCustom, "home_top"))
+        start()
+        awaitMessage()
+        surface().viewOf("btn")!!.performClick()
+        idle()
+        assertEquals(mapOf("step" to "bvn"), got)
+        await(what = "the tap event") { events("inapp_tap").isNotEmpty() }
+        val tap = events("inapp_tap").single()
+        assertEquals("btn", tap.getString("button_id"))
+        assertEquals("custom", tap.getString("action_type"))
+    }
+
+    @Test
+    fun aWebButtonOpensABrowserAndTheInlineMessageStays() {
+        val web = message(container("root", heading(), button(action = obj("type" to "web", "url" to "https://example.com/offer?c={campaign_name}", "open_in" to "browser"))))
+        backend.publish(entry(id(1), "inline_card", web, "home_top"), extra = obj("values" to obj("campaign_name" to "Black Friday")))
+        start()
+        awaitMessage()
+        surface().viewOf("btn")!!.performClick()
+        idle()
+        val started = org.robolectric.Shadows.shadowOf(controller.get()).nextStartedActivity
+        assertNotNull(started)
+        assertEquals("https://example.com/offer?c=Black%20Friday", started.dataString)
+        assertNotNull(started.selector)
+        assertEquals(1, place.childCount)
+    }
+
+    @Test
+    fun aSwitchOfLanguageRedrawsThePlaceInTheNewLanguageWithinASecond() {
+        val translations = obj("en" to JSONObject(Layouts.TEXTS), "fr" to JSONObject(Layouts.TEXTS).put("heading", "Rechargez votre portefeuille"))
+        backend.publish(entry(id(1), "inline_card", card, "home_top", "translations" to translations))
+        start()
+        awaitMessage()
+        assertEquals("Fund your wallet", surface().viewOf("h")!!.contentDescription)
+        val at = System.nanoTime()
+        ClikgateMessages.setLanguage("fr")
+        await(timeoutMs = 3_000, what = "the French version") {
+            place.childCount == 1 && (place.getChildAt(0) as? com.clikgate.messages.internal.view.MessageSurfaceView)?.viewOf("h")?.contentDescription == "Rechargez votre portefeuille"
+        }
+        assertTrue("redrawn in ${(System.nanoTime() - at) / 1_000_000} ms", (System.nanoTime() - at) / 1_000_000 < 1_000)
+    }
+
+    @Test
+    fun pidginNeverFallsBackToEnglishUnlessTheMessageSaysSo() {
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        ClikgateMessages.configure(listOf("pcm", "en"), "pcm")
+        start()
+        await(what = "the manifest") { backend.manifestCalls.get() >= 1 }
+        settle(800)
+        assertEquals(View.GONE, place.visibility)
+        backend.publish(entry(id(1), "inline_card", card, "home_top", "pcm_falls_back_to_english" to true))
+        refetch()
+        awaitMessage("the English version for a Pidgin app")
+    }
+
+    @Test
+    fun checkMySetupReportsEveryStepAndATestKeySendsIt() {
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        ClikgateMessages.setScreen("home")
+        start(sdkKey = "cg_sdk_test_0123456789")
+        awaitMessage()
+        var steps: Map<String, Boolean>? = null
+        ClikgateMessages.checkSetup { list -> steps = list.associate { it.name to it.passed } }
+        await(what = "the steps") { steps != null }
+        val s = steps!!
+        for (name in listOf("sdk_version", "theme", "overlay_host", "places", "screens", "paths", "custom_actions", "languages", "language_switch", "font_coverage")) {
+            assertTrue("$name is checked", name in s)
+        }
+        assertTrue(s["places"]!!)
+        assertTrue(s["screens"]!!)
+        assertFalse("no theme was given", s["theme"]!!)
+        await(what = "the report with the check") { backend.reports.any { it.has("setup_check") } }
+        val report = backend.reports.first { it.has("setup_check") }
+        assertEquals("full", report.getString("package"))
+        assertEquals("home_top", report.getJSONArray("places").getJSONObject(0).getString("key"))
+    }
+
+    @Test
+    fun skippedMessagesAreReportedAsEvents() {
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        start()
+        awaitMessage()
+        Safety.refuse(MessageRef(id(9), 3), SkipReason.RENDER_FAILED)
+        await(what = "the skipped event") { events("inapp_render_skipped").isNotEmpty() }
+        val e = events("inapp_render_skipped").single()
+        assertEquals(3, e.getInt("version"))
+        assertEquals("render_failed", e.getString("reason"))
+    }
+
+    @Test
+    fun eventsWaitWhileOfflineAndAreSentOnce() {
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        start()
+        awaitMessage()
+        backend.eventsStatus = 503
+        repeat(6) { pass(250); Thread.sleep(5) }
+        settle(2_500)
+        assertTrue(backend.events.isEmpty())
+        val file = File(app.noBackupFilesDir, "clikgate_messages").walk().first { it.name == "events.json" }
+        assertTrue("kept on the phone", file.readText().contains("inapp_view"))
+        backend.eventsStatus = 200
+        com.clikgate.messages.internal.safety.MessageThreads.onState { MessagesRuntime.invalidate() }
+        await(timeoutMs = 20_000, what = "the events sent") { events("inapp_view").isNotEmpty() }
+        settle(300)
+        assertEquals(1, events("inapp_view").size)
+        assertEquals(1, backend.events.map { it.getString("event_id") }.toSet().size)
+    }
+}

@@ -1,0 +1,1095 @@
+package com.clikgate.messages.internal.manifest
+
+import android.app.Activity
+import android.app.ActivityManager
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.res.Configuration
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.Uri
+import android.os.Build
+import android.view.View
+import com.clikgate.Clikgate
+import com.clikgate.messages.internal.actions.ActionLauncher
+import com.clikgate.messages.internal.actions.TapListener
+import com.clikgate.messages.internal.assets.AssetNeed
+import com.clikgate.messages.internal.assets.AssetStore
+import com.clikgate.messages.internal.assets.AssetsOf
+import com.clikgate.messages.internal.blocks.Blocks
+import com.clikgate.messages.internal.blocks.Chrome
+import com.clikgate.messages.internal.blocks.Fonts
+import com.clikgate.messages.ClikgateMessageTheme
+import com.clikgate.messages.internal.events.EventQueue
+import com.clikgate.messages.internal.gate.ActionPolicy
+import com.clikgate.messages.internal.gate.ActivationGate
+import com.clikgate.messages.internal.gate.CoreBridge
+import com.clikgate.messages.internal.gate.ActiveMode
+import com.clikgate.messages.internal.gate.KeyRing
+import com.clikgate.messages.internal.gate.ManifestSeal
+import com.clikgate.messages.internal.gate.ManifestKeys
+import com.clikgate.messages.internal.gate.SafeAction
+import com.clikgate.messages.internal.host.OverlayRequest
+import com.clikgate.messages.internal.host.ScreenListener
+import com.clikgate.messages.internal.layout.Block
+import com.clikgate.messages.internal.layout.CarouselSettings
+import com.clikgate.messages.internal.layout.ImageSource
+import com.clikgate.messages.internal.layout.LayoutParser
+import com.clikgate.messages.internal.layout.Limits
+import com.clikgate.messages.internal.layout.MessageFormat
+import com.clikgate.messages.internal.layout.ParsedMessage
+import com.clikgate.messages.internal.layout.RenderEnvironment
+import com.clikgate.messages.internal.layout.RenderInput
+import com.clikgate.messages.internal.runtime.ActionSource
+import com.clikgate.messages.internal.runtime.DisplayListener
+import com.clikgate.messages.internal.runtime.MessageSource
+import com.clikgate.messages.internal.runtime.MessagesRuntime
+import com.clikgate.messages.internal.runtime.PlaceContent
+import com.clikgate.messages.internal.runtime.RenderRequest
+import com.clikgate.messages.internal.safety.Guard
+import com.clikgate.messages.internal.safety.GuardSite
+import com.clikgate.messages.internal.safety.MessageRef
+import com.clikgate.messages.internal.safety.MessageThreads
+import com.clikgate.messages.internal.safety.MsgLog
+import com.clikgate.messages.internal.safety.Refused
+import com.clikgate.messages.internal.safety.Safety
+import com.clikgate.messages.internal.safety.SkipReason
+import com.clikgate.messages.internal.safety.SkipReporter
+import com.clikgate.messages.internal.safety.StateStore
+import com.clikgate.messages.internal.theme.AppTheme
+import com.clikgate.messages.internal.theme.Styles
+import java.io.File
+import java.lang.ref.WeakReference
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ScheduledFuture
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Everything built on the renderer core, in one place: the manifest (fetched, verified, kept per SDK key and mode),
+ * what each place shows (schedule, phone conditions, limits, priority and ties, languages, images ready), when a
+ * pop-up message shows (app open, a screen, seconds on a screen, a goal reached, a link that opened the app, the
+ * dashboard's "Show now"), follow-ons, the events, the setup report and "Check my setup".
+ *
+ * Its own state lives on the module's state thread; what the app calls arrives on any thread and is handed over.
+ */
+internal object Messages : MessageSource, DisplayListener, SkipReporter, TapListener, ScreenListener {
+    // ------------------------------------------------------------------------------- set by the app (any thread)
+    @Volatile @JvmField var themeSetup: ClikgateMessageTheme? = null
+    @Volatile @JvmField var languagesOverride: List<String>? = null
+    @Volatile @JvmField var languageOverride: String? = null
+    @Volatile @JvmField var screen: String? = null
+    @Volatile @JvmField var debugWanted = false
+    @Volatile @JvmField var attachCalled = false
+    @JvmField val actions = ConcurrentHashMap<String, (Map<String, String>) -> Unit>()
+    @JvmField val paths: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val screens: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val places = ConcurrentHashMap<String, String>()
+
+    /** Tests: wire the module to a core that isn't the real one. */
+    @Volatile @JvmField var wireForTests = false
+    /** The click that last opened the app, from the core (replaced in tests). */
+    @Volatile @JvmField var clickId: () -> String? = { Clikgate.attributionMetadata()["cg_click_id"] }
+    @JvmField var clock: () -> Long = System::currentTimeMillis
+
+    // ------------------------------------------------------------------------------- state thread
+    @Volatile private var installed = false
+    private var app: Application? = null
+    private var dir: File? = null
+    private var store: StateStore? = null
+    private var keys: KeyRing? = null
+    @Volatile private var trusted = false
+    private var testKey = false
+    @Volatile private var manifest: Manifest? = null
+    private var etag: String? = null
+    private var ledger = Ledger(null)
+    private val events = EventQueue({ MessagesRuntime.http }, { MessagesRuntime.active && trusted }, { clock() })
+    private val theme = AppTheme()
+    private var policy = ActionPolicy()
+    private var refresh: ScheduledFuture<*>? = null
+    private var lastFetch = 0L
+    private var keysAt = 0L
+    @Volatile private var appLanguage = "en"
+    @Volatile private var phoneLanguage = "en"
+    @Volatile private var appLanguages: List<String> = emptyList()
+    private var appVersion: String? = null
+    private var openPending = false
+    private var backgroundAt = 0L
+    private val goalsDue = HashSet<String>()
+    private var arrivalIds: Set<String> = emptySet()
+    private var arrivalValues: Map<String, String> = emptyMap()
+    private var arrivalUntil = 0L
+    private val overrides = HashMap<String, String>()
+    private val followOns = HashSet<String>()
+    private var showNowDone: String? = null
+    private var screenSince = 0L
+    private var epoch = 0
+    private val served = HashMap<String, String>()
+    private val shownLanguage = HashMap<String, Pair<String, Boolean>>()
+    private var reportScheduled = false
+    @Volatile private var lastSwitchMs = -1L
+    private var switchAt = 0L
+    private val owns = HashMap<String, Boolean>()
+
+    // ------------------------------------------------------------------------------- wiring
+
+    /** The app, from the first view or call of the module (a reference, nothing else happens). */
+    @Volatile private var remembered: Application? = null
+
+    fun remember(context: Context) {
+        if (remembered == null) remembered = context.applicationContext as? Application
+    }
+
+    /** Plugs everything into the runtime's empty slots. State thread, the first time the module wakes. */
+    fun install(runtime: MessagesRuntime) {
+        this.app = remembered ?: return
+        Blocks.registerInto(runtime.components)
+        if (runtime.styles == null) runtime.styles = Styles { theme }
+        if (runtime.source == null) runtime.source = this
+        if (runtime.actions == null) runtime.actions = ActionLauncher(this)
+        if (runtime.display == null) runtime.display = this
+        if (runtime.overlayChrome == null) runtime.overlayChrome = Chrome
+        if (runtime.carouselChrome == null) runtime.carouselChrome = Chrome
+        Safety.setReporter(this)
+        runtime.tracker.addListener(this)
+        installed = true
+    }
+
+    fun active(mode: ActiveMode) {
+        val app = app ?: return
+        if (!installed) return
+        val folder = File(app.noBackupFilesDir, "clikgate_messages/" + mode.mode + "-" + mode.keyFingerprint)
+        testKey = mode.mode == ActivationGate.MODE_TEST
+        refreshDebug()
+        if (folder != dir) {
+            dir = folder
+            store = StateStore(File(folder, "state.json"))
+            ledger = Ledger(read(File(folder, "ledger.json"))?.let { JSONObject(it) })
+            events.use(File(folder, "events.json"))
+            manifest = null
+            etag = null
+            keys = null
+        }
+        appVersion = try {
+            app.packageManager.getPackageInfo(app.packageName, 0).versionName
+        } catch (_: Throwable) {
+            null
+        }
+        loadTheme()
+        openPending = true
+        MessageThreads.onMain {
+            readLanguages()
+            MessagesRuntime.core.context { ctx ->
+                if (ctx == null) return@context
+                val production = KeyRing.isProduction(ctx.apiBaseUrl)
+                MessageThreads.onState { started(production) }
+            }
+        }
+    }
+
+    /** The debug log: asked for, a test key, and a debuggable app. */
+    fun refreshDebug() {
+        val app = app ?: return
+        MsgLog.debug = debugWanted && testKey && (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    }
+
+    private fun started(production: Boolean) {
+        val s = store ?: return
+        // A manifest from Clikgate's API is trusted only when a key pinned in the SDK signed it: without one, no
+        // call is made at all (its answer could never be used)
+        trusted = !production || ManifestKeys.PINNED.isNotEmpty()
+        keys = KeyRing(production, s)
+        if (manifest == null) loadStored()
+        if (!trusted) return MsgLog.d("no manifest signing key for this server: nothing is fetched")
+        watchNetwork()
+        fetch()
+        events.flush()
+        considerOverlays(MOMENT_OPEN, null)
+        checkArrival()
+        scheduleReport()
+    }
+
+    fun dormant() {
+        refresh?.cancel(false)
+        refresh = null
+        val cb = network ?: return
+        network = null
+        try {
+            (app?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager)?.unregisterNetworkCallback(cb)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private var network: ConnectivityManager.NetworkCallback? = null
+
+    /** Back online: the manifest is asked again, waiting images and events go on. */
+    private fun watchNetwork() {
+        if (network != null || Build.VERSION.SDK_INT < 24) return
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(n: Network) {
+                MessageThreads.onState {
+                    if (!MessagesRuntime.active) return@onState
+                    if (clock() - lastFetch > 60_000L) fetch()
+                    if (MessagesRuntime.mayShow) MessagesRuntime.assets.retry()
+                    events.flush()
+                }
+            }
+        }
+        try {
+            (app?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager)?.registerDefaultNetworkCallback(cb)
+            network = cb
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun paused(paused: Boolean) {
+        if (!paused) {
+            syncAssets()
+            MessagesRuntime.invalidate()
+        }
+    }
+
+    fun modeChanged() {
+        dir?.deleteRecursively()
+        dir = null
+        manifest = null
+        events.clear()
+        ledger = Ledger(null)
+    }
+
+    // ------------------------------------------------------------------------------- the manifest
+
+    private fun scheduleRefresh(delayMs: Long) {
+        refresh?.cancel(false)
+        refresh = MessageThreads.onStateLater(delayMs) {
+            refresh = null
+            if (MessagesRuntime.tracker.foreground) fetch() else lastFetch = 0
+        }
+    }
+
+    /** Asks for the manifest (state thread). The answer is checked before anything in it is read. */
+    fun fetch() {
+        if (!MessagesRuntime.active || !trusted) return
+        lastFetch = clock()
+        val headers = HashMap<String, String>()
+        headers["Clikgate-App-Language"] = appLanguage
+        headers["Clikgate-Phone-Language"] = phoneLanguage
+        val list = appLanguages.ifEmpty { listOf(appLanguage) }
+        headers["Clikgate-App-Languages"] = list.take(100).joinToString(",")
+        if (manifest != null) etag?.let { headers["If-None-Match"] = it }
+        val path = "manifest" + (appVersion?.let { "?app_version=" + Uri.encode(it.take(50)) } ?: "")
+        MessageThreads.onNetwork({ MessageThreads.onState { scheduleRefresh(RETRY_MS) } }) {
+            val answer = MessagesRuntime.http.call("GET", MSG + path, null, headers, MAX_MANIFEST)
+            MessageThreads.onState { received(answer?.status ?: 0, answer?.body, answer?.etag, answer?.signature) }
+        }
+    }
+
+    private fun received(status: Int, body: ByteArray?, tag: String?, signature: String?) {
+        scheduleRefresh(manifest?.refreshMs ?: DEFAULT_REFRESH_MS)
+        if (status == 304 || status != 200 || body == null) return
+        val ring = keys ?: return
+        if (!ManifestSeal.verify(body, signature, ring)) {
+            // A development server's new key: its key list, at most once an hour
+            val now = clock()
+            if (now - keysAt > HOUR_MS && ManifestSeal.keyId(signature) != null) {
+                keysAt = now
+                MessageThreads.onNetwork {
+                    val k = MessagesRuntime.http.call("GET", MSG + "keys", null, emptyMap(), 64 * 1024)
+                    if (k != null && k.status == 200) MessageThreads.onState { if (ring.learn(k.body, k.signature)) received(status, body, tag, signature) }
+                }
+            }
+            return MsgLog.d("manifest refused: its signature doesn't verify")
+        }
+        val m = parse(body) ?: return
+        MessagesRuntime.gate.manifestSays(m.active, m.reason)
+        etag = tag
+        write(File(dir ?: return, "manifest.body"), body)
+        write(File(dir ?: return, "manifest.meta"), JSONObject().put("etag", tag ?: "").put("sig", signature ?: "").toString().toByteArray())
+        if (m.active) accept(m)
+    }
+
+    private fun loadStored() {
+        val d = dir ?: return
+        val body = File(d, "manifest.body").takeIf { it.isFile }?.readBytes() ?: return
+        val meta = read(File(d, "manifest.meta"))?.let { JSONObject(it) } ?: return
+        // Read back from the phone's disk: verified again, like an answer from the network
+        if (!ManifestSeal.verify(body, meta.optString("sig"), keys ?: return)) return
+        val m = parse(body) ?: return
+        etag = meta.optString("etag").ifEmpty { null }
+        if (m.active) accept(m)
+    }
+
+    private fun parse(body: ByteArray): Manifest? = try {
+        val o = JSONObject(String(body, Charsets.UTF_8))
+        if (o.optInt("schema_version") == 1) Manifest(o) else null
+    } catch (_: Throwable) {
+        null
+    }
+
+    /**
+     * A verified manifest: each message's layout is read strictly and every action checked; a message that fails
+     * is left out with its reason while the rest is used. Then its images are fetched and the places asked again.
+     */
+    private fun accept(m: Manifest) {
+        val app = app ?: return
+        policy = ActionPolicy.read(m.settings, m.links, actions.keys.toSet(), ::ownsUri)
+        val density = app.resources.displayMetrics.density
+        val low = (app.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
+        val out = ArrayList<Entry>()
+        for (i in 0 until minOf(m.raw.length(), MAX_MESSAGES)) {
+            val o = m.raw.optJSONObject(i) ?: continue
+            val id = o.optString("id")
+            if (!ID.matches(id)) continue
+            val ref = MessageRef(
+                id, o.optInt("version", 1), Entry.text(o, "variant"),
+                Entry.text(o, "place_key")?.takeIf { MessageFormat.of(o.optString("format"))?.overlay == false }, o.optBoolean("preview"),
+            )
+            val reason = Guard.run(GuardSite.PARSE, null, SkipReason.INTERNAL_ERROR) { check(o, ref, density, low, out) }
+            if (reason != null) Safety.refuse(ref, reason)
+        }
+        m.entries = out
+        manifest = m
+        if (ledger.reset(m.limitsResetAt)) saveLedger()
+        val now = clock()
+        for (e in out) if (e.triggerType == "goal_reached" && e.goalAt > 0 && now - e.goalAt < Ledger.DAY_MS && ledger.takeGoal(e.id, e.goalAt)) goalsDue.add(e.id)
+        saveLedger()
+        syncAssets()
+        showNow(m)
+        MessagesRuntime.invalidate()
+        considerOverlays(MOMENT_MANIFEST, null)
+        scheduleReport()
+    }
+
+    /** One message, strictly. Returns the reason it can't be used, or null when it was added to [out]. */
+    private fun check(o: JSONObject, ref: MessageRef, density: Float, low: Boolean, out: ArrayList<Entry>): SkipReason? {
+        val format = MessageFormat.of(o.optString("format")) ?: return SkipReason.INVALID_LAYOUT
+        if (o.optInt("schema_version", 1) != Limits.SCHEMA_VERSION) return SkipReason.SCHEMA_VERSION_UNSUPPORTED
+        val e = Entry(o, ref, format)
+        try {
+            e.parsed = LayoutParser.parse(format, e.content)
+            for (action in actionsOf(e.content, ArrayList())) {
+                try {
+                    SafeAction.vet(action, policy)
+                } catch (r: Refused) {
+                    // Only this app version can't open it now (an action registered later): checked again at show time
+                    if (r.reason != SkipReason.ACTION_UNAVAILABLE) throw r
+                }
+            }
+        } catch (r: Refused) {
+            return r.reason
+        }
+        val needs = HashMap<String, AssetNeed>()
+        val assets = o.optJSONArray("assets")
+        for (i in 0 until (assets?.length() ?: 0)) {
+            val a = assets!!.optJSONObject(i) ?: continue
+            val need = AssetNeed.from(a, density, low) ?: continue
+            if (need.pixelWidth.toLong() * need.pixelHeight > MAX_IMAGE_PIXELS) return SkipReason.IMAGE_TOO_LARGE
+            needs[need.assetId] = need
+        }
+        e.needs = needs
+        out.add(e)
+        return null
+    }
+
+    private fun actionsOf(o: Any?, out: ArrayList<JSONObject>): ArrayList<JSONObject> {
+        when (o) {
+            is JSONObject -> for (k in o.keys()) {
+                val v = o.opt(k)
+                if ((k == "action" || k == "tap_action") && v is JSONObject) out.add(v) else actionsOf(v, out)
+            }
+            is JSONArray -> for (i in 0 until o.length()) actionsOf(o.opt(i), out)
+        }
+        return out
+    }
+
+    /** True when this app itself opens [uri] (an intent limited to its own package resolves). Any thread. */
+    private fun ownsUri(uri: String): Boolean {
+        synchronized(owns) { owns[uri] }?.let { return it }
+        val app = app ?: return false
+        val yes = try {
+            app.packageManager.queryIntentActivities(Intent(Intent.ACTION_VIEW, Uri.parse(uri)).setPackage(app.packageName), 0).isNotEmpty()
+        } catch (_: Throwable) {
+            false
+        }
+        synchronized(owns) { if (owns.size < 200) owns[uri] = yes }
+        return yes
+    }
+
+    /** Hands every live and coming message's images to the asset gate; files no message uses are deleted. */
+    private fun syncAssets() {
+        val m = manifest ?: return
+        if (!MessagesRuntime.mayShow) return
+        val list = m.entries.map { AssetsOf(it.needs.values.toList(), !it.startsLater, Entry.time(it.schedule, "starts_at"), it.ref) }
+        MessagesRuntime.assets.sync(list)
+        val wanted = list.flatMapTo(HashSet()) { a -> a.needs.map { it.sha256 } }
+        val store = MessagesRuntime.assetStore
+        MessageThreads.onWork {
+            synchronized(store) {
+                store.file("x").parentFile?.listFiles()?.forEach { f -> if (AssetStore.isSha(f.name) && f.name !in wanted) f.delete() }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------------------- what a place shows
+
+    override fun forPlace(placeKey: String, availableWidthPx: Int): PlaceContent? {
+        if (places.size < 200 && places.putIfAbsent(placeKey, screen ?: "") == null) scheduleReport()
+        val m = manifest
+        if (m == null || !MessagesRuntime.mayShow) return null
+        val now = clock()
+        val chosen = ArrayList<Entry>()
+        val forced = overrides[placeKey]?.let { m.entry(it) }
+        if (forced != null) {
+            chosen.add(forced)
+        } else {
+            val candidates = m.entries.filter { e -> !e.overlay && e.place == placeKey && !e.followOnOnly && eligible(e, m, now, false) }
+            chosen.addAll(pick(candidates, if (placeKey in m.rotating) ROTATING else 1))
+        }
+        if (chosen.isEmpty()) {
+            served.remove(placeKey)
+            return null
+        }
+        val requests = ArrayList<RenderRequest>()
+        for (e in chosen) {
+            val ref = if (e.ref.placeKey == placeKey) e.ref else MessageRef(e.id, e.ref.version, e.ref.variant, placeKey, e.preview)
+            input(e, availableWidthPx, 0)?.let { requests.add(RenderRequest(ref, it)) }
+        }
+        if (requests.isEmpty()) return null
+        // The same messages in another language, theme or appearance: the place empties for a moment and is
+        // drawn again (it keeps a message that hasn't changed as it is)
+        val look = requests.joinToString("|") { it.ref.key } + "#" + epoch + appLanguage + requests[0].input.env.dark
+        val before = served.put(placeKey, look)
+        if (before != null && before != look && before.substringBefore('#') == look.substringBefore('#')) {
+            MessageThreads.onStateLater(REDRAW_MS) { MessagesRuntime.invalidate() }
+            return null
+        }
+        val rotation = if (requests.size > 1) CarouselSettings(false, true, 5, true, "pill", true) else null
+        return PlaceContent(requests, rotation)
+    }
+
+    /** The highest priority first, then the one shown least to this person, then the lowest id. */
+    private fun pick(list: List<Entry>, count: Int): List<Entry> =
+        list.sortedWith(compareByDescending<Entry> { it.priority }.thenBy { ledger.count(it.id) }.thenBy { it.id }).take(count)
+
+    /** Why not, in the debug log. */
+    private fun no(e: Entry, why: String): Boolean {
+        if (MsgLog.debug) MsgLog.d(e.id + ": not shown: " + why)
+        return false
+    }
+
+    private fun eligible(e: Entry, m: Manifest, now: Long, overlay: Boolean): Boolean {
+        if (e.preview) return false
+        if (!Rules.scheduled(e.schedule, now)) return no(e, "schedule")
+        if (!Rules.conditions(e.conditions, appVersion, appLanguage, phoneLanguage)) return no(e, "not in audience")
+        ledger.blocked(e, m, now, overlay)?.let { return no(e, it) }
+        if (!Safety.mayShow(e.ref)) return no(e, "failed in this launch")
+        return true
+    }
+
+    /** Everything the layout engine needs to draw [e] [widthPx] wide, or null when it can't show now. State thread. */
+    fun input(e: Entry, widthPx: Int, minHeightPx: Int): RenderInput? {
+        val m = manifest ?: return null
+        val app = app ?: return null
+        val parsed = e.parsed ?: return null
+        val chosen = Languages.choose(
+            appLanguage, e.translations.keys().asSequence().toList(), Entry.text(e.json, "default_language"), m.defaultLanguage,
+            e.json.optString("language_fallback") == "hide", e.json.optBoolean("pcm_falls_back_to_english"),
+        ) ?: run {
+            no(e, "no translation")
+            return null
+        }
+        val lang = chosen.first
+        val values = if (e.id in arrivalIds && clock() < arrivalUntil) m.values + arrivalValues else m.values
+        val fallbacks = e.json.optJSONObject("placeholder_fallbacks")?.optJSONObject(lang)
+        val texts = Languages.texts(parsed, e.translations.optJSONObject(lang), values, fallbacks) { key -> Languages.appString(app, key, appLanguage) }
+        val overrides = e.json.optJSONObject("image_overrides")?.optJSONObject(lang)
+        val images = HashMap<String, ImageSource>()
+        val carousel = e.format == MessageFormat.INLINE_CAROUSEL
+        for (asset in assetIds(parsed)) {
+            val need = e.needs[overrides?.optString(asset)?.ifEmpty { null } ?: asset] ?: e.needs[asset]
+            if (need != null && MessagesRuntime.assets.ready(listOf(need))) {
+                images[asset] = ImageSource(MessagesRuntime.assetStore.file(need.sha256), need.sha256, need.width, need.height)
+            } else if (!carousel) {
+                no(e, "image still downloading")
+                return null
+            }
+        }
+        synchronized(shownLanguage) { shownLanguage[e.id] = chosen }
+        val context: Context = MessagesRuntime.tracker.current ?: app
+        val scale = RenderEnvironment.textScale(context, m.textScaleCap)
+        val env = RenderEnvironment(
+            widthPx, context.resources.displayMetrics.density, scale, scale, Languages.rtl(lang), dark(context), clock(), m.goalsDone, minHeightPx,
+        )
+        return RenderInput(e.format, e.content, texts, images, policy, env)
+    }
+
+    private fun assetIds(p: ParsedMessage): Set<String> {
+        val out = HashSet<String>()
+        fun walk(b: Block?) {
+            if (b == null) return
+            b.assetId?.let { out.add(it) }
+            b.style.background?.imageAssetId?.let { out.add(it) }
+            for (c in b.children) walk(c)
+        }
+        for (f in p.frames) {
+            walk(f.root)
+            walk(f.darkRoot)
+        }
+        return out
+    }
+
+    private fun dark(context: Context): Boolean = when (theme.appearance) {
+        0 -> false
+        1 -> true
+        else -> (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    }
+
+    // ------------------------------------------------------------------------------- pop-up messages
+
+    /**
+     * A moment that may bring up a bottom sheet, dialog or full-screen message: the highest-priority one that is
+     * due shows, never on a quiet screen and never two at a time. State thread.
+     */
+    private fun considerOverlays(moment: Int, only: String?) {
+        val m = manifest ?: return
+        if (!MessagesRuntime.mayShow) return
+        val now = clock()
+        val scr = screen
+        if (m.quiet(scr)) {
+            MsgLog.d("quiet screen: no pop-up message")
+            return
+        }
+        if (arrivalUntil in 1 until now) {
+            arrivalIds = emptySet()
+            arrivalUntil = 0
+        }
+        val due = m.entries.filter { e ->
+            e.overlay && !e.followOnOnly && (only == null || e.id == only) && when (e.triggerType) {
+                "screen_view" -> moment == MOMENT_SCREEN && Entry.text(e.trigger!!, "screen") == scr
+                "seconds_on_screen" -> moment == MOMENT_SECONDS && only != null
+                "goal_reached" -> e.id in goalsDue
+                "link_open" -> e.id in arrivalIds
+                else -> openPending
+            } && eligible(e, m, now, true)
+        }
+        val e = pick(due, 1).firstOrNull() ?: return
+        show(e, false, false)
+    }
+
+    /**
+     * Shows [e] over the screen in front (main thread). [force]: a preview, "Show now", a follow-on or a redraw
+     * (tried again while the message it replaces leaves). [follow]: it counts no limit.
+     */
+    private fun show(e: Entry, force: Boolean, follow: Boolean, tries: Int = 0) {
+        MessageThreads.onMain {
+            Guard.mainDo(GuardSite.PRESENT, null) {
+                val host = MessagesRuntime.overlay
+                if (host.canShow()) {
+                    val request = OverlayRequest(e.ref, e.format) { w, h -> input(e, w, h) }
+                    if (host.show(request)) {
+                        MessageThreads.onState {
+                            if (follow) followOns.add(e.id)
+                            goalsDue.remove(e.id)
+                            if (e.triggerType == "link_open") arrivalIds = arrivalIds - e.id
+                            if (e.triggerType == null || e.triggerType == "app_open") openPending = false
+                        }
+                    }
+                } else if (force && tries < SHOW_TRIES) {
+                    // The message it replaces is still leaving
+                    MessageThreads.postMain({ show(e, true, follow, tries + 1) }, 100L)
+                }
+            }
+        }
+    }
+
+    private fun showNow(m: Manifest) {
+        val s = m.showNow ?: return
+        val e = m.entry(s.optString("message_id")) ?: return
+        val key = e.id + m.generatedAt
+        if (showNowDone == key) return
+        showNowDone = key
+        val honour = s.optBoolean("honour_rules") && s.optString("mode") != "preview"
+        if (honour && !(Rules.conditions(e.conditions, appVersion, appLanguage, phoneLanguage) && ledger.blocked(e, m, clock(), e.overlay) == null)) return
+        if (e.overlay) show(e, true, true) else e.place?.let { overrides[it] = e.id }
+    }
+
+    override fun followOn(messageId: String, source: ActionSource) {
+        val from = source.session.ref
+        MessageThreads.onState {
+            val e = manifest?.entry(messageId) ?: return@onState MsgLog.d("$messageId: follow-on not in the manifest")
+            if (e.overlay) {
+                show(e, true, true)
+            } else {
+                (from.placeKey ?: e.place)?.let { overrides[it] = e.id }
+                followOns.add(e.id)
+                MessagesRuntime.invalidate()
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------------------- screens, sessions, links
+
+    /** The screen the person is on now. Any thread. */
+    fun screenShown(name: String) {
+        screen = name
+        val fresh = screens.size < 500 && screens.add(name)
+        // Nothing starts while the module is off: the screen is only remembered
+        if (!MessagesRuntime.active) return
+        MessageThreads.onState {
+            val since = clock()
+            screenSince = since
+            if (fresh) scheduleReport()
+            val m = manifest ?: return@onState
+            // A goal may have just been reached: a fresh manifest says so (at most once a minute)
+            if (goalWatched(m) && since - lastFetch > 60_000L) fetch()
+            considerOverlays(MOMENT_SCREEN, null)
+            for (e in m.entries) {
+                if (e.triggerType != "seconds_on_screen" || Entry.text(e.trigger!!, "screen") != name) continue
+                val seconds = e.trigger.optInt("seconds", 0).coerceIn(1, 600)
+                MessageThreads.onStateLater(seconds * 1000L) { if (screen == name && screenSince == since) considerOverlays(MOMENT_SECONDS, e.id) }
+            }
+        }
+    }
+
+    private fun goalWatched(m: Manifest): Boolean = m.entries.any { it.triggerType == "goal_reached" }
+
+    override fun onResumed(activity: Activity) {
+        MessageThreads.onState {
+            if (!MessagesRuntime.active) return@onState
+            MessageThreads.onMain { readLanguages() }
+            considerOverlays(MOMENT_RESUME, null)
+        }
+    }
+
+    override fun onForeground(foreground: Boolean) {
+        val now = clock()
+        MessageThreads.onState {
+            if (!foreground) {
+                backgroundAt = now
+                refresh?.cancel(false)
+                return@onState
+            }
+            if (!MessagesRuntime.active) return@onState
+            // Back after half an hour away: a new session, with its own pop-up message
+            if (backgroundAt > 0 && now - backgroundAt > SESSION_GAP_MS) {
+                ledger.newSession()
+                openPending = true
+            }
+            backgroundAt = 0
+            if (now - lastFetch > 60_000L) fetch() else scheduleRefresh(manifest?.refreshMs ?: DEFAULT_REFRESH_MS)
+            events.flush()
+            checkArrival()
+        }
+    }
+
+    /** After the app opens or comes back: the link that opened it, read from the core a few times. */
+    private fun checkArrival() {
+        for (delay in ARRIVAL_CHECKS) {
+            MessageThreads.onStateLater(delay) {
+                MessageThreads.onMain {
+                    val click = try {
+                        clickId()
+                    } catch (_: Throwable) {
+                        null
+                    }
+                    if (click != null) MessageThreads.onState { arrived(click) }
+                }
+            }
+        }
+    }
+
+    private fun arrived(click: String) {
+        if (!trusted || ledger.arrival == click || click.length !in 4..64) return
+        ledger.arrival = click
+        saveLedger()
+        val body = JSONObject().put("click_id", click).toString().toByteArray(Charsets.UTF_8)
+        MessageThreads.onNetwork {
+            val a = MessagesRuntime.http.call("POST", MSG + "arrival", body, emptyMap(), 64 * 1024) ?: return@onNetwork
+            if (a.status != 200) return@onNetwork
+            val o = try {
+                JSONObject(String(a.body, Charsets.UTF_8))
+            } catch (_: Throwable) {
+                return@onNetwork
+            }
+            MessageThreads.onState {
+                arrivalIds = Manifest.strings(o.optJSONArray("message_ids")).toSet()
+                val v = HashMap<String, String>()
+                o.optJSONObject("values")?.let { j -> for (k in j.keys()) Manifest.scalar(j.opt(k))?.let { v[k] = it } }
+                arrivalValues = v
+                arrivalUntil = clock() + o.optLong("expires_in_seconds", 30).coerceIn(1, 30) * 1000L
+                // After the page the link opens has had a moment to load
+                MessageThreads.onStateLater(ARRIVAL_WAIT_MS) { considerOverlays(MOMENT_ARRIVAL, null) }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------------------- languages and theme
+
+    /** Main thread: the app's language now, its languages and the phone's. */
+    fun readLanguages() {
+        val app = app ?: return
+        val context: Context = MessagesRuntime.tracker.current ?: app
+        val lang = Languages.normalize(languageOverride) ?: Languages.appLanguage(context) ?: "en"
+        appLanguages = languagesOverride?.mapNotNull { Languages.normalize(it) } ?: Languages.appLanguages(context)
+        phoneLanguage = Languages.phoneLanguage() ?: lang
+        if (lang != appLanguage) {
+            appLanguage = lang
+            MessageThreads.onState { languageChanged() }
+        }
+    }
+
+    /** The app switched language: places draw again in it, and a pop-up message is drawn again (or closes). */
+    private fun languageChanged() {
+        switchAt = clock()
+        epoch++
+        scheduleReport()
+        if (manifest == null) return
+        MessagesRuntime.invalidate()
+        MessageThreads.onMain {
+            if (!MessagesRuntime.overlayShowing) return@onMain
+            val ref = Safety.liveSessions().firstOrNull { it.ref.placeKey == null }?.ref ?: return@onMain
+            MessagesRuntime.overlay.dismiss(REDRAW)
+            MessageThreads.onState {
+                val e = manifest?.entry(ref.messageId) ?: return@onState
+                redrawing.add(e.id)
+                show(e, true, false)
+            }
+        }
+    }
+
+    private val redrawing = HashSet<String>()
+
+    /** The theme changed (or was first set): its fonts are loaded and every message drawn with it. State thread. */
+    fun loadTheme() {
+        val app = app ?: return
+        val t = themeSetup
+        if (t != null) {
+            theme.set(t.colors, t.darkColors)
+            theme.corner = t.corner
+            theme.appearance = t.mode
+        }
+        Fonts.faces = t?.faces(app)
+        epoch++
+        MessagesRuntime.invalidate()
+    }
+
+    // ------------------------------------------------------------------------------- events
+
+    override fun renderSkipped(ref: MessageRef, reason: SkipReason) {
+        MessageThreads.onState { events.add("inapp_render_skipped", ref, JSONObject().put("reason", reason.code)) }
+    }
+
+    override fun tapped(action: SafeAction, source: ActionSource) {
+        val ref = source.session.ref
+        val fields = JSONObject().put("action_type", if (action.linkId != null) "clikgate_link" else action.kind.wire)
+        source.block?.let { fields.put("button_id", it.block.id) }
+        action.linkId?.let { fields.put("link_id", it) }
+        source.frame.slideId?.let { fields.put("slide_id", it) }
+        MessageThreads.onState {
+            events.add("inapp_tap", ref, fields)
+            ledger.tap(ref.messageId)
+            saveLedger()
+            MessagesRuntime.invalidate()
+        }
+    }
+
+    override fun onShown(ref: MessageRef, showId: Long, view: View) {
+        val overlay = ref.placeKey == null
+        MessageThreads.onState {
+            if (switchAt > 0) {
+                lastSwitchMs = clock() - switchAt
+                switchAt = 0
+            }
+            if (overlay && ref.messageId !in redrawing && ref.messageId !in followOns) ledger.overlays++
+            ledger.markShown(ref.messageId)
+        }
+        val v = WeakReference(view)
+        watching[showId] = v
+        mains[showId] = ref.messageId
+        Watch(ref, showId, v, null).run()
+    }
+
+    override fun onHidden(ref: MessageRef, showId: Long, reason: String) {
+        watching.remove(showId)
+        mains.remove(showId)
+        if (reason == "close" || reason == "outside" || reason == "swipe" || reason == "back") {
+            MessageThreads.onState { events.add("inapp_dismiss", ref, null) }
+        }
+    }
+
+    override fun onSlide(ref: MessageRef, showId: Long, slideId: String?, index: Int) {
+        val shown = watching[showId] ?: return
+        // A place rotating several messages counts a view of each message whose slide is seen
+        Watch(ref, showId, shown, if (mains[showId] == ref.messageId) slideId else null).run()
+    }
+
+    private val watching = ConcurrentHashMap<Long, WeakReference<View>>()
+    private val mains = ConcurrentHashMap<Long, String>()
+
+    /**
+     * A view counts once the message (or a slide) has been on screen for 1 second with at least half of it
+     * visible. It checks four times a second while it waits, and stops when the message goes. Main thread.
+     */
+    private class Watch(val ref: MessageRef, val showId: Long, val view: WeakReference<View>, val slide: String?) : Runnable {
+        var visibleMs = 0L
+        var percent = 0
+
+        override fun run() {
+            if (!watching.containsKey(showId)) return
+            val v = view.get() ?: return
+            val r = android.graphics.Rect()
+            val area = v.width.toLong() * v.height
+            percent = if (area > 0 && v.isShown && v.getGlobalVisibleRect(r)) (r.width().toLong() * r.height() * 100 / area).toInt() else 0
+            visibleMs = if (percent >= 50 && v.hasWindowFocus() && MessagesRuntime.tracker.foreground) visibleMs + STEP_MS else 0
+            if (visibleMs >= VIEW_MS) {
+                val p = percent
+                MessageThreads.onState { counted(ref, slide, p) }
+            } else {
+                MessageThreads.postMain(this, STEP_MS)
+            }
+        }
+    }
+
+    private fun counted(ref: MessageRef, slide: String?, percent: Int) {
+        val fields = JSONObject().put("visible_ms", VIEW_MS).put("visible_percent", percent.coerceIn(0, 100))
+        val id = ref.messageId
+        if (slide != null) {
+            fields.put("slide_id", slide)
+            return events.add("inapp_slide_view", ref, fields)
+        }
+        if (id in redrawing) {
+            redrawing.remove(id)
+            return
+        }
+        synchronized(shownLanguage) { shownLanguage[id] }?.let { (lang, fallback) ->
+            fields.put("language", lang)
+            if (fallback) fields.put("used_fallback", true)
+        }
+        events.add("inapp_view", ref, fields)
+        // Previews and follow-ons count no limit
+        if (!ref.preview && !followOns.remove(id)) {
+            ledger.view(id, clock())
+            saveLedger()
+        }
+    }
+
+    // ------------------------------------------------------------------------------- report and setup check
+
+    private fun scheduleReport() {
+        if (reportScheduled || !trusted) return
+        reportScheduled = true
+        val task = MessageThreads.onStateLater(REPORT_DELAY_MS) {
+            reportScheduled = false
+            report(null)
+        }
+        if (task == null) reportScheduled = false
+    }
+
+    /** What the app tells Clikgate about itself (sent when it changed). [check] adds "Check my setup" (test keys). */
+    fun report(check: JSONObject?) {
+        val app = app ?: return
+        if (!MessagesRuntime.active || !trusted) return
+        val t = themeSetup
+        val colors = JSONObject()
+        for (i in AppTheme.TOKENS.indices) {
+            if (t == null || AppTheme.TOKENS[i] !in t.colors) continue
+            colors.put(AppTheme.TOKENS[i], String.format("#%06X", theme.light[i] and 0xFFFFFF))
+        }
+        val faces = Fonts.faces
+        val th = JSONObject().put("system_font", faces == null).put("weights", JSONArray(Fonts.weights().toList()))
+            .put("colors", colors).put("corner_radius", theme.corner.toDouble()).put("mode", arrayOf("light", "dark", "system")[theme.appearance])
+        if (faces != null) t?.name(app)?.let { th.put("font_family", it) }
+        val pl = JSONArray()
+        for ((k, at) in places) {
+            val place = JSONObject().put("key", k)
+            if (at.isNotEmpty()) place.put("screen", at)
+            pl.put(place)
+        }
+        val o = JSONObject().put("package", "full").put("theme", th).put("places", pl).put("screens", JSONArray(screens.toList()))
+            .put("custom_actions", JSONArray(actions.keys.toList())).put("paths", JSONArray(paths.toList()))
+            .put("languages", JSONArray(appLanguages.ifEmpty { listOf(appLanguage) })).put("language", appLanguage)
+        appVersion?.let { o.put("app_version", it.take(50)) }
+        val hash = o.toString().hashCode().toString()
+        if (check == null && store?.string("report") == hash) return
+        if (check != null && testKey) o.put("setup_check", check)
+        val body = o.toString().toByteArray(Charsets.UTF_8)
+        MessageThreads.onNetwork {
+            val a = MessagesRuntime.http.call("POST", MSG + "report", body, emptyMap(), 16 * 1024)
+            if (a != null && a.status in 200..299 && check == null) MessageThreads.onState { store?.put("report", hash) }
+        }
+    }
+
+    /** "Check my setup": every step, checked on this phone. State thread. */
+    fun setupCheck(): LinkedHashMap<String, Boolean> {
+        val out = LinkedHashMap<String, Boolean>()
+        val m = manifest
+        out["sdk_version"] = true
+        out["theme"] = themeSetup != null
+        out["overlay_host"] = attachCalled
+        out["places"] = places.isNotEmpty()
+        out["screens"] = screens.isNotEmpty()
+        var paths = CoreBridge.available()
+        var custom = true
+        var coverage = true
+        if (m != null) {
+            val keys = actions.keys.toSet()
+            for (e in m.entries) {
+                for (a in actionsOf(e.content, ArrayList())) {
+                    try {
+                        SafeAction.vet(a, policy)
+                    } catch (_: Refused) {
+                        if (a.optString("type") == "custom" && a.optString("key") !in keys) custom = false else paths = false
+                    }
+                }
+                coverage = coverage && covered(e)
+            }
+        }
+        out["paths"] = paths
+        out["custom_actions"] = custom
+        out["languages"] = appLanguages.isNotEmpty() || languagesOverride != null
+        out["language_switch"] = lastSwitchMs in -1L..1000L
+        out["font_coverage"] = coverage
+        return out
+    }
+
+    /** True when the app's font has every letter of every language version of [e]. */
+    private fun covered(e: Entry): Boolean {
+        val p = android.graphics.Paint()
+        p.typeface = Fonts.face(Fonts.picked(400))
+        for (lang in e.translations.keys()) {
+            val words = e.translations.optJSONObject(lang) ?: continue
+            for (k in words.keys()) {
+                val text = words.optString(k)
+                var i = 0
+                while (i < text.length) {
+                    val cp = text.codePointAt(i)
+                    i += Character.charCount(cp)
+                    if (Character.isWhitespace(cp) || Character.getType(cp) == Character.NON_SPACING_MARK.toInt()) continue
+                    if (!p.hasGlyph(String(Character.toChars(cp)))) return false
+                }
+            }
+        }
+        return true
+    }
+
+    // ------------------------------------------------------------------------------- tools
+
+    /** Deletes the stored images and manifest, and forgets suspected crashes: the first download again. */
+    fun clearCache() {
+        if (!MessagesRuntime.active) return
+        MessagesRuntime.assetStore.clear()
+        MessagesRuntime.gate.sentinel?.forgive()
+        dir?.let {
+            File(it, "manifest.body").delete()
+            File(it, "manifest.meta").delete()
+        }
+        manifest = null
+        etag = null
+        MessagesRuntime.invalidate()
+        fetch()
+    }
+
+    override fun values(): Map<String, String> {
+        val m = manifest ?: return emptyMap()
+        return if (clock() < arrivalUntil) m.values + arrivalValues else m.values
+    }
+
+    override fun custom(key: String): ((Map<String, String>) -> Unit)? = actions[key]
+
+    private fun saveLedger() {
+        write(File(dir ?: return, "ledger.json"), ledger.json().toString().toByteArray())
+    }
+
+    private fun read(f: File): String? = try {
+        if (f.isFile && f.length() < MAX_MANIFEST) f.readText() else null
+    } catch (_: Throwable) {
+        null
+    }
+
+    private fun write(f: File, bytes: ByteArray) {
+        try {
+            f.parentFile?.mkdirs()
+            val tmp = File(f.path + ".tmp")
+            tmp.writeBytes(bytes)
+            if (!tmp.renameTo(f)) {
+                f.delete()
+                tmp.renameTo(f)
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** Tests only. */
+    fun resetForTests() {
+        installed = false
+        app = null
+        dir = null
+        manifest = null
+        etag = null
+        trusted = false
+        ledger = Ledger(null)
+        events.clear()
+        overrides.clear()
+        followOns.clear()
+        redrawing.clear()
+        goalsDue.clear()
+        served.clear()
+        arrivalIds = emptySet()
+        arrivalUntil = 0
+        showNowDone = null
+        refresh?.cancel(false)
+        refresh = null
+        lastFetch = 0
+        keysAt = 0
+        backgroundAt = 0
+        reportScheduled = false
+        lastSwitchMs = -1
+        switchAt = 0
+        themeSetup = null
+        languagesOverride = null
+        languageOverride = null
+        appLanguage = "en"
+        screen = null
+        debugWanted = false
+        attachCalled = false
+        actions.clear()
+        paths.clear()
+        screens.clear()
+        places.clear()
+        synchronized(owns) { owns.clear() }
+        watching.clear()
+        mains.clear()
+        clickId = { Clikgate.attributionMetadata()["cg_click_id"] }
+        clock = System::currentTimeMillis
+        Fonts.faces = null
+        remembered = null
+    }
+
+    private const val MSG = "/v1/sdk/inapp/"
+    private const val MAX_MANIFEST = 4 * 1024 * 1024
+    private const val MAX_MESSAGES = 200
+    private const val MAX_IMAGE_PIXELS = 8_000_000L
+    private const val DEFAULT_REFRESH_MS = 300_000L
+    private const val RETRY_MS = 60_000L
+    private const val HOUR_MS = 3_600_000L
+    private const val SESSION_GAP_MS = 30 * 60_000L
+    private const val ROTATING = 5
+    private const val REDRAW_MS = 250L
+    private const val SHOW_TRIES = 30
+    private const val REPORT_DELAY_MS = 5_000L
+    private const val ARRIVAL_WAIT_MS = 1_500L
+    private const val STEP_MS = 250L
+    private const val VIEW_MS = 1_000L
+    const val REDRAW = "redraw"
+    private val ARRIVAL_CHECKS = longArrayOf(500L, 1_500L, 3_000L, 6_000L, 12_000L)
+    private val ID = Regex("^iam_[0-9A-Za-z]{26}$")
+
+    private const val MOMENT_OPEN = 0
+    private const val MOMENT_MANIFEST = 1
+    private const val MOMENT_SCREEN = 2
+    private const val MOMENT_SECONDS = 3
+    private const val MOMENT_ARRIVAL = 4
+    private const val MOMENT_RESUME = 5
+}
