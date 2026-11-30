@@ -75,19 +75,21 @@ final class PreviewRenderer {
         let renderer: [String: Any] = ["platform": "ios", "variant": variant, "version": version]
         var warnings: [String] = []
 
-        // Fonts: each weight's file, registered for this job only
+        // Fonts: each weight is drawn with exactly its file (a file that holds several weights is set to that one)
         let font = job["font"] as? [String: Any] ?? [:]
         let source = font["source"] as? String ?? "system"
-        var registered: [URL] = []
+        var faces: [MsgFontFace] = []
         var weights: [Int] = []
         for file in font["files"] as? [[String: Any]] ?? [] {
-            guard let name = file["name"] as? String, !name.contains("/") else { continue }
-            let url = files.appendingPathComponent(name)
-            if CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil) { registered.append(url) }
-            if let weight = (file["weight"] as? NSNumber)?.intValue { weights.append(weight) }
-            if file["variation"] is [String: Any] { warnings.append("variable_font_default_instance") }
+            guard let name = file["name"] as? String, !name.contains("/"), let weight = (file["weight"] as? NSNumber)?.intValue else { continue }
+            var variation: [String: Double] = [:]
+            for (axis, value) in file["variation"] as? [String: Any] ?? [:] {
+                if let number = value as? NSNumber { variation[axis] = number.doubleValue }
+            }
+            guard let face = MsgFontFace(file: files.appendingPathComponent(name), weight: weight, variation: variation) else { continue }
+            faces.append(face)
+            weights.append(weight)
         }
-        defer { for url in registered { CTFontManagerUnregisterFontsForURL(url as CFURL, .process, nil) } }
         let family = source == "system" ? nil : font["family"] as? String
 
         // The module, as an app has it, with a store of its own for this job's images
@@ -96,6 +98,7 @@ final class PreviewRenderer {
         let services = MsgServices(host: AlwaysOn(), assetDirectory: scratch.appendingPathComponent("assets"),
                                    stateDirectory: scratch.appendingPathComponent("state"), enabledInInfoPlist: true)
         services.gate.setRemote(.active)
+        if let family = family { services.fonts.setFaces(faces, family: family) }
         services.sentinel.load()
         var theme = Self.theme(job["theme"] as? [String: Any] ?? [:])
         theme.fontFamily = family
@@ -176,8 +179,7 @@ final class PreviewRenderer {
             stage.settle(0.7)
             try stage.capture(extra: host.window).write(to: out.appendingPathComponent("frame-0.png"))
             let reported = host.reportedBoxes()
-            let blocks = Self.json(reported.filter { $0.type != "chrome" }, surface: prepared.surfaces[0])
-                + reported.filter { $0.type == "chrome" }.map { $0.json }
+            let blocks = reported.filter { $0.type != "chrome" }.map { $0.json } + reported.filter { $0.type == "chrome" }.map { $0.json }
             frames.append(["index": 0, "slide_id": NSNull(), "png": "frame-0.png", "root_id": prepared.surfaces[0].rootId, "boxes": blocks])
         }
         if family != nil, services.fonts.missedFamily { warnings.append("font_family_not_found") }
@@ -229,11 +231,11 @@ final class PreviewRenderer {
     private static func boxes(place: MsgPlaceView, prepared: MsgPrepared, index: Int, window: UIWindow) -> [[String: Any]] {
         var out: [[String: Any]] = []
         if let surface = place.content as? MsgSurfaceView {
-            out = json(surface.reportedBoxes(in: window), surface: surface.surface)
+            out = surface.reportedBoxes(in: window).map { $0.json }
         } else if let carousel = place.content as? MsgCarouselView {
             let slides = carousel.scroll.subviews.compactMap { $0 as? MsgSurfaceView }
             if let current = slides.first(where: { $0.surface.slideId == prepared.surfaces[index].slideId }) {
-                out = json(current.reportedBoxes(in: window), surface: current.surface)
+                out = current.reportedBoxes(in: window).map { $0.json }
                 let mine = current.convert(current.bounds, to: window)
                 let edge = carousel.convert(carousel.bounds, to: window)
                 // The next slide's visible edge in a "peek" carousel
@@ -252,25 +254,6 @@ final class PreviewRenderer {
             }
         }
         return out
-    }
-
-    /// Each block's report with what protocol 2 adds: its own opacity (not its containers'), gradient and shadow.
-    static func json(_ reported: [MsgReportedBox], surface: MsgSurfaceLayout) -> [[String: Any]] {
-        let byId = Dictionary(surface.boxes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return reported.map { report in
-            var out = report.json
-            guard let box = byId[report.id] else { return out }
-            out["opacity"] = box.style.opacity
-            if case .gradient(let gradient)? = box.style.background {
-                out["gradient"] = ["type": "linear", "angle": gradient.angle,
-                                   "stops": gradient.stops.map { ["color": $0.color.hex, "offset": $0.at] }]
-            }
-            if let shadow = box.style.shadow, let color = shadow.color {
-                let scale = surface.scale
-                out["shadow"] = ["color": color.hex, "x": shadow.x * scale, "y": shadow.y * scale, "blur": shadow.blur * scale, "spread": 0]
-            }
-            return out
-        }
     }
 }
 

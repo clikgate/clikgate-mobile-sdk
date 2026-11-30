@@ -7,7 +7,7 @@ import AppKit
 #endif
 
 /// A font by what the layout asks for. `family` nil: the phone's system font.
-struct MsgFontSpec: Hashable, Sendable {
+struct MsgFontSpec: Sendable {
     var family: String?
     var weight: Int
     var size: Double
@@ -119,16 +119,44 @@ enum MsgTextBreaker {
     }
 }
 
+/// One face of the app's font: the weight it is listed under and the file it is drawn from.
+struct MsgFontFace {
+    let weight: Int
+    let descriptor: CTFontDescriptor
+    /// Where this weight sits on the axes of a file that holds several weights ("wght": 700). Empty for a file
+    /// with one weight.
+    var variation: [String: Double] = [:]
+    /// A file found in the app that holds every weight between two ends.
+    var weightAxis: ClosedRange<Double>?
+
+    /// The face read from a font file, for callers that are told each weight's file.
+    init?(file: URL, weight: Int, variation: [String: Double] = [:]) {
+        guard let found = CTFontManagerCreateFontDescriptorsFromURL(file as CFURL) as? [CTFontDescriptor], let first = found.first else { return nil }
+        self.init(weight: weight, descriptor: first, variation: variation)
+    }
+
+    init(weight: Int, descriptor: CTFontDescriptor, variation: [String: Double] = [:], weightAxis: ClosedRange<Double>? = nil) {
+        self.weight = weight
+        self.descriptor = descriptor
+        self.variation = variation
+        self.weightAxis = weightAxis
+    }
+}
+
 /// Finds the app's fonts. Thread-safe; fonts are kept, so each is looked up once.
 ///
-/// Messages always use the app's own font (or the phone's system font), at the weights the app includes. A family
-/// the app doesn't have falls back to the system font, and ``missedFamily`` records it for "Check my setup".
+/// Messages always use the app's own font (or the phone's system font), at the weights the app includes. Every
+/// weight is drawn with exactly one of the family's files: the file of that weight, or the nearest one by
+/// ``nearestWeight(_:in:)``. The system never picks a face for the SDK and never thickens one to imitate a bold.
+/// A family the app doesn't have falls back to the system font, and ``missedFamily`` records it for "Check my
+/// setup".
 final class MsgFontBook: @unchecked Sendable {
     private let lock = NSLock()
-    private var fonts: [MsgFontSpec: CTFont] = [:]
+    private var kept: [(spec: MsgFontSpec, font: CTFont)] = []
+    private var families: [(name: String, faces: [MsgFontFace])] = []
     private var missed = false
 
-    /// The CoreText weight for a CSS-style weight (100 to 900).
+    /// The CoreText weight for a CSS-style weight (100 to 900). Only the system font is asked for by weight.
     static func weightTrait(_ weight: Int) -> CGFloat {
         switch weight {
         case ..<150: return -0.8
@@ -143,33 +171,151 @@ final class MsgFontBook: @unchecked Sendable {
         }
     }
 
+    /// The weight drawn for `wanted` out of the weights there are: the exact weight; above 500 the next heavier,
+    /// then the next lighter; below 400 the next lighter, then the next heavier; otherwise the closest (the heavier
+    /// of two equally close). Nil when there are none.
+    static func nearestWeight(_ wanted: Int, in available: [Int]) -> Int? {
+        var lighter: Int?
+        var heavier: Int?
+        for weight in available {
+            if weight == wanted { return wanted }
+            if weight < wanted {
+                if weight > lighter ?? Int.min { lighter = weight }
+            } else if weight < heavier ?? Int.max {
+                heavier = weight
+            }
+        }
+        guard let low = lighter else { return heavier }
+        guard let high = heavier else { return low }
+        if wanted > 500 { return high }
+        if wanted < 400 { return low }
+        return wanted - low < high - wanted ? low : high
+    }
+
     /// True when a family that was asked for isn't in the app.
     var missedFamily: Bool {
         lock.lock(); defer { lock.unlock() }
         return missed
     }
 
+    /// Tells the book each weight's file of a family outright, instead of the faces it finds in the app.
+    func setFaces(_ faces: [MsgFontFace], family: String) {
+        lock.lock(); defer { lock.unlock() }
+        families.removeAll { $0.name.caseInsensitiveCompare(family) == .orderedSame }
+        families.append((family, faces))
+        kept.removeAll()
+    }
+
+    /// The weights (100 to 900) the family is drawn with, lightest first; empty when the app doesn't have it.
+    func weights(of family: String) -> [Int] {
+        lock.lock(); defer { lock.unlock() }
+        var out: [Int] = []
+        for face in facesLocked(family) {
+            if let axis = face.weightAxis {
+                for weight in stride(from: 100, through: 900, by: 100) where axis.contains(Double(weight)) { Self.add(weight, to: &out) }
+            } else {
+                Self.add(face.weight, to: &out)
+            }
+        }
+        return out
+    }
+
+    private static func add(_ weight: Int, to out: inout [Int]) {
+        var index = 0
+        while index < out.count, out[index] < weight { index += 1 }
+        if index == out.count || out[index] != weight { out.insert(weight, at: index) }
+    }
+
     func font(_ spec: MsgFontSpec) -> CTFont {
         lock.lock(); defer { lock.unlock() }
-        if let found = fonts[spec] { return found }
+        for entry in kept where entry.spec.size == spec.size && entry.spec.weight == spec.weight && entry.spec.family == spec.family { return entry.font }
         let size = CGFloat(min(max(spec.size, 1), 400))
         var made: CTFont?
         if let family = spec.family, !family.isEmpty {
-            let attributes: [CFString: Any] = [
-                kCTFontFamilyNameAttribute: family,
-                kCTFontTraitsAttribute: [kCTFontWeightTrait: Self.weightTrait(spec.weight)],
-            ]
-            let candidate = CTFontCreateWithFontDescriptor(CTFontDescriptorCreateWithAttributes(attributes as CFDictionary), size, nil)
-            if (CTFontCopyFamilyName(candidate) as String).caseInsensitiveCompare(family) == .orderedSame {
-                made = candidate
-            } else {
-                missed = true
-            }
+            made = Self.draw(spec.weight, from: facesLocked(family), size: size)
+            if made == nil { missed = true }
         }
         let font = made ?? Self.system(size: size, weight: spec.weight)
-        if fonts.count > 96 { fonts.removeAll() }
-        fonts[spec] = font
+        if kept.count > 96 { kept.removeAll() }
+        kept.append((spec, font))
         return font
+    }
+
+    private func facesLocked(_ family: String) -> [MsgFontFace] {
+        for entry in families where entry.name.caseInsensitiveCompare(family) == .orderedSame { return entry.faces }
+        let found = Self.find(family)
+        families.append((family, found))
+        return found
+    }
+
+    /// The font of the face that ``nearestWeight(_:in:)`` picks, at that face's own weight. A file that holds
+    /// every weight is set to the weight asked for (within its ends).
+    private static func draw(_ wanted: Int, from faces: [MsgFontFace], size: CGFloat) -> CTFont? {
+        var weights: [Int] = []
+        for face in faces { weights.append(drawnWeight(wanted, face)) }
+        guard let pick = nearestWeight(wanted, in: weights), let index = weights.firstIndex(of: pick) else { return nil }
+        let face = faces[index]
+        var descriptor = face.descriptor
+        var axes = face.variation
+        if face.weightAxis != nil { axes["wght"] = Double(pick) }
+        for (tag, value) in axes {
+            var number: UInt32 = 0
+            for byte in tag.utf8 { number = number << 8 | UInt32(byte) }
+            descriptor = CTFontDescriptorCreateCopyWithVariation(descriptor, NSNumber(value: number), CGFloat(value))
+        }
+        return CTFontCreateWithFontDescriptor(descriptor, size, nil)
+    }
+
+    private static func drawnWeight(_ wanted: Int, _ face: MsgFontFace) -> Int {
+        guard let axis = face.weightAxis else { return face.weight }
+        return Int(min(max(Double(wanted), axis.lowerBound), axis.upperBound).rounded())
+    }
+
+    /// The faces of a family among the fonts the app registered: upright ones of normal width when there are any.
+    private static func find(_ family: String) -> [MsgFontFace] {
+        let wanted = CTFontDescriptorCreateWithAttributes([kCTFontFamilyNameAttribute: family] as CFDictionary)
+        guard let found = CTFontDescriptorCreateMatchingFontDescriptors(wanted, nil) as? [CTFontDescriptor] else { return [] }
+        var faces: [MsgFontFace] = []
+        var best = Int.max
+        for descriptor in found {
+            let font = CTFontCreateWithFontDescriptor(descriptor, 12, nil)
+            guard (CTFontCopyFamilyName(font) as String).caseInsensitiveCompare(family) == .orderedSame else { continue }
+            let traits = CTFontGetSymbolicTraits(font)
+            let rank = (traits.contains(.traitItalic) ? 2 : 0) + (traits.contains(.traitCondensed) || traits.contains(.traitExpanded) ? 1 : 0)
+            if rank > best { continue }
+            if rank < best { faces.removeAll() }
+            best = rank
+            let axis = weightAxis(font)
+            let weight = axis == nil ? fileWeight(font) : 0
+            // One face a weight, and one file that holds them all
+            if faces.contains(where: { axis == nil ? $0.weight == weight : $0.weightAxis != nil }) { continue }
+            faces.append(MsgFontFace(weight: weight, descriptor: descriptor, weightAxis: axis))
+        }
+        return faces
+    }
+
+    /// The weight a font file says it has (its OS/2 table), which is what font tools and browsers go by.
+    private static func fileWeight(_ font: CTFont) -> Int {
+        if let table = CTFontCopyTable(font, CTFontTableTag(kCTFontTableOS2), []) as Data?, table.count >= 6 {
+            let weight = Int(table[4]) << 8 | Int(table[5])
+            if (1...1000).contains(weight) { return min(900, max(100, (weight + 50) / 100 * 100)) }
+        }
+        let traits = CTFontCopyTraits(font) as NSDictionary
+        let trait = (traits[kCTFontWeightTrait] as? NSNumber)?.doubleValue ?? 0
+        var nearest = 400
+        for weight in stride(from: 100, through: 900, by: 100) where abs(Double(weightTrait(weight)) - trait) < abs(Double(weightTrait(nearest)) - trait) { nearest = weight }
+        return nearest
+    }
+
+    /// The ends of the weight axis of a file that holds every weight.
+    private static func weightAxis(_ font: CTFont) -> ClosedRange<Double>? {
+        guard let axes = CTFontCopyVariationAxes(font) as? [NSDictionary] else { return nil }
+        for axis in axes where (axis[kCTFontVariationAxisIdentifierKey] as? NSNumber)?.intValue == 0x77676874 {
+            guard let low = (axis[kCTFontVariationAxisMinimumValueKey] as? NSNumber)?.doubleValue,
+                  let high = (axis[kCTFontVariationAxisMaximumValueKey] as? NSNumber)?.doubleValue, low < high else { return nil }
+            return low...high
+        }
+        return nil
     }
 
     private static func system(size: CGFloat, weight: Int) -> CTFont {

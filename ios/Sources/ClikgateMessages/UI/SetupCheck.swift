@@ -5,21 +5,9 @@ import UIKit
 /// fonts registered in the app), or "the phone's system font". The developer can confirm or correct the weights
 /// in the theme.
 enum MsgFontReport {
-    /// The weights (100 to 900) of the faces of `family` the app has; empty when it has none.
+    /// The weights (100 to 900) of the faces of `family` the app has, lightest first; empty when it has none.
     static func weights(of family: String) -> [Int] {
-        var found = Set<Int>()
-        for name in UIFont.fontNames(forFamilyName: family) {
-            let font = CTFontCreateWithName(name as CFString, 12, nil)
-            let traits = CTFontCopyTraits(font) as NSDictionary
-            let trait = (traits[kCTFontWeightTrait] as? NSNumber)?.doubleValue ?? 0
-            found.insert(weight(trait: trait))
-        }
-        return found.sorted()
-    }
-
-    /// The CSS weight nearest to a CoreText weight trait.
-    static func weight(trait: Double) -> Int {
-        (1...9).map { $0 * 100 }.min { abs(Double(MsgFontBook.weightTrait($0)) - trait) < abs(Double(MsgFontBook.weightTrait($1)) - trait) } ?? 400
+        MsgFontBook().weights(of: family)
     }
 
     static func theme(_ theme: MsgTheme) -> [String: Any] {

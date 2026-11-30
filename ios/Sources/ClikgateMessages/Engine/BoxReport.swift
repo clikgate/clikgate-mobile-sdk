@@ -16,7 +16,12 @@ struct MsgReportedBox: Sendable {
     var borderColor: String?
     var borderWidth = 0.0
     var cornerRadius = 0.0
+    /// The block's own opacity, not multiplied by its containers'.
     var opacity = 1.0
+    /// A gradient fill's angle and stops (`background` is then `gradient`).
+    var gradient: MsgGradient?
+    /// The block's shadow, in device units.
+    var shadow: MsgShadow?
     var textColor: String?
     var lines: Int?
     /// The widest line.
@@ -37,7 +42,9 @@ struct MsgReportedBox: Sendable {
         z = box.z
         switch box.style.background {
         case .color(let color): background = color.hex
-        case .gradient: background = "gradient"
+        case .gradient(let fill):
+            background = "gradient"
+            gradient = fill
         case .image: background = "image"
         case nil: background = nil
         }
@@ -46,7 +53,10 @@ struct MsgReportedBox: Sendable {
             borderWidth = box.style.borderWidth * scale
         }
         cornerRadius = box.radius * scale
-        opacity = box.opacity
+        opacity = box.style.opacity
+        if let drawn = box.style.shadow, drawn.color != nil {
+            shadow = MsgShadow(x: drawn.x * scale, y: drawn.y * scale, blur: drawn.blur * scale, color: drawn.color)
+        }
         if box.kind.isText || box.kind.isLabel || box.kind == .icon || box.kind == .countdown {
             textColor = box.style.color?.hex
         }
@@ -82,6 +92,15 @@ struct MsgReportedBox: Sendable {
         out["text_width"] = textWidth.map(Self.rounded) ?? NSNull()
         out["font_size"] = fontSize.map(Self.rounded) ?? NSNull()
         out["font_weight"] = fontWeight ?? NSNull()
+        if let gradient = gradient {
+            var stops: [[String: Any]] = []
+            for stop in gradient.stops { stops.append(["color": stop.color.hex, "offset": stop.at]) }
+            out["gradient"] = ["type": "linear", "angle": gradient.angle, "stops": stops] as [String: Any]
+        }
+        if let shadow = shadow, let color = shadow.color {
+            out["shadow"] = ["color": color.hex, "x": Self.rounded(shadow.x), "y": Self.rounded(shadow.y), "blur": Self.rounded(shadow.blur),
+                             "spread": 0] as [String: Any]
+        }
         return out
     }
 

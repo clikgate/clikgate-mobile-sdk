@@ -60,13 +60,7 @@ struct MsgTheme: Sendable {
     /// next lighter; below 400 the next lighter, then the next heavier; otherwise the closest. The same rule the
     /// dashboard's previews follow, so the phone never substitutes a weight the preview didn't show.
     static func resolveWeight(_ wanted: Int, available: [Int]) -> Int {
-        let have = available.filter { (100...900).contains($0) }
-        guard !have.isEmpty, !have.contains(wanted) else { return wanted }
-        let heavier = have.filter { $0 > wanted }.min()
-        let lighter = have.filter { $0 < wanted }.max()
-        if wanted > 500 { return heavier ?? lighter ?? wanted }
-        if wanted < 400 { return lighter ?? heavier ?? wanted }
-        return have.min { abs($0 - wanted) == abs($1 - wanted) ? $0 < $1 : abs($0 - wanted) < abs($1 - wanted) } ?? wanted
+        MsgFontBook.nearestWeight(wanted, in: available.filter { (100...900).contains($0) }) ?? wanted
     }
 }
 
