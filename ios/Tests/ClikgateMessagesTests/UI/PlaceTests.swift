@@ -136,6 +136,22 @@ final class PlaceTests: XCTestCase {
         XCTAssertEqual(widths, [700])
     }
 
+    func testAMessageBuiltForAnotherWidthIsScaledToThePlaceBeforeItIsSeen() throws {
+        let stage = Stage(self)
+        let screen = screen(stage)
+        // Prepared for a guess of the width (a place that has never been on screen), 30 points too narrow
+        let prepared = try XCTUnwrap(stage.prepare(self, stage.cardContent(), width: screen.place.layoutWidth - 30))
+        XCTAssertTrue(stage.runtime.show(prepared, in: screen.place, animated: false))
+        screen.stack.layoutIfNeeded()
+        screen.stack.layoutIfNeeded()
+        let surface = try XCTUnwrap(screen.place.content as? MsgSurfaceView)
+        XCTAssertEqual(surface.bounds.width, screen.place.bounds.width, accuracy: 0.5)
+        XCTAssertEqual(surface.frame.origin, .zero)
+        XCTAssertEqual(screen.place.frame.height, screen.place.currentHeight, accuracy: 0.01)
+        XCTAssertLessThanOrEqual(surface.bounds.height, screen.place.currentHeight + 0.01)
+        XCTAssertGreaterThan(surface.bounds.height, screen.place.currentHeight - 1)
+    }
+
     func testAFailureWhileShowingLeavesThePlaceEmpty() throws {
         let stage = Stage(self)
         let screen = screen(stage)

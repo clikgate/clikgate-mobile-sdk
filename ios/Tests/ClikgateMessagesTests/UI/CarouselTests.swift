@@ -95,9 +95,13 @@ final class CarouselTests: XCTestCase {
         XCTAssertTrue(carousel.isAutoSwipeScheduled)
 
         // Under a pop-up message
-        stage.ambient.overlayIsOpen = true
+        let first = NSObject(), second = NSObject()   // two scenes, each with a pop-up open
+        stage.ambient.setOverlay(open: true, for: first)
+        stage.ambient.setOverlay(open: true, for: second)
         XCTAssertFalse(carousel.isAutoSwipeScheduled)
-        stage.ambient.overlayIsOpen = false
+        stage.ambient.setOverlay(open: false, for: first)
+        XCTAssertFalse(carousel.isAutoSwipeScheduled, "the other pop-up is still open")
+        stage.ambient.setOverlay(open: false, for: second)
         XCTAssertTrue(carousel.isAutoSwipeScheduled)
 
         // In the background
@@ -179,6 +183,55 @@ final class CarouselTests: XCTestCase {
         spin(0.4)
         XCTAssertEqual(once.currentPage, 1, "no loop: it stays on the last slide")
         XCTAssertFalse(once.isAutoSwipeScheduled)
+    }
+
+    func testDotsUnderTheSlidesAddToThePlacesHeight() throws {
+        let stage = Stage(self)
+        let prepared = try XCTUnwrap(stage.prepare(self, stage.carouselContent(slides: 3), format: "inline_carousel", width: 358))
+        let place = MsgPlaceView(frame: CGRect(x: 16, y: 100, width: 358, height: 0))
+        stage.root.view.addSubview(place)
+        let dots = UIView()
+        var pages: [Int] = []
+        XCTAssertTrue(stage.runtime.show(prepared, in: place, animated: false) { carousel in
+            carousel.setFooter(dots, height: 20)
+            carousel.onPageChange = { pages.append($0) }
+        })
+        let slides = CGFloat(prepared.surfaces[0].pointHeight)
+        XCTAssertEqual(place.currentHeight, slides + 20, accuracy: 0.5)
+        place.frame.size.height = place.currentHeight
+        place.layoutIfNeeded()
+        let carousel = try XCTUnwrap(place.content as? MsgCarouselView)
+        carousel.layoutIfNeeded()
+        XCTAssertEqual(dots.frame, CGRect(x: 0, y: slides, width: 358, height: 20))
+        carousel.go(to: 2, animated: false)
+        XCTAssertEqual(pages, [2])
+    }
+
+    func testACarouselWithOneSlideLeftShowsAsASingleMessageWithItsTap() throws {
+        final class Performer: MsgActionPerforming {
+            var blocks: [String?] = []
+            func perform(_ action: MsgSafeAction, message: MsgRef, blockId: String?) { blocks.append(blockId) }
+        }
+        let stage = Stage(self)
+        let performer = Performer()
+        stage.runtime.performer = performer
+        var content = stage.carouselContent(slides: 2)
+        var slides = content["slides"] as! [[String: Any]]
+        slides[0]["tap_action"] = ["type": "deep_link", "path": "/offers"]
+        content["slides"] = slides
+        var request = try stage.request(content, format: "inline_carousel", width: 358)
+        request.layout.slides.removeLast()   // the other slide's dates have passed
+        let done = expectation(description: "prepared")
+        let result = Locked<MsgPrepared?>(nil)
+        stage.runtime.prepare(request) { result.value = $0; done.fulfill() }
+        wait(for: [done], timeout: 10)
+        let prepared = try XCTUnwrap(result.value)
+        let place = MsgPlaceView(frame: CGRect(x: 16, y: 100, width: 358, height: 0))
+        stage.root.view.addSubview(place)
+        XCTAssertTrue(stage.runtime.show(prepared, in: place, animated: false))
+        let surface = try XCTUnwrap(place.content as? MsgSurfaceView, "one slide is a plain message, not a carousel")
+        surface.onSurfaceTap?()
+        XCTAssertEqual(performer.blocks, ["s0"])
     }
 
     func testASlideThatCannotBeBuiltHidesTheWholeCarousel() throws {

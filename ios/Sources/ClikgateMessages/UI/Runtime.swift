@@ -134,24 +134,32 @@ final class MsgRuntime {
     // MARK: Showing
 
     /// Shows a prepared inline message in its place. False when it couldn't be shown (the place stays as it was).
+    /// `carousel` is called with a carousel before it is shown (its dots, its page events).
     @discardableResult
-    func show(_ prepared: MsgPrepared, in place: MsgPlaceView, animated: Bool = true) -> Bool {
+    func show(_ prepared: MsgPrepared, in place: MsgPlaceView, animated: Bool = true, carousel configure: ((MsgCarouselView) -> Void)? = nil) -> Bool {
         places.add(place)
         let view: UIView?
+        var height = prepared.surfaces.first.map { CGFloat($0.pointHeight) } ?? 0
         if prepared.layout.format == .inlineCarousel, prepared.surfaces.count > 1 {
             let carousel = makeCarousel(prepared)
             carousel?.onFailure = { [weak place] _ in place?.clear(animated: false) }
+            if let carousel = carousel {
+                configure?(carousel)
+                height = carousel.totalHeight
+            }
             view = carousel
         } else {
+            // One message; or the one slide a carousel has left, shown as a single message
             let surface = makeSurface(prepared)
-            if let tap = prepared.layout.tapAction {
-                surface?.onSurfaceTap = { [weak self] in self?.run(tap, message: prepared.message, blockId: nil) }
+            let slide = prepared.layout.format == .inlineCarousel ? prepared.layout.slides.first : nil
+            if let tap = slide?.tapAction ?? prepared.layout.tapAction {
+                surface?.onSurfaceTap = { [weak self] in self?.run(tap, message: prepared.message, blockId: slide?.id) }
             }
             view = surface
         }
-        guard let content = view, let height = prepared.surfaces.first?.pointHeight else { return false }
+        guard let content = view, height > 0 else { return false }
         let done: Bool? = services.guardian.runTimed(.placeAttach, prepared.message) {
-            place.show(content, height: CGFloat(height), animated: animated)
+            place.show(content, height: height, animated: animated)
             return true
         }
         return done == true

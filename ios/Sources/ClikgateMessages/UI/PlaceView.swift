@@ -85,8 +85,11 @@ final class MsgPlaceView: UIView {
         content = view
         view.alpha = 1
         addSubview(view)
-        view.frame = CGRect(x: 0, y: 0, width: max(bounds.width, view.bounds.width), height: height)
+        // A surface keeps the size it was built with (a design-frame one is scaled to the place in the next layout
+        // pass); anything else, a carousel for one, fills the place
+        if view is MsgSurfaceView { view.frame.origin = .zero } else { view.frame = CGRect(x: 0, y: 0, width: bounds.width, height: height) }
         isHidden = false
+        setNeedsLayout()
         setHeight(height, animated: animated && old == nil, fadeIn: old == nil ? view : nil)
         old?.removeFromSuperview()
     }

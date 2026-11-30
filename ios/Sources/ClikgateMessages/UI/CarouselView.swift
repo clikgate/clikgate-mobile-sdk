@@ -14,7 +14,8 @@ import UIKit
 ///   the app keeps running.
 ///
 /// **Extension points.** `onPageChange` (slide view events, the dots), `go(to:animated:)`, `currentPage` and
-/// `pageCount` (next and previous for screen readers), and `indicatorHeight` to leave room for dots below.
+/// `pageCount` (next and previous for screen readers), and `setFooter(_:height:)` for the dots or the counter
+/// under the slides.
 @MainActor
 final class MsgCarouselView: UIView, UIScrollViewDelegate {
     static let peek: CGFloat = 32
@@ -43,6 +44,22 @@ final class MsgCarouselView: UIView, UIScrollViewDelegate {
     private let clock: MsgClock
     private lazy var watcher = MsgVisibilityWatcher(view: self) { [weak self] in self?.refreshAutoSwipe() }
     private var laidOutWidth: CGFloat = -1
+    private var footer: UIView?
+    private var footerHeight: CGFloat = 0
+
+    /// The height the carousel needs: the slides and whatever sits under them.
+    var totalHeight: CGFloat { slideHeight + footerHeight }
+
+    /// Puts a view under the slides (the dots, the counter), `height` points tall. Set it before the carousel is
+    /// shown: the place takes the carousel's ``totalHeight``.
+    func setFooter(_ view: UIView?, height: CGFloat) {
+        footer?.removeFromSuperview()
+        footer = view
+        footerHeight = view == nil ? 0 : max(0, MsgGeometry.clean(height))
+        if let view = view { addSubview(view) }
+        laidOutWidth = -1
+        setNeedsLayout()
+    }
 
     /// `makePage` builds the view of one slide, sized for ``slideWidth(for:)``; it may throw.
     init(pageCount: Int, settings: MsgCarouselSettings, slideHeight: CGFloat, isRTL: Bool, ambient: MsgAmbient,
@@ -93,6 +110,7 @@ final class MsgCarouselView: UIView, UIScrollViewDelegate {
         laidOutWidth = bounds.width
         scroll.delegate = nil   // moving the content while laying out is not a swipe
         scroll.frame = CGRect(x: 0, y: 0, width: bounds.width, height: slideHeight)
+        footer?.frame = CGRect(x: 0, y: slideHeight, width: bounds.width, height: footerHeight)
         let extra = settings.slideSize == .peek && pageCount > 1 ? bounds.width - stride : 0
         scroll.contentSize = CGSize(width: stride * CGFloat(pageCount) + extra, height: slideHeight)
         for (index, view) in pages { view.frame = frame(ofPage: index) }

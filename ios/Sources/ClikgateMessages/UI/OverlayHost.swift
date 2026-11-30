@@ -104,7 +104,6 @@ final class MsgOverlayHost {
     private var animator: UIViewPropertyAnimator?
     private var sceneToken: NSObjectProtocol?
     private var pendingWidth: CGFloat?
-    private var dragOffset = CGPoint.zero
 
     init(scene: UIWindowScene, ambient: MsgAmbient, guardian: MsgGuard) {
         self.scene = scene
@@ -167,7 +166,7 @@ final class MsgOverlayHost {
             return false
         }
         phase = .presenting
-        ambient.overlayIsOpen = true
+        ambient.setOverlay(open: true, for: self)
         ambient.listen(self) { [weak self] in self?.ambientChanged() }
         sceneToken = NotificationCenter.default.addObserver(forName: UIScene.didDisconnectNotification, object: scene, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.sceneDisconnected() }
@@ -225,10 +224,8 @@ final class MsgOverlayHost {
         pendingWidth = nil
         let wasOpen = phase != .idle
         phase = .idle
-        if wasOpen || ambient.overlayIsOpen {
-            ambient.overlayIsOpen = false
-            UIAccessibility.post(notification: .screenChanged, argument: nil)
-        }
+        ambient.setOverlay(open: false, for: self)
+        if wasOpen { UIAccessibility.post(notification: .screenChanged, argument: nil) }
     }
 
     private func run(duration: Double, spring: Bool, fadeOnly: Bool, _ animations: @escaping () -> Void, completion: @escaping () -> Void) {
