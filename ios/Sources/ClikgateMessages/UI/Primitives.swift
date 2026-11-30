@@ -178,7 +178,12 @@ final class MsgBoxView: UIControl {
             gradient.endPoint = points.end
         }
         if layer.shadowOpacity > 0 {
-            layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: layer.cornerRadius).cgPath
+            // As CSS box-shadow: the shape grows by the spread on every side before the blur (a negative spread
+            // shrinks it, down to nothing), and its corners grow with it
+            let spread = CGFloat(box.style.shadow?.spread ?? 0)
+            let shape = bounds.insetBy(dx: -spread, dy: -spread)
+            layer.shadowPath = shape.isNull || shape.isEmpty ? CGMutablePath()
+                : UIBezierPath(roundedRect: shape, cornerRadius: max(0, layer.cornerRadius + spread)).cgPath
         }
         if let bar = barGeometry, barLayers.count == 2 {
             barLayers[0].frame = CGRect(x: 0, y: bar.top, width: bounds.width, height: bar.height)

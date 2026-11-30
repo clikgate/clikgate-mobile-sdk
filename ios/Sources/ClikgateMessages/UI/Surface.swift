@@ -3,12 +3,19 @@ import UIKit
 
 /// What a component gets besides the box: the prepared message, where taps go, and the fonts.
 @MainActor
-struct MsgSurfaceContext {
+final class MsgSurfaceContext {
     let prepared: MsgPrepared
     let surfaceIndex: Int
     let fonts: MsgFontBook
     /// A button was tapped. The runtime checks its action again and runs it.
     let onTap: (MsgBox) -> Void
+
+    init(prepared: MsgPrepared, surfaceIndex: Int, fonts: MsgFontBook, onTap: @escaping (MsgBox) -> Void) {
+        self.prepared = prepared
+        self.surfaceIndex = surfaceIndex
+        self.fonts = fonts
+        self.onTap = onTap
+    }
 
     var surface: MsgSurfaceLayout { prepared.surfaces[surfaceIndex] }
 

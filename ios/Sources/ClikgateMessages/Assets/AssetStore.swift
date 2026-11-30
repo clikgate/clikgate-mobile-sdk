@@ -3,19 +3,14 @@ import Foundation
 
 enum MsgDigest {
     static func sha256Hex(_ data: Data) -> String {
-        let digits = Array("0123456789abcdef".utf8)
-        var out = [UInt8]()
-        out.reserveCapacity(64)
-        for byte in SHA256.hash(data: data) {
-            out.append(digits[Int(byte >> 4)])
-            out.append(digits[Int(byte & 15)])
-        }
-        return String(decoding: out, as: UTF8.self)
+        var out = ""
+        for byte in SHA256.hash(data: data) { out += String(format: "%02x", byte) }
+        return out
     }
 }
 
 /// One image file a message needs: its checksum (which is also its name on disk) and its size.
-struct MsgAssetRef: Hashable, Sendable {
+struct MsgAssetRef: Equatable, Sendable {
     let sha256: String
     let bytes: Int
 
@@ -56,9 +51,19 @@ final class MsgAssetStore: @unchecked Sendable {
         case failed
     }
 
-    private struct Entry {
-        var bytes: Int
-        var lastUsed: Double
+    /// One stored file. `used` is when it was last shown (seconds since 1970; 0 when not known).
+    private final class Item {
+        let sha256: String
+        let bytes: Int
+        var used: Double
+        /// Hashed again in this session and found right.
+        var verified = false
+
+        init(_ sha256: String, _ bytes: Int, _ used: Double) {
+            self.sha256 = sha256
+            self.bytes = bytes
+            self.used = used
+        }
     }
 
     let directory: URL
@@ -66,10 +71,9 @@ final class MsgAssetStore: @unchecked Sendable {
     private let freeBytes: @Sendable () -> Int64?
     private let now: @Sendable () -> Date
     private let lock = NSLock()
-    private var entries: [String: Entry] = [:]
+    private var items: [Item] = []
     private var loaded = false
-    private var live = Set<String>()
-    private var verified = Set<String>()
+    private var live: [String] = []
     private var dirty = false
 
     init(directory: URL, capacity: Int = MsgLimits.assetStoreBytes,
@@ -81,15 +85,14 @@ final class MsgAssetStore: @unchecked Sendable {
         self.now = now
     }
 
-    /// `<the app's Caches>/com.clikgate.messages/assets`.
+    /// `Library/Caches/com.clikgate.messages/assets` in the app's own container.
     static func defaultDirectory() -> URL {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory())
-        return caches.appendingPathComponent("com.clikgate.messages", isDirectory: true)
-            .appendingPathComponent("assets", isDirectory: true)
+        return caches.appendingPathComponent("com.clikgate.messages/assets", isDirectory: true)
     }
 
-    /// Free space for new files on the volume that holds `directory`, or nil when it can't be read.
+    /// The free space of the volume the store is on (the system's "important usage" figure).
     static func volumeFreeBytes(_ directory: URL) -> Int64? {
         let folder = directory.deletingLastPathComponent().deletingLastPathComponent()
         return (try? folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
@@ -98,131 +101,115 @@ final class MsgAssetStore: @unchecked Sendable {
 
     // MARK: Reading
 
-    /// True when the file is on disk (not yet whether its checksum still holds; see ``isReady(_:)``).
     func has(_ sha256: String) -> Bool {
         lock.lock(); defer { lock.unlock() }
-        loadLocked()
-        return entries[sha256] != nil
+        return itemLocked(sha256) != nil
     }
 
     var totalBytes: Int {
         lock.lock(); defer { lock.unlock() }
         loadLocked()
-        return entries.values.reduce(0) { $0 + $1.bytes }
+        return totalLocked()
     }
 
-    var storedChecksums: Set<String> {
+    /// The checksums of the files in the store.
+    var storedChecksums: [String] {
         lock.lock(); defer { lock.unlock() }
         loadLocked()
-        return Set(entries.keys)
+        return items.map { $0.sha256 }
     }
 
     func fileURL(_ sha256: String) -> URL { directory.appendingPathComponent(sha256) }
 
-    /// Free space on the phone for new files, or nil when it can't be read.
     var freeSpace: Int64? { freeBytes() }
 
-    /// The file for `ref`, stored and still matching its checksum. Throws `asset_missing` when it isn't on disk
+    /// The file for `ref`, checked. Throws `asset_missing` when it isn't stored (or the system cleared the cache)
     /// and `asset_corrupt` when it no longer matches (the file is then deleted, to be fetched again).
     func verifiedFile(_ ref: MsgAssetRef) throws -> URL {
         try MsgFault.hit(.assetRead)
         lock.lock(); defer { lock.unlock() }
-        loadLocked()
-        guard entries[ref.sha256] != nil else { throw MsgSkipReason.assetMissing }
+        guard let item = itemLocked(ref.sha256) else { throw MsgSkipReason.assetMissing }
         let url = fileURL(ref.sha256)
-        if !verified.contains(ref.sha256) {
+        if item.verified {
+            if !FileManager.default.fileExists(atPath: url.path) { throw forgetLocked(item, .assetMissing) }
+        } else {
             // Read into memory, never mapped: a mapped file that changes underneath would stop the app
-            guard var data = try? Data(contentsOf: url) else {
-                forgetLocked(ref.sha256)   // the system cleared the cache
-                throw MsgSkipReason.assetMissing
-            }
-            if MsgFault.shouldCorrupt(.assetRead), !data.isEmpty {
-                var bytes = [UInt8](data)
-                bytes[0] ^= 0xFF
-                data = Data(bytes)
-            }
+            guard var data = try? Data(contentsOf: url) else { throw forgetLocked(item, .assetMissing) }   // the system cleared the cache
+            if MsgFault.shouldCorrupt(.assetRead), !data.isEmpty { data[data.startIndex] ^= 0xFF }
             guard data.count == ref.bytes, MsgDigest.sha256Hex(data) == ref.sha256 else {
                 try? FileManager.default.removeItem(at: url)
-                forgetLocked(ref.sha256)
-                throw MsgSkipReason.assetCorrupt
+                throw forgetLocked(item, .assetCorrupt)
             }
-            verified.insert(ref.sha256)
-        } else if !FileManager.default.fileExists(atPath: url.path) {
-            forgetLocked(ref.sha256)
-            throw MsgSkipReason.assetMissing
+            item.verified = true
         }
-        entries[ref.sha256]?.lastUsed = now().timeIntervalSince1970
+        item.used = now().timeIntervalSince1970
         dirty = true
         return url
     }
 
-    /// The asset gate: true only when every file is stored and matches its checksum. A message whose files
-    /// aren't all ready is never shown, in whole or in part.
+    /// True when every file is stored and matches. This is what makes a message eligible.
     func isReady(_ refs: [MsgAssetRef]) -> Bool {
         for ref in refs where (try? verifiedFile(ref)) == nil { return false }
         return true
     }
 
-    /// The files of `refs` that still have to be downloaded.
+    /// The files of `refs` that still have to be downloaded, each once.
     func missing(_ refs: [MsgAssetRef]) -> [MsgAssetRef] {
-        var seen = Set<String>()
-        return refs.filter { seen.insert($0.sha256).inserted && (try? verifiedFile($0)) == nil }
+        var out: [MsgAssetRef] = []
+        for ref in refs where !out.contains(ref) && (try? verifiedFile(ref)) == nil { out.append(ref) }
+        return out
     }
 
     // MARK: Writing
 
-    /// Stores downloaded bytes for `ref` after checking their size and checksum.
+    /// Stores downloaded bytes after checking them against the size and checksum the manifest gave.
     func store(_ data: Data, as ref: MsgAssetRef) -> Outcome {
         do { try MsgFault.hit(.assetWrite) } catch { return .failed }
         guard data.count == ref.bytes, MsgDigest.sha256Hex(data) == ref.sha256 else { return .mismatch }
         lock.lock(); defer { lock.unlock() }
-        loadLocked()
-        if entries[ref.sha256] != nil, FileManager.default.fileExists(atPath: fileURL(ref.sha256).path) {
-            return .alreadyStored
-        }
+        let url = fileURL(ref.sha256)
+        if itemLocked(ref.sha256) != nil, FileManager.default.fileExists(atPath: url.path) { return .alreadyStored }
         if let free = freeBytes(), free < MsgLimits.lowStorageBytes { return .lowStorage }
         guard makeRoomLocked(for: ref.bytes) else { return .full }
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try data.write(to: fileURL(ref.sha256), options: .atomic)
+            try data.write(to: url, options: .atomic)
         } catch {
             return .failed
         }
-        entries[ref.sha256] = Entry(bytes: ref.bytes, lastUsed: now().timeIntervalSince1970)
-        verified.insert(ref.sha256)
+        items.removeAll { $0.sha256 == ref.sha256 }
+        let item = Item(ref.sha256, ref.bytes, now().timeIntervalSince1970)
+        item.verified = true
+        items.append(item)
         saveLocked()
         return .stored
     }
 
-    /// The files of messages that are live now: never removed to make room.
-    func setLive(_ checksums: Set<String>) {
+    /// The files messages that are live now need. They are never removed to make room.
+    func setLive(_ checksums: [String]) {
         lock.lock()
         live = checksums
         lock.unlock()
     }
 
-    /// Deletes every file that no live or scheduled message uses any more.
-    func keepOnly(_ referenced: Set<String>) {
+    /// Deletes every file that no message in the manifest uses any more.
+    func keepOnly(_ referenced: [String]) {
         lock.lock(); defer { lock.unlock() }
         loadLocked()
-        for sha in Array(entries.keys) where !referenced.contains(sha) {
-            try? FileManager.default.removeItem(at: fileURL(sha))
-            forgetLocked(sha)
-        }
+        for item in items where !referenced.contains(item.sha256) { removeLocked(item) }
         saveLocked()
     }
 
-    /// Deletes everything (the "Clear cache" debug option).
+    /// "Clear cache" in the debug options: removes every stored image.
     func removeAll() {
         lock.lock(); defer { lock.unlock() }
         try? FileManager.default.removeItem(at: directory)
-        entries.removeAll()
-        verified.removeAll()
+        items.removeAll()
         loaded = true
         dirty = false
     }
 
-    /// Writes the last-use times, if they changed. Call when the app goes to the background.
+    /// Writes last-use times that changed since the last write (called when the app goes to the background).
     func flush() {
         lock.lock(); defer { lock.unlock() }
         if dirty { saveLocked() }
@@ -230,56 +217,70 @@ final class MsgAssetStore: @unchecked Sendable {
 
     // MARK: Private
 
-    /// Frees space for `bytes` by removing the least recently used files that no live message needs.
-    private func makeRoomLocked(for bytes: Int) -> Bool {
-        var total = entries.values.reduce(0) { $0 + $1.bytes }
-        if total + bytes <= capacity { return true }
-        let removable = entries.filter { !live.contains($0.key) }.sorted { $0.value.lastUsed < $1.value.lastUsed }
-        for (sha, entry) in removable {
-            try? FileManager.default.removeItem(at: fileURL(sha))
-            forgetLocked(sha)
-            total -= entry.bytes
-            if total + bytes <= capacity { return true }
-        }
-        return total + bytes <= capacity
+    private func itemLocked(_ sha256: String) -> Item? {
+        loadLocked()
+        return items.first { $0.sha256 == sha256 }
     }
 
-    private func forgetLocked(_ sha256: String) {
-        entries[sha256] = nil
-        verified.remove(sha256)
+    private func totalLocked() -> Int {
+        var total = 0
+        for item in items { total += item.bytes }
+        return total
+    }
+
+    /// Removes the least recently used files that no live message needs until `bytes` more fit.
+    private func makeRoomLocked(for bytes: Int) -> Bool {
+        while totalLocked() + bytes > capacity {
+            var oldest: Item?
+            for item in items where !live.contains(item.sha256) && item.used < oldest?.used ?? .infinity { oldest = item }
+            guard let item = oldest else { return false }
+            removeLocked(item)
+        }
+        return true
+    }
+
+    private func removeLocked(_ item: Item) {
+        try? FileManager.default.removeItem(at: fileURL(item.sha256))
+        items.removeAll { $0 === item }
         dirty = true
+    }
+
+    /// Forgets a file that is gone or wrong and hands back the reason to throw.
+    private func forgetLocked(_ item: Item, _ reason: MsgSkipReason) -> MsgSkipReason {
+        items.removeAll { $0 === item }
+        dirty = true
+        return reason
     }
 
     private var indexURL: URL { directory.appendingPathComponent("index.json") }
 
-    /// Reads the index; when it is missing or unreadable, lists the folder instead (names and sizes only).
+    /// The index (sizes and last-use times), or, when it is lost, what the folder holds.
     private func loadLocked() {
         guard !loaded else { return }
         loaded = true
-        if let data = try? Data(contentsOf: indexURL),
-           let saved = (try? JSONSerialization.jsonObject(with: data)) as? [String: [String: Any]] {
-            for (sha, item) in saved where MsgPattern.isSha256(sha) {
-                guard let bytes = item["b"] as? Int, bytes > 0, bytes <= MsgLimits.maxAssetBytes else { continue }
-                entries[sha] = Entry(bytes: bytes, lastUsed: (item["u"] as? Double) ?? 0)
+        if let data = try? Data(contentsOf: indexURL), let saved = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+            for (sha, value) in saved where MsgPattern.isSha256(sha) {
+                let entry = value as? [String: Any]
+                guard let bytes = entry?["b"] as? Int, bytes > 0, bytes <= MsgLimits.maxAssetBytes else { continue }
+                items.append(Item(sha, bytes, (entry?["u"] as? Double) ?? 0))
             }
             return
         }
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-        for name in names where MsgPattern.isSha256(name) {
-            let size = (try? fileURL(name).resourceValues(forKeys: [.fileSizeKey]))?.fileSize
-            if let size = size, size > 0, size <= MsgLimits.maxAssetBytes {
-                entries[name] = Entry(bytes: size, lastUsed: 0)
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [] where MsgPattern.isSha256(name) {
+            let size = (try? fileURL(name).resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+            if size > 0, size <= MsgLimits.maxAssetBytes {
+                items.append(Item(name, size, 0))
             } else {
                 try? FileManager.default.removeItem(at: fileURL(name))
             }
         }
-        dirty = !entries.isEmpty
+        dirty = !items.isEmpty
     }
 
     private func saveLocked() {
         dirty = false
-        var out: [String: [String: Any]] = [:]
-        for (sha, entry) in entries { out[sha] = ["b": entry.bytes, "u": entry.lastUsed] }
+        var out: [String: Any] = [:]
+        for item in items { out[item.sha256] = ["b": item.bytes, "u": item.used] as [String: Any] }
         guard let data = try? JSONSerialization.data(withJSONObject: out) else { return }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try? data.write(to: indexURL, options: .atomic)

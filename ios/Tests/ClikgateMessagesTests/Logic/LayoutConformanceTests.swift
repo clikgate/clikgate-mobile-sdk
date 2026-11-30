@@ -32,7 +32,7 @@ final class LayoutConformanceTests: XCTestCase {
                 XCTAssertEqual(surfaces.count, frames.count, label)
                 for (surface, frame) in zip(surfaces, frames) {
                     XCTAssertEqual(surface.slideId, frame["slide_id"] as? String, label)
-                    XCTAssertEqual(surface.mode.rawValue, frame["mode"] as? String, label)
+                    XCTAssertEqual(surface.mode.name, frame["mode"] as? String, label)
                     XCTAssertEqual(surface.height, frame["height"] as? Double ?? -1, accuracy: 0.002, "\(label) height")
                     let boxes = frame["boxes"] as? [[Any]] ?? []
                     XCTAssertEqual(surface.boxes.count, boxes.count, "\(label) box count")
@@ -40,7 +40,7 @@ final class LayoutConformanceTests: XCTestCase {
                         compared += 1
                         let where_ = "\(label) box \(box.id)"
                         XCTAssertEqual(box.id, want[0] as? String, where_)
-                        XCTAssertEqual(box.kind.rawValue, want[1] as? String, where_)
+                        XCTAssertEqual(box.kind.name, want[1] as? String, where_)
                         XCTAssertEqual(box.x, number(want[2]), accuracy: 0.002, "\(where_) x")
                         XCTAssertEqual(box.y, number(want[3]), accuracy: 0.002, "\(where_) y")
                         XCTAssertEqual(box.w, number(want[4]), accuracy: 0.002, "\(where_) w")
@@ -55,7 +55,7 @@ final class LayoutConformanceTests: XCTestCase {
                         if let size = want[9] as? Double {
                             XCTAssertEqual(box.fontSize ?? -1, size, accuracy: 0.002, "\(where_) font size")
                         }
-                        XCTAssertEqual(box.textAlign.rawValue, want[10] as? String, "\(where_) text align")
+                        XCTAssertEqual(["start", "center", "end"][box.textAlign.rawValue], want[10] as? String, "\(where_) text align")
                         XCTAssertEqual(box.shrink, number(want[11]), accuracy: 0.0001, "\(where_) shrink")
                         XCTAssertEqual(box.digits, want[12] as? String, "\(where_) digits")
                         XCTAssertEqual(box.caption?.text.lines, want[13] as? [String], "\(where_) caption")

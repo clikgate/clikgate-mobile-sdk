@@ -75,7 +75,7 @@ final class MsgGuard: @unchecked Sendable {
     private let clock: MsgClock
     private let lock = NSLock()
     private weak var reporter: MsgSkipReporting?
-    private var reported = Set<String>()
+    private var reported: [String] = []
     private var longestMainMilliseconds = 0.0
 
     init(breaker: MsgBreaker = MsgBreaker(), clock: MsgClock = MsgSystemClock()) {
@@ -92,31 +92,37 @@ final class MsgGuard: @unchecked Sendable {
     /// Runs `body`. Returns its value, or nil when it threw (after reporting and counting the failure).
     @discardableResult
     func run<T>(_ site: MsgSite, _ message: MsgRef? = nil, _ body: () throws -> T) -> T? {
-        switch attempt(site, message, body) {
-        case .success(let value): return value
-        case .failure: return nil
-        }
+        var value: T?
+        _ = guarded(site, message, timed: false) { value = try body() }
+        return value
     }
 
     /// Like ``run(_:_:_:)`` for callers that need to know why it failed.
     func attempt<T>(_ site: MsgSite, _ message: MsgRef? = nil, _ body: () throws -> T) -> Result<T, MsgSkipReason> {
-        if breaker.isOpen { return .failure(.circuitOpen) }
-        do {
-            try MsgFault.hit(site)
-            return .success(try body())
-        } catch {
-            let reason = MsgSkipReason.from(error)
-            failed(reason, message: message, site: site)
-            return .failure(reason)
-        }
+        var value: T?
+        let reason = guarded(site, message, timed: false) { value = try body() }
+        guard let made = value else { return .failure(reason ?? .internalError) }
+        return .success(made)
     }
 
     /// Drawing and other main-thread work: guarded like ``run(_:_:_:)`` and timed. A call that held the main
     /// thread for longer than the limit counts against the renderer; a very long one switches the module off.
     @discardableResult
     func runTimed<T>(_ site: MsgSite, _ message: MsgRef? = nil, _ body: () throws -> T) -> T? {
-        let start = clock.nowNanos()
-        let value = run(site, message, body)
+        var value: T?
+        _ = guarded(site, message, timed: true) { value = try body() }
+        return value
+    }
+
+    /// The one guarded call, whatever `body` makes: nil when it ran through, else why it didn't (reported and
+    /// counted here).
+    @inline(never)
+    private func guarded(_ site: MsgSite, _ message: MsgRef?, timed: Bool, _ body: () throws -> Void) -> MsgSkipReason? {
+        if breaker.isOpen { return .circuitOpen }
+        let start = timed ? clock.nowNanos() : 0
+        let reason = Self.caught(site, body)
+        if let reason = reason { failed(reason, message: message, site: site) }
+        guard timed else { return reason }
         let took = clock.millisecondsSince(start)
         lock.lock()
         if took > longestMainMilliseconds { longestMainMilliseconds = took }
@@ -125,7 +131,20 @@ final class MsgGuard: @unchecked Sendable {
             failed(.renderTimeout, message: message, site: site)
             if took > MsgLimits.mainThreadMilliseconds * 5 { breaker.trip(.renderTimeout) }
         }
-        return value
+        return reason
+    }
+
+    /// Runs `body` and turns whatever it throws into a reason. (On its own, and never inlined, so the guard above
+    /// stays one piece of code for every caller.)
+    @inline(never)
+    private static func caught(_ site: MsgSite, _ body: () throws -> Void) -> MsgSkipReason? {
+        do {
+            try MsgFault.hit(site)
+            try body()
+            return nil
+        } catch {
+            return MsgSkipReason.from(error)
+        }
     }
 
     /// Records a failure found outside a guarded closure (a late result, a check that said no).
@@ -133,7 +152,8 @@ final class MsgGuard: @unchecked Sendable {
         breaker.strike(reason)
         let key = "\(message?.id ?? "-")|\(message?.version ?? 0)|\(reason.rawValue)"
         lock.lock()
-        let first = reported.count < Self.maxReportsPerSession && reported.insert(key).inserted
+        let first = reported.count < Self.maxReportsPerSession && !reported.contains(key)
+        if first { reported.append(key) }
         let target = reporter
         lock.unlock()
         if first { target?.messageSkipped(reason, message: message, site: site) }

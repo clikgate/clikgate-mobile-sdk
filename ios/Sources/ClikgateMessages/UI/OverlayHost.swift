@@ -52,19 +52,29 @@ enum MsgOverlayMetrics {
 
 /// What to show over the screen.
 @MainActor
-struct MsgOverlayRequest {
-    var style: MsgOverlayStyle
-    var message: MsgRef
-    var rules: MsgDismissRules
+final class MsgOverlayRequest {
+    let style: MsgOverlayStyle
+    let message: MsgRef
+    let rules: MsgDismissRules
     /// The message, built for ``MsgOverlayMetrics/contentWidth(_:containerWidth:)``.
     var surface: MsgSurfaceView
     /// Colour behind the message inside a sheet or a full-screen message (so it reaches the screen's edges).
-    var backdrop: UIColor?
+    let backdrop: UIColor?
     /// A new surface for another width (rotation, split view). Design-frame surfaces are scaled and never ask.
     /// Answer nil when it can't be made: the overlay then closes.
     var relayout: ((CGFloat, @escaping (MsgSurfaceView?) -> Void) -> Void)?
     /// The overlay is gone. Called exactly once.
-    var onDismiss: (MsgDismissCause) -> Void
+    let onDismiss: (MsgDismissCause) -> Void
+
+    init(style: MsgOverlayStyle, message: MsgRef, rules: MsgDismissRules, surface: MsgSurfaceView, backdrop: UIColor? = nil,
+         onDismiss: @escaping (MsgDismissCause) -> Void) {
+        self.style = style
+        self.message = message
+        self.rules = rules
+        self.surface = surface
+        self.backdrop = backdrop
+        self.onDismiss = onDismiss
+    }
 }
 
 /// The window overlays are shown in. Its own class so the rest of the SDK (and tests) can tell it apart.

@@ -3,37 +3,67 @@ import Foundation
 // The layout description (schema version 1) as checked, typed values. Nothing here can be half-valid: the parser
 // either produces a whole `MsgLayout` or throws the reason the message is skipped.
 
-enum MsgFormat: String, Sendable, CaseIterable {
-    case inlineBanner = "inline_banner"
-    case inlineCard = "inline_card"
-    case inlineCarousel = "inline_carousel"
-    case bottomSheet = "bottom_sheet"
-    case dialog
-    case fullScreen = "full_screen"
+/// Names as the layout description spells them, kept as one line of words per enumeration: a case's number is its
+/// word's place in the line. (Cases compare as numbers, and no case costs code of its own to read or to name.)
+enum MsgWords {
+    /// The place of `word` among the space-separated `words`.
+    @inline(never)
+    static func index(of word: String, in words: String) -> Int? {
+        words.components(separatedBy: " ").firstIndex(of: word)
+    }
 
-    /// Shown in a named place inside a screen (the others are shown over the screen).
-    var isInline: Bool { self == .inlineBanner || self == .inlineCard || self == .inlineCarousel }
+    @inline(never)
+    static func word(_ index: Int, in words: String) -> String {
+        let all = words.components(separatedBy: " ")
+        return index >= 0 && index < all.count ? all[index] : ""
+    }
+
+    @inline(never)
+    static func has(_ word: String, in words: String) -> Bool {
+        index(of: word, in: words) != nil
+    }
 }
 
-enum MsgDesignMode: String, Sendable {
-    case matchApp = "match_app"
-    case custom
-    case imageBanner = "image_banner"
+enum MsgFormat: Int, Sendable, CaseIterable {
+    case inlineBanner, inlineCard, inlineCarousel, bottomSheet, dialog, fullScreen
+
+    static let words = "inline_banner inline_card inline_carousel bottom_sheet dialog full_screen"
+
+    init?(name: String) {
+        guard let index = MsgWords.index(of: name, in: Self.words) else { return nil }
+        self.init(rawValue: index)
+    }
+
+    var name: String { MsgWords.word(rawValue, in: Self.words) }
+
+    /// Shown in a named place inside a screen (the others are shown over the screen).
+    var isInline: Bool { rawValue <= MsgFormat.inlineCarousel.rawValue }
+}
+
+enum MsgDesignMode: Int, Sendable {
+    case matchApp, custom, imageBanner
+
+    static let words = "match_app custom image_banner"
+
+    var name: String { MsgWords.word(rawValue, in: Self.words) }
 
     /// Custom designs and image banners are laid out on the 360-unit design frame and scaled evenly.
     var usesDesignFrame: Bool { self != .matchApp }
 }
 
-enum MsgBlockKind: String, Sendable, CaseIterable {
+enum MsgBlockKind: Int, Sendable, CaseIterable {
     case container, heading, text, image, button, badge, icon, divider, spacer, countdown, progress
 
+    static let words = "container heading text image button badge icon divider spacer countdown progress"
+
+    var name: String { MsgWords.word(rawValue, in: Self.words) }
     var isText: Bool { self == .heading || self == .text }
     var isLabel: Bool { self == .badge || self == .button }
 }
 
-enum MsgDirection: String, Sendable { case vertical, horizontal, layered }
-enum MsgAlign: String, Sendable { case start, center, end }
-enum MsgImageFit: String, Sendable { case cover, contain }
+enum MsgDirection: Int, Sendable { case vertical, horizontal, layered }
+enum MsgAlign: Int, Sendable { case start, center, end }
+enum MsgImageFit: Int, Sendable { case cover, contain }
 
 /// A colour as four bytes.
 struct MsgColor: Equatable, Sendable {
@@ -45,47 +75,39 @@ struct MsgColor: Equatable, Sendable {
 
     /// `#RRGGBB` or `#RRGGBBAA`.
     init?(hex: String) {
-        let bytes = Array(hex.utf8)
-        guard bytes.first == UInt8(ascii: "#"), bytes.count == 7 || bytes.count == 9 else { return nil }
-        var parts = [UInt8]()
-        var index = 1
-        while index + 1 < bytes.count {
-            guard let high = Self.nibble(bytes[index]), let low = Self.nibble(bytes[index + 1]) else { return nil }
-            parts.append(high << 4 | low)
-            index += 2
+        var value: UInt32 = 0
+        var count = 0
+        for byte in hex.utf8 {
+            count += 1
+            var digit = UInt32(byte)
+            switch byte {
+            case 35 where count == 1: continue                 // #
+            case 48...57 where count > 1: digit -= 48          // 0-9
+            case 97...102 where count > 1: digit -= 87         // a-f
+            case 65...70 where count > 1: digit -= 55          // A-F
+            default: return nil
+            }
+            value = value << 4 | digit
         }
-        self.init(red: parts[0], green: parts[1], blue: parts[2], alpha: parts.count == 4 ? parts[3] : 255)
-    }
-
-    private static func nibble(_ c: UInt8) -> UInt8? {
-        switch c {
-        case UInt8(ascii: "0")...UInt8(ascii: "9"): return c - UInt8(ascii: "0")
-        case UInt8(ascii: "a")...UInt8(ascii: "f"): return c - UInt8(ascii: "a") + 10
-        case UInt8(ascii: "A")...UInt8(ascii: "F"): return c - UInt8(ascii: "A") + 10
-        default: return nil
-        }
+        if count == 7 { value = value << 8 | 255 } else if count != 9 { return nil }
+        self.init(red: UInt8(value >> 24), green: UInt8(value >> 16 & 255), blue: UInt8(value >> 8 & 255), alpha: UInt8(value & 255))
     }
 
     /// `#RRGGBB`, or `#RRGGBBAA` when not opaque (upper case, as the preview reports compare it).
     var hex: String {
-        let digits = Array("0123456789ABCDEF".utf8)
-        var out: [UInt8] = [UInt8(ascii: "#")]
-        for part in alpha == 255 ? [red, green, blue] : [red, green, blue, alpha] {
-            out.append(digits[Int(part >> 4)])
-            out.append(digits[Int(part & 15)])
-        }
-        return String(decoding: out, as: UTF8.self)
+        let rgb = UInt32(red) << 16 | UInt32(green) << 8 | UInt32(blue)
+        return alpha == 255 ? String(format: "#%06X", rgb) : String(format: "#%08X", rgb << 8 | UInt32(alpha))
     }
 }
 
 /// A colour in a style: a theme token (Match my app) or an exact colour (Custom design).
-enum MsgColorValue: Equatable, Sendable {
+enum MsgColorValue: Sendable {
     case token(String)
     case exact(MsgColor)
 }
 
-struct MsgGradient: Equatable, Sendable {
-    struct Stop: Equatable, Sendable {
+struct MsgGradient: Sendable {
+    struct Stop: Sendable {
         var color: MsgColor
         var at: Double
     }
@@ -94,7 +116,7 @@ struct MsgGradient: Equatable, Sendable {
     var stops: [Stop]
 }
 
-enum MsgFillValue: Equatable, Sendable {
+enum MsgFillValue: Sendable {
     case color(MsgColorValue)
     case gradient(MsgGradient)
     case image(assetId: String)
@@ -110,8 +132,10 @@ struct MsgEdges: Equatable, Sendable {
     init(all: Double) { self.init(top: all, right: all, bottom: all, left: all) }
 }
 
+/// A shadow as CSS `box-shadow` draws it: moved by `x` and `y`, its shape grown by `spread` on every side (shrunk
+/// when negative, its corners with it) and then blurred.
 struct MsgShadow: Sendable {
-    var x = 0.0, y = 0.0, blur = 0.0
+    var x = 0.0, y = 0.0, blur = 0.0, spread = 0.0
     var color: MsgColor?
 }
 
@@ -124,7 +148,12 @@ struct MsgPosition: Sendable {
 
 /// A block's style exactly as the layout gives it. Resolving it into numbers and colours is the style resolver's
 /// job (it depends on the design mode and the app's theme).
-struct MsgRawStyle: Sendable {
+///
+/// A reference type: the parser fills one in and nothing changes it afterwards. Blocks without a style share
+/// ``none``.
+final class MsgRawStyle: @unchecked Sendable {
+    static let none = MsgRawStyle()
+
     var align: MsgAlign?
     var textAlign: MsgAlign?
     var size: String?
@@ -155,7 +184,7 @@ struct MsgRawStyle: Sendable {
 final class MsgBlock: @unchecked Sendable {
     let id: String
     let kind: MsgBlockKind
-    var style = MsgRawStyle()
+    var style = MsgRawStyle.none
     // container
     var direction = MsgDirection.vertical
     var children: [MsgBlock] = []
@@ -196,10 +225,10 @@ struct MsgDismissRules: Sendable, Equatable {
 }
 
 struct MsgCarouselSettings: Sendable, Equatable {
-    enum SlideSize: String, Sendable { case full, peek }
-    enum Movement: String, Sendable { case auto, swipe }
-    enum Indicator: String, Sendable { case pill, dots, counter, none }
-    enum Order: String, Sendable { case fixed, priority }
+    enum SlideSize: Int, Sendable { case full, peek }
+    enum Movement: Int, Sendable { case auto, swipe }
+    enum Indicator: Int, Sendable { case pill, dots, counter, none }
+    enum Order: Int, Sendable { case fixed, priority }
 
     var slideSize = SlideSize.full
     var movement = Movement.auto
@@ -209,12 +238,13 @@ struct MsgCarouselSettings: Sendable, Equatable {
     var order = Order.fixed
 }
 
-struct MsgSlide: Sendable {
-    var id: String
-    var mode = MsgDesignMode.matchApp
+/// One slide of a carousel. A reference type: the parser fills it in and nothing changes it afterwards.
+final class MsgSlide: @unchecked Sendable {
+    let id: String
+    let mode: MsgDesignMode
     /// `banner` or `card`.
     var isCard = true
-    var root: MsgBlock
+    let root: MsgBlock
     /// A separate dark design (Custom design with `dark.mode: custom`).
     var darkRoot: MsgBlock?
     var tapAction: MsgActionSpec?
@@ -222,11 +252,18 @@ struct MsgSlide: Sendable {
     var endsAt: Date?
     var hideWhenGoal: String?
     var background: MsgColor?
+
+    init(id: String, mode: MsgDesignMode = .matchApp, root: MsgBlock) {
+        self.id = id
+        self.mode = mode
+        self.root = root
+    }
 }
 
-/// A whole, checked layout description.
-struct MsgLayout: Sendable {
-    var format: MsgFormat
+/// A whole, checked layout description. A reference type: the parser fills it in and nothing changes it
+/// afterwards (``keeping(_:assetIds:)`` makes a new one with fewer slides).
+final class MsgLayout: @unchecked Sendable {
+    let format: MsgFormat
     var mode = MsgDesignMode.matchApp
     var root: MsgBlock?
     var darkRoot: MsgBlock?
@@ -238,19 +275,45 @@ struct MsgLayout: Sendable {
     var carousel: MsgCarouselSettings?
     var slides: [MsgSlide] = []
 
-    // What the layout uses, gathered while parsing
-    var textIds = Set<String>()
-    var altTextIds = Set<String>()
-    var assetIds = Set<String>()
-    var goalKeys = Set<String>()
+    // What the layout uses, gathered while parsing: each id once, in the order found
+    var textIds: [String] = []
+    var altTextIds: [String] = []
+    var assetIds: [String] = []
+    var goalKeys: [String] = []
     /// Every action in the layout (buttons, whole-message and slide taps), for the safety check.
     var actions: [MsgActionSpec] = []
 
+    init(format: MsgFormat) {
+        self.format = format
+    }
+
+    /// The same layout with only `slides`, and the images those slides show.
+    func keeping(_ slides: [MsgSlide], assetIds: [String]) -> MsgLayout {
+        let copy = MsgLayout(format: format)
+        copy.mode = mode
+        copy.root = root
+        copy.darkRoot = darkRoot
+        copy.tapAction = tapAction
+        copy.dismiss = dismiss
+        copy.shrinksText = shrinksText
+        copy.carousel = carousel
+        copy.slides = slides
+        copy.textIds = textIds
+        copy.altTextIds = altTextIds
+        copy.assetIds = assetIds
+        copy.goalKeys = goalKeys
+        copy.actions = actions
+        return copy
+    }
+
     /// The fixed icon set every SDK draws with its own vector.
-    static let icons: Set<String> = [
-        "arrow_right", "bell", "calendar", "check", "clock", "close", "gift", "heart", "info", "lock", "megaphone",
-        "phone", "shield", "shopping_bag", "star", "tag", "ticket", "trophy", "user", "users", "wallet", "warning",
-    ]
+    static let iconWords = """
+        arrow_right bell calendar check clock close gift heart info lock megaphone phone shield shopping_bag star tag \
+        ticket trophy user users wallet warning
+        """
+    static var icons: [String] { iconWords.components(separatedBy: " ") }
+
     /// Match my app: the theme tokens a colour may name.
-    static let colorTokens: Set<String> = ["primary", "secondary", "surface", "text", "accent", "on_primary", "muted"]
+    static let colorTokenWords = "primary secondary surface text accent on_primary muted"
+    static var colorTokens: [String] { colorTokenWords.components(separatedBy: " ") }
 }

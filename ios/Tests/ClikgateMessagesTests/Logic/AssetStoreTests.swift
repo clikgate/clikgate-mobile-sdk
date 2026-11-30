@@ -124,7 +124,7 @@ final class AssetStoreTests: XCTestCase {
         try FileManager.default.removeItem(at: folder.appendingPathComponent("index.json"))
         try Data("junk".utf8).write(to: folder.appendingPathComponent("not-an-image.tmp"))
         let later = store()
-        XCTAssertEqual(later.storedChecksums, [a.ref.sha256, b.ref.sha256])
+        XCTAssertEqual(Set(later.storedChecksums), [a.ref.sha256, b.ref.sha256])
         XCTAssertEqual(later.totalBytes, 3_000)
         XCTAssertTrue(later.isReady([a.ref, b.ref]))
     }
@@ -139,7 +139,7 @@ final class AssetStoreTests: XCTestCase {
         _ = try store.verifiedFile(a.ref)   // a was used most recently; b is now the oldest
         now.value += 10
         XCTAssertEqual(store.store(d.data, as: d.ref), .stored)
-        XCTAssertEqual(store.storedChecksums, [a.ref.sha256, c.ref.sha256, d.ref.sha256])
+        XCTAssertEqual(Set(store.storedChecksums), [a.ref.sha256, c.ref.sha256, d.ref.sha256])
         XCTAssertFalse(FileManager.default.fileExists(atPath: store.fileURL(b.ref.sha256).path))
         XCTAssertLessThanOrEqual(store.totalBytes, 3_500)
     }
@@ -154,11 +154,11 @@ final class AssetStoreTests: XCTestCase {
         store.setLive([a.ref.sha256, b.ref.sha256])
         // c is the only one that may go, although a and b are older
         XCTAssertEqual(store.store(d.data, as: d.ref), .stored)
-        XCTAssertEqual(store.storedChecksums, [a.ref.sha256, b.ref.sha256, d.ref.sha256])
+        XCTAssertEqual(Set(store.storedChecksums), [a.ref.sha256, b.ref.sha256, d.ref.sha256])
         // Now every stored image is live: a new one has to wait
         store.setLive([a.ref.sha256, b.ref.sha256, d.ref.sha256])
         XCTAssertEqual(store.store(e.data, as: e.ref), .full)
-        XCTAssertEqual(store.storedChecksums, [a.ref.sha256, b.ref.sha256, d.ref.sha256])
+        XCTAssertEqual(Set(store.storedChecksums), [a.ref.sha256, b.ref.sha256, d.ref.sha256])
         XCTAssertLessThanOrEqual(store.totalBytes, 3_500)
     }
 
@@ -168,9 +168,9 @@ final class AssetStoreTests: XCTestCase {
         XCTAssertEqual(store.store(a.data, as: a.ref), .stored)
         XCTAssertEqual(store.store(b.data, as: b.ref), .stored)
         store.keepOnly([a.ref.sha256])
-        XCTAssertEqual(store.storedChecksums, [a.ref.sha256])
+        XCTAssertEqual(Set(store.storedChecksums), [a.ref.sha256])
         XCTAssertFalse(FileManager.default.fileExists(atPath: store.fileURL(b.ref.sha256).path))
-        XCTAssertEqual(self.store().storedChecksums, [a.ref.sha256])
+        XCTAssertEqual(Set(self.store().storedChecksums), [a.ref.sha256])
     }
 
     func testWithLittleSpaceLeftNothingNewIsWrittenAndStoredImagesStay() {
@@ -207,7 +207,7 @@ final class AssetStoreTests: XCTestCase {
         let later = self.store(capacity: 2_500)
         now.value += 10
         XCTAssertEqual(later.store(c.data, as: c.ref), .stored)
-        XCTAssertEqual(later.storedChecksums, [a.ref.sha256, c.ref.sha256])
+        XCTAssertEqual(Set(later.storedChecksums), [a.ref.sha256, c.ref.sha256])
     }
 
     func testFaultsWhileReadingAndWriting() {
@@ -290,10 +290,8 @@ final class AssetPlanTests: XCTestCase {
     }
 
     func testAnImageSharedByMessagesIsFetchedOnceForTheMostUrgent() {
-        var scheduled = need("same", bytes: 1, live: false, startsIn: 500, priority: 1)
-        scheduled.messageId = "scheduled"
-        var live = need("same", bytes: 1, live: true, priority: 2)
-        live.messageId = "live"
+        let scheduled = need("same", bytes: 1, live: false, startsIn: 500, priority: 1).of(message: "scheduled")
+        let live = need("same", bytes: 1, live: true, priority: 2).of(message: "live")
         let ordered = MsgAssetPlan.order([scheduled, live, scheduled])
         XCTAssertEqual(ordered.count, 1)
         XCTAssertEqual(ordered.first?.messageId, "live")
@@ -362,8 +360,7 @@ final class AssetLoaderTests: XCTestCase {
         wait(5, "the image to be stored") { stored.value == [need.ref.sha256] }
         XCTAssertTrue(services.store.isReady([need.ref]))
         // Later manifests, other messages and new versions with the same image: no request
-        var second = need
-        second.messageId = "another message"
+        let second = need.of(message: "another message")
         for _ in 0..<3 { loader.sync([need, second], network: .wifi) { _ in } }
         drain()
         XCTAssertEqual(fetcher.requests, [need.ref.sha256])
@@ -422,7 +419,7 @@ final class AssetLoaderTests: XCTestCase {
         wait(5, "both images") { stored.value == 2 }
         loader.sync([a.need], network: .wifi) { _ in }
         drain()
-        XCTAssertEqual(services.store.storedChecksums, [a.need.ref.sha256])
+        XCTAssertEqual(Set(services.store.storedChecksums), [a.need.ref.sha256])
     }
 }
 
@@ -540,5 +537,12 @@ final class AssetFetcherTests: XCTestCase {
         let none = MsgURLSessionAssetFetcher(makeRequest: { _, done in done(nil) }, protocolClasses: [StubProtocol.self])
         XCTAssertNil(fetch(none))
         XCTAssertTrue(StubProtocol.seen.value.isEmpty)
+    }
+}
+
+extension MsgAssetNeed {
+    /// The same need, of another message.
+    func of(message: String) -> MsgAssetNeed {
+        MsgAssetNeed(ref: ref, messageId: message, isLive: isLive, startsAt: startsAt, priority: priority, firstSeen: firstSeen)
     }
 }

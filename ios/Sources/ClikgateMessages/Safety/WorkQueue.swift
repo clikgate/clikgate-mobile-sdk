@@ -41,6 +41,14 @@ final class MsgWorkQueue: @unchecked Sendable {
                           timeoutReason: MsgSkipReason = .prepareTimeout,
                           _ work: @escaping @Sendable (MsgDeadline) throws -> T,
                           completion: @escaping @MainActor @Sendable (T?) -> Void) {
+        runAny(site, message, limitMilliseconds, timeoutReason, { try work($0) }, completion: { completion($0 as? T) })
+    }
+
+    /// The same for any kind of result, so there is one copy of this however many kinds of work there are.
+    @inline(never)
+    private func runAny(_ site: MsgSite, _ message: MsgRef?, _ limitMilliseconds: Int, _ timeoutReason: MsgSkipReason,
+                        _ work: @escaping @Sendable (MsgDeadline) throws -> any Sendable,
+                        completion: @escaping @MainActor @Sendable ((any Sendable)?) -> Void) {
         let once = MsgOnce(completion)
         let guardian = self.guardian
         let clock = self.clock
@@ -61,8 +69,8 @@ final class MsgWorkQueue: @unchecked Sendable {
 
 /// Holds a completion until the first taker: the work that came back, or the wait that ran out. Taking it also
 /// lets go of everything the completion captured, so nothing is kept alive while the other side is still pending.
-final class MsgOnce<T: Sendable>: @unchecked Sendable {
-    typealias Completion = @MainActor @Sendable (T?) -> Void
+final class MsgOnce: @unchecked Sendable {
+    typealias Completion = @MainActor @Sendable ((any Sendable)?) -> Void
 
     private let lock = NSLock()
     private var completion: Completion?

@@ -217,6 +217,53 @@ final class SurfaceTests: XCTestCase {
         XCTAssertTrue(none.start.x.isFinite && none.end.y.isFinite)
     }
 
+    func testAShadowsShapeGrowsAndShrinksWithItsSpreadAndItsCornersWithIt() throws {
+        let stage = Stage(self)
+        func content(shadow: [String: Any]?) -> [String: Any] {
+            var style: [String: Any] = ["background": "#FFFFFF", "corner_radius": 10, "padding": 20]
+            style["shadow"] = shadow
+            return ["schema_version": 1, "design_mode": "custom",
+                    "root": stage.block("root", "container", ["style": style, "children": [stage.block("t", "text", ["text": "t_title"])]])]
+        }
+        /// The root box's view and the bounds of its shadow's shape, measured from the box's own corner.
+        func drawn(spread: Double) throws -> (view: MsgBoxView, shape: CGRect) {
+            let prepared = try XCTUnwrap(stage.prepare(self, content(shadow: ["x": 0, "y": 4, "blur": 12, "spread": spread, "color": "#00000040"]),
+                                                       width: 360))
+            let surface = try XCTUnwrap(stage.runtime.makeSurface(prepared))
+            stage.root.view.addSubview(surface)
+            surface.layoutIfNeeded()
+            let all = [surface] + surface.subviews + surface.subviews.flatMap { $0.subviews }
+            let root = try XCTUnwrap(all.compactMap { $0 as? MsgBoxView }.first { $0.box.id == "root" })
+            root.layoutIfNeeded()
+            XCTAssertGreaterThan(root.layer.shadowOpacity, 0)
+            XCTAssertEqual(root.layer.shadowRadius, 6, accuracy: 1e-6, "the system blurs with half the CSS blur")
+            XCTAssertEqual(root.layer.shadowOffset, CGSize(width: 0, height: 4))
+            let path = try XCTUnwrap(root.layer.shadowPath)
+            return (root, path.isEmpty ? .null : path.boundingBoxOfPath)
+        }
+        let none = try drawn(spread: 0)
+        let size = none.view.bounds.size
+        XCTAssertGreaterThan(size.width, 100)
+        XCTAssertEqual(none.shape.origin.x, 0, accuracy: 0.01)
+        XCTAssertEqual(none.shape.size.width, size.width, accuracy: 0.01)
+        XCTAssertEqual(none.shape.size.height, size.height, accuracy: 0.01)
+
+        let wide = try drawn(spread: 8).shape
+        XCTAssertEqual(wide.minX, -8, accuracy: 0.01, "grown by the spread on every side")
+        XCTAssertEqual(wide.minY, -8, accuracy: 0.01)
+        XCTAssertEqual(wide.width, size.width + 16, accuracy: 0.01)
+        XCTAssertEqual(wide.height, size.height + 16, accuracy: 0.01)
+
+        let tight = try drawn(spread: -6).shape
+        XCTAssertEqual(tight.minX, 6, accuracy: 0.01, "a negative spread shrinks it")
+        XCTAssertEqual(tight.minY, 6, accuracy: 0.01)
+        XCTAssertEqual(tight.width, size.width - 12, accuracy: 0.01)
+        XCTAssertEqual(tight.height, size.height - 12, accuracy: 0.01)
+
+        XCTAssertTrue(try drawn(spread: -50).shape.isNull, "shrunk to nothing: no shadow at all")
+        XCTAssertEqual(stage.reports.count, 0)
+    }
+
     func testNothingIsDrawnWhileTheGateIsClosed() throws {
         let stage = Stage(self)
         let prepared = try XCTUnwrap(stage.prepare(self, stage.cardContent(), width: 328))

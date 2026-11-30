@@ -1,14 +1,16 @@
 import Foundation
 
 /// A button's or tap's action as the layout description gives it. Not checked yet: it can't be run in this form.
-struct MsgActionSpec: Sendable {
-    enum Value: Sendable, Equatable {
+///
+/// A reference type: the parser fills it in and nothing changes it afterwards.
+final class MsgActionSpec: @unchecked Sendable {
+    enum Value: Sendable {
         case string(String)
         case number(Double)
         case bool(Bool)
     }
 
-    var type: String
+    let type: String
     var path: String?
     var fallbackPath: String?
     var fallbackURL: String?
@@ -20,49 +22,55 @@ struct MsgActionSpec: Sendable {
     var key: String?
     var values: [String: Value] = [:]
 
-    /// The fields each action type may carry. Anything else is refused.
-    private static let fields: [String: Set<String>] = [
-        "deep_link": ["type", "path", "fallback"],
-        "clikgate_link": ["type", "link_id"],
-        "web": ["type", "url", "open_in", "add_utm"],
-        "message": ["type", "message_id"],
-        "referral_invite": ["type", "program_id"],
-        "custom": ["type", "key", "values"],
-        "close": ["type"],
-    ]
+    init(type: String) {
+        self.type = type
+    }
+
+    private static let types = "deep_link clikgate_link web message referral_invite custom close"
+    /// The fields each action type may carry besides `type`, in the order of ``types``. Anything else is refused.
+    private static let fields = " path fallback| link_id| url open_in add_utm| message_id| program_id| key values|"
 
     /// Reads an action object. Unknown types and unknown fields are refused.
     static func parse(_ any: Any?) throws -> MsgActionSpec {
-        guard let object = any as? [String: Any] else { throw MsgSkipReason.unknownAction }
-        let json = MsgJSON(object)
-        guard let type = try json.string("type"), let allowed = fields[type] else { throw MsgSkipReason.unknownAction }
-        try json.allow(only: allowed, else: .unknownAction)
-        var spec = MsgActionSpec(type: type)
-        spec.path = try json.string("path")
-        if let fallback = try json.dictionary("fallback") {
-            try fallback.allow(only: ["path", "url"], else: .unknownAction)
-            spec.fallbackPath = try fallback.string("path")
-            spec.fallbackURL = try fallback.string("url")
+        let reader = MsgReader()
+        let spec = read(any, reader)
+        try reader.finish()
+        guard let spec = spec else { throw MsgSkipReason.unknownAction }
+        return spec
+    }
+
+    /// The same for a parser that is reading a larger thing with `r`.
+    static func read(_ any: Any?, _ r: MsgReader) -> MsgActionSpec? {
+        guard !r.isBroken else { return nil }
+        let unknown = MsgSkipReason.unknownAction
+        guard let json = any as? [String: Any], let type = r.string(json, "type"), let index = MsgWords.index(of: type, in: types) else {
+            r.fail(unknown)
+            return nil
         }
-        spec.linkId = try json.string("link_id")
-        spec.url = try json.string("url")
-        spec.openIn = try json.string("open_in")
-        _ = try json.bool("add_utm")   // applied by the server; only its type is checked here
-        spec.messageId = try json.string("message_id")
-        spec.programId = try json.string("program_id")
-        spec.key = try json.string("key")
-        if let values = try json.dictionary("values") {
-            for (name, raw) in values.object {
-                if let text = raw as? String {
-                    spec.values[name] = .string(text)
-                } else if let number = raw as? NSNumber {
-                    spec.values[name] = MsgJSON.isBool(number) ? .bool(number.boolValue) : .number(number.doubleValue)
-                } else {
-                    throw MsgSkipReason.actionUnsafe
-                }
+        r.only(json, "type" + fields.components(separatedBy: "|")[index], else: unknown)
+        let spec = MsgActionSpec(type: type)
+        spec.path = r.string(json, "path")
+        let fallback = r.object(json, "fallback")
+        r.only(fallback, "path url", else: unknown)
+        spec.fallbackPath = r.string(fallback, "path")
+        spec.fallbackURL = r.string(fallback, "url")
+        spec.linkId = r.string(json, "link_id")
+        spec.url = r.string(json, "url")
+        spec.openIn = r.string(json, "open_in")
+        _ = r.bool(json, "add_utm")   // applied by the server; only its type is checked here
+        spec.messageId = r.string(json, "message_id")
+        spec.programId = r.string(json, "program_id")
+        spec.key = r.string(json, "key")
+        for (name, raw) in r.object(json, "values") ?? [:] {
+            if let text = raw as? String {
+                spec.values[name] = .string(text)
+            } else if let number = raw as? NSNumber {
+                spec.values[name] = MsgJSON.isBool(number) ? .bool(number.boolValue) : .number(number.doubleValue)
+            } else {
+                r.fail(.actionUnsafe)
             }
         }
-        return spec
+        return r.isBroken ? nil : spec
     }
 }
 
@@ -93,8 +101,8 @@ struct MsgActionPolicy: Sendable {
 
 /// An action that passed the safety check. Only ``MsgActionSafety`` can make one, and the code that opens links,
 /// pages and share sheets accepts nothing else: there is no way to run an unchecked action.
-struct MsgSafeAction: Sendable {
-    enum Target: Sendable, Equatable {
+final class MsgSafeAction: @unchecked Sendable {
+    enum Target: Sendable {
         /// A page in the app, by path. Handed to the app's own link handling.
         case appPath(String, data: [String: String])
         /// A full link on the app's own scheme or on one of the organisation's link domains.

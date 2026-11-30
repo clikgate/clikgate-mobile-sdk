@@ -103,7 +103,7 @@ enum MsgLanguages {
                       resolveKey: (String) -> String?) throws -> [String: String] {
         let keys = translationKeys(layout)
         var out: [String: String] = [:]
-        for id in layout.textIds.union(layout.altTextIds) {
+        for id in layout.textIds + layout.altTextIds {
             if let key = keys[id], let own = resolveKey(key), !own.isEmpty {
                 out[id] = own
             } else if let typed = words[id] {

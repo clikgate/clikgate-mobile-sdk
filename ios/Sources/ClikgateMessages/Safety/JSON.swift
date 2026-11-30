@@ -79,6 +79,145 @@ struct MsgJSON {
     }
 }
 
+/// Strict reads of decoded JSON for the parsers, in the fewest instructions per field.
+///
+/// A parser reads field after field without stopping: the first thing wrong is kept as the reason, every read
+/// after it answers nil, and the parser asks once at the end (``finish()``). An absent field (or `null`) is nil
+/// and not an error; a field of the wrong type is ``wrongType``.
+final class MsgReader {
+    private(set) var reason: MsgSkipReason?
+    /// What a value of the wrong type is reported as.
+    var wrongType = MsgSkipReason.invalidLayout
+
+    var isBroken: Bool { reason != nil }
+
+    @inline(never)
+    func fail(_ why: MsgSkipReason) {
+        if reason == nil { reason = why }
+    }
+
+    /// Throws the first thing that was wrong, if anything was.
+    func finish() throws {
+        if let reason = reason { throw reason }
+    }
+
+    /// The field's value: nil when absent, `null`, or after something went wrong.
+    @inline(never)
+    func value(_ object: [String: Any]?, _ key: String) -> Any? {
+        guard reason == nil, let found = object?[key], !(found is NSNull) else { return nil }
+        return found
+    }
+
+    /// Refuses any key outside the space-separated `keys` (content this SDK version doesn't know is never
+    /// half-drawn).
+    @inline(never)
+    func only(_ object: [String: Any]?, _ keys: String, else why: MsgSkipReason = .unknownField) {
+        guard reason == nil, let object = object else { return }
+        let allowed = keys.components(separatedBy: " ")
+        for key in object.keys where !allowed.contains(key) { return fail(why) }
+    }
+
+    @inline(never)
+    func string(_ object: [String: Any]?, _ key: String) -> String? {
+        guard let found = value(object, key) else { return nil }
+        guard let text = found as? String else {
+            fail(wrongType)
+            return nil
+        }
+        return text
+    }
+
+    @inline(never)
+    func bool(_ object: [String: Any]?, _ key: String) -> Bool? {
+        guard let found = value(object, key) else { return nil }
+        guard let number = found as? NSNumber, MsgJSON.isBool(number) else {
+            fail(wrongType)
+            return nil
+        }
+        return number.boolValue
+    }
+
+    /// A finite number (never a boolean, never NaN or infinity).
+    @inline(never)
+    func number(_ object: [String: Any]?, _ key: String) -> Double? {
+        guard let found = value(object, key) else { return nil }
+        guard let number = MsgJSON.number(found) else {
+            fail(wrongType)
+            return nil
+        }
+        return number
+    }
+
+    /// A number between `low` and `high`; outside them is `why`.
+    @inline(never)
+    func number(_ object: [String: Any]?, _ key: String, _ low: Double, _ high: Double, else why: MsgSkipReason) -> Double? {
+        guard let number = number(object, key) else { return nil }
+        guard number >= low, number <= high else {
+            fail(why)
+            return nil
+        }
+        return number
+    }
+
+    @inline(never)
+    func int(_ object: [String: Any]?, _ key: String) -> Int? {
+        guard let number = number(object, key) else { return nil }
+        guard number == number.rounded(), abs(number) < 1e9 else {
+            fail(wrongType)
+            return nil
+        }
+        return Int(number)
+    }
+
+    @inline(never)
+    func object(_ object: [String: Any]?, _ key: String) -> [String: Any]? {
+        guard let found = value(object, key) else { return nil }
+        guard let inner = found as? [String: Any] else {
+            fail(wrongType)
+            return nil
+        }
+        return inner
+    }
+
+    @inline(never)
+    func list(_ object: [String: Any]?, _ key: String) -> [Any]? {
+        guard let found = value(object, key) else { return nil }
+        guard let items = found as? [Any] else {
+            fail(wrongType)
+            return nil
+        }
+        return items
+    }
+
+    /// Where the field's word stands in the space-separated `words`; a word that isn't one of them is `why`.
+    @inline(never)
+    func word(_ object: [String: Any]?, _ key: String, _ words: String, else why: MsgSkipReason) -> Int? {
+        guard let text = string(object, key) else { return nil }
+        guard let index = words.components(separatedBy: " ").firstIndex(of: text) else {
+            fail(why)
+            return nil
+        }
+        return index
+    }
+
+    /// The field as one of an enumeration's cases, which are numbered in the order of `words`.
+    func pick<Choice: RawRepresentable>(_ object: [String: Any]?, _ key: String, _ words: String,
+                                        else why: MsgSkipReason) -> Choice? where Choice.RawValue == Int {
+        word(object, key, words, else: why).flatMap(Choice.init(rawValue:))
+    }
+
+    /// An ISO 8601 date and time; anything else is ``wrongType``.
+    @inline(never)
+    func date(_ object: [String: Any]?, _ key: String) -> Date? {
+        guard let text = string(object, key) else { return nil }
+        guard let date = MsgJSON.date(text) else {
+            fail(wrongType)
+            return nil
+        }
+        return date
+    }
+}
+
 /// Small pattern checks without regular expressions (they are slow to build and easy to get wrong).
 enum MsgPattern {
     private static let lower = UInt8(ascii: "a")...UInt8(ascii: "z")

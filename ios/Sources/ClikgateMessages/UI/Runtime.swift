@@ -199,7 +199,7 @@ final class MsgRuntime {
         }
         guard host.canPresent else { return false }
         guard let surface = makeSurface(prepared) else { return false }
-        var request = MsgOverlayRequest(style: style, message: prepared.message, rules: prepared.layout.dismiss, surface: surface,
+        let request = MsgOverlayRequest(style: style, message: prepared.message, rules: prepared.layout.dismiss, surface: surface,
                                         backdrop: backdrop, onDismiss: onDismiss)
         if let relayout = relayout {
             request.relayout = { [weak self] width, done in

@@ -93,26 +93,28 @@ enum MsgRules {
     /// those whose images are ready. Nil when none is left. The layout's image list follows the slides kept.
     static func slides(of layout: MsgLayout, now: Date, goalsDone: Set<String>, ready: (String) -> Bool) -> MsgLayout? {
         guard layout.format == .inlineCarousel else { return layout }
-        var kept = layout
-        kept.slides = layout.slides.filter { slide in
-            if let start = slide.startsAt, now < start { return false }
-            if let end = slide.endsAt, now >= end { return false }
-            if let goal = slide.hideWhenGoal, goalsDone.contains(goal) { return false }
-            return assetIds(slide.root).union(assetIds(slide.darkRoot)).allSatisfy(ready)
+        var slides: [MsgSlide] = []
+        var images: [String] = []
+        for slide in layout.slides {
+            if let start = slide.startsAt, now < start { continue }
+            if let end = slide.endsAt, now >= end { continue }
+            if let goal = slide.hideWhenGoal, goalsDone.contains(goal) { continue }
+            var own: [String] = []
+            assetIds(slide.root, into: &own)
+            assetIds(slide.darkRoot, into: &own)
+            guard own.allSatisfy(ready) else { continue }
+            slides.append(slide)
+            for id in own where !images.contains(id) { images.append(id) }
         }
-        guard !kept.slides.isEmpty else { return nil }
-        kept.assetIds = kept.slides.reduce(into: Set<String>()) { $0.formUnion(assetIds($1.root).union(assetIds($1.darkRoot))) }
-        return kept
+        return slides.isEmpty ? nil : layout.keeping(slides, assetIds: images)
     }
 
-    /// Every image a block tree shows (image blocks and image backgrounds).
-    static func assetIds(_ block: MsgBlock?) -> Set<String> {
-        guard let block = block else { return [] }
-        var out = Set<String>()
-        if let id = block.assetId { out.insert(id) }
-        if case .image(let id)? = block.style.background { out.insert(id) }
-        for child in block.children { out.formUnion(assetIds(child)) }
-        return out
+    /// Every image a block tree shows (image blocks and image backgrounds), each once.
+    static func assetIds(_ block: MsgBlock?, into out: inout [String]) {
+        guard let block = block else { return }
+        if let id = block.assetId, !out.contains(id) { out.append(id) }
+        if case .image(let id)? = block.style.background, !out.contains(id) { out.append(id) }
+        for child in block.children { assetIds(child, into: &out) }
     }
 }
 

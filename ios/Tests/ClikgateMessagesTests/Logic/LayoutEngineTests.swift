@@ -124,7 +124,7 @@ final class LayoutEngineTests: XCTestCase {
     func testTheReportHasGradientsAndShadows() throws {
         let layout = try layout([block("t", "text", ["text": "t_a", "style": ["opacity": 0.8]])], rootStyle: [
             "background": ["gradient": ["angle": 135, "stops": [["color": "#0F3D3E", "at": 0], ["color": "#1A1A1AB3", "at": 1]]]],
-            "shadow": ["x": 0, "y": 4, "blur": 12, "color": "#00000040"], "padding": 12,
+            "shadow": ["x": 0, "y": 4, "blur": 12, "spread": -3, "color": "#00000040"], "padding": 12,
         ])
         let surface = try XCTUnwrap(engine.layout(layout, env: env(width: 180, texts: ["t_a": "Hi"]), deadline: .none).first)
         let boxes = surface.reportedBoxes()
@@ -135,6 +135,7 @@ final class LayoutEngineTests: XCTestCase {
         // The shadow in device units: half the design's numbers on a 180-unit-wide surface
         XCTAssertEqual(boxes[0].shadow?.y ?? 0, 2, accuracy: 1e-9)
         XCTAssertEqual(boxes[0].shadow?.blur ?? 0, 6, accuracy: 1e-9)
+        XCTAssertEqual(boxes[0].shadow?.spread ?? 0, -1.5, accuracy: 1e-9)
         XCTAssertEqual(boxes[0].shadow?.color?.hex, "#00000040")
         XCTAssertEqual(boxes[1].opacity, 0.8, accuracy: 1e-9)
         XCTAssertNil(boxes[1].gradient)
@@ -152,7 +153,7 @@ final class LayoutEngineTests: XCTestCase {
         XCTAssertEqual(shadow["x"] as? Double, 0)
         XCTAssertEqual(shadow["y"] as? Double, 2)
         XCTAssertEqual(shadow["blur"] as? Double, 6)
-        XCTAssertEqual(shadow["spread"] as? Int, 0)
+        XCTAssertEqual(shadow["spread"] as? Double, -1.5)
         XCTAssertNil(boxes[1].json["gradient"])
         XCTAssertNil(boxes[1].json["shadow"])
         XCTAssertNoThrow(try JSONSerialization.data(withJSONObject: boxes.map { $0.json }))

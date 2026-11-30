@@ -34,7 +34,7 @@ struct MsgReportedBox: Sendable {
     /// A box of the surface, moved to `origin` and scaled to device units.
     init(_ box: MsgBox, scale: Double, originX: Double = 0, originY: Double = 0) {
         id = box.id
-        type = box.kind.rawValue
+        type = box.kind.name
         x = originX + box.x * scale
         y = originY + box.y * scale
         w = box.w * scale
@@ -55,7 +55,7 @@ struct MsgReportedBox: Sendable {
         cornerRadius = box.radius * scale
         opacity = box.style.opacity
         if let drawn = box.style.shadow, drawn.color != nil {
-            shadow = MsgShadow(x: drawn.x * scale, y: drawn.y * scale, blur: drawn.blur * scale, color: drawn.color)
+            shadow = MsgShadow(x: drawn.x * scale, y: drawn.y * scale, blur: drawn.blur * scale, spread: drawn.spread * scale, color: drawn.color)
         }
         if box.kind.isText || box.kind.isLabel || box.kind == .icon || box.kind == .countdown {
             textColor = box.style.color?.hex
@@ -99,7 +99,7 @@ struct MsgReportedBox: Sendable {
         }
         if let shadow = shadow, let color = shadow.color {
             out["shadow"] = ["color": color.hex, "x": Self.rounded(shadow.x), "y": Self.rounded(shadow.y), "blur": Self.rounded(shadow.blur),
-                             "spread": 0] as [String: Any]
+                             "spread": Self.rounded(shadow.spread)] as [String: Any]
         }
         return out
     }

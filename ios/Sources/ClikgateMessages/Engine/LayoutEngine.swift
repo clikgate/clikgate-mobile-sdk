@@ -34,18 +34,20 @@ struct MsgCaption: Sendable {
 
 /// One block's box: where it is, how big, and everything needed to draw and to report it. Positions are in
 /// layout units from the surface's top-left corner.
-struct MsgBox: Sendable {
-    var id: String
-    var kind: MsgBlockKind
+///
+/// A reference type: the engine fills one in for each block and nothing changes it afterwards.
+final class MsgBox: @unchecked Sendable {
+    let id: String
+    let kind: MsgBlockKind
     var x: Double, y: Double, w: Double, h: Double
-    var parent: Int?
-    var depth: Int
+    let parent: Int?
+    let depth: Int
     var z = 0
     /// The block's own opacity multiplied by its ancestors'.
     var opacity = 1.0
-    var style: MsgStyle
+    let style: MsgStyle
     /// The block as the layout describes it (its action, text ids, image fit).
-    var block: MsgBlock
+    let block: MsgBlock
 
     // Text (heading, text, badge, button)
     var text: MsgTextLines?
@@ -62,24 +64,48 @@ struct MsgBox: Sendable {
     var progressDone = 0
     var progressTotal = 0
 
+    init(id: String, kind: MsgBlockKind, x: Double, y: Double, w: Double, h: Double, parent: Int?, depth: Int, style: MsgStyle, block: MsgBlock) {
+        self.id = id
+        self.kind = kind
+        self.x = x
+        self.y = y
+        self.w = w
+        self.h = h
+        self.parent = parent
+        self.depth = depth
+        self.style = style
+        self.block = block
+    }
+
     /// The corner radius as drawn: half the height for a pill, never more than half a side.
     var radius: Double { style.isPill ? h / 2 : min(style.cornerRadius, w / 2, h / 2) }
 }
 
-/// One finished surface: a message, or one carousel slide.
-struct MsgSurfaceLayout: Sendable {
-    var slideId: String?
-    var mode: MsgDesignMode
+/// One finished surface: a message, or one carousel slide. A reference type, filled in once by the engine.
+final class MsgSurfaceLayout: @unchecked Sendable {
+    let slideId: String?
+    let mode: MsgDesignMode
     /// The surface in layout units.
-    var width: Double
+    let width: Double
     var height: Double
     /// Layout units to points: the available width ÷ 360 on the design frame, 1 for Match my app.
-    var scale: Double
+    let scale: Double
     /// In paint order (a parent before its children; layered children by `z`).
-    var boxes: [MsgBox]
-    var rootId: String
+    let boxes: [MsgBox]
+    let rootId: String
     /// A carousel slide's own background colour.
-    var background: MsgColor?
+    let background: MsgColor?
+
+    init(slideId: String?, mode: MsgDesignMode, width: Double, height: Double, scale: Double, boxes: [MsgBox], rootId: String, background: MsgColor?) {
+        self.slideId = slideId
+        self.mode = mode
+        self.width = width
+        self.height = height
+        self.scale = scale
+        self.boxes = boxes
+        self.rootId = rootId
+        self.background = background
+    }
 
     var pointWidth: Double { width * scale }
     var pointHeight: Double { height * scale }
@@ -528,7 +554,7 @@ private struct Pass {
                          parentAlign: MsgAlign?, into boxes: inout [MsgBox]) {
         let style = laid.style
         let effective = opacity * style.opacity
-        var box = MsgBox(id: laid.block.id, kind: laid.block.kind, x: x, y: y, w: laid.w, h: laid.h, parent: parent,
+        let box = MsgBox(id: laid.block.id, kind: laid.block.kind, x: x, y: y, w: laid.w, h: laid.h, parent: parent,
                          depth: depth, style: style, block: laid.block)
         box.z = laid.z
         box.opacity = effective
@@ -546,9 +572,15 @@ private struct Pass {
         var children = laid.children
         if laid.block.direction == .layered {
             // Painted by z, in the layout's own order where z is equal
-            children = children.enumerated().sorted { a, b in
-                a.element.item.z != b.element.item.z ? a.element.item.z < b.element.item.z : a.offset < b.offset
-            }.map { $0.element }
+            var place = 1
+            while place < children.count {
+                var at = place
+                while at > 0, children[at - 1].item.z > children[at].item.z {
+                    children.swapAt(at - 1, at)
+                    at -= 1
+                }
+                place += 1
+            }
         }
         for child in children {
             flatten(child.item, x: x + child.x, y: y + child.y, parent: index, depth: depth + 1, opacity: effective,

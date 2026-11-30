@@ -337,7 +337,7 @@ final class MsgPresenter {
             wanted[entry.id] = refs
             let seen = firstSeen[entry.id] ?? now
             firstSeen[entry.id] = seen
-            for ref in Set(refs.values) {
+            for ref in refs.values {
                 needs.append(MsgAssetNeed(ref: ref, messageId: entry.id, isLive: !entry.startsLater, startsAt: entry.schedule.startsAt,
                                           priority: entry.priority, firstSeen: seen))
             }
@@ -608,11 +608,11 @@ final class MsgPresenter {
         let assets = assetRefs(entry, layout: layout, language: choice.key, scale: scale)
         let language = appLanguage
         let guardian = services.guardian
-        var ref = self.ref(entry)
+        let ref = self.ref(entry)
         ref.placeKey = entry.placeKey
         let message = ref, base = env
         services.queue.async { [weak self] in
-            var made = MsgPrepareRequest(message: message, layout: layout, env: base, assets: assets, screenScale: scale)
+            let made = MsgPrepareRequest(message: message, layout: layout, env: base, assets: assets, screenScale: scale)
             do {
                 made.env.texts = try MsgLanguages.texts(for: layout, words: words, values: values, fallbacks: fallbacks) {
                     MsgLanguages.appString($0, language: language)

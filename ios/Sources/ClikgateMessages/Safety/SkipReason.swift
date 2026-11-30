@@ -74,12 +74,14 @@ enum MsgSkipReason: String, Error, Sendable, CaseIterable {
 }
 
 /// A message named by its internal ids, for reports and logs. Never carries text, images or anything personal.
-struct MsgRef: Hashable, Sendable {
-    var id: String
-    var version: Int?
-    var variant: String?
+///
+/// A reference type: it is handed to every guarded step and every report, so sharing one is cheaper than copying.
+final class MsgRef: @unchecked Sendable {
+    let id: String
+    let version: Int?
+    let variant: String?
     var placeKey: String?
-    var isPreview = false
+    let isPreview: Bool
 
     init(id: String, version: Int? = nil, variant: String? = nil, placeKey: String? = nil, isPreview: Bool = false) {
         self.id = id

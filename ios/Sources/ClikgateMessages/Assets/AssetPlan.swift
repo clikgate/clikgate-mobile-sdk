@@ -1,17 +1,26 @@
 import Foundation
 
 /// One image a message in the manifest needs, with what decides when to fetch it.
-struct MsgAssetNeed: Sendable {
-    var ref: MsgAssetRef
-    var messageId: String
+final class MsgAssetNeed: @unchecked Sendable {
+    let ref: MsgAssetRef
+    let messageId: String
     /// The message may show now (inside its schedule).
-    var isLive: Bool
+    let isLive: Bool
     /// When a scheduled message starts (nil for live ones).
-    var startsAt: Date?
+    let startsAt: Date?
     /// Higher first: 3 high, 2 normal, 1 low.
-    var priority: Int
+    let priority: Int
     /// When this phone first saw the need (so "wait for Wi-Fi" has an end).
-    var firstSeen: Date
+    let firstSeen: Date
+
+    init(ref: MsgAssetRef, messageId: String, isLive: Bool, startsAt: Date?, priority: Int, firstSeen: Date) {
+        self.ref = ref
+        self.messageId = messageId
+        self.isLive = isLive
+        self.startsAt = startsAt
+        self.priority = priority
+        self.firstSeen = firstSeen
+    }
 }
 
 /// The network as far as downloads care. Read from the system's path monitor; no permission is needed.
@@ -57,22 +66,29 @@ enum MsgAssetPlan {
         return now.timeIntervalSince(since) >= meteredGraceSeconds ? .now : .waitForWifi
     }
 
-    /// Download order: live before scheduled, higher priority first, then the soonest start; one entry per file.
+    /// Download order: live before scheduled, higher priority first, then the soonest start; one entry per file
+    /// (the most urgent need of it).
     static func order(_ needs: [MsgAssetNeed]) -> [MsgAssetNeed] {
-        var best: [String: MsgAssetNeed] = [:]
+        var out: [MsgAssetNeed] = []
         for need in needs {
-            if let have = best[need.ref.sha256], !comesBefore(need, have) { continue }
-            best[need.ref.sha256] = need
+            if let same = out.firstIndex(where: { $0.ref.sha256 == need.ref.sha256 }) {
+                guard comesBefore(need, out[same]) else { continue }
+                out.remove(at: same)
+            }
+            var place = 0
+            while place < out.count, !comesBefore(need, out[place]) { place += 1 }
+            out.insert(need, at: place)
         }
-        return best.values.sorted { a, b in
-            comesBefore(a, b) || (!comesBefore(b, a) && a.ref.sha256 < b.ref.sha256)
-        }
+        return out
     }
 
+    /// Live first, then the higher priority, then the sooner start, then the checksum (so the order is always the
+    /// same).
     private static func comesBefore(_ a: MsgAssetNeed, _ b: MsgAssetNeed) -> Bool {
         if a.isLive != b.isLive { return a.isLive }
         if a.priority != b.priority { return a.priority > b.priority }
-        return (a.startsAt ?? .distantPast) < (b.startsAt ?? .distantPast)
+        let left = a.startsAt ?? .distantPast, right = b.startsAt ?? .distantPast
+        return left != right ? left < right : a.ref.sha256 < b.ref.sha256
     }
 }
 
@@ -93,7 +109,7 @@ final class MsgAssetLoader: @unchecked Sendable {
     private let queue: MsgWorkQueue
     private let gate: MsgGate
     private let lock = NSLock()
-    private var inFlight = Set<String>()
+    private var inFlight: [String] = []
 
     init(store: MsgAssetStore, fetcher: MsgAssetFetching, queue: MsgWorkQueue, gate: MsgGate) {
         self.store = store
@@ -108,8 +124,13 @@ final class MsgAssetLoader: @unchecked Sendable {
     func sync(_ needs: [MsgAssetNeed], network: MsgNetwork, now: Date = Date(),
               stored: @escaping @Sendable (String) -> Void) {
         queue.async { [self] in
-            store.setLive(Set(needs.filter { $0.isLive }.map { $0.ref.sha256 }))
-            store.keepOnly(Set(needs.map { $0.ref.sha256 }))
+            var all: [String] = [], live: [String] = []
+            for need in needs {
+                all.append(need.ref.sha256)
+                if need.isLive { live.append(need.ref.sha256) }
+            }
+            store.setLive(live)
+            store.keepOnly(all)
             guard gate.mayDownload else { return }
             let free = store.freeSpace
             for need in MsgAssetPlan.order(needs) {
@@ -130,12 +151,14 @@ final class MsgAssetLoader: @unchecked Sendable {
 
     private func claim(_ sha256: String) -> Bool {
         lock.lock(); defer { lock.unlock() }
-        return inFlight.insert(sha256).inserted
+        if inFlight.contains(sha256) { return false }
+        inFlight.append(sha256)
+        return true
     }
 
     private func release(_ sha256: String) {
         lock.lock()
-        inFlight.remove(sha256)
+        inFlight.removeAll { $0 == sha256 }
         lock.unlock()
     }
 }

@@ -218,7 +218,7 @@ struct MsgManifest: Sendable {
     static func entry(_ message: [String: Any]) throws -> MsgEntry {
         let json = MsgJSON(message)
         guard let id = try json.string("id"), MsgPattern.isId(id, prefix: "iam_"), let version = try json.int("version"),
-              let formatName = try json.string("format"), let format = MsgFormat(rawValue: formatName) else {
+              let formatName = try json.string("format"), let format = MsgFormat(name: formatName) else {
             throw MsgSkipReason.invalidLayout
         }
         if let schema = try json.int("schema_version"), schema > MsgLimits.supportedSchemaVersion { throw MsgSkipReason.schemaVersionUnsupported }

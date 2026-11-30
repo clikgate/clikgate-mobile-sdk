@@ -30,7 +30,7 @@ final class StressTests: XCTestCase {
         for round in 0..<100 {
             try autoreleasepool {
                 let format = formats[round % 3]
-                let style = try XCTUnwrap(MsgOverlayStyle(XCTUnwrap(MsgFormat(rawValue: format))))
+                let style = try XCTUnwrap(MsgOverlayStyle(XCTUnwrap(MsgFormat(name: format))))
                 let prepared = try XCTUnwrap(stage.prepare(self, stage.cardContent(), format: format, width: host.contentWidth(for: style)))
                 XCTAssertTrue(stage.runtime.present(prepared, near: stage.root.view) { _ in closed.value += 1 }, "round \(round)")
                 windows.add(host.window)

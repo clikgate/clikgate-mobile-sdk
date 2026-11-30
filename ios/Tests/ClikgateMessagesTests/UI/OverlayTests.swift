@@ -13,7 +13,7 @@ final class OverlayTests: XCTestCase {
     private func present(_ stage: Stage, format: String, content: [String: Any]? = nil, animated: Bool = false,
                          causes: Locked<[MsgDismissCause]> = Locked([])) throws -> MsgOverlayHost {
         let host = try host(stage)
-        let style = try XCTUnwrap(MsgOverlayStyle(XCTUnwrap(MsgFormat(rawValue: format))))
+        let style = try XCTUnwrap(MsgOverlayStyle(XCTUnwrap(MsgFormat(name: format))))
         let prepared = try XCTUnwrap(stage.prepare(self, content ?? stage.cardContent(), format: format, width: host.contentWidth(for: style)))
         let surface = try XCTUnwrap(stage.runtime.makeSurface(prepared))
         let request = MsgOverlayRequest(style: style, message: stage.message, rules: prepared.layout.dismiss, surface: surface, backdrop: .white,

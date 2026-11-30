@@ -11,8 +11,9 @@ import Foundation
 /// - **Pinned keys** ship inside the SDK. A manifest that names a pinned key id must verify with that key; a key
 ///   that arrives later can never replace it.
 /// - **On Clikgate's own API nothing else is trusted.** A key id nobody pinned can't be made known by serving it:
-///   the keys endpoint's answer counts only when it is itself signed by a pinned key, which is how a new key is
-///   rotated in without an SDK release.
+///   the keys endpoint's answer counts only when it is itself signed by a key the phone already trusts (a pinned
+///   one, or one that such an answer brought in earlier), which is how a new key is rotated in without an SDK
+///   release.
 /// - **On any other API address** (a test environment of the developer's own) the keys that server lists are used.
 struct MsgManifestKeys: Sendable {
     /// Key id → raw 32-byte Ed25519 public key.
@@ -57,7 +58,7 @@ struct MsgManifestKeys: Sendable {
     @discardableResult
     mutating func accept(answer body: Data, signature header: String?, ownAPI: Bool) -> Int {
         if ownAPI {
-            guard let (id, signature) = MsgManifestSignature.parseHeader(header), let raw = pinned[id],
+            guard let (id, signature) = MsgManifestSignature.parseHeader(header), let raw = key(id),
                   let key = try? Curve25519.Signing.PublicKey(rawRepresentation: raw), key.isValidSignature(signature, for: body) else { return 0 }
         }
         guard let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],

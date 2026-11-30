@@ -9,422 +9,392 @@ import Foundation
 enum MsgLayoutParser {
     static func parse(_ content: Any?, format formatName: String) throws -> MsgLayout {
         try MsgFault.hit(.parse)
-        let json = try MsgJSON(any: content)
-        guard let version = try json.int("schema_version") else { throw MsgSkipReason.invalidLayout }
+        let r = MsgReader()
+        guard let json = content as? [String: Any], let version = r.int(json, "schema_version") else { throw MsgSkipReason.invalidLayout }
         guard version == MsgLimits.supportedSchemaVersion else { throw MsgSkipReason.schemaVersionUnsupported }
-        guard let format = MsgFormat(rawValue: formatName) else { throw MsgSkipReason.invalidLayout }
-
-        var allowed: Set<String> = ["schema_version", "design_mode", "root", "dark", "tap_action", "dismiss", "text_overflow"]
-        if format == .inlineCarousel { allowed.formUnion(["carousel", "slides"]) }
-        try json.allow(only: allowed)
-
-        var walker = Walker()
-        var layout = MsgLayout(format: format)
-        if format == .inlineCarousel {
-            guard let slides = try json.array("slides"), (MsgLimits.minSlides...MsgLimits.maxSlides).contains(slides.count) else {
-                throw MsgSkipReason.limitExceeded
-            }
-            var ids = Set<String>()
+        guard let format = MsgFormat(name: formatName) else { throw MsgSkipReason.invalidLayout }
+        let isCarousel = format == .inlineCarousel
+        r.only(json, isCarousel ? "schema_version design_mode root dark tap_action dismiss text_overflow carousel slides"
+                                : "schema_version design_mode root dark tap_action dismiss text_overflow")
+        let layout = MsgLayout(format: format)
+        let walker = Walker(r, layout)
+        if isCarousel {
+            let slides = r.list(json, "slides") ?? []
+            if slides.count < MsgLimits.minSlides || slides.count > MsgLimits.maxSlides { r.fail(.limitExceeded) }
             for raw in slides {
-                let slide = try walker.slide(raw)
-                guard ids.insert(slide.id).inserted else { throw MsgSkipReason.invalidLayout }
+                guard let slide = walker.slide(raw) else { break }
+                if layout.slides.contains(where: { $0.id == slide.id }) { r.fail(.invalidLayout) }
                 layout.slides.append(slide)
             }
-            layout.carousel = try carousel(json.dictionary("carousel"))
+            layout.carousel = carousel(r, r.object(json, "carousel"))
         } else {
-            layout.mode = try mode(json.string("design_mode"))
-            layout.root = try walker.tree(json.object["root"], mode: layout.mode, maxImages: MsgLimits.maxImages)
-            layout.darkRoot = try walker.dark(json, mode: layout.mode, maxImages: MsgLimits.maxImages)
-            if json.has("tap_action") {
-                guard format == .inlineBanner || format == .inlineCard else { throw MsgSkipReason.invalidLayout }
-                layout.tapAction = try walker.action(json.object["tap_action"])
+            layout.mode = mode(r, json)
+            layout.root = walker.tree(json["root"], mode: layout.mode, maxImages: MsgLimits.maxImages)
+            layout.darkRoot = walker.dark(json, mode: layout.mode, maxImages: MsgLimits.maxImages)
+            if r.value(json, "tap_action") != nil {
+                if format != .inlineBanner, format != .inlineCard { r.fail(.invalidLayout) }
+                layout.tapAction = walker.action(json["tap_action"])
             }
         }
-        layout.dismiss = try dismiss(json.dictionary("dismiss"), format: format)
-        switch try json.string("text_overflow") {
-        case nil, "wrap": layout.shrinksText = false
-        case "shrink": layout.shrinksText = true
-        default: throw MsgSkipReason.invalidLayout
-        }
-        layout.textIds = walker.textIds
-        layout.altTextIds = walker.altTextIds
-        layout.assetIds = walker.assetIds
-        layout.goalKeys = walker.goalKeys
-        layout.actions = walker.actions
+        // What closes a pop-up message; a full-screen message always has a visible close button
+        let dismiss = r.object(json, "dismiss")
+        r.only(dismiss, "close_button tap_outside swipe")
+        let close = r.bool(dismiss, "close_button") ?? true
+        layout.dismiss = MsgDismissRules(closeButton: close || format == .fullScreen,
+                                         tapOutside: r.bool(dismiss, "tap_outside") ?? (format != .fullScreen),
+                                         swipe: r.bool(dismiss, "swipe") ?? (format == .bottomSheet))
+        layout.shrinksText = r.word(json, "text_overflow", "wrap shrink", else: .invalidLayout) == 1
+        try r.finish()
         return layout
     }
 
-    static func mode(_ name: String?) throws -> MsgDesignMode {
-        guard let name = name else { return .matchApp }
-        guard let mode = MsgDesignMode(rawValue: name) else { throw MsgSkipReason.invalidLayout }
-        return mode
+    fileprivate static func mode(_ r: MsgReader, _ json: [String: Any]) -> MsgDesignMode {
+        r.pick(json, "design_mode", MsgDesignMode.words, else: .invalidLayout) ?? .matchApp
     }
 
-    private static func dismiss(_ json: MsgJSON?, format: MsgFormat) throws -> MsgDismissRules {
-        var rules = MsgDismissRules(closeButton: true, tapOutside: format != .fullScreen, swipe: format == .bottomSheet)
-        guard let json = json else { return rules }
-        try json.allow(only: ["close_button", "tap_outside", "swipe"])
-        if let value = try json.bool("close_button") { rules.closeButton = value }
-        if let value = try json.bool("tap_outside") { rules.tapOutside = value }
-        if let value = try json.bool("swipe") { rules.swipe = value }
-        // A full-screen message always has a visible close button
-        if format == .fullScreen { rules.closeButton = true }
-        return rules
-    }
-
-    private static func carousel(_ json: MsgJSON?) throws -> MsgCarouselSettings {
+    private static func carousel(_ r: MsgReader, _ json: [String: Any]?) -> MsgCarouselSettings {
         var settings = MsgCarouselSettings()
-        guard let json = json else { return settings }
-        try json.allow(only: ["slide_size", "movement", "interval_seconds", "loop", "indicator", "order"])
-        if let name = try json.string("slide_size") {
-            guard let value = MsgCarouselSettings.SlideSize(rawValue: name) else { throw MsgSkipReason.invalidLayout }
-            settings.slideSize = value
-        }
-        if let name = try json.string("movement") {
-            guard let value = MsgCarouselSettings.Movement(rawValue: name) else { throw MsgSkipReason.invalidLayout }
-            settings.movement = value
-        }
-        if let seconds = try json.int("interval_seconds") {
-            guard [3, 4, 5, 6, 8].contains(seconds) else { throw MsgSkipReason.invalidLayout }
+        let wrong = MsgSkipReason.invalidLayout
+        r.only(json, "slide_size movement interval_seconds loop indicator order")
+        settings.slideSize = r.pick(json, "slide_size", "full peek", else: wrong) ?? .full
+        settings.movement = r.pick(json, "movement", "auto swipe", else: wrong) ?? .auto
+        if let seconds = r.int(json, "interval_seconds") {
+            if seconds < 3 || seconds > 8 || seconds == 7 { r.fail(wrong) }
             settings.intervalSeconds = seconds
         }
-        if let name = try json.string("indicator") {
-            guard let value = MsgCarouselSettings.Indicator(rawValue: name) else { throw MsgSkipReason.invalidLayout }
-            settings.indicator = value
-        }
-        if let name = try json.string("order") {
-            guard let value = MsgCarouselSettings.Order(rawValue: name) else { throw MsgSkipReason.invalidLayout }
-            settings.order = value
-        }
+        settings.indicator = r.pick(json, "indicator", "pill dots counter none", else: wrong) ?? .pill
+        settings.order = r.pick(json, "order", "fixed priority", else: wrong) ?? .fixed
         // Swipe-only carousels don't loop unless the layout says so
-        settings.loop = try json.bool("loop") ?? (settings.movement == .auto)
+        settings.loop = r.bool(json, "loop") ?? (settings.movement == .auto)
         return settings
     }
 }
 
-private struct Walker {
-    var blockIds = Set<String>()
-    var textIds = Set<String>()
-    var altTextIds = Set<String>()
-    var assetIds = Set<String>()
-    var goalKeys = Set<String>()
-    var actions: [MsgActionSpec] = []
+/// Walks one layout. Everything is read through the reader, which keeps the first thing wrong; a walk that is
+/// already wrong stops going deeper.
+private final class Walker {
+    private let r: MsgReader
+    private let layout: MsgLayout
+    private var blockIds: [String] = []
+    private var blocks = 0, buttons = 0, images = 0
 
-    private struct Counts {
-        var blocks = 0, buttons = 0, images = 0
+    /// What each kind of block may carry besides `id`, `type` and `style`, in the order of the kinds.
+    private static let blockKeys = """
+         direction children| text translation_key| text translation_key| asset_id alt fit aspect| text variant action\
+        | text translation_key| name|| size| to label on_end| goal_keys label
+        """
+    private static let matchStyleKeys = "align size emphasis corner color background"
+    private static let customStyleKeys = """
+        align size emphasis corner color background text_align font_size font_weight line_height letter_spacing padding spacing \
+        corner_radius border shadow position opacity width height
+        """
+    private static let unknown = MsgSkipReason.unknownStyle
+
+    init(_ reader: MsgReader, _ layout: MsgLayout) {
+        r = reader
+        self.layout = layout
     }
 
-    private static let common: Set<String> = ["id", "type", "style"]
-    private static let blockKeys: [MsgBlockKind: Set<String>] = [
-        .container: common.union(["direction", "children"]),
-        .heading: common.union(["text", "translation_key"]),
-        .text: common.union(["text", "translation_key"]),
-        .badge: common.union(["text", "translation_key"]),
-        .image: common.union(["asset_id", "alt", "fit", "aspect"]),
-        .button: common.union(["text", "variant", "action"]),
-        .icon: common.union(["name"]),
-        .divider: common,
-        .spacer: common.union(["size"]),
-        .countdown: common.union(["to", "label", "on_end"]),
-        .progress: common.union(["goal_keys", "label"]),
-    ]
-    private static let matchStyleKeys: Set<String> = ["align", "size", "emphasis", "corner", "color", "background"]
-    private static let customStyleKeys: Set<String> = matchStyleKeys.union([
-        "text_align", "font_size", "font_weight", "line_height", "letter_spacing", "padding", "spacing",
-        "corner_radius", "border", "shadow", "position", "opacity", "width", "height",
-    ])
+    private static func add(_ id: String, to ids: inout [String]) {
+        if !ids.contains(id) { ids.append(id) }
+    }
 
     // MARK: Trees
 
-    mutating func tree(_ any: Any?, mode: MsgDesignMode, maxImages: Int) throws -> MsgBlock {
-        guard let object = any as? [String: Any], (object["type"] as? String) == MsgBlockKind.container.rawValue else {
-            throw MsgSkipReason.invalidLayout
+    func tree(_ any: Any?, mode: MsgDesignMode, maxImages: Int) -> MsgBlock? {
+        guard !r.isBroken else { return nil }
+        guard let object = any as? [String: Any], (object["type"] as? String) == "container" else {
+            r.fail(.invalidLayout)
+            return nil
         }
-        var counts = Counts()
-        let root = try block(object, depth: 1, mode: mode, counts: &counts, layeredParent: false)
-        guard counts.blocks <= MsgLimits.maxBlocks, counts.buttons <= MsgLimits.maxButtons, counts.images <= maxImages else {
-            throw MsgSkipReason.limitExceeded
-        }
-        if mode == .imageBanner, counts.images < 1 { throw MsgSkipReason.invalidLayout }
+        blocks = 0
+        buttons = 0
+        images = 0
+        let root = block(object, depth: 1, mode: mode, layeredParent: false)
+        if blocks > MsgLimits.maxBlocks || buttons > MsgLimits.maxButtons || images > maxImages { r.fail(.limitExceeded) }
+        if mode == .imageBanner, images < 1 { r.fail(.invalidLayout) }
         return root
     }
 
     /// A separate dark design: Custom design only, `{"mode": "same" | "custom", "root": …}`.
-    mutating func dark(_ parent: MsgJSON, mode: MsgDesignMode, maxImages: Int) throws -> MsgBlock? {
-        guard let dark = try parent.dictionary("dark") else { return nil }
-        guard mode == .custom else { throw MsgSkipReason.invalidLayout }
-        try dark.allow(only: ["mode", "root"])
-        switch try dark.string("mode") {
-        case nil, "same": return nil
-        case "custom": return try tree(dark.object["root"], mode: mode, maxImages: maxImages)
-        default: throw MsgSkipReason.invalidLayout
-        }
+    func dark(_ parent: [String: Any], mode: MsgDesignMode, maxImages: Int) -> MsgBlock? {
+        guard let dark = r.object(parent, "dark") else { return nil }
+        if mode != .custom { r.fail(.invalidLayout) }
+        r.only(dark, "mode root")
+        guard r.word(dark, "mode", "same custom", else: .invalidLayout) == 1 else { return nil }
+        return tree(dark["root"], mode: mode, maxImages: maxImages)
     }
 
-    mutating func slide(_ any: Any) throws -> MsgSlide {
-        let json = try MsgJSON(any: any)
-        try json.allow(only: ["id", "design_mode", "layout", "root", "dark", "tap_action", "starts_at", "ends_at",
-                              "hide_when_goal", "background"])
-        guard let id = try json.string("id"), MsgPattern.isBlockId(id) else { throw MsgSkipReason.invalidLayout }
-        let mode = try MsgLayoutParser.mode(json.string("design_mode"))
-        let root = try tree(json.object["root"], mode: mode, maxImages: MsgLimits.maxImagesPerSlide)
-        var slide = MsgSlide(id: id, mode: mode, root: root)
-        switch try json.string("layout") {
-        case nil, "card": slide.isCard = true
-        case "banner": slide.isCard = false
-        default: throw MsgSkipReason.invalidLayout
+    func slide(_ any: Any) -> MsgSlide? {
+        guard !r.isBroken else { return nil }
+        guard let json = any as? [String: Any] else {
+            r.fail(.invalidLayout)
+            return nil
         }
-        slide.darkRoot = try dark(json, mode: mode, maxImages: MsgLimits.maxImagesPerSlide)
-        if json.has("tap_action") { slide.tapAction = try action(json.object["tap_action"]) }
-        slide.startsAt = try date(json.string("starts_at"))
-        slide.endsAt = try date(json.string("ends_at"))
-        if let goal = try json.string("hide_when_goal") {
-            guard MsgPattern.isTextId(goal) else { throw MsgSkipReason.invalidLayout }
-            goalKeys.insert(goal)
+        r.only(json, "id design_mode layout root dark tap_action starts_at ends_at hide_when_goal background")
+        guard let id = r.string(json, "id"), MsgPattern.isBlockId(id) else {
+            r.fail(.invalidLayout)
+            return nil
+        }
+        let mode = MsgLayoutParser.mode(r, json)
+        guard let root = tree(json["root"], mode: mode, maxImages: MsgLimits.maxImagesPerSlide) else { return nil }
+        let slide = MsgSlide(id: id, mode: mode, root: root)
+        slide.isCard = r.word(json, "layout", "card banner", else: .invalidLayout) != 1
+        slide.darkRoot = dark(json, mode: mode, maxImages: MsgLimits.maxImagesPerSlide)
+        if r.value(json, "tap_action") != nil { slide.tapAction = action(json["tap_action"]) }
+        slide.startsAt = r.date(json, "starts_at")
+        slide.endsAt = r.date(json, "ends_at")
+        if let goal = r.string(json, "hide_when_goal") {
+            if !MsgPattern.isTextId(goal) { r.fail(.invalidLayout) }
+            Self.add(goal, to: &layout.goalKeys)
             slide.hideWhenGoal = goal
         }
-        if let hex = try json.string("background") {
-            guard let color = MsgColor(hex: hex) else { throw MsgSkipReason.unknownStyle }
-            slide.background = color
-        }
+        if let hex = r.string(json, "background") { slide.background = exact(hex) }
         return slide
     }
 
-    mutating func action(_ any: Any?) throws -> MsgActionSpec {
-        let spec = try MsgActionSpec.parse(any)
-        actions.append(spec)
+    func action(_ any: Any?) -> MsgActionSpec? {
+        guard !r.isBroken else { return nil }
+        guard let spec = MsgActionSpec.read(any, r) else { return nil }
+        layout.actions.append(spec)
         return spec
-    }
-
-    private func date(_ text: String?) throws -> Date? {
-        guard let text = text else { return nil }
-        guard let date = MsgJSON.date(text) else { throw MsgSkipReason.invalidLayout }
-        return date
     }
 
     // MARK: Blocks
 
-    private mutating func block(_ object: [String: Any], depth: Int, mode: MsgDesignMode, counts: inout Counts,
-                                layeredParent: Bool) throws -> MsgBlock {
-        let json = MsgJSON(object)
-        counts.blocks += 1
-        guard counts.blocks <= MsgLimits.maxBlocks else { throw MsgSkipReason.limitExceeded }
-        guard let name = try json.string("type") else { throw MsgSkipReason.invalidLayout }
-        guard let kind = MsgBlockKind(rawValue: name), let keys = Self.blockKeys[kind] else { throw MsgSkipReason.unknownBlock }
-        try json.allow(only: keys)
-        guard let id = try json.string("id"), MsgPattern.isBlockId(id), blockIds.insert(id).inserted else {
-            throw MsgSkipReason.invalidLayout
+    private func block(_ json: [String: Any], depth: Int, mode: MsgDesignMode, layeredParent: Bool) -> MsgBlock? {
+        guard !r.isBroken else { return nil }
+        blocks += 1
+        if blocks > MsgLimits.maxBlocks { r.fail(.limitExceeded) }
+        guard let name = r.string(json, "type") else {
+            r.fail(.invalidLayout)
+            return nil
         }
-        if mode == .imageBanner, ![.container, .image, .button, .spacer].contains(kind) { throw MsgSkipReason.invalidLayout }
+        guard let index = MsgWords.index(of: name, in: MsgBlockKind.words), let kind = MsgBlockKind(rawValue: index) else {
+            r.fail(.unknownBlock)
+            return nil
+        }
+        r.only(json, "id type style" + Self.blockKeys.components(separatedBy: "|")[index])
+        guard let id = r.string(json, "id"), MsgPattern.isBlockId(id), !blockIds.contains(id) else {
+            r.fail(.invalidLayout)
+            return nil
+        }
+        blockIds.append(id)
+        if mode == .imageBanner, kind != .container, kind != .image, kind != .button, kind != .spacer { r.fail(.invalidLayout) }
         let block = MsgBlock(id: id, kind: kind)
-        block.style = try style(json.dictionary("style"), mode: mode, layeredParent: layeredParent)
-
+        if let raw = r.object(json, "style") { block.style = style(raw, custom: mode != .matchApp, layeredParent: layeredParent) }
         switch kind {
         case .container:
-            guard depth <= MsgLimits.maxDepth else { throw MsgSkipReason.limitExceeded }
-            if let name = try json.string("direction") {
-                guard let direction = MsgDirection(rawValue: name) else { throw MsgSkipReason.invalidLayout }
-                block.direction = direction
-            }
-            if block.direction == .layered, mode == .matchApp { throw MsgSkipReason.invalidLayout }
-            guard let children = try json.array("children"), !children.isEmpty else { throw MsgSkipReason.invalidLayout }
+            if depth > MsgLimits.maxDepth { r.fail(.limitExceeded) }
+            block.direction = r.pick(json, "direction", "vertical horizontal layered", else: .invalidLayout) ?? .vertical
+            if block.direction == .layered, mode == .matchApp { r.fail(.invalidLayout) }
+            let children = r.list(json, "children") ?? []
+            if children.isEmpty { r.fail(.invalidLayout) }
             for child in children {
-                guard let object = child as? [String: Any] else { throw MsgSkipReason.invalidLayout }
-                block.children.append(try self.block(object, depth: depth + 1, mode: mode, counts: &counts,
-                                                     layeredParent: block.direction == .layered))
+                guard let object = child as? [String: Any] else {
+                    r.fail(.invalidLayout)
+                    break
+                }
+                guard let made = self.block(object, depth: depth + 1, mode: mode, layeredParent: block.direction == .layered) else { break }
+                block.children.append(made)
             }
         case .heading, .text, .badge:
-            block.textId = try textId(json.string("text"))
-            if let key = try json.string("translation_key") {
-                guard MsgPattern.isTranslationKey(key) else { throw MsgSkipReason.invalidLayout }
+            block.textId = textId(json, "text", required: true)
+            if let key = r.string(json, "translation_key") {
+                if !MsgPattern.isTranslationKey(key) { r.fail(.invalidLayout) }
                 block.translationKey = key
             }
         case .image:
-            counts.images += 1
-            guard let asset = try json.string("asset_id"), MsgPattern.isId(asset, prefix: "ias_") else {
-                throw MsgSkipReason.invalidLayout
-            }
-            assetIds.insert(asset)
-            block.assetId = asset
+            images += 1
             // Every image has a text description for screen readers
-            guard let alt = try json.string("alt"), MsgPattern.isTextId(alt) else { throw MsgSkipReason.invalidLayout }
-            altTextIds.insert(alt)
+            guard let asset = r.string(json, "asset_id"), MsgPattern.isId(asset, prefix: "ias_"),
+                  let alt = r.string(json, "alt"), MsgPattern.isTextId(alt) else {
+                r.fail(.invalidLayout)
+                return nil
+            }
+            Self.add(asset, to: &layout.assetIds)
+            Self.add(alt, to: &layout.altTextIds)
+            block.assetId = asset
             block.altId = alt
-            if let name = try json.string("fit") {
-                guard let fit = MsgImageFit(rawValue: name) else { throw MsgSkipReason.invalidLayout }
-                block.fit = fit
-            }
-            if let aspect = try json.number("aspect") {
-                guard (0.1...10).contains(aspect) else { throw MsgSkipReason.invalidLayout }
-                block.aspect = aspect
-            }
+            block.fit = r.pick(json, "fit", "cover contain", else: .invalidLayout) ?? .cover
+            block.aspect = r.number(json, "aspect", 0.1, 10, else: .invalidLayout)
         case .button:
-            counts.buttons += 1
-            block.textId = try textId(json.string("text"))
-            if let variant = try json.string("variant") {
-                guard ["primary", "secondary", "text"].contains(variant) else { throw MsgSkipReason.invalidLayout }
+            buttons += 1
+            block.textId = textId(json, "text", required: true)
+            if let variant = r.string(json, "variant") {
+                if !MsgWords.has(variant, in: "primary secondary text") { r.fail(.invalidLayout) }
                 block.variant = variant
             }
-            guard json.has("action") else { throw MsgSkipReason.invalidLayout }
-            block.action = try action(json.object["action"])
+            if r.value(json, "action") == nil { r.fail(.invalidLayout) }
+            block.action = action(json["action"])
         case .icon:
-            guard let icon = try json.string("name"), MsgLayout.icons.contains(icon) else { throw MsgSkipReason.unknownIcon }
+            guard let icon = r.string(json, "name"), MsgWords.has(icon, in: MsgLayout.iconWords) else {
+                r.fail(.unknownIcon)
+                return nil
+            }
             block.iconName = icon
         case .divider:
             break
         case .spacer:
-            if let size = try json.string("size") {
-                guard ["small", "medium", "large"].contains(size) else { throw MsgSkipReason.invalidLayout }
+            if let size = r.string(json, "size") {
+                if !MsgWords.has(size, in: "small medium large") { r.fail(.invalidLayout) }
                 block.spacerSize = size
             }
         case .countdown:
-            guard let to = try json.string("to"), let date = MsgJSON.date(to) else { throw MsgSkipReason.invalidLayout }
-            block.countdownTo = date
-            block.labelId = try optionalTextId(json.string("label"))
-            switch try json.string("on_end") {
-            case nil, "hide": block.hidesAtEnd = true
-            case "show_zero": block.hidesAtEnd = false
-            default: throw MsgSkipReason.invalidLayout
-            }
+            block.countdownTo = r.date(json, "to")
+            if block.countdownTo == nil { r.fail(.invalidLayout) }
+            block.labelId = textId(json, "label", required: false)
+            block.hidesAtEnd = r.word(json, "on_end", "hide show_zero", else: .invalidLayout) != 1
         case .progress:
-            guard let goals = try json.array("goal_keys"), (1...10).contains(goals.count) else { throw MsgSkipReason.invalidLayout }
+            let goals = r.list(json, "goal_keys") ?? []
+            if goals.isEmpty || goals.count > 10 { r.fail(.invalidLayout) }
             for goal in goals {
-                guard let key = goal as? String, MsgPattern.isTextId(key) else { throw MsgSkipReason.invalidLayout }
-                goalKeys.insert(key)
+                guard !r.isBroken, let key = goal as? String, MsgPattern.isTextId(key) else {
+                    r.fail(.invalidLayout)
+                    break
+                }
+                Self.add(key, to: &layout.goalKeys)
                 block.goalKeys.append(key)
             }
-            block.labelId = try optionalTextId(json.string("label"))
+            block.labelId = textId(json, "label", required: false)
         }
         return block
     }
 
-    private mutating func textId(_ value: String?) throws -> String {
-        guard let id = value, MsgPattern.isTextId(id) else { throw MsgSkipReason.invalidLayout }
-        textIds.insert(id)
+    private func textId(_ json: [String: Any], _ key: String, required: Bool) -> String? {
+        guard let id = r.string(json, key) else {
+            if required { r.fail(.invalidLayout) }
+            return nil
+        }
+        if !MsgPattern.isTextId(id) { r.fail(.invalidLayout) }
+        Self.add(id, to: &layout.textIds)
         return id
-    }
-
-    private mutating func optionalTextId(_ value: String?) throws -> String? {
-        guard value != nil else { return nil }
-        return try textId(value)
     }
 
     // MARK: Styles
 
-    private mutating func style(_ json: MsgJSON?, mode: MsgDesignMode, layeredParent: Bool) throws -> MsgRawStyle {
-        var style = MsgRawStyle()
-        guard let json = json else { return style }
+    private func style(_ json: [String: Any], custom: Bool, layeredParent: Bool) -> MsgRawStyle {
+        let style = MsgRawStyle()
+        let unknown = Self.unknown
         // The font is always the app's own; no font key exists, so any is refused with the other unknown keys
-        try json.allow(only: mode == .matchApp ? Self.matchStyleKeys : Self.customStyleKeys, else: .unknownStyle)
-        style.align = try align(json.string("align"))
-        style.textAlign = try align(json.string("text_align"))
-        style.size = try oneOf(json.string("size"), ["small", "medium", "large"])
-        style.emphasis = try oneOf(json.string("emphasis"), ["low", "normal", "high"])
-        style.corner = try oneOf(json.string("corner"), ["square", "rounded", "pill"])
-        if let name = try json.string("color") { style.color = try color(name, mode: mode) }
-        if json.has("background") { style.background = try background(json, mode: mode) }
-        style.fontSize = try ranged(json.number("font_size"), 8, 96)
-        if let weight = try json.int("font_weight") {
-            guard weight % 100 == 0, (100...900).contains(weight) else { throw MsgSkipReason.unknownStyle }
+        r.only(json, custom ? Self.customStyleKeys : Self.matchStyleKeys, else: unknown)
+        style.align = r.pick(json, "align", "start center end", else: unknown)
+        style.textAlign = r.pick(json, "text_align", "start center end", else: unknown)
+        style.size = oneOf(json, "size", "small medium large")
+        style.emphasis = oneOf(json, "emphasis", "low normal high")
+        style.corner = oneOf(json, "corner", "square rounded pill")
+        if let name = r.string(json, "color") { style.color = color(name, custom) }
+        if r.value(json, "background") != nil { style.background = background(json, custom) }
+        style.fontSize = r.number(json, "font_size", 8, 96, else: unknown)
+        if let weight = r.int(json, "font_weight") {
+            if weight % 100 != 0 || weight < 100 || weight > 900 { r.fail(unknown) }
             style.fontWeight = weight
         }
-        style.lineHeight = try ranged(json.number("line_height"), 0.8, 3)
-        style.letterSpacing = try ranged(json.number("letter_spacing"), -5, 20)
-        style.spacing = try ranged(json.number("spacing"), 0, 200)
-        style.cornerRadius = try ranged(json.number("corner_radius"), 0, 200)
-        style.opacity = try ranged(json.number("opacity"), 0, 1)
-        style.width = try ranged(json.number("width"), 0, 2_000)
-        style.height = try ranged(json.number("height"), 0, 2_000)
-        if json.has("padding") { style.padding = try padding(json.object["padding"]) }
-        if let border = try json.dictionary("border") {
-            try border.allow(only: ["width", "color"], else: .unknownStyle)
-            style.borderWidth = try ranged(border.number("width"), 0, 20) ?? 1
-            style.borderColor = try exact(border.string("color"))
+        style.lineHeight = r.number(json, "line_height", 0.8, 3, else: unknown)
+        style.letterSpacing = r.number(json, "letter_spacing", -5, 20, else: unknown)
+        style.spacing = r.number(json, "spacing", 0, 200, else: unknown)
+        style.cornerRadius = r.number(json, "corner_radius", 0, 200, else: unknown)
+        style.opacity = r.number(json, "opacity", 0, 1, else: unknown)
+        style.width = r.number(json, "width", 0, 2_000, else: unknown)
+        style.height = r.number(json, "height", 0, 2_000, else: unknown)
+        if r.value(json, "padding") != nil { style.padding = padding(json["padding"]) }
+        if let border = r.object(json, "border") {
+            r.only(border, "width color", else: unknown)
+            style.borderWidth = r.number(border, "width", 0, 20, else: unknown) ?? 1
+            style.borderColor = exact(r.string(border, "color"))
         }
-        if let shadow = try json.dictionary("shadow") {
-            try shadow.allow(only: ["x", "y", "blur", "color"], else: .unknownStyle)
-            style.shadow = MsgShadow(x: try ranged(shadow.number("x"), -50, 50) ?? 0,
-                                     y: try ranged(shadow.number("y"), -50, 50) ?? 0,
-                                     blur: try ranged(shadow.number("blur"), 0, 100) ?? 0,
-                                     color: try shadow.has("color") ? exact(shadow.string("color")) : nil)
+        if let shadow = r.object(json, "shadow") {
+            r.only(shadow, "x y blur spread color", else: unknown)
+            style.shadow = MsgShadow(x: r.number(shadow, "x", -50, 50, else: unknown) ?? 0, y: r.number(shadow, "y", -50, 50, else: unknown) ?? 0,
+                                     blur: r.number(shadow, "blur", 0, 100, else: unknown) ?? 0,
+                                     spread: r.number(shadow, "spread", -50, 50, else: unknown) ?? 0,
+                                     color: r.value(shadow, "color") == nil ? nil : exact(r.string(shadow, "color")))
         }
-        if let position = try json.dictionary("position") {
-            guard layeredParent else { throw MsgSkipReason.unknownStyle }
-            try position.allow(only: ["x", "y", "w", "h", "z"], else: .unknownStyle)
-            style.position = MsgPosition(x: try ranged(position.number("x"), 0, MsgLimits.designWidth) ?? 0,
-                                         y: try ranged(position.number("y"), 0, 4_000) ?? 0,
-                                         w: try ranged(position.number("w"), 1, MsgLimits.designWidth),
-                                         h: try ranged(position.number("h"), 1, 4_000),
-                                         z: Int(try ranged(position.number("z"), 0, 30) ?? 0))
+        if let position = r.object(json, "position") {
+            if !layeredParent { r.fail(unknown) }
+            r.only(position, "x y w h z", else: unknown)
+            style.position = MsgPosition(x: r.number(position, "x", 0, MsgLimits.designWidth, else: unknown) ?? 0,
+                                         y: r.number(position, "y", 0, 4_000, else: unknown) ?? 0,
+                                         w: r.number(position, "w", 1, MsgLimits.designWidth, else: unknown),
+                                         h: r.number(position, "h", 1, 4_000, else: unknown),
+                                         z: Int(r.number(position, "z", 0, 30, else: unknown) ?? 0))
         }
         return style
     }
 
-    private func align(_ name: String?) throws -> MsgAlign? {
-        guard let name = name else { return nil }
-        guard let value = MsgAlign(rawValue: name) else { throw MsgSkipReason.unknownStyle }
-        return value
-    }
-
-    private func oneOf(_ name: String?, _ allowed: [String]) throws -> String? {
-        guard let name = name else { return nil }
-        guard allowed.contains(name) else { throw MsgSkipReason.unknownStyle }
+    private func oneOf(_ json: [String: Any], _ key: String, _ words: String) -> String? {
+        guard let name = r.string(json, key) else { return nil }
+        if !MsgWords.has(name, in: words) { r.fail(Self.unknown) }
         return name
     }
 
-    private func ranged(_ value: Double?, _ low: Double, _ high: Double) throws -> Double? {
-        guard let value = value else { return nil }
-        guard (low...high).contains(value) else { throw MsgSkipReason.unknownStyle }
-        return value
-    }
-
-    private func exact(_ hex: String?) throws -> MsgColor {
-        guard let hex = hex, let color = MsgColor(hex: hex) else { throw MsgSkipReason.unknownStyle }
+    private func exact(_ hex: String?) -> MsgColor? {
+        guard let hex = hex, let color = MsgColor(hex: hex) else {
+            r.fail(Self.unknown)
+            return nil
+        }
         return color
     }
 
     /// Match my app: one of the theme tokens. Custom design and image banners: `#RRGGBB` or `#RRGGBBAA`.
-    private func color(_ name: String, mode: MsgDesignMode) throws -> MsgColorValue {
-        if mode == .matchApp {
-            guard MsgLayout.colorTokens.contains(name) else { throw MsgSkipReason.unknownStyle }
-            return .token(name)
-        }
-        return .exact(try exact(name))
+    private func color(_ name: String, _ custom: Bool) -> MsgColorValue? {
+        if custom { return exact(name).map { .exact($0) } }
+        if !MsgWords.has(name, in: MsgLayout.colorTokenWords) { r.fail(Self.unknown) }
+        return .token(name)
     }
 
-    private mutating func background(_ json: MsgJSON, mode: MsgDesignMode) throws -> MsgFillValue {
-        if let name = json.object["background"] as? String { return .color(try color(name, mode: mode)) }
-        guard let fill = try json.dictionary("background"), mode != .matchApp else { throw MsgSkipReason.unknownStyle }
-        try fill.allow(only: ["gradient", "image"], else: .unknownStyle)
-        if let gradient = try fill.dictionary("gradient") {
-            try gradient.allow(only: ["angle", "stops"], else: .unknownStyle)
-            guard let stops = try gradient.array("stops"), (2...5).contains(stops.count) else { throw MsgSkipReason.unknownStyle }
-            var out = MsgGradient(angle: try ranged(gradient.number("angle"), 0, 360) ?? 0, stops: [])
-            for raw in stops {
-                let stop = try MsgJSON(any: raw)
-                try stop.allow(only: ["color", "at"], else: .unknownStyle)
-                out.stops.append(.init(color: try exact(stop.string("color")), at: try ranged(stop.number("at"), 0, 1) ?? 0))
+    private func background(_ json: [String: Any], _ custom: Bool) -> MsgFillValue? {
+        if let name = json["background"] as? String { return color(name, custom).map { .color($0) } }
+        guard let fill = r.object(json, "background"), custom else {
+            r.fail(Self.unknown)
+            return nil
+        }
+        let unknown = Self.unknown
+        r.only(fill, "gradient image", else: unknown)
+        if let gradient = r.object(fill, "gradient") {
+            r.only(gradient, "angle stops", else: unknown)
+            let stops = r.list(gradient, "stops") ?? []
+            if stops.count < 2 || stops.count > 5 { r.fail(unknown) }
+            // As CSS draws it: top to bottom when no angle is given, stops without a place spread evenly, in order
+            let angle = r.number(gradient, "angle", 0, 360, else: unknown) ?? 180
+            var out = MsgGradient(angle: angle == 360 ? 0 : angle, stops: [])
+            for (index, raw) in stops.enumerated() {
+                guard !r.isBroken, let stop = raw as? [String: Any] else {
+                    r.fail(.invalidLayout)
+                    break
+                }
+                r.only(stop, "color at", else: unknown)
+                guard let color = exact(r.string(stop, "color")) else { break }
+                let at = r.number(stop, "at", 0, 1, else: unknown) ?? Double(index) / Double(stops.count - 1)
+                var place = out.stops.count
+                while place > 0, out.stops[place - 1].at > at { place -= 1 }
+                out.stops.insert(.init(color: color, at: at), at: place)
             }
             return .gradient(out)
         }
-        guard let asset = try fill.string("image"), MsgPattern.isId(asset, prefix: "ias_") else { throw MsgSkipReason.unknownStyle }
-        assetIds.insert(asset)
+        guard let asset = r.string(fill, "image"), MsgPattern.isId(asset, prefix: "ias_") else {
+            r.fail(unknown)
+            return nil
+        }
+        Self.add(asset, to: &layout.assetIds)
         return .image(assetId: asset)
     }
 
     /// One number (all sides), two (top and bottom, left and right) or four (top, right, bottom, left).
-    private func padding(_ any: Any?) throws -> MsgEdges {
+    private func padding(_ any: Any?) -> MsgEdges? {
         let raw: [Any] = (any as? [Any]) ?? [any as Any]
         var values: [Double] = []
-        for item in raw {
-            guard let number = MsgJSON.number(item), (0...200).contains(number) else { throw MsgSkipReason.unknownStyle }
-            values.append(number)
+        if raw.count <= 4 {
+            for item in raw {
+                guard let number = MsgJSON.number(item), number >= 0, number <= 200 else { break }
+                values.append(number)
+            }
         }
-        switch values.count {
-        case 1: return MsgEdges(all: values[0])
-        case 2: return MsgEdges(top: values[0], right: values[1], bottom: values[0], left: values[1])
-        case 4: return MsgEdges(top: values[0], right: values[1], bottom: values[2], left: values[3])
-        default: throw MsgSkipReason.unknownStyle
+        guard values.count == raw.count, values.count != 3, let first = values.first else {
+            r.fail(Self.unknown)
+            return nil
         }
+        let second = values.count > 1 ? values[1] : first
+        return MsgEdges(top: first, right: second, bottom: values.count == 4 ? values[2] : first, left: values.count == 4 ? values[3] : second)
     }
 }

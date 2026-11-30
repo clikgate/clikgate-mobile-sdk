@@ -202,6 +202,20 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         XCTAssertEqual(keys.accept(answer: listed, signature: pinned.header(listed), ownAPI: true), 1)
         XCTAssertEqual(keys.key(next.keyId), next.key.publicKey.rawRepresentation)
         XCTAssertEqual(keys.key(pinned.keyId), pinned.key.publicKey.rawRepresentation, "a pinned key is never replaced")
+
+        // The key brought in that way is trusted from then on: it can sign the list that brings in the one after it,
+        // in the server's own form of the answer. A list signed by a key the phone has never trusted adds nothing.
+        let third = TestSigner(keyId: "t3"), stranger = TestSigner(keyId: "x9")
+        let later = try JSONSerialization.data(withJSONObject: [
+            "object": "inapp_signing_keys", "current": next.keyId, "generated_at": "2026-12-01T00:00:00Z",
+            "keys": [next.keyId: next.key.publicKey.rawRepresentation.base64EncodedString(),
+                     third.keyId: third.key.publicKey.rawRepresentation.base64EncodedString()],
+            "keys_list": [["kid": next.keyId, "alg": "Ed25519", "status": "current"], ["kid": third.keyId, "alg": "Ed25519", "status": "next"]],
+        ])
+        XCTAssertEqual(keys.accept(answer: later, signature: stranger.header(later), ownAPI: true), 0)
+        XCTAssertNil(keys.key(third.keyId))
+        XCTAssertEqual(keys.accept(answer: later, signature: next.header(later), ownAPI: true), 1)
+        XCTAssertEqual(keys.key(third.keyId), third.key.publicKey.rawRepresentation)
         XCTAssertTrue(MsgManifestKeys.isOwnAPI(host: "sdk.clikgate.com"))
         XCTAssertTrue(MsgManifestKeys.isOwnAPI(host: "SDK.Clikgate.com"))
         XCTAssertTrue(MsgManifestKeys.isOwnAPI(host: nil), "an answer from nobody knows where gets the strict rules")

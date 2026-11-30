@@ -77,6 +77,38 @@ final class LayoutParserTests: XCTestCase {
         XCTAssertEqual(try MsgLayoutParser.parse(bare, format: "inline_banner").mode, .matchApp)
     }
 
+    func testAShadowsSpreadIsReadAndKeptWithinItsLimits() throws {
+        func shadow(_ spread: Any) -> [String: Any] {
+            content([button], rootStyle: ["shadow": ["x": 0, "y": 4, "blur": 12, "spread": spread, "color": "#00000040"]])
+        }
+        XCTAssertEqual(try MsgLayoutParser.parse(shadow(6), format: "dialog").root?.style.shadow?.spread, 6)
+        XCTAssertEqual(try MsgLayoutParser.parse(shadow(-50), format: "dialog").root?.style.shadow?.spread, -50)
+        XCTAssertEqual(try MsgLayoutParser.parse(shadow(50), format: "dialog").root?.style.shadow?.spread, 50)
+        XCTAssertEqual(reason(shadow(50.5)), .unknownStyle)
+        XCTAssertEqual(reason(shadow(-51)), .unknownStyle)
+        XCTAssertEqual(reason(shadow("wide")), .invalidLayout)
+        XCTAssertEqual(reason(content([button], rootStyle: ["shadow": ["blur": 4, "inset": true]])), .unknownStyle, "a closed object")
+        XCTAssertEqual(reason(content([button], mode: "match_app", rootStyle: ["shadow": ["spread": 2]])), .unknownStyle, "Custom design only")
+    }
+
+    func testAGradientIsTopToBottomWithEvenStopsUnlessTheDesignSaysOtherwise() throws {
+        func gradient(_ spec: [String: Any]) throws -> MsgGradient {
+            let layout = try MsgLayoutParser.parse(content([button], rootStyle: ["background": ["gradient": spec]]), format: "dialog")
+            guard case .gradient(let gradient)? = layout.root?.style.background else { throw MsgSkipReason.invalidLayout }
+            return gradient
+        }
+        let plain = try gradient(["stops": [["color": "#FF0000"], ["color": "#00FF00"], ["color": "#0000FF"]]])
+        XCTAssertEqual(plain.angle, 180, "top to bottom, as CSS draws a gradient without an angle")
+        XCTAssertEqual(plain.stops.map { $0.at }, [0, 0.5, 1], "stops without a place are spread evenly")
+        XCTAssertEqual(plain.stops.map { $0.color.hex }, ["#FF0000", "#00FF00", "#0000FF"])
+        XCTAssertEqual(try gradient(["angle": 360, "stops": [["color": "#FF0000"], ["color": "#00FF00"]]]).angle, 0, "a full turn is no turn")
+        XCTAssertEqual(try gradient(["angle": 0, "stops": [["color": "#FF0000"], ["color": "#00FF00"]]]).angle, 0)
+        // Stops come out in the order of their places, whatever order the design lists them in
+        let mixed = try gradient(["angle": 90, "stops": [["color": "#FF0000", "at": 0.8], ["color": "#00FF00", "at": 0.1], ["color": "#0000FF"]]])
+        XCTAssertEqual(mixed.stops.map { $0.at }, [0.1, 0.8, 1])
+        XCTAssertEqual(mixed.stops.map { $0.color.hex }, ["#00FF00", "#FF0000", "#0000FF"])
+    }
+
     func testADarkDesignAndStylesOfEveryKind() throws {
         var custom = content([block("t", "text", ["text": "t_a"])], rootStyle: [
             "background": ["gradient": ["angle": 135, "stops": [["color": "#FF0000", "at": 0], ["color": "#0000FF80", "at": 1]]]],
@@ -93,6 +125,7 @@ final class LayoutParserTests: XCTestCase {
         XCTAssertEqual(style.padding, MsgEdges(top: 8, right: 12, bottom: 16, left: 20))
         XCTAssertEqual(style.borderWidth, 2)
         XCTAssertEqual(style.shadow?.blur, 12)
+        XCTAssertEqual(style.shadow?.spread, 0, "no spread unless the design sets one")
         guard case .gradient(let gradient)? = style.background else { return XCTFail("no gradient") }
         XCTAssertEqual(gradient.angle, 135)
         XCTAssertEqual(gradient.stops.last?.color.alpha, 0x80)

@@ -14,8 +14,8 @@ struct MsgAppFacts: Sendable {
 ///   and nothing else is downloaded.
 /// - **Signed.** The body is checked against `Clikgate-Signature` before it is read. On Clikgate's own API only
 ///   the keys pinned in the SDK are trusted; a key id the SDK doesn't know asks the keys endpoint (at most once an
-///   hour), whose answer counts only when a pinned key signed it. A manifest that fails is dropped and the last
-///   good one stays in use.
+///   hour), whose answer counts only when a key the phone already trusts signed it. A manifest that fails is
+///   dropped and the last good one stays in use.
 /// - **Offline.** The last good manifest is kept on disk (per key mode) with its signature and checked again when
 ///   it is read back, so stored messages show offline within their schedule.
 /// - **Languages in headers.** `Clikgate-App-Language`, `Clikgate-App-Languages` and `Clikgate-Phone-Language`;
@@ -172,7 +172,7 @@ final class MsgManifestLoader: @unchecked Sendable {
             server.get("v1/sdk/inapp/keys") { [self] answer in
                 queue.async { [self] in
                     if let answer = answer, answer.isSuccess {
-                        // On Clikgate's own API the answer counts only when a pinned key signed it
+                        // On Clikgate's own API the answer counts only when a key already trusted signed it
                         lock.lock()
                         keys.accept(answer: answer.body, signature: answer.headers["clikgate-signature"],
                                     ownAPI: MsgManifestKeys.isOwnAPI(host: host) || MsgManifestKeys.isOwnAPI(host: answer.host))

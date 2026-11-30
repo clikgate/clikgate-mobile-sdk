@@ -243,3 +243,60 @@ extension XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(seconds))
     }
 }
+
+// The tests compare parsed values with `==`. The module itself never does, so it doesn't carry these.
+
+extension MsgGradient.Stop: Equatable {
+    public static func == (a: MsgGradient.Stop, b: MsgGradient.Stop) -> Bool { a.color == b.color && a.at == b.at }
+}
+
+extension MsgGradient: Equatable {
+    public static func == (a: MsgGradient, b: MsgGradient) -> Bool { a.angle == b.angle && a.stops == b.stops }
+}
+
+extension MsgColorValue: Equatable {
+    public static func == (a: MsgColorValue, b: MsgColorValue) -> Bool {
+        switch (a, b) {
+        case (.token(let left), .token(let right)): return left == right
+        case (.exact(let left), .exact(let right)): return left == right
+        default: return false
+        }
+    }
+}
+
+extension MsgFillValue: Equatable {
+    public static func == (a: MsgFillValue, b: MsgFillValue) -> Bool {
+        switch (a, b) {
+        case (.color(let left), .color(let right)): return left == right
+        case (.gradient(let left), .gradient(let right)): return left == right
+        case (.image(let left), .image(let right)): return left == right
+        default: return false
+        }
+    }
+}
+
+extension MsgActionSpec.Value: Equatable {
+    public static func == (a: MsgActionSpec.Value, b: MsgActionSpec.Value) -> Bool {
+        switch (a, b) {
+        case (.string(let left), .string(let right)): return left == right
+        case (.number(let left), .number(let right)): return left == right
+        case (.bool(let left), .bool(let right)): return left == right
+        default: return false
+        }
+    }
+}
+
+extension MsgSafeAction.Target: Equatable {
+    public static func == (a: MsgSafeAction.Target, b: MsgSafeAction.Target) -> Bool {
+        switch (a, b) {
+        case (.appPath(let left, let leftData), .appPath(let right, let rightData)): return left == right && leftData == rightData
+        case (.appURL(let left), .appURL(let right)): return left == right
+        case (.web(let left, let leftInApp), .web(let right, let rightInApp)): return left == right && leftInApp == rightInApp
+        case (.message(let left), .message(let right)): return left == right
+        case (.referralInvite(let left), .referralInvite(let right)): return left == right
+        case (.custom(let left, let leftValues), .custom(let right, let rightValues)): return left == right && leftValues == rightValues
+        case (.close, .close): return true
+        default: return false
+        }
+    }
+}

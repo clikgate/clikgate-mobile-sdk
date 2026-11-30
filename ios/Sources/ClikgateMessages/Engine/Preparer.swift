@@ -1,28 +1,50 @@
 import Foundation
 
 /// What to prepare: one message, for one width, as the phone is right now.
-struct MsgPrepareRequest: Sendable {
+///
+/// A reference type: whoever asks fills one in and hands it over.
+final class MsgPrepareRequest: @unchecked Sendable {
     var message: MsgRef
-    var layout: MsgLayout
+    let layout: MsgLayout
     /// The width, text size, direction, appearance, words and clock to lay out for (read on the main thread).
     var env: MsgLayoutEnvironment
     /// The image file of each asset id, for this phone's screen density and the language in use.
-    var assets: [String: MsgAssetRef] = [:]
+    let assets: [String: MsgAssetRef]
     /// Screen pixels per point (2 or 3).
-    var screenScale = 2.0
+    var screenScale: Double
+
+    init(message: MsgRef, layout: MsgLayout, env: MsgLayoutEnvironment, assets: [String: MsgAssetRef] = [:], screenScale: Double = 2) {
+        self.message = message
+        self.layout = layout
+        self.env = env
+        self.assets = assets
+        self.screenScale = screenScale
+    }
 }
 
 /// A message with nothing left to work out: every box placed, every image decoded at the size it is drawn.
 /// Building views from it on the main thread is quick and can't fail for lack of data.
-struct MsgPrepared: Sendable {
-    var message: MsgRef
-    var layout: MsgLayout
+///
+/// A reference type: the preparer fills one in and nothing changes it afterwards.
+final class MsgPrepared: @unchecked Sendable {
+    let message: MsgRef
+    let layout: MsgLayout
     /// One surface, or one per carousel slide.
-    var surfaces: [MsgSurfaceLayout]
+    let surfaces: [MsgSurfaceLayout]
     /// Decoded images by surface index and block id (an image block's picture, or a block's image background).
-    var images: [String: MsgDecodedImage] = [:]
-    var env: MsgLayoutEnvironment
-    var screenScale: Double
+    var images: [String: MsgDecodedImage]
+    let env: MsgLayoutEnvironment
+    let screenScale: Double
+
+    init(message: MsgRef, layout: MsgLayout, surfaces: [MsgSurfaceLayout], images: [String: MsgDecodedImage] = [:], env: MsgLayoutEnvironment,
+         screenScale: Double) {
+        self.message = message
+        self.layout = layout
+        self.surfaces = surfaces
+        self.images = images
+        self.env = env
+        self.screenScale = screenScale
+    }
 
     static func imageKey(surface: Int, blockId: String) -> String { "\(surface)|\(blockId)" }
 
@@ -57,7 +79,7 @@ struct MsgPreparer: Sendable {
         // 1. The asset gate: every image the layout names must be stored and still match its checksum
         var files: [String: (url: URL, ref: MsgAssetRef)] = [:]
         var env = request.env
-        for assetId in request.layout.assetIds.sorted() {
+        for assetId in request.layout.assetIds {
             guard let ref = request.assets[assetId] else { throw MsgSkipReason.assetMissing }
             let file = try store.verifiedFile(ref)
             let size = try MsgImageDecoder.pixelSize(file)
@@ -71,7 +93,7 @@ struct MsgPreparer: Sendable {
         let surfaces = try engine.layout(request.layout, env: env, deadline: deadline.within(milliseconds: layoutLimit, reason: .layoutTimeout))
 
         // 3. Every image, decoded at the size its box has on this screen
-        var prepared = MsgPrepared(message: request.message, layout: request.layout, surfaces: surfaces, env: env,
+        let prepared = MsgPrepared(message: request.message, layout: request.layout, surfaces: surfaces, env: env,
                                    screenScale: request.screenScale)
         var bytes = 0
         for (index, surface) in surfaces.enumerated() {
