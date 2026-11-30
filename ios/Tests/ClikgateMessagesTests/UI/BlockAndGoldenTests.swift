@@ -4,7 +4,7 @@ import XCTest
 @testable import ClikgateMessages
 
 /// The block components, and golden screenshots of every block and design mode: each layout is drawn by the real
-/// components at 2x and compared with the reviewed picture in `Fixtures/goldens`. Run with
+/// components at 2x and compared with the reviewed picture in `Fixtures/goldens/<platform>`. Run with
 /// `CLIKGATE_RECORD_GOLDENS=1` to record them again after a deliberate change (then review the pictures).
 @MainActor
 final class BlockAndGoldenTests: XCTestCase {
@@ -116,9 +116,16 @@ final class BlockAndGoldenTests: XCTestCase {
 
     // MARK: Goldens
 
+    /// One set per platform the tests run on: the system font is drawn a little differently on a Mac and in the
+    /// simulator.
     private static var goldenFolder: URL {
-        URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Fixtures").appendingPathComponent("goldens")
+        #if targetEnvironment(macCatalyst)
+        let platform = "catalyst"
+        #else
+        let platform = "ios-simulator"
+        #endif
+        return URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Fixtures").appendingPathComponent("goldens").appendingPathComponent(platform)
     }
 
     /// Draws `view` at 2x on white and compares it with the stored golden: at most 1.5 % of the pixels may differ

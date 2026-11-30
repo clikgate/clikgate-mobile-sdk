@@ -1,3 +1,825 @@
+ClikgateMessageTheme.Appearance.!=(_:_:): static func != (lhs: Self, rhs: Self) -> Bool
+ClikgateMessageTheme.Appearance.dark: case dark
+ClikgateMessageTheme.Appearance.hash(into:): func hash(into hasher: inout Hasher)
+ClikgateMessageTheme.Appearance.hashValue: var hashValue: Int { get }
+ClikgateMessageTheme.Appearance.init(rawValue:): init?(rawValue: String)
+ClikgateMessageTheme.Appearance.light: case light
+ClikgateMessageTheme.Appearance.system: case system
+ClikgateMessageTheme.Appearance: enum Appearance
+ClikgateMessageTheme.accent: var accent: UIColor?
+ClikgateMessageTheme.appearance: var appearance: ClikgateMessageTheme.Appearance
+ClikgateMessageTheme.cornerRadius: var cornerRadius: CGFloat
+ClikgateMessageTheme.fontFamily: var fontFamily: String?
+ClikgateMessageTheme.fontWeights: var fontWeights: [Int]?
+ClikgateMessageTheme.init(fontFamily:fontWeights:primary:secondary:surface:text:accent:onPrimary:muted:cornerRadius:appearance:): init(fontFamily: String? = nil, fontWeights: [Int]? = nil, primary: UIColor? = nil, secondary: UIColor? = nil, surface: UIColor? = nil, text: UIColor? = nil, accent: UIColor? = nil, onPrimary: UIColor? = nil, muted: UIColor? = nil, cornerRadius: CGFloat = 12, appearance: ClikgateMessageTheme.Appearance = .system)
+ClikgateMessageTheme.muted: var muted: UIColor?
+ClikgateMessageTheme.onPrimary: var onPrimary: UIColor?
+ClikgateMessageTheme.primary: var primary: UIColor?
+ClikgateMessageTheme.secondary: var secondary: UIColor?
+ClikgateMessageTheme.surface: var surface: UIColor?
+ClikgateMessageTheme.text: var text: UIColor?
+ClikgateMessageTheme: struct ClikgateMessageTheme
+ClikgateMessages.attach(): @MainActor static func attach()
+ClikgateMessages.checkSetup(completion:): @MainActor static func checkSetup(completion: @escaping @MainActor ([ClikgateSetupStep]) -> Void)
+ClikgateMessages.clearCache(): @MainActor static func clearCache()
+ClikgateMessages.configure(languages:language:): @MainActor static func configure(languages: [String]? = nil, language: String? = nil)
+ClikgateMessages.isDebugLogEnabled: static var isDebugLogEnabled: Bool { get set }
 ClikgateMessages.isEnabled: static var isEnabled: Bool { get }
+ClikgateMessages.onOpenPath(_:): @MainActor static func onOpenPath(_ handler: @escaping @MainActor (String, [String : String]) -> Bool)
+ClikgateMessages.pair(code:completion:): @MainActor static func pair(code: String, completion: @escaping @MainActor (Bool) -> Void)
+ClikgateMessages.registerAction(_:_:): @MainActor static func registerAction(_ key: String, _ handler: @escaping @MainActor ([String : Any]) -> Void)
+ClikgateMessages.registerPaths(_:): @MainActor static func registerPaths(_ paths: [String])
 ClikgateMessages.setEnabled(_:): static func setEnabled(_ enabled: Bool)
+ClikgateMessages.setLanguage(_:): @MainActor static func setLanguage(_ code: String)
+ClikgateMessages.setScreen(_:): @MainActor static func setScreen(_ name: String)
+ClikgateMessages.setTheme(_:): @MainActor static func setTheme(_ theme: ClikgateMessageTheme)
 ClikgateMessages: enum ClikgateMessages
+ClikgatePlace.accentColor(_:): nonisolated func accentColor(_ accentColor: Color?) -> some View
+ClikgatePlace.accessibility(activationPoint:): nonisolated func accessibility(activationPoint: CGPoint) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibility(activationPoint:): nonisolated func accessibility(activationPoint: UnitPoint) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibility(addTraits:): nonisolated func accessibility(addTraits traits: AccessibilityTraits) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibility(hidden:): nonisolated func accessibility(hidden: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibility(hint:): nonisolated func accessibility(hint: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibility(identifier:): nonisolated func accessibility(identifier: String) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibility(inputLabels:): nonisolated func accessibility(inputLabels: [Text]) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibility(label:): nonisolated func accessibility(label: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibility(removeTraits:): nonisolated func accessibility(removeTraits traits: AccessibilityTraits) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibility(selectionIdentifier:): nonisolated func accessibility(selectionIdentifier: AnyHashable) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibility(sortPriority:): nonisolated func accessibility(sortPriority: Double) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibility(value:): nonisolated func accessibility(value: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityAction(_:_:): nonisolated func accessibilityAction(_ actionKind: AccessibilityActionKind = .default, _ handler: @escaping () -> Void) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityAction(action:label:): nonisolated func accessibilityAction<Label>(action: @escaping () -> Void, @ViewBuilder label: () -> Label) -> some View where Label : View
+ClikgatePlace.accessibilityAction(named:_:): nonisolated func accessibilityAction(named name: Text, _ handler: @escaping () -> Void) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityAction(named:_:): nonisolated func accessibilityAction(named nameKey: LocalizedStringKey, _ handler: @escaping () -> Void) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityAction(named:_:): nonisolated func accessibilityAction(named nameResource: LocalizedStringResource, _ handler: @escaping () -> Void) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityAction(named:_:): nonisolated func accessibilityAction<S>(named name: S, _ handler: @escaping () -> Void) -> ModifiedContent<Self, AccessibilityAttachmentModifier> where S : StringProtocol
+ClikgatePlace.accessibilityActions(_:): nonisolated func accessibilityActions<Content>(@ViewBuilder _ content: () -> Content) -> some View where Content : View
+ClikgatePlace.accessibilityActions(category:_:): nonisolated func accessibilityActions<Content>(category: AccessibilityActionCategory, @ViewBuilder _ content: () -> Content) -> some View where Content : View
+ClikgatePlace.accessibilityActivationPoint(_:): nonisolated func accessibilityActivationPoint(_ activationPoint: CGPoint) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityActivationPoint(_:): nonisolated func accessibilityActivationPoint(_ activationPoint: UnitPoint) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityActivationPoint(_:isEnabled:): nonisolated func accessibilityActivationPoint(_ activationPoint: CGPoint, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityActivationPoint(_:isEnabled:): nonisolated func accessibilityActivationPoint(_ activationPoint: UnitPoint, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityAddTraits(_:): nonisolated func accessibilityAddTraits(_ traits: AccessibilityTraits) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityAdjustableAction(_:): nonisolated func accessibilityAdjustableAction(_ handler: @escaping (AccessibilityAdjustmentDirection) -> Void) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityChartDescriptor(_:): nonisolated func accessibilityChartDescriptor<R>(_ representable: R) -> some View where R : AXChartDescriptorRepresentable
+ClikgatePlace.accessibilityChildren(children:): nonisolated func accessibilityChildren<V>(@ViewBuilder children: () -> V) -> some View where V : View
+ClikgatePlace.accessibilityCustomContent(_:_:importance:): nonisolated func accessibilityCustomContent(_ key: AccessibilityCustomContentKey, _ value: Text?, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityCustomContent(_:_:importance:): nonisolated func accessibilityCustomContent(_ key: AccessibilityCustomContentKey, _ valueKey: LocalizedStringKey, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityCustomContent(_:_:importance:): nonisolated func accessibilityCustomContent(_ key: AccessibilityCustomContentKey, _ valueResource: LocalizedStringResource, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityCustomContent(_:_:importance:): nonisolated func accessibilityCustomContent(_ label: LocalizedStringResource, _ value: Text, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityCustomContent(_:_:importance:): nonisolated func accessibilityCustomContent(_ label: LocalizedStringResource, _ valueResource: LocalizedStringResource, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityCustomContent(_:_:importance:): nonisolated func accessibilityCustomContent(_ label: Text, _ value: Text, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityCustomContent(_:_:importance:): nonisolated func accessibilityCustomContent(_ labelKey: LocalizedStringKey, _ value: Text, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityCustomContent(_:_:importance:): nonisolated func accessibilityCustomContent(_ labelKey: LocalizedStringKey, _ valueKey: LocalizedStringKey, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityCustomContent(_:_:importance:): nonisolated func accessibilityCustomContent<L, V>(_ label: L, _ value: V, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier> where L : StringProtocol, V : StringProtocol
+ClikgatePlace.accessibilityCustomContent(_:_:importance:): nonisolated func accessibilityCustomContent<V>(_ key: AccessibilityCustomContentKey, _ value: V, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier> where V : StringProtocol
+ClikgatePlace.accessibilityCustomContent(_:_:importance:): nonisolated func accessibilityCustomContent<V>(_ label: LocalizedStringResource, _ value: V, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier> where V : StringProtocol
+ClikgatePlace.accessibilityCustomContent(_:_:importance:): nonisolated func accessibilityCustomContent<V>(_ labelKey: LocalizedStringKey, _ value: V, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier> where V : StringProtocol
+ClikgatePlace.accessibilityDefaultFocus(_:_:): nonisolated func accessibilityDefaultFocus<Value>(_ binding: AccessibilityFocusState<Value>.Binding, _ value: Value) -> some View where Value : Hashable
+ClikgatePlace.accessibilityDirectTouch(_:options:): nonisolated func accessibilityDirectTouch(_ isDirectTouchArea: Bool = true, options: AccessibilityDirectTouchOptions = []) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityDragPoint(_:description:): nonisolated func accessibilityDragPoint(_ point: UnitPoint, description: LocalizedStringKey) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityDragPoint(_:description:): nonisolated func accessibilityDragPoint(_ point: UnitPoint, description: LocalizedStringResource) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityDragPoint(_:description:): nonisolated func accessibilityDragPoint(_ point: UnitPoint, description: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityDragPoint(_:description:): nonisolated func accessibilityDragPoint<S>(_ point: UnitPoint, description: S) -> ModifiedContent<Self, AccessibilityAttachmentModifier> where S : StringProtocol
+ClikgatePlace.accessibilityDragPoint(_:description:isEnabled:): nonisolated func accessibilityDragPoint(_ point: UnitPoint, description: LocalizedStringKey, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityDragPoint(_:description:isEnabled:): nonisolated func accessibilityDragPoint(_ point: UnitPoint, description: LocalizedStringResource, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityDragPoint(_:description:isEnabled:): nonisolated func accessibilityDragPoint(_ point: UnitPoint, description: Text, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityDragPoint(_:description:isEnabled:): nonisolated func accessibilityDragPoint<S>(_ point: UnitPoint, description: S, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> where S : StringProtocol
+ClikgatePlace.accessibilityDropPoint(_:description:): nonisolated func accessibilityDropPoint(_ point: UnitPoint, description: LocalizedStringKey) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityDropPoint(_:description:): nonisolated func accessibilityDropPoint(_ point: UnitPoint, description: LocalizedStringResource) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityDropPoint(_:description:): nonisolated func accessibilityDropPoint(_ point: UnitPoint, description: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityDropPoint(_:description:): nonisolated func accessibilityDropPoint<S>(_ point: UnitPoint, description: S) -> ModifiedContent<Self, AccessibilityAttachmentModifier> where S : StringProtocol
+ClikgatePlace.accessibilityDropPoint(_:description:isEnabled:): nonisolated func accessibilityDropPoint(_ point: UnitPoint, description: LocalizedStringKey, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityDropPoint(_:description:isEnabled:): nonisolated func accessibilityDropPoint(_ point: UnitPoint, description: LocalizedStringResource, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityDropPoint(_:description:isEnabled:): nonisolated func accessibilityDropPoint(_ point: UnitPoint, description: Text, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityDropPoint(_:description:isEnabled:): nonisolated func accessibilityDropPoint<S>(_ point: UnitPoint, description: S, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> where S : StringProtocol
+ClikgatePlace.accessibilityElement(children:): nonisolated func accessibilityElement(children: AccessibilityChildBehavior = .ignore) -> some View
+ClikgatePlace.accessibilityFocused(_:): nonisolated func accessibilityFocused(_ condition: AccessibilityFocusState<Bool>.Binding) -> some View
+ClikgatePlace.accessibilityFocused(_:equals:): nonisolated func accessibilityFocused<Value>(_ binding: AccessibilityFocusState<Value>.Binding, equals value: Value) -> some View where Value : Hashable
+ClikgatePlace.accessibilityHeading(_:): nonisolated func accessibilityHeading(_ level: AccessibilityHeadingLevel) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityHidden(_:): nonisolated func accessibilityHidden(_ hidden: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityHidden(_:isEnabled:): nonisolated func accessibilityHidden(_ hidden: Bool, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityHint(_:): nonisolated func accessibilityHint(_ hint: LocalizedStringResource) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityHint(_:): nonisolated func accessibilityHint(_ hint: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityHint(_:): nonisolated func accessibilityHint(_ hintKey: LocalizedStringKey) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityHint(_:): nonisolated func accessibilityHint<S>(_ hint: S) -> ModifiedContent<Self, AccessibilityAttachmentModifier> where S : StringProtocol
+ClikgatePlace.accessibilityHint(_:isEnabled:): nonisolated func accessibilityHint(_ hint: LocalizedStringResource, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityHint(_:isEnabled:): nonisolated func accessibilityHint(_ hint: Text, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityHint(_:isEnabled:): nonisolated func accessibilityHint(_ hintKey: LocalizedStringKey, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityHint(_:isEnabled:): nonisolated func accessibilityHint<S>(_ hint: S, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> where S : StringProtocol
+ClikgatePlace.accessibilityIdentifier(_:): nonisolated func accessibilityIdentifier(_ identifier: String) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityIdentifier(_:isEnabled:): nonisolated func accessibilityIdentifier(_ identifier: String, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityIgnoresInvertColors(_:): nonisolated func accessibilityIgnoresInvertColors(_ active: Bool = true) -> some View
+ClikgatePlace.accessibilityInputLabels(_:): nonisolated func accessibilityInputLabels(_ inputLabelKeys: [LocalizedStringKey]) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityInputLabels(_:): nonisolated func accessibilityInputLabels(_ inputLabels: [Text]) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityInputLabels(_:): nonisolated func accessibilityInputLabels<S>(_ inputLabels: [S]) -> ModifiedContent<Self, AccessibilityAttachmentModifier> where S : StringProtocol
+ClikgatePlace.accessibilityInputLabels(_:isEnabled:): nonisolated func accessibilityInputLabels(_ inputLabelKeys: [LocalizedStringKey], isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityInputLabels(_:isEnabled:): nonisolated func accessibilityInputLabels(_ inputLabels: [Text], isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityInputLabels(_:isEnabled:): nonisolated func accessibilityInputLabels<S>(_ inputLabels: [S], isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> where S : StringProtocol
+ClikgatePlace.accessibilityLabel(_:): nonisolated func accessibilityLabel(_ label: LocalizedStringResource) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityLabel(_:): nonisolated func accessibilityLabel(_ label: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityLabel(_:): nonisolated func accessibilityLabel(_ labelKey: LocalizedStringKey) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityLabel(_:): nonisolated func accessibilityLabel<S>(_ label: S) -> ModifiedContent<Self, AccessibilityAttachmentModifier> where S : StringProtocol
+ClikgatePlace.accessibilityLabel(_:isEnabled:): nonisolated func accessibilityLabel(_ label: LocalizedStringResource, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityLabel(_:isEnabled:): nonisolated func accessibilityLabel(_ label: Text, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityLabel(_:isEnabled:): nonisolated func accessibilityLabel(_ labelKey: LocalizedStringKey, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityLabel(_:isEnabled:): nonisolated func accessibilityLabel<S>(_ label: S, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> where S : StringProtocol
+ClikgatePlace.accessibilityLabel(content:): nonisolated func accessibilityLabel<V>(@ViewBuilder content: (PlaceholderContentView<Self>) -> V) -> some View where V : View
+ClikgatePlace.accessibilityLabeledPair(role:id:in:): nonisolated func accessibilityLabeledPair<ID>(role: AccessibilityLabeledPairRole, id: ID, in namespace: Namespace.ID) -> some View where ID : Hashable
+ClikgatePlace.accessibilityLinkedGroup(id:in:): nonisolated func accessibilityLinkedGroup<ID>(id: ID, in namespace: Namespace.ID) -> some View where ID : Hashable
+ClikgatePlace.accessibilityRemoveTraits(_:): nonisolated func accessibilityRemoveTraits(_ traits: AccessibilityTraits) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityRepresentation(representation:): nonisolated func accessibilityRepresentation<V>(@ViewBuilder representation: () -> V) -> some View where V : View
+ClikgatePlace.accessibilityRespondsToUserInteraction(_:): nonisolated func accessibilityRespondsToUserInteraction(_ respondsToUserInteraction: Bool = true) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityRespondsToUserInteraction(_:isEnabled:): nonisolated func accessibilityRespondsToUserInteraction(_ respondsToUserInteraction: Bool, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityRotor(_:entries:): nonisolated func accessibilityRotor<Content>(_ label: LocalizedStringResource, @AccessibilityRotorContentBuilder entries: @escaping () -> Content) -> some View where Content : AccessibilityRotorContent
+ClikgatePlace.accessibilityRotor(_:entries:): nonisolated func accessibilityRotor<Content>(_ label: Text, @AccessibilityRotorContentBuilder entries: @escaping () -> Content) -> some View where Content : AccessibilityRotorContent
+ClikgatePlace.accessibilityRotor(_:entries:): nonisolated func accessibilityRotor<Content>(_ labelKey: LocalizedStringKey, @AccessibilityRotorContentBuilder entries: @escaping () -> Content) -> some View where Content : AccessibilityRotorContent
+ClikgatePlace.accessibilityRotor(_:entries:): nonisolated func accessibilityRotor<Content>(_ systemRotor: AccessibilitySystemRotor, @AccessibilityRotorContentBuilder entries: @escaping () -> Content) -> some View where Content : AccessibilityRotorContent
+ClikgatePlace.accessibilityRotor(_:entries:): nonisolated func accessibilityRotor<L, Content>(_ label: L, @AccessibilityRotorContentBuilder entries: @escaping () -> Content) -> some View where L : StringProtocol, Content : AccessibilityRotorContent
+ClikgatePlace.accessibilityRotor(_:entries:entryID:entryLabel:): nonisolated func accessibilityRotor<EntryModel, ID>(_ rotorLabel: Text, entries: [EntryModel], entryID: KeyPath<EntryModel, ID>, entryLabel: KeyPath<EntryModel, String>) -> some View where ID : Hashable
+ClikgatePlace.accessibilityRotor(_:entries:entryID:entryLabel:): nonisolated func accessibilityRotor<EntryModel, ID>(_ rotorLabelKey: LocalizedStringKey, entries: [EntryModel], entryID: KeyPath<EntryModel, ID>, entryLabel: KeyPath<EntryModel, String>) -> some View where ID : Hashable
+ClikgatePlace.accessibilityRotor(_:entries:entryID:entryLabel:): nonisolated func accessibilityRotor<EntryModel, ID>(_ rotorLabelResource: LocalizedStringResource, entries: [EntryModel], entryID: KeyPath<EntryModel, ID>, entryLabel: KeyPath<EntryModel, String>) -> some View where ID : Hashable
+ClikgatePlace.accessibilityRotor(_:entries:entryID:entryLabel:): nonisolated func accessibilityRotor<EntryModel, ID>(_ systemRotor: AccessibilitySystemRotor, entries: [EntryModel], entryID: KeyPath<EntryModel, ID>, entryLabel: KeyPath<EntryModel, String>) -> some View where ID : Hashable
+ClikgatePlace.accessibilityRotor(_:entries:entryID:entryLabel:): nonisolated func accessibilityRotor<L, EntryModel, ID>(_ rotorLabel: L, entries: [EntryModel], entryID: KeyPath<EntryModel, ID>, entryLabel: KeyPath<EntryModel, String>) -> some View where L : StringProtocol, ID : Hashable
+ClikgatePlace.accessibilityRotor(_:entries:entryLabel:): nonisolated func accessibilityRotor<EntryModel>(_ rotorLabel: Text, entries: [EntryModel], entryLabel: KeyPath<EntryModel, String>) -> some View where EntryModel : Identifiable
+ClikgatePlace.accessibilityRotor(_:entries:entryLabel:): nonisolated func accessibilityRotor<EntryModel>(_ rotorLabelKey: LocalizedStringKey, entries: [EntryModel], entryLabel: KeyPath<EntryModel, String>) -> some View where EntryModel : Identifiable
+ClikgatePlace.accessibilityRotor(_:entries:entryLabel:): nonisolated func accessibilityRotor<EntryModel>(_ rotorLabelResource: LocalizedStringResource, entries: [EntryModel], entryLabel: KeyPath<EntryModel, String>) -> some View where EntryModel : Identifiable
+ClikgatePlace.accessibilityRotor(_:entries:entryLabel:): nonisolated func accessibilityRotor<EntryModel>(_ systemRotor: AccessibilitySystemRotor, entries: [EntryModel], entryLabel: KeyPath<EntryModel, String>) -> some View where EntryModel : Identifiable
+ClikgatePlace.accessibilityRotor(_:entries:entryLabel:): nonisolated func accessibilityRotor<L, EntryModel>(_ rotorLabel: L, entries: [EntryModel], entryLabel: KeyPath<EntryModel, String>) -> some View where L : StringProtocol, EntryModel : Identifiable
+ClikgatePlace.accessibilityRotor(_:textRanges:): nonisolated func accessibilityRotor(_ label: LocalizedStringResource, textRanges: [Range<String.Index>]) -> some View
+ClikgatePlace.accessibilityRotor(_:textRanges:): nonisolated func accessibilityRotor(_ label: Text, textRanges: [Range<String.Index>]) -> some View
+ClikgatePlace.accessibilityRotor(_:textRanges:): nonisolated func accessibilityRotor(_ labelKey: LocalizedStringKey, textRanges: [Range<String.Index>]) -> some View
+ClikgatePlace.accessibilityRotor(_:textRanges:): nonisolated func accessibilityRotor(_ systemRotor: AccessibilitySystemRotor, textRanges: [Range<String.Index>]) -> some View
+ClikgatePlace.accessibilityRotor(_:textRanges:): nonisolated func accessibilityRotor<L>(_ label: L, textRanges: [Range<String.Index>]) -> some View where L : StringProtocol
+ClikgatePlace.accessibilityRotorEntry(id:in:): nonisolated func accessibilityRotorEntry<ID>(id: ID, in namespace: Namespace.ID) -> some View where ID : Hashable
+ClikgatePlace.accessibilityScrollAction(_:): nonisolated func accessibilityScrollAction(_ handler: @escaping (Edge) -> Void) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityScrollStatus(_:isEnabled:): nonisolated func accessibilityScrollStatus(_ status: LocalizedStringResource, isEnabled: Bool = true) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityScrollStatus(_:isEnabled:): nonisolated func accessibilityScrollStatus(_ status: Text, isEnabled: Bool = true) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityScrollStatus(_:isEnabled:): nonisolated func accessibilityScrollStatus(_ status: some StringProtocol, isEnabled: Bool = true) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityScrollStatus(_:isEnabled:): nonisolated func accessibilityScrollStatus(_ statusKey: LocalizedStringKey, isEnabled: Bool = true) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityShowsLargeContentViewer(): nonisolated func accessibilityShowsLargeContentViewer() -> some View
+ClikgatePlace.accessibilityShowsLargeContentViewer(_:): nonisolated func accessibilityShowsLargeContentViewer<V>(@ViewBuilder _ largeContentView: () -> V) -> some View where V : View
+ClikgatePlace.accessibilitySortPriority(_:): nonisolated func accessibilitySortPriority(_ sortPriority: Double) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityTextContentType(_:): nonisolated func accessibilityTextContentType(_ value: AccessibilityTextContentType) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityValue(_:): nonisolated func accessibilityValue(_ valueDescription: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityValue(_:): nonisolated func accessibilityValue(_ valueKey: LocalizedStringKey) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityValue(_:): nonisolated func accessibilityValue(_ valueResource: LocalizedStringResource) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityValue(_:): nonisolated func accessibilityValue<S>(_ value: S) -> ModifiedContent<Self, AccessibilityAttachmentModifier> where S : StringProtocol
+ClikgatePlace.accessibilityValue(_:isEnabled:): nonisolated func accessibilityValue(_ valueDescription: Text, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityValue(_:isEnabled:): nonisolated func accessibilityValue(_ valueKey: LocalizedStringKey, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityValue(_:isEnabled:): nonisolated func accessibilityValue(_ valueResource: LocalizedStringResource, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.accessibilityValue(_:isEnabled:): nonisolated func accessibilityValue<S>(_ value: S, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> where S : StringProtocol
+ClikgatePlace.accessibilityZoomAction(_:): nonisolated func accessibilityZoomAction(_ handler: @escaping (AccessibilityZoomGestureAction) -> Void) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+ClikgatePlace.actionSheet(isPresented:content:): nonisolated func actionSheet(isPresented: Binding<Bool>, content: () -> ActionSheet) -> some View
+ClikgatePlace.actionSheet(item:content:): nonisolated func actionSheet<T>(item: Binding<T?>, content: (T) -> ActionSheet) -> some View where T : Identifiable
+ClikgatePlace.alert(_:isPresented:actions:): nonisolated func alert<A>(_ title: Text, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A) -> some View where A : View
+ClikgatePlace.alert(_:isPresented:actions:): nonisolated func alert<A>(_ titleKey: LocalizedStringKey, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A) -> some View where A : View
+ClikgatePlace.alert(_:isPresented:actions:): nonisolated func alert<A>(_ titleResource: LocalizedStringResource, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A) -> some View where A : View
+ClikgatePlace.alert(_:isPresented:actions:): nonisolated func alert<S, A>(_ title: S, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A) -> some View where S : StringProtocol, A : View
+ClikgatePlace.alert(_:isPresented:actions:message:): nonisolated func alert<A, M>(_ title: Text, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A, @ViewBuilder message: () -> M) -> some View where A : View, M : View
+ClikgatePlace.alert(_:isPresented:actions:message:): nonisolated func alert<A, M>(_ titleKey: LocalizedStringKey, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A, @ViewBuilder message: () -> M) -> some View where A : View, M : View
+ClikgatePlace.alert(_:isPresented:actions:message:): nonisolated func alert<A, M>(_ titleResource: LocalizedStringResource, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A, @ViewBuilder message: () -> M) -> some View where A : View, M : View
+ClikgatePlace.alert(_:isPresented:actions:message:): nonisolated func alert<S, A, M>(_ title: S, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A, @ViewBuilder message: () -> M) -> some View where S : StringProtocol, A : View, M : View
+ClikgatePlace.alert(_:isPresented:presenting:actions:): nonisolated func alert<A, T>(_ title: Text, isPresented: Binding<Bool>, presenting data: T?, @ViewBuilder actions: (T) -> A) -> some View where A : View
+ClikgatePlace.alert(_:isPresented:presenting:actions:): nonisolated func alert<A, T>(_ titleKey: LocalizedStringKey, isPresented: Binding<Bool>, presenting data: T?, @ViewBuilder actions: (T) -> A) -> some View where A : View
+ClikgatePlace.alert(_:isPresented:presenting:actions:): nonisolated func alert<A, T>(_ titleResource: LocalizedStringResource, isPresented: Binding<Bool>, presenting data: T?, @ViewBuilder actions: (T) -> A) -> some View where A : View
+ClikgatePlace.alert(_:isPresented:presenting:actions:): nonisolated func alert<S, A, T>(_ title: S, isPresented: Binding<Bool>, presenting data: T?, @ViewBuilder actions: (T) -> A) -> some View where S : StringProtocol, A : View
+ClikgatePlace.alert(_:isPresented:presenting:actions:message:): nonisolated func alert<A, M, T>(_ title: Text, isPresented: Binding<Bool>, presenting data: T?, @ViewBuilder actions: (T) -> A, @ViewBuilder message: (T) -> M) -> some View where A : View, M : View
+ClikgatePlace.alert(_:isPresented:presenting:actions:message:): nonisolated func alert<A, M, T>(_ titleKey: LocalizedStringKey, isPresented: Binding<Bool>, presenting data: T?, @ViewBuilder actions: (T) -> A, @ViewBuilder message: (T) -> M) -> some View where A : View, M : View
+ClikgatePlace.alert(_:isPresented:presenting:actions:message:): nonisolated func alert<A, M, T>(_ titleResource: LocalizedStringResource, isPresented: Binding<Bool>, presenting data: T?, @ViewBuilder actions: (T) -> A, @ViewBuilder message: (T) -> M) -> some View where A : View, M : View
+ClikgatePlace.alert(_:isPresented:presenting:actions:message:): nonisolated func alert<S, A, M, T>(_ title: S, isPresented: Binding<Bool>, presenting data: T?, @ViewBuilder actions: (T) -> A, @ViewBuilder message: (T) -> M) -> some View where S : StringProtocol, A : View, M : View
+ClikgatePlace.alert(isPresented:content:): nonisolated func alert(isPresented: Binding<Bool>, content: () -> Alert) -> some View
+ClikgatePlace.alert(isPresented:error:actions:): nonisolated func alert<E, A>(isPresented: Binding<Bool>, error: E?, @ViewBuilder actions: () -> A) -> some View where E : LocalizedError, A : View
+ClikgatePlace.alert(isPresented:error:actions:message:): nonisolated func alert<E, A, M>(isPresented: Binding<Bool>, error: E?, @ViewBuilder actions: (E) -> A, @ViewBuilder message: (E) -> M) -> some View where E : LocalizedError, A : View, M : View
+ClikgatePlace.alert(item:content:): nonisolated func alert<Item>(item: Binding<Item?>, content: (Item) -> Alert) -> some View where Item : Identifiable
+ClikgatePlace.alignmentGuide(_:computeValue:): @preconcurrency nonisolated func alignmentGuide(_ g: HorizontalAlignment, computeValue: @escaping (ViewDimensions) -> CGFloat) -> some View
+ClikgatePlace.alignmentGuide(_:computeValue:): @preconcurrency nonisolated func alignmentGuide(_ g: VerticalAlignment, computeValue: @escaping (ViewDimensions) -> CGFloat) -> some View
+ClikgatePlace.allowedDynamicRange(_:): nonisolated func allowedDynamicRange(_ range: Image.DynamicRange?) -> some View
+ClikgatePlace.allowsHitTesting(_:): nonisolated func allowsHitTesting(_ enabled: Bool) -> some View
+ClikgatePlace.allowsTightening(_:): nonisolated func allowsTightening(_ flag: Bool) -> some View
+ClikgatePlace.allowsWindowActivationEvents(): nonisolated func allowsWindowActivationEvents() -> some View
+ClikgatePlace.allowsWindowActivationEvents(_:): nonisolated func allowsWindowActivationEvents(_ value: Bool?) -> some View
+ClikgatePlace.anchorPreference(key:value:transform:): nonisolated func anchorPreference<A, K>(key _: K.Type = K.self, value: Anchor<A>.Source, transform: @escaping (Anchor<A>) -> K.Value) -> some View where K : PreferenceKey
+ClikgatePlace.animation(_:): nonisolated func animation(_ animation: Animation?) -> some View
+ClikgatePlace.animation(_:body:): nonisolated func animation<V>(_ animation: Animation?, @ViewBuilder body: (PlaceholderContentView<Self>) -> V) -> some View where V : View
+ClikgatePlace.animation(_:value:): nonisolated func animation<V>(_ animation: Animation?, value: V) -> some View where V : Equatable
+ClikgatePlace.aspectRatio(_:contentMode:): nonisolated func aspectRatio(_ aspectRatio: CGFloat? = nil, contentMode: ContentMode) -> some View
+ClikgatePlace.aspectRatio(_:contentMode:): nonisolated func aspectRatio(_ aspectRatio: CGSize, contentMode: ContentMode) -> some View
+ClikgatePlace.assistiveAccessNavigationIcon(_:): nonisolated func assistiveAccessNavigationIcon(_ icon: Image) -> some View
+ClikgatePlace.assistiveAccessNavigationIcon(systemImage:): nonisolated func assistiveAccessNavigationIcon(systemImage: String) -> some View
+ClikgatePlace.attributedTextFormattingDefinition(_:): nonisolated func attributedTextFormattingDefinition<D>(_ definition: D) -> some View where D : AttributedTextFormattingDefinition
+ClikgatePlace.attributedTextFormattingDefinition(_:): nonisolated func attributedTextFormattingDefinition<S>(_ path: KeyPath<AttributeScopes, S.Type>) -> some View where S : AttributeScope
+ClikgatePlace.attributedTextFormattingDefinition(_:): nonisolated func attributedTextFormattingDefinition<S>(_ scope: S.Type) -> some View where S : AttributeScope
+ClikgatePlace.autocapitalization(_:): nonisolated func autocapitalization(_ style: UITextAutocapitalizationType) -> some View
+ClikgatePlace.autocorrectionDisabled(_:): nonisolated func autocorrectionDisabled(_ disable: Bool = true) -> some View
+ClikgatePlace.background(_:alignment:): nonisolated func background<Background>(_ background: Background, alignment: Alignment = .center) -> some View where Background : View
+ClikgatePlace.background(_:ignoresSafeAreaEdges:): nonisolated func background<S>(_ style: S, ignoresSafeAreaEdges edges: Edge.Set = .all) -> some View where S : ShapeStyle
+ClikgatePlace.background(_:in:fillStyle:): nonisolated func background<S, T>(_ style: S, in shape: T, fillStyle: FillStyle = FillStyle()) -> some View where S : ShapeStyle, T : InsettableShape
+ClikgatePlace.background(_:in:fillStyle:): nonisolated func background<S, T>(_ style: S, in shape: T, fillStyle: FillStyle = FillStyle()) -> some View where S : ShapeStyle, T : Shape
+ClikgatePlace.background(alignment:content:): nonisolated func background<V>(alignment: Alignment = .center, @ViewBuilder content: () -> V) -> some View where V : View
+ClikgatePlace.background(ignoresSafeAreaEdges:): nonisolated func background(ignoresSafeAreaEdges edges: Edge.Set = .all) -> some View
+ClikgatePlace.background(in:fillStyle:): nonisolated func background<S>(in shape: S, fillStyle: FillStyle = FillStyle()) -> some View where S : InsettableShape
+ClikgatePlace.background(in:fillStyle:): nonisolated func background<S>(in shape: S, fillStyle: FillStyle = FillStyle()) -> some View where S : Shape
+ClikgatePlace.backgroundExtensionEffect(): @MainActor @preconcurrency func backgroundExtensionEffect() -> some View
+ClikgatePlace.backgroundExtensionEffect(isEnabled:): @MainActor @preconcurrency func backgroundExtensionEffect(isEnabled: Bool) -> some View
+ClikgatePlace.backgroundPreferenceValue(_:_:): nonisolated func backgroundPreferenceValue<Key, T>(_ key: Key.Type = Key.self, @ViewBuilder _ transform: @escaping (Key.Value) -> T) -> some View where Key : PreferenceKey, T : View
+ClikgatePlace.backgroundPreferenceValue(_:alignment:_:): nonisolated func backgroundPreferenceValue<K, V>(_ key: K.Type, alignment: Alignment = .center, @ViewBuilder _ transform: @escaping (K.Value) -> V) -> some View where K : PreferenceKey, V : View
+ClikgatePlace.backgroundStyle(_:): nonisolated func backgroundStyle<S>(_ style: S) -> some View where S : ShapeStyle
+ClikgatePlace.badge(_:): nonisolated func badge(_ count: Int) -> some View
+ClikgatePlace.badge(_:): nonisolated func badge(_ key: LocalizedStringKey?) -> some View
+ClikgatePlace.badge(_:): nonisolated func badge(_ label: Text?) -> some View
+ClikgatePlace.badge(_:): nonisolated func badge(_ resource: LocalizedStringResource?) -> some View
+ClikgatePlace.badge(_:): nonisolated func badge<S>(_ label: S?) -> some View where S : StringProtocol
+ClikgatePlace.badgeProminence(_:): nonisolated func badgeProminence(_ prominence: BadgeProminence) -> some View
+ClikgatePlace.baselineOffset(_:): nonisolated func baselineOffset(_ baselineOffset: CGFloat) -> some View
+ClikgatePlace.blendMode(_:): nonisolated func blendMode(_ blendMode: BlendMode) -> some View
+ClikgatePlace.blur(radius:opaque:): nonisolated func blur(radius: CGFloat, opaque: Bool = false) -> some View
+ClikgatePlace.body: @MainActor var body: some View { get }
+ClikgatePlace.bold(_:): nonisolated func bold(_ isActive: Bool = true) -> some View
+ClikgatePlace.border(_:width:): nonisolated func border<S>(_ content: S, width: CGFloat = 1) -> some View where S : ShapeStyle
+ClikgatePlace.brightness(_:): nonisolated func brightness(_ amount: Double) -> some View
+ClikgatePlace.buttonBorderShape(_:): nonisolated func buttonBorderShape(_ shape: ButtonBorderShape) -> some View
+ClikgatePlace.buttonRepeatBehavior(_:): nonisolated func buttonRepeatBehavior(_ behavior: ButtonRepeatBehavior) -> some View
+ClikgatePlace.buttonSizing(_:): nonisolated func buttonSizing(_ sizing: ButtonSizing) -> some View
+ClikgatePlace.buttonStyle(_:): nonisolated func buttonStyle<S>(_ style: S) -> some View where S : ButtonStyle
+ClikgatePlace.buttonStyle(_:): nonisolated func buttonStyle<S>(_ style: S) -> some View where S : PrimitiveButtonStyle
+ClikgatePlace.clikgateMessages(): @MainActor func clikgateMessages() -> some View
+ClikgatePlace.clikgateScreen(_:): @MainActor func clikgateScreen(_ name: String) -> some View
+ClikgatePlace.clipShape(_:style:): nonisolated func clipShape<S>(_ shape: S, style: FillStyle = FillStyle()) -> some View where S : Shape
+ClikgatePlace.clipped(antialiased:): nonisolated func clipped(antialiased: Bool = false) -> some View
+ClikgatePlace.colorEffect(_:isEnabled:): nonisolated func colorEffect(_ shader: Shader, isEnabled: Bool = true) -> some View
+ClikgatePlace.colorInvert(): nonisolated func colorInvert() -> some View
+ClikgatePlace.colorMultiply(_:): nonisolated func colorMultiply(_ color: Color) -> some View
+ClikgatePlace.colorScheme(_:): nonisolated func colorScheme(_ colorScheme: ColorScheme) -> some View
+ClikgatePlace.compositingGroup(): nonisolated func compositingGroup() -> some View
+ClikgatePlace.confirmationDialog(_:isPresented:titleVisibility:actions:): nonisolated func confirmationDialog<A>(_ title: Text, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, @ViewBuilder actions: () -> A) -> some View where A : View
+ClikgatePlace.confirmationDialog(_:isPresented:titleVisibility:actions:): nonisolated func confirmationDialog<A>(_ titleKey: LocalizedStringKey, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, @ViewBuilder actions: () -> A) -> some View where A : View
+ClikgatePlace.confirmationDialog(_:isPresented:titleVisibility:actions:): nonisolated func confirmationDialog<A>(_ titleResource: LocalizedStringResource, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, @ViewBuilder actions: () -> A) -> some View where A : View
+ClikgatePlace.confirmationDialog(_:isPresented:titleVisibility:actions:): nonisolated func confirmationDialog<S, A>(_ title: S, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, @ViewBuilder actions: () -> A) -> some View where S : StringProtocol, A : View
+ClikgatePlace.confirmationDialog(_:isPresented:titleVisibility:actions:message:): nonisolated func confirmationDialog<A, M>(_ title: Text, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, @ViewBuilder actions: () -> A, @ViewBuilder message: () -> M) -> some View where A : View, M : View
+ClikgatePlace.confirmationDialog(_:isPresented:titleVisibility:actions:message:): nonisolated func confirmationDialog<A, M>(_ titleKey: LocalizedStringKey, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, @ViewBuilder actions: () -> A, @ViewBuilder message: () -> M) -> some View where A : View, M : View
+ClikgatePlace.confirmationDialog(_:isPresented:titleVisibility:actions:message:): nonisolated func confirmationDialog<A, M>(_ titleResource: LocalizedStringResource, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, @ViewBuilder actions: () -> A, @ViewBuilder message: () -> M) -> some View where A : View, M : View
+ClikgatePlace.confirmationDialog(_:isPresented:titleVisibility:actions:message:): nonisolated func confirmationDialog<S, A, M>(_ title: S, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, @ViewBuilder actions: () -> A, @ViewBuilder message: () -> M) -> some View where S : StringProtocol, A : View, M : View
+ClikgatePlace.confirmationDialog(_:isPresented:titleVisibility:presenting:actions:): nonisolated func confirmationDialog<A, T>(_ title: Text, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, presenting data: T?, @ViewBuilder actions: (T) -> A) -> some View where A : View
+ClikgatePlace.confirmationDialog(_:isPresented:titleVisibility:presenting:actions:): nonisolated func confirmationDialog<A, T>(_ titleKey: LocalizedStringKey, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, presenting data: T?, @ViewBuilder actions: (T) -> A) -> some View where A : View
+ClikgatePlace.confirmationDialog(_:isPresented:titleVisibility:presenting:actions:): nonisolated func confirmationDialog<A, T>(_ titleResource: LocalizedStringResource, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, presenting data: T?, @ViewBuilder actions: (T) -> A) -> some View where A : View
+ClikgatePlace.confirmationDialog(_:isPresented:titleVisibility:presenting:actions:): nonisolated func confirmationDialog<S, A, T>(_ title: S, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, presenting data: T?, @ViewBuilder actions: (T) -> A) -> some View where S : StringProtocol, A : View
+ClikgatePlace.confirmationDialog(_:isPresented:titleVisibility:presenting:actions:message:): nonisolated func confirmationDialog<A, M, T>(_ title: Text, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, presenting data: T?, @ViewBuilder actions: (T) -> A, @ViewBuilder message: (T) -> M) -> some View where A : View, M : View
+ClikgatePlace.confirmationDialog(_:isPresented:titleVisibility:presenting:actions:message:): nonisolated func confirmationDialog<A, M, T>(_ titleKey: LocalizedStringKey, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, presenting data: T?, @ViewBuilder actions: (T) -> A, @ViewBuilder message: (T) -> M) -> some View where A : View, M : View
+ClikgatePlace.confirmationDialog(_:isPresented:titleVisibility:presenting:actions:message:): nonisolated func confirmationDialog<A, M, T>(_ titleResource: LocalizedStringResource, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, presenting data: T?, @ViewBuilder actions: (T) -> A, @ViewBuilder message: (T) -> M) -> some View where A : View, M : View
+ClikgatePlace.confirmationDialog(_:isPresented:titleVisibility:presenting:actions:message:): nonisolated func confirmationDialog<S, A, M, T>(_ title: S, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, presenting data: T?, @ViewBuilder actions: (T) -> A, @ViewBuilder message: (T) -> M) -> some View where S : StringProtocol, A : View, M : View
+ClikgatePlace.containerBackground(_:for:): nonisolated func containerBackground<S>(_ style: S, for container: ContainerBackgroundPlacement) -> some View where S : ShapeStyle
+ClikgatePlace.containerBackground(for:alignment:content:): nonisolated func containerBackground<V>(for container: ContainerBackgroundPlacement, alignment: Alignment = .center, @ViewBuilder content: () -> V) -> some View where V : View
+ClikgatePlace.containerCornerOffset(_:sizeToFit:): nonisolated func containerCornerOffset(_ edges: Edge.Set, sizeToFit: Bool = false) -> some View
+ClikgatePlace.containerRelativeFrame(_:alignment:): nonisolated func containerRelativeFrame(_ axes: Axis.Set, alignment: Alignment = .center) -> some View
+ClikgatePlace.containerRelativeFrame(_:alignment:_:): nonisolated func containerRelativeFrame(_ axes: Axis.Set, alignment: Alignment = .center, _ length: @escaping (CGFloat, Axis) -> CGFloat) -> some View
+ClikgatePlace.containerRelativeFrame(_:count:span:spacing:alignment:): nonisolated func containerRelativeFrame(_ axes: Axis.Set, count: Int, span: Int = 1, spacing: CGFloat, alignment: Alignment = .center) -> some View
+ClikgatePlace.containerShape(_:): nonisolated func containerShape(_ shape: some RoundedRectangularShape) -> some View
+ClikgatePlace.containerShape(_:): nonisolated func containerShape<T>(_ shape: T) -> some View where T : InsettableShape
+ClikgatePlace.containerValue(_:_:): nonisolated func containerValue<V>(_ keyPath: WritableKeyPath<ContainerValues, V>, _ value: V) -> some View
+ClikgatePlace.contentMargins(_:_:for:): nonisolated func contentMargins(_ edges: Edge.Set = .all, _ insets: EdgeInsets, for placement: ContentMarginPlacement = .automatic) -> some View
+ClikgatePlace.contentMargins(_:_:for:): nonisolated func contentMargins(_ edges: Edge.Set = .all, _ length: CGFloat?, for placement: ContentMarginPlacement = .automatic) -> some View
+ClikgatePlace.contentMargins(_:for:): nonisolated func contentMargins(_ length: CGFloat, for placement: ContentMarginPlacement = .automatic) -> some View
+ClikgatePlace.contentShape(_:_:eoFill:): nonisolated func contentShape<S>(_ kind: ContentShapeKinds, _ shape: S, eoFill: Bool = false) -> some View where S : Shape
+ClikgatePlace.contentShape(_:eoFill:): nonisolated func contentShape<S>(_ shape: S, eoFill: Bool = false) -> some View where S : Shape
+ClikgatePlace.contentToolbar(for:content:): nonisolated func contentToolbar<Content>(for placement: ContentToolbarPlacement, @ToolbarContentBuilder content: () -> Content) -> some View where Content : ToolbarContent
+ClikgatePlace.contentToolbar(for:content:): nonisolated func contentToolbar<Content>(for placement: ContentToolbarPlacement, @ViewBuilder content: () -> Content) -> some View where Content : View
+ClikgatePlace.contentTransition(_:): nonisolated func contentTransition(_ transition: ContentTransition) -> some View
+ClikgatePlace.contextMenu(_:): nonisolated func contextMenu<MenuItems>(_ contextMenu: ContextMenu<MenuItems>?) -> some View where MenuItems : View
+ClikgatePlace.contextMenu(forSelectionType:menu:primaryAction:): nonisolated func contextMenu<I, M>(forSelectionType itemType: I.Type = I.self, @ViewBuilder menu: @escaping (Set<I>) -> M, primaryAction: ((Set<I>) -> Void)? = nil) -> some View where I : Hashable, M : View
+ClikgatePlace.contextMenu(menuItems:): nonisolated func contextMenu<MenuItems>(@ViewBuilder menuItems: () -> MenuItems) -> some View where MenuItems : View
+ClikgatePlace.contextMenu(menuItems:preview:): nonisolated func contextMenu<M, P>(@ViewBuilder menuItems: () -> M, @ViewBuilder preview: () -> P) -> some View where M : View, P : View
+ClikgatePlace.contrast(_:): nonisolated func contrast(_ amount: Double) -> some View
+ClikgatePlace.controlGroupStyle(_:): nonisolated func controlGroupStyle<S>(_ style: S) -> some View where S : ControlGroupStyle
+ClikgatePlace.controlSize(_:): nonisolated func controlSize(_ controlSize: ControlSize) -> some View
+ClikgatePlace.controlSize(_:): nonisolated func controlSize<T>(_ range: T) -> some View where T : RangeExpression, T.Bound == ControlSize
+ClikgatePlace.coordinateSpace(_:): nonisolated func coordinateSpace(_ name: NamedCoordinateSpace) -> some View
+ClikgatePlace.coordinateSpace(name:): nonisolated func coordinateSpace<T>(name: T) -> some View where T : Hashable
+ClikgatePlace.cornerRadius(_:antialiased:): nonisolated func cornerRadius(_ radius: CGFloat, antialiased: Bool = true) -> some View
+ClikgatePlace.datePickerStyle(_:): nonisolated func datePickerStyle<S>(_ style: S) -> some View where S : DatePickerStyle
+ClikgatePlace.defaultAdaptableTabBarPlacement(_:): nonisolated func defaultAdaptableTabBarPlacement(_ defaultPlacement: AdaptableTabBarPlacement = .automatic) -> some View
+ClikgatePlace.defaultAppStorage(_:): nonisolated func defaultAppStorage(_ store: UserDefaults) -> some View
+ClikgatePlace.defaultFocus(_:_:priority:): nonisolated func defaultFocus<V>(_ binding: FocusState<V>.Binding, _ value: V, priority: DefaultFocusEvaluationPriority = .automatic) -> some View where V : Hashable
+ClikgatePlace.defaultHoverEffect(_:): nonisolated func defaultHoverEffect(_ effect: HoverEffect?) -> some View
+ClikgatePlace.defaultHoverEffect(_:): nonisolated func defaultHoverEffect(_ effect: some CustomHoverEffect) -> some View
+ClikgatePlace.defaultScrollAnchor(_:): nonisolated func defaultScrollAnchor(_ anchor: UnitPoint?) -> some View
+ClikgatePlace.defaultScrollAnchor(_:for:): nonisolated func defaultScrollAnchor(_ anchor: UnitPoint?, for role: ScrollAnchorRole) -> some View
+ClikgatePlace.defersSystemGestures(on:): nonisolated func defersSystemGestures(on edges: Edge.Set) -> some View
+ClikgatePlace.deleteDisabled(_:): nonisolated func deleteDisabled(_ isDisabled: Bool) -> some View
+ClikgatePlace.dialogIcon(_:): nonisolated func dialogIcon(_ icon: Image?) -> some View
+ClikgatePlace.dialogSuppressionToggle(_:isSuppressed:): nonisolated func dialogSuppressionToggle(_ label: Text, isSuppressed: Binding<Bool>) -> some View
+ClikgatePlace.dialogSuppressionToggle(_:isSuppressed:): nonisolated func dialogSuppressionToggle(_ titleKey: LocalizedStringKey, isSuppressed: Binding<Bool>) -> some View
+ClikgatePlace.dialogSuppressionToggle(_:isSuppressed:): nonisolated func dialogSuppressionToggle(_ titleResource: LocalizedStringResource, isSuppressed: Binding<Bool>) -> some View
+ClikgatePlace.dialogSuppressionToggle(_:isSuppressed:): nonisolated func dialogSuppressionToggle<S>(_ title: S, isSuppressed: Binding<Bool>) -> some View where S : StringProtocol
+ClikgatePlace.dialogSuppressionToggle(isSuppressed:): nonisolated func dialogSuppressionToggle(isSuppressed: Binding<Bool>) -> some View
+ClikgatePlace.disableAutocorrection(_:): nonisolated func disableAutocorrection(_ disable: Bool?) -> some View
+ClikgatePlace.disabled(_:): nonisolated func disabled(_ disabled: Bool) -> some View
+ClikgatePlace.disclosureGroupStyle(_:): nonisolated func disclosureGroupStyle<S>(_ style: S) -> some View where S : DisclosureGroupStyle
+ClikgatePlace.distortionEffect(_:maxSampleOffset:isEnabled:): nonisolated func distortionEffect(_ shader: Shader, maxSampleOffset: CGSize, isEnabled: Bool = true) -> some View
+ClikgatePlace.documentBrowserContextMenu(_:): @MainActor @preconcurrency func documentBrowserContextMenu(@ViewBuilder _ menu: @escaping ([URL]?) -> some View) -> some View
+ClikgatePlace.draggable(_:): nonisolated func draggable<T>(_ payload: @autoclosure @escaping () -> T) -> some View where T : Transferable
+ClikgatePlace.draggable(_:preview:): nonisolated func draggable<V, T>(_ payload: @autoclosure @escaping () -> T, @ViewBuilder preview: () -> V) -> some View where V : View, T : Transferable
+ClikgatePlace.drawingGroup(opaque:colorMode:): nonisolated func drawingGroup(opaque: Bool = false, colorMode: ColorRenderingMode = .nonLinear) -> some View
+ClikgatePlace.dropDestination(for:action:isTargeted:): nonisolated func dropDestination<T>(for payloadType: T.Type = T.self, action: @escaping ([T], CGPoint) -> Bool, isTargeted: @escaping (Bool) -> Void = { _ in }) -> some View where T : Transferable
+ClikgatePlace.dropDestination(for:isEnabled:action:): nonisolated func dropDestination<T>(for type: T.Type = T.self, isEnabled: Bool = true, action: @escaping ([T], DropSession) -> Void) -> some View where T : Transferable
+ClikgatePlace.dynamicTypeSize(_:): nonisolated func dynamicTypeSize(_ size: DynamicTypeSize) -> some View
+ClikgatePlace.dynamicTypeSize(_:): nonisolated func dynamicTypeSize<T>(_ range: T) -> some View where T : RangeExpression, T.Bound == DynamicTypeSize
+ClikgatePlace.edgesIgnoringSafeArea(_:): nonisolated func edgesIgnoringSafeArea(_ edges: Edge.Set) -> some View
+ClikgatePlace.environment(_:): nonisolated func environment<T>(_ object: T?) -> some View where T : AnyObject, T : Observable
+ClikgatePlace.environment(_:_:): nonisolated func environment<V>(_ keyPath: WritableKeyPath<EnvironmentValues, V>, _ value: V) -> some View
+ClikgatePlace.environmentObject(_:): nonisolated func environmentObject<T>(_ object: T) -> some View where T : ObservableObject
+ClikgatePlace.fileDialogBrowserOptions(_:): nonisolated func fileDialogBrowserOptions(_ options: FileDialogBrowserOptions) -> some View
+ClikgatePlace.fileDialogConfirmationLabel(_:): nonisolated func fileDialogConfirmationLabel(_ label: LocalizedStringResource) -> some View
+ClikgatePlace.fileDialogConfirmationLabel(_:): nonisolated func fileDialogConfirmationLabel(_ label: Text?) -> some View
+ClikgatePlace.fileDialogConfirmationLabel(_:): nonisolated func fileDialogConfirmationLabel(_ labelKey: LocalizedStringKey) -> some View
+ClikgatePlace.fileDialogConfirmationLabel(_:): nonisolated func fileDialogConfirmationLabel<S>(_ label: S) -> some View where S : StringProtocol
+ClikgatePlace.fileDialogCustomizationID(_:): nonisolated func fileDialogCustomizationID(_ id: String) -> some View
+ClikgatePlace.fileDialogDefaultDirectory(_:): nonisolated func fileDialogDefaultDirectory(_ defaultDirectory: URL?) -> some View
+ClikgatePlace.fileDialogImportsUnresolvedAliases(_:): nonisolated func fileDialogImportsUnresolvedAliases(_ imports: Bool) -> some View
+ClikgatePlace.fileDialogMessage(_:): nonisolated func fileDialogMessage(_ message: Text?) -> some View
+ClikgatePlace.fileDialogMessage(_:): nonisolated func fileDialogMessage(_ messageKey: LocalizedStringKey) -> some View
+ClikgatePlace.fileDialogMessage(_:): nonisolated func fileDialogMessage(_ messageResource: LocalizedStringResource) -> some View
+ClikgatePlace.fileDialogMessage(_:): nonisolated func fileDialogMessage<S>(_ message: S) -> some View where S : StringProtocol
+ClikgatePlace.fileDialogURLEnabled(_:): nonisolated func fileDialogURLEnabled(_ predicate: Predicate<URL>) -> some View
+ClikgatePlace.fileExporter(isPresented:document:contentType:defaultFilename:onCompletion:): nonisolated func fileExporter<D>(isPresented: Binding<Bool>, document: D?, contentType: UTType, defaultFilename: String? = nil, onCompletion: @escaping (Result<URL, any Error>) -> Void) -> some View where D : FileDocument
+ClikgatePlace.fileExporter(isPresented:document:contentType:defaultFilename:onCompletion:): nonisolated func fileExporter<D>(isPresented: Binding<Bool>, document: D?, contentType: UTType, defaultFilename: String? = nil, onCompletion: @escaping (Result<URL, any Error>) -> Void) -> some View where D : ReferenceFileDocument
+ClikgatePlace.fileExporter(isPresented:document:contentTypes:defaultFilename:onCompletion:onCancellation:): nonisolated func fileExporter<D>(isPresented: Binding<Bool>, document: D?, contentTypes: [UTType] = [], defaultFilename: String? = nil, onCompletion: @escaping (Result<URL, any Error>) -> Void, onCancellation: @escaping () -> Void = {}) -> some View where D : FileDocument
+ClikgatePlace.fileExporter(isPresented:document:contentTypes:defaultFilename:onCompletion:onCancellation:): nonisolated func fileExporter<D>(isPresented: Binding<Bool>, document: D?, contentTypes: [UTType] = [], defaultFilename: String? = nil, onCompletion: @escaping (Result<URL, any Error>) -> Void, onCancellation: @escaping () -> Void = {}) -> some View where D : ReferenceFileDocument
+ClikgatePlace.fileExporter(isPresented:documents:contentType:onCompletion:): nonisolated func fileExporter<C>(isPresented: Binding<Bool>, documents: C, contentType: UTType, onCompletion: @escaping (Result<[URL], any Error>) -> Void) -> some View where C : Collection, C.Element : FileDocument
+ClikgatePlace.fileExporter(isPresented:documents:contentType:onCompletion:): nonisolated func fileExporter<C>(isPresented: Binding<Bool>, documents: C, contentType: UTType, onCompletion: @escaping (Result<[URL], any Error>) -> Void) -> some View where C : Collection, C.Element : ReferenceFileDocument
+ClikgatePlace.fileExporter(isPresented:documents:contentTypes:onCompletion:onCancellation:): nonisolated func fileExporter<C>(isPresented: Binding<Bool>, documents: C, contentTypes: [UTType] = [], onCompletion: @escaping (Result<[URL], any Error>) -> Void, onCancellation: @escaping () -> Void = {}) -> some View where C : Collection, C.Element : FileDocument
+ClikgatePlace.fileExporter(isPresented:documents:contentTypes:onCompletion:onCancellation:): nonisolated func fileExporter<C>(isPresented: Binding<Bool>, documents: C, contentTypes: [UTType] = [], onCompletion: @escaping (Result<[URL], any Error>) -> Void, onCancellation: @escaping () -> Void = {}) -> some View where C : Collection, C.Element : ReferenceFileDocument
+ClikgatePlace.fileExporter(isPresented:item:contentTypes:defaultFilename:onCompletion:onCancellation:): nonisolated func fileExporter<T>(isPresented: Binding<Bool>, item: T?, contentTypes: [UTType] = [], defaultFilename: String? = nil, onCompletion: @escaping (Result<URL, any Error>) -> Void, onCancellation: @escaping () -> Void = { }) -> some View where T : Transferable
+ClikgatePlace.fileExporter(isPresented:items:contentTypes:onCompletion:onCancellation:): nonisolated func fileExporter<C, T>(isPresented: Binding<Bool>, items: C, contentTypes: [UTType] = [], onCompletion: @escaping (Result<[URL], any Error>) -> Void, onCancellation: @escaping () -> Void = { }) -> some View where C : Collection, T : Transferable, T == C.Element
+ClikgatePlace.fileExporterFilenameLabel(_:): nonisolated func fileExporterFilenameLabel(_ label: LocalizedStringResource) -> some View
+ClikgatePlace.fileExporterFilenameLabel(_:): nonisolated func fileExporterFilenameLabel(_ label: Text?) -> some View
+ClikgatePlace.fileExporterFilenameLabel(_:): nonisolated func fileExporterFilenameLabel(_ labelKey: LocalizedStringKey) -> some View
+ClikgatePlace.fileExporterFilenameLabel(_:): nonisolated func fileExporterFilenameLabel<S>(_ label: S) -> some View where S : StringProtocol
+ClikgatePlace.fileImporter(isPresented:allowedContentTypes:allowsMultipleSelection:onCompletion:): nonisolated func fileImporter(isPresented: Binding<Bool>, allowedContentTypes: [UTType], allowsMultipleSelection: Bool, onCompletion: @escaping (Result<[URL], any Error>) -> Void) -> some View
+ClikgatePlace.fileImporter(isPresented:allowedContentTypes:allowsMultipleSelection:onCompletion:onCancellation:): nonisolated func fileImporter(isPresented: Binding<Bool>, allowedContentTypes: [UTType], allowsMultipleSelection: Bool, onCompletion: @escaping (Result<[URL], any Error>) -> Void, onCancellation: @escaping () -> Void) -> some View
+ClikgatePlace.fileImporter(isPresented:allowedContentTypes:onCompletion:): nonisolated func fileImporter(isPresented: Binding<Bool>, allowedContentTypes: [UTType], onCompletion: @escaping (Result<URL, any Error>) -> Void) -> some View
+ClikgatePlace.fileMover(isPresented:file:onCompletion:): nonisolated func fileMover(isPresented: Binding<Bool>, file: URL?, onCompletion: @escaping (Result<URL, any Error>) -> Void) -> some View
+ClikgatePlace.fileMover(isPresented:file:onCompletion:onCancellation:): nonisolated func fileMover(isPresented: Binding<Bool>, file: URL?, onCompletion: @escaping (Result<URL, any Error>) -> Void, onCancellation: @escaping () -> Void) -> some View
+ClikgatePlace.fileMover(isPresented:files:onCompletion:): nonisolated func fileMover<C>(isPresented: Binding<Bool>, files: C, onCompletion: @escaping (Result<[URL], any Error>) -> Void) -> some View where C : Collection, C.Element == URL
+ClikgatePlace.fileMover(isPresented:files:onCompletion:onCancellation:): nonisolated func fileMover<C>(isPresented: Binding<Bool>, files: C, onCompletion: @escaping (Result<[URL], any Error>) -> Void, onCancellation: @escaping () -> Void) -> some View where C : Collection, C.Element == URL
+ClikgatePlace.findDisabled(_:): nonisolated func findDisabled(_ isDisabled: Bool = true) -> some View
+ClikgatePlace.findNavigator(isPresented:): nonisolated func findNavigator(isPresented: Binding<Bool>) -> some View
+ClikgatePlace.fixedSize(): nonisolated func fixedSize() -> some View
+ClikgatePlace.fixedSize(horizontal:vertical:): nonisolated func fixedSize(horizontal: Bool, vertical: Bool) -> some View
+ClikgatePlace.flipsForRightToLeftLayoutDirection(_:): nonisolated func flipsForRightToLeftLayoutDirection(_ enabled: Bool) -> some View
+ClikgatePlace.focusEffectDisabled(_:): nonisolated func focusEffectDisabled(_ disabled: Bool = true) -> some View
+ClikgatePlace.focusable(_:): nonisolated func focusable(_ isFocusable: Bool = true) -> some View
+ClikgatePlace.focusable(_:interactions:): nonisolated func focusable(_ isFocusable: Bool = true, interactions: FocusInteractions) -> some View
+ClikgatePlace.focused(_:): nonisolated func focused(_ condition: FocusState<Bool>.Binding) -> some View
+ClikgatePlace.focused(_:equals:): nonisolated func focused<Value>(_ binding: FocusState<Value>.Binding, equals value: Value) -> some View where Value : Hashable
+ClikgatePlace.focusedObject(_:): nonisolated func focusedObject<T>(_ object: T) -> some View where T : ObservableObject
+ClikgatePlace.focusedObject(_:): nonisolated func focusedObject<T>(_ object: T?) -> some View where T : ObservableObject
+ClikgatePlace.focusedSceneObject(_:): nonisolated func focusedSceneObject<T>(_ object: T) -> some View where T : ObservableObject
+ClikgatePlace.focusedSceneObject(_:): nonisolated func focusedSceneObject<T>(_ object: T?) -> some View where T : ObservableObject
+ClikgatePlace.focusedSceneValue(_:): nonisolated func focusedSceneValue<T>(_ object: T?) -> some View where T : AnyObject, T : Observable
+ClikgatePlace.focusedSceneValue(_:_:): nonisolated func focusedSceneValue<T>(_ keyPath: WritableKeyPath<FocusedValues, T?>, _ value: T) -> some View
+ClikgatePlace.focusedSceneValue(_:_:): nonisolated func focusedSceneValue<T>(_ keyPath: WritableKeyPath<FocusedValues, T?>, _ value: T?) -> some View
+ClikgatePlace.focusedValue(_:): nonisolated func focusedValue<T>(_ object: T?) -> some View where T : AnyObject, T : Observable
+ClikgatePlace.focusedValue(_:_:): nonisolated func focusedValue<Value>(_ keyPath: WritableKeyPath<FocusedValues, Value?>, _ value: Value) -> some View
+ClikgatePlace.focusedValue(_:_:): nonisolated func focusedValue<Value>(_ keyPath: WritableKeyPath<FocusedValues, Value?>, _ value: Value?) -> some View
+ClikgatePlace.font(_:): nonisolated func font(_ font: Font?) -> some View
+ClikgatePlace.fontDesign(_:): nonisolated func fontDesign(_ design: Font.Design?) -> some View
+ClikgatePlace.fontWeight(_:): nonisolated func fontWeight(_ weight: Font.Weight?) -> some View
+ClikgatePlace.fontWidth(_:): nonisolated func fontWidth(_ width: Font.Width?) -> some View
+ClikgatePlace.foregroundColor(_:): nonisolated func foregroundColor(_ color: Color?) -> some View
+ClikgatePlace.foregroundStyle(_:): nonisolated func foregroundStyle<S>(_ style: S) -> some View where S : ShapeStyle
+ClikgatePlace.foregroundStyle(_:_:): nonisolated func foregroundStyle<S1, S2>(_ primary: S1, _ secondary: S2) -> some View where S1 : ShapeStyle, S2 : ShapeStyle
+ClikgatePlace.foregroundStyle(_:_:_:): nonisolated func foregroundStyle<S1, S2, S3>(_ primary: S1, _ secondary: S2, _ tertiary: S3) -> some View where S1 : ShapeStyle, S2 : ShapeStyle, S3 : ShapeStyle
+ClikgatePlace.formStyle(_:): nonisolated func formStyle<S>(_ style: S) -> some View where S : FormStyle
+ClikgatePlace.frame(): nonisolated func frame() -> some View
+ClikgatePlace.frame(minWidth:idealWidth:maxWidth:minHeight:idealHeight:maxHeight:alignment:): nonisolated func frame(minWidth: CGFloat? = nil, idealWidth: CGFloat? = nil, maxWidth: CGFloat? = nil, minHeight: CGFloat? = nil, idealHeight: CGFloat? = nil, maxHeight: CGFloat? = nil, alignment: Alignment = .center) -> some View
+ClikgatePlace.frame(width:height:alignment:): nonisolated func frame(width: CGFloat? = nil, height: CGFloat? = nil, alignment: Alignment = .center) -> some View
+ClikgatePlace.fullScreenCover(isPresented:onDismiss:content:): nonisolated func fullScreenCover<Content>(isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Content) -> some View where Content : View
+ClikgatePlace.fullScreenCover(item:onDismiss:content:): nonisolated func fullScreenCover<Item, Content>(item: Binding<Item?>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping (Item) -> Content) -> some View where Item : Identifiable, Content : View
+ClikgatePlace.gaugeStyle(_:): nonisolated func gaugeStyle<S>(_ style: S) -> some View where S : GaugeStyle
+ClikgatePlace.geometryGroup(): nonisolated func geometryGroup() -> some View
+ClikgatePlace.gesture(_:): nonisolated func gesture(_ representable: some UIGestureRecognizerRepresentable) -> some View
+ClikgatePlace.gesture(_:including:): nonisolated func gesture<T>(_ gesture: T, including mask: GestureMask = .all) -> some View where T : Gesture
+ClikgatePlace.gesture(_:isEnabled:): nonisolated func gesture<T>(_ gesture: T, isEnabled: Bool) -> some View where T : Gesture
+ClikgatePlace.gesture(_:name:isEnabled:): nonisolated func gesture<T>(_ gesture: T, name: String, isEnabled: Bool = true) -> some View where T : Gesture
+ClikgatePlace.glassEffect(_:in:): nonisolated func glassEffect(_ glass: Glass = .regular, in shape: some Shape = DefaultGlassEffectShape()) -> some View
+ClikgatePlace.glassEffectID(_:in:): nonisolated func glassEffectID(_ id: (some Hashable & Sendable)?, in namespace: Namespace.ID) -> some View
+ClikgatePlace.glassEffectTransition(_:): @MainActor @preconcurrency func glassEffectTransition(_ transition: GlassEffectTransition) -> some View
+ClikgatePlace.glassEffectUnion(id:namespace:): @MainActor @preconcurrency func glassEffectUnion(id: (some Hashable & Sendable)?, namespace: Namespace.ID) -> some View
+ClikgatePlace.grayscale(_:): nonisolated func grayscale(_ amount: Double) -> some View
+ClikgatePlace.gridCellAnchor(_:): nonisolated func gridCellAnchor(_ anchor: UnitPoint) -> some View
+ClikgatePlace.gridCellColumns(_:): nonisolated func gridCellColumns(_ count: Int) -> some View
+ClikgatePlace.gridCellUnsizedAxes(_:): nonisolated func gridCellUnsizedAxes(_ axes: Axis.Set) -> some View
+ClikgatePlace.gridColumnAlignment(_:): nonisolated func gridColumnAlignment(_ guide: HorizontalAlignment) -> some View
+ClikgatePlace.groupBoxStyle(_:): nonisolated func groupBoxStyle<S>(_ style: S) -> some View where S : GroupBoxStyle
+ClikgatePlace.handGestureShortcut(_:isEnabled:): nonisolated func handGestureShortcut(_ shortcut: HandGestureShortcut, isEnabled: Bool = true) -> some View
+ClikgatePlace.handlesExternalEvents(preferring:allowing:): nonisolated func handlesExternalEvents(preferring: Set<String>, allowing: Set<String>) -> some View
+ClikgatePlace.headerProminence(_:): nonisolated func headerProminence(_ prominence: Prominence) -> some View
+ClikgatePlace.help(_:): nonisolated func help(_ text: Text) -> some View
+ClikgatePlace.help(_:): nonisolated func help(_ textKey: LocalizedStringKey) -> some View
+ClikgatePlace.help(_:): nonisolated func help(_ textKey: LocalizedStringResource) -> some View
+ClikgatePlace.help(_:): nonisolated func help<S>(_ text: S) -> some View where S : StringProtocol
+ClikgatePlace.hidden(): nonisolated func hidden() -> some View
+ClikgatePlace.highPriorityGesture(_:including:): nonisolated func highPriorityGesture<T>(_ gesture: T, including mask: GestureMask = .all) -> some View where T : Gesture
+ClikgatePlace.highPriorityGesture(_:isEnabled:): nonisolated func highPriorityGesture<T>(_ gesture: T, isEnabled: Bool) -> some View where T : Gesture
+ClikgatePlace.highPriorityGesture(_:name:isEnabled:): nonisolated func highPriorityGesture<T>(_ gesture: T, name: String, isEnabled: Bool = true) -> some View where T : Gesture
+ClikgatePlace.hoverEffect(_:): nonisolated func hoverEffect(_ effect: HoverEffect = .automatic) -> some View
+ClikgatePlace.hoverEffect(_:isEnabled:): nonisolated func hoverEffect(_ effect: HoverEffect = .automatic, isEnabled: Bool = true) -> some View
+ClikgatePlace.hoverEffect(_:isEnabled:): nonisolated func hoverEffect(_ effect: some CustomHoverEffect = .automatic, isEnabled: Bool = true) -> some View
+ClikgatePlace.hoverEffectDisabled(_:): nonisolated func hoverEffectDisabled(_ disabled: Bool = true) -> some View
+ClikgatePlace.hueRotation(_:): nonisolated func hueRotation(_ angle: Angle) -> some View
+ClikgatePlace.id(_:): nonisolated func id<ID>(_ id: ID) -> some View where ID : Hashable
+ClikgatePlace.ignoresSafeArea(_:edges:): nonisolated func ignoresSafeArea(_ regions: SafeAreaRegions = .all, edges: Edge.Set = .all) -> some View
+ClikgatePlace.imageScale(_:): nonisolated func imageScale(_ scale: Image.Scale) -> some View
+ClikgatePlace.indexViewStyle(_:): nonisolated func indexViewStyle<S>(_ style: S) -> some View where S : IndexViewStyle
+ClikgatePlace.init(_:screen:): @MainActor init(_ key: String, screen: String? = nil)
+ClikgatePlace.inspector(isPresented:content:): nonisolated func inspector<V>(isPresented: Binding<Bool>, @ViewBuilder content: () -> V) -> some View where V : View
+ClikgatePlace.inspectorColumnWidth(_:): nonisolated func inspectorColumnWidth(_ width: CGFloat) -> some View
+ClikgatePlace.inspectorColumnWidth(min:ideal:max:): nonisolated func inspectorColumnWidth(min: CGFloat? = nil, ideal: CGFloat, max: CGFloat? = nil) -> some View
+ClikgatePlace.interactionActivityTrackingTag(_:): nonisolated func interactionActivityTrackingTag(_ tag: String) -> some View
+ClikgatePlace.interactiveDismissDisabled(_:): nonisolated func interactiveDismissDisabled(_ isDisabled: Bool = true) -> some View
+ClikgatePlace.invalidatableContent(_:): nonisolated func invalidatableContent(_ invalidatable: Bool = true) -> some View
+ClikgatePlace.italic(_:): nonisolated func italic(_ isActive: Bool = true) -> some View
+ClikgatePlace.itemProvider(_:): nonisolated func itemProvider(_ action: Optional<() -> NSItemProvider?>) -> some View
+ClikgatePlace.kerning(_:): nonisolated func kerning(_ kerning: CGFloat) -> some View
+ClikgatePlace.keyboardShortcut(_:): nonisolated func keyboardShortcut(_ shortcut: KeyboardShortcut) -> some View
+ClikgatePlace.keyboardShortcut(_:): nonisolated func keyboardShortcut(_ shortcut: KeyboardShortcut?) -> some View
+ClikgatePlace.keyboardShortcut(_:modifiers:): nonisolated func keyboardShortcut(_ key: KeyEquivalent, modifiers: EventModifiers = .command) -> some View
+ClikgatePlace.keyboardShortcut(_:modifiers:localization:): nonisolated func keyboardShortcut(_ key: KeyEquivalent, modifiers: EventModifiers = .command, localization: KeyboardShortcut.Localization) -> some View
+ClikgatePlace.keyboardType(_:): nonisolated func keyboardType(_ type: UIKeyboardType) -> some View
+ClikgatePlace.keyframeAnimator(initialValue:repeating:content:keyframes:): nonisolated func keyframeAnimator<Value>(initialValue: Value, repeating: Bool = true, @ViewBuilder content: @escaping (PlaceholderContentView<Self>, Value) -> some View, @KeyframesBuilder<Value> keyframes: @escaping (Value) -> some Keyframes) -> some View
+ClikgatePlace.keyframeAnimator(initialValue:trigger:content:keyframes:): nonisolated func keyframeAnimator<Value>(initialValue: Value, trigger: some Equatable, @ViewBuilder content: @escaping (PlaceholderContentView<Self>, Value) -> some View, @KeyframesBuilder<Value> keyframes: @escaping (Value) -> some Keyframes) -> some View
+ClikgatePlace.labelIconToTitleSpacing(_:): nonisolated func labelIconToTitleSpacing(_ value: CGFloat) -> some View
+ClikgatePlace.labelReservedIconWidth(_:): nonisolated func labelReservedIconWidth(_ value: CGFloat) -> some View
+ClikgatePlace.labelStyle(_:): nonisolated func labelStyle<S>(_ style: S) -> some View where S : LabelStyle
+ClikgatePlace.labeledContentStyle(_:): nonisolated func labeledContentStyle<S>(_ style: S) -> some View where S : LabeledContentStyle
+ClikgatePlace.labelsHidden(): nonisolated func labelsHidden() -> some View
+ClikgatePlace.labelsVisibility(_:): nonisolated func labelsVisibility(_ visibility: Visibility) -> some View
+ClikgatePlace.layerEffect(_:maxSampleOffset:isEnabled:): nonisolated func layerEffect(_ shader: Shader, maxSampleOffset: CGSize, isEnabled: Bool = true) -> some View
+ClikgatePlace.layoutDirectionBehavior(_:): nonisolated func layoutDirectionBehavior(_ behavior: LayoutDirectionBehavior) -> some View
+ClikgatePlace.layoutPriority(_:): nonisolated func layoutPriority(_ value: Double) -> some View
+ClikgatePlace.layoutValue(key:value:): nonisolated func layoutValue<K>(key: K.Type, value: K.Value) -> some View where K : LayoutValueKey
+ClikgatePlace.lineHeight(_:): nonisolated func lineHeight(_ lineHeight: AttributedString.LineHeight?) -> some View
+ClikgatePlace.lineLimit(_:): nonisolated func lineLimit(_ limit: ClosedRange<Int>) -> some View
+ClikgatePlace.lineLimit(_:): nonisolated func lineLimit(_ limit: PartialRangeFrom<Int>) -> some View
+ClikgatePlace.lineLimit(_:): nonisolated func lineLimit(_ limit: PartialRangeThrough<Int>) -> some View
+ClikgatePlace.lineLimit(_:): nonisolated func lineLimit(_ number: Int?) -> some View
+ClikgatePlace.lineLimit(_:reservesSpace:): nonisolated func lineLimit(_ limit: Int, reservesSpace: Bool) -> some View
+ClikgatePlace.lineSpacing(_:): nonisolated func lineSpacing(_ lineSpacing: CGFloat) -> some View
+ClikgatePlace.listItemTint(_:): nonisolated func listItemTint(_ tint: Color?) -> some View
+ClikgatePlace.listItemTint(_:): nonisolated func listItemTint(_ tint: ListItemTint?) -> some View
+ClikgatePlace.listRowBackground(_:): nonisolated func listRowBackground<V>(_ view: V?) -> some View where V : View
+ClikgatePlace.listRowInsets(_:): nonisolated func listRowInsets(_ insets: EdgeInsets?) -> some View
+ClikgatePlace.listRowInsets(_:_:): nonisolated func listRowInsets(_ edges: Edge.Set = .all, _ length: CGFloat?) -> some View
+ClikgatePlace.listRowSeparator(_:edges:): nonisolated func listRowSeparator(_ visibility: Visibility, edges: VerticalEdge.Set = .all) -> some View
+ClikgatePlace.listRowSeparatorTint(_:edges:): nonisolated func listRowSeparatorTint(_ color: Color?, edges: VerticalEdge.Set = .all) -> some View
+ClikgatePlace.listRowSpacing(_:): nonisolated func listRowSpacing(_ spacing: CGFloat?) -> some View
+ClikgatePlace.listSectionIndexVisibility(_:): nonisolated func listSectionIndexVisibility(_ visibility: Visibility) -> some View
+ClikgatePlace.listSectionMargins(_:_:): nonisolated func listSectionMargins(_ edges: Edge.Set = .all, _ length: CGFloat?) -> some View
+ClikgatePlace.listSectionSeparator(_:edges:): nonisolated func listSectionSeparator(_ visibility: Visibility, edges: VerticalEdge.Set = .all) -> some View
+ClikgatePlace.listSectionSeparatorTint(_:edges:): nonisolated func listSectionSeparatorTint(_ color: Color?, edges: VerticalEdge.Set = .all) -> some View
+ClikgatePlace.listSectionSpacing(_:): nonisolated func listSectionSpacing(_ spacing: CGFloat) -> some View
+ClikgatePlace.listSectionSpacing(_:): nonisolated func listSectionSpacing(_ spacing: ListSectionSpacing) -> some View
+ClikgatePlace.listStyle(_:): nonisolated func listStyle<S>(_ style: S) -> some View where S : ListStyle
+ClikgatePlace.luminanceToAlpha(): nonisolated func luminanceToAlpha() -> some View
+ClikgatePlace.mask(_:): nonisolated func mask<Mask>(_ mask: Mask) -> some View where Mask : View
+ClikgatePlace.mask(alignment:_:): nonisolated func mask<Mask>(alignment: Alignment = .center, @ViewBuilder _ mask: () -> Mask) -> some View where Mask : View
+ClikgatePlace.matchedGeometryEffect(id:in:properties:anchor:isSource:): nonisolated func matchedGeometryEffect<ID>(id: ID, in namespace: Namespace.ID, properties: MatchedGeometryProperties = .frame, anchor: UnitPoint = .center, isSource: Bool = true) -> some View where ID : Hashable
+ClikgatePlace.matchedTransitionSource(id:in:): nonisolated func matchedTransitionSource(id: some Hashable, in namespace: Namespace.ID) -> some View
+ClikgatePlace.matchedTransitionSource(id:in:configuration:): nonisolated func matchedTransitionSource(id: some Hashable, in namespace: Namespace.ID, configuration: (EmptyMatchedTransitionSourceConfiguration) -> some MatchedTransitionSourceConfiguration) -> some View
+ClikgatePlace.materialActiveAppearance(_:): nonisolated func materialActiveAppearance(_ appearance: MaterialActiveAppearance) -> some View
+ClikgatePlace.menuActionDismissBehavior(_:): nonisolated func menuActionDismissBehavior(_ behavior: MenuActionDismissBehavior) -> some View
+ClikgatePlace.menuIndicator(_:): nonisolated func menuIndicator(_ visibility: Visibility) -> some View
+ClikgatePlace.menuOrder(_:): nonisolated func menuOrder(_ order: MenuOrder) -> some View
+ClikgatePlace.menuStyle(_:): nonisolated func menuStyle<S>(_ style: S) -> some View where S : MenuStyle
+ClikgatePlace.minimumScaleFactor(_:): nonisolated func minimumScaleFactor(_ factor: CGFloat) -> some View
+ClikgatePlace.modifier(_:): nonisolated func modifier<T>(_ modifier: T) -> ModifiedContent<Self, T>
+ClikgatePlace.monospaced(_:): nonisolated func monospaced(_ isActive: Bool = true) -> some View
+ClikgatePlace.monospacedDigit(): nonisolated func monospacedDigit() -> some View
+ClikgatePlace.moveDisabled(_:): nonisolated func moveDisabled(_ isDisabled: Bool) -> some View
+ClikgatePlace.multilineTextAlignment(_:): nonisolated func multilineTextAlignment(_ alignment: TextAlignment) -> some View
+ClikgatePlace.multilineTextAlignment(strategy:): nonisolated func multilineTextAlignment(strategy: Text.AlignmentStrategy) -> some View
+ClikgatePlace.navigationBarBackButtonHidden(_:): nonisolated func navigationBarBackButtonHidden(_ hidesBackButton: Bool = true) -> some View
+ClikgatePlace.navigationBarHidden(_:): nonisolated func navigationBarHidden(_ hidden: Bool) -> some View
+ClikgatePlace.navigationBarItems(leading:): nonisolated func navigationBarItems<L>(leading: L) -> some View where L : View
+ClikgatePlace.navigationBarItems(leading:trailing:): nonisolated func navigationBarItems<L, T>(leading: L, trailing: T) -> some View where L : View, T : View
+ClikgatePlace.navigationBarItems(trailing:): nonisolated func navigationBarItems<T>(trailing: T) -> some View where T : View
+ClikgatePlace.navigationBarTitle(_:): nonisolated func navigationBarTitle(_ title: Text) -> some View
+ClikgatePlace.navigationBarTitle(_:): nonisolated func navigationBarTitle(_ titleKey: LocalizedStringKey) -> some View
+ClikgatePlace.navigationBarTitle(_:): nonisolated func navigationBarTitle<S>(_ title: S) -> some View where S : StringProtocol
+ClikgatePlace.navigationBarTitle(_:displayMode:): nonisolated func navigationBarTitle(_ title: Text, displayMode: NavigationBarItem.TitleDisplayMode) -> some View
+ClikgatePlace.navigationBarTitle(_:displayMode:): nonisolated func navigationBarTitle(_ titleKey: LocalizedStringKey, displayMode: NavigationBarItem.TitleDisplayMode) -> some View
+ClikgatePlace.navigationBarTitle(_:displayMode:): nonisolated func navigationBarTitle<S>(_ title: S, displayMode: NavigationBarItem.TitleDisplayMode) -> some View where S : StringProtocol
+ClikgatePlace.navigationBarTitleDisplayMode(_:): nonisolated func navigationBarTitleDisplayMode(_ displayMode: NavigationBarItem.TitleDisplayMode) -> some View
+ClikgatePlace.navigationDestination(for:destination:): nonisolated func navigationDestination<D, C>(for data: D.Type, @ViewBuilder destination: @escaping (D) -> C) -> some View where D : Hashable, C : View
+ClikgatePlace.navigationDestination(isPresented:destination:): nonisolated func navigationDestination<V>(isPresented: Binding<Bool>, @ViewBuilder destination: () -> V) -> some View where V : View
+ClikgatePlace.navigationDestination(item:destination:): nonisolated func navigationDestination<D, C>(item: Binding<Optional<D>>, @ViewBuilder destination: @escaping (D) -> C) -> some View where D : Hashable, C : View
+ClikgatePlace.navigationDocument(_:): nonisolated func navigationDocument(_ url: URL) -> some View
+ClikgatePlace.navigationDocument(_:): nonisolated func navigationDocument<D>(_ document: D) -> some View where D : Transferable
+ClikgatePlace.navigationDocument(_:preview:): nonisolated func navigationDocument<D, I1, I2>(_ document: D, preview: SharePreview<I1, I2>) -> some View where D : Transferable, I1 : Transferable, I2 : Transferable
+ClikgatePlace.navigationDocument(_:preview:): nonisolated func navigationDocument<D, I>(_ document: D, preview: SharePreview<I, Never>) -> some View where D : Transferable, I : Transferable
+ClikgatePlace.navigationDocument(_:preview:): nonisolated func navigationDocument<D, I>(_ document: D, preview: SharePreview<Never, I>) -> some View where D : Transferable, I : Transferable
+ClikgatePlace.navigationDocument(_:preview:): nonisolated func navigationDocument<D>(_ document: D, preview: SharePreview<Never, Never>) -> some View where D : Transferable
+ClikgatePlace.navigationLinkIndicatorVisibility(_:): @MainActor @preconcurrency func navigationLinkIndicatorVisibility(_ visibility: Visibility) -> some View
+ClikgatePlace.navigationSplitViewColumnWidth(_:): nonisolated func navigationSplitViewColumnWidth(_ width: CGFloat) -> some View
+ClikgatePlace.navigationSplitViewColumnWidth(min:ideal:max:): nonisolated func navigationSplitViewColumnWidth(min: CGFloat? = nil, ideal: CGFloat, max: CGFloat? = nil) -> some View
+ClikgatePlace.navigationSplitViewStyle(_:): nonisolated func navigationSplitViewStyle<S>(_ style: S) -> some View where S : NavigationSplitViewStyle
+ClikgatePlace.navigationSubtitle(_:): nonisolated func navigationSubtitle(_ subtitle: Text) -> some View
+ClikgatePlace.navigationSubtitle(_:): nonisolated func navigationSubtitle(_ subtitleKey: LocalizedStringKey) -> some View
+ClikgatePlace.navigationSubtitle(_:): nonisolated func navigationSubtitle(_ subtitleKey: LocalizedStringResource) -> some View
+ClikgatePlace.navigationSubtitle(_:): nonisolated func navigationSubtitle<S>(_ subtitle: S) -> some View where S : StringProtocol
+ClikgatePlace.navigationTitle(_:): nonisolated func navigationTitle(_ title: Binding<String>) -> some View
+ClikgatePlace.navigationTitle(_:): nonisolated func navigationTitle(_ title: Text) -> some View
+ClikgatePlace.navigationTitle(_:): nonisolated func navigationTitle(_ titleKey: LocalizedStringKey) -> some View
+ClikgatePlace.navigationTitle(_:): nonisolated func navigationTitle(_ titleResource: LocalizedStringResource) -> some View
+ClikgatePlace.navigationTitle(_:): nonisolated func navigationTitle<S>(_ title: S) -> some View where S : StringProtocol
+ClikgatePlace.navigationTitle(_:): nonisolated func navigationTitle<V>(@ViewBuilder _ title: () -> V) -> some View where V : View
+ClikgatePlace.navigationTransition(_:): nonisolated func navigationTransition(_ style: some NavigationTransition) -> some View
+ClikgatePlace.navigationViewStyle(_:): nonisolated func navigationViewStyle<S>(_ style: S) -> some View where S : NavigationViewStyle
+ClikgatePlace.offset(_:): nonisolated func offset(_ offset: CGSize) -> some View
+ClikgatePlace.offset(x:y:): nonisolated func offset(x: CGFloat = 0, y: CGFloat = 0) -> some View
+ClikgatePlace.onAppear(perform:): nonisolated func onAppear(perform action: (() -> Void)? = nil) -> some View
+ClikgatePlace.onChange(of:initial:_:): nonisolated func onChange<V>(of value: V, initial: Bool = false, _ action: @escaping () -> Void) -> some View where V : Equatable
+ClikgatePlace.onChange(of:initial:_:): nonisolated func onChange<V>(of value: V, initial: Bool = false, _ action: @escaping (V, V) -> Void) -> some View where V : Equatable
+ClikgatePlace.onChange(of:perform:): nonisolated func onChange<V>(of value: V, perform action: @escaping (V) -> Void) -> some View where V : Equatable
+ClikgatePlace.onContinueUserActivity(_:perform:): nonisolated func onContinueUserActivity(_ activityType: String, perform action: @escaping (NSUserActivity) -> ()) -> some View
+ClikgatePlace.onContinuousHover(coordinateSpace:perform:): nonisolated func onContinuousHover(coordinateSpace: CoordinateSpace = .local, perform action: @escaping (HoverPhase) -> Void) -> some View
+ClikgatePlace.onContinuousHover(coordinateSpace:perform:): nonisolated func onContinuousHover(coordinateSpace: some CoordinateSpaceProtocol = .local, perform action: @escaping (HoverPhase) -> Void) -> some View
+ClikgatePlace.onDisappear(perform:): nonisolated func onDisappear(perform action: (() -> Void)? = nil) -> some View
+ClikgatePlace.onDrag(_:): nonisolated func onDrag(_ data: @escaping () -> NSItemProvider) -> some View
+ClikgatePlace.onDrag(_:preview:): nonisolated func onDrag<V>(_ data: @escaping () -> NSItemProvider, @ViewBuilder preview: () -> V) -> some View where V : View
+ClikgatePlace.onDrop(of:delegate:): nonisolated func onDrop(of supportedContentTypes: [UTType], delegate: any DropDelegate) -> some View
+ClikgatePlace.onDrop(of:delegate:): nonisolated func onDrop(of supportedTypes: [String], delegate: any DropDelegate) -> some View
+ClikgatePlace.onDrop(of:isTargeted:perform:): nonisolated func onDrop(of supportedContentTypes: [UTType], isTargeted: Binding<Bool>?, perform action: @escaping ([NSItemProvider]) -> Bool) -> some View
+ClikgatePlace.onDrop(of:isTargeted:perform:): nonisolated func onDrop(of supportedContentTypes: [UTType], isTargeted: Binding<Bool>?, perform action: @escaping ([NSItemProvider], CGPoint) -> Bool) -> some View
+ClikgatePlace.onDrop(of:isTargeted:perform:): nonisolated func onDrop(of supportedTypes: [String], isTargeted: Binding<Bool>?, perform action: @escaping ([NSItemProvider]) -> Bool) -> some View
+ClikgatePlace.onDrop(of:isTargeted:perform:): nonisolated func onDrop(of supportedTypes: [String], isTargeted: Binding<Bool>?, perform action: @escaping ([NSItemProvider], CGPoint) -> Bool) -> some View
+ClikgatePlace.onGeometryChange(for:of:action:): @preconcurrency nonisolated func onGeometryChange<T>(for type: T.Type, of transform: @escaping (GeometryProxy) -> T, action: @escaping (T) -> Void) -> some View where T : Equatable, T : Sendable
+ClikgatePlace.onGeometryChange(for:of:action:): @preconcurrency nonisolated func onGeometryChange<T>(for type: T.Type, of transform: @escaping (GeometryProxy) -> T, action: @escaping (T, T) -> Void) -> some View where T : Equatable, T : Sendable
+ClikgatePlace.onHover(perform:): nonisolated func onHover(perform action: @escaping (Bool) -> Void) -> some View
+ClikgatePlace.onInteractiveResizeChange(_:): nonisolated func onInteractiveResizeChange(_ action: @escaping (Bool) -> Void) -> some View
+ClikgatePlace.onKeyPress(_:action:): nonisolated func onKeyPress(_ key: KeyEquivalent, action: @escaping () -> KeyPress.Result) -> some View
+ClikgatePlace.onKeyPress(_:phases:action:): nonisolated func onKeyPress(_ key: KeyEquivalent, phases: KeyPress.Phases, action: @escaping (KeyPress) -> KeyPress.Result) -> some View
+ClikgatePlace.onKeyPress(characters:phases:action:): nonisolated func onKeyPress(characters: CharacterSet, phases: KeyPress.Phases = [.down, .repeat], action: @escaping (KeyPress) -> KeyPress.Result) -> some View
+ClikgatePlace.onKeyPress(keys:phases:action:): nonisolated func onKeyPress(keys: Set<KeyEquivalent>, phases: KeyPress.Phases = [.down, .repeat], action: @escaping (KeyPress) -> KeyPress.Result) -> some View
+ClikgatePlace.onKeyPress(phases:action:): nonisolated func onKeyPress(phases: KeyPress.Phases = [.down, .repeat], action: @escaping (KeyPress) -> KeyPress.Result) -> some View
+ClikgatePlace.onLongPressGesture(minimumDuration:maximumDistance:perform:onPressingChanged:): nonisolated func onLongPressGesture(minimumDuration: Double = 0.5, maximumDistance: CGFloat = 10, perform action: @escaping () -> Void, onPressingChanged: ((Bool) -> Void)? = nil) -> some View
+ClikgatePlace.onLongPressGesture(minimumDuration:maximumDistance:pressing:perform:): nonisolated func onLongPressGesture(minimumDuration: Double = 0.5, maximumDistance: CGFloat = 10, pressing: ((Bool) -> Void)? = nil, perform action: @escaping () -> Void) -> some View
+ClikgatePlace.onLongPressGesture(minimumDuration:perform:onPressingChanged:): nonisolated func onLongPressGesture(minimumDuration: Double = 0.5, perform action: @escaping () -> Void, onPressingChanged: ((Bool) -> Void)? = nil) -> some View
+ClikgatePlace.onLongPressGesture(minimumDuration:pressing:perform:): nonisolated func onLongPressGesture(minimumDuration: Double = 0.5, pressing: ((Bool) -> Void)? = nil, perform action: @escaping () -> Void) -> some View
+ClikgatePlace.onOpenURL(perform:): nonisolated func onOpenURL(perform action: @escaping (URL) -> ()) -> some View
+ClikgatePlace.onOpenURL(prefersInApp:): @MainActor @preconcurrency func onOpenURL(prefersInApp: Bool) -> some View
+ClikgatePlace.onPencilDoubleTap(perform:): nonisolated func onPencilDoubleTap(perform action: @escaping (PencilDoubleTapGestureValue) -> Void) -> some View
+ClikgatePlace.onPencilSqueeze(perform:): nonisolated func onPencilSqueeze(perform action: @escaping (PencilSqueezeGesturePhase) -> Void) -> some View
+ClikgatePlace.onPreferenceChange(_:perform:): nonisolated func onPreferenceChange<K>(_ key: K.Type = K.self, perform action: @escaping (K.Value) -> Void) -> some View where K : PreferenceKey, K.Value : Equatable
+ClikgatePlace.onReceive(_:perform:): nonisolated func onReceive<P>(_ publisher: P, perform action: @escaping (P.Output) -> Void) -> some View where P : Publisher, P.Failure == Never
+ClikgatePlace.onScrollGeometryChange(for:of:action:): nonisolated func onScrollGeometryChange<T>(for type: T.Type, of transform: @escaping (ScrollGeometry) -> T, action: @escaping (T, T) -> Void) -> some View where T : Equatable
+ClikgatePlace.onScrollPhaseChange(_:): nonisolated func onScrollPhaseChange(_ action: @escaping (ScrollPhase, ScrollPhase) -> Void) -> some View
+ClikgatePlace.onScrollPhaseChange(_:): nonisolated func onScrollPhaseChange(_ action: @escaping (ScrollPhase, ScrollPhase, ScrollPhaseChangeContext) -> Void) -> some View
+ClikgatePlace.onScrollTargetVisibilityChange(idType:threshold:_:): nonisolated func onScrollTargetVisibilityChange<ID>(idType: ID.Type, threshold: Double = 0.5, _ action: @escaping ([ID]) -> Void) -> some View where ID : Hashable
+ClikgatePlace.onScrollVisibilityChange(threshold:_:): nonisolated func onScrollVisibilityChange(threshold: Double = 0.5, _ action: @escaping (Bool) -> Void) -> some View
+ClikgatePlace.onSubmit(of:_:): nonisolated func onSubmit(of triggers: SubmitTriggers = .text, _ action: @escaping () -> Void) -> some View
+ClikgatePlace.onTapGesture(count:coordinateSpace:perform:): nonisolated func onTapGesture(count: Int = 1, coordinateSpace: CoordinateSpace = .local, perform action: @escaping (CGPoint) -> Void) -> some View
+ClikgatePlace.onTapGesture(count:coordinateSpace:perform:): nonisolated func onTapGesture(count: Int = 1, coordinateSpace: some CoordinateSpaceProtocol = .local, perform action: @escaping (CGPoint) -> Void) -> some View
+ClikgatePlace.onTapGesture(count:perform:): nonisolated func onTapGesture(count: Int = 1, perform action: @escaping () -> Void) -> some View
+ClikgatePlace.opacity(_:): nonisolated func opacity(_ opacity: Double) -> some View
+ClikgatePlace.overlay(_:alignment:): nonisolated func overlay<Overlay>(_ overlay: Overlay, alignment: Alignment = .center) -> some View where Overlay : View
+ClikgatePlace.overlay(_:ignoresSafeAreaEdges:): nonisolated func overlay<S>(_ style: S, ignoresSafeAreaEdges edges: Edge.Set = .all) -> some View where S : ShapeStyle
+ClikgatePlace.overlay(_:in:fillStyle:): nonisolated func overlay<S, T>(_ style: S, in shape: T, fillStyle: FillStyle = FillStyle()) -> some View where S : ShapeStyle, T : Shape
+ClikgatePlace.overlay(alignment:content:): nonisolated func overlay<V>(alignment: Alignment = .center, @ViewBuilder content: () -> V) -> some View where V : View
+ClikgatePlace.overlayPreferenceValue(_:_:): nonisolated func overlayPreferenceValue<Key, T>(_ key: Key.Type = Key.self, @ViewBuilder _ transform: @escaping (Key.Value) -> T) -> some View where Key : PreferenceKey, T : View
+ClikgatePlace.overlayPreferenceValue(_:alignment:_:): nonisolated func overlayPreferenceValue<K, V>(_ key: K.Type, alignment: Alignment = .center, @ViewBuilder _ transform: @escaping (K.Value) -> V) -> some View where K : PreferenceKey, V : View
+ClikgatePlace.padding(_:): nonisolated func padding(_ insets: EdgeInsets) -> some View
+ClikgatePlace.padding(_:): nonisolated func padding(_ length: CGFloat) -> some View
+ClikgatePlace.padding(_:_:): nonisolated func padding(_ edges: Edge.Set = .all, _ length: CGFloat? = nil) -> some View
+ClikgatePlace.paletteSelectionEffect(_:): nonisolated func paletteSelectionEffect(_ effect: PaletteSelectionEffect) -> some View
+ClikgatePlace.persistentSystemOverlays(_:): nonisolated func persistentSystemOverlays(_ visibility: Visibility) -> some View
+ClikgatePlace.phaseAnimator(_:content:animation:): nonisolated func phaseAnimator<Phase>(_ phases: some Sequence, @ViewBuilder content: @escaping (PlaceholderContentView<Self>, Phase) -> some View, animation: @escaping (Phase) -> Animation? = { _ in .default }) -> some View where Phase : Equatable
+ClikgatePlace.phaseAnimator(_:trigger:content:animation:): nonisolated func phaseAnimator<Phase>(_ phases: some Sequence, trigger: some Equatable, @ViewBuilder content: @escaping (PlaceholderContentView<Self>, Phase) -> some View, animation: @escaping (Phase) -> Animation? = { _ in .default }) -> some View where Phase : Equatable
+ClikgatePlace.pickerStyle(_:): nonisolated func pickerStyle<S>(_ style: S) -> some View where S : PickerStyle
+ClikgatePlace.popover(isPresented:attachmentAnchor:arrowEdge:content:): nonisolated func popover<Content>(isPresented: Binding<Bool>, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds), arrowEdge: Edge? = nil, @ViewBuilder content: @escaping () -> Content) -> some View where Content : View
+ClikgatePlace.popover(item:attachmentAnchor:arrowEdge:content:): nonisolated func popover<Item, Content>(item: Binding<Item?>, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds), arrowEdge: Edge? = nil, @ViewBuilder content: @escaping (Item) -> Content) -> some View where Item : Identifiable, Content : View
+ClikgatePlace.position(_:): nonisolated func position(_ position: CGPoint) -> some View
+ClikgatePlace.position(x:y:): nonisolated func position(x: CGFloat = 0, y: CGFloat = 0) -> some View
+ClikgatePlace.preference(key:value:): nonisolated func preference<K>(key: K.Type = K.self, value: K.Value) -> some View where K : PreferenceKey
+ClikgatePlace.preferredColorScheme(_:): nonisolated func preferredColorScheme(_ colorScheme: ColorScheme?) -> some View
+ClikgatePlace.presentationBackground(_:): nonisolated func presentationBackground<S>(_ style: S) -> some View where S : ShapeStyle
+ClikgatePlace.presentationBackground(alignment:content:): nonisolated func presentationBackground<V>(alignment: Alignment = .center, @ViewBuilder content: () -> V) -> some View where V : View
+ClikgatePlace.presentationBackgroundInteraction(_:): nonisolated func presentationBackgroundInteraction(_ interaction: PresentationBackgroundInteraction) -> some View
+ClikgatePlace.presentationCompactAdaptation(_:): nonisolated func presentationCompactAdaptation(_ adaptation: PresentationAdaptation) -> some View
+ClikgatePlace.presentationCompactAdaptation(horizontal:vertical:): nonisolated func presentationCompactAdaptation(horizontal horizontalAdaptation: PresentationAdaptation, vertical verticalAdaptation: PresentationAdaptation) -> some View
+ClikgatePlace.presentationContentInteraction(_:): nonisolated func presentationContentInteraction(_ behavior: PresentationContentInteraction) -> some View
+ClikgatePlace.presentationCornerRadius(_:): nonisolated func presentationCornerRadius(_ cornerRadius: CGFloat?) -> some View
+ClikgatePlace.presentationDetents(_:): nonisolated func presentationDetents(_ detents: Set<PresentationDetent>) -> some View
+ClikgatePlace.presentationDetents(_:selection:): nonisolated func presentationDetents(_ detents: Set<PresentationDetent>, selection: Binding<PresentationDetent>) -> some View
+ClikgatePlace.presentationDragIndicator(_:): nonisolated func presentationDragIndicator(_ visibility: Visibility) -> some View
+ClikgatePlace.presentationSizing(_:): nonisolated func presentationSizing(_ sizing: some PresentationSizing) -> some View
+ClikgatePlace.previewContext(_:): nonisolated func previewContext<C>(_ value: C) -> some View where C : PreviewContext
+ClikgatePlace.previewDevice(_:): nonisolated func previewDevice(_ value: PreviewDevice?) -> some View
+ClikgatePlace.previewDisplayName(_:): nonisolated func previewDisplayName(_ value: String?) -> some View
+ClikgatePlace.previewInterfaceOrientation(_:): nonisolated func previewInterfaceOrientation(_ value: InterfaceOrientation) -> some View
+ClikgatePlace.previewLayout(_:): nonisolated func previewLayout(_ value: PreviewLayout) -> some View
+ClikgatePlace.privacySensitive(_:): nonisolated func privacySensitive(_ sensitive: Bool = true) -> some View
+ClikgatePlace.progressViewStyle(_:): nonisolated func progressViewStyle<S>(_ style: S) -> some View where S : ProgressViewStyle
+ClikgatePlace.projectionEffect(_:): nonisolated func projectionEffect(_ transform: ProjectionTransform) -> some View
+ClikgatePlace.redacted(reason:): nonisolated func redacted(reason: RedactionReasons) -> some View
+ClikgatePlace.refreshable(action:): nonisolated func refreshable(action: @escaping () async -> Void) -> some View
+ClikgatePlace.renameAction(_:): nonisolated func renameAction(_ action: @escaping () -> Void) -> some View
+ClikgatePlace.renameAction(_:): nonisolated func renameAction(_ isFocused: FocusState<Bool>.Binding) -> some View
+ClikgatePlace.replaceDisabled(_:): nonisolated func replaceDisabled(_ isDisabled: Bool = true) -> some View
+ClikgatePlace.rotation3DEffect(_:axis:anchor:anchorZ:perspective:): nonisolated func rotation3DEffect(_ angle: Angle, axis: (x: CGFloat, y: CGFloat, z: CGFloat), anchor: UnitPoint = .center, anchorZ: CGFloat = 0, perspective: CGFloat = 1) -> some View
+ClikgatePlace.rotationEffect(_:anchor:): nonisolated func rotationEffect(_ angle: Angle, anchor: UnitPoint = .center) -> some View
+ClikgatePlace.safeAreaBar(edge:alignment:spacing:content:): nonisolated func safeAreaBar(edge: HorizontalEdge, alignment: VerticalAlignment = .center, spacing: CGFloat? = nil, @ViewBuilder content: () -> some View) -> some View
+ClikgatePlace.safeAreaBar(edge:alignment:spacing:content:): nonisolated func safeAreaBar(edge: VerticalEdge, alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil, @ViewBuilder content: () -> some View) -> some View
+ClikgatePlace.safeAreaInset(edge:alignment:spacing:content:): nonisolated func safeAreaInset<V>(edge: HorizontalEdge, alignment: VerticalAlignment = .center, spacing: CGFloat? = nil, @ViewBuilder content: () -> V) -> some View where V : View
+ClikgatePlace.safeAreaInset(edge:alignment:spacing:content:): nonisolated func safeAreaInset<V>(edge: VerticalEdge, alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil, @ViewBuilder content: () -> V) -> some View where V : View
+ClikgatePlace.safeAreaPadding(_:): nonisolated func safeAreaPadding(_ insets: EdgeInsets) -> some View
+ClikgatePlace.safeAreaPadding(_:): nonisolated func safeAreaPadding(_ length: CGFloat) -> some View
+ClikgatePlace.safeAreaPadding(_:_:): nonisolated func safeAreaPadding(_ edges: Edge.Set = .all, _ length: CGFloat? = nil) -> some View
+ClikgatePlace.saturation(_:): nonisolated func saturation(_ amount: Double) -> some View
+ClikgatePlace.scaleEffect(_:anchor:): nonisolated func scaleEffect(_ s: CGFloat, anchor: UnitPoint = .center) -> some View
+ClikgatePlace.scaleEffect(_:anchor:): nonisolated func scaleEffect(_ scale: CGSize, anchor: UnitPoint = .center) -> some View
+ClikgatePlace.scaleEffect(x:y:anchor:): nonisolated func scaleEffect(x: CGFloat = 1.0, y: CGFloat = 1.0, anchor: UnitPoint = .center) -> some View
+ClikgatePlace.scaledToFill(): nonisolated func scaledToFill() -> some View
+ClikgatePlace.scaledToFit(): nonisolated func scaledToFit() -> some View
+ClikgatePlace.scenePadding(_:): nonisolated func scenePadding(_ edges: Edge.Set = .all) -> some View
+ClikgatePlace.scenePadding(_:edges:): nonisolated func scenePadding(_ padding: ScenePadding, edges: Edge.Set = .all) -> some View
+ClikgatePlace.scrollBounceBehavior(_:axes:): nonisolated func scrollBounceBehavior(_ behavior: ScrollBounceBehavior, axes: Axis.Set = [.vertical]) -> some View
+ClikgatePlace.scrollClipDisabled(_:): nonisolated func scrollClipDisabled(_ disabled: Bool = true) -> some View
+ClikgatePlace.scrollContentBackground(_:): nonisolated func scrollContentBackground(_ visibility: Visibility) -> some View
+ClikgatePlace.scrollDisabled(_:): nonisolated func scrollDisabled(_ disabled: Bool) -> some View
+ClikgatePlace.scrollDismissesKeyboard(_:): nonisolated func scrollDismissesKeyboard(_ mode: ScrollDismissesKeyboardMode) -> some View
+ClikgatePlace.scrollEdgeEffectHidden(_:for:): nonisolated func scrollEdgeEffectHidden(_ hidden: Bool = true, for edges: Edge.Set = .all) -> some View
+ClikgatePlace.scrollEdgeEffectStyle(_:for:): nonisolated func scrollEdgeEffectStyle(_ style: ScrollEdgeEffectStyle?, for edges: Edge.Set) -> some View
+ClikgatePlace.scrollIndicators(_:axes:): nonisolated func scrollIndicators(_ visibility: ScrollIndicatorVisibility, axes: Axis.Set = [.vertical, .horizontal]) -> some View
+ClikgatePlace.scrollIndicatorsFlash(onAppear:): nonisolated func scrollIndicatorsFlash(onAppear: Bool) -> some View
+ClikgatePlace.scrollIndicatorsFlash(trigger:): nonisolated func scrollIndicatorsFlash(trigger value: some Equatable) -> some View
+ClikgatePlace.scrollInputBehavior(_:for:): @MainActor @preconcurrency func scrollInputBehavior(_ behavior: ScrollInputBehavior, for input: ScrollInputKind) -> some View
+ClikgatePlace.scrollPosition(_:anchor:): nonisolated func scrollPosition(_ position: Binding<ScrollPosition>, anchor: UnitPoint? = nil) -> some View
+ClikgatePlace.scrollPosition(id:anchor:): nonisolated func scrollPosition(id: Binding<(some Hashable)?>, anchor: UnitPoint? = nil) -> some View
+ClikgatePlace.scrollTargetBehavior(_:): nonisolated func scrollTargetBehavior(_ behavior: some ScrollTargetBehavior) -> some View
+ClikgatePlace.scrollTargetLayout(isEnabled:): nonisolated func scrollTargetLayout(isEnabled: Bool = true) -> some View
+ClikgatePlace.scrollTransition(_:axis:transition:): nonisolated func scrollTransition(_ configuration: ScrollTransitionConfiguration = .interactive, axis: Axis? = nil, transition: @escaping (EmptyVisualEffect, ScrollTransitionPhase) -> some VisualEffect) -> some View
+ClikgatePlace.scrollTransition(topLeading:bottomTrailing:axis:transition:): nonisolated func scrollTransition(topLeading: ScrollTransitionConfiguration, bottomTrailing: ScrollTransitionConfiguration, axis: Axis? = nil, transition: @escaping (EmptyVisualEffect, ScrollTransitionPhase) -> some VisualEffect) -> some View
+ClikgatePlace.searchCompletion(_:): nonisolated func searchCompletion(_ completion: String) -> some View
+ClikgatePlace.searchCompletion(_:): nonisolated func searchCompletion<T>(_ token: T) -> some View where T : Identifiable
+ClikgatePlace.searchDictationBehavior(_:): nonisolated func searchDictationBehavior(_ dictationBehavior: TextInputDictationBehavior) -> some View
+ClikgatePlace.searchFocused(_:): nonisolated func searchFocused(_ binding: FocusState<Bool>.Binding) -> some View
+ClikgatePlace.searchFocused(_:equals:): nonisolated func searchFocused<V>(_ binding: FocusState<V>.Binding, equals value: V) -> some View where V : Hashable
+ClikgatePlace.searchPresentationToolbarBehavior(_:): nonisolated func searchPresentationToolbarBehavior(_ behavior: SearchPresentationToolbarBehavior) -> some View
+ClikgatePlace.searchScopes(_:activation:_:): nonisolated func searchScopes<V, S>(_ scope: Binding<V>, activation: SearchScopeActivation, @ViewBuilder _ scopes: () -> S) -> some View where V : Hashable, S : View
+ClikgatePlace.searchScopes(_:scopes:): nonisolated func searchScopes<V, S>(_ scope: Binding<V>, @ViewBuilder scopes: () -> S) -> some View where V : Hashable, S : View
+ClikgatePlace.searchSelection(_:): nonisolated func searchSelection(_ selection: Binding<TextSelection?>) -> some View
+ClikgatePlace.searchSuggestions(_:): nonisolated func searchSuggestions<S>(@ViewBuilder _ suggestions: () -> S) -> some View where S : View
+ClikgatePlace.searchSuggestions(_:for:): nonisolated func searchSuggestions(_ visibility: Visibility, for placements: SearchSuggestionsPlacement.Set) -> some View
+ClikgatePlace.searchToolbarBehavior(_:): nonisolated func searchToolbarBehavior(_ behavior: SearchToolbarBehavior) -> some View
+ClikgatePlace.searchable(text:editableTokens:isPresented:placement:prompt:token:): nonisolated func searchable<C>(text: Binding<String>, editableTokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey, @ViewBuilder token: @escaping (Binding<C.Element>) -> some View) -> some View where C : RandomAccessCollection, C : RangeReplaceableCollection, C.Element : Identifiable
+ClikgatePlace.searchable(text:editableTokens:isPresented:placement:prompt:token:): nonisolated func searchable<C>(text: Binding<String>, editableTokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringResource, @ViewBuilder token: @escaping (Binding<C.Element>) -> some View) -> some View where C : RandomAccessCollection, C : RangeReplaceableCollection, C.Element : Identifiable
+ClikgatePlace.searchable(text:editableTokens:isPresented:placement:prompt:token:): nonisolated func searchable<C>(text: Binding<String>, editableTokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil, @ViewBuilder token: @escaping (Binding<C.Element>) -> some View) -> some View where C : RandomAccessCollection, C : RangeReplaceableCollection, C.Element : Identifiable
+ClikgatePlace.searchable(text:editableTokens:isPresented:placement:prompt:token:): nonisolated func searchable<C>(text: Binding<String>, editableTokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: some StringProtocol, @ViewBuilder token: @escaping (Binding<C.Element>) -> some View) -> some View where C : RandomAccessCollection, C : RangeReplaceableCollection, C.Element : Identifiable
+ClikgatePlace.searchable(text:editableTokens:placement:prompt:token:): nonisolated func searchable<C>(text: Binding<String>, editableTokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey, @ViewBuilder token: @escaping (Binding<C.Element>) -> some View) -> some View where C : RandomAccessCollection, C : RangeReplaceableCollection, C.Element : Identifiable
+ClikgatePlace.searchable(text:editableTokens:placement:prompt:token:): nonisolated func searchable<C>(text: Binding<String>, editableTokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringResource, @ViewBuilder token: @escaping (Binding<C.Element>) -> some View) -> some View where C : RandomAccessCollection, C : RangeReplaceableCollection, C.Element : Identifiable
+ClikgatePlace.searchable(text:editableTokens:placement:prompt:token:): nonisolated func searchable<C>(text: Binding<String>, editableTokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil, @ViewBuilder token: @escaping (Binding<C.Element>) -> some View) -> some View where C : RandomAccessCollection, C : RangeReplaceableCollection, C.Element : Identifiable
+ClikgatePlace.searchable(text:editableTokens:placement:prompt:token:): nonisolated func searchable<C>(text: Binding<String>, editableTokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: some StringProtocol, @ViewBuilder token: @escaping (Binding<C.Element>) -> some View) -> some View where C : RandomAccessCollection, C : RangeReplaceableCollection, C.Element : Identifiable
+ClikgatePlace.searchable(text:isPresented:placement:prompt:): nonisolated func searchable(text: Binding<String>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey) -> some View
+ClikgatePlace.searchable(text:isPresented:placement:prompt:): nonisolated func searchable(text: Binding<String>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringResource) -> some View
+ClikgatePlace.searchable(text:isPresented:placement:prompt:): nonisolated func searchable(text: Binding<String>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil) -> some View
+ClikgatePlace.searchable(text:isPresented:placement:prompt:): nonisolated func searchable<S>(text: Binding<String>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: S) -> some View where S : StringProtocol
+ClikgatePlace.searchable(text:placement:prompt:): nonisolated func searchable(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey) -> some View
+ClikgatePlace.searchable(text:placement:prompt:): nonisolated func searchable(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringResource) -> some View
+ClikgatePlace.searchable(text:placement:prompt:): nonisolated func searchable(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil) -> some View
+ClikgatePlace.searchable(text:placement:prompt:): nonisolated func searchable<S>(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: S) -> some View where S : StringProtocol
+ClikgatePlace.searchable(text:placement:prompt:suggestions:): nonisolated func searchable<S>(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey, @ViewBuilder suggestions: () -> S) -> some View where S : View
+ClikgatePlace.searchable(text:placement:prompt:suggestions:): nonisolated func searchable<S>(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil, @ViewBuilder suggestions: () -> S) -> some View where S : View
+ClikgatePlace.searchable(text:placement:prompt:suggestions:): nonisolated func searchable<V, S>(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: S, @ViewBuilder suggestions: () -> V) -> some View where V : View, S : StringProtocol
+ClikgatePlace.searchable(text:tokens:isPresented:placement:prompt:token:): nonisolated func searchable<C, T, S>(text: Binding<String>, tokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: S, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C : RandomAccessCollection, C : RangeReplaceableCollection, T : View, S : StringProtocol, C.Element : Identifiable
+ClikgatePlace.searchable(text:tokens:isPresented:placement:prompt:token:): nonisolated func searchable<C, T>(text: Binding<String>, tokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C : RandomAccessCollection, C : RangeReplaceableCollection, T : View, C.Element : Identifiable
+ClikgatePlace.searchable(text:tokens:isPresented:placement:prompt:token:): nonisolated func searchable<C, T>(text: Binding<String>, tokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringResource, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C : RandomAccessCollection, C : RangeReplaceableCollection, T : View, C.Element : Identifiable
+ClikgatePlace.searchable(text:tokens:isPresented:placement:prompt:token:): nonisolated func searchable<C, T>(text: Binding<String>, tokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C : RandomAccessCollection, C : RangeReplaceableCollection, T : View, C.Element : Identifiable
+ClikgatePlace.searchable(text:tokens:placement:prompt:token:): nonisolated func searchable<C, T, S>(text: Binding<String>, tokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: S, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C : RandomAccessCollection, C : RangeReplaceableCollection, T : View, S : StringProtocol, C.Element : Identifiable
+ClikgatePlace.searchable(text:tokens:placement:prompt:token:): nonisolated func searchable<C, T>(text: Binding<String>, tokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C : RandomAccessCollection, C : RangeReplaceableCollection, T : View, C.Element : Identifiable
+ClikgatePlace.searchable(text:tokens:placement:prompt:token:): nonisolated func searchable<C, T>(text: Binding<String>, tokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringResource, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C : RandomAccessCollection, C : RangeReplaceableCollection, T : View, C.Element : Identifiable
+ClikgatePlace.searchable(text:tokens:placement:prompt:token:): nonisolated func searchable<C, T>(text: Binding<String>, tokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C : RandomAccessCollection, C : RangeReplaceableCollection, T : View, C.Element : Identifiable
+ClikgatePlace.searchable(text:tokens:suggestedTokens:isPresented:placement:prompt:token:): nonisolated func searchable<C, T, S>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: S, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C : MutableCollection, C : RandomAccessCollection, C : RangeReplaceableCollection, T : View, S : StringProtocol, C.Element : Identifiable
+ClikgatePlace.searchable(text:tokens:suggestedTokens:isPresented:placement:prompt:token:): nonisolated func searchable<C, T>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C : RandomAccessCollection, C : RangeReplaceableCollection, T : View, C.Element : Identifiable
+ClikgatePlace.searchable(text:tokens:suggestedTokens:isPresented:placement:prompt:token:): nonisolated func searchable<C, T>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringResource, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C : RandomAccessCollection, C : RangeReplaceableCollection, T : View, C.Element : Identifiable
+ClikgatePlace.searchable(text:tokens:suggestedTokens:isPresented:placement:prompt:token:): nonisolated func searchable<C, T>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C : RandomAccessCollection, C : RangeReplaceableCollection, T : View, C.Element : Identifiable
+ClikgatePlace.searchable(text:tokens:suggestedTokens:placement:prompt:token:): nonisolated func searchable<C, T, S>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: S, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C : MutableCollection, C : RandomAccessCollection, C : RangeReplaceableCollection, T : View, S : StringProtocol, C.Element : Identifiable
+ClikgatePlace.searchable(text:tokens:suggestedTokens:placement:prompt:token:): nonisolated func searchable<C, T>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C : MutableCollection, C : RandomAccessCollection, C : RangeReplaceableCollection, T : View, C.Element : Identifiable
+ClikgatePlace.searchable(text:tokens:suggestedTokens:placement:prompt:token:): nonisolated func searchable<C, T>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringResource, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C : MutableCollection, C : RandomAccessCollection, C : RangeReplaceableCollection, T : View, C.Element : Identifiable
+ClikgatePlace.searchable(text:tokens:suggestedTokens:placement:prompt:token:): nonisolated func searchable<C, T>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C : MutableCollection, C : RandomAccessCollection, C : RangeReplaceableCollection, T : View, C.Element : Identifiable
+ClikgatePlace.sectionActions(content:): nonisolated func sectionActions<Content>(@ViewBuilder content: () -> Content) -> some View where Content : View
+ClikgatePlace.sectionIndexLabel(_:): nonisolated func sectionIndexLabel(_ label: Text?) -> some View
+ClikgatePlace.sectionIndexLabel(_:): nonisolated func sectionIndexLabel<S>(_ label: S?) -> some View where S : StringProtocol
+ClikgatePlace.selectionDisabled(_:): nonisolated func selectionDisabled(_ isDisabled: Bool = true) -> some View
+ClikgatePlace.sensoryFeedback(_:trigger:): nonisolated func sensoryFeedback<T>(_ feedback: SensoryFeedback, trigger: T) -> some View where T : Equatable
+ClikgatePlace.sensoryFeedback(_:trigger:condition:): nonisolated func sensoryFeedback<T>(_ feedback: SensoryFeedback, trigger: T, condition: @escaping (T, T) -> Bool) -> some View where T : Equatable
+ClikgatePlace.sensoryFeedback(trigger:_:): nonisolated func sensoryFeedback<T>(trigger: T, _ feedback: @escaping () -> SensoryFeedback?) -> some View where T : Equatable
+ClikgatePlace.sensoryFeedback(trigger:_:): nonisolated func sensoryFeedback<T>(trigger: T, _ feedback: @escaping (T, T) -> SensoryFeedback?) -> some View where T : Equatable
+ClikgatePlace.shadow(color:radius:x:y:): nonisolated func shadow(color: Color = Color(.sRGBLinear, white: 0, opacity: 0.33), radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0) -> some View
+ClikgatePlace.sheet(isPresented:onDismiss:content:): nonisolated func sheet<Content>(isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Content) -> some View where Content : View
+ClikgatePlace.sheet(item:onDismiss:content:): nonisolated func sheet<Item, Content>(item: Binding<Item?>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping (Item) -> Content) -> some View where Item : Identifiable, Content : View
+ClikgatePlace.simultaneousGesture(_:including:): nonisolated func simultaneousGesture<T>(_ gesture: T, including mask: GestureMask = .all) -> some View where T : Gesture
+ClikgatePlace.simultaneousGesture(_:isEnabled:): nonisolated func simultaneousGesture<T>(_ gesture: T, isEnabled: Bool) -> some View where T : Gesture
+ClikgatePlace.simultaneousGesture(_:name:isEnabled:): nonisolated func simultaneousGesture<T>(_ gesture: T, name: String, isEnabled: Bool = true) -> some View where T : Gesture
+ClikgatePlace.sliderThumbVisibility(_:): nonisolated func sliderThumbVisibility(_ visibility: Visibility) -> some View
+ClikgatePlace.speechAdjustedPitch(_:): nonisolated func speechAdjustedPitch(_ value: Double) -> some View
+ClikgatePlace.speechAlwaysIncludesPunctuation(_:): nonisolated func speechAlwaysIncludesPunctuation(_ value: Bool = true) -> some View
+ClikgatePlace.speechAnnouncementsQueued(_:): nonisolated func speechAnnouncementsQueued(_ value: Bool = true) -> some View
+ClikgatePlace.speechSpellsOutCharacters(_:): nonisolated func speechSpellsOutCharacters(_ value: Bool = true) -> some View
+ClikgatePlace.springLoadingBehavior(_:): nonisolated func springLoadingBehavior(_ behavior: SpringLoadingBehavior) -> some View
+ClikgatePlace.statusBar(hidden:): nonisolated func statusBar(hidden: Bool) -> some View
+ClikgatePlace.statusBarHidden(_:): nonisolated func statusBarHidden(_ hidden: Bool = true) -> some View
+ClikgatePlace.strikethrough(_:pattern:color:): nonisolated func strikethrough(_ isActive: Bool = true, pattern: Text.LineStyle.Pattern = .solid, color: Color? = nil) -> some View
+ClikgatePlace.submitLabel(_:): nonisolated func submitLabel(_ submitLabel: SubmitLabel) -> some View
+ClikgatePlace.submitScope(_:): nonisolated func submitScope(_ isBlocking: Bool = true) -> some View
+ClikgatePlace.swipeActions(edge:allowsFullSwipe:content:): nonisolated func swipeActions<T>(edge: HorizontalEdge = .trailing, allowsFullSwipe: Bool = true, @ViewBuilder content: () -> T) -> some View where T : View
+ClikgatePlace.symbolColorRenderingMode(_:): nonisolated func symbolColorRenderingMode(_ mode: SymbolColorRenderingMode?) -> some View
+ClikgatePlace.symbolEffect(_:options:isActive:): nonisolated func symbolEffect<T>(_ effect: T, options: SymbolEffectOptions = .default, isActive: Bool = true) -> some View where T : IndefiniteSymbolEffect, T : SymbolEffect
+ClikgatePlace.symbolEffect(_:options:value:): nonisolated func symbolEffect<T, U>(_ effect: T, options: SymbolEffectOptions = .default, value: U) -> some View where T : DiscreteSymbolEffect, T : SymbolEffect, U : Equatable
+ClikgatePlace.symbolEffectsRemoved(_:): nonisolated func symbolEffectsRemoved(_ isEnabled: Bool = true) -> some View
+ClikgatePlace.symbolRenderingMode(_:): nonisolated func symbolRenderingMode(_ mode: SymbolRenderingMode?) -> some View
+ClikgatePlace.symbolVariableValueMode(_:): nonisolated func symbolVariableValueMode(_ mode: SymbolVariableValueMode?) -> some View
+ClikgatePlace.symbolVariant(_:): nonisolated func symbolVariant(_ variant: SymbolVariants) -> some View
+ClikgatePlace.tabBarMinimizeBehavior(_:): nonisolated func tabBarMinimizeBehavior(_ behavior: TabBarMinimizeBehavior) -> some View
+ClikgatePlace.tabItem(_:): nonisolated func tabItem<V>(@ViewBuilder _ label: () -> V) -> some View where V : View
+ClikgatePlace.tabViewBottomAccessory(content:): nonisolated func tabViewBottomAccessory<Content>(@ViewBuilder content: () -> Content) -> some View where Content : View
+ClikgatePlace.tabViewBottomAccessory(isEnabled:content:): nonisolated func tabViewBottomAccessory<Content>(isEnabled: Bool, @ViewBuilder content: () -> Content) -> some View where Content : View
+ClikgatePlace.tabViewCustomization(_:): nonisolated func tabViewCustomization(_ customization: Binding<TabViewCustomization>?) -> some View
+ClikgatePlace.tabViewSearchActivation(_:): nonisolated func tabViewSearchActivation(_ activation: TabSearchActivation) -> some View
+ClikgatePlace.tabViewSidebarBottomBar(content:): nonisolated func tabViewSidebarBottomBar<Content>(@ViewBuilder content: () -> Content) -> some View where Content : View
+ClikgatePlace.tabViewSidebarFooter(content:): nonisolated func tabViewSidebarFooter<Content>(@ViewBuilder content: () -> Content) -> some View where Content : View
+ClikgatePlace.tabViewSidebarHeader(content:): nonisolated func tabViewSidebarHeader<Content>(@ViewBuilder content: () -> Content) -> some View where Content : View
+ClikgatePlace.tabViewStyle(_:): nonisolated func tabViewStyle<S>(_ style: S) -> some View where S : TabViewStyle
+ClikgatePlace.tableColumnHeaders(_:): nonisolated func tableColumnHeaders(_ visibility: Visibility) -> some View
+ClikgatePlace.tableStyle(_:): nonisolated func tableStyle<S>(_ style: S) -> some View where S : TableStyle
+ClikgatePlace.tag(_:includeOptional:): nonisolated func tag<V>(_ tag: V, includeOptional: Bool = true) -> some View where V : Hashable
+ClikgatePlace.task(id:name:executorPreference:priority:file:line:_:): nonisolated func task<T>(id: T, name: String? = nil, executorPreference taskExecutor: any TaskExecutor, priority: TaskPriority = .userInitiated, file: String = #fileID, line: Int = #line, _ action: sending @escaping @isolated(any) () async -> Void) -> some View where T : Equatable
+ClikgatePlace.task(id:priority:_:): nonisolated func task<T>(id value: T, priority: TaskPriority = .userInitiated, _ action: @escaping () async -> Void) -> some View where T : Equatable
+ClikgatePlace.task(priority:_:): nonisolated func task(priority: TaskPriority = .userInitiated, _ action: @escaping () async -> Void) -> some View
+ClikgatePlace.textCase(_:): nonisolated func textCase(_ textCase: Text.Case?) -> some View
+ClikgatePlace.textContentType(_:): nonisolated func textContentType(_ textContentType: UITextContentType?) -> some View
+ClikgatePlace.textEditorStyle(_:): nonisolated func textEditorStyle(_ style: some TextEditorStyle) -> some View
+ClikgatePlace.textFieldStyle(_:): nonisolated func textFieldStyle<S>(_ style: S) -> some View where S : TextFieldStyle
+ClikgatePlace.textInputAutocapitalization(_:): nonisolated func textInputAutocapitalization(_ autocapitalization: TextInputAutocapitalization?) -> some View
+ClikgatePlace.textInputFormattingControlVisibility(_:for:): nonisolated func textInputFormattingControlVisibility(_ visibility: Visibility, for placement: TextInputFormattingControlPlacement.Set) -> some View
+ClikgatePlace.textRenderer(_:): nonisolated func textRenderer<T>(_ renderer: T) -> some View where T : TextRenderer
+ClikgatePlace.textScale(_:isEnabled:): nonisolated func textScale(_ scale: Text.Scale, isEnabled: Bool = true) -> some View
+ClikgatePlace.textSelection(_:): nonisolated func textSelection<S>(_ selectability: S) -> some View where S : TextSelectability
+ClikgatePlace.textSelectionAffinity(_:): nonisolated func textSelectionAffinity(_ affinity: TextSelectionAffinity) -> some View
+ClikgatePlace.tint(_:): nonisolated func tint(_ tint: Color?) -> some View
+ClikgatePlace.tint(_:): nonisolated func tint<S>(_ tint: S?) -> some View where S : ShapeStyle
+ClikgatePlace.toggleStyle(_:): nonisolated func toggleStyle<S>(_ style: S) -> some View where S : ToggleStyle
+ClikgatePlace.toolbar(_:for:): nonisolated func toolbar(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View
+ClikgatePlace.toolbar(content:): nonisolated func toolbar<Content>(@ToolbarContentBuilder content: () -> Content) -> some View where Content : ToolbarContent
+ClikgatePlace.toolbar(content:): nonisolated func toolbar<Content>(@ViewBuilder content: () -> Content) -> some View where Content : View
+ClikgatePlace.toolbar(id:content:): nonisolated func toolbar<Content>(id: String, @ToolbarContentBuilder content: () -> Content) -> some View where Content : CustomizableToolbarContent
+ClikgatePlace.toolbar(removing:): nonisolated func toolbar(removing defaultItemKind: ToolbarDefaultItemKind?) -> some View
+ClikgatePlace.toolbarBackground(_:for:): nonisolated func toolbarBackground(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View
+ClikgatePlace.toolbarBackground(_:for:): nonisolated func toolbarBackground<S>(_ style: S, for bars: ToolbarPlacement...) -> some View where S : ShapeStyle
+ClikgatePlace.toolbarBackgroundVisibility(_:for:): nonisolated func toolbarBackgroundVisibility(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View
+ClikgatePlace.toolbarColorScheme(_:for:): nonisolated func toolbarColorScheme(_ colorScheme: ColorScheme?, for bars: ToolbarPlacement...) -> some View
+ClikgatePlace.toolbarForegroundStyle(_:for:): nonisolated func toolbarForegroundStyle<S>(_ style: S, for bars: ToolbarPlacement...) -> some View where S : ShapeStyle
+ClikgatePlace.toolbarRole(_:): nonisolated func toolbarRole(_ role: ToolbarRole) -> some View
+ClikgatePlace.toolbarTitleDisplayMode(_:): nonisolated func toolbarTitleDisplayMode(_ mode: ToolbarTitleDisplayMode) -> some View
+ClikgatePlace.toolbarTitleMenu(content:): nonisolated func toolbarTitleMenu<C>(@ViewBuilder content: () -> C) -> some View where C : View
+ClikgatePlace.toolbarVisibility(_:for:): nonisolated func toolbarVisibility(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View
+ClikgatePlace.tracking(_:): nonisolated func tracking(_ tracking: CGFloat) -> some View
+ClikgatePlace.transaction(_:): nonisolated func transaction(_ transform: @escaping (inout Transaction) -> Void) -> some View
+ClikgatePlace.transaction(_:body:): nonisolated func transaction<V>(_ transform: @escaping (inout Transaction) -> Void, @ViewBuilder body: (PlaceholderContentView<Self>) -> V) -> some View where V : View
+ClikgatePlace.transaction(value:_:): nonisolated func transaction(value: some Equatable, _ transform: @escaping (inout Transaction) -> Void) -> some View
+ClikgatePlace.transformAnchorPreference(key:value:transform:): nonisolated func transformAnchorPreference<A, K>(key _: K.Type = K.self, value: Anchor<A>.Source, transform: @escaping (inout K.Value, Anchor<A>) -> Void) -> some View where K : PreferenceKey
+ClikgatePlace.transformEffect(_:): nonisolated func transformEffect(_ transform: CGAffineTransform) -> some View
+ClikgatePlace.transformEnvironment(_:transform:): nonisolated func transformEnvironment<V>(_ keyPath: WritableKeyPath<EnvironmentValues, V>, transform: @escaping (inout V) -> Void) -> some View
+ClikgatePlace.transformPreference(_:_:): nonisolated func transformPreference<K>(_ key: K.Type = K.self, _ callback: @escaping (inout K.Value) -> Void) -> some View where K : PreferenceKey
+ClikgatePlace.transition(_:): nonisolated func transition(_ t: AnyTransition) -> some View
+ClikgatePlace.transition(_:): nonisolated func transition<T>(_ transition: T) -> some View where T : Transition
+ClikgatePlace.truncationMode(_:): nonisolated func truncationMode(_ mode: Text.TruncationMode) -> some View
+ClikgatePlace.typeSelectEquivalent(_:): nonisolated func typeSelectEquivalent(_ stringKey: LocalizedStringKey) -> some View
+ClikgatePlace.typeSelectEquivalent(_:): nonisolated func typeSelectEquivalent(_ stringResource: LocalizedStringResource) -> some View
+ClikgatePlace.typeSelectEquivalent(_:): nonisolated func typeSelectEquivalent(_ text: Text?) -> some View
+ClikgatePlace.typeSelectEquivalent(_:): nonisolated func typeSelectEquivalent<S>(_ string: S) -> some View where S : StringProtocol
+ClikgatePlace.typesettingLanguage(_:isEnabled:): nonisolated func typesettingLanguage(_ language: Locale.Language, isEnabled: Bool = true) -> some View
+ClikgatePlace.typesettingLanguage(_:isEnabled:): nonisolated func typesettingLanguage(_ language: TypesettingLanguage, isEnabled: Bool = true) -> some View
+ClikgatePlace.underline(_:pattern:color:): nonisolated func underline(_ isActive: Bool = true, pattern: Text.LineStyle.Pattern = .solid, color: Color? = nil) -> some View
+ClikgatePlace.unredacted(): nonisolated func unredacted() -> some View
+ClikgatePlace.userActivity(_:element:_:): nonisolated func userActivity<P>(_ activityType: String, element: P?, _ update: @escaping (P, NSUserActivity) -> ()) -> some View
+ClikgatePlace.userActivity(_:isActive:_:): nonisolated func userActivity(_ activityType: String, isActive: Bool = true, _ update: @escaping (NSUserActivity) -> ()) -> some View
+ClikgatePlace.visualEffect(_:): nonisolated func visualEffect(_ effect: @escaping (EmptyVisualEffect, GeometryProxy) -> some VisualEffect) -> some View
+ClikgatePlace.windowToolbarFullScreenVisibility(_:): nonisolated func windowToolbarFullScreenVisibility(_ visibility: WindowToolbarFullScreenVisibility) -> some View
+ClikgatePlace.writingDirection(strategy:): nonisolated func writingDirection(strategy: Text.WritingDirectionStrategy) -> some View
+ClikgatePlace.writingToolsAffordanceVisibility(_:): @MainActor @preconcurrency func writingToolsAffordanceVisibility(_ visibility: Visibility) -> some View
+ClikgatePlace.writingToolsBehavior(_:): @MainActor @preconcurrency func writingToolsBehavior(_ behavior: WritingToolsBehavior) -> some View
+ClikgatePlace.zIndex(_:): nonisolated func zIndex(_ value: Double) -> some View
+ClikgatePlace: @MainActor struct ClikgatePlace
+ClikgatePlaceView.init(key:screen:): @MainActor init(key: String, screen: String? = nil)
+ClikgatePlaceView.intrinsicContentSize: @MainActor override var intrinsicContentSize: CGSize { get }
+ClikgatePlaceView.key: @MainActor let key: String
+ClikgatePlaceView.layoutSubviews(): @MainActor override func layoutSubviews()
+ClikgatePlaceView.sizeThatFits(_:): @MainActor override func sizeThatFits(_ size: CGSize) -> CGSize
+ClikgatePlaceView: @MainActor final class ClikgatePlaceView
+ClikgateSetupStep.name: let name: String
+ClikgateSetupStep.passed: let passed: Bool
+ClikgateSetupStep: struct ClikgateSetupStep
+SwiftUICore View.clikgateMessages(): @MainActor func clikgateMessages() -> some View
+SwiftUICore View.clikgateScreen(_:): @MainActor func clikgateScreen(_ name: String) -> some View
