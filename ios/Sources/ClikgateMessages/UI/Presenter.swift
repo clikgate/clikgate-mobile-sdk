@@ -867,11 +867,10 @@ final class MsgPresenter {
         server.post("v1/sdk/inapp/arrival", json: ["click_id": String(click.prefix(64))]) { [weak self] response in
             guard let response = response, response.isSuccess,
                   let object = (try? JSONSerialization.jsonObject(with: response.body)) as? [String: Any] else { return }
-            let ids = (object["message_ids"] as? [String]) ?? []
-            var found: [String: String] = [:]
-            for (key, value) in object["values"] as? [String: Any] ?? [:] { if let text = value as? String { found[key] = text } }
-            let values = found
-            let seconds = min(30, max(1, (object["expires_in_seconds"] as? NSNumber)?.doubleValue ?? 30))
+            let r = MsgReader(lenient: true)
+            let ids = r.list(object, "message_ids") as? [String] ?? []
+            let values = MsgManifest.strings(r.object(object, "values"))
+            let seconds = min(30, max(1, r.number(object, "expires_in_seconds") ?? 30))
             MsgMain.run { [weak self] in self?.arrived(ids: ids, values: values, until: started.addingTimeInterval(seconds)) }
         }
     }
