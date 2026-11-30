@@ -1,0 +1,265 @@
+import UIKit
+import XCTest
+@testable import ClikgateMessages
+
+/// The module end to end with a scripted server: a signed manifest arrives, images download, places fill, pop-up
+/// messages show at their moments, taps run their actions, views and taps become events, the language switches.
+@MainActor
+final class PresenterTests: XCTestCase {
+    final class FakeLinks: MsgLinkSource {
+        var click: String?
+        var opened: [URL] = []
+        var handed: [URL] = []
+        var shared = 0
+        func latestClickId() -> String? { click }
+        func handleLink(_ url: URL) -> Bool { handed.append(url); return true }
+        func shareReferral(programId: String?, completion: @escaping @MainActor (Bool) -> Void) { shared += 1; completion(true) }
+        func open(_ url: URL, completion: @escaping @MainActor (Bool) -> Void) { opened.append(url); completion(true) }
+    }
+
+    final class FakeFetcher: MsgAssetFetching, @unchecked Sendable {
+        let files: [String: Data]
+        init(_ files: [Data]) {
+            var map: [String: Data] = [:]
+            for data in files { map[MsgDigest.sha256Hex(data)] = data }
+            self.files = map
+        }
+        func fetch(_ ref: MsgAssetRef, completion: @escaping @Sendable (Data?) -> Void) {
+            let data = files[ref.sha256]
+            DispatchQueue.global().async { completion(data) }
+        }
+    }
+
+    struct Rig {
+        let stage: Stage
+        let server: FakeServer
+        let signer: TestSigner
+        let links: FakeLinks
+        let presenter: MsgPresenter
+        let slot: MsgSlot
+        let place: MsgPlaceView
+    }
+
+    private func rig(_ messages: [[String: Any]], extra: [String: Any] = [:], picture: Data? = nil, start: Bool = true) -> Rig {
+        let stage = Stage(self)
+        stage.services.gate.setRemote(.unknown)
+        let server = FakeServer(), signer = TestSigner(), links = FakeLinks()
+        server.always("v1/sdk/inapp/manifest", signer.response(TestManifest.body(messages, extra: extra)))
+        let presenter = MsgPresenter(runtime: stage.runtime, server: server, links: links, keys: signer.keys,
+                                     stateRoot: stage.folder.appendingPathComponent("state"))
+        presenter.assetFetcher = FakeFetcher(picture.map { [$0] } ?? [])
+        presenter.languageOverride = "en"
+        presenter.events.flushDelay = 60
+        let place = MsgPlaceView(frame: CGRect(x: 16, y: 80, width: 358, height: 0))
+        stage.root.view.addSubview(place)
+        // As Auto Layout would: the place's frame follows the height it asks for
+        place.onHeightChange = { [weak place] height, _ in place?.frame.size.height = height }
+        let slot = MsgSlot(key: "home_top")
+        slot.place = place
+        addTeardownBlock { @MainActor in presenter.runtime.hideAll() }
+        if start {
+            presenter.start()
+            presenter.register(slot)
+        }
+        return Rig(stage: stage, server: server, signer: signer, links: links, presenter: presenter, slot: slot, place: place)
+    }
+
+    private func events(_ rig: Rig, _ type: String) -> [[String: Any]] {
+        rig.presenter.events.waiting.filter { $0["type"] as? String == type }
+    }
+
+    private func buttons(in view: UIView?) -> [MsgBoxView] {
+        guard let view = view else { return [] }
+        return ([view] + view.subviews.flatMap { [$0] + $0.subviews }).compactMap { $0 as? MsgBoxView }.filter { $0.box.kind == .button }
+    }
+
+    // MARK: Inline
+
+    func testAnInlineCardFillsItsPlaceIsCountedAsAViewAndItsButtonOpensTheAppPath() throws {
+        let rig = rig([TestManifest.card()])
+        wait(5, "the card", until: { rig.place.content != nil })
+        XCTAssertGreaterThan(rig.place.currentHeight, 0)
+        XCTAssertEqual(rig.slot.showing, TestIds.make("iam_", "C"))
+        let request = try XCTUnwrap(rig.server.requests("v1/sdk/inapp/manifest").first)
+        XCTAssertEqual(request.headers["Clikgate-App-Language"], "en")
+
+        wait(3, "a view after a second on screen", until: { !self.events(rig, "inapp_view").isEmpty })
+        let view = try XCTUnwrap(events(rig, "inapp_view").first)
+        XCTAssertEqual(view["visible_ms"] as? Int, 1_000)
+        XCTAssertGreaterThanOrEqual(view["visible_percent"] as? Int ?? 0, 50)
+        XCTAssertEqual(view["language"] as? String, "en")
+        XCTAssertEqual(view["place_key"] as? String, "home_top")
+
+        var opened: [String] = []
+        rig.presenter.pathHandler = { path, _ in opened.append(path); return true }
+        buttons(in: rig.place.content).first?.fire()
+        XCTAssertEqual(opened, ["/wallet/fund"])
+        let tap = try XCTUnwrap(events(rig, "inapp_tap").first)
+        XCTAssertEqual(tap["button_id"] as? String, "go")
+        XCTAssertEqual(tap["action_type"] as? String, "deep_link")
+    }
+
+    func testWithoutAPathHandlerTheAppsSchemeOpensThePathAndAnUnknownPathOpensTheFallback() throws {
+        var card = TestManifest.card()
+        card["content"] = ["schema_version": 1, "design_mode": "custom", "root": ["id": "root", "type": "container", "children": [
+            ["id": "go", "type": "button", "text": "t_go",
+             "action": ["type": "deep_link", "path": "/offers/{campaign_name}", "fallback": ["url": "https://pay.example.com/offers"]]],
+        ]]]
+        let rig = rig([card])
+        wait(5, "the card", until: { rig.place.content != nil })
+        rig.presenter.pathHandler = { _, _ in false }
+        buttons(in: rig.place.content).first?.fire()
+        XCTAssertEqual(rig.links.opened.map { $0.absoluteString }, ["https://pay.example.com/offers"], "the app didn't know the path")
+        let scheme = MsgActionRunner.schemeURL(path: "/offers/Black%20Friday?x=1", data: ["amount": "5000"], schemes: ["payease"])
+        XCTAssertEqual(scheme?.absoluteString, "payease://offers/Black%20Friday?x=1&amount=5000")
+        XCTAssertNil(MsgRuntimeSchemes.preferred([]))
+    }
+
+    func testAnImageMessageWaitsForItsImageAndNeverShowsHalfLoaded() throws {
+        let picture = TestImages.data(width: 720, height: 360)
+        let sha = MsgDigest.sha256Hex(picture), asset = TestIds.make("ias_", "P")
+        var card = TestManifest.card()
+        card["content"] = ["schema_version": 1, "design_mode": "custom", "root": ["id": "root", "type": "container", "children": [
+            ["id": "pic", "type": "image", "asset_id": asset, "alt": "t_title"],
+            ["id": "h", "type": "heading", "text": "t_title"],
+        ]]]
+        card["assets"] = [["asset_id": asset, "width": 360, "height": 180, "variants": [
+            "1x": ["sha256": sha, "bytes": picture.count], "2x": ["sha256": sha, "bytes": picture.count], "3x": ["sha256": sha, "bytes": picture.count],
+        ]]]
+        let missing = rig([card], picture: nil)
+        spin(1)
+        XCTAssertNil(missing.place.content, "no image, no message")
+        XCTAssertEqual(missing.place.currentHeight, 0)
+        let ready = rig([card], picture: picture)
+        wait(5, "the card once its image is stored", until: { ready.place.content != nil })
+        XCTAssertTrue(ready.stage.services.store.has(sha))
+        let image = (ready.place.content as? MsgSurfaceView)?.subviews.first?.subviews.compactMap { $0 as? MsgBoxView }.first { $0.box.kind == .image }
+        XCTAssertEqual(image?.accessibilityLabel, "Fund your wallet", "screen readers read the image's description")
+    }
+
+    func testTheLanguageSwitchRedrawsWithinASecondAndPidginNeverFallsBackToEnglish() throws {
+        let rig = rig([TestManifest.card()])
+        wait(5, "the card", until: { rig.place.content != nil })
+        func heading() -> [String] {
+            (rig.place.content as? MsgSurfaceView)?.surface.boxes.first { $0.id == "h" }?.text?.lines ?? []
+        }
+        XCTAssertEqual(heading(), ["Fund your wallet"])
+        rig.presenter.languageOverride = "pcm"
+        rig.presenter.languageChanged()
+        wait(2, "the Pidgin version", until: { heading() == ["Put moni for wallet"] })
+        XCTAssertLessThan(rig.presenter.languageSwitchMilliseconds ?? 9_999, 1_000)
+        rig.presenter.languageOverride = "ha"
+        rig.presenter.languageChanged()
+        wait(2, "the English fallback for Hausa", until: { heading() == ["Fund your wallet"] })
+    }
+
+    func testSwitchingMessagesOffEmptiesEveryPlaceAndNothingHappensBeforeActivation() {
+        let rig = rig([TestManifest.card()])
+        wait(5, "the card", until: { rig.place.content != nil })
+        rig.stage.services.gate.setEnabledInApp(false)
+        wait(2, "the place collapsed", until: { rig.place.content == nil && rig.place.currentHeight == 0 })
+
+        let asleep = self.rig([TestManifest.card()], start: false)
+        asleep.stage.host.set(MsgGate.featureKey, false)
+        asleep.presenter.start()
+        asleep.presenter.register(asleep.slot)
+        asleep.presenter.setScreen("home")
+        spin(0.5)
+        XCTAssertTrue(asleep.server.requests.isEmpty, "no network call before the first published message")
+        XCTAssertNil(asleep.place.content)
+    }
+
+    // MARK: Overlays
+
+    func testABottomSheetShowsOnAppOpenOncePerSessionAndNeverOnAQuietScreen() throws {
+        let quiet = rig([TestManifest.overlay()])
+        quiet.presenter.setScreen("login")
+        spin(1.6)
+        XCTAssertNil(quiet.stage.runtime.overlayHost(near: quiet.place)?.currentMessage, "a quiet screen")
+        quiet.stage.runtime.hideAll()
+
+        let rig = rig([TestManifest.overlay()])
+        rig.presenter.setScreen("home")
+        wait(4, "the sheet", until: { rig.presenter.isOverlayShowing })
+        let host = try XCTUnwrap(rig.stage.runtime.overlayHost(near: rig.place))
+        XCTAssertEqual(host.currentMessage?.id, TestIds.make("iam_", "O"))
+        host.dismiss(.closeButton, animated: false)
+        XCTAssertFalse(rig.presenter.isOverlayShowing)
+        XCTAssertEqual(events(rig, "inapp_dismiss").first?["reason"] as? String, "close_button")
+        rig.presenter.trigger(.appOpen)
+        spin(0.5)
+        XCTAssertFalse(rig.presenter.isOverlayShowing, "one pop-up message a session")
+    }
+
+    func testAButtonOpensAFollowOnInPlaceOfTheMessage() throws {
+        let next = TestIds.make("iam_", "F")
+        var first = TestManifest.overlay(format: "dialog")
+        first["content"] = ["schema_version": 1, "design_mode": "custom", "root": ["id": "root", "type": "container", "children": [
+            ["id": "more", "type": "button", "text": "t_go", "action": ["type": "message", "message_id": next]],
+        ]]]
+        let follow = TestManifest.overlay(next, format: "bottom_sheet", trigger: nil, extra: ["follow_on_only": true])
+        let rig = rig([first, follow])
+        rig.presenter.setScreen("home")
+        wait(4, "the dialog", until: { rig.presenter.isOverlayShowing })
+        let host = try XCTUnwrap(rig.stage.runtime.overlayHost(near: rig.place))
+        buttons(in: host.controller?.surface).first?.fire()
+        wait(3, "the follow-on", until: { host.currentMessage?.id == next })
+    }
+
+    func testAMessageShowsAfterTheAppIsOpenedFromALink() throws {
+        let id = TestIds.make("iam_", "W")
+        let welcome = TestManifest.overlay(id, format: "full_screen", trigger: ["type": "link_open", "links": ["link_ids": [TestIds.make("lnk_")]]])
+        let rig = rig([welcome], start: false)
+        rig.links.click = "clk_123456"
+        rig.server.always("v1/sdk/inapp/arrival", MsgHTTPResponse(status: 200, body: try JSONSerialization.data(withJSONObject: [
+            "message_ids": [id], "values": ["partner_display_name": "Ade Stores"], "expires_in_seconds": 30,
+        ])))
+        rig.presenter.start()
+        rig.presenter.register(rig.slot)
+        rig.presenter.setScreen("welcome")
+        wait(6, "the welcome", until: { rig.presenter.isOverlayShowing })
+        XCTAssertEqual(rig.server.requests("v1/sdk/inapp/arrival").count, 1)
+        XCTAssertEqual((rig.server.requests("v1/sdk/inapp/arrival").first?.json as? [String: Any])?["click_id"] as? String, "clk_123456")
+        XCTAssertEqual(rig.presenter.runtime.actionValues["partner_display_name"], "Ade Stores")
+    }
+
+    // MARK: Setup
+
+    func testTheSetupReportCarriesOnlyTheAppsSetup() throws {
+        let rig = rig([TestManifest.card()])
+        rig.presenter.setScreen("home")
+        rig.presenter.customActions["open_kyc"] = { _ in }
+        rig.presenter.overlayAttached = true
+        wait(5, "the card", until: { rig.place.content != nil })
+        let body = rig.presenter.reportBody(setupCheck: nil)
+        XCTAssertEqual(body["package"] as? String, "full")
+        XCTAssertEqual(body["screens"] as? [String], ["home"])
+        XCTAssertEqual(body["custom_actions"] as? [String], ["open_kyc"])
+        XCTAssertEqual((body["places"] as? [[String: Any]])?.first?["key"] as? String, "home_top")
+        XCTAssertTrue(Set(body.keys).isSubset(of: ["package", "theme", "places", "screens", "custom_actions", "paths", "languages", "language",
+                                                   "app_version"]), "nothing else")
+        let steps = Dictionary(uniqueKeysWithValues: rig.presenter.setupCheck().map { ($0.step, $0.passed) })
+        XCTAssertEqual(steps["sdk_version"], true)
+        XCTAssertEqual(steps["places"], true)
+        XCTAssertEqual(steps["screens"], true)
+        XCTAssertEqual(steps["overlay_host"], true)
+        XCTAssertEqual(steps["theme"], false, "the theme wasn't passed")
+    }
+
+    func testAUIKitPlaceIsHiddenAndTakesNoSpaceUntilAMessageShows() {
+        let stage = Stage(self)
+        let above = UIView(), below = UIView()
+        above.heightAnchor.constraint(equalToConstant: 40).isActive = true
+        below.heightAnchor.constraint(equalToConstant: 40).isActive = true
+        let place = ClikgatePlaceView(key: "home_top")
+        let stack = UIStackView(arrangedSubviews: [above, place, below])
+        stack.axis = .vertical
+        stack.spacing = 10
+        stack.frame = CGRect(x: 0, y: 0, width: 390, height: 300)
+        stage.root.view.addSubview(stack)
+        stack.layoutIfNeeded()
+        XCTAssertTrue(place.isHidden)
+        XCTAssertEqual(below.frame.minY, above.frame.maxY + 10, accuracy: 0.01, "no gap")
+        XCTAssertEqual(place.intrinsicContentSize.height, 0)
+    }
+}

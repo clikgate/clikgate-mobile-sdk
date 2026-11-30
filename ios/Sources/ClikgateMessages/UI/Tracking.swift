@@ -36,6 +36,10 @@ final class MsgViewTracker {
         probe.onWindowChange = { [weak self] in self?.watcher?.windowChanged() }
         ambient.listen(self) { [weak self] in self?.check() }
         watcher?.windowChanged()
+        // A place takes its height in the next layout pass and an overlay slides in: look again once both settled
+        for delay in [0.05, MsgPlaceView.animationSeconds + 0.1, 0.45] {
+            MsgMain.after(delay) { [weak self] in self?.check() }
+        }
     }
 
     /// The carousel moved to `page`.

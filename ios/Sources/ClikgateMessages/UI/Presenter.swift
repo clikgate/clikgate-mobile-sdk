@@ -634,7 +634,8 @@ final class MsgPresenter {
 
     /// Something happened that may show a bottom sheet, dialog or full-screen message.
     func trigger(_ moment: Moment, only: String? = nil) {
-        guard let manifest = manifest, manifest.active, services.gate.mayDraw, overlay == nil, !overlayBusy else { return }
+        guard let manifest = manifest, manifest.active, services.gate.mayDraw else { return }
+        guard overlay == nil, !overlayBusy else { return MsgDebugLog.note(nil, "a pop-up message is already showing") }
         if MsgRules.isQuiet(screen, settings: manifest.settings) {
             return MsgDebugLog.note(nil, "quiet screen: no pop-up message now")
         }
@@ -643,7 +644,7 @@ final class MsgPresenter {
             guard matches(entry, moment), eligible(entry, overlay: true) != nil else { continue }
             candidates.append(entry)
         }
-        guard let entry = MsgRules.pick(candidates, shown: ledger.viewCount) else { return }
+        guard let entry = MsgRules.pick(candidates, shown: ledger.viewCount) else { return MsgDebugLog.note(nil, "no pop-up message for this moment") }
         if case .arrival = moment { arrival = nil }
         present(entry, ignoreRules: false, moment: moment)
     }
@@ -672,22 +673,23 @@ final class MsgPresenter {
     func present(_ entry: MsgEntry, ignoreRules: Bool, moment: Moment, followingOn: Bool = false) {
         guard overlay == nil, !overlayBusy, let style = MsgOverlayStyle(entry.format) else { return }
         guard let layout = eligible(entry, overlay: true, ignoreRules: ignoreRules || followingOn) else { return }
-        guard let host = runtime.overlayHost(near: nil), host.canPresent else {
+        let anchor = overlayAnchor()
+        guard let host = runtime.overlayHost(near: anchor), host.canPresent else {
             return MsgDebugLog.note(entry.id, "not shown: no screen in front, or the keyboard is up")
         }
         overlayBusy = true
-        prepare(entry, layout: layout, width: host.contentWidth(for: style), anchor: host.window ?? keyWindow()) { [weak self] prepared, choice in
+        prepare(entry, layout: layout, width: host.contentWidth(for: style), anchor: host.window?.rootViewController?.view ?? overlayAnchor()) { [weak self] prepared, choice in
             guard let self = self else { return }
             self.overlayBusy = false
-            guard let prepared = prepared, self.overlay == nil else { return }
+            guard let prepared = prepared, self.overlay == nil else { return MsgDebugLog.note(entry.id, "not shown: couldn't be prepared") }
             let relayout: (CGFloat, @escaping @MainActor @Sendable (MsgPrepared?) -> Void) -> Void = { [weak self] width, done in
                 guard let self = self else { return done(nil) }
                 self.prepare(entry, layout: layout, width: width, anchor: host.window) { again, _ in done(again) }
             }
-            let shown = self.runtime.present(prepared, near: nil, backdrop: Self.backdrop(prepared), relayout: relayout) { [weak self] cause in
+            let shown = self.runtime.present(prepared, near: anchor, backdrop: Self.backdrop(prepared), relayout: relayout) { [weak self] cause in
                 self?.overlayDismissed(entry, cause: cause)
             }
-            guard shown else { return }
+            guard shown else { return MsgDebugLog.note(entry.id, "not shown: the screen couldn't take a pop-up message now") }
             if !ignoreRules && !followingOn { self.ledger.recordOverlay() }
             self.ledger.markShown(entry.id)
             var tracker: MsgViewTracker?
@@ -744,6 +746,12 @@ final class MsgPresenter {
     }
 
     var isOverlayShowing: Bool { overlay != nil }
+
+    /// A view in the scene to show pop-up messages in: a place's window, else the key window.
+    private func overlayAnchor() -> UIView? {
+        // A view inside a window (a window's own `window` is nil, so the window itself can't serve)
+        slots.compactMap { $0.place }.first { $0.window != nil } ?? keyWindow()?.rootViewController?.view
+    }
 
     private func keyWindow() -> UIWindow? {
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }.first { $0.isKeyWindow }
