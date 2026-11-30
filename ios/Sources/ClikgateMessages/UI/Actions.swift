@@ -82,10 +82,12 @@ final class MsgActionRunner: MsgActionPerforming {
 
     /// `<scheme>://wallet/fund?amount=5000` for `/wallet/fund?amount=5000` (the app's first scheme), with the
     /// link's values added as query items.
-    static func schemeURL(path: String, data: [String: String], schemes: Set<String>) -> URL? {
+    static func schemeURL(path: String, data: [String: String], schemes: [String]) -> URL? {
         guard let scheme = MsgRuntimeSchemes.preferred(schemes), var parts = URLComponents(string: scheme + ":/" + path) else { return nil }
         if !data.isEmpty {
-            parts.queryItems = (parts.queryItems ?? []) + data.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
+            var items = parts.queryItems ?? []
+            for name in MsgOrder.ascending(Array(data.keys)) { items.append(URLQueryItem(name: name, value: data[name])) }
+            parts.queryItems = items
         }
         return parts.url
     }
@@ -93,11 +95,11 @@ final class MsgActionRunner: MsgActionPerforming {
 
 enum MsgRuntimeSchemes {
     /// The app's own scheme for its pages: the first one in Info.plist that isn't a system or sign-in scheme.
-    static func preferred(_ schemes: Set<String>, bundle: Bundle = .main) -> String? {
+    static func preferred(_ schemes: [String], bundle: Bundle = .main) -> String? {
         let ordered = ((bundle.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]]) ?? [])
             .flatMap { ($0["CFBundleURLSchemes"] as? [String]) ?? [] }.map { $0.lowercased() }
         let skip = ["fb", "com.googleusercontent", "http", "https"]
-        return (ordered + schemes.sorted()).first { scheme in schemes.contains(scheme) && !skip.contains { scheme.hasPrefix($0) } }
+        return (ordered + MsgOrder.ascending(schemes)).first { scheme in schemes.contains(scheme) && !skip.contains { scheme.hasPrefix($0) } }
     }
 }
 

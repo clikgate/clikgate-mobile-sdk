@@ -24,6 +24,25 @@ enum MsgWords {
     }
 }
 
+/// Short lists in order, without the standard sort (which brings a copy of itself for every kind of list).
+enum MsgOrder {
+    /// The strings, lowest first.
+    @inline(never)
+    static func ascending(_ items: [String]) -> [String] {
+        var out = items
+        var place = 1
+        while place < out.count {
+            var at = place
+            while at > 0, out[at - 1] > out[at] {
+                out.swapAt(at - 1, at)
+                at -= 1
+            }
+            place += 1
+        }
+        return out
+    }
+}
+
 enum MsgFormat: Int, Sendable, CaseIterable {
     case inlineBanner, inlineCard, inlineCarousel, bottomSheet, dialog, fullScreen
 

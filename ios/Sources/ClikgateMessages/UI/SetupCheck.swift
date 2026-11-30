@@ -24,15 +24,15 @@ enum MsgFontReport {
 
     /// The characters of `text` the app's font can't draw (Yoruba tone marks, Hausa hooked letters, Igbo dotted
     /// letters…). The phone's system font covers them all.
-    static func missingCharacters(_ text: String, family: String?) -> Set<Character> {
+    static func missingCharacters(_ text: String, family: String?) -> [Character] {
         guard let family = family else { return [] }
         let font = CTFontCreateWithFontDescriptor(CTFontDescriptorCreateWithAttributes([kCTFontFamilyNameAttribute: family] as CFDictionary), 15, nil)
         guard (CTFontCopyFamilyName(font) as String).caseInsensitiveCompare(family) == .orderedSame else { return [] }
-        var missing = Set<Character>()
-        for character in Set(text) where !character.isWhitespace && !character.isPunctuation {
+        var missing: [Character] = []
+        for character in text where !character.isWhitespace && !character.isPunctuation && !missing.contains(character) {
             let units = Array(String(character).utf16)
             var glyphs = [CGGlyph](repeating: 0, count: units.count)
-            if !CTFontGetGlyphsForCharacters(font, units, &glyphs, units.count) || glyphs.contains(0) { missing.insert(character) }
+            if !CTFontGetGlyphsForCharacters(font, units, &glyphs, units.count) || glyphs.contains(0) { missing.append(character) }
         }
         return missing
     }

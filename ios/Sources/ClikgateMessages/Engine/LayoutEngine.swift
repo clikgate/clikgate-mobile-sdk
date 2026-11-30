@@ -15,7 +15,7 @@ struct MsgLayoutEnvironment: Sendable {
     /// Countdowns count down to their date from here.
     var now = Date()
     /// The goals this person has reached (progress blocks).
-    var goalsDone: Set<String> = []
+    var goalsDone: [String] = []
     /// The app's font family; nil for the phone's system font.
     var fontFamily: String?
 }

@@ -86,17 +86,17 @@ struct MsgLinkTarget: Sendable {
 /// What this app and organisation allow. Built from the app's own Info.plist and the verified manifest.
 struct MsgActionPolicy: Sendable {
     /// The app's own URL schemes, lowercased.
-    var appSchemes: Set<String> = []
+    var appSchemes: [String] = []
     /// The organisation's own link domains, lowercased.
-    var linkHosts: Set<String> = []
+    var linkHosts: [String] = []
     /// When set, web buttons may only open these domains and their subdomains.
-    var allowedWebDomains: Set<String>?
+    var allowedWebDomains: [String]?
     /// The custom action keys the app registered; nil while that isn't known.
-    var customKeys: Set<String>?
+    var customKeys: [String]?
     /// The Clikgate links the manifest resolved, by link id.
     var links: [String: MsgLinkTarget] = [:]
     /// The messages in the manifest (a follow-on must be one of them).
-    var messageIds: Set<String> = []
+    var messageIds: [String] = []
 }
 
 /// An action that passed the safety check. Only ``MsgActionSafety`` can make one, and the code that opens links,
@@ -140,9 +140,8 @@ final class MsgSafeAction: @unchecked Sendable {
 /// `file:`, `http:`, other apps), raw IP addresses in any spelling, addresses with a user name or password, and
 /// placeholders outside the fixed list.
 enum MsgActionSafety {
-    static let placeholders: Set<String> = [
-        "first_name_of_referrer", "campaign_name", "partner_display_name", "reward_amount", "goal_progress",
-    ]
+    static let placeholderWords = "first_name_of_referrer campaign_name partner_display_name reward_amount goal_progress"
+    static var placeholders: [String] { placeholderWords.components(separatedBy: " ") }
     static let maxLength = 2_000
 
     /// Checks `spec` and, when it passes, returns the only form an action can be run in. `values` fills the
@@ -244,12 +243,12 @@ enum MsgActionSafety {
                 if !inQuery { inQuery = true }
                 continue
             }
-            guard MsgPattern.isAlphanumeric(c) || pathPunctuation.contains(c) else { return false }
+            guard MsgPattern.isAlphanumeric(c) || pathPunctuation.utf8.contains(c) else { return false }
         }
         return true
     }
 
-    private static let pathPunctuation = Set("-._~!$&'()*+,;=:@/%{}".utf8)
+    private static let pathPunctuation = "-._~!$&'()*+,;=:@/%{}"
 
     // MARK: Web pages
 
@@ -282,7 +281,7 @@ enum MsgActionSafety {
         return parts
     }
 
-    static func hostAllowed(_ host: String, _ domains: Set<String>) -> Bool {
+    static func hostAllowed(_ host: String, _ domains: [String]) -> Bool {
         let name = host.hasSuffix(".") ? String(host.dropLast()) : host
         return domains.contains { name == $0 || name.hasSuffix("." + $0) }
     }
@@ -335,7 +334,7 @@ enum MsgActionSafety {
                 if name != nil { return false }
                 name = ""
             } else if character == "}" {
-                guard let token = name, placeholders.contains(token) else { return false }
+                guard let token = name, MsgWords.has(token, in: placeholderWords) else { return false }
                 name = nil
             } else if name != nil {
                 name?.append(character)

@@ -41,6 +41,10 @@ final class MsgCarouselView: UIView, UIScrollViewDelegate {
     private var isTouching = false
     private var touchEnded: UInt64?
     private var failed = false
+    /// Counts the moves asked for, so a late check of one move never touches the next.
+    private var moveCount = 0
+    /// How long a move may take before it is put in place.
+    static let moveSeconds = 0.6
     private let clock: MsgClock
     private lazy var watcher = MsgVisibilityWatcher(view: self) { [weak self] in self?.refreshAutoSwipe() }
     private var laidOutWidth: CGFloat = -1
@@ -177,9 +181,19 @@ final class MsgCarouselView: UIView, UIScrollViewDelegate {
     /// Shows `page` (next and previous for screen readers, and the automatic moves).
     func go(to page: Int, animated: Bool) {
         guard (0..<pageCount).contains(page), bounds.width > 0 else { return }
-        let moves = animated && !ambient.reduceMotion && window != nil
-        scroll.setContentOffset(CGPoint(x: offset(ofPage: page), y: 0), animated: moves)
-        if !moves { settle() }
+        let target = CGPoint(x: offset(ofPage: page), y: 0)
+        let moves = animated && !ambient.reduceMotion && window != nil && UIView.areAnimationsEnabled
+        moveCount += 1
+        scroll.setContentOffset(target, animated: moves)
+        guard moves else { return settle() }
+        // The slide takes about a third of a second to move. Where nothing animates (an app whose screen isn't
+        // being drawn, a test host), it would never arrive: it is then put in place
+        let move = moveCount
+        MsgMain.after(Self.moveSeconds) { [weak self] in
+            guard let self = self, self.moveCount == move, !self.isTouching, abs(self.scroll.contentOffset.x - target.x) > 0.5 else { return }
+            self.scroll.setContentOffset(target, animated: false)
+            self.settle()
+        }
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) { settle() }
@@ -196,6 +210,7 @@ final class MsgCarouselView: UIView, UIScrollViewDelegate {
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         isTouching = true
+        moveCount += 1   // the person took over: no move is put in place under their finger
         refreshAutoSwipe()
     }
 

@@ -16,14 +16,22 @@ struct MsgLiveCoreHost: MsgCoreHost {
         Clikgate.shared.isFeatureEnabled(key)
     }
 
+    /// The core's request context (its key, installation id, API base and headers), or nil when the SDK may not
+    /// call the server. The one place where the module waits for the core; everything else takes a completion.
+    static func context(wait: Bool, _ completion: @escaping @Sendable (ClikgateRequestContext?) -> Void) {
+        Task { completion(try? await Clikgate.shared.requestContext(wait: wait)) }
+    }
+
     /// A request to `path` on the SDK API with the core's headers, or nil when the SDK may not call the server.
-    func request(path: String, method: String = "GET") async -> URLRequest? {
-        guard let context = try? await Clikgate.shared.requestContext(wait: true) else { return nil }
-        var request = URLRequest(url: context.apiBaseUrl.appendingPathComponent(path))
-        request.httpMethod = method
-        request.timeoutInterval = 20
-        for (name, value) in context.headers { request.setValue(value, forHTTPHeaderField: name) }
-        return request
+    func request(path: String, method: String = "GET", completion: @escaping @Sendable (URLRequest?) -> Void) {
+        Self.context(wait: true) { context in
+            guard let context = context else { return completion(nil) }
+            var request = URLRequest(url: context.apiBaseUrl.appendingPathComponent(path))
+            request.httpMethod = method
+            request.timeoutInterval = 20
+            for (name, value) in context.headers { request.setValue(value, forHTTPHeaderField: name) }
+            completion(request)
+        }
     }
 
     /// Tells the core about a server answer it must act on (`feature_disabled`, `invalid_sdk_key`, `sdk_disabled`).
@@ -34,9 +42,7 @@ struct MsgLiveCoreHost: MsgCoreHost {
     /// The fetcher for message images: the SDK API's image path, with the core's headers.
     func assetFetcher() -> MsgURLSessionAssetFetcher {
         MsgURLSessionAssetFetcher { ref, completion in
-            Task {
-                completion(await request(path: MsgURLSessionAssetFetcher.path(ref)))
-            }
+            request(path: MsgURLSessionAssetFetcher.path(ref), completion: completion)
         }
     }
 }

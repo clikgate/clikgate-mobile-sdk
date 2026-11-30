@@ -24,10 +24,17 @@ final class MsgLiveServer: NSObject, MsgServer, URLSessionTaskDelegate, @uncheck
 
     func send(_ path: String, method: String, query: [String: String], headers: [String: String], body: Data?,
               completion: @escaping @Sendable (MsgHTTPResponse?) -> Void) {
-        Task {
-            guard var request = await host.request(path: path, method: method) else { return completion(nil) }
+        host.request(path: path, method: method) { [self] made in
+            guard var request = made else { return completion(nil) }
             if !query.isEmpty, let url = request.url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
-                parts.queryItems = query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
+                // In the order of the names, so the same call always has the same address
+                var items: [URLQueryItem] = []
+                for (name, value) in query {
+                    var place = items.count
+                    while place > 0, items[place - 1].name > name { place -= 1 }
+                    items.insert(URLQueryItem(name: name, value: value), at: place)
+                }
+                parts.queryItems = items
                 request.url = parts.url
             }
             for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
@@ -53,9 +60,8 @@ final class MsgLiveServer: NSObject, MsgServer, URLSessionTaskDelegate, @uncheck
     /// "test" for a test SDK key, else "live", followed by a short fingerprint of the key, so stored state never
     /// crosses from one key or mode to another.
     func mode(completion: @escaping @Sendable (String?) -> Void) {
-        Task {
-            guard let context = try? await Clikgate.shared.requestContext(wait: false) else { return completion(nil) }
-            completion(MsgLiveCore.mode(sdkKey: context.sdkKey))
+        MsgLiveCoreHost.context(wait: false) { context in
+            completion(context.map { MsgLiveCore.mode(sdkKey: $0.sdkKey) })
         }
     }
 }
@@ -64,8 +70,8 @@ final class MsgLiveServer: NSObject, MsgServer, URLSessionTaskDelegate, @uncheck
 /// handing a link on the organisation's own domain to the core's deep link handling.
 enum MsgLiveCore {
     static func mode(sdkKey: String) -> String {
-        let digest = SHA256.hash(data: Data(sdkKey.utf8)).prefix(6).map { String(format: "%02x", $0) }.joined()
-        return (sdkKey.hasPrefix("cg_sdk_test_") ? "test-" : "live-") + digest
+        let digest = MsgDigest.sha256Hex(sdkKey.data(using: .utf8) ?? Data())
+        return (sdkKey.hasPrefix("cg_sdk_test_") ? "test-" : "live-") + String(digest.prefix(12))
     }
 
     /// The click id of the latest Clikgate link that opened the app (else the install's own link).

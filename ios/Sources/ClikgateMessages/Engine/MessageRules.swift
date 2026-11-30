@@ -10,13 +10,13 @@ enum MsgRules {
         guard !schedule.days.isEmpty || schedule.hoursFrom != nil || schedule.hoursTo != nil else { return true }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = schedule.timeZone ?? .current
-        let parts = calendar.dateComponents([.weekday, .hour], from: now)
-        if !schedule.days.isEmpty, let weekday = parts.weekday {
+        if !schedule.days.isEmpty {
             // Calendar: 1 is Sunday. Schedule: 1 is Monday, 7 is Sunday
-            let day = weekday == 1 ? 7 : weekday - 1
-            if !schedule.days.contains(day) { return false }
+            let weekday = calendar.component(.weekday, from: now)
+            if !schedule.days.contains(weekday == 1 ? 7 : weekday - 1) { return false }
         }
-        if let hour = parts.hour {
+        do {
+            let hour = calendar.component(.hour, from: now)
             let from = schedule.hoursFrom ?? 0, to = schedule.hoursTo ?? 24
             let inside = from <= to ? (hour >= from && hour < to) : (hour >= from || hour < to)
             if !inside { return false }

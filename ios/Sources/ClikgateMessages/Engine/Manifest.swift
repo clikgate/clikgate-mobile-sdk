@@ -17,7 +17,7 @@ struct MsgSchedule: Sendable {
     var startsAt: Date?
     var endsAt: Date?
     /// 1 (Monday) to 7 (Sunday); empty: every day.
-    var days: Set<Int> = []
+    var days: [Int] = []
     var hoursFrom: Int?
     var hoursTo: Int?
     var timeZone: TimeZone?
@@ -179,7 +179,9 @@ struct MsgManifest: Sendable {
                                           honoursRules: (try? show.bool("honour_rules")) == true)
         }
         manifest.limitsResetAt = (try? json.string("limits_reset_at")).flatMap { $0 }.flatMap(MsgJSON.date)
-        if let goals = object["goals_done"] as? [String] { manifest.goalsDone = Set(goals.filter(MsgPattern.isTextId)) }
+        // The goals this person reached: `{goal key: when}` (a plain list of keys is read too)
+        let reached = (object["goals_done"] as? [String: Any]).map { Array($0.keys) } ?? object["goals_done"] as? [String] ?? []
+        manifest.goalsDone = Set(reached.filter(MsgPattern.isTextId))
         for raw in (object["messages"] as? [Any] ?? []).prefix(200) {
             guard let message = raw as? [String: Any] else { continue }
             let id = message["id"] as? String ?? ""
@@ -236,7 +238,7 @@ struct MsgManifest: Sendable {
         if let schedule = try? json.dictionary("schedule") {
             entry.schedule.startsAt = (try? schedule.string("starts_at")).flatMap { $0 }.flatMap(MsgJSON.date)
             entry.schedule.endsAt = (try? schedule.string("ends_at")).flatMap { $0 }.flatMap(MsgJSON.date)
-            entry.schedule.days = Set((schedule.object["days_of_week"] as? [NSNumber] ?? []).map { $0.intValue }.filter { (1...7).contains($0) })
+            for day in schedule.object["days_of_week"] as? [NSNumber] ?? [] where (1...7).contains(day.intValue) { entry.schedule.days.append(day.intValue) }
             entry.schedule.hoursFrom = try? schedule.int("hours_from")
             entry.schedule.hoursTo = try? schedule.int("hours_to")
             entry.schedule.timeZone = (try? schedule.string("timezone")).flatMap { $0 }.flatMap { TimeZone(identifier: $0) }

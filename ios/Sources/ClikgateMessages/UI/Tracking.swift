@@ -19,7 +19,7 @@ final class MsgViewTracker {
     private var timer: Timer?
     private var slideTimer: Timer?
     private var counted = false
-    private var slidesCounted = Set<Int>()
+    private var slidesCounted: [Int] = []
     private var page = 0
     /// The view counted (`visible_percent` as a whole number).
     var onView: ((Int) -> Void)?
@@ -100,7 +100,7 @@ final class MsgViewTracker {
     func fireSlide(_ index: Int) {
         slideTimer = nil
         guard index == page, !slidesCounted.contains(index), visibleShare >= Self.share else { return check() }
-        slidesCounted.insert(index)
+        slidesCounted.append(index)
         onSlideView?(index)
     }
 }

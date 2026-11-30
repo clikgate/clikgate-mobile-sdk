@@ -14,18 +14,21 @@ enum MsgOverlayStyle: Sendable {
 }
 
 /// How an overlay was closed (the `inapp_dismiss` event says which).
-enum MsgDismissCause: String, Sendable {
-    case closeButton = "close_button"
-    case tapOutside = "tap_outside"
+enum MsgDismissCause: Int, Sendable {
+    case closeButton
+    case tapOutside
     case swipe
     /// The edge swipe on a full-screen message, or the screen reader's escape gesture.
     case back
     /// A button's action closed it.
     case action
     /// The scene went away, or the message module was switched off.
-    case hostGone = "host_gone"
+    case hostGone
     /// The content couldn't be laid out again for a new size.
     case failure
+
+    /// The cause as the `inapp_dismiss` event names it.
+    var name: String { MsgWords.word(rawValue, in: "close_button tap_outside swipe back action host_gone failure") }
 }
 
 /// Sizes of the overlay formats, the same numbers the previews are drawn with.

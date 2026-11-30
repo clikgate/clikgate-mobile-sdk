@@ -14,7 +14,14 @@
 #
 # The in-app message module is measured the same way, on its own: its figure is exactly what the full SDK
 # (`Clikgate`) adds to an app over the SDK without messages (`ClikgateCore`), because the core and Engage objects
-# are the same in both. The figures are printed (and written to the job summary) so each release can publish them.
+# are the same in both. It is compiled against both other modules, as apps get it (the referral invite needs
+# Engage). The figures are printed (and written to the job summary) so each release can publish them.
+#
+# A whole-module build leaves out code that no public API reaches, which is right for what ships but would flatter
+# a module whose parts aren't wired up yet. So the message module is also built with every internal declaration
+# kept, and the check fails when that build is more than 35 % larger than the one that ships (a finished module
+# is 15 to 20 % larger that way): then some of its code isn't reachable from its public API, and the figure
+# doesn't cover it.
 set -euo pipefail
 
 IOS_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -37,12 +44,20 @@ build() { # $1 = opt flag; sets CORE / ENGAGE / MESSAGES
     -emit-module -emit-module-path "$dir/Clikgate.swiftmodule" -o "$dir/Clikgate.o" \
     $(find "$IOS_DIR/Sources/Clikgate" -name '*.swift' | sort)
   xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name ClikgateEngage -parse-as-library -wmo "$1" -c \
-    -I "$dir" -o "$dir/ClikgateEngage.o" $(find "$IOS_DIR/Sources/ClikgateEngage" -name '*.swift' | sort)
+    -I "$dir" -emit-module -emit-module-path "$dir/ClikgateEngage.swiftmodule" -o "$dir/ClikgateEngage.o" \
+    $(find "$IOS_DIR/Sources/ClikgateEngage" -name '*.swift' | sort)
   xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name ClikgateMessages -parse-as-library -wmo "$1" -c \
     -I "$dir" -o "$dir/ClikgateMessages.o" $(find "$IOS_DIR/Sources/ClikgateMessages" -name '*.swift' | sort)
   CORE=$(linked_bytes "$dir/Clikgate.o")
   ENGAGE=$(linked_bytes "$dir/ClikgateEngage.o")
   MESSAGES=$(linked_bytes "$dir/ClikgateMessages.o")
+}
+
+build_messages_whole() { # sets MESSAGES_WHOLE: the message module at -Osize with every internal declaration kept
+  local dir="$WORK/-Osize"
+  xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name ClikgateMessages -parse-as-library -wmo -Osize -enable-testing -c \
+    -I "$dir" -o "$dir/ClikgateMessages.whole.o" $(find "$IOS_DIR/Sources/ClikgateMessages" -name '*.swift' | sort)
+  MESSAGES_WHOLE=$(linked_bytes "$dir/ClikgateMessages.whole.o")
 }
 
 kb() { awk -v b="$1" 'BEGIN { printf "%.1f KB", b / 1024 }'; }
@@ -52,10 +67,14 @@ echo "-O     (info):   core $(kb "$CORE"), Engage $(kb "$ENGAGE"), in-app messag
 build -Osize
 echo "-Osize (budget): core $(kb "$CORE") (< 410 KB), Engage $(kb "$ENGAGE") (< 98 KB), in-app messages $(kb "$MESSAGES") (< 400 KB)"
 echo "full SDK = SDK without messages + $(kb "$MESSAGES")"
+build_messages_whole
+echo "in-app messages with every internal declaration kept: $(kb "$MESSAGES_WHOLE") (what ships is what the public API reaches)"
 
 fail=0
 [ "$CORE" -lt "$CORE_BUDGET" ] || { echo "error: core iOS SDK is $(kb "$CORE"), budget 410 KB (a hard ceiling: trim, do not raise it)" >&2; fail=1; }
 [ "$ENGAGE" -lt "$ENGAGE_BUDGET" ] || { echo "error: ClikgateEngage is $(kb "$ENGAGE"), budget 98 KB" >&2; fail=1; }
 [ "$MESSAGES" -lt "$MESSAGES_BUDGET" ] || { echo "error: in-app messages are $(kb "$MESSAGES"), budget 400 KB (trim, do not raise it)" >&2; fail=1; }
+# More than 35 % of code that no public API reaches: the figure above would leave out parts that aren't wired up yet
+[ $((MESSAGES_WHOLE * 100)) -le $((MESSAGES * 135)) ] || { echo "error: the in-app message module holds code its public API doesn't reach ($(kb "$MESSAGES_WHOLE") with everything kept against $(kb "$MESSAGES") shipped): wire it up or remove it, so the size figure covers the whole module" >&2; fail=1; }
 [ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "iOS sizes (-Osize, arm64): core $(kb "$CORE"), Engage $(kb "$ENGAGE"), in-app messages $(kb "$MESSAGES") (the full SDK adds this over the SDK without messages)" >> "$GITHUB_STEP_SUMMARY"
 exit $fail

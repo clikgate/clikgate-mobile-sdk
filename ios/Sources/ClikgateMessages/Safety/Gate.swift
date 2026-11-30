@@ -8,23 +8,23 @@ protocol MsgCoreHost: Sendable {
 }
 
 /// Why the module is doing nothing, for the debug log and tests.
-enum MsgGateBlock: String, Sendable {
+enum MsgGateBlock: Sendable {
     /// The developer switched messages off in code or in Info.plist.
-    case switchedOffInApp = "switched_off_in_app"
+    case switchedOffInApp
     /// The organisation has never published a message in this key's mode (or its plan doesn't include messages).
-    case notActivated = "not_activated"
+    case notActivated
     /// No manifest has been read yet in this session.
-    case waitingForManifest = "waiting_for_manifest"
+    case waitingForManifest
     /// The organisation paused all its messages.
     case paused
     /// Clikgate stopped this organisation's messages.
     case stopped
     case unavailable
-    case nothingPublished = "nothing_published"
+    case nothingPublished
     /// The renderer failed too often in this session.
-    case circuitOpen = "circuit_open"
+    case circuitOpen
     /// The app ended while drawing a message on earlier launches.
-    case previousCrash = "previous_crash"
+    case previousCrash
 }
 
 /// The on/off state the last verified manifest of this mode gave.

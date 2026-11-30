@@ -93,7 +93,7 @@ final class MsgPresenter {
     /// The places on screen or alive now (a place that went away is dropped).
     private var slots: [MsgSlot] { slotRefs.compactMap { $0.slot } }
     private let customKeys = MsgShared(Set<String>())
-    private var appSchemes = Set<String>()
+    private var appSchemes: [String] = []
     /// Downloads message images (tests put a fake in).
     var assetFetcher: MsgAssetFetching = MsgLiveCoreHost().assetFetcher()
     private lazy var assetLoader = MsgAssetLoader(store: services.store, fetcher: assetFetcher, queue: services.queue, gate: services.gate)
@@ -282,10 +282,10 @@ final class MsgPresenter {
     // MARK: Manifests
 
     /// The action check of every message (a message with an action that fails is never shown). Work queue.
-    nonisolated static func checkActions(_ manifest: MsgManifest, schemes: Set<String>, customKeys: Set<String>, guardian: MsgGuard) -> Set<String> {
-        let policy = MsgActionPolicy(appSchemes: schemes, linkHosts: manifest.settings.linkHosts,
-                                     allowedWebDomains: manifest.settings.allowedWebDomains, customKeys: customKeys,
-                                     links: manifest.links, messageIds: Set(manifest.entries.map { $0.id }))
+    nonisolated static func checkActions(_ manifest: MsgManifest, schemes: [String], customKeys: Set<String>, guardian: MsgGuard) -> Set<String> {
+        let policy = MsgActionPolicy(appSchemes: schemes, linkHosts: Array(manifest.settings.linkHosts),
+                                     allowedWebDomains: manifest.settings.allowedWebDomains.map { Array($0) }, customKeys: Array(customKeys),
+                                     links: manifest.links, messageIds: manifest.entries.map { $0.id })
         var passed = Set<String>()
         for entry in manifest.entries {
             let ok: Bool? = guardian.run(.actionCheck, entry.ref) {
@@ -301,9 +301,9 @@ final class MsgPresenter {
         self.manifest = manifest
         self.usable = usable
         if let reset = manifest.limitsResetAt { ledger.reset(at: reset) }
-        runtime.actionPolicy = MsgActionPolicy(appSchemes: appSchemes, linkHosts: manifest.settings.linkHosts,
-                                               allowedWebDomains: manifest.settings.allowedWebDomains, customKeys: customKeys.value,
-                                               links: manifest.links, messageIds: Set(manifest.entries.map { $0.id }))
+        runtime.actionPolicy = MsgActionPolicy(appSchemes: appSchemes, linkHosts: Array(manifest.settings.linkHosts),
+                                               allowedWebDomains: manifest.settings.allowedWebDomains.map { Array($0) },
+                                               customKeys: Array(customKeys.value), links: manifest.links, messageIds: manifest.entries.map { $0.id })
         runtime.actionValues = manifest.values.merging(arrival?.values ?? [:]) { _, new in new }
         MsgDebugLog.note(nil, "manifest: \(manifest.active ? "active" : "inactive (\(manifest.reason ?? "-"))"), \(manifest.entries.count) messages")
         keepRefreshing()
@@ -587,8 +587,16 @@ final class MsgPresenter {
 
     /// The message's words, images and the phone's settings, worked out on the work queue, then prepared by the
     /// runtime. `done` gets nil when it can't be shown now (the reason was reported or noted).
+    @inline(never)
     func prepare(_ entry: MsgEntry, layout: MsgLayout, width: CGFloat, anchor: UIView?,
                  done: @escaping @MainActor @Sendable (MsgPrepared?, MsgLanguages.Choice?) -> Void) {
+        // Handed on as it is: one copy of the work below, whoever asks and whatever they do with the answer
+        prepareNow(entry, layout, width, anchor, done)
+    }
+
+    @inline(never)
+    private func prepareNow(_ entry: MsgEntry, _ layout: MsgLayout, _ width: CGFloat, _ anchor: UIView?,
+                            _ done: @escaping @MainActor @Sendable (MsgPrepared?, MsgLanguages.Choice?) -> Void) {
         guard let choice = choice(entry) else { return done(nil, nil) }
         let traits = anchor?.traitCollection ?? anchor?.window?.traitCollection ?? UIScreen.main.traitCollection
         var env = MsgLayoutEnvironment(width: Double(width))
@@ -600,7 +608,7 @@ final class MsgPresenter {
         case .system: env.isDark = traits.userInterfaceStyle == .dark
         }
         env.fontFamily = theme.fontFamily
-        env.goalsDone = manifest?.goalsDone ?? []
+        env.goalsDone = Array(manifest?.goalsDone ?? [])
         let scale = Double(anchor?.window?.screen.scale ?? UIScreen.main.scale)
         let words = entry.translations[choice.key] ?? [:]
         let values = (manifest?.values ?? [:]).merging(entry.trigger?.kind == .linkOpen ? arrival?.values ?? [:] : [:]) { _, new in new }
@@ -712,7 +720,7 @@ final class MsgPresenter {
         overlay?.tracker?.stop()
         let choice = overlay?.choice
         overlay = nil
-        var fields: [String: Any] = ["reason": cause.rawValue]
+        var fields: [String: Any] = ["reason": cause.name]
         if let choice = choice { fields["language"] = choice.key }
         events.add("inapp_dismiss", message: entry.ref, fields: fields)
         if let next = followOn {
@@ -742,7 +750,7 @@ final class MsgPresenter {
     /// A "close" button in an inline message: it leaves its place for the rest of the session.
     func closeInline(_ message: MsgRef) {
         closedInline.insert(message.id)
-        events.add("inapp_dismiss", message: message, fields: ["reason": MsgDismissCause.action.rawValue])
+        events.add("inapp_dismiss", message: message, fields: ["reason": MsgDismissCause.action.name])
         for slot in slots where slot.entryId == message.id { update(slot) }
     }
 
@@ -885,13 +893,17 @@ final class MsgPresenter {
     }
 
     func reportBody(setupCheck: [String: Any]?) -> [String: Any] {
+        var places: [[String: Any]] = []
+        for key in MsgOrder.ascending(Array(placesSeen.keys)).prefix(200) {
+            let screen = placesSeen[key] ?? ""
+            places.append(screen.isEmpty ? ["key": key] : ["key": key, "screen": String(screen.prefix(100))])
+        }
         var body: [String: Any] = [
-            "package": "full", "theme": MsgFontReport.theme(theme),
-            "places": placesSeen.sorted { $0.key < $1.key }.prefix(200).map { key, screen -> [String: Any] in
-                screen.isEmpty ? ["key": key] : ["key": key, "screen": String(screen.prefix(100))]
-            },
-            "screens": Array(screensSeen.sorted().prefix(500)), "custom_actions": Array(customActions.keys.sorted().prefix(200)),
-            "paths": Array(registeredPaths.sorted().prefix(500)), "languages": Array(appLanguages.prefix(100)), "language": appLanguage,
+            "package": "full", "theme": MsgFontReport.theme(theme), "places": places,
+            "screens": Array(MsgOrder.ascending(Array(screensSeen)).prefix(500)),
+            "custom_actions": Array(MsgOrder.ascending(Array(customActions.keys)).prefix(200)),
+            "paths": Array(MsgOrder.ascending(Array(registeredPaths)).prefix(500)), "languages": Array(appLanguages.prefix(100)),
+            "language": appLanguage,
         ]
         if let version = appVersion { body["app_version"] = String(version.prefix(50)) }
         if let check = setupCheck { body["setup_check"] = check }

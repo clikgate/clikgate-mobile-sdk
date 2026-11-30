@@ -85,7 +85,7 @@ final class MsgDecodedImage: @unchecked Sendable {
 final class MsgImageDecoder: @unchecked Sendable {
     enum Fit: Sendable { case cover, contain }
 
-    private static let allowedTypes: Set<String> = ["public.png", "org.webmproject.webp", "public.jpeg"]
+    private static let allowedTypes = "public.png org.webmproject.webp public.jpeg"
 
     let budget: MsgImageBudget
     private let lock = NSLock()
@@ -169,7 +169,7 @@ final class MsgImageDecoder: @unchecked Sendable {
     private static func open(_ file: URL) throws -> CGImageSource {
         let options = [kCGImageSourceShouldCache: false] as CFDictionary
         guard let source = CGImageSourceCreateWithURL(file as CFURL, options) else { throw MsgSkipReason.imageDecodeFailed }
-        guard let type = CGImageSourceGetType(source) as String?, allowedTypes.contains(type),
+        guard let type = CGImageSourceGetType(source) as String?, MsgWords.has(type, in: allowedTypes),
               CGImageSourceGetCount(source) == 1 else { throw MsgSkipReason.imageFormatUnsupported }
         // ImageIO is happy to draw the top of a file that was cut short. A message never shows part of a picture.
         guard CGImageSourceGetStatus(source) == .statusComplete, isWhole(file, type: type) else {

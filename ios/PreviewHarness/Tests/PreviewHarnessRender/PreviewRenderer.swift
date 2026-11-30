@@ -128,14 +128,14 @@ final class PreviewRenderer {
             layout = try MsgLayoutParser.parse(job["layout"], format: format)
         } catch {
             return ["protocol": 2, "job_id": jobId, "status": "skipped", "renderer": renderer, "frames": [],
-                    "skip_reason": MsgSkipReason.from(error).rawValue, "warnings": warnings]
+                    "skip_reason": MsgSkipReason.from(error).code, "warnings": warnings]
         }
         var env = MsgLayoutEnvironment(width: Double(runtime.layoutWidth(for: layout, placeWidth: CGFloat(available))))
         env.textScale = (caseInfo["text_scale"] as? NSNumber)?.doubleValue ?? 1
         env.isRTL = caseInfo["direction"] as? String == "rtl"
         env.isDark = caseInfo["appearance"] as? String == "dark"
         env.now = (job["clock"] as? String).flatMap(MsgJSON.date) ?? Date()
-        env.goalsDone = Set(job["progress_done"] as? [String] ?? [])
+        env.goalsDone = job["progress_done"] as? [String] ?? []
         env.fontFamily = family
         let values = job["values"] as? [String: String] ?? [:]
         for (id, text) in job["texts"] as? [String: String] ?? [:] { env.texts[id] = MsgLanguages.fill(text, values: values, fallbacks: [:]) }
@@ -144,7 +144,7 @@ final class PreviewRenderer {
         services.guardian.setReporter(reports)
         guard let prepared = wait(for: request, runtime: runtime) else {
             return ["protocol": 2, "job_id": jobId, "status": "skipped", "renderer": renderer, "frames": [],
-                    "skip_reason": (reports.first ?? .internalError).rawValue, "warnings": warnings]
+                    "skip_reason": (reports.first ?? .internalError).code, "warnings": warnings]
         }
 
         let stage = Stage(device: device, dark: env.isDark, overlay: !layout.format.isInline, swiftUI: variant == "swiftui")
@@ -174,7 +174,7 @@ final class PreviewRenderer {
             guard let host = runtime.overlayHost(near: stage.root.view),
                   runtime.present(prepared, near: stage.root.view, backdrop: nil, relayout: nil, onDismiss: { _ in }) else {
                 return ["protocol": 2, "job_id": jobId, "status": "skipped", "renderer": renderer, "frames": [],
-                        "skip_reason": (reports.first ?? .hostUnavailable).rawValue, "warnings": warnings]
+                        "skip_reason": (reports.first ?? .hostUnavailable).code, "warnings": warnings]
             }
             stage.settle(0.7)
             try stage.capture(extra: host.window).write(to: out.appendingPathComponent("frame-0.png"))

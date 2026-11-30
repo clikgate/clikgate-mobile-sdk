@@ -18,13 +18,18 @@ final class MsgAmbient {
     private(set) var keyboardFrame: CGRect?
     /// A bottom sheet, dialog or full-screen message is open (in any scene).
     var overlayIsOpen: Bool { !openOverlays.isEmpty }
-    private var openOverlays = Set<ObjectIdentifier>()
+    private var openOverlays: [ObjectIdentifier] = []
 
     /// An overlay host opened or closed its overlay. Each host is counted on its own, so one scene closing its
     /// overlay doesn't hide that another scene still shows one.
     func setOverlay(open: Bool, for host: AnyObject) {
         let was = overlayIsOpen
-        if open { openOverlays.insert(ObjectIdentifier(host)) } else { openOverlays.remove(ObjectIdentifier(host)) }
+        let id = ObjectIdentifier(host)
+        if let index = openOverlays.firstIndex(of: id) {
+            if !open { openOverlays.remove(at: index) }
+        } else if open {
+            openOverlays.append(id)
+        }
         if overlayIsOpen != was { changed() }
     }
     /// The phone warned that memory is low.

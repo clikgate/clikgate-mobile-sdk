@@ -44,7 +44,7 @@ enum MsgLanguages {
     static func choose(app: String, available: [String], messageDefault: String?, orgDefault: String?,
                        hideIfUntranslated: Bool, pidginFallsBackToEnglish: Bool) -> Choice? {
         let wanted = normalize(app) ?? app
-        let keys = available.sorted()
+        let keys = MsgOrder.ascending(available)
         let index = Dictionary(keys.map { ((normalize($0) ?? $0).lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
         if let key = index[wanted.lowercased()] { return Choice(key: key, usedFallback: false) }
         let wantedBase = base(wanted)
@@ -129,7 +129,7 @@ enum MsgLanguages {
 
     /// The languages the app is localized into (its `.lproj` folders, without `Base`).
     static func appLanguages(_ bundle: Bundle = .main) -> [String] {
-        bundle.localizations.filter { $0 != "Base" }.compactMap(normalize).sorted()
+        MsgOrder.ascending(bundle.localizations.filter { $0 != "Base" }.compactMap(normalize))
     }
 
     /// The language the app is in now.

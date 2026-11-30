@@ -20,11 +20,39 @@ final class GuardTests: XCTestCase {
     }
 
     func testReasonCodesFitTheEventField() {
-        XCTAssertEqual(Set(MsgSkipReason.allCases.map { $0.rawValue }).count, MsgSkipReason.allCases.count)
+        XCTAssertEqual(Set(MsgSkipReason.allCases.map { $0.code }).count, MsgSkipReason.allCases.count)
         for reason in MsgSkipReason.allCases {
-            XCTAssertLessThanOrEqual(reason.rawValue.count, 40)
-            XCTAssertTrue(reason.rawValue.allSatisfy { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "_" }, reason.rawValue)
+            XCTAssertLessThanOrEqual(reason.code.count, 40)
+            XCTAssertFalse(reason.code.isEmpty)
+            XCTAssertTrue(reason.code.allSatisfy { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "_" }, reason.code)
         }
+    }
+
+    func testTheReasonsAreTheListEveryPlatformShares() {
+        // The list the server files skipped messages under (anything else becomes "other"), and the one reason
+        // only tests produce
+        let shared = ["schema_version_unsupported", "unknown_block", "unknown_field", "unknown_style", "unknown_icon", "unknown_action",
+                      "invalid_layout", "limit_exceeded", "text_missing", "action_unsafe", "action_unavailable", "action_failed",
+                      "asset_missing", "asset_corrupt", "asset_store_full", "image_decode_failed", "image_too_large",
+                      "image_format_unsupported", "memory_low", "out_of_memory", "prepare_timeout", "layout_timeout", "layout_failed",
+                      "render_failed", "render_timeout", "host_unavailable", "previous_crash", "circuit_open", "internal_error"]
+        XCTAssertEqual(Set(MsgSkipReason.allCases.map { $0.code }), Set(shared + ["fault_injected"]))
+        // Each case has the code its name says
+        XCTAssertEqual(MsgSkipReason.schemaVersionUnsupported.code, "schema_version_unsupported")
+        XCTAssertEqual(MsgSkipReason.actionFailed.code, "action_failed")
+        XCTAssertEqual(MsgSkipReason.outOfMemory.code, "out_of_memory")
+        XCTAssertEqual(MsgSkipReason.prepareTimeout.code, "prepare_timeout")
+        XCTAssertEqual(MsgSkipReason.layoutTimeout.code, "layout_timeout")
+        XCTAssertEqual(MsgSkipReason.memoryLow.code, "memory_low")
+        XCTAssertEqual(MsgSkipReason.imageFormatUnsupported.code, "image_format_unsupported")
+        XCTAssertEqual(MsgSkipReason.hostUnavailable.code, "host_unavailable")
+        XCTAssertEqual(MsgSkipReason.faultInjected.code, "fault_injected")
+        XCTAssertEqual(MsgSkipReason.internalError.code, "internal_error")
+        // Getting a message ready too slowly, running out of memory or a failed action say nothing against the renderer
+        for reason in [MsgSkipReason.prepareTimeout, .outOfMemory, .memoryLow, .actionFailed] {
+            XCTAssertFalse(reason.countsAgainstRenderer, reason.code)
+        }
+        XCTAssertTrue(MsgSkipReason.layoutTimeout.countsAgainstRenderer)
     }
 
     func testAValueComesBackAndNothingIsReported() {

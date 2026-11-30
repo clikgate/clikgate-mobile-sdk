@@ -2,61 +2,70 @@ import Foundation
 
 /// Why a message was not shown.
 ///
-/// The raw value is the `reason` sent with an `inapp_render_skipped` event: lowercase letters, digits and `_`, at
+/// ``code`` is the `reason` sent with an `inapp_render_skipped` event: lowercase letters, digits and `_`, at
 /// most 40 characters. The same codes are used on every platform, so a reason means the same thing in the
 /// dashboard whichever SDK reported it. Add a case here before using a new reason anywhere.
-enum MsgSkipReason: String, Error, Sendable, CaseIterable {
+enum MsgSkipReason: Int, Error, Sendable, CaseIterable {
     // Content this SDK version doesn't understand. The message is left out; nothing is drawn.
-    case schemaVersionUnsupported = "schema_version_unsupported"
-    case invalidLayout = "invalid_layout"
-    case unknownBlock = "unknown_block"
-    case unknownField = "unknown_field"
-    case unknownStyle = "unknown_style"
-    case unknownIcon = "unknown_icon"
-    case unknownAction = "unknown_action"
-    case limitExceeded = "limit_exceeded"
-    case textMissing = "text_missing"
+    case schemaVersionUnsupported
+    case invalidLayout
+    case unknownBlock
+    case unknownField
+    case unknownStyle
+    case unknownIcon
+    case unknownAction
+    case limitExceeded
+    case textMissing
 
     // Actions
     /// A button or tap would open something outside the allowed schemes and domains.
-    case actionUnsafe = "action_unsafe"
+    case actionUnsafe
     /// A button names something this app can't do (an unregistered custom action, a link that isn't active).
-    case actionUnavailable = "action_unavailable"
+    case actionUnavailable
     /// Carrying out an action that passed the check failed: nothing in the app or on the phone opened it.
-    case actionFailed = "action_failed"
+    case actionFailed
 
     // Images
-    case assetMissing = "asset_missing"
+    case assetMissing
     /// The stored file no longer matches its checksum. It is deleted and downloaded again.
-    case assetCorrupt = "asset_corrupt"
+    case assetCorrupt
     /// Live messages already fill the image store, so this message's images can't be kept.
-    case assetStoreFull = "asset_store_full"
-    case imageDecodeFailed = "image_decode_failed"
-    case imageTooLarge = "image_too_large"
-    case imageFormatUnsupported = "image_format_unsupported"
-    case memoryLow = "memory_low"
+    case assetStoreFull
+    case imageDecodeFailed
+    case imageTooLarge
+    case imageFormatUnsupported
+    case memoryLow
     /// An allocation failed in message code and was caught. A platform that can't catch one (this one) reports
     /// ``memoryLow`` when an image doesn't fit; the code is here so every platform has the same list.
-    case outOfMemory = "out_of_memory"
+    case outOfMemory
 
     // Layout and drawing
     /// Getting the message ready didn't finish in time (a busy phone). It is tried again later.
-    case prepareTimeout = "prepare_timeout"
+    case prepareTimeout
     /// The layout itself ran out of time.
-    case layoutTimeout = "layout_timeout"
-    case layoutFailed = "layout_failed"
-    case renderFailed = "render_failed"
-    case renderTimeout = "render_timeout"
+    case layoutTimeout
+    case layoutFailed
+    case renderFailed
+    case renderTimeout
     /// No window to show an overlay in (no foreground scene, or the scene went away).
-    case hostUnavailable = "host_unavailable"
+    case hostUnavailable
 
     // Safety stops
     /// The app ended while a message was being drawn on earlier launches; drawing is paused for a day.
-    case previousCrash = "previous_crash"
+    case previousCrash
     /// Too many failures in this session; the module stays off until the next launch.
-    case circuitOpen = "circuit_open"
-    case faultInjected = "fault_injected"
-    case internalError = "internal_error"
+    case circuitOpen
+    case faultInjected
+    case internalError
+
+    /// The codes, in the order of the cases above.
+    static let codes = """
+        schema_version_unsupported invalid_layout unknown_block unknown_field unknown_style unknown_icon unknown_action limit_exceeded text_missing action_unsafe action_unavailable action_failed asset_missing asset_corrupt asset_store_full image_decode_failed \
+        image_too_large image_format_unsupported memory_low out_of_memory prepare_timeout layout_timeout layout_failed render_failed render_timeout host_unavailable previous_crash circuit_open fault_injected internal_error
+        """
+
+    /// The `reason` as it is sent and logged.
+    var code: String { MsgWords.word(rawValue, in: Self.codes) }
 
     /// Failures that point at the renderer on this phone (rather than at one message's content). Three of them in
     /// a session switch the module off until the next launch.

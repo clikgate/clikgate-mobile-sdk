@@ -185,6 +185,30 @@ final class CarouselTests: XCTestCase {
         XCTAssertFalse(once.isAutoSwipeScheduled)
     }
 
+    func testAMoveArrivesEvenWhereNothingAnimates() throws {
+        let stage = Stage(self)
+        let (carousel, _, _) = try carousel(stage, slides: 3)
+        var pages: [Int] = []
+        carousel.onPageChange = { pages.append($0) }
+
+        // An app (or a UI test) that switched animations off: the slide is shown at once
+        UIView.setAnimationsEnabled(false)
+        addTeardownBlock { @MainActor in UIView.setAnimationsEnabled(true) }
+        carousel.go(to: 1, animated: true)
+        XCTAssertEqual(carousel.currentPage, 1)
+        XCTAssertEqual(pages, [1])
+        UIView.setAnimationsEnabled(true)
+
+        // With animations on, the move arrives by itself, or is put in place when the screen isn't being drawn;
+        // either way it is there soon after the time a move takes, exactly once
+        carousel.go(to: 2, animated: true)
+        wait(MsgCarouselView.moveSeconds + 2, "slide 2") { carousel.currentPage == 2 }
+        spin(MsgCarouselView.moveSeconds + 0.2)
+        XCTAssertEqual(pages, [1, 2])
+        XCTAssertEqual(carousel.scroll.contentOffset.x, carousel.scroll.bounds.width * 2, accuracy: 0.5)
+        XCTAssertLessThanOrEqual(carousel.livePageCount, 3)
+    }
+
     func testDotsUnderTheSlidesAddToThePlacesHeight() throws {
         let stage = Stage(self)
         let prepared = try XCTUnwrap(stage.prepare(self, stage.carouselContent(slides: 3), format: "inline_carousel", width: 358))

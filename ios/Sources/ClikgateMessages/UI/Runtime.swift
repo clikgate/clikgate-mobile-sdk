@@ -55,9 +55,14 @@ final class MsgRuntime {
     }
 
     /// The app's own URL schemes (from its Info.plist), lowercased.
-    static func appSchemes(_ bundle: Bundle = .main) -> Set<String> {
-        let types = bundle.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]] ?? []
-        return Set(types.flatMap { ($0["CFBundleURLSchemes"] as? [String]) ?? [] }.map { $0.lowercased() })
+    static func appSchemes(_ bundle: Bundle = .main) -> [String] {
+        var out: [String] = []
+        for type in bundle.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]] ?? [] {
+            for scheme in type["CFBundleURLSchemes"] as? [String] ?? [] where !out.contains(scheme.lowercased()) {
+                out.append(scheme.lowercased())
+            }
+        }
+        return out
     }
 
     // MARK: Environment

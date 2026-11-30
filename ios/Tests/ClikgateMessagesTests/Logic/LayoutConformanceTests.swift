@@ -10,7 +10,7 @@ final class LayoutConformanceTests: XCTestCase {
 
     func testEveryBoxMatchesTheReferenceRenderer() throws {
         let cases = try XCTUnwrap(TestFiles.json("layout_conformance.json") as? [[String: Any]])
-        XCTAssertGreaterThanOrEqual(cases.count, 11)
+        XCTAssertGreaterThanOrEqual(cases.count, 14)
         var compared = 0
         for item in cases {
             let name = item["name"] as? String ?? "?"
@@ -18,7 +18,7 @@ final class LayoutConformanceTests: XCTestCase {
             var env = MsgLayoutEnvironment(width: 360)
             env.texts = item["texts"] as? [String: String] ?? [:]
             env.now = try XCTUnwrap(MsgJSON.date(item["clock"] as? String ?? ""))
-            env.goalsDone = Set(item["goals_done"] as? [String] ?? [])
+            env.goalsDone = item["goals_done"] as? [String] ?? []
             for (asset, size) in item["images"] as? [String: [Int]] ?? [:] {
                 env.imageSizes[asset] = MsgPixelSize(width: size[0], height: size[1])
             }
@@ -67,7 +67,7 @@ final class LayoutConformanceTests: XCTestCase {
                 }
             }
         }
-        XCTAssertGreaterThanOrEqual(compared, 600)
+        XCTAssertGreaterThanOrEqual(compared, 712)
     }
 
     private func number(_ any: Any) -> Double { (any as? NSNumber)?.doubleValue ?? .nan }
