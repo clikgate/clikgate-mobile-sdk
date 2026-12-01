@@ -18,7 +18,10 @@
   the font doesn't have uses the nearest one it has, by the rule the dashboard's previews follow. Web buttons open
   the system's in-app browser, or the phone's browser when the message says so.
 - Manifests are signed, and on Clikgate's API only the keys that ship in the SDK are trusted; a new key is accepted
-  only when one of those keys signed it.
+  only when one of those keys signed it. The signed list of keys is read once a day, so a new key is known before
+  it is used.
+- A view is counted once each time a message shows. Drawing it again (a rotation, a new width, another language or
+  theme) or swiping back to a carousel slide never counts again.
 - No new permissions, no web views in the app's process, no third-party image libraries. The core SDK is unchanged.
 
 ## 2.1.8: Default referral programme, "already referred"
