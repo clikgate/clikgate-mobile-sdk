@@ -155,6 +155,68 @@ internal class ActionsTest : FeatureTest() {
     }
 
     @Test
+    fun anHttpsDeepLinkOpensThePageItsPathNamesAndAsksNobodyWhereItLeads() {
+        Clikgate.onDeepLink { received.add(it) }
+        // A host nobody listed anywhere, and one this app's activities take as links: neither plays any part
+        val pm = shadowOf(app.packageManager)
+        val linked = ComponentName(app.packageName, "com.example.Linked")
+        pm.addActivityIfNotPresent(linked)
+        pm.addIntentFilterForActivity(linked, IntentFilter(Intent.ACTION_VIEW).apply {
+            addCategory(Intent.CATEGORY_DEFAULT)
+            addCategory(Intent.CATEGORY_BROWSABLE)
+            addDataScheme("https")
+            addDataAuthority("go.payease.example", null)
+        })
+        cardWith(obj("type" to "deep_link", "path" to "https://go.payease.example/offers/black-friday?ref=bf", "fallback" to obj("url" to "https://example.com/new")))
+        val before = backend.calls.size
+        tap()
+        await(what = "the deep link") { received.isNotEmpty() }
+        settle(200)
+        val link = received.single()
+        assertEquals("the page is the path of the address", "/offers/black-friday?ref=bf", link.path)
+        assertNull("the address itself is handed to nobody", link.url)
+        assertEquals("in_app_message", link.matchType)
+        assertNull("no screen was started: no browser, no other app, not even this app's own link screen", started())
+        val asked = backend.calls.drop(before).map { it.first.substringBefore('?') }
+        assertTrue("nothing is asked about the address: $asked", asked.none { "resolve" in it || "click" in it || "link" in it })
+        assertTrue(failedTaps().isEmpty())
+        assertEquals("the tap is the message's own", 1, eventsMade("inapp_tap").size)
+    }
+
+    @Test
+    fun anHttpsDeepLinkToAPageThisAppVersionDoesntKnowOpensTheFallback() {
+        Clikgate.onDeepLink { received.add(it) }
+        ClikgateMessages.registerPaths(listOf("/wallet/fund", "/offers/:slug"))
+        cardWith(obj("type" to "deep_link", "path" to "https://go.payease.example/new/screen", "fallback" to obj("url" to "https://example.com/new")))
+        tap()
+        settle(200)
+        assertTrue("an unknown page never reaches the listener", received.isEmpty())
+        val opened = started()
+        assertNotNull("the fallback opened", opened)
+        assertEquals("https://example.com/new", opened!!.dataString)
+        assertTrue(failedTaps().isEmpty())
+    }
+
+    @Test
+    fun aValueFilledIntoAnHttpsDeepLinkStaysOneParameterOfThePage() {
+        Clikgate.onDeepLink { received.add(it) }
+        ClikgateMessages.registerPaths(listOf("/offers/:slug"))
+        val action = obj("type" to "deep_link", "path" to "https://go.payease.example/offers/list?c={campaign_name}&from=msg")
+        backend.publish(
+            entry(id(1), "inline_card", message(container("root", heading(), button(action = action))), "home_top"),
+            extra = obj("values" to obj("campaign_name" to "Black Friday 50% & more")),
+        )
+        start()
+        awaitMessage()
+        tap()
+        await(what = "the deep link") { received.isNotEmpty() }
+        // The value is one component: its "&" and "%" add no parameter and no escape of the page's own
+        assertEquals("/offers/list?c=Black%20Friday%2050%25%20%26%20more&from=msg", received.single().path)
+        assertNull(started())
+        assertTrue(failedTaps().isEmpty())
+    }
+
+    @Test
     fun checkMySetupFailsThePathsStepForAnUnregisteredPathWithoutAFallback() {
         Clikgate.onDeepLink { received.add(it) }
         ClikgateMessages.registerPaths(listOf("/wallet/fund"))

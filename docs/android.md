@@ -637,9 +637,17 @@ servers or the network send can add a message or change one. Without your keys i
 4. **Buttons that open a page in your app.** A button can name a path such as `/wallet/fund?amount=5000`. It reaches
    the listener you already gave `Clikgate.onDeepLink`, exactly as a tapped Clikgate link does (its `matchType` is
    `in_app_message`), so your existing deep link routing opens it with no new code. Set that listener before
-   messages show: without one, the button opens its fallback (if your team gave it one) or does nothing. Links on your
-   own scheme or your Clikgate domains open your app's own activity for them. Optionally list the paths your app
-   opens, for the editor's path picker:
+   messages show: without one, the button opens its fallback (if your team gave it one) or does nothing.
+
+   A button may also name the page by your app's link in its web form, such as
+   `https://app.example.com/wallet/fund?amount=5000`. Your listener gets the same path, `/wallet/fund?amount=5000`,
+   and the address itself is never opened: nothing is asked of its host, no link is resolved, no click is counted,
+   and no browser, no other app and no screen of yours is started for it. So the page a button leads to is exactly
+   the one your organisation signed, whoever serves that host. A link on your own scheme (`myapp://wallet/fund`)
+   opens your app's own activity for it, and never another app. An address in any other form opens nothing, and
+   the button's fallback is next.
+
+   Optionally list the paths your app opens, for the editor's path picker:
    `ClikgateMessages.registerPaths(listOf("/wallet/fund", "/product/:id", "/help/*"))`. A `:name` or `{name}`
    segment stands for any one segment, and a last `*` for the rest of the path. Once you list any paths, a button
    whose path matches none of them opens its fallback instead (this version of your app doesn't have that page);

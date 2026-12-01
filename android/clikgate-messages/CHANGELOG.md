@@ -36,7 +36,13 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
   password), however it is spelled, isn't used: the words your organisation signed for that case are shown. The
   rule is the same on every platform.
 - A button that opens a page of your app by path hands it to the listener you gave `Clikgate.onDeepLink`, as a
-  tapped Clikgate link would: no new code in the app. Once the app lists its paths with `registerPaths` (exact,
+  tapped Clikgate link would: no new code in the app. A page named by your app's link in its web form
+  (`https://app.example.com/wallet/fund`) opens the same way, by the path of that address: the phone asks nobody
+  where the address leads, compares its host with no list, resolves no link and starts no browser, so the page is
+  the one your organisation signed. A link on your own scheme opens only in your app. Paths and parameters are
+  read in one narrow form, the same on the phone and in your organisation's signer; an address that doesn't read
+  that way opens nothing and the button's fallback is next. What a Clikgate link opens in the app is always a
+  path. Once the app lists its paths with `registerPaths` (exact,
   `:name`, `{name}` and a last `*`), a path it doesn't list opens the button's fallback. Web buttons open a browser
   tab inside the app (Custom Tabs) or the browser. A referral invite without a programme shares the default
   programme's link. A tap that opens nothing is reported as failed.

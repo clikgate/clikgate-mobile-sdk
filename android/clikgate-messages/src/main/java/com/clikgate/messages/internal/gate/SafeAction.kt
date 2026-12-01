@@ -3,7 +3,6 @@ package com.clikgate.messages.internal.gate
 import com.clikgate.messages.internal.safety.Refused
 import com.clikgate.messages.internal.safety.SkipReason
 import org.json.JSONObject
-import java.net.URLEncoder
 
 /** What a Clikgate link opens, from the manifest's `links` (its app page, else its web address). */
 internal class LinkTarget(
@@ -14,8 +13,9 @@ internal class LinkTarget(
 )
 
 /**
- * What this app and this organisation allow a button to open. [linkHosts] and [webDomains] come from the signed
- * manifest (`settings.action_policy`, see [read]); [ownsUri] is asked of the phone itself.
+ * What this app and this organisation allow a button to open. [webDomains] comes from the manifest
+ * (`settings.action_policy`, see [read]) and can only take web pages away; [ownsUri] is asked of the phone itself.
+ * Nothing here says which hosts a page of the app may be named by: there is no such list (see [SafeAction]).
  */
 internal class ActionPolicy(
     /**
@@ -23,8 +23,6 @@ internal class ActionPolicy(
      * null on phones and [ownsUri] alone decides; tools that know the schemes may set it.
      */
     @JvmField val appSchemes: Set<String>? = null,
-    /** The organisation's own link domains, lowercase (`link_hosts`). Null: not sent (then [ownsUri] alone decides). */
-    @JvmField val linkHosts: Set<String>? = null,
     /** When set (`allowed_web_domains`), web buttons may only open these domains and their subdomains. */
     @JvmField val webDomains: Set<String>? = null,
     /** The custom action keys the app registered in this launch. Null: none registered yet. */
@@ -38,10 +36,9 @@ internal class ActionPolicy(
 ) {
     companion object {
         /**
-         * The policy of a verified manifest: [settings] is its `settings` object, whose `action_policy` is
-         * `{"link_hosts": [...], "allowed_web_domains": [...] | null}` (hosts in lowercase punycode).
-         * No `action_policy` at all (an older server): the phone's own checks alone. One that is there but isn't
-         * what it should be allows nothing.
+         * The policy of a manifest: [settings] is its `settings` object, whose `action_policy` is
+         * `{"allowed_web_domains": [...] | null}` (hosts in lowercase punycode). No `action_policy` at all: the
+         * phone's own checks alone. One that is there but isn't what it should be allows no web page.
          */
         fun read(
             settings: JSONObject?,
@@ -50,16 +47,15 @@ internal class ActionPolicy(
             ownsUri: (String) -> Boolean,
         ): ActionPolicy {
             if (settings == null || !settings.has("action_policy") || settings.isNull("action_policy")) {
-                return ActionPolicy(null, null, null, customKeys, links, ownsUri)
+                return ActionPolicy(null, null, customKeys, links, ownsUri)
             }
             val policy = settings.opt("action_policy") as? JSONObject
-            val hosts = hosts(policy?.opt("link_hosts")) ?: emptySet()
             val web = if (policy != null && (!policy.has("allowed_web_domains") || policy.isNull("allowed_web_domains"))) {
                 null
             } else {
                 hosts(policy?.opt("allowed_web_domains")) ?: emptySet()
             }
-            return ActionPolicy(null, hosts, web, customKeys, links, ownsUri)
+            return ActionPolicy(null, web, customKeys, links, ownsUri)
         }
 
         /** The real domain names in a list; null when it isn't a list. */
@@ -81,11 +77,22 @@ internal class ActionPolicy(
  * A button's action after the safety check, and the only form an action is ever carried out in: it can only be
  * made by [SafeAction.vet], so nothing that skipped the check can be performed.
  *
- * Allowed: a page in the app (a path, or a link on the app's own scheme or the organisation's own link domain
- * that this app itself handles), a Clikgate link (as its app page or its https address), an `https` web page,
- * another message, the referral share sheet, an action the app registered, and close. Refused: `javascript:`,
- * `data:`, `file:`, `intent:`, `content:`, `http:` and every other scheme, other apps' schemes, raw IP addresses in
- * any spelling, addresses with a user name, and anything that isn't exactly one of the allowed forms.
+ * Allowed: a page in the app, a Clikgate link (as its app page or its https address), an `https` web page, another
+ * message, the referral share sheet, an action the app registered, and close. Refused: `javascript:`, `data:`,
+ * `file:`, `intent:`, `content:`, `http:` and every other scheme, other apps' schemes, raw IP addresses in any
+ * spelling, addresses with a user name, and anything that isn't exactly one of the allowed forms.
+ *
+ * **A page in the app** is named in one of three ways, told apart by how the address starts, and the phone opens
+ * it by itself: it never asks Clikgate, or anyone, where an address leads, and holds no list of hosts for it.
+ * 1. `/wallet/fund?amount=5000`: an app path ([AppAddress]), handed to the app's own deep link handler as written.
+ * 2. `https://app.example.com/wallet/fund?amount=5000`: the app's link in its web form. The page is the path of
+ *    the address, opened exactly as in 1. The host is compared with nothing; no link is resolved, no click is
+ *    recorded, no browser is opened and no other app is asked.
+ * 3. Anything else: a link on a scheme this app itself registered, never one of the schemes no message may open.
+ *    It is opened inside this app and nowhere else.
+ *
+ * An address that fails its point opens nothing, and the fallback is next: a fallback path by the same points, a
+ * fallback address as a web page. What a Clikgate link opens in the app is always an app path.
  */
 internal class SafeAction private constructor(
     @JvmField val kind: Kind,
@@ -99,12 +106,13 @@ internal class SafeAction private constructor(
     @JvmField val fallback: SafeAction?,
     /** The Clikgate link this action came from, for the tap's report. */
     @JvmField val linkId: String?,
-    private val host: String?,
+    /** What a value filled in may never change: the host of a web page, the scheme of an app link. */
+    private val anchor: String?,
 ) {
     enum class Kind(@JvmField val wire: String) {
-        /** A path, handed to the app's own deep link handler. */
+        /** A page of the app by its path, handed to the app's own deep link handler. */
         APP_PATH("deep_link"),
-        /** A full link the app itself handles, opened with an intent limited to the app's package. */
+        /** A link on the app's own scheme, opened with an intent limited to the app's package. */
         APP_LINK("deep_link"),
         WEB("web"),
         MESSAGE("message"),
@@ -114,24 +122,26 @@ internal class SafeAction private constructor(
     }
 
     /**
-     * [target] with the runtime placeholders filled in from [values] (each value percent-encoded, so a value can
-     * never add a path, a parameter or a host), checked again. Null when the result isn't a safe address any more.
+     * [target] with the runtime placeholders filled in from [values] (each value percent-encoded as one component,
+     * so a value can never add a path, a parameter, a host or a scheme), read again. Null when the result isn't
+     * the same kind of address any more.
      */
     fun resolved(values: Map<String, String>): String? {
         val template = target ?: return null
         val filled = fill(template, values) ?: return null
         return when (kind) {
-            Kind.APP_PATH -> filled.takeIf { PATH.matches(it) && !it.startsWith("//") }
-            Kind.APP_LINK, Kind.WEB -> {
+            Kind.APP_PATH -> filled.takeIf { AppAddress.isPath(it, true) }
+            Kind.APP_LINK -> filled.takeIf { AppAddress.schemeOf(it, true) == anchor }
+            Kind.WEB -> {
                 val parsed = Address.parse(filled) ?: return null
-                filled.takeIf { parsed.host == host && (kind != Kind.WEB || parsed.scheme == "https") }
+                filled.takeIf { parsed.host == anchor && parsed.scheme == "https" }
             }
             else -> template
         }
     }
 
     companion object {
-        const val MAX_LENGTH = 2000
+        const val MAX_LENGTH = AppAddress.MAX_LENGTH
         val PLACEHOLDERS: Set<String> = setOf(
             "first_name_of_referrer", "campaign_name", "partner_display_name", "reward_amount", "goal_progress",
         )
@@ -144,11 +154,9 @@ internal class SafeAction private constructor(
             "custom" to setOf("type", "key", "values"),
             "close" to setOf("type"),
         )
-        private val BLOCKED_SCHEMES = setOf(
-            "javascript", "data", "file", "vbscript", "about", "blob", "content", "intent", "http", "ws", "wss",
-            "ftp", "tel", "sms", "smsto", "mailto", "market", "android-app", "jar", "chrome", "view-source",
-        )
-        private val PATH = Regex("^/[A-Za-z0-9\\-._~!$&'()*+,;=:@/%{}]*(\\?[A-Za-z0-9\\-._~!$&'()*+,;=:@/?%{}]*)?$")
+        /** Schemes of this platform that no message may open either, besides the shared list ([ValueTables.UNSAFE_SCHEMES]). */
+        private const val MORE_UNSAFE_SCHEMES = " android-app jar chrome view-source "
+        private const val HEX = "0123456789ABCDEF"
         private val KEY = Regex("^[a-z][a-z0-9_]{0,59}$")
         private val LINK_ID = Regex("^lnk_[0-9A-Za-z]{26}$")
         private val MESSAGE_ID = Regex("^iam_[0-9A-Za-z]{26}$")
@@ -174,7 +182,7 @@ internal class SafeAction private constructor(
             return when (type) {
                 "deep_link" -> {
                     val fallback = if (action.has("fallback") && !action.isNull("fallback")) fallback(action.opt("fallback"), policy) else null
-                    deepLink(action.opt("path"), fallback, policy, null, emptyMap())
+                    deepLink(action.opt("path"), fallback, policy)
                 }
                 "clikgate_link" -> {
                     val id = action.opt("link_id") as? String ?: refuse()
@@ -182,7 +190,10 @@ internal class SafeAction private constructor(
                     val link = policy.links[id]?.takeIf { it.active } ?: unavailable()
                     // The organisation's own link: its web address isn't limited to the allowed web domains
                     val page = link.webUrl?.let { url -> runCatchingRefusal { web(url, true, policy, id, false) } }
-                    if (link.path != null) deepLink(link.path, page, policy, id, link.data) else page ?: unavailable()
+                    val path = link.path ?: return page ?: unavailable()
+                    // What a Clikgate link opens in the app is an app path, in no other form
+                    if (!AppAddress.isPath(path) || !placeholdersKnown(path)) refuse()
+                    SafeAction(Kind.APP_PATH, path, link.data, false, page, id, null)
                 }
                 "web" -> {
                     val openIn = if (action.has("open_in")) action.opt("open_in") else "in_app"
@@ -214,7 +225,7 @@ internal class SafeAction private constructor(
         private fun fallback(value: Any?, policy: ActionPolicy): SafeAction {
             if (value !is JSONObject || value.length() != 1) refuse()
             return when {
-                value.has("path") -> deepLink(value.opt("path"), null, policy, null, emptyMap())
+                value.has("path") -> deepLink(value.opt("path"), null, policy)
                 value.has("url") -> web(value.opt("url"), true, policy, null, true)
                 else -> refuse()
             }
@@ -222,32 +233,33 @@ internal class SafeAction private constructor(
 
         private fun placeholdersKnown(text: String): Boolean = CURLY.findAll(text).all { it.groupValues[1] in PLACEHOLDERS }
 
-        private fun deepLink(
-            value: Any?, fallback: SafeAction?, policy: ActionPolicy, linkId: String?, data: Map<String, String>,
-        ): SafeAction {
-            if (value !is String || value.isEmpty() || value.length > MAX_LENGTH) refuse()
-            if (value.startsWith("/")) {
-                if (value.startsWith("//") || !PATH.matches(value) || !placeholdersKnown(value)) refuse()
-                return SafeAction(Kind.APP_PATH, value, data, false, fallback, linkId, null)
+        /**
+         * The page of the app that [value] names (the `path` of a deep link or of its fallback), in the three
+         * forms a page can be named in. An address that fails its point opens nothing: [fallback] is next, and
+         * with none the action is refused.
+         */
+        private fun deepLink(value: Any?, fallback: SafeAction?, policy: ActionPolicy): SafeAction {
+            val text = value as? String
+            if (text != null && placeholdersKnown(text)) {
+                if (text.startsWith("/")) {
+                    if (AppAddress.isPath(text)) return SafeAction(Kind.APP_PATH, text, emptyMap(), false, fallback, null, null)
+                } else if (text.startsWith("https://")) {
+                    // The app's link in its web form: the page is its path. The host is compared with nothing
+                    val page = AppAddress.pageOf(text)
+                    if (page != null) return SafeAction(Kind.APP_PATH, page, emptyMap(), false, fallback, null, null)
+                } else {
+                    val scheme = AppAddress.schemeOf(text)
+                    val mine = scheme != null && !unsafe(scheme) && (policy.appSchemes == null || scheme in policy.appSchemes)
+                    // Only this app may handle it: a link another app handles is never opened
+                    if (mine && policy.ownsUri(sample(text))) return SafeAction(Kind.APP_LINK, text, emptyMap(), false, fallback, null, scheme)
+                    // The scheme is known to be the app's, but this app version doesn't handle the link
+                    if (mine && fallback == null && policy.appSchemes != null) unavailable()
+                }
             }
-            if (!placeholdersKnown(value)) refuse()
-            val parsed = Address.parse(sample(value)) ?: refuse()
-            if (Address.authorityOf(value).let { it == null || '{' in it || '}' in it }) refuse()
-            if (parsed.scheme in BLOCKED_SCHEMES) refuse()
-            if (parsed.scheme == "https") {
-                if (parsed.host.isEmpty() || !Address.isDomain(parsed.host)) refuse()
-                if (policy.linkHosts != null && !hostIn(parsed.host, policy.linkHosts)) refuse()
-            } else if (policy.appSchemes != null && parsed.scheme !in policy.appSchemes) {
-                refuse()
-            }
-            // Only this app may handle it: a link another app handles is never opened
-            if (!policy.ownsUri(sample(value))) {
-                // The server vouched for the scheme or domain, but this app version doesn't handle the link
-                val vouched = if (parsed.scheme == "https") policy.linkHosts != null else policy.appSchemes != null
-                return fallback ?: if (vouched) unavailable() else refuse()
-            }
-            return SafeAction(Kind.APP_LINK, value, data, false, fallback, linkId, parsed.host)
+            return fallback ?: refuse()
         }
+
+        private fun unsafe(scheme: String): Boolean = " $scheme " in ValueTables.UNSAFE_SCHEMES || " $scheme " in MORE_UNSAFE_SCHEMES
 
         private fun web(value: Any?, inApp: Boolean, policy: ActionPolicy, linkId: String?, limited: Boolean): SafeAction {
             if (value !is String || value.isEmpty() || value.length > MAX_LENGTH) refuse()
@@ -296,9 +308,19 @@ internal class SafeAction private constructor(
             val out = CURLY.replace(template) { m ->
                 val name = m.groupValues[1]
                 if (name !in PLACEHOLDERS) ok = false
-                URLEncoder.encode(values[name] ?: "", "UTF-8").replace("+", "%20")
+                component(values[name] ?: "")
             }
             return if (ok && out.length <= MAX_LENGTH * 2) out else null
+        }
+
+        /** [value] as one component of an address: all but letters, digits and `. _ ~ -` is percent-encoded. */
+        private fun component(value: String): String {
+            val out = StringBuilder(value.length + 8)
+            for (byte in value.toByteArray(Charsets.UTF_8)) {
+                val b = byte.toInt() and 0xff
+                if (b < 0x80 && AppAddress.unreserved(b.toChar())) out.append(b.toChar()) else out.append('%').append(HEX[b shr 4]).append(HEX[b and 0xf])
+            }
+            return out.toString()
         }
     }
 }

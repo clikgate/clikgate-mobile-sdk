@@ -5,7 +5,8 @@ Writes the fixed tables the Android in-app message module uses for values filled
 A message's placeholders ({campaign_name}, the referrer's first name, a reward amount) are filled in with values
 that come at delivery and are not signed, so the app lets a value through only in a narrow shape. The shapes are
 decided by tables that every implementation shares: shared/signing/data.json. This script turns the parts a phone
-needs into Kotlin constants, so that nothing is read or parsed in the app:
+needs into Kotlin constants, so that nothing is read or parsed in the app. The link schemes that no button may
+open come from the same file:
 
     python3 android/scripts/make_value_tables.py            # write ValueTables.kt
     python3 android/scripts/make_value_tables.py --check    # fail if ValueTables.kt is out of date
@@ -18,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -126,6 +128,9 @@ def build() -> str:
     skeleton = data["skeleton"]
     if any(len(k) != 1 or len(v) != 1 for k, v in skeleton.items()):
         sys.exit("error: a look-alike that is not one character")
+    for scheme in data["unsafe_schemes"]:
+        if not re.fullmatch(r"[a-z][a-z0-9+.-]{0,31}", scheme):
+            sys.exit(f"error: a scheme in a form this script does not write: {scheme!r}")
 
     return f'''package com.clikgate.messages.internal.gate
 
@@ -133,7 +138,8 @@ def build() -> str:
  * The fixed tables for values filled in on the phone: which letters a value may hold and of which script, the
  * marks a letter may carry, how a letter is read when a value is searched for secret words, those words, the
  * currencies an amount may name, and each value's limits. The same tables decide on every platform, so a value
- * gets the same answer everywhere, whatever a phone's own Unicode tables say.
+ * gets the same answer everywhere, whatever a phone's own Unicode tables say. Last, the link schemes that no
+ * button may open.
  *
  * Written by `android/scripts/make_value_tables.py` from `shared/signing/data.json` (Unicode
  * {data["unicode_version"]}, table version {data["table_version"]}). Never changed by hand: run the script again.
@@ -209,6 +215,10 @@ internal object ValueTables {{
 
     @JvmField
     val PUNCTUATION: Array<String> = arrayOf({", ".join(text(sign) for sign in signs)})
+
+    /** The link schemes no button may open, whatever an app registered: a space before and after each. */
+    const val UNSAFE_SCHEMES: String =
+        {long_text(" " + " ".join(data["unsafe_schemes"]) + " ")}
 }}
 '''
 

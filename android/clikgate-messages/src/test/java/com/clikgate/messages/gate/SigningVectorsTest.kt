@@ -1,14 +1,17 @@
 package com.clikgate.messages.gate
 
+import com.clikgate.messages.internal.gate.ActionPolicy
 import com.clikgate.messages.internal.gate.Ed25519
 import com.clikgate.messages.internal.gate.KeyRole
 import com.clikgate.messages.internal.gate.MessageSeal
 import com.clikgate.messages.internal.gate.Placeholders
+import com.clikgate.messages.internal.gate.SafeAction
 import com.clikgate.messages.internal.gate.SealFailure
 import com.clikgate.messages.internal.gate.SealedMessage
 import com.clikgate.messages.internal.gate.SigningKeys
 import com.clikgate.messages.internal.gate.SigningState
 import com.clikgate.messages.internal.gate.TrustedKey
+import com.clikgate.messages.internal.safety.Refused
 import com.clikgate.messages.testkit.Signer
 import com.clikgate.messages.testkit.TestKeys
 import java.io.File
@@ -19,6 +22,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -27,8 +31,9 @@ import org.robolectric.RobolectricTestRunner
 
 /**
  * The shared test vectors of message signing (`shared/signing`), which every implementation of it runs: the server
- * SDKs that sign, and the phones that check. Here: key texts, signatures, the check of one message, and revocation
- * notices. A case that fails is this module's bug, never the vector's.
+ * SDKs that sign, and the phones that check. Here: key texts, signatures, the check of one message, revocation
+ * notices, values filled in on the phone, and what a deep link opens. A case that fails is this module's bug,
+ * never the vector's.
  */
 @RunWith(RobolectricTestRunner::class)
 internal class SigningVectorsTest {
@@ -265,6 +270,56 @@ internal class SigningVectorsTest {
             assertEquals("$name: \"$value\"", v.getBoolean("accepted"), taken != null)
             if (taken != null) assertEquals("as it came, nothing changed in it", value, taken)
         }
+    }
+
+    @Test
+    fun aDeepLinkOpensThePageItNamesAndAnAddressThatFailsOpensNothing() {
+        val cases = objects(vectors("verification").getJSONArray("deep_links"))
+        assertTrue("the deep links", cases.size >= 43)
+        var pages = 0
+        var links = 0
+        var nothing = 0
+        for (c in cases) {
+            val path = c.getString("path")
+            val schemes = strings(c.getJSONArray("app_schemes")).toSet()
+            assertTrue("$path: the case says what opens", c.has("open"))
+            val open = c.optJSONObject("open")
+            // A phone knows its own schemes by what its own activities take; a tool may be told them. Both ways
+            val policies = listOf(
+                ActionPolicy(ownsUri = { uri -> uri.substringBefore("://", "") in schemes }),
+                ActionPolicy(appSchemes = schemes, ownsUri = { true }),
+            )
+            for (policy in policies) {
+                val action = try {
+                    SafeAction.vet(JSONObject().put("type", "deep_link").put("path", path), policy)
+                } catch (_: Refused) {
+                    null
+                }
+                when (open?.getString("kind")) {
+                    null -> {
+                        assertNull("\"$path\" opens nothing", action)
+                        // ...and the fallback is next
+                        val next = SafeAction.vet(JSONObject().put("type", "deep_link").put("path", path).put("fallback", JSONObject().put("path", "/home")), policy)
+                        assertEquals(path, SafeAction.Kind.APP_PATH, next.kind)
+                        assertEquals(path, "/home", next.target)
+                        nothing++
+                    }
+                    "page" -> {
+                        // A page of the app, handed to the app's own path handler: never a link, whatever its host
+                        assertEquals(path, SafeAction.Kind.APP_PATH, action?.kind)
+                        assertEquals(path, open.getString("path"), action?.target)
+                        pages++
+                    }
+                    "app_link" -> {
+                        assertEquals(path, SafeAction.Kind.APP_LINK, action?.kind)
+                        assertEquals(path, open.getString("address"), action?.target)
+                        links++
+                    }
+                    else -> fail("$path: a kind of target these tests don't know (${open.getString("kind")})")
+                }
+            }
+        }
+        assertTrue("pages by path and by https address, links on the app's scheme, and addresses that open nothing", pages >= 20 && links >= 4 && nothing >= 50)
     }
 
     /** The manifest's entry for the signed [text], as [signer] signs it. What the entry says of itself is the document's own. */

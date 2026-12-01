@@ -15,7 +15,8 @@ import org.robolectric.RobolectricTestRunner
 /**
  * The tables the app checks values filled in on the phone with are the shared ones (`shared/signing/data.json`),
  * entry by entry: the letters and their scripts, how each letter reads, the marks, the secret words, the
- * currencies and each value's limits. A difference means `android/scripts/make_value_tables.py` has to be run.
+ * currencies and each value's limits; and the link schemes no button may open. A difference means
+ * `android/scripts/make_value_tables.py` has to be run.
  */
 @RunWith(RobolectricTestRunner::class)
 internal class ValueTablesTest {
@@ -110,5 +111,14 @@ internal class ValueTablesTest {
         }
         assertEquals(ValueTables.NAMES.size * 3, ValueTables.LIMITS.size)
         assertEquals(ValueTables.NAMES.size, ValueTables.PUNCTUATION.size)
+    }
+
+    @Test
+    fun theSchemesNoButtonMayOpenAreTheSharedOnes() {
+        val schemes = strings(data.getJSONArray("unsafe_schemes"))
+        assertTrue("the schemes: ${schemes.size}", schemes.size >= 45)
+        assertEquals(schemes, ValueTables.UNSAFE_SCHEMES.trim().split(' '))
+        assertTrue(ValueTables.UNSAFE_SCHEMES.startsWith(" ") && ValueTables.UNSAFE_SCHEMES.endsWith(" "))
+        for (scheme in listOf("http", "https", "javascript", "intent", "tel", "whatsapp", "zoomus")) assertTrue(scheme, " $scheme " in ValueTables.UNSAFE_SCHEMES)
     }
 }

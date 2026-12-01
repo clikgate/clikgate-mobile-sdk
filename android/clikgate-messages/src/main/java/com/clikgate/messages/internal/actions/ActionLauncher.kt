@@ -49,9 +49,10 @@ internal interface TapListener {
  *
  * - **A page of the app, by path:** handed to the listener the app gave `Clikgate.onDeepLink`, as if a Clikgate
  *   link had been tapped. The button's fallback opens instead when the app set no listener, or when it registered
- *   its paths and this one matches none of them (this app version doesn't know the page).
- * - **A link the app itself handles** (its scheme or the organisation's link domain): an intent limited to the
- *   app's own package, so no other app can open it.
+ *   its paths and this one matches none of them (this app version doesn't know the page). A page that the message
+ *   names by an `https` address is opened the same way, by the path of that address: the address itself is never
+ *   opened, resolved or asked about.
+ * - **A link on the app's own scheme:** an intent limited to the app's own package, so no other app can open it.
  * - **A Clikgate link:** its app page, else its web page. The tap is the message's, not a link click.
  * - **A web page:** `https` only, in a browser tab inside the app or in the browser. When the phone's browser
  *   can't be reached by its browser entry, the page goes out as an ordinary web link.

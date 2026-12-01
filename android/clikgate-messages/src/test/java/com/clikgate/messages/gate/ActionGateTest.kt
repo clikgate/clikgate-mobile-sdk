@@ -19,13 +19,16 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/** The action safety check on the phone: only allowed schemes and domains, whatever the manifest says. */
+/**
+ * The action safety check on the phone: only allowed schemes and forms, whatever the manifest says. A page of the
+ * app is opened by the phone itself, which asks nobody where an address leads and holds no list of hosts for it.
+ */
 @RunWith(RobolectricTestRunner::class)
 internal class ActionGateTest {
     private val link = "lnk_01ARZ3NDEKTSV4RRFFQ69G5FAV"
 
-    /** This app handles payease:// links and https links on go.payease.example, and nothing else. */
-    private val owns = { uri: String -> uri.startsWith("payease://") || uri.startsWith("https://go.payease.example/") }
+    /** This app handles payease:// links, and nothing else. */
+    private val owns = { uri: String -> uri.startsWith("payease://") }
 
     private val policy = ActionPolicy(
         customKeys = setOf("open_kyc"),
@@ -54,7 +57,12 @@ internal class ActionGateTest {
 
         val appLink = ActionGate.check(deep("payease://wallet/fund"), policy)
         assertEquals(SafeAction.Kind.APP_LINK, appLink.kind)
-        assertEquals(SafeAction.Kind.APP_LINK, ActionGate.check(deep("https://go.payease.example/offers"), policy).kind)
+        assertEquals("payease://wallet/fund", appLink.resolved(emptyMap()))
+        // The app's link in its web form names a page of the app: it opens by its path, like the path above
+        val webForm = ActionGate.check(deep("https://go.payease.example/offers?ref=bf"), policy)
+        assertEquals(SafeAction.Kind.APP_PATH, webForm.kind)
+        assertEquals("/offers?ref=bf", webForm.target)
+        assertEquals("/offers?ref=bf", webForm.resolved(emptyMap()))
 
         val clikgateLink = ActionGate.check(obj("type" to "clikgate_link", "link_id" to link), policy)
         assertEquals(SafeAction.Kind.APP_PATH, clikgateLink.kind)
@@ -125,22 +133,74 @@ internal class ActionGateTest {
     }
 
     @Test
-    fun onlyThisAppsOwnSchemesAndLinkDomainsOpenInTheApp() {
-        // Another app's scheme, or a domain this app doesn't handle: never opened
+    fun onlyThisAppsOwnSchemesOpenAsALinkAndAnHttpsAddressOpensOnlyAsThePageItNames() {
+        // Another app's scheme: never opened
         assertEquals(SkipReason.ACTION_UNSAFE, refused(deep("otherbank://transfer?to=me")))
-        assertEquals(SkipReason.ACTION_UNSAFE, refused(deep("https://evil.example/phish")))
-        // With the server's lists, the list decides first
-        val listed = ActionPolicy(appSchemes = setOf("payease"), linkHosts = setOf("go.payease.example"), ownsUri = owns)
+        // An https address is the app's link in its web form. Whatever its host, what opens is the page that its
+        // path names, in this app: the host is compared with nothing, and nothing is asked of it or of the phone
+        val asked = ArrayList<String>()
+        val policies = listOf(
+            ActionPolicy(ownsUri = { asked.add(it); true }), ActionPolicy(ownsUri = { asked.add(it); false }),
+            ActionPolicy(appSchemes = setOf("payease"), ownsUri = { asked.add(it); false }),
+        )
+        for (host in listOf("go.payease.example", "evil.example", "go.payease.example.evil.example", "payease.ciz.to", "xn--bcher-kva.example")) {
+            for (p in policies) {
+                val page = ActionGate.check(deep("https://$host/phish?to=me"), p)
+                assertEquals(host, SafeAction.Kind.APP_PATH, page.kind)
+                assertEquals(host, "/phish?to=me", page.target)
+                assertEquals(host, "/phish?to=me", page.resolved(emptyMap()))
+            }
+        }
+        assertTrue("an https address is never looked up as a link that some app handles: $asked", asked.isEmpty())
+        // When the app's schemes are known, they decide first
+        val listed = ActionPolicy(appSchemes = setOf("payease"), ownsUri = owns)
         assertEquals(SkipReason.ACTION_UNSAFE, refused(deep("payease2://x"), listed))
-        assertEquals(SkipReason.ACTION_UNSAFE, refused(deep("https://go.payease.example.evil.example/x"), listed))
-        assertNotNull(ActionGate.check(deep("https://go.payease.example/x"), listed))
-        // The server vouches for the link but this app version doesn't handle it: not unsafe, just not there
-        val older = ActionPolicy(appSchemes = setOf("payease"), linkHosts = setOf("go.payease.example"), ownsUri = { false })
+        assertEquals(SafeAction.Kind.APP_LINK, ActionGate.check(deep("payease://x"), listed).kind)
+        // The scheme is the app's but this app version doesn't handle the link: not unsafe, just not there
+        val older = ActionPolicy(appSchemes = setOf("payease"), ownsUri = { false })
         assertEquals(SkipReason.ACTION_UNAVAILABLE, refused(deep("payease://new/screen"), older))
         // ...and with a fallback, the fallback is what opens
         val fallback = ActionGate.check(deep("payease://new/screen", "fallback" to obj("path" to "/home")), older)
         assertEquals(SafeAction.Kind.APP_PATH, fallback.kind)
         assertEquals("/home", fallback.target)
+        // A scheme no message may open stays shut even when the app registered it
+        val greedy = ActionPolicy(appSchemes = setOf("tel", "intent", "whatsapp", "market", "android-app", "jar", "chrome", "view-source", "payease"), ownsUri = { true })
+        for (a in listOf("tel://08031234567", "intent://scan", "whatsapp://send?text=hi", "market://details?id=x", "android-app://com.other/x", "jar://x", "chrome://flags", "view-source://x")) {
+            assertEquals(a, SkipReason.ACTION_UNSAFE, refused(deep(a), greedy))
+        }
+        assertEquals(SafeAction.Kind.APP_LINK, ActionGate.check(deep("payease://x"), greedy).kind)
+    }
+
+    @Test
+    fun anAddressThatOpensNothingLeavesItsPlaceToTheFallback() {
+        val nothing = listOf(
+            "javascript:alert(1)", "/a//b", "/a#top", "/a?x=a%26b", "https://10.0.0.1/x", "https://app.payease.example/x#top",
+            "https://app.payease.example:8443/x", "otherapp://steal", "tel://0803", "payease://", "", "/offers?c={anything_else}",
+        )
+        for (bad in nothing) {
+            assertEquals(bad, SkipReason.ACTION_UNSAFE, refused(deep(bad)))
+            val byPath = ActionGate.check(deep(bad, "fallback" to obj("path" to "/home")), policy)
+            assertEquals(bad, SafeAction.Kind.APP_PATH, byPath.kind)
+            assertEquals(bad, "/home", byPath.target)
+            assertNull(bad, byPath.fallback)
+            val byPage = ActionGate.check(deep(bad, "fallback" to obj("url" to "https://payease.example/help")), policy)
+            assertEquals(bad, SafeAction.Kind.WEB, byPage.kind)
+            assertEquals(bad, "https://payease.example/help", byPage.target)
+            // A fallback path is read by the same points: one that opens nothing either leaves nothing to open
+            assertEquals(bad, SkipReason.ACTION_UNSAFE, refused(deep("/home", "fallback" to obj("path" to bad))))
+        }
+        // The same when the path isn't a text at all, or isn't there
+        assertEquals("/home", ActionGate.check(obj("type" to "deep_link", "path" to 5, "fallback" to obj("path" to "/home")), policy).target)
+        assertEquals(SkipReason.ACTION_UNSAFE, refused(obj("type" to "deep_link", "path" to 5)))
+        assertEquals(SkipReason.ACTION_UNSAFE, refused(obj("type" to "deep_link")))
+        // A fallback in the app's web form is a page too
+        val webForm = ActionGate.check(deep("payease-next://new", "fallback" to obj("path" to "https://app.payease.example/home?from=msg")), policy)
+        assertEquals(SafeAction.Kind.APP_PATH, webForm.kind)
+        assertEquals("/home?from=msg", webForm.target)
+        // A page that opens keeps its fallback for the app version that doesn't know it
+        val both = ActionGate.check(deep("https://app.payease.example/new", "fallback" to obj("url" to "https://payease.example/new")), policy)
+        assertEquals("/new", both.target)
+        assertEquals(SafeAction.Kind.WEB, both.fallback!!.kind)
     }
 
     @Test
@@ -166,6 +226,14 @@ internal class ActionGateTest {
         assertEquals(SkipReason.ACTION_UNAVAILABLE, refused(action, withLink(LinkTarget(null, emptyMap(), "http://shop.example/", true))))
         assertNull(ActionGate.check(action, withLink(LinkTarget("/x", emptyMap(), "javascript:alert(1)", true))).fallback)
         assertEquals(SkipReason.ACTION_UNSAFE, refused(action, withLink(LinkTarget("//evil.example/x", emptyMap(), null, true))))
+        // What a link opens in the app is an app path: in any other form it is refused, whatever its web address
+        for (other in listOf("payease://x", "https://go.payease.example/x", "/x#top", "/a//b", "/a/", "/a?x=a%26b", "/a?c={anything_else}", "x", "")) {
+            assertEquals(other, SkipReason.ACTION_UNSAFE, refused(action, withLink(LinkTarget(other, emptyMap(), "https://shop.example/p", true))))
+        }
+        val pinned = ActionGate.check(action, withLink(LinkTarget("/products/42?c={campaign_name}", mapOf("ref" to "summer"), "https://shop.example/p", true)))
+        assertEquals(SafeAction.Kind.APP_PATH, pinned.kind)
+        assertEquals("/products/42?c=Black%20Friday", pinned.resolved(mapOf("campaign_name" to "Black Friday")))
+        assertEquals(mapOf("ref" to "summer"), pinned.data)
         assertEquals(SafeAction.Kind.WEB, ActionGate.check(action, withLink(LinkTarget(null, emptyMap(), "https://shop.example/p", true))).kind)
         assertEquals(SkipReason.ACTION_UNSAFE, refused(obj("type" to "clikgate_link", "link_id" to "../../etc")))
     }
@@ -196,57 +264,58 @@ internal class ActionGateTest {
     }
 
     @Test
-    fun thePolicyComesFromTheManifestAndAnythingOddAllowsNothing() {
+    fun theAllowedWebsitesComeFromTheManifestAndAnythingOddAllowsNoWebPage() {
         fun read(settings: String?) = ActionPolicy.read(settings?.let { JSONObject(it) }, policy.links, policy.customKeys, owns)
         val go = deep("https://go.payease.example/offers")
         val shop = web("https://shop.payease.example/p/1")
         val elsewhere = web("https://example.org/page")
 
-        // What the server sends: the organisation's link domains, and "only these websites" (or null for any)
-        val listed = read("""{"action_policy":{"link_hosts":["go.payease.example"],"allowed_web_domains":["payease.example"]}}""")
-        assertEquals(setOf("go.payease.example"), listed.linkHosts)
+        // What the server sends: "only these websites" (or null for any)
+        val listed = read("""{"action_policy":{"allowed_web_domains":["payease.example"]}}""")
         assertEquals(setOf("payease.example"), listed.webDomains)
-        assertEquals(SafeAction.Kind.APP_LINK, ActionGate.check(go, listed).kind)
         assertEquals(SafeAction.Kind.WEB, ActionGate.check(shop, listed).kind)
         assertEquals(SkipReason.ACTION_UNSAFE, refused(elsewhere, listed))
         assertEquals("an action the app registered still works", SafeAction.Kind.CUSTOM, ActionGate.check(obj("type" to "custom", "key" to "open_kyc"), listed).kind)
         assertEquals(SafeAction.Kind.APP_PATH, ActionGate.check(obj("type" to "clikgate_link", "link_id" to link), listed).kind)
 
-        val anyWebsite = read("""{"action_policy":{"link_hosts":["GO.Payease.Example."],"allowed_web_domains":null}}""")
-        assertEquals(setOf("go.payease.example"), anyWebsite.linkHosts)
+        val anyWebsite = read("""{"action_policy":{"allowed_web_domains":null}}""")
         assertNull(anyWebsite.webDomains)
         assertEquals(SafeAction.Kind.WEB, ActionGate.check(elsewhere, anyWebsite).kind)
-        // A link domain that isn't the organisation's is refused even though this app would handle it
-        assertEquals(SkipReason.ACTION_UNSAFE, refused(go, read("""{"action_policy":{"link_hosts":["other.example"],"allowed_web_domains":null}}""")))
-        // The list vouches for the domain; when this app version doesn't handle the link, it is only unavailable
-        val vouched = read("""{"action_policy":{"link_hosts":["links.payease.example"],"allowed_web_domains":null}}""")
-        assertEquals(SkipReason.ACTION_UNAVAILABLE, refused(deep("https://links.payease.example/x"), vouched))
 
-        // An older server sends no policy: the phone's own checks alone
+        // No list of hosts decides how a page of the app may be named: a manifest that sends one changes nothing
+        for (hosts in listOf("""["go.payease.example"]""", """["other.example"]""", "[]", "null", """"go.payease.example"""", "7")) {
+            val p = read("""{"action_policy":{"link_hosts":$hosts,"allowed_web_domains":null}}""")
+            val page = ActionGate.check(go, p)
+            assertEquals(hosts, SafeAction.Kind.APP_PATH, page.kind)
+            assertEquals(hosts, "/offers", page.target)
+            assertNull(hosts, p.webDomains)
+        }
+
+        // No policy at all: the phone's own checks alone
         for (none in listOf(null, "{}", """{"action_policy":null}""")) {
             val p = read(none)
-            assertNull(p.linkHosts)
             assertNull(p.webDomains)
-            assertEquals(SafeAction.Kind.APP_LINK, ActionGate.check(go, p).kind)
+            assertEquals(SafeAction.Kind.APP_PATH, ActionGate.check(go, p).kind)
             assertEquals(SafeAction.Kind.WEB, ActionGate.check(elsewhere, p).kind)
         }
 
-        // A policy that isn't what it should be allows nothing, and what isn't a domain name is dropped
+        // A policy that isn't what it should be allows no web page, and what isn't a domain name is dropped
         for (odd in listOf(
             """{"action_policy":"all"}""", """{"action_policy":[]}""",
-            """{"action_policy":{"link_hosts":"go.payease.example","allowed_web_domains":"*"}}""",
-            """{"action_policy":{"link_hosts":[1,"localhost","10.0.0.1","*","exa mple.com","xn--bcher-kva.example/x"],"allowed_web_domains":[null,{}]}}""",
+            """{"action_policy":{"allowed_web_domains":"*"}}""",
+            """{"action_policy":{"allowed_web_domains":[null,{},1,"localhost","10.0.0.1","*","exa mple.com","xn--bcher-kva.example/x"]}}""",
         )) {
             val p = read(odd)
-            assertEquals(odd, emptySet<String>(), p.linkHosts)
             assertEquals(odd, emptySet<String>(), p.webDomains)
-            assertEquals(SkipReason.ACTION_UNSAFE, refused(go, p))
             assertEquals(SkipReason.ACTION_UNSAFE, refused(shop, p))
+            // A page of the app isn't a web page: it opens as before
+            assertEquals(odd, SafeAction.Kind.APP_PATH, ActionGate.check(go, p).kind)
         }
-        // A missing "allowed_web_domains" means the same as null; a punycode host is a domain like any other
-        val puny = read("""{"action_policy":{"link_hosts":["xn--bcher-kva.example"]}}""")
-        assertEquals(setOf("xn--bcher-kva.example"), puny.linkHosts)
-        assertNull(puny.webDomains)
+        // A missing "allowed_web_domains" means the same as null; a punycode host is a domain like any other, and
+        // a trailing dot and upper case are the same host
+        assertNull(read("""{"action_policy":{}}""").webDomains)
+        val puny = read("""{"action_policy":{"allowed_web_domains":["xn--bcher-kva.example","GO.Payease.Example."]}}""")
+        assertEquals(setOf("xn--bcher-kva.example", "go.payease.example"), puny.webDomains)
     }
 
     @Test
@@ -263,14 +332,30 @@ internal class ActionGateTest {
 
     @Test
     fun placeholdersAreFilledInSafely() {
-        val path = ActionGate.check(deep("/offers/{campaign_name}?from={partner_display_name}"), policy)
-        assertEquals("/offers/Black%20Friday?from=Ade%20%26%20Sons", path.resolved(mapOf("campaign_name" to "Black Friday", "partner_display_name" to "Ade & Sons")))
+        val path = ActionGate.check(deep("/offers/list?c={campaign_name}&from={partner_display_name}"), policy)
+        assertEquals("/offers/list?c=Black%20Friday&from=Ade%20%26%20Sons", path.resolved(mapOf("campaign_name" to "Black Friday", "partner_display_name" to "Ade & Sons")))
         // A value can't add a path, a parameter, a host or a scheme
-        assertEquals("/offers/..%2F..%2Fadmin%3Fx%3D1%26y%3D2?from=", path.resolved(mapOf("campaign_name" to "../../admin?x=1&y=2")))
+        assertEquals("/offers/list?c=..%2F..%2Fadmin%3Fx%3D1%26y%3D2&from=", path.resolved(mapOf("campaign_name" to "../../admin?x=1&y=2")))
+        // It is written as one component: only letters, digits and . _ ~ - stand as themselves
+        assertEquals(
+            "/offers/list?c=a.b_c~d-e%2A%2B%27%28%29%21%25%C3%A9%F0%9F%98%80&from=",
+            path.resolved(mapOf("campaign_name" to "a.b_c~d-e*+'()!%\u00e9\ud83d\ude00")),
+        )
+        // A value with a control character in it is never handed to the app
+        assertNull(path.resolved(mapOf("campaign_name" to "a\u0000b")))
+        assertNull(path.resolved(mapOf("campaign_name" to "a\nb")))
+        // The same for the app's link in its web form, which is the page of its path
+        val webForm = ActionGate.check(deep("https://app.payease.example/offers/list?c={campaign_name}"), policy)
+        assertEquals("/offers/list?c=a%2Fb%3Fx%3D1", webForm.resolved(mapOf("campaign_name" to "a/b?x=1")))
         val page = ActionGate.check(web("https://payease.example/go?c={campaign_name}"), policy)
         assertEquals("https://payease.example/go?c=%40evil.example%2F", page.resolved(mapOf("campaign_name" to "@evil.example/")))
-        // Only the five placeholders exist, and never where they could choose the page or the host
+        // Only the five placeholders exist, and never where they could choose the page, the host or the scheme
         assertEquals(SkipReason.ACTION_UNSAFE, refused(deep("/offers/{anything_else}")))
+        assertEquals(SkipReason.ACTION_UNSAFE, refused(deep("/offers?c={anything_else}")))
+        assertEquals(SkipReason.ACTION_UNSAFE, refused(deep("/offers/{campaign_name}")))
+        assertEquals(SkipReason.ACTION_UNSAFE, refused(deep("/offers?{campaign_name}=1")))
+        assertEquals(SkipReason.ACTION_UNSAFE, refused(deep("https://{campaign_name}.evil.example/")))
+        assertEquals(SkipReason.ACTION_UNSAFE, refused(deep("https://app.payease.example/{campaign_name}")))
         assertEquals(SkipReason.ACTION_UNSAFE, refused(web("https://{campaign_name}.evil.example/")))
         assertEquals(SkipReason.ACTION_UNSAFE, refused(web("https://payease.example/{campaign_name}")))
         assertEquals(SkipReason.ACTION_UNSAFE, refused(deep("{campaign_name}://x")))
