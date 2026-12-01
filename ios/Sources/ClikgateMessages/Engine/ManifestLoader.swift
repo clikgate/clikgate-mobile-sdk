@@ -1,11 +1,18 @@
 import Foundation
 
 /// What the app tells the manifest call about itself.
-struct MsgAppFacts: Sendable {
-    var appVersion: String?
-    var language = "en"
-    var languages: [String] = []
-    var phoneLanguage = "en"
+final class MsgAppFacts: @unchecked Sendable {
+    let appVersion: String?
+    let language: String
+    let languages: [String]
+    let phoneLanguage: String
+
+    init(appVersion: String?, language: String, languages: [String], phoneLanguage: String) {
+        self.appVersion = appVersion
+        self.language = language
+        self.languages = languages
+        self.phoneLanguage = phoneLanguage
+    }
 }
 
 /// Asks for the manifest, checks it and keeps the last good one.
@@ -71,24 +78,25 @@ final class MsgManifestLoader: @unchecked Sendable {
         lock.lock()
         file = url
         lock.unlock()
-        guard let saved = MsgFile.read(url) as? [String: Any], let text = saved["body"] as? String, let body = Data(base64Encoded: text), let header = saved["signature"] as? String else { return }
+        let r = MsgReader(lenient: true), saved = MsgFile.read(url) as? [String: Any]
+        guard let text = r.string(saved, "body"), let body = Data(base64Encoded: text), let header = r.string(saved, "signature") else { return }
         // A manifest kept from another API address is checked with the keys that address listed; one from
         // Clikgate's own API (or from nobody knows where) only with keys that are trusted
-        let host = saved["host"] as? String
+        let host = r.string(saved, "host")
         let own = MsgManifestKeys.isOwnAPI(host: host)
         lock.lock()
-        keys.addFetched((saved["keys"] as? [String: String]) ?? [:])
-        keys.fetchedMade = (saved["keys_made"] as? NSNumber)?.doubleValue ?? 0
+        keys.addFetched(MsgManifest.strings(saved?.at("keys")))
+        keys.fetchedMade = r.number(saved, "keys_made") ?? 0
         if !own {
-            keys.addFetched((saved["listed"] as? [String: String]) ?? [:], trusted: false)
-            keys.listedMade = (saved["listed_made"] as? NSNumber)?.doubleValue ?? 0
+            keys.addFetched(MsgManifest.strings(saved?.at("listed")), trusted: false)
+            keys.listedMade = r.number(saved, "listed_made") ?? 0
         }
-        if let asked = (saved["keys_asked"] as? NSNumber)?.doubleValue { keyListAskedAt = Date(timeIntervalSince1970: asked) }
+        if let asked = r.number(saved, "keys_asked") { keyListAskedAt = Date(timeIntervalSince1970: asked) }
         let ring = keys
         lock.unlock()
         guard case .success = MsgManifestSignature.verify(body: body, header: header, keys: ring, ownAPI: own) else { return }
         lock.lock()
-        etag = saved["etag"] as? String
+        etag = r.string(saved, "etag")
         lastBody = body
         lastHeader = header
         lastHost = host
@@ -184,7 +192,8 @@ final class MsgManifestLoader: @unchecked Sendable {
         case .failure(.unknownKey(let id)):
             guard !retried else { return refuse("unknown signing key") }
             lock.lock()
-            let recent = keysFetchedAt.map { now().timeIntervalSince($0) < Self.keysEverySeconds } ?? false
+            var recent = false
+            if let fetched = keysFetchedAt { recent = now().timeIntervalSince(fetched) < Self.keysEverySeconds }
             if !recent {
                 keysFetchedAt = now()
                 keyListAskedAt = keysFetchedAt
@@ -216,7 +225,8 @@ final class MsgManifestLoader: @unchecked Sendable {
     private func refreshKeys(host: String?) {
         let current = now()
         lock.lock()
-        let due = keyListAskedAt.map { current.timeIntervalSince($0) >= Self.keyListEverySeconds || $0 > current } ?? true
+        var due = true
+        if let asked = keyListAskedAt { due = current.timeIntervalSince(asked) >= Self.keyListEverySeconds || asked > current }
         if due { keyListAskedAt = current }
         lock.unlock()
         guard due, gate.mayUseNetwork else { return }

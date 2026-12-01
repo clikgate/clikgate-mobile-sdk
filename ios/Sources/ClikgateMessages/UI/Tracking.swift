@@ -18,11 +18,11 @@ final class MsgShowing {
 
     /// True when `what` was counted in this showing: "" is the message's own view, anything else a slide (or,
     /// in a rotating place, a message of the carousel).
-    func has(_ what: String) -> Bool { counted.contains(what) }
+    func has(_ what: String) -> Bool { counted.has(what) }
 
     /// Notes `what` as counted. True the first time only.
     func take(_ what: String) -> Bool {
-        if counted.contains(what) { return false }
+        if counted.has(what) { return false }
         counted.append(what)
         return true
     }

@@ -12,17 +12,14 @@ struct MsgTheme: Sendable {
         var name: String { MsgWords.word(rawValue, in: Self.names) }
     }
 
-    static let lightDefaults: [String: String] = [
-        "primary": "#2563EB", "secondary": "#0F766E", "surface": "#FFFFFF", "text": "#111827", "accent": "#F59E0B",
-        "on_primary": "#FFFFFF", "muted": "#6B7280",
-    ]
-    static let darkDefaults: [String: String] = [
-        "primary": "#60A5FA", "secondary": "#2DD4BF", "surface": "#1F2937", "text": "#F9FAFB", "accent": "#FBBF24",
-        "on_primary": "#0B1220", "muted": "#9CA3AF",
-    ]
+    /// The neutral palette, in the order of ``MsgLayout/colorTokenWords`` (primary, secondary, surface, text,
+    /// accent, on_primary, muted).
+    static let lightDefaults = "#2563EB #0F766E #FFFFFF #111827 #F59E0B #FFFFFF #6B7280"
+    static let darkDefaults = "#60A5FA #2DD4BF #1F2937 #F9FAFB #FBBF24 #0B1220 #9CA3AF"
 
-    var light: [String: MsgColor]
-    var dark: [String: MsgColor]
+    /// The colours by token, in the order of ``MsgLayout/colorTokenWords``.
+    var light: [MsgColor]
+    var dark: [MsgColor]
     var cornerRadius = 12.0
     /// Nil: the phone's system font.
     var fontFamily: String?
@@ -37,27 +34,29 @@ struct MsgTheme: Sendable {
         dark = Self.palette(Self.darkDefaults)
     }
 
-    private static func palette(_ hex: [String: String]) -> [String: MsgColor] {
-        var out: [String: MsgColor] = [:]
-        for (token, value) in hex { out[token] = MsgColor(hex: value) }
+    private static func palette(_ hex: String) -> [MsgColor] {
+        var out: [MsgColor] = []
+        for value in hex.components(separatedBy: " ") { out.append(MsgColor(hex: value) ?? MsgDesignFrameStyles.ink) }
         return out
     }
 
     /// Sets a token's colour. `dark` nil: the same colour serves dark mode for brand colours, and the neutral
     /// default stays for the rest (surface and text must differ in dark mode).
     mutating func set(_ token: String, light value: MsgColor, dark darkValue: MsgColor?) {
-        guard MsgLayout.colorTokens.contains(token) else { return }
-        light[token] = value
+        guard let index = MsgWords.index(of: token, in: MsgLayout.colorTokenWords), index < light.count else { return }
+        light[index] = value
         if let darkValue = darkValue {
-            dark[token] = darkValue
-        } else if ["primary", "secondary", "accent"].contains(token) {
-            dark[token] = value
+            dark[index] = darkValue
+        } else if index <= 1 || index == 4 {
+            // A brand colour (primary, secondary, accent) given once serves dark mode too
+            dark[index] = value
         }
     }
 
     func color(_ token: String, isDark: Bool) -> MsgColor {
         let palette = isDark ? dark : light
-        return palette[token] ?? palette["text"] ?? MsgDesignFrameStyles.ink
+        let index = MsgWords.index(of: token, in: MsgLayout.colorTokenWords) ?? 3
+        return index < palette.count ? palette[index] : MsgDesignFrameStyles.ink
     }
 
     /// The weight drawn for `wanted`: the exact weight when the app has it; above 500 the next heavier, then the
@@ -72,13 +71,13 @@ struct MsgTheme: Sendable {
 /// published design-frame values (``MsgDesignFrameStyles``). In every mode a weight the app doesn't include is
 /// resolved to one it has.
 struct MsgThemeStyles: MsgStyleResolving {
-    static let textSizes: [MsgBlockKind: [String: Double]] = [
-        .heading: ["small": 17, "medium": 20, "large": 24], .text: ["small": 13, "medium": 15, "large": 17],
-        .button: ["small": 13, "medium": 15, "large": 17], .badge: ["small": 11, "medium": 12, "large": 13],
-    ]
-    static let spacing = ["small": 6.0, "medium": 8, "large": 12]
-    static let padding = ["small": 12.0, "medium": 16, "large": 20]
-    static let buttonHeights = ["small": 36.0, "medium": 44, "large": 52]
+    /// By size (small, medium, large): headings, text and buttons, badges, spacing, padding, button heights.
+    static let headingSizes = [17.0, 20, 24]
+    static let textSizes = [13.0, 15, 17]
+    static let badgeSizes = [11.0, 12, 13]
+    static let spacing = [6.0, 8, 12]
+    static let padding = [12.0, 16, 20]
+    static let buttonHeights = [36.0, 44, 52]
 
     let theme: MsgTheme
     private let design = MsgDesignFrameStyles()
@@ -95,6 +94,7 @@ struct MsgThemeStyles: MsgStyleResolving {
     private func match(_ block: MsgBlock, isRoot: Bool, isDark: Bool) -> MsgStyle {
         let raw = block.style, kind = block.kind
         let size = raw.size ?? "medium", emphasis = raw.emphasis ?? "normal"
+        let step = MsgWords.index(of: size, in: "small medium large") ?? 1
         func color(_ token: String) -> MsgColor { theme.color(token, isDark: isDark) }
         var token: String?
         if case .token(let name)? = raw.color { token = name }
@@ -107,16 +107,16 @@ struct MsgThemeStyles: MsgStyleResolving {
         style.align = raw.align
         switch kind {
         case .container:
-            style.spacing = Self.spacing[size] ?? 8
-            if isRoot { style.padding = MsgEdges(all: Self.padding[size] ?? 16) }
+            style.spacing = Self.spacing[step]
+            if isRoot { style.padding = MsgEdges(all: Self.padding[step]) }
             if let name = fill ?? (isRoot ? "surface" : nil) { style.background = .color(color(name)) }
         case .heading, .text:
-            style.fontSize = Self.textSizes[kind]?[size] ?? 15
+            style.fontSize = (kind == .heading ? Self.headingSizes : Self.textSizes)[step]
             style.fontWeight = (emphasis == "high" ? 700 : (kind == .heading ? 600 : 400)) - (emphasis == "low" ? 100 : 0)
             style.lineHeight = kind == .heading ? 1.25 : 1.4
             style.color = color(token ?? (emphasis == "low" ? "muted" : "text"))
         case .badge:
-            style.fontSize = Self.textSizes[.badge]?[size] ?? 12
+            style.fontSize = Self.badgeSizes[step]
             style.fontWeight = 600
             style.lineHeight = 1.25
             style.padding = MsgEdges(top: 4, right: 8, bottom: 4, left: 8)
@@ -124,10 +124,10 @@ struct MsgThemeStyles: MsgStyleResolving {
             style.background = .color(color(fill ?? "accent"))
             style.color = color(token ?? "on_primary")
         case .button:
-            style.fontSize = Self.textSizes[.button]?[size] ?? 15
+            style.fontSize = Self.textSizes[step]
             style.fontWeight = 600
             style.lineHeight = 1.25
-            style.minHeight = Self.buttonHeights[size] ?? 44
+            style.minHeight = Self.buttonHeights[step]
             style.padding = block.variant == "text" ? MsgEdges(all: 8) : MsgEdges(top: 8, right: 20, bottom: 8, left: 20)
             switch block.variant {
             case "secondary":

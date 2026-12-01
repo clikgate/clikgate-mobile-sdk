@@ -67,7 +67,14 @@ final class MsgSlot {
 /// theme changes. Everything it draws goes through ``MsgRuntime`` (gate, guard, background preparation).
 @MainActor
 final class MsgPresenter {
-    static let shared = MsgPresenter(runtime: .shared, server: MsgLiveServer(), links: MsgLiveLinks())
+    private static let instance = MsgPresenter(runtime: .shared, server: liveServer(), links: liveLinks())
+    /// The app's presenter (one check that it exists, not a copy of it in every caller).
+    @inline(never)
+    static var shared: MsgPresenter { instance }
+    @inline(never)
+    private static func liveServer() -> MsgServer { MsgLiveServer() }
+    @inline(never)
+    private static func liveLinks() -> MsgLinkSource { MsgLiveLinks() }
 
     enum Moment { case appOpen, screen(String), seconds(String, Int), goal, arrival, showNow(String) }
 
@@ -85,11 +92,14 @@ final class MsgPresenter {
     var languagesOverride: [String]?
     var languageOverride: String?
     var pathHandler: (@MainActor (String, [String: String]) -> Bool)?
-    var customActions: [String: @MainActor ([String: Any]) -> Void] = [:] { didSet { customKeys.value = Array(customActions.keys) } }
+    /// The custom actions the app registered: keys and handlers side by side.
+    private var customHandlers: [@MainActor ([String: Any]) -> Void] = []
     var registeredPaths: [String] = []
     var overlayAttached = false
     private(set) var screensSeen: [String] = []
-    private(set) var placesSeen: [String: String] = [:]
+    /// The places seen, and the screen each was first seen on, side by side.
+    private(set) var placeKeys: [String] = []
+    private var placeScreens: [String] = []
     var appVersion: String? = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
 
     // State
@@ -98,10 +108,27 @@ final class MsgPresenter {
     private(set) var screen: String?
     private(set) var started = false
     private var booted = false
-    private struct WeakSlot { weak var slot: MsgSlot? }
+    private final class WeakSlot {
+        weak var slot: MsgSlot?
+        init(_ slot: MsgSlot) { self.slot = slot }
+    }
     private var slotRefs: [WeakSlot] = []
     /// The places on screen or alive now (a place that went away is dropped).
-    private var slots: [MsgSlot] { slotRefs.compactMap { $0.slot } }
+    private var slots: [MsgSlot] { live(except: nil) }
+
+    /// The places alive now, without `except`; the list of places is pruned to them.
+    @inline(never)
+    private func live(except: MsgSlot?) -> [MsgSlot] {
+        var out: [MsgSlot] = []
+        var kept: [WeakSlot] = []
+        for ref in slotRefs {
+            guard let slot = ref.slot, slot !== except else { continue }
+            out.append(slot)
+            kept.append(ref)
+        }
+        slotRefs = kept
+        return out
+    }
     private let customKeys = MsgShared([String]())
     private var appSchemes: [String] = []
     /// Downloads message images (tests put a fake in).
@@ -123,8 +150,10 @@ final class MsgPresenter {
     private var appOpenDone = false
     private var wasActive = false
     private var backgroundAt: Date?
-    private var screenTimers: [Timer] = []
-    private var firstSeen: [String: Date] = [:]
+    /// Counts the screens shown: a wait for "seconds on a screen" only fires while its screen is still the one.
+    private var screenCount = 0
+    /// Message id → when it was first in a manifest (a `Date`).
+    private var firstSeen: [String: Any] = [:]
     private var network = MsgNetwork.wifi
     private var pathWatch: MsgPathWatch?
     private var refreshScheduled = false
@@ -213,7 +242,7 @@ final class MsgPresenter {
 
     var appLanguages: [String] {
         var list = languagesOverride?.compactMap(MsgLanguages.normalize) ?? MsgLanguages.appLanguages()
-        if !list.contains(appLanguage) { list.append(appLanguage) }
+        if !list.has(appLanguage) { list.append(appLanguage) }
         return list
     }
 
@@ -272,32 +301,31 @@ final class MsgPresenter {
         let name = String(name.prefix(100))
         start()
         screen = name
-        if !screensSeen.contains(name) {
+        if !screensSeen.has(name) {
             screensSeen.append(name)
             scheduleReport()
         }
-        screenTimers.forEach { $0.invalidate() }
-        screenTimers.removeAll()
+        screenCount += 1
         guard let manifest = manifest else { return }
         trigger(.screen(name))
         var waits: [Int] = []
+        var goalWaiting = false
         for entry in manifest.entries {
-            guard let trigger = entry.trigger, trigger.kind == .secondsOnScreen, trigger.screen == name, let seconds = trigger.seconds,
-                  !waits.contains(seconds) else { continue }
+            guard let trigger = entry.trigger else { continue }
+            if trigger.kind == MsgTrigger.goalReached { goalWaiting = true }
+            guard trigger.kind == MsgTrigger.secondsOnScreen, trigger.screen == name, let seconds = trigger.seconds, !waits.contains(seconds) else { continue }
             waits.append(seconds)
-        }
-        for seconds in waits {
-            let timer = Timer(timeInterval: Double(seconds), repeats: false) { [weak self] _ in
-                MainActor.assumeIsolated { self?.trigger(.seconds(name, seconds)) }
+            let count = screenCount
+            MsgMain.after(Double(seconds)) { [weak self] in
+                guard let self = self, self.screenCount == count else { return }
+                self.trigger(.seconds(name, seconds))
             }
-            RunLoop.main.add(timer, forMode: .common)
-            screenTimers.append(timer)
         }
         if arrival != nil { trigger(.arrival) }
         // A goal moment reaches the phone with the manifest; with a goal trigger waiting, a new screen asks for
         // it (at most once a minute)
-        if manifest.entries.contains(where: { $0.trigger?.kind == .goalReached }),
-           loader.lastCheck.map({ Date().timeIntervalSince($0) > 60 }) ?? true {
+        if goalWaiting {
+            if let last = loader.lastCheck, Date().timeIntervalSince(last) <= 60 { return }
             fetch()
         }
     }
@@ -306,9 +334,7 @@ final class MsgPresenter {
 
     /// The action check of every message (a message with an action that fails is never shown). Work queue.
     nonisolated static func checkActions(_ manifest: MsgManifest, schemes: [String], customKeys: [String], guardian: MsgGuard) -> [String] {
-        let policy = MsgActionPolicy(appSchemes: schemes, linkHosts: Array(manifest.settings.linkHosts),
-                                     allowedWebDomains: manifest.settings.allowedWebDomains, customKeys: customKeys,
-                                     links: manifest.links, messageIds: manifest.entries.map { $0.id })
+        let policy = manifest.policy(schemes: schemes, customKeys: customKeys)
         var passed: [String] = []
         for entry in manifest.entries {
             let ok: Bool? = guardian.run(.actionCheck, entry.ref) {
@@ -324,17 +350,15 @@ final class MsgPresenter {
         self.manifest = manifest
         self.usable = usable
         if let reset = manifest.limitsResetAt { ledger.reset(at: reset) }
-        runtime.actionPolicy = MsgActionPolicy(appSchemes: appSchemes, linkHosts: Array(manifest.settings.linkHosts),
-                                               allowedWebDomains: manifest.settings.allowedWebDomains.map { Array($0) },
-                                               customKeys: customKeys.value, links: manifest.links, messageIds: manifest.entries.map { $0.id })
-        runtime.actionValues = manifest.values.merging(arrival?.values ?? [:]) { _, new in new }
+        runtime.actionPolicy = manifest.policy(schemes: appSchemes, customKeys: customKeys.value)
+        runtime.actionValues = Self.merged(manifest.values, arrival?.values)
         MsgDebugLog.note(nil, "manifest: \(manifest.active ? "active" : "inactive (\(manifest.reason ?? "-"))"), \(manifest.entries.count) messages")
         keepRefreshing()
         syncAssets()
         if let show = manifest.showNow, let entry = manifest.entry(show.messageId) {
             if entry.format.isInline, let key = entry.placeKey { forced[key] = entry.id } else { present(entry, ignoreRules: !show.honoursRules, moment: .showNow(entry.id)) }
         }
-        for entry in manifest.entries where entry.trigger?.kind == .goalReached && !entry.format.isInline {
+        for entry in manifest.entries where entry.trigger?.kind == MsgTrigger.goalReached && !entry.format.isInline {
             guard let at = entry.goalReachedAt, Date().timeIntervalSince(at) < 86_400, ledger.takeGoalMoment(entry.id, at: at) else { continue }
             trigger(.goal, only: entry.id)
         }
@@ -377,7 +401,7 @@ final class MsgPresenter {
         var needs: [MsgAssetNeed] = []
         let now = Date()
         var all: [Images] = []
-        for entry in manifest.entries where usable.contains(entry.id) {
+        for entry in manifest.entries where usable.has(entry.id) {
             let images = Images(id: entry.id)
             for (asset, ref) in assetRefs(entry, layout: entry.layout, language: choice(entry)?.key, scale: scale) {
                 images.assetIds.append(asset)
@@ -385,7 +409,7 @@ final class MsgPresenter {
             }
             all.append(images)
             guard download else { continue }
-            let seen = firstSeen[entry.id] ?? now
+            let seen = firstSeen[entry.id] as? Date ?? now
             firstSeen[entry.id] = seen
             for ref in images.refs {
                 needs.append(MsgAssetNeed(ref: ref, messageId: entry.id, isLive: !entry.startsLater, startsAt: entry.schedule.startsAt,
@@ -422,7 +446,8 @@ final class MsgPresenter {
 
     private func isReady(_ entry: MsgEntry, _ layout: MsgLayout) -> Bool {
         let ready = readyAssets[entry.id] ?? []
-        return layout.assetIds.allSatisfy { ready.contains($0) }
+        for id in layout.assetIds where !ready.has(id) { return false }
+        return true
     }
 
     // MARK: Who sees what
@@ -441,7 +466,7 @@ final class MsgPresenter {
             MsgDebugLog.note(entry.id, "not shown: \(why)")
             return nil
         }
-        guard usable.contains(entry.id) else { return no("an action isn't allowed") }
+        guard usable.has(entry.id) else { return no("an action isn't allowed") }
         guard choice(entry) != nil else { return no("language not translated") }
         let now = Date()
         if !ignoreRules {
@@ -451,7 +476,7 @@ final class MsgPresenter {
             if !entry.followOnOnly, let why = ledger.block(entry, settings: manifest.settings, now: now, overlay: overlay) { return no(why) }
         }
         let ready = readyAssets[entry.id] ?? []
-        guard let layout = MsgRules.slides(of: entry.layout, now: now, goalsDone: manifest.goalsDone, ready: { ready.contains($0) }) else {
+        guard let layout = MsgRules.slides(of: entry.layout, now: now, goalsDone: manifest.goalsDone, ready: { ready.has($0) }) else {
             return no("no slide can show")
         }
         guard isReady(entry, layout) else { return no("image still downloading") }
@@ -462,10 +487,11 @@ final class MsgPresenter {
 
     func register(_ slot: MsgSlot, screen: String? = nil) {
         start()
-        slotRefs.removeAll { $0.slot == nil || $0.slot === slot }
-        slotRefs.append(WeakSlot(slot: slot))
-        if placesSeen[slot.key] == nil {
-            placesSeen[slot.key] = screen ?? self.screen ?? ""
+        _ = live(except: slot)
+        slotRefs.append(WeakSlot(slot))
+        if !placeKeys.has(slot.key) {
+            placeKeys.append(slot.key)
+            placeScreens.append(screen ?? self.screen ?? "")
             scheduleReport()
         }
         update(slot)
@@ -475,7 +501,7 @@ final class MsgPresenter {
         slot.tracker?.stop()
         slot.tracker = nil
         slot.counted = nil
-        slotRefs.removeAll { $0.slot == nil || $0.slot === slot }
+        _ = live(except: slot)
     }
 
     func refreshAll() {
@@ -499,28 +525,32 @@ final class MsgPresenter {
         guard services.gate.mayDraw, let manifest = manifest, manifest.active else { return clear(slot) }
         let width = slot.layoutWidth
         guard width > 1 else { return }
-        var pick: (entry: MsgEntry, layout: MsgLayout)?
-        if let id = forced[slot.key], let entry = manifest.entry(id), let layout = eligible(entry, overlay: false, ignoreRules: true) {
-            pick = (entry, layout)
+        var found: MsgEntry?, layout: MsgLayout?
+        var members = ""
+        if let id = forced[slot.key], let entry = manifest.entry(id), let forcedLayout = eligible(entry, overlay: false, ignoreRules: true) {
+            found = entry
+            layout = forcedLayout
         } else {
             var candidates: [MsgEntry] = []
-            var layouts: [String: MsgLayout] = [:]
+            var layouts: [MsgLayout] = []
             for entry in manifest.entries where entry.format.isInline && entry.placeKey == slot.key && !entry.followOnOnly
-                && !closedInline.contains(entry.id) {
-                if let layout = eligible(entry, overlay: false) {
+                && !closedInline.has(entry.id) {
+                if let made = eligible(entry, overlay: false) {
                     candidates.append(entry)
-                    layouts[entry.id] = layout
+                    layouts.append(made)
                 }
             }
-            if candidates.count > 1, manifest.settings.rotatingPlaces.contains(slot.key), let rotation = rotation(slot.key, candidates) {
-                pick = (rotation.entry, rotation.entry.layout)
-            } else if let entry = MsgRules.pick(candidates, shown: ledger.viewCount), let layout = layouts[entry.id] {
-                pick = (entry, layout)
+            if candidates.count > 1, manifest.settings.rotatingPlaces.has(slot.key), let rotation = rotation(slot.key, candidates) {
+                found = rotation.entry
+                layout = rotation.entry.layout
+                members = rotation.memberIds
+            } else if let entry = MsgRules.pick(candidates, shown: ledger.viewCount) {
+                for (index, candidate) in candidates.enumerated() where candidate === entry { layout = layouts[index] }
+                found = entry
             }
         }
-        guard let (entry, layout) = pick else { return clear(slot) }
+        guard let entry = found, let layout = layout else { return clear(slot) }
         let language = choice(entry)?.key
-        let members = rotations[slot.key].map { $0.members.map { $0.id }.joined(separator: " ") } ?? ""
         if !force, slot.entryId == entry.id, slot.language == language, slot.members == members, abs(slot.width - width) < 0.5 { return }
         slot.members = members
         slot.generation += 1
@@ -565,30 +595,37 @@ final class MsgPresenter {
         let rotation = entry.id.hasPrefix(MsgRotation.idPrefix) ? rotations[slot.key] : nil
         if let carousel = carousel {
             let previous = carousel.onPageChange
-            carousel.onPageChange = { page in
+            carousel.onPageChange = { [weak tracker] page in
                 previous?(page)
-                tracker.pageChanged(page)
+                tracker?.pageChanged(page)
             }
-            let slides = prepared.layout.slides
+            var keys: [String] = []
             if let rotation = rotation {
                 // A view for each message whose slide is seen (the carousel itself isn't a message), once each
                 // however the carousel is put together again
                 tracker.onView = nil
-                tracker.slideKeys = rotation.members.map { $0.id }
-                tracker.onSlideView = { [weak self] index in
-                    guard index >= 0, index < rotation.members.count else { return }
-                    self?.counted(rotation.members[index], choice: rotation.choices[index], percent: Int((tracker.visibleShare * 100).rounded()))
-                }
+                for member in rotation.members { keys.append(member.id) }
             } else {
-            tracker.slideKeys = slides.map { $0.id }
-            tracker.onSlideView = { [weak self] index in
-                guard slides.indices.contains(index) else { return }
-                self?.events.add("inapp_slide_view", message: self?.ref(entry) ?? entry.ref, fields: ["slide_id": slides[index].id])
+                for slide in prepared.layout.slides { keys.append(slide.id) }
             }
+            tracker.slideKeys = keys
+            tracker.onSlideView = { [weak self, weak tracker] index in
+                self?.slideSeen(index, entry: entry, rotation: rotation, keys: keys, share: tracker?.visibleShare ?? 0)
             }
         }
         slot.tracker = tracker
         finishedSwitch()
+    }
+
+    /// A carousel's slide was seen for a second: in a rotating place, a view of the slide's message; else a slide
+    /// view of the message.
+    private func slideSeen(_ index: Int, entry: MsgEntry, rotation: MsgRotation?, keys: [String], share: CGFloat) {
+        guard index >= 0, index < keys.count else { return }
+        if let rotation = rotation {
+            counted(rotation.members[index], choice: rotation.choices[index], percent: Int((share * 100).rounded()))
+        } else {
+            events.add("inapp_slide_view", message: entry.ref, fields: ["slide_id": keys[index]])
+        }
     }
 
     /// A SwiftUI place made its view: show what was prepared for it.
@@ -659,7 +696,7 @@ final class MsgPresenter {
         env.goalsDone = manifest?.goalsDone ?? []
         let scale = Double(anchor?.window?.screen.scale ?? UIScreen.main.scale)
         let words = entry.words(choice.key)
-        let values = (manifest?.values ?? [:]).merging(entry.trigger?.kind == .linkOpen ? arrival?.values ?? [:] : [:]) { _, new in new }
+        let values = Self.merged(manifest?.values ?? [:], entry.trigger?.kind == MsgTrigger.linkOpen ? arrival?.values : nil)
         let fallbacks = entry.fallbacks(choice.key)
         let assets = assetRefs(entry, layout: layout, language: choice.key, scale: scale)
         let language = appLanguage
@@ -685,6 +722,29 @@ final class MsgPresenter {
 
     func ref(_ entry: MsgEntry) -> MsgRef { entry.ref }
 
+    /// The handler the app registered for a custom action key.
+    func customAction(_ key: String) -> (@MainActor ([String: Any]) -> Void)? {
+        for (index, known) in customKeys.value.enumerated() where known == key { return customHandlers[index] }
+        return nil
+    }
+
+    /// Registers (or replaces) the handler of a custom action key.
+    func setCustomAction(_ key: String, _ handler: @escaping @MainActor ([String: Any]) -> Void) {
+        var keys = customKeys.value
+        for (index, known) in keys.enumerated() where known == key { return customHandlers[index] = handler }
+        keys.append(key)
+        customHandlers.append(handler)
+        customKeys.value = keys
+    }
+
+    /// `base` with `top`'s values put over it.
+    @inline(never)
+    static func merged(_ base: [String: String], _ top: [String: String]?) -> [String: String] {
+        var out = base
+        for (key, value) in top ?? [:] { out[key] = value }
+        return out
+    }
+
     // MARK: Overlays
 
     /// Something happened that may show a bottom sheet, dialog or full-screen message.
@@ -708,17 +768,17 @@ final class MsgPresenter {
         let trigger = entry.trigger
         switch moment {
         case .appOpen:
-            return trigger == nil ? entry.screen == nil : trigger?.kind == .appOpen
+            return trigger == nil ? entry.screen == nil : trigger?.kind == MsgTrigger.appOpen
         case .screen(let name):
-            if let trigger = trigger { return trigger.kind == .screenView && trigger.screen == name }
+            if let trigger = trigger { return trigger.kind == MsgTrigger.screenView && trigger.screen == name }
             return entry.screen == name
         case .seconds(let name, let seconds):
-            return trigger?.kind == .secondsOnScreen && trigger?.screen == name && trigger?.seconds == seconds
+            return trigger?.kind == MsgTrigger.secondsOnScreen && trigger?.screen == name && trigger?.seconds == seconds
         case .goal:
-            return trigger?.kind == .goalReached
+            return trigger?.kind == MsgTrigger.goalReached
         case .arrival:
             guard let arrival = arrival, MsgSystemClock().nowNanos() < arrival.until else { return false }
-            return trigger?.kind == .linkOpen && arrival.ids.contains(entry.id)
+            return trigger?.kind == MsgTrigger.linkOpen && arrival.ids.has(entry.id)
         case .showNow(let id):
             return entry.id == id
         }
@@ -797,7 +857,7 @@ final class MsgPresenter {
 
     /// A "close" button in an inline message: it leaves its place for the rest of the session.
     func closeInline(_ message: MsgRef) {
-        if !closedInline.contains(message.id) { closedInline.append(message.id) }
+        if !closedInline.has(message.id) { closedInline.append(message.id) }
         events.add("inapp_dismiss", message: message, fields: ["reason": MsgDismissCause.action.name])
         for slot in slots where slot.entryId == message.id { update(slot) }
     }
@@ -807,11 +867,20 @@ final class MsgPresenter {
     /// A view in the scene to show pop-up messages in: a place's window, else the key window.
     private func overlayAnchor() -> UIView? {
         // A view inside a window (a window's own `window` is nil, so the window itself can't serve)
-        slots.compactMap { $0.place }.first { $0.window != nil } ?? keyWindow()?.rootViewController?.view
+        for slot in slots {
+            if let place = slot.place, place.window != nil { return place }
+        }
+        return Self.window(key: true)?.rootViewController?.view
     }
 
-    private func keyWindow() -> UIWindow? {
-        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }.first { $0.isKeyWindow }
+    /// The app's key window (`key`), or its first window.
+    @inline(never)
+    static func window(key: Bool) -> UIWindow? {
+        for scene in UIApplication.shared.connectedScenes {
+            guard let scene = scene as? UIWindowScene else { continue }
+            for window in scene.windows where !key || window.isKeyWindow { return window }
+        }
+        return nil
     }
 
     // MARK: Counting
@@ -842,27 +911,34 @@ final class MsgPresenter {
     /// A rotating place's carousel: its members in priority order (each with its language), at most five.
     private func rotation(_ key: String, _ candidates: [MsgEntry]) -> MsgRotation? {
         var left = candidates
-        var members: [(MsgEntry, MsgLanguages.Choice)] = []
+        var members: [MsgEntry] = []
+        var choices: [MsgLanguages.Choice] = []
         while members.count < MsgRotation.most, let next = MsgRules.pick(left, shown: ledger.viewCount) {
-            left.removeAll { $0 === next }
-            if let choice = choice(next) { members.append((next, choice)) }
+            var rest: [MsgEntry] = []
+            for entry in left where entry !== next { rest.append(entry) }
+            left = rest
+            if let choice = choice(next) {
+                members.append(next)
+                choices.append(choice)
+            }
         }
-        rotations[key] = MsgRotation.make(key: key, members: members)
+        rotations[key] = MsgRotation.make(key: key, entries: members, choices: choices)
         return rotations[key]
     }
 
     /// A button or a tap on a message ran its action.
     func tapped(_ message: MsgRef, blockId: String?, action: MsgSafeAction) {
         var message = message
-        if message.id.hasPrefix(MsgRotation.idPrefix), let rotation = rotations[String(message.id.dropFirst(MsgRotation.idPrefix.count))],
-           let index = rotation.member(blockId) {
+        if message.id.hasPrefix(MsgRotation.idPrefix), let rotation = rotations[message.placeKey ?? ""], let index = rotation.member(blockId) {
             message = rotation.members[index].ref
         }
         ledger.recordTap(message.id)
         var fields: [String: Any] = ["action_type": action.type]
-        if let block = blockId { fields["button_id"] = String(block.prefix(40)) }
+        if let block = blockId {
+            fields["button_id"] = String(block.prefix(40))
+            for slide in manifest?.entry(message.id)?.layout.slides ?? [] where slide.id == block { fields["slide_id"] = block }
+        }
         if let link = action.linkId { fields["link_id"] = link }
-        if let slide = manifest?.entry(message.id)?.layout.slides.first(where: { $0.id == blockId }) { fields["slide_id"] = slide.id }
         events.add("inapp_tap", message: message, fields: fields)
         let ledger = self.ledger
         services.queue.async { ledger.save() }
@@ -888,12 +964,11 @@ final class MsgPresenter {
         let ledger = self.ledger
         services.queue.async { ledger.save() }
         server.post("v1/sdk/inapp/arrival", json: ["click_id": String(click.prefix(64)), "opened_seconds_ago": Int(opened)]) { [weak self] response in
-            guard let response = response, response.isSuccess,
-                  let object = (try? JSONSerialization.jsonObject(with: response.body)) as? [String: Any] else { return }
+            guard let response = response, response.isSuccess, let object = MsgFile.object(response.body) else { return }
             // How long the messages may still show, from now (the answer's own clock time isn't used)
             let r = MsgReader(lenient: true)
             let seconds = min(30, max(0, r.number(object, "expires_in_seconds") ?? 30))
-            let made = MsgArrival(ids: r.list(object, "message_ids") as? [String] ?? [], values: MsgManifest.strings(r.object(object, "values")),
+            let made = MsgArrival(ids: MsgManifest.texts(object.at("message_ids")), values: MsgManifest.strings(r.object(object, "values")),
                                   until: MsgSystemClock().nowNanos() + UInt64(seconds * 1_000_000_000))
             MsgMain.run { [weak self] in self?.arrived(made) }
         }
@@ -903,7 +978,7 @@ final class MsgPresenter {
         guard !made.ids.isEmpty, MsgSystemClock().nowNanos() < made.until else { return }
         let values = made.values
         arrival = made
-        runtime.actionValues.merge(values) { _, new in new }
+        runtime.actionValues = Self.merged(runtime.actionValues, values)
         MsgDebugLog.note(nil, "opened from a link: \(made.ids.count) message(s) to show")
         // Once the link's own page has loaded: the next screen report, or a moment from now
         MsgMain.after(1.5) { [weak self] in self?.trigger(.arrival) }
@@ -914,9 +989,12 @@ final class MsgPresenter {
     /// The app switched its language: everything on screen is drawn again in it, within a second.
     func languageChanged() {
         switchStarted = DispatchTime.now().uptimeNanoseconds
-        switchWaiting = slots.filter { $0.entryId != nil }.count + (overlay == nil ? 0 : 1)
+        switchWaiting = overlay == nil ? 0 : 1
         refreshAll()
-        for slot in slots where slot.entryId != nil { update(slot, force: true) }
+        for slot in slots where slot.entryId != nil {
+            switchWaiting += 1
+            update(slot, force: true)
+        }
         if let current = overlay {
             guard choice(current.entry) != nil, let style = MsgOverlayStyle(current.entry.format),
                   let layout = eligible(current.entry, overlay: true, ignoreRules: true) else {
@@ -968,20 +1046,30 @@ final class MsgPresenter {
 
     func reportBody(setupCheck: [String: Any]?) -> [String: Any] {
         var places: [[String: Any]] = []
-        for key in MsgOrder.ascending(Array(placesSeen.keys)).prefix(200) {
-            let screen = placesSeen[key] ?? ""
-            places.append(screen.isEmpty ? ["key": key] : ["key": key, "screen": String(screen.prefix(100))])
+        for key in Self.first(200, of: placeKeys, sorted: true) {
+            var place: [String: Any] = ["key": key]
+            for (index, seen) in placeKeys.enumerated() where seen == key && !placeScreens[index].isEmpty {
+                place["screen"] = String(placeScreens[index].prefix(100))
+            }
+            places.append(place)
         }
         var body: [String: Any] = [
             "package": "full", "theme": MsgFontReport.theme(theme), "places": places,
-            "screens": Array(MsgOrder.ascending(screensSeen).prefix(500)),
-            "custom_actions": Array(MsgOrder.ascending(Array(customActions.keys)).prefix(200)),
-            "paths": Array(MsgOrder.ascending(registeredPaths).prefix(500)), "languages": Array(appLanguages.prefix(100)),
+            "screens": Self.first(500, of: screensSeen, sorted: true), "custom_actions": Self.first(200, of: customKeys.value, sorted: true),
+            "paths": Self.first(500, of: registeredPaths, sorted: true), "languages": Self.first(100, of: appLanguages, sorted: false),
             "language": appLanguage,
         ]
         if let version = appVersion { body["app_version"] = String(version.prefix(50)) }
         if let check = setupCheck { body["setup_check"] = check }
         return body
+    }
+
+    /// The first `count` of `list` (in order, or lowest first when `sorted`).
+    @inline(never)
+    static func first(_ count: Int, of list: [String], sorted: Bool) -> [String] {
+        var out: [String] = []
+        for item in sorted ? MsgOrder.ascending(list) : list where out.count < count { out.append(item) }
+        return out
     }
 
     func report(setupCheck: [String: Any]?, completion: @escaping @MainActor @Sendable (Bool) -> Void) {

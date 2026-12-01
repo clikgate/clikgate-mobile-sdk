@@ -12,6 +12,8 @@ final class MsgCarouselIndicator: UIView {
     private let active: UIColor
     private let inactive: UIColor
     private var current = 0
+    /// The "2 / 4" counter's text (the counter style only).
+    private var counter: UILabel?
 
     init(style: MsgCarouselSettings.Indicator, carousel: MsgCarouselView, active: MsgColor, inactive: MsgColor) {
         self.style = style
@@ -25,6 +27,16 @@ final class MsgCarouselIndicator: UIView {
         contentMode = .redraw
         isAccessibilityElement = true
         accessibilityTraits = .adjustable
+        if style == .counter {
+            let label = UILabel(frame: bounds)
+            label.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            label.font = .monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
+            label.textColor = self.active
+            label.textAlignment = .center
+            label.isAccessibilityElement = false
+            addSubview(label)
+            counter = label
+        }
         update(page: carousel.currentPage)
     }
 
@@ -34,6 +46,7 @@ final class MsgCarouselIndicator: UIView {
     func update(page: Int) {
         current = page
         accessibilityLabel = Self.slideLabel(page: page, count: count)
+        counter?.text = count > 1 ? String(page + 1) + " / " + String(count) : nil
         setNeedsDisplay()
     }
 
@@ -65,16 +78,8 @@ final class MsgCarouselIndicator: UIView {
     }
 
     override func draw(_ rect: CGRect) {
-        guard count > 1, let context = UIGraphicsGetCurrentContext() else { return }
+        guard count > 1, style != .counter, let context = UIGraphicsGetCurrentContext() else { return }
         let marks = marksFrame
-        if style == .counter {
-            let text = "\(current + 1) / \(count)" as NSString
-            let font = UIFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
-            let size = text.size(withAttributes: [.font: font])
-            text.draw(at: CGPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2),
-                      withAttributes: [.font: font, .foregroundColor: active])
-            return
-        }
         var x = marks.minX
         for index in 0..<count {
             let wide = style == .pill && index == current

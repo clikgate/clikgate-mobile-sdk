@@ -1,3 +1,4 @@
+@preconcurrency import Combine
 import SwiftUI
 import UIKit
 
@@ -71,13 +72,15 @@ public final class ClikgatePlaceView: UIView {
 /// The state behind a SwiftUI place.
 @MainActor
 final class MsgPlaceModel: ObservableObject {
-    @Published var prepared: MsgPrepared?
-    @Published var height: CGFloat = 0
+    /// Tells SwiftUI before either value below changes (one publisher, no wrapper per value).
+    nonisolated let objectWillChange = ObservableObjectPublisher()
+    var prepared: MsgPrepared? { willSet { objectWillChange.send() } }
+    var height: CGFloat = 0 { willSet { objectWillChange.send() } }
     let slot: MsgSlot
 
     init(key: String, screen: String?) {
         slot = MsgSlot(key: key)
-        let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }.first
+        let window = MsgPresenter.window(key: false)
         // A new place: the scene's width less the usual margins, until it has a width of its own
         slot.guessWidth = max(1, (window?.bounds.width ?? UIScreen.main.bounds.width) - 32)
         slot.deliver = { [weak self] prepared in

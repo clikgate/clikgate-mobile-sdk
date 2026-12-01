@@ -2,19 +2,14 @@ import Foundation
 
 /// When an overlay message shows.
 final class MsgTrigger: @unchecked Sendable {
-    enum Kind: Int, Sendable {
-        case appOpen, screenView, goalReached, secondsOnScreen, linkOpen
-        static let names = "app_open screen_view goal_reached seconds_on_screen link_open"
-        init?(name: String) {
-            guard let index = MsgWords.index(of: name, in: Self.names) else { return nil }
-            self.init(rawValue: index)
-        }
-    }
-    let kind: Kind
+    /// The kinds, numbered in the order of ``kindNames``.
+    static let appOpen = 0, screenView = 1, goalReached = 2, secondsOnScreen = 3, linkOpen = 4
+    static let kindNames = "app_open screen_view goal_reached seconds_on_screen link_open"
+    let kind: Int
     var screen: String?
     var goalKey: String?
     var seconds: Int?
-    init(kind: Kind) { self.kind = kind }
+    init(kind: Int) { self.kind = kind }
 }
 
 /// Start and end, and optional days and hours, in the organisation's time zone.
@@ -121,19 +116,29 @@ final class MsgEntry: @unchecked Sendable {
     var ref: MsgRef { MsgRef(id: id, version: version, variant: variant, placeKey: placeKey, isPreview: isPreview) }
 
     /// The languages it has words in.
-    var languages: [String] { Array((raw["translations"] as? [String: Any] ?? [:]).keys) }
+    var languages: [String] {
+        var out: [String] = []
+        for (language, _) in raw.at("translations") as? [String: Any] ?? [:] { out.append(language) }
+        return out
+    }
 
     /// The words of one language version, by text id.
-    func words(_ language: String) -> [String: String] { MsgManifest.strings((raw["translations"] as? [String: Any])?[language]) }
+    func words(_ language: String) -> [String: String] { MsgManifest.strings(part("translations", language)) }
 
     /// The other image an asset id shows in one language, if it has one.
     func imageOverride(_ language: String?, _ assetId: String) -> String? {
         guard let language = language else { return nil }
-        return ((raw["image_overrides"] as? [String: Any])?[language] as? [String: Any])?[assetId] as? String
+        return part("image_overrides", language)?[assetId] as? String
     }
 
     /// The fallback words of the placeholders in one language.
-    func fallbacks(_ language: String) -> [String: String] { MsgManifest.strings((raw["placeholder_fallbacks"] as? [String: Any])?[language]) }
+    func fallbacks(_ language: String) -> [String: String] { MsgManifest.strings(part("placeholder_fallbacks", language)) }
+
+    /// One language's part of a map by language in the message (`translations`, `image_overrides`…).
+    @inline(never)
+    private func part(_ name: String, _ language: String) -> [String: Any]? {
+        (raw[name] as? [String: Any])?[language] as? [String: Any]
+    }
 }
 
 final class MsgShowNow: @unchecked Sendable {
@@ -184,11 +189,22 @@ final class MsgManifest: @unchecked Sendable {
 
     var remoteState: MsgRemoteState { .from(active: active, reason: reason) }
 
-    func entry(_ id: String) -> MsgEntry? { entries.first { $0.id == id } }
+    func entry(_ id: String) -> MsgEntry? {
+        for entry in entries where entry.id == id { return entry }
+        return nil
+    }
+
+    /// What its actions are checked against, with the app's schemes and custom action keys.
+    func policy(schemes: [String], customKeys: [String]) -> MsgActionPolicy {
+        var ids: [String] = []
+        for entry in entries { ids.append(entry.id) }
+        return MsgActionPolicy(appSchemes: schemes, linkHosts: settings.linkHosts, allowedWebDomains: settings.allowedWebDomains,
+                               customKeys: customKeys, links: links, messageIds: ids)
+    }
 
     static func parse(_ data: Data) throws -> MsgManifest {
         guard data.count <= 4 * 1024 * 1024,
-              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { throw MsgSkipReason.invalidLayout }
+              let object = MsgFile.object(data) else { throw MsgSkipReason.invalidLayout }
         return try parse(object)
     }
 
@@ -203,35 +219,46 @@ final class MsgManifest: @unchecked Sendable {
         guard manifest.active else { return manifest }
         manifest.settings = settings(r, r.object(object, "settings"))
         for (id, raw) in r.object(object, "links") ?? [:] {
-            guard let link = raw as? [String: Any] else { continue }
+            let link = raw as? [String: Any]
             var target = MsgLinkTarget()
             let deep = r.object(link, "deep_link")
             target.path = r.string(deep, "path")
-            for (name, value) in r.object(deep, "data") ?? [:] { target.data[name] = text(value) }
+            target.data = strings(deep?.at("data"))
             target.webURL = r.string(link, "web_url")
             target.isActive = r.bool(link, "active") ?? true
-            manifest.links[id] = target
+            if link != nil { manifest.links[id] = target }
         }
-        manifest.values = strings(object["values"])
+        manifest.values = strings(object.at("values"))
         let show = r.object(object, "show_now")
         if let id = r.string(show, "message_id") {
             manifest.showNow = MsgShowNow(messageId: id, isPreview: r.string(show, "mode") == "preview", honoursRules: r.bool(show, "honour_rules") == true)
         }
         manifest.limitsResetAt = r.date(object, "limits_reset_at")
         // The goals this person reached: `{goal key: when}` (a plain list of keys is read too)
-        let reached = (object["goals_done"] as? [String: Any]).map { Array($0.keys) } ?? object["goals_done"] as? [String] ?? []
-        manifest.goalsDone = reached.filter(MsgPattern.isTextId)
-        for raw in (object["messages"] as? [Any] ?? []).prefix(200) {
-            guard let message = raw as? [String: Any] else { continue }
+        var reached = texts(object.at("goals_done"))
+        for (key, _) in r.object(object, "goals_done") ?? [:] { reached.append(key) }
+        for key in reached where MsgPattern.isTextId(key) { manifest.goalsDone.append(key) }
+        for raw in r.list(object, "messages") ?? [] where manifest.entries.count + manifest.skipped.count < 200 {
+            let message = raw as? [String: Any]
             do {
-                manifest.entries.append(try entry(message))
+                manifest.entries.append(try entry(message ?? [:]))
             } catch {
-                let ref = MsgRef(id: message["id"] as? String ?? "", version: (message["version"] as? NSNumber)?.intValue,
-                                 variant: message["variant"] as? String)
+                guard let message = message else { continue }
+                let ref = MsgRef(id: r.string(message, "id") ?? "", version: r.int(message, "version"), variant: r.string(message, "variant"))
                 manifest.skipped.append((ref, MsgSkipReason.from(error)))
             }
         }
         return manifest
+    }
+
+    /// The strings of a JSON list (anything else in it is left out), lowercased when `lower`.
+    @inline(never)
+    static func texts(_ any: Any?, lower: Bool = false) -> [String] {
+        var out: [String] = []
+        for item in any as? [Any] ?? [] {
+            if let text = item as? String { out.append(lower ? text.lowercased() : text) }
+        }
+        return out
     }
 
     private static func settings(_ r: MsgReader, _ json: [String: Any]?) -> MsgManifestSettings {
@@ -241,15 +268,14 @@ final class MsgManifest: @unchecked Sendable {
         if let value = r.int(limits, "per_week") { out.perWeek = max(0, value) }
         if let value = r.int(limits, "overlays_per_session") { out.overlaysPerSession = max(0, value) }
         let quiet = r.object(json, "quiet")
-        out.quietScreens = quiet?["screens"] as? [String] ?? []
-        if let words = quiet?["words"] as? [String] { out.quietWords = words.map { $0.lowercased() } }
+        out.quietScreens = texts(quiet?.at("screens"))
+        if let words = r.list(quiet, "words") { out.quietWords = texts(words, lower: true) }
         if let cap = r.number(json, "text_scale_cap") { out.textScaleCap = min(1.3, max(1.15, cap)) }
-        out.rotatingPlaces = json?["rotating_places"] as? [String] ?? []
+        out.rotatingPlaces = texts(json?.at("rotating_places"))
         out.defaultLanguage = r.string(json, "default_language")
-        if let policy = r.object(json, "action_policy") {
-            out.linkHosts = (policy["link_hosts"] as? [String] ?? []).map { $0.lowercased() }
-            if let domains = policy["allowed_web_domains"] as? [String] { out.allowedWebDomains = domains.map { $0.lowercased() } }
-        }
+        let policy = r.object(json, "action_policy")
+        out.linkHosts = texts(policy?.at("link_hosts"), lower: true)
+        if let domains = r.list(policy, "allowed_web_domains") { out.allowedWebDomains = texts(domains, lower: true) }
         return out
     }
 
@@ -264,14 +290,14 @@ final class MsgManifest: @unchecked Sendable {
         let schema = strict.int(message, "schema_version") ?? 0
         try strict.finish()
         if schema > MsgLimits.supportedSchemaVersion { throw MsgSkipReason.schemaVersionUnsupported }
-        let layout = try MsgLayoutParser.parse(message["content"], format: formatName)
+        let layout = try MsgLayoutParser.parse(message.at("content"), format: formatName)
         let r = MsgReader(lenient: true)
         let entry = MsgEntry(id: id, version: version, variant: r.string(message, "variant"), format: format, layout: layout)
         entry.placeKey = r.string(message, "place_key")
         entry.screen = r.string(message, "screen")
         let trigger = r.object(message, "trigger")
         if let name = r.string(trigger, "type") {
-            guard let kind = MsgTrigger.Kind(name: name) else { throw MsgSkipReason.invalidLayout }
+            guard let kind = MsgWords.index(of: name, in: MsgTrigger.kindNames) else { throw MsgSkipReason.invalidLayout }
             let made = MsgTrigger(kind: kind)
             made.screen = r.string(trigger, "screen")
             made.goalKey = r.string(trigger, "goal_key")
@@ -281,42 +307,45 @@ final class MsgManifest: @unchecked Sendable {
         entry.goalReachedAt = r.date(message, "goal_reached_at")
         let priority = r.string(message, "priority")
         entry.priority = priority == "high" ? 2 : (priority == "low" ? 0 : 1)
-        if let schedule = r.object(message, "schedule") {
-            entry.schedule.startsAt = r.date(schedule, "starts_at")
-            entry.schedule.endsAt = r.date(schedule, "ends_at")
-            for day in schedule["days_of_week"] as? [NSNumber] ?? [] where (1...7).contains(day.intValue) { entry.schedule.days.append(day.intValue) }
-            entry.schedule.hoursFrom = r.int(schedule, "hours_from")
-            entry.schedule.hoursTo = r.int(schedule, "hours_to")
-            entry.schedule.timeZone = r.string(schedule, "timezone").flatMap { TimeZone(identifier: $0) }
+        let schedule = MsgSchedule(), when = r.object(message, "schedule")
+        schedule.startsAt = r.date(when, "starts_at")
+        schedule.endsAt = r.date(when, "ends_at")
+        for day in r.list(when, "days_of_week") ?? [] {
+            if let day = MsgJSON.number(day), day >= 1, day <= 7 { schedule.days.append(Int(day)) }
         }
+        schedule.hoursFrom = r.int(when, "hours_from")
+        schedule.hoursTo = r.int(when, "hours_to")
+        if let zone = r.string(when, "timezone") { schedule.timeZone = TimeZone(identifier: zone) }
+        entry.schedule = schedule
         entry.startsLater = r.bool(message, "starts_later") == true
-        let limits = r.object(message, "limits")
-        entry.limits.maxPerPerson = r.int(limits, "max_per_person")
-        entry.limits.stopAfterTap = r.bool(limits, "stop_after_tap") == true
-        entry.limits.stopAfterGoal = r.bool(limits, "stop_after_goal") == true
-        entry.limits.goalKey = r.string(limits, "goal_key")
-        entry.limits.perDay = r.int(limits, "per_day")
-        entry.limits.perWeek = r.int(limits, "per_week")
-        if let conditions = r.object(message, "device_conditions") {
-            var items: [MsgCondition] = []
-            for raw in conditions["conditions"] as? [Any] ?? [] {
-                guard let item = raw as? [String: Any], let type = item["type"] as? String else { continue }
-                items.append(MsgCondition(type: type, op: item["op"] as? String, value: item["value"] as? String,
-                                          values: item["values"] as? [String] ?? [], negate: item["negate"] as? Bool ?? false))
-            }
-            entry.conditions = items.isEmpty ? nil : MsgConditions(matchAll: r.string(conditions, "match") != "any", items: items)
+        let limits = MsgEntryLimits(), given = r.object(message, "limits")
+        limits.maxPerPerson = r.int(given, "max_per_person")
+        limits.stopAfterTap = r.bool(given, "stop_after_tap") == true
+        limits.stopAfterGoal = r.bool(given, "stop_after_goal") == true
+        limits.goalKey = r.string(given, "goal_key")
+        limits.perDay = r.int(given, "per_day")
+        limits.perWeek = r.int(given, "per_week")
+        entry.limits = limits
+        let conditions = r.object(message, "device_conditions")
+        var items: [MsgCondition] = []
+        for raw in r.list(conditions, "conditions") ?? [] {
+            let item = raw as? [String: Any]
+            guard let type = r.string(item, "type") else { continue }
+            items.append(MsgCondition(type: type, op: r.string(item, "op"), value: r.string(item, "value"), values: texts(item?.at("values")),
+                                      negate: r.bool(item, "negate") == true))
         }
+        if !items.isEmpty { entry.conditions = MsgConditions(matchAll: r.string(conditions, "match") != "any", items: items) }
         entry.raw = message
         entry.defaultLanguage = r.string(message, "default_language") ?? "en"
         entry.hideIfUntranslated = r.string(message, "language_fallback") == "hide"
         entry.pidginFallsBackToEnglish = r.bool(message, "pcm_falls_back_to_english") == true
-        for raw in message["assets"] as? [Any] ?? [] {
-            guard let asset = raw as? [String: Any], let assetId = asset["asset_id"] as? String else { continue }
-            let info = MsgAssetInfo()
-            for (density, file) in r.object(asset, "variants") ?? [:] {
-                guard let scale = MsgJSON.leadingNumber(density.replacingOccurrences(of: "x", with: ""), whole: true), let file = file as? [String: Any],
-                      let sha = file["sha256"] as? String, let bytes = (file["bytes"] as? NSNumber)?.intValue,
-                      let ref = MsgAssetRef(sha256: sha, bytes: bytes) else { continue }
+        for raw in r.list(message, "assets") ?? [] {
+            let asset = raw as? [String: Any]
+            guard let assetId = r.string(asset, "asset_id") else { continue }
+            let info = MsgAssetInfo(), variants = r.object(asset, "variants")
+            for scale in 1...3 {
+                let file = r.object(variants, String(scale) + "x")
+                guard let sha = r.string(file, "sha256"), let bytes = r.int(file, "bytes"), let ref = MsgAssetRef(sha256: sha, bytes: bytes) else { continue }
                 info.set(ref, scale: scale)
             }
             entry.assets[assetId] = info

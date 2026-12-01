@@ -64,7 +64,7 @@ final class MsgActionRunner: MsgActionPerforming {
                 if !shared { MsgDebugLog.note(message.id, "the referral invite couldn't be shared") }
             }
         case .custom:
-            guard let handler = presenter.customActions[text] else { return MsgDebugLog.note(message.id, "custom action \(text) isn't registered") }
+            guard let handler = presenter.customAction(text) else { return MsgDebugLog.note(message.id, "custom action \(text) isn't registered") }
             return handler(target.values)
         case .message, .close:
             return
@@ -80,7 +80,9 @@ final class MsgActionRunner: MsgActionPerforming {
         guard let scheme = MsgRuntimeSchemes.preferred(schemes), var parts = URLComponents(string: scheme + ":/" + path) else { return nil }
         if !data.isEmpty {
             var items = parts.queryItems ?? []
-            for name in MsgOrder.ascending(Array(data.keys)) { items.append(URLQueryItem(name: name, value: data[name])) }
+            var names: [String] = []
+            for (name, _) in data { names.append(name) }
+            for name in MsgOrder.ascending(names) { items.append(URLQueryItem(name: name, value: data[name])) }
             parts.queryItems = items
         }
         return parts.url
@@ -90,10 +92,14 @@ final class MsgActionRunner: MsgActionPerforming {
 enum MsgRuntimeSchemes {
     /// The app's own scheme for its pages: the first one in Info.plist that isn't a system or sign-in scheme.
     static func preferred(_ schemes: [String], bundle: Bundle = .main) -> String? {
-        let ordered = ((bundle.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]]) ?? [])
-            .flatMap { ($0["CFBundleURLSchemes"] as? [String]) ?? [] }.map { $0.lowercased() }
-        let skip = ["fb", "com.googleusercontent", "http", "https"]
-        return (ordered + MsgOrder.ascending(schemes)).first { scheme in schemes.contains(scheme) && !skip.contains { scheme.hasPrefix($0) } }
+        var ordered: [String] = []
+        for type in bundle.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [Any] ?? [] {
+            ordered += MsgManifest.texts((type as? [String: Any])?["CFBundleURLSchemes"], lower: true)
+        }
+        for scheme in ordered + MsgOrder.ascending(schemes) where schemes.has(scheme) {
+            if !scheme.hasPrefix("fb"), !scheme.hasPrefix("com.googleusercontent"), !scheme.hasPrefix("http") { return scheme }
+        }
+        return nil
     }
 }
 

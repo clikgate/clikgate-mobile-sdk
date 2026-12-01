@@ -28,12 +28,10 @@ final class MsgLiveServer: NSObject, MsgServer, URLSessionTaskDelegate, @uncheck
             guard var request = made else { return completion(nil) }
             if !query.isEmpty, let url = request.url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
                 // In the order of the names, so the same call always has the same address
+                var names: [String] = []
+                for (name, _) in query { names.append(name) }
                 var items: [URLQueryItem] = []
-                for (name, value) in query {
-                    var place = items.count
-                    while place > 0, items[place - 1].name > name { place -= 1 }
-                    items.insert(URLQueryItem(name: name, value: value), at: place)
-                }
+                for name in MsgOrder.ascending(names) { items.append(URLQueryItem(name: name, value: query[name])) }
                 parts.queryItems = items
                 request.url = parts.url
             }
@@ -41,9 +39,10 @@ final class MsgLiveServer: NSObject, MsgServer, URLSessionTaskDelegate, @uncheck
             request.httpBody = body
             session.dataTask(with: request) { data, response, _ in
                 guard let http = response as? HTTPURLResponse, let data = data, data.count <= Self.maxBody else { return completion(nil) }
+                // The headers the module reads, by their lowercase names
                 var names: [String: String] = [:]
-                for (key, value) in http.allHeaderFields {
-                    if let key = key as? String, let value = value as? String { names[key.lowercased()] = value }
+                for name in ["clikgate-signature", "etag"] {
+                    if let value = http.value(forHTTPHeaderField: name) { names[name] = value }
                 }
                 completion(MsgHTTPResponse(status: http.statusCode, headers: names, body: data, host: http.url?.host))
             }.resume()

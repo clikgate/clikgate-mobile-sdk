@@ -22,7 +22,7 @@ final class ManifestAndRulesTests: XCTestCase {
         XCTAssertNotNil(manifest.limitsResetAt)
         XCTAssertEqual(manifest.entries.count, 2)
         let entry = try XCTUnwrap(manifest.entry(TestIds.make("iam_", "G")))
-        XCTAssertEqual(entry.trigger?.kind, .goalReached)
+        XCTAssertEqual(entry.trigger?.kind, MsgTrigger.goalReached)
         XCTAssertEqual(entry.trigger?.goalKey, "kyc_done")
         XCTAssertNotNil(entry.goalReachedAt)
         XCTAssertEqual(entry.priority, 2)

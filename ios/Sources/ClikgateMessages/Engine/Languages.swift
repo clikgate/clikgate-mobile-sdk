@@ -29,7 +29,7 @@ enum MsgLanguages {
                 if part.utf8.count == 2, letters {
                     out.append(part.uppercased())
                 } else if part.utf8.count == 4 {
-                    out.append(part.prefix(1).uppercased() + part.dropFirst().lowercased())
+                    out.append(part.lowercased().capitalized)
                 } else {
                     out.append(part.lowercased())
                 }
@@ -91,7 +91,7 @@ enum MsgLanguages {
             out += rest[..<open]
             guard let close = rest[open...].firstIndex(of: "}") else { return out + rest[open...] }
             let name = String(rest[rest.index(after: open)..<close])
-            if MsgActionSafety.placeholders.contains(name) {
+            if MsgActionSafety.placeholders.has(name) {
                 out += values[name].flatMap { $0.isEmpty ? nil : $0 } ?? fallbacks[name] ?? ""
             } else {
                 out += rest[open...close]
@@ -104,18 +104,16 @@ enum MsgLanguages {
     /// Every text block that may use one of the app's own translation keys: text id → key.
     static func translationKeys(_ layout: MsgLayout) -> [String: String] {
         var out: [String: String] = [:]
-        func walk(_ block: MsgBlock?) {
-            guard let block = block else { return }
-            if let id = block.textId, let key = block.translationKey { out[id] = key }
-            block.children.forEach(walk)
-        }
-        walk(layout.root)
-        walk(layout.darkRoot)
-        for slide in layout.slides {
-            walk(slide.root)
-            walk(slide.darkRoot)
-        }
+        var roots = [layout.root, layout.darkRoot]
+        for slide in layout.slides { roots += [slide.root, slide.darkRoot] }
+        for root in roots { keys(root, into: &out) }
         return out
+    }
+
+    private static func keys(_ block: MsgBlock?, into out: inout [String: String]) {
+        guard let block = block else { return }
+        if let id = block.textId, let key = block.translationKey { out[id] = key }
+        for child in block.children { keys(child, into: &out) }
     }
 
     /// The words of one language version, with placeholders filled. A text that uses one of the app's own
@@ -131,7 +129,7 @@ enum MsgLanguages {
                 out[id] = own
             } else if let typed = words[id] {
                 out[id] = fill(typed, values: values, fallbacks: fallbacks)
-            } else if layout.textIds.contains(id) {
+            } else if layout.textIds.has(id) {
                 throw MsgSkipReason.textMissing
             }
         }
@@ -152,7 +150,11 @@ enum MsgLanguages {
 
     /// The languages the app is localized into (its `.lproj` folders, without `Base`).
     static func appLanguages(_ bundle: Bundle = .main) -> [String] {
-        MsgOrder.ascending(bundle.localizations.filter { $0 != "Base" }.compactMap(normalize))
+        var out: [String] = []
+        for code in bundle.localizations {
+            if code != "Base", let code = normalize(code) { out.append(code) }
+        }
+        return MsgOrder.ascending(out)
     }
 
     /// The language the app is in now.

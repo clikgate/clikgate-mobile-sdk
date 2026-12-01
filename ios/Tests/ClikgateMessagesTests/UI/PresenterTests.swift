@@ -127,6 +127,32 @@ final class PresenterTests: XCTestCase {
 
     // MARK: One view per showing
 
+    func testARotatingPlaceShowsEachMessagesImageInTheLanguageChosenForIt() throws {
+        // A's image has another file in English; only that file can be downloaded
+        let english = TestImages.data(width: 720, height: 360), other = TestImages.data(width: 360, height: 360)
+        let shown = MsgDigest.sha256Hex(english), hidden = MsgDigest.sha256Hex(other)
+        let base = TestIds.make("ias_", "P"), localized = TestIds.make("ias_", "Q")
+        func variants(_ sha: String, _ bytes: Int) -> [String: Any] {
+            ["1x": ["sha256": sha, "bytes": bytes], "2x": ["sha256": sha, "bytes": bytes], "3x": ["sha256": sha, "bytes": bytes]]
+        }
+        let a = TestIds.make("iam_", "A"), b = TestIds.make("iam_", "B")
+        var first = TestManifest.card(a, extra: ["priority": "high"])
+        first["content"] = ["schema_version": 1, "design_mode": "custom", "root": ["id": "root", "type": "container", "children": [
+            ["id": "pic", "type": "image", "asset_id": base, "alt": "t_title"],
+            ["id": "h", "type": "heading", "text": "t_title"],
+        ]]]
+        first["assets"] = [["asset_id": base, "width": 360, "height": 360, "variants": variants(hidden, other.count)],
+                           ["asset_id": localized, "width": 360, "height": 180, "variants": variants(shown, english.count)]]
+        first["image_overrides"] = ["en": [base: localized]]
+        let rig = rig([first, TestManifest.card(b)],
+                      extra: ["settings": ["rotating_places": ["home_top"], "limits": ["per_day": 10, "per_week": 10, "overlays_per_session": 1],
+                                           "default_language": "en"]], picture: english)
+        wait(5, "the carousel", until: { rig.place.content is MsgCarouselView })
+        XCTAssertEqual((rig.place.content as? MsgCarouselView)?.pageCount, 2, "both messages, A with its English image")
+        XCTAssertTrue(rig.stage.services.store.has(shown))
+        XCTAssertFalse(rig.stage.services.store.has(hidden))
+    }
+
     func testAMessageDrawnAgainWhereItIsIsStillOneViewAndANewShowingIsANewOne() throws {
         let id = TestIds.make("iam_", "C")
         let rig = rig([TestManifest.card()], extra: ["settings": ["limits": ["per_day": 10, "per_week": 10, "overlays_per_session": 1],
@@ -500,7 +526,7 @@ final class PresenterTests: XCTestCase {
     func testTheSetupReportCarriesOnlyTheAppsSetup() throws {
         let rig = rig([TestManifest.card()])
         rig.presenter.setScreen("home")
-        rig.presenter.customActions["open_kyc"] = { _ in }
+        rig.presenter.setCustomAction("open_kyc") { _ in }
         rig.presenter.overlayAttached = true
         wait(5, "the card", until: { rig.place.content != nil })
         let body = rig.presenter.reportBody(setupCheck: nil)

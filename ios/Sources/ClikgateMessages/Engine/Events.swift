@@ -37,10 +37,14 @@ final class MsgEventQueue: MsgSkipReporting, @unchecked Sendable {
 
     /// Where events are kept for this key mode; what the file holds is added to what is waiting. Work queue.
     func use(file url: URL) {
-        let saved = MsgFile.read(url) as? [[String: Any]] ?? []
+        let saved = MsgFile.read(url) as? [Any] ?? []
         lock.lock()
-        let known = pending.compactMap { $0["event_id"] as? String }
-        pending = saved.filter { !known.contains(($0["event_id"] as? String) ?? "") } + pending
+        let known = Self.ids(pending)
+        var merged: [[String: Any]] = []
+        for item in saved {
+            if let event = item as? [String: Any], !known.has(event.at("event_id") as? String ?? "") { merged.append(event) }
+        }
+        pending = merged + pending
         file = url
         lock.unlock()
         dropOld()
@@ -117,9 +121,10 @@ final class MsgEventQueue: MsgSkipReporting, @unchecked Sendable {
         lock.lock()
         guard !sending, !pending.isEmpty else { lock.unlock(); return }
         sending = true
-        let batch = Array(pending.prefix(Self.batchSize))
+        var batch: [[String: Any]] = []
+        for event in pending where batch.count < Self.batchSize { batch.append(event) }
         lock.unlock()
-        let ids = batch.compactMap { $0["event_id"] as? String }
+        let ids = Self.ids(batch)
         server.post("v1/sdk/inapp/events", json: ["events": batch]) { [weak self] response in
             guard let self = self else { return }
             self.queue.async { self.sent(ids, response) }
@@ -134,7 +139,7 @@ final class MsgEventQueue: MsgSkipReporting, @unchecked Sendable {
         lock.lock()
         sending = false
         if done {
-            pending.removeAll { ids.contains(($0["event_id"] as? String) ?? "") }
+            pending = Self.keeping(pending) { !ids.has($0.at("event_id") as? String ?? "") }
             failures = 0
         } else {
             failures += 1
@@ -149,11 +154,28 @@ final class MsgEventQueue: MsgSkipReporting, @unchecked Sendable {
     private func dropOld() {
         let oldest = now().addingTimeInterval(-Self.maxAgeSeconds)
         lock.lock()
-        pending.removeAll { event in
-            guard let text = event["occurred_at"] as? String, let date = MsgJSON.date(text) else { return true }
-            return date < oldest
+        pending = Self.keeping(pending) { event in
+            guard let text = event.at("occurred_at") as? String, let date = MsgJSON.date(text) else { return false }
+            return date >= oldest
         }
         lock.unlock()
+    }
+
+    /// The events' ids.
+    private static func ids(_ events: [[String: Any]]) -> [String] {
+        var out: [String] = []
+        for event in events {
+            if let id = event.at("event_id") as? String { out.append(id) }
+        }
+        return out
+    }
+
+    /// The events `keep` says yes to, in order.
+    @inline(never)
+    private static func keeping(_ events: [[String: Any]], _ keep: ([String: Any]) -> Bool) -> [[String: Any]] {
+        var out: [[String: Any]] = []
+        for event in events where keep(event) { out.append(event) }
+        return out
     }
 
     // MARK: Keeping

@@ -48,7 +48,7 @@ extension MsgPresenter {
     /// devices only.
     func setupCheck() -> [(step: String, passed: Bool)] {
         var steps: [(String, Bool)] = [("sdk_version", true), ("theme", theme.isSet), ("overlay_host", overlayAttached),
-                                       ("places", !placesSeen.isEmpty), ("screens", !screensSeen.isEmpty)]
+                                       ("places", !placeKeys.isEmpty), ("screens", !screensSeen.isEmpty)]
         let entries = manifest?.entries ?? []
         let specs = entries.flatMap { $0.layout.actions }
         let paths = specs.filter { $0.type == "deep_link" }.compactMap { $0.path }
@@ -56,7 +56,7 @@ extension MsgPresenter {
         steps.append(("paths", canOpenPaths && paths.allSatisfy { !$0.hasPrefix("/") || MsgActionSafety.isAppPath($0) }))
         var registered = true
         for spec in specs where spec.type == "custom" {
-            if let key = spec.key, customActions[key] == nil { registered = false }
+            if let key = spec.key, customAction(key) == nil { registered = false }
         }
         steps.append(("custom_actions", registered))
         steps.append(("languages", !appLanguages.isEmpty))

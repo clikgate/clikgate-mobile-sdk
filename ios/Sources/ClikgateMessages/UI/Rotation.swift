@@ -16,12 +16,17 @@ final class MsgRotation: @unchecked Sendable {
     let choices: [MsgLanguages.Choice]
     /// The carousel as one entry (its id is `rotation:<place>`; events never carry it).
     let entry: MsgEntry
+    /// The members' ids, one space between each (what tells one carousel from another).
+    let memberIds: String
 
     private init(key: String, members: [MsgEntry], choices: [MsgLanguages.Choice], entry: MsgEntry) {
         self.key = key
         self.members = members
         self.choices = choices
         self.entry = entry
+        var ids: [String] = []
+        for member in members { ids.append(member.id) }
+        memberIds = ids.joined(separator: " ")
     }
 
     /// The member a block id or slide id of the carousel belongs to.
@@ -32,40 +37,53 @@ final class MsgRotation: @unchecked Sendable {
         return index
     }
 
-    /// Builds the carousel of `members` (two to five, in the order to show), each with the language chosen for it.
-    /// Nil when fewer than two can be slides (a member that isn't a single banner or card, or has more than one
-    /// image, is left out).
-    static func make(key: String, members: [(MsgEntry, MsgLanguages.Choice)]) -> MsgRotation? {
+    /// Builds the carousel of `entries` (two to five, in the order to show), each with the language chosen for it
+    /// (`choices`, side by side). Nil when fewer than two can be slides (a member that isn't a single banner or
+    /// card, or has more than one image, is left out; so is one showing another member's image as a different file
+    /// in its language).
+    static func make(key: String, entries: [MsgEntry], choices: [MsgLanguages.Choice]) -> MsgRotation? {
         var slides: [Any] = []
-        var words: [String: String] = [:]
+        var words: [String: Any] = [:]
         var kept: [MsgEntry] = []
-        var choices: [MsgLanguages.Choice] = []
+        var keptChoices: [MsgLanguages.Choice] = []
         var assets: [String: MsgAssetInfo] = [:]
-        for (entry, choice) in members.prefix(most) {
+        // Asset id → the file it shows in its member's language (the carousel's own language is "und")
+        var images: [String: Any] = [:]
+        for (index, entry) in entries.enumerated() where kept.count < most {
+            let choice = choices[index]
             guard entry.format == .inlineBanner || entry.format == .inlineCard, entry.layout.assetIds.count <= 1,
-                  let content = entry.raw["content"] as? [String: Any], let root = content["root"] else { continue }
-            let prefix = "m\(kept.count)_"
-            var slide: [String: Any] = ["id": prefix + "slide", "root": renamed(root, prefix),
-                                        "layout": entry.format == .inlineBanner ? "banner" : "card"]
-            if let mode = content["design_mode"] { slide["design_mode"] = mode }
-            if let tap = content["tap_action"] { slide["tap_action"] = tap }
-            if let dark = content["dark"] { slide["dark"] = renamed(dark, prefix) }
+                  let content = entry.raw.at("content") as? [String: Any], let root = content.at("root") else { continue }
+            var image: String?
+            for id in entry.layout.assetIds {
+                let file = entry.imageOverride(choice.key, id) ?? id
+                guard (images[id] as? String ?? file) == file else { continue }
+                image = id
+                images[id] = file
+            }
+            guard image != nil || entry.layout.assetIds.isEmpty else { continue }
+            let prefix = "m" + String(kept.count) + "_"
+            var slide = content
+            slide["id"] = prefix + "slide"
+            slide["root"] = renamed(root, prefix)
+            slide["layout"] = entry.format == .inlineBanner ? "banner" : "card"
+            if let dark = content.at("dark") { slide["dark"] = renamed(dark, prefix) }
+            for field in ["schema_version", "dismiss", "text_overflow"] { slide[field] = nil }
             slides.append(slide)
             for (id, text) in entry.words(choice.key) { words[prefix + id] = text }
             for (id, info) in entry.assets { assets[id] = info }
             kept.append(entry)
-            choices.append(choice)
+            keptChoices.append(choice)
         }
-        guard kept.count >= 2, let first = kept.first,
+        guard kept.count >= 2,
               let layout = try? MsgLayoutParser.parse(["schema_version": 1, "slides": slides, "carousel": ["indicator": "pill"]],
                                                       format: "inline_carousel") else { return nil }
         let entry = MsgEntry(id: idPrefix + key, version: 1, variant: nil, format: .inlineCarousel, layout: layout)
         entry.placeKey = key
-        entry.priority = first.priority
-        entry.raw = ["translations": ["und": words]]
+        entry.priority = kept[0].priority
+        entry.raw = ["translations": ["und": words], "image_overrides": ["und": images]]
         entry.defaultLanguage = "und"
         entry.assets = assets
-        return MsgRotation(key: key, members: kept, choices: choices, entry: entry)
+        return MsgRotation(key: key, members: kept, choices: keptChoices, entry: entry)
     }
 
     /// The same JSON with every block id and text id prefixed (ids, `text`, `label`, `alt`).

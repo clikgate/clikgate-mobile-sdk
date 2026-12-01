@@ -44,7 +44,7 @@ public struct ClikgateMessageTheme {
         var theme = MsgTheme()
         theme.isSet = true
         theme.fontFamily = fontFamily.flatMap { $0.isEmpty ? nil : $0 }
-        theme.weights = (fontWeights ?? []).filter { (100...900).contains($0) && $0 % 100 == 0 }
+        for weight in fontWeights ?? [] where weight >= 100 && weight <= 900 && weight % 100 == 0 { theme.weights.append(weight) }
         if theme.weights.isEmpty, let family = theme.fontFamily { theme.weights = MsgFontReport.weights(of: family) }
         theme.cornerRadius = Double(min(64, max(0, cornerRadius.isFinite ? cornerRadius : 12)))
         theme.appearance = appearance == .light ? .light : (appearance == .dark ? .dark : .system)
@@ -144,7 +144,7 @@ extension ClikgateMessages {
     @MainActor
     public static func registerAction(_ key: String, _ handler: @escaping @MainActor (_ values: [String: Any]) -> Void) {
         guard MsgPattern.isKey(key) else { return }
-        MsgPresenter.shared.customActions[key] = handler
+        MsgPresenter.shared.setCustomAction(key, handler)
         MsgPresenter.shared.scheduleReport()
     }
 
@@ -152,7 +152,7 @@ extension ClikgateMessages {
     @MainActor
     public static func registerPaths(_ paths: [String]) {
         let presenter = MsgPresenter.shared
-        for path in paths where MsgActionSafety.isAppPath(path) && !presenter.registeredPaths.contains(path) && presenter.registeredPaths.count < 500 {
+        for path in paths where MsgActionSafety.isAppPath(path) && !presenter.registeredPaths.has(path) && presenter.registeredPaths.count < 500 {
             presenter.registeredPaths.append(path)
         }
         presenter.scheduleReport()

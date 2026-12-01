@@ -1,19 +1,26 @@
 import Foundation
 
 /// A server answer: status, headers (names lowercased) and body.
-struct MsgHTTPResponse: Sendable {
-    var status: Int
-    var headers: [String: String] = [:]
-    var body = Data()
+final class MsgHTTPResponse: @unchecked Sendable {
+    let status: Int
+    let headers: [String: String]
+    var body: Data
     /// The host that answered. Nil when it isn't known.
     var host: String?
+
+    init(status: Int, headers: [String: String] = [:], body: Data = Data(), host: String? = nil) {
+        self.status = status
+        self.headers = headers
+        self.body = body
+        self.host = host
+    }
 
     var isSuccess: Bool { (200..<300).contains(status) }
 
     /// The `code` of an error answer (`{"error": {"code": …}}` or `{"code": …}`), for the core's own rules.
     var errorCode: String? {
-        guard let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] else { return nil }
-        return ((object["error"] as? [String: Any])?["code"] as? String) ?? (object["code"] as? String)
+        guard let object = MsgFile.object(body) else { return nil }
+        return ((object.at("error") as? [String: Any])?["code"] as? String) ?? (object.at("code") as? String)
     }
 }
 

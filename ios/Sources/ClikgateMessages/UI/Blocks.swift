@@ -73,32 +73,36 @@ struct MsgIconComponent: MsgBlockComponent {
     /// Each icon as `;`-separated shapes on a 24 × 24 grid: a letter, then numbers. `l` a line through points,
     /// `p` a closed shape, `r` a rounded box (two corners), `e` an ellipse (two corners), `d` a dot (its centre);
     /// upper case is filled.
+    /// The shapes of the icons, `|` between one icon and the next, in the order of ``MsgLayout/iconWords``.
+    static let shapes = """
+        l 4 12 19 12;l 13 6 19 12 13 18|\
+        l 6 17 6 11 8 6 12 4 16 6 18 11 18 17 6 17;l 10 20 14 20|\
+        r 4 6 20 20;l 4 10 20 10;l 8 3 8 7|\
+        l 5 12 10 17 19 7|\
+        e 3 3 21 21;l 12 7 12 12 16 14|\
+        l 6 6 18 18;l 18 6 6 18|\
+        r 4 10 20 20;r 3 7 21 10;l 12 7 12 20|\
+        P 12 20 4 12 4 8 7 5 10 5 12 8 14 5 17 5 20 8 20 12|\
+        e 3 3 21 21;l 12 11 12 17;D 12 7.5|\
+        R 5 11 19 20;l 8 11 8 7 12 4 16 7 16 11|\
+        P 4 10 14 5 14 19 4 14;l 17 9 20 7|\
+        r 7 3 17 21;l 11 18 13 18|\
+        p 12 3 19 6 19 12 12 21 5 12 5 6|\
+        r 5 8 19 20;l 9 8 9 6 12 4 15 6 15 8|\
+        P 12 3 14.6 9 21 9.3 16 13.4 17.6 20 12 16.4 6.4 20 8 13.4 3 9.3 9.4 9|\
+        p 3 12 12 3 21 3 21 12 12 21;D 16.5 7.5|\
+        r 3 7 21 17;l 14 7 14 17|\
+        P 7 4 17 4 16 11 12 14 8 11;l 12 14 12 18 8 20 16 20|\
+        e 8 4 16 12;l 4 21 6 16 12 14 18 16 20 21|\
+        e 4 5 11 12;e 13 5 20 12;l 2 20 7 15 12 18 17 15 22 20|\
+        r 3 6 21 19;R 14 10 21 15|\
+        p 12 3 22 20 2 20;l 12 9 12 14;D 12 17
+        """
+
     static func shape(_ name: String) -> String? {
-        switch name {
-        case "arrow_right": return "l 4 12 19 12;l 13 6 19 12 13 18"
-        case "bell": return "l 6 17 6 11 8 6 12 4 16 6 18 11 18 17 6 17;l 10 20 14 20"
-        case "calendar": return "r 4 6 20 20;l 4 10 20 10;l 8 3 8 7"
-        case "check": return "l 5 12 10 17 19 7"
-        case "clock": return "e 3 3 21 21;l 12 7 12 12 16 14"
-        case "close": return "l 6 6 18 18;l 18 6 6 18"
-        case "gift": return "r 4 10 20 20;r 3 7 21 10;l 12 7 12 20"
-        case "heart": return "P 12 20 4 12 4 8 7 5 10 5 12 8 14 5 17 5 20 8 20 12"
-        case "info": return "e 3 3 21 21;l 12 11 12 17;D 12 7.5"
-        case "lock": return "R 5 11 19 20;l 8 11 8 7 12 4 16 7 16 11"
-        case "megaphone": return "P 4 10 14 5 14 19 4 14;l 17 9 20 7"
-        case "phone": return "r 7 3 17 21;l 11 18 13 18"
-        case "shield": return "p 12 3 19 6 19 12 12 21 5 12 5 6"
-        case "shopping_bag": return "r 5 8 19 20;l 9 8 9 6 12 4 15 6 15 8"
-        case "star": return "P 12 3 14.6 9 21 9.3 16 13.4 17.6 20 12 16.4 6.4 20 8 13.4 3 9.3 9.4 9"
-        case "tag": return "p 3 12 12 3 21 3 21 12 12 21;D 16.5 7.5"
-        case "ticket": return "r 3 7 21 17;l 14 7 14 17"
-        case "trophy": return "P 7 4 17 4 16 11 12 14 8 11;l 12 14 12 18 8 20 16 20"
-        case "user": return "e 8 4 16 12;l 4 21 6 16 12 14 18 16 20 21"
-        case "users": return "e 4 5 11 12;e 13 5 20 12;l 2 20 7 15 12 18 17 15 22 20"
-        case "wallet": return "r 3 6 21 19;R 14 10 21 15"
-        case "warning": return "p 12 3 22 20 2 20;l 12 9 12 14;D 12 17"
-        default: return nil
-        }
+        guard let index = MsgWords.index(of: name, in: MsgLayout.iconWords) else { return nil }
+        let all = shapes.components(separatedBy: "|")
+        return index < all.count ? all[index] : nil
     }
 
     /// The icon's outline and fill in a box of `size`.
@@ -180,23 +184,19 @@ struct MsgCountdownComponent: MsgBlockComponent {
     func makeView(_ box: MsgBox, _ context: MsgSurfaceContext) throws -> UIView {
         let made = try MsgPlainComponent().makeView(box, context)
         guard let view = made as? MsgBoxView, let target = box.block.countdownTo, let size = box.fontSize else { return made }
-        let caption = box.caption
-        let captionRun = caption.map { caption in
-            MsgTextRun(lines: caption.text.lines, font: context.font(for: box, size: caption.fontSize, weight: 400),
-                       color: (box.style.color ?? MsgDesignFrameStyles.ink).cgColor,
-                       lineHeight: CGFloat(caption.fontSize * MsgDesignFrameStyles.captionLineHeight), left: 0, width: CGFloat(box.w),
-                       top: 0, align: box.textAlign)
+        let color = (box.style.color ?? MsgDesignFrameStyles.ink).cgColor
+        var runs: [MsgTextRun] = []
+        var top: CGFloat = 0, words: String?
+        if let caption = box.caption {
+            runs.append(MsgTextRun(lines: caption.text.lines, font: context.font(for: box, size: caption.fontSize, weight: 400), color: color,
+                                   lineHeight: CGFloat(caption.fontSize * MsgDesignFrameStyles.captionLineHeight), left: 0, width: CGFloat(box.w),
+                                   top: 0, align: box.textAlign))
+            top = CGFloat(caption.height + MsgDesignFrameStyles.countdownGap)
+            words = caption.text.lines.joined(separator: " ")
         }
-        let top = CGFloat(caption.map { $0.height + MsgDesignFrameStyles.countdownGap } ?? 0)
-        let digits = MsgTextRun(lines: [""], font: context.font(for: box, size: size), color: (box.style.color ?? MsgDesignFrameStyles.ink).cgColor,
-                                lineHeight: CGFloat(size * box.style.lineHeight), left: 0, width: CGFloat(box.w), top: top, align: box.textAlign)
-        let words = caption?.text.lines.joined(separator: " ")
-        let ticker = MsgTicker(target: target, hides: box.block.hidesAtEnd, message: context.prepared.message) { [weak view] now in
-            var run = digits
-            run.lines = [MsgLayoutEngine.countdownText(to: target, from: now)]
-            view?.setRuns((captionRun.map { [$0] } ?? []) + [run])
-            view?.accessibilityLabel = ([words] + [MsgTicker.spoken(until: target, from: now)]).compactMap { $0 }.joined(separator: ", ")
-        }
+        runs.append(MsgTextRun(lines: [""], font: context.font(for: box, size: size), color: color,
+                               lineHeight: CGFloat(size * box.style.lineHeight), left: 0, width: CGFloat(box.w), top: top, align: box.textAlign))
+        let ticker = MsgTicker(target: target, hides: box.block.hidesAtEnd, message: context.prepared.message, view: view, runs: runs, words: words)
         ticker.onEnd = onEnd
         ticker.tick(at: context.prepared.env.now)
         view.addSubview(ticker)
@@ -210,15 +210,21 @@ final class MsgTicker: UIView {
     private let target: Date
     private let hides: Bool
     private let message: MsgRef
-    private let draw: (Date) -> Void
+    private weak var view: MsgBoxView?
+    /// The caption's run (if any), then the digits' run, which each second's time replaces.
+    private let runs: [MsgTextRun]
+    /// The caption, for screen readers.
+    private let words: String?
     private var timer: Timer?
     var onEnd: ((MsgRef) -> Void)?
 
-    init(target: Date, hides: Bool, message: MsgRef, draw: @escaping (Date) -> Void) {
+    init(target: Date, hides: Bool, message: MsgRef, view: MsgBoxView, runs: [MsgTextRun], words: String?) {
         self.target = target
         self.hides = hides
         self.message = message
-        self.draw = draw
+        self.view = view
+        self.runs = runs
+        self.words = words
         super.init(frame: .zero)
         isHidden = true
         isUserInteractionEnabled = false
@@ -245,7 +251,11 @@ final class MsgTicker: UIView {
     @objc private func second() { tick(at: Date()) }
 
     func tick(at now: Date) {
-        draw(now)
+        var runs = self.runs
+        runs[runs.count - 1].lines = [MsgLayoutEngine.countdownText(to: target, from: now)]
+        view?.setRuns(runs)
+        let spoken = Self.spoken(until: target, from: now)
+        view?.accessibilityLabel = words.map { $0 + ", " + spoken } ?? spoken
         guard now >= target, timer != nil || window != nil else { return }
         timer?.invalidate()
         timer = nil
