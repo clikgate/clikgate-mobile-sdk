@@ -18,6 +18,8 @@ final class FakeServer: MsgServer, @unchecked Sendable {
     private var fixed: [String: MsgHTTPResponse] = [:]
     private var log: [Request] = []
     var modeName: String? = "test-abc123"
+    /// Seconds an answer to a path takes to arrive (none: at once).
+    var delays: [String: Double] = [:]
     private(set) var reportedErrors: [String] = []
 
     /// Answers the next request to `path` (in order); when none is queued, the fixed answer, else nil (offline).
@@ -48,8 +50,10 @@ final class FakeServer: MsgServer, @unchecked Sendable {
         } else {
             answer = fixed[path]
         }
+        let delay = delays[path] ?? 0
         lock.unlock()
-        DispatchQueue.global().async { completion(answer) }
+        let sent = answer
+        DispatchQueue.global().asyncAfter(deadline: .now() + delay) { completion(sent) }
     }
 
     func report(serverError code: String) {

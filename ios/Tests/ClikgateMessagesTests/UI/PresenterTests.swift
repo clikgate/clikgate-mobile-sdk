@@ -419,8 +419,80 @@ final class PresenterTests: XCTestCase {
         rig.presenter.setScreen("welcome")
         wait(6, "the welcome", until: { rig.presenter.isOverlayShowing })
         XCTAssertEqual(rig.server.requests("v1/sdk/inapp/arrival").count, 1)
-        XCTAssertEqual((rig.server.requests("v1/sdk/inapp/arrival").first?.json as? [String: Any])?["click_id"] as? String, "clk_123456")
+        let body = try XCTUnwrap(rig.server.requests("v1/sdk/inapp/arrival").first?.json as? [String: Any])
+        XCTAssertEqual(body["click_id"] as? String, "clk_123456")
+        // Whole seconds since the app came to the front: the first look is half a second in
+        let opened = try XCTUnwrap(body["opened_seconds_ago"] as? NSNumber)
+        XCTAssertFalse(CFNumberIsFloatType(opened), "a whole number")
+        XCTAssertGreaterThanOrEqual(opened.intValue, 0)
+        XCTAssertLessThanOrEqual(opened.intValue, 6)
         XCTAssertEqual(rig.presenter.runtime.actionValues["partner_display_name"], "Ade Stores")
+    }
+
+    /// The link's welcome message with the arrival answer `answer`, the app on screen "welcome" before it arrives.
+    private func arrivalRig(_ answer: [String: Any], answerTakes delay: Double = 0) throws -> (Rig, String) {
+        let id = TestIds.make("iam_", "W")
+        let welcome = TestManifest.overlay(id, format: "full_screen", trigger: ["type": "link_open", "links": ["link_ids": [TestIds.make("lnk_")]]])
+        let rig = rig([welcome], start: false)
+        rig.links.click = "clk_654321"
+        var body = answer
+        if body["message_ids"] == nil { body["message_ids"] = [id] }
+        rig.server.always("v1/sdk/inapp/arrival", MsgHTTPResponse(status: 200, body: try JSONSerialization.data(withJSONObject: body)))
+        rig.server.delays["v1/sdk/inapp/arrival"] = delay
+        rig.presenter.start()
+        rig.presenter.register(rig.slot)
+        rig.presenter.setScreen("welcome")
+        wait(4, "the arrival request", until: { !rig.server.requests("v1/sdk/inapp/arrival").isEmpty })
+        return (rig, id)
+    }
+
+    func testALinkWhoseTimeIsUpShowsNothing() throws {
+        let (rig, _) = try arrivalRig(["expires_in_seconds": 0, "values": ["partner_display_name": "Late"]])
+        // A screen report right after the answer would show it at once if any time were left
+        spin(0.2)
+        rig.presenter.setScreen("welcome")
+        spin(2.5)
+        rig.presenter.setScreen("welcome")
+        spin(0.5)
+        XCTAssertFalse(rig.presenter.isOverlayShowing, "0 seconds left: nothing may show")
+        XCTAssertNil(rig.presenter.runtime.actionValues["partner_display_name"])
+    }
+
+    func testALinkAnswerWithoutMessagesShowsNothing() throws {
+        let (rig, _) = try arrivalRig(["message_ids": [String](), "expires_in_seconds": 30])
+        spin(2.5)
+        XCTAssertFalse(rig.presenter.isOverlayShowing)
+    }
+
+    func testTheTimeLeftIsCountedFromWhenTheAnswerArrived() throws {
+        // A slow answer (1.5 seconds) with 2 seconds left: still time when the message shows, 1.5 seconds after it
+        let (rig, id) = try arrivalRig(["expires_in_seconds": 2, "values": ["partner_display_name": "Slow"]], answerTakes: 1.5)
+        wait(3, "the answer", until: { rig.presenter.runtime.actionValues["partner_display_name"] == "Slow" })
+        wait(3, "the welcome", until: { rig.presenter.isOverlayShowing })
+        XCTAssertEqual(rig.stage.runtime.overlayHost(near: rig.place)?.currentMessage?.id, id)
+    }
+
+    func testOneSecondLeftIsOverBeforeTheMessageWouldShow() throws {
+        // One second left: over by the moment the message would show (1.5 seconds after the answer)
+        let (rig, _) = try arrivalRig(["expires_in_seconds": 1, "values": ["partner_display_name": "Soon"]])
+        wait(2, "the answer", until: { rig.presenter.runtime.actionValues["partner_display_name"] == "Soon" })
+        spin(2.5)
+        rig.presenter.setScreen("welcome")
+        spin(0.5)
+        XCTAssertFalse(rig.presenter.isOverlayShowing)
+    }
+
+    func testALinksMessageIsNotShownAfterTheAppLeftTheFront() throws {
+        let (rig, _) = try arrivalRig(["expires_in_seconds": 30, "values": ["partner_display_name": "Now"]])
+        wait(2, "the answer", until: { rig.presenter.runtime.actionValues["partner_display_name"] == "Now" })
+        // Before the moment it would show: the app goes to the background and comes back
+        NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        spin(2.5)
+        rig.presenter.setScreen("welcome")
+        spin(0.5)
+        XCTAssertFalse(rig.presenter.isOverlayShowing, "only in the visit the link opened")
+        XCTAssertEqual(rig.server.requests("v1/sdk/inapp/arrival").count, 1, "a click id is asked about once")
     }
 
     // MARK: Setup

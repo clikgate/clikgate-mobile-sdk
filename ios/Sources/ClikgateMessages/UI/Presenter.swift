@@ -117,7 +117,9 @@ final class MsgPresenter {
     private var overlay: (entry: MsgEntry, host: MsgOverlayHost, tracker: MsgViewTracker?, choice: MsgLanguages.Choice?)?
     private var overlayBusy = false
     private var followOn: MsgEntry?
-    private var arrival: (ids: [String], values: [String: String], until: Date, settled: Bool)?
+    private var arrival: MsgArrival?
+    /// When the app last came to the front (`MsgSystemClock`), for the arrival request; nil in the background.
+    private var frontAt: UInt64?
     private var appOpenDone = false
     private var wasActive = false
     private var backgroundAt: Date?
@@ -252,6 +254,9 @@ final class MsgPresenter {
             if !appOpenDone, manifest != nil { scheduleAppOpen() }
         } else {
             backgroundAt = Date()
+            // A link's message belongs to the visit it opened: not shown after coming back
+            arrival = nil
+            frontAt = nil
             loader.stopRefreshing()
             let ledger = self.ledger, events = self.events
             services.queue.async {
@@ -712,7 +717,7 @@ final class MsgPresenter {
         case .goal:
             return trigger?.kind == .goalReached
         case .arrival:
-            guard let arrival = arrival, Date() < arrival.until else { return false }
+            guard let arrival = arrival, MsgSystemClock().nowNanos() < arrival.until else { return false }
             return trigger?.kind == .linkOpen && arrival.ids.contains(entry.id)
         case .showNow(let id):
             return entry.id == id
@@ -869,6 +874,7 @@ final class MsgPresenter {
     /// 1.5, 3, 6 and 12 seconds: the core resolves the link (or the deferred match of a first open) meanwhile.
     func watchArrivals() {
         guard booted else { return }
+        if frontAt == nil { frontAt = MsgSystemClock().nowNanos() }
         for delay in [0.5, 1.5, 3, 6, 12] {
             MsgMain.after(delay) { [weak self] in self?.lookForArrival() }
         }
@@ -876,25 +882,29 @@ final class MsgPresenter {
 
     func lookForArrival() {
         guard services.gate.mayUseNetwork, let click = links.latestClickId(), ledger.takeArrival(click) else { return }
-        let started = Date()
+        let now = MsgSystemClock().nowNanos()
+        // Whole seconds since the app came to the front (the server keeps its own limit too)
+        let opened = min(86_400, (now - min(now, frontAt ?? now)) / 1_000_000_000)
         let ledger = self.ledger
         services.queue.async { ledger.save() }
-        server.post("v1/sdk/inapp/arrival", json: ["click_id": String(click.prefix(64))]) { [weak self] response in
+        server.post("v1/sdk/inapp/arrival", json: ["click_id": String(click.prefix(64)), "opened_seconds_ago": Int(opened)]) { [weak self] response in
             guard let response = response, response.isSuccess,
                   let object = (try? JSONSerialization.jsonObject(with: response.body)) as? [String: Any] else { return }
+            // How long the messages may still show, from now (the answer's own clock time isn't used)
             let r = MsgReader(lenient: true)
-            let ids = r.list(object, "message_ids") as? [String] ?? []
-            let values = MsgManifest.strings(r.object(object, "values"))
-            let seconds = min(30, max(1, r.number(object, "expires_in_seconds") ?? 30))
-            MsgMain.run { [weak self] in self?.arrived(ids: ids, values: values, until: started.addingTimeInterval(seconds)) }
+            let seconds = min(30, max(0, r.number(object, "expires_in_seconds") ?? 30))
+            let made = MsgArrival(ids: r.list(object, "message_ids") as? [String] ?? [], values: MsgManifest.strings(r.object(object, "values")),
+                                  until: MsgSystemClock().nowNanos() + UInt64(seconds * 1_000_000_000))
+            MsgMain.run { [weak self] in self?.arrived(made) }
         }
     }
 
-    func arrived(ids: [String], values: [String: String], until: Date) {
-        guard !ids.isEmpty, Date() < until else { return }
-        arrival = (ids, values, until, false)
+    func arrived(_ made: MsgArrival) {
+        guard !made.ids.isEmpty, MsgSystemClock().nowNanos() < made.until else { return }
+        let values = made.values
+        arrival = made
         runtime.actionValues.merge(values) { _, new in new }
-        MsgDebugLog.note(nil, "opened from a link: \(ids.count) message(s) to show")
+        MsgDebugLog.note(nil, "opened from a link: \(made.ids.count) message(s) to show")
         // Once the link's own page has loaded: the next screen report, or a moment from now
         MsgMain.after(1.5) { [weak self] in self?.trigger(.arrival) }
     }
@@ -1021,6 +1031,18 @@ final class MsgPresenter {
         readyAssets.removeAll()
         refreshAll()
         fetch()
+    }
+}
+
+/// The messages a link that opened the app may show, with their values, until `until` (`MsgSystemClock`).
+final class MsgArrival: @unchecked Sendable {
+    let ids: [String]
+    let values: [String: String]
+    let until: UInt64
+    init(ids: [String], values: [String: String], until: UInt64) {
+        self.ids = ids
+        self.values = values
+        self.until = until
     }
 }
 
