@@ -1,10 +1,10 @@
 import Foundation
 
-/// The code that pairs a test phone with the dashboard ("Preview on my phone", "Show now").
+/// The code that pairs a phone with the dashboard ("Preview on my phone", "Show now").
 ///
-/// The dashboard's QR code holds `clikgate-pair:<code>`; the same code can be typed in. Pairing is for apps built
-/// with a test key only (the server refuses live keys), and the SDK never asks for the camera: the app's own
-/// scanner, a link the phone opens, or a text field hands the text to the pairing call.
+/// The dashboard's QR code holds `clikgate-pair:<code>`; the same code can be typed in. A test build pairs, and so
+/// does the store's app. The SDK never asks for the camera: the app's own scanner, a link the phone opens, or a
+/// text field hands the text to the pairing call.
 ///
 /// **Extension point.** The test tools send the code this returns to the pairing endpoint.
 enum MsgPairCode {

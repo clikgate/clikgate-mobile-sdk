@@ -14,13 +14,13 @@ final class MsgRotation: @unchecked Sendable {
 
     let key: String
     let members: MsgEntries
-    let choices: [MsgLanguages.Choice]
+    let choices: ContiguousArray<MsgLanguages.Choice>
     /// The carousel as one entry (its id is `rotation:<place>`; events never carry it).
     let entry: MsgEntry
     /// The members' ids, one space between each (what tells one carousel from another).
     let memberIds: String
 
-    private init(key: String, members: MsgEntries, choices: [MsgLanguages.Choice], entry: MsgEntry) {
+    private init(key: String, members: MsgEntries, choices: ContiguousArray<MsgLanguages.Choice>, entry: MsgEntry) {
         self.key = key
         self.members = members
         self.choices = choices
@@ -44,14 +44,14 @@ final class MsgRotation: @unchecked Sendable {
     /// more than one image, is left out; so is one showing another member's image as a different file in its
     /// language, one with a text that can't be made (a placeholder without a value), and one with an address that
     /// doesn't pass the check with its values.
-    static func make(key: String, entries: MsgEntries, choices: [MsgLanguages.Choice], values: [[String: String]], policy: MsgActionPolicy,
+    static func make(key: String, entries: MsgEntries, choices: ContiguousArray<MsgLanguages.Choice>, values: [[String: String]], policy: MsgActionPolicy,
                      language: String) -> MsgRotation? {
         let layout = MsgLayout(format: .inlineCarousel)
         layout.carousel = MsgCarouselSettings()
         var words: [String: Any] = [:]
         var kept = MsgEntries()
-        var keptChoices: [MsgLanguages.Choice] = []
-        var assets: [String: MsgAssetInfo] = [:]
+        var keptChoices = ContiguousArray<MsgLanguages.Choice>()
+        var assets: [String: Any] = [:]
         // Asset id → the file it shows in its member's language (the carousel's own language is "und")
         var images: [String: Any] = [:]
         for (index, entry) in entries.enumerated() where kept.count < most {
@@ -79,7 +79,7 @@ final class MsgRotation: @unchecked Sendable {
             for id in own.altTextIds { layout.altTextIds.append(slide.prefix + id) }
             for id in own.assetIds where !layout.assetIds.has(id) { layout.assetIds.append(id) }
             for (id, text) in texts { words[slide.prefix + id] = text }
-            for (id, info) in entry.assets { assets[id] = info }
+            for (id, info) in entry.raw.at("assets") as? [String: Any] ?? [:] { assets[id] = info }
             kept.append(entry)
             keptChoices.append(choice)
         }
@@ -87,9 +87,8 @@ final class MsgRotation: @unchecked Sendable {
         let entry = MsgEntry(id: idPrefix + key, version: 1, variant: nil, format: .inlineCarousel, layout: layout)
         entry.placeKey = key
         entry.priority = kept[0].priority
-        entry.raw = ["translations": ["und": words], "image_overrides": ["und": images]]
+        entry.raw = ["translations": ["und": words], "image_overrides": ["und": images], "assets": assets]
         entry.defaultLanguage = "und"
-        entry.assets = assets
         return MsgRotation(key: key, members: kept, choices: keptChoices, entry: entry)
     }
 }

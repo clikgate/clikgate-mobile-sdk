@@ -136,7 +136,7 @@ final class MsgPresenter {
     private var readyAssets: [String: [String]] = [:]
     private var closedInline: [String] = []
     /// Rotating places' carousels, by place key.
-    private var rotations: [MsgRotation] = []
+    private var rotations = ContiguousArray<MsgRotation>()
     private var forced: [String: String] = [:]
     private var overlay: (entry: MsgEntry, host: MsgOverlayHost, tracker: MsgViewTracker?, choice: MsgLanguages.Choice?)?
     private var overlayBusy = false
@@ -272,8 +272,8 @@ final class MsgPresenter {
     private func keepRefreshing() {
         guard let manifest = manifest else { return }
         let facts = self.facts
-        // A paired test phone (a test key, paired) asks every 30 seconds while messages may show
-        let seconds = services.gate.mayDraw && services.signing.isPairedTest ? 30 : manifest.refreshSeconds
+        // A phone the dashboard is paired with asks every 30 seconds while messages may show
+        let seconds = services.gate.mayDraw && services.signing.isPaired ? 30 : manifest.refreshSeconds
         loader.keepRefreshing(every: seconds) { facts }
     }
 
@@ -455,7 +455,7 @@ final class MsgPresenter {
     func assetRefs(_ entry: MsgEntry, layout: MsgLayout, language: String?, scale: Double) -> [String: MsgAssetRef] {
         var out: [String: MsgAssetRef] = [:]
         for id in layout.assetIds {
-            if let ref = entry.assets[entry.imageOverride(language, id) ?? id]?.ref(scale: scale) { out[id] = ref }
+            if let ref = entry.asset(entry.imageOverride(language, id) ?? id, scale: scale) { out[id] = ref }
         }
         return out
     }
@@ -486,8 +486,12 @@ final class MsgPresenter {
         guard choice(entry) != nil else { return no("language not translated") }
         guard !unfilled.has(entry.id) else { return no("a placeholder has no value and no fallback") }
         let now = Date()
-        // Past its signed end a message is never shown; only the one a paired test phone was asked to show may be
-        if let end = entry.notAfter, now >= end, !entry.isPreview, manifest.showNow != entry.id { return no("past its end") }
+        // Outside the time it was signed for a message is never shown, by the phone's own clock; only the one a
+        // paired test phone was asked to show may be
+        var outside = false
+        if let start = entry.notBefore, now < start { outside = true }
+        if let end = entry.notAfter, now >= end { outside = true }
+        if outside, !entry.isPreview, manifest.showNow != entry.id { return no("outside the time it was signed for") }
         if !ignoreRules {
             guard MsgRules.scheduleAllows(entry.schedule, now: now) else { return no("schedule not started or over") }
             guard MsgRules.conditionsAllow(entry.conditions, appVersion: appVersion, appLanguage: appLanguage,
@@ -849,7 +853,7 @@ final class MsgPresenter {
             }
             guard shown else { return MsgDebugLog.note(entry.id, "not shown: the screen couldn't take a pop-up message now") }
             if !ignoreRules && !followingOn { self.ledger.recordOverlay() }
-            if let close = MsgPreviewMark.word(1) { host.closeButton?.accessibilityLabel = close }
+            if let close = MsgLanguages.word(1) { host.closeButton?.accessibilityLabel = close }
             // A link's message shows once: its moment is used up now that it is on screen
             if entry.trigger?.kind == MsgTrigger.linkOpen { self.arrival = nil }
             self.ledger.markShown(entry.id)
@@ -977,7 +981,7 @@ final class MsgPresenter {
     private func rotation(_ key: String, _ candidates: MsgEntries) -> MsgRotation? {
         var left = candidates
         var members = MsgEntries()
-        var choices: [MsgLanguages.Choice] = []
+        var choices = ContiguousArray<MsgLanguages.Choice>()
         var values: [[String: String]] = []
         while members.count < MsgRotation.most, let next = MsgRules.pick(left, shown: ledger.viewCount) {
             var rest = MsgEntries()
@@ -989,7 +993,7 @@ final class MsgPresenter {
                 values.append(self.values(next, layout: next.layout, language: choice.key))
             }
         }
-        var kept: [MsgRotation] = []
+        var kept = ContiguousArray<MsgRotation>()
         for rotation in rotations where rotation.key != key { kept.append(rotation) }
         let made = MsgRotation.make(key: key, entries: members, choices: choices, values: values, policy: runtime.actionPolicy, language: appLanguage)
         if let made = made { kept.append(made) }
@@ -1007,7 +1011,10 @@ final class MsgPresenter {
         var fields: [String: Any] = ["action_type": action.type]
         if let block = blockId {
             fields["button_id"] = block.cut(40)
-            for slide in manifest?.entry(message.id)?.layout.slides ?? [] where slide.id == block { fields["slide_id"] = block }
+            // (No `?? []` here: an empty literal for a list of this kind brings a copy routine of its own)
+            if let slides = manifest?.entry(message.id)?.layout.slides {
+                for slide in slides where slide.id == block { fields["slide_id"] = block }
+            }
         }
         if let link = action.linkId { fields["link_id"] = link }
         events.add("inapp_tap", message: message, fields: fields)
@@ -1166,23 +1173,18 @@ final class MsgPresenter {
 
     // MARK: Test tools
 
-    /// Pairs this phone with the dashboard (Test mode keys only).
+    /// Pairs this phone with the dashboard: a test build, or the store's app. The answer may give the phone its
+    /// preview ID (what a preview signed for one phone alone names that phone by); the signing check keeps it.
     func pair(_ text: String, completion: @escaping @MainActor @Sendable (Bool) -> Void) {
         start()
         guard let code = MsgPairCode.parse(text) else { return completion(false) }
-        server.mode { [weak self] mode in
-            guard mode?.hasPrefix("test") == true else { return MsgMain.run { completion(false) } }
-            MsgMain.run { [weak self] in self?.sendPairing(code, completion: completion) }
-        }
-    }
-
-    private func sendPairing(_ code: String, completion: @escaping @MainActor @Sendable (Bool) -> Void) {
         server.post("v1/sdk/inapp/pair", json: ["code": code]) { response in
+            let id = MsgFile.object(response?.body ?? Data())?.at("preview_id") as? String
             MsgMain.run { [weak self] in
                 let paired = response?.isSuccess == true
                 if paired, let self = self {
-                    self.services.signing.setPaired(true)
-                    self.services.gate.setPairedTestDevice(true)
+                    self.services.signing.setPaired(true, id: id ?? "")
+                    self.services.gate.setPaired(true)
                     self.wake()
                     self.fetch()
                     self.keepRefreshing()

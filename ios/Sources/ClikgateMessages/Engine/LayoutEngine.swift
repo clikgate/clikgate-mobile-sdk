@@ -67,7 +67,7 @@ final class MsgBox: @unchecked Sendable {
 
     /// The boxes inside this one while the engine works. A finished surface holds its boxes as one list, and
     /// this is empty.
-    fileprivate var children: ContiguousArray<MsgBox> = []
+    fileprivate var children = ContiguousArray<MsgBox>()
 
     fileprivate init(_ block: MsgBlock, _ style: MsgStyle, w: Double, h: Double) {
         id = block.id
@@ -368,11 +368,11 @@ private final class Pass {
         var fixedCount = 0
         for child in children where !isFlexible(child) { fixedCount += 1 }
         let before = blocks, charactersBefore = characters
-        var fixed: ContiguousArray<MsgBox> = []
+        var fixed = ContiguousArray<MsgBox>()
         var used = 0.0
         var cap = inner
         for round in 0..<2 {
-            fixed = []
+            fixed = ContiguousArray<MsgBox>()
             used = 0
             for child in children where !isFlexible(child) {
                 let item = try lay(child, maxWidth: cap, parent: .horizontal, fixedWidth: nil, fixedHeight: nil, depth: depth + 1)
@@ -566,7 +566,7 @@ private final class Pass {
         let index = boxes.count
         boxes.append(box)
         var children = box.children
-        box.children = []
+        box.children = ContiguousArray<MsgBox>()
         if box.block.direction == .layered {
             // Painted by z, in the layout's own order where z is equal
             var place = 1

@@ -2,8 +2,9 @@ import UIKit
 import XCTest
 @testable import ClikgateMessages
 
-/// "Preview on my phone": a paired test phone sends the dashboard a picture of the previewed message alone, with its
-/// checks and what the phone is; once per look, never with a live key, and not again for a message changed since.
+/// "Preview on my phone": a paired phone sends the dashboard a picture of the previewed message alone, with its
+/// checks and what the phone is; once per look, only when the dashboard is paired with the phone (a test build or
+/// the store's app), and not again for a message changed since.
 @MainActor
 final class PhonePreviewTests: XCTestCase {
     private struct Rig {
@@ -169,12 +170,44 @@ final class PhonePreviewTests: XCTestCase {
         XCTAssertTrue(rig.server.requests(path).isEmpty, "a published message on a paired test phone")
     }
 
-    func testTheKeysModeIsAskedAgainJustBeforeTheCall() {
-        // The app switched to a live key after the preview came up: nothing goes, and none for this launch
-        let rig = previewed(beforeShown: { $0.server.modeName = "live-abc123" })
+    /// The upload asked for a preview as it shows in a place, on a phone with a live or a test key that the
+    /// dashboard is paired with or not: the calls it made.
+    private func uploads(live: Bool, paired: Bool) throws -> [FakeServer.Request] {
+        let stage = Stage(self)
+        stage.storeImage()
+        let server = FakeServer()
+        server.modeName = live ? "live-abc123" : "test-abc123"
+        server.always(path, MsgHTTPResponse(status: 201))
+        let presenter = MsgPresenter(runtime: stage.runtime, server: server, links: PresenterTests.FakeLinks(),
+                                     stateRoot: stage.folder.appendingPathComponent("state"))
+        let place = MsgPlaceView(frame: CGRect(x: 16, y: 80, width: 358, height: 0))
+        stage.root.view.addSubview(place)
+        place.onHeightChange = { [weak place] height, _ in place?.frame.size.height = height }
+        let prepared = try XCTUnwrap(stage.prepare(self, stage.cardContent(), format: "inline_card", width: 358))
+        XCTAssertTrue(stage.runtime.show(prepared, in: place, animated: false))
+        let entry = try XCTUnwrap(TestManifest.parsed([TestManifest.card(previewId, extra: ["preview": true, "fingerprint": fingerprint])],
+                                                      signing: TestSigner().signing(paired: true)).entries.first)
+        XCTAssertTrue(entry.isPreview)
+        stage.services.signing.use(file: stage.folder.appendingPathComponent("signing.json"), test: !live)
+        stage.services.signing.setPaired(paired)
+        presenter.askPreview(entry, try XCTUnwrap(place.content), prepared, language: "en")
         spin(2.5)
-        XCTAssertTrue(rig.server.requests(path).isEmpty)
-        XCTAssertEqual(rig.presenter.previews["refused"], "")
+        return server.requests(path)
+    }
+
+    func testAPairedPhoneSendsItsPictureWhateverItsKey() throws {
+        // The store's app (a live key) as much as a test build
+        for live in [true, false] {
+            let sent = try uploads(live: live, paired: true)
+            XCTAssertEqual(sent.count, 1, "live \(live)")
+            let details = try details(try XCTUnwrap(sent.first))
+            XCTAssertEqual(details["fingerprint"] as? String, fingerprint)
+            XCTAssertEqual(Array(try XCTUnwrap(form(try XCTUnwrap(sent.first))["picture"]).prefix(4)), [0x89, 0x50, 0x4E, 0x47], "live \(live)")
+        }
+    }
+
+    func testAPhoneNobodyPairedSendsNoPicture() throws {
+        for live in [true, false] { XCTAssertTrue(try uploads(live: live, paired: false).isEmpty, "live \(live)") }
     }
 
     // MARK: The SDK's own words
@@ -186,11 +219,11 @@ final class PhonePreviewTests: XCTestCase {
             "pcm": ["Close am", "Slide", "for", "Preview"],
         ]
         for (language, words) in expected {
-            XCTAssertEqual((1...4).map { MsgPreviewMark.word($0, in: language) }, words, language)
-            XCTAssertEqual(MsgPreviewMark.word(2, in: language + "-NG"), words[1], "a regional variant: \(language)")
+            XCTAssertEqual((1...4).map { MsgLanguages.word($0, in: language) }, words, language)
+            XCTAssertEqual(MsgLanguages.word(2, in: language + "-NG"), words[1], "a regional variant: \(language)")
         }
         for language in ["en", "en-GB", "de", "zz"] {
-            XCTAssertNil(MsgPreviewMark.word(1, in: language), "English and the rest: \(language)")
+            XCTAssertNil(MsgLanguages.word(1, in: language), "English and the rest: \(language)")
         }
         // In English (the app's language here)
         XCTAssertEqual(MsgCarouselIndicator.slideLabel(page: 1, count: 4), "Slide 2 of 4")

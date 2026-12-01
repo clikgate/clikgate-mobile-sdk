@@ -308,6 +308,8 @@ final class MsgLayout: @unchecked Sendable {
     var goalKeys: [String] = []
     /// The goals its progress blocks count (what `{goal_progress}` is made from).
     var progressKeys: [String] = []
+    /// A slide of this carousel is left out until its picture is on the phone (a phone preview says so).
+    var imagesWaiting = false
     /// Every action in the layout (buttons, whole-message and slide taps), for the safety check.
     var actions = ContiguousArray<MsgActionSpec>()
 

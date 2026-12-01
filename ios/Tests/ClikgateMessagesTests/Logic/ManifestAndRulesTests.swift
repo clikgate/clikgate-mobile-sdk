@@ -51,12 +51,26 @@ final class ManifestAndRulesTests: XCTestCase {
 
     func testTheImageFileForThePhonesDensityIsChosen() throws {
         let sha = { (c: Character) in String(repeating: c, count: 64) }
-        let info = MsgAssetInfo()
-        info.set(try XCTUnwrap(MsgAssetRef(sha256: sha("a"), bytes: 10)), scale: 1)
-        info.set(try XCTUnwrap(MsgAssetRef(sha256: sha("c"), bytes: 30)), scale: 3)
-        XCTAssertEqual(info.ref(scale: 1)?.sha256, sha("a"))
-        XCTAssertEqual(info.ref(scale: 2)?.sha256, sha("c"), "the nearest larger when the exact one is missing")
-        XCTAssertEqual(info.ref(scale: 3)?.sha256, sha("c"))
+        func file(_ c: Character, _ bytes: Int) -> [String: Any] { ["sha256": sha(c), "bytes": bytes] }
+        let two = TestIds.make("ias_", "A"), small = TestIds.make("ias_", "B"), middle = TestIds.make("ias_", "C"), broken = TestIds.make("ias_", "D")
+        let card = TestManifest.card(extra: ["assets": [
+            ["asset_id": two, "variants": ["1x": file("a", 10), "3x": file("c", 30)]],
+            ["asset_id": small, "variants": ["1x": file("d", 10), "2x": file("e", 20)]],
+            ["asset_id": middle, "variants": ["2x": file("f", 20)]],
+            ["asset_id": broken, "variants": ["1x": ["sha256": "not a checksum", "bytes": 10], "2x": ["sha256": sha("b")], "3x": file("9", 30)]],
+        ]])
+        let entry = try XCTUnwrap(TestManifest.parsed([card]).entries.first)
+        XCTAssertEqual(entry.asset(two, scale: 1)?.sha256, sha("a"))
+        XCTAssertEqual(entry.asset(two, scale: 1)?.bytes, 10)
+        XCTAssertEqual(entry.asset(two, scale: 2)?.sha256, sha("c"), "the nearest larger when the exact one is missing")
+        XCTAssertEqual(entry.asset(two, scale: 3)?.sha256, sha("c"))
+        XCTAssertEqual(entry.asset(two, scale: 2.5)?.sha256, sha("c"), "a density in between counts as the next one up")
+        XCTAssertEqual(entry.asset(small, scale: 3)?.sha256, sha("e"), "the largest when there is none as large")
+        XCTAssertEqual(entry.asset(small, scale: 2)?.sha256, sha("e"))
+        XCTAssertEqual(entry.asset(small, scale: 0.5)?.sha256, sha("d"))
+        XCTAssertEqual((1...3).map { entry.asset(middle, scale: Double($0))?.sha256 }, [sha("f"), sha("f"), sha("f")])
+        XCTAssertEqual(entry.asset(broken, scale: 1)?.sha256, sha("9"), "a file without a checksum or a size isn't one")
+        XCTAssertNil(entry.asset(TestIds.make("ias_", "Z"), scale: 2), "an image the message doesn't have")
     }
 
     // MARK: Rules
@@ -158,9 +172,12 @@ final class ManifestAndRulesTests: XCTestCase {
         let kept = try XCTUnwrap(MsgRules.slides(of: layout, now: now, goalsDone: ["kyc_done"], ready: []))
         XCTAssertEqual(kept.slides.map { $0.id }, ["a"], "goal reached, ended, image not ready")
         XCTAssertTrue(kept.assetIds.isEmpty)
+        XCTAssertTrue(kept.imagesWaiting, "a slide is left out for its picture: a phone preview says so")
         let ready = try XCTUnwrap(MsgRules.slides(of: layout, now: now, goalsDone: [], ready: [image]))
         XCTAssertEqual(ready.slides.map { $0.id }, ["a", "b", "d"])
         XCTAssertEqual(ready.assetIds, [image])
+        XCTAssertFalse(ready.imagesWaiting, "slides left out for a goal or a date aren't waiting for anything")
+        XCTAssertFalse(layout.imagesWaiting, "the message as it was read is never changed")
         XCTAssertNil(MsgRules.slides(of: layout, now: now, goalsDone: ["kyc_done"], ready: [])?.slides.dropFirst().first)
     }
 

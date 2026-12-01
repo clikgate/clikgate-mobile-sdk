@@ -188,7 +188,7 @@ extension ClikgateMessages {
     // MARK: Test mode tools
 
     /// Pairs this phone with the dashboard ("Preview on my phone", "Show now"), with the code shown there or the
-    /// text of its QR code (`clikgate-pair:<code>`). Test SDK keys only; pairing lasts until the app is closed.
+    /// text of its QR code (`clikgate-pair:<code>`). Pairing lasts until the app is closed.
     @MainActor
     public static func pair(code: String, completion: @escaping @MainActor @Sendable (_ paired: Bool) -> Void) {
         MsgPresenter.shared.pair(code, completion: completion)

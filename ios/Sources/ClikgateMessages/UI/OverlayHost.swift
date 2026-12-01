@@ -454,6 +454,8 @@ final class MsgOverlayController: UIViewController {
     }
 
     func replaceSurface(_ replacement: MsgSurfaceView) {
+        // What the SDK put on the message itself (a preview's mark) stays on it when it is drawn again
+        (surface?.viewWithTag(MsgPreviewMark.markTag) as? MsgPreviewMark)?.pin(to: replacement)
         surface?.removeFromSuperview()
         surface = replacement
         scroll.addSubview(replacement)

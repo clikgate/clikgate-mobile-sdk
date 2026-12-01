@@ -266,7 +266,7 @@ final class MsgRuntime {
     func picture(of view: UIView, _ prepared: MsgPrepared, completion: @escaping @Sendable (_ png: Data?, _ fits: Bool, _ textWhole: Bool, _ imagesLoaded: Bool) -> Void) {
         let size = view.bounds.size, checks = prepared.checks
         var image: UIImage?
-        if services.signing.isPairedTest, services.gate.mayDraw, size.width >= 1, size.height >= 1 {
+        if services.signing.isPaired, services.gate.mayDraw, size.width >= 1, size.height >= 1 {
             // The message as its author made it: the SDK's own "Preview" mark isn't part of it
             let mark = view.viewWithTag(MsgPreviewMark.markTag)
             mark?.isHidden = true

@@ -88,9 +88,12 @@ enum MsgLanguages {
     /// Every text block that may use one of the app's own translation keys: text id → key.
     static func translationKeys(_ layout: MsgLayout) -> [String: String] {
         var out: [String: String] = [:]
-        var roots = [layout.root, layout.darkRoot]
-        for slide in layout.slides { roots += [slide.root, slide.darkRoot] }
-        for root in roots { keys(root, into: &out) }
+        keys(layout.root, into: &out)
+        keys(layout.darkRoot, into: &out)
+        for slide in layout.slides {
+            keys(slide.root, into: &out)
+            keys(slide.darkRoot, into: &out)
+        }
         return out
     }
 
@@ -149,5 +152,20 @@ enum MsgLanguages {
 
     static func phoneLanguage() -> String {
         Locale.preferredLanguages.first.flatMap(normalize) ?? "en"
+    }
+
+    /// The SDK's own words around a message (what screen readers say for its controls, the "Preview" mark, and
+    /// the word in a progress), in `language` (the app's, unless a message's is given): 1 "Close", 2 "Slide" and
+    /// 3 "of" ("Slide 2 of 4", "2 of 3"), 4 "Preview". Nil in a language the SDK has no words of its own in
+    /// (English, and every language but these five): then English, and for "Close" UIKit's own word. The same
+    /// words as the Android SDK, waiting for a native speaker's check.
+    static func word(_ index: Int, in language: String = appLanguage()) -> String? {
+        let language = base(language)
+        for row in "fr/Fermer/Diapositive/sur/Aperçu|ha/Rufe/Shafi/cikin/Samfoti|ig/Mechie/Ihe ngosi/n'ime/Nlele|yo/Padé/Àwòrán/nínú/Àwòtẹ́lẹ̀|pcm/Close am/Slide/for/Preview"
+            .components(separatedBy: "|") {
+            let words = row.components(separatedBy: "/")
+            if words.count == 5, words[0] == language { return words[index] }
+        }
+        return nil
     }
 }

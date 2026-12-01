@@ -375,10 +375,6 @@ enum MsgActionSafety {
 
     // MARK: The values that fill placeholders
 
-    /// "of" between the two numbers of a progress, in the other languages the SDK has words of its own in: a
-    /// language, then its word.
-    private static let progressWords = "fr sur ha cikin ig n'ime yo nínú pcm for"
-
     /// What fills a message's placeholders. For each: this person's value (the one of the link that opened the
     /// app, `link`, before the manifest's, `own`; each already through ``accepted(_:)``), else the message's own
     /// signed words for it (`fallbacks`, `{placeholder: {language: words}}`, in `language`, else in `other`).
@@ -400,9 +396,9 @@ enum MsgActionSafety {
         if !goals.isEmpty {
             var reached = 0
             for key in goals where done.has(key) { reached += 1 }
-            var word = "of"
-            if let at = MsgWords.index(of: MsgLanguages.base(language), in: progressWords), at % 2 == 0 { word = MsgWords.word(at + 1, in: progressWords) }
-            out["goal_progress"] = String(format: "%ld " + word + " %ld", locale: Locale(identifier: language), reached, goals.count)
+            // The SDK's own word for "of" in the message's language, where it has one
+            out["goal_progress"] = String(format: "%ld " + (MsgLanguages.word(3, in: language) ?? "of") + " %ld", locale: Locale(identifier: language),
+                                          reached, goals.count)
         }
         return out
     }

@@ -104,6 +104,21 @@ final class SignedMessageTests: XCTestCase {
         XCTAssertTrue(events(rig, "inapp_view").allSatisfy { $0["message_id"] as? String == TestIds.make("iam_", "Z") })
     }
 
+    func testAMessageIsNeverShownBeforeItsSignedStart() throws {
+        // A is signed to start in an hour, whatever its schedule says (it has none): it waits, and Z shows
+        let early = card("A", title: "Tomorrow's offer", extra: ["priority": "high", "not_before": Int(Date().timeIntervalSince1970) + 3_600])
+        let started = card("Z", title: "Fund your wallet", extra: ["priority": "low", "not_before": Int(Date().timeIntervalSince1970) - 3_600])
+        let rig = rig([early, started])
+        wait(5, "the message whose time has come", until: { rig.slot.showing == TestIds.make("iam_", "Z") })
+        let waiting = try XCTUnwrap(rig.presenter.manifest?.entry(TestIds.make("iam_", "A")), "kept: a start in the future is no failure")
+        XCTAssertNotNil(waiting.notBefore)
+        XCTAssertNil(rig.presenter.eligible(waiting, overlay: false))
+        // Not even where the rules are set aside (a button that opens it as a follow-on)
+        XCTAssertNil(rig.presenter.eligible(waiting, overlay: false, ignoreRules: true))
+        XCTAssertNotNil(rig.presenter.eligible(try XCTUnwrap(rig.presenter.manifest?.entry(TestIds.make("iam_", "Z"))), overlay: false, ignoreRules: true))
+        XCTAssertTrue(events(rig, "inapp_render_skipped").isEmpty, "nothing went wrong")
+    }
+
     func testGoalProgressIsThePhonesOwnCountOfTheGoalsItsMessageCounts() throws {
         func progressCard(_ tail: String, block: Bool, fallback: Bool) -> [String: Any] {
             var message = card(tail, title: "You are at {goal_progress}",
@@ -314,6 +329,91 @@ final class SignedMessageTests: XCTestCase {
         XCTAssertEqual(rig.place.content?.subviews.contains { $0 is MsgPreviewMark }, true, "marked as a preview")
     }
 
+    func testAPreviewPopUpKeepsItsMarkWhenItIsDrawnAgain() throws {
+        // A previewed dialog laid out with the app's theme, which is laid out again for a new width
+        let id = TestIds.make("iam_", "V")
+        var preview = TestManifest.overlay(id, format: "dialog", trigger: ["type": "screen_view", "screen": "nowhere"], extra: ["preview": true])
+        preview["content"] = ["schema_version": 1, "design_mode": "match_app", "root": ["id": "root", "type": "container", "children": [
+            ["id": "h", "type": "heading", "text": "t_title"],
+        ]]]
+        let rig = rig([preview], extra: ["show_now": ["message_id": id, "mode": "preview", "honour_rules": false]])
+        rig.server.always("v1/sdk/inapp/pair", MsgHTTPResponse(status: 200))
+        var paired: Bool?
+        rig.presenter.pair("clikgate-pair:ABC123") { paired = $0 }
+        wait(5, "pairing", until: { paired != nil })
+        wait(6, "the preview", until: { rig.presenter.isOverlayShowing })
+        let host = try XCTUnwrap(rig.stage.runtime.overlayHost(near: rig.place))
+        let controller = try XCTUnwrap(host.controller)
+        controller.view.layoutIfNeeded()
+        func marks() -> [UIView] { (controller.surface?.subviews ?? []).filter { $0 is MsgPreviewMark } }
+        let first = try XCTUnwrap(controller.surface)
+        XCTAssertEqual(marks().count, 1, "marked as a preview")
+
+        // Another language: the message is drawn again, and is still marked
+        rig.presenter.languageOverride = "pcm"
+        rig.presenter.languageChanged()
+        wait(4, "the Pidgin version", until: { controller.surface != nil && controller.surface !== first })
+        XCTAssertEqual(words(controller.surface), "Put moni for wallet")
+        XCTAssertEqual(marks().count, 1, "still marked in another language")
+        XCTAssertNil(first.superview)
+
+        // A new width (a rotation, split view): laid out again, still marked, in the corner of the message as it is now
+        let second = try XCTUnwrap(controller.surface)
+        try XCTUnwrap(host.window).frame.size.width = 320
+        controller.view.frame.size.width = 320
+        controller.view.setNeedsLayout()
+        controller.view.layoutIfNeeded()
+        wait(5, "the new layout", until: { controller.surface != nil && controller.surface !== second })
+        let third = try XCTUnwrap(controller.surface)
+        XCTAssertEqual(marks().count, 1, "still marked at a new width")
+        let mark = try XCTUnwrap(marks().first)
+        XCTAssertEqual(mark.frame.maxX, third.bounds.width - 6, accuracy: 0.5)
+        XCTAssertEqual(mark.frame.minY, 6, accuracy: 0.5)
+        XCTAssertFalse(mark.isHidden)
+        host.dismiss(.closeButton, animated: false)
+    }
+
+    func testTheStoresAppPairsTooAndIsOnlyEverAskedToShowAPreview() throws {
+        // An app with a live key: its messages are signed with the live key
+        let shown = TestIds.make("iam_", "N")
+        var message = TestManifest.overlay(shown, format: "dialog", trigger: ["type": "screen_view", "screen": "nowhere"])
+        message["mode"] = "live"
+        let rig = rig([], start: false)
+        rig.server.modeName = "live-abc123"
+        rig.server.always("v1/sdk/inapp/manifest", TestSigner(mode: "live").response(TestManifest.body([message], extra: [
+            "show_now": ["message_id": shown, "mode": "show_now", "honour_rules": false], "limits_reset_at": "2026-11-29T00:00:00Z",
+        ])))
+        rig.server.always("v1/sdk/inapp/pair", MsgHTTPResponse(status: 200, body: try JSONSerialization.data(withJSONObject: [
+            "object": "inapp_test_device", "paired": false, "status": "waiting_for_confirmation", "preview_id": "pvw_0123456789abcdefghijklmn",
+        ])))
+        rig.presenter.start()
+        rig.presenter.register(rig.slot)
+        wait(5, "the manifest", until: { rig.presenter.manifest != nil })
+        let signing = rig.stage.services.signing
+        XCTAssertEqual(signing.pairing, 0)
+
+        // Somebody scans the dashboard's code in the store's app: the phone is paired, and keeps asking
+        var paired: Bool?
+        rig.presenter.pair("clikgate-pair:ABC123") { paired = $0 }
+        wait(5, "pairing", until: { paired != nil })
+        XCTAssertEqual(paired, true, "a live key pairs as a test key does")
+        XCTAssertEqual(rig.server.requests("v1/sdk/inapp/pair").first?.json as? [String: String], ["code": "ABC123"])
+        XCTAssertEqual(signing.pairing, 1, "paired, with a live key")
+        XCTAssertTrue(signing.isPaired)
+        XCTAssertFalse(signing.isPairedTest)
+        let asked = rig.server.requests("v1/sdk/inapp/manifest").count
+        wait(5, "the manifest again", until: { rig.server.requests("v1/sdk/inapp/manifest").count > asked })
+        spin(1.5)
+
+        // The manifest's own word can't make it show a published message now, nor start its limits again: with a
+        // live key only a preview the organisation signed for this phone is ever shown on request
+        XCTAssertEqual(rig.presenter.manifest?.entries.map { $0.id }, [shown])
+        XCTAssertNil(rig.presenter.manifest?.showNow)
+        XCTAssertNil(rig.presenter.manifest?.limitsResetAt)
+        XCTAssertFalse(rig.presenter.isOverlayShowing)
+        XCTAssertNil(rig.stage.runtime.overlayHost(near: rig.place)?.currentMessage)
+    }
+
     func testTheSetupReportNamesTheKeysTheAppCarries() throws {
         let rig = rig([TestManifest.card()])
         wait(5, "the card", until: { rig.place.content != nil })
@@ -359,17 +459,21 @@ final class SignedMessageTests: XCTestCase {
         return (place, prepared)
     }
 
-    func testAPictureOfOnlyTheMessageIsTakenOnAPairedTestPhoneAndNowhereElse() throws {
+    func testAPictureOfOnlyTheMessageIsTakenOnAPairedPhoneAndNowhereElse() throws {
         let stage = Stage(self)
         let (place, prepared) = try shownCard(stage)
         let content = try XCTUnwrap(place.content)
         let file = stage.folder.appendingPathComponent("signing.json")
-        // A Live phone, and a Test phone nobody paired: no picture, ever
-        for (test, paired) in [(false, false), (false, true), (true, false)] {
+        // A phone nobody paired, whatever its key: no picture, ever
+        for test in [false, true] {
             stage.services.signing.use(file: file, test: test)
-            stage.services.signing.setPaired(paired)
-            XCTAssertNil(picture(stage, of: content, prepared).png, "test \(test), paired \(paired)")
+            stage.services.signing.setPaired(false)
+            XCTAssertNil(picture(stage, of: content, prepared).png, "test \(test), not paired")
         }
+        // The store's app (a live key) on a paired phone takes one as a test build does
+        stage.services.signing.use(file: file, test: false)
+        stage.services.signing.setPaired(true, id: "pvw_0123456789abcdefghijklmn")
+        XCTAssertNotNil(picture(stage, of: content, prepared).png, "a live key, paired")
         stage.services.signing.use(file: file, test: true)
         stage.services.signing.setPaired(true)
         let taken = picture(stage, of: content, prepared)

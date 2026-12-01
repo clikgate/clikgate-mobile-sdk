@@ -99,6 +99,13 @@ final class PreparerTests: XCTestCase {
         let without = MsgPrepared(message: message, layout: whole.layout, surfaces: whole.surfaces, env: whole.env, screenScale: 3)
         XCTAssertFalse(without.checks.images, "an image box with nothing to draw")
         XCTAssertTrue(try prepared(text([:]), short).checks.images, "no image, nothing missing")
+        // A carousel with a slide left out until its picture is on the phone: not every image is there
+        let waiting = MsgPrepared(message: message, layout: whole.layout.keeping(whole.layout.slides, assetIds: whole.layout.assetIds),
+                                  surfaces: whole.surfaces, images: whole.images, env: whole.env, screenScale: 3)
+        XCTAssertTrue(waiting.checks.images)
+        waiting.layout.imagesWaiting = true
+        XCTAssertFalse(waiting.checks.images, "a slide waits for its picture")
+        XCTAssertTrue(waiting.checks.text)
     }
 
     func testAMessageIsPreparedWithEveryBoxPlacedAndEveryImageDecodedAtTheSizeShown() throws {

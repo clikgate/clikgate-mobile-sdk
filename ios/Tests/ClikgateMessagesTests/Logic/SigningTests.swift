@@ -118,7 +118,7 @@ final class SigningTests: XCTestCase {
         XCTAssertEqual(entry.words("yo")["cta"], "Fi owó kún un")
         XCTAssertEqual(entry.priority, 2, "from beside the signed text")
         // Its image: size and checksum from the signed text
-        let image = try XCTUnwrap(entry.assets["ias_01JE0000000000000000000004"]?.ref(scale: 3))
+        let image = try XCTUnwrap(entry.asset("ias_01JE0000000000000000000004", scale: 3))
         XCTAssertEqual(image.sha256, "93f7618056883ab9d5a8b26ed898586e705b462edc4e9f599e410bccce370bbd")
         XCTAssertEqual(image.bytes, 48_211)
         // Its Clikgate link: the destination signed with it
@@ -546,6 +546,15 @@ final class SigningTests: XCTestCase {
         XCTAssertEqual(outcome(live.signing(paired: true), live.entry(card("P", ["preview": true]))), "malformed", "never on a Live phone")
         XCTAssertFalse(live.signing(paired: true).isPairedTest)
         XCTAssertTrue(test.signing(paired: true).isPairedTest)
+        // The store's app pairs too; what a paired phone is depends on its key
+        XCTAssertTrue(live.signing(paired: true).isPaired)
+        XCTAssertEqual([live.signing().pairing, live.signing(paired: true).pairing, test.signing().pairing, test.signing(paired: true).pairing], [0, 1, 0, 2])
+        let again = test.signing(paired: true)
+        again.setPaired(true, id: "pvw_0123456789abcdefghijklmn")
+        XCTAssertEqual(again.pairing, 2)
+        again.setPaired(false)
+        XCTAssertEqual(again.pairing, 0, "no longer paired")
+        XCTAssertEqual(outcome(again, preview), "malformed")
 
         // A preview isn't a published version: it is never remembered, and never refused as older
         let folder = TestFiles.folder(self)
@@ -578,11 +587,22 @@ final class SigningTests: XCTestCase {
         let unpaired = try TestManifest.parsed([TestManifest.card()], extra: show)
         XCTAssertNil(unpaired.showNow, "an instruction nobody signed, to a phone nobody paired")
         XCTAssertNil(unpaired.limitsResetAt)
+        // The store's app, paired: only a preview is ever shown on request, and its limits are never started again
         let live = TestSigner(mode: "live")
         let manifest = try MsgManifest.parse(live.body(TestManifest.body([TestManifest.card()], extra: show)), signing: live.signing(paired: true))
         XCTAssertEqual(manifest.entries.count, 1)
-        XCTAssertNil(manifest.showNow, "never on a Live phone")
+        XCTAssertNil(manifest.showNow, "a published message, with a live key")
         XCTAssertNil(manifest.limitsResetAt)
+        // A test phone is asked for a preview as it is for any Test message
+        let draft = TestManifest.card(TestIds.make("iam_", "D"), extra: ["preview": true])
+        let asked: [String: Any] = ["show_now": ["message_id": TestIds.make("iam_", "D"), "mode": "preview", "honour_rules": false]]
+        let previewed = try TestManifest.parsed([TestManifest.card(), draft], extra: asked, signing: TestSigner().signing(paired: true))
+        XCTAssertEqual(previewed.showNow, TestIds.make("iam_", "D"))
+        XCTAssertEqual(previewed.entry(TestIds.make("iam_", "D"))?.isPreview, true)
+        // A message that isn't in the manifest is nothing to show; on a test phone the request is kept as it came
+        let missing: [String: Any] = ["show_now": ["message_id": TestIds.make("iam_", "X"), "mode": "show_now", "honour_rules": false]]
+        XCTAssertEqual(try TestManifest.parsed([TestManifest.card()], extra: missing, signing: TestSigner().signing(paired: true)).showNow, TestIds.make("iam_", "X"))
+        XCTAssertNil(try MsgManifest.parse(live.body(TestManifest.body([TestManifest.card()], extra: missing)), signing: live.signing(paired: true)).showNow)
     }
 
     func testAPreviewKeepsTheFingerprintTheDashboardKnowsItBy() throws {

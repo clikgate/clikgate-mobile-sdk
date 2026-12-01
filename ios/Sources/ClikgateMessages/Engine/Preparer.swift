@@ -65,9 +65,10 @@ final class MsgPrepared: @unchecked Sendable {
 
     /// What a phone preview checks besides the picture. `text` is false when a text is cut off: it had to grow past
     /// the height its design gives it (so it runs over what is under it), or its box reaches outside the message.
-    /// `images` is false when an image the layout shows has no picture.
+    /// `images` is false when an image the layout shows has no picture, or a slide of the carousel is left out
+    /// because its picture isn't on the phone yet.
     var checks: (text: Bool, images: Bool) {
-        var text = true, images = true, index = 0
+        var text = true, images = !layout.imagesWaiting, index = 0
         for surface in surfaces {
             for box in surface.boxes {
                 if box.text != nil {

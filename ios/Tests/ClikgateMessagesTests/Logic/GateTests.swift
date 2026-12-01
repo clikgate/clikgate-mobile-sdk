@@ -23,7 +23,7 @@ final class GateTests: XCTestCase {
     func testAPairedTestPhoneIsAwakeBeforeAnythingIsPublished() {
         let (gate, _, _) = gate(activated: false)
         XCTAssertEqual(gate.networkBlock, .notActivated)
-        gate.setPairedTestDevice(true)
+        gate.setPaired(true)
         XCTAssertTrue(gate.mayUseNetwork)
         XCTAssertEqual(gate.drawBlock, .waitingForManifest)
         gate.setRemote(.active)
@@ -32,7 +32,7 @@ final class GateTests: XCTestCase {
         gate.setEnabledInApp(false)
         XCTAssertFalse(gate.mayUseNetwork)
         gate.setEnabledInApp(true)
-        gate.setPairedTestDevice(false)
+        gate.setPaired(false)
         XCTAssertEqual(gate.networkBlock, .notActivated)
     }
 
@@ -43,7 +43,7 @@ final class GateTests: XCTestCase {
         XCTAssertEqual(gate.networkBlock, .noSigningKeys)
         XCTAssertFalse(gate.mayUseNetwork)
         gate.setRemote(.active)
-        gate.setPairedTestDevice(true)
+        gate.setPaired(true)
         XCTAssertFalse(gate.mayDownload)
         XCTAssertFalse(gate.mayDraw, "not even for a paired test phone")
         // Texts that aren't keys change nothing

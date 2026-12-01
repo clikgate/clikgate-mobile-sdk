@@ -108,6 +108,7 @@ enum MsgRules {
         guard layout.format == .inlineCarousel else { return layout }
         var slides = ContiguousArray<MsgSlide>()
         var images: [String] = []
+        var waiting = false
         for slide in layout.slides {
             if let start = slide.startsAt, now < start { continue }
             if let end = slide.endsAt, now >= end { continue }
@@ -117,11 +118,17 @@ enum MsgRules {
             assetIds(slide.darkRoot, into: &own)
             var allReady = true
             for id in own where !ready.has(id) { allReady = false }
-            guard allReady else { continue }
+            guard allReady else {
+                waiting = true
+                continue
+            }
             slides.append(slide)
             for id in own where !images.has(id) { images.append(id) }
         }
-        return slides.isEmpty ? nil : layout.keeping(slides, assetIds: images)
+        guard !slides.isEmpty else { return nil }
+        let kept = layout.keeping(slides, assetIds: images)
+        kept.imagesWaiting = waiting
+        return kept
     }
 
     /// Every image a block tree shows (image blocks and image backgrounds), each once.

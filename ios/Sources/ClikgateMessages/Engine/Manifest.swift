@@ -61,28 +61,8 @@ final class MsgConditions: @unchecked Sendable {
     }
 }
 
-/// One image of a message: its file for each screen density (1x, 2x, 3x).
-final class MsgAssetInfo: @unchecked Sendable {
-    var x1: MsgAssetRef?
-    var x2: MsgAssetRef?
-    var x3: MsgAssetRef?
-
-    func set(_ ref: MsgAssetRef, scale: Int) {
-        if scale == 1 { x1 = ref } else if scale == 2 { x2 = ref } else if scale == 3 { x3 = ref }
-    }
-
-    /// The file for a screen of `scale` (the exact density, else the nearest larger, else the largest).
-    func ref(scale: Double) -> MsgAssetRef? {
-        switch Int(max(1, min(3, scale.rounded(.up)))) {
-        case 1: return x1 ?? x2 ?? x3
-        case 2: return x2 ?? x3 ?? x1
-        default: return x3 ?? x2 ?? x1
-        }
-    }
-}
-
-/// One message of the manifest, with its layout already parsed and checked. Its words, per-language images and
-/// placeholder fallbacks are read from the message itself when they're needed, not copied.
+/// One message of the manifest, with its layout already parsed and checked. Its words, its images' files,
+/// per-language images and placeholder fallbacks are read from the message itself when they're needed, not copied.
 final class MsgEntry: @unchecked Sendable {
     let id: String
     let version: Int
@@ -104,10 +84,11 @@ final class MsgEntry: @unchecked Sendable {
     var defaultLanguage = "en"
     var hideIfUntranslated = false
     var pidginFallsBackToEnglish = false
-    var assets: [String: MsgAssetInfo] = [:]
     var followOnOnly = false
     var isPreview = false
-    /// The signed end. After it the message is never shown, whatever else says so.
+    /// The signed start and end. Before the one and from the other on the message is never shown, whatever else
+    /// says so (its schedule, a button that opens it).
+    var notBefore: Date?
     var notAfter: Date?
     /// What the dashboard knows a preview's content by (64 hexadecimal characters; only a preview has one). It goes
     /// back with a test phone's picture of the preview, unchanged.
@@ -139,10 +120,24 @@ final class MsgEntry: @unchecked Sendable {
         return part("image_overrides", language)?[assetId] as? String
     }
 
-    /// One language's part of a map by language in the message (`translations`, `image_overrides`…).
+    /// The file of image `assetId` for a screen of `scale`: the one of that density (1x, 2x or 3x), else the
+    /// nearest larger, else the largest. Its checksum and size are the ones signed with the message, and come from
+    /// nowhere else.
+    func asset(_ assetId: String, scale: Double) -> MsgAssetRef? {
+        let r = MsgReader(lenient: true), variants = r.object(part("assets", assetId), "variants")
+        let wanted = Int(max(1, min(3, scale.rounded(.up))))
+        // The density asked for, then 2x, 3x, 1x
+        for step in 0..<4 {
+            let file = r.object(variants, String(step == 0 ? wanted : step % 3 + 1) + "x")
+            if let sha = r.string(file, "sha256"), let bytes = r.int(file, "bytes"), let ref = MsgAssetRef(sha256: sha, bytes: bytes) { return ref }
+        }
+        return nil
+    }
+
+    /// One part of a map in the message: a language's (`translations`, `image_overrides`) or an image's (`assets`).
     @inline(never)
-    private func part(_ name: String, _ language: String) -> [String: Any]? {
-        (raw[name] as? [String: Any])?[language] as? [String: Any]
+    private func part(_ name: String, _ key: String) -> [String: Any]? {
+        (raw[name] as? [String: Any])?[key] as? [String: Any]
     }
 }
 
@@ -216,15 +211,15 @@ final class MsgManifest: @unchecked Sendable {
         manifest.settings = settings(r, r.object(object, "settings"))
         // This person's values, each only as far as it has its placeholder's shape
         manifest.values = MsgActionSafety.accepted(object.at("values"))
-        // "Show now" and "Reset limits" are the dashboard's tools for a test phone it is paired with, and for no other
-        let show = r.object(object, "show_now")
-        if signing.isPairedTest {
-            if let id = r.string(show, "message_id") {
-                manifest.showNow = id
-                manifest.showNowHonoursRules = r.bool(show, "honour_rules") == true
-            }
-            manifest.limitsResetAt = r.date(object, "limits_reset_at")
+        // What the dashboard asks of a phone it is paired with, and of no other. With a test key: to show any
+        // message of the manifest now, and to start its limits again. With a live key (the store's app): only to
+        // show a preview, which the organisation signed for that very phone (below)
+        let show = r.object(object, "show_now"), pairing = signing.pairing
+        if pairing > 0, let id = r.string(show, "message_id") {
+            manifest.showNow = id
+            manifest.showNowHonoursRules = r.bool(show, "honour_rules") == true
         }
+        if pairing > 1 { manifest.limitsResetAt = r.date(object, "limits_reset_at") }
         // The goals this person reached: `{goal key: when}` (a plain list of keys is read too)
         var reached = texts(object.at("goals_done"))
         for (key, _) in r.object(object, "goals_done") ?? [:] { reached.append(key) }
@@ -243,6 +238,7 @@ final class MsgManifest: @unchecked Sendable {
                 manifest.skipped.append((ref, MsgSkipReason.from(error)))
             }
         }
+        if pairing < 2, manifest.entry(manifest.showNow ?? "")?.isPreview != true { manifest.showNow = nil }
         return manifest
     }
 
@@ -341,19 +337,10 @@ final class MsgManifest: @unchecked Sendable {
         entry.defaultLanguage = r.string(message, "default_language") ?? "en"
         entry.hideIfUntranslated = r.string(message, "language_fallback") == "hide"
         entry.pidginFallsBackToEnglish = r.bool(message, "pcm_falls_back_to_english") == true
-        // Its images' sizes and checksums: as signed with it, and from nowhere else
-        for (assetId, raw) in r.object(message, "assets") ?? [:] {
-            let info = MsgAssetInfo(), variants = r.object(raw as? [String: Any], "variants")
-            for scale in 1...3 {
-                let file = r.object(variants, String(scale) + "x")
-                guard let sha = r.string(file, "sha256"), let bytes = r.int(file, "bytes"), let ref = MsgAssetRef(sha256: sha, bytes: bytes) else { continue }
-                info.set(ref, scale: scale)
-            }
-            entry.assets[assetId] = info
-        }
         entry.followOnOnly = r.bool(listed, "follow_on_only") == true
         if let fingerprint = r.string(listed, "fingerprint"), MsgPattern.isSha256(fingerprint) { entry.fingerprint = fingerprint }
         entry.isPreview = r.bool(signed, "preview") == true
+        if let start = r.number(signed, "not_before") { entry.notBefore = Date(timeIntervalSince1970: start) }
         if let end = r.number(signed, "not_after") { entry.notAfter = Date(timeIntervalSince1970: end) }
         return entry
     }

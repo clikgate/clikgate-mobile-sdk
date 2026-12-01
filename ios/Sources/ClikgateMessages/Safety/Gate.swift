@@ -107,11 +107,11 @@ final class MsgGate: @unchecked Sendable {
         return enabledInApp
     }
 
-    /// This phone was paired with the dashboard as a test device (test keys only; the developer scanned or typed
-    /// the pairing code). A paired phone asks for the manifest even before the first message is published, so
-    /// "Preview on my phone" works on a brand-new organisation. Pairing itself is the developer's own, explicit
+    /// The dashboard was paired with this phone (somebody scanned or typed the pairing code, in a test build or
+    /// in the store's app). A paired phone asks for the manifest even before the first message is published, so
+    /// "Preview on my phone" works on a brand-new organisation. Pairing itself is that person's own, explicit
     /// network call.
-    func setPairedTestDevice(_ value: Bool) {
+    func setPaired(_ value: Bool) {
         lock.lock()
         paired = value
         lock.unlock()

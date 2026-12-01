@@ -1,23 +1,23 @@
 import UIKit
 
-/// "Preview on my phone": a paired test phone sends the dashboard a picture of the previewed message alone, with how
+/// "Preview on my phone": a paired phone sends the dashboard a picture of the previewed message alone, with how
 /// it came out here (it fits, no text is cut off, every image is drawn) and what the phone is. Only for a preview,
-/// with a test key, on a paired phone; never with a live key. Each look of a message (light or dark, text size,
-/// language, width) is sent once.
+/// on a phone the dashboard is paired with (a test build or the store's app). Each look of a message (light or
+/// dark, text size, language, width) is sent once.
 ///
 /// The picture is taken on the main thread by ``MsgRuntime/picture(of:_:completion:)`` and put into the form on the
 /// work queue (made smaller first when it has to be).
 extension MsgPresenter {
     /// `view` (a place's content, drawn the first time or again; a pop-up's card, when it first shows) shows
     /// `entry` as `prepared`, in `language`:
-    /// once it has settled, its picture goes to the dashboard if it is a preview on a paired test phone. Asked
+    /// once it has settled, its picture goes to the dashboard if it is a preview on a paired phone. Asked
     /// 600 ms later, then every 400 ms, at most eight times, while no picture can be made yet.
     func askPreview(_ entry: MsgEntry, _ view: UIView, _ prepared: MsgPrepared, language: String?, tries: Int = 0) {
         guard entry.isPreview, let fingerprint = entry.fingerprint, tries < 8 else { return }
         MsgMain.after(tries == 0 ? 0.6 : 0.4) { [weak self, weak view] in
             // A view that left the screen was drawn again (the new one asks for itself) or taken down
             guard let self = self, let view = view, let window = view.window, self.previews["refused"] == nil,
-                  self.previews["stale " + fingerprint] == nil, self.services.signing.isPairedTest else { return }
+                  self.previews["stale " + fingerprint] == nil, self.services.signing.isPaired else { return }
             // Not laid out yet (a place still opening): the picture would be nothing, so it is asked again in a moment
             let size = view.bounds.size
             guard size.width >= 1, size.height >= 1 else { return self.askPreview(entry, view, prepared, language: language, tries: tries + 1) }
@@ -42,7 +42,7 @@ extension MsgPresenter {
             // The same look of the same message goes once: taken now, given back when it wasn't sent
             guard self.previews[look] == nil else { return }
             self.previews[look] = ""
-            let server = self.server, signing = self.services.signing
+            let server = self.server
             let answered: @Sendable (Int) -> Void = { status in
                 MsgMain.run { [weak self] in self?.previewAnswered(status, look: look, fingerprint: fingerprint) }
             }
@@ -65,13 +65,8 @@ extension MsgPresenter {
                     .joined().data(using: .utf8) ?? Data()
                 form.append(png)
                 form.append(("\r\n--" + boundary + "--\r\n").data(using: .utf8) ?? Data())
-                let body = form
-                // Never with a live key, whatever happened since the picture was taken
-                server.mode { mode in
-                    guard mode?.hasPrefix("test") == true, signing.isPairedTest else { return answered(403) }
-                    server.send("v1/sdk/inapp/previews", method: "POST", query: [:],
-                                headers: ["Content-Type": "multipart/form-data; boundary=" + boundary], body: body) { answered($0?.status ?? 0) }
-                }
+                server.send("v1/sdk/inapp/previews", method: "POST", query: [:],
+                            headers: ["Content-Type": "multipart/form-data; boundary=" + boundary], body: form) { answered($0?.status ?? 0) }
             }
         }
     }
@@ -84,7 +79,7 @@ extension MsgPresenter {
             previews["stale " + fingerprint] = ""
             return fetch()
         }
-        // Not a paired test phone as the server sees it (or no longer a test key here): none for this launch
+        // Not a paired phone as the server sees it: none for this launch
         if status == 403 { previews["refused"] = "" }
         // Not sent: this look may go at the message's next drawing
         previews[look] = nil

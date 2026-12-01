@@ -82,7 +82,8 @@ final class MsgSigning: @unchecked Sendable {
     private let isAndroid: Bool
     private var keys = ContiguousArray<MsgSigningKey>()
     private var isTest = false
-    private var isPaired = false
+    /// The phone's preview ID once the dashboard is paired with it (empty when the pairing gave none): nil until then.
+    private var previewId: String?
     private var file: URL?
     /// What is remembered for good, as it is written: `true` under `#` and the id of each revoked key, and the
     /// newest version seen under each message's id.
@@ -145,19 +146,28 @@ final class MsgSigning: @unchecked Sendable {
         lock.unlock()
     }
 
-    /// This phone was paired with the dashboard as a test device: only then is a preview accepted, and only then
-    /// may the dashboard ask it to show a message now.
-    func setPaired(_ value: Bool) {
+    /// The dashboard was paired with this phone, a test build or the store's app (`id`: the preview ID the pairing
+    /// gave the phone, when it gave one). Only a paired phone is shown a preview, sends its picture of one, or is
+    /// asked to show a message now. Pairing lasts until the app is closed.
+    func setPaired(_ value: Bool, id: String = "") {
         lock.lock()
-        isPaired = value
+        previewId = value ? id : nil
         lock.unlock()
     }
 
-    /// A test phone the dashboard is paired with (a Live key never is).
-    var isPairedTest: Bool {
+    /// What this phone is to the dashboard. 0: not paired. 1: paired, with a live key (the store's app). 2: paired,
+    /// with a test key.
+    var pairing: Int {
         lock.lock(); defer { lock.unlock() }
-        return isTest && isPaired
+        return previewId == nil ? 0 : (isTest ? 2 : 1)
     }
+
+    /// A phone the dashboard is paired with, whatever its key.
+    var isPaired: Bool { pairing > 0 }
+
+    /// A test phone the dashboard is paired with: the Test mode tools ("Show now" of any Test message, starting
+    /// the limits again) are for it alone.
+    var isPairedTest: Bool { pairing > 1 }
 
     // MARK: The check
 
@@ -241,7 +251,7 @@ final class MsgSigning: @unchecked Sendable {
               mode == "test" || (mode == "live" && !preview), (start ?? -1) < (end ?? Self.lastSecond + 1),
               object.at("apps") as? String == "all" || (1...50).contains(apps?.count ?? 0),
               (r.int(r.object(object, "message"), "schema_version") ?? 0) >= 1, !r.isBroken else { return (nil, code) }
-        let paired = isTest && isPaired, known = (kept[id] as? NSNumber)?.doubleValue ?? 0
+        let paired = isTest && previewId != nil, known = (kept[id] as? NSNumber)?.doubleValue ?? 0
         if mode != (isTest ? "test" : "live") {
             code = 3
         } else if !mine {
@@ -249,8 +259,10 @@ final class MsgSigning: @unchecked Sendable {
         } else if id != r.string(entry, "id") || version != r.number(entry, "version") || variant != r.string(entry, "variant") || r.isBroken {
             // The signed text is the message its entry names
         } else if preview, !paired {
-            // A preview only ever reaches a test phone the dashboard is paired with (one kept from an earlier
-            // pairing is let go quietly)
+            // A preview only ever reaches a phone the dashboard is paired with (one kept from an earlier pairing is
+            // let go quietly). With a test key that is any paired phone. With a live key it is the one phone the
+            // preview was signed for (`previewId`), within its time: the format has no such document yet (a live
+            // document can't be a preview, above), and this is where that rule joins `paired`
             if stored { code = -1 }
         } else if let end = end, now.timeIntervalSince1970 >= end, !(paired && (preview || id == showNow)) {
             // Past its signed end a message is never shown. Only a paired test phone may be shown one outside its window

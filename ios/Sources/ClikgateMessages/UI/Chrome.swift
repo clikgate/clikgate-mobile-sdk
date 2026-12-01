@@ -52,7 +52,7 @@ final class MsgCarouselIndicator: UIView {
 
     /// "Slide 2 of 4", in the app's language where the SDK has words of its own.
     static func slideLabel(page: Int, count: Int) -> String {
-        [MsgPreviewMark.word(2) ?? "Slide", String(page + 1), MsgPreviewMark.word(3) ?? "of", String(count)].joined(separator: " ")
+        [MsgLanguages.word(2) ?? "Slide", String(page + 1), MsgLanguages.word(3) ?? "of", String(count)].joined(separator: " ")
     }
 
     override func accessibilityIncrement() { move(+1) }
@@ -103,7 +103,7 @@ final class MsgPreviewMark: UILabel {
     init() {
         super.init(frame: .zero)
         tag = Self.markTag
-        text = Self.word(4) ?? "Preview"
+        text = MsgLanguages.word(4) ?? "Preview"
         font = .systemFont(ofSize: 10, weight: .bold)
         textColor = .white
         backgroundColor = UIColor(red: 0.85, green: 0.2, blue: 0.2, alpha: 0.9)
@@ -118,20 +118,6 @@ final class MsgPreviewMark: UILabel {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
-
-    /// The SDK's own words around a message (what screen readers say for its controls, and this mark), in the app's
-    /// language: 1 "Close", 2 "Slide" and 3 "of" ("Slide 2 of 4"), 4 "Preview". Nil in a language the SDK has no
-    /// words of its own in (English, and every language but these five): then English, and for "Close" UIKit's
-    /// own word. The same words as the Android SDK, waiting for a native speaker's check.
-    static func word(_ index: Int, in language: String = MsgLanguages.appLanguage()) -> String? {
-        let language = MsgLanguages.base(language)
-        for row in "fr/Fermer/Diapositive/sur/Aperçu|ha/Rufe/Shafi/cikin/Samfoti|ig/Mechie/Ihe ngosi/n'ime/Nlele|yo/Padé/Àwòrán/nínú/Àwòtẹ́lẹ̀|pcm/Close am/Slide/for/Preview"
-            .components(separatedBy: "|") {
-            let words = row.components(separatedBy: "/")
-            if words.count == 5, words[0] == language { return words[index] }
-        }
-        return nil
-    }
 
     /// Puts the mark in the top trailing corner of `view` (and keeps it there when the view changes size).
     func pin(to view: UIView) {
