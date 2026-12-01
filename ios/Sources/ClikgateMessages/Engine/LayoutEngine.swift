@@ -4,8 +4,11 @@ import Foundation
 struct MsgLayoutEnvironment: Sendable {
     /// The width the message gets, in points (the place's width, the sheet's, the dialog's, the screen's).
     var width: Double
-    /// The phone's text size setting as a factor, already capped (1.0 = normal).
+    /// The phone's text size setting as a factor (1.0 = normal).
     var textScale = 1.0
+    /// The most text grows on the design frame (the organisation's cap, 1.15 to 1.3). Match my app follows the
+    /// phone's setting whole, as the app's own text does.
+    var textScaleCap = 3.0
     var isRTL = false
     var isDark = false
     /// The words by text id, in the language to show, with placeholders already filled.
@@ -225,6 +228,8 @@ private final class Pass {
     let mode: MsgDesignMode
     let shrinks: Bool
     let deadline: MsgDeadline
+    /// The text size factor of this surface: capped on the design frame (per slide, as each slide has its frame).
+    let textScale: Double
     var blocks = 0
     var characters = 0
     /// What stands before the surface's text ids in the words (a slide of a rotating place).
@@ -236,6 +241,7 @@ private final class Pass {
         self.mode = mode
         self.shrinks = shrinks
         self.deadline = deadline
+        textScale = mode.usesDesignFrame ? min(env.textScale, env.textScaleCap) : env.textScale
     }
 
     private enum Parent { case vertical, horizontal, layered }
@@ -483,7 +489,7 @@ private final class Pass {
         let pad = style.padding
         let inner = max(0, width - pad.left - pad.right)
         let room = fixedHeight.map { $0 - pad.top - pad.bottom }
-        let fitted = try fit(try words(block.textId), width: inner, size: style.fontSize * env.textScale, style, room: room)
+        let fitted = try fit(try words(block.textId), width: inner, size: style.fontSize * textScale, style, room: room)
         return textBox(block, style, width, fitted, least: fixedHeight ?? 0)
     }
 
@@ -491,7 +497,7 @@ private final class Pass {
     private func label(_ block: MsgBlock, _ style: MsgStyle, maxWidth: Double, fixedWidth: Double?, fixedHeight: Double?) throws -> MsgBox {
         let text = try words(block.textId)
         let pad = style.padding
-        var size = style.fontSize * env.textScale
+        var size = style.fontSize * textScale
         let given = fixedWidth ?? style.width.map { min($0, maxWidth) }
         let room = max(0, (given ?? maxWidth) - pad.left - pad.right)
         var factor = 1.0
@@ -513,7 +519,7 @@ private final class Pass {
 
     private func caption(_ block: MsgBlock, width: Double) throws -> MsgCaption? {
         guard block.labelId != nil else { return nil }
-        let size = MsgDesignFrameStyles.captionSize * env.textScale
+        let size = MsgDesignFrameStyles.captionSize * textScale
         let style = MsgStyle()
         style.fontSize = MsgDesignFrameStyles.captionSize
         style.lineHeight = MsgDesignFrameStyles.captionLineHeight
@@ -524,7 +530,7 @@ private final class Pass {
 
     private func countdown(_ block: MsgBlock, _ style: MsgStyle, _ width: Double, _ fixedHeight: Double?) throws -> MsgBox {
         let caption = try caption(block, width: width)
-        let size = style.fontSize * env.textScale
+        let size = style.fontSize * textScale
         let height = (caption?.height ?? 0) + (caption == nil ? 0 : MsgDesignFrameStyles.countdownGap) + size * style.lineHeight
         let laid = MsgBox(block, style, w: width, h: max(height, fixedHeight ?? 0))
         laid.caption = caption

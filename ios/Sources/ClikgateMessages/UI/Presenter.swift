@@ -616,6 +616,7 @@ final class MsgPresenter {
             return deliver(prepared)
         }
         guard let place = slot.place else { return }
+        place.owner = self
         let first = slot.entryId == nil
         slot.tracker?.stop()
         slot.tracker = nil
@@ -743,7 +744,9 @@ final class MsgPresenter {
         guard let choice = choice(entry) else { return done.call(nil, nil) }
         let traits = anchor?.traitCollection ?? anchor?.window?.traitCollection ?? UIScreen.main.traitCollection
         var env = MsgLayoutEnvironment(width: Double(width))
-        env.textScale = MsgRuntime.textScale(traits, cap: manifest?.settings.textScaleCap ?? 1.3)
+        // The phone's whole setting; the organisation's cap is for the design frame only (each slide on its own)
+        env.textScale = MsgRuntime.textScale(traits)
+        env.textScaleCap = manifest?.settings.textScaleCap ?? 1.3
         env.isRTL = MsgLanguages.isRTL(choice.key)
         switch theme.appearance {
         case .light: env.isDark = false

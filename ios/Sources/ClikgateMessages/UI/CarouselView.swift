@@ -40,7 +40,7 @@ final class MsgCarouselView: UIView {
     private let isRTL: Bool
     private let ambient: MsgAmbient
     private let guardian: MsgGuard
-    private let message: MsgRef
+    let message: MsgRef
     private let makePage: (Int) throws -> UIView
     /// The slides that exist as views now. Each one's `tag` is its page.
     private var pages = ContiguousArray<UIView>()

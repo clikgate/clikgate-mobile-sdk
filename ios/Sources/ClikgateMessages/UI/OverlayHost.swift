@@ -118,6 +118,8 @@ final class MsgOverlayHost {
     private(set) var animator: UIViewPropertyAnimator?
     private var sceneToken: NSObjectProtocol?
     private var pendingWidth: CGFloat?
+    /// Counts the new drawings asked for, so only the latest one is put in.
+    private var asked = 0
 
     init(scene: UIWindowScene, ambient: MsgAmbient, guardian: MsgGuard) {
         self.scene = scene
@@ -265,23 +267,28 @@ final class MsgOverlayHost {
     // MARK: Size, keyboard, content
 
     /// The container changed size (rotation, split view) or was laid out: make the content fit its width.
-    func containerLaidOut(width: CGFloat) {
+    /// `again`: the text size or light and dark changed, and the message is drawn again whatever its width (the
+    /// same showing: the card and what counts it stay).
+    func containerLaidOut(width: CGFloat, again: Bool) {
         guard phase != .idle, phase != .dismissing, let request = request, let controller = controller else { return }
         let wanted = MsgOverlayMetrics.contentWidth(request.style, containerWidth: width)
-        guard let surface = controller.surface, abs(surface.bounds.width - wanted) > 0.5 else { return }
-        if surface.surface.mode.usesDesignFrame {
+        guard let surface = controller.surface, again || abs(surface.bounds.width - wanted) > 0.5 else { return }
+        if surface.surface.mode.usesDesignFrame, !again {
             surface.rescale(toWidth: wanted)
             controller.view.setNeedsLayout()
             return
         }
-        guard pendingWidth.map({ abs($0 - wanted) > 0.5 }) ?? true else { return }   // already asked for this width
+        guard again || pendingWidth.map({ abs($0 - wanted) > 0.5 }) ?? true else { return }   // already asked for this width
         pendingWidth = wanted
         guard let relayout = request.relayout else {
+            if again { return }   // it stays as it is
             // This is the pop-up's own layout pass: it is taken down after the pass, never inside it
             return MsgMain.async { [weak self] in self?.dismiss(.failure, animated: false) }
         }
+        asked += 1
+        let ask = asked
         relayout(wanted) { [weak self] replacement in
-            guard let self = self, self.pendingWidth == wanted, self.phase == .presenting || self.phase == .presented else { return }
+            guard let self = self, self.asked == ask, self.phase == .presenting || self.phase == .presented else { return }
             self.pendingWidth = nil
             guard let replacement = replacement else { return self.dismiss(.failure, animated: false) }
             let swapped: Bool? = self.guardian.runTimed(.overlayLayout, request.message) {
@@ -471,9 +478,14 @@ final class MsgOverlayController: UIViewController {
 
     // MARK: Layout
 
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        if MsgRuntime.restyles(traitCollection, from: previous) { host?.containerLaidOut(width: view.bounds.width, again: true) }
+    }
+
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        host?.containerLaidOut(width: view.bounds.width)
+        host?.containerLaidOut(width: view.bounds.width, again: false)
         let bounds = view.bounds
         scrim.frame = bounds
         guard let surface = surface, bounds.width > 0, bounds.height > 0 else { return }

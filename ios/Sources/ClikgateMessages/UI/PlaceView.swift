@@ -56,6 +56,8 @@ final class MsgPlaceView: UIView {
     /// Called at once when the place is taken out of its window (``onDetach`` hears of it a turn later, when the
     /// place may be gone).
     var onLeave: (() -> Void)?
+    /// Draws the message again when the text size or light and dark changed (the same showing: nothing counts).
+    weak var owner: MsgPresenter?
     private var reportedWidth: CGFloat = -1
 
     override init(frame: CGRect) {
@@ -155,6 +157,14 @@ final class MsgPlaceView: UIView {
             reportedWidth = width
             MsgMain.async { [weak self] in self?.onWidthChange?(width) }
         }
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        guard let shown = (content as? MsgSurfaceView)?.message ?? (content as? MsgCarouselView)?.message,
+              MsgRuntime.restyles(traitCollection, from: previous) else { return }
+        // (Prepared off the main thread and shown later; only a message that may no longer show goes at once)
+        owner?.refresh(messageId: shown.id)
     }
 
     override func didMoveToWindow() {
