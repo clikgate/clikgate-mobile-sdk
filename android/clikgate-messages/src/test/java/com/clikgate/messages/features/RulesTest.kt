@@ -77,7 +77,7 @@ internal class RulesTest {
 
     private fun entry(id: String, vararg extra: Pair<String, Any?>): Entry {
         val o = obj("id" to id, "limits" to JSONObject(), *extra)
-        return Entry(o, MessageRef(id, 1), MessageFormat.DIALOG)
+        return Entry(o, o, MessageRef(id, 1), MessageFormat.DIALOG)
     }
 
     @Test

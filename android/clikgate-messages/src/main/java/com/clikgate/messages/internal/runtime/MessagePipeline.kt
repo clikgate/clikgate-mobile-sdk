@@ -24,7 +24,7 @@ internal class Prepared(
     @JvmField val session: MessageSession,
     @JvmField val input: RenderInput,
     @JvmField val plan: MessagePlan,
-    /** Decoded images by block id (and "<block id>$bg" for image fills). */
+    /** Decoded images by block id (and "<block id>$bg" for image fills), and what blocks had made ahead. */
     @JvmField val bitmaps: Map<String, Bitmap>,
 )
 
@@ -74,6 +74,10 @@ internal class MessagePipeline(
                         bitmaps[block.id + BACKGROUND] = images.load(
                             source.file, source.sha256, placed.widthPx, placed.heightPx, true, Deadline(Deadline.DECODE_MS),
                         )
+                    }
+                    // What else the block's view needs made ahead (the picture of a shadow on older phones)
+                    engine.components.of(block.kind)?.prepare(placed, frame)?.let { (name, picture) ->
+                        images.adopt(block.id + name, picture)?.let { bitmaps[block.id + name] = it }
                     }
                 }
             }

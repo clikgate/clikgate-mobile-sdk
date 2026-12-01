@@ -62,6 +62,7 @@ internal abstract class FeatureTest : MessageTest() {
         MessagesRuntime.core = core
         animations(false)
         if (screen) screen(key)
+        ClikgateMessages.setSigningKeys(TestKeys.PUBLIC)
         ClikgateMessages.attach(app)
         await(what = "the module to wake") { MessagesRuntime.active }
         // The developer's debug log, as in a debuggable build with a test key (its lines are built in every test)
@@ -85,6 +86,17 @@ internal abstract class FeatureTest : MessageTest() {
     }
 
     protected fun content(): ViewGroup = controller.get().findViewById(android.R.id.content)
+
+    /**
+     * Pairs this phone (built with a test SDK key) with the dashboard, as "Preview on my phone" does. A preview of
+     * a draft is only ever taken by a paired test phone.
+     */
+    protected fun pairPhone() {
+        var paired: Boolean? = null
+        ClikgateMessages.pair("ABC123") { paired = it }
+        await(what = "the pairing") { paired == true }
+        quiesce()
+    }
 
     /** The message in the place, once it is there. */
     protected fun awaitMessage(what: String = "the message", timeoutMs: Long = 15_000): View {

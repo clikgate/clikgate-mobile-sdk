@@ -333,4 +333,37 @@ internal class CarouselTest : MessageTest() {
         assertFalse(session.alive)
         assertFalse(view.autoSwiping)
     }
+
+    @Test
+    fun aTapJustAboveTheIndicatorIsATapOnTheIndicator() {
+        val taps = ArrayList<Float>()
+        val bar = object : CarouselIndicator {
+            override val view: View = View(app)
+            // 20 dp, as the module's own indicator
+            override val heightPx: Int = 40
+            override fun onPage(index: Int, count: Int) {}
+            override fun tapNear(x: Float) { taps.add(x) }
+        }
+        val view = carousel(3, "movement" to "swipe", bar = bar)
+        val row = pager(view)
+        assertEquals("the carousel is no higher for it", row.height + 40, view.height)
+        // A finger needs 44 dp: the strip's 20 dp and the 24 dp of the slides just above it (48 px here)
+        touch(row, MotionEvent.ACTION_DOWN, 500f, row.height - 10f)
+        touch(row, MotionEvent.ACTION_UP, 500f, row.height - 10f)
+        assertEquals(listOf(500f), taps)
+        touch(row, MotionEvent.ACTION_DOWN, 120f, row.height - 47f)
+        touch(row, MotionEvent.ACTION_UP, 121f, row.height - 46f)
+        assertEquals(listOf(500f, 121f), taps)
+        // Higher up a tap is the slide's
+        touch(row, MotionEvent.ACTION_DOWN, 500f, row.height - 60f)
+        touch(row, MotionEvent.ACTION_UP, 500f, row.height - 60f)
+        assertEquals(2, taps.size)
+        // And a finger that moves is a swipe, wherever it started
+        touch(row, MotionEvent.ACTION_DOWN, 600f, row.height - 10f)
+        touch(row, MotionEvent.ACTION_MOVE, 450f, row.height - 10f)
+        touch(row, MotionEvent.ACTION_MOVE, 300f, row.height - 10f)
+        touch(row, MotionEvent.ACTION_UP, 300f, row.height - 10f)
+        idle()
+        assertEquals(2, taps.size)
+    }
 }

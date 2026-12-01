@@ -2,8 +2,6 @@ package com.clikgate.messages.gate
 
 import com.clikgate.messages.internal.gate.Base64Url
 import com.clikgate.messages.internal.gate.Ed25519
-import com.clikgate.messages.internal.gate.KeyRing
-import com.clikgate.messages.internal.gate.ManifestSeal
 import com.clikgate.messages.internal.safety.StateStore
 import java.io.File
 import java.security.KeyPair
@@ -22,7 +20,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/** The manifest's signature check, against RFC 8032's test vectors and the JDK's own Ed25519. */
+/** The Ed25519 checker (one of the two kinds of signing key), against RFC 8032's test vectors and the JDK's own Ed25519. */
 @RunWith(RobolectricTestRunner::class)
 internal class Ed25519Test {
     @get:Rule
@@ -124,153 +122,4 @@ internal class Ed25519Test {
         assertNull(Base64Url.decode("a"))
         assertNull(Base64Url.decode("ab cd"))
     }
-
-    @Test
-    fun aManifestIsTrustedOnlyWhenAPinnedKeySignedItsExactBytes() {
-        val clikgate = Signer()
-        val attacker = Signer()
-        val store = StateStore(File(folder.root, "state.json"))
-        val ring = KeyRing(production = true, store = store, pinned = mapOf("im1" to clikgate.publicText))
-        val body = """{"schema_version":1,"active":true,"messages":[]}""".toByteArray()
-
-        assertTrue(ManifestSeal.verify(body, clikgate.header("im1", body), ring))
-        assertEquals("im1", ManifestSeal.keyId(clikgate.header("im1", body)))
-        // Changed in transit, signed by someone else, unsigned, or naming a key the SDK doesn't know
-        assertFalse(ManifestSeal.verify(body + ' '.code.toByte(), clikgate.header("im1", body), ring))
-        assertFalse(ManifestSeal.verify(body, attacker.header("im1", body), ring))
-        assertFalse(ManifestSeal.verify(body, null, ring))
-        assertFalse(ManifestSeal.verify(body, "", ring))
-        assertFalse(ManifestSeal.verify(body, attacker.header("im2", body), ring))
-        assertFalse(ManifestSeal.verify(body, "keyid=im1, sig=abc", ring))
-        assertFalse(ManifestSeal.verify(body, "sig=\"abc\"", ring))
-        assertFalse(ManifestSeal.verify(body, "keyid=\"im1\", sig=\"" + "A".repeat(500) + "\"", ring))
-    }
-
-    @Test
-    fun onProductionANewKeyIsLearnedOnlyFromKeysSignedByAKeyAlreadyTrusted() {
-        val current = Signer()
-        val next = Signer()
-        val attacker = Signer()
-        val store = StateStore(File(folder.root, "state.json"))
-        val ring = KeyRing(production = true, store = store, pinned = mapOf("im1" to current.publicText))
-        val manifest = "{}".toByteArray()
-
-        // Someone in the middle offers their own key: not signed by a trusted key, so not learned
-        val forged = """{"object":"inapp_signing_keys","keys":{"im1":"${current.publicText}","evil":"${attacker.publicText}"}}""".toByteArray()
-        assertFalse(ring.learn(forged, null))
-        assertFalse(ring.learn(forged, attacker.header("evil", forged)))
-        assertFalse(ManifestSeal.verify(manifest, attacker.header("evil", manifest), ring))
-
-        // Clikgate rotates: the keys answer is signed with the current key
-        val rotation = """{"object":"inapp_signing_keys","keys":{"im1":"${current.publicText}","im2":"${next.publicText}"}}""".toByteArray()
-        assertTrue(ring.learn(rotation, current.header("im1", rotation)))
-        assertTrue(ManifestSeal.verify(manifest, next.header("im2", manifest), ring))
-        // ...and it is still trusted after a restart
-        val restarted = KeyRing(production = true, store = StateStore(File(folder.root, "state.json")), pinned = mapOf("im1" to current.publicText))
-        assertTrue(ManifestSeal.verify(manifest, next.header("im2", manifest), restarted))
-    }
-
-    @Test
-    fun aDevelopmentServerUsesItsOwnKeysAndPinsDoNotApplyThere() {
-        val dev = Signer()
-        val store = StateStore(File(folder.root, "state.json"))
-        val ring = KeyRing(production = false, store = store, pinned = mapOf("im1" to Signer().publicText))
-        val manifest = "{}".toByteArray()
-        assertFalse(ManifestSeal.verify(manifest, dev.header("im1", manifest), ring))
-        val keys = """{"object":"inapp_signing_keys","keys":{"im1":"${dev.publicText}"}}""".toByteArray()
-        assertTrue(ring.learn(keys, null))
-        assertTrue(ManifestSeal.verify(manifest, dev.header("im1", manifest), ring))
-        assertFalse(ring.learn("not json".toByteArray(), null))
-        assertFalse(ring.learn("""{"keys":{"x":"tooshort"}}""".toByteArray(), null))
-    }
-
-    @Test
-    fun keysLearnedFromADevelopmentServerAreNeverUsedForClikgatesOwnApi() {
-        val dev = Signer()
-        val file = File(folder.root, "state.json")
-        val manifest = """{"schema_version":1,"active":true,"messages":[]}""".toByteArray()
-        // The app talked to a development server first, which listed its own key
-        val devRing = KeyRing(production = false, store = StateStore(file), pinned = emptyMap())
-        val answer = """{"object":"inapp_signing_keys","keys":{"im1":"${dev.publicText}"},"current":"im1","keys_list":[{"kid":"im1","alg":"Ed25519","public_key":"${dev.publicText}","status":"current"}]}"""
-        assertTrue(devRing.learn(answer.toByteArray(), null))
-        assertTrue(ManifestSeal.verify(manifest, dev.header("im1", manifest), devRing))
-        // The same phone, now on Clikgate's API: that key is worth nothing there, whatever was saved
-        val real = Signer()
-        val production = KeyRing(production = true, store = StateStore(file), pinned = mapOf("im2" to real.publicText))
-        assertFalse(ManifestSeal.verify(manifest, dev.header("im1", manifest), production))
-        assertTrue(ManifestSeal.verify(manifest, real.header("im2", manifest), production))
-        // And an unsigned key list never adds a key on production
-        assertFalse(production.learn(answer.toByteArray(), null))
-        assertFalse(ManifestSeal.verify(manifest, dev.header("im1", manifest), production))
-        // With no key pinned at all, nothing from production is ever accepted
-        val unpinned = KeyRing(production = true, store = StateStore(file), pinned = emptyMap())
-        assertFalse(ManifestSeal.verify(manifest, real.header("im2", manifest), unpinned))
-        assertFalse(unpinned.learn(answer.toByteArray(), null))
-        // The development server's keys are still there for the development server
-        assertTrue(ManifestSeal.verify(manifest, dev.header("im1", manifest), KeyRing(production = false, store = StateStore(file), pinned = emptyMap())))
-    }
-
-    @Test
-    fun aKeyAnnouncedAsTheNextOneIsTrustedBeforeItSignsAndAnOlderListNeverBringsAKeyBack() {
-        val current = Signer()
-        val next = Signer()
-        val retired = Signer()
-        val file = File(folder.root, "state.json")
-        val ring = KeyRing(production = true, store = StateStore(file), pinned = mapOf("im1" to current.publicText))
-        fun list(made: String, vararg keys: Pair<String, Signer>): ByteArray {
-            val all = keys.joinToString(",") { "\"${it.first}\":\"${it.second.publicText}\"" }
-            return """{"object":"inapp_signing_keys","keys":{$all},"current":"${keys[0].first}","generated_at":"$made"}""".toByteArray()
-        }
-        val manifest = """{"schema_version":1,"active":true,"messages":[]}""".toByteArray()
-        // Weeks before the rotation, the list (signed by the key in use) announces the next key
-        assertFalse(ManifestSeal.verify(manifest, next.header("im2", manifest), ring))
-        val announced = list("2026-12-01T10:00:00Z", "im1" to current, "im2" to next)
-        assertTrue(ring.learn(announced, current.header("im1", announced)))
-        assertTrue("trusted before it signs anything", ManifestSeal.verify(manifest, next.header("im2", manifest), ring))
-        // A list made before that one (it still names a key since retired) changes nothing, however well it is signed
-        val older = list("2026-11-01T10:00:00Z", "im1" to current, "im0" to retired)
-        assertFalse(ring.learn(older, current.header("im1", older)))
-        assertFalse(ManifestSeal.verify(manifest, retired.header("im0", manifest), ring))
-        assertTrue(ManifestSeal.verify(manifest, next.header("im2", manifest), ring))
-        // After the switch the list is signed by the new key, which this phone knows by now; also after a restart
-        val restarted = KeyRing(production = true, store = StateStore(file), pinned = mapOf("im1" to current.publicText))
-        val switched = list("2026-12-31T10:00:00Z", "im2" to next, "im1" to current)
-        assertTrue(restarted.learn(switched, next.header("im2", switched)))
-        assertTrue("the same list again is as good", restarted.learn(switched, next.header("im2", switched)))
-        assertFalse("and the one before it is too old now", restarted.learn(announced, current.header("im1", announced)))
-        // A phone that never saw the announcement can't take the new key from a list only the new key signed
-        val asleep = KeyRing(production = true, store = StateStore(File(folder.root, "other.json")), pinned = mapOf("im1" to current.publicText))
-        assertFalse(asleep.learn(switched, next.header("im2", switched)))
-        assertFalse(ManifestSeal.verify(manifest, next.header("im2", manifest), asleep))
-    }
-
-    @Test
-    fun theKeyListIsAskedForOnceADay() {
-        val file = File(folder.root, "state.json")
-        val ring = KeyRing(production = true, store = StateStore(file), pinned = mapOf("im1" to Signer().publicText))
-        val now = 1_800_000_000_000L
-        assertTrue("never asked yet", ring.due(now))
-        ring.checked(now)
-        assertFalse(ring.due(now + 1))
-        assertFalse(ring.due(now + KeyRing.REFRESH_MS - 1))
-        assertTrue(ring.due(now + KeyRing.REFRESH_MS))
-        assertEquals(24 * 60 * 60 * 1000L, KeyRing.REFRESH_MS)
-        // Remembered across launches, so a launch isn't a reason to ask
-        assertFalse(KeyRing(production = true, store = StateStore(file), pinned = emptyMap()).due(now + 60_000))
-        // A clock set back doesn't stop it for ever
-        assertTrue(ring.due(now - 60_000))
-    }
-
-    @Test
-    fun onlyClikgatesOwnApiAddressIsProduction() {
-        assertTrue(KeyRing.isProduction("https://sdk.clikgate.com"))
-        assertTrue(KeyRing.isProduction("https://sdk.clikgate.com/"))
-        assertFalse(KeyRing.isProduction("http://sdk.clikgate.com"))
-        assertFalse(KeyRing.isProduction("https://sdk.clikgate.com.evil.example"))
-        assertFalse(KeyRing.isProduction("https://evil.example/sdk.clikgate.com"))
-        assertFalse(KeyRing.isProduction("https://user@sdk.clikgate.com"))
-        assertFalse(KeyRing.isProduction("http://10.0.2.2:8000"))
-    }
-
-    private operator fun ByteArray.plus(extra: Int): ByteArray = this + extra.toByte()
 }

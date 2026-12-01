@@ -205,14 +205,13 @@ internal class PairingTest : MessageTest() {
     fun theModulesCallsCarryTheCoresHeadersFollowNoRedirectAndStayOnTheSdkApi() {
         val core = core("cg_sdk_test_0123456789")
         val http = MessageHttp(core)
-        server.enqueue(MockResponse().setBody("{}").setHeader("ETag", "\"abc\"").setHeader("Clikgate-Signature", "keyid=\"im1\", sig=\"x\""))
+        server.enqueue(MockResponse().setBody("{}").setHeader("ETag", "\"abc\""))
         val result = AtomicReference<MessageHttp.Answer?>()
         val t = Thread { result.set(http.call("GET", "/v1/sdk/inapp/manifest?app_version=1.2", null, mapOf("Clikgate-App-Language" to "yo"), 1024)) }
         t.start()
         await { !t.isAlive }
         assertEquals(200, result.get()!!.status)
         assertEquals("\"abc\"", result.get()!!.etag)
-        assertEquals("keyid=\"im1\", sig=\"x\"", result.get()!!.signature)
         val request = server.takeRequest(5, TimeUnit.SECONDS)!!
         assertEquals("11111111-2222-3333-4444-555555555555", request.getHeader("Clikgate-Installation-Id"))
         assertEquals("yo", request.getHeader("Clikgate-App-Language"))

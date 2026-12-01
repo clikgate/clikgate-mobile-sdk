@@ -12,5 +12,4 @@ plugins {
 apiValidation {
     // :sample isn't a library (and isn't included when this build is part of a composite build).
     if (findProject(":sample") != null) ignoredProjects += listOf("sample")
-    if (findProject(":preview-harness") != null) ignoredProjects += listOf("preview-harness")
 }

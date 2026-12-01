@@ -3,7 +3,6 @@ package com.clikgate.messages.internal.blocks
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
-import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Matrix
@@ -37,9 +36,6 @@ internal class BlockView(context: Context, @JvmField val placed: PlacedBlock, pr
     private val rect = RectF()
     private val path = Path()
     private var ticking = false
-    /** The shadow drawn once into a small picture, for canvases that don't draw shadows of shapes. */
-    private var shadowPicture: Bitmap? = null
-    private var shadowFor = 0L
 
     /** A countdown on a phone counts down from the moment it was shown; a preview stays at its clock. */
     private var startedAt = 0L
@@ -73,10 +69,7 @@ internal class BlockView(context: Context, @JvmField val placed: PlacedBlock, pr
     }
 
     override fun onDetachedFromWindow() {
-        Guard.mainDo(GuardSite.VIEW_STATE, session) {
-            stop()
-            shadowPicture = null
-        }
+        Guard.mainDo(GuardSite.VIEW_STATE, session) { stop() }
         super.onDetachedFromWindow()
     }
 
@@ -196,13 +189,14 @@ internal class BlockView(context: Context, @JvmField val placed: PlacedBlock, pr
             }
             canvas.save()
             if (Build.VERSION.SDK_INT >= 26) canvas.clipOutPath(path) else @Suppress("DEPRECATION") canvas.clipPath(path, Region.Op.DIFFERENCE)
-            if (sdk < 28 && canvas.isHardwareAccelerated) {
-                // Before Android 9 a hardware canvas draws the shadow layer of text only: the shadow is drawn once,
-                // in software, into a small picture, and that is drawn instead
+            if (Shadows.needed(sdk) && canvas.isHardwareAccelerated) {
+                // Before Android 9 a hardware canvas draws the shadow layer of text only: the shadow was drawn
+                // into a small picture while the message was prepared, and that is drawn instead
                 paint.clearShadowLayer()
-                shadowPicture(s, shape, sigma, w, h)?.let { (picture, box) ->
+                val picture = ctx.bitmaps[placed.block.id + Shadows.KEY]
+                if (picture != null && !picture.isRecycled) {
                     paint.color = s.shadowColor
-                    canvas.drawBitmap(picture, null, box, paint)
+                    canvas.drawBitmap(picture, null, Shadows.box(s, w, h, unit, rect), paint)
                 }
             } else if (grow > 0f) {
                 // The shadow layer also paints the shape itself, which a spread makes larger than the box: the
@@ -241,44 +235,6 @@ internal class BlockView(context: Context, @JvmField val placed: PlacedBlock, pr
         }
     }
 
-    /**
-     * The blurred shape of the shadow (only its coverage: the colour is the paint's when it is drawn) and where it
-     * goes, in this view's pixels. A blurred edge has no detail to lose, so the picture is drawn at a fraction of
-     * the size (a quarter for a wide blur) and at most [SHADOW_MOST_PIXELS] pixels: a few tens of kilobytes, made
-     * once for the block's size and kept while the view is attached.
-     */
-    private fun shadowPicture(s: ResolvedStyle, shape: Path, sigma: Float, w: Float, h: Float): Pair<Bitmap, RectF>? {
-        val reach = 3f * sigma + 1f
-        val grow = s.shadowSpread * unit
-        val box = RectF(-grow - reach, -grow - reach, w + grow + reach, h + grow + reach)
-        box.offset(s.shadowX * unit, s.shadowY * unit)
-        if (box.width() <= 0f || box.height() <= 0f) return null
-        var scale = when {
-            sigma >= 8f -> 0.25f
-            sigma >= 3f -> 0.5f
-            else -> 1f
-        }
-        val area = box.width() * box.height()
-        if (area * scale * scale > SHADOW_MOST_PIXELS) scale = Math.sqrt(SHADOW_MOST_PIXELS / area.toDouble()).toFloat()
-        val pw = maxOf(1, Math.ceil((box.width() * scale).toDouble()).toInt())
-        val ph = maxOf(1, Math.ceil((box.height() * scale).toDouble()).toInt())
-        val key = (pw.toLong() shl 32) or ph.toLong()
-        val held = shadowPicture
-        if (held != null && shadowFor == key && !held.isRecycled) return held to box
-        val picture = Bitmap.createBitmap(pw, ph, Bitmap.Config.ALPHA_8)
-        val c = Canvas(picture)
-        c.scale(pw / box.width(), ph / box.height())
-        c.translate(-box.left + s.shadowX * unit, -box.top + s.shadowY * unit)
-        val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        p.color = 0xFF000000.toInt()
-        // The same radius the shadow layer gets on newer phones (the blur follows the picture's smaller scale)
-        if (sigma > 0.5f) p.maskFilter = BlurMaskFilter((sigma - 0.5f) / 0.57735f, BlurMaskFilter.Blur.NORMAL)
-        c.drawPath(shape, p)
-        shadowPicture = picture
-        shadowFor = key
-        return picture to box
-    }
-
     /** [bitmap] filling ([cover]) or fitting the box, inside its rounded corners. */
     private fun picture(canvas: Canvas, bitmap: Bitmap, w: Float, h: Float, cover: Boolean) {
         if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return
@@ -307,7 +263,6 @@ internal class BlockView(context: Context, @JvmField val placed: PlacedBlock, pr
     companion object {
         const val INK = 0xFF1A1A1A.toInt()
         const val FAINT = 0xFFE0E0E0.toInt()
-        private const val SHADOW_MOST_PIXELS = 65_536f
         private const val FAR = 100_000f
 
         /** The Android version drawing is for (tests draw as an older phone does). */

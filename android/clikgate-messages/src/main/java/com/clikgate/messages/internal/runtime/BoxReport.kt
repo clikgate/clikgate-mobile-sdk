@@ -13,7 +13,7 @@ import org.json.JSONObject
 /**
  * One block as it was drawn: its rectangle on screen after every transform (the design-frame scaling, the
  * right-to-left mirroring, where its surface sits), in device units (dp) from the top-left corner of the picture,
- * and the values it was drawn with. The preview service compares these with the design, and the setup check
+ * and the values it was drawn with. The screenshot tests compare these with the design, and the setup check
  * shows them to developers.
  */
 internal class ReportedBox(
@@ -27,7 +27,7 @@ internal class ReportedBox(
     /** Device units per design unit. */
     private val scale: Float,
 ) {
-    /** The box in the preview service's field names. */
+    /** The box as JSON, in the field names the dashboard's own preview uses. */
     fun json(): JSONObject {
         val o = JSONObject()
         o.put("id", id).put("type", type)
@@ -116,7 +116,7 @@ internal object BoxReport {
 
     /**
      * Every block [surface] shows of [frame], in painting order. [root] is the view whose top-left corner is the
-     * picture's (the screen's content, or the harness's own root); [surface] must be inside it and laid out.
+     * picture's (the screen's content, or a test's own root); [surface] must be inside it and laid out.
      * [density] is pixels per dp.
      */
     fun of(frame: FramePlan, surface: View, root: View, density: Float): List<ReportedBox> {

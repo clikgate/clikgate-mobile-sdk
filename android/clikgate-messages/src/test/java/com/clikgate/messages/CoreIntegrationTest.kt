@@ -93,6 +93,7 @@ internal class CoreIntegrationTest : MessageTest() {
     @Test
     fun withNoPublishedMessageTheModuleMakesNoCallAndStartsNoThread() {
         configureCore()
+        ClikgateMessages.setSigningKeys(com.clikgate.messages.testkit.TestKeys.PUBLIC)
         ClikgateMessages.attach(app)
         val place = screenWithPlace()
         await(what = "the core to fetch its config") { paths.contains("/v1/sdk/config") }
@@ -110,6 +111,7 @@ internal class CoreIntegrationTest : MessageTest() {
     @Test
     fun aLiveKeyWithNothingPublishedStartsNoThreadAtAll() {
         configureCore("cg_sdk_live_integration")
+        ClikgateMessages.setSigningKeys(com.clikgate.messages.testkit.TestKeys.PUBLIC)
         ClikgateMessages.attach(app)
         screenWithPlace()
         await { paths.contains("/v1/sdk/config") }
@@ -124,6 +126,7 @@ internal class CoreIntegrationTest : MessageTest() {
     fun theFirstPublishedMessageWakesTheModuleThroughTheCoresOwnConfig() {
         messagesOn = true
         configureCore()
+        ClikgateMessages.setSigningKeys(com.clikgate.messages.testkit.TestKeys.PUBLIC)
         ClikgateMessages.attach(app)
         screenWithPlace()
         await(what = "the core to fetch its config") { paths.contains("/v1/sdk/config") }
@@ -151,6 +154,7 @@ internal class CoreIntegrationTest : MessageTest() {
         messagesOn = true
         ClikgateMessages.setEnabled(false)
         configureCore()
+        ClikgateMessages.setSigningKeys(com.clikgate.messages.testkit.TestKeys.PUBLIC)
         ClikgateMessages.attach(app)
         screenWithPlace()
         await { paths.contains("/v1/sdk/config") }

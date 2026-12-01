@@ -33,11 +33,8 @@ internal class PreviewResult(
 /**
  * Draws a message in one call, on the calling thread, with exactly the code a phone runs: the same parser, action
  * check, layout engine, image decoding, components and views. There is no screen, window, timer or network in it,
- * so it runs wherever views can be built without a phone: the preview service's harness and the screenshot tests.
- *
- * The harness puts each frame's view where the format puts it on a phone, draws it to its image, and reads what
- * was drawn back with [BoxReport] (every block's box on screen, its resolved colours, gradient, shadow, opacity
- * and how its text was laid out).
+ * so it runs wherever views can be built without a phone: the golden screenshot tests that run in the release
+ * pipeline (so every platform draws the same layout the same way), and the tests of the components.
  */
 internal object PreviewRenderer {
     fun render(
@@ -86,6 +83,9 @@ internal object PreviewRenderer {
                         val source = input.images[fill] ?: throw Refused(SkipReason.ASSET_MISSING)
                         bitmaps[block.id + MessagePipeline.BACKGROUND] =
                             images.load(source.file, source.sha256, placed.widthPx, placed.heightPx, true, null)
+                    }
+                    engine.components.of(block.kind)?.prepare(placed, frame)?.let { (name, picture) ->
+                        images.adopt(block.id + name, picture)?.let { bitmaps[block.id + name] = it }
                     }
                 }
             }

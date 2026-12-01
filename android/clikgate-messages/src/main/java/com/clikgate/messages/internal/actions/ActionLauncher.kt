@@ -31,8 +31,8 @@ internal interface TapListener {
     /** "Show another in-app message". Main thread. */
     fun followOn(messageId: String, source: ActionSource)
 
-    /** The runtime values for placeholders in addresses and custom values. */
-    fun values(): Map<String, String>
+    /** What the placeholders in the addresses and custom values of the message [ref] are filled with. */
+    fun values(ref: MessageRef): Map<String, String>
 
     /** The handler the app registered for a custom action, if any. */
     fun custom(key: String): ((Map<String, String>) -> Unit)?
@@ -74,7 +74,7 @@ internal class ActionLauncher(private val listener: TapListener) : ActionPerform
 
     /** True when [action] or its fallback opened (or was handed on to whatever opens it). */
     private fun open(action: SafeAction, context: Context, ref: MessageRef): Boolean {
-        val values = listener.values()
+        val values = listener.values(ref)
         val opened = when (action.kind) {
             SafeAction.Kind.APP_PATH -> action.resolved(values)?.let { listener.knowsPath(it) && CoreBridge.deliver(it, HashMap<String, Any?>(action.data)) } == true
             SafeAction.Kind.APP_LINK -> action.resolved(values)?.let { start(context, view(it).setPackage(context.packageName)) } == true

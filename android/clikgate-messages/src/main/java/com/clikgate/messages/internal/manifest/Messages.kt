@@ -27,10 +27,14 @@ import com.clikgate.messages.internal.gate.ActionPolicy
 import com.clikgate.messages.internal.gate.ActivationGate
 import com.clikgate.messages.internal.gate.CoreBridge
 import com.clikgate.messages.internal.gate.ActiveMode
-import com.clikgate.messages.internal.gate.KeyRing
-import com.clikgate.messages.internal.gate.ManifestSeal
-import com.clikgate.messages.internal.gate.ManifestKeys
+import com.clikgate.messages.internal.gate.LinkTarget
+import com.clikgate.messages.internal.gate.MessageSeal
+import com.clikgate.messages.internal.gate.Placeholders
 import com.clikgate.messages.internal.gate.SafeAction
+import com.clikgate.messages.internal.gate.SealFailure
+import com.clikgate.messages.internal.gate.SealedMessage
+import com.clikgate.messages.internal.gate.SigningKeys
+import com.clikgate.messages.internal.gate.SigningState
 import com.clikgate.messages.internal.host.OverlayRequest
 import com.clikgate.messages.internal.host.ScreenListener
 import com.clikgate.messages.internal.layout.Block
@@ -56,6 +60,7 @@ import com.clikgate.messages.internal.safety.MessageThreads
 import com.clikgate.messages.internal.safety.MsgLog
 import com.clikgate.messages.internal.safety.Refused
 import com.clikgate.messages.internal.safety.Safety
+import com.clikgate.messages.internal.safety.SmallFiles
 import com.clikgate.messages.internal.safety.SkipReason
 import com.clikgate.messages.internal.safety.SkipReporter
 import com.clikgate.messages.internal.safety.StateStore
@@ -69,7 +74,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Everything built on the renderer core, in one place: the manifest (fetched, verified, kept per SDK key and mode),
+ * Everything built on the renderer core, in one place: the manifest (fetched and kept per SDK key and mode; each
+ * message in it used only when the organisation's own signature on it verifies),
  * what each place shows (schedule, phone conditions, limits, priority and ties, languages, images ready), when a
  * pop-up message shows (app open, a screen, seconds on a screen, a goal reached, a link that opened the app, the
  * dashboard's "Show now"), follow-ons, the events, the setup report and "Check my setup".
@@ -117,7 +123,10 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     private var app: Application? = null
     private var dir: File? = null
     private var store: StateStore? = null
-    private var keys: KeyRing? = null
+    /** The signature check for this app's keys and mode, and what it remembers for good (revoked keys, versions). */
+    private var seal: MessageSeal? = null
+    private var signing: SigningState? = null
+    /** True when the app was given a signing key that fits its mode: without one nothing is fetched or shown. */
     @Volatile private var trusted = false
     private var testKey = false
     @Volatile private var manifest: Manifest? = null
@@ -125,10 +134,10 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     private var ledger = Ledger(null)
     private val events = EventQueue({ MessagesRuntime.http }, { MessagesRuntime.active && trusted }, { clock() })
     private val theme = AppTheme()
-    private var policy = ActionPolicy()
     private var refresh: ScheduledFuture<*>? = null
     private var lastFetch = 0L
-    private var keysAt = 0L
+    /** The placeholder values each message on show was filled with (its own, checked ones), for its buttons. */
+    private val filled = HashMap<String, Map<String, String>>()
     @Volatile private var appLanguage = "en"
     @Volatile private var phoneLanguage = "en"
     @Volatile private var appLanguages: List<String> = emptyList()
@@ -201,15 +210,15 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             // The folders of an SDK key or mode used before: their manifests, limits and events are of no use now
             folder.parentFile?.listFiles()?.forEach { f ->
                 val old = f.name.startsWith(ActivationGate.MODE_LIVE + "-") || f.name.startsWith(ActivationGate.MODE_TEST + "-")
-                if (old && f.isDirectory && f != folder) f.deleteRecursively()
+                if (old && f.isDirectory && f != folder) SmallFiles.delete(f)
             }
             store = StateStore(File(folder, "state.json"))
             ledger = Ledger(readJson(File(folder, "ledger.json")))
             events.use(File(folder, "events.json"))
             manifest = null
             etag = null
-            keys = null
         }
+        trust(app, mode.mode)
         appVersion = try {
             app.packageManager.getPackageInfo(app.packageName, 0).versionName
         } catch (_: Throwable) {
@@ -219,13 +228,31 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         openPending = true
         if (openedAt == 0L) openedAt = uptime()
         readLanguages()
-        onMain {
-            MessagesRuntime.core.context { ctx ->
-                if (ctx == null) return@context
-                val production = KeyRing.isProduction(ctx.apiBaseUrl)
-                MessageThreads.onState { started(production) }
-            }
-        }
+        started()
+    }
+
+    /**
+     * Reads the organisation's public keys the app was given, for [mode]. They are the only keys a message is
+     * ever checked against. What the phone remembers about them for good (revoked keys, the newest version seen
+     * of each message) is kept per mode, outside the folders that go when the SDK key changes.
+     */
+    private fun trust(app: Application, mode: String) {
+        val keys = SigningKeys.read(MessagesRuntime.signingKeys) { why -> MsgLog.d("a signing key was left out: $why") }
+        val remembered = SigningState(SigningState.fileFor(File(app.noBackupFilesDir, "clikgate_messages"), mode))
+        signing = remembered
+        seal = MessageSeal(keys, mode, app.packageName, remembered).also { trusted = it.usable }
+    }
+
+    /** The app gave its signing keys again (state thread): what is stored is checked with them, and asked for anew. */
+    fun keysChanged() {
+        val app = app ?: return
+        val mode = MessagesRuntime.gate.current ?: return
+        if (!installed) return
+        trust(app, mode.mode)
+        manifest = null
+        etag = null
+        MessagesRuntime.invalidate()
+        started()
     }
 
     /** The debug log: asked for, a test key, and a debuggable app. */
@@ -234,14 +261,12 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         MsgLog.debug = debugWanted && testKey && (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
     }
 
-    private fun started(production: Boolean) {
-        val s = store ?: return
-        // A manifest from Clikgate's API is trusted only when a key pinned in the SDK signed it: without one, no
-        // call is made at all (its answer could never be used)
-        trusted = !production || ManifestKeys.PINNED.isNotEmpty()
-        keys = KeyRing(production, s)
+    private fun started() {
+        if (store == null) return
+        // A message is shown only when one of the app's own keys signed it: with no key for this mode, no call is
+        // made at all (no answer could ever be used)
+        if (!trusted) return MsgLog.d("no signing key for this mode: nothing is fetched")
         if (manifest == null) loadStored()
-        if (!trusted) return MsgLog.d("no manifest signing key for this server: nothing is fetched")
         watchNetwork()
         fetch()
         events.flush()
@@ -293,7 +318,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     }
 
     fun modeChanged() {
-        dir?.deleteRecursively()
+        dir?.let { SmallFiles.delete(it) }
         dir = null
         manifest = null
         events.clear()
@@ -310,7 +335,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         }
     }
 
-    /** Asks for the manifest (state thread). The answer is checked before anything in it is read. */
+    /** Asks for the manifest (state thread). Each message in the answer is checked before anything of it is used. */
     fun fetch() {
         if (!MessagesRuntime.active || !trusted) return
         lastFetch = clock()
@@ -323,77 +348,38 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         val path = "manifest" + (appVersion?.let { "?app_version=" + Uri.encode(it.take(50)) } ?: "")
         MessageThreads.onNetwork({ MessageThreads.onState { scheduleRefresh(RETRY_MS) } }) {
             val answer = MessagesRuntime.http.call("GET", MSG + path, null, headers, MAX_MANIFEST)
-            MessageThreads.onState { received(answer?.status ?: 0, answer?.body, answer?.etag, answer?.signature) }
+            MessageThreads.onState { received(answer?.status ?: 0, answer?.body, answer?.etag) }
         }
     }
 
-    private fun received(status: Int, body: ByteArray?, tag: String?, signature: String?) {
+    private fun received(status: Int, body: ByteArray?, tag: String?) {
         scheduleRefresh(manifest?.refreshMs ?: DEFAULT_REFRESH_MS)
-        val ring = keys ?: return
-        // Nothing new: the manifest this phone holds (and checked) still stands
-        if (status == 304) return refreshKeys(ring)
+        // Nothing new: the manifest this phone holds still stands (its messages were checked when it came)
+        if (status == 304) return
         if (status != 200 || body == null) return
-        if (!ManifestSeal.verify(body, signature, ring)) {
-            // A key this phone doesn't know (a development server's): the key list, at most once an hour
-            val now = clock()
-            if (now - keysAt > HOUR_MS && ManifestSeal.keyId(signature) != null) {
-                keysAt = now
-                MessageThreads.onNetwork {
-                    val k = MessagesRuntime.http.call("GET", MSG + "keys", null, emptyMap(), 64 * 1024)
-                    if (k != null && k.status == 200) {
-                        MessageThreads.onState {
-                            if (ring.learn(k.body, k.signature)) {
-                                ring.checked(clock())
-                                received(status, body, tag, signature)
-                            }
-                        }
-                    }
-                }
-            }
-            return MsgLog.d("manifest refused: its signature doesn't verify")
-        }
-        refreshKeys(ring)
+        // The manifest itself carries no signature and is trusted for nothing a message says or does: it may stop
+        // messages (which can't harm anyone), and it lists the messages, each with the organisation's signature
         val m = parse(body) ?: return
         MessagesRuntime.gate.manifestSays(m.active, m.reason)
         etag = tag
         write(File(dir ?: return, "manifest.body"), body)
-        write(File(dir ?: return, "manifest.meta"), JSONObject().put("etag", tag ?: "").put("sig", signature ?: "").toString().toByteArray())
-        if (m.active) accept(m)
-    }
-
-    /**
-     * Once a day, while manifests verify: the server's signed key list. A key it announces as the next one is
-     * trusted from then on, so a change of signing key reaches this phone without a new version of the app.
-     */
-    private fun refreshKeys(ring: KeyRing) {
-        val now = clock()
-        // A call that failed is made again within the hour, not a day later: the day counts from an answer
-        if (!ring.due(now) || now - keysAt <= HOUR_MS) return
-        keysAt = now
-        MessageThreads.onNetwork {
-            val k = MessagesRuntime.http.call("GET", MSG + "keys", null, emptyMap(), 64 * 1024)
-            if (k != null && k.status == 200) {
-                MessageThreads.onState {
-                    ring.learn(k.body, k.signature)
-                    ring.checked(clock())
-                }
-            }
-        }
+        write(File(dir ?: return, "manifest.meta"), JSONObject().put("etag", tag ?: "").toString().toByteArray())
+        if (m.active) accept(m, null)
     }
 
     private fun loadStored() {
         val d = dir ?: return
         val meta = readJson(File(d, "manifest.meta")) ?: return
         val body = try {
-            File(d, "manifest.body").takeIf { it.isFile && it.length() in 1 until MAX_MANIFEST }?.readBytes()
+            SmallFiles.bytes(File(d, "manifest.body"), MAX_MANIFEST - 1L)?.takeIf { it.isNotEmpty() }
         } catch (_: Throwable) {
             null
         } ?: return
-        // Read back from the phone's disk: verified again, like an answer from the network
-        if (!ManifestSeal.verify(body, meta.optString("sig"), keys ?: return)) return
         val m = parse(body) ?: return
         etag = meta.optString("etag").ifEmpty { null }
-        if (m.active) accept(m)
+        // Read back from the phone's own storage: the signature of bytes this phone checked before isn't worked out
+        // again, but the key, the mode, the app, revocations and the end date are looked at every time
+        if (m.active) accept(m, readJson(File(d, "manifest.checked")) ?: JSONObject())
     }
 
     private fun parse(body: ByteArray): Manifest? = try {
@@ -404,30 +390,59 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     }
 
     /**
-     * A verified manifest: each message's layout is read strictly and every action checked; a message that fails
-     * is left out with its reason while the rest is used. Then its images are fetched and the places asked again.
+     * A manifest: its revocation notices are taken in first; then each message's signature is checked, its layout
+     * read strictly and every action checked. A message that fails any of it is left out with its reason while
+     * the rest is used. Then the images are fetched and the places asked again.
+     *
+     * [checked] is null for a manifest from the network; for one read back from the phone's storage it holds
+     * which key signed each message's bytes when they were checked before they were stored.
      */
-    private fun accept(m: Manifest) {
+    private fun accept(m: Manifest, checked: JSONObject?) {
         val app = app ?: return
-        policy = ActionPolicy.read(m.settings, m.links, actions.keys.toSet(), ::ownsUri)
+        val seal = seal ?: return
+        val remembered = signing ?: return
+        seal.revocations(m.revocations)
         val density = app.resources.displayMetrics.density
         val low = (app.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
+        val paired = testKey && MessagesRuntime.gate.isPaired
+        val asked = m.showNow?.optString("message_id")
+        val now = clock()
+        val known: ((String) -> String?)? = if (checked == null) null else ({ digest -> Entry.text(checked, digest) })
+        val customKeys = actions.keys.toSet()
         val out = ArrayList<Entry>()
+        val signedBy = JSONObject()
         for (i in 0 until minOf(m.raw.length(), MAX_MESSAGES)) {
             val o = m.raw.optJSONObject(i) ?: continue
             val id = o.optString("id")
             if (!ID.matches(id)) continue
+            val opened = seal.open(o, now, paired, asked == id, known)
+            if (opened !is SealedMessage) {
+                val why = opened as? SealFailure ?: SealFailure.MALFORMED
+                MsgLog.d("$id: signature check failed (${why.code})")
+                // A message that ran out while it was stored on the phone simply goes; everything else is reported
+                if (!(checked != null && why == SealFailure.EXPIRED)) {
+                    // What the list says of the message is not to be trusted here: only what a report may carry
+                    val variant = Entry.text(o, "variant")?.takeIf { it == "control" || (it.length == 1 && it[0] in 'a'..'z') }
+                    Safety.note(MessageRef(id, o.optInt("version", 1).coerceAtLeast(1), variant), SkipReason.SIGNATURE_INVALID, why.code)
+                }
+                continue
+            }
+            val message = opened.message
+            val format = MessageFormat.of(message.optString("format"))
             val ref = MessageRef(
-                id, o.optInt("version", 1), Entry.text(o, "variant"),
-                Entry.text(o, "place_key")?.takeIf { MessageFormat.of(o.optString("format"))?.overlay == false }, o.optBoolean("preview"),
+                id, opened.version, opened.variant, Entry.text(message, "place_key")?.takeIf { format?.overlay == false }, opened.preview,
             )
-            val reason = Guard.run(GuardSite.PARSE, null, SkipReason.INTERNAL_ERROR) { check(o, ref, density, low, out) }
-            if (reason != null) Safety.refuse(ref, reason)
+            val reason = Guard.run(GuardSite.PARSE, null, SkipReason.INTERNAL_ERROR) {
+                check(o, opened, ref, format, m.settings, customKeys, density, low, out)
+            }
+            if (reason != null) Safety.refuse(ref, reason) else signedBy.put(opened.digest, opened.keyId)
         }
+        // The newest version of each message is remembered for good before any of them can be shown
+        if (!remembered.save()) return MsgLog.d("the signing state couldn't be saved: the messages wait")
+        dir?.let { write(File(it, "manifest.checked"), signedBy.toString().toByteArray()) }
         m.entries = out
         manifest = m
         if (ledger.reset(m.limitsResetAt)) saveLedger()
-        val now = clock()
         for (e in out) if (e.triggerType == "goal_reached" && e.goalAt > 0 && now - e.goalAt < Ledger.DAY_MS && ledger.takeGoal(e.id, e.goalAt)) goalsDue.add(e.id)
         saveLedger()
         syncAssets()
@@ -437,16 +452,36 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         scheduleReport()
     }
 
-    /** One message, strictly. Returns the reason it can't be used, or null when it was added to [out]. */
-    private fun check(o: JSONObject, ref: MessageRef, density: Float, low: Boolean, out: ArrayList<Entry>): SkipReason? {
-        val format = MessageFormat.of(o.optString("format")) ?: return SkipReason.INVALID_LAYOUT
-        if (o.optInt("schema_version", 1) != Limits.SCHEMA_VERSION) return SkipReason.SCHEMA_VERSION_UNSUPPORTED
-        val e = Entry(o, ref, format)
+    /**
+     * One signed message, strictly. Everything is read from the signed text ([sealed]); [delivery] (the manifest's
+     * entry) only gives who sees it and how often. Returns the reason it can't be used, or null when it was added
+     * to [out].
+     */
+    private fun check(
+        delivery: JSONObject, sealed: SealedMessage, ref: MessageRef, format: MessageFormat?, settings: JSONObject,
+        customKeys: Set<String>, density: Float, low: Boolean, out: ArrayList<Entry>,
+    ): SkipReason? {
+        val message = sealed.message
+        if (format == null) return SkipReason.INVALID_LAYOUT
+        if (message.optInt("schema_version", 1) != Limits.SCHEMA_VERSION) return SkipReason.SCHEMA_VERSION_UNSUPPORTED
+        val e = Entry(message, delivery, ref, format, sealed.notAfterMs, sealed.digest.hashCode())
+        // A Clikgate link opens what the message itself says it opens (as it was when the message was signed)
+        val links = HashMap<String, LinkTarget>()
+        message.optJSONObject("links")?.let { all ->
+            for (id in all.keys()) {
+                val link = all.optJSONObject(id) ?: continue
+                val deep = link.optJSONObject("deep_link")
+                val data = HashMap<String, String>()
+                deep?.optJSONObject("data")?.let { d -> for (k in d.keys()) Manifest.scalar(d.opt(k))?.let { data[k] = it } }
+                links[id] = LinkTarget(deep?.let { Entry.text(it, "path") }, data, Entry.text(link, "web_url"), true)
+            }
+        }
+        e.policy = ActionPolicy.read(settings, links, customKeys, ::ownsUri)
         try {
             e.parsed = LayoutParser.parse(format, e.content)
             for (action in actionsOf(e.content, ArrayList())) {
                 try {
-                    SafeAction.vet(action, policy)
+                    SafeAction.vet(action, e.policy)
                 } catch (r: Refused) {
                     // Only this app version can't open it now (an action registered later): checked again at show time
                     if (r.reason != SkipReason.ACTION_UNAVAILABLE) throw r
@@ -455,13 +490,17 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         } catch (r: Refused) {
             return r.reason
         }
+        val addresses = e.content.toString() + (message.optJSONObject("links")?.toString() ?: "")
+        e.addressPlaceholders = SafeAction.PLACEHOLDERS.filter { "{$it}" in addresses }
+        // Sizes and checksums of the pictures come from the signed message, and from nowhere else
         val needs = HashMap<String, AssetNeed>()
-        val assets = o.optJSONArray("assets")
-        for (i in 0 until (assets?.length() ?: 0)) {
-            val a = assets!!.optJSONObject(i) ?: continue
-            val need = AssetNeed.from(a, density, low) ?: continue
-            if (need.tooLarge) return SkipReason.IMAGE_TOO_LARGE
-            needs[need.assetId] = need
+        val assets = message.optJSONObject("assets")
+        if (assets != null) {
+            for (assetId in assets.keys()) {
+                val need = AssetNeed.from(assets.optJSONObject(assetId) ?: continue, density, low, assetId) ?: continue
+                if (need.tooLarge) return SkipReason.IMAGE_TOO_LARGE
+                needs[need.assetId] = need
+            }
         }
         e.needs = needs
         out.add(e)
@@ -545,6 +584,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
 
     private fun eligible(e: Entry, m: Manifest, now: Long, overlay: Boolean): Boolean {
         if (e.preview) return false
+        if (e.notAfterMs in 1..now) return no(e, "its signed end has passed")
         if (!Rules.scheduled(e.schedule, now)) return no(e, "schedule")
         if (!Rules.conditions(e.conditions, appVersion, appLanguage, phoneLanguage)) return no(e, "not in audience")
         ledger.blocked(e, m, now, overlay)?.let { return no(e, it) }
@@ -565,9 +605,19 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             return null
         }
         val lang = chosen.first
-        val values = if (e.id in arrivalIds && arrivalLive()) m.values + arrivalValues else m.values
-        val fallbacks = e.json.optJSONObject("placeholder_fallbacks")?.optJSONObject(lang)
-        val texts = Languages.texts(parsed, e.translations.optJSONObject(lang), values, fallbacks) { key -> Languages.appString(app, key, appLanguage) }
+        // The signed end holds for every way a message can come up, except what the dashboard asked a paired test
+        // phone to show (a preview, "Show now")
+        val asked = testKey && MessagesRuntime.gate.isPaired && (e.preview || m.showNow?.optString("message_id") == e.id)
+        if (e.notAfterMs in 1..clock() && !asked) {
+            no(e, "its signed end has passed")
+            return null
+        }
+        val words = e.translations.optJSONObject(lang)
+        val values = placeholders(e, m, lang, words) ?: run {
+            no(e, "a placeholder has no usable value and no fallback")
+            return null
+        }
+        val texts = Languages.texts(parsed, words, values, null) { key -> Languages.appString(app, key, appLanguage) }
         val overrides = e.json.optJSONObject("image_overrides")?.optJSONObject(lang)
         val images = HashMap<String, ImageSource>()
         val carousel = e.format == MessageFormat.INLINE_CAROUSEL
@@ -589,12 +639,34 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             }
         }
         synchronized(shownLanguage) { shownLanguage[e.id] = chosen }
+        synchronized(filled) { filled[e.id] = values }
         val context: Context = MessagesRuntime.tracker.current ?: app
         val scale = RenderEnvironment.textScale(context, m.textScaleCap)
         val env = RenderEnvironment(
             widthPx, context.resources.displayMetrics.density, scale, scale, Languages.rtl(lang), dark(context), clock(), m.goalsDone,
         )
-        return RenderInput(e.format, e.content, texts, images, policy, env)
+        return RenderInput(e.format, e.content, texts, images, e.policy, env)
+    }
+
+    /**
+     * What each placeholder [e] uses is filled with, in [lang]: the value for this person when it has the narrow
+     * shape its placeholder allows, else the words the organisation signed for that case. Null when a placeholder
+     * has neither: the message isn't shown. The values come with the manifest (or with the answer about a link),
+     * not with the signed text, so none of them is ever trusted to be what it should be.
+     */
+    private fun placeholders(e: Entry, m: Manifest, lang: String, words: JSONObject?): Map<String, String>? {
+        val text = words?.toString() ?: ""
+        val given = if (e.id in arrivalIds && arrivalLive()) m.values + arrivalValues else m.values
+        val fallbacks = e.json.optJSONObject("placeholder_fallbacks")
+        val out = HashMap<String, String>()
+        for (name in SafeAction.PLACEHOLDERS) {
+            if (name !in e.addressPlaceholders && "{$name}" !in text) continue
+            val own = fallbacks?.optJSONObject(name)
+            out[name] = Placeholders.accept(name, given[name])
+                ?: own?.let { Entry.text(it, lang) ?: Entry.text(e.json, "default_language")?.let { d -> Entry.text(it, d) } }
+                ?: return null
+        }
+        return out
     }
 
     private fun assetIds(p: ParsedMessage): Set<String> {
@@ -913,8 +985,15 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
 
     // ------------------------------------------------------------------------------- events
 
-    override fun renderSkipped(ref: MessageRef, reason: SkipReason) {
-        MessageThreads.onState { events.add("inapp_render_skipped", ref, JSONObject().put("reason", reason.code)) }
+    override fun renderSkipped(ref: MessageRef, reason: SkipReason) = renderSkipped(ref, reason, null)
+
+    override fun renderSkipped(ref: MessageRef, reason: SkipReason, detail: String?) {
+        MessageThreads.onState {
+            val extra = JSONObject().put("reason", reason.code)
+            // Which check of the signature failed: one of eight fixed words, nothing of the message or the person
+            if (detail != null) extra.put("detail", detail)
+            events.add("inapp_render_skipped", ref, extra)
+        }
     }
 
     override fun tapped(action: SafeAction, source: ActionSource) {
@@ -1097,6 +1176,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             .put("custom_actions", JSONArray(actions.keys.toList())).put("paths", JSONArray(paths.toList()))
             .put("languages", JSONArray(appLanguages.ifEmpty { listOf(appLanguage) }.take(MAX_LANGUAGES))).put("language", appLanguage)
         appVersion?.let { o.put("app_version", it.take(50)) }
+        // The IDs of the public keys built into this app version, so "Check my setup" can tell a key that is missing
+        seal?.let { o.put("signing_key_ids", JSONArray(it.keyIds)) }
         val hash = o.toString().hashCode().toString()
         if (check == null && store?.string("report") == hash) return
         if (check != null && testKey) o.put("setup_check", check)
@@ -1124,7 +1205,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             for (e in m.entries) {
                 for (a in actionsOf(e.content, ArrayList())) {
                     try {
-                        val safe = SafeAction.vet(a, policy)
+                        val safe = SafeAction.vet(a, e.policy)
                         // A page this app version doesn't list among its paths opens the button's fallback: one
                         // without a fallback would do nothing
                         if (safe.kind == SafeAction.Kind.APP_PATH && safe.fallback == null && !knowsPath(safe.target ?: "")) paths = false
@@ -1137,6 +1218,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         }
         out["paths"] = paths
         out["custom_actions"] = custom
+        out["signing_keys"] = trusted
         out["languages"] = appLanguages.isNotEmpty() || languagesOverride != null
         out["language_switch"] = lastSwitchMs in -1L..1000L
         out["font_coverage"] = coverage
@@ -1174,6 +1256,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         dir?.let {
             File(it, "manifest.body").delete()
             File(it, "manifest.meta").delete()
+            File(it, "manifest.checked").delete()
         }
         manifest = null
         etag = null
@@ -1181,10 +1264,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         fetch()
     }
 
-    override fun values(): Map<String, String> {
-        val m = manifest ?: return emptyMap()
-        return if (arrivalLive()) m.values + arrivalValues else m.values
-    }
+    /** The values the message [ref] was filled with when it was drawn: checked values and signed fallbacks only. */
+    override fun values(ref: MessageRef): Map<String, String> = synchronized(filled) { filled[ref.messageId] } ?: emptyMap()
 
     override fun custom(key: String): ((Map<String, String>) -> Unit)? = actions[key]
 
@@ -1201,7 +1282,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
      */
     private fun readJson(f: File): JSONObject? {
         val text = try {
-            if (f.isFile && f.length() < MAX_MANIFEST) f.readText() else null
+            SmallFiles.text(f, MAX_MANIFEST - 1L)
         } catch (_: Throwable) {
             null
         } ?: return null
@@ -1216,16 +1297,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     /** Writes [f] whole or not at all: a temporary file, synced to the disk, then renamed into place. */
     private fun write(f: File, bytes: ByteArray) {
         try {
-            f.parentFile?.mkdirs()
-            val tmp = File(f.path + ".tmp")
-            java.io.FileOutputStream(tmp).use { out ->
-                out.write(bytes)
-                out.fd.sync()
-            }
-            if (!tmp.renameTo(f)) {
-                f.delete()
-                tmp.renameTo(f)
-            }
+            SmallFiles.write(f, bytes, sync = true)
         } catch (_: Throwable) {
         }
     }
@@ -1234,6 +1306,9 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     fun onMain(block: () -> Unit) {
         MessageThreads.onMain { Guard.mainDo(GuardSite.CALLBACK, null, block) }
     }
+
+    /** Tests only: what the last link brought, while it may still show. */
+    fun linkValuesForTests(): Map<String, String> = if (arrivalLive()) arrivalValues else emptyMap()
 
     /** Tests only: the events that haven't been sent yet. State thread. */
     fun waitingEventsForTests(): List<JSONObject> = events.waitingForTests()
@@ -1246,6 +1321,9 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         manifest = null
         etag = null
         trusted = false
+        seal = null
+        signing = null
+        synchronized(filled) { filled.clear() }
         ledger = Ledger(null)
         events.clear()
         overrides.clear()
@@ -1261,7 +1339,6 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         refresh?.cancel(false)
         refresh = null
         lastFetch = 0
-        keysAt = 0
         backgroundAt = 0
         reportScheduled = false
         lastSwitchMs = -1
@@ -1305,7 +1382,6 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     private const val RESYNC_MS = 60_000L
     private const val DEFAULT_REFRESH_MS = 300_000L
     private const val RETRY_MS = 60_000L
-    private const val HOUR_MS = 3_600_000L
     private const val SESSION_GAP_MS = 30 * 60_000L
     private const val ROTATING = 5
     private const val COUNTED_KEPT = 500

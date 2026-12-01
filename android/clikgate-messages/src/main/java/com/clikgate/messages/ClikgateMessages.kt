@@ -58,6 +58,29 @@ public object ClikgateMessages {
     }
 
     /**
+     * Your organisation's public signing keys, as text (`cgpk_live_…`, `cgpk_backup_…`, `cgpk_test_…`): the ones
+     * your signing service's setup printed. They aren't secret. Call it once from `Application.onCreate`, before
+     * or after [attach].
+     *
+     * Every message is signed by your organisation's own signing service, and this app shows a message only when
+     * one of these keys signed it, for this app, its mode (live keys for a live SDK key, the test key for a test
+     * one) and its time. Nothing Clikgate or the network sends can add a key or change a signed message. Without
+     * keys, in-app messages stay off. A text that isn't a public key is left out (the debug log says why); never
+     * put a secret key (`cgsk_…`) in an app.
+     */
+    @JvmStatic
+    public fun setSigningKeys(keys: List<String>) {
+        Guard.run(GuardSite.CALLBACK, null, Unit) {
+            val given = keys.take(16)
+            if (given == MessagesRuntime.signingKeys) return@run
+            MessagesRuntime.signingKeys = given
+            // Awake already: what is stored is checked again with the new keys. Asleep: the gate looks again
+            if (MessagesRuntime.active) MessageThreads.onState { Messages.keysChanged() }
+            MessageThreads.onMain { MessagesRuntime.gate.evaluate() }
+        }
+    }
+
+    /**
      * Your own off switch. `false` takes down any message on screen at once and stops the module completely (no
      * calls, no downloads, no drawing) until you pass `true` again; it is remembered across launches. Safe to
      * call from any thread, before or after [attach].

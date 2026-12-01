@@ -99,7 +99,7 @@ internal class RenderEnvironment(
 }
 
 /**
- * Which of a font's weights draws a wanted weight: the same rule on every platform and in the preview service.
+ * Which of a font's weights draws a wanted weight: the same rule on every platform and in the dashboard's preview.
  * The exact weight when the font has it; above 500 the next heavier one, else the heaviest lighter one; below 400
  * the next lighter one, else the lightest heavier one; from 400 to 500 the closest (the heavier of two equally
  * close). Text is drawn with exactly that weight's font: the platform's own matching and made-up bold are not used.
@@ -147,7 +147,7 @@ internal class Space(
 
 /**
  * How a text block was laid out, as drawn: in design units, after the text scale and any shrinking; [fontWeight]
- * is the weight of the font it is drawn with ([FontWeights.pick]). Reported to the preview service
+ * is the weight of the font it is drawn with ([FontWeights.pick]). Reported to the dashboard's preview
  * and the setup check, and used for accessibility.
  */
 internal class TextInfo(
@@ -213,6 +213,15 @@ internal interface BlockComponent {
     fun measure(block: Block, style: ResolvedStyle, space: Space, ctx: MeasureContext): Measured
 
     fun createView(context: Context, placed: PlacedBlock, ctx: MountContext): View?
+
+    /**
+     * A picture the block's view needs that takes time or memory to make (not one of the message's images: those
+     * are decoded for it). Runs on a work thread while the message is prepared, for every placed block. Returns
+     * the picture and what follows the block's id in its name among [MountContext.bitmaps], or null for none. The
+     * picture is counted in the message's image memory and given back with it; when there is no room for it, the
+     * view is built without it.
+     */
+    fun prepare(placed: PlacedBlock, frame: FramePlan): Pair<String, Bitmap>? = null
 }
 
 /** The components by block type. The container's entry draws its decoration only (the engine places children). */

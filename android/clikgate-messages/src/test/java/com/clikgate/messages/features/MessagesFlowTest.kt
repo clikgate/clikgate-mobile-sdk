@@ -62,17 +62,6 @@ internal class MessagesFlowTest : FeatureTest() {
     }
 
     @Test
-    fun aManifestWhoseSignatureFailsIsNeverUsed() {
-        backend.signatureBroken = true
-        backend.publish(entry(id(1), "inline_card", card, "home_top"))
-        start()
-        await(what = "the manifest call") { backend.manifestCalls.get() >= 1 }
-        settle(600)
-        assertEquals(View.GONE, place.visibility)
-        assertEquals(0, place.childCount)
-    }
-
-    @Test
     fun theManifestIsAskedWithTheLanguagesAndAnUnchangedOneAnswersNotModified() {
         backend.publish(entry(id(1), "inline_card", card, "home_top"))
         ClikgateMessages.configure(listOf("en-NG", "yo", "fr"), "yo")
@@ -84,67 +73,6 @@ internal class MessagesFlowTest : FeatureTest() {
         assertTrue(first.containsKey("clikgate-phone-language"))
         refetch()
         await(what = "a 304") { backend.notModified.get() == 1 }
-    }
-
-    @Test
-    fun theSigningKeyListIsAskedForOnceADayWhateverTheManifestDoes() {
-        backend.publish(entry(id(1), "inline_card", card, "home_top"))
-        start()
-        awaitMessage()
-        // This server's key was new to the phone: its list was asked for, once
-        assertEquals(1, backend.keyCalls.get())
-        // Manifests that change and manifests that don't, the same day: the list isn't asked for again
-        backend.publish(entry(id(1), "inline_card", card, "home_top"), entry(id(2), "inline_card", card, "elsewhere"))
-        refetch()
-        await { backend.manifestCalls.get() >= 2 }
-        // The answer taken (its ETag kept) before the next call: the server counts a call before it answers it
-        quiesce()
-        refetch()
-        await { backend.notModified.get() >= 1 }
-        settle(300)
-        assertEquals(1, backend.keyCalls.get())
-        // A day later it is, even though the manifest hasn't changed: a key announced as the next one is known in
-        // time, without waiting for a new message
-        now += 24 * 60 * 60 * 1000L + 60_000L
-        val unchanged = backend.notModified.get()
-        refetch()
-        await(what = "the day's key list") { backend.keyCalls.get() == 2 }
-        assertTrue(backend.notModified.get() > unchanged)
-        refetch()
-        await { backend.notModified.get() > unchanged + 1 }
-        settle(300)
-        assertEquals("once a day", 2, backend.keyCalls.get())
-        assertEquals(1, place.childCount)
-    }
-
-    @Test
-    fun aKeyListCallThatFailsIsMadeAgainWithinTheHourNotADayLater() {
-        backend.publish(entry(id(1), "inline_card", card, "home_top"))
-        start()
-        awaitMessage()
-        assertEquals(1, backend.keyCalls.get())
-        // The next day's call fails (the server is having a bad moment)
-        now += 24 * 60 * 60 * 1000L + 60_000L
-        backend.keysStatus = 503
-        refetch()
-        await(what = "the day's key list, refused") { backend.keyCalls.get() == 2 }
-        settle(300)
-        // Not again at once
-        refetch()
-        await { backend.notModified.get() >= 2 }
-        settle(300)
-        assertEquals(2, backend.keyCalls.get())
-        // But an hour later, not a day later
-        backend.keysStatus = 200
-        now += 61 * 60 * 1000L
-        refetch()
-        await(what = "the key list asked for again") { backend.keyCalls.get() == 3 }
-        // And then the day counts from that answer
-        now += 2 * 60 * 60 * 1000L
-        refetch()
-        await { backend.notModified.get() >= 4 }
-        settle(300)
-        assertEquals(3, backend.keyCalls.get())
     }
 
     @Test
@@ -255,8 +183,11 @@ internal class MessagesFlowTest : FeatureTest() {
     @Test
     fun aDraftChangedUnderItsVersionIsDrawnAgainWhenItIsPreviewedAgain() {
         val draft = entry(id(7), "inline_card", card, "home_top", "preview" to true)
-        backend.publish(draft, extra = obj("show_now" to obj("message_id" to id(7), "mode" to "preview", "honour_rules" to false)))
+        // "Preview on my phone": a test-key build paired with the dashboard
         start(sdkKey = "cg_sdk_test_0123456789")
+        pairPhone()
+        backend.publish(draft, extra = obj("show_now" to obj("message_id" to id(7), "mode" to "preview", "honour_rules" to false)))
+        refetch()
         awaitMessage()
         assertEquals("Fund your wallet", surface().viewOf("h")!!.contentDescription)
         // Its author changes the words; the draft keeps its id and its version

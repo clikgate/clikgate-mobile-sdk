@@ -47,6 +47,12 @@ android {
         }
     }
 
+    sourceSets {
+        // Unit tests read the shared message-signing vectors straight from ../shared (classpath resources
+        // "signing/<name>.json"), so every platform runs one copy of them.
+        getByName("test").resources.srcDir(rootProject.file("../shared"))
+    }
+
     lint {
         abortOnError = true
         warningsAsErrors = false
@@ -275,27 +281,6 @@ val checkMessageSafetyRules by tasks.registering {
 }
 
 tasks.named("check") { dependsOn(checkNoForcedExtras, checkMessageSafetyRules) }
-
-// A release without the manifest signing keys would never accept a manifest from Clikgate's API: in-app messages
-// would silently never show. Publishing to Maven Central fails until the keys are in ManifestKeys.PINNED.
-val checkManifestKeysPinned by tasks.registering {
-    group = "verification"
-    description = "Fails if no manifest signing key is pinned (run before a release)."
-    val source = layout.projectDirectory.file("src/main/java/com/clikgate/messages/internal/gate/ManifestSeal.kt")
-    inputs.file(source)
-    doLast {
-        val text = source.asFile.readText()
-        val list = checkNotNull(Regex("""val PINNED: Map<String, String> = mapOf\(([^)]*)\)""").find(text)) {
-            "ManifestKeys.PINNED not found in ${source.asFile.name}"
-        }
-        val keys = Regex(""""([^"]{1,40})"\s+to\s+"([A-Za-z0-9_-]{43})"""").findAll(list.groupValues[1]).toList()
-        check(keys.isNotEmpty()) {
-            "No manifest signing key is pinned. Add Clikgate's production key id and public key to ManifestKeys.PINNED before releasing."
-        }
-        logger.lifecycle("checkManifestKeysPinned: OK (${keys.size} pinned)")
-    }
-}
-tasks.matching { it.name.contains("MavenCentral") }.configureEach { dependsOn(checkManifestKeysPinned) }
 
 // The jars this module is compiled against and brings into an app, for the size measurement
 // (android/scripts/check_size.sh).

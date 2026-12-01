@@ -5,6 +5,9 @@ import java.lang.ref.WeakReference
 /** Where `inapp_render_skipped` goes. The event queue implements it; until it is set, reports wait in [Safety]. */
 internal fun interface SkipReporter {
     fun renderSkipped(ref: MessageRef, reason: SkipReason)
+
+    /** The same with [detail]: for a signature that didn't hold, which check failed (never anything personal). */
+    fun renderSkipped(ref: MessageRef, reason: SkipReason, detail: String?) = renderSkipped(ref, reason)
 }
 
 /**
@@ -31,7 +34,7 @@ internal object Safety {
     private val reported = HashSet<String>()
     /** Message versions kept off the screen, and until when (wall clock; [FOR_THIS_LAUNCH] = until the next launch). */
     private val blocked = HashMap<String, Long>()
-    private val waiting = ArrayList<Pair<MessageRef, SkipReason>>()
+    private val waiting = ArrayList<Triple<MessageRef, SkipReason, String?>>()
     private val failureTimes = ArrayList<Long>()
     private val sessions = ArrayList<WeakReference<MessageSession>>()
     private var reporter: SkipReporter? = null
@@ -53,7 +56,7 @@ internal object Safety {
 
     /** Sends waiting reports to [sink] and every later one as it happens. */
     fun setReporter(sink: SkipReporter?) {
-        val pending = ArrayList<Pair<MessageRef, SkipReason>>()
+        val pending = ArrayList<Triple<MessageRef, SkipReason, String?>>()
         synchronized(lock) {
             reporter = sink
             if (sink != null) {
@@ -61,7 +64,7 @@ internal object Safety {
                 waiting.clear()
             }
         }
-        if (sink != null) for ((ref, reason) in pending) deliver(sink, ref, reason)
+        if (sink != null) for ((ref, reason, detail) in pending) deliver(sink, ref, reason, detail)
     }
 
     /** False for a message version that failed in this launch, and for everything once the breaker opened. */
@@ -126,27 +129,31 @@ internal object Safety {
      * Reports [reason] for [ref] (once) without keeping the message off the screen and without counting a
      * failure: the message only has to wait (the image store is full, the breaker is open, no screen can hold it).
      */
-    fun note(ref: MessageRef, reason: SkipReason) {
+    fun note(ref: MessageRef, reason: SkipReason, detail: String? = null) {
         val sink = synchronized(lock) {
-            if (!firstReport(ref, reason)) return
+            if (!firstReport(ref, reason, detail)) return
             reporter
         }
-        if (sink != null) deliver(sink, ref, reason)
+        if (sink != null) deliver(sink, ref, reason, detail)
     }
 
-    /** Lock held. True when this report is the first of its kind in this launch; it waits when nobody listens yet. */
-    private fun firstReport(ref: MessageRef, reason: SkipReason): Boolean {
-        if (reported.size >= MAX_REPORTS || !reported.add(ref.key + ":" + reason.code)) return false
+    /**
+     * Lock held. True when this report is the first of its kind in this launch (the same message, version, reason
+     * and [detail]); it waits when nobody listens yet.
+     */
+    private fun firstReport(ref: MessageRef, reason: SkipReason, detail: String? = null): Boolean {
+        val key = ref.key + ":" + reason.code + if (detail == null) "" else ":$detail"
+        if (reported.size >= MAX_REPORTS || !reported.add(key)) return false
         if (reporter == null) {
             if (waiting.size >= MAX_WAITING) waiting.removeAt(0)
-            waiting.add(ref to reason)
+            waiting.add(Triple(ref, reason, detail))
         }
         return true
     }
 
-    private fun deliver(sink: SkipReporter, ref: MessageRef, reason: SkipReason) {
+    private fun deliver(sink: SkipReporter, ref: MessageRef, reason: SkipReason, detail: String? = null) {
         try {
-            sink.renderSkipped(ref, reason)
+            sink.renderSkipped(ref, reason, detail)
         } catch (_: Throwable) {
         }
     }

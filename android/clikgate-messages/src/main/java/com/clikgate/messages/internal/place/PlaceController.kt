@@ -101,6 +101,9 @@ internal class PlaceController(private val view: ClikgatePlaceView) {
     val content: View? get() = shown?.content
     val hasMessage: Boolean get() = shown != null
 
+    /** A message is in the place and the place has stopped moving: it is as high as it is going to be. */
+    val settled: Boolean get() = shown.let { it != null && animator == null && height == it.height }
+
     fun attached() {
         attached = true
         MessagesRuntime.places.add(this)

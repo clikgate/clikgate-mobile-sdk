@@ -95,7 +95,14 @@ internal object MessagesRuntime {
             override fun reportOff() = core.reportOff()
         },
         { if (app == null) null else stateOnce.get() },
+        hasKeys = { signingKeys.isNotEmpty() },
     )
+
+    /**
+     * The organisation's public keys the app was given (`cgpk_…`), as text: read (off the main thread) when the
+     * module wakes. Empty: the module stays off.
+     */
+    @Volatile @JvmField var signingKeys: List<String> = emptyList()
 
     private val memoryOnce = Once {
         val manager = context().getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
@@ -282,6 +289,7 @@ internal object MessagesRuntime {
         overlayChrome = null
         carouselChrome = null
         components.clear()
+        signingKeys = emptyList()
         core = RealCore
         gate.resetForTests()
         Gate.wired = false

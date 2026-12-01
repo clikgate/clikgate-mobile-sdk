@@ -46,7 +46,11 @@ internal class FramePlan(
     @JvmField val tapAction: SafeAction?,
     @JvmField val background: Int,
     @JvmField val banner: Boolean,
-)
+) {
+    /** A slide of the same carousel was left out because its picture isn't on the phone yet. */
+    @JvmField
+    var slidesWaiting: Boolean = false
+}
 
 /** A whole message, planned. */
 internal class MessagePlan(

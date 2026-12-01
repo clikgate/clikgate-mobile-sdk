@@ -43,7 +43,9 @@ class SampleApp : Application() {
             }
         }
 
-        // In-app messages: nothing runs until your organisation publishes its first message
+        // In-app messages: the app shows only messages signed with your organisation's own keys (these are the
+        // public halves), and nothing runs until your organisation publishes its first message
+        ClikgateMessages.setSigningKeys(BuildConfig.CLIKGATE_SIGNING_KEYS.split(",").filter { it.isNotBlank() })
         ClikgateMessages.attach(this)
         ClikgateMessages.registerAction("open_product") { values ->
             startActivity(

@@ -57,6 +57,23 @@ internal class MessageImages(private val session: MessageSession, private val me
         }
     }
 
+    /**
+     * Takes in a picture the message made for itself (the shadow of a box, for phones that need one drawn):
+     * counted against the same limits as its images and given back when the session ends. Null, and the picture
+     * recycled, when there is no room for it: the message goes without. Work thread.
+     */
+    fun adopt(name: String, bitmap: Bitmap): Bitmap? {
+        val size = ImageMemory.sizeOf(bitmap)
+        if (bytes + size > memory.messageLimit || !memory.fits(size)) {
+            bitmap.recycle()
+            return null
+        }
+        // The session's own: never shared with another message
+        val key = "own:" + System.identityHashCode(session) + ":" + name
+        val stored = memory.put(key, bitmap) ?: return null
+        return keep(key, stored)
+    }
+
     private fun keep(key: String, bitmap: Bitmap): Bitmap {
         bytes += ImageMemory.sizeOf(bitmap)
         if (!session.hold(Releasable { memory.release(key) })) throw Refused(SkipReason.INTERNAL_ERROR)

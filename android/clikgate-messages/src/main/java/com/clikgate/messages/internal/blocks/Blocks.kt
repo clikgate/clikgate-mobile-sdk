@@ -1,6 +1,7 @@
 package com.clikgate.messages.internal.blocks
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.view.View
 import com.clikgate.messages.internal.layout.Align
 import com.clikgate.messages.internal.layout.Block
@@ -8,6 +9,7 @@ import com.clikgate.messages.internal.layout.BlockComponent
 import com.clikgate.messages.internal.layout.BlockComponents
 import com.clikgate.messages.internal.layout.BlockKind
 import com.clikgate.messages.internal.layout.Direction
+import com.clikgate.messages.internal.layout.FramePlan
 import com.clikgate.messages.internal.layout.MeasureContext
 import com.clikgate.messages.internal.layout.Measured
 import com.clikgate.messages.internal.layout.MountContext
@@ -32,7 +34,7 @@ internal class Gauge(@JvmField val caption: Words?, @JvmField val done: Int, @Jv
 
 /**
  * The block components: one implementation for every block type, following the design-frame rules of the
- * preview service's reference renderer (sizes, wrapping, shrinking, captions), so a message has the same boxes
+ * dashboard's own preview (sizes, wrapping, shrinking, captions), so a message has the same boxes
  * and lines on every platform. Views are [BlockView]s, the guarded shape view.
  */
 internal object Blocks : BlockComponent {
@@ -177,6 +179,12 @@ internal object Blocks : BlockComponent {
     }
 
     private fun two(n: Long): String = if (n < 10) "0$n" else n.toString()
+
+    override fun prepare(placed: PlacedBlock, frame: FramePlan): Pair<String, Bitmap>? {
+        // Only where the canvas a phone draws on leaves the shadows of shapes out
+        if (placed.style.shadowColor == 0 || !Shadows.needed(BlockView.sdk)) return null
+        return Shadows.picture(placed.style, placed.widthPx.toFloat(), placed.heightPx.toFloat(), frame.pxPerUnit)?.let { Shadows.KEY to it }
+    }
 
     override fun createView(context: Context, placed: PlacedBlock, ctx: MountContext): View? {
         val block = placed.block

@@ -608,6 +608,12 @@ internal class CarouselView(context: Context, private val mounter: Mounter) : Gu
                         velocity?.addMovement(event)
                         velocity?.computeCurrentVelocity(1000, topSpeed.toFloat())
                         release(velocity?.getXVelocity(pointer) ?: 0f)
+                    } else if (!gaveUp && abs(event.x - downX) <= slop && abs(event.y - downY) <= slop) {
+                        // A tap that nothing of the slide took (a button or a slide that opens something takes
+                        // its own): just above the indicator it is a tap on the indicator, which gives its low
+                        // strip the height a finger needs without making the carousel any higher
+                        val bar = indicator
+                        if (bar != null && downY >= height - maxOf(0, Math.round(TAP_TARGET_DP * density) - bar.heightPx)) bar.tapNear(event.x)
                     }
                     endDrag()
                     return true
@@ -779,6 +785,9 @@ internal class CarouselView(context: Context, private val mounter: Mounter) : Gu
 
         /** What a screen reader calls a row of pages (the name it knows a pager by). */
         private const val PAGER_CLASS = "androidx.viewpager.widget.ViewPager"
+
+        /** How high the indicator's tap area is, the strip itself and the part of the slides just above it together. */
+        private const val TAP_TARGET_DP = 44f
 
         /** Fast at first, then easing into place: the curve the platform's pagers settle with. */
         private val SETTLE = Interpolator { t ->

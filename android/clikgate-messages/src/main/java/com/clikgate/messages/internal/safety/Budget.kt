@@ -84,7 +84,7 @@ internal object MainBudget {
     const val SLICE_MS = 6L
 
     /**
-     * False only where nothing waits for a frame (the preview harness draws on a server): a slow call is then
+     * False only where nothing waits for a frame (the screenshot tests draw off any screen): a slow call is then
      * still timed but doesn't end its message.
      */
     @Volatile

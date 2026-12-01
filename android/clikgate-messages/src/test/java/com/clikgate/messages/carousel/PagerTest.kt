@@ -388,7 +388,8 @@ internal class PagerTest : MessageTest() {
         source.answer = { place, width ->
             PlaceContent(
                 (1..4).map { RenderRequest(MessageRef("iam_r$it", 1, placeKey = place), Rig.input(card, MessageFormat.INLINE_CARD, env = Rig.env(widthPx = width))) },
-                CarouselSettings(false, true, 3, true, "pill", true),
+                // Moved by hand in this test: no timer of its own
+                CarouselSettings(false, false, 3, true, "pill", true),
             )
         }
         controller = Robolectric.buildActivity(Activity::class.java)

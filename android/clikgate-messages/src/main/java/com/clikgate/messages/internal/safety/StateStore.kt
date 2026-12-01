@@ -19,7 +19,7 @@ internal class StateStore(private val file: File) {
     private fun loaded(): JSONObject {
         data?.let { return it }
         val read = try {
-            if (file.isFile && file.length() in 1..MAX_BYTES) JSONObject(file.readText()) else JSONObject()
+            SmallFiles.text(file, MAX_BYTES)?.let { JSONObject(it) } ?: JSONObject()
         } catch (_: Throwable) {
             try {
                 file.delete()
@@ -85,15 +85,7 @@ internal class StateStore(private val file: File) {
     }
 
     private fun write(d: JSONObject): Boolean = try {
-        file.parentFile?.mkdirs()
-        val tmp = File(file.path + ".tmp")
-        tmp.writeText(d.toString())
-        if (!tmp.renameTo(file)) {
-            file.delete()
-            tmp.renameTo(file)
-        } else {
-            true
-        }
+        SmallFiles.write(file, d.toString().toByteArray(Charsets.UTF_8), sync = false)
     } catch (_: Throwable) {
         false
     }

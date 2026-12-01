@@ -505,4 +505,22 @@ internal class OverlayHostTest : MessageTest() {
         assertEquals("a sheet takes at most nine tenths of the height", (c.height * OverlayFrameView.SHEET_MAX_HEIGHT).toInt(), panel.height())
         assertEquals(c.height, panel.bottom)
     }
+
+    @Test
+    fun theFrameHoldsTheFocusButAScreenReaderIsNotOfferedItAsAControl() {
+        start()
+        val activity = screen()
+        val f = shown(activity, MessageFormat.DIALOG)
+        // The frame itself: it takes the focus (for the back key) and every touch and hovering pointer
+        assertTrue(f.isFocusable && f.isFocusableInTouchMode && f.isClickable)
+        // What a screen reader is told about it: a plain container, so the message's own parts are offered one by one
+        val info = f.createAccessibilityNodeInfo()
+        assertFalse("not something to focus", info.isFocusable)
+        assertFalse("not something to tap", info.isClickable)
+        val actions = info.actionList.map { it.id }
+        assertFalse(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK in actions)
+        assertFalse(android.view.accessibility.AccessibilityNodeInfo.ACTION_FOCUS in actions)
+        // Nothing of the message is hidden from it
+        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_YES, f.importantForAccessibility)
+    }
 }

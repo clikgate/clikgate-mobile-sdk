@@ -53,6 +53,7 @@ internal class StartupTest : MessageTest() {
         MessagesRuntime.source = source
         MainBudget.reset()
         val start = runningNanos()
+        ClikgateMessages.setSigningKeys(com.clikgate.messages.testkit.TestKeys.PUBLIC)
         ClikgateMessages.attach(app)
         val attachNanos = runningNanos() - start
         val controller = Robolectric.buildActivity(Activity::class.java)

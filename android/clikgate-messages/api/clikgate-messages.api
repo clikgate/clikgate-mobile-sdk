@@ -56,6 +56,7 @@ public final class com/clikgate/messages/ClikgateMessages {
 	public static final fun setEnabled (Z)V
 	public static final fun setLanguage (Ljava/lang/String;)V
 	public static final fun setScreen (Ljava/lang/String;)V
+	public static final fun setSigningKeys (Ljava/util/List;)V
 	public static final fun setTheme (Lcom/clikgate/messages/ClikgateMessageTheme;)V
 	public static final fun showPairingScreen (Landroid/app/Activity;Lcom/clikgate/messages/ClikgatePairingListener;)Z
 }
@@ -91,24 +92,5 @@ public final class com/clikgate/messages/compose/ClikgateComposeKt {
 	public static final fun ClikgateMaterialTheme (FILjava/lang/String;Landroidx/compose/runtime/Composer;II)V
 	public static final fun ClikgatePlace (Ljava/lang/String;Landroidx/compose/ui/Modifier;Landroidx/compose/runtime/Composer;II)V
 	public static final fun ClikgateScreen (Ljava/lang/String;Landroidx/compose/runtime/Composer;I)V
-}
-
-public final class com/clikgate/messages/preview/ClikgatePreview {
-	public static final field $stable I
-	public static final field INSTANCE Lcom/clikgate/messages/preview/ClikgatePreview;
-	public static final field PROTOCOL I
-	public static final fun scene (Landroid/content/Context;Ljava/io/File;)Lcom/clikgate/messages/preview/PreviewScene;
-}
-
-public final class com/clikgate/messages/preview/PreviewScene {
-	public static final field $stable I
-	public final fun close ()V
-	public final fun frame (ILandroid/view/View;)Lorg/json/JSONObject;
-	public final fun getFrames ()I
-	public final fun getHeightPx ()I
-	public final fun getSkipped ()Ljava/lang/String;
-	public final fun getWidthPx ()I
-	public final fun png (ILandroid/view/View;Ljava/io/File;)V
-	public final fun root (I)Landroid/view/View;
 }
 

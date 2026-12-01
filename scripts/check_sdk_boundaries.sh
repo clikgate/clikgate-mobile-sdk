@@ -12,7 +12,9 @@
 #      (scripts/generate_providers.py --check), and the published sources of each package pass the
 #      release scan (scripts/scan_release_packages.py: no TODO/FIXME, internal references, internal
 #      hosts, staff references or debug code). Built artefacts (AAR, XCFramework) are scanned in
-#      .github/workflows/release-scan.yml and before every release.
+#      .github/workflows/release-scan.yml and before every release;
+#   6. the message-signing test vectors in shared/signing are the ones the server SDKs publish
+#      (scripts/sync_signing_vectors.py --check; compared when that checkout is next to this one).
 #
 # Usage:
 #   scripts/check_sdk_boundaries.sh [--only android|ios|flutter|rn] [--skip-size] [--update]
@@ -36,7 +38,7 @@ while [ $# -gt 0 ]; do
     --only) ONLY="$2"; shift 2 ;;
     --skip-size) SIZE=0; shift ;;
     --update) UPDATE=1; shift ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -55,6 +57,7 @@ step() {
 providers_check() { python3 "$ROOT/scripts/generate_providers.py" --check; }
 share_targets_check() { python3 "$ROOT/scripts/generate_share_targets.py" --check; }
 no_identify_check() { python3 "$ROOT/scripts/check_no_identify.py"; }
+signing_vectors_check() { python3 "$ROOT/scripts/sync_signing_vectors.py" --check; }
 scan() { python3 "$ROOT/scripts/scan_release_packages.py" "$@"; }
 
 # ------------------------------------------------------------------ Android
@@ -105,6 +108,7 @@ rn_api() {
 [ $UPDATE = 1 ] || step "providers: generated Provider types match shared/providers.json" providers_check
 [ $UPDATE = 1 ] || step "share targets: generated ShareApp and share tables match shared/share_targets.json" share_targets_check
 [ $UPDATE = 1 ] || step "docs: no identify() left (identifyUser() replaced it)" no_identify_check
+[ $UPDATE = 1 ] || step "signing vectors: shared/signing matches the server SDKs' vectors" signing_vectors_check
 if want android; then
   android_sdk
   step "android: API snapshots + no Engage in core + dependency check" android_api

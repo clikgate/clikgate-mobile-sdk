@@ -26,6 +26,8 @@ internal enum class OffReason {
     SAFE_MODE,
     /** Repeated errors in this launch. */
     BREAKER,
+    /** The app was given none of its organisation's signing keys: no message could ever be checked. */
+    NO_SIGNING_KEYS,
 }
 
 /** The module is on: which mode it works in and why it woke. Holds no SDK key. */
@@ -83,6 +85,11 @@ internal class ActivationGate(
     /** The module's saved state; null until the module knows the app (then nothing is saved or woken yet). */
     private val store: () -> StateStore?,
     private val clock: () -> Long = System::currentTimeMillis,
+    /**
+     * True when the app was given signing keys (`ClikgateMessages.setSigningKeys`). A message is shown only when
+     * one of them signed it, so without any the module stays dormant: no call, no thread, no file.
+     */
+    private val hasKeys: () -> Boolean = { true },
 ) {
     private val listeners = CopyOnWriteArrayList<GateListener>()
 
@@ -135,6 +142,9 @@ internal class ActivationGate(
     /** True while messages may be shown and their images downloaded: the gate is open and nothing paused them. */
     val mayShow: Boolean get() = active != null && !paused
     val isPaused: Boolean get() = paused
+
+    /** True on a test phone paired with the dashboard (for a week): only there are previews of drafts taken. */
+    val isPaired: Boolean get() = pairedUntil > clock()
     val enabledInCode: Boolean get() = codeSwitch ?: remembered
 
     fun addListener(listener: GateListener) = listeners.add(listener)
@@ -170,6 +180,7 @@ internal class ActivationGate(
             Safety.tripped -> OffReason.BREAKER
             now < safeModeUntil && safeModeUntil - now <= CrashSentinel.SAFE_MODE_MS -> OffReason.SAFE_MODE
             !core.configured -> OffReason.NOT_CONFIGURED
+            !hasKeys() -> OffReason.NO_SIGNING_KEYS
             else -> null
         }
         if (reason != null) return sleep(reason)

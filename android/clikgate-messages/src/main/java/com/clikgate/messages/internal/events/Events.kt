@@ -4,6 +4,7 @@ import com.clikgate.messages.internal.assets.MessageHttp
 import com.clikgate.messages.internal.safety.MessageRef
 import com.clikgate.messages.internal.safety.MessageThreads
 import com.clikgate.messages.internal.safety.MsgLog
+import com.clikgate.messages.internal.safety.SmallFiles
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -39,7 +40,7 @@ internal class EventQueue(private val http: () -> MessageHttp, private val onlin
     fun use(at: File?) {
         file = at
         val saved = try {
-            if (at != null && at.isFile && at.length() < MAX_FILE) JSONArray(at.readText()) else null
+            at?.let { SmallFiles.text(it, MAX_FILE - 1L) }?.let { JSONArray(it) }
         } catch (_: Throwable) {
             null
         }
@@ -129,13 +130,7 @@ internal class EventQueue(private val http: () -> MessageHttp, private val onlin
     private fun save() {
         val f = file ?: return
         try {
-            f.parentFile?.mkdirs()
-            val tmp = File(f.path + ".tmp")
-            tmp.writeText(JSONArray(pending).toString())
-            if (!tmp.renameTo(f)) {
-                f.delete()
-                tmp.renameTo(f)
-            }
+            SmallFiles.write(f, JSONArray(pending).toString().toByteArray(Charsets.UTF_8), sync = false)
         } catch (_: Throwable) {
         }
     }

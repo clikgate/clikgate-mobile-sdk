@@ -191,6 +191,8 @@ internal abstract class MessageTest {
         MessagesRuntime.core = core
         TestComponents.registerAll(MessagesRuntime.components)
         MessagesRuntime.styles = TestStyles
+        // An app set up for messages was given its organisation's public keys: without them the module stays off
+        MessagesRuntime.signingKeys = TestKeys.PUBLIC
         MessagesRuntime.attach(app)
         if (feature && sdkKey != null) await(what = "the module to wake") { MessagesRuntime.active }
         return core

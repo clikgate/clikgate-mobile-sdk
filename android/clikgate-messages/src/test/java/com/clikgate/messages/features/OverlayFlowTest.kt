@@ -317,7 +317,7 @@ internal class OverlayFlowTest : FeatureTest() {
         start()
         await(what = "the arrival call") { backend.arrivals.isNotEmpty() }
         // The answer taken (its second counted from when it arrived): the server records the call before it answers
-        await(what = "the link's answer taken") { Messages.values()["campaign_name"] == "Black Friday" }
+        await(what = "the link's answer taken") { Messages.linkValuesForTests()["campaign_name"] == "Black Friday" }
         // The second runs out before the page the link opened has settled
         up.addAndGet(1_200L)
         settle(2_500)
@@ -328,8 +328,11 @@ internal class OverlayFlowTest : FeatureTest() {
     @Test
     fun showNowFromTheDashboardShowsAPreviewMarkedAsSuchOutsideTheLimits() {
         val preview = entry(id(3), "dialog", dialog, null, "preview" to true, "limits" to obj("max_per_person" to 1))
-        backend.publish(preview, extra = obj("show_now" to obj("message_id" to id(3), "mode" to "preview", "honour_rules" to false)))
+        // A test-key build paired with the dashboard: the only phone a preview is ever taken by
         start(sdkKey = "cg_sdk_test_0123456789")
+        pairPhone()
+        backend.publish(preview, extra = obj("show_now" to obj("message_id" to id(3), "mode" to "preview", "honour_rules" to false)))
+        refetch()
         awaitOverlay()
         assertEquals(id(3), shownId())
         assertTrue(Safety.liveSessions().first { it.ref.placeKey == null }.ref.preview)

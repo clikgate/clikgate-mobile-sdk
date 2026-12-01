@@ -85,6 +85,9 @@ public class ClikgatePlaceView @JvmOverloads constructor(
         if (getVisibility() != visibility) super.setVisibility(visibility)
     }
 
+    /** True when the place holds a message and has stopped moving (it is as high as it is going to be). */
+    internal val settled: Boolean get() = controller.settled
+
     internal fun addContent(content: View) {
         if (content.parent !== this) addView(content, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
     }

@@ -2,11 +2,7 @@ package com.clikgate.messages.testkit
 
 import android.graphics.Bitmap
 import java.io.ByteArrayOutputStream
-import java.security.KeyPair
-import java.security.KeyPairGenerator
 import java.security.MessageDigest
-import java.security.Signature
-import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -19,19 +15,31 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Clikgate's SDK API for the message module, under the test's control: signed manifests with ETags, the signing
- * keys, images by checksum, and what the phone sends (events, reports, arrivals, pairing).
+ * Clikgate's SDK API for the message module, under the test's control: manifests with ETags in which every message
+ * carries the signature of the organisation's own signing service (the keys of [TestKeys]), images by checksum,
+ * and what the phone sends (events, reports, arrivals, pairing). Clikgate itself has no key: the manifest carries
+ * no signature of its own, and there is no key list to ask for.
  */
 internal class Backend : AutoCloseable {
     private val server = MockWebServer()
-    private val pair: KeyPair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
-    private val publicKey: String = pair.public.encoded.let { Base64.getUrlEncoder().withoutPadding().encodeToString(it.copyOfRange(it.size - 32, it.size)) }
 
+    /**
+     * What is published, as the tests write it: the manifest's own fields and, under `messages`, each message with
+     * all its fields side by side. What goes out to the phone is made from it for each call ([wire]).
+     */
     @Volatile var manifest: JSONObject = JSONObject().put("schema_version", 1).put("active", false).put("reason", "nothing_published")
-    @Volatile var signatureBroken = false
+    /** The keys the organisation's signing service signs with; null: its live and backup keys (Live), its test key (Test). */
+    @Volatile var signers: List<Signer>? = null
+    /** Which apps the messages are signed for: `"all"`, or a list of `{id, platform, identifier}`. */
+    @Volatile var apps: Any = "all"
+    /** Changes a message's document before it is signed (the organisation signs something else). */
+    @Volatile var document: ((JSONObject) -> Unit)? = null
+    /** Changes a message's entry after it was signed: what a hacked server or network could do. */
+    @Volatile var tamper: ((JSONObject) -> Unit)? = null
+    /** Revocation notices, as the manifest carries them. */
+    @Volatile var revocations: JSONArray = JSONArray()
     @Volatile var arrival: JSONObject? = null
     @Volatile var eventsStatus = 200
-    @Volatile var keysStatus = 200
     @Volatile var online = true
     val manifestCalls = AtomicInteger()
     val keyCalls = AtomicInteger()
@@ -64,20 +72,21 @@ internal class Backend : AutoCloseable {
             path.startsWith("/v1/sdk/inapp/manifest") -> {
                 manifestCalls.incrementAndGet()
                 headers.add(r.headers.toMultimap().mapValues { it.value.joinToString(",") })
-                val bytes = manifest.toString().toByteArray()
+                // Live or Test is the SDK key's, as on the real API
+                val mode = if (r.getHeader("Clikgate-SDK-Key").orEmpty().startsWith("cg_sdk_test_")) "test" else "live"
+                val bytes = wire(mode).toString().toByteArray()
                 val tag = "W/\"" + sha(bytes).take(16) + "\""
                 if (r.getHeader("If-None-Match") == tag) {
                     notModified.incrementAndGet()
                     MockResponse().setResponseCode(304).setHeader("ETag", tag)
                 } else {
-                    val signed = if (signatureBroken) bytes + ' '.code.toByte() else bytes
-                    MockResponse().setBody(Buffer().write(bytes)).setHeader("ETag", tag).setHeader("Clikgate-Signature", header(signed))
+                    MockResponse().setBody(Buffer().write(bytes)).setHeader("ETag", tag)
                 }
             }
             path.startsWith("/v1/sdk/inapp/keys") -> {
+                // There is no such call any more: a phone that makes it is counted
                 keyCalls.incrementAndGet()
-                if (keysStatus != 200) return MockResponse().setResponseCode(keysStatus)
-                MockResponse().setBody(JSONObject().put("keys", JSONObject().put(KID, publicKey)).put("current", KID).toString())
+                MockResponse().setResponseCode(404)
             }
             path.startsWith("/v1/sdk/inapp/assets/") -> {
                 assetCalls.incrementAndGet()
@@ -104,11 +113,67 @@ internal class Backend : AutoCloseable {
         }
     }
 
-    private fun header(bytes: ByteArray): String {
-        val s = Signature.getInstance("Ed25519")
-        s.initSign(pair.private)
-        s.update(bytes)
-        return "keyid=\"$KID\", sig=\"" + Base64.getUrlEncoder().withoutPadding().encodeToString(s.sign()) + "\""
+    private val signatures = ConcurrentHashMap<String, JSONObject>()
+
+    /** The manifest as it goes to a phone in [mode]: each message as its signed text and signatures. */
+    fun wire(mode: String): JSONObject {
+        val flat = manifest
+        val out = JSONObject()
+        for (key in flat.keys()) if (key != "messages" && key != "links") out.put(key, flat.get(key))
+        val messages = flat.optJSONArray("messages") ?: return out
+        val list = JSONArray()
+        for (i in 0 until messages.length()) list.put(sealed(messages.getJSONObject(i), mode, flat.optJSONObject("links")))
+        out.put("messages", list)
+        if (revocations.length() > 0) out.put("revocations", revocations)
+        return out
+    }
+
+    /** The document the organisation's signing service is asked to sign for [flat], a message as the tests write it. */
+    fun documentOf(flat: JSONObject, mode: String, links: JSONObject? = null): JSONObject {
+        val message = JSONObject()
+        for (key in CONTENT) if (flat.has(key)) message.put(key, flat.get(key))
+        val assets = JSONObject()
+        val listed = flat.optJSONArray("assets")
+        for (i in 0 until (listed?.length() ?: 0)) {
+            val a = JSONObject(listed!!.getJSONObject(i).toString())
+            assets.put(a.remove("asset_id") as String, a)
+        }
+        message.put("assets", assets).put("links", links ?: JSONObject())
+        val schedule = flat.optJSONObject("schedule")
+        fun seconds(key: String): Any = schedule?.optString(key)?.takeIf { it.isNotEmpty() && !schedule.isNull(key) }
+            ?.let { java.time.Instant.parse(it).epochSecond } ?: JSONObject.NULL
+        val doc = JSONObject().put("v", 1).put("type", "inapp_message").put("org", TestKeys.ORG).put("mode", mode).put("apps", apps)
+            .put("message_id", flat.getString("id")).put("version", flat.optInt("version", 1))
+            .put("variant", if (flat.isNull("variant")) JSONObject.NULL else flat.get("variant"))
+            .put("preview", flat.optBoolean("preview")).put("not_before", seconds("starts_at")).put("not_after", seconds("ends_at"))
+            .put("message", message)
+        document?.invoke(doc)
+        return doc
+    }
+
+    /** One entry of the manifest: the message's signed text, its signatures, and what only delivery decides. */
+    fun sealed(flat: JSONObject, mode: String, links: JSONObject? = null): JSONObject {
+        val signed = Canonical.write(documentOf(flat, mode, links))
+        val keys = signers ?: if (mode == "test") listOf(TestKeys.TEST) else listOf(TestKeys.LIVE, TestKeys.BACKUP)
+        val made = JSONArray()
+        // The same document signed by the same key is the same entry again (so an unchanged manifest stays unchanged)
+        for (key in keys) made.put(signatures.getOrPut(key.keyId + ":" + sha(signed.toByteArray())) { key.sign("inapp-message", signed) })
+        val entry = JSONObject().put("id", flat.getString("id")).put("version", flat.optInt("version", 1))
+            .put("variant", if (flat.isNull("variant")) JSONObject.NULL else flat.get("variant"))
+            .put("signed", signed).put("signatures", made)
+        for (key in DELIVERY) if (flat.has(key)) entry.put(key, flat.get(key))
+        tamper?.invoke(entry)
+        return entry
+    }
+
+    /** A notice that revokes [revoked], signed by [by] (an organisation's backup key, when it is a real one). */
+    fun revoke(revoked: Signer, by: Signer = TestKeys.BACKUP): JSONObject {
+        val notice = Canonical.write(
+            JSONObject().put("issued_at", 1796083200).put("org", TestKeys.ORG).put("revoked_kid", revoked.keyId).put("type", "revocation").put("v", 1),
+        )
+        val entry = JSONObject().put("signed", notice).put("signatures", JSONArray().put(by.sign("revocation", notice)))
+        revocations = JSONArray(revocations.toString()).put(entry)
+        return entry
     }
 
     /** Publishes [messages] (with the organisation's [settings]). */
@@ -142,7 +207,16 @@ internal class Backend : AutoCloseable {
     }
 
     companion object {
-        const val KID = "test1"
+        /** What a message is and does: inside the signed text. */
+        private val CONTENT = listOf(
+            "schema_version", "format", "place_key", "screen", "trigger", "schedule", "content", "translations", "image_overrides",
+            "default_language", "language_fallback", "pcm_falls_back_to_english", "placeholder_fallbacks",
+        )
+
+        /** Who gets it and how often: beside the signed text, decided at delivery. */
+        private val DELIVERY = listOf(
+            "priority", "limits", "device_conditions", "follow_on_only", "starts_later", "goal_reached_at", "arrival_trigger", "preview",
+        )
 
         fun sha(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 

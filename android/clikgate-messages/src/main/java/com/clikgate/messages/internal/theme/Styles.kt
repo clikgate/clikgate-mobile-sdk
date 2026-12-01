@@ -46,7 +46,7 @@ internal class AppTheme {
 }
 
 /**
- * Every block's style, by design mode, exactly as the preview service's reference renderer decides it:
+ * Every block's style, by design mode, exactly as the dashboard's own preview decides it:
  * - **Match my app:** sizes from small, medium and large, weights from emphasis, colours from the app's theme
  *   tokens, corners from its radius;
  * - **Custom design and Image banners:** the design's exact values over the published defaults.

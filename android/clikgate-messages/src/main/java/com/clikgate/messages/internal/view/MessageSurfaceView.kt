@@ -21,10 +21,14 @@ import com.clikgate.messages.internal.safety.MessageThreads
 internal class MessageSurfaceView(context: Context, @JvmField val frame: FramePlan) : GuardedGroup(context) {
     private class Box(val block: PlacedBlock) : LayoutParams(block.widthPx, block.heightPx)
 
+    /** What the frame's views were built with (its pictures, how it is drawn). Null until the frame is mounted. */
+    @JvmField
+    var ctx: MountContext? = null
+
     init {
         clipChildren = false
         clipToPadding = false
-        // The harness and the tests find the frame's views by block id
+        // The tests find the frame's views by block id
         tag = frame.rootId
     }
 
@@ -80,7 +84,7 @@ internal class MessageSurfaceView(context: Context, @JvmField val frame: FramePl
  */
 internal class Mounter(private val components: BlockComponents) {
 
-    /** Builds every view now. For small frames, the preview harness and tests. Null when it failed. Main thread. */
+    /** Builds every view now. For small frames, carousel slides and tests. Null when it failed. Main thread. */
     fun mountNow(context: Context, frame: FramePlan, ctx: MountContext): MessageSurfaceView? {
         val surface = newSurface(context, frame, ctx) ?: return null
         for (block in frame.blocks) if (!add(context, surface, block, ctx)) return null
@@ -97,7 +101,10 @@ internal class Mounter(private val components: BlockComponents) {
 
     private fun newSurface(context: Context, frame: FramePlan, ctx: MountContext): MessageSurfaceView? =
         Guard.main(GuardSite.MOUNT, ctx.session, null) {
-            MessageSurfaceView(context, frame).also { it.session = ctx.session }
+            MessageSurfaceView(context, frame).also {
+                it.session = ctx.session
+                it.ctx = ctx
+            }
         }
 
     private fun add(context: Context, surface: MessageSurfaceView, block: PlacedBlock, ctx: MountContext): Boolean {

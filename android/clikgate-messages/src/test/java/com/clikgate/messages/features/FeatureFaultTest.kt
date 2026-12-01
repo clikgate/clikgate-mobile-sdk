@@ -77,6 +77,7 @@ internal class FeatureFaultTest : FeatureTest() {
         MessagesRuntime.core = core
         animations(false)
         screen()
+        ClikgateMessages.setSigningKeys(com.clikgate.messages.testkit.TestKeys.PUBLIC)
         ClikgateMessages.attach(app)
         quiesce(20_000)
         settle(300)

@@ -14,6 +14,7 @@ import com.clikgate.messages.internal.layout.CarouselSettings
 import com.clikgate.messages.internal.layout.MessageFormat
 import com.clikgate.messages.internal.runtime.CarouselChrome
 import com.clikgate.messages.internal.runtime.CarouselIndicator
+import com.clikgate.messages.internal.runtime.MessagePictures
 import com.clikgate.messages.internal.runtime.OverlayChrome
 import com.clikgate.messages.internal.runtime.Prepared
 import com.clikgate.messages.internal.safety.Guard
@@ -75,8 +76,11 @@ internal object Chrome : OverlayChrome, CarouselChrome {
     /** The id the preview renderer draws with: its pictures carry no "Preview" mark. */
     private const val RENDERER_ID = "iam_00000000000000000000000000"
 
-    /** True for a message shown on a paired phone from the dashboard's "Preview on my phone". */
-    fun marked(ref: MessageRef): Boolean = ref.preview && ref.messageId != RENDERER_ID
+    /**
+     * True for a message shown on a paired phone from the dashboard's "Preview on my phone". Not while its picture
+     * is taken for the dashboard: the mark is the phone's own label, not part of the message.
+     */
+    fun marked(ref: MessageRef): Boolean = ref.preview && ref.messageId != RENDERER_ID && !MessagePictures.taking
 
     /** The "Preview" mark in the top corner of a message shown from the dashboard. */
     fun previewMark(context: Context, canvas: Canvas, w: Float, rtl: Boolean) {
@@ -181,12 +185,15 @@ internal object Chrome : OverlayChrome, CarouselChrome {
             }
 
         override fun onTouchEvent(event: MotionEvent): Boolean = Guard.main(GuardSite.VIEW_TOUCH, session, false) {
-            if (event.actionMasked == MotionEvent.ACTION_UP && count > 1) {
-                // A tap on the left half goes back, on the right half forward (mirrored for right-to-left)
-                val forward = (event.x > width / 2f) != (layoutDirection == View.LAYOUT_DIRECTION_RTL)
-                select(index + if (forward) 1 else -1)
-            }
+            if (event.actionMasked == MotionEvent.ACTION_UP) tapNear(event.x)
             true
+        }
+
+        override fun tapNear(x: Float) {
+            if (count < 2) return
+            // A tap on the left half goes back, on the right half forward (mirrored for right-to-left)
+            val forward = (x > width / 2f) != (layoutDirection == View.LAYOUT_DIRECTION_RTL)
+            select(index + if (forward) 1 else -1)
         }
 
         /** The part of the view the indicator draws on (its dots or its counter), in its own pixels. */

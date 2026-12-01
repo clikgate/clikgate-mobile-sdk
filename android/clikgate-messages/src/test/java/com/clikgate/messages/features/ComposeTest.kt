@@ -61,6 +61,7 @@ internal class ComposeTest : FeatureTest() {
             }
         }
         controller.setup()
+        ClikgateMessages.setSigningKeys(com.clikgate.messages.testkit.TestKeys.PUBLIC)
         ClikgateMessages.attach(app)
         await(what = "the module to wake") { MessagesRuntime.active }
         val content = activity.findViewById<ViewGroup>(android.R.id.content)

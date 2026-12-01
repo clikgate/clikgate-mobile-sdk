@@ -28,7 +28,10 @@ internal object Guard {
     /** The main thread's running time when the outermost [main] call began. */
     private var runningStart = 0L
 
-    /** A tap was carried out somewhere inside the outermost [main] call that is running (main thread only). */
+    /**
+     * A tap was carried out somewhere inside the outermost [main] call that is running, or [untimed] was called
+     * there (main thread only).
+     */
     private var acting = false
 
     /**
@@ -37,6 +40,15 @@ internal object Guard {
      */
     fun at(site: GuardSite) {
         faults?.before(site)
+    }
+
+    /**
+     * Main thread, inside a [main] call: what that call does was asked for by a person testing the app (a picture
+     * of a message for the dashboard, drawn in software), so the time it takes is not held against a message. The
+     * call is still timed and counted; only the limit of [MainBudget.HARD_MS] doesn't end anything for it.
+     */
+    fun untimed() {
+        if (depth > 0) acting = true
     }
 
     /** Any thread. */

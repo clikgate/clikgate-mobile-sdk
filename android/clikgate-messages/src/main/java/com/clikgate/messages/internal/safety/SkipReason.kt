@@ -67,4 +67,11 @@ internal enum class SkipReason(@JvmField val code: String) {
     /** Repeated failures: nothing more is drawn until the next launch. */
     CIRCUIT_OPEN("circuit_open"),
     INTERNAL_ERROR("internal_error"),
+
+    /**
+     * The message isn't one the organisation's own signing service signed for this app, mode and time: no built-in
+     * key signed it, it was changed, its key was revoked, it is for another app or mode, it has ended, or a newer
+     * version of it has already been seen.
+     */
+    SIGNATURE_INVALID("signature_invalid"),
 }

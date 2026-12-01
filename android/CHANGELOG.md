@@ -15,6 +15,13 @@
   the dependency line only.
 - Nothing runs until your organisation publishes its first message (no network calls, downloads or drawing), and
   `ClikgateMessages.setEnabled(false)` switches it off.
+- **Only messages your organisation signed are shown.** Give the app your organisation's public keys once, with
+  `ClikgateMessages.setSigningKeys(listOf("cgpk_live_…", "cgpk_backup_…", "cgpk_test_…"))` (Settings › In-app
+  messages › Signing). The app checks every message's signature against them (Ed25519 or ECDSA P-256), and that the
+  message is for this app, its mode (Live or Test) and its time. It checks every image against its signed checksum,
+  never goes back to an older version of a message, and refuses for good a main key that your backup key revoked.
+  Clikgate holds no key the app trusts. Without keys, in-app messages stay off. A message that fails a check is
+  reported as a skipped render with the reason `signature_invalid`.
 - A button that opens a page of your app by path hands it to the listener you gave `Clikgate.onDeepLink`, as a
   tapped Clikgate link would: no new code in the app. Once the app lists its paths with `registerPaths` (exact,
   `:name`, `{name}` and a last `*`), a path it doesn't list opens the button's fallback. Web buttons open a browser
@@ -26,7 +33,9 @@
   and, once the app names its screens, never a screen it didn't name. Name screens in `onCreate` (or before
   `super.onResume()`).
 - Screen reader words around messages ("Close", "Slide 2 of 4") in Yoruba, Hausa, Igbo and Nigerian Pidgin, as
-  well as English and French.
+  well as English and French. A pop-up is read part by part, never as one control, and a tap just above a
+  carousel's indicator counts as a tap on it (a 44 dp tap area, with the carousel no higher).
+- A pop-up message taller than its room scrolls inside it and never paints over the screen around it.
 - Every font weight is drawn with your font's own file of that weight; a weight your font doesn't have uses the
   nearest one it has, by the rule the dashboard's previews follow.
 - Test keys: `ClikgateMessages.pair(code, listener)` (or `pairFromClipboard` and `showPairingScreen` in debuggable

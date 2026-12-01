@@ -14,7 +14,7 @@ internal class TextLines(@JvmField val lines: List<String>, @JvmField val widths
 }
 
 /**
- * How text is broken into lines: the one rule every platform and the preview service follow, so a message has the
+ * How text is broken into lines: the one rule every platform and the dashboard's preview follow, so a message has the
  * same lines everywhere. The platform's own line breaking is not used.
  *
  * - A line holds as many whole words as fit the width (spaces at the end of a line don't count). A line break in

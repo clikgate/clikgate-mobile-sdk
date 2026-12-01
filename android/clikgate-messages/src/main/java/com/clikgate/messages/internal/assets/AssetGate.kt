@@ -30,13 +30,12 @@ internal class AssetNeed(
 
     companion object {
         /**
-         * The file this phone downloads for one entry of a message's `assets`: the smallest of `1x`, `2x`, `3x`
+         * The file this phone downloads for one entry of a message's signed `assets` (keyed by the asset's [id]): the smallest of `1x`, `2x`, `3x`
          * that is at least the screen's density (a phone with little memory never takes `3x`); a file that is
          * [tooLarge] is passed over for the next size, and returned only when every size is. Null when the entry
          * has no usable file at all.
          */
-        fun from(entry: JSONObject, density: Float, lowMemory: Boolean): AssetNeed? {
-            val id = entry.optString("asset_id")
+        fun from(entry: JSONObject, density: Float, lowMemory: Boolean, id: String = entry.optString("asset_id")): AssetNeed? {
             val variants = entry.optJSONObject("variants") ?: return null
             val want = when {
                 density <= 1.25f -> 1

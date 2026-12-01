@@ -45,6 +45,7 @@ internal class FullStartupTest : FeatureTest() {
         animations(false)
         MainBudget.reset()
         val start = runningNanos()
+        ClikgateMessages.setSigningKeys(com.clikgate.messages.testkit.TestKeys.PUBLIC)
         ClikgateMessages.attach(app)
         val attach = runningNanos() - start
         screen()

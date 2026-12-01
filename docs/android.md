@@ -530,12 +530,19 @@ Live keys), the message code makes no network calls, starts no thread, downloads
 also switch it off yourself with `ClikgateMessages.setEnabled(false)` (any time, from any thread; remembered across
 launches). Deep links, attribution, goals and referrals are never affected.
 
+**Only messages your organisation signed.** Before a message can be published, your organisation's own signing
+service signs it with a key only your organisation holds. The app shows a message only when that signature checks
+out against the public keys built into the app (step 1 below). Clikgate holds no key the app trusts, so nothing its
+servers or the network send can add a message or change one. Without your keys in the app, in-app messages stay off.
+
 ### One-time setup
 
-1. **Attach and theme** (in `Application.onCreate`, after `Clikgate.configure`). "Match my app" messages take every
-   colour and size from the theme, and every message uses your font:
+1. **Signing keys, attach and theme** (in `Application.onCreate`, after `Clikgate.configure`). Copy your
+   organisation's public keys from Settings › In-app messages › Signing. "Match my app" messages take every colour
+   and size from the theme, and every message uses your font:
 
    ```kotlin
+   ClikgateMessages.setSigningKeys(listOf("cgpk_live_…", "cgpk_backup_…", "cgpk_test_…"))
    ClikgateMessages.attach(this)
    ClikgateMessages.setTheme(
        ClikgateMessageTheme(
@@ -562,6 +569,13 @@ launches). Deep links, attribution, goals and referrals are never affected.
 
    With Jetpack Compose and Material 3, call `ClikgateMaterialTheme()` inside your `MaterialTheme` instead of passing
    colours (primary, secondary, surface, on surface, tertiary, on primary and outline are used).
+
+   The signing keys are public: they can sit in your code or build config, and one list serves every build. A
+   build with a live SDK key takes only messages signed with the live or the backup key; a build with a test SDK
+   key takes only messages signed with the test key. Never put a secret key (`cgsk_…`) in an app: the SDK refuses
+   it. A text that isn't a public key is left out, and the debug log says why. When your organisation changes a
+   key, add the new public key in a new app version and keep the old one for as long as messages signed with it are
+   live (the app trusts up to 8 keys).
 
 2. **Places.** Add a named place wherever an inline message may appear. An empty place is `GONE`: no height, no
    margin, no gap. Give it the width the message should have and leave its height to it:
@@ -633,9 +647,10 @@ launches). Deep links, attribution, goals and referrals are never affected.
    ClikgateMessages.checkSetup { steps -> steps.forEach { Log.d("Setup", "${it.name}: ${it.passed}") } }
    ```
 
-   It checks the SDK version, the theme, that messages can appear over your screens, places, screens, every
-   button's page and custom action in the messages this phone has, languages, a language switch (redrawn within a
-   second) and whether your font has every letter of each language.
+   It checks the SDK version, the theme, that the app has a signing key for its mode, that messages can appear
+   over your screens, places, screens, every button's page and custom action in the messages this phone has,
+   languages, a language switch (redrawn within a second) and whether your font has every letter of each language.
+   The dashboard compares the IDs of the keys the app has with the keys your signing service signs with.
 
 ### Languages
 
@@ -685,10 +700,20 @@ minutes while it is in front, and when the network comes back; pausing a message
 - **Debug log** (debuggable builds with a test key): `ClikgateMessages.isDebugLogEnabled = true` explains in Logcat
   (tag `ClikgateMessages`) why each message did or didn't show, with internal ids only.
 - **Clear cache:** `ClikgateMessages.clearCache()` deletes stored images and messages, to try the first download
-  again.
+  again. It never forgets a revoked key or the newest version it has seen of a message.
 
 ### Safety, accessibility and privacy
 
+- **What the app checks before a message can show.** One of the keys built into the app signed exactly this
+  message (Ed25519 or ECDSA P-256); it was signed for this app (its package name) and for its mode (Live or Test);
+  its signed end hasn't passed. Every image is checked against the checksum inside the signed message, and
+  everything the message shows and does (layout, text, buttons, links) is taken from the signed message alone. The
+  app remembers the newest version it has seen of each message and never goes back to an older one. When your
+  organisation revokes its main key with its backup key, the app refuses that key from then on, for good. Words
+  filled in for one person (a campaign name, a referrer's first name) are used only when they have the narrow
+  shape their placeholder allows; otherwise the words your organisation signed for that case are shown, or the
+  message isn't shown. A message that fails a check is never shown and is reported as a skipped render with the
+  reason `signature_invalid`; with the debug log on, Logcat says which check failed.
 - All message work runs off the main thread except building the views, which is done in short slices between
   frames. Every call into a message runs inside a guard with a time limit: an error in a message, or a call that
   holds a frame, takes that message down and is reported as a skipped render, and repeated failures switch
@@ -696,11 +721,13 @@ minutes while it is in front, and when the network comes back; pausing a message
   and no view is measured while the app is in the background.
 - TalkBack reads messages in order; headings are marked as headings, images read their description (an image
   with no description in the language shown is passed by), buttons have
-  labels and touch areas of at least 44 pixels, and focus moves into pop-up messages and back on close. Text follows
+  labels and touch areas of at least 44 pixels, and focus moves into pop-up messages and back on close (a pop-up is
+  read part by part, never as one control). Text follows
   the phone's font size (Custom designs up to your organisation's cap of 1.15× to 1.3×). Carousels don't move by
   themselves with animations off or TalkBack on, announce "Slide 2 of 4", and are read as a pager: TalkBack's page
   actions, and the indicator, move between slides.
-- The SDK sends message ids, event types, the language codes and the setup facts listed above. It never sends
+- The SDK sends message ids, event types, the language codes and the setup facts listed above, with the IDs of
+  the signing keys built into the app (an ID names a public key; it is not a key). It never sends
   screen content, message text or anything that identifies the person: in-app message calls carry the SDK key, the
   SDK version and the installation id, and never the customer ID or identity token you give `identifyUser`. Images
   are stored in the app's cache folder (at most 10 MB); the SDK's own state is in the no-backup folder, never in

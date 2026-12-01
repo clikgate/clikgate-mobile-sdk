@@ -7,7 +7,7 @@ import android.graphics.RectF
 
 /**
  * The fixed icon set, drawn as vectors on a 24 x 24 grid scaled to the icon's box: the same few strokes as the
- * preview service draws. Each icon is a list of shapes: `op, count, numbers…` where op is 0 a line through points,
+ * dashboard's preview draws. Each icon is a list of shapes: `op, count, numbers…` where op is 0 a line through points,
  * 1 a closed outline, 2 a filled outline, 3 a rounded rectangle, 4 a filled one, 5 an ellipse, 7 a dot.
  */
 internal object Icons {

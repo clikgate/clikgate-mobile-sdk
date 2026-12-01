@@ -55,7 +55,7 @@ internal class RenderInput(
  * Hard limits on top of the parser's: every size must be a real number, a frame is at most
  * [Limits.MAX_FRAME_HEIGHT] units tall, and the text of a frame at most [MAX_TEXT_FILLED] characters.
  */
-internal class LayoutEngine(private val components: BlockComponents, private val styles: StyleResolver) {
+internal class LayoutEngine(@JvmField val components: BlockComponents, private val styles: StyleResolver) {
 
     /**
      * Plans [input]. Work thread, inside the guard. Throws [Refused] (the message isn't shown, with the reason)
@@ -80,6 +80,7 @@ internal class LayoutEngine(private val components: BlockComponents, private val
             input.env
         }
         val laid = ArrayList<FrameWork>()
+        var waiting = false
         for (frame in parsed.frames) {
             deadline.check()
             if (carousel) {
@@ -90,8 +91,9 @@ internal class LayoutEngine(private val components: BlockComponents, private val
             val root = if (env.dark && frame.darkRoot != null) frame.darkRoot else frame.root
             if (!imagesReady(root, input.images)) {
                 // A slide whose image isn't on the phone yet is left out; a single message waits whole
-                if (carousel) continue
-                throw Refused(SkipReason.ASSET_MISSING)
+                if (!carousel) throw Refused(SkipReason.ASSET_MISSING)
+                waiting = true
+                continue
             }
             val actions = HashMap<String, SafeAction>()
             val tap: SafeAction?
@@ -112,7 +114,7 @@ internal class LayoutEngine(private val components: BlockComponents, private val
         }
         val tallest = laid.maxOfOrNull { it.top.h } ?: 0f
         val frames = ArrayList<FramePlan>(laid.size)
-        for ((i, work) in laid.withIndex()) frames.add(work.finish(i, if (carousel) tallest else work.top.h))
+        for ((i, work) in laid.withIndex()) frames.add(work.finish(i, if (carousel) tallest else work.top.h).also { it.slidesWaiting = waiting })
         return MessagePlan(parsed.format, frames, parsed.dismiss, parsed.carousel, input.env)
     }
 

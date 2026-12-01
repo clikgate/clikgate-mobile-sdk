@@ -48,7 +48,7 @@ internal class ReportRulesTest : MessageTest() {
                 "action_unavailable", "action_failed", "asset_missing", "asset_corrupt", "asset_store_full",
                 "image_decode_failed", "image_too_large", "image_format_unsupported", "memory_low", "out_of_memory",
                 "prepare_timeout", "layout_timeout", "layout_failed", "render_failed", "render_timeout",
-                "host_unavailable", "previous_crash", "circuit_open", "internal_error",
+                "host_unavailable", "previous_crash", "circuit_open", "internal_error", "signature_invalid",
             ),
             codes,
         )

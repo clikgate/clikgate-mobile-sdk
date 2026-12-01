@@ -74,6 +74,12 @@ internal interface CarouselIndicator {
     val heightPx: Int
     /** The slide in front changed. */
     fun onPage(index: Int, count: Int)
+
+    /**
+     * A tap landed just above the indicator, on nothing of the slide that takes taps, at [x] across the carousel:
+     * it counts as a tap on the indicator, whose own strip is lower than a finger needs.
+     */
+    fun tapNear(x: Float) {}
 }
 
 /**

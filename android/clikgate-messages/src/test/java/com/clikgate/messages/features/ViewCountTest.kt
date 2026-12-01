@@ -241,6 +241,7 @@ internal class ViewCountTest : FeatureTest() {
         MessagesRuntime.core = core
         animations(false)
         screen()
+        ClikgateMessages.setSigningKeys(com.clikgate.messages.testkit.TestKeys.PUBLIC)
         ClikgateMessages.attach(app)
         await(what = "the module to wake") { MessagesRuntime.active }
         awaitMessage()
@@ -248,9 +249,9 @@ internal class ViewCountTest : FeatureTest() {
         var paired: Boolean? = null
         ClikgateMessages.pair("ABC123") { paired = it }
         await(what = "the pairing answer") { paired != null }
-        await(15_000, "the manifest, keys, image, events, report, arrival and pairing calls") {
+        await(15_000, "the manifest, image, events, report, arrival and pairing calls") {
             val paths = backend.calls.map { it.first.substringBefore('?').substringAfter("/v1/sdk/inapp/").substringBefore('/') }.toSet()
-            paths.containsAll(listOf("manifest", "keys", "assets", "events", "report", "arrival", "pair"))
+            paths.containsAll(listOf("manifest", "assets", "events", "report", "arrival", "pair"))
         }
         for ((path, headers) in backend.calls) {
             assertFalse("$path carries an identity header: ${headers.keys}", headers.keys.any { it.contains("identity", ignoreCase = true) })

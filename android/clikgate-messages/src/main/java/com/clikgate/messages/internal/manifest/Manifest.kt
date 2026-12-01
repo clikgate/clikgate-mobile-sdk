@@ -1,7 +1,7 @@
 package com.clikgate.messages.internal.manifest
 
 import com.clikgate.messages.internal.assets.AssetNeed
-import com.clikgate.messages.internal.gate.LinkTarget
+import com.clikgate.messages.internal.gate.ActionPolicy
 import com.clikgate.messages.internal.layout.IsoTime
 import com.clikgate.messages.internal.layout.MessageFormat
 import com.clikgate.messages.internal.layout.ParsedMessage
@@ -12,33 +12,47 @@ import java.util.TimeZone
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** One message of a verified manifest. Its own fields are read leniently; its layout was checked strictly. */
-internal class Entry(@JvmField val json: JSONObject, @JvmField val ref: MessageRef, @JvmField val format: MessageFormat) {
+/**
+ * One message whose signature check passed. Everything that is drawn or done comes from [json], the message the
+ * organisation signed: its layout, words, pictures, actions, links, schedule, trigger, format and place. What the
+ * manifest says beside it ([delivery]) only decides who sees it and how often: priority, limits, phone conditions.
+ * The layout was checked strictly.
+ */
+internal class Entry(
+    @JvmField val json: JSONObject,
+    @JvmField val delivery: JSONObject,
+    @JvmField val ref: MessageRef,
+    @JvmField val format: MessageFormat,
+    /** The signed end; 0 for none. After it the message is never shown, whatever anything else says. */
+    @JvmField val notAfterMs: Long = 0L,
+    /** Changes when the signed text does. (A draft previewed again keeps its id and version.) */
+    @JvmField val stamp: Int = 0,
+) {
     @JvmField val id: String = ref.messageId
     @JvmField val place: String? = text(json, "place_key")
     @JvmField val trigger: JSONObject? = json.optJSONObject("trigger")
     @JvmField val triggerType: String? = trigger?.let { text(it, "type") }
-    @JvmField val goalAt: Long = time(json, "goal_reached_at")
+    @JvmField val goalAt: Long = time(delivery, "goal_reached_at")
     /** High 2, normal 1, low 0. */
-    @JvmField val priority: Int = when (json.optString("priority")) {
+    @JvmField val priority: Int = when (delivery.optString("priority")) {
         "high" -> 2
         "low" -> 0
         else -> 1
     }
     @JvmField val schedule: JSONObject = json.optJSONObject("schedule") ?: JSONObject()
-    @JvmField val startsLater: Boolean = json.optBoolean("starts_later")
-    @JvmField val limits: JSONObject = json.optJSONObject("limits") ?: JSONObject()
-    @JvmField val conditions: JSONObject? = json.optJSONObject("device_conditions")
+    @JvmField val startsLater: Boolean = delivery.optBoolean("starts_later")
+    @JvmField val limits: JSONObject = delivery.optJSONObject("limits") ?: JSONObject()
+    @JvmField val conditions: JSONObject? = delivery.optJSONObject("device_conditions")
     @JvmField val content: JSONObject = json.optJSONObject("content") ?: JSONObject()
     @JvmField val translations: JSONObject = json.optJSONObject("translations") ?: JSONObject()
-    @JvmField val followOnOnly: Boolean = json.optBoolean("follow_on_only")
-    @JvmField val arrival: Boolean = json.optBoolean("arrival_trigger") || triggerType == "link_open"
+    @JvmField val followOnOnly: Boolean = delivery.optBoolean("follow_on_only")
+    @JvmField val arrival: Boolean = delivery.optBoolean("arrival_trigger") || triggerType == "link_open"
 
-    /**
-     * Changes when anything the entry is drawn from does: its layout, its words, its pictures. (A draft previewed
-     * again keeps its id and version.)
-     */
-    @JvmField val stamp: Int = DRAWN.fold(17) { h, key -> 31 * h + (json.opt(key)?.toString()?.hashCode() ?: 0) }
+    /** What this message's buttons may open: the organisation's settings and this message's own signed links. */
+    @JvmField var policy: ActionPolicy = ActionPolicy()
+
+    /** The placeholders its buttons' addresses and custom values use (a value or a signed fallback is needed for each). */
+    @JvmField var addressPlaceholders: List<String> = emptyList()
 
     /** The layout, read once (strictly) when the manifest was accepted. */
     @JvmField var parsed: ParsedMessage? = null
@@ -50,23 +64,24 @@ internal class Entry(@JvmField val json: JSONObject, @JvmField val ref: MessageR
     val preview: Boolean get() = ref.preview
 
     companion object {
-        private val DRAWN = arrayOf(
-            "format", "content", "translations", "image_overrides", "assets", "placeholder_fallbacks", "default_language", "language_fallback",
-        )
-
         fun text(o: JSONObject, key: String): String? = if (o.isNull(key)) null else (o.opt(key) as? String)?.takeIf { it.isNotEmpty() }
 
         fun time(o: JSONObject, key: String): Long = text(o, key)?.let { IsoTime.parse(it) } ?: 0L
     }
 }
 
-/** A verified manifest, read. */
+/**
+ * A manifest, read. Nothing in it is trusted for what a message says or does: that comes from each message's own
+ * signed text. The manifest only says which messages there are for this phone, in which order and how often, the
+ * organisation's settings and off switches, and the values for this person.
+ */
 internal class Manifest(json: JSONObject) {
     @JvmField val active: Boolean = json.optBoolean("active")
     @JvmField val reason: String? = Entry.text(json, "reason")
     @JvmField val refreshMs: Long = json.optLong("refresh_seconds", 300L).coerceIn(60L, 3600L) * 1000L
     @JvmField val settings: JSONObject = json.optJSONObject("settings") ?: JSONObject()
-    @JvmField val links = HashMap<String, LinkTarget>()
+    /** Notices that revoke one of the organisation's main keys, each signed by its backup key. */
+    @JvmField val revocations: JSONArray? = json.optJSONArray("revocations")
     @JvmField val values = HashMap<String, String>()
     @JvmField val showNow: JSONObject? = json.optJSONObject("show_now")
     @JvmField val limitsResetAt: Long = Entry.time(json, "limits_reset_at")
@@ -91,15 +106,6 @@ internal class Manifest(json: JSONObject) {
     @JvmField var entries: List<Entry> = emptyList()
 
     init {
-        json.optJSONObject("links")?.let { all ->
-            for (id in all.keys()) {
-                val link = all.optJSONObject(id) ?: continue
-                val deep = link.optJSONObject("deep_link")
-                val data = HashMap<String, String>()
-                deep?.optJSONObject("data")?.let { d -> for (k in d.keys()) scalar(d.opt(k))?.let { data[k] = it } }
-                links[id] = LinkTarget(deep?.let { Entry.text(it, "path") }, data, Entry.text(link, "web_url"), link.optBoolean("active", true))
-            }
-        }
         json.optJSONObject("values")?.let { v -> for (k in v.keys()) scalar(v.opt(k))?.let { values[k] = it } }
         // Either the goal keys reached, or each with the moment it was first reached
         when (val goals = json.opt("goals_done")) {

@@ -25,6 +25,4 @@ val coreOnly = providers.gradleProperty("clikgate.coreOnly").orNull == "true"
 if (gradle.parent == null && !coreOnly) {
     include(":clikgate-messages")
     include(":sample")
-    // The preview service's Android harness (not published)
-    include(":preview-harness")
 }

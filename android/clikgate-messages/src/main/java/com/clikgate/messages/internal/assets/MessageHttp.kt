@@ -28,7 +28,6 @@ internal class MessageHttp(private val core: CoreAccess) {
         @JvmField val status: Int,
         @JvmField val body: ByteArray,
         @JvmField val etag: String?,
-        @JvmField val signature: String?,
     )
 
     /** The core's request context, or null when the core makes no calls now. Waits a few seconds at most. */
@@ -71,7 +70,7 @@ internal class MessageHttp(private val core: CoreAccess) {
             deadline.check()
             val stream = if (status >= 400) conn.errorStream else conn.inputStream
             val bytes = stream?.use { read(it, maxBytes, deadline) } ?: ByteArray(0)
-            return Answer(status, bytes, conn.getHeaderField("ETag"), conn.getHeaderField("Clikgate-Signature"))
+            return Answer(status, bytes, conn.getHeaderField("ETag"))
         } catch (_: Throwable) {
             return null
         } finally {

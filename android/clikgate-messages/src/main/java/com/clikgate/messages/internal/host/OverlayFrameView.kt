@@ -8,6 +8,7 @@ import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.accessibility.AccessibilityNodeInfo
 import com.clikgate.messages.internal.layout.Dismiss
 import com.clikgate.messages.internal.layout.FramePlan
 import com.clikgate.messages.internal.layout.MessageFormat
@@ -21,7 +22,7 @@ import kotlin.math.abs
 /**
  * A bottom sheet, dialog or full-screen message as views: the dimmed background, the message in its place, and
  * the gestures that close it. It is a plain view group with no tie to a window, so the same class presents a
- * message on a phone (inside [OverlayHost]) and in the preview harness.
+ * message on a phone (inside [OverlayHost]) and in the screenshot tests.
  *
  * - **Bottom sheet:** at the bottom, as wide as the message, at most [SHEET_MAX_HEIGHT] of the height; swipe it
  *   down to close (when the message allows it).
@@ -71,11 +72,26 @@ internal class OverlayFrameView(
         scrim.setBackgroundColor(SCRIM)
         addView(scrim)
         addView(fill)
-        // The frame takes the back key and keeps touches off the screen underneath
+        // The frame takes the back key, and keeps touches and a pointer hovering over it off the screen underneath
         isFocusable = true
         isFocusableInTouchMode = true
         isClickable = true
         clipChildren = false
+    }
+
+    /**
+     * The frame holds the focus and takes every touch, but it is not a control. A screen reader is offered the
+     * message's own parts one by one (its heading, its text, its buttons, the close button), never the whole pop-up
+     * as one thing without a name.
+     */
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+        Guard.mainDo(GuardSite.VIEW_ACCESSIBILITY, session) {
+            super.onInitializeAccessibilityNodeInfo(info)
+            info.isFocusable = false
+            info.isClickable = false
+            info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_FOCUS)
+            info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)
+        }
     }
 
     /** The parts of the frame under system bars and the keyboard (pixels). */
@@ -122,6 +138,44 @@ internal class OverlayFrameView(
 
     /** The message's box inside the frame, after layout. */
     fun panelBounds(): Rect = Rect(panelBox)
+
+    /** True when the message has the room it was designed for: all of it is in view without scrolling. */
+    val fits: Boolean get() = panel.let { it != null && it.width >= contentWidth && it.height >= contentHeight }
+
+    /** On its way out: there is nothing left to take a picture of. */
+    val isLeaving: Boolean get() = leaving
+
+    /**
+     * The box of the message alone inside the frame: the message, what continues it (the strip under a sheet, a
+     * full-screen message's own colour) and its controls. Not the dimmed screen around it.
+     */
+    fun messageBounds(): Rect {
+        val box = Rect(panelBox)
+        if (fill.visibility == View.VISIBLE) box.union(fill.left, fill.top, fill.right, fill.bottom)
+        for (c in chrome) box.union(c.view.left, c.view.top, c.view.right, c.view.bottom)
+        if (!box.intersect(0, 0, width, height)) box.setEmpty()
+        return box
+    }
+
+    /**
+     * Draws the message alone (what [messageBounds] covers) on [canvas], whose origin is the frame's own: each
+     * part where the layout put it and fully opaque, also while the message is still coming in or is being
+     * dragged. Never the dimmed layer, so nothing of the app's screen is in it.
+     */
+    fun drawMessage(canvas: android.graphics.Canvas) {
+        if (fill.visibility == View.VISIBLE) drawPart(canvas, fill)
+        panel?.let { drawPart(canvas, it) }
+        for (c in chrome) drawPart(canvas, c.view)
+    }
+
+    private fun drawPart(canvas: android.graphics.Canvas, part: View) {
+        if (part.visibility != View.VISIBLE || part.width <= 0 || part.height <= 0) return
+        val count = canvas.save()
+        // A view draws itself from its own corner, with what it has scrolled already taken off
+        canvas.translate((part.left - part.scrollX).toFloat(), (part.top - part.scrollY).toFloat())
+        part.draw(canvas)
+        canvas.restoreToCount(count)
+    }
 
     override fun measureGuarded(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
