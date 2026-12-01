@@ -206,7 +206,7 @@ final class MsgBlock: @unchecked Sendable {
     var style = MsgRawStyle.none
     // container
     var direction = MsgDirection.vertical
-    var children: [MsgBlock] = []
+    var children = ContiguousArray<MsgBlock>()
     // heading, text, badge, button: the id of the words in the message's translations
     var textId: String?
     /// One of the app's own text keys to use instead, when the app has it.
@@ -292,7 +292,7 @@ final class MsgLayout: @unchecked Sendable {
     /// Custom design: text that doesn't fit a fixed box shrinks (down to 85 %) instead of wrapping.
     var shrinksText = false
     var carousel: MsgCarouselSettings?
-    var slides: [MsgSlide] = []
+    var slides = ContiguousArray<MsgSlide>()
 
     // What the layout uses, gathered while parsing: each id once, in the order found
     var textIds: [String] = []
@@ -300,14 +300,14 @@ final class MsgLayout: @unchecked Sendable {
     var assetIds: [String] = []
     var goalKeys: [String] = []
     /// Every action in the layout (buttons, whole-message and slide taps), for the safety check.
-    var actions: [MsgActionSpec] = []
+    var actions = ContiguousArray<MsgActionSpec>()
 
     init(format: MsgFormat) {
         self.format = format
     }
 
     /// The same layout with only `slides`, and the images those slides show.
-    func keeping(_ slides: [MsgSlide], assetIds: [String]) -> MsgLayout {
+    func keeping(_ slides: ContiguousArray<MsgSlide>, assetIds: [String]) -> MsgLayout {
         let copy = MsgLayout(format: format)
         copy.mode = mode
         copy.root = root

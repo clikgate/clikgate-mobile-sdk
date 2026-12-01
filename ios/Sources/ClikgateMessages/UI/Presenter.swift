@@ -399,7 +399,7 @@ final class MsgPresenter {
     private func checkImages(download: Bool) {
         guard let manifest = manifest else { return }
         let scale = Double(UIScreen.main.scale)
-        var needs: [MsgAssetNeed] = []
+        var needs = ContiguousArray<MsgAssetNeed>()
         let now = Date()
         var all = ContiguousArray<Images>()
         for entry in manifest.entries where usable.has(entry.id) {

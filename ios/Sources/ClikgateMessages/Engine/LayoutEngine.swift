@@ -82,6 +82,10 @@ final class MsgBox: @unchecked Sendable {
     var radius: Double { style.isPill ? h / 2 : min(style.cornerRadius, w / 2, h / 2) }
 }
 
+/// The surfaces of a message. (A list of objects that is never handed to Objective-C: its own kind of list, which
+/// needs none of the checks a plain one makes at every read.)
+typealias MsgSurfaces = ContiguousArray<MsgSurfaceLayout>
+
 /// One finished surface: a message, or one carousel slide. A reference type, filled in once by the engine.
 final class MsgSurfaceLayout: @unchecked Sendable {
     let slideId: String?
@@ -92,12 +96,12 @@ final class MsgSurfaceLayout: @unchecked Sendable {
     /// Layout units to points: the available width ÷ 360 on the design frame, 1 for Match my app.
     let scale: Double
     /// In paint order (a parent before its children; layered children by `z`).
-    let boxes: [MsgBox]
+    let boxes: ContiguousArray<MsgBox>
     let rootId: String
     /// A carousel slide's own background colour.
     let background: MsgColor?
 
-    init(slideId: String?, mode: MsgDesignMode, width: Double, height: Double, scale: Double, boxes: [MsgBox], rootId: String, background: MsgColor?) {
+    init(slideId: String?, mode: MsgDesignMode, width: Double, height: Double, scale: Double, boxes: ContiguousArray<MsgBox>, rootId: String, background: MsgColor?) {
         self.slideId = slideId
         self.mode = mode
         self.width = width
@@ -151,7 +155,7 @@ struct MsgLayoutEngine: Sendable {
     }
 
     /// One surface for a message; one per slide for a carousel (all the same height in points).
-    func layout(_ layout: MsgLayout, env: MsgLayoutEnvironment, deadline: MsgDeadline) throws -> [MsgSurfaceLayout] {
+    func layout(_ layout: MsgLayout, env: MsgLayoutEnvironment, deadline: MsgDeadline) throws -> MsgSurfaces {
         try MsgFault.hit(.layout)
         guard env.width.isFinite, env.width >= 1, env.width <= MsgLimits.maxCoordinate,
               env.textScale.isFinite, (0.5...3).contains(env.textScale) else { throw MsgSkipReason.layoutFailed }
@@ -167,9 +171,9 @@ struct MsgLayoutEngine: Sendable {
         return [surface]
     }
 
-    private func carousel(_ layout: MsgLayout, env: MsgLayoutEnvironment, deadline: MsgDeadline) throws -> [MsgSurfaceLayout] {
+    private func carousel(_ layout: MsgLayout, env: MsgLayoutEnvironment, deadline: MsgDeadline) throws -> MsgSurfaces {
         guard !layout.slides.isEmpty, layout.slides.count <= MsgLimits.maxSlides else { throw MsgSkipReason.limitExceeded }
-        var surfaces: [MsgSurfaceLayout] = []
+        var surfaces = MsgSurfaces()
         // Every slide is as tall as the tallest (compared in points: slides may be on different frames)
         var tallest = 0.0
         for slide in layout.slides {
@@ -236,7 +240,7 @@ private final class Pass {
     func surface(_ root: MsgBlock, slideId: String?, width available: Double, background: MsgColor?) throws -> MsgSurfaceLayout {
         let width = mode.usesDesignFrame ? MsgLimits.designWidth : available
         let laid = try lay(root, maxWidth: width, parent: .vertical, fixedWidth: nil, fixedHeight: nil, isRoot: true, depth: 1)
-        var boxes: [MsgBox] = []
+        var boxes = ContiguousArray<MsgBox>()
         flatten(laid, x: 0, y: 0, parent: nil, depth: 0, opacity: 1, parentAlign: nil, into: &boxes)
         if env.isRTL {
             for box in boxes {
@@ -306,7 +310,7 @@ private final class Pass {
     private func container(_ block: MsgBlock, _ style: MsgStyle, _ width: Double, _ fixedHeight: Double?, depth: Int) throws -> MsgBox {
         let pad = style.padding
         let inner = max(0, width - pad.left - pad.right)
-        var children: [MsgBlock] = []
+        var children = ContiguousArray<MsgBlock>()
         for child in block.children where isVisible(child) { children.append(child) }
         let least = max(style.height ?? 0, fixedHeight ?? 0)
         let laid = MsgBox(block, style, w: width, h: 0)
@@ -354,7 +358,7 @@ private final class Pass {
     }
 
     /// A row. The children that keep their own width come first; the others share what is left equally.
-    private func row(_ children: [MsgBlock], _ style: MsgStyle, inner: Double, leastInnerHeight: Double, depth: Int,
+    private func row(_ children: ContiguousArray<MsgBlock>, _ style: MsgStyle, inner: Double, leastInnerHeight: Double, depth: Int,
                               into laid: MsgBox) throws -> Double {
         let count = children.count
         let gaps = style.spacing * Double(max(0, count - 1))
@@ -532,7 +536,7 @@ private final class Pass {
         let laid = MsgBox(block, style, w: width, h: max(height, fixedHeight ?? 0))
         laid.caption = caption
         laid.progressTotal = block.goalKeys.count
-        for key in block.goalKeys where env.goalsDone.contains(key) { laid.progressDone += 1 }
+        for key in block.goalKeys where env.goalsDone.has(key) { laid.progressDone += 1 }
         return laid
     }
 
@@ -548,7 +552,7 @@ private final class Pass {
 
     /// Puts `box` and everything inside it on the surface's list, in paint order, at its place on the surface.
     private func flatten(_ box: MsgBox, x: Double, y: Double, parent: Int?, depth: Int, opacity: Double,
-                         parentAlign: MsgAlign?, into boxes: inout [MsgBox]) {
+                         parentAlign: MsgAlign?, into boxes: inout ContiguousArray<MsgBox>) {
         let style = box.style
         box.x = x
         box.y = y

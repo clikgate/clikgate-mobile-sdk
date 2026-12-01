@@ -106,7 +106,7 @@ enum MsgRules {
     /// those whose images are ready. Nil when none is left. The layout's image list follows the slides kept.
     static func slides(of layout: MsgLayout, now: Date, goalsDone: [String], ready: [String]) -> MsgLayout? {
         guard layout.format == .inlineCarousel else { return layout }
-        var slides: [MsgSlide] = []
+        var slides = ContiguousArray<MsgSlide>()
         var images: [String] = []
         for slide in layout.slides {
             if let start = slide.startsAt, now < start { continue }

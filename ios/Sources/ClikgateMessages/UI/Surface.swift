@@ -117,7 +117,8 @@ final class MsgSurfaceView: UIView {
     let surface: MsgSurfaceLayout
     let message: MsgRef
     private let content = UIView()
-    private var blockViews: [(box: MsgBox, view: UIView)] = []
+    /// The view of each box, in the order of the surface's boxes.
+    private var blockViews = ContiguousArray<UIView>()
     private let screenScale: CGFloat
     private(set) var scale: CGFloat
     /// A tap on the whole message (inline banner, card or slide), when the layout allows one.
@@ -157,7 +158,7 @@ final class MsgSurfaceView: UIView {
             let view = try component.makeView(box, context)
             view.frame = frame
             content.addSubview(view)
-            blockViews.append((box, view))
+            blockViews.append(view)
         }
         applyScale()
     }
@@ -193,7 +194,7 @@ final class MsgSurfaceView: UIView {
         let factor = MsgGeometry.clean(scale, limit: 100, fallback: 1)
         content.transform = CGAffineTransform(scaleX: factor, y: factor)
         content.center = CGPoint(x: bounds.midX, y: bounds.midY)
-        for item in blockViews { (item.view as? MsgBoxView)?.setRenderScale(screenScale * factor, pointsPerUnit: factor) }
+        for view in blockViews { (view as? MsgBoxView)?.setRenderScale(screenScale * factor, pointsPerUnit: factor) }
     }
 
     override func layoutSubviews() {
@@ -209,14 +210,16 @@ final class MsgSurfaceView: UIView {
     /// with its resolved colours and text facts. The preview harness sends this with each screenshot; it is read
     /// from the views themselves, so it says what was drawn, not what was meant.
     func reportedBoxes(in view: UIView? = nil) -> [MsgReportedBox] {
-        blockViews.map { item in
-            var report = MsgReportedBox(item.box, scale: Double(scale))
-            let frame = item.view.convert(item.view.bounds, to: view)
+        var reports: [MsgReportedBox] = []
+        for (index, drawn) in blockViews.enumerated() where index < surface.boxes.count {
+            var report = MsgReportedBox(surface.boxes[index], scale: Double(scale))
+            let frame = drawn.convert(drawn.bounds, to: view)
             report.x = Double(frame.minX)
             report.y = Double(frame.minY)
             report.w = Double(frame.width)
             report.h = Double(frame.height)
-            return report
+            reports.append(report)
         }
+        return reports
     }
 }

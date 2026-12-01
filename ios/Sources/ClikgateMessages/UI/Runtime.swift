@@ -32,7 +32,7 @@ final class MsgRuntime {
     /// The values that fill placeholders in addresses at the moment of a tap.
     var actionValues: [String: String] = [:]
 
-    private var hosts: [MsgOverlayHost] = []
+    private var hosts = ContiguousArray<MsgOverlayHost>()
     private let places = NSHashTable<MsgPlaceView>.weakObjects()
     private var settleScheduled = false
 
@@ -61,7 +61,7 @@ final class MsgRuntime {
     static func appSchemes(_ bundle: Bundle = .main) -> [String] {
         var out: [String] = []
         for type in bundle.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]] ?? [] {
-            for scheme in type["CFBundleURLSchemes"] as? [String] ?? [] where !out.contains(scheme.lowercased()) {
+            for scheme in type.at("CFBundleURLSchemes") as? [String] ?? [] where !out.has(scheme.lowercased()) {
                 out.append(scheme.lowercased())
             }
         }
@@ -189,7 +189,7 @@ final class MsgRuntime {
             }
         }
         // Hosts of scenes that no longer exist are let go
-        var kept: [MsgOverlayHost] = []
+        var kept = ContiguousArray<MsgOverlayHost>()
         var existing: MsgOverlayHost?
         for host in hosts {
             guard let scene = host.scene else {

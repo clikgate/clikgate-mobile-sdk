@@ -38,7 +38,8 @@ final class MsgCarouselView: UIView, UIScrollViewDelegate {
     private let guardian: MsgGuard
     private let message: MsgRef
     private let makePage: (Int) throws -> UIView
-    private var pages: [Int: UIView] = [:]
+    /// The slides that exist as views now. Each one's `tag` is its page.
+    private var pages = ContiguousArray<UIView>()
     private var timer: Timer?
     private var isTouching = false
     private var touchEnded: UInt64?
@@ -119,7 +120,7 @@ final class MsgCarouselView: UIView, UIScrollViewDelegate {
         footer?.frame = CGRect(x: 0, y: slideHeight, width: bounds.width, height: footerHeight)
         let extra = settings.slideSize == .peek && pageCount > 1 ? bounds.width - stride : 0
         scroll.contentSize = CGSize(width: stride * CGFloat(pageCount) + extra, height: slideHeight)
-        for (index, view) in pages { view.frame = frame(ofPage: index) }
+        for view in pages { view.frame = frame(ofPage: view.tag) }
         scroll.contentOffset = CGPoint(x: offset(ofPage: currentPage), y: 0)
         scroll.delegate = self
         updatePages()
@@ -139,26 +140,31 @@ final class MsgCarouselView: UIView, UIScrollViewDelegate {
     private func updatePages() {
         guard !failed, pageCount > 0, bounds.width > 0 else { return }
         let first = max(0, currentPage - 1), last = min(pageCount - 1, currentPage + 1)
-        var gone: [Int] = []
-        for (index, view) in pages where index < first || index > last {
-            view.removeFromSuperview()
-            gone.append(index)
+        var kept = ContiguousArray<UIView>()
+        for view in pages {
+            if view.tag < first || view.tag > last { view.removeFromSuperview() } else { kept.append(view) }
         }
-        for index in gone { pages[index] = nil }
-        for index in first...max(first, last) where pages[index] == nil {
-            let made = guardian.runTimed(.carouselPage, message) { try makePage(index) }
-            guard let view = made else { return fail() }
-            view.frame = frame(ofPage: index)
-            scroll.addSubview(view)
-            pages[index] = view
-        }
+        pages = kept
+        for index in first...max(first, last) where !build(index) { return fail() }
+    }
+
+    /// Makes the slide of `page` unless it exists. False when it can't be built (reported).
+    private func build(_ page: Int) -> Bool {
+        for view in pages where view.tag == page { return true }
+        let made = guardian.runTimed(.carouselPage, message) { try makePage(page) }
+        guard let view = made else { return false }
+        view.tag = page
+        if bounds.width > 0 { view.frame = frame(ofPage: page) }
+        scroll.addSubview(view)
+        pages.append(view)
+        return true
     }
 
     private func fail() {
         guard !failed else { return }
         failed = true
         stopTimer()
-        pages.values.forEach { $0.removeFromSuperview() }
+        for view in pages { view.removeFromSuperview() }
         pages.removeAll()
         isHidden = true
         MsgMain.async { [weak self] in self?.onFailure?(.renderFailed) }
@@ -168,15 +174,9 @@ final class MsgCarouselView: UIView, UIScrollViewDelegate {
     /// never appears, not even for a moment. False when it failed (reported).
     func buildFirstPage() -> Bool {
         guard !failed, pageCount > 0 else { return false }
-        if pages[currentPage] != nil { return true }
-        let made = guardian.runTimed(.carouselPage, message) { try makePage(currentPage) }
-        guard let view = made else {
-            fail()
-            return false
-        }
-        scroll.addSubview(view)
-        pages[currentPage] = view
-        return true
+        if build(currentPage) { return true }
+        fail()
+        return false
     }
 
     /// How many slides exist as views right now (never more than three).

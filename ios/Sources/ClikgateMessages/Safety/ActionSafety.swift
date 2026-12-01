@@ -201,14 +201,14 @@ enum MsgActionSafety {
             }
         case "message":
             guard let id = spec.messageId, MsgPattern.isId(id, prefix: "iam_") else { throw unsafe }
-            guard policy.messageIds.contains(id) else { throw unavailable }
+            guard policy.messageIds.has(id) else { throw unavailable }
             target = MsgSafeAction.Target(.message, id)
         case "referral_invite":
             if let program = spec.programId, !MsgPattern.isProgramId(program) { throw unsafe }
             target = MsgSafeAction.Target(.referralInvite, spec.programId)
         case "custom":
             guard let key = spec.key, MsgPattern.isKey(key), spec.values.count <= 10 else { throw unsafe }
-            if let known = policy.customKeys, !known.contains(key) { throw unavailable }
+            if let known = policy.customKeys, !known.has(key) { throw unavailable }
             target = MsgSafeAction.Target(.custom, key)
             for (name, value) in spec.values {
                 guard MsgPattern.isKey(name) else { throw unsafe }
@@ -242,7 +242,7 @@ enum MsgActionSafety {
               let url = parts.url else { throw unsafe }
         if scheme == "https" {
             guard let host = parts.host?.lowercased(), isDomainName(host), hostAllowed(host, policy.linkHosts) else { throw unsafe }
-        } else if !policy.appSchemes.contains(scheme) {
+        } else if !policy.appSchemes.has(scheme) {
             throw unsafe
         }
         return MsgSafeAction.Target(.appURL, url: url)

@@ -68,8 +68,8 @@ enum MsgAssetPlan {
 
     /// Download order: live before scheduled, higher priority first, then the soonest start; one entry per file
     /// (the most urgent need of it).
-    static func order(_ needs: [MsgAssetNeed]) -> [MsgAssetNeed] {
-        var out: [MsgAssetNeed] = []
+    static func order(_ needs: ContiguousArray<MsgAssetNeed>) -> ContiguousArray<MsgAssetNeed> {
+        var out = ContiguousArray<MsgAssetNeed>()
         for need in needs {
             if let same = out.firstIndex(where: { $0.ref.sha256 == need.ref.sha256 }) {
                 guard comesBefore(need, out[same]) else { continue }
@@ -122,7 +122,7 @@ final class MsgAssetLoader: @unchecked Sendable {
     /// Brings the store in line with a verified manifest: marks the live files, removes what nothing uses any
     /// more, and downloads what is missing and due. `done` is called on the work queue each time a file was
     /// stored (so eligibility can be worked out again) with that file's checksum.
-    func sync(_ needs: [MsgAssetNeed], network: MsgNetwork, now: Date = Date(),
+    func sync(_ needs: ContiguousArray<MsgAssetNeed>, network: MsgNetwork, now: Date = Date(),
               stored: @escaping @Sendable (String) -> Void) {
         queue.async { [self] in
             var all: [String] = [], live: [String] = []
@@ -152,7 +152,7 @@ final class MsgAssetLoader: @unchecked Sendable {
 
     private func claim(_ sha256: String) -> Bool {
         lock.lock(); defer { lock.unlock() }
-        if inFlight.contains(sha256) { return false }
+        if inFlight.has(sha256) { return false }
         inFlight.append(sha256)
         return true
     }

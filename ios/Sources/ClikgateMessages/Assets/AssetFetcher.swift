@@ -28,7 +28,7 @@ final class MsgURLSessionAssetFetcher: NSObject, MsgAssetFetching, URLSessionDat
     private let makeRequest: RequestMaker
     private let protocolClasses: [AnyClass]?
     private let lock = NSLock()
-    private var pending: [Pending] = []
+    private var pending = ContiguousArray<Pending>()
     private var session: URLSession?
 
     /// `protocolClasses`: tests answer requests in the process instead of on the network.

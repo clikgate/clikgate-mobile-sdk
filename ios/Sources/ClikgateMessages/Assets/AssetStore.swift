@@ -71,7 +71,7 @@ final class MsgAssetStore: @unchecked Sendable {
     private let freeBytes: @Sendable () -> Int64?
     private let now: @Sendable () -> Date
     private let lock = NSLock()
-    private var items: [Item] = []
+    private var items = ContiguousArray<Item>()
     private var loaded = false
     private var live: [String] = []
     private var dirty = false
@@ -201,7 +201,7 @@ final class MsgAssetStore: @unchecked Sendable {
     func keepOnly(_ referenced: [String]) {
         lock.lock(); defer { lock.unlock() }
         loadLocked()
-        for item in items where !referenced.contains(item.sha256) { removeLocked(item) }
+        for item in items where !referenced.has(item.sha256) { removeLocked(item) }
         saveLocked()
     }
 
@@ -237,7 +237,7 @@ final class MsgAssetStore: @unchecked Sendable {
     private func makeRoomLocked(for bytes: Int) -> Bool {
         while totalLocked() + bytes > capacity {
             var oldest: Item?
-            for item in items where !live.contains(item.sha256) && item.used < oldest?.used ?? .infinity { oldest = item }
+            for item in items where !live.has(item.sha256) && item.used < oldest?.used ?? .infinity { oldest = item }
             guard let item = oldest else { return false }
             removeLocked(item)
         }
@@ -256,7 +256,7 @@ final class MsgAssetStore: @unchecked Sendable {
     }
 
     private func dropLocked(_ sha256: String) {
-        var kept: [Item] = []
+        var kept = ContiguousArray<Item>()
         for item in items where item.sha256 != sha256 { kept.append(item) }
         items = kept
         dirty = true

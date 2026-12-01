@@ -101,8 +101,8 @@ struct MsgManifestKeys: Sendable {
         if ownAPI, case .failure = MsgManifestSignature.verify(body: body, header: header, keys: self) { return 0 }
         let slot = ownAPI ? 0 : 1
         guard let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
-              let published = object["keys"] as? [String: String], published.count <= Self.maxListed else { return 0 }
-        let when = (object["generated_at"] as? String).flatMap(MsgJSON.date)?.timeIntervalSince1970 ?? 0
+              let published = object.at("keys") as? [String: String], published.count <= Self.maxListed else { return 0 }
+        let when = (object.at("generated_at") as? String).flatMap(MsgJSON.date)?.timeIntervalSince1970 ?? 0
         let keys = Self.readable(published)
         // Made before the list already held, or nothing in it that can be a key: ignored whole
         if when < made[slot] || keys.isEmpty { return 0 }

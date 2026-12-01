@@ -30,13 +30,13 @@ final class MsgPrepared: @unchecked Sendable {
     let message: MsgRef
     let layout: MsgLayout
     /// One surface, or one per carousel slide.
-    let surfaces: [MsgSurfaceLayout]
+    let surfaces: MsgSurfaces
     /// Decoded images by surface index and block id (an image block's picture, or a block's image background).
     var images: [String: MsgDecodedImage]
     let env: MsgLayoutEnvironment
     let screenScale: Double
 
-    init(message: MsgRef, layout: MsgLayout, surfaces: [MsgSurfaceLayout], images: [String: MsgDecodedImage] = [:], env: MsgLayoutEnvironment,
+    init(message: MsgRef, layout: MsgLayout, surfaces: MsgSurfaces, images: [String: MsgDecodedImage] = [:], env: MsgLayoutEnvironment,
          screenScale: Double) {
         self.message = message
         self.layout = layout

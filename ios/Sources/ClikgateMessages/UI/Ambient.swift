@@ -39,7 +39,7 @@ final class MsgAmbient {
     var onForeground: (() -> Void)?
 
     private var listeners: [Listener] = []
-    private var tokens: [NSObjectProtocol] = []
+    private var tokens = ContiguousArray<NSObjectProtocol>()
 
     init() {
         appIsActive = UIApplication.shared.applicationState == .active
@@ -130,7 +130,7 @@ private struct MsgNote: @unchecked Sendable {
 @MainActor
 final class MsgVisibilityWatcher {
     private weak var view: UIView?
-    private var observations: [NSKeyValueObservation] = []
+    private var observations = ContiguousArray<NSKeyValueObservation>()
     private var scheduled = false
     private let change: () -> Void
 

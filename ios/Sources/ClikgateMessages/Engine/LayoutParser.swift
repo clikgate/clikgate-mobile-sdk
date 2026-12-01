@@ -29,11 +29,11 @@ enum MsgLayoutParser {
             layout.carousel = carousel(r, r.object(json, "carousel"))
         } else {
             layout.mode = mode(r, json)
-            layout.root = walker.tree(json["root"], mode: layout.mode, maxImages: MsgLimits.maxImages)
+            layout.root = walker.tree(json.at("root"), mode: layout.mode, maxImages: MsgLimits.maxImages)
             layout.darkRoot = walker.dark(json, mode: layout.mode, maxImages: MsgLimits.maxImages)
             if r.value(json, "tap_action") != nil {
                 if format != .inlineBanner, format != .inlineCard { r.fail(.invalidLayout) }
-                layout.tapAction = walker.action(json["tap_action"])
+                layout.tapAction = walker.action(json.at("tap_action"))
             }
         }
         // What closes a pop-up message; a full-screen message always has a visible close button
@@ -96,14 +96,14 @@ private final class Walker {
     }
 
     private static func add(_ id: String, to ids: inout [String]) {
-        if !ids.contains(id) { ids.append(id) }
+        if !ids.has(id) { ids.append(id) }
     }
 
     // MARK: Trees
 
     func tree(_ any: Any?, mode: MsgDesignMode, maxImages: Int) -> MsgBlock? {
         guard !r.isBroken else { return nil }
-        guard let object = any as? [String: Any], (object["type"] as? String) == "container" else {
+        guard let object = any as? [String: Any], (object.at("type") as? String) == "container" else {
             r.fail(.invalidLayout)
             return nil
         }
@@ -122,7 +122,7 @@ private final class Walker {
         if mode != .custom { r.fail(.invalidLayout) }
         r.only(dark, "mode root")
         guard r.word(dark, "mode", "same custom", else: .invalidLayout) == 1 else { return nil }
-        return tree(dark["root"], mode: mode, maxImages: maxImages)
+        return tree(dark.at("root"), mode: mode, maxImages: maxImages)
     }
 
     func slide(_ any: Any) -> MsgSlide? {
@@ -137,11 +137,11 @@ private final class Walker {
             return nil
         }
         let mode = MsgLayoutParser.mode(r, json)
-        guard let root = tree(json["root"], mode: mode, maxImages: MsgLimits.maxImagesPerSlide) else { return nil }
+        guard let root = tree(json.at("root"), mode: mode, maxImages: MsgLimits.maxImagesPerSlide) else { return nil }
         let slide = MsgSlide(id: id, mode: mode, root: root)
         slide.isCard = r.word(json, "layout", "card banner", else: .invalidLayout) != 1
         slide.darkRoot = dark(json, mode: mode, maxImages: MsgLimits.maxImagesPerSlide)
-        if r.value(json, "tap_action") != nil { slide.tapAction = action(json["tap_action"]) }
+        if r.value(json, "tap_action") != nil { slide.tapAction = action(json.at("tap_action")) }
         slide.startsAt = r.date(json, "starts_at")
         slide.endsAt = r.date(json, "ends_at")
         if let goal = r.string(json, "hide_when_goal") {
@@ -175,7 +175,7 @@ private final class Walker {
             return nil
         }
         r.only(json, "id type style" + Self.blockKeys.components(separatedBy: "|")[index])
-        guard let id = r.string(json, "id"), MsgPattern.isBlockId(id), !blockIds.contains(id) else {
+        guard let id = r.string(json, "id"), MsgPattern.isBlockId(id), !blockIds.has(id) else {
             r.fail(.invalidLayout)
             return nil
         }
@@ -226,7 +226,7 @@ private final class Walker {
                 block.variant = variant
             }
             if r.value(json, "action") == nil { r.fail(.invalidLayout) }
-            block.action = action(json["action"])
+            block.action = action(json.at("action"))
         case .icon:
             guard let icon = r.string(json, "name"), MsgWords.has(icon, in: MsgLayout.iconWords) else {
                 r.fail(.unknownIcon)
@@ -299,7 +299,7 @@ private final class Walker {
         style.opacity = r.number(json, "opacity", 0, 1, else: wrong)
         style.width = r.number(json, "width", 0, 2_000, else: wrong)
         style.height = r.number(json, "height", 0, 2_000, else: wrong)
-        if r.value(json, "padding") != nil { style.padding = padding(json["padding"]) }
+        if r.value(json, "padding") != nil { style.padding = padding(json.at("padding")) }
         if let border = r.object(json, "border") {
             r.only(border, "width color", else: unknown)
             style.borderWidth = r.number(border, "width", 0, 20, else: wrong) ?? 1
@@ -347,7 +347,7 @@ private final class Walker {
     }
 
     private func background(_ json: [String: Any], _ custom: Bool) -> MsgFillValue? {
-        if let name = json["background"] as? String { return color(name, custom).map { .color($0) } }
+        if let name = json.at("background") as? String { return color(name, custom).map { .color($0) } }
         let unknown = Self.unknown, wrong = MsgSkipReason.invalidLayout
         // Gradients and image fills are for Custom design
         guard let fill = r.object(json, "background"), custom else {

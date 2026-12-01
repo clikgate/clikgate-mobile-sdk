@@ -152,7 +152,7 @@ final class MsgGuard: @unchecked Sendable {
         breaker.strike(reason)
         let key = "\(message?.id ?? "-")|\(message?.version ?? 0)|\(reason.rawValue)"
         lock.lock()
-        let first = reported.count < Self.maxReportsPerSession && !reported.contains(key)
+        let first = reported.count < Self.maxReportsPerSession && !reported.has(key)
         if first { reported.append(key) }
         let target = reporter
         lock.unlock()

@@ -79,7 +79,7 @@ final class MsgReader {
     func only(_ object: [String: Any]?, _ keys: String, else why: MsgSkipReason = .unknownField) {
         guard reason == nil, let object = object else { return }
         let allowed = keys.components(separatedBy: " ")
-        for key in object.keys where !allowed.contains(key) { return fail(why) }
+        for key in object.keys where !allowed.has(key) { return fail(why) }
     }
 
     @inline(never)

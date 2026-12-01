@@ -216,9 +216,9 @@ final class MsgCrashSentinel: @unchecked Sendable {
         guard !loaded else { return false }
         loaded = true
         guard let saved = MsgFile.read(file) as? [String: Any] else { return false }
-        strikes = (saved["strikes"] as? Int) ?? 0
-        blockedUntil = (saved["blocked_until"] as? Double) ?? 0
-        guard (saved["drawing"] as? Bool) == true else { return false }
+        strikes = (saved.at("strikes") as? Int) ?? 0
+        blockedUntil = (saved.at("blocked_until") as? Double) ?? 0
+        guard (saved.at("drawing") as? Bool) == true else { return false }
         strikes += 1
         if strikes >= Self.strikesToBlock {
             blockedUntil = now().timeIntervalSince1970 + Self.blockSeconds

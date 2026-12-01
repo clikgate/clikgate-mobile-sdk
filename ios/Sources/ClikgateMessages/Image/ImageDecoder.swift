@@ -94,7 +94,7 @@ final class MsgImageDecoder: @unchecked Sendable {
     private let lock = NSLock()
     /// Recently decoded images that nothing may be showing any more, newest last. Kept so a place that comes
     /// back on screen, or a carousel slide that returns, doesn't decode again.
-    private var recent: [MsgDecodedImage] = []
+    private var recent = ContiguousArray<MsgDecodedImage>()
     private let recentLimit: Int
 
     init(budget: MsgImageBudget = MsgImageBudget(), recentLimit: Int = 6) {
@@ -227,7 +227,7 @@ final class MsgImageDecoder: @unchecked Sendable {
     private func remember(_ image: MsgDecodedImage) {
         lock.lock()
         recent.append(image)
-        var overflow: [MsgDecodedImage] = []
+        var overflow = ContiguousArray<MsgDecodedImage>()
         while recent.count > recentLimit { overflow.append(recent.remove(at: 0)) }
         lock.unlock()
         _ = overflow   // released outside the lock
