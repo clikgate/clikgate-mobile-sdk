@@ -1,0 +1,81 @@
+name: React Native Engage package
+
+# @clikgate/react-native-engage: in-app messages for React Native, a bridge over the native Clikgate Engage
+# add-ons. The example builds on Android and iOS are added here when the Clikgate Engage add-ons can be resolved
+# by a build (published to Maven local / the pod from this repository's sources, as react-native.yml does for the
+# Clikgate SDK). No release job yet.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "react-native-engage/**"
+      - "react-native/**"
+      - "shared/signing/**"
+      - ".github/workflows/react-native-engage.yml"
+  pull_request:
+    paths:
+      - "react-native-engage/**"
+      - "react-native/**"
+      - "shared/signing/**"
+      - ".github/workflows/react-native-engage.yml"
+
+concurrency:
+  group: react-native-engage-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: "24"
+
+jobs:
+  js:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: react-native-engage
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # check_sdk_unchanged.sh compares react-native/ with origin/main
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: react-native-engage/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+      - name: Unit tests (API, guard, places, theme, bridge text checks, Expo plugin)
+        run: npm test -- --ci
+      - name: Size and startup
+        run: npm run check:size
+      - name: The Clikgate SDK for React Native is unchanged
+        run: scripts/check_sdk_unchanged.sh --base origin/main
+      - name: Build (lib + plugin) and pack dry run
+        run: |
+          npm run build
+          npm pack --dry-run
+      # Nothing internal or left over from debugging ships in the package
+      - name: Scan the package
+        run: python3 ../scripts/scan_release_packages.py --npm .
+
+  ios-glue:
+    # RELEASE_WITHOUT_MACOS=true skips this job when GitHub has no macOS runners; the check is then run on a Mac
+    # (react-native-engage/scripts/check_ios_glue.sh). Unset it again afterwards.
+    if: vars.RELEASE_WITHOUT_MACOS != 'true'
+    runs-on: macos-15 # has Xcode 26.x (selected below); macos-26 runners got no capacity in Nov 2026
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode 26
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)" && xcodebuild -version
+      # Type-checks the Swift glue against a stand-in for the add-on's public API, and the stand-in against the
+      # add-on's sources when they are in this checkout
+      - name: Swift glue type-check
+        working-directory: react-native-engage
+        run: scripts/check_ios_glue.sh
