@@ -102,6 +102,9 @@ internal abstract class FeatureTest : MessageTest() {
         quiesce()
     }
 
+    /** [value] as a text holds it when it was filled in from outside the signed words: a piece of its own. */
+    protected fun piece(value: String): String = "\u2068" + value + "\u2069"
+
     /** The question the add-on asks before a link pairs the phone, while it is on the screen. */
     protected fun pairingQuestion(): android.app.AlertDialog? =
         org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()?.takeIf { it.isShowing }

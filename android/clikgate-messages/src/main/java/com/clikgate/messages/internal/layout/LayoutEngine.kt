@@ -20,6 +20,11 @@ internal class RenderInput(
     @JvmField val images: Map<String, ImageSource>,
     @JvmField val policy: ActionPolicy,
     @JvmField val env: RenderEnvironment,
+    /**
+     * L63: the height (device units) a rotating place's messages share, NaN for none: a root that isn't an Image
+     * banner takes it, an Image banner is centred in it.
+     */
+    @JvmField val sharedHeight: Double = Double.NaN,
 ) {
     /**
      * What decides how this is drawn besides the layout itself: its words, its pictures, the direction, light or
@@ -32,8 +37,27 @@ internal class RenderInput(
         h = 31 * h + env.textScaleFixed.hashCode()
         h = 31 * h + env.textScaleMatch.hashCode()
         h = 31 * h + env.goalsDone.hashCode()
+        h = 31 * h + sharedHeight.hashCode()
+        // L40: a countdown that hides at its end changes the message when it ends
+        h = 31 * h + ended(content, env.clockMs)
         return Integer.toHexString(h) + (if (env.rtl) "r" else "l") + (if (env.dark) "d" else "w")
     }
+}
+
+/** The countdowns in [node] that hide at their end and have ended at [now]. */
+private fun ended(node: Any?, now: Long): Int {
+    var n = 0
+    when (node) {
+        is JSONObject -> {
+            if (node.opt("type") == "countdown" && node.optString("on_end", "hide") == "hide") {
+                val to = IsoTime.stored(node.optString("to"))
+                if (to != null && to <= now) n++
+            }
+            for (key in node.keys()) n += ended(node.opt(key), now)
+        }
+        is org.json.JSONArray -> for (i in 0 until node.length()) n += ended(node.opt(i), now)
+    }
+    return n
 }
 
 /**
@@ -53,7 +77,7 @@ internal class RenderInput(
  * - right-to-left languages mirror every box.
  *
  * Hard limits on top of the parser's: every size must be a real number, a frame is at most
- * [Limits.MAX_FRAME_HEIGHT] units tall, and the text of a frame at most [MAX_TEXT_FILLED] characters.
+ * [Limits.MAX_FRAME_HEIGHT] units tall, and the shared limits of L9 on pictures, texts, lines and box edges.
  */
 internal class LayoutEngine(@JvmField val components: BlockComponents, private val styles: StyleResolver) {
 
@@ -78,6 +102,14 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
             input.env.withWidth(slideWidth(input.env.availableWidthPx, true, input.env.density))
         } else {
             input.env
+        }
+        // L57: every text as layout reads it, cleaned once (the texts themselves are never changed)
+        val texts = HashMap<String, String>(input.texts.size)
+        for ((id, words) in input.texts) texts[id] = TextRules.clean(words)
+        // L9: every root of the message, shown or not, before anything is laid out
+        for (frame in parsed.frames) {
+            refuseInput(frame.root, texts, input.images)
+            frame.darkRoot?.let { refuseInput(it, texts, input.images) }
         }
         val laid = ArrayList<FrameWork>()
         var waiting = false
@@ -106,15 +138,27 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
                 if (carousel && e.reason == SkipReason.ACTION_UNAVAILABLE) continue
                 throw e
             }
-            checkTexts(root, input.texts)
-            val ctx = MeasureContext(frame.mode, env, input.texts, input.images, parsed.shrinkText, deadline)
+            val ctx = MeasureContext(frame.mode, env, texts, input.images, parsed.shrinkText, deadline)
             val work = FrameWork(frame, root, ctx, actions, tap)
             work.lay(deadline)
             laid.add(work)
         }
-        val tallest = laid.maxOfOrNull { it.top.h } ?: 0.0
+        // L63: slides (and a rotating place's messages) share the tallest height, compared in device units; a root
+        // that isn't an Image banner is laid out again at that height, an Image banner is centred in it
+        val shared = carousel || !input.sharedHeight.isNaN()
+        var tallest = if (input.sharedHeight.isNaN()) 0.0 else input.sharedHeight
+        for (work in laid) tallest = maxOf(tallest, work.top.h * env.scale(work.frame.mode))
         val frames = ArrayList<FramePlan>(laid.size)
-        for ((i, work) in laid.withIndex()) frames.add(work.finish(i, if (carousel) tallest else work.top.h).also { it.slidesWaiting = waiting })
+        for ((i, work) in laid.withIndex()) {
+            var height = work.top.h
+            if (shared) {
+                height = tallest / env.scale(work.frame.mode)
+                // L64: a difference below 1e-9 units is the same height
+                if (Math.abs(height - work.top.h) <= 1e-9) height = work.top.h
+                else if (work.frame.mode != DesignMode.IMAGE_BANNER) work.lay(deadline, height)
+            }
+            frames.add(work.finish(i, height).also { it.slidesWaiting = waiting })
+        }
         return MessagePlan(parsed.format, frames, parsed.dismiss, parsed.carousel, input.env)
     }
 
@@ -130,21 +174,19 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
         for (child in block.children) collectActions(child, policy, out)
     }
 
-    private fun checkTexts(root: Block, texts: Map<String, String>) {
-        var total = 0
-        fun count(words: String) {
-            total += words.length
-            if (total > MAX_TEXT_FILLED) throw Refused(SkipReason.LIMIT_EXCEEDED)
+    /**
+     * A heading, text, badge or button must have its words in the language chosen (a caption without words is an
+     * empty caption, L39; an image's description isn't drawn). L9: a picture with a side of 0 or less, and a block's
+     * filled, cleaned text over 2,000 code points.
+     */
+    private fun refuseInput(block: Block, texts: Map<String, String>, images: Map<String, ImageSource>) {
+        block.textId?.let { if (it !in texts) throw Refused(SkipReason.TEXT_MISSING) }
+        images[block.assetId]?.let { if (!(it.width > 0f && it.height > 0f)) throw Refused(SkipReason.IMAGE_SIZE) }
+        for (id in arrayOf(block.textId, block.labelId)) {
+            val words = texts[id] ?: continue
+            if (words.codePointCount(0, words.length) > MAX_BLOCK_TEXT) throw Refused(SkipReason.TEXT_TOO_LONG)
         }
-        fun visit(block: Block) {
-            // What is drawn must have its words in the language chosen
-            block.textId?.let { count(texts[it] ?: throw Refused(SkipReason.TEXT_MISSING)) }
-            block.labelId?.let { count(texts[it] ?: throw Refused(SkipReason.TEXT_MISSING)) }
-            // An image's description isn't drawn: without one the image is shown and a screen reader passes it by
-            block.altId?.let { id -> texts[id]?.let { count(it) } }
-            for (child in block.children) visit(child)
-        }
-        visit(root)
+        for (child in block.children) refuseInput(child, texts, images)
     }
 
     private class Laid(@JvmField val block: Block, @JvmField val style: ResolvedStyle, @JvmField var w: Double, @JvmField var h: Double) {
@@ -169,13 +211,15 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
         private val env = ctx.env
         private val frameWidth = env.frameWidth(mode)
 
-        fun lay(deadline: Deadline) {
+        fun lay(deadline: Deadline, fixedHeight: Double = Double.NaN) {
             if (!(frameWidth > 0.0) || frameWidth > MAX_UNITS) throw Refused(SkipReason.LAYOUT_FAILED)
             // Every format keeps the height its design gives it: a full-screen message isn't stretched to the
             // screen (what is left of the screen takes the message's colour, in the frame around it)
-            top = lay(root, frameWidth, Direction.VERTICAL, Double.NaN, Double.NaN, true)
+            top = lay(root, frameWidth, Direction.VERTICAL, Double.NaN, fixedHeight, true)
             deadline.check()
-            if (!(top.h >= 0.0) || top.h > Limits.MAX_FRAME_HEIGHT || !(top.w > 0.0)) throw Refused(SkipReason.LIMIT_EXCEEDED)
+            if (!(top.h >= 0.0) || !(top.w > 0.0)) throw Refused(SkipReason.LIMIT_EXCEEDED)
+            // L9: a frame is at most 4,000 units tall
+            if (top.h > Limits.MAX_FRAME_HEIGHT) throw Refused(SkipReason.FRAME_TOO_TALL)
         }
 
         private fun styleOf(block: Block, root: Boolean): ResolvedStyle {
@@ -262,13 +306,23 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
             if (fixedCount > 0 && used + gaps > inner + EPSILON) {
                 // The fixed children don't fit: each gets an equal share at most
                 val cap = maxOf(0.0, (inner - gaps) / fixedCount)
-                used = 0.0
+                var narrow = 0.0
+                var others = 0
                 for (i in 0 until count) {
                     if (flex[i]) continue
                     val item = lay(kids[i], cap, Direction.HORIZONTAL, Double.NaN, Double.NaN, false)
                     items[i] = item
-                    used += item.w
+                    if (item.w < cap - EPSILON) narrow += item.w else others++
                 }
+                // L24: the slack of the children narrower than the cap goes to the others, once
+                if (others in 1 until fixedCount) {
+                    val cap2 = maxOf(0.0, (inner - gaps - narrow) / others)
+                    for (i in 0 until count) {
+                        if (!flex[i] && items[i]!!.w >= cap - EPSILON) items[i] = lay(kids[i], cap2, Direction.HORIZONTAL, Double.NaN, Double.NaN, false)
+                    }
+                }
+                used = 0.0
+                for (i in 0 until count) if (!flex[i]) used += items[i]!!.w
             }
             val flexCount = count - fixedCount
             val share = if (flexCount > 0) maxOf(0.0, inner - gaps - used) / flexCount else 0.0
@@ -279,7 +333,15 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
                 if (kind != BlockKind.DIVIDER && kind != BlockKind.SPACER) content = maxOf(content, item.h)
             }
             val innerH = maxOf(content, leastInnerH)
+            // L24: justify, only with no flexible child and space left
+            val slack = if (flexCount == 0) inner - gaps - used else 0.0
             var x = style.padLeft
+            var extra = 0.0
+            if (slack > EPSILON) when (style.justify) {
+                1 -> x += slack / 2
+                2 -> x += slack
+                3 -> if (count > 1) extra = slack / (count - 1)
+            }
             for (i in 0 until count) {
                 val item = items[i]!!
                 val kind = item.block.kind
@@ -291,7 +353,7 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
                     style.padTop + offset(item.style.align ?: style.align ?: Align.CENTER, innerH, item.h)
                 }
                 placed.add(Child(item, x, dy))
-                x += item.w + if (i < count - 1) style.spacing else 0.0
+                x += item.w + if (i < count - 1) style.spacing + extra else 0.0
             }
             return innerH
         }
@@ -303,7 +365,8 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
                 val p = if (mode == DesignMode.MATCH_APP) null else styleOf(kid, false).position
                 val x = p?.x ?: 0.0
                 val y = p?.y ?: 0.0
-                val w = if (p == null || p.w.isNaN()) width else p.w
+                // L26: a layer without a width reaches the container's right edge
+                val w = if (p == null) width else if (p.w.isNaN()) maxOf(0.0, width - x) else p.w
                 val h = p?.h ?: Double.NaN
                 val item = lay(kid, w, Direction.LAYERED, w, h, false)
                 item.z = p?.z ?: 0
@@ -345,6 +408,9 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
             val alpha = opacity * item.style.opacity
             // L62: mirrored on the frame for right-to-left
             val boxX = if (env.rtl) frameWidth - x - item.w else x
+            // L9: at most 200 lines a block, and every edge finite and within -360 to 4,360 units
+            if ((item.text?.lines ?: 0) > MAX_LINES) throw Refused(SkipReason.TOO_MANY_LINES)
+            if (!within(boxX) || !within(y) || !within(boxX + item.w) || !within(y + item.h)) throw Refused(SkipReason.BOX_OUT_OF_BOUNDS)
             out.add(
                 PlacedBlock(
                     item.block, item.style, boxX, y, item.w, item.h, item.z, depth, alpha, item.payload, item.text,
@@ -377,7 +443,10 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
         const val EPSILON = 0.01
         /** No box may be wider or taller than this many design units. */
         const val MAX_UNITS = 10_000.0
-        /** The most text one frame may hold once the placeholders are filled in. */
-        const val MAX_TEXT_FILLED = 2 * Limits.MAX_TEXT_CHARACTERS
+        /** L9: the shared limits: code points a block's text may hold, lines a block may have, where a box may lie. */
+        const val MAX_BLOCK_TEXT = 2000
+        const val MAX_LINES = 200
+
+        private fun within(edge: Double): Boolean = edge >= -360.0 && edge <= 4360.0
     }
 }

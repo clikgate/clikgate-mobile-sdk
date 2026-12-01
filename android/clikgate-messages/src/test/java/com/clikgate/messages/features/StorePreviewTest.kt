@@ -249,6 +249,40 @@ internal class StorePreviewTest : FeatureTest() {
     }
 
     @Test
+    fun nothingClikgateSendsMakesAPhoneAPreviewPhone() {
+        // A phone becomes a preview phone only by what its user does on it. Here Clikgate (or whoever sits between)
+        // says in every way it can that the phone is paired: a preview ID, a draft signed for that ID, a request to
+        // show it now, and fields that say "paired"
+        val named = "pvw_" + "a".repeat(32)
+        backend.previewFor = named
+        backend.publish(
+            draft(),
+            extra = asked(7).put("paired", true).put("preview_id", named).put("pairing", obj("paired" to true, "preview_id" to named, "paired_until" to 4_102_444_800_000L)),
+        )
+        start()
+        decided()
+        assertFalse(MessagesRuntime.gate.isPaired)
+        assertNull(MessagesRuntime.gate.previewId)
+        assertEquals("the draft isn't shown", 0, place.childCount)
+        // The answer about a link that opened the app can't do it either
+        backend.arrival = obj("message_ids" to com.clikgate.messages.testkit.Layouts.arr(id(7)), "values" to obj(), "paired" to true, "preview_id" to named)
+        controller.pause().stop()
+        idle()
+        controller.start().resume()
+        controller.windowFocusChanged(true)
+        refetch()
+        decided()
+        assertFalse(MessagesRuntime.gate.isPaired)
+        assertNull(MessagesRuntime.gate.previewId)
+        assertEquals(0, place.childCount)
+        // And nothing of it was kept: the next launch isn't one either
+        val kept = java.io.File(app.noBackupFilesDir, com.clikgate.messages.internal.safety.StateStore.FILE_NAME)
+        val state = if (kept.exists()) JSONObject(kept.readText()) else JSONObject()
+        assertFalse("$state", state.has(ActivationGate.K_PREVIEW_ID) || state.has(ActivationGate.K_PAIRED_UNTIL) || state.has(ActivationGate.K_PAIRED_KEY))
+        assertTrue("no pairing call was made by the phone itself", backend.pairings.isEmpty() && backend.clickPairings.isEmpty())
+    }
+
+    @Test
     fun aPreviewInTheStoreAppIsGoneWhenItsHalfHourIsOver() {
         start()
         pairPhone()

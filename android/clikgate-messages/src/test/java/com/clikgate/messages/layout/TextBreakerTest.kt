@@ -62,7 +62,9 @@ internal class TextBreakerTest {
     fun emptyTextHasNoLinesAndEveryKindOfSpaceSeparatesWords() {
         check("", 50f, emptyList(), emptyList())
         check("   \n  ", 50f, emptyList(), emptyList())
-        check("a b c", 10f, listOf("a", "b", "c"), listOf(5f, 5f, 5f))
+        check("a\u2003b c", 10f, listOf("a", "b", "c"), listOf(5f, 5f, 5f))
+        // L52 makes a no-break space a letter: it joins its words, and the long word breaks after it
+        check("a\u00A0b c", 10f, listOf("a\u00A0", "b", "c"), listOf(10f, 5f, 5f))
         check("tab\tsep", 15f, listOf("tab", "sep"), listOf(15f, 15f))
     }
 

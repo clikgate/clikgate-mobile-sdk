@@ -14,10 +14,12 @@ import com.clikgate.messages.internal.layout.MessageFormat
 import com.clikgate.messages.internal.layout.MountContext
 import com.clikgate.messages.internal.layout.RenderEnvironment
 import com.clikgate.messages.internal.layout.RenderInput
+import com.clikgate.messages.internal.layout.TextRules
 import com.clikgate.messages.internal.safety.Deadline
 import com.clikgate.messages.internal.safety.MainBudget
 import com.clikgate.messages.internal.safety.MessageRef
 import com.clikgate.messages.internal.safety.MessageSession
+import com.clikgate.messages.internal.safety.Refused
 import com.clikgate.messages.internal.theme.AppTheme
 import com.clikgate.messages.internal.theme.Styles
 import com.clikgate.messages.internal.view.MessageSurfaceView
@@ -61,7 +63,7 @@ internal class RealFontLayoutTest : MessageTest() {
     @Test
     fun everyDesignDrawnWithTheRuntimesFontStaysWithinOneUnitOfItsLayoutAndNoTextIsCutOff() {
         MainBudget.enforce = false
-        val cases = LayoutConformanceTest.suite()
+        val cases = LayoutConformanceTest.cases()
         val problems = ArrayList<String>()
         var boxes = 0
         var lines = 0
@@ -69,7 +71,7 @@ internal class RealFontLayoutTest : MessageTest() {
         var frames = 0
         var variants = 0
         for (i in 0 until cases.length()) {
-            val case = cases.getJSONObject(i)
+            val case = LayoutConformanceTest.asTheReferenceHasThem(cases.getJSONObject(i))
             val name = case.getString("name")
             val format = MessageFormat.of(case.getString("format"))!!
             val list = case.getJSONArray("variants")
@@ -77,7 +79,7 @@ internal class RealFontLayoutTest : MessageTest() {
                 val variant = list.getJSONObject(v)
                 for (phone in phones) {
                     variants++
-                    val label = LayoutConformanceTest.label(name, variant) + " on a ${phone.name}"
+                    val label = LayoutConformanceTest.label(case, variant) + " on a ${phone.name}"
                     val widthPx = Math.round(available(format, phone.widthDp) * phone.density)
                     val input = input(case, variant, format, widthPx, phone.density)
                     val plan = try {
@@ -107,18 +109,21 @@ internal class RealFontLayoutTest : MessageTest() {
                             texts++
                             val text = placed.text
                             if (text == null || Math.abs(text.fontSize - words.size) > 0.05) problems.add("$at: font size ${text?.fontSize}, drawn at ${words.size}")
-                            // L74: no text cut off. Each line as it is drawn (the drawing paint at the drawn size) fits
-                            // its box within 1 unit, and all the lines fit its height
+                            // L74: no text cut off. Each line as it is drawn (the drawing paint at the drawn size, with the
+                            // letter spacing after every letter, L51) fits its box's inner width within line_tolerance
+                            // (L56), unless it is a single cluster; and all the lines fit the inner height within 0.01
                             val s = placed.style
                             val paint = Fonts.paint(words.weight, (words.size * unit).toFloat(), words.size.toFloat(), s.letterSpacing.toFloat())
                             val inner = placed.w - s.padLeft - s.padRight
                             for (line in words.lines) {
                                 lines++
-                                val width = paint.measureText(line) / unit
-                                if (width > inner + 1.0) problems.add("$at: the line \"$line\" is ${fmt(width)} wide in ${fmt(inner)}")
+                                if (line.isEmpty()) continue
+                                val width = paint.measureText(line) / unit + s.letterSpacing
+                                val single = TextRules.clusters(line).size == 1
+                                if (!single && width > inner + maxOf(1.0, 0.005 * inner)) problems.add("$at: the line \"$line\" is ${fmt(width)} wide in ${fmt(inner)}")
                             }
-                            val tall = words.lines.size * words.lineH + s.padTop + s.padBottom
-                            if (tall > placed.h + 1.0) problems.add("$at: ${words.lines.size} lines need ${fmt(tall)} in ${fmt(placed.h)}")
+                            val tall = words.lines.size * words.lineH
+                            if (tall > placed.h - s.padTop - s.padBottom + 0.01) problems.add("$at: ${words.lines.size} lines need ${fmt(tall)} in ${fmt(placed.h)}")
                         }
                     }
                 }
@@ -136,28 +141,34 @@ internal class RealFontLayoutTest : MessageTest() {
     fun aFixedFrameKeepsTheSameLinesOnEveryPhone() {
         // L2: a Custom design or Image banner is laid out once on its 360-unit frame and only scaled, so its lines
         // are the same on every screen; with a real font as with the suite's measure
-        val cases = LayoutConformanceTest.suite()
+        val cases = LayoutConformanceTest.cases()
         val problems = ArrayList<String>()
         var compared = 0
         for (i in 0 until cases.length()) {
-            val case = cases.getJSONObject(i)
+            val case = LayoutConformanceTest.asTheReferenceHasThem(cases.getJSONObject(i))
             val format = MessageFormat.of(case.getString("format"))!!
             val list = case.getJSONArray("variants")
             for (v in 0 until list.length()) {
                 val variant = list.getJSONObject(v)
-                val plans = phones.map { p ->
-                    engine().plan(input(case, variant, format, Math.round(available(format, p.widthDp) * p.density), p.density), Deadline(60_000))
+                // A design the engine refuses is reported by the other test
+                val plans = try {
+                    phones.map { p -> engine().plan(input(case, variant, format, Math.round(available(format, p.widthDp) * p.density), p.density), Deadline(60_000)) }
+                } catch (e: Refused) {
+                    continue
                 }
+                // L63: next to a Match my app slide, a carousel's height is shared in device units, so a design
+                // slide's root takes a height that depends on the phone; its lines and widths still don't
+                val sharedWithMatch = plans[0].frames.any { it.mode == DesignMode.MATCH_APP }
                 for ((f, frame) in plans[0].frames.withIndex()) {
                     if (frame.mode == DesignMode.MATCH_APP) continue
                     val other = plans[1].frames[f]
                     for ((b, placed) in frame.blocks.withIndex()) {
                         compared++
                         val there = other.blocks[b]
+                        val heights = sharedWithMatch || (Math.abs(placed.y - there.y) < 0.002 && Math.abs(placed.h - there.h) < 0.002)
                         val same = (placed.payload as? Words)?.lines == (there.payload as? Words)?.lines &&
-                            Math.abs(placed.x - there.x) < 0.002 && Math.abs(placed.y - there.y) < 0.002 &&
-                            Math.abs(placed.w - there.w) < 0.002 && Math.abs(placed.h - there.h) < 0.002
-                        if (!same) problems.add("${LayoutConformanceTest.label(case.getString("name"), variant)} frame $f box ${placed.block.id}")
+                            Math.abs(placed.x - there.x) < 0.002 && Math.abs(placed.w - there.w) < 0.002 && heights
+                        if (!same) problems.add("${LayoutConformanceTest.label(case, variant)} frame $f box ${placed.block.id}")
                     }
                 }
             }
@@ -174,11 +185,12 @@ internal class RealFontLayoutTest : MessageTest() {
     }
 
     private fun input(case: JSONObject, variant: JSONObject, format: MessageFormat, widthPx: Int, density: Float): RenderInput {
-        val scale = variant.getDouble("text_scale")
+        val setting = variant.getDouble("text_setting").toFloat()
         val goals = HashSet<String>()
         case.getJSONArray("goals_done").let { for (i in 0 until it.length()) goals.add(it.getString(i)) }
         val env = RenderEnvironment(
-            widthPx, density, scale, scale, variant.getString("direction") == "rtl", variant.getString("appearance") == "dark",
+            widthPx, density, RenderEnvironment.textScale(setting, variant.getDouble("text_cap").toFloat()), RenderEnvironment.matchTextScale(setting),
+            variant.getString("direction") == "rtl", variant.getString("appearance") == "dark",
             java.time.Instant.parse(case.getString("clock")).toEpochMilli(), goals,
         )
         val texts = HashMap<String, String>()

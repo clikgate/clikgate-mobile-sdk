@@ -121,6 +121,8 @@ internal class RawStyle {
     @JvmField var opacity: Float = Float.NaN
     @JvmField var width: Double = Double.NaN
     @JvmField var height: Double = Double.NaN
+    /** L24: where a row puts the space it has left: start, center, end, between (0, 1, 2, 3). */
+    @JvmField var justify: Int = 0
 
     companion object {
         @JvmField

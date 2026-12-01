@@ -548,6 +548,10 @@ own, which a phone that was never paired doesn't have, and which isn't made by l
 messages off yourself with `ClikgateMessages.setEnabled(false)` (any time, from any thread; remembered across
 launches). Deep links, attribution, goals and referrals are never affected.
 
+**Size.** In a native Android app that already has the Clikgate SDK, Clikgate Engage adds 287.0 KB after R8, and
+293.4 KB when you use its Compose layer; our build keeps it under 300 KB. In an app made with React Native or
+Flutter, which also keeps the hooks those packages call, it is 292.9 KB.
+
 **Only messages your organisation signed.** Before a message can be published, your organisation's own signing
 service signs it with a key only your organisation holds. The app shows a message only when that signature checks
 out against the public keys built into the app (step 1 below). Clikgate holds no key the app trusts, so nothing its
@@ -776,7 +780,9 @@ minutes while it is in front, and when the network comes back; pausing a message
   message opened out of its place.
 
 - **Debug log** (debuggable builds with a test key): `ClikgateMessages.isDebugLogEnabled = true` explains in Logcat
-  (tag `ClikgateMessages`) why each message did or didn't show, with internal ids only.
+  (tag `ClikgateMessages`) why each message did or didn't show, with internal ids only. A debuggable build that
+  you shrink with R8 doesn't carry the log's lines: the add-on's own rules leave them out, to keep release apps
+  small.
 - **Clear cache:** `ClikgateMessages.clearCache()` deletes stored images and messages, to try the first download
   again. It never forgets a revoked key or the newest version it has seen of a message.
 
@@ -806,7 +812,11 @@ minutes while it is in front, and when the network comes back; pausing a message
     before the decimal mark, thousands in threes when it is grouped, at most two digits after the mark.
 
   Anything else isn't used: the words your organisation signed for that case are shown, or the message isn't
-  shown. `{goal_progress}` is never taken from outside: the app counts it itself, as "2 of 3" in the app's
+  shown. A placeholder is replaced once, from the start of the text, by the value, else by your fallback for the
+  language being shown, else by the one for the message's default language. A value that is used goes into the
+  text as a piece of its own (between two invisible direction marks), so a name written in another script can't
+  change the order of your words around it; your fallback text goes in as it is. Every paragraph is set from its
+  first letter's direction, whatever the app's own. `{goal_progress}` is never taken from outside: the app counts it itself, as "2 of 3" in the app's
   language, from the goals of the message's progress bar (or the goals the message itself names) and the goals
   Clikgate says this person has reached.
 - All message work runs off the main thread except building the views, which is done in short slices between
@@ -834,6 +844,16 @@ minutes while it is in front, and when the network comes back; pausing a message
   system rebuilds your screen or your screen handles the change itself (`android:configChanges`). It is the same
   showing: no second view is counted and nothing is dismissed. A change that makes no difference to a message
   doesn't draw it again.
+- **The same layout everywhere.** Messages follow the shared layout rules (1.3.0) that the dashboard's preview
+  and every Clikgate platform follow, and pass the same layout suite box for box. Custom designs and Image banners
+  are laid out once on their design frame and scaled to the width they get, at most 480 dp: on a wider screen
+  they are centred. Lines break only at spaces, never inside a letter, an emoji or a flag, and a no-break space
+  keeps its words together. The messages of a rotating place share the height of the tallest, so the place
+  doesn't jump. A message larger than any message may be (a text over 2,000 letters or 200 lines, a frame over
+  4,000 units) isn't shown and is reported as a skipped render with a reason that says which limit
+  (`text_too_long`, `too_many_lines`, `frame_too_tall`, `box_out_of_bounds`, `image_size`). A countdown set to
+  hide at its end goes, with its gap, when it ends while the message is up: the message is drawn again as the same
+  showing, with no second view counted.
 - The SDK sends message ids, event types, the language codes and the setup facts listed above, with the IDs of
   the signing keys built into the app (an ID names a public key; it is not a key), Clikgate Engage's version and
   the Clikgate SDK's. It never sends

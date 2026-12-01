@@ -11,6 +11,7 @@ import com.clikgate.messages.internal.layout.MessageFormat
 import com.clikgate.messages.internal.layout.MessagePlan
 import com.clikgate.messages.internal.layout.PlacedBlock
 import com.clikgate.messages.internal.layout.RenderEnvironment
+import com.clikgate.messages.internal.manifest.Languages
 import com.clikgate.messages.internal.safety.BudgetExceeded
 import com.clikgate.messages.internal.safety.Deadline
 import com.clikgate.messages.internal.safety.Refused
@@ -358,13 +359,8 @@ internal class LayoutEngineTest {
         val picture = mapOf(Layouts.ASSET to image(200f, 100f))
         assertEquals(1, plan(pictured, texts = mapOf("heading" to "x"), images = picture).frames.size)
         assertEquals(1, plan(pictured, texts = mapOf("heading" to "x", "alt" to "A wallet"), images = picture).frames.size)
-        // ...but its words still count towards the most a message may say
-        try {
-            plan(pictured, texts = mapOf("heading" to "x", "alt" to "y".repeat(2001)), images = picture)
-            fail("too many words")
-        } catch (e: Refused) {
-            assertEquals(SkipReason.LIMIT_EXCEEDED, e.reason)
-        }
+        // L9: and its words don't count towards the most a block may say (only a block's text and caption do)
+        assertEquals(1, plan(pictured, texts = mapOf("heading" to "x", "alt" to "y".repeat(2001)), images = picture).frames.size)
         assertEquals(SkipReason.ASSET_MISSING, refused(message(container("root", image()))))
         val fill = message(container("root", text(), style = obj("background" to obj("image" to Layouts.ASSET))))
         assertEquals(SkipReason.ASSET_MISSING, refused(fill))
@@ -373,13 +369,69 @@ internal class LayoutEngineTest {
     }
 
     @Test
+    fun aCaptionWithoutWordsIsEmptyAndEveryOtherTextNeedsItsWords() {
+        // A heading, a text, a badge and a button whose text id has no words: refused before layout, also on a
+        // carousel slide that isn't shown yet
+        val badge = block("badge", "bg", "text" to "gone")
+        for (one in listOf(heading("h2", "gone"), text("b2", "gone"), badge, button("btn2", "gone"))) {
+            assertEquals(one.getString("type"), SkipReason.TEXT_MISSING, refused(message(container("root", heading(), one))))
+        }
+        val later = slide("b", heading("h2", "gone")).put("starts_at", "2099-01-01T00:00:00Z")
+        assertEquals(SkipReason.TEXT_MISSING, refused(obj("schema_version" to 1, "slides" to arr(slide("a", heading()), later)), MessageFormat.INLINE_CAROUSEL))
+        // L7, L39: a countdown's or a progress bar's caption whose id has no words is an empty caption: no lines,
+        // its gap kept, the same boxes as with empty words
+        val real = LayoutEngine(BlockComponents().also { com.clikgate.messages.internal.blocks.Blocks.registerInto(it) },
+            com.clikgate.messages.internal.theme.Styles { com.clikgate.messages.internal.theme.AppTheme() })
+        val gauges = message(container("root",
+            block("countdown", "cd", "to" to "2099-01-01T00:00:00Z", "label" to "ends"),
+            block("progress", "pg", "goal_keys" to arr("signed_up"), "label" to "steps"),
+        ))
+        fun laid(texts: Map<String, String>) = real.plan(Rig.input(gauges, texts = texts), Deadline(10_000)).frames[0]
+        val missing = laid(emptyMap())
+        val empty = laid(mapOf("ends" to "", "steps" to ""))
+        val said = laid(mapOf("ends" to "Ends in", "steps" to "Your steps"))
+        for (id in listOf("cd", "pg")) {
+            assertEquals(id, empty.box(id).h, missing.box(id).h, 0.0)
+            assertEquals(id, empty.box(id).y, missing.box(id).y, 0.0)
+            assertTrue("$id: a caption with words is taller", said.box(id).h > missing.box(id).h)
+        }
+    }
+
+    @Test
+    fun aBlocksTextHoldsAtMost2000CodePointsCountedAfterFillingAndCleaning() {
+        val one = message(container("root", heading()))
+        fun words(text: String) = mapOf("heading" to text)
+        assertEquals(1, plan(one, texts = words("x".repeat(2000))).frames.size)
+        assertEquals(SkipReason.TEXT_TOO_LONG, refused(one, texts = words("x".repeat(2001))))
+        // Code points, not UTF-16 units
+        assertEquals(1, plan(one, texts = words("\uD83D\uDE00".repeat(2000))).frames.size)
+        // After cleaning (L57): a control character goes, a carriage return and line feed are one line break
+        assertEquals(1, plan(one, texts = words("x".repeat(1999) + "\u0007\r\n")).frames.size)
+        assertEquals(SkipReason.TEXT_TOO_LONG, refused(one, texts = words("x".repeat(2000) + "\r\n")))
+        // After filling (L7): the value counts, not the placeholder
+        val short = Languages.fill("{campaign_name}" + "x".repeat(1990), mapOf("campaign_name" to "Sale"), null)
+        assertEquals(1, plan(one, texts = words(short)).frames.size)
+        val long = Languages.fill("{campaign_name}" + "x".repeat(1990), mapOf("campaign_name" to "Black Fridays"), null)
+        assertEquals(SkipReason.TEXT_TOO_LONG, refused(one, texts = words(long)))
+    }
+
+    @Test
+    fun aBlockHasAtMost200Lines() {
+        // One word a line in a block one unit wide
+        val narrow = message(container("root", block("text", "t", "text" to "t", "style" to obj("width" to 1, "font_size" to 8))))
+        assertEquals(1, plan(narrow, texts = mapOf("t" to List(200) { "a" }.joinToString(" "))).frames.size)
+        assertEquals(SkipReason.TOO_MANY_LINES, refused(narrow, texts = mapOf("t" to List(201) { "a" }.joinToString(" "))))
+    }
+
+    @Test
     fun textAndSizeLimits() {
+        // L9: the limit is per block, not per message
         val much = mapOf("heading" to "x".repeat(900), "body" to "y".repeat(900), "button" to "z".repeat(300))
-        assertEquals(SkipReason.LIMIT_EXCEEDED, refused(Layouts.card(), texts = much))
+        assertEquals(1, plan(Layouts.card(), texts = much).frames.size)
         // Three containers of the greatest height stacked: taller than a frame may be
         val tall = obj("height" to 2000)
         val towers = message(container("root", container("a", text("t1"), style = tall), container("b2", text("t2"), style = tall), container("c", text("t3"), style = tall)))
-        assertEquals(SkipReason.LIMIT_EXCEEDED, refused(towers))
+        assertEquals(SkipReason.FRAME_TOO_TALL, refused(towers))
         // A component that answers nonsense can't get nonsense onto the screen
         for (nonsense in listOf(Double.NaN, Double.POSITIVE_INFINITY, -5.0, 1e9)) {
             TestHooks.forcedHeight = nonsense

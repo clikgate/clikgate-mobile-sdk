@@ -18,15 +18,23 @@ import com.clikgate.messages.internal.layout.ResolvedStyle
 import com.clikgate.messages.internal.layout.Space
 import com.clikgate.messages.internal.layout.TextBreaker
 import com.clikgate.messages.internal.layout.TextInfo
+import com.clikgate.messages.internal.layout.TextRules
+import com.clikgate.messages.internal.layout.LayoutEngine
 import com.clikgate.messages.internal.runtime.MessagePipeline
+import com.clikgate.messages.internal.safety.Refused
+import com.clikgate.messages.internal.safety.SkipReason
 
-/** Text as laid out: its lines, their widths, the size and weight it is drawn at, and each line's height (units). */
+/**
+ * Text as laid out: its lines, their widths, the size and weight it is drawn at, each line's height (units), and
+ * which lines are set from the right (their paragraph's direction; none for a countdown's digits).
+ */
 internal class Words(
     @JvmField val lines: List<String>,
     @JvmField val widths: DoubleArray,
     @JvmField val size: Double,
     @JvmField val weight: Int,
     @JvmField val lineH: Double,
+    @JvmField val rtl: BooleanArray? = null,
 )
 
 /** A countdown's or a progress bar's own numbers. */
@@ -65,7 +73,15 @@ internal object Blocks : BlockComponent {
     private fun words(text: String, width: Double, size: Double, weight: Int, lh: Double, spacing: Double, ctx: MeasureContext): Words {
         val meter = Fonts.Meter(weight, size, spacing)
         val laid = TextBreaker.breakLines(text, width, ctx.deadline) { meter.width(it) }
-        return Words(laid.lines, laid.widths, size, weight, size * lh)
+        return Words(laid.lines, laid.widths, size, weight, size * lh, laid.rtl)
+    }
+
+    /** L33: a label's one-line width: its widest paragraph, each without break spaces at either end. */
+    private fun natural(text: String, weight: Int, size: Double, spacing: Double): Double {
+        val meter = Fonts.Meter(weight, size, spacing)
+        var widest = 0.0
+        for (p in text.split('\n')) widest = maxOf(widest, meter.width(TextRules.trim(p)))
+        return widest
     }
 
     private fun info(w: Words): TextInfo {
@@ -77,7 +93,10 @@ internal object Blocks : BlockComponent {
     /** L39: the caption of a countdown or a progress bar, at 13 units times the text scale, line height 1.4. */
     private fun caption(block: Block, width: Double, ctx: MeasureContext): Words? {
         val id = block.labelId ?: return null
-        return words(ctx.texts[id].orEmpty(), width, CAPTION * ctx.textScale, Fonts.picked(400), CAPTION_LH, 0.0, ctx)
+        val cap = words(ctx.texts[id].orEmpty(), width, CAPTION * ctx.textScale, Fonts.picked(400), CAPTION_LH, 0.0, ctx)
+        // L9: a caption has at most 200 lines too
+        if (cap.lines.size > LayoutEngine.MAX_LINES) throw Refused(SkipReason.TOO_MANY_LINES)
+        return cap
     }
 
     override fun measure(block: Block, style: ResolvedStyle, space: Space, ctx: MeasureContext): Measured {
@@ -114,17 +133,17 @@ internal object Blocks : BlockComponent {
                 val given = if (!fixedW.isNaN()) fixedW else if (!style.width.isNaN()) minOf(style.width, maxW) else Double.NaN
                 val room = maxOf(0.0, or(given, maxW) - style.padLeft - style.padRight)
                 var size = base
-                var natural = Fonts.Meter(weight, size, style.letterSpacing).width(text)
+                var natural = natural(text, weight, size, style.letterSpacing)
                 if (natural > room + EPS && ctx.shrinkText) {
                     var factor = SHRINK[SHRINK.size - 1]
                     for (step in SHRINK) {
-                        if (Fonts.Meter(weight, base * step, style.letterSpacing).width(text) <= room + EPS) {
+                        if (natural(text, weight, base * step, style.letterSpacing) <= room + EPS) {
                             factor = step
                             break
                         }
                     }
                     size = base * factor
-                    natural = Fonts.Meter(weight, size, style.letterSpacing).width(text)
+                    natural = natural(text, weight, size, style.letterSpacing)
                 }
                 val w = words(text, room, size, weight, style.lineHeight, style.letterSpacing, ctx)
                 val width = when {
@@ -140,7 +159,8 @@ internal object Blocks : BlockComponent {
                 val width = or(fixedW, own(style, maxW))
                 val src = ctx.images[block.assetId]
                 var aspect = block.aspect
-                if (aspect.isNaN() || aspect <= 0.0) aspect = if (src != null && src.height > 0f) src.width.toDouble() / src.height else 16.0 / 9.0
+                // L35: a picture's own shape is clamped to 0.1 to 10
+                if (aspect.isNaN() || aspect <= 0.0) aspect = if (src != null && src.height > 0f) (src.width.toDouble() / src.height).coerceIn(0.1, 10.0) else 16.0 / 9.0
                 return Measured(width, or(fixedH, nonZero(style.height, width / aspect)))
             }
             // L36
@@ -150,13 +170,13 @@ internal object Blocks : BlockComponent {
             }
             // L37
             BlockKind.DIVIDER -> {
-                if (space.parent == Direction.HORIZONTAL) return Measured(nonZero(style.width, 1.0), 0.0)
+                if (space.parent == Direction.HORIZONTAL) return Measured(minOf(nonZero(style.width, 1.0), maxW), 0.0)
                 return Measured(or(fixedW, own(style, maxW)), or(fixedH, nonZero(style.height, 1.0)))
             }
             // L38
             BlockKind.SPACER -> {
                 val size = SPACERS[block.size.coerceIn(0, 2)]
-                if (space.parent == Direction.HORIZONTAL) return Measured(size, 0.0)
+                if (space.parent == Direction.HORIZONTAL) return Measured(minOf(size, maxW), 0.0)
                 return Measured(or(fixedW, maxW), or(fixedH, size))
             }
             // L40
@@ -247,17 +267,11 @@ internal object Blocks : BlockComponent {
     /** L32, L34: the shrink steps, 0.99 down to 0.85. */
     private val SHRINK = DoubleArray(15) { (99 - it) / 100.0 }
 
-    /** L18: the alignment of [placed]: its own, else its container's (see [Styles]); L62: mirrored for right-to-left. */
-    fun textAlign(placed: PlacedBlock, rtl: Boolean): Align = side(placed.style.textAlign ?: Align.START, rtl)
-
-    /** Where the lines of [placed] are drawn across its box: a badge's or a button's centred unless it sets its own. */
-    fun lineAlign(placed: PlacedBlock, rtl: Boolean): Align {
-        val kind = placed.block.kind
-        if (kind != BlockKind.BADGE && kind != BlockKind.BUTTON) return textAlign(placed, rtl)
-        return side(placed.block.style.textAlign ?: Align.CENTER, rtl)
+    /** L18 (see [Styles]), L43, L44: where the lines of [placed] sit across its box; L62: mirrored for right-to-left. */
+    fun textAlign(placed: PlacedBlock, rtl: Boolean): Align {
+        val a = placed.style.textAlign ?: Align.START
+        return if (!rtl || a == Align.CENTER) a else if (a == Align.START) Align.END else Align.START
     }
-
-    private fun side(a: Align, rtl: Boolean): Align = if (!rtl || a == Align.CENTER) a else if (a == Align.START) Align.END else Align.START
 
     /** The image fill's bitmap key. */
     fun backgroundKey(id: String): String = id + MessagePipeline.BACKGROUND

@@ -29,7 +29,8 @@ import com.clikgate.messages.internal.view.MessageShapeView
  * service allows for controls.
  */
 internal object Chrome : OverlayChrome, CarouselChrome {
-    const val CLOSE_DP = 44f
+    /** The close button's view: the area a finger can hit. Its mark (32 dp across) is drawn in the middle. */
+    const val CLOSE_DP = 48f
     const val HANDLE_W_DP = 36f
     const val HANDLE_H_DP = 16f
     const val INDICATOR_DP = 20f
@@ -41,7 +42,8 @@ internal object Chrome : OverlayChrome, CarouselChrome {
         val dark = prepared.input.env.dark
         if (prepared.plan.dismiss.closeButton) {
             val size = Math.round(CLOSE_DP * d)
-            val inset = Math.round(4f * d)
+            // The mark's middle is 26 dp from the panel's top and its end edge
+            val inset = Math.round(2f * d)
             val view = Mark(context, KIND_CLOSE, dark)
             view.session = prepared.session
             view.tag = "\$close"

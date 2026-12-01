@@ -11,6 +11,7 @@ import com.clikgate.messages.internal.carousel.CarouselView
 import com.clikgate.messages.internal.gate.SafeAction
 import com.clikgate.messages.internal.layout.Dismiss
 import com.clikgate.messages.internal.layout.FramePlan
+import com.clikgate.messages.internal.layout.LayoutEngine
 import com.clikgate.messages.internal.layout.MessageFormat
 import com.clikgate.messages.internal.layout.MessagePlan
 import com.clikgate.messages.internal.layout.MountContext
@@ -346,7 +347,8 @@ internal class OverlayHost(
             carousel.session = s.session
             val bar = carousels?.indicator(activity, slides.size, settings, carousel::show)
             val height = slides.maxOf { it.frame.heightPx }
-            carousel.setSlides(slides, settings, plan.widthPx, height, bar)
+            val slideWidth = prepared.input.env.let { LayoutEngine.slideWidth(it.availableWidthPx, settings.peek, it.density) }
+            carousel.setSlides(slides, settings, slideWidth, height, bar)
             carousel.appInFront = tracker.foreground
             carousel.onPage = { index -> carousel.slideAt(index)?.let { listener?.onSlide(s.request.ref, s.showId, it.frame.slideId, index) } }
             // Drawn again, it stays on the slide it was on
@@ -368,7 +370,7 @@ internal class OverlayHost(
     private fun mountContext(s: Showing, prepared: Prepared, frame: FramePlan, activity: Activity): MountContext =
         MountContext(s.session, frame, prepared.input.env, prepared.input.texts, prepared.bitmaps) { action, block ->
             act(s, action, ActionSource(s.session, frame, block, activity))
-        }
+        }.also { it.onCountdownEnd = Runnable { redraw() } }
 
     /** Puts [view], the message's own views ([widthPx] by [heightPx]), on the screen in its frame. */
     private fun put(s: Showing, activity: Activity, prepared: Prepared, replace: Showing?, view: View, widthPx: Int, heightPx: Int, fill: Int) {

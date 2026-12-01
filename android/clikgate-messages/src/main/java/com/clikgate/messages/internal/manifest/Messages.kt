@@ -778,11 +778,14 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             return null
         }
         val words = e.translations.optJSONObject(lang)
-        val values = placeholders(e, m, lang, words) ?: run {
+        val pieces = HashSet<String>()
+        val values = placeholders(e, m, lang, words, pieces) ?: run {
             no(e, "a placeholder has no usable value and no fallback")
             return null
         }
-        val texts = Languages.texts(parsed, words, values, null) { key -> Languages.appString(app, key, appLanguage) }
+        // In a text, what isn't signed is drawn as a piece of its own; in an address it is one encoded component
+        val shown = if (pieces.isEmpty()) values else values.mapValues { if (it.key in pieces) Languages.piece(it.value) else it.value }
+        val texts = Languages.texts(parsed, words, shown, null) { key -> Languages.appString(app, key, appLanguage) }
         val overrides = e.json.optJSONObject("image_overrides")?.optJSONObject(lang)
         val images = HashMap<String, ImageSource>()
         val carousel = e.format == MessageFormat.INLINE_CAROUSEL
@@ -818,9 +821,10 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
      * What each placeholder [e] uses is filled with, in [lang]: the value for this person when it has the narrow
      * shape its placeholder allows, else the words the organisation signed for that case. Null when a placeholder
      * has neither: the message isn't shown. The values come with the manifest (or with the answer about a link),
-     * not with the signed text, so none of them is ever trusted to be what it should be.
+     * not with the signed text, so none of them is ever trusted to be what it should be. [pieces] gets the names
+     * that were filled with something that isn't signed (a value, the phone's own count), not with a fallback.
      */
-    private fun placeholders(e: Entry, m: Manifest, lang: String, words: JSONObject?): Map<String, String>? {
+    private fun placeholders(e: Entry, m: Manifest, lang: String, words: JSONObject?, pieces: MutableSet<String>? = null): Map<String, String>? {
         val text = words?.toString() ?: ""
         val given = if (e.id in arrivalIds && arrivalLive()) m.values + arrivalValues else m.values
         val fallbacks = e.json.optJSONObject("placeholder_fallbacks")
@@ -829,7 +833,10 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             if (name !in e.addressPlaceholders && "{$name}" !in text) continue
             val own = fallbacks?.optJSONObject(name)
             // The progress is the phone's own count, never a value from outside
-            out[name] = (if (name == GOAL_PROGRESS) goalProgress(e, m, lang) else Placeholders.accept(name, given[name]))
+            val value = if (name == GOAL_PROGRESS) goalProgress(e, m, lang) else Placeholders.accept(name, given[name])
+            if (value != null) pieces?.add(name)
+            // Else the fallback written for the language of the texts being shown, else the default language's
+            out[name] = value
                 ?: own?.let { Entry.text(it, lang) ?: Entry.text(e.json, "default_language")?.let { d -> Entry.text(it, d) } }
                 ?: return null
         }

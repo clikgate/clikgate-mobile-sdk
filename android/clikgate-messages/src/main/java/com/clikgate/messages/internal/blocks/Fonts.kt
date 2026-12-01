@@ -4,6 +4,7 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.Build
 import com.clikgate.messages.internal.layout.FontWeights
+import com.clikgate.messages.internal.layout.TextRules
 
 /**
  * The app's font, one typeface per weight the app includes: every message is drawn with it. Text of a weight is
@@ -17,8 +18,12 @@ internal object Fonts {
     @JvmField
     var faces: Map<Int, Typeface>? = null
 
-    /** The size text is measured at: widths are then scaled, so they grow exactly with the size. */
-    private const val MEASURE = 100f
+    /**
+     * The size text is measured at: widths are then scaled, so they grow exactly with the size. Large, so that a
+     * text engine that rounds each letter's advance to a whole pixel is off by at most half a thousandth of an em a
+     * letter (L72).
+     */
+    private const val MEASURE = 1000f
 
     fun weights(): IntArray {
         val own = faces
@@ -64,21 +69,11 @@ internal object Fonts {
             if (text.isEmpty()) return 0.0
             var w = p.measureText(text) * size / MEASURE
             if (spacing != 0.0) w += spacing * letters(text)
-            return w
+            // L50, L51: never below 0
+            return maxOf(0.0, w)
         }
     }
 
-    fun letters(text: String): Int {
-        var n = 0
-        var i = 0
-        while (i < text.length) {
-            val cp = text.codePointAt(i)
-            val type = Character.getType(cp)
-            if (type != Character.NON_SPACING_MARK.toInt() && type != Character.ENCLOSING_MARK.toInt() &&
-                type != Character.COMBINING_SPACING_MARK.toInt()
-            ) n++
-            i += Character.charCount(cp)
-        }
-        return n
-    }
+    /** L50: the letters that get letter spacing (every code point but the marks of L53). */
+    fun letters(text: String): Int = TextRules.letters(text)
 }

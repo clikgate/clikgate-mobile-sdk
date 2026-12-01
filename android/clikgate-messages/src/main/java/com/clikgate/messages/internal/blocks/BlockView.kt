@@ -18,6 +18,7 @@ import com.clikgate.messages.internal.layout.BlockKind
 import com.clikgate.messages.internal.layout.MountContext
 import com.clikgate.messages.internal.layout.PlacedBlock
 import com.clikgate.messages.internal.layout.ResolvedStyle
+import com.clikgate.messages.internal.runtime.MessagesRuntime
 import com.clikgate.messages.internal.safety.Guard
 import com.clikgate.messages.internal.safety.GuardSite
 import com.clikgate.messages.internal.safety.MessageThreads
@@ -41,13 +42,23 @@ internal class BlockView(context: Context, @JvmField val placed: PlacedBlock, pr
     private val path = Path()
     private var ticking = false
 
-    /** A countdown on a phone counts down from the moment it was shown; a preview stays at its clock. */
+    /**
+     * A countdown on a phone counts down from the moment it was shown, by the module's clock; a preview stays at its
+     * clock.
+     */
     private var startedAt = 0L
     private val tick = Runnable {
         ticking = false
         Guard.mainDo(GuardSite.TIMER, session) {
             invalidate()
-            schedule()
+            // L40: a countdown that hides at its end goes, with its gap: the message is laid out again, once
+            val end = ctx.onCountdownEnd
+            if (end != null && placed.block.hideAtEnd && ctx.env.clockMs + (MessagesRuntime.clock() - startedAt) >= placed.block.toMs) {
+                ctx.onCountdownEnd = null
+                end.run()
+            } else {
+                schedule()
+            }
         }
     }
 
@@ -67,7 +78,7 @@ internal class BlockView(context: Context, @JvmField val placed: PlacedBlock, pr
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         Guard.mainDo(GuardSite.VIEW_STATE, session) {
-            if (kind == BlockKind.COUNTDOWN && startedAt == 0L) startedAt = System.currentTimeMillis()
+            if (kind == BlockKind.COUNTDOWN && startedAt == 0L) startedAt = MessagesRuntime.clock()
             schedule()
         }
     }
@@ -110,8 +121,9 @@ internal class BlockView(context: Context, @JvmField val placed: PlacedBlock, pr
                 val label = kind == BlockKind.BADGE || kind == BlockKind.BUTTON
                 val inner = w - px(s.padLeft + s.padRight)
                 var y = if (label) (h - px(words.lines.size * words.lineH)) / 2f else px(s.padTop)
+                var open = 0
                 for (i in words.lines.indices) {
-                    line(canvas, words, i, px(s.padLeft), y, inner, color, s.letterSpacing)
+                    open = line(canvas, words, i, px(s.padLeft), y, inner, color, s.letterSpacing, open)
                     y += px(words.lineH)
                 }
             }
@@ -122,9 +134,9 @@ internal class BlockView(context: Context, @JvmField val placed: PlacedBlock, pr
                 var y = captionLines(canvas, g, w, color)
                 if (g.caption != null) y += px(Blocks.COUNTDOWN_GAP)
                 val digits = g.digits ?: return
-                val now = if (startedAt == 0L) ctx.env.clockMs else ctx.env.clockMs + (System.currentTimeMillis() - startedAt)
+                val now = if (startedAt == 0L) ctx.env.clockMs else ctx.env.clockMs + (MessagesRuntime.clock() - startedAt)
                 val text = Words(listOf(Blocks.countdown(placed.block.toMs, now)), digits.widths, digits.size, digits.weight, digits.lineH)
-                line(canvas, text, 0, 0f, y, w, color, 0.0)
+                line(canvas, text, 0, 0f, y, w, color, 0.0, 0, digits = true)
             }
             BlockKind.PROGRESS_BAR -> {
                 val g = placed.payload as? Gauge ?: return
@@ -152,28 +164,61 @@ internal class BlockView(context: Context, @JvmField val placed: PlacedBlock, pr
     private fun captionLines(canvas: Canvas, g: Gauge, w: Float, color: Int): Float {
         val cap = g.caption ?: return 0f
         var y = 0f
+        var open = 0
         for (i in cap.lines.indices) {
-            line(canvas, cap, i, 0f, y, w, color, 0.0)
+            open = line(canvas, cap, i, 0f, y, w, color, 0.0, open)
             y += px(cap.lineH)
         }
         return y
     }
 
-    /** Line [i] of [words] in the area starting at [x], [y] (pixels), [width] wide, on its baseline. */
-    private fun line(canvas: Canvas, words: Words, i: Int, x: Float, y: Float, width: Float, color: Int, spacing: Double) {
+    /**
+     * Line [i] of [words] in the area starting at [x], [y] (pixels), [width] wide. L2: the text is drawn at its frame
+     * size (as at a scale of 1) and the canvas is scaled by the frame's scale, never drawn with a font of size × s.
+     * L45: its ascent and descent centred in the line height. L40: [digits] use fixed-width figures and are scaled
+     * down to fit the width, never cut.
+     *
+     * L53, L62: the line is set in its paragraph's direction (a strong mark before it), and a filled-in value cut
+     * by the line's end is closed there and opened again on the next line ([open]: the values still open before
+     * this line; the answer: after it). Neither mark has a width: the line's width
+     * and its alignment are the line's own (L51, L18, L62).
+     */
+    private fun line(canvas: Canvas, words: Words, i: Int, x: Float, y: Float, width: Float, color: Int, spacing: Double, open: Int, digits: Boolean = false): Int {
         val text = words.lines[i]
-        if (text.isEmpty()) return
-        val p = Fonts.paint(words.weight, px(words.size), words.size.toFloat(), spacing.toFloat())
+        if (text.isEmpty()) return open
+        var after = open
+        for (c in text) if (c in '\u2066'..'\u2068') after++ else if (c == '\u2069' && after > 0) after--
+        val drawn = StringBuilder(text.length + 2 + open + after)
+        words.rtl?.let { drawn.append(if (it[i]) '\u200F' else '\u200E') }
+        repeat(open) { drawn.append('\u2068') }
+        drawn.append(text)
+        repeat(after) { drawn.append('\u2069') }
+        val d = ctx.env.density
+        val s = unit / d
+        val p = Fonts.paint(words.weight, (words.size * d).toFloat(), words.size.toFloat(), spacing.toFloat())
         p.color = color
-        val lineW = p.measureText(text)
-        val start = x + when (Blocks.lineAlign(placed, ctx.env.rtl)) {
+        if (digits) p.fontFeatureSettings = "tnum"
+        // L51: the letter spacing after every letter, the last too (a paint leaves the last one out)
+        var lineW = (p.measureText(text) + (spacing * d).toFloat()) * s
+        val fit = if (digits && lineW > width && lineW > 0f) width / lineW else 1f
+        lineW *= fit
+        val start = x + when (Blocks.textAlign(placed, ctx.env.rtl)) {
             Align.CENTER -> (width - lineW) / 2f
             Align.END -> width - lineW
             Align.START -> 0f
         }
+        val lineH = (words.lineH * d).toFloat()
         val fm = p.fontMetrics
-        val baseline = y + (px(words.lineH) - (fm.descent - fm.ascent)) / 2f - fm.ascent
-        canvas.drawText(text, start, baseline, p)
+        val save = canvas.save()
+        canvas.translate(start, y)
+        canvas.scale(s, s)
+        if (fit < 1f) {
+            canvas.translate(0f, lineH * (1f - fit) / 2f)
+            canvas.scale(fit, fit)
+        }
+        canvas.drawText(drawn.toString(), 0f, (lineH - (fm.descent - fm.ascent)) / 2f - fm.ascent, p)
+        canvas.restoreToCount(save)
+        return after
     }
 
     private fun paintBox(canvas: Canvas, s: ResolvedStyle, w: Float, h: Float, radius: Float) {

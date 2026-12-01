@@ -3526,15 +3526,37 @@
       ],
       "own": [
         "need",
-        "needs",
         "require",
-        "requires",
-        "request",
-        "requests"
+        "request"
       ],
       "secondPerson": [
         "you",
         "u"
+      ],
+      "subordinators": [
+        "that",
+        "what",
+        "whatever",
+        "everything",
+        "because",
+        "since",
+        "while",
+        "so"
+      ],
+      "openers": [
+        "all",
+        "now",
+        "then",
+        "here",
+        "also",
+        "today",
+        "but",
+        "first",
+        "next",
+        "finally",
+        "soon",
+        "later",
+        "tomorrow"
       ],
       "negations": [
         "never",
@@ -3921,16 +3943,40 @@
       ],
       "own": [
         "need",
-        "needs",
         "require",
-        "requires",
-        "request",
-        "requests"
+        "request"
       ],
       "secondPerson": [
         "you",
         "u",
         "una"
+      ],
+      "subordinators": [
+        "that",
+        "what",
+        "whatever",
+        "everything",
+        "because",
+        "since",
+        "while",
+        "so",
+        "wetin",
+        "say"
+      ],
+      "openers": [
+        "all",
+        "now",
+        "then",
+        "here",
+        "also",
+        "today",
+        "but",
+        "first",
+        "next",
+        "finally",
+        "soon",
+        "later",
+        "tomorrow"
       ],
       "negations": [
         "never",
@@ -4307,6 +4353,8 @@
       ],
       "own": [],
       "secondPerson": [],
+      "subordinators": [],
+      "openers": [],
       "negations": [
         "ne",
         "n",
@@ -4491,6 +4539,8 @@
     "yo": {
       "own": [],
       "secondPerson": [],
+      "subordinators": [],
+      "openers": [],
       "subjectNegations": [],
       "prepositions": [],
       "determiners": [],
@@ -4546,6 +4596,8 @@
     "ha": {
       "own": [],
       "secondPerson": [],
+      "subordinators": [],
+      "openers": [],
       "subjectNegations": [],
       "prepositions": [],
       "determiners": [],
@@ -4608,6 +4660,8 @@
     "ig": {
       "own": [],
       "secondPerson": [],
+      "subordinators": [],
+      "openers": [],
       "subjectNegations": [],
       "prepositions": [],
       "determiners": [],

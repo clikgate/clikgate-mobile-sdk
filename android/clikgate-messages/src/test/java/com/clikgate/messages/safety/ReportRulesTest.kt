@@ -44,7 +44,8 @@ internal class ReportRulesTest : MessageTest() {
         assertEquals(
             listOf(
                 "schema_version_unsupported", "unknown_block", "unknown_field", "unknown_style", "unknown_icon",
-                "unknown_action", "invalid_layout", "limit_exceeded", "text_missing", "action_unsafe",
+                "unknown_action", "invalid_layout", "limit_exceeded", "image_size", "text_too_long", "too_many_lines",
+                "frame_too_tall", "box_out_of_bounds", "text_missing", "action_unsafe",
                 "action_unavailable", "action_failed", "asset_missing", "asset_corrupt", "asset_store_full",
                 "image_decode_failed", "image_too_large", "image_format_unsupported", "memory_low", "out_of_memory",
                 "prepare_timeout", "layout_timeout", "layout_failed", "render_failed", "render_timeout",

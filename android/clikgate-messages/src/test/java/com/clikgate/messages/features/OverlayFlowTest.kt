@@ -278,7 +278,7 @@ internal class OverlayFlowTest : FeatureTest() {
         val surface = generateSequence(listOf<android.view.View>(f)) { level ->
             level.flatMap { v -> if (v is android.view.ViewGroup) (0 until v.childCount).map { v.getChildAt(it) } else emptyList() }.takeIf { it.isNotEmpty() }
         }.flatten().filterIsInstance<MessageSurfaceView>().first()
-        assertEquals("Your Black Friday offer is waiting", surface.viewOf("h")!!.contentDescription)
+        assertEquals("Your ${piece("Black Friday")} offer is waiting", surface.viewOf("h")!!.contentDescription)
         assertEquals(listOf("clk_0123456789"), backend.arrivals.toList())
         // The call says how long ago the app came to the front, so the server can tell a fresh open from an old click
         val ago = backend.arrivalBodies.single().getInt("opened_seconds_ago")

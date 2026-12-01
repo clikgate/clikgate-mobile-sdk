@@ -4,6 +4,7 @@ import com.clikgate.messages.internal.layout.Align
 import com.clikgate.messages.internal.layout.Block
 import com.clikgate.messages.internal.layout.BlockKind
 import com.clikgate.messages.internal.layout.DesignMode
+import com.clikgate.messages.internal.layout.Direction
 import com.clikgate.messages.internal.layout.RenderEnvironment
 import com.clikgate.messages.internal.layout.ResolvedStyle
 import com.clikgate.messages.internal.layout.StyleResolver
@@ -53,17 +54,20 @@ internal class AppTheme {
  * Text lines up by its own alignment, else its container's.
  */
 internal class Styles(private val theme: () -> AppTheme) : StyleResolver {
-    private val parents = WeakHashMap<Block, Align>()
+    /** A child's container: its align, or [IN_ROW] for a child of a horizontal container. */
+    private val parents = WeakHashMap<Block, Any>()
 
     override fun resolve(block: Block, mode: DesignMode, root: Boolean, env: RenderEnvironment): ResolvedStyle {
         val s = if (mode == DesignMode.MATCH_APP) match(block, root, env.dark) else custom(block)
         val raw = block.style
         val parent = synchronized(parents) { parents[block] }
-        // L18: its own text_align, its own align, its container's align, else start (labels too: where a label's
-        // lines are drawn is Blocks.lineAlign)
-        s.textAlign = raw.textAlign ?: raw.align ?: parent ?: Align.START
+        // L18: its own text_align; a badge's or button's centred; its own align, then its container's (neither in a
+        // row, where align is the vertical alignment); else start
+        val label = block.kind == BlockKind.BUTTON || block.kind == BlockKind.BADGE
+        s.textAlign = raw.textAlign ?: if (label) Align.CENTER else if (parent === IN_ROW) Align.START else raw.align ?: parent as? Align ?: Align.START
+        s.justify = raw.justify
         if (block.kind == BlockKind.CONTAINER) {
-            val a = s.align
+            val a: Any? = if (block.direction == Direction.HORIZONTAL) IN_ROW else s.align
             synchronized(parents) { for (c in block.children) if (a == null) parents.remove(c) else parents[c] = a }
         }
         return s
@@ -260,5 +264,6 @@ internal class Styles(private val theme: () -> AppTheme) : StyleResolver {
         private const val FAINT = 0xFFE0E0E0.toInt()
         private const val WHITE = -1
         private val ICONS = doubleArrayOf(16.0, 24.0, 32.0)
+        private val IN_ROW = Any()
     }
 }

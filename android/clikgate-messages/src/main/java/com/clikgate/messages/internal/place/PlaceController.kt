@@ -13,9 +13,11 @@ import com.clikgate.messages.internal.host.ActivityTracker
 import com.clikgate.messages.internal.host.Motion
 import com.clikgate.messages.internal.layout.CarouselSettings
 import com.clikgate.messages.internal.layout.FramePlan
+import com.clikgate.messages.internal.layout.LayoutEngine
 import com.clikgate.messages.internal.layout.MessageFormat
 import com.clikgate.messages.internal.layout.MountContext
 import com.clikgate.messages.internal.layout.PlacedBlock
+import com.clikgate.messages.internal.layout.RenderInput
 import com.clikgate.messages.internal.runtime.ActionSource
 import com.clikgate.messages.internal.runtime.MessagesRuntime
 import com.clikgate.messages.internal.runtime.PlaceContent
@@ -350,28 +352,48 @@ internal class PlaceController(private val view: ClikgatePlaceView) {
         val sessions = requests.map { MessageSession(it.ref) }
         pending = sessions
         val ready = arrayOfNulls<Prepared>(requests.size)
-        var left = requests.size
-        val settle = fun() {
-            // Exactly when the last one has answered (sessions that end later don't count again)
-            if (--left != 0 || id != request) return
+        // Prepares the messages at [which] ([shared]: at that height, L63) and calls [then] exactly when the last
+        // of them has answered (sessions that end later don't count again)
+        fun round(which: List<Int>, shared: Double, then: () -> Unit) {
+            var left = which.size
+            for (i in which) {
+                val session = sessions[i]
+                // However the session ends before its answer arrives, it is counted once
+                var counted = false
+                val once = {
+                    if (!counted) {
+                        counted = true
+                        if (--left == 0 && id == request) then()
+                    }
+                }
+                session.onHide = Runnable { once() }
+                val given = requests[i].input
+                val input = if (shared.isNaN()) given else RenderInput(given.format, given.content, given.texts, given.images, given.policy, given.env, shared)
+                pipeline.prepare(session, input) { prepared ->
+                    ready[i] = prepared
+                    once()
+                }
+            }
+        }
+        val show = {
             val answers = ready.filterNotNull().filter { it.plan.frames.isNotEmpty() && it.session.alive }
             if (!Guard.mainDo(GuardSite.PRESENT, null) { build(id, sessions, answers, content?.rotation, wantedKey, refs) }) empty()
         }
-        for ((i, r) in requests.withIndex()) {
-            val session = sessions[i]
-            // However the session ends before its answer arrives, it is counted once
-            var counted = false
-            val once = {
-                if (!counted) {
-                    counted = true
-                    settle()
-                }
+        round(requests.indices.toList(), Double.NaN) {
+            // L63: the messages of a rotating place share the height of the tallest, compared in device units. A
+            // shorter one is prepared once more at that height, as the same showing (its pictures are the same ones)
+            val heights = DoubleArray(requests.size) { i ->
+                val p = ready[i]
+                if (p == null || p.plan.frames.isEmpty() || !p.session.alive) Double.NaN else p.plan.frames[0].let { it.heightUnits * p.plan.env.scale(it.mode) }
             }
-            session.onHide = Runnable { once() }
-            pipeline.prepare(session, r.input) { prepared ->
-                ready[i] = prepared
-                once()
+            var tallest = 0.0
+            var there = 0
+            for (h in heights) if (!h.isNaN()) {
+                there++
+                if (h > tallest) tallest = h
             }
+            val shorter = if (there < 2) emptyList() else requests.indices.filter { tallest - heights[it] > SAME_HEIGHT }
+            if (shorter.isEmpty()) show() else round(shorter, tallest, show)
         }
     }
 
@@ -420,7 +442,9 @@ internal class PlaceController(private val view: ClikgatePlaceView) {
         carousel.session = if (live.size == 1) live[0] else null
         val slideHeight = slides.maxOf { it.frame.heightPx }
         val bar = MessagesRuntime.carouselChrome?.indicator(view.context, slides.size, settings, carousel::show)
-        carousel.setSlides(slides, settings, slides[0].frame.widthPx, slideHeight, bar)
+        // The slide is as wide as the place gives it (L5); a frame that may not grow that wide (L3) sits in its middle
+        val slideWidth = first.input.env.let { LayoutEngine.slideWidth(it.availableWidthPx, live.size == 1 && settings.peek, it.density) }
+        carousel.setSlides(slides, settings, slideWidth, slideHeight, bar)
         carousel.underOverlay = MessagesRuntime.overlayShowing
         carousel.appInFront = MessagesRuntime.tracker.foreground
         // Asked of the carousel itself: a slide taken out since (its message ended) moves the others up
@@ -452,6 +476,8 @@ internal class PlaceController(private val view: ClikgatePlaceView) {
 
     private fun mountContext(p: Prepared, frame: FramePlan): MountContext =
         MountContext(p.session, frame, p.input.env, p.input.texts, p.bitmaps) { action, block -> act(p.session, frame, action, block) }
+            // L40: a countdown that hides at its end has ended: the message is laid out again, as the same showing
+            .also { it.onCountdownEnd = Runnable { refresh() } }
 
     private fun act(session: MessageSession, frame: FramePlan, action: SafeAction, block: PlacedBlock?) {
         if (!session.alive) return
@@ -613,5 +639,8 @@ internal class PlaceController(private val view: ClikgatePlaceView) {
 
         /** Tests only. */
         fun resetForTests() = kept.clear()
+
+        /** Two heights (device units) closer than this are the same height. */
+        private const val SAME_HEIGHT = 1e-6
     }
 }

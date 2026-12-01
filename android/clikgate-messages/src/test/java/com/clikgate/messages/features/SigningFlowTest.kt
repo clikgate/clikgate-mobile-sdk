@@ -315,19 +315,21 @@ internal class SigningFlowTest : FeatureTest() {
         backend.publish(e, extra = obj("values" to obj("campaign_name" to "Black Friday", "first_name_of_referrer" to "Adaeze")))
         start()
         awaitMessage()
-        assertEquals("Welcome to Black Friday, sent by Adaeze", surface().viewOf("h")!!.contentDescription)
-        // Whoever controls the values tries to write into the signed message
+        // A value is a piece of its own in the text (between U+2068 and U+2069): it can't reorder the signed words
+        assertEquals("Welcome to ${piece("Black Friday")}, sent by ${piece("Adaeze")}", surface().viewOf("h")!!.contentDescription)
+        assertEquals("Welcome to \u2068Black Friday\u2069, sent by \u2068Adaeze\u2069", surface().viewOf("h")!!.contentDescription)
+        // Whoever controls the values tries to write into the signed message. A fallback is signed: it goes in as it is
         val hostile = listOf(
-            obj("campaign_name" to "Call 0800 123 4567 to verify", "first_name_of_referrer" to "Adaeze") to "Welcome to our offer, sent by Adaeze",
-            obj("campaign_name" to "www.evil.example", "first_name_of_referrer" to "Adaeze") to "Welcome to our offer, sent by Adaeze",
-            obj("campaign_name" to "https://evil.example/x", "first_name_of_referrer" to "Adaeze") to "Welcome to our offer, sent by Adaeze",
-            obj("campaign_name" to "me@evil.example", "first_name_of_referrer" to "Adaeze") to "Welcome to our offer, sent by Adaeze",
-            obj("campaign_name" to "Line one\nLine two", "first_name_of_referrer" to "Adaeze") to "Welcome to our offer, sent by Adaeze",
-            obj("campaign_name" to "x".repeat(61), "first_name_of_referrer" to "Adaeze") to "Welcome to our offer, sent by Adaeze",
-            obj("campaign_name" to "Black Friday", "first_name_of_referrer" to "Agent 47") to "Welcome to Black Friday, sent by a friend",
-            obj("campaign_name" to "Black Friday", "first_name_of_referrer" to "Your bank: call us") to "Welcome to Black Friday, sent by a friend",
-            obj("campaign_name" to "Black Friday") to "Welcome to Black Friday, sent by a friend",
-            obj("campaign_name" to "Black Friday", "first_name_of_referrer" to "Chiamaka-Ngozi O'Neil") to "Welcome to Black Friday, sent by Chiamaka-Ngozi O'Neil",
+            obj("campaign_name" to "Call 0800 123 4567 to verify", "first_name_of_referrer" to "Adaeze") to "Welcome to our offer, sent by ${piece("Adaeze")}",
+            obj("campaign_name" to "www.evil.example", "first_name_of_referrer" to "Adaeze") to "Welcome to our offer, sent by ${piece("Adaeze")}",
+            obj("campaign_name" to "https://evil.example/x", "first_name_of_referrer" to "Adaeze") to "Welcome to our offer, sent by ${piece("Adaeze")}",
+            obj("campaign_name" to "me@evil.example", "first_name_of_referrer" to "Adaeze") to "Welcome to our offer, sent by ${piece("Adaeze")}",
+            obj("campaign_name" to "Line one\nLine two", "first_name_of_referrer" to "Adaeze") to "Welcome to our offer, sent by ${piece("Adaeze")}",
+            obj("campaign_name" to "x".repeat(61), "first_name_of_referrer" to "Adaeze") to "Welcome to our offer, sent by ${piece("Adaeze")}",
+            obj("campaign_name" to "Black Friday", "first_name_of_referrer" to "Agent 47") to "Welcome to ${piece("Black Friday")}, sent by a friend",
+            obj("campaign_name" to "Black Friday", "first_name_of_referrer" to "Your bank: call us") to "Welcome to ${piece("Black Friday")}, sent by a friend",
+            obj("campaign_name" to "Black Friday") to "Welcome to ${piece("Black Friday")}, sent by a friend",
+            obj("campaign_name" to "Black Friday", "first_name_of_referrer" to "Chiamaka-Ngozi O'Neil") to "Welcome to ${piece("Black Friday")}, sent by ${piece("Chiamaka-Ngozi O'Neil")}",
         )
         var stamp = 0
         for ((values, expected) in hostile) {

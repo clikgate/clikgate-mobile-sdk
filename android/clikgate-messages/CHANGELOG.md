@@ -12,6 +12,10 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
   Clikgate SDK up to it, and with a Clikgate SDK outside the range it doesn't start and writes one line to Logcat
   (`Clikgate Engage 1.0.0 needs Clikgate SDK 2.1.8 or later; this app has …`). It never crashes the app. It tells
   Clikgate its version and the Clikgate SDK's, so "Check my setup" can say which app has it and what to update.
+- **Size.** In a native Android app that already has the Clikgate SDK, Clikgate Engage adds 287.0 KB after R8
+  (293.4 KB when its Compose layer is used); the build holds it to 300 KB. In an app made with React Native or
+  Flutter, where the hooks for those packages are kept as well, it is 292.9 KB. A build that R8 shrinks doesn't
+  carry the lines of the debug log.
 - **In-app messages**: messages your marketing team creates in
   Clikgate and your app draws with its own views, in its own font and colours, light and dark. Inline banners, cards
   and carousels in named places (`ClikgatePlaceView` with `app:clikgatePlace="home_top"`, or `ClikgatePlace("home_top")`
@@ -55,7 +59,10 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
   `super.onResume()`).
 - Screen reader words around messages ("Close", "Slide 2 of 4") in Yoruba, Hausa, Igbo and Nigerian Pidgin, as
   well as English and French. A pop-up is read part by part, never as one control, and a tap just above a
-  carousel's indicator counts as a tap on it (a 44 dp tap area, with the carousel no higher).
+  carousel's indicator counts as a tap on it (a 48 dp tap area, with the carousel no higher).
+- **Everything a finger taps is at least 48 dp.** A button drawn smaller (a small "Match my app" button is 36 dp
+  high) takes a touch within the 48 dp around its middle, also on a message that opens with a tap anywhere, and
+  the close control of a pop-up is 48 dp. No box of the design moves for it.
 - A pop-up message taller than its room scrolls inside it and never paints over the screen around it.
 - **A message leaves the screen when its time is over.** The end it was signed for, the end of its schedule and,
   for a preview, the end of the phone's time as a preview phone are kept by the phone's own clock while the message
@@ -86,6 +93,28 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
   length beforehand).
 - Every font weight is drawn with your font's own file of that weight; a weight your font doesn't have uses the
   nearest one it has, by the rule the dashboard's previews follow.
+- **The same layout as the dashboard and every other platform (layout rules 1.3.0).** Every box of the shared
+  layout suite (35 designs, 235 cases, 2,114 boxes) lands where the dashboard's preview puts it, and the messages
+  of a rotating place share the height of the tallest, so the place keeps its height from one message to the next.
+  - On screens wider than 480 dp, Custom designs and Image banners are drawn 480 dp wide and centred. "Match my app"
+    messages take the full width.
+  - A line breaks only at the spaces the rules list: a no-break space keeps its words together. A word too long for
+    its line is broken between whole letters, so an accented letter, an emoji with its skin tone and a flag stay
+    whole. Every kind of line break in a text is read as a line break, a tab as a space, and other control
+    characters are left out. Text is never drawn smaller than at the phone's normal text size.
+  - A badge's and a button's words are centred unless the design aligns them itself, and text in a row starts at
+    the start unless the design says otherwise.
+  - A message larger than any message may be is not shown. It is reported as a skipped render with one of these
+    reasons, the same on every platform: `image_size` (a picture with a side of 0), `text_too_long` (a text over
+    2,000 letters), `too_many_lines` (a text of more than 200 lines), `frame_too_tall` and `box_out_of_bounds`. A
+    layout with a field its block doesn't read is reported as `invalid_layout`, as the dashboard refuses it too.
+  - Every right-to-left script the rules list mirrors the message. Every line of a paragraph is set in that
+    paragraph's direction, from its first letter that has one, also a line that starts with a word in the other
+    direction; a value filled in from outside the signed words stays a piece of its own when it wraps.
+  - A countdown that hides at its end goes, with its gap, when it reaches its end while the message is up. The
+    message is drawn again as the same showing: no second view, nothing dismissed. A countdown's or a progress
+    bar's caption without words in the language shown is left empty. A heading, text, badge or button without
+    words is not shown, and is reported with the reason `text_missing`.
 - **Preview on my phone, in a test build and in the app from the store.** `ClikgateMessages.pair(code, listener)`
   pairs the phone with the dashboard with either kind of SDK key (`pairFromClipboard` and `showPairingScreen` are
   for debuggable builds). A code works once; the phone sends a preview ID it makes for itself, is confirmed in the

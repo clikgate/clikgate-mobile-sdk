@@ -12,6 +12,9 @@ import com.clikgate.ClikgateDeepLink
 import com.clikgate.messages.ClikgateMessages
 import com.clikgate.messages.internal.carousel.CarouselView
 import com.clikgate.messages.internal.gate.CoreBridge
+import com.clikgate.messages.internal.host.OverlayFrameView
+import com.clikgate.messages.internal.runtime.MessagesRuntime
+import com.clikgate.messages.internal.view.MessageSurfaceView
 import com.clikgate.messages.testkit.Backend.Companion.entry
 import com.clikgate.messages.testkit.Backend.Companion.id
 import com.clikgate.messages.testkit.FeatureTest
@@ -70,14 +73,17 @@ internal class TapTargetsTest : FeatureTest() {
     }
 
     /** A finger down and up in the middle of [target], given to the screen's content as the phone gives it. */
-    private fun touch(target: View) {
+    private fun touch(target: View) = touchBy(target, target.width / 2, target.height / 2)
+
+    /** A finger down and up [dx], [dy] pixels from the top left corner of [target]: on it, or beside it. */
+    private fun touchBy(target: View, dx: Int, dy: Int) {
         val root = content()
         val at = IntArray(2)
         val base = IntArray(2)
         target.getLocationInWindow(at)
         root.getLocationInWindow(base)
-        val x = (at[0] - base[0] + target.width / 2).toFloat()
-        val y = (at[1] - base[1] + target.height / 2).toFloat()
+        val x = (at[0] - base[0] + dx).toFloat()
+        val y = (at[1] - base[1] + dy).toFloat()
         val t = SystemClock.uptimeMillis()
         for ((action, time) in listOf(MotionEvent.ACTION_DOWN to t, MotionEvent.ACTION_UP to t + 40)) {
             val event = MotionEvent.obtain(t, time, action, x, y, 0)
@@ -121,6 +127,88 @@ internal class TapTargetsTest : FeatureTest() {
         // And on its text
         touch(find(place, "b")!!)
         assertEquals(listOf("the button", "the message", "the message"), ran.toList())
+    }
+
+    @Test
+    fun aButtonSmallerThanAFingerTakesATouchJustBesideItAndNoBoxMoves() {
+        handlers()
+        // "Match my app", small: the button is 36 dp high, less than the 48 dp a finger needs
+        val small = button(action = notNow).put("style", obj("size" to "small"))
+        val card = message(container("root", heading(), text(), small), "match_app").put("tap_action", whole)
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        start()
+        awaitMessage()
+        val btn = find(place, "btn")!!
+        val d = btn.resources.displayMetrics.density
+        assertTrue("smaller than a finger: ${btn.height / d} dp", btn.height < 48 * d)
+        val box = listOf(btn.left, btn.top, btn.right, btn.bottom)
+        // How far the area a finger can hit reaches above and below the button: half of what it lacks to 48 dp
+        val reach = ((48 * d - btn.height) / 2).toInt()
+        assertTrue(reach >= 6)
+        // Just above the button's top edge: the button, not the message it sits on
+        touchBy(btn, btn.width / 2, -(reach - 2))
+        assertEquals(listOf("the button"), ran.toList())
+        // Just below its bottom edge
+        touchBy(btn, btn.width / 2, btn.height + reach - 3)
+        assertEquals(listOf("the button", "the button"), ran.toList())
+        // Further from it than that: the message's own tap
+        touchBy(btn, btn.width / 2, -(reach + 6))
+        assertEquals(listOf("the button", "the button", "the message"), ran.toList())
+        await(what = "the taps") { taps().size == 3 }
+        assertEquals(2, taps().count { it.optString("button_id") == "btn" })
+        assertEquals("no box moved for it", box, listOf(btn.left, btn.top, btn.right, btn.bottom))
+    }
+
+    @Test
+    fun aTouchBetweenTwoSmallButtonsGoesToTheNearerAndOneOnAButtonStaysThatButtons() {
+        ClikgateMessages.registerAction("open_offer") { ran.add("first") }
+        ClikgateMessages.registerAction("not_now") { ran.add("second") }
+        val first = button("one", action = whole).put("style", obj("size" to "small"))
+        val second = button("two", action = notNow).put("style", obj("size" to "small"))
+        // One under the other, a few units apart: the areas a finger can hit overlap
+        val card = message(container("root", heading(), first, second, style = obj("size" to "small")), "match_app")
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        start()
+        awaitMessage()
+        val one = find(place, "one")!!
+        val two = find(place, "two")!!
+        val gap = two.top - one.bottom
+        assertTrue("the two are close: $gap px apart", gap in 1..((48 * one.resources.displayMetrics.density - one.height).toInt()))
+        // In the gap, nearer the upper one; then nearer the lower one
+        touchBy(one, one.width / 2, one.height + 1)
+        touchBy(two, two.width / 2, -1)
+        assertEquals(listOf("first", "second"), ran.toList())
+        // On a button's own last row of pixels, though the other's area reaches there: its own
+        touchBy(one, one.width / 2, one.height - 1)
+        touchBy(two, two.width / 2, 0)
+        assertEquals(listOf("first", "second", "first", "second"), ran.toList())
+    }
+
+    @Test
+    fun theCloseControlOfAPopUpIsAsLargeAsAFingerAndItsMarkIsWhereItWas() {
+        val dialog = message(container("root", heading(), text(), button()), "match_app")
+        backend.publish(entry(id(3), "dialog", dialog, null, "trigger" to obj("type" to "app_open")))
+        start()
+        fun popUp(): OverlayFrameView? = content().let { c -> (0 until c.childCount).map { c.getChildAt(it) }.filterIsInstance<OverlayFrameView>().lastOrNull() }
+        await(15_000, "the pop-up message") { popUp() != null && MessagesRuntime.overlayShowing }
+        idle()
+        val frame = popUp()!!
+        val close = frame.findViewWithTag<View>("\$close")
+        assertNotNull("the pop-up has a close control", close)
+        val d = close.resources.displayMetrics.density
+        assertTrue("a finger wide: ${close.width / d} dp", close.width >= 48 * d && close.height >= 48 * d)
+        // Its mark is drawn in its middle, 26 dp from the message's top and from its end edge, as it always was
+        fun surface(v: View): MessageSurfaceView? = v as? MessageSurfaceView ?: (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { surface(g.getChildAt(it)) } }
+        val message = surface(frame)!!
+        val at = IntArray(2)
+        val base = IntArray(2)
+        close.getLocationInWindow(at)
+        message.getLocationInWindow(base)
+        assertEquals((base[0] + message.width - 26 * d).toInt(), at[0] + close.width / 2)
+        assertEquals((base[1] + 26 * d).toInt(), at[1] + close.height / 2)
+        // And it closes the pop-up from its very corner
+        touchBy(close, 1, 1)
+        await(what = "the pop-up to close") { !MessagesRuntime.overlayShowing }
     }
 
     @Test

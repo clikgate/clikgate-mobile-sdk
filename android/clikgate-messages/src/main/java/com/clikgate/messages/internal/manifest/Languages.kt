@@ -23,7 +23,9 @@ import org.json.JSONObject
  * a message set to "don't show if not translated" is left out instead.
  */
 internal object Languages {
-    private val RTL = setOf("ar", "arc", "dv", "fa", "he", "ks", "ku", "ps", "sd", "ug", "ur", "yi")
+    // L62: right-to-left languages, and the scripts that decide whatever the language
+    private val RTL = setOf("ar", "arc", "ckb", "dv", "fa", "he", "ks", "ku", "nqo", "ps", "sd", "syr", "ug", "ur", "yi")
+    private val RTL_SCRIPTS = setOf("arab", "hebr", "thaa", "syrc", "nkoo", "adlm", "rohg")
 
     /** `en_ng` to `en-NG`, `zh-hant-tw` to `zh-Hant-TW`; null unless it is a language code. */
     fun normalize(code: String?): String? {
@@ -49,7 +51,13 @@ internal object Languages {
 
     fun base(code: String): String = code.substringBefore('-').lowercase(Locale.ROOT)
 
-    fun rtl(code: String): Boolean = base(code) in RTL
+    /** L62: a script subtag decides when there is one (`ku-Latn`, `pa-Arab`); else the language. */
+    fun rtl(code: String): Boolean {
+        val parts = code.replace('_', '-').split('-').filter { it.isNotEmpty() }.map { it.lowercase(Locale.ROOT) }
+        if (parts.isEmpty()) return false
+        val script = parts.drop(1).firstOrNull { it.length == 4 && it.all(Char::isLetter) }
+        return if (script != null) script in RTL_SCRIPTS else parts[0] in RTL
+    }
 
     /**
      * The translations key to show for an app in [app], among [available]; null: don't show the message.
@@ -78,35 +86,47 @@ internal object Languages {
         return null
     }
 
-    /** Replaces each of the five placeholders with its value, else the message's fallback text, else nothing. */
+    /**
+     * Replaces each of the five placeholders with its value, else the message's fallback text, else nothing. A
+     * placeholder is `{`, one of the five names and `}`, written exactly so. The text is gone through once, from
+     * its start: what is put in is never looked at for placeholders again.
+     */
     fun fill(text: String, values: Map<String, String>, fallbacks: JSONObject?): String {
         if ('{' !in text) return text
-        val out = StringBuilder()
+        val out = StringBuilder(text.length + 16)
         var i = 0
         while (i < text.length) {
             val open = text.indexOf('{', i)
-            val close = if (open < 0) -1 else text.indexOf('}', open)
-            if (open < 0 || close < 0) {
+            if (open < 0) {
                 out.append(text, i, text.length)
                 break
             }
             out.append(text, i, open)
-            val name = text.substring(open + 1, close)
-            if (name in SafeAction.PLACEHOLDERS) {
-                out.append(values[name]?.takeIf { it.isNotEmpty() } ?: fallbacks?.optString(name).orEmpty())
+            val name = SafeAction.PLACEHOLDERS.firstOrNull { text.startsWith(it, open + 1) && text.startsWith("}", open + 1 + it.length) }
+            if (name == null) {
+                out.append('{')
+                i = open + 1
             } else {
-                out.append(text, open, close + 1)
+                out.append(values[name]?.takeIf { it.isNotEmpty() } ?: fallbacks?.optString(name).orEmpty())
+                i = open + name.length + 2
             }
-            i = close + 1
         }
         return out.toString()
     }
 
     /**
+     * [value] as a piece of its own in a text: between a first strong isolate (U+2068) and its end (U+2069), so
+     * that a name in another script can't change the order of the signed words around it. For what isn't signed
+     * (a value that came with delivery, the phone's own count); a fallback text is signed and goes in as it is.
+     */
+    fun piece(value: String): String = "\u2068" + value + "\u2069"
+
+    /**
      * The words of one language version, placeholders filled. A text that uses one of the app's own translation
      * keys takes the app's words when the key resolves ([own]), else the typed text. Texts with no words are left
-     * out: the layout engine then refuses the message with `text_missing`, except for an image's description (the
-     * image is drawn and screen readers pass it by).
+     * out. The layout engine then refuses a message whose heading, text, badge or button has none (`text_missing`);
+     * a countdown's or a progress bar's caption with none is an empty caption, and an image with no description is
+     * drawn and passed by screen readers.
      */
     fun texts(parsed: ParsedMessage, words: JSONObject?, values: Map<String, String>, fallbacks: JSONObject?, own: (String) -> String?): Map<String, String> {
         val out = HashMap<String, String>()

@@ -47,6 +47,8 @@ internal class ResolvedStyle {
     @JvmField var minHeight = 0.0
     @JvmField var iconSize = 24.0
     @JvmField var track = 0
+    /** L24: start, center, end, between (0, 1, 2, 3). */
+    @JvmField var justify = 0
 }
 
 /** Everything about where and how a message is drawn that isn't in its layout. */
@@ -73,34 +75,41 @@ internal class RenderEnvironment(
     fun frameWidth(mode: DesignMode): Double =
         if (mode.fixedFrame) Limits.FRAME_WIDTH else availableWidthPx / dp
 
-    /** L2: pixels per design unit: the whole frame is scaled evenly to the width it gets. */
+    /**
+     * L2, L3: pixels per frame unit: a design frame is scaled evenly to the width it gets, never past 480 dp (a wider
+     * space centres it); a Match my app frame is one dp a unit.
+     */
     fun pxPerUnit(mode: DesignMode): Double =
-        if (mode.fixedFrame) availableWidthPx / Limits.FRAME_WIDTH else dp
+        if (mode.fixedFrame) minOf(availableWidthPx.toDouble(), MAX_DESIGN_WIDTH * dp) / Limits.FRAME_WIDTH else dp
+
+    /** L2: device units (dp) per frame unit, `s`. */
+    fun scale(mode: DesignMode): Double = pxPerUnit(mode) / dp
 
     /** L15: what every font size of a frame in [mode] is multiplied by. */
     fun textScale(mode: DesignMode): Double = if (mode.fixedFrame) textScaleFixed else textScaleMatch
 
     companion object {
         /**
-         * How much Custom design and Image banner text grows on this phone: the phone's text size setting
-         * ([fontScale], from `Configuration.fontScale`), at most the organisation's [cap] (1.15 to 1.3), so the
-         * fixed frame keeps its design. Every font size is multiplied by it, evenly; padding, spacing and positions
-         * are not.
+         * L15: how much Custom design and Image banner text grows on this phone: the phone's text size setting
+         * ([fontScale], from `Configuration.fontScale`, used as a plain factor), from 1.0 up to the organisation's
+         * [cap] (clamped to 1.15 to 1.3), so the fixed frame keeps its design. Every font size is multiplied by it,
+         * evenly; padding, spacing and positions are not. A setting or a cap that isn't a number counts as 1.0 and
+         * 1.3.
          */
         fun textScale(fontScale: Float, cap: Float): Double {
-            val limit = if (cap.isNaN() || cap < 1f) 1.0 else minOf(decimal(cap), MAX_TEXT_SCALE)
-            return if (fontScale.isNaN() || fontScale <= 0f) 1.0 else minOf(decimal(fontScale), limit).coerceAtLeast(MIN_TEXT_SCALE)
+            val limit = if (cap.isFinite()) decimal(cap).coerceIn(MIN_CAP, MAX_TEXT_SCALE) else MAX_TEXT_SCALE
+            return if (!fontScale.isFinite() || fontScale <= 0f) 1.0 else decimal(fontScale).coerceIn(MIN_TEXT_SCALE, limit)
         }
 
         /** [textScale] for the screen [context] belongs to. */
         fun textScale(context: Context, cap: Float): Double = textScale(fontScale(context), cap)
 
         /**
-         * How much "Match my app" text grows: as much as the app's own text, whatever the organisation's cap, up
-         * to [MAX_MATCH_TEXT_SCALE] (the largest text size Android offers).
+         * L15: how much "Match my app" text grows: as much as the app's own text, whatever the organisation's cap,
+         * from 1.0 up to [MAX_MATCH_TEXT_SCALE] (the largest text size Android offers).
          */
         fun matchTextScale(fontScale: Float): Double =
-            if (fontScale.isNaN() || fontScale <= 0f) 1.0 else decimal(fontScale).coerceIn(MIN_TEXT_SCALE, MAX_MATCH_TEXT_SCALE)
+            if (!fontScale.isFinite() || fontScale <= 0f) 1.0 else decimal(fontScale).coerceIn(MIN_TEXT_SCALE, MAX_MATCH_TEXT_SCALE)
 
         /** [matchTextScale] for the screen [context] belongs to. */
         fun matchTextScale(context: Context): Double = matchTextScale(fontScale(context))
@@ -115,8 +124,12 @@ internal class RenderEnvironment(
         fun decimal(value: Float): Double = value.toString().toDouble()
 
         const val MAX_TEXT_SCALE = 1.3
+        const val MIN_CAP = 1.15
+        /** L3: the widest a design frame is drawn, in dp. */
+        const val MAX_DESIGN_WIDTH = 480.0
         const val MAX_MATCH_TEXT_SCALE = 2.0
-        const val MIN_TEXT_SCALE = 0.5
+        /** L15: a setting below 1.0 lays out at 1.0. */
+        const val MIN_TEXT_SCALE = 1.0
     }
 
     /** The same environment for a message [widthPx] wide. */
@@ -221,7 +234,11 @@ internal class MountContext(
     @JvmField val bitmaps: Map<String, Bitmap>,
     /** Tapped: carries out a checked action. */
     @JvmField val onAction: (SafeAction, PlacedBlock?) -> Unit,
-)
+) {
+    /** L40: told once when a countdown that hides at its end ends while it is shown: the message is laid out again. */
+    @JvmField
+    var onCountdownEnd: Runnable? = null
+}
 
 /**
  * Draws one block type. The ten block types (heading, text, image, button, badge, icon, divider, spacer,

@@ -204,7 +204,7 @@ internal class LayoutParserTest {
     fun stylesAreReadExactly() {
         val style = obj(
             "color" to "#11223380", "background" to "#AABBCC", "font_size" to 18.5, "font_weight" to 600, "line_height" to 1.2,
-            "letter_spacing" to -0.5, "padding" to arr(4, 8), "spacing" to 6, "corner_radius" to 12, "opacity" to 0.5, "width" to 200,
+            "letter_spacing" to -0.5, "padding" to arr(4, 8), "corner_radius" to 12, "opacity" to 0.5, "width" to 200,
             "height" to 40, "align" to "center", "text_align" to "end", "border" to obj("width" to 2, "color" to "#000000"),
             "shadow" to obj("x" to 1, "y" to 2, "blur" to 8, "color" to "#00000040"),
         )
@@ -218,6 +218,8 @@ internal class LayoutParserTest {
         assertEquals(Align.END, s.textAlign)
         assertEquals(2f, s.border!!.width, 0f)
         assertEquals(0x40000000, s.shadow!!.color!!.argb)
+        // L13: a text reads no spacing
+        assertEquals(SkipReason.INVALID_LAYOUT, refused(styled(obj("spacing" to 6))))
         val gradient = obj("background" to obj("gradient" to obj("angle" to 90, "stops" to arr(obj("color" to "#000000", "at" to 0), obj("color" to "#FFFFFF", "at" to 1)))))
         val fill = parse(styled(gradient)).frames[0].root.children[0].style.background!!
         assertEquals(2, fill.gradientStops!!.size)
@@ -294,11 +296,17 @@ internal class LayoutParserTest {
     @Test
     fun eachDesignModeHasItsOwnRules() {
         // Match my app: theme tokens only, no exact values, no layers
-        val tokens = styled(obj("color" to "primary", "background" to "surface", "size" to "large", "emphasis" to "high", "corner" to "pill"), "match_app")
+        val tokens = styled(obj("color" to "primary", "size" to "large", "emphasis" to "high", "corner" to "pill"), "match_app")
         val s = parse(tokens).frames[0].root.children[0].style
         assertEquals("primary", s.color!!.token)
         assertEquals(2, s.size)
         assertEquals(DesignMode.MATCH_APP, parse(tokens).frames[0].mode)
+        // A theme token as a background, on a block that reads one (L13: a Match my app badge)
+        val badge = message(container("root", block("badge", "b", "text" to "body", "style" to obj("background" to "surface"))), "match_app")
+        assertEquals("surface", parse(badge).frames[0].root.children[0].style.background!!.color!!.token)
+        // L13: a Match my app text reads no background: the layout with one is refused now
+        val withBackground = styled(obj("color" to "primary", "background" to "surface", "size" to "large", "emphasis" to "high", "corner" to "pill"), "match_app")
+        assertEquals(SkipReason.INVALID_LAYOUT, refused(withBackground))
         assertEquals(DesignMode.MATCH_APP, parse(message(container("root", text())).also { it.remove("design_mode") }).frames[0].mode)
         assertEquals(SkipReason.INVALID_LAYOUT, refused(styled(obj("color" to "#112233"), "match_app")))
         assertEquals(SkipReason.UNKNOWN_STYLE, refused(styled(obj("font_size" to 20), "match_app")))
@@ -374,7 +382,7 @@ internal class LayoutParserTest {
             "schema_version" to 1,
             "slides" to arr(
                 slide("a", image(), mode = "image_banner").put("layout", "banner").put("tap_action", obj("type" to "close"))
-                    .put("starts_at", "2026-12-01T00:00:00Z").put("ends_at", "2026-12-31T00:00:00+01:00").put("hide_when_goal", "kyc_completed")
+                    .put("starts_at", "2026-12-01T00:00:00Z").put("ends_at", "2026-12-30T23:00:00Z").put("hide_when_goal", "kyc_completed")
                     .put("background", "#102030"),
                 slide("b", text(), mode = "match_app"),
             ),
@@ -385,6 +393,9 @@ internal class LayoutParserTest {
         assertEquals("kyc_completed", frames[0].hideWhenGoal)
         assertEquals(0xFF102030.toInt(), frames[0].background)
         assertEquals(IsoTime.parse("2026-12-30T23:00:00Z"), frames[0].endsAtMs)
+        // L8: a slide's date in any other form than the stored one is refused now
+        val offset = obj("schema_version" to 1, "slides" to arr(slide("a", text()).put("ends_at", "2026-12-31T00:00:00+01:00"), slide("b", text("t2"))))
+        assertEquals(SkipReason.INVALID_LAYOUT, refused(offset, MessageFormat.INLINE_CAROUSEL))
         val twins = obj("schema_version" to 1, "slides" to arr(slide("a", text()), slide("a", text("t2"))))
         assertEquals(SkipReason.INVALID_LAYOUT, refused(twins, MessageFormat.INLINE_CAROUSEL))
         // A carousel's own "root" (a single message's field) is never read

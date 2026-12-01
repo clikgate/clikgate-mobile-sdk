@@ -335,7 +335,11 @@ internal class CarouselView(context: Context, private val mounter: Mounter) : Gu
         }
 
         override fun layoutGuarded(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-            for (i in 0 until childCount) getChildAt(i).let { it.layout(0, 0, it.measuredWidth, it.measuredHeight) }
+            // L3: a design frame is never drawn wider than 480 dp: a wider slide centres it
+            for (i in 0 until childCount) getChildAt(i).let {
+                val x = maxOf(0, w - it.measuredWidth) / 2
+                it.layout(x, 0, x + it.measuredWidth, it.measuredHeight)
+            }
         }
     }
 
@@ -794,7 +798,7 @@ internal class CarouselView(context: Context, private val mounter: Mounter) : Gu
         private const val PAGER_CLASS = "androidx.viewpager.widget.ViewPager"
 
         /** How high the indicator's tap area is, the strip itself and the part of the slides just above it together. */
-        private const val TAP_TARGET_DP = 44f
+        private const val TAP_TARGET_DP = 48f
 
         /** Fast at first, then easing into place: the curve the platform's pagers settle with. */
         private val SETTLE = Interpolator { t ->

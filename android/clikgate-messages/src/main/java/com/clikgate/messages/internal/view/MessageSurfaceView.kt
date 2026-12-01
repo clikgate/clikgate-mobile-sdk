@@ -1,8 +1,10 @@
 package com.clikgate.messages.internal.view
 
 import android.content.Context
+import android.view.MotionEvent
 import android.view.View
 import com.clikgate.messages.internal.layout.BlockComponents
+import com.clikgate.messages.internal.layout.BlockKind
 import com.clikgate.messages.internal.layout.FramePlan
 import com.clikgate.messages.internal.layout.MountContext
 import com.clikgate.messages.internal.layout.PlacedBlock
@@ -70,6 +72,61 @@ internal class MessageSurfaceView(context: Context, @JvmField val frame: FramePl
     }
 
     override fun checkLayoutParams(p: LayoutParams?): Boolean = p is Box
+
+    /** The button that a touch beside it was given to, for the rest of that touch. */
+    private var given: View? = null
+
+    /**
+     * A button smaller than a finger still takes one. A touch that is on no button, but within the
+     * [MIN_TOUCH_DP] around a button's middle, goes to that button (the nearest, of two), as if it had landed in
+     * its middle. No box moves for it, and the area never reaches outside the frame.
+     */
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (session?.alive == false) return false
+        return Guard.main(GuardSite.VIEW_TOUCH, session, false) { touch(event) }
+    }
+
+    private fun touch(event: MotionEvent): Boolean {
+        val action = event.actionMasked
+        if (action == MotionEvent.ACTION_DOWN) given = near(event.x, event.y)
+        val button = given ?: return super.dispatchTouchEvent(event)
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) given = null
+        // As the platform's own touch delegate does it: the button sees the touch in its middle
+        val moved = MotionEvent.obtain(event)
+        moved.setLocation(button.width / 2f, button.height / 2f)
+        try {
+            return button.dispatchTouchEvent(moved)
+        } finally {
+            moved.recycle()
+        }
+    }
+
+    private fun near(x: Float, y: Float): View? {
+        val least = MIN_TOUCH_DP * resources.displayMetrics.density
+        var best: View? = null
+        var nearest = Float.MAX_VALUE
+        for (i in 0 until childCount) {
+            val c = getChildAt(i)
+            if (!c.isClickable || (c.layoutParams as Box).block.block.kind != BlockKind.BUTTON) continue
+            // On a button itself: the touch is that button's, as ever
+            if (x >= c.left && x < c.right && y >= c.top && y < c.bottom) return null
+            val dx = maxOf(0f, (least - c.width) / 2f)
+            val dy = maxOf(0f, (least - c.height) / 2f)
+            if (x < c.left - dx || x >= c.right + dx || y < c.top - dy || y >= c.bottom + dy) continue
+            val mx = x - (c.left + c.right) / 2f
+            val my = y - (c.top + c.bottom) / 2f
+            if (mx * mx + my * my < nearest) {
+                nearest = mx * mx + my * my
+                best = c
+            }
+        }
+        return best
+    }
+
+    private companion object {
+        /** The least width and height of the area a finger can hit a button in. */
+        const val MIN_TOUCH_DP = 48f
+    }
 
     override fun onGuardFailure() {
         // Not during the pass that failed: take the children out on the next turn of the main thread

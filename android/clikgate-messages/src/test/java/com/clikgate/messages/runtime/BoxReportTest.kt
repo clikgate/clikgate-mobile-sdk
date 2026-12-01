@@ -267,11 +267,11 @@ internal class BoxReportTest : MessageTest() {
         assertEquals(1.15, RenderEnvironment.textScale(1.3f, 1.15f), 0.0)
         assertEquals(1.1, RenderEnvironment.textScale(1.1f, 1.15f), 0.0)
         assertEquals(1.3, RenderEnvironment.textScale(2f, 1.3f), 0.0)
-        assertEquals("smaller text stays smaller", 0.85, RenderEnvironment.textScale(0.85f, 1.15f), 0.0)
+        assertEquals("a setting below 1.0 lays out at 1.0", 1.0, RenderEnvironment.textScale(0.85f, 1.15f), 0.0)
         assertEquals("no cap is ever above 1.3", 1.3, RenderEnvironment.textScale(2f, 5f), 0.0)
-        assertEquals(1.0, RenderEnvironment.textScale(1.5f, 0.5f), 0.0)
+        assertEquals("a cap below 1.15 counts as 1.15", 1.15, RenderEnvironment.textScale(1.5f, 0.5f), 0.0)
         assertEquals(1.0, RenderEnvironment.textScale(Float.NaN, 1.15f), 0.0)
-        assertEquals(1.0, RenderEnvironment.textScale(1.2f, Float.NaN), 0.0)
+        assertEquals("a cap that is not a number is the most, 1.3", 1.2, RenderEnvironment.textScale(1.2f, Float.NaN), 0.0)
         assertEquals(1.0, RenderEnvironment.textScale(0f, 1.15f), 0.0)
 
         // On a phone set to very large text

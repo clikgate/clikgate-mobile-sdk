@@ -162,6 +162,34 @@ internal class MessagesFlowTest : FeatureTest() {
     }
 
     @Test
+    fun theMessagesOfARotatingPlaceShareTheHeightOfTheTallest() {
+        val kit = com.clikgate.messages.testkit.Layouts
+        val low = kit.message(kit.container("root", kit.heading(), style = obj("padding" to 16, "background" to "#FFFFFF")))
+        val tall = kit.message(kit.container("root", kit.heading(), kit.text(), kit.button(), style = obj("padding" to 16, "spacing" to 8, "background" to "#FFFFFF")))
+        backend.publish(
+            entry(id(1), "inline_card", low, "home_top"), entry(id(2), "inline_card", tall, "home_top"),
+            settings = obj("rotating_places" to arr("home_top")),
+        )
+        start()
+        val carousel = awaitMessage() as CarouselView
+        assertEquals(2, carousel.count)
+        val frames = (0 until 2).map { carousel.slideAt(it)!!.frame }
+        val heights = frames.map { it.heightPx }
+        assertEquals("every slide is as tall as the tallest: $heights", 1, heights.toSet().size)
+        for (frame in frames) {
+            // A card fills its slide, and what is in it stays at the top
+            val root = frame.blocks.first { it.block.id == "root" }
+            assertEquals(frame.heightPx, root.bottom - root.top)
+            val heading = frame.blocks.first { it.block.id == "h" }
+            assertEquals("the heading under the card's padding", 32, heading.top)
+        }
+        // The short card alone is shorter than that: its height in the rotation is the tall one's
+        val alone = frames.first { f -> f.blocks.none { it.block.id == "btn" } }
+        assertTrue(alone.blocks.first { it.block.id == "h" }.bottom + 32 < alone.heightPx)
+        assertEquals("each message is one showing", 2, Safety.liveSessions().size)
+    }
+
+    @Test
     fun everySlideOfACarouselIsSeenOnceTheFirstIncluded() {
         backend.publish(entry(id(1), "inline_carousel", Layouts.carousel(3, "movement" to "swipe"), "home_top"))
         start()
@@ -414,7 +442,7 @@ internal class MessagesFlowTest : FeatureTest() {
         ))
         start()
         awaitMessage()
-        assertEquals("You're at 2 of 3", surface().viewOf("h")!!.contentDescription)
+        assertEquals("You're at ${piece("2 of 3")}", surface().viewOf("h")!!.contentDescription)
     }
 
     @Test
@@ -423,7 +451,7 @@ internal class MessagesFlowTest : FeatureTest() {
         backend.publish(progressCard("kyc", "fund", "invite"), extra = obj("goals_done" to obj("kyc" to "2026-11-30T09:00:00Z")))
         start()
         awaitMessage()
-        assertEquals("Vous en êtes à 1 sur 3", surface().viewOf("h")!!.contentDescription)
+        assertEquals("Vous en êtes à ${piece("1 sur 3")}", surface().viewOf("h")!!.contentDescription)
     }
 
     @Test

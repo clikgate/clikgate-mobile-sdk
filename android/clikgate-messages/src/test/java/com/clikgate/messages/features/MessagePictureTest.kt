@@ -165,9 +165,11 @@ internal class MessagePictureTest : FeatureTest() {
 
     @Test
     fun textThatReachesOutsideTheMessageIsReportedAsCutOff() {
-        // A text box put so far right that it ends outside the 360-unit frame
-        val wide = block("text", "t", "text" to "body", "style" to obj("position" to obj("x" to 300, "y" to 0, "w" to 200)))
-        val layout = message(container("root", container("layers", wide, direction = "layered"), heading()))
+        // A text box put so far right that it ends outside the 360-unit frame: each layer ends inside its own
+        // container (L9), and the nested one carries the text past the frame's edge
+        val wide = block("text", "t", "text" to "body", "style" to obj("position" to obj("x" to 300, "y" to 0, "w" to 60)))
+        val inner = container("inner", wide, direction = "layered", style = obj("position" to obj("x" to 300, "y" to 0, "w" to 60)))
+        val layout = message(container("root", container("layers", inner, direction = "layered"), heading()))
         backend.publish(entry(id(1), "inline_card", layout, "home_top"))
         startPaired()
         val p = take(awaitMessage())

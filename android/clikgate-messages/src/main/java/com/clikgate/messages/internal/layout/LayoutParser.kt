@@ -15,48 +15,68 @@ import org.json.JSONObject
  * main thread inside the guard. Recursion is bounded by the nesting limit.
  */
 internal object LayoutParser {
-    private val TOP = setOf("schema_version", "design_mode", "root", "dark", "tap_action", "dismiss", "text_overflow")
-    private val TOP_CAROUSEL = TOP + setOf("carousel", "slides")
-    private val COMMON = setOf("id", "type", "style")
-    private val KEYS: Map<BlockKind, Set<String>> = mapOf(
-        BlockKind.CONTAINER to COMMON + setOf("direction", "children"),
-        BlockKind.HEADING to COMMON + setOf("text", "translation_key"),
-        BlockKind.TEXT to COMMON + setOf("text", "translation_key"),
-        BlockKind.BADGE to COMMON + setOf("text", "translation_key"),
-        BlockKind.IMAGE to COMMON + setOf("asset_id", "alt", "fit", "aspect"),
-        BlockKind.BUTTON to COMMON + setOf("text", "variant", "action"),
-        BlockKind.ICON to COMMON + setOf("name"),
-        BlockKind.DIVIDER to COMMON,
-        BlockKind.SPACER to COMMON + setOf("size"),
-        BlockKind.COUNTDOWN to COMMON + setOf("to", "label", "on_end"),
-        BlockKind.PROGRESS_BAR to COMMON + setOf("goal_keys", "label"),
-    )
-    private val SLIDE = setOf(
-        "id", "design_mode", "layout", "root", "dark", "tap_action", "starts_at", "ends_at", "hide_when_goal", "background",
-    )
-    private val MATCH_STYLE = setOf("align", "size", "emphasis", "corner", "color", "background")
-    private val CUSTOM_STYLE = MATCH_STYLE + setOf(
-        "text_align", "font_size", "font_weight", "line_height", "letter_spacing", "padding", "spacing",
-        "corner_radius", "border", "shadow", "position", "opacity", "width", "height",
-    )
-    private val TOKENS = setOf("primary", "secondary", "surface", "text", "accent", "on_primary", "muted")
-    private val SIZES = listOf("small", "medium", "large")
-    private val ALIGNS = listOf("start", "center", "end")
+    // The keys and words each part may have, as texts with a space around each entry ([has])
+    private const val TOP = " schema_version design_mode root dark tap_action dismiss text_overflow "
+    private const val TOP_CAROUSEL = TOP + "carousel slides "
+    private const val SLIDE = " id design_mode layout root dark tap_action starts_at ends_at hide_when_goal background "
+    private const val MATCH_STYLE = " align size emphasis corner color background justify "
+    private const val CUSTOM_STYLE = MATCH_STYLE +
+        "text_align font_size font_weight line_height letter_spacing padding spacing corner_radius border shadow position opacity width height "
+    // L13: the style keys each block reads; any other key of its design mode is refused
+    private const val LOOK = " background corner corner_radius border shadow opacity "
+    private const val BOX = "align width height position "
+    private const val TEXT_KEYS = "text_align color font_size font_weight line_height letter_spacing "
+    private const val TOKENS = " primary secondary surface text accent on_primary muted "
 
     /** The fixed icon set every SDK draws with its own vectors. */
-    val ICONS: Set<String> = setOf(
-        "arrow_right", "bell", "calendar", "check", "clock", "close", "gift", "heart", "info", "lock", "megaphone",
-        "phone", "shield", "shopping_bag", "star", "tag", "ticket", "trophy", "user", "users", "wallet", "warning",
-    )
+    private const val ICON_NAMES = " arrow_right bell calendar check clock close gift heart info lock megaphone phone shield " +
+        "shopping_bag star tag ticket trophy user users wallet warning "
+    val ICONS: Set<String> get() = ICON_NAMES.trim().split(' ').toSet()
 
     private const val DEFAULT_GRADIENT_ANGLE = 180f
-    private val BORDER = setOf("width", "color")
-    private val SHADOW = setOf("x", "y", "blur", "spread", "color")
-    private val POSITION = setOf("x", "y", "w", "h", "z")
-    private val GRADIENT_FILL = setOf("gradient")
-    private val IMAGE_FILL = setOf("image")
-    private val GRADIENT = setOf("angle", "stops")
-    private val STOP = setOf("color", "at")
+    private const val BORDER = " width color "
+    private const val SHADOW = " x y blur spread color "
+    private const val POSITION = " x y w h z "
+    private const val STOP = " color at "
+
+    /** [key] is one of the entries of [table]. */
+    private fun has(table: String, key: String): Boolean = key.indexOf(' ') < 0 && table.indexOf(" $key ") >= 0
+
+    /** The fields a block of [kind] may have. */
+    private fun keys(kind: BlockKind): String = " id type style " + when (kind) {
+        BlockKind.CONTAINER -> "direction children "
+        BlockKind.HEADING, BlockKind.TEXT, BlockKind.BADGE -> "text translation_key "
+        BlockKind.IMAGE -> "asset_id alt fit aspect "
+        BlockKind.BUTTON -> "text variant action "
+        BlockKind.ICON -> "name "
+        BlockKind.DIVIDER -> ""
+        BlockKind.SPACER -> "size "
+        BlockKind.COUNTDOWN -> "to label on_end "
+        BlockKind.PROGRESS_BAR -> "goal_keys label "
+    }
+
+    /** L13: the style keys a block of [kind] reads in Custom design and Image banners, or in Match my app. */
+    private fun reads(kind: BlockKind, match: Boolean): String = if (match) {
+        when (kind) {
+            BlockKind.CONTAINER -> " align size corner background justify "
+            BlockKind.HEADING, BlockKind.TEXT -> " align size emphasis corner color "
+            BlockKind.BADGE, BlockKind.BUTTON -> " align size corner color background "
+            BlockKind.ICON -> " align size corner color "
+            BlockKind.SPACER -> " "
+            BlockKind.COUNTDOWN, BlockKind.PROGRESS_BAR -> " align corner color "
+            else -> " align corner "
+        }
+    } else {
+        when (kind) {
+            BlockKind.CONTAINER -> LOOK + BOX + "padding spacing justify "
+            BlockKind.HEADING, BlockKind.TEXT, BlockKind.BADGE, BlockKind.BUTTON -> LOOK + BOX + TEXT_KEYS + "padding "
+            BlockKind.ICON -> LOOK + BOX + "color size "
+            BlockKind.SPACER -> " position "
+            BlockKind.COUNTDOWN -> LOOK + "align width position " + TEXT_KEYS
+            BlockKind.PROGRESS_BAR -> LOOK + "align width position color "
+            else -> LOOK + BOX
+        }
+    }
 
     private fun bad(): Nothing = throw Refused(SkipReason.INVALID_LAYOUT)
     /** A field this SDK doesn't know (a newer layout): nothing of the message is drawn. */
@@ -128,7 +148,7 @@ internal object LayoutParser {
         if (!holder.has("dark") || holder.isNull("dark")) return null
         if (mode != DesignMode.CUSTOM) bad()
         val dark = holder.opt("dark") as? JSONObject ?: bad()
-        onlyKeys(dark, setOf("mode", "root"))
+        onlyKeys(dark, " mode root ")
         return when (if (dark.has("mode")) dark.opt("mode") else "same") {
             "same" -> null
             "custom" -> tree(dark.opt("root"), mode, maxImages)
@@ -145,8 +165,8 @@ internal object LayoutParser {
         val root = tree(node.opt("root"), mode, Limits.MAX_IMAGES_PER_SLIDE)
         val dark = dark(node, mode, Limits.MAX_IMAGES_PER_SLIDE)
         val tap = if (node.has("tap_action") && !node.isNull("tap_action")) node.opt("tap_action") as? JSONObject ?: bad() else null
-        val starts = if (node.isNull("starts_at")) 0L else IsoTime.parse(node.opt("starts_at") as? String ?: bad()) ?: bad()
-        val ends = if (node.isNull("ends_at")) 0L else IsoTime.parse(node.opt("ends_at") as? String ?: bad()) ?: bad()
+        val starts = if (node.isNull("starts_at")) 0L else IsoTime.stored(node.opt("starts_at") as? String ?: bad()) ?: bad()
+        val ends = if (node.isNull("ends_at")) 0L else IsoTime.stored(node.opt("ends_at") as? String ?: bad()) ?: bad()
         val goal = if (node.isNull("hide_when_goal")) null else goalKey(node.opt("hide_when_goal"))
         val background = if (node.isNull("background")) 0 else hex(node.opt("background")) ?: bad()
         return ParsedFrame(id, mode, root, dark, tap, layout == "banner", starts, ends, goal, background)
@@ -207,7 +227,7 @@ internal object LayoutParser {
     private fun block(node: JSONObject, depth: Int, mode: DesignMode, counts: Counts, layered: Boolean): Block {
         if (++counts.blocks > Limits.MAX_BLOCKS) tooMuch()
         val kind = BlockKind.of(node.opt("type") as? String) ?: throw Refused(SkipReason.UNKNOWN_BLOCK)
-        onlyKeys(node, KEYS.getValue(kind))
+        onlyKeys(node, keys(kind))
         val id = id(node.opt("id"))
         if (!counts.ids.add(id)) bad()
         if (mode == DesignMode.IMAGE_BANNER && kind != BlockKind.CONTAINER && kind != BlockKind.IMAGE &&
@@ -215,16 +235,17 @@ internal object LayoutParser {
         ) {
             bad()
         }
-        val block = Block(id, kind, style(node.opt("style"), mode, layered))
+        val direction = if (kind != BlockKind.CONTAINER) Direction.VERTICAL else when (if (node.has("direction")) node.opt("direction") else "vertical") {
+            "vertical" -> Direction.VERTICAL
+            "horizontal" -> Direction.HORIZONTAL
+            "layered" -> if (mode == DesignMode.MATCH_APP) bad() else Direction.LAYERED
+            else -> bad()
+        }
+        val block = Block(id, kind, style(node.opt("style"), mode, layered, kind, direction))
         when (kind) {
             BlockKind.CONTAINER -> {
                 if (depth > Limits.MAX_DEPTH) tooMuch()
-                block.direction = when (if (node.has("direction")) node.opt("direction") else "vertical") {
-                    "vertical" -> Direction.VERTICAL
-                    "horizontal" -> Direction.HORIZONTAL
-                    "layered" -> if (mode == DesignMode.MATCH_APP) bad() else Direction.LAYERED
-                    else -> bad()
-                }
+                block.direction = direction
                 val children = node.opt("children") as? JSONArray ?: bad()
                 if (children.length() == 0 || children.length() > Limits.MAX_BLOCKS) bad()
                 val list = ArrayList<Block>(children.length())
@@ -258,12 +279,12 @@ internal object LayoutParser {
             }
             BlockKind.ICON -> {
                 val name = node.opt("name") as? String ?: bad()
-                if (name !in ICONS) throw Refused(SkipReason.UNKNOWN_ICON)
+                if (!has(ICON_NAMES, name)) throw Refused(SkipReason.UNKNOWN_ICON)
                 block.icon = name
             }
             BlockKind.SPACER -> block.size = step(if (node.has("size")) node.opt("size") else "medium")
             BlockKind.COUNTDOWN -> {
-                block.toMs = IsoTime.parse(node.opt("to") as? String ?: bad()) ?: bad()
+                block.toMs = IsoTime.stored(node.opt("to") as? String ?: bad()) ?: bad()
                 if (node.has("label") && !node.isNull("label")) block.labelId = textId(node.opt("label"))
                 block.hideAtEnd = choice(if (node.has("on_end")) node.opt("on_end") else "hide", "hide", "show_zero") == 0
             }
@@ -271,6 +292,8 @@ internal object LayoutParser {
                 val goals = node.opt("goal_keys") as? JSONArray ?: bad()
                 if (goals.length() !in 1..10) bad()
                 block.goalKeys = (0 until goals.length()).map { goalKey(goals.opt(it)) }
+                // L41: each goal is counted once
+                if (block.goalKeys.toSet().size != block.goalKeys.size) bad()
                 if (node.has("label") && !node.isNull("label")) block.labelId = textId(node.opt("label"))
             }
             BlockKind.DIVIDER -> Unit
@@ -280,17 +303,23 @@ internal object LayoutParser {
 
     // ------------------------------------------------------------------------------------------------ styles
 
-    private fun style(value: Any?, mode: DesignMode, layered: Boolean): RawStyle {
+    private fun style(value: Any?, mode: DesignMode, layered: Boolean, kind: BlockKind, direction: Direction): RawStyle {
         if (value == null || value == JSONObject.NULL) return RawStyle.EMPTY
         val o = value as? JSONObject ?: bad()
         val allowed = if (mode == DesignMode.MATCH_APP) MATCH_STYLE else CUSTOM_STYLE
+        val reads = reads(kind, mode == DesignMode.MATCH_APP)
         val exact = mode != DesignMode.MATCH_APP
         val s = RawStyle()
         val names = o.keys()
         while (names.hasNext()) {
             val key = names.next()
             // Unknown styles, and above all any font: messages always use the app's own font
-            if (key !in allowed) throw Refused(SkipReason.UNKNOWN_STYLE)
+            if (!has(allowed, key)) throw Refused(SkipReason.UNKNOWN_STYLE)
+            // L13, L26: a style the block doesn't read is refused, never ignored: justify is read in a row only, and
+            // a layered container reads no padding or spacing
+            if (!has(reads, key) || key == "justify" && direction != Direction.HORIZONTAL ||
+                direction == Direction.LAYERED && (key == "padding" || key == "spacing")
+            ) bad()
             val v = o.opt(key)
             when (key) {
                 "align" -> s.align = align(v)
@@ -301,14 +330,15 @@ internal object LayoutParser {
                 "color" -> s.color = color(v, exact)
                 "background" -> s.background = fill(v, exact)
                 "font_size" -> s.fontSize = number(v, 8.0, 96.0)
-                "font_weight" -> s.fontWeight = (v as? Int)?.takeIf { it in 100..900 && it % 100 == 0 } ?: bad()
+                "font_weight" -> s.fontWeight = whole(v)?.takeIf { it in 100..900 && it % 100 == 0 } ?: bad()
                 "line_height" -> s.lineHeight = number(v, 0.8, 3.0)
                 "letter_spacing" -> s.letterSpacing = number(v, -5.0, 20.0)
                 "spacing" -> s.spacing = number(v, 0.0, 200.0)
                 "corner_radius" -> s.cornerRadius = number(v, 0.0, 200.0).toFloat()
                 "opacity" -> s.opacity = number(v, 0.0, 1.0).toFloat()
-                "width" -> s.width = number(v, 0.0, 2000.0)
-                "height" -> s.height = number(v, 0.0, 2000.0)
+                "width" -> s.width = number(v, 1.0, 2000.0)
+                "height" -> s.height = number(v, 1.0, 2000.0)
+                "justify" -> s.justify = choice(v, "start", "center", "end", "between")
                 "padding" -> s.padding = padding(v)
                 "border" -> {
                     val b = part(v, BORDER)
@@ -327,20 +357,34 @@ internal object LayoutParser {
                 "position" -> {
                     if (!layered) bad()
                     val p = part(v, POSITION)
-                    s.position = Position(
+                    val at = Position(
                         if (p.has("x")) number(p.opt("x"), 0.0, 360.0) else 0.0,
                         if (p.has("y")) number(p.opt("y"), 0.0, 4000.0) else 0.0,
                         if (p.has("w")) number(p.opt("w"), 1.0, 360.0) else Double.NaN,
                         if (p.has("h")) number(p.opt("h"), 1.0, 4000.0) else Double.NaN,
-                        if (p.has("z")) (p.opt("z") as? Int)?.takeIf { it in 0..30 } ?: bad() else 0,
+                        if (p.has("z")) whole(p.opt("z"))?.takeIf { it in 0..30 } ?: bad() else 0,
                     )
+                    // L9: a layer ends inside the frame (one without a width starts inside it)
+                    if (at.w.isNaN() && at.x >= Limits.FRAME_WIDTH || at.x + at.w > Limits.FRAME_WIDTH) bad()
+                    if (at.y + at.h > Limits.MAX_FRAME_HEIGHT) bad()
+                    s.position = at
                 }
             }
         }
+        // L9: letters never overlap: letter spacing is at least -0.1 x the block's font size (its default when not set)
+        if (exact && s.letterSpacing < -0.1 * (if (s.fontSize.isNaN()) defaultSize(kind) else s.fontSize)) bad()
         return s
     }
 
     /** L13: one, two or four numbers in CSS order (top, right, bottom, left). */
+    /** L11: the font size of a Custom block that sets none. */
+    private fun defaultSize(kind: BlockKind): Double = when (kind) {
+        BlockKind.HEADING -> 22.0
+        BlockKind.BADGE -> 12.0
+        BlockKind.COUNTDOWN -> 28.0
+        else -> 15.0
+    }
+
     private fun padding(v: Any?): DoubleArray {
         if (v is JSONArray) {
             val n = v.length()
@@ -357,7 +401,7 @@ internal object LayoutParser {
     }
 
     private fun color(v: Any?, exact: Boolean): ColorValue {
-        if (!exact) return ColorValue((v as? String)?.takeIf { it in TOKENS } ?: bad(), 0)
+        if (!exact) return ColorValue((v as? String)?.takeIf { has(TOKENS, it) } ?: bad(), 0)
         return ColorValue(null, hex(v) ?: bad())
     }
 
@@ -365,8 +409,8 @@ internal object LayoutParser {
         if (v !is JSONObject) return Fill(color(v, exact), 0f, null, null)
         if (!exact) bad()
         if (v.has("gradient")) {
-            part(v, GRADIENT_FILL)
-            val g = part(v.opt("gradient"), GRADIENT)
+            part(v, " gradient ")
+            val g = part(v.opt("gradient"), " angle stops ")
             val stops = g.opt("stops") as? JSONArray ?: bad()
             val count = stops.length()
             if (count !in 2..5) bad()
@@ -380,7 +424,7 @@ internal object LayoutParser {
             return Fill(null, angle, list, null)
         }
         if (v.has("image")) {
-            part(v, IMAGE_FILL)
+            part(v, " image ")
             return Fill(null, 0f, null, assetId(v.opt("image")))
         }
         bad()
@@ -388,19 +432,19 @@ internal object LayoutParser {
 
     // ------------------------------------------------------------------------------------------------ values
 
-    private fun onlyKeys(o: JSONObject, allowed: Set<String>) {
+    private fun onlyKeys(o: JSONObject, allowed: String) {
         val names = o.keys()
-        while (names.hasNext()) if (names.next() !in allowed) unknownField()
+        while (names.hasNext()) if (!has(allowed, names.next())) unknownField()
     }
 
     /**
      * An object inside a style (a border, a shadow, a position, a gradient, a colour stop): it has the fields in
      * [allowed] and no others, so nothing (least of all an action) can sit there unread.
      */
-    private fun part(v: Any?, allowed: Set<String>): JSONObject {
+    private fun part(v: Any?, allowed: String): JSONObject {
         val o = v as? JSONObject ?: bad()
         val names = o.keys()
-        while (names.hasNext()) if (names.next() !in allowed) throw Refused(SkipReason.UNKNOWN_STYLE)
+        while (names.hasNext()) if (!has(allowed, names.next())) throw Refused(SkipReason.UNKNOWN_STYLE)
         return o
     }
 
@@ -409,14 +453,14 @@ internal object LayoutParser {
         return if (i >= 0) i else bad()
     }
 
-    private fun step(v: Any?): Int {
-        val i = if (v is String) SIZES.indexOf(v) else -1
-        return if (i >= 0) i else bad()
-    }
+    private fun step(v: Any?): Int = choice(v, "small", "medium", "large")
 
-    private fun align(v: Any?): Align {
-        val i = if (v is String) ALIGNS.indexOf(v) else -1
-        return if (i >= 0) Align.values()[i] else bad()
+    private fun align(v: Any?): Align = Align.values()[choice(v, "start", "center", "end")]
+
+    /** L9, L13: a whole number by value (700 and 700.0 are the same weight), or null. */
+    private fun whole(v: Any?): Int? {
+        val d = (v as? Number)?.toDouble() ?: return null
+        return if (d == Math.floor(d) && Math.abs(d) < 1e6) d.toInt() else null
     }
 
     /** A real number in [low]..[high]: not a string, not a boolean, not NaN. As written (L64: layout is in doubles). */
@@ -458,6 +502,12 @@ internal object LayoutParser {
 
 /** ISO 8601 dates and times (`2026-12-25T09:00:00Z`, with an offset, with fractions, or a date alone; no zone means UTC). */
 internal object IsoTime {
+    /** L8: a date as a layout stores it, `YYYY-MM-DDTHH:MM:SSZ` (UTC) and nothing else; null otherwise. */
+    fun stored(text: String): Long? {
+        if (text.length != 20 || text[19] != 'Z' || text[10] != 'T' || text[13] != ':' || text[16] != ':') return null
+        return parse(text)
+    }
+
     /** Milliseconds since 1970 (UTC), or null when [text] isn't a date and time. */
     fun parse(text: String): Long? {
         if (text.length < 10 || text.length > 40) return null

@@ -73,6 +73,19 @@ internal class RulesTest {
         val text = "{first_name_of_referrer} invited you to {campaign_name} {not_a_placeholder}"
         assertEquals("Ada invited you to Black Friday {not_a_placeholder}", Languages.fill(text, mapOf("first_name_of_referrer" to "Ada", "campaign_name" to "Black Friday"), null))
         assertEquals("A friend invited you to  {not_a_placeholder}", Languages.fill(text, emptyMap(), obj("first_name_of_referrer" to "A friend")))
+        // A placeholder is exactly {name}: a brace before it is only a brace, and nothing near a name is one
+        val friday = mapOf("campaign_name" to "Black Friday")
+        assertEquals("{unknown Black Friday", Languages.fill("{unknown {campaign_name}", friday, null))
+        assertEquals("{{Black Friday}}", Languages.fill("{{{campaign_name}}}", friday, null))
+        assertEquals("{campaign_name", Languages.fill("{campaign_name", friday, null))
+        assertEquals("{ campaign_name} {Campaign_Name} {campaign_names} {}", Languages.fill("{ campaign_name} {Campaign_Name} {campaign_names} {}", friday, null))
+        // One pass: what was put in is never looked at for placeholders again
+        assertEquals(
+            "{campaign_name} from {first_name_of_referrer}",
+            Languages.fill("{first_name_of_referrer} from {campaign_name}", mapOf("first_name_of_referrer" to "{campaign_name}", "campaign_name" to "{first_name_of_referrer}"), null),
+        )
+        // What isn't signed is a piece of its own in a text: between a first strong isolate and its end
+        assertEquals("\u2068Ada\u2069", Languages.piece("Ada"))
     }
 
     private fun entry(id: String, vararg extra: Pair<String, Any?>): Entry {
