@@ -15,6 +15,12 @@ final class MsgSharedList: @unchecked Sendable {
 @MainActor
 protocol MsgLinkSource: AnyObject {
     func latestClickId() -> String?
+    /// The Clikgate link that opened the app last, by its id.
+    func latestLinkId() -> String?
+    /// Asks the phone's user whether to pair it with the dashboard, on a screen that names the app and says what
+    /// pairing does. `completion`: yes or no. False, and `completion` is never called, when no screen of the app
+    /// is in front to ask on.
+    func confirmPairing(_ completion: @escaping @MainActor (Bool) -> Void) -> Bool
     func shareReferral(programId: String?, completion: @escaping @MainActor (Bool) -> Void)
     func open(_ url: URL, completion: @escaping @MainActor (Bool) -> Void)
     /// Shows a web page in the in-app browser, over the app. False when there is nowhere to show it.
@@ -125,6 +131,8 @@ final class MsgPresenter {
     /// The phone is paired with the dashboard (in this launch or an earlier one): its previews are looked for
     /// more often.
     private var pairedNow = false
+    /// The click of a pairing link that has had its turn in this launch (see ``lookForPairing()``).
+    private var dealtClick: String?
     private final class WeakSlot {
         weak var slot: MsgSlot?
         init(_ slot: MsgSlot) { self.slot = slot }
@@ -233,6 +241,8 @@ final class MsgPresenter {
             MsgMain.run { [weak self] in self?.apply(manifest, usable: checked) }
         }
         wake()
+        // (An app that starts the add-on with a screen already up hears of no coming to the front)
+        watchPairing()
     }
 
     /// Asks the gate again, and once the module may work, reads what this key mode kept and asks for the manifest.
@@ -247,42 +257,55 @@ final class MsgPresenter {
         guard !booted, open || !probed else { return }
         probed = true
         booted = open
-        let queue = services.queue, root = stateRoot, signing = services.signing
+        // Looked at before, while nothing was published: what the key kept is read already
+        if let mode = mode { return boot(mode) }
+        let root = stateRoot, signing = services.signing
         server.mode { [weak self] mode in
-            let state = root.appendingPathComponent(mode ?? "unknown", isDirectory: true)
-            // The revoked keys and newest versions belong to the mode (Live or Test), whatever the SDK key: one
-            // file each, beside the folders of the keys, that nothing here ever deletes. Read here, off the main
-            // thread, before anything asks about a message. The phone's pairing for this SDK key is in it too
-            let test = mode?.hasPrefix("test") == true
-            signing.use(file: root.appendingPathComponent(test ? "signing-test.json" : "signing-live.json"), test: test, key: mode ?? "")
+            if let mode = mode {
+                // The revoked keys and newest versions belong to the mode (Live or Test), whatever the SDK key: one
+                // file each, beside the folders of the keys, that nothing here ever deletes. Read here, off the main
+                // thread, before anything asks about a message. The phone's pairing for this SDK key is in it too
+                let test = mode.hasPrefix("test")
+                signing.use(file: root.appendingPathComponent(test ? "signing-test.json" : "signing-live.json"), test: test, key: mode)
+            }
             MsgMain.run { [weak self] in
                 guard let self = self else { return }
+                guard let mode = mode else {
+                    // The SDK key isn't known yet (the Clikgate SDK isn't set up, or may not call out now): nothing
+                    // was read and nothing starts, and the key is asked for again the next time the module is woken
+                    self.booted = false
+                    self.probed = false
+                    return
+                }
+                self.mode = mode
                 // Paired in an earlier launch: a preview phone still, which looks for its previews as often
                 if signing.isPaired {
                     self.services.gate.setPaired(true)
                     self.pairedNow = true
                 }
-                // (Only looked: awake now if the phone is paired, and asleep as before if not. A key that isn't
-                // known yet is looked for again)
-                if mode == nil { self.probed = false }
-                guard open else { return self.wake() }
-                self.mode = mode
-                self.ledger = MsgLedger(file: state.appendingPathComponent("ledger.json"))
-                let ledger = self.ledger, events = self.events, loader = self.loader
-                queue.async {
-                    ledger.load()
-                    events.use(file: state.appendingPathComponent("events.json"))
-                    loader.restore(from: state.appendingPathComponent("manifest.json"))
-                    events.flush()
-                }
-                self.pathWatch = MsgPathWatch { [weak self] network, reconnected in
-                    self?.network = network
-                    if reconnected { self?.fetch(); self?.events.flush() }
-                }
-                self.fetch()
-                self.watchArrivals()
+                // (Only looked, while nothing is published: awake now if the phone is paired, asleep as before if not)
+                if open { self.boot(mode) } else { self.wake() }
             }
         }
+    }
+
+    /// The module may work: what the key mode `mode` kept is read, and the manifest asked for.
+    private func boot(_ mode: String) {
+        let state = stateRoot.appendingPathComponent(mode, isDirectory: true)
+        ledger = MsgLedger(file: state.appendingPathComponent("ledger.json"))
+        let ledger = self.ledger, events = self.events, loader = self.loader
+        services.queue.async {
+            ledger.load()
+            events.use(file: state.appendingPathComponent("events.json"))
+            loader.restore(from: state.appendingPathComponent("manifest.json"))
+            events.flush()
+        }
+        pathWatch = MsgPathWatch { [weak self] network, reconnected in
+            self?.network = network
+            if reconnected { self?.fetch(); self?.events.flush() }
+        }
+        fetch()
+        watchArrivals()
     }
 
     /// The facts the manifest call sends.
@@ -332,6 +355,7 @@ final class MsgPresenter {
             fetch()
             keepRefreshing()
             watchArrivals()
+            watchPairing()
             if !appOpenDone, manifest != nil { scheduleAppOpen() }
         } else {
             backgroundAt = Date()
@@ -526,6 +550,8 @@ final class MsgPresenter {
             MsgDebugLog.note(entry.id, "not shown: \(why)")
             return nil
         }
+        // A preview is for a paired phone: on one that was unpaired, what it still holds of them shows no more
+        if entry.isPreview, !pairedNow { return nil }
         guard usable.has(entry.id) else { return no("an action isn't allowed") }
         guard choice(entry) != nil else { return no("language not translated") }
         guard !unfilled.has(entry.id) else { return no("set aside: a placeholder has no value and no fallback, or a wrapper couldn't show it") }
@@ -716,7 +742,9 @@ final class MsgPresenter {
     /// asked again, and a pop-up that is past its signed end is closed.
     func endsReached() {
         refreshAll()
-        if let shown = overlay, (shown.entry.notAfter?.timeIntervalSinceNow ?? 1) <= 0 { shown.host.dismiss(.hostGone) }
+        if let shown = overlay, (shown.entry.notAfter?.timeIntervalSinceNow ?? 1) <= 0 || shown.entry.isPreview && !pairedNow {
+            shown.host.dismiss(.hostGone)
+        }
     }
 
     /// True when the message `id` is past its signed end: a tap on it does nothing, and it is taken down.
@@ -1160,9 +1188,7 @@ final class MsgPresenter {
     func watchArrivals() {
         guard booted else { return }
         if frontAt == nil { frontAt = MsgSystemClock().nowNanos() }
-        for delay in [0.5, 1.5, 3, 6, 12] {
-            MsgMain.after(delay) { [weak self] in self?.lookForArrival() }
-        }
+        MsgMain.after([0.5, 1.5, 3, 6, 12]) { [weak self] in self?.lookForArrival() }
     }
 
     func lookForArrival() {
@@ -1311,24 +1337,122 @@ final class MsgPresenter {
     func pair(_ text: String, completion: @escaping @MainActor @Sendable (Bool) -> Void) {
         start()
         guard let code = MsgPairCode.parse(text) else { return completion(false) }
+        sendPairing(code, nil, completion)
+    }
+
+    /// A link that opened the app. True when it is the dashboard's pairing link (the text of its QR code,
+    /// `clikgate-pair:<code>`): a link alone pairs nothing, so the phone first asks its user, on a screen that
+    /// names the app and says what pairing does, and pairs on yes. False for any other link: nothing happens.
+    func pair(link: String, completion: @escaping @MainActor @Sendable (Bool) -> Void) -> Bool {
+        guard link.lowercased().hasPrefix(MsgPairCode.prefix), let code = MsgPairCode.parse(link) else { return false }
+        start()
+        askToPair(code, nil, completion, 60)
+        return true
+    }
+
+    /// The app is in front (or the module was just started): looks a few times which link brought the person.
+    func watchPairing() {
+        MsgMain.after([0.6, 2, 5, 12, 25]) { [weak self] in self?.lookForPairing() }
+    }
+
+    /// The dashboard's pairing link is a Clikgate link, which the Clikgate SDK takes like any link the app hands
+    /// it. The SDK says which link brought the person last (a read of what it holds; it says nothing on a phone
+    /// that opted out or hasn't consented), and a pairing link's id has a form no other link's has. For one, the
+    /// phone asks its user as for any pairing link, and pairs on yes. One click is asked about once, across
+    /// launches too, unless no answer came from Clikgate: then it is asked about again the next time the app is
+    /// started. Also while nothing is published; not in an app that switched messages off or has no signing keys.
+    private func lookForPairing() {
+        let block = services.gate.networkBlock
+        guard block == nil || block == .notActivated, let link = links.latestLinkId(), link.hasPrefix("lnk_PAIR"),
+              let click = links.latestClickId(), click.hasPrefix("clk_0000000000"), click != dealtClick,
+              MsgPattern.matches(link, 30, 30, upper: true, extra: "_"), MsgPattern.matches(click, 30, 30, upper: true, extra: "_"),
+              services.signing.isOpen(click),
+              askToPair(click, link, { _ in }) else { return }
+        dealtClick = click
+    }
+
+    /// Asks the phone's user whether to pair it, on a screen of the app that is in front with no pop-up message
+    /// over it, and on yes sends what pairs it (``sendPairing(_:_:_:)``). With `tries`, a screen is waited for
+    /// (looked for twice a second: a link opens the app before its first screen is up). `completion`: paired;
+    /// false also for "Not now" and when there was no screen to ask on. False when the question isn't up.
+    @discardableResult
+    private func askToPair(_ code: String, _ link: String?, _ completion: @escaping @MainActor @Sendable (Bool) -> Void, _ tries: Int = 0) -> Bool {
+        let asked = overlay == nil && links.confirmPairing { [weak self] yes in
+            guard let self = self else { return }
+            if yes { return self.sendPairing(code, link, completion) }
+            // "Not now" is an answer: the click isn't asked about again
+            if link != nil { self.answered(code) }
+            completion(false)
+        }
+        if !asked {
+            guard tries > 0 else { completion(false); return false }
+            MsgMain.after(0.5) { [weak self] in self?.askToPair(code, link, completion, tries - 1) }
+        }
+        return asked
+    }
+
+    /// The click of a pairing link has had its answer: remembered now, and for good.
+    private func answered(_ click: String) {
+        _ = services.signing.isOpen(click, take: true)
+        saveSigning()
+    }
+
+    /// Sends what pairs the phone: the dashboard's code, or (with `link`) the click of its pairing link in `code`
+    /// and that link; with a preview ID made here for this pairing, and the phone's model.
+    private func sendPairing(_ code: String, _ link: String?, _ completion: @escaping @MainActor @Sendable (Bool) -> Void) {
         let id = MsgPairCode.newPreviewId()
-        server.post("v1/sdk/inapp/pair", json: ["code": code, "preview_id": id, "device_model": MsgPairCode.model()]) { response in
+        var body = [String: Any]()
+        body["preview_id"] = id
+        body["device_model"] = MsgPairCode.model()
+        body[link == nil ? "code" : "click_id"] = code
+        if let link = link { body["link_id"] = link }
+        server.post(link == nil ? "v1/sdk/inapp/pair" : "v1/sdk/inapp/pair-by-click", json: body) { response in
             // Taken, unless the answer names another preview ID: the phone's own is never chosen for it
             let named = MsgFile.object(response?.body ?? Data())?.at("preview_id") as? String
             let paired = response?.isSuccess == true && named ?? id == id
+            // No answer, or one that says "later", says nothing about a click
+            let status = response?.status ?? 500
             MsgMain.run { [weak self] in
-                if paired, let self = self {
-                    // Kept with the next answer to the manifest call (asked for below)
-                    self.services.signing.setPaired(true, id: id)
-                    self.services.gate.setPaired(true)
-                    self.pairedNow = true
-                    self.wake()
-                    self.fetch()
-                    self.keepRefreshing()
+                if let self = self {
+                    // A click that has its answer is never asked about again (the dashboard shows whether the
+                    // phone arrived)
+                    if link != nil, status < 500, status != 429, status != 408 { self.answered(code) }
+                    if paired {
+                        // Kept with the next answer to the manifest call (asked for below)
+                        self.services.signing.setPaired(true, id: id)
+                        self.services.gate.setPaired(true)
+                        self.pairedNow = true
+                        self.wake()
+                        self.fetch()
+                        self.keepRefreshing()
+                    }
                 }
                 completion(paired)
             }
         }
+    }
+
+    /// The phone is no preview phone any more: its preview ID and its pairing are forgotten at once, on the disk
+    /// too, the previews it shows are taken off the screen (none may show on a phone that isn't paired), and the
+    /// dashboard is told (once; the phone is unpaired whatever comes of that call).
+    func unpair() {
+        let signing = services.signing
+        guard let id = signing.pairedId else { return }
+        signing.setPaired(false)
+        services.gate.setPaired(false)
+        pairedNow = false
+        forced.removeAll()
+        endsReached()
+        keepRefreshing()
+        saveSigning()
+        server.post("v1/sdk/inapp/unpair", json: ["preview_id": id]) { _ in }
+    }
+
+    /// Writes what the signing check remembers (the pairing, a pairing link that had its answer) now, off the
+    /// main thread, rather than with the next manifest.
+    private func saveSigning() {
+        let signing = services.signing
+        services.queue.async { _ = signing.save() }
     }
 
     /// Deletes the stored images and manifest (Test mode debug option), then asks for the manifest again.

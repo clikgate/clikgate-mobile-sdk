@@ -105,4 +105,9 @@ enum MsgMain {
     static func after(_ seconds: Double, _ body: @escaping @MainActor @Sendable () -> Void) {
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { MainActor.assumeIsolated(body) }
     }
+
+    /// Runs `body` on the main thread once after each of `seconds`: a look that is taken a few times.
+    static func after(_ seconds: [Double], _ body: @escaping @MainActor @Sendable () -> Void) {
+        for delay in seconds { after(delay, body) }
+    }
 }

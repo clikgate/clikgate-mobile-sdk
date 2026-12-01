@@ -12,6 +12,19 @@ final class PresenterTests: XCTestCase {
         var opened: [URL] = []
         var shared = 0
         func latestClickId() -> String? { click }
+        /// The Clikgate link that opened the app last.
+        var link: String?
+        func latestLinkId() -> String? { link }
+        /// What the phone's user answers when asked whether to pair (nil: nothing in front to ask on), and how
+        /// often they were asked.
+        var pairs: Bool?
+        var asked = 0
+        func confirmPairing(_ completion: @escaping @MainActor (Bool) -> Void) -> Bool {
+            guard let pairs = pairs else { return false }
+            asked += 1
+            completion(pairs)
+            return true
+        }
         func shareReferral(programId: String?, completion: @escaping @MainActor (Bool) -> Void) { shared += 1; completion(true) }
         func open(_ url: URL, completion: @escaping @MainActor (Bool) -> Void) { opened.append(url); completion(true) }
         /// False: nothing in front to show the in-app browser from (the phone's browser opens the page instead).

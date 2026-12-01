@@ -28,12 +28,14 @@ ClikgateMessages.isDebugLogEnabled: static var isDebugLogEnabled: Bool { get set
 ClikgateMessages.isEnabled: static var isEnabled: Bool { get }
 ClikgateMessages.onOpenPath(_:): @MainActor static func onOpenPath(_ handler: @escaping @MainActor (String, [String : String]) -> Bool)
 ClikgateMessages.pair(code:completion:): @MainActor static func pair(code: String, completion: @escaping @MainActor (Bool) -> Void)
+ClikgateMessages.pair(link:completion:): @discardableResult @MainActor static func pair(link: String, completion: @escaping @MainActor (Bool) -> Void) -> Bool
 ClikgateMessages.registerAction(_:_:): @MainActor static func registerAction(_ key: String, _ handler: @escaping @MainActor ([String : Any]) -> Void)
 ClikgateMessages.registerPaths(_:): @MainActor static func registerPaths(_ paths: [String])
 ClikgateMessages.setEnabled(_:): static func setEnabled(_ enabled: Bool)
 ClikgateMessages.setLanguage(_:): @MainActor static func setLanguage(_ code: String)
 ClikgateMessages.setScreen(_:): @MainActor static func setScreen(_ name: String)
 ClikgateMessages.setTheme(_:): @MainActor static func setTheme(_ theme: ClikgateMessageTheme)
+ClikgateMessages.unpair(): @MainActor static func unpair()
 ClikgateMessages: enum ClikgateMessages
 ClikgatePlace.accentColor(_:): nonisolated func accentColor(_ accentColor: Color?) -> some View
 ClikgatePlace.accessibility(activationPoint:): nonisolated func accessibility(activationPoint: CGPoint) -> ModifiedContent<Self, AccessibilityAttachmentModifier>
@@ -826,6 +828,7 @@ SwiftUICore View.clikgateMessages(): @MainActor func clikgateMessages() -> some 
 SwiftUICore View.clikgateScreen(_:): @MainActor func clikgateScreen(_ name: String) -> some View
 [spi] ClikgateMessages.actionFailed(_:): @MainActor static func actionFailed(_ key: String)
 [spi] ClikgateMessages.setPopUpsAllowed(_:): @MainActor static func setPopUpsAllowed(_ allowed: Bool)
+[spi] ClikgateMessages.setTheme(_:light:dark:): @MainActor static func setTheme(_ theme: ClikgateMessageTheme, light: [String : UIColor], dark: [String : UIColor])
 [spi] ClikgateMessages.setWrapper(name:version:requiresSdk:): @discardableResult static func setWrapper(name: String, version: String, requiresSdk: String) -> Bool
 [spi] ClikgateMessages.version: static var version: String { get }
 [spi] ClikgatePlaceView.countOnlyOnItsScreen(): @MainActor func countOnlyOnItsScreen()

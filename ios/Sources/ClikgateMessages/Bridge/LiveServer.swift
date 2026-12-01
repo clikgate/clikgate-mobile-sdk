@@ -56,8 +56,11 @@ enum MsgLiveCore {
     }
 
     /// The click id of the latest Clikgate link that opened the app (else the install's own link).
-    static func latestClickId() -> String? {
-        Clikgate.shared.attributionMetadata()["cg_click_id"].flatMap { $0.isEmpty ? nil : $0 }
+    static func latestClickId() -> String? { latest("cg_click_id") }
+
+    /// One of what the Clikgate SDK says of the link that opened the app last (a read of what it holds).
+    static func latest(_ name: String) -> String? {
+        Clikgate.shared.attributionMetadata()[name].flatMap { $0.isEmpty ? nil : $0 }
     }
 
     /// The person's own referral link in the share sheet. False when it couldn't be shared.

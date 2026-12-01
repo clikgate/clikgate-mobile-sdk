@@ -91,6 +91,41 @@ final class MsgActionRunner: MsgActionPerforming {
 @MainActor
 final class MsgLiveLinks: MsgLinkSource {
     func latestClickId() -> String? { MsgLiveCore.latestClickId() }
+    func latestLinkId() -> String? { MsgLiveCore.latest("cg_link_id") }
+
+    func confirmPairing(_ completion: @escaping @MainActor (Bool) -> Void) -> Bool {
+        // (Never over another alert)
+        guard let from = Self.top(), !(from is UIAlertController) else { return false }
+        from.present(Self.question(completion), animated: true)
+        return true
+    }
+
+    /// The question that stands before a link pairs the phone, as the system's alert: it names the app, as the
+    /// phone shows its name, and says what pairing does. "Pair" is yes and "Not now" is no (`answer`).
+    static func question(_ answer: @escaping @MainActor (Bool) -> Void) -> UIAlertController {
+        let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleName")
+        let alert = UIAlertController(title: "Pair this phone to preview drafts?", message: (name as? String ?? "This app").cut(60)
+            + " will show drafts of in-app messages on this phone when its team sends them here from Clikgate. Nothing else changes. Pair only if you asked for this.",
+            preferredStyle: .alert)
+        let done: (UIAlertAction) -> Void = { answer($0.style == .default) }
+        alert.addAction(UIAlertAction(title: "Not now", style: .cancel, handler: done))
+        alert.addAction(UIAlertAction(title: "Pair", style: .default, handler: done))
+        return alert
+    }
+
+    /// The screen in front, for what the system shows over the app (its browser, a question).
+    private static func top() -> UIViewController? {
+        var top: UIViewController?
+        for scene in UIApplication.shared.connectedScenes {
+            guard let scene = scene as? UIWindowScene, scene.activationState == .foregroundActive else { continue }
+            for window in scene.windows where !(window is MsgOverlayWindow) && !window.isHidden && window.rootViewController != nil {
+                if top == nil || window.isKeyWindow { top = window.rootViewController }
+            }
+        }
+        while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
+        guard let from = top, from.view.window != nil, !from.isBeingPresented else { return nil }
+        return from
+    }
     func shareReferral(programId: String?, completion: @escaping @MainActor (Bool) -> Void) {
         MsgLiveCore.shareReferral(programId: programId, completion: completion)
     }
@@ -106,16 +141,7 @@ final class MsgLiveLinks: MsgLinkSource {
     /// The system's in-app browser, shown from whatever the app has in front. It runs outside the app's process:
     /// the page can't read anything of the app's, and the SDK draws none of it.
     func browse(_ url: URL) -> Bool {
-        guard url.scheme?.lowercased() == "https" else { return false }
-        var top: UIViewController?
-        for scene in UIApplication.shared.connectedScenes {
-            guard let scene = scene as? UIWindowScene, scene.activationState == .foregroundActive else { continue }
-            for window in scene.windows where !(window is MsgOverlayWindow) && !window.isHidden && window.rootViewController != nil {
-                if top == nil || window.isKeyWindow { top = window.rootViewController }
-            }
-        }
-        while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
-        guard let from = top, from.view.window != nil, !from.isBeingPresented else { return false }
+        guard url.scheme?.lowercased() == "https", let from = Self.top() else { return false }
         from.present(SFSafariViewController(url: url), animated: true)
         return true
     }

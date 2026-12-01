@@ -20,6 +20,8 @@ final class FakeServer: MsgServer, @unchecked Sendable {
     private var fixed: [String: MsgHTTPResponse] = [:]
     private var log: [Request] = []
     var modeName: String? = "test-abc123"
+    /// How often the key's mode was asked for.
+    private(set) var modeAsked = 0
     /// Seconds an answer to a path takes to arrive (none: at once).
     var delays: [String: Double] = [:]
     private(set) var reportedErrors: [String] = []
@@ -68,6 +70,7 @@ final class FakeServer: MsgServer, @unchecked Sendable {
     }
 
     func mode(completion: @escaping @Sendable (String?) -> Void) {
+        lock.lock(); modeAsked += 1; lock.unlock()
         let name = modeName
         DispatchQueue.global().async { completion(name) }
     }

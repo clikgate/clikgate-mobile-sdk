@@ -16,10 +16,16 @@
   from the app's localizations; `configure(languages:language:)` and `setLanguage(_:)` override them.
 - Nothing runs until the organisation publishes its first message (no network calls, downloads or drawing), and
   `ClikgateMessages.setEnabled(false)` or `ClikgateInAppMessagesEnabled = NO` in Info.plist switch it off.
-- **Preview on my phone** in a test build and in the app from the App Store: `ClikgateMessages.pair(code:completion:)`
-  pairs the phone with the dashboard. The phone makes its own preview ID for each pairing, sends it with the code
-  and its model, and keeps it, so it stays a preview phone when the app is opened again (for 90 days after it
-  was paired or last shown a preview). A preview is signed by
+- **Preview on my phone** in a test build and in the app from the App Store, with no code in the app: the
+  dashboard's QR code is a Clikgate link, which the SDK takes like any link the app forwards. After the app came
+  to the front the add-on asks the SDK which link brought the person, and for a pairing link the phone asks first
+  ("Pair this phone to preview drafts?", with the app's name and what pairing does). A link never pairs a phone by
+  itself; one link is asked about once. `ClikgateMessages.pair(code:completion:)` pairs with a code typed or
+  scanned on the app's own screen, `pair(link:completion:)` takes a pairing code that came as a link
+  (`clikgate-pair:<code>`) and asks the same question first, and `unpair()` ends a pairing: the phone forgets its
+  preview ID, a preview on screen leaves and Clikgate is told. The phone makes its own preview ID for each
+  pairing, sends it with its model, and keeps it, so it stays a preview phone when the app is opened again (for
+  90 days after it was paired or last shown a preview). A preview is signed by
   the organisation for one phone (test key in a test build; live key and at most 30 minutes in the store's app):
   only that phone shows it, never at or after its end, and it is never counted. "Show now" and starting the limits
   again are for a paired test phone only. Also `clearCache()` and `isDebugLogEnabled` (debug builds).

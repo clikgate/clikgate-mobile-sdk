@@ -62,6 +62,24 @@ public struct ClikgateMessageTheme {
         return theme
     }
 
+    /// The theme with colours given by token in the place of its own: those of `light`, then those of `dark`
+    /// (see ``ClikgateMessages/setTheme(_:light:dark:)``).
+    func model(_ light: [String: UIColor], _ dark: [String: UIColor]) -> MsgTheme {
+        var theme = model
+        Self.put(&theme, light, .light)
+        Self.put(&theme, dark, .dark)
+        return theme
+    }
+
+    /// Sets the tokens that `colors` names, for light or for dark (`style`). A name that is no token is left out.
+    @inline(never)
+    private static func put(_ theme: inout MsgTheme, _ colors: [String: UIColor], _ style: UIUserInterfaceStyle) {
+        for (token, color) in colors {
+            let value = bytes(color, style)
+            theme.set(token, light: style == .dark ? nil : value, dark: style == .dark ? value : nil)
+        }
+    }
+
     /// Sets a token from a colour that may be dynamic: its light and its dark version.
     @inline(never)
     private func put(_ theme: inout MsgTheme, _ token: String, _ color: UIColor?) {
@@ -104,6 +122,17 @@ extension ClikgateMessages {
     @MainActor
     public static func setTheme(_ theme: ClikgateMessageTheme) {
         MsgPresenter.shared.theme = theme.model
+        MsgPresenter.shared.start()
+    }
+
+    /// For a package that wraps the add-on, whose app gives its colours by token: ``setTheme(_:)`` with the
+    /// colours of `light`, and then those of `dark`, in the place of the theme's own. Each stands under its token:
+    /// `primary`, `secondary`, `surface`, `text`, `accent`, `on_primary` or `muted`. A colour given for dark only
+    /// is used in dark mode only; a brand colour (primary, secondary, accent) given for light only serves dark
+    /// mode too, as with ``setTheme(_:)``.
+    @_spi(ClikgateWrapper) @MainActor
+    public static func setTheme(_ theme: ClikgateMessageTheme, light: [String: UIColor], dark: [String: UIColor]) {
+        MsgPresenter.shared.theme = theme.model(light, dark)
         MsgPresenter.shared.start()
     }
 
@@ -232,6 +261,22 @@ extension ClikgateMessages {
     @MainActor
     public static func pair(code: String, completion: @escaping @MainActor @Sendable (_ paired: Bool) -> Void) {
         MsgPresenter.shared.pair(code, completion: completion)
+    }
+
+    /// Hands the add-on a link that opened the app. True when it is the dashboard's pairing link (the text of its
+    /// QR code, `clikgate-pair:<code>`): the phone then asks its user whether to pair, on a screen that names
+    /// the app and says what pairing does, and pairs on yes (`completion`). False for any other link: nothing
+    /// happens, and the link is the app's as before.
+    @MainActor @discardableResult
+    public static func pair(link: String, completion: @escaping @MainActor @Sendable (_ paired: Bool) -> Void) -> Bool {
+        MsgPresenter.shared.pair(link: link, completion: completion)
+    }
+
+    /// Ends this phone's pairing with the dashboard: its preview ID is forgotten, the previews it shows are taken
+    /// off the screen, and the dashboard is told.
+    @MainActor
+    public static func unpair() {
+        MsgPresenter.shared.unpair()
     }
 
     /// Deletes the stored message images and manifest, to try the first download again.

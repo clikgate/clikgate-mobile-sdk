@@ -787,20 +787,39 @@ person moved to one in the moment the message took to get ready.
 
 ### Preview on my phone, and the Test mode tools
 
-- **Preview on my phone** works in a test build and in your app from the App Store. Pair the phone with the code
-  the dashboard shows (or its QR code's text, `clikgate-pair:<code>`) from your own debug menu, scanner or a link
-  your app opens; the SDK never asks for the camera. A code works once, for ten minutes, and whoever made it
-  confirms the phone in the dashboard before anything is sent to it.
+- **Preview on my phone** works in a test build and in your app from the App Store, and needs no code in your app.
+  The dashboard's QR code is a Clikgate link on your link domain: it opens your app like any of your links, and
+  the SDK takes it like any link you forward to it (`Clikgate.shared.handle(url:)`, `continue(userActivity:)`).
+  When the app has come to the front, the add-on asks the SDK which link brought the person (what
+  `attributionMetadata()` says, read from memory) a few times over 25 seconds. For any other link, and for none,
+  nothing happens at all. For a pairing link the phone asks first: "Pair this phone to preview drafts?", with your
+  app's name and what pairing does. A link never pairs a phone by itself: only "Pair" sends the link's click to
+  Clikgate, with a preview ID the phone makes then. Whoever made the code then confirms the phone in the
+  dashboard, which shows that it arrived, before anything is sent to it. One link is asked about once, also when
+  the app is opened again later, unless Clikgate couldn't be reached. Nobody is asked on a phone that opted out or hasn't consented (the SDK names no link
+  there), in an app that switched messages off, or in one without signing keys. All of this also works before
+  your first message is published.
+
+  A code works once, for ten minutes. Where the QR code holds a code instead of a link (`clikgate-pair:<code>`,
+  for an organisation without a link domain), or to type the code the dashboard shows:
 
   ```swift
+  // Typed or scanned on a screen of your own (a debug menu, your scanner). The SDK never asks for the camera
   ClikgateMessages.pair(code: scannedText) { paired in }
+
+  // A link that opened the app: hand it over. True when it is a pairing link, and then the phone asks its user
+  // before it pairs, as above; false for any other link, which stays yours
+  let isPairing = ClikgateMessages.pair(link: url.absoluteString) { paired in }
+
+  // Ends it: the phone forgets its preview ID at once, a preview on screen leaves, and Clikgate is told
+  ClikgateMessages.unpair()
   ```
 
   With the code the phone sends its model and a **preview ID** that it makes itself for this pairing, from the
   system's secure random source. Clikgate learns that ID and never chooses it. The phone keeps it with what it
   remembers about your keys (below), so it is still a preview phone when the app is opened again: for 90 days
-  after it was paired or last shown a preview, or until it is paired again. The dashboard lists your preview
-  phones and lets one go when you remove it there.
+  after it was paired or last shown a preview, or until it is paired again or unpaired. The dashboard lists your
+  preview phones and lets one go when you remove it there.
 
   A preview of a draft is signed by your organisation for one phone, by that phone's preview ID: with your test key
   in a test build, and in the store's app with your live key and for at most 30 minutes. Only the phone it names

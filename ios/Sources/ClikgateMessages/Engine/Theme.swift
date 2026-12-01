@@ -41,13 +41,14 @@ struct MsgTheme: Sendable {
     }
 
     /// Sets a token's colour. `dark` nil: the same colour serves dark mode for brand colours, and the neutral
-    /// default stays for the rest (surface and text must differ in dark mode).
-    mutating func set(_ token: String, light value: MsgColor, dark darkValue: MsgColor?) {
+    /// default stays for the rest (surface and text must differ in dark mode). `light` nil: a colour for dark
+    /// mode only, which leaves the light one as it is.
+    mutating func set(_ token: String, light value: MsgColor?, dark darkValue: MsgColor?) {
         guard let index = MsgWords.index(of: token, in: MsgLayout.colorTokenWords), index < light.count else { return }
-        light[index] = value
+        if let value = value { light[index] = value }
         if let darkValue = darkValue {
             dark[index] = darkValue
-        } else if index <= 1 || index == 4 {
+        } else if let value = value, index <= 1 || index == 4 {
             // A brand colour (primary, secondary, accent) given once serves dark mode too
             dark[index] = value
         }

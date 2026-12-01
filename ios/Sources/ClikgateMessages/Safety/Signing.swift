@@ -189,6 +189,31 @@ final class MsgSigning: @unchecked Sendable {
         changed = true
     }
 
+    /// The phone's preview ID while it is paired.
+    var pairedId: String? {
+        lock.lock(); defer { lock.unlock() }
+        return previewId
+    }
+
+    /// True while the click `click` of a pairing link has had no answer on this phone, in this launch or an
+    /// earlier one (false as well before the mode's file was read: what it says of the click isn't known yet).
+    /// `take`: it has its answer now, which is remembered for good (written with the next ``save()``).
+    func isOpen(_ click: String, take: Bool = false) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return (take || file != nil) && note("#" + click, keep: take)
+    }
+
+    /// True when `key` isn't remembered. `keep`: it is from now on, for good (written with the next ``save()``).
+    /// With the lock held.
+    private func note(_ key: String, keep: Bool = true) -> Bool {
+        if kept[key] != nil { return false }
+        if keep {
+            kept[key] = true
+            changed = true
+        }
+        return true
+    }
+
     /// What this phone is to the dashboard. 0: not paired. 1: paired, with a live key (the store's app). 2: paired,
     /// with a test key.
     var pairing: Int {
@@ -266,10 +291,7 @@ final class MsgSigning: @unchecked Sendable {
               Self.isId(r.string(object, "org")), Self.isId(id), Self.isMoment(start), Self.isMoment(end), !r.isBroken else { return (nil, code) }
         if notice {
             // The key it names is one of the app's main keys: revoked from now on, and for good
-            for key in keys where key.id == id && key.role == 0 && kept[key.mark] == nil && start != nil {
-                kept[key.mark] = true
-                changed = true
-            }
+            for key in keys where key.id == id && key.role == 0 && start != nil { _ = note(key.mark) }
             return (nil, code)
         }
         // The apps it is for: all of the organisation's, or a list that has this one

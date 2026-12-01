@@ -801,6 +801,54 @@ final class SigningTests: XCTestCase {
         XCTAssertEqual(outcome(again, test.entry(card("V", ["version": 3]))), "ok")
     }
 
+    func testAPairingClickIsOpenUntilItHasItsAnswerWhichIsRememberedForGood() throws {
+        let test = TestSigner(mode: "test"), folder = TestFiles.folder(self)
+        let file = folder.appendingPathComponent("signing-test.json"), key = "test-0123456789ab"
+        let first = "clk_00000000000123456789ABCDEF", second = "clk_0000000000ZZZZZZZZZZZZZZZZ"
+        func launch() -> MsgSigning {
+            let signing = MsgSigning(identifier: TestSigner.bundleId)
+            signing.setKeys(test.keys)
+            signing.use(file: file, test: true, key: key)
+            return signing
+        }
+        // Before the mode's file was read nothing is known of a click: not open, so nobody is asked twice
+        let early = MsgSigning(identifier: TestSigner.bundleId)
+        XCTAssertFalse(early.isOpen(first))
+        // Open until it has its answer; a look takes nothing
+        let signing = launch()
+        XCTAssertTrue(signing.isOpen(first))
+        XCTAssertTrue(signing.isOpen(first))
+        XCTAssertTrue(signing.save())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), "a look writes nothing")
+        XCTAssertTrue(signing.isOpen(first, take: true), "the answer, once")
+        XCTAssertFalse(signing.isOpen(first))
+        XCTAssertFalse(signing.isOpen(first, take: true))
+        XCTAssertTrue(signing.isOpen(second), "another click is another question")
+        // Remembered in the next launch, beside the pairing and the versions
+        signing.setPaired(true, id: TestSigner.phone)
+        XCTAssertEqual(outcome(signing, test.entry(card("V", ["version": 3]))), "ok")
+        XCTAssertTrue(signing.save())
+        let next = launch()
+        XCTAssertFalse(next.isOpen(first))
+        XCTAssertTrue(next.isOpen(second))
+        XCTAssertEqual(next.pairing, 2)
+        XCTAssertEqual(next.pairedId, TestSigner.phone)
+        XCTAssertEqual(outcome(next, test.entry(card("V", ["version": 2]))), "older_version")
+        // Unpaired: the preview ID is gone, in memory and on the disk; the click stays answered
+        next.setPaired(false)
+        XCTAssertNil(next.pairedId)
+        XCTAssertEqual(next.pairing, 0)
+        XCTAssertTrue(next.save())
+        let written = try XCTUnwrap(MsgFile.read(file) as? [String: Any])
+        XCTAssertNil(written["#" + key])
+        XCTAssertEqual(written["#" + first] as? Bool, true)
+        let last = launch()
+        XCTAssertEqual(last.pairing, 0)
+        XCTAssertNil(last.pairedId)
+        XCTAssertFalse(last.isOpen(first))
+        XCTAssertEqual(outcome(last, test.entry(card("P", ["preview": true]))), "wrong_device")
+    }
+
     // MARK: Whole manifests
 
     func testShowNowAndResetLimitsAreReadForAPairedTestPhoneOnly() throws {

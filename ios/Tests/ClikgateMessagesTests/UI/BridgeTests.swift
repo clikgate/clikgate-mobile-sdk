@@ -1,4 +1,5 @@
 @_spi(ClikgateEngage) import Clikgate
+import UIKit
 import XCTest
 @_spi(ClikgateWrapper) @testable import ClikgateMessages
 
@@ -75,6 +76,72 @@ final class BridgeTests: XCTestCase {
         XCTAssertEqual(MsgAddOn.wrapper.value, ["flutter/1.0.0", "2.1.8", "flutter"])
         XCTAssertTrue(ClikgateMessages.setWrapper(name: "another", version: "1.0.0", requiresSdk: "2.1.8"))
         XCTAssertEqual(MsgAddOn.wrapper.value.last, "ios", "a framework Clikgate doesn't know draws with the iOS add-on")
+    }
+
+    // MARK: The app's colours
+
+    func testAThemesColoursAreTakenForLightAndDarkAndAWrappersComeByToken() throws {
+        func hex(_ theme: MsgTheme, _ token: String, dark: Bool = false) -> String { theme.color(token, isDark: dark).hex }
+        let neutral = MsgTheme()
+        let red = UIColor(red: 1, green: 0, blue: 0, alpha: 1), green = UIColor(red: 0, green: 1, blue: 0, alpha: 1)
+        let night = UIColor(red: 0, green: 0, blue: 0.2, alpha: 1)
+        // A native app's theme: a plain brand colour serves light and dark, a plain surface only light (dark keeps
+        // its own surface, so that text stays readable), and a dynamic colour gives both
+        var theme = ClikgateMessageTheme(primary: red, surface: green)
+        theme.muted = UIColor { $0.userInterfaceStyle == .dark ? night : green }
+        let native = theme.model
+        XCTAssertTrue(native.isSet)
+        XCTAssertEqual(hex(native, "primary"), "#FF0000")
+        XCTAssertEqual(hex(native, "primary", dark: true), "#FF0000")
+        XCTAssertEqual(hex(native, "surface"), "#00FF00")
+        XCTAssertEqual(hex(native, "surface", dark: true), hex(neutral, "surface", dark: true))
+        XCTAssertEqual(hex(native, "muted"), "#00FF00")
+        XCTAssertEqual(hex(native, "muted", dark: true), "#000033")
+        XCTAssertEqual(hex(native, "text"), hex(neutral, "text"), "a colour the app didn't give keeps the neutral one")
+
+        // A package that wraps the add-on gives colours by token, for light and for dark
+        let wrapped = ClikgateMessageTheme().model(["primary": red, "on_primary": green, "nothing": red], ["surface": night, "accent": green, "primary": night])
+        XCTAssertEqual(hex(wrapped, "surface"), hex(neutral, "surface"), "a colour for dark only leaves light as it was")
+        XCTAssertEqual(hex(wrapped, "surface", dark: true), "#000033")
+        XCTAssertEqual(hex(wrapped, "accent"), hex(neutral, "accent"))
+        XCTAssertEqual(hex(wrapped, "accent", dark: true), "#00FF00")
+        XCTAssertEqual(hex(wrapped, "primary"), "#FF0000")
+        XCTAssertEqual(hex(wrapped, "primary", dark: true), "#000033", "the dark colour wins over the brand colour given for light")
+        XCTAssertEqual(hex(wrapped, "on_primary"), "#00FF00")
+        XCTAssertEqual(hex(wrapped, "on_primary", dark: true), hex(neutral, "on_primary", dark: true), "only brand colours serve dark too")
+        XCTAssertEqual(hex(wrapped, "secondary"), hex(neutral, "secondary"))
+        // A brand colour for light only serves dark too, as in a native app's theme
+        let brand = ClikgateMessageTheme().model(["secondary": red, "accent": green], [:])
+        XCTAssertEqual(hex(brand, "secondary", dark: true), "#FF0000")
+        XCTAssertEqual(hex(brand, "accent", dark: true), "#00FF00")
+        // The tokens stand in the place of the theme's own colours, and the rest of the theme stays
+        var both = ClikgateMessageTheme(fontFamily: nil, primary: green, cornerRadius: 20, appearance: .dark)
+        both.text = red
+        let merged = both.model(["primary": red], ["text": night])
+        XCTAssertEqual(hex(merged, "primary"), "#FF0000")
+        XCTAssertEqual(hex(merged, "text"), "#FF0000")
+        XCTAssertEqual(hex(merged, "text", dark: true), "#000033")
+        XCTAssertEqual(merged.cornerRadius, 20)
+        XCTAssertEqual(merged.appearance, .dark)
+        // A dynamic colour is read in the appearance it is given for
+        let dynamic = UIColor { $0.userInterfaceStyle == .dark ? night : green }
+        let read = ClikgateMessageTheme().model(["text": dynamic], ["text": dynamic])
+        XCTAssertEqual(hex(read, "text"), "#00FF00")
+        XCTAssertEqual(hex(read, "text", dark: true), "#000033")
+    }
+
+    @MainActor
+    func testAWrappersColoursByTokenBecomeTheThemeMessagesAreDrawnWith() {
+        let before = MsgPresenter.shared.theme
+        defer { MsgPresenter.shared.theme = before }
+        let night = UIColor(red: 0, green: 0, blue: 0.2, alpha: 1)
+        ClikgateMessages.setTheme(ClikgateMessageTheme(cornerRadius: 8), light: ["primary": .red], dark: ["surface": night])
+        let theme = MsgPresenter.shared.theme
+        XCTAssertTrue(theme.isSet)
+        XCTAssertEqual(theme.cornerRadius, 8)
+        XCTAssertEqual(theme.color("primary", isDark: false).hex, "#FF0000")
+        XCTAssertEqual(theme.color("surface", isDark: true).hex, "#000033")
+        XCTAssertEqual(theme.color("surface", isDark: false).hex, MsgTheme().color("surface", isDark: false).hex)
     }
 
     func testMessageCallsAreHeldToTheSizeAndTimeLimitsWhileTheyArrive() {
