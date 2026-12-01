@@ -104,7 +104,7 @@ enum MsgRules {
 
     /// A carousel's slides as they are now: the ones inside their dates and not hidden by a reached goal, and only
     /// those whose images are ready. Nil when none is left. The layout's image list follows the slides kept.
-    static func slides(of layout: MsgLayout, now: Date, goalsDone: [String], ready: (String) -> Bool) -> MsgLayout? {
+    static func slides(of layout: MsgLayout, now: Date, goalsDone: [String], ready: [String]) -> MsgLayout? {
         guard layout.format == .inlineCarousel else { return layout }
         var slides: [MsgSlide] = []
         var images: [String] = []
@@ -116,7 +116,7 @@ enum MsgRules {
             assetIds(slide.root, into: &own)
             assetIds(slide.darkRoot, into: &own)
             var allReady = true
-            for id in own where !ready(id) { allReady = false }
+            for id in own where !ready.has(id) { allReady = false }
             guard allReady else { continue }
             slides.append(slide)
             for id in own where !images.has(id) { images.append(id) }

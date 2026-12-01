@@ -200,18 +200,9 @@ final class MsgManifestLoader: @unchecked Sendable {
             }
             lock.unlock()
             guard !recent else { return refuse("unknown signing key") }
-            server.get("v1/sdk/inapp/keys") { [self] answer in
-                queue.async { [self] in
-                    if let answer = answer, answer.isSuccess {
-                        // On Clikgate's own API the answer counts only when a key already trusted signed it
-                        lock.lock()
-                        keys.accept(answer: answer.body, signature: answer.headers["clikgate-signature"],
-                                    ownAPI: MsgManifestKeys.isOwnAPI(host: host) || MsgManifestKeys.isOwnAPI(host: answer.host))
-                        lock.unlock()
-                    }
-                    MsgDebugLog.note(nil, "manifest: asked for signing keys for \(id.prefix(40))")
-                    accept(body, header: header, etag: tag, host: host, retried: true)
-                }
+            askForKeys(host: host) { [self] _ in
+                MsgDebugLog.note(nil, "manifest: asked for signing keys for \(id.prefix(40))")
+                accept(body, header: header, etag: tag, host: host, retried: true)
             }
         case .failure:
             refuse("signature doesn't match")
@@ -231,14 +222,22 @@ final class MsgManifestLoader: @unchecked Sendable {
         lock.unlock()
         guard due, gate.mayUseNetwork else { return }
         persist()
+        askForKeys(host: host) { [self] answered in
+            if answered { persist() }
+        }
+    }
+
+    /// Asks for the signed key list and takes what it may from it, then calls `then` on the work queue (true when
+    /// an answer came). On Clikgate's own API the answer counts only when a key already trusted signed it.
+    private func askForKeys(host: String?, then: @escaping @Sendable (Bool) -> Void) {
         server.get("v1/sdk/inapp/keys") { [self] answer in
             queue.async { [self] in
-                guard let answer = answer, answer.isSuccess else { return }
+                guard let answer = answer, answer.isSuccess else { return then(false) }
                 lock.lock()
                 keys.accept(answer: answer.body, signature: answer.headers["clikgate-signature"],
                             ownAPI: MsgManifestKeys.isOwnAPI(host: host) || MsgManifestKeys.isOwnAPI(host: answer.host))
                 lock.unlock()
-                persist()
+                then(true)
             }
         }
     }

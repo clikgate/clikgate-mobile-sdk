@@ -154,13 +154,13 @@ final class ManifestAndRulesTests: XCTestCase {
             slide("a"), slide("b", ["hide_when_goal": "kyc_done"]), slide("c", ["ends_at": "2026-01-01T00:00:00Z"]), slide("d", picture: true),
         ]], format: "inline_carousel")
         let now = try XCTUnwrap(MsgJSON.date("2026-11-30T12:00:00Z"))
-        let kept = try XCTUnwrap(MsgRules.slides(of: layout, now: now, goalsDone: ["kyc_done"], ready: { _ in false }))
+        let kept = try XCTUnwrap(MsgRules.slides(of: layout, now: now, goalsDone: ["kyc_done"], ready: []))
         XCTAssertEqual(kept.slides.map { $0.id }, ["a"], "goal reached, ended, image not ready")
         XCTAssertTrue(kept.assetIds.isEmpty)
-        let ready = try XCTUnwrap(MsgRules.slides(of: layout, now: now, goalsDone: [], ready: { $0 == image }))
+        let ready = try XCTUnwrap(MsgRules.slides(of: layout, now: now, goalsDone: [], ready: [image]))
         XCTAssertEqual(ready.slides.map { $0.id }, ["a", "b", "d"])
         XCTAssertEqual(ready.assetIds, [image])
-        XCTAssertNil(MsgRules.slides(of: layout, now: now, goalsDone: ["kyc_done"], ready: { _ in false })?.slides.dropFirst().first)
+        XCTAssertNil(MsgRules.slides(of: layout, now: now, goalsDone: ["kyc_done"], ready: [])?.slides.dropFirst().first)
     }
 
     // MARK: Limits

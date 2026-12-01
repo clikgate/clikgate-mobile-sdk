@@ -22,6 +22,9 @@
   it is used.
 - A view is counted once each time a message shows. Drawing it again (a rotation, a new width, another language or
   theme) or swiping back to a carousel slide never counts again.
+- A message for people who opened the app from a link shows only in that visit, while the server's time for it
+  lasts (counted on the phone from the server's answer). A place that shows several messages as one carousel shows
+  each message's image in the language chosen for it.
 - No new permissions, no web views in the app's process, no third-party image libraries. The core SDK is unchanged.
 
 ## 2.1.8: Default referral programme, "already referred"

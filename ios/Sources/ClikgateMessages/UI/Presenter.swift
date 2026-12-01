@@ -1,11 +1,10 @@
 import UIKit
 
-/// A value shared between the main thread and the work queue.
-final class MsgShared<T>: @unchecked Sendable {
+/// A list of strings shared between the main thread and the work queue.
+final class MsgSharedList: @unchecked Sendable {
     private let lock = NSLock()
-    private var stored: T
-    init(_ value: T) { stored = value }
-    var value: T {
+    private var stored: [String] = []
+    var value: [String] {
         get { lock.lock(); defer { lock.unlock() }; return stored }
         set { lock.lock(); stored = newValue; lock.unlock() }
     }
@@ -41,7 +40,6 @@ final class MsgSlot {
     var deliver: ((MsgPrepared?) -> Void)?
     var pending: MsgPrepared?
     fileprivate var entryId: String?
-    fileprivate var language: String?
     fileprivate var width: CGFloat = 0
     fileprivate var generation = 0
     fileprivate var tracker: MsgViewTracker?
@@ -76,7 +74,6 @@ final class MsgPresenter {
     @inline(never)
     private static func liveLinks() -> MsgLinkSource { MsgLiveLinks() }
 
-    enum Moment { case appOpen, screen(String), seconds(String, Int), goal, arrival, showNow(String) }
 
     let runtime: MsgRuntime
     let server: MsgServer
@@ -129,17 +126,17 @@ final class MsgPresenter {
         slotRefs = kept
         return out
     }
-    private let customKeys = MsgShared([String]())
-    private var appSchemes: [String] = []
+    private let customKeys = MsgSharedList()
     /// Downloads message images (tests put a fake in).
     var assetFetcher: MsgAssetFetching = MsgLiveCoreHost().assetFetcher()
-    private lazy var assetLoader = MsgAssetLoader(store: services.store, fetcher: assetFetcher, queue: services.queue, gate: services.gate)
+    /// Made when the module starts (tests put their fetcher in before).
+    private var assetLoader: MsgAssetLoader?
     private var usable: [String] = []
     /// Message id → the asset ids of it that are stored and checked.
     private var readyAssets: [String: [String]] = [:]
     private var closedInline: [String] = []
     /// Rotating places' carousels, by place key.
-    private var rotations: [String: MsgRotation] = [:]
+    private var rotations: [MsgRotation] = []
     private var forced: [String: String] = [:]
     private var overlay: (entry: MsgEntry, host: MsgOverlayHost, tracker: MsgViewTracker?, choice: MsgLanguages.Choice?)?
     private var overlayBusy = false
@@ -158,9 +155,12 @@ final class MsgPresenter {
     private var pathWatch: MsgPathWatch?
     private var refreshScheduled = false
     private var reported = false
+    #if DEBUG
+    /// How long the last language switch took to redraw everything (Check my setup, a debug build's tool).
     private(set) var languageSwitchMilliseconds: Double?
     private var switchStarted: UInt64?
     private var switchWaiting = 0
+    #endif
 
     /// Where this key mode's manifest, events and limits are kept.
     let stateRoot: URL
@@ -183,9 +183,10 @@ final class MsgPresenter {
         guard !started else { return wake() }
         started = true
         MsgBlocks.register(in: runtime.components) { [weak self] ref in self?.refresh(messageId: ref.id) }
-        services.setStyles(MsgThemeStyles(theme: theme))
+        services.setStyles(Self.styles(theme))
         services.guardian.setReporter(events)
         runtime.performer = actions
+        assetLoader = MsgAssetLoader(store: services.store, fetcher: assetFetcher, queue: services.queue, gate: services.gate)
         actions.presenter = self
         wasActive = runtime.ambient.appIsActive
         runtime.ambient.listen(self) { [weak self] in self?.ambientChanged() }
@@ -195,7 +196,6 @@ final class MsgPresenter {
             }
         }
         let guardian = services.guardian, schemes = MsgRuntime.appSchemes()
-        appSchemes = schemes
         loader.onManifest = { [weak self, customKeys] manifest in
             // The action check of every message, on the work queue, before anything of it may show
             let checked = MsgPresenter.checkActions(manifest, schemes: schemes, customKeys: customKeys.value, guardian: guardian)
@@ -307,7 +307,7 @@ final class MsgPresenter {
         }
         screenCount += 1
         guard let manifest = manifest else { return }
-        trigger(.screen(name))
+        trigger(MsgTrigger.screenView, screen: name)
         var waits: [Int] = []
         var goalWaiting = false
         for entry in manifest.entries {
@@ -318,10 +318,10 @@ final class MsgPresenter {
             let count = screenCount
             MsgMain.after(Double(seconds)) { [weak self] in
                 guard let self = self, self.screenCount == count else { return }
-                self.trigger(.seconds(name, seconds))
+                self.trigger(MsgTrigger.secondsOnScreen, screen: name, seconds: seconds)
             }
         }
-        if arrival != nil { trigger(.arrival) }
+        if arrival != nil { trigger(MsgTrigger.linkOpen) }
         // A goal moment reaches the phone with the manifest; with a goal trigger waiting, a new screen asks for
         // it (at most once a minute)
         if goalWaiting {
@@ -350,17 +350,17 @@ final class MsgPresenter {
         self.manifest = manifest
         self.usable = usable
         if let reset = manifest.limitsResetAt { ledger.reset(at: reset) }
-        runtime.actionPolicy = manifest.policy(schemes: appSchemes, customKeys: customKeys.value)
+        runtime.actionPolicy = manifest.policy(schemes: MsgRuntime.appSchemes(), customKeys: customKeys.value)
         runtime.actionValues = Self.merged(manifest.values, arrival?.values)
         MsgDebugLog.note(nil, "manifest: \(manifest.active ? "active" : "inactive (\(manifest.reason ?? "-"))"), \(manifest.entries.count) messages")
         keepRefreshing()
         syncAssets()
         if let show = manifest.showNow, let entry = manifest.entry(show.messageId) {
-            if entry.format.isInline, let key = entry.placeKey { forced[key] = entry.id } else { present(entry, ignoreRules: !show.honoursRules, moment: .showNow(entry.id)) }
+            if entry.format.isInline, let key = entry.placeKey { forced[key] = entry.id } else { present(entry, ignoreRules: !show.honoursRules) }
         }
         for entry in manifest.entries where entry.trigger?.kind == MsgTrigger.goalReached && !entry.format.isInline {
             guard let at = entry.goalReachedAt, Date().timeIntervalSince(at) < 86_400, ledger.takeGoalMoment(entry.id, at: at) else { continue }
-            trigger(.goal, only: entry.id)
+            trigger(MsgTrigger.goalReached, only: entry.id)
         }
         if !appOpenDone { scheduleAppOpen() }
         if !reported { scheduleReport() }
@@ -369,7 +369,7 @@ final class MsgPresenter {
     private func scheduleAppOpen() {
         appOpenDone = true
         // A moment later: the first screen has been reported by then, so a quiet first screen is respected
-        MsgMain.after(1) { [weak self] in self?.trigger(.appOpen) }
+        MsgMain.after(1) { [weak self] in self?.trigger(MsgTrigger.appOpen) }
     }
 
     /// Brings the image store in line with the manifest and works out which messages are ready.
@@ -417,7 +417,7 @@ final class MsgPresenter {
             }
         }
         if download {
-            assetLoader.sync(needs, network: network) { [weak self] _ in
+            assetLoader?.sync(needs, network: network) { [weak self] _ in
                 MsgMain.run { [weak self] in self?.assetArrived() }
             }
         }
@@ -476,7 +476,7 @@ final class MsgPresenter {
             if !entry.followOnOnly, let why = ledger.block(entry, settings: manifest.settings, now: now, overlay: overlay) { return no(why) }
         }
         let ready = readyAssets[entry.id] ?? []
-        guard let layout = MsgRules.slides(of: entry.layout, now: now, goalsDone: manifest.goalsDone, ready: { ready.has($0) }) else {
+        guard let layout = MsgRules.slides(of: entry.layout, now: now, goalsDone: manifest.goalsDone, ready: ready) else {
             return no("no slide can show")
         }
         guard isReady(entry, layout) else { return no("image still downloading") }
@@ -551,7 +551,7 @@ final class MsgPresenter {
         }
         guard let entry = found, let layout = layout else { return clear(slot) }
         let language = choice(entry)?.key
-        if !force, slot.entryId == entry.id, slot.language == language, slot.members == members, abs(slot.width - width) < 0.5 { return }
+        if !force, slot.entryId == entry.id, slot.choice?.key == language, slot.members == members, abs(slot.width - width) < 0.5 { return }
         slot.members = members
         slot.generation += 1
         let generation = slot.generation
@@ -560,7 +560,6 @@ final class MsgPresenter {
         prepare(entry, layout: layout, width: layoutWidth, anchor: slot.place) { [weak self, weak slot] prepared, choice in
             guard let self = self, let slot = slot, slot.generation == generation else { return }
             guard let prepared = prepared else { return self.clear(slot) }
-            slot.language = choice?.key
             slot.choice = choice
             slot.width = width
             self.show(prepared, entry: entry, in: slot)
@@ -592,7 +591,7 @@ final class MsgPresenter {
         let counted = showing ?? MsgShowing(id: entry.id)
         slot.counted = counted
         let tracker = track(content, entry: entry, choice: slot.choice, overlay: false, showing: counted)
-        let rotation = entry.id.hasPrefix(MsgRotation.idPrefix) ? rotations[slot.key] : nil
+        let rotation = entry.id.hasPrefix(MsgRotation.idPrefix) ? rotation(at: slot.key) : nil
         if let carousel = carousel {
             let previous = carousel.onPageChange
             carousel.onPageChange = { [weak tracker] page in
@@ -747,8 +746,9 @@ final class MsgPresenter {
 
     // MARK: Overlays
 
-    /// Something happened that may show a bottom sheet, dialog or full-screen message.
-    func trigger(_ moment: Moment, only: String? = nil) {
+    /// Something happened that may show a bottom sheet, dialog or full-screen message: a moment of the kind of a
+    /// trigger (``MsgTrigger``), on `screen` for a screen or seconds on it.
+    func trigger(_ kind: Int, screen name: String? = nil, seconds: Int = 0, only: String? = nil) {
         guard let manifest = manifest, manifest.active, services.gate.mayDraw else { return }
         guard overlay == nil, !overlayBusy else { return MsgDebugLog.note(nil, "a pop-up message is already showing") }
         if MsgRules.isQuiet(screen, settings: manifest.settings) {
@@ -756,36 +756,35 @@ final class MsgPresenter {
         }
         var candidates = MsgEntries()
         for entry in manifest.entries where !entry.format.isInline && !entry.followOnOnly && (only == nil || entry.id == only) {
-            guard matches(entry, moment), eligible(entry, overlay: true) != nil else { continue }
+            guard matches(entry, kind, name, seconds), eligible(entry, overlay: true) != nil else { continue }
             candidates.append(entry)
         }
         guard let entry = MsgRules.pick(candidates, shown: ledger.viewCount) else { return MsgDebugLog.note(nil, "no pop-up message for this moment") }
-        if case .arrival = moment { arrival = nil }
-        present(entry, ignoreRules: false, moment: moment)
+        if kind == MsgTrigger.linkOpen { arrival = nil }
+        present(entry, ignoreRules: false)
     }
 
-    private func matches(_ entry: MsgEntry, _ moment: Moment) -> Bool {
-        let trigger = entry.trigger
-        switch moment {
-        case .appOpen:
-            return trigger == nil ? entry.screen == nil : trigger?.kind == MsgTrigger.appOpen
-        case .screen(let name):
-            if let trigger = trigger { return trigger.kind == MsgTrigger.screenView && trigger.screen == name }
-            return entry.screen == name
-        case .seconds(let name, let seconds):
-            return trigger?.kind == MsgTrigger.secondsOnScreen && trigger?.screen == name && trigger?.seconds == seconds
-        case .goal:
-            return trigger?.kind == MsgTrigger.goalReached
-        case .arrival:
+    private func matches(_ entry: MsgEntry, _ kind: Int, _ name: String?, _ seconds: Int) -> Bool {
+        guard let trigger = entry.trigger else {
+            // Without a trigger: when the app opens (no screen given), or when its screen shows
+            return (kind == MsgTrigger.appOpen || kind == MsgTrigger.screenView) && entry.screen == name
+        }
+        guard trigger.kind == kind else { return false }
+        switch kind {
+        case MsgTrigger.screenView:
+            return trigger.screen == name
+        case MsgTrigger.secondsOnScreen:
+            return trigger.screen == name && trigger.seconds == seconds
+        case MsgTrigger.linkOpen:
             guard let arrival = arrival, MsgSystemClock().nowNanos() < arrival.until else { return false }
-            return trigger?.kind == MsgTrigger.linkOpen && arrival.ids.has(entry.id)
-        case .showNow(let id):
-            return entry.id == id
+            return arrival.ids.has(entry.id)
+        default:
+            return true
         }
     }
 
     /// Presents an overlay message. `ignoreRules`: Preview, "Show now" and follow-ons.
-    func present(_ entry: MsgEntry, ignoreRules: Bool, moment: Moment, followingOn: Bool = false) {
+    func present(_ entry: MsgEntry, ignoreRules: Bool, followingOn: Bool = false) {
         guard overlay == nil, !overlayBusy, let style = MsgOverlayStyle(entry.format) else { return }
         guard let layout = eligible(entry, overlay: true, ignoreRules: ignoreRules || followingOn) else { return }
         let anchor = overlayAnchor()
@@ -833,7 +832,7 @@ final class MsgPresenter {
         events.add("inapp_dismiss", message: entry.ref, fields: fields)
         if let next = followOn {
             followOn = nil
-            present(next, ignoreRules: true, moment: .showNow(next.id), followingOn: true)
+            present(next, ignoreRules: true, followingOn: true)
         }
     }
 
@@ -851,7 +850,7 @@ final class MsgPresenter {
             followOn = entry
             overlay.host.dismiss(.action)
         } else {
-            present(entry, ignoreRules: true, moment: .showNow(id), followingOn: true)
+            present(entry, ignoreRules: true, followingOn: true)
         }
     }
 
@@ -904,6 +903,22 @@ final class MsgPresenter {
             fields["used_fallback"] = choice.usedFallback
         }
         events.add("inapp_view", message: entry.ref, fields: fields)
+        saveLedger()
+    }
+
+    /// The styles of `theme`, as the runtime takes them.
+    @inline(never)
+    private static func styles(_ theme: MsgTheme) -> MsgStyleResolving { MsgThemeStyles(theme: theme) }
+
+    /// The carousel of the rotating place `key`, if it has one.
+    private func rotation(at key: String) -> MsgRotation? {
+        for rotation in rotations where rotation.key == key { return rotation }
+        return nil
+    }
+
+    /// Writes the limits' file on the work queue.
+    @inline(never)
+    private func saveLedger() {
         let ledger = self.ledger
         services.queue.async { ledger.save() }
     }
@@ -922,14 +937,18 @@ final class MsgPresenter {
                 choices.append(choice)
             }
         }
-        rotations[key] = MsgRotation.make(key: key, entries: members, choices: choices)
-        return rotations[key]
+        var kept: [MsgRotation] = []
+        for rotation in rotations where rotation.key != key { kept.append(rotation) }
+        let made = MsgRotation.make(key: key, entries: members, choices: choices)
+        if let made = made { kept.append(made) }
+        rotations = kept
+        return made
     }
 
     /// A button or a tap on a message ran its action.
     func tapped(_ message: MsgRef, blockId: String?, action: MsgSafeAction) {
         var message = message
-        if message.id.hasPrefix(MsgRotation.idPrefix), let rotation = rotations[message.placeKey ?? ""], let index = rotation.member(blockId) {
+        if message.id.hasPrefix(MsgRotation.idPrefix), let rotation = rotation(at: message.placeKey ?? ""), let index = rotation.member(blockId) {
             message = rotation.members[index].ref
         }
         ledger.recordTap(message.id)
@@ -940,8 +959,7 @@ final class MsgPresenter {
         }
         if let link = action.linkId { fields["link_id"] = link }
         events.add("inapp_tap", message: message, fields: fields)
-        let ledger = self.ledger
-        services.queue.async { ledger.save() }
+        saveLedger()
     }
 
     // MARK: Opened from a link
@@ -961,8 +979,7 @@ final class MsgPresenter {
         let now = MsgSystemClock().nowNanos()
         // Whole seconds since the app came to the front (the server keeps its own limit too)
         let opened = min(86_400, (now - min(now, frontAt ?? now)) / 1_000_000_000)
-        let ledger = self.ledger
-        services.queue.async { ledger.save() }
+        saveLedger()
         server.post("v1/sdk/inapp/arrival", json: ["click_id": click.cut(64), "opened_seconds_ago": Int(opened)]) { [weak self] response in
             guard let response = response, response.isSuccess, let object = MsgFile.object(response.body) else { return }
             // How long the messages may still show, from now (the answer's own clock time isn't used)
@@ -981,18 +998,22 @@ final class MsgPresenter {
         runtime.actionValues = Self.merged(runtime.actionValues, values)
         MsgDebugLog.note(nil, "opened from a link: \(made.ids.count) message(s) to show")
         // Once the link's own page has loaded: the next screen report, or a moment from now
-        MsgMain.after(1.5) { [weak self] in self?.trigger(.arrival) }
+        MsgMain.after(1.5) { [weak self] in self?.trigger(MsgTrigger.linkOpen) }
     }
 
     // MARK: Language and theme
 
     /// The app switched its language: everything on screen is drawn again in it, within a second.
     func languageChanged() {
+        #if DEBUG
         switchStarted = DispatchTime.now().uptimeNanoseconds
         switchWaiting = overlay == nil ? 0 : 1
+        #endif
         refreshAll()
         for slot in slots where slot.entryId != nil {
+            #if DEBUG
             switchWaiting += 1
+            #endif
             update(slot, force: true)
         }
         if let current = overlay {
@@ -1009,20 +1030,26 @@ final class MsgPresenter {
                 self.finishedSwitch()
             }
         }
+        #if DEBUG
         if switchWaiting == 0 { finishedSwitch() }
+        #endif
         fetch()
     }
 
+    /// Something drawn again after a language switch is on screen (timed in debug builds only).
+    @inline(__always)
     private func finishedSwitch() {
+        #if DEBUG
         guard let start = switchStarted else { return }
         switchWaiting -= 1
         guard switchWaiting <= 0 else { return }
         languageSwitchMilliseconds = Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000
         switchStarted = nil
+        #endif
     }
 
     private func themeChanged() {
-        services.setStyles(MsgThemeStyles(theme: theme))
+        services.setStyles(Self.styles(theme))
         guard started else { return }
         for slot in slots where slot.entryId != nil { update(slot, force: true) }
         scheduleReport()
@@ -1040,7 +1067,7 @@ final class MsgPresenter {
         MsgMain.after(3) { [weak self] in
             guard let self = self else { return }
             self.reportScheduled = false
-            self.report(setupCheck: nil) { _ in }
+            self.report(setupCheck: nil, completion: nil)
         }
     }
 
@@ -1072,10 +1099,11 @@ final class MsgPresenter {
         return out
     }
 
-    func report(setupCheck: [String: Any]?, completion: @escaping @MainActor @Sendable (Bool) -> Void) {
-        guard booted, services.gate.mayUseNetwork else { return completion(false) }
+    func report(setupCheck: [String: Any]?, completion: (@MainActor @Sendable (Bool) -> Void)?) {
+        guard booted, services.gate.mayUseNetwork else { return completion?(false) ?? () }
         reported = true
         server.post("v1/sdk/inapp/report", json: reportBody(setupCheck: setupCheck)) { response in
+            guard let completion = completion else { return }
             let ok = response?.isSuccess == true
             MsgMain.run { completion(ok) }
         }

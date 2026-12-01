@@ -44,7 +44,8 @@ final class MsgEventQueue: MsgSkipReporting, @unchecked Sendable {
         for item in saved {
             if let event = item as? [String: Any], !known.has(event.at("event_id") as? String ?? "") { merged.append(event) }
         }
-        pending = merged + pending
+        for event in pending { merged.append(event) }
+        pending = merged
         file = url
         lock.unlock()
         dropOld()

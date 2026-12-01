@@ -11,13 +11,16 @@ enum MsgFontReport {
     }
 
     static func theme(_ theme: MsgTheme) -> [String: Any] {
+        // The first five tokens: primary, secondary, surface, text, accent
         var colors: [String: String] = [:]
-        for token in ["primary", "secondary", "surface", "text", "accent"] { colors[token] = theme.color(token, isDark: false).hex }
+        for (index, token) in MsgLayout.colorTokens.enumerated() where index < 5 && index < theme.light.count { colors[token] = theme.light[index].hex }
         var out: [String: Any] = ["system_font": theme.fontFamily == nil, "colors": colors, "corner_radius": theme.cornerRadius,
                                   "mode": theme.appearance.name]
         if let family = theme.fontFamily {
             out["font_family"] = family.cut(100)
-            out["weights"] = Array((theme.weights.isEmpty ? weights(of: family) : theme.weights).prefix(9))
+            var weights: [Int] = []
+            for weight in theme.weights.isEmpty ? Self.weights(of: family) : theme.weights where weights.count < 9 { weights.append(weight) }
+            out["weights"] = weights
         }
         return out
     }

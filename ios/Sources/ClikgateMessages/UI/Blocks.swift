@@ -17,14 +17,12 @@ enum MsgBlocks {
     /// reached zero.
     @MainActor
     static func register(in components: MsgComponents, onCountdownEnd: @escaping @MainActor (MsgRef) -> Void) {
-        let text = MsgTextComponent()
-        for kind in [MsgBlockKind.heading, .text, .badge, .button, .container] { components.register(text, for: kind) }
-        components.register(MsgImageComponent(), for: .image)
-        components.register(MsgIconComponent(), for: .icon)
-        components.register(MsgQuietComponent(), for: .divider)
-        components.register(MsgQuietComponent(), for: .spacer)
-        components.register(MsgCountdownComponent(onEnd: onCountdownEnd), for: .countdown)
-        components.register(MsgProgressComponent(), for: .progress)
+        // As a list of components and one of their kinds, side by side (one call that registers them all)
+        let text: MsgBlockComponent = MsgTextComponent(), quiet: MsgBlockComponent = MsgQuietComponent()
+        let all: [MsgBlockComponent] = [text, text, text, text, text, MsgImageComponent(), MsgIconComponent(), quiet, quiet,
+                                        MsgCountdownComponent(onEnd: onCountdownEnd), MsgProgressComponent()]
+        let kinds: [MsgBlockKind] = [.heading, .text, .badge, .button, .container, .image, .icon, .divider, .spacer, .countdown, .progress]
+        for (index, kind) in kinds.enumerated() { components.register(all[index], for: kind) }
     }
 }
 

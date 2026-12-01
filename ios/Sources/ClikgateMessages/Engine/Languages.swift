@@ -44,11 +44,15 @@ enum MsgLanguages {
 
     static func isRTL(_ code: String) -> Bool { MsgWords.has(base(code), in: rightToLeft) }
 
-    struct Choice: Sendable {
+    final class Choice: @unchecked Sendable {
         /// The translations key to use.
-        var key: String
+        let key: String
         /// The person sees another language than the app's (reported with views).
-        var usedFallback: Bool
+        let usedFallback: Bool
+        init(key: String, usedFallback: Bool) {
+            self.key = key
+            self.usedFallback = usedFallback
+        }
     }
 
     /// The key of `available` that is `code` (compared normalised), if any.

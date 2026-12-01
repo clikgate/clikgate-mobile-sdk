@@ -412,7 +412,7 @@ final class PresenterTests: XCTestCase {
         host.dismiss(.closeButton, animated: false)
         XCTAssertFalse(rig.presenter.isOverlayShowing)
         XCTAssertEqual(events(rig, "inapp_dismiss").first?["reason"] as? String, "close_button")
-        rig.presenter.trigger(.appOpen)
+        rig.presenter.trigger(MsgTrigger.appOpen)
         spin(0.5)
         XCTAssertFalse(rig.presenter.isOverlayShowing, "one pop-up message a session")
     }

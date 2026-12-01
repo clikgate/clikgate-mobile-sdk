@@ -90,14 +90,11 @@ final class MsgActionRunner: MsgActionPerforming {
 }
 
 enum MsgRuntimeSchemes {
-    /// The app's own scheme for its pages: the first one in Info.plist that isn't a system or sign-in scheme.
-    static func preferred(_ schemes: [String], bundle: Bundle = .main) -> String? {
-        var ordered: [String] = []
-        for type in bundle.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [Any] ?? [] {
-            ordered += MsgManifest.texts((type as? [String: Any])?["CFBundleURLSchemes"], lower: true)
-        }
-        for scheme in ordered + MsgOrder.ascending(schemes) where schemes.has(scheme) {
-            if !scheme.hasPrefix("fb"), !scheme.hasPrefix("com.googleusercontent"), !scheme.hasPrefix("http") { return scheme }
+    /// The app's own scheme for its pages: the first of `schemes` (the app's, in Info.plist order) that isn't a
+    /// system or sign-in scheme.
+    static func preferred(_ schemes: [String]) -> String? {
+        for scheme in schemes where !scheme.hasPrefix("fb") && !scheme.hasPrefix("com.googleusercontent") && !scheme.hasPrefix("http") {
+            return scheme
         }
         return nil
     }

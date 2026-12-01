@@ -47,7 +47,11 @@ public struct ClikgateMessageTheme {
         for weight in fontWeights ?? [] where weight >= 100 && weight <= 900 && weight % 100 == 0 { theme.weights.append(weight) }
         if theme.weights.isEmpty, let family = theme.fontFamily { theme.weights = MsgFontReport.weights(of: family) }
         theme.cornerRadius = Double(min(64, max(0, cornerRadius.isFinite ? cornerRadius : 12)))
-        theme.appearance = appearance == .light ? .light : (appearance == .dark ? .dark : .system)
+        switch appearance {
+        case .light: theme.appearance = .light
+        case .dark: theme.appearance = .dark
+        case .system: theme.appearance = .system
+        }
         put(&theme, "primary", primary)
         put(&theme, "secondary", secondary)
         put(&theme, "surface", surface)
