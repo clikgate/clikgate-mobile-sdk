@@ -268,10 +268,19 @@ private final class Walker {
         return block
     }
 
-    /// A date in its one stored form, `YYYY-MM-DDTHH:MM:SSZ`; any other form is refused. (The date reader also takes
-    /// a time zone and fractions of a second; in 20 characters there is room for neither.)
+    /// A date in its one stored form, `YYYY-MM-DDTHH:MM:SSZ`; any other form is refused (the date reader alone takes
+    /// a time zone, fractions of a second, a lower-case `z`, a one-digit hour).
     private func stamp(_ json: [String: Any], _ key: String) -> Date? {
-        if let text = r.string(json, key), text.utf8.count != 20 { r.fail(.invalidLayout) }
+        if let text = r.string(json, key) {
+            var place = 0
+            for byte in text.utf8 {
+                // `-` at 4 and 7, `T` at 10, `:` at 13 and 16, `Z` at 19, digits elsewhere
+                let mark: UInt8 = place == 4 || place == 7 ? 45 : place == 10 ? 84 : place == 13 || place == 16 ? 58 : place == 19 ? 90 : 0
+                if mark == 0 ? !MsgPattern.isDigit(byte) : byte != mark { r.fail(.invalidLayout) }
+                place += 1
+            }
+            if place != 20 { r.fail(.invalidLayout) }
+        }
         return r.date(json, key)
     }
 

@@ -161,7 +161,9 @@ final class LayoutParserTests: XCTestCase {
         manual["carousel"] = ["movement": "swipe", "loop": true]
         XCTAssertEqual(try MsgLayoutParser.parse(manual, format: "inline_carousel").carousel?.loop, true)
         // A date has one stored form: UTC, whole seconds
-        for date in ["2026-12-31T23:59:59+01:00", "2026-12-31T22:59:59.5Z", "2026-12-31"] {
+        // (In 20 characters too: a space for `T`, no `Z`, a lower-case `z`, a one-digit hour, a stray character)
+        for date in ["2026-12-31T23:59:59+01:00", "2026-12-31T22:59:59.5Z", "2026-12-31", "2026-12-31 22:59:59Z", "2026-12-31T22:59:590",
+                     "2026-12-31T22:59:59z", "2026-12-31T2:59:59ZZ", "2026-12-31T22:59:5Z ", "2026-12-31t22:59:59Z"] {
             var other = carousel
             other["slides"] = [slide("a", "custom", ["ends_at": date]), slide("b", "custom")]
             XCTAssertEqual(reason(other, format: "inline_carousel"), .invalidLayout, date)
