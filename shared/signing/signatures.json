@@ -1,0 +1,536 @@
+{
+  "description": "Signatures (SPEC.md, \"Signatures\"). signing_inputs: the bytes a key signs for a document (as text; it is ASCII). signed: signatures made with the vector keys of keys.json; with `deterministic` true (Ed25519) a port must produce exactly this signature, otherwise (ECDSA) it must produce one that verifies, and must accept this one. verify: whether a signature of a document verifies under a public key for a purpose. raw_ed25519 and raw_p256: known answers for the primitives themselves (RFC 8032 section 7.1 test 1; RFC 6979 appendix A.2.5), to check a platform library before anything else. ecdsa_der: an ECDSA signature in DER to R then S (64 bytes), or null when the DER is not strict. low_s: the form signers write.",
+  "signing_inputs": [
+    {
+      "purpose": "inapp-message",
+      "key_id": "njqwrd5z7c3fhqdz",
+      "document": "{\"apps\":[{\"id\":\"app_01JE0000000000000000000001\",\"identifier\":\"com.payease.app\",\"platform\":\"android\"},{\"id\":\"app_01JE0000000000000000000002\",\"identifier\":\"com.payease.app\",\"platform\":\"ios\"}],\"message\":{\"assets\":{\"ias_01JE0000000000000000000004\":{\"height\":180,\"variants\":{\"2x\":{\"bytes\":48211,\"content_type\":\"image/webp\",\"height\":360,\"sha256\":\"93f7618056883ab9d5a8b26ed898586e705b462edc4e9f599e410bccce370bbd\",\"width\":640}},\"width\":320}},\"content\":{\"design_mode\":\"custom\",\"root\":{\"children\":[{\"id\":\"h\",\"text\":\"title\",\"type\":\"heading\"},{\"alt\":\"alt\",\"asset_id\":\"ias_01JE0000000000000000000004\",\"id\":\"img\",\"type\":\"image\"},{\"action\":{\"path\":\"/wallet/fund?amount=5000\",\"type\":\"deep_link\"},\"id\":\"b1\",\"text\":\"cta\",\"type\":\"button\",\"variant\":\"primary\"},{\"action\":{\"link_id\":\"lnk_01JE0000000000000000000005\",\"type\":\"clikgate_link\"},\"id\":\"b2\",\"text\":\"more\",\"type\":\"button\",\"variant\":\"text\"}],\"direction\":\"vertical\",\"id\":\"root\",\"style\":{\"opacity\":0.95,\"padding\":[16,12]},\"type\":\"container\"},\"schema_version\":1},\"default_language\":\"en\",\"format\":\"inline_card\",\"image_overrides\":{},\"language_fallback\":\"show_default\",\"links\":{\"lnk_01JE0000000000000000000005\":{\"deep_link\":null,\"web_url\":\"https://payease.example/how-it-works\"}},\"pcm_falls_back_to_english\":false,\"place_key\":\"home_top\",\"placeholder_fallbacks\":{},\"schedule\":{\"ends_at\":\"2027-01-01T08:00:00Z\",\"starts_at\":\"2026-12-01T08:00:00Z\"},\"schema_version\":1,\"screen\":null,\"translations\":{\"en\":{\"alt\":\"A wallet\",\"cta\":\"Add money\",\"more\":\"How it works\",\"title\":\"Fund your wallet\"},\"yo\":{\"alt\":\"\u00c0p\u00f2 ow\u00f3\",\"cta\":\"Fi ow\u00f3 k\u00fan un\",\"more\":\"B\u00ed \u00f3 \u1e63e \u0144 \u1e63i\u1e63\u1eb9\u0301\",\"title\":\"Fi ow\u00f3 s\u00ed \u00e0p\u00f2 r\u1eb9\"}},\"trigger\":null},\"message_id\":\"iam_01JE0000000000000000000003\",\"mode\":\"live\",\"not_after\":1798761600,\"not_before\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":4}",
+      "document_sha256": "e1fc7494be2ea114a1828de36e06084cf280a0dd6e218ca2ba9851193433b3e6",
+      "signing_input": "clikgate-signature-v1\ninapp-message\nnjqwrd5z7c3fhqdz\ne1fc7494be2ea114a1828de36e06084cf280a0dd6e218ca2ba9851193433b3e6\n"
+    },
+    {
+      "purpose": "inapp-message",
+      "key_id": "7lonzgln7ohtzive",
+      "document": "{\"apps\":[{\"id\":\"app_01JE0000000000000000000001\",\"identifier\":\"com.payease.app\",\"platform\":\"android\"},{\"id\":\"app_01JE0000000000000000000002\",\"identifier\":\"com.payease.app\",\"platform\":\"ios\"}],\"message\":{\"assets\":{\"ias_01JE0000000000000000000004\":{\"height\":180,\"variants\":{\"2x\":{\"bytes\":48211,\"content_type\":\"image/webp\",\"height\":360,\"sha256\":\"93f7618056883ab9d5a8b26ed898586e705b462edc4e9f599e410bccce370bbd\",\"width\":640}},\"width\":320}},\"content\":{\"design_mode\":\"custom\",\"root\":{\"children\":[{\"id\":\"h\",\"text\":\"title\",\"type\":\"heading\"},{\"alt\":\"alt\",\"asset_id\":\"ias_01JE0000000000000000000004\",\"id\":\"img\",\"type\":\"image\"},{\"action\":{\"path\":\"/wallet/fund?amount=5000\",\"type\":\"deep_link\"},\"id\":\"b1\",\"text\":\"cta\",\"type\":\"button\",\"variant\":\"primary\"},{\"action\":{\"link_id\":\"lnk_01JE0000000000000000000005\",\"type\":\"clikgate_link\"},\"id\":\"b2\",\"text\":\"more\",\"type\":\"button\",\"variant\":\"text\"}],\"direction\":\"vertical\",\"id\":\"root\",\"style\":{\"opacity\":0.95,\"padding\":[16,12]},\"type\":\"container\"},\"schema_version\":1},\"default_language\":\"en\",\"format\":\"inline_card\",\"image_overrides\":{},\"language_fallback\":\"show_default\",\"links\":{\"lnk_01JE0000000000000000000005\":{\"deep_link\":null,\"web_url\":\"https://payease.example/how-it-works\"}},\"pcm_falls_back_to_english\":false,\"place_key\":\"home_top\",\"placeholder_fallbacks\":{},\"schedule\":{\"ends_at\":\"2027-01-01T08:00:00Z\",\"starts_at\":\"2026-12-01T08:00:00Z\"},\"schema_version\":1,\"screen\":null,\"translations\":{\"en\":{\"alt\":\"A wallet\",\"cta\":\"Add money\",\"more\":\"How it works\",\"title\":\"Fund your wallet\"},\"yo\":{\"alt\":\"\u00c0p\u00f2 ow\u00f3\",\"cta\":\"Fi ow\u00f3 k\u00fan un\",\"more\":\"B\u00ed \u00f3 \u1e63e \u0144 \u1e63i\u1e63\u1eb9\u0301\",\"title\":\"Fi ow\u00f3 s\u00ed \u00e0p\u00f2 r\u1eb9\"}},\"trigger\":null},\"message_id\":\"iam_01JE0000000000000000000003\",\"mode\":\"live\",\"not_after\":1798761600,\"not_before\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":4}",
+      "document_sha256": "e1fc7494be2ea114a1828de36e06084cf280a0dd6e218ca2ba9851193433b3e6",
+      "signing_input": "clikgate-signature-v1\ninapp-message\n7lonzgln7ohtzive\ne1fc7494be2ea114a1828de36e06084cf280a0dd6e218ca2ba9851193433b3e6\n"
+    },
+    {
+      "purpose": "revocation",
+      "key_id": "j4ifijqjvixs2b3h",
+      "document": "{\"issued_at\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"revoked_kid\":\"njqwrd5z7c3fhqdz\",\"type\":\"revocation\",\"v\":1}",
+      "document_sha256": "97d580f7e0519412a472477a1e5d30c54a67aba4865ca0930edc1108c6cf297d",
+      "signing_input": "clikgate-signature-v1\nrevocation\nj4ifijqjvixs2b3h\n97d580f7e0519412a472477a1e5d30c54a67aba4865ca0930edc1108c6cf297d\n"
+    },
+    {
+      "purpose": "setup-check",
+      "key_id": "2hiyfhg5v3ttnvud",
+      "document": "{\"mode\":\"test\",\"nonce\":\"0123456789abcdef0123456789abcdef\",\"org\":\"org_01JE0000000000000000000000\",\"type\":\"setup_check\",\"v\":1}",
+      "document_sha256": "8b68eacee4853d48de676293a714f32cb4ece4f07e99b4b97996415f6491df55",
+      "signing_input": "clikgate-signature-v1\nsetup-check\n2hiyfhg5v3ttnvud\n8b68eacee4853d48de676293a714f32cb4ece4f07e99b4b97996415f6491df55\n"
+    },
+    {
+      "purpose": "approval",
+      "key_id": "njqwrd5z7c3fhqdz",
+      "document": "{}",
+      "document_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "signing_input": "clikgate-signature-v1\napproval\nnjqwrd5z7c3fhqdz\n44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a\n"
+    }
+  ],
+  "signed": [
+    {
+      "key": "ed25519 live key 1",
+      "algorithm": "ed25519",
+      "purpose": "inapp-message",
+      "document": "{\"apps\":[{\"id\":\"app_01JE0000000000000000000001\",\"identifier\":\"com.payease.app\",\"platform\":\"android\"},{\"id\":\"app_01JE0000000000000000000002\",\"identifier\":\"com.payease.app\",\"platform\":\"ios\"}],\"message\":{\"assets\":{\"ias_01JE0000000000000000000004\":{\"height\":180,\"variants\":{\"2x\":{\"bytes\":48211,\"content_type\":\"image/webp\",\"height\":360,\"sha256\":\"93f7618056883ab9d5a8b26ed898586e705b462edc4e9f599e410bccce370bbd\",\"width\":640}},\"width\":320}},\"content\":{\"design_mode\":\"custom\",\"root\":{\"children\":[{\"id\":\"h\",\"text\":\"title\",\"type\":\"heading\"},{\"alt\":\"alt\",\"asset_id\":\"ias_01JE0000000000000000000004\",\"id\":\"img\",\"type\":\"image\"},{\"action\":{\"path\":\"/wallet/fund?amount=5000\",\"type\":\"deep_link\"},\"id\":\"b1\",\"text\":\"cta\",\"type\":\"button\",\"variant\":\"primary\"},{\"action\":{\"link_id\":\"lnk_01JE0000000000000000000005\",\"type\":\"clikgate_link\"},\"id\":\"b2\",\"text\":\"more\",\"type\":\"button\",\"variant\":\"text\"}],\"direction\":\"vertical\",\"id\":\"root\",\"style\":{\"opacity\":0.95,\"padding\":[16,12]},\"type\":\"container\"},\"schema_version\":1},\"default_language\":\"en\",\"format\":\"inline_card\",\"image_overrides\":{},\"language_fallback\":\"show_default\",\"links\":{\"lnk_01JE0000000000000000000005\":{\"deep_link\":null,\"web_url\":\"https://payease.example/how-it-works\"}},\"pcm_falls_back_to_english\":false,\"place_key\":\"home_top\",\"placeholder_fallbacks\":{},\"schedule\":{\"ends_at\":\"2027-01-01T08:00:00Z\",\"starts_at\":\"2026-12-01T08:00:00Z\"},\"schema_version\":1,\"screen\":null,\"translations\":{\"en\":{\"alt\":\"A wallet\",\"cta\":\"Add money\",\"more\":\"How it works\",\"title\":\"Fund your wallet\"},\"yo\":{\"alt\":\"\u00c0p\u00f2 ow\u00f3\",\"cta\":\"Fi ow\u00f3 k\u00fan un\",\"more\":\"B\u00ed \u00f3 \u1e63e \u0144 \u1e63i\u1e63\u1eb9\u0301\",\"title\":\"Fi ow\u00f3 s\u00ed \u00e0p\u00f2 r\u1eb9\"}},\"trigger\":null},\"message_id\":\"iam_01JE0000000000000000000003\",\"mode\":\"live\",\"not_after\":1798761600,\"not_before\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":4}",
+      "signature": {
+        "kid": "njqwrd5z7c3fhqdz",
+        "sig": "LciuR379noJ6x_9Z47T2cbvgcBBm0WhFSdhvCDbCKQd6E3LW6vjLMRpq3crj3aK7Jg3UeB2dbhqWtDHUwCc_AQ"
+      },
+      "deterministic": true
+    },
+    {
+      "key": "ed25519 live key 1",
+      "algorithm": "ed25519",
+      "purpose": "inapp-message",
+      "document": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "signature": {
+        "kid": "njqwrd5z7c3fhqdz",
+        "sig": "F864JZG3nTgRk5sHQX8QDg2ADOEGHF0FYRzEuo9xZiv1f_ft9-D53v2AX5Cy2qo1Pc_kgDafO5YVDElyNGvWAg"
+      },
+      "deterministic": true
+    },
+    {
+      "key": "ed25519 live key 1",
+      "algorithm": "ed25519",
+      "purpose": "revocation",
+      "document": "{\"issued_at\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"revoked_kid\":\"njqwrd5z7c3fhqdz\",\"type\":\"revocation\",\"v\":1}",
+      "signature": {
+        "kid": "njqwrd5z7c3fhqdz",
+        "sig": "Mkxp7J863xOulRbe3xINGle0y3Fd3TJfDjrQK0TH2vCcT2VFt4On3mnsX9W7SghH_f9C6jdGEjJ8G4JLb3OYAQ"
+      },
+      "deterministic": true
+    },
+    {
+      "key": "ed25519 backup key 1",
+      "algorithm": "ed25519",
+      "purpose": "inapp-message",
+      "document": "{\"apps\":[{\"id\":\"app_01JE0000000000000000000001\",\"identifier\":\"com.payease.app\",\"platform\":\"android\"},{\"id\":\"app_01JE0000000000000000000002\",\"identifier\":\"com.payease.app\",\"platform\":\"ios\"}],\"message\":{\"assets\":{\"ias_01JE0000000000000000000004\":{\"height\":180,\"variants\":{\"2x\":{\"bytes\":48211,\"content_type\":\"image/webp\",\"height\":360,\"sha256\":\"93f7618056883ab9d5a8b26ed898586e705b462edc4e9f599e410bccce370bbd\",\"width\":640}},\"width\":320}},\"content\":{\"design_mode\":\"custom\",\"root\":{\"children\":[{\"id\":\"h\",\"text\":\"title\",\"type\":\"heading\"},{\"alt\":\"alt\",\"asset_id\":\"ias_01JE0000000000000000000004\",\"id\":\"img\",\"type\":\"image\"},{\"action\":{\"path\":\"/wallet/fund?amount=5000\",\"type\":\"deep_link\"},\"id\":\"b1\",\"text\":\"cta\",\"type\":\"button\",\"variant\":\"primary\"},{\"action\":{\"link_id\":\"lnk_01JE0000000000000000000005\",\"type\":\"clikgate_link\"},\"id\":\"b2\",\"text\":\"more\",\"type\":\"button\",\"variant\":\"text\"}],\"direction\":\"vertical\",\"id\":\"root\",\"style\":{\"opacity\":0.95,\"padding\":[16,12]},\"type\":\"container\"},\"schema_version\":1},\"default_language\":\"en\",\"format\":\"inline_card\",\"image_overrides\":{},\"language_fallback\":\"show_default\",\"links\":{\"lnk_01JE0000000000000000000005\":{\"deep_link\":null,\"web_url\":\"https://payease.example/how-it-works\"}},\"pcm_falls_back_to_english\":false,\"place_key\":\"home_top\",\"placeholder_fallbacks\":{},\"schedule\":{\"ends_at\":\"2027-01-01T08:00:00Z\",\"starts_at\":\"2026-12-01T08:00:00Z\"},\"schema_version\":1,\"screen\":null,\"translations\":{\"en\":{\"alt\":\"A wallet\",\"cta\":\"Add money\",\"more\":\"How it works\",\"title\":\"Fund your wallet\"},\"yo\":{\"alt\":\"\u00c0p\u00f2 ow\u00f3\",\"cta\":\"Fi ow\u00f3 k\u00fan un\",\"more\":\"B\u00ed \u00f3 \u1e63e \u0144 \u1e63i\u1e63\u1eb9\u0301\",\"title\":\"Fi ow\u00f3 s\u00ed \u00e0p\u00f2 r\u1eb9\"}},\"trigger\":null},\"message_id\":\"iam_01JE0000000000000000000003\",\"mode\":\"live\",\"not_after\":1798761600,\"not_before\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":4}",
+      "signature": {
+        "kid": "j4ifijqjvixs2b3h",
+        "sig": "P0_6RfWwiHRR2_BAg-KGtg1yY4YiHl5rt4LMoZ9i96Q-AOX_kvO5RtNdyiPHzh6rZqv6JPIupcLQYYU6pxwoAQ"
+      },
+      "deterministic": true
+    },
+    {
+      "key": "ed25519 backup key 1",
+      "algorithm": "ed25519",
+      "purpose": "inapp-message",
+      "document": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "signature": {
+        "kid": "j4ifijqjvixs2b3h",
+        "sig": "9bs_zB-KBnr1CJxwvR1DKur1kxkYW5Kd1SkBBBi969zlW43YwcQFPaP4lawrBWZPxujZaGY-jWCsbB13JdIdBg"
+      },
+      "deterministic": true
+    },
+    {
+      "key": "ed25519 backup key 1",
+      "algorithm": "ed25519",
+      "purpose": "revocation",
+      "document": "{\"issued_at\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"revoked_kid\":\"njqwrd5z7c3fhqdz\",\"type\":\"revocation\",\"v\":1}",
+      "signature": {
+        "kid": "j4ifijqjvixs2b3h",
+        "sig": "_aI4GUHqkmubhMWQ2aEiWo6dOAvH_DJyuw4LXYnvJWxKV668hnpTwdDRE-FZJBr_3CtTlyZtgJhsWEk6XS6yBw"
+      },
+      "deterministic": true
+    },
+    {
+      "key": "ed25519 test key 1",
+      "algorithm": "ed25519",
+      "purpose": "inapp-message",
+      "document": "{\"apps\":[{\"id\":\"app_01JE0000000000000000000001\",\"identifier\":\"com.payease.app\",\"platform\":\"android\"},{\"id\":\"app_01JE0000000000000000000002\",\"identifier\":\"com.payease.app\",\"platform\":\"ios\"}],\"message\":{\"assets\":{\"ias_01JE0000000000000000000004\":{\"height\":180,\"variants\":{\"2x\":{\"bytes\":48211,\"content_type\":\"image/webp\",\"height\":360,\"sha256\":\"93f7618056883ab9d5a8b26ed898586e705b462edc4e9f599e410bccce370bbd\",\"width\":640}},\"width\":320}},\"content\":{\"design_mode\":\"custom\",\"root\":{\"children\":[{\"id\":\"h\",\"text\":\"title\",\"type\":\"heading\"},{\"alt\":\"alt\",\"asset_id\":\"ias_01JE0000000000000000000004\",\"id\":\"img\",\"type\":\"image\"},{\"action\":{\"path\":\"/wallet/fund?amount=5000\",\"type\":\"deep_link\"},\"id\":\"b1\",\"text\":\"cta\",\"type\":\"button\",\"variant\":\"primary\"},{\"action\":{\"link_id\":\"lnk_01JE0000000000000000000005\",\"type\":\"clikgate_link\"},\"id\":\"b2\",\"text\":\"more\",\"type\":\"button\",\"variant\":\"text\"}],\"direction\":\"vertical\",\"id\":\"root\",\"style\":{\"opacity\":0.95,\"padding\":[16,12]},\"type\":\"container\"},\"schema_version\":1},\"default_language\":\"en\",\"format\":\"inline_card\",\"image_overrides\":{},\"language_fallback\":\"show_default\",\"links\":{\"lnk_01JE0000000000000000000005\":{\"deep_link\":null,\"web_url\":\"https://payease.example/how-it-works\"}},\"pcm_falls_back_to_english\":false,\"place_key\":\"home_top\",\"placeholder_fallbacks\":{},\"schedule\":{\"ends_at\":\"2027-01-01T08:00:00Z\",\"starts_at\":\"2026-12-01T08:00:00Z\"},\"schema_version\":1,\"screen\":null,\"translations\":{\"en\":{\"alt\":\"A wallet\",\"cta\":\"Add money\",\"more\":\"How it works\",\"title\":\"Fund your wallet\"},\"yo\":{\"alt\":\"\u00c0p\u00f2 ow\u00f3\",\"cta\":\"Fi ow\u00f3 k\u00fan un\",\"more\":\"B\u00ed \u00f3 \u1e63e \u0144 \u1e63i\u1e63\u1eb9\u0301\",\"title\":\"Fi ow\u00f3 s\u00ed \u00e0p\u00f2 r\u1eb9\"}},\"trigger\":null},\"message_id\":\"iam_01JE0000000000000000000003\",\"mode\":\"live\",\"not_after\":1798761600,\"not_before\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":4}",
+      "signature": {
+        "kid": "2hiyfhg5v3ttnvud",
+        "sig": "tlogHPaph11V4Cj5FiS2H5a_gp6oQZJeps09bBjEmaHAjoKdETxgfKR1iNdDqG5t18AYbxwi2vlxbGv1M0SuAQ"
+      },
+      "deterministic": true
+    },
+    {
+      "key": "ed25519 test key 1",
+      "algorithm": "ed25519",
+      "purpose": "inapp-message",
+      "document": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "signature": {
+        "kid": "2hiyfhg5v3ttnvud",
+        "sig": "QsTbzFmOz0LVGOIVlEQAQxbC7evPxHq7em8yRKt3ImLIFoEJsa-L63SXHOEzoVNkM-M2jFvsKA9Qd9aRYyR0CA"
+      },
+      "deterministic": true
+    },
+    {
+      "key": "ed25519 test key 1",
+      "algorithm": "ed25519",
+      "purpose": "revocation",
+      "document": "{\"issued_at\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"revoked_kid\":\"njqwrd5z7c3fhqdz\",\"type\":\"revocation\",\"v\":1}",
+      "signature": {
+        "kid": "2hiyfhg5v3ttnvud",
+        "sig": "UGVg2Crr5Aq3CEIaUjXYacNq-RzZigS810BirVI1vHSD_yRaslWCWM94NPTiccg5qdnMinxK0yJ9BpyICR8jCQ"
+      },
+      "deterministic": true
+    },
+    {
+      "key": "p256 live key 1",
+      "algorithm": "p256",
+      "purpose": "inapp-message",
+      "document": "{\"apps\":[{\"id\":\"app_01JE0000000000000000000001\",\"identifier\":\"com.payease.app\",\"platform\":\"android\"},{\"id\":\"app_01JE0000000000000000000002\",\"identifier\":\"com.payease.app\",\"platform\":\"ios\"}],\"message\":{\"assets\":{\"ias_01JE0000000000000000000004\":{\"height\":180,\"variants\":{\"2x\":{\"bytes\":48211,\"content_type\":\"image/webp\",\"height\":360,\"sha256\":\"93f7618056883ab9d5a8b26ed898586e705b462edc4e9f599e410bccce370bbd\",\"width\":640}},\"width\":320}},\"content\":{\"design_mode\":\"custom\",\"root\":{\"children\":[{\"id\":\"h\",\"text\":\"title\",\"type\":\"heading\"},{\"alt\":\"alt\",\"asset_id\":\"ias_01JE0000000000000000000004\",\"id\":\"img\",\"type\":\"image\"},{\"action\":{\"path\":\"/wallet/fund?amount=5000\",\"type\":\"deep_link\"},\"id\":\"b1\",\"text\":\"cta\",\"type\":\"button\",\"variant\":\"primary\"},{\"action\":{\"link_id\":\"lnk_01JE0000000000000000000005\",\"type\":\"clikgate_link\"},\"id\":\"b2\",\"text\":\"more\",\"type\":\"button\",\"variant\":\"text\"}],\"direction\":\"vertical\",\"id\":\"root\",\"style\":{\"opacity\":0.95,\"padding\":[16,12]},\"type\":\"container\"},\"schema_version\":1},\"default_language\":\"en\",\"format\":\"inline_card\",\"image_overrides\":{},\"language_fallback\":\"show_default\",\"links\":{\"lnk_01JE0000000000000000000005\":{\"deep_link\":null,\"web_url\":\"https://payease.example/how-it-works\"}},\"pcm_falls_back_to_english\":false,\"place_key\":\"home_top\",\"placeholder_fallbacks\":{},\"schedule\":{\"ends_at\":\"2027-01-01T08:00:00Z\",\"starts_at\":\"2026-12-01T08:00:00Z\"},\"schema_version\":1,\"screen\":null,\"translations\":{\"en\":{\"alt\":\"A wallet\",\"cta\":\"Add money\",\"more\":\"How it works\",\"title\":\"Fund your wallet\"},\"yo\":{\"alt\":\"\u00c0p\u00f2 ow\u00f3\",\"cta\":\"Fi ow\u00f3 k\u00fan un\",\"more\":\"B\u00ed \u00f3 \u1e63e \u0144 \u1e63i\u1e63\u1eb9\u0301\",\"title\":\"Fi ow\u00f3 s\u00ed \u00e0p\u00f2 r\u1eb9\"}},\"trigger\":null},\"message_id\":\"iam_01JE0000000000000000000003\",\"mode\":\"live\",\"not_after\":1798761600,\"not_before\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":4}",
+      "signature": {
+        "kid": "7lonzgln7ohtzive",
+        "sig": "IVhZsC0BSv89961yLzCO4-2wtXuMd7-sUVuFqINsRzVOaumGz6-8NSi81UXJGBLjSfPcQT_IXMx9fBM1iZy1kw"
+      },
+      "deterministic": false
+    },
+    {
+      "key": "p256 live key 1",
+      "algorithm": "p256",
+      "purpose": "inapp-message",
+      "document": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "signature": {
+        "kid": "7lonzgln7ohtzive",
+        "sig": "HvhDubFVeGEDUVGXfPKMtC1M9T6L_ytm4Ea2mjoWOqsqnesUgcwr6GLG51h6VoiHMcN1CuwJQbonr7oYYovVmQ"
+      },
+      "deterministic": false
+    },
+    {
+      "key": "p256 live key 1",
+      "algorithm": "p256",
+      "purpose": "revocation",
+      "document": "{\"issued_at\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"revoked_kid\":\"njqwrd5z7c3fhqdz\",\"type\":\"revocation\",\"v\":1}",
+      "signature": {
+        "kid": "7lonzgln7ohtzive",
+        "sig": "TH_msSVIDwupTjl6S90wPsulxBTkkygmr16v84CAH3shCIKLuPvrgSKXHquflv2XpcHstJBm_GW1jGi6bVOzGw"
+      },
+      "deterministic": false
+    },
+    {
+      "key": "p256 backup key 1",
+      "algorithm": "p256",
+      "purpose": "inapp-message",
+      "document": "{\"apps\":[{\"id\":\"app_01JE0000000000000000000001\",\"identifier\":\"com.payease.app\",\"platform\":\"android\"},{\"id\":\"app_01JE0000000000000000000002\",\"identifier\":\"com.payease.app\",\"platform\":\"ios\"}],\"message\":{\"assets\":{\"ias_01JE0000000000000000000004\":{\"height\":180,\"variants\":{\"2x\":{\"bytes\":48211,\"content_type\":\"image/webp\",\"height\":360,\"sha256\":\"93f7618056883ab9d5a8b26ed898586e705b462edc4e9f599e410bccce370bbd\",\"width\":640}},\"width\":320}},\"content\":{\"design_mode\":\"custom\",\"root\":{\"children\":[{\"id\":\"h\",\"text\":\"title\",\"type\":\"heading\"},{\"alt\":\"alt\",\"asset_id\":\"ias_01JE0000000000000000000004\",\"id\":\"img\",\"type\":\"image\"},{\"action\":{\"path\":\"/wallet/fund?amount=5000\",\"type\":\"deep_link\"},\"id\":\"b1\",\"text\":\"cta\",\"type\":\"button\",\"variant\":\"primary\"},{\"action\":{\"link_id\":\"lnk_01JE0000000000000000000005\",\"type\":\"clikgate_link\"},\"id\":\"b2\",\"text\":\"more\",\"type\":\"button\",\"variant\":\"text\"}],\"direction\":\"vertical\",\"id\":\"root\",\"style\":{\"opacity\":0.95,\"padding\":[16,12]},\"type\":\"container\"},\"schema_version\":1},\"default_language\":\"en\",\"format\":\"inline_card\",\"image_overrides\":{},\"language_fallback\":\"show_default\",\"links\":{\"lnk_01JE0000000000000000000005\":{\"deep_link\":null,\"web_url\":\"https://payease.example/how-it-works\"}},\"pcm_falls_back_to_english\":false,\"place_key\":\"home_top\",\"placeholder_fallbacks\":{},\"schedule\":{\"ends_at\":\"2027-01-01T08:00:00Z\",\"starts_at\":\"2026-12-01T08:00:00Z\"},\"schema_version\":1,\"screen\":null,\"translations\":{\"en\":{\"alt\":\"A wallet\",\"cta\":\"Add money\",\"more\":\"How it works\",\"title\":\"Fund your wallet\"},\"yo\":{\"alt\":\"\u00c0p\u00f2 ow\u00f3\",\"cta\":\"Fi ow\u00f3 k\u00fan un\",\"more\":\"B\u00ed \u00f3 \u1e63e \u0144 \u1e63i\u1e63\u1eb9\u0301\",\"title\":\"Fi ow\u00f3 s\u00ed \u00e0p\u00f2 r\u1eb9\"}},\"trigger\":null},\"message_id\":\"iam_01JE0000000000000000000003\",\"mode\":\"live\",\"not_after\":1798761600,\"not_before\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":4}",
+      "signature": {
+        "kid": "66imqd6jtkqlgpd6",
+        "sig": "n8ClRttwCEyyTvRqcEmZNdJbvvDg0TTVNY2X1R7wxLJkU6YTn_8wTjP8xmPHr7QZJPgVsTw4bKHMjDEuNCOdMw"
+      },
+      "deterministic": false
+    },
+    {
+      "key": "p256 backup key 1",
+      "algorithm": "p256",
+      "purpose": "inapp-message",
+      "document": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "signature": {
+        "kid": "66imqd6jtkqlgpd6",
+        "sig": "0LK_dD0gfl2Jq8jO3KPABYetSxqxpaEfeQXansRsf7FiHJczq22tsC35ITxq7fZP3w0tYWsYyWxIwcp2mWmMlg"
+      },
+      "deterministic": false
+    },
+    {
+      "key": "p256 backup key 1",
+      "algorithm": "p256",
+      "purpose": "revocation",
+      "document": "{\"issued_at\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"revoked_kid\":\"njqwrd5z7c3fhqdz\",\"type\":\"revocation\",\"v\":1}",
+      "signature": {
+        "kid": "66imqd6jtkqlgpd6",
+        "sig": "cnq8IXxFBU1b1uge6VY6Zf8iBSgzIyFmcv71Qk7_6kEkUd01E0RTfD9h9H8qjgK6xz_K2bqKghBOYDRz_iXTzw"
+      },
+      "deterministic": false
+    },
+    {
+      "key": "p256 test key 1",
+      "algorithm": "p256",
+      "purpose": "inapp-message",
+      "document": "{\"apps\":[{\"id\":\"app_01JE0000000000000000000001\",\"identifier\":\"com.payease.app\",\"platform\":\"android\"},{\"id\":\"app_01JE0000000000000000000002\",\"identifier\":\"com.payease.app\",\"platform\":\"ios\"}],\"message\":{\"assets\":{\"ias_01JE0000000000000000000004\":{\"height\":180,\"variants\":{\"2x\":{\"bytes\":48211,\"content_type\":\"image/webp\",\"height\":360,\"sha256\":\"93f7618056883ab9d5a8b26ed898586e705b462edc4e9f599e410bccce370bbd\",\"width\":640}},\"width\":320}},\"content\":{\"design_mode\":\"custom\",\"root\":{\"children\":[{\"id\":\"h\",\"text\":\"title\",\"type\":\"heading\"},{\"alt\":\"alt\",\"asset_id\":\"ias_01JE0000000000000000000004\",\"id\":\"img\",\"type\":\"image\"},{\"action\":{\"path\":\"/wallet/fund?amount=5000\",\"type\":\"deep_link\"},\"id\":\"b1\",\"text\":\"cta\",\"type\":\"button\",\"variant\":\"primary\"},{\"action\":{\"link_id\":\"lnk_01JE0000000000000000000005\",\"type\":\"clikgate_link\"},\"id\":\"b2\",\"text\":\"more\",\"type\":\"button\",\"variant\":\"text\"}],\"direction\":\"vertical\",\"id\":\"root\",\"style\":{\"opacity\":0.95,\"padding\":[16,12]},\"type\":\"container\"},\"schema_version\":1},\"default_language\":\"en\",\"format\":\"inline_card\",\"image_overrides\":{},\"language_fallback\":\"show_default\",\"links\":{\"lnk_01JE0000000000000000000005\":{\"deep_link\":null,\"web_url\":\"https://payease.example/how-it-works\"}},\"pcm_falls_back_to_english\":false,\"place_key\":\"home_top\",\"placeholder_fallbacks\":{},\"schedule\":{\"ends_at\":\"2027-01-01T08:00:00Z\",\"starts_at\":\"2026-12-01T08:00:00Z\"},\"schema_version\":1,\"screen\":null,\"translations\":{\"en\":{\"alt\":\"A wallet\",\"cta\":\"Add money\",\"more\":\"How it works\",\"title\":\"Fund your wallet\"},\"yo\":{\"alt\":\"\u00c0p\u00f2 ow\u00f3\",\"cta\":\"Fi ow\u00f3 k\u00fan un\",\"more\":\"B\u00ed \u00f3 \u1e63e \u0144 \u1e63i\u1e63\u1eb9\u0301\",\"title\":\"Fi ow\u00f3 s\u00ed \u00e0p\u00f2 r\u1eb9\"}},\"trigger\":null},\"message_id\":\"iam_01JE0000000000000000000003\",\"mode\":\"live\",\"not_after\":1798761600,\"not_before\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":4}",
+      "signature": {
+        "kid": "vsdzfifgvomztp5m",
+        "sig": "1zG5hQHABG5wYufzMnFINpu7nDL1PtisI32VmtjhHe4pmKw-3AGN7rBg5c7HLa-YRB8kM0C68WOr3rv7Oqizlg"
+      },
+      "deterministic": false
+    },
+    {
+      "key": "p256 test key 1",
+      "algorithm": "p256",
+      "purpose": "inapp-message",
+      "document": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "signature": {
+        "kid": "vsdzfifgvomztp5m",
+        "sig": "R01POtKqEBgMmB9pc6xsFWSNBp8YOXuGkZa6UUF_GA1SFxpGXXLwauz_DxrQjyvA_tpaqKJlHwh9IFhV4BNXZA"
+      },
+      "deterministic": false
+    },
+    {
+      "key": "p256 test key 1",
+      "algorithm": "p256",
+      "purpose": "revocation",
+      "document": "{\"issued_at\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"revoked_kid\":\"njqwrd5z7c3fhqdz\",\"type\":\"revocation\",\"v\":1}",
+      "signature": {
+        "kid": "vsdzfifgvomztp5m",
+        "sig": "26M9NPPuxHXkFtWjPBcjpil-JWPOuxL5F_Hqkd0icmRAhdZqaGgJu-dGEaTCp7A23-g6IBm5MMXHEc9kGWjm_Q"
+      },
+      "deterministic": false
+    }
+  ],
+  "verify": [
+    {
+      "name": "ed25519_good",
+      "public_key": "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+      "purpose": "inapp-message",
+      "document": "{\"apps\":[{\"id\":\"app_01JE0000000000000000000001\",\"identifier\":\"com.payease.app\",\"platform\":\"android\"},{\"id\":\"app_01JE0000000000000000000002\",\"identifier\":\"com.payease.app\",\"platform\":\"ios\"}],\"message\":{\"assets\":{\"ias_01JE0000000000000000000004\":{\"height\":180,\"variants\":{\"2x\":{\"bytes\":48211,\"content_type\":\"image/webp\",\"height\":360,\"sha256\":\"93f7618056883ab9d5a8b26ed898586e705b462edc4e9f599e410bccce370bbd\",\"width\":640}},\"width\":320}},\"content\":{\"design_mode\":\"custom\",\"root\":{\"children\":[{\"id\":\"h\",\"text\":\"title\",\"type\":\"heading\"},{\"alt\":\"alt\",\"asset_id\":\"ias_01JE0000000000000000000004\",\"id\":\"img\",\"type\":\"image\"},{\"action\":{\"path\":\"/wallet/fund?amount=5000\",\"type\":\"deep_link\"},\"id\":\"b1\",\"text\":\"cta\",\"type\":\"button\",\"variant\":\"primary\"},{\"action\":{\"link_id\":\"lnk_01JE0000000000000000000005\",\"type\":\"clikgate_link\"},\"id\":\"b2\",\"text\":\"more\",\"type\":\"button\",\"variant\":\"text\"}],\"direction\":\"vertical\",\"id\":\"root\",\"style\":{\"opacity\":0.95,\"padding\":[16,12]},\"type\":\"container\"},\"schema_version\":1},\"default_language\":\"en\",\"format\":\"inline_card\",\"image_overrides\":{},\"language_fallback\":\"show_default\",\"links\":{\"lnk_01JE0000000000000000000005\":{\"deep_link\":null,\"web_url\":\"https://payease.example/how-it-works\"}},\"pcm_falls_back_to_english\":false,\"place_key\":\"home_top\",\"placeholder_fallbacks\":{},\"schedule\":{\"ends_at\":\"2027-01-01T08:00:00Z\",\"starts_at\":\"2026-12-01T08:00:00Z\"},\"schema_version\":1,\"screen\":null,\"translations\":{\"en\":{\"alt\":\"A wallet\",\"cta\":\"Add money\",\"more\":\"How it works\",\"title\":\"Fund your wallet\"},\"yo\":{\"alt\":\"\u00c0p\u00f2 ow\u00f3\",\"cta\":\"Fi ow\u00f3 k\u00fan un\",\"more\":\"B\u00ed \u00f3 \u1e63e \u0144 \u1e63i\u1e63\u1eb9\u0301\",\"title\":\"Fi ow\u00f3 s\u00ed \u00e0p\u00f2 r\u1eb9\"}},\"trigger\":null},\"message_id\":\"iam_01JE0000000000000000000003\",\"mode\":\"live\",\"not_after\":1798761600,\"not_before\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":4}",
+      "signature": {
+        "kid": "njqwrd5z7c3fhqdz",
+        "sig": "LciuR379noJ6x_9Z47T2cbvgcBBm0WhFSdhvCDbCKQd6E3LW6vjLMRpq3crj3aK7Jg3UeB2dbhqWtDHUwCc_AQ"
+      },
+      "valid": true
+    },
+    {
+      "name": "p256_good_low_s",
+      "public_key": "cgpk_live_alg6ayxx2imka7n6y6lz3tmd6o2g2v3kj2rcruus22lk7k26osmrmjxwzbel5hmadhxsohgpx46jrncdumfh35nxkdwls5irlwm32tv7zvmz4ei",
+      "purpose": "inapp-message",
+      "document": "{\"apps\":[{\"id\":\"app_01JE0000000000000000000001\",\"identifier\":\"com.payease.app\",\"platform\":\"android\"},{\"id\":\"app_01JE0000000000000000000002\",\"identifier\":\"com.payease.app\",\"platform\":\"ios\"}],\"message\":{\"assets\":{\"ias_01JE0000000000000000000004\":{\"height\":180,\"variants\":{\"2x\":{\"bytes\":48211,\"content_type\":\"image/webp\",\"height\":360,\"sha256\":\"93f7618056883ab9d5a8b26ed898586e705b462edc4e9f599e410bccce370bbd\",\"width\":640}},\"width\":320}},\"content\":{\"design_mode\":\"custom\",\"root\":{\"children\":[{\"id\":\"h\",\"text\":\"title\",\"type\":\"heading\"},{\"alt\":\"alt\",\"asset_id\":\"ias_01JE0000000000000000000004\",\"id\":\"img\",\"type\":\"image\"},{\"action\":{\"path\":\"/wallet/fund?amount=5000\",\"type\":\"deep_link\"},\"id\":\"b1\",\"text\":\"cta\",\"type\":\"button\",\"variant\":\"primary\"},{\"action\":{\"link_id\":\"lnk_01JE0000000000000000000005\",\"type\":\"clikgate_link\"},\"id\":\"b2\",\"text\":\"more\",\"type\":\"button\",\"variant\":\"text\"}],\"direction\":\"vertical\",\"id\":\"root\",\"style\":{\"opacity\":0.95,\"padding\":[16,12]},\"type\":\"container\"},\"schema_version\":1},\"default_language\":\"en\",\"format\":\"inline_card\",\"image_overrides\":{},\"language_fallback\":\"show_default\",\"links\":{\"lnk_01JE0000000000000000000005\":{\"deep_link\":null,\"web_url\":\"https://payease.example/how-it-works\"}},\"pcm_falls_back_to_english\":false,\"place_key\":\"home_top\",\"placeholder_fallbacks\":{},\"schedule\":{\"ends_at\":\"2027-01-01T08:00:00Z\",\"starts_at\":\"2026-12-01T08:00:00Z\"},\"schema_version\":1,\"screen\":null,\"translations\":{\"en\":{\"alt\":\"A wallet\",\"cta\":\"Add money\",\"more\":\"How it works\",\"title\":\"Fund your wallet\"},\"yo\":{\"alt\":\"\u00c0p\u00f2 ow\u00f3\",\"cta\":\"Fi ow\u00f3 k\u00fan un\",\"more\":\"B\u00ed \u00f3 \u1e63e \u0144 \u1e63i\u1e63\u1eb9\u0301\",\"title\":\"Fi ow\u00f3 s\u00ed \u00e0p\u00f2 r\u1eb9\"}},\"trigger\":null},\"message_id\":\"iam_01JE0000000000000000000003\",\"mode\":\"live\",\"not_after\":1798761600,\"not_before\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":4}",
+      "signature": {
+        "kid": "7lonzgln7ohtzive",
+        "sig": "IVhZsC0BSv89961yLzCO4-2wtXuMd7-sUVuFqINsRzVOaumGz6-8NSi81UXJGBLjSfPcQT_IXMx9fBM1iZy1kw"
+      },
+      "valid": true
+    },
+    {
+      "name": "p256_good_high_s",
+      "public_key": "cgpk_live_alg6ayxx2imka7n6y6lz3tmd6o2g2v3kj2rcruus22lk7k26osmrmjxwzbel5hmadhxsohgpx46jrncdumfh35nxkdwls5irlwm32tv7zvmz4ei",
+      "purpose": "inapp-message",
+      "document": "{\"apps\":[{\"id\":\"app_01JE0000000000000000000001\",\"identifier\":\"com.payease.app\",\"platform\":\"android\"},{\"id\":\"app_01JE0000000000000000000002\",\"identifier\":\"com.payease.app\",\"platform\":\"ios\"}],\"message\":{\"assets\":{\"ias_01JE0000000000000000000004\":{\"height\":180,\"variants\":{\"2x\":{\"bytes\":48211,\"content_type\":\"image/webp\",\"height\":360,\"sha256\":\"93f7618056883ab9d5a8b26ed898586e705b462edc4e9f599e410bccce370bbd\",\"width\":640}},\"width\":320}},\"content\":{\"design_mode\":\"custom\",\"root\":{\"children\":[{\"id\":\"h\",\"text\":\"title\",\"type\":\"heading\"},{\"alt\":\"alt\",\"asset_id\":\"ias_01JE0000000000000000000004\",\"id\":\"img\",\"type\":\"image\"},{\"action\":{\"path\":\"/wallet/fund?amount=5000\",\"type\":\"deep_link\"},\"id\":\"b1\",\"text\":\"cta\",\"type\":\"button\",\"variant\":\"primary\"},{\"action\":{\"link_id\":\"lnk_01JE0000000000000000000005\",\"type\":\"clikgate_link\"},\"id\":\"b2\",\"text\":\"more\",\"type\":\"button\",\"variant\":\"text\"}],\"direction\":\"vertical\",\"id\":\"root\",\"style\":{\"opacity\":0.95,\"padding\":[16,12]},\"type\":\"container\"},\"schema_version\":1},\"default_language\":\"en\",\"format\":\"inline_card\",\"image_overrides\":{},\"language_fallback\":\"show_default\",\"links\":{\"lnk_01JE0000000000000000000005\":{\"deep_link\":null,\"web_url\":\"https://payease.example/how-it-works\"}},\"pcm_falls_back_to_english\":false,\"place_key\":\"home_top\",\"placeholder_fallbacks\":{},\"schedule\":{\"ends_at\":\"2027-01-01T08:00:00Z\",\"starts_at\":\"2026-12-01T08:00:00Z\"},\"schema_version\":1,\"screen\":null,\"translations\":{\"en\":{\"alt\":\"A wallet\",\"cta\":\"Add money\",\"more\":\"How it works\",\"title\":\"Fund your wallet\"},\"yo\":{\"alt\":\"\u00c0p\u00f2 ow\u00f3\",\"cta\":\"Fi ow\u00f3 k\u00fan un\",\"more\":\"B\u00ed \u00f3 \u1e63e \u0144 \u1e63i\u1e63\u1eb9\u0301\",\"title\":\"Fi ow\u00f3 s\u00ed \u00e0p\u00f2 r\u1eb9\"}},\"trigger\":null},\"message_id\":\"iam_01JE0000000000000000000003\",\"mode\":\"live\",\"not_after\":1798761600,\"not_before\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":4}",
+      "signature": {
+        "kid": "7lonzgln7ohtzive",
+        "sig": "IVhZsC0BSv89961yLzCO4-2wtXuMd7-sUVuFqINsRzWxlRZ4MFBDy9dDKro25-0ccvMebGdPQbh2PbeNcsZvvg"
+      },
+      "valid": true
+    },
+    {
+      "name": "another_purpose",
+      "public_key": "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+      "purpose": "revocation",
+      "document": "{\"apps\":[{\"id\":\"app_01JE0000000000000000000001\",\"identifier\":\"com.payease.app\",\"platform\":\"android\"},{\"id\":\"app_01JE0000000000000000000002\",\"identifier\":\"com.payease.app\",\"platform\":\"ios\"}],\"message\":{\"assets\":{\"ias_01JE0000000000000000000004\":{\"height\":180,\"variants\":{\"2x\":{\"bytes\":48211,\"content_type\":\"image/webp\",\"height\":360,\"sha256\":\"93f7618056883ab9d5a8b26ed898586e705b462edc4e9f599e410bccce370bbd\",\"width\":640}},\"width\":320}},\"content\":{\"design_mode\":\"custom\",\"root\":{\"children\":[{\"id\":\"h\",\"text\":\"title\",\"type\":\"heading\"},{\"alt\":\"alt\",\"asset_id\":\"ias_01JE0000000000000000000004\",\"id\":\"img\",\"type\":\"image\"},{\"action\":{\"path\":\"/wallet/fund?amount=5000\",\"type\":\"deep_link\"},\"id\":\"b1\",\"text\":\"cta\",\"type\":\"button\",\"variant\":\"primary\"},{\"action\":{\"link_id\":\"lnk_01JE0000000000000000000005\",\"type\":\"clikgate_link\"},\"id\":\"b2\",\"text\":\"more\",\"type\":\"button\",\"variant\":\"text\"}],\"direction\":\"vertical\",\"id\":\"root\",\"style\":{\"opacity\":0.95,\"padding\":[16,12]},\"type\":\"container\"},\"schema_version\":1},\"default_language\":\"en\",\"format\":\"inline_card\",\"image_overrides\":{},\"language_fallback\":\"show_default\",\"links\":{\"lnk_01JE0000000000000000000005\":{\"deep_link\":null,\"web_url\":\"https://payease.example/how-it-works\"}},\"pcm_falls_back_to_english\":false,\"place_key\":\"home_top\",\"placeholder_fallbacks\":{},\"schedule\":{\"ends_at\":\"2027-01-01T08:00:00Z\",\"starts_at\":\"2026-12-01T08:00:00Z\"},\"schema_version\":1,\"screen\":null,\"translations\":{\"en\":{\"alt\":\"A wallet\",\"cta\":\"Add money\",\"more\":\"How it works\",\"title\":\"Fund your wallet\"},\"yo\":{\"alt\":\"\u00c0p\u00f2 ow\u00f3\",\"cta\":\"Fi ow\u00f3 k\u00fan un\",\"more\":\"B\u00ed \u00f3 \u1e63e \u0144 \u1e63i\u1e63\u1eb9\u0301\",\"title\":\"Fi ow\u00f3 s\u00ed \u00e0p\u00f2 r\u1eb9\"}},\"trigger\":null},\"message_id\":\"iam_01JE0000000000000000000003\",\"mode\":\"live\",\"not_after\":1798761600,\"not_before\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":4}",
+      "signature": {
+        "kid": "njqwrd5z7c3fhqdz",
+        "sig": "LciuR379noJ6x_9Z47T2cbvgcBBm0WhFSdhvCDbCKQd6E3LW6vjLMRpq3crj3aK7Jg3UeB2dbhqWtDHUwCc_AQ"
+      },
+      "valid": false
+    },
+    {
+      "name": "document_changed_by_one_space",
+      "public_key": "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+      "purpose": "inapp-message",
+      "document": "{\"apps\":[{\"id\":\"app_01JE0000000000000000000001\",\"identifier\":\"com.payease.app\",\"platform\":\"android\"},{\"id\":\"app_01JE0000000000000000000002\",\"identifier\":\"com.payease.app\",\"platform\":\"ios\"}],\"message\":{\"assets\":{\"ias_01JE0000000000000000000004\":{\"height\":180,\"variants\":{\"2x\":{\"bytes\":48211,\"content_type\":\"image/webp\",\"height\":360,\"sha256\":\"93f7618056883ab9d5a8b26ed898586e705b462edc4e9f599e410bccce370bbd\",\"width\":640}},\"width\":320}},\"content\":{\"design_mode\":\"custom\",\"root\":{\"children\":[{\"id\":\"h\",\"text\":\"title\",\"type\":\"heading\"},{\"alt\":\"alt\",\"asset_id\":\"ias_01JE0000000000000000000004\",\"id\":\"img\",\"type\":\"image\"},{\"action\":{\"path\":\"/wallet/fund?amount=5000\",\"type\":\"deep_link\"},\"id\":\"b1\",\"text\":\"cta\",\"type\":\"button\",\"variant\":\"primary\"},{\"action\":{\"link_id\":\"lnk_01JE0000000000000000000005\",\"type\":\"clikgate_link\"},\"id\":\"b2\",\"text\":\"more\",\"type\":\"button\",\"variant\":\"text\"}],\"direction\":\"vertical\",\"id\":\"root\",\"style\":{\"opacity\":0.95,\"padding\":[16,12]},\"type\":\"container\"},\"schema_version\":1},\"default_language\":\"en\",\"format\":\"inline_card\",\"image_overrides\":{},\"language_fallback\":\"show_default\",\"links\":{\"lnk_01JE0000000000000000000005\":{\"deep_link\":null,\"web_url\":\"https://payease.example/how-it-works\"}},\"pcm_falls_back_to_english\":false,\"place_key\":\"home_top\",\"placeholder_fallbacks\":{},\"schedule\":{\"ends_at\":\"2027-01-01T08:00:00Z\",\"starts_at\":\"2026-12-01T08:00:00Z\"},\"schema_version\":1,\"screen\":null,\"translations\":{\"en\":{\"alt\":\"A wallet\",\"cta\":\"Add money\",\"more\":\"How it works\",\"title\":\"Fund your wallet\"},\"yo\":{\"alt\":\"\u00c0p\u00f2 ow\u00f3\",\"cta\":\"Fi ow\u00f3 k\u00fan un\",\"more\":\"B\u00ed \u00f3 \u1e63e \u0144 \u1e63i\u1e63\u1eb9\u0301\",\"title\":\"Fi ow\u00f3 s\u00ed \u00e0p\u00f2 r\u1eb9\"}},\"trigger\":null},\"message_id\":\"iam_01JE0000000000000000000003\",\"mode\":\"live\",\"not_after\":1798761600,\"not_before\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":4} ",
+      "signature": {
+        "kid": "njqwrd5z7c3fhqdz",
+        "sig": "LciuR379noJ6x_9Z47T2cbvgcBBm0WhFSdhvCDbCKQd6E3LW6vjLMRpq3crj3aK7Jg3UeB2dbhqWtDHUwCc_AQ"
+      },
+      "valid": false
+    },
+    {
+      "name": "another_key_of_the_same_algorithm",
+      "public_key": "cgpk_live_ae62titnlch77br4buypr25ygmy36w24u5umobkftdrakkguook6ekskw3ca",
+      "purpose": "inapp-message",
+      "document": "{\"apps\":[{\"id\":\"app_01JE0000000000000000000001\",\"identifier\":\"com.payease.app\",\"platform\":\"android\"},{\"id\":\"app_01JE0000000000000000000002\",\"identifier\":\"com.payease.app\",\"platform\":\"ios\"}],\"message\":{\"assets\":{\"ias_01JE0000000000000000000004\":{\"height\":180,\"variants\":{\"2x\":{\"bytes\":48211,\"content_type\":\"image/webp\",\"height\":360,\"sha256\":\"93f7618056883ab9d5a8b26ed898586e705b462edc4e9f599e410bccce370bbd\",\"width\":640}},\"width\":320}},\"content\":{\"design_mode\":\"custom\",\"root\":{\"children\":[{\"id\":\"h\",\"text\":\"title\",\"type\":\"heading\"},{\"alt\":\"alt\",\"asset_id\":\"ias_01JE0000000000000000000004\",\"id\":\"img\",\"type\":\"image\"},{\"action\":{\"path\":\"/wallet/fund?amount=5000\",\"type\":\"deep_link\"},\"id\":\"b1\",\"text\":\"cta\",\"type\":\"button\",\"variant\":\"primary\"},{\"action\":{\"link_id\":\"lnk_01JE0000000000000000000005\",\"type\":\"clikgate_link\"},\"id\":\"b2\",\"text\":\"more\",\"type\":\"button\",\"variant\":\"text\"}],\"direction\":\"vertical\",\"id\":\"root\",\"style\":{\"opacity\":0.95,\"padding\":[16,12]},\"type\":\"container\"},\"schema_version\":1},\"default_language\":\"en\",\"format\":\"inline_card\",\"image_overrides\":{},\"language_fallback\":\"show_default\",\"links\":{\"lnk_01JE0000000000000000000005\":{\"deep_link\":null,\"web_url\":\"https://payease.example/how-it-works\"}},\"pcm_falls_back_to_english\":false,\"place_key\":\"home_top\",\"placeholder_fallbacks\":{},\"schedule\":{\"ends_at\":\"2027-01-01T08:00:00Z\",\"starts_at\":\"2026-12-01T08:00:00Z\"},\"schema_version\":1,\"screen\":null,\"translations\":{\"en\":{\"alt\":\"A wallet\",\"cta\":\"Add money\",\"more\":\"How it works\",\"title\":\"Fund your wallet\"},\"yo\":{\"alt\":\"\u00c0p\u00f2 ow\u00f3\",\"cta\":\"Fi ow\u00f3 k\u00fan un\",\"more\":\"B\u00ed \u00f3 \u1e63e \u0144 \u1e63i\u1e63\u1eb9\u0301\",\"title\":\"Fi ow\u00f3 s\u00ed \u00e0p\u00f2 r\u1eb9\"}},\"trigger\":null},\"message_id\":\"iam_01JE0000000000000000000003\",\"mode\":\"live\",\"not_after\":1798761600,\"not_before\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":4}",
+      "signature": {
+        "kid": "epdmwjx3hpqulzil",
+        "sig": "LciuR379noJ6x_9Z47T2cbvgcBBm0WhFSdhvCDbCKQd6E3LW6vjLMRpq3crj3aK7Jg3UeB2dbhqWtDHUwCc_AQ"
+      },
+      "valid": false
+    },
+    {
+      "name": "key_id_of_another_key",
+      "public_key": "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+      "purpose": "inapp-message",
+      "document": "{\"apps\":[{\"id\":\"app_01JE0000000000000000000001\",\"identifier\":\"com.payease.app\",\"platform\":\"android\"},{\"id\":\"app_01JE0000000000000000000002\",\"identifier\":\"com.payease.app\",\"platform\":\"ios\"}],\"message\":{\"assets\":{\"ias_01JE0000000000000000000004\":{\"height\":180,\"variants\":{\"2x\":{\"bytes\":48211,\"content_type\":\"image/webp\",\"height\":360,\"sha256\":\"93f7618056883ab9d5a8b26ed898586e705b462edc4e9f599e410bccce370bbd\",\"width\":640}},\"width\":320}},\"content\":{\"design_mode\":\"custom\",\"root\":{\"children\":[{\"id\":\"h\",\"text\":\"title\",\"type\":\"heading\"},{\"alt\":\"alt\",\"asset_id\":\"ias_01JE0000000000000000000004\",\"id\":\"img\",\"type\":\"image\"},{\"action\":{\"path\":\"/wallet/fund?amount=5000\",\"type\":\"deep_link\"},\"id\":\"b1\",\"text\":\"cta\",\"type\":\"button\",\"variant\":\"primary\"},{\"action\":{\"link_id\":\"lnk_01JE0000000000000000000005\",\"type\":\"clikgate_link\"},\"id\":\"b2\",\"text\":\"more\",\"type\":\"button\",\"variant\":\"text\"}],\"direction\":\"vertical\",\"id\":\"root\",\"style\":{\"opacity\":0.95,\"padding\":[16,12]},\"type\":\"container\"},\"schema_version\":1},\"default_language\":\"en\",\"format\":\"inline_card\",\"image_overrides\":{},\"language_fallback\":\"show_default\",\"links\":{\"lnk_01JE0000000000000000000005\":{\"deep_link\":null,\"web_url\":\"https://payease.example/how-it-works\"}},\"pcm_falls_back_to_english\":false,\"place_key\":\"home_top\",\"placeholder_fallbacks\":{},\"schedule\":{\"ends_at\":\"2027-01-01T08:00:00Z\",\"starts_at\":\"2026-12-01T08:00:00Z\"},\"schema_version\":1,\"screen\":null,\"translations\":{\"en\":{\"alt\":\"A wallet\",\"cta\":\"Add money\",\"more\":\"How it works\",\"title\":\"Fund your wallet\"},\"yo\":{\"alt\":\"\u00c0p\u00f2 ow\u00f3\",\"cta\":\"Fi ow\u00f3 k\u00fan un\",\"more\":\"B\u00ed \u00f3 \u1e63e \u0144 \u1e63i\u1e63\u1eb9\u0301\",\"title\":\"Fi ow\u00f3 s\u00ed \u00e0p\u00f2 r\u1eb9\"}},\"trigger\":null},\"message_id\":\"iam_01JE0000000000000000000003\",\"mode\":\"live\",\"not_after\":1798761600,\"not_before\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":4}",
+      "signature": {
+        "kid": "epdmwjx3hpqulzil",
+        "sig": "LciuR379noJ6x_9Z47T2cbvgcBBm0WhFSdhvCDbCKQd6E3LW6vjLMRpq3crj3aK7Jg3UeB2dbhqWtDHUwCc_AQ"
+      },
+      "valid": false
+    },
+    {
+      "name": "signature_cut_short",
+      "public_key": "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+      "purpose": "inapp-message",
+      "document": "{\"apps\":[{\"id\":\"app_01JE0000000000000000000001\",\"identifier\":\"com.payease.app\",\"platform\":\"android\"},{\"id\":\"app_01JE0000000000000000000002\",\"identifier\":\"com.payease.app\",\"platform\":\"ios\"}],\"message\":{\"assets\":{\"ias_01JE0000000000000000000004\":{\"height\":180,\"variants\":{\"2x\":{\"bytes\":48211,\"content_type\":\"image/webp\",\"height\":360,\"sha256\":\"93f7618056883ab9d5a8b26ed898586e705b462edc4e9f599e410bccce370bbd\",\"width\":640}},\"width\":320}},\"content\":{\"design_mode\":\"custom\",\"root\":{\"children\":[{\"id\":\"h\",\"text\":\"title\",\"type\":\"heading\"},{\"alt\":\"alt\",\"asset_id\":\"ias_01JE0000000000000000000004\",\"id\":\"img\",\"type\":\"image\"},{\"action\":{\"path\":\"/wallet/fund?amount=5000\",\"type\":\"deep_link\"},\"id\":\"b1\",\"text\":\"cta\",\"type\":\"button\",\"variant\":\"primary\"},{\"action\":{\"link_id\":\"lnk_01JE0000000000000000000005\",\"type\":\"clikgate_link\"},\"id\":\"b2\",\"text\":\"more\",\"type\":\"button\",\"variant\":\"text\"}],\"direction\":\"vertical\",\"id\":\"root\",\"style\":{\"opacity\":0.95,\"padding\":[16,12]},\"type\":\"container\"},\"schema_version\":1},\"default_language\":\"en\",\"format\":\"inline_card\",\"image_overrides\":{},\"language_fallback\":\"show_default\",\"links\":{\"lnk_01JE0000000000000000000005\":{\"deep_link\":null,\"web_url\":\"https://payease.example/how-it-works\"}},\"pcm_falls_back_to_english\":false,\"place_key\":\"home_top\",\"placeholder_fallbacks\":{},\"schedule\":{\"ends_at\":\"2027-01-01T08:00:00Z\",\"starts_at\":\"2026-12-01T08:00:00Z\"},\"schema_version\":1,\"screen\":null,\"translations\":{\"en\":{\"alt\":\"A wallet\",\"cta\":\"Add money\",\"more\":\"How it works\",\"title\":\"Fund your wallet\"},\"yo\":{\"alt\":\"\u00c0p\u00f2 ow\u00f3\",\"cta\":\"Fi ow\u00f3 k\u00fan un\",\"more\":\"B\u00ed \u00f3 \u1e63e \u0144 \u1e63i\u1e63\u1eb9\u0301\",\"title\":\"Fi ow\u00f3 s\u00ed \u00e0p\u00f2 r\u1eb9\"}},\"trigger\":null},\"message_id\":\"iam_01JE0000000000000000000003\",\"mode\":\"live\",\"not_after\":1798761600,\"not_before\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":4}",
+      "signature": {
+        "kid": "njqwrd5z7c3fhqdz",
+        "sig": "LciuR379noJ6x_9Z47T2cbvgcBBm0WhFSdhvCDbCKQd6E3LW6vjLMRpq3crj3aK7Jg3UeB2dbhqWtDHUwCc_"
+      },
+      "valid": false
+    },
+    {
+      "name": "signature_with_padding",
+      "public_key": "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+      "purpose": "inapp-message",
+      "document": "{\"apps\":[{\"id\":\"app_01JE0000000000000000000001\",\"identifier\":\"com.payease.app\",\"platform\":\"android\"},{\"id\":\"app_01JE0000000000000000000002\",\"identifier\":\"com.payease.app\",\"platform\":\"ios\"}],\"message\":{\"assets\":{\"ias_01JE0000000000000000000004\":{\"height\":180,\"variants\":{\"2x\":{\"bytes\":48211,\"content_type\":\"image/webp\",\"height\":360,\"sha256\":\"93f7618056883ab9d5a8b26ed898586e705b462edc4e9f599e410bccce370bbd\",\"width\":640}},\"width\":320}},\"content\":{\"design_mode\":\"custom\",\"root\":{\"children\":[{\"id\":\"h\",\"text\":\"title\",\"type\":\"heading\"},{\"alt\":\"alt\",\"asset_id\":\"ias_01JE0000000000000000000004\",\"id\":\"img\",\"type\":\"image\"},{\"action\":{\"path\":\"/wallet/fund?amount=5000\",\"type\":\"deep_link\"},\"id\":\"b1\",\"text\":\"cta\",\"type\":\"button\",\"variant\":\"primary\"},{\"action\":{\"link_id\":\"lnk_01JE0000000000000000000005\",\"type\":\"clikgate_link\"},\"id\":\"b2\",\"text\":\"more\",\"type\":\"button\",\"variant\":\"text\"}],\"direction\":\"vertical\",\"id\":\"root\",\"style\":{\"opacity\":0.95,\"padding\":[16,12]},\"type\":\"container\"},\"schema_version\":1},\"default_language\":\"en\",\"format\":\"inline_card\",\"image_overrides\":{},\"language_fallback\":\"show_default\",\"links\":{\"lnk_01JE0000000000000000000005\":{\"deep_link\":null,\"web_url\":\"https://payease.example/how-it-works\"}},\"pcm_falls_back_to_english\":false,\"place_key\":\"home_top\",\"placeholder_fallbacks\":{},\"schedule\":{\"ends_at\":\"2027-01-01T08:00:00Z\",\"starts_at\":\"2026-12-01T08:00:00Z\"},\"schema_version\":1,\"screen\":null,\"translations\":{\"en\":{\"alt\":\"A wallet\",\"cta\":\"Add money\",\"more\":\"How it works\",\"title\":\"Fund your wallet\"},\"yo\":{\"alt\":\"\u00c0p\u00f2 ow\u00f3\",\"cta\":\"Fi ow\u00f3 k\u00fan un\",\"more\":\"B\u00ed \u00f3 \u1e63e \u0144 \u1e63i\u1e63\u1eb9\u0301\",\"title\":\"Fi ow\u00f3 s\u00ed \u00e0p\u00f2 r\u1eb9\"}},\"trigger\":null},\"message_id\":\"iam_01JE0000000000000000000003\",\"mode\":\"live\",\"not_after\":1798761600,\"not_before\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":4}",
+      "signature": {
+        "kid": "njqwrd5z7c3fhqdz",
+        "sig": "LciuR379noJ6x_9Z47T2cbvgcBBm0WhFSdhvCDbCKQd6E3LW6vjLMRpq3crj3aK7Jg3UeB2dbhqWtDHUwCc_AQ=="
+      },
+      "valid": false
+    },
+    {
+      "name": "signature_in_plain_base64",
+      "public_key": "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+      "purpose": "inapp-message",
+      "document": "{\"apps\":[{\"id\":\"app_01JE0000000000000000000001\",\"identifier\":\"com.payease.app\",\"platform\":\"android\"},{\"id\":\"app_01JE0000000000000000000002\",\"identifier\":\"com.payease.app\",\"platform\":\"ios\"}],\"message\":{\"assets\":{\"ias_01JE0000000000000000000004\":{\"height\":180,\"variants\":{\"2x\":{\"bytes\":48211,\"content_type\":\"image/webp\",\"height\":360,\"sha256\":\"93f7618056883ab9d5a8b26ed898586e705b462edc4e9f599e410bccce370bbd\",\"width\":640}},\"width\":320}},\"content\":{\"design_mode\":\"custom\",\"root\":{\"children\":[{\"id\":\"h\",\"text\":\"title\",\"type\":\"heading\"},{\"alt\":\"alt\",\"asset_id\":\"ias_01JE0000000000000000000004\",\"id\":\"img\",\"type\":\"image\"},{\"action\":{\"path\":\"/wallet/fund?amount=5000\",\"type\":\"deep_link\"},\"id\":\"b1\",\"text\":\"cta\",\"type\":\"button\",\"variant\":\"primary\"},{\"action\":{\"link_id\":\"lnk_01JE0000000000000000000005\",\"type\":\"clikgate_link\"},\"id\":\"b2\",\"text\":\"more\",\"type\":\"button\",\"variant\":\"text\"}],\"direction\":\"vertical\",\"id\":\"root\",\"style\":{\"opacity\":0.95,\"padding\":[16,12]},\"type\":\"container\"},\"schema_version\":1},\"default_language\":\"en\",\"format\":\"inline_card\",\"image_overrides\":{},\"language_fallback\":\"show_default\",\"links\":{\"lnk_01JE0000000000000000000005\":{\"deep_link\":null,\"web_url\":\"https://payease.example/how-it-works\"}},\"pcm_falls_back_to_english\":false,\"place_key\":\"home_top\",\"placeholder_fallbacks\":{},\"schedule\":{\"ends_at\":\"2027-01-01T08:00:00Z\",\"starts_at\":\"2026-12-01T08:00:00Z\"},\"schema_version\":1,\"screen\":null,\"translations\":{\"en\":{\"alt\":\"A wallet\",\"cta\":\"Add money\",\"more\":\"How it works\",\"title\":\"Fund your wallet\"},\"yo\":{\"alt\":\"\u00c0p\u00f2 ow\u00f3\",\"cta\":\"Fi ow\u00f3 k\u00fan un\",\"more\":\"B\u00ed \u00f3 \u1e63e \u0144 \u1e63i\u1e63\u1eb9\u0301\",\"title\":\"Fi ow\u00f3 s\u00ed \u00e0p\u00f2 r\u1eb9\"}},\"trigger\":null},\"message_id\":\"iam_01JE0000000000000000000003\",\"mode\":\"live\",\"not_after\":1798761600,\"not_before\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":4}",
+      "signature": {
+        "kid": "njqwrd5z7c3fhqdz",
+        "sig": "LciuR379noJ6x/9Z47T2cbvgcBBm0WhFSdhvCDbCKQd6E3LW6vjLMRpq3crj3aK7Jg3UeB2dbhqWtDHUwCc/AQ=="
+      },
+      "valid": false
+    },
+    {
+      "name": "signature_empty",
+      "public_key": "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+      "purpose": "inapp-message",
+      "document": "{\"apps\":[{\"id\":\"app_01JE0000000000000000000001\",\"identifier\":\"com.payease.app\",\"platform\":\"android\"},{\"id\":\"app_01JE0000000000000000000002\",\"identifier\":\"com.payease.app\",\"platform\":\"ios\"}],\"message\":{\"assets\":{\"ias_01JE0000000000000000000004\":{\"height\":180,\"variants\":{\"2x\":{\"bytes\":48211,\"content_type\":\"image/webp\",\"height\":360,\"sha256\":\"93f7618056883ab9d5a8b26ed898586e705b462edc4e9f599e410bccce370bbd\",\"width\":640}},\"width\":320}},\"content\":{\"design_mode\":\"custom\",\"root\":{\"children\":[{\"id\":\"h\",\"text\":\"title\",\"type\":\"heading\"},{\"alt\":\"alt\",\"asset_id\":\"ias_01JE0000000000000000000004\",\"id\":\"img\",\"type\":\"image\"},{\"action\":{\"path\":\"/wallet/fund?amount=5000\",\"type\":\"deep_link\"},\"id\":\"b1\",\"text\":\"cta\",\"type\":\"button\",\"variant\":\"primary\"},{\"action\":{\"link_id\":\"lnk_01JE0000000000000000000005\",\"type\":\"clikgate_link\"},\"id\":\"b2\",\"text\":\"more\",\"type\":\"button\",\"variant\":\"text\"}],\"direction\":\"vertical\",\"id\":\"root\",\"style\":{\"opacity\":0.95,\"padding\":[16,12]},\"type\":\"container\"},\"schema_version\":1},\"default_language\":\"en\",\"format\":\"inline_card\",\"image_overrides\":{},\"language_fallback\":\"show_default\",\"links\":{\"lnk_01JE0000000000000000000005\":{\"deep_link\":null,\"web_url\":\"https://payease.example/how-it-works\"}},\"pcm_falls_back_to_english\":false,\"place_key\":\"home_top\",\"placeholder_fallbacks\":{},\"schedule\":{\"ends_at\":\"2027-01-01T08:00:00Z\",\"starts_at\":\"2026-12-01T08:00:00Z\"},\"schema_version\":1,\"screen\":null,\"translations\":{\"en\":{\"alt\":\"A wallet\",\"cta\":\"Add money\",\"more\":\"How it works\",\"title\":\"Fund your wallet\"},\"yo\":{\"alt\":\"\u00c0p\u00f2 ow\u00f3\",\"cta\":\"Fi ow\u00f3 k\u00fan un\",\"more\":\"B\u00ed \u00f3 \u1e63e \u0144 \u1e63i\u1e63\u1eb9\u0301\",\"title\":\"Fi ow\u00f3 s\u00ed \u00e0p\u00f2 r\u1eb9\"}},\"trigger\":null},\"message_id\":\"iam_01JE0000000000000000000003\",\"mode\":\"live\",\"not_after\":1798761600,\"not_before\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":4}",
+      "signature": {
+        "kid": "njqwrd5z7c3fhqdz",
+        "sig": ""
+      },
+      "valid": false
+    },
+    {
+      "name": "ed25519_s_not_reduced",
+      "public_key": "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+      "purpose": "inapp-message",
+      "document": "{\"apps\":[{\"id\":\"app_01JE0000000000000000000001\",\"identifier\":\"com.payease.app\",\"platform\":\"android\"},{\"id\":\"app_01JE0000000000000000000002\",\"identifier\":\"com.payease.app\",\"platform\":\"ios\"}],\"message\":{\"assets\":{\"ias_01JE0000000000000000000004\":{\"height\":180,\"variants\":{\"2x\":{\"bytes\":48211,\"content_type\":\"image/webp\",\"height\":360,\"sha256\":\"93f7618056883ab9d5a8b26ed898586e705b462edc4e9f599e410bccce370bbd\",\"width\":640}},\"width\":320}},\"content\":{\"design_mode\":\"custom\",\"root\":{\"children\":[{\"id\":\"h\",\"text\":\"title\",\"type\":\"heading\"},{\"alt\":\"alt\",\"asset_id\":\"ias_01JE0000000000000000000004\",\"id\":\"img\",\"type\":\"image\"},{\"action\":{\"path\":\"/wallet/fund?amount=5000\",\"type\":\"deep_link\"},\"id\":\"b1\",\"text\":\"cta\",\"type\":\"button\",\"variant\":\"primary\"},{\"action\":{\"link_id\":\"lnk_01JE0000000000000000000005\",\"type\":\"clikgate_link\"},\"id\":\"b2\",\"text\":\"more\",\"type\":\"button\",\"variant\":\"text\"}],\"direction\":\"vertical\",\"id\":\"root\",\"style\":{\"opacity\":0.95,\"padding\":[16,12]},\"type\":\"container\"},\"schema_version\":1},\"default_language\":\"en\",\"format\":\"inline_card\",\"image_overrides\":{},\"language_fallback\":\"show_default\",\"links\":{\"lnk_01JE0000000000000000000005\":{\"deep_link\":null,\"web_url\":\"https://payease.example/how-it-works\"}},\"pcm_falls_back_to_english\":false,\"place_key\":\"home_top\",\"placeholder_fallbacks\":{},\"schedule\":{\"ends_at\":\"2027-01-01T08:00:00Z\",\"starts_at\":\"2026-12-01T08:00:00Z\"},\"schema_version\":1,\"screen\":null,\"translations\":{\"en\":{\"alt\":\"A wallet\",\"cta\":\"Add money\",\"more\":\"How it works\",\"title\":\"Fund your wallet\"},\"yo\":{\"alt\":\"\u00c0p\u00f2 ow\u00f3\",\"cta\":\"Fi ow\u00f3 k\u00fan un\",\"more\":\"B\u00ed \u00f3 \u1e63e \u0144 \u1e63i\u1e63\u1eb9\u0301\",\"title\":\"Fi ow\u00f3 s\u00ed \u00e0p\u00f2 r\u1eb9\"}},\"trigger\":null},\"message_id\":\"iam_01JE0000000000000000000003\",\"mode\":\"live\",\"not_after\":1798761600,\"not_before\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":4}",
+      "signature": {
+        "kid": "njqwrd5z7c3fhqdz",
+        "sig": "LciuR379noJ6x_9Z47T2cbvgcBBm0WhFSdhvCDbCKQdn52czBVzeifAG1W3C14HQJg3UeB2dbhqWtDHUwCc_EQ"
+      },
+      "valid": false
+    },
+    {
+      "name": "ed25519_signature_under_a_p256_key",
+      "public_key": "cgpk_live_alg6ayxx2imka7n6y6lz3tmd6o2g2v3kj2rcruus22lk7k26osmrmjxwzbel5hmadhxsohgpx46jrncdumfh35nxkdwls5irlwm32tv7zvmz4ei",
+      "purpose": "inapp-message",
+      "document": "{\"apps\":[{\"id\":\"app_01JE0000000000000000000001\",\"identifier\":\"com.payease.app\",\"platform\":\"android\"},{\"id\":\"app_01JE0000000000000000000002\",\"identifier\":\"com.payease.app\",\"platform\":\"ios\"}],\"message\":{\"assets\":{\"ias_01JE0000000000000000000004\":{\"height\":180,\"variants\":{\"2x\":{\"bytes\":48211,\"content_type\":\"image/webp\",\"height\":360,\"sha256\":\"93f7618056883ab9d5a8b26ed898586e705b462edc4e9f599e410bccce370bbd\",\"width\":640}},\"width\":320}},\"content\":{\"design_mode\":\"custom\",\"root\":{\"children\":[{\"id\":\"h\",\"text\":\"title\",\"type\":\"heading\"},{\"alt\":\"alt\",\"asset_id\":\"ias_01JE0000000000000000000004\",\"id\":\"img\",\"type\":\"image\"},{\"action\":{\"path\":\"/wallet/fund?amount=5000\",\"type\":\"deep_link\"},\"id\":\"b1\",\"text\":\"cta\",\"type\":\"button\",\"variant\":\"primary\"},{\"action\":{\"link_id\":\"lnk_01JE0000000000000000000005\",\"type\":\"clikgate_link\"},\"id\":\"b2\",\"text\":\"more\",\"type\":\"button\",\"variant\":\"text\"}],\"direction\":\"vertical\",\"id\":\"root\",\"style\":{\"opacity\":0.95,\"padding\":[16,12]},\"type\":\"container\"},\"schema_version\":1},\"default_language\":\"en\",\"format\":\"inline_card\",\"image_overrides\":{},\"language_fallback\":\"show_default\",\"links\":{\"lnk_01JE0000000000000000000005\":{\"deep_link\":null,\"web_url\":\"https://payease.example/how-it-works\"}},\"pcm_falls_back_to_english\":false,\"place_key\":\"home_top\",\"placeholder_fallbacks\":{},\"schedule\":{\"ends_at\":\"2027-01-01T08:00:00Z\",\"starts_at\":\"2026-12-01T08:00:00Z\"},\"schema_version\":1,\"screen\":null,\"translations\":{\"en\":{\"alt\":\"A wallet\",\"cta\":\"Add money\",\"more\":\"How it works\",\"title\":\"Fund your wallet\"},\"yo\":{\"alt\":\"\u00c0p\u00f2 ow\u00f3\",\"cta\":\"Fi ow\u00f3 k\u00fan un\",\"more\":\"B\u00ed \u00f3 \u1e63e \u0144 \u1e63i\u1e63\u1eb9\u0301\",\"title\":\"Fi ow\u00f3 s\u00ed \u00e0p\u00f2 r\u1eb9\"}},\"trigger\":null},\"message_id\":\"iam_01JE0000000000000000000003\",\"mode\":\"live\",\"not_after\":1798761600,\"not_before\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":4}",
+      "signature": {
+        "kid": "7lonzgln7ohtzive",
+        "sig": "LciuR379noJ6x_9Z47T2cbvgcBBm0WhFSdhvCDbCKQd6E3LW6vjLMRpq3crj3aK7Jg3UeB2dbhqWtDHUwCc_AQ"
+      },
+      "valid": false
+    },
+    {
+      "name": "p256_r_is_zero",
+      "public_key": "cgpk_live_alg6ayxx2imka7n6y6lz3tmd6o2g2v3kj2rcruus22lk7k26osmrmjxwzbel5hmadhxsohgpx46jrncdumfh35nxkdwls5irlwm32tv7zvmz4ei",
+      "purpose": "inapp-message",
+      "document": "{\"apps\":[{\"id\":\"app_01JE0000000000000000000001\",\"identifier\":\"com.payease.app\",\"platform\":\"android\"},{\"id\":\"app_01JE0000000000000000000002\",\"identifier\":\"com.payease.app\",\"platform\":\"ios\"}],\"message\":{\"assets\":{\"ias_01JE0000000000000000000004\":{\"height\":180,\"variants\":{\"2x\":{\"bytes\":48211,\"content_type\":\"image/webp\",\"height\":360,\"sha256\":\"93f7618056883ab9d5a8b26ed898586e705b462edc4e9f599e410bccce370bbd\",\"width\":640}},\"width\":320}},\"content\":{\"design_mode\":\"custom\",\"root\":{\"children\":[{\"id\":\"h\",\"text\":\"title\",\"type\":\"heading\"},{\"alt\":\"alt\",\"asset_id\":\"ias_01JE0000000000000000000004\",\"id\":\"img\",\"type\":\"image\"},{\"action\":{\"path\":\"/wallet/fund?amount=5000\",\"type\":\"deep_link\"},\"id\":\"b1\",\"text\":\"cta\",\"type\":\"button\",\"variant\":\"primary\"},{\"action\":{\"link_id\":\"lnk_01JE0000000000000000000005\",\"type\":\"clikgate_link\"},\"id\":\"b2\",\"text\":\"more\",\"type\":\"button\",\"variant\":\"text\"}],\"direction\":\"vertical\",\"id\":\"root\",\"style\":{\"opacity\":0.95,\"padding\":[16,12]},\"type\":\"container\"},\"schema_version\":1},\"default_language\":\"en\",\"format\":\"inline_card\",\"image_overrides\":{},\"language_fallback\":\"show_default\",\"links\":{\"lnk_01JE0000000000000000000005\":{\"deep_link\":null,\"web_url\":\"https://payease.example/how-it-works\"}},\"pcm_falls_back_to_english\":false,\"place_key\":\"home_top\",\"placeholder_fallbacks\":{},\"schedule\":{\"ends_at\":\"2027-01-01T08:00:00Z\",\"starts_at\":\"2026-12-01T08:00:00Z\"},\"schema_version\":1,\"screen\":null,\"translations\":{\"en\":{\"alt\":\"A wallet\",\"cta\":\"Add money\",\"more\":\"How it works\",\"title\":\"Fund your wallet\"},\"yo\":{\"alt\":\"\u00c0p\u00f2 ow\u00f3\",\"cta\":\"Fi ow\u00f3 k\u00fan un\",\"more\":\"B\u00ed \u00f3 \u1e63e \u0144 \u1e63i\u1e63\u1eb9\u0301\",\"title\":\"Fi ow\u00f3 s\u00ed \u00e0p\u00f2 r\u1eb9\"}},\"trigger\":null},\"message_id\":\"iam_01JE0000000000000000000003\",\"mode\":\"live\",\"not_after\":1798761600,\"not_before\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":4}",
+      "signature": {
+        "kid": "7lonzgln7ohtzive",
+        "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABOaumGz6-8NSi81UXJGBLjSfPcQT_IXMx9fBM1iZy1kw"
+      },
+      "valid": false
+    },
+    {
+      "name": "p256_r_is_the_group_order",
+      "public_key": "cgpk_live_alg6ayxx2imka7n6y6lz3tmd6o2g2v3kj2rcruus22lk7k26osmrmjxwzbel5hmadhxsohgpx46jrncdumfh35nxkdwls5irlwm32tv7zvmz4ei",
+      "purpose": "inapp-message",
+      "document": "{\"apps\":[{\"id\":\"app_01JE0000000000000000000001\",\"identifier\":\"com.payease.app\",\"platform\":\"android\"},{\"id\":\"app_01JE0000000000000000000002\",\"identifier\":\"com.payease.app\",\"platform\":\"ios\"}],\"message\":{\"assets\":{\"ias_01JE0000000000000000000004\":{\"height\":180,\"variants\":{\"2x\":{\"bytes\":48211,\"content_type\":\"image/webp\",\"height\":360,\"sha256\":\"93f7618056883ab9d5a8b26ed898586e705b462edc4e9f599e410bccce370bbd\",\"width\":640}},\"width\":320}},\"content\":{\"design_mode\":\"custom\",\"root\":{\"children\":[{\"id\":\"h\",\"text\":\"title\",\"type\":\"heading\"},{\"alt\":\"alt\",\"asset_id\":\"ias_01JE0000000000000000000004\",\"id\":\"img\",\"type\":\"image\"},{\"action\":{\"path\":\"/wallet/fund?amount=5000\",\"type\":\"deep_link\"},\"id\":\"b1\",\"text\":\"cta\",\"type\":\"button\",\"variant\":\"primary\"},{\"action\":{\"link_id\":\"lnk_01JE0000000000000000000005\",\"type\":\"clikgate_link\"},\"id\":\"b2\",\"text\":\"more\",\"type\":\"button\",\"variant\":\"text\"}],\"direction\":\"vertical\",\"id\":\"root\",\"style\":{\"opacity\":0.95,\"padding\":[16,12]},\"type\":\"container\"},\"schema_version\":1},\"default_language\":\"en\",\"format\":\"inline_card\",\"image_overrides\":{},\"language_fallback\":\"show_default\",\"links\":{\"lnk_01JE0000000000000000000005\":{\"deep_link\":null,\"web_url\":\"https://payease.example/how-it-works\"}},\"pcm_falls_back_to_english\":false,\"place_key\":\"home_top\",\"placeholder_fallbacks\":{},\"schedule\":{\"ends_at\":\"2027-01-01T08:00:00Z\",\"starts_at\":\"2026-12-01T08:00:00Z\"},\"schema_version\":1,\"screen\":null,\"translations\":{\"en\":{\"alt\":\"A wallet\",\"cta\":\"Add money\",\"more\":\"How it works\",\"title\":\"Fund your wallet\"},\"yo\":{\"alt\":\"\u00c0p\u00f2 ow\u00f3\",\"cta\":\"Fi ow\u00f3 k\u00fan un\",\"more\":\"B\u00ed \u00f3 \u1e63e \u0144 \u1e63i\u1e63\u1eb9\u0301\",\"title\":\"Fi ow\u00f3 s\u00ed \u00e0p\u00f2 r\u1eb9\"}},\"trigger\":null},\"message_id\":\"iam_01JE0000000000000000000003\",\"mode\":\"live\",\"not_after\":1798761600,\"not_before\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":4}",
+      "signature": {
+        "kid": "7lonzgln7ohtzive",
+        "sig": "_____wAAAAD__________7zm-q2nF56E87nKwvxjJVFOaumGz6-8NSi81UXJGBLjSfPcQT_IXMx9fBM1iZy1kw"
+      },
+      "valid": false
+    },
+    {
+      "name": "p256_r_is_all_ones",
+      "public_key": "cgpk_live_alg6ayxx2imka7n6y6lz3tmd6o2g2v3kj2rcruus22lk7k26osmrmjxwzbel5hmadhxsohgpx46jrncdumfh35nxkdwls5irlwm32tv7zvmz4ei",
+      "purpose": "inapp-message",
+      "document": "{\"apps\":[{\"id\":\"app_01JE0000000000000000000001\",\"identifier\":\"com.payease.app\",\"platform\":\"android\"},{\"id\":\"app_01JE0000000000000000000002\",\"identifier\":\"com.payease.app\",\"platform\":\"ios\"}],\"message\":{\"assets\":{\"ias_01JE0000000000000000000004\":{\"height\":180,\"variants\":{\"2x\":{\"bytes\":48211,\"content_type\":\"image/webp\",\"height\":360,\"sha256\":\"93f7618056883ab9d5a8b26ed898586e705b462edc4e9f599e410bccce370bbd\",\"width\":640}},\"width\":320}},\"content\":{\"design_mode\":\"custom\",\"root\":{\"children\":[{\"id\":\"h\",\"text\":\"title\",\"type\":\"heading\"},{\"alt\":\"alt\",\"asset_id\":\"ias_01JE0000000000000000000004\",\"id\":\"img\",\"type\":\"image\"},{\"action\":{\"path\":\"/wallet/fund?amount=5000\",\"type\":\"deep_link\"},\"id\":\"b1\",\"text\":\"cta\",\"type\":\"button\",\"variant\":\"primary\"},{\"action\":{\"link_id\":\"lnk_01JE0000000000000000000005\",\"type\":\"clikgate_link\"},\"id\":\"b2\",\"text\":\"more\",\"type\":\"button\",\"variant\":\"text\"}],\"direction\":\"vertical\",\"id\":\"root\",\"style\":{\"opacity\":0.95,\"padding\":[16,12]},\"type\":\"container\"},\"schema_version\":1},\"default_language\":\"en\",\"format\":\"inline_card\",\"image_overrides\":{},\"language_fallback\":\"show_default\",\"links\":{\"lnk_01JE0000000000000000000005\":{\"deep_link\":null,\"web_url\":\"https://payease.example/how-it-works\"}},\"pcm_falls_back_to_english\":false,\"place_key\":\"home_top\",\"placeholder_fallbacks\":{},\"schedule\":{\"ends_at\":\"2027-01-01T08:00:00Z\",\"starts_at\":\"2026-12-01T08:00:00Z\"},\"schema_version\":1,\"screen\":null,\"translations\":{\"en\":{\"alt\":\"A wallet\",\"cta\":\"Add money\",\"more\":\"How it works\",\"title\":\"Fund your wallet\"},\"yo\":{\"alt\":\"\u00c0p\u00f2 ow\u00f3\",\"cta\":\"Fi ow\u00f3 k\u00fan un\",\"more\":\"B\u00ed \u00f3 \u1e63e \u0144 \u1e63i\u1e63\u1eb9\u0301\",\"title\":\"Fi ow\u00f3 s\u00ed \u00e0p\u00f2 r\u1eb9\"}},\"trigger\":null},\"message_id\":\"iam_01JE0000000000000000000003\",\"mode\":\"live\",\"not_after\":1798761600,\"not_before\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":4}",
+      "signature": {
+        "kid": "7lonzgln7ohtzive",
+        "sig": "__________________________________________9OaumGz6-8NSi81UXJGBLjSfPcQT_IXMx9fBM1iZy1kw"
+      },
+      "valid": false
+    },
+    {
+      "name": "p256_s_is_the_group_order",
+      "public_key": "cgpk_live_alg6ayxx2imka7n6y6lz3tmd6o2g2v3kj2rcruus22lk7k26osmrmjxwzbel5hmadhxsohgpx46jrncdumfh35nxkdwls5irlwm32tv7zvmz4ei",
+      "purpose": "inapp-message",
+      "document": "{\"apps\":[{\"id\":\"app_01JE0000000000000000000001\",\"identifier\":\"com.payease.app\",\"platform\":\"android\"},{\"id\":\"app_01JE0000000000000000000002\",\"identifier\":\"com.payease.app\",\"platform\":\"ios\"}],\"message\":{\"assets\":{\"ias_01JE0000000000000000000004\":{\"height\":180,\"variants\":{\"2x\":{\"bytes\":48211,\"content_type\":\"image/webp\",\"height\":360,\"sha256\":\"93f7618056883ab9d5a8b26ed898586e705b462edc4e9f599e410bccce370bbd\",\"width\":640}},\"width\":320}},\"content\":{\"design_mode\":\"custom\",\"root\":{\"children\":[{\"id\":\"h\",\"text\":\"title\",\"type\":\"heading\"},{\"alt\":\"alt\",\"asset_id\":\"ias_01JE0000000000000000000004\",\"id\":\"img\",\"type\":\"image\"},{\"action\":{\"path\":\"/wallet/fund?amount=5000\",\"type\":\"deep_link\"},\"id\":\"b1\",\"text\":\"cta\",\"type\":\"button\",\"variant\":\"primary\"},{\"action\":{\"link_id\":\"lnk_01JE0000000000000000000005\",\"type\":\"clikgate_link\"},\"id\":\"b2\",\"text\":\"more\",\"type\":\"button\",\"variant\":\"text\"}],\"direction\":\"vertical\",\"id\":\"root\",\"style\":{\"opacity\":0.95,\"padding\":[16,12]},\"type\":\"container\"},\"schema_version\":1},\"default_language\":\"en\",\"format\":\"inline_card\",\"image_overrides\":{},\"language_fallback\":\"show_default\",\"links\":{\"lnk_01JE0000000000000000000005\":{\"deep_link\":null,\"web_url\":\"https://payease.example/how-it-works\"}},\"pcm_falls_back_to_english\":false,\"place_key\":\"home_top\",\"placeholder_fallbacks\":{},\"schedule\":{\"ends_at\":\"2027-01-01T08:00:00Z\",\"starts_at\":\"2026-12-01T08:00:00Z\"},\"schema_version\":1,\"screen\":null,\"translations\":{\"en\":{\"alt\":\"A wallet\",\"cta\":\"Add money\",\"more\":\"How it works\",\"title\":\"Fund your wallet\"},\"yo\":{\"alt\":\"\u00c0p\u00f2 ow\u00f3\",\"cta\":\"Fi ow\u00f3 k\u00fan un\",\"more\":\"B\u00ed \u00f3 \u1e63e \u0144 \u1e63i\u1e63\u1eb9\u0301\",\"title\":\"Fi ow\u00f3 s\u00ed \u00e0p\u00f2 r\u1eb9\"}},\"trigger\":null},\"message_id\":\"iam_01JE0000000000000000000003\",\"mode\":\"live\",\"not_after\":1798761600,\"not_before\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":4}",
+      "signature": {
+        "kid": "7lonzgln7ohtzive",
+        "sig": "IVhZsC0BSv89961yLzCO4-2wtXuMd7-sUVuFqINsRzX_____AAAAAP__________vOb6racXnoTzucrC_GMlUQ"
+      },
+      "valid": false
+    }
+  ],
+  "raw_ed25519": {
+    "seed_hex": "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+    "public_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+    "message_hex": "",
+    "signature_hex": "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"
+  },
+  "raw_p256": {
+    "scalar_hex": "c9afa9d845ba75166b5c215767b1d6934e50c3db36e89b127b8a622b120f6721",
+    "public_hex": "60fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+    "message": "sample",
+    "signature_hex": "efd48b2aacb6a8fd1140dd9cd45e81d69d2c877b56aaf991c34d0ea84eaf3716f7cb1c942d657c41d436c7a1b6e29f65f3e900dbb9aff4064dc4ab2f843acda8"
+  },
+  "ecdsa_der": [
+    {
+      "name": "short_r_and_s",
+      "der_hex": "3006020101020102",
+      "raw_hex": "00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000002"
+    },
+    {
+      "name": "r_is_zero",
+      "der_hex": "3006020100020101",
+      "raw_hex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"
+    },
+    {
+      "name": "r_needs_a_leading_zero",
+      "der_hex": "3026022100ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff020101",
+      "raw_hex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000001"
+    },
+    {
+      "name": "full_length",
+      "der_hex": "304402207f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f02200101010101010101010101010101010101010101010101010101010101010101",
+      "raw_hex": "7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f0101010101010101010101010101010101010101010101010101010101010101"
+    },
+    {
+      "name": "both_need_a_leading_zero",
+      "der_hex": "30460221008080808080808080808080808080808080808080808080808080808080808080022100f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0",
+      "raw_hex": "8080808080808080808080808080808080808080808080808080808080808080f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0"
+    },
+    {
+      "name": "leading_zero_not_needed",
+      "der_hex": "300702020001020102",
+      "raw_hex": null
+    },
+    {
+      "name": "negative_integer",
+      "der_hex": "3006020180020102",
+      "raw_hex": null
+    },
+    {
+      "name": "trailing_byte",
+      "der_hex": "300602010102010200",
+      "raw_hex": null
+    },
+    {
+      "name": "length_too_long",
+      "der_hex": "3007020101020102",
+      "raw_hex": null
+    },
+    {
+      "name": "not_a_sequence",
+      "der_hex": "3106020101020102",
+      "raw_hex": null
+    },
+    {
+      "name": "integer_tag_missing",
+      "der_hex": "3006030101020102",
+      "raw_hex": null
+    },
+    {
+      "name": "r_longer_than_33_bytes",
+      "der_hex": "3027022200ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff020101",
+      "raw_hex": null
+    },
+    {
+      "name": "empty_integer",
+      "der_hex": "30050200020102",
+      "raw_hex": null
+    },
+    {
+      "name": "long_form_length",
+      "der_hex": "308106020101020102",
+      "raw_hex": null
+    },
+    {
+      "name": "empty",
+      "der_hex": "",
+      "raw_hex": null
+    }
+  ],
+  "low_s": [
+    {
+      "signature_hex": "215859b02d014aff3df7ad722f308ee3edb0b57b8c77bfac515b85a8836c47354e6ae986cfafbc3528bcd545c91812e349f3dc413fc85ccc7d7c1335899cb593",
+      "low_s_hex": "215859b02d014aff3df7ad722f308ee3edb0b57b8c77bfac515b85a8836c47354e6ae986cfafbc3528bcd545c91812e349f3dc413fc85ccc7d7c1335899cb593"
+    },
+    {
+      "signature_hex": "215859b02d014aff3df7ad722f308ee3edb0b57b8c77bfac515b85a8836c4735b1951678305043cbd7432aba36e7ed1c72f31e6c674f41b8763db78d72c66fbe",
+      "low_s_hex": "215859b02d014aff3df7ad722f308ee3edb0b57b8c77bfac515b85a8836c47354e6ae986cfafbc3528bcd545c91812e349f3dc413fc85ccc7d7c1335899cb593"
+    },
+    {
+      "signature_hex": "215859b02d014aff3df7ad722f308ee3edb0b57b8c77bfac515b85a8836c47357fffffff800000007fffffffffffffffde737d56d38bcf4279dce5617e3192a8",
+      "low_s_hex": "215859b02d014aff3df7ad722f308ee3edb0b57b8c77bfac515b85a8836c47357fffffff800000007fffffffffffffffde737d56d38bcf4279dce5617e3192a8"
+    },
+    {
+      "signature_hex": "215859b02d014aff3df7ad722f308ee3edb0b57b8c77bfac515b85a8836c47357fffffff800000007fffffffffffffffde737d56d38bcf4279dce5617e3192a9",
+      "low_s_hex": "215859b02d014aff3df7ad722f308ee3edb0b57b8c77bfac515b85a8836c47357fffffff800000007fffffffffffffffde737d56d38bcf4279dce5617e3192a8"
+    }
+  ]
+}

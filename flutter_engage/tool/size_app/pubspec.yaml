@@ -1,0 +1,22 @@
+# Not an app anyone runs: the two programs tool/check_size.sh compiles to measure what the add-on adds to an app.
+name: clikgate_engage_size_app
+publish_to: 'none'
+
+environment:
+  sdk: ^3.5.0
+  flutter: '>=3.24.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  clikgate_flutter:
+    path: ../../../flutter
+  clikgate_engage:
+    path: ../..
+
+dependency_overrides:
+  clikgate_flutter:
+    path: ../../../flutter
+
+flutter:
+  uses-material-design: false

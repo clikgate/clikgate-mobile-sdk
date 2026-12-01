@@ -1,0 +1,335 @@
+import 'package:flutter/widgets.dart';
+
+import '../host/ambient.dart';
+import '../host/visibility.dart';
+import '../layout/model.dart' show CarouselSettings;
+import '../runtime/extensions.dart';
+import '../runtime/pipeline.dart';
+import '../runtime/runtime.dart';
+import '../safety/clock.dart';
+import '../safety/guard.dart';
+import '../safety/log.dart';
+import '../view/guarded.dart';
+import 'body.dart';
+
+/// A named place in one of the app's screens where a message made for it appears.
+///
+/// Empty, it takes no space at all: no height, no gap, no placeholder. A message is got ready for the place's
+/// width first (off the screen, with every picture decoded), and only then does the place open to the
+/// message's final height, in one step or one short animation, so nothing ever shows half-loaded and what is
+/// below never jumps twice. The same message is drawn again where it is, as the same showing, when the width,
+/// the language, the theme, light or dark or the text size changes. A result that arrives after the place has
+/// left its screen is dropped.
+class MessagePlace extends StatefulWidget {
+  const MessagePlace(this.placeKey, {super.key});
+
+  final String placeKey;
+
+  @override
+  State<MessagePlace> createState() => PlaceState();
+}
+
+class PlaceState extends State<MessagePlace>
+    with SingleTickerProviderStateMixin, GuardedState<MessagePlace>
+    implements PlaceHandle {
+  final MessagesRuntime runtime = MessagesRuntime.instance;
+  late final AnimationController _open;
+  final GlobalKey _boundary = GlobalKey();
+  final List<ScrollPosition> _scrolls = [];
+  final List<MessageSession> _pending = [];
+
+  /// The width the place has, in logical pixels; zero until its first layout.
+  double _width = 0;
+
+  /// What is drawn, and what it was drawn for.
+  List<Prepared> _items = const [];
+  CarouselSettings? _rotation;
+  String _drawn = '';
+  String _keys = '';
+  int _showId = 0;
+  ViewWatch? _watch;
+  int _generation = 0;
+  bool _asking = false;
+  bool _again = false;
+  bool _warned = false;
+
+  @override
+  String get placeKey => widget.placeKey;
+
+  /// The message has arrived: the place is open at its final height (a picture can be taken of it).
+  bool get settled => _items.isNotEmpty && _open.isCompleted;
+
+  @override
+  void initState() {
+    super.initState();
+    // Made here, not when first used: a place that stayed empty must not make it while it is taken apart
+    _open = AnimationController(vsync: this, duration: const Duration(milliseconds: 200));
+    runtime.places.add(this);
+    runtime.ambient.listen(_look);
+    runtime.overlay.covering.addListener(_look);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    for (final position in _scrolls) {
+      position.removeListener(_scrolled);
+    }
+    _scrolls.clear();
+    BuildContext? at = context;
+    for (var i = 0; i < 4 && at != null; i++) {
+      final scrollable = Scrollable.maybeOf(at);
+      if (scrollable == null) break;
+      _scrolls.add(scrollable.position..addListener(_scrolled));
+      at = scrollable.context;
+    }
+    // Light or dark, the text size or the direction may have changed: drawn again if it would look different.
+    // Or its page came back to the front: what can be seen is looked at again
+    if (_width > 0) _soon(refresh);
+    _soon(_look);
+  }
+
+  @override
+  void didUpdateWidget(MessagePlace oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.placeKey != widget.placeKey) _soon(refresh);
+  }
+
+  @override
+  void dispose() {
+    _generation++;
+    runtime.places.remove(this);
+    runtime.ambient.unlisten(_look);
+    runtime.overlay.covering.removeListener(_look);
+    for (final position in _scrolls) {
+      position.removeListener(_scrolled);
+    }
+    for (final session in _pending) {
+      session.close();
+    }
+    if (_items.isNotEmpty) {
+      // Its screen may only be rebuilt (a rotation, a list row scrolled away): the place that comes back with
+      // the same messages takes this showing up again
+      runtime.keepShowing(placeKey, _keys, _showId);
+      _hide(_items, 'gone');
+    }
+    _open.dispose();
+    super.dispose();
+  }
+
+  void _soon(void Function() task) => Guard.later(() {
+        if (mounted) task();
+      });
+
+  /// Asks again what to show. One question at a time; one that comes while another is on its way is asked
+  /// right after it.
+  @override
+  void refresh() {
+    if (!mounted) return;
+    if (_asking) {
+      _again = true;
+      return;
+    }
+    _asking = true;
+    Guard.async(GuardSite.callback, null, _refresh).whenComplete(() {
+      _asking = false;
+      if (_again && mounted) {
+        _again = false;
+        refresh();
+      }
+    });
+  }
+
+  Future<void> _refresh() async {
+    if (_width <= 0) return;
+    final generation = ++_generation;
+    final source = runtime.source;
+    PlaceContent? content;
+    if (source != null && runtime.gate.mayShow && !Safety.tripped) content = await source.forPlace(placeKey);
+    if (!mounted || generation != _generation) return;
+    if (content == null || content.requests.isEmpty) return _empty('gone');
+    final around = runtime.around(context, _width);
+    final signature = '${[for (final request in content.requests) _lookOf(request)].join(';')}|${around.stamp}';
+    if (signature == _drawn) return;
+    final ready = <Prepared>[];
+    for (final request in content.requests) {
+      final session = MessageSession(request.ref);
+      _pending.add(session);
+      final prepared = await runtime.pipeline.prepare(session, request, around);
+      _pending.remove(session);
+      if (!mounted || generation != _generation) {
+        session.close();
+        for (final other in ready) {
+          other.session.close();
+        }
+        return;
+      }
+      if (prepared != null) ready.add(prepared);
+    }
+    // It can't be drawn (again): the place empties
+    if (ready.isEmpty) return _empty('failed');
+    _show(ready, content.rotation, signature);
+  }
+
+  /// Everything that decides how a request is drawn, as one text: the message and its version, what its source
+  /// names ([RenderRequest.look]), and what the request itself shows (words, direction, goals).
+  static String _lookOf(RenderRequest request) => '${request.ref.key}|${request.look}|${request.rtl}|'
+      '${Object.hashAll(request.texts.keys)}|${Object.hashAll(request.texts.values)}|${Object.hashAll(request.goalsDone)}';
+
+  void _show(List<Prepared> ready, CarouselSettings? rotation, String signature) {
+    ErrorNet.install();
+    final keys = [for (final item in ready) item.session.ref.key].join(',');
+    final old = _items;
+    final same = keys == _keys && old.isNotEmpty;
+    for (final item in ready) {
+      item.session.onHide = () => _lost(item);
+      runtime.pipeline.shown(item.session);
+    }
+    if (same) {
+      // Drawn again where it is: the same showing. Nothing is hidden and nothing new is shown
+      update(() {
+        _items = ready;
+        _rotation = rotation;
+        _drawn = signature;
+      });
+      _release(old);
+      for (final item in ready) {
+        runtime.display?.onRedrawn(item.session.ref, _showId);
+      }
+    } else {
+      final empty = old.isEmpty;
+      if (!empty) _hide(old, 'replaced');
+      final kept = runtime.takeShowing(placeKey, keys);
+      _showId = kept ?? runtime.nextShowId();
+      update(() {
+        _items = ready;
+        _rotation = rotation;
+        _drawn = signature;
+        _keys = keys;
+      });
+      // One step, or one short animation: never for a place that only came back, never with animations off
+      if (empty && kept == null && !Ambient.stillness) {
+        _open.forward(from: 0);
+      } else {
+        _open.value = 1;
+      }
+      for (final item in ready) {
+        runtime.display?.onShown(item.session.ref, _showId);
+      }
+      runtime.showings[_showId] = ShownHandle(_boundary, () => settled, _fits, () => _items);
+      // A carousel message is one view however many slides are seen; the messages of a rotating place are
+      // each counted by the carousel, while their slide is in front
+      _watch = ready.length == 1 ? ViewWatch(runtime, ready.first.session.ref, _showId, _fraction) : null;
+    }
+    // The second on screen starts once the message has arrived
+    Guard.later(_look, const Duration(milliseconds: 280));
+  }
+
+  /// One of the messages on show ended by itself (it failed): it is taken out, and the place closes when
+  /// nothing is left.
+  void _lost(Prepared item) {
+    if (!mounted || !_items.contains(item)) return;
+    final left = [
+      for (final other in _items)
+        if (other != item) other,
+    ];
+    runtime.display?.onHidden(item.session.ref, _showId, 'failed');
+    update(() => _items = left);
+    if (left.isEmpty) _closed();
+  }
+
+  void _empty(String reason) {
+    if (_items.isEmpty) return;
+    _hide(_items, reason);
+    update(() => _items = const []);
+    _closed();
+  }
+
+  void _closed() {
+    _keys = '';
+    _drawn = '';
+    _open.value = 0;
+    _watch?.stop();
+    _watch = null;
+    runtime.showings.remove(_showId);
+  }
+
+  void _hide(List<Prepared> items, String reason) {
+    for (final item in items) {
+      runtime.display?.onHidden(item.session.ref, _showId, reason);
+    }
+    _release(items);
+    _watch?.stop();
+    _watch = null;
+    runtime.showings.remove(_showId);
+  }
+
+  void _release(List<Prepared> items) {
+    for (final item in items) {
+      item.session.onHide = null;
+      item.session.close();
+    }
+  }
+
+  void _look() => _watch?.look();
+
+  /// Something scrolled. What can be seen is looked at now and again once the frame that follows has been laid
+  /// out: only then are things where the scroll put them.
+  void _scrolled() {
+    _look();
+    if (_lookAfterFrame) return;
+    _lookAfterFrame = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _lookAfterFrame = false;
+      if (mounted) _look();
+    });
+  }
+
+  bool _lookAfterFrame = false;
+
+  double _fraction() =>
+      mounted && TickerMode.of(context) ? visibleFraction(_boundary.currentContext?.findRenderObject() as RenderBox?) : 0;
+
+  /// The place holds all of its message: the app gave it the height.
+  bool _fits() {
+    final box = _boundary.currentContext?.findRenderObject();
+    final own = context.findRenderObject();
+    if (box is! RenderBox || own is! RenderBox || !box.hasSize || !own.hasSize) return false;
+    return own.size.height + 0.5 >= box.size.height && own.size.width + 0.5 >= box.size.width;
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, constraints) => guarded(null, () {
+          final width = constraints.maxWidth;
+          if (!width.isFinite || width <= 0) {
+            // A parent that gives it no width (a row without a size for it): it can't know how wide to be
+            if (!_warned) {
+              _warned = true;
+              MsgLog.d('place ${widget.placeKey}: no width to draw in');
+            }
+            return const SizedBox.shrink();
+          }
+          if ((width - _width).abs() > 0.5) {
+            _width = width;
+            _soon(refresh);
+          }
+          if (_items.isEmpty) return const SizedBox.shrink();
+          return SizeTransition(
+            sizeFactor: _open,
+            axisAlignment: -1,
+            child: RepaintBoundary(
+              key: _boundary,
+              child: MessageBody(
+                runtime: runtime,
+                items: _items,
+                rotation: _rotation,
+                showId: _showId,
+                // A message in a place stays after an action; only its own Close removes it
+                close: () {},
+              ),
+            ),
+          );
+        }),
+      );
+}

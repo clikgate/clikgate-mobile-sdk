@@ -1,0 +1,378 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/widgets.dart';
+
+import '../host/ambient.dart';
+import '../host/visibility.dart';
+import '../layout/model.dart' show CarouselSettings;
+import '../runtime/pipeline.dart';
+import '../runtime/runtime.dart';
+import '../safety/clock.dart';
+import '../safety/guard.dart';
+import '../view/guarded.dart';
+import '../view/surface.dart';
+
+/// One slide: a frame of a prepared message.
+class CarouselPage {
+  const CarouselPage(this.prepared, this.frame);
+
+  final Prepared prepared;
+  final int frame;
+
+  String? get slideId => prepared.frames[frame].plan.slideId;
+}
+
+/// The carousel: slides people swipe through, which also move by themselves.
+///
+/// The framework's own pager does the swiping, so it feels as every pager in a Flutter app does. Every slide
+/// has the height of the tallest one, so the place never changes height between slides; only the slides near
+/// the one in front exist as widgets.
+///
+/// One timer moves the slides, and only while every one of these holds: the carousel moves by itself, it has
+/// more than one slide, at least half of it is on screen, its page is the one in front, the app is in front, no
+/// pop-up is open, animations aren't switched off, no screen reader is on, and nobody is touching it (it starts
+/// again five seconds after a touch). When any of them stops holding the timer is cancelled, not left to run.
+class MessageCarousel extends StatefulWidget {
+  const MessageCarousel({
+    super.key,
+    required this.runtime,
+    required this.pages,
+    required this.settings,
+    required this.rotating,
+    required this.showId,
+    required this.close,
+  });
+
+  final MessagesRuntime runtime;
+  final List<CarouselPage> pages;
+  final CarouselSettings settings;
+
+  /// The slides are separate messages of a place that rotates them (each is counted by itself).
+  final bool rotating;
+  final int showId;
+  final void Function() close;
+
+  /// The height of the indicator under the slides.
+  static const double indicatorHeight = 20;
+
+  @override
+  State<MessageCarousel> createState() => CarouselState();
+}
+
+class CarouselState extends State<MessageCarousel> with GuardedState<MessageCarousel> {
+  late PageController _pages;
+  final ValueNotifier<int> _front = ValueNotifier<int>(0);
+  final List<ViewWatch> _watches = [];
+  final List<ScrollPosition> _scrolls = [];
+  Timer? _timer;
+  bool _touching = false;
+  int _released = -1;
+
+  static const int _afterTouchSeconds = 5;
+  static const int _spread = 1000;
+
+  int get _count => widget.pages.length;
+  bool get _loops => widget.settings.loop && _count > 1;
+
+  /// The slide in front (the one with at least half of itself in view).
+  int get front => _front.value;
+
+  double get _placeWidth => widget.pages.first.prepared.around.width;
+  double get _slideWidth => widget.pages.first.prepared.plan.slideWidth;
+
+  /// Every slide takes the tallest one's height.
+  double get _height {
+    var most = 0.0;
+    for (final page in widget.pages) {
+      most = math.max(most, page.prepared.plan.height);
+    }
+    return most;
+  }
+
+  bool get _hasIndicator => widget.settings.indicator != 3 && _count > 1;
+
+  @override
+  void initState() {
+    super.initState();
+    _pages = _controller(0);
+    widget.runtime.ambient.listen(look);
+    widget.runtime.overlay.covering.addListener(look);
+    _watch();
+    _told(0);
+    WidgetsBinding.instance.addPostFrameCallback((_) => look());
+  }
+
+  PageController _controller(int page) => PageController(
+        initialPage: _loops ? _count * _spread + page : page,
+        viewportFraction: _placeWidth > 0 ? (_slideWidth / _placeWidth).clamp(0.1, 1.0) : 1,
+      );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _hook();
+    // Its page may have come back to the front, or gone behind another
+    WidgetsBinding.instance.addPostFrameCallback((_) => look());
+  }
+
+  @override
+  void didUpdateWidget(MessageCarousel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Drawn again (another width, language or theme): it stays on its slide
+    final page = front < _count ? front : 0;
+    final old = _pages;
+    _pages = _controller(page);
+    WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+    _front.value = page;
+    _watch();
+    look();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    widget.runtime.ambient.unlisten(look);
+    widget.runtime.overlay.covering.removeListener(look);
+    for (final position in _scrolls) {
+      position.removeListener(_scrolled);
+    }
+    for (final watch in _watches) {
+      watch.stop();
+    }
+    _pages.dispose();
+    _front.dispose();
+    super.dispose();
+  }
+
+  /// Listens to every scrolling area the carousel sits in, so it knows when it leaves the screen without
+  /// asking again and again.
+  void _hook() {
+    for (final position in _scrolls) {
+      position.removeListener(_scrolled);
+    }
+    _scrolls.clear();
+    BuildContext? at = context;
+    for (var i = 0; i < 4 && at != null; i++) {
+      final scrollable = Scrollable.maybeOf(at);
+      if (scrollable == null) break;
+      _scrolls.add(scrollable.position..addListener(_scrolled));
+      at = scrollable.context;
+    }
+  }
+
+  /// Something the carousel sits in scrolled: looked at now, and again once the frame that follows is laid out.
+  void _scrolled() {
+    look();
+    if (_lookAfterFrame) return;
+    _lookAfterFrame = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _lookAfterFrame = false;
+      look();
+    });
+  }
+
+  bool _lookAfterFrame = false;
+
+  /// A slide's own time on screen, and for a place that rotates several messages each message's own view: each
+  /// counted only while it is the slide in front.
+  void _watch() {
+    for (final watch in _watches) {
+      watch.stop();
+    }
+    _watches.clear();
+    for (var i = 0; i < _count; i++) {
+      final page = widget.pages[i];
+      _watches.add(ViewWatch(
+        widget.runtime,
+        page.prepared.session.ref,
+        widget.showId,
+        _fraction,
+        slideId: widget.rotating ? null : page.slideId ?? '$i',
+        inFront: () => front == i,
+      ));
+    }
+  }
+
+  double _fraction() => mounted && TickerMode.of(context) ? visibleFraction(context.findRenderObject() as RenderBox?) : 0;
+
+  void _told(int index) {
+    final page = widget.pages[index];
+    widget.runtime.display?.onSlide(page.prepared.session.ref, widget.showId, page.slideId, index);
+  }
+
+  bool get _mayMove =>
+      mounted &&
+      widget.settings.autoSwipe &&
+      _count > 1 &&
+      !_touching &&
+      widget.runtime.ambient.inFront &&
+      !widget.runtime.overlay.covering.value &&
+      !Ambient.stillness &&
+      !Ambient.screenReader &&
+      (_loops || front < _count - 1) &&
+      _fraction() >= 0.5;
+
+  /// Something that decides whether the carousel may move, or what can be seen of it, may have changed.
+  void look() {
+    if (!mounted) return;
+    Guard.call(GuardSite.state, null, () {
+      for (final watch in _watches) {
+        watch.look();
+      }
+      if (!_mayMove) {
+        _timer?.cancel();
+        _timer = null;
+      } else if (_timer == null) {
+        var wait = widget.settings.intervalSeconds * 1000 * 1000;
+        if (_released >= 0) {
+          // After a touch it starts again five seconds after they let go
+          wait = math.max(wait, _released + _afterTouchSeconds * 1000 * 1000 - MsgClock.micros());
+          wait = math.min(wait, math.max(widget.settings.intervalSeconds, _afterTouchSeconds) * 1000 * 1000);
+        }
+        _timer = Guard.later(_advance, Duration(microseconds: wait));
+      }
+    });
+  }
+
+  void _advance() {
+    _timer = null;
+    _released = -1;
+    if (!_mayMove || !_pages.hasClients) return look();
+    _pages.nextPage(duration: const Duration(milliseconds: 350), curve: Curves.easeOutCubic);
+    look();
+  }
+
+  /// For screen readers and the indicator: the next slide, the one before, or the slide [index].
+  void next() => show(front + 1);
+
+  void previous() => show(front - 1);
+
+  void show(int index) {
+    if (!_pages.hasClients || _count < 2) return;
+    final to = _loops ? (index % _count + _count) % _count : index.clamp(0, _count - 1);
+    final page = _pages.page?.round() ?? 0;
+    final target = page + (to - front);
+    if (Ambient.stillness) {
+      _pages.jumpToPage(target);
+    } else {
+      _pages.animateToPage(target, duration: const Duration(milliseconds: 300), curve: Curves.easeOutCubic);
+    }
+  }
+
+  void _onPage(int page) => Guard.call(GuardSite.state, null, () {
+        final index = page % _count;
+        if (index == front) return;
+        _front.value = index;
+        _told(index);
+        _timer?.cancel();
+        _timer = null;
+        look();
+      });
+
+  void _touch(bool down) => Guard.call(GuardSite.touch, null, () {
+        _touching = down;
+        if (!down) _released = MsgClock.micros();
+        _timer?.cancel();
+        _timer = null;
+        look();
+      });
+
+  @override
+  Widget build(BuildContext context) => guarded(null, () {
+        final height = _height;
+        final rtl = widget.pages.first.prepared.request.rtl;
+        Widget pager = SizedBox(
+          width: _placeWidth,
+          height: height,
+          child: PageView.builder(
+            controller: _pages,
+            padEnds: false,
+            itemCount: _loops ? null : _count,
+            onPageChanged: _onPage,
+            itemBuilder: (context, page) => Guard.run<Widget>(GuardSite.build, null, const SizedBox.shrink(), () {
+              final index = page % _count;
+              final item = widget.pages[index];
+              return Align(
+                alignment: Alignment.topLeft,
+                child: MessageSurface(
+                  prepared: item.prepared,
+                  frame: item.frame,
+                  height: height,
+                  onTap: (blockId) =>
+                      widget.runtime.act(item.prepared, item.frame, blockId, widget.showId, widget.close),
+                ),
+              );
+            }),
+          ),
+        );
+        pager = Listener(
+          onPointerDown: (_) => _touch(true),
+          onPointerUp: (_) => _touch(false),
+          onPointerCancel: (_) => _touch(false),
+          child: pager,
+        );
+        if (_hasIndicator) {
+          pager = Column(mainAxisSize: MainAxisSize.min, children: [
+            pager,
+            SizedBox(
+              width: _placeWidth,
+              height: MessageCarousel.indicatorHeight,
+              child: CustomPaint(painter: _Indicator(_front, _count, widget.settings.indicator, rtl)),
+            ),
+          ]);
+        }
+        // Next and previous without swiping
+        return Semantics(
+          container: true,
+          onIncrease: next,
+          onDecrease: previous,
+          child: Directionality(textDirection: rtl ? TextDirection.rtl : TextDirection.ltr, child: pager),
+        );
+      });
+}
+
+/// The dots under the slides: the one for the slide in front stretched into a pill, or plain, or "2 / 4".
+class _Indicator extends CustomPainter {
+  _Indicator(this.front, this.count, this.kind, this.rtl) : super(repaint: front);
+
+  final ValueNotifier<int> front;
+  final int count;
+
+  /// pill, dots, counter (0, 1, 2).
+  final int kind;
+  final bool rtl;
+
+  @override
+  void paint(Canvas canvas, Size size) => Guard.call(GuardSite.paint, null, () {
+        final at = front.value;
+        if (kind == 2) {
+          final text = TextPainter(
+            text: TextSpan(text: '${at + 1} / $count', style: const TextStyle(color: Color(0xFF6B7280), fontSize: 12)),
+            textDirection: TextDirection.ltr,
+            textScaler: TextScaler.noScaling,
+          )..layout();
+          text.paint(canvas, Offset((size.width - text.width) / 2, (size.height - text.height) / 2));
+          text.dispose();
+          return;
+        }
+        const dot = 6.0;
+        const gap = 6.0;
+        final long = kind == 0 ? 16.0 : dot;
+        final total = (count - 1) * (dot + gap) + long;
+        var x = (size.width - total) / 2;
+        final y = (size.height - dot) / 2;
+        for (var i = 0; i < count; i++) {
+          final index = rtl ? count - 1 - i : i;
+          final width = index == at ? long : dot;
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(Rect.fromLTWH(x, y, width, dot), const Radius.circular(dot / 2)),
+            Paint()..color = Color(index == at ? 0xFF6B7280 : 0x556B7280),
+          );
+          x += width + gap;
+        }
+      });
+
+  @override
+  bool shouldRepaint(_Indicator oldDelegate) => oldDelegate.count != count || oldDelegate.kind != kind;
+}

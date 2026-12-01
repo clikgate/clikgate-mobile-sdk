@@ -1,0 +1,673 @@
+{
+  "description": "Canonical JSON (SPEC.md, \"Canonical JSON\"). valid: writing `value` gives exactly `text`, and reading `text` succeeds. In `value`, a number that is not a whole number is written {\"$decimal\": \"<text>\"}: carry it as that decimal text, never as a float. invalid: reading `text` fails with `error` (the first problem from the left). invalid_bytes: the same for raw bytes (base64). sizes: the text is a JSON string of `unit` repeated `times` times, in quotes. byte_sizes: the input is the byte `byte` repeated `times` times (the size is checked before anything else). numbers: whether a literal is a canonical number. writer_refuses: values the writer must refuse ({\"$special\": \u2026} stands for a float no canonical text exists for).",
+  "valid": [
+    {
+      "name": "empty_object",
+      "value": {},
+      "text": "{}"
+    },
+    {
+      "name": "empty_array",
+      "value": [],
+      "text": "[]"
+    },
+    {
+      "name": "literals",
+      "value": {
+        "a": null,
+        "b": true,
+        "c": false
+      },
+      "text": "{\"a\":null,\"b\":true,\"c\":false}"
+    },
+    {
+      "name": "keys_are_sorted",
+      "value": {
+        "b": 1,
+        "a": 2,
+        "c": {
+          "z": 1,
+          "y": 2
+        }
+      },
+      "text": "{\"a\":2,\"b\":1,\"c\":{\"y\":2,\"z\":1}}"
+    },
+    {
+      "name": "key_order_is_by_code_point",
+      "value": {
+        "1": 4,
+        "a": 1,
+        "B": 2,
+        "_": 3,
+        "a-b": 5,
+        "ab": 6,
+        "\u00e9": 7,
+        "z": 8,
+        "\u1eb9": 9
+      },
+      "text": "{\"1\":4,\"B\":2,\"_\":3,\"a\":1,\"a-b\":5,\"ab\":6,\"z\":8,\"\u00e9\":7,\"\u1eb9\":9}"
+    },
+    {
+      "name": "key_at_the_limit",
+      "value": {
+        "\ud7ff": 1
+      },
+      "text": "{\"\ud7ff\":1}"
+    },
+    {
+      "name": "empty_key",
+      "value": {
+        "": 1
+      },
+      "text": "{\"\":1}"
+    },
+    {
+      "name": "string_escapes",
+      "value": {
+        "text": "She said \"hi\"\\ \n next line \r\t tab"
+      },
+      "text": "{\"text\":\"She said \\\"hi\\\"\\\\ \\n next line \\r\\t tab\"}"
+    },
+    {
+      "name": "strings_are_written_as_they_are",
+      "value": {
+        "text": "\u00e9 \u1eb9\u0300 \u0253 \u20a6 / \u007f \u2028 \u2029 \ud83e\udd81 <b>&"
+      },
+      "text": "{\"text\":\"\u00e9 \u1eb9\u0300 \u0253 \u20a6 / \u007f \u2028 \u2029 \ud83e\udd81 <b>&\"}"
+    },
+    {
+      "name": "precomposed_and_decomposed_stay_apart",
+      "value": [
+        "caf\u00e9",
+        "cafe\u0301"
+      ],
+      "text": "[\"caf\u00e9\",\"cafe\u0301\"]"
+    },
+    {
+      "name": "integers",
+      "value": [
+        0,
+        1,
+        -1,
+        42,
+        9007199254740991,
+        -9007199254740991
+      ],
+      "text": "[0,1,-1,42,9007199254740991,-9007199254740991]"
+    },
+    {
+      "name": "decimals",
+      "value": [
+        {
+          "$decimal": "1.5"
+        },
+        {
+          "$decimal": "-0.25"
+        },
+        {
+          "$decimal": "0.1"
+        },
+        {
+          "$decimal": "100.5"
+        },
+        {
+          "$decimal": "0.000001"
+        },
+        {
+          "$decimal": "123456789012.345"
+        },
+        {
+          "$decimal": "0.95"
+        },
+        {
+          "$decimal": "-1234.5678"
+        }
+      ],
+      "text": "[1.5,-0.25,0.1,100.5,0.000001,123456789012.345,0.95,-1234.5678]"
+    },
+    {
+      "name": "arrays_keep_their_order",
+      "value": [
+        3,
+        1,
+        2,
+        [
+          true,
+          null
+        ],
+        {
+          "b": 1,
+          "a": []
+        }
+      ],
+      "text": "[3,1,2,[true,null],{\"a\":[],\"b\":1}]"
+    },
+    {
+      "name": "keys_that_look_like_numbers",
+      "value": {
+        "1": "one",
+        "2": "two",
+        "10": "ten",
+        "a": "a",
+        "01": "zero one",
+        "-1": "minus one"
+      },
+      "text": "{\"-1\":\"minus one\",\"01\":\"zero one\",\"1\":\"one\",\"10\":\"ten\",\"2\":\"two\",\"a\":\"a\"}"
+    },
+    {
+      "name": "characters_other_writers_escape",
+      "value": {
+        "text": "' + ` = < > & / \u007f\u0085\u00a0\u2028\u2029\ufeff\uffff"
+      },
+      "text": "{\"text\":\"' + ` = < > & / \u007f\u0085\u00a0\u2028\u2029\ufeff\uffff\"}"
+    },
+    {
+      "name": "deepest_nesting",
+      "value": [
+        [
+          [
+            [
+              [
+                [
+                  [
+                    [
+                      [
+                        [
+                          [
+                            [
+                              [
+                                [
+                                  [
+                                    [
+                                      [
+                                        [
+                                          [
+                                            [
+                                              [
+                                                [
+                                                  [
+                                                    [
+                                                      [
+                                                        [
+                                                          [
+                                                            [
+                                                              [
+                                                                [
+                                                                  [
+                                                                    []
+                                                                  ]
+                                                                ]
+                                                              ]
+                                                            ]
+                                                          ]
+                                                        ]
+                                                      ]
+                                                    ]
+                                                  ]
+                                                ]
+                                              ]
+                                            ]
+                                          ]
+                                        ]
+                                      ]
+                                    ]
+                                  ]
+                                ]
+                              ]
+                            ]
+                          ]
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "text": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]"
+    }
+  ],
+  "invalid": [
+    {
+      "name": "space_after_colon",
+      "text": "{\"a\": 1}",
+      "error": "unexpected_character"
+    },
+    {
+      "name": "space_before",
+      "text": " {}",
+      "error": "unexpected_character"
+    },
+    {
+      "name": "newline_after",
+      "text": "{}\n",
+      "error": "unexpected_character"
+    },
+    {
+      "name": "space_in_array",
+      "text": "[1, 2]",
+      "error": "unexpected_character"
+    },
+    {
+      "name": "keys_out_of_order",
+      "text": "{\"b\":1,\"a\":2}",
+      "error": "unsorted_keys"
+    },
+    {
+      "name": "number_like_keys_in_number_order",
+      "text": "{\"2\":1,\"10\":2}",
+      "error": "unsorted_keys"
+    },
+    {
+      "name": "key_twice",
+      "text": "{\"a\":1,\"a\":2}",
+      "error": "duplicate_key"
+    },
+    {
+      "name": "key_twice_but_not_next_to_itself",
+      "text": "{\"a\":1,\"b\":2,\"a\":3}",
+      "error": "unsorted_keys"
+    },
+    {
+      "name": "a_bad_value_after_a_bad_key",
+      "text": "{\"b\":1,\"a\":01}",
+      "error": "unsorted_keys"
+    },
+    {
+      "name": "a_bad_key_after_a_bad_value",
+      "text": "{\"b\":01,\"a\":1}",
+      "error": "invalid_number"
+    },
+    {
+      "name": "number_trailing_zero",
+      "text": "{\"a\":1.0}",
+      "error": "invalid_number"
+    },
+    {
+      "name": "number_exponent",
+      "text": "{\"a\":1e2}",
+      "error": "invalid_number"
+    },
+    {
+      "name": "number_minus_zero",
+      "text": "{\"a\":-0}",
+      "error": "invalid_number"
+    },
+    {
+      "name": "number_leading_zero",
+      "text": "{\"a\":01}",
+      "error": "invalid_number"
+    },
+    {
+      "name": "number_plus_sign",
+      "text": "{\"a\":+1}",
+      "error": "unexpected_character"
+    },
+    {
+      "name": "number_no_whole_part",
+      "text": "{\"a\":.5}",
+      "error": "unexpected_character"
+    },
+    {
+      "name": "number_no_fraction",
+      "text": "{\"a\":1.}",
+      "error": "invalid_number"
+    },
+    {
+      "name": "number_too_large",
+      "text": "{\"a\":9007199254740992}",
+      "error": "invalid_number"
+    },
+    {
+      "name": "number_too_precise",
+      "text": "{\"a\":0.1234567890123456}",
+      "error": "invalid_number"
+    },
+    {
+      "name": "number_too_small",
+      "text": "{\"a\":0.0000001}",
+      "error": "invalid_number"
+    },
+    {
+      "name": "number_minus_alone",
+      "text": "[-]",
+      "error": "invalid_number"
+    },
+    {
+      "name": "string_unicode_escape",
+      "text": "{\"a\":\"\\u0041\"}",
+      "error": "invalid_string"
+    },
+    {
+      "name": "string_escaped_slash",
+      "text": "{\"a\":\"\\/\"}",
+      "error": "invalid_string"
+    },
+    {
+      "name": "string_escaped_backspace",
+      "text": "{\"a\":\"\\b\"}",
+      "error": "invalid_string"
+    },
+    {
+      "name": "string_escaped_nul",
+      "text": "{\"a\":\"\\u0000\"}",
+      "error": "invalid_string"
+    },
+    {
+      "name": "string_raw_tab",
+      "text": "{\"a\":\"\t\"}",
+      "error": "invalid_string"
+    },
+    {
+      "name": "string_raw_newline",
+      "text": "{\"a\":\"\n\"}",
+      "error": "invalid_string"
+    },
+    {
+      "name": "key_private_use_character",
+      "text": "{\"\ue000\":1}",
+      "error": "invalid_key"
+    },
+    {
+      "name": "key_outside_the_basic_plane",
+      "text": "{\"\ud83e\udd81\":1}",
+      "error": "invalid_key"
+    },
+    {
+      "name": "string_not_closed",
+      "text": "{\"a\":\"x",
+      "error": "unexpected_end"
+    },
+    {
+      "name": "value_missing",
+      "text": "{\"a\":",
+      "error": "unexpected_end"
+    },
+    {
+      "name": "object_not_closed",
+      "text": "{",
+      "error": "unexpected_end"
+    },
+    {
+      "name": "empty_text",
+      "text": "",
+      "error": "unexpected_end"
+    },
+    {
+      "name": "array_not_closed",
+      "text": "[1,",
+      "error": "unexpected_end"
+    },
+    {
+      "name": "literal_cut_short",
+      "text": "tru",
+      "error": "unexpected_end"
+    },
+    {
+      "name": "literal_misspelt",
+      "text": "nul1",
+      "error": "unexpected_character"
+    },
+    {
+      "name": "literal_capitals",
+      "text": "{\"a\":True}",
+      "error": "unexpected_character"
+    },
+    {
+      "name": "two_documents",
+      "text": "{}{}",
+      "error": "unexpected_character"
+    },
+    {
+      "name": "trailing_comma_in_array",
+      "text": "[1,]",
+      "error": "unexpected_character"
+    },
+    {
+      "name": "trailing_comma_in_object",
+      "text": "{\"a\":1,}",
+      "error": "unexpected_character"
+    },
+    {
+      "name": "key_without_quotes",
+      "text": "{a:1}",
+      "error": "unexpected_character"
+    },
+    {
+      "name": "single_quotes",
+      "text": "{'a':1}",
+      "error": "unexpected_character"
+    },
+    {
+      "name": "comment",
+      "text": "{}//",
+      "error": "unexpected_character"
+    },
+    {
+      "name": "nested_too_deep",
+      "text": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]",
+      "error": "too_deep"
+    }
+  ],
+  "invalid_bytes": [
+    {
+      "name": "utf8_surrogate",
+      "bytes_base64": "Iu2ggCI=",
+      "error": "invalid_unicode"
+    },
+    {
+      "name": "utf8_overlong",
+      "bytes_base64": "IsCvIg==",
+      "error": "invalid_unicode"
+    },
+    {
+      "name": "utf8_cut_short",
+      "bytes_base64": "IuKCIg==",
+      "error": "invalid_unicode"
+    },
+    {
+      "name": "byte_order_mark",
+      "bytes_base64": "77u/e30=",
+      "error": "unexpected_character"
+    }
+  ],
+  "sizes": [
+    {
+      "name": "largest_text",
+      "unit": "a",
+      "times": 1048574,
+      "error": null
+    },
+    {
+      "name": "one_byte_too_large",
+      "unit": "a",
+      "times": 1048575,
+      "error": "too_large"
+    }
+  ],
+  "byte_sizes": [
+    {
+      "name": "too_large_and_not_utf8",
+      "byte": 255,
+      "times": 1048577,
+      "error": "too_large"
+    },
+    {
+      "name": "not_utf8_at_the_limit",
+      "byte": 255,
+      "times": 1048576,
+      "error": "invalid_unicode"
+    }
+  ],
+  "numbers": [
+    {
+      "literal": "0",
+      "canonical": true
+    },
+    {
+      "literal": "-1",
+      "canonical": true
+    },
+    {
+      "literal": "9007199254740991",
+      "canonical": true
+    },
+    {
+      "literal": "-9007199254740991",
+      "canonical": true
+    },
+    {
+      "literal": "9007199254740992",
+      "canonical": false
+    },
+    {
+      "literal": "10000000000000000",
+      "canonical": false
+    },
+    {
+      "literal": "0.5",
+      "canonical": true
+    },
+    {
+      "literal": "-0.5",
+      "canonical": true
+    },
+    {
+      "literal": "0.000001",
+      "canonical": true
+    },
+    {
+      "literal": "0.0000011",
+      "canonical": true
+    },
+    {
+      "literal": "0.0000001",
+      "canonical": false
+    },
+    {
+      "literal": "123456789012345.5",
+      "canonical": false
+    },
+    {
+      "literal": "12345678901234.5",
+      "canonical": true
+    },
+    {
+      "literal": "0.123456789012345",
+      "canonical": true
+    },
+    {
+      "literal": "0.1234567890123456",
+      "canonical": false
+    },
+    {
+      "literal": "1.0",
+      "canonical": false
+    },
+    {
+      "literal": "1.10",
+      "canonical": false
+    },
+    {
+      "literal": "01",
+      "canonical": false
+    },
+    {
+      "literal": "-0",
+      "canonical": false
+    },
+    {
+      "literal": "-0.0",
+      "canonical": false
+    },
+    {
+      "literal": "1e5",
+      "canonical": false
+    },
+    {
+      "literal": "1E5",
+      "canonical": false
+    },
+    {
+      "literal": "+1",
+      "canonical": false
+    },
+    {
+      "literal": ".5",
+      "canonical": false
+    },
+    {
+      "literal": "5.",
+      "canonical": false
+    },
+    {
+      "literal": "",
+      "canonical": false
+    },
+    {
+      "literal": "-",
+      "canonical": false
+    },
+    {
+      "literal": "0x10",
+      "canonical": false
+    },
+    {
+      "literal": "1_000",
+      "canonical": false
+    },
+    {
+      "literal": "NaN",
+      "canonical": false
+    }
+  ],
+  "writer_refuses": [
+    {
+      "name": "not_a_number",
+      "value": {
+        "$special": "NaN"
+      },
+      "error": "invalid_number"
+    },
+    {
+      "name": "infinity",
+      "value": {
+        "$special": "Infinity"
+      },
+      "error": "invalid_number"
+    },
+    {
+      "name": "minus_zero",
+      "value": {
+        "$special": "-0"
+      },
+      "error": "invalid_number"
+    },
+    {
+      "name": "too_precise",
+      "value": {
+        "$special": "0.30000000000000004"
+      },
+      "error": "invalid_number"
+    },
+    {
+      "name": "too_large",
+      "value": {
+        "$special": "9007199254740992"
+      },
+      "error": "invalid_number"
+    },
+    {
+      "name": "control_character",
+      "value": "a\u0001b",
+      "error": "invalid_string"
+    },
+    {
+      "name": "nul",
+      "value": "a\u0000b",
+      "error": "invalid_string"
+    }
+  ]
+}

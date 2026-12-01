@@ -1,0 +1,70 @@
+import 'package:flutter/widgets.dart';
+
+import '../safety/clock.dart';
+import '../safety/guard.dart';
+
+/// What the phone and the app are doing around the messages: whether the app is in front, memory warnings, and
+/// the settings for motion and screen readers. One observer for the whole add-on; whoever depends on any of it
+/// listens here and looks again when told. Nothing here keeps a widget alive.
+class Ambient with WidgetsBindingObserver {
+  /// The app is in front (not in the background, not behind the system's own screens).
+  bool inFront = true;
+
+  final List<void Function()> _listeners = [];
+  void Function()? _onFront;
+  bool _started = false;
+
+  /// Starts observing. [onFront] is called each time the app comes back to the front.
+  void start(void Function() onFront) {
+    if (_started) return;
+    _started = true;
+    _onFront = onFront;
+    final binding = WidgetsFlutterBinding.ensureInitialized();
+    binding.addObserver(this);
+    final state = binding.lifecycleState;
+    inFront = state == null || state == AppLifecycleState.resumed;
+  }
+
+  void stop() {
+    if (!_started) return;
+    _started = false;
+    WidgetsBinding.instance.removeObserver(this);
+    _listeners.clear();
+  }
+
+  void listen(void Function() listener) => _listeners.add(listener);
+  void unlisten(void Function() listener) => _listeners.remove(listener);
+
+  /// Tells everyone to look again.
+  void changed() {
+    for (final listener in List.of(_listeners)) {
+      Guard.call(GuardSite.lifecycle, null, listener);
+    }
+  }
+
+  /// Animations are switched off on this phone: nothing of a message moves by itself.
+  static bool get stillness => WidgetsBinding.instance.platformDispatcher.accessibilityFeatures.disableAnimations;
+
+  /// A screen reader (or switch access) is on: a carousel never moves by itself.
+  static bool get screenReader => WidgetsBinding.instance.platformDispatcher.accessibilityFeatures.accessibleNavigation;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    Guard.call(GuardSite.lifecycle, null, () {
+      final front = state == AppLifecycleState.resumed;
+      if (front == inFront) return;
+      inFront = front;
+      if (front) _onFront?.call();
+      changed();
+    });
+  }
+
+  @override
+  void didHaveMemoryPressure() {
+    // In front the person loses a message, and it is said; in the background nothing was on show
+    Guard.call(GuardSite.lifecycle, null, () => Safety.lowMemory(report: inFront));
+  }
+
+  @override
+  void didChangeAccessibilityFeatures() => changed();
+}

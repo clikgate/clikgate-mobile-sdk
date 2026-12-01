@@ -1,0 +1,1039 @@
+{
+  "description": "Documents (SPEC.md, \"The message document\", \"Revocation\", \"Setup check\"). messages: writing `document` canonically gives `text`, whose SHA-256 is `sha256`, and reading `text` succeeds. invalid_messages: reading `text` as a message document fails with `problem` (checks run in the order of SPEC.md; the first problem is reported). revocations and setup_checks: `problem` is null when the text is a good notice or check. digests: the one hash for a request's documents, in order.",
+  "messages": [
+    {
+      "name": "message.inline_card_two_languages",
+      "document": {
+        "v": 1,
+        "type": "inapp_message",
+        "org": "org_01JE0000000000000000000000",
+        "mode": "live",
+        "apps": [
+          {
+            "id": "app_01JE0000000000000000000001",
+            "platform": "android",
+            "identifier": "com.payease.app"
+          },
+          {
+            "id": "app_01JE0000000000000000000002",
+            "platform": "ios",
+            "identifier": "com.payease.app"
+          }
+        ],
+        "message_id": "iam_01JE0000000000000000000003",
+        "version": 4,
+        "variant": null,
+        "preview": false,
+        "not_before": 1796083200,
+        "not_after": 1798761600,
+        "message": {
+          "schema_version": 1,
+          "format": "inline_card",
+          "place_key": "home_top",
+          "screen": null,
+          "trigger": null,
+          "schedule": {
+            "starts_at": "2026-12-01T08:00:00Z",
+            "ends_at": "2027-01-01T08:00:00Z"
+          },
+          "content": {
+            "schema_version": 1,
+            "design_mode": "custom",
+            "root": {
+              "id": "root",
+              "type": "container",
+              "direction": "vertical",
+              "style": {
+                "padding": [
+                  16,
+                  12
+                ],
+                "opacity": {
+                  "$decimal": "0.95"
+                }
+              },
+              "children": [
+                {
+                  "id": "h",
+                  "type": "heading",
+                  "text": "title"
+                },
+                {
+                  "id": "img",
+                  "type": "image",
+                  "asset_id": "ias_01JE0000000000000000000004",
+                  "alt": "alt"
+                },
+                {
+                  "id": "b1",
+                  "type": "button",
+                  "text": "cta",
+                  "variant": "primary",
+                  "action": {
+                    "type": "deep_link",
+                    "path": "/wallet/fund?amount=5000"
+                  }
+                },
+                {
+                  "id": "b2",
+                  "type": "button",
+                  "text": "more",
+                  "variant": "text",
+                  "action": {
+                    "type": "clikgate_link",
+                    "link_id": "lnk_01JE0000000000000000000005"
+                  }
+                }
+              ]
+            }
+          },
+          "translations": {
+            "en": {
+              "title": "Fund your wallet",
+              "alt": "A wallet",
+              "cta": "Add money",
+              "more": "How it works"
+            },
+            "yo": {
+              "title": "Fi ow\u00f3 s\u00ed \u00e0p\u00f2 r\u1eb9",
+              "alt": "\u00c0p\u00f2 ow\u00f3",
+              "cta": "Fi ow\u00f3 k\u00fan un",
+              "more": "B\u00ed \u00f3 \u1e63e \u0144 \u1e63i\u1e63\u1eb9\u0301"
+            }
+          },
+          "image_overrides": {},
+          "default_language": "en",
+          "language_fallback": "show_default",
+          "pcm_falls_back_to_english": false,
+          "placeholder_fallbacks": {},
+          "assets": {
+            "ias_01JE0000000000000000000004": {
+              "width": 320,
+              "height": 180,
+              "variants": {
+                "2x": {
+                  "sha256": "93f7618056883ab9d5a8b26ed898586e705b462edc4e9f599e410bccce370bbd",
+                  "bytes": 48211,
+                  "content_type": "image/webp",
+                  "width": 640,
+                  "height": 360
+                }
+              }
+            }
+          },
+          "links": {
+            "lnk_01JE0000000000000000000005": {
+              "deep_link": null,
+              "web_url": "https://payease.example/how-it-works"
+            }
+          }
+        }
+      },
+      "text": "{\"apps\":[{\"id\":\"app_01JE0000000000000000000001\",\"identifier\":\"com.payease.app\",\"platform\":\"android\"},{\"id\":\"app_01JE0000000000000000000002\",\"identifier\":\"com.payease.app\",\"platform\":\"ios\"}],\"message\":{\"assets\":{\"ias_01JE0000000000000000000004\":{\"height\":180,\"variants\":{\"2x\":{\"bytes\":48211,\"content_type\":\"image/webp\",\"height\":360,\"sha256\":\"93f7618056883ab9d5a8b26ed898586e705b462edc4e9f599e410bccce370bbd\",\"width\":640}},\"width\":320}},\"content\":{\"design_mode\":\"custom\",\"root\":{\"children\":[{\"id\":\"h\",\"text\":\"title\",\"type\":\"heading\"},{\"alt\":\"alt\",\"asset_id\":\"ias_01JE0000000000000000000004\",\"id\":\"img\",\"type\":\"image\"},{\"action\":{\"path\":\"/wallet/fund?amount=5000\",\"type\":\"deep_link\"},\"id\":\"b1\",\"text\":\"cta\",\"type\":\"button\",\"variant\":\"primary\"},{\"action\":{\"link_id\":\"lnk_01JE0000000000000000000005\",\"type\":\"clikgate_link\"},\"id\":\"b2\",\"text\":\"more\",\"type\":\"button\",\"variant\":\"text\"}],\"direction\":\"vertical\",\"id\":\"root\",\"style\":{\"opacity\":0.95,\"padding\":[16,12]},\"type\":\"container\"},\"schema_version\":1},\"default_language\":\"en\",\"format\":\"inline_card\",\"image_overrides\":{},\"language_fallback\":\"show_default\",\"links\":{\"lnk_01JE0000000000000000000005\":{\"deep_link\":null,\"web_url\":\"https://payease.example/how-it-works\"}},\"pcm_falls_back_to_english\":false,\"place_key\":\"home_top\",\"placeholder_fallbacks\":{},\"schedule\":{\"ends_at\":\"2027-01-01T08:00:00Z\",\"starts_at\":\"2026-12-01T08:00:00Z\"},\"schema_version\":1,\"screen\":null,\"translations\":{\"en\":{\"alt\":\"A wallet\",\"cta\":\"Add money\",\"more\":\"How it works\",\"title\":\"Fund your wallet\"},\"yo\":{\"alt\":\"\u00c0p\u00f2 ow\u00f3\",\"cta\":\"Fi ow\u00f3 k\u00fan un\",\"more\":\"B\u00ed \u00f3 \u1e63e \u0144 \u1e63i\u1e63\u1eb9\u0301\",\"title\":\"Fi ow\u00f3 s\u00ed \u00e0p\u00f2 r\u1eb9\"}},\"trigger\":null},\"message_id\":\"iam_01JE0000000000000000000003\",\"mode\":\"live\",\"not_after\":1798761600,\"not_before\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":4}",
+      "sha256": "e1fc7494be2ea114a1828de36e06084cf280a0dd6e218ca2ba9851193433b3e6"
+    },
+    {
+      "name": "message.smallest",
+      "document": {
+        "v": 1,
+        "type": "inapp_message",
+        "org": "org_01JE0000000000000000000000",
+        "mode": "live",
+        "apps": "all",
+        "message_id": "iam_01JE0000000000000000000010",
+        "version": 1,
+        "variant": null,
+        "preview": false,
+        "not_before": null,
+        "not_after": null,
+        "message": {
+          "schema_version": 1,
+          "content": {
+            "schema_version": 1,
+            "root": {
+              "id": "root",
+              "type": "container",
+              "children": []
+            }
+          },
+          "translations": {},
+          "assets": {},
+          "links": {}
+        }
+      },
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "sha256": "5fd4591414f9c3afa538e4ffb9e8c94b92e13b50cd8ae898832554542e341016"
+    },
+    {
+      "name": "message.test_preview",
+      "document": {
+        "v": 1,
+        "type": "inapp_message",
+        "org": "org_01JE0000000000000000000000",
+        "mode": "test",
+        "apps": "all",
+        "message_id": "iam_01JE0000000000000000000010",
+        "version": 7,
+        "variant": null,
+        "preview": {
+          "device": "pvd_01JE0000000000000000000060"
+        },
+        "not_before": null,
+        "not_after": 1796169660,
+        "message": {
+          "schema_version": 1,
+          "content": {
+            "schema_version": 1,
+            "root": {
+              "id": "root",
+              "type": "container",
+              "children": []
+            }
+          },
+          "translations": {},
+          "assets": {},
+          "links": {}
+        }
+      },
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"test\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"device\":\"pvd_01JE0000000000000000000060\"},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":7}",
+      "sha256": "c26ffcf9e3a465df589d2af7afd50f28ee1c92258d75894a1c10cd5ea8d89f4c"
+    },
+    {
+      "name": "message.live_preview",
+      "document": {
+        "v": 1,
+        "type": "inapp_message",
+        "org": "org_01JE0000000000000000000000",
+        "mode": "live",
+        "apps": "all",
+        "message_id": "iam_01JE0000000000000000000010",
+        "version": 7,
+        "variant": null,
+        "preview": {
+          "device": "pvd_01JE0000000000000000000060"
+        },
+        "not_before": null,
+        "not_after": 1796085060,
+        "message": {
+          "schema_version": 1,
+          "content": {
+            "schema_version": 1,
+            "root": {
+              "id": "root",
+              "type": "container",
+              "children": []
+            }
+          },
+          "translations": {},
+          "assets": {},
+          "links": {}
+        }
+      },
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796085060,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"device\":\"pvd_01JE0000000000000000000060\"},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":7}",
+      "sha256": "8eef30439322ed66f2bb7e7600e2a53897aa0ba01655f4c481db807caa6303bb"
+    },
+    {
+      "name": "message.variant_b",
+      "document": {
+        "v": 1,
+        "type": "inapp_message",
+        "org": "org_01JE0000000000000000000000",
+        "mode": "live",
+        "apps": "all",
+        "message_id": "iam_01JE0000000000000000000010",
+        "version": 3,
+        "variant": "b",
+        "preview": false,
+        "not_before": null,
+        "not_after": 1798761600,
+        "message": {
+          "schema_version": 1,
+          "content": {
+            "schema_version": 1,
+            "root": {
+              "id": "root",
+              "type": "container",
+              "children": []
+            }
+          },
+          "translations": {},
+          "assets": {},
+          "links": {}
+        }
+      },
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1798761600,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":\"b\",\"version\":3}",
+      "sha256": "e58ac35fda4b4f98fc460ffb39576a92b1cb65cbfd2a18068111ceaf2745d38b"
+    },
+    {
+      "name": "message.largest_version_and_times",
+      "document": {
+        "v": 1,
+        "type": "inapp_message",
+        "org": "org_01JE0000000000000000000000",
+        "mode": "live",
+        "apps": "all",
+        "message_id": "iam_01JE0000000000000000000010",
+        "version": 2147483647,
+        "variant": null,
+        "preview": false,
+        "not_before": 0,
+        "not_after": 253402300799,
+        "message": {
+          "schema_version": 1,
+          "content": {
+            "schema_version": 1,
+            "root": {
+              "id": "root",
+              "type": "container",
+              "children": []
+            }
+          },
+          "translations": {},
+          "assets": {},
+          "links": {}
+        }
+      },
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":253402300799,\"not_before\":0,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":2147483647}",
+      "sha256": "b70bee56520794dc91f853160afa141186468c8ed8019fcd2195b374813867a7"
+    },
+    {
+      "name": "message.fifty_apps",
+      "document": {
+        "v": 1,
+        "type": "inapp_message",
+        "org": "org_01JE0000000000000000000000",
+        "mode": "live",
+        "apps": [
+          {
+            "id": "app_0",
+            "platform": "android",
+            "identifier": "com.example.app0"
+          },
+          {
+            "id": "app_1",
+            "platform": "ios",
+            "identifier": "com.example.app1"
+          },
+          {
+            "id": "app_2",
+            "platform": "android",
+            "identifier": "com.example.app2"
+          },
+          {
+            "id": "app_3",
+            "platform": "ios",
+            "identifier": "com.example.app3"
+          },
+          {
+            "id": "app_4",
+            "platform": "android",
+            "identifier": "com.example.app4"
+          },
+          {
+            "id": "app_5",
+            "platform": "ios",
+            "identifier": "com.example.app5"
+          },
+          {
+            "id": "app_6",
+            "platform": "android",
+            "identifier": "com.example.app6"
+          },
+          {
+            "id": "app_7",
+            "platform": "ios",
+            "identifier": "com.example.app7"
+          },
+          {
+            "id": "app_8",
+            "platform": "android",
+            "identifier": "com.example.app8"
+          },
+          {
+            "id": "app_9",
+            "platform": "ios",
+            "identifier": "com.example.app9"
+          },
+          {
+            "id": "app_10",
+            "platform": "android",
+            "identifier": "com.example.app10"
+          },
+          {
+            "id": "app_11",
+            "platform": "ios",
+            "identifier": "com.example.app11"
+          },
+          {
+            "id": "app_12",
+            "platform": "android",
+            "identifier": "com.example.app12"
+          },
+          {
+            "id": "app_13",
+            "platform": "ios",
+            "identifier": "com.example.app13"
+          },
+          {
+            "id": "app_14",
+            "platform": "android",
+            "identifier": "com.example.app14"
+          },
+          {
+            "id": "app_15",
+            "platform": "ios",
+            "identifier": "com.example.app15"
+          },
+          {
+            "id": "app_16",
+            "platform": "android",
+            "identifier": "com.example.app16"
+          },
+          {
+            "id": "app_17",
+            "platform": "ios",
+            "identifier": "com.example.app17"
+          },
+          {
+            "id": "app_18",
+            "platform": "android",
+            "identifier": "com.example.app18"
+          },
+          {
+            "id": "app_19",
+            "platform": "ios",
+            "identifier": "com.example.app19"
+          },
+          {
+            "id": "app_20",
+            "platform": "android",
+            "identifier": "com.example.app20"
+          },
+          {
+            "id": "app_21",
+            "platform": "ios",
+            "identifier": "com.example.app21"
+          },
+          {
+            "id": "app_22",
+            "platform": "android",
+            "identifier": "com.example.app22"
+          },
+          {
+            "id": "app_23",
+            "platform": "ios",
+            "identifier": "com.example.app23"
+          },
+          {
+            "id": "app_24",
+            "platform": "android",
+            "identifier": "com.example.app24"
+          },
+          {
+            "id": "app_25",
+            "platform": "ios",
+            "identifier": "com.example.app25"
+          },
+          {
+            "id": "app_26",
+            "platform": "android",
+            "identifier": "com.example.app26"
+          },
+          {
+            "id": "app_27",
+            "platform": "ios",
+            "identifier": "com.example.app27"
+          },
+          {
+            "id": "app_28",
+            "platform": "android",
+            "identifier": "com.example.app28"
+          },
+          {
+            "id": "app_29",
+            "platform": "ios",
+            "identifier": "com.example.app29"
+          },
+          {
+            "id": "app_30",
+            "platform": "android",
+            "identifier": "com.example.app30"
+          },
+          {
+            "id": "app_31",
+            "platform": "ios",
+            "identifier": "com.example.app31"
+          },
+          {
+            "id": "app_32",
+            "platform": "android",
+            "identifier": "com.example.app32"
+          },
+          {
+            "id": "app_33",
+            "platform": "ios",
+            "identifier": "com.example.app33"
+          },
+          {
+            "id": "app_34",
+            "platform": "android",
+            "identifier": "com.example.app34"
+          },
+          {
+            "id": "app_35",
+            "platform": "ios",
+            "identifier": "com.example.app35"
+          },
+          {
+            "id": "app_36",
+            "platform": "android",
+            "identifier": "com.example.app36"
+          },
+          {
+            "id": "app_37",
+            "platform": "ios",
+            "identifier": "com.example.app37"
+          },
+          {
+            "id": "app_38",
+            "platform": "android",
+            "identifier": "com.example.app38"
+          },
+          {
+            "id": "app_39",
+            "platform": "ios",
+            "identifier": "com.example.app39"
+          },
+          {
+            "id": "app_40",
+            "platform": "android",
+            "identifier": "com.example.app40"
+          },
+          {
+            "id": "app_41",
+            "platform": "ios",
+            "identifier": "com.example.app41"
+          },
+          {
+            "id": "app_42",
+            "platform": "android",
+            "identifier": "com.example.app42"
+          },
+          {
+            "id": "app_43",
+            "platform": "ios",
+            "identifier": "com.example.app43"
+          },
+          {
+            "id": "app_44",
+            "platform": "android",
+            "identifier": "com.example.app44"
+          },
+          {
+            "id": "app_45",
+            "platform": "ios",
+            "identifier": "com.example.app45"
+          },
+          {
+            "id": "app_46",
+            "platform": "android",
+            "identifier": "com.example.app46"
+          },
+          {
+            "id": "app_47",
+            "platform": "ios",
+            "identifier": "com.example.app47"
+          },
+          {
+            "id": "app_48",
+            "platform": "android",
+            "identifier": "com.example.app48"
+          },
+          {
+            "id": "app_49",
+            "platform": "ios",
+            "identifier": "com.example.app49"
+          }
+        ],
+        "message_id": "iam_01JE0000000000000000000010",
+        "version": 1,
+        "variant": null,
+        "preview": false,
+        "not_before": null,
+        "not_after": null,
+        "message": {
+          "schema_version": 1,
+          "content": {
+            "schema_version": 1,
+            "root": {
+              "id": "root",
+              "type": "container",
+              "children": []
+            }
+          },
+          "translations": {},
+          "assets": {},
+          "links": {}
+        }
+      },
+      "text": "{\"apps\":[{\"id\":\"app_0\",\"identifier\":\"com.example.app0\",\"platform\":\"android\"},{\"id\":\"app_1\",\"identifier\":\"com.example.app1\",\"platform\":\"ios\"},{\"id\":\"app_2\",\"identifier\":\"com.example.app2\",\"platform\":\"android\"},{\"id\":\"app_3\",\"identifier\":\"com.example.app3\",\"platform\":\"ios\"},{\"id\":\"app_4\",\"identifier\":\"com.example.app4\",\"platform\":\"android\"},{\"id\":\"app_5\",\"identifier\":\"com.example.app5\",\"platform\":\"ios\"},{\"id\":\"app_6\",\"identifier\":\"com.example.app6\",\"platform\":\"android\"},{\"id\":\"app_7\",\"identifier\":\"com.example.app7\",\"platform\":\"ios\"},{\"id\":\"app_8\",\"identifier\":\"com.example.app8\",\"platform\":\"android\"},{\"id\":\"app_9\",\"identifier\":\"com.example.app9\",\"platform\":\"ios\"},{\"id\":\"app_10\",\"identifier\":\"com.example.app10\",\"platform\":\"android\"},{\"id\":\"app_11\",\"identifier\":\"com.example.app11\",\"platform\":\"ios\"},{\"id\":\"app_12\",\"identifier\":\"com.example.app12\",\"platform\":\"android\"},{\"id\":\"app_13\",\"identifier\":\"com.example.app13\",\"platform\":\"ios\"},{\"id\":\"app_14\",\"identifier\":\"com.example.app14\",\"platform\":\"android\"},{\"id\":\"app_15\",\"identifier\":\"com.example.app15\",\"platform\":\"ios\"},{\"id\":\"app_16\",\"identifier\":\"com.example.app16\",\"platform\":\"android\"},{\"id\":\"app_17\",\"identifier\":\"com.example.app17\",\"platform\":\"ios\"},{\"id\":\"app_18\",\"identifier\":\"com.example.app18\",\"platform\":\"android\"},{\"id\":\"app_19\",\"identifier\":\"com.example.app19\",\"platform\":\"ios\"},{\"id\":\"app_20\",\"identifier\":\"com.example.app20\",\"platform\":\"android\"},{\"id\":\"app_21\",\"identifier\":\"com.example.app21\",\"platform\":\"ios\"},{\"id\":\"app_22\",\"identifier\":\"com.example.app22\",\"platform\":\"android\"},{\"id\":\"app_23\",\"identifier\":\"com.example.app23\",\"platform\":\"ios\"},{\"id\":\"app_24\",\"identifier\":\"com.example.app24\",\"platform\":\"android\"},{\"id\":\"app_25\",\"identifier\":\"com.example.app25\",\"platform\":\"ios\"},{\"id\":\"app_26\",\"identifier\":\"com.example.app26\",\"platform\":\"android\"},{\"id\":\"app_27\",\"identifier\":\"com.example.app27\",\"platform\":\"ios\"},{\"id\":\"app_28\",\"identifier\":\"com.example.app28\",\"platform\":\"android\"},{\"id\":\"app_29\",\"identifier\":\"com.example.app29\",\"platform\":\"ios\"},{\"id\":\"app_30\",\"identifier\":\"com.example.app30\",\"platform\":\"android\"},{\"id\":\"app_31\",\"identifier\":\"com.example.app31\",\"platform\":\"ios\"},{\"id\":\"app_32\",\"identifier\":\"com.example.app32\",\"platform\":\"android\"},{\"id\":\"app_33\",\"identifier\":\"com.example.app33\",\"platform\":\"ios\"},{\"id\":\"app_34\",\"identifier\":\"com.example.app34\",\"platform\":\"android\"},{\"id\":\"app_35\",\"identifier\":\"com.example.app35\",\"platform\":\"ios\"},{\"id\":\"app_36\",\"identifier\":\"com.example.app36\",\"platform\":\"android\"},{\"id\":\"app_37\",\"identifier\":\"com.example.app37\",\"platform\":\"ios\"},{\"id\":\"app_38\",\"identifier\":\"com.example.app38\",\"platform\":\"android\"},{\"id\":\"app_39\",\"identifier\":\"com.example.app39\",\"platform\":\"ios\"},{\"id\":\"app_40\",\"identifier\":\"com.example.app40\",\"platform\":\"android\"},{\"id\":\"app_41\",\"identifier\":\"com.example.app41\",\"platform\":\"ios\"},{\"id\":\"app_42\",\"identifier\":\"com.example.app42\",\"platform\":\"android\"},{\"id\":\"app_43\",\"identifier\":\"com.example.app43\",\"platform\":\"ios\"},{\"id\":\"app_44\",\"identifier\":\"com.example.app44\",\"platform\":\"android\"},{\"id\":\"app_45\",\"identifier\":\"com.example.app45\",\"platform\":\"ios\"},{\"id\":\"app_46\",\"identifier\":\"com.example.app46\",\"platform\":\"android\"},{\"id\":\"app_47\",\"identifier\":\"com.example.app47\",\"platform\":\"ios\"},{\"id\":\"app_48\",\"identifier\":\"com.example.app48\",\"platform\":\"android\"},{\"id\":\"app_49\",\"identifier\":\"com.example.app49\",\"platform\":\"ios\"}],\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "sha256": "e775a2a8092fac333912152a85221bf4403f51d318e07a0cabf6cc3773c6f8ea"
+    },
+    {
+      "name": "message.extra_fields_in_message",
+      "document": {
+        "v": 1,
+        "type": "inapp_message",
+        "org": "org_01JE0000000000000000000000",
+        "mode": "live",
+        "apps": "all",
+        "message_id": "iam_01JE0000000000000000000010",
+        "version": 1,
+        "variant": null,
+        "preview": false,
+        "not_before": null,
+        "not_after": null,
+        "message": {
+          "schema_version": 1,
+          "content": {
+            "schema_version": 1,
+            "root": {
+              "id": "root",
+              "type": "container",
+              "children": []
+            }
+          },
+          "translations": {},
+          "assets": {},
+          "links": {},
+          "format": "dialog",
+          "future_field": {
+            "a": [
+              1,
+              {
+                "$decimal": "2.5"
+              },
+              "x"
+            ]
+          }
+        }
+      },
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"format\":\"dialog\",\"future_field\":{\"a\":[1,2.5,\"x\"]},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "sha256": "91befb2dcb975fe22ae28afec359f329ed1797a0a746b7794416afcf44846011"
+    }
+  ],
+  "invalid_messages": [
+    {
+      "name": "not_canonical_spaces",
+      "text": "{\n \"v\": 1,\n \"type\": \"inapp_message\",\n \"org\": \"org_01JE0000000000000000000000\",\n \"mode\": \"live\",\n \"apps\": \"all\",\n \"message_id\": \"iam_01JE0000000000000000000010\",\n \"version\": 1,\n \"variant\": null,\n \"preview\": false,\n \"not_before\": null,\n \"not_after\": null,\n \"message\": {\n  \"schema_version\": 1,\n  \"content\": {\n   \"schema_version\": 1,\n   \"root\": {\n    \"id\": \"root\",\n    \"type\": \"container\",\n    \"children\": []\n   }\n  },\n  \"translations\": {},\n  \"assets\": {},\n  \"links\": {}\n }\n}",
+      "problem": {
+        "code": "not_canonical",
+        "detail": "unexpected_character"
+      }
+    },
+    {
+      "name": "not_canonical_key_order",
+      "text": "{\"v\":1,\"type\":\"inapp_message\",\"org\":\"org_01JE0000000000000000000000\",\"mode\":\"live\",\"apps\":\"all\",\"message_id\":\"iam_01JE0000000000000000000010\",\"version\":1,\"variant\":null,\"preview\":false,\"not_before\":null,\"not_after\":null,\"message\":{\"schema_version\":1,\"content\":{\"schema_version\":1,\"root\":{\"id\":\"root\",\"type\":\"container\",\"children\":[]}},\"translations\":{},\"assets\":{},\"links\":{}}}",
+      "problem": {
+        "code": "not_canonical",
+        "detail": "unsorted_keys"
+      }
+    },
+    {
+      "name": "an_array",
+      "text": "[]",
+      "problem": {
+        "code": "invalid_document",
+        "path": ""
+      }
+    },
+    {
+      "name": "version_two",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":2,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "unsupported_document",
+        "path": "/v"
+      }
+    },
+    {
+      "name": "version_as_text",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":\"1\",\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "unsupported_document",
+        "path": "/v"
+      }
+    },
+    {
+      "name": "another_type",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"revocation\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "unsupported_document",
+        "path": "/type"
+      }
+    },
+    {
+      "name": "a_key_missing",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": ""
+      }
+    },
+    {
+      "name": "a_key_too_many",
+      "text": "{\"apps\":\"all\",\"audience\":{},\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": ""
+      }
+    },
+    {
+      "name": "org_not_an_id",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org 1\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/org"
+      }
+    },
+    {
+      "name": "mode_unknown",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"staging\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/mode"
+      }
+    },
+    {
+      "name": "apps_empty_list",
+      "text": "{\"apps\":[],\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/apps"
+      }
+    },
+    {
+      "name": "apps_another_word",
+      "text": "{\"apps\":\"any\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/apps"
+      }
+    },
+    {
+      "name": "apps_fifty_one",
+      "text": "{\"apps\":[{\"id\":\"a0\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a1\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a2\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a3\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a4\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a5\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a6\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a7\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a8\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a9\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a10\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a11\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a12\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a13\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a14\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a15\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a16\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a17\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a18\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a19\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a20\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a21\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a22\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a23\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a24\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a25\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a26\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a27\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a28\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a29\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a30\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a31\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a32\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a33\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a34\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a35\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a36\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a37\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a38\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a39\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a40\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a41\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a42\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a43\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a44\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a45\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a46\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a47\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a48\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a49\",\"identifier\":\"a.b\",\"platform\":\"ios\"},{\"id\":\"a50\",\"identifier\":\"a.b\",\"platform\":\"ios\"}],\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/apps"
+      }
+    },
+    {
+      "name": "app_with_an_extra_key",
+      "text": "{\"apps\":[{\"id\":\"app_1\",\"identifier\":\"a.b\",\"platform\":\"ios\",\"team\":\"x\"}],\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/apps/0"
+      }
+    },
+    {
+      "name": "app_platform_unknown",
+      "text": "{\"apps\":[{\"id\":\"app_1\",\"identifier\":\"a.b\",\"platform\":\"web\"}],\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/apps/0/platform"
+      }
+    },
+    {
+      "name": "app_identifier_with_a_space",
+      "text": "{\"apps\":[{\"id\":\"app_1\",\"identifier\":\"a b\",\"platform\":\"ios\"}],\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/apps/0/identifier"
+      }
+    },
+    {
+      "name": "message_id_empty",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/message_id"
+      }
+    },
+    {
+      "name": "version_zero",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":0}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/version"
+      }
+    },
+    {
+      "name": "version_not_whole",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1.5}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/version"
+      }
+    },
+    {
+      "name": "version_too_large",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":2147483648}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/version"
+      }
+    },
+    {
+      "name": "variant_capitals",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":\"B\",\"version\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/variant"
+      }
+    },
+    {
+      "name": "preview_as_text",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":\"false\",\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/preview"
+      }
+    },
+    {
+      "name": "preview_as_true",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"test\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":true,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/preview"
+      }
+    },
+    {
+      "name": "preview_as_null",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":null,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/preview"
+      }
+    },
+    {
+      "name": "preview_without_a_phone",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796085060,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/preview"
+      }
+    },
+    {
+      "name": "preview_with_another_key",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796085060,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"all\":true,\"device\":\"pvd_01JE0000000000000000000060\"},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/preview"
+      }
+    },
+    {
+      "name": "preview_phone_id_too_short",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796085060,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"device\":\"pvd_1\"},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/preview/device"
+      }
+    },
+    {
+      "name": "preview_phone_id_with_a_space",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796085060,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"device\":\"pvd 01JE000000000000000000\"},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/preview/device"
+      }
+    },
+    {
+      "name": "preview_phone_id_not_text",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796085060,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"device\":1234567890123456},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/preview/device"
+      }
+    },
+    {
+      "name": "preview_without_an_end",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"device\":\"pvd_01JE0000000000000000000060\"},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/not_after"
+      }
+    },
+    {
+      "name": "preview_with_a_start",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796085060,\"not_before\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"device\":\"pvd_01JE0000000000000000000060\"},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/not_before"
+      }
+    },
+    {
+      "name": "preview_with_a_start_and_no_end",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"device\":\"pvd_01JE0000000000000000000060\"},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/not_before"
+      }
+    },
+    {
+      "name": "not_before_as_text",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":\"2026-12-01T08:00:00Z\",\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/not_before"
+      }
+    },
+    {
+      "name": "not_after_negative",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":-1,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/not_after"
+      }
+    },
+    {
+      "name": "not_after_too_large",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":253402300800,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/not_after"
+      }
+    },
+    {
+      "name": "window_of_no_length",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":100,\"not_before\":100,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/not_after"
+      }
+    },
+    {
+      "name": "window_ends_before_it_starts",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":100,\"not_before\":200,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/not_after"
+      }
+    },
+    {
+      "name": "message_not_an_object",
+      "text": "{\"apps\":\"all\",\"message\":[],\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/message"
+      }
+    },
+    {
+      "name": "schema_version_missing",
+      "text": "{\"apps\":\"all\",\"message\":{\"content\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/message/schema_version"
+      }
+    },
+    {
+      "name": "schema_version_zero",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":0,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/message/schema_version"
+      }
+    },
+    {
+      "name": "version_as_true",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":true}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/version"
+      }
+    }
+  ],
+  "revocations": [
+    {
+      "name": "good",
+      "text": "{\"issued_at\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"revoked_kid\":\"njqwrd5z7c3fhqdz\",\"type\":\"revocation\",\"v\":1}",
+      "problem": null
+    },
+    {
+      "name": "with_a_reason",
+      "text": "{\"issued_at\":1,\"org\":\"org_1\",\"reason\":\"lost\",\"revoked_kid\":\"njqwrd5z7c3fhqdz\",\"type\":\"revocation\",\"v\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": ""
+      }
+    },
+    {
+      "name": "key_id_not_sixteen_characters",
+      "text": "{\"issued_at\":1,\"org\":\"org_1\",\"revoked_kid\":\"abc\",\"type\":\"revocation\",\"v\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/revoked_kid"
+      }
+    },
+    {
+      "name": "a_message_document",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "unsupported_document",
+        "path": "/type"
+      }
+    },
+    {
+      "name": "not_canonical",
+      "text": "{\"issued_at\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"revoked_kid\":\"njqwrd5z7c3fhqdz\",\"type\":\"revocation\",\"v\":1}\n",
+      "problem": {
+        "code": "not_canonical",
+        "detail": "unexpected_character"
+      }
+    }
+  ],
+  "setup_checks": [
+    {
+      "name": "good",
+      "text": "{\"mode\":\"live\",\"nonce\":\"0123456789abcdef0123456789abcdef\",\"org\":\"org_01JE0000000000000000000000\",\"type\":\"setup_check\",\"v\":1}",
+      "problem": null
+    },
+    {
+      "name": "nonce_too_short",
+      "text": "{\"mode\":\"live\",\"nonce\":\"abc\",\"org\":\"org_01JE0000000000000000000000\",\"type\":\"setup_check\",\"v\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/nonce"
+      }
+    },
+    {
+      "name": "a_message_document",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "unsupported_document",
+        "path": "/type"
+      }
+    }
+  ],
+  "digests": [
+    {
+      "documents": [
+        "{\"apps\":[{\"id\":\"app_01JE0000000000000000000001\",\"identifier\":\"com.payease.app\",\"platform\":\"android\"},{\"id\":\"app_01JE0000000000000000000002\",\"identifier\":\"com.payease.app\",\"platform\":\"ios\"}],\"message\":{\"assets\":{\"ias_01JE0000000000000000000004\":{\"height\":180,\"variants\":{\"2x\":{\"bytes\":48211,\"content_type\":\"image/webp\",\"height\":360,\"sha256\":\"93f7618056883ab9d5a8b26ed898586e705b462edc4e9f599e410bccce370bbd\",\"width\":640}},\"width\":320}},\"content\":{\"design_mode\":\"custom\",\"root\":{\"children\":[{\"id\":\"h\",\"text\":\"title\",\"type\":\"heading\"},{\"alt\":\"alt\",\"asset_id\":\"ias_01JE0000000000000000000004\",\"id\":\"img\",\"type\":\"image\"},{\"action\":{\"path\":\"/wallet/fund?amount=5000\",\"type\":\"deep_link\"},\"id\":\"b1\",\"text\":\"cta\",\"type\":\"button\",\"variant\":\"primary\"},{\"action\":{\"link_id\":\"lnk_01JE0000000000000000000005\",\"type\":\"clikgate_link\"},\"id\":\"b2\",\"text\":\"more\",\"type\":\"button\",\"variant\":\"text\"}],\"direction\":\"vertical\",\"id\":\"root\",\"style\":{\"opacity\":0.95,\"padding\":[16,12]},\"type\":\"container\"},\"schema_version\":1},\"default_language\":\"en\",\"format\":\"inline_card\",\"image_overrides\":{},\"language_fallback\":\"show_default\",\"links\":{\"lnk_01JE0000000000000000000005\":{\"deep_link\":null,\"web_url\":\"https://payease.example/how-it-works\"}},\"pcm_falls_back_to_english\":false,\"place_key\":\"home_top\",\"placeholder_fallbacks\":{},\"schedule\":{\"ends_at\":\"2027-01-01T08:00:00Z\",\"starts_at\":\"2026-12-01T08:00:00Z\"},\"schema_version\":1,\"screen\":null,\"translations\":{\"en\":{\"alt\":\"A wallet\",\"cta\":\"Add money\",\"more\":\"How it works\",\"title\":\"Fund your wallet\"},\"yo\":{\"alt\":\"\u00c0p\u00f2 ow\u00f3\",\"cta\":\"Fi ow\u00f3 k\u00fan un\",\"more\":\"B\u00ed \u00f3 \u1e63e \u0144 \u1e63i\u1e63\u1eb9\u0301\",\"title\":\"Fi ow\u00f3 s\u00ed \u00e0p\u00f2 r\u1eb9\"}},\"trigger\":null},\"message_id\":\"iam_01JE0000000000000000000003\",\"mode\":\"live\",\"not_after\":1798761600,\"not_before\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":4}"
+      ],
+      "documents_sha256": "0bd8a968ae1e56bc01a208f7435d2a17f9cc7da17a6f89de2360860751d139ad"
+    },
+    {
+      "documents": [
+        "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+        "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796085060,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"device\":\"pvd_01JE0000000000000000000060\"},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":7}"
+      ],
+      "documents_sha256": "e298981d5be9c5b2f1824b375d03aa61f60343495d7979145fca7197d7dc0f6d"
+    },
+    {
+      "documents": [
+        "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796085060,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"device\":\"pvd_01JE0000000000000000000060\"},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":7}",
+        "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}"
+      ],
+      "documents_sha256": "a961db894fa0114db394f3c3b20f0872877ce8e4e1d78f12eb33421953335a17"
+    }
+  ]
+}

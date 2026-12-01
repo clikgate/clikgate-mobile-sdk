@@ -1,0 +1,253 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/widgets.dart';
+
+import '../assets/gate.dart';
+import '../assets/http.dart';
+import '../assets/store.dart';
+import '../gate/compatibility.dart';
+import '../gate/core.dart';
+import '../gate/gate.dart';
+import '../gate/host.dart';
+import '../gate/real_core.dart';
+import '../host/ambient.dart';
+import '../host/back.dart';
+import '../host/overlay.dart';
+import '../image/memory.dart';
+import '../layout/plan.dart';
+import '../safety/clock.dart';
+import '../safety/files.dart';
+import '../safety/guard.dart';
+import '../safety/log.dart';
+import '../safety/reasons.dart';
+import '../view/meter.dart';
+import '../view/painters.dart';
+import 'extensions.dart';
+import 'opener.dart';
+import 'pipeline.dart';
+
+/// A message that is on the screen, for whoever takes a picture of it: the layer that holds the message alone,
+/// whether it has arrived, whether it is whole in its space, and what is drawn.
+class ShownHandle {
+  const ShownHandle(this.boundary, this.settled, this.fits, this.items);
+
+  final GlobalKey boundary;
+  final bool Function() settled;
+  final bool Function() fits;
+  final List<Prepared> Function() items;
+}
+
+/// A place on screen, as the runtime sees it.
+abstract class PlaceHandle {
+  String get placeKey;
+
+  /// Ask again what to show (the manifest changed, an image arrived, a pause began or ended).
+  void refresh();
+}
+
+/// The add-on's one instance: the gate, the stores, the places and the pop-up host, and the slots the rest of
+/// the add-on plugs into.
+///
+/// Starting it ([attach]) costs a callback registration and one question to the Clikgate SDK, nothing else: no
+/// file, no isolate, no network call. Everything heavier is made the first time the activation gate opens.
+class MessagesRuntime implements GateListener {
+  MessagesRuntime({CoreAccess? core, HostPlatform? host, MsgFiles? files, MessageTransport Function()? transport})
+      : core = core ?? const RealCore(),
+        host = host ?? const ChannelHost(),
+        files = files ?? DiskFiles(),
+        _transport = transport ?? IoTransport.new;
+
+  /// The instance the public API and the widgets use. Replaced in tests.
+  static MessagesRuntime instance = MessagesRuntime();
+
+  /// Called once, the first time the gate opens (never at startup): the rest of the add-on plugs itself into
+  /// the slots below here.
+  static void Function(MessagesRuntime runtime)? install;
+
+  final CoreAccess core;
+  final HostPlatform host;
+  final MsgFiles files;
+  final MessageTransport Function() _transport;
+
+  late final ActivationGate gate =
+      ActivationGate(core: core, host: host, files: files, hasKeys: () => signingKeys.isNotEmpty)
+        ..addListener(this)
+        ..onSdkTooOld = _tellSdkTooOld;
+  late final MessagePipeline pipeline = MessagePipeline(this);
+  late final OverlayHost overlay = OverlayHost(this);
+  late final Opener opener = Opener(host);
+  final Ambient ambient = Ambient();
+  final FrameworkMeter meter = FrameworkMeter();
+  final BlockPainters painters = BlockPainters();
+
+  /// The organisation's public keys the app was given (`cgpk_…`), as text. Empty: the add-on stays off.
+  List<String> signingKeys = const [];
+
+  // Made when the gate opens
+  MessageTransport? transport;
+  MessageHttp? http;
+  AssetStore? store;
+  AssetGate? assets;
+  ImageMemory? memory;
+
+  // The slots the rest of the add-on fills in
+  MessageSource? source;
+  ActionPerformer? actions;
+  DisplayListener? display;
+
+  /// 0: light or dark as the phone is set. 1: always light. 2: always dark.
+  int appearance = 0;
+
+  /// Follows the app's navigator (given to it as an observer): a pop-up asks the page on top to pass Back on.
+  final RouteWatch routes = RouteWatch();
+
+  /// The add-on's own few words, for screen readers and the preview mark. English until they are replaced.
+  final Map<String, String> words = {'close': 'Close', 'preview': 'Preview', 'message': 'Message'};
+
+  /// What is on the screen now, by showing; and the showings and slides already counted as a view.
+  final Map<int, ShownHandle> showings = {};
+  final Set<String> counted = {};
+
+  final List<PlaceHandle> places = [];
+  bool _attached = false;
+  bool _installed = false;
+  bool _dropStore = false;
+  int _showIds = 0;
+  final Map<String, (int, int)> _held = {};
+
+  /// The one counter of showings: places and pop-ups both number theirs from it, so two showings never share a
+  /// number.
+  int nextShowId() => ++_showIds;
+
+  /// `ClikgateMessages.configure`: the keys, and the first look at the switches. [later] also looks again two
+  /// and ten seconds on (the Clikgate SDK's configuration may just have arrived).
+  void attach(List<String> keys, {bool later = true}) {
+    signingKeys = [
+      for (final key in keys)
+        if (key.trim().isNotEmpty) key.trim(),
+    ];
+    if (!_attached) {
+      _attached = true;
+      Safety.onTripped = gate.tripped;
+      ambient.start(() {
+        gate.evaluate();
+        assets?.retry();
+        invalidate();
+      });
+      if (later) {
+        Guard.later(gate.evaluate, const Duration(seconds: 2));
+        Guard.later(gate.evaluate, const Duration(seconds: 10));
+      }
+    }
+    gate.evaluate();
+  }
+
+  /// Makes every place ask again what it shows.
+  void invalidate() {
+    for (final place in List.of(places)) {
+      place.refresh();
+    }
+  }
+
+  /// Where a message is about to be drawn, as [context] says: the phone's pixel density, text size and light
+  /// or dark, for a message that gets [width].
+  Surroundings around(BuildContext context, double width) {
+    final media = MediaQuery.maybeOf(context);
+    final dark = appearance == 0 ? media?.platformBrightness == Brightness.dark : appearance == 2;
+    return Surroundings(width, media?.devicePixelRatio ?? 1, media?.textScaler.scale(100) == null ? 1 : media!.textScaler.scale(100) / 100, dark);
+  }
+
+  /// A showing kept for a place that is about to come back (its screen is rebuilt, its list row scrolled away
+  /// and back): the place with the same key and the same messages takes it up again within five seconds, so
+  /// the person's one look at a banner is one view.
+  void keepShowing(String placeKey, String messages, int showId) {
+    _held['$placeKey\n$messages'] = (showId, MsgClock.micros() + 5 * 1000 * 1000);
+  }
+
+  int? takeShowing(String placeKey, String messages) {
+    final held = _held.remove('$placeKey\n$messages');
+    _held.removeWhere((_, value) => value.$2 < MsgClock.micros());
+    return held != null && held.$2 >= MsgClock.micros() ? held.$1 : null;
+  }
+
+  /// A tap on a button ([blockId]) or on the whole frame of a message that is up. Carries out the checked
+  /// action through the performer; [close] is called when the message should close afterwards.
+  void act(Prepared prepared, int frameIndex, String? blockId, int showId, void Function() close) {
+    final session = prepared.session;
+    final performer = actions;
+    if (!session.alive || performer == null || frameIndex >= prepared.frames.length) return;
+    final frame = prepared.frames[frameIndex];
+    final action = blockId == null ? frame.tap : frame.actions[blockId];
+    if (action == null) return;
+    PlacedBlock? block;
+    for (final placed in frame.plan.blocks) {
+      if (placed.block.id == blockId) block = placed;
+    }
+    final source = ActionSource(session.ref, showId, frame.plan, block);
+    Guard.call(GuardSite.action, session, () {
+      display?.onTapped(action, source);
+      // What a tap sets off is the app's own code: an error in it is reported and never takes the message down
+      runZonedGuarded(() async {
+        if (await performer.perform(action, prepared.request.values, source) && session.alive) close();
+      }, (error, _) {
+        MsgLog.failure(GuardSite.action.name, SkipReason.actionFailed.code, error);
+        Safety.note(session.ref, SkipReason.actionFailed);
+      });
+    });
+  }
+
+  @override
+  void onActive(ActiveMode mode) {
+    final wire = transport = _transport();
+    final calls = http = MessageHttp(core, wire, allowed: () => gate.isActive);
+    final kept = store = AssetStore(files, AssetStore.folderIn(mode.facts.cache), host.freeBytes);
+    if (_dropStore) {
+      _dropStore = false;
+      kept.clear();
+    }
+    assets = AssetGate(kept, calls.asset, host.network, mayDownload: () => gate.mayShow)..onStored = invalidate;
+    memory = ImageMemory(lowMemory: mode.facts.lowMemory);
+    if (!_installed) {
+      _installed = true;
+      Guard.call(GuardSite.callback, null, () => install?.call(this));
+    }
+    invalidate();
+  }
+
+  @override
+  void onDormant(OffReason reason) {
+    assets?.stop();
+    final wire = transport;
+    if (wire is IoTransport) wire.close();
+    transport = null;
+    http = null;
+    assets = null;
+    invalidate();
+  }
+
+  @override
+  void onModeChanged() => _dropStore = true;
+
+  @override
+  void onPaused(bool paused) {
+    if (!paused) assets?.retry();
+    invalidate();
+  }
+
+  /// The add-on didn't start because the Clikgate SDK in the app is older than it needs. Clikgate is told once
+  /// (the add-on's version, the SDK's, and the oldest SDK the add-on works with), so "Check my setup" can say
+  /// what to update. Nothing else is sent, and nothing else of the add-on runs.
+  void _tellSdkTooOld(String sdkVersion) {
+    final wire = _transport();
+    final body = jsonEncode({
+      'engage_version': Compatibility.engage,
+      'clikgate_sdk_version': sdkVersion,
+      'requires_clikgate_sdk': Compatibility.sdkMin,
+    });
+    Guard.async(GuardSite.background, null, () async {
+      await MessageHttp(core, wire).call('POST', '${MessageHttp.prefix}report', body: utf8.encode(body), maxBytes: 4096);
+      if (wire is IoTransport) wire.close();
+    });
+  }
+}

@@ -1,0 +1,142 @@
+import 'reasons.dart';
+
+/// The two clocks every part of the package reads, so tests can move time and nothing reads the system by itself.
+abstract final class MsgClock {
+  static final Stopwatch _running = Stopwatch()..start();
+
+  /// Microseconds on a clock that only moves forward (not the date: setting the phone's date doesn't move it).
+  /// Limits, waits and time on screen are counted on this one.
+  static int Function() micros = _monotonic;
+
+  /// Milliseconds since 1970 by the phone's date. Only for what is a date: a message's signed window, a
+  /// schedule, the age of a stored file.
+  static int Function() wallMs = _wall;
+
+  static int _monotonic() => _running.elapsedMicroseconds;
+
+  static int _wall() => DateTime.now().millisecondsSinceEpoch;
+
+  /// Tests only: both clocks as at launch.
+  static void reset() {
+    micros = _monotonic;
+    wallMs = _wall;
+  }
+}
+
+/// A time limit for one piece of work. [check] is called between steps (every block, every word, every file
+/// chunk), so work that takes too long stops at the next step instead of running on.
+class Deadline {
+  Deadline(Duration limit) : _end = MsgClock.micros() + limit.inMicroseconds;
+
+  final int _end;
+
+  bool get expired => MsgClock.micros() >= _end;
+
+  /// Microseconds left; zero or less once it has passed.
+  int get left => _end - MsgClock.micros();
+
+  void check() {
+    if (expired) throw const BudgetExceeded();
+  }
+
+  /// Planning one message or one carousel slide: reading the layout, styles, measuring and placing.
+  static const Duration plan = Duration(milliseconds: 400);
+
+  /// Decoding one image.
+  static const Duration decode = Duration(milliseconds: 1500);
+
+  /// Getting a whole message ready, images included.
+  static const Duration prepare = Duration(seconds: 6);
+
+  /// One piece of work in the background isolate (checking a manifest, a checksum).
+  static const Duration background = Duration(seconds: 15);
+
+  /// One call to the server, from the first byte sent to the last byte read.
+  static const Duration call = Duration(seconds: 60);
+}
+
+/// What the screen's own isolate may spend on message code.
+abstract final class MainBudget {
+  /// A frame is blocked when one call takes this long: the message that did it comes down.
+  static const int hardMicros = 100 * 1000;
+
+  /// What one slice of planning or building may take before the rest waits for the next frame.
+  static const int sliceMicros = 4 * 1000;
+
+  /// False only where nothing waits for a frame (drawing for a test's golden picture): a slow call is then
+  /// still timed but doesn't end its message.
+  static bool enforce = true;
+
+  /// The time guarded calls took in all, the longest one and where it was. The startup and freeze checks read
+  /// these.
+  static int totalMicros = 0;
+  static int worstMicros = 0;
+  static GuardSite? worstSite;
+
+  static void record(GuardSite site, int micros) {
+    totalMicros += micros;
+    if (micros > worstMicros) {
+      worstMicros = micros;
+      worstSite = site;
+    }
+  }
+
+  static void reset() {
+    totalMicros = 0;
+    worstMicros = 0;
+    worstSite = null;
+    enforce = true;
+  }
+}
+
+/// Every place where message code is entered. Each call into the layout engine, an image, an action, a painter
+/// or a callback the framework makes goes through the guard under one of these; the fault tests break each of
+/// them in turn. [reason] is reported when the failure doesn't say more itself.
+enum GuardSite {
+  // Getting a message ready
+  parse(SkipReason.invalidLayout),
+  style(SkipReason.layoutFailed),
+  measure(SkipReason.layoutFailed),
+  plan(SkipReason.layoutFailed),
+  asset(SkipReason.assetMissing),
+  decode(SkipReason.imageDecodeFailed),
+  actionCheck(SkipReason.actionUnsafe),
+  background(SkipReason.internalError),
+
+  // Putting it on the screen
+  build(SkipReason.renderFailed),
+  mount(SkipReason.renderFailed),
+  present(SkipReason.renderFailed),
+
+  // What the framework calls back
+  layout(SkipReason.renderFailed),
+  paint(SkipReason.renderFailed),
+  touch(SkipReason.renderFailed),
+  state(SkipReason.renderFailed),
+  animation(SkipReason.renderFailed),
+  timer(SkipReason.renderFailed),
+
+  // A tap
+  action(SkipReason.actionFailed),
+
+  // The app and the system
+  lifecycle(SkipReason.internalError),
+  callback(SkipReason.internalError);
+
+  const GuardSite(this.reason);
+
+  final SkipReason reason;
+}
+
+/// Test hook: called before every guarded block and at every marked step inside one. Null outside tests, where
+/// it costs one comparison.
+abstract final class Faults {
+  static void Function(GuardSite site)? hook;
+
+  /// Marks a step inside a block that is already guarded: the fault tests can break it there, and the guard
+  /// around it catches the error.
+  static void at(GuardSite site) {
+    final h = hook;
+    if (h != null) h(site);
+  }
+}

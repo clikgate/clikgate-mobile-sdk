@@ -1,0 +1,330 @@
+import 'dart:typed_data';
+
+/// The six formats.
+enum MessageFormat {
+  inlineBanner('inline_banner'),
+  inlineCard('inline_card'),
+  inlineCarousel('inline_carousel'),
+  bottomSheet('bottom_sheet'),
+  dialog('dialog'),
+  fullScreen('full_screen');
+
+  const MessageFormat(this.wire);
+
+  /// The format's name in a message.
+  final String wire;
+
+  /// A pop-up over the screen (a sheet, a dialog, a full-screen message), not a message in a place.
+  bool get overlay => index >= bottomSheet.index;
+
+  static MessageFormat? of(Object? wire) {
+    for (final format in values) {
+      if (format.wire == wire) return format;
+    }
+    return null;
+  }
+}
+
+enum DesignMode {
+  matchApp,
+  custom,
+  imageBanner;
+
+  /// The modes' names in a layout, in the order of the values.
+  static const List<String> wires = ['match_app', 'custom', 'image_banner'];
+
+  String get wire => wires[index];
+
+  /// Custom design and Image banners are laid out on the fixed 360-unit frame and scaled evenly to the width
+  /// they get; "Match my app" is laid out at the width itself.
+  bool get fixedFrame => this != matchApp;
+}
+
+/// The block types of layout schema version 1.
+enum BlockKind {
+  container,
+  heading,
+  text,
+  image,
+  button,
+  badge,
+  icon,
+  divider,
+  spacer,
+  countdown,
+  progress;
+
+  /// The types' names in a layout, in the order of the values.
+  static const List<String> wires = [
+    'container', 'heading', 'text', 'image', 'button', 'badge', 'icon', 'divider', 'spacer', 'countdown', 'progress', //
+  ];
+
+  String get wire => wires[index];
+
+  /// Headings and running text: they fill their width and break into lines.
+  bool get isText => this == heading || this == text;
+
+  /// Badges and buttons: as wide as their label.
+  bool get isLabel => this == badge || this == button;
+}
+
+enum Direction { vertical, horizontal, layered }
+
+enum Align { start, center, end }
+
+/// A colour as a layout writes it, in one number: an exact colour is its ARGB value (zero or more); a theme token
+/// ("Match my app") is [token] of its place in [ColorValue.tokens]; [none] is "not set".
+abstract final class ColorValue {
+  static const int none = -100;
+
+  /// The theme's colours by name, in the order a [MessageTheme] keeps them.
+  static const List<String> tokens = ['primary', 'secondary', 'surface', 'text', 'accent', 'on_primary', 'muted'];
+
+  static int token(int index) => -1 - index;
+
+  /// The token's place in [tokens], or -1 when [value] is an exact colour or [none].
+  static int tokenOf(int value) => value < 0 && value > none ? -1 - value : -1;
+}
+
+/// A colour stop of a gradient: ARGB at an offset from 0 to 1.
+final class GradientStop {
+  const GradientStop(this.argb, this.at);
+
+  final int argb;
+  final double at;
+}
+
+/// A linear gradient as every renderer draws it: the CSS angle in degrees (0 upwards, 90 to the right; 180, top
+/// to bottom, when the design sets none) and its stops in order.
+final class Gradient {
+  const Gradient(this.angle, this.stops);
+
+  final double angle;
+  final List<GradientStop> stops;
+}
+
+/// A block's style exactly as the layout wrote it, every value already checked against its allowed range. A
+/// value that isn't set is NaN (numbers), -1 (choices), [ColorValue.none] (colours) or null.
+final class RawStyle {
+  /// Every number of a style, by place: font_size, line_height, letter_spacing, spacing, corner_radius, opacity,
+  /// width, height; the padding (top, right, bottom, left); the border's width; the shadow's x, y, blur and
+  /// spread; the position's x, y, w and h.
+  final Float64List numbers = Float64List(21)..fillRange(0, 21, double.nan);
+
+  /// align, text_align (0 start, 1 center, 2 end), size (0 small, 1 medium, 2 large), emphasis (0 low, 1 normal,
+  /// 2 high), corner (0 square, 1 rounded, 2 pill).
+  final Int8List choices = Int8List(5)..fillRange(0, 5, -1);
+
+  int color = ColorValue.none;
+  int background = ColorValue.none;
+  Gradient? gradient;
+
+  /// The asset id of an image fill.
+  String? backgroundImage;
+  int fontWeight = 0;
+  int borderColor = ColorValue.none;
+
+  /// [ColorValue.none] when the design names no colour for its shadow.
+  int shadowColor = ColorValue.none;
+
+  /// The block has a place of its own inside a layered container: [positionX] and the rest say where.
+  bool positioned = false;
+
+  /// The order among the children of a layered container.
+  int z = 0;
+
+  double get fontSize => numbers[0];
+  double get lineHeight => numbers[1];
+  double get letterSpacing => numbers[2];
+  double get spacing => numbers[3];
+  double get cornerRadius => numbers[4];
+  double get opacity => numbers[5];
+  double get width => numbers[6];
+  double get height => numbers[7];
+
+  /// Where the padding, the border's width, the shadow and the position start in [numbers].
+  static const int padding = 8;
+  static const int border = 12;
+  static const int shadow = 13;
+  static const int position = 17;
+
+  /// From the layered container's top-left corner, in design units.
+  double get positionX => numbers[position];
+  double get positionY => numbers[position + 1];
+
+  /// NaN: the container's width.
+  double get positionW => numbers[position + 2];
+
+  /// NaN: as tall as the block needs.
+  double get positionH => numbers[position + 3];
+
+  Align? get align => _align(choices[0]);
+  Align? get textAlign => _align(choices[1]);
+  int get size => choices[2];
+  int get emphasis => choices[3];
+  int get corner => choices[4];
+
+  static Align? _align(int choice) => choice < 0 ? null : Align.values[choice];
+
+  /// The style of a block that has none.
+  static final RawStyle empty = RawStyle();
+}
+
+/// One block of a layout, checked. Fields a block type doesn't have keep their defaults.
+final class Block {
+  Block(this.id, this.kind, this.style);
+
+  final String id;
+  final BlockKind kind;
+  final RawStyle style;
+
+  // container
+  Direction direction = Direction.vertical;
+  List<Block> children = const [];
+
+  // heading, text, badge, button: the text id (its words are in the message's translations)
+  String? textId;
+
+  /// One of the app's own text keys to use instead, when the app has words for it.
+  String? translationKey;
+
+  // image
+  String? assetId;
+
+  /// The text id of the image's description for screen readers.
+  String? altId;
+  bool cover = true;
+
+  /// Width over height; NaN: the image file's own shape.
+  double aspect = double.nan;
+
+  // button
+  /// primary, secondary, text (0, 1, 2).
+  int variant = 0;
+
+  /// The button's action as written. It is only ever carried out in its checked form.
+  Map<String, Object?>? action;
+
+  // icon
+  String? icon;
+
+  // spacer: small, medium, large
+  int size = 1;
+
+  // countdown
+  /// The moment counted down to, in milliseconds since 1970 (UTC).
+  int toMs = 0;
+  bool hideAtEnd = true;
+
+  // countdown, progress: the text id of the caption
+  String? labelId;
+
+  // progress
+  List<String> goalKeys = const [];
+}
+
+/// How a pop-up message can be closed.
+final class Dismiss {
+  const Dismiss(this.closeButton, this.tapOutside, this.swipe);
+
+  final bool closeButton;
+  final bool tapOutside;
+  final bool swipe;
+}
+
+/// Carousel settings, with the defaults filled in.
+final class CarouselSettings {
+  const CarouselSettings(this.peek, this.autoSwipe, this.intervalSeconds, this.loop, this.indicator, this.byPriority);
+
+  /// The next slide shows at the edge.
+  final bool peek;
+  final bool autoSwipe;
+  final int intervalSeconds;
+  final bool loop;
+
+  /// Its place in [indicators].
+  final int indicator;
+  final bool byPriority;
+
+  static const List<String> indicators = ['pill', 'dots', 'counter', 'none'];
+}
+
+/// One frame of a message: the message itself, or one slide of a carousel.
+final class ParsedFrame {
+  const ParsedFrame(this.slideId, this.mode, this.root, this.darkRoot, this.tapAction, this.banner, this.startsAtMs,
+      this.endsAtMs, this.hideWhenGoal, this.background);
+
+  final String? slideId;
+  final DesignMode mode;
+  final Block root;
+
+  /// The separate dark design ("Custom design" with a dark version), else null.
+  final Block? darkRoot;
+
+  /// A tap on the whole message or slide, as written.
+  final Map<String, Object?>? tapAction;
+
+  /// A slide laid out as a banner (else a card).
+  final bool banner;
+
+  /// Milliseconds since 1970; zero for none.
+  final int startsAtMs;
+  final int endsAtMs;
+  final String? hideWhenGoal;
+
+  /// A slide's background colour (ARGB), zero for none.
+  final int background;
+
+  /// Every block of this frame's trees (the design, then its dark version if it has one), each tree from its
+  /// root down: for whoever checks the actions and gathers the pictures before anything is planned.
+  List<Block> get blocks {
+    final out = <Block>[];
+    _gather(root, out);
+    final dark = darkRoot;
+    if (dark != null) _gather(dark, out);
+    return out;
+  }
+
+  static void _gather(Block block, List<Block> out) {
+    out.add(block);
+    for (final child in block.children) {
+      _gather(child, out);
+    }
+  }
+}
+
+/// A whole layout description, checked against schema version 1 and its limits.
+final class ParsedMessage {
+  const ParsedMessage(this.format, this.frames, this.dismiss, this.shrinkText, this.carousel);
+
+  final MessageFormat format;
+  final List<ParsedFrame> frames;
+  final Dismiss dismiss;
+
+  /// Long text in a fixed box shrinks (down to 85%) before the box grows.
+  final bool shrinkText;
+  final CarouselSettings? carousel;
+}
+
+/// The limits of a layout, the same as the dashboard and the API enforce.
+abstract final class Limits {
+  static const int schemaVersion = 1;
+  static const int maxBlocks = 30;
+  static const int maxDepth = 3;
+  static const int maxButtons = 2;
+  static const int maxImages = 3;
+  static const int maxImagesPerSlide = 1;
+  static const int maxTextCharacters = 1000;
+
+  /// The most text one frame may hold once the values that fill its placeholders are in.
+  static const int maxTextFilled = 2 * maxTextCharacters;
+  static const int minSlides = 2;
+  static const int maxSlides = 8;
+  static const double frameWidth = 360;
+
+  /// A message taller than this many design units isn't drawn.
+  static const double maxFrameHeight = 4000;
+
+  /// No box is wider or taller than this, and no message is asked to be wider.
+  static const double maxUnits = 10000;
+}

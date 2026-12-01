@@ -1,0 +1,117 @@
+import 'dart:async';
+
+import '../layout/model.dart';
+import '../layout/plan.dart';
+import '../layout/styles.dart';
+import '../safety/guard.dart';
+import '../trust/actions.dart';
+
+/*
+ * Where the rest of the add-on plugs into the safety layer and the renderer core. Everything here is called
+ * inside the guard, on the screen's isolate.
+ */
+
+/// One message to draw: which one, and everything the layout engine and the action check need. Everything in
+/// it comes from the message's signed text, except what is picked for this person (the language's words, the
+/// values that fill placeholders) and what the app itself says (its theme).
+class RenderRequest {
+  const RenderRequest({
+    required this.ref,
+    required this.message,
+    required this.texts,
+    required this.policy,
+    this.assets,
+    this.values = const {},
+    this.theme,
+    this.rtl = false,
+    this.goalsDone = const {},
+    this.textScaleCap = RenderEnvironment.maxTextScale,
+    this.look = '',
+  });
+
+  final MessageRef ref;
+
+  /// The layout, read and checked once when the manifest was taken in.
+  final ParsedMessage message;
+
+  /// Text id to words in the language picked for this person, placeholders filled in.
+  final Map<String, String> texts;
+
+  /// What this app can open, with the message's own signed links: every action is checked against it before the
+  /// message is drawn.
+  final ActionPolicy policy;
+
+  /// The signed message's `assets`: the only source of an image's checksum and size.
+  final Object? assets;
+
+  /// The values that fill placeholders in addresses at the tap (already in their accepted shapes).
+  final Map<String, String> values;
+  final MessageTheme? theme;
+  final bool rtl;
+  final Set<String> goalsDone;
+
+  /// How far text may grow with the phone's text size (the organisation's setting, 1.15 to 1.3).
+  final double textScaleCap;
+
+  /// Whatever else decides how the same message is drawn and isn't in this request's own fields (a stamp of
+  /// the theme, of a draft's edit): when it changes, a place draws the message again where it is.
+  final String look;
+}
+
+/// What a place shows: one message, or several as a carousel ("Show eligible messages as a carousel").
+class PlaceContent {
+  const PlaceContent(this.requests, {this.rotation});
+
+  final List<RenderRequest> requests;
+
+  /// How several messages rotate; null for a single message.
+  final CarouselSettings? rotation;
+}
+
+/// Picks what each place shows. Decides audiences on the phone, schedules, limits, priority and language.
+abstract class MessageSource {
+  /// What the place named [placeKey] shows now; null when nothing is eligible (the place then takes no space).
+  FutureOr<PlaceContent?> forPlace(String placeKey);
+}
+
+/// Where a tap came from.
+class ActionSource {
+  const ActionSource(this.ref, this.showId, this.frame, this.block);
+
+  final MessageRef ref;
+  final int showId;
+  final FramePlan frame;
+
+  /// The button tapped; null for a tap on the whole message or slide.
+  final PlacedBlock? block;
+}
+
+/// Carries out a checked action.
+abstract class ActionPerformer {
+  /// Does what [action] says. It has passed the safety check; its placeholders are filled with
+  /// `action.resolved(values)`, which checks the filled address again. Answers true when the message should
+  /// close afterwards. An error here is reported as `action_failed` and never takes the message down.
+  FutureOr<bool> perform(SafeAction action, Map<String, String> values, ActionSource source);
+}
+
+/// Hears what happens to messages on screen, to report events. One showing has one `showId`, however often it
+/// is drawn again; pop-ups and places share one counter of showings.
+abstract class DisplayListener {
+  void onShown(MessageRef ref, int showId) {}
+  void onHidden(MessageRef ref, int showId, String reason) {}
+
+  /// A message that is up was drawn again as it is now (another language or theme, light or dark, a new
+  /// width): the same showing. Nothing was hidden and nothing new is shown.
+  void onRedrawn(MessageRef ref, int showId) {}
+
+  /// The slide of a carousel that is in front: the first one when the carousel comes up, then each one moved to.
+  void onSlide(MessageRef ref, int showId, String? slideId, int index) {}
+
+  /// A view: the message (or, with [slideId], that slide of it) was at least half visible, in front and not
+  /// under a pop-up for a full second, measured by the clock. Told once per showing and slide. [visibleMs] is
+  /// the time measured.
+  void onViewed(MessageRef ref, int showId, String? slideId, int visibleMs, int visiblePercent) {}
+
+  /// A button, or the whole message or slide, was tapped and its action is about to be carried out.
+  void onTapped(SafeAction action, ActionSource source) {}
+}
