@@ -1,0 +1,79 @@
+# clikgate_engage
+
+**Clikgate Engage for Flutter:** in-app messages your marketing team creates in [Clikgate](https://clikgate.com),
+drawn in your app with Flutter widgets, in your app's own font and colours. Banners, cards and carousels appear in
+places you name; bottom sheets, dialogs and full-screen messages appear over the screen in front.
+
+It is an add-on to [`clikgate_flutter`](../flutter), which it needs and never changes. An app that doesn't use
+in-app messages doesn't add it, and pays nothing for it.
+
+| | Android | iOS |
+|---|---|---|
+| Minimum | API 21 | iOS 13 |
+| Clikgate SDK | `clikgate_flutter` 2.1.8 and later, below 3.0.0 | the same |
+| Permissions it adds | none | none |
+
+## Install
+
+```yaml
+dependencies:
+  clikgate_flutter: ^2.1.8
+  clikgate_engage: ^1.0.0
+```
+
+pub keeps your app on a Clikgate SDK version this release works with. If an override puts another one in the app,
+Engage doesn't start and writes one line to the log (`Clikgate Engage 1.0.0 needs Clikgate SDK 2.1.8 or later; this
+app has …`). It never crashes the app.
+
+## Set up
+
+```dart
+import 'package:clikgate_engage/clikgate_engage.dart';
+import 'package:clikgate_flutter/clikgate_flutter.dart';
+
+await Clikgate.configure(sdkKey: 'cg_sdk_...');
+
+// Your organisation's public signing keys, as your signing setup printed them. They are not secret.
+ClikgateMessages.configure(signingKeys: const ['cgpk_live_...', 'cgpk_backup_...', 'cgpk_test_...']);
+
+MaterialApp(
+  // Back closes a pop-up message instead of leaving the page under it
+  navigatorObservers: [ClikgateMessages.observer],
+  // Pop-up messages are drawn here, over your app, and never as a page of your navigator
+  builder: (context, child) => ClikgateMessagesHost(child: child!),
+  home: const HomePage(),
+);
+
+// Where a banner, a card or a carousel made for this place appears. Empty, it takes no space at all.
+const ClikgatePlace('home_top')
+```
+
+`ClikgateMessages.setEnabled(false)` takes every message down at once and keeps them off until you set it to
+`true` again. It is remembered across launches.
+
+## What you can rely on
+
+- **Nothing happens until your organisation publishes its first message.** No network call, no download, no
+  isolate, no drawing. The add-on learns that a message exists from the Clikgate SDK's own configuration.
+- **Only messages your organisation signed are shown.** The app checks each message's signature against the keys
+  you built in (Ed25519 or ECDSA P-256), and that the message is for this app, its mode (Live or Test) and its
+  time. It checks every image against its signed checksum, never goes back to an older version of a message, and
+  refuses for good a key that your backup key revoked. Clikgate holds no key the app trusts.
+- **A message can't break your app.** Every call into message code is wrapped and timed. When something goes
+  wrong, that message isn't shown (or comes down), the reason is reported to Clikgate as a skipped render, and
+  your app carries on. Repeated errors switch messages off until the next launch.
+- **Nothing is shown half-loaded.** A message appears only when every image it needs is on the phone and checked.
+  No network call is made when a message is shown.
+- **A button opens only what is safe.** A page of your app, a link on your app's own scheme, an `https` page,
+  another message, the referral share sheet, or an action your app registered. Never `javascript:`, `file:`,
+  `http:`, another app's scheme or a raw IP address.
+- **No web view, and no code from a message is ever run.** Messages are data; your app draws them.
+- **Small.** Everything is Dart on top of Flutter itself, with no image, crypto, HTTP or storage package, and a
+  few lines of native code for what only the phone knows (the app's own name and folders, free space, the kind of
+  network, opening an address). The release notes give the size each release adds to an app.
+- **Accessible.** Screen readers read a message in order, buttons have names, focus moves into a pop-up and back
+  out, nothing moves by itself when animations are switched off or a screen reader is on.
+
+## Licence
+
+Apache License 2.0. See [LICENSE](LICENSE).

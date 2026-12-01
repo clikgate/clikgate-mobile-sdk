@@ -72,21 +72,23 @@ class PlaceState extends State<MessagePlace>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    for (final position in _scrolls) {
-      position.removeListener(_scrolled);
-    }
-    _scrolls.clear();
-    BuildContext? at = context;
-    for (var i = 0; i < 4 && at != null; i++) {
-      final scrollable = Scrollable.maybeOf(at);
-      if (scrollable == null) break;
-      _scrolls.add(scrollable.position..addListener(_scrolled));
-      at = scrollable.context;
-    }
-    // Light or dark, the text size or the direction may have changed: drawn again if it would look different.
-    // Or its page came back to the front: what can be seen is looked at again
-    if (_width > 0) _soon(refresh);
-    _soon(_look);
+    safely(() {
+      for (final position in _scrolls) {
+        position.removeListener(_scrolled);
+      }
+      _scrolls.clear();
+      BuildContext? at = context;
+      for (var i = 0; i < 4 && at != null; i++) {
+        final scrollable = Scrollable.maybeOf(at);
+        if (scrollable == null) break;
+        _scrolls.add(scrollable.position..addListener(_scrolled));
+        at = scrollable.context;
+      }
+      // Light or dark, the text size or the direction may have changed: drawn again if it would look different.
+      // Or its page came back to the front: what can be seen is looked at again
+      if (_width > 0) _soon(refresh);
+      _soon(_look);
+    });
   }
 
   @override
@@ -98,21 +100,24 @@ class PlaceState extends State<MessagePlace>
   @override
   void dispose() {
     _generation++;
-    runtime.places.remove(this);
-    runtime.ambient.unlisten(_look);
-    runtime.overlay.covering.removeListener(_look);
-    for (final position in _scrolls) {
-      position.removeListener(_scrolled);
-    }
-    for (final session in _pending) {
-      session.close();
-    }
-    if (_items.isNotEmpty) {
-      // Its screen may only be rebuilt (a rotation, a list row scrolled away): the place that comes back with
-      // the same messages takes this showing up again
-      runtime.keepShowing(placeKey, _keys, _showId);
-      _hide(_items, 'gone');
-    }
+    // What the place holds is given back whatever else goes wrong
+    Guard.release(() {
+      runtime.places.remove(this);
+      runtime.ambient.unlisten(_look);
+      runtime.overlay.covering.removeListener(_look);
+      for (final position in _scrolls) {
+        position.removeListener(_scrolled);
+      }
+      for (final session in _pending) {
+        session.close();
+      }
+      if (_items.isNotEmpty) {
+        // Its screen may only be rebuilt (a rotation, a list row scrolled away): the place that comes back
+        // with the same messages takes this showing up again
+        runtime.keepShowing(placeKey, _keys, _showId);
+        _hide(_items, 'gone');
+      }
+    });
     _open.dispose();
     super.dispose();
   }
@@ -194,7 +199,7 @@ class PlaceState extends State<MessagePlace>
       });
       _release(old);
       for (final item in ready) {
-        runtime.display?.onRedrawn(item.session.ref, _showId);
+        runtime.tell((listener) => listener.onRedrawn(item.session.ref, _showId));
       }
     } else {
       final empty = old.isEmpty;
@@ -214,7 +219,7 @@ class PlaceState extends State<MessagePlace>
         _open.value = 1;
       }
       for (final item in ready) {
-        runtime.display?.onShown(item.session.ref, _showId);
+        runtime.tell((listener) => listener.onShown(item.session.ref, _showId));
       }
       runtime.showings[_showId] = ShownHandle(_boundary, () => settled, _fits, () => _items);
       // A carousel message is one view however many slides are seen; the messages of a rotating place are
@@ -233,7 +238,7 @@ class PlaceState extends State<MessagePlace>
       for (final other in _items)
         if (other != item) other,
     ];
-    runtime.display?.onHidden(item.session.ref, _showId, 'failed');
+    runtime.tell((listener) => listener.onHidden(item.session.ref, _showId, 'failed'));
     update(() => _items = left);
     if (left.isEmpty) _closed();
   }
@@ -255,8 +260,9 @@ class PlaceState extends State<MessagePlace>
   }
 
   void _hide(List<Prepared> items, String reason) {
+    final showId = _showId;
     for (final item in items) {
-      runtime.display?.onHidden(item.session.ref, _showId, reason);
+      runtime.tell((listener) => listener.onHidden(item.session.ref, showId, reason));
     }
     _release(items);
     _watch?.stop();
@@ -271,7 +277,7 @@ class PlaceState extends State<MessagePlace>
     }
   }
 
-  void _look() => _watch?.look();
+  void _look() => safely(() => _watch?.look());
 
   /// Something scrolled. What can be seen is looked at now and again once the frame that follows has been laid
   /// out: only then are things where the scroll put them.

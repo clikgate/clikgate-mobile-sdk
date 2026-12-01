@@ -133,9 +133,32 @@ class _RenderScope extends RenderProxyBox {
       session.alive && Guard.scoped(GuardSite.touch, session, () => super.hitTest(result, position: position));
 }
 
+/// A value widgets listen to, which never tells them in the middle of a frame. The value itself changes at
+/// once; while the framework is building, laying out or painting, the listeners hear of it when that frame is
+/// done, so a message that ends inside a frame never changes the tree under the framework's hands.
+class CalmNotifier<T> extends ValueNotifier<T> {
+  CalmNotifier(super.value);
+
+  @override
+  void notifyListeners() {
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) => super.notifyListeners());
+      return;
+    }
+    super.notifyListeners();
+  }
+
+  /// Tells the listeners that what the value holds has changed inside (the same message, drawn again).
+  void poke() => notifyListeners();
+}
+
 /// For the add-on's own widget states: nothing is changed after the widget is gone, and nothing in the middle
 /// of a frame.
 mixin GuardedState<T extends StatefulWidget> on State<T> {
+  /// Runs [body] inside the guard. For everything the framework calls on a state outside a build: the steps of
+  /// its life, listeners, callbacks after a frame. An error in it is counted and goes no further.
+  void safely(void Function() body, [MessageSession? session]) => Guard.call(GuardSite.state, session, body);
+
   /// Runs [change] and rebuilds, when the widget is still there. Inside a frame's build, layout or paint it
   /// waits for the frame to end; after `dispose` it does nothing.
   void update(void Function() change) {

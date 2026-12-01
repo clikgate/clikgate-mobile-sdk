@@ -117,8 +117,17 @@ class MessagesRuntime implements GateListener {
   final Map<String, (int, int)> _held = {};
 
   /// The one counter of showings: places and pop-ups both number theirs from it, so two showings never share a
-  /// number.
-  int nextShowId() => ++_showIds;
+  /// number. What was counted for showings that are gone is forgotten here, so a long session keeps nothing of
+  /// them.
+  int nextShowId() {
+    if (counted.length > 200) {
+      counted.removeWhere((key) {
+        final id = int.parse(key.substring(0, key.indexOf('/')));
+        return !showings.containsKey(id) && !_held.values.any((held) => held.$1 == id);
+      });
+    }
+    return ++_showIds;
+  }
 
   /// `ClikgateMessages.configure`: the keys, and the first look at the switches. [later] also looks again two
   /// and ten seconds on (the Clikgate SDK's configuration may just have arrived).
@@ -141,6 +150,13 @@ class MessagesRuntime implements GateListener {
       }
     }
     gate.evaluate();
+  }
+
+  /// Tells the display listener, inside the guard: an error in the listener is counted and goes no further,
+  /// and nothing that follows the call is skipped for it.
+  void tell(void Function(DisplayListener listener) call) {
+    final listener = display;
+    if (listener != null) Guard.call(GuardSite.callback, null, () => call(listener));
   }
 
   /// Makes every place ask again what it shows.
@@ -186,7 +202,7 @@ class MessagesRuntime implements GateListener {
     }
     final source = ActionSource(session.ref, showId, frame.plan, block);
     Guard.call(GuardSite.action, session, () {
-      display?.onTapped(action, source);
+      tell((listener) => listener.onTapped(action, source));
       // What a tap sets off is the app's own code: an error in it is reported and never takes the message down
       runZonedGuarded(() async {
         if (await performer.perform(action, prepared.request.values, source) && session.alive) close();

@@ -32,6 +32,9 @@ class Ambient with WidgetsBindingObserver {
     _listeners.clear();
   }
 
+  /// How many are listening (the leak checks in the tests read this).
+  int get listening => _listeners.length;
+
   void listen(void Function() listener) => _listeners.add(listener);
   void unlisten(void Function() listener) => _listeners.remove(listener);
 

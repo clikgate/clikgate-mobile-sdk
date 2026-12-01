@@ -48,13 +48,20 @@ class RouteWatch extends NavigatorObserver {
 class BackEntry extends PopEntry<Object?> {
   BackEntry(this._onBack);
 
-  final void Function() _onBack;
+  void Function()? _onBack;
 
   @override
   final ValueNotifier<bool> canPopNotifier = ValueNotifier<bool>(false);
 
+  /// The pop-up is gone: the page may leave again, and Back is the app's.
+  void done() {
+    _onBack = null;
+    canPopNotifier.value = true;
+  }
+
   @override
   void onPopInvokedWithResult(bool didPop, Object? result) {
-    if (!didPop) Guard.call(GuardSite.callback, null, _onBack);
+    final back = _onBack;
+    if (!didPop && back != null) Guard.call(GuardSite.callback, null, back);
   }
 }

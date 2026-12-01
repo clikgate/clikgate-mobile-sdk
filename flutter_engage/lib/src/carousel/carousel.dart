@@ -98,8 +98,10 @@ class CarouselState extends State<MessageCarousel> with GuardedState<MessageCaro
     _pages = _controller(0);
     widget.runtime.ambient.listen(look);
     widget.runtime.overlay.covering.addListener(look);
-    _watch();
-    _told(0);
+    safely(() {
+      _watch();
+      _told(0);
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) => look());
   }
 
@@ -111,7 +113,7 @@ class CarouselState extends State<MessageCarousel> with GuardedState<MessageCaro
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _hook();
+    safely(_hook);
     // Its page may have come back to the front, or gone behind another
     WidgetsBinding.instance.addPostFrameCallback((_) => look());
   }
@@ -120,26 +122,31 @@ class CarouselState extends State<MessageCarousel> with GuardedState<MessageCaro
   void didUpdateWidget(MessageCarousel oldWidget) {
     super.didUpdateWidget(oldWidget);
     // Drawn again (another width, language or theme): it stays on its slide
-    final page = front < _count ? front : 0;
-    final old = _pages;
-    _pages = _controller(page);
-    WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
-    _front.value = page;
-    _watch();
+    safely(() {
+      final page = front < _count ? front : 0;
+      final old = _pages;
+      _pages = _controller(page);
+      WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+      _front.value = page;
+      _watch();
+    });
     look();
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
-    widget.runtime.ambient.unlisten(look);
-    widget.runtime.overlay.covering.removeListener(look);
-    for (final position in _scrolls) {
-      position.removeListener(_scrolled);
-    }
-    for (final watch in _watches) {
-      watch.stop();
-    }
+    // What the carousel holds is given back whatever else goes wrong
+    Guard.release(() {
+      _timer?.cancel();
+      widget.runtime.ambient.unlisten(look);
+      widget.runtime.overlay.covering.removeListener(look);
+      for (final position in _scrolls) {
+        position.removeListener(_scrolled);
+      }
+      for (final watch in _watches) {
+        watch.stop();
+      }
+    });
     _pages.dispose();
     _front.dispose();
     super.dispose();
@@ -198,7 +205,7 @@ class CarouselState extends State<MessageCarousel> with GuardedState<MessageCaro
 
   void _told(int index) {
     final page = widget.pages[index];
-    widget.runtime.display?.onSlide(page.prepared.session.ref, widget.showId, page.slideId, index);
+    widget.runtime.tell((listener) => listener.onSlide(page.prepared.session.ref, widget.showId, page.slideId, index));
   }
 
   bool get _mayMove =>
@@ -248,17 +255,17 @@ class CarouselState extends State<MessageCarousel> with GuardedState<MessageCaro
 
   void previous() => show(front - 1);
 
-  void show(int index) {
-    if (!_pages.hasClients || _count < 2) return;
-    final to = _loops ? (index % _count + _count) % _count : index.clamp(0, _count - 1);
-    final page = _pages.page?.round() ?? 0;
-    final target = page + (to - front);
-    if (Ambient.stillness) {
-      _pages.jumpToPage(target);
-    } else {
-      _pages.animateToPage(target, duration: const Duration(milliseconds: 300), curve: Curves.easeOutCubic);
-    }
-  }
+  void show(int index) => Guard.call(GuardSite.touch, null, () {
+        if (!mounted || !_pages.hasClients || _count < 2) return;
+        final to = _loops ? (index % _count + _count) % _count : index.clamp(0, _count - 1);
+        final page = _pages.page?.round() ?? 0;
+        final target = page + (to - front);
+        if (Ambient.stillness) {
+          _pages.jumpToPage(target);
+        } else {
+          _pages.animateToPage(target, duration: const Duration(milliseconds: 300), curve: Curves.easeOutCubic);
+        }
+      });
 
   void _onPage(int page) => Guard.call(GuardSite.state, null, () {
         final index = page % _count;

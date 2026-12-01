@@ -90,7 +90,7 @@ class MessageSession {
     failure = reason;
     Safety.onFailure(ref, reason, expected, detail);
     // On the next turn: whatever pass over the tree found the failure has finished by then
-    Guard.later(_teardown);
+    Guard.always(_teardown);
   }
 
   void _teardown() {
@@ -224,6 +224,26 @@ abstract final class Guard {
   static Timer later(void Function() task, [Duration delay = Duration.zero, MessageSession? session]) =>
       Timer(delay, () => call(GuardSite.timer, session, task));
 
+  /// A timer for what must happen whatever else goes wrong: taking a dead message's widgets out, closing a
+  /// pop-up that is leaving, giving memory back. [task] runs as it is and is never skipped.
+  static Timer always(void Function() task, [Duration delay = Duration.zero]) => Timer(delay, () => release(task));
+
+  /// Runs [body], which gives things back (listeners, timers, held messages) or takes widgets out. It is never
+  /// skipped and never fails: whatever goes wrong inside it is counted and goes no further, and nothing it does
+  /// is ever asked for again because of that.
+  static void release(void Function() body) {
+    try {
+      body();
+    } catch (error) {
+      try {
+        MsgLog.failure(GuardSite.state.name, SkipReason.internalError.code, error);
+        Safety.onFailure(null, SkipReason.internalError, false, null);
+      } catch (_) {
+        // Nothing more to do
+      }
+    }
+  }
+
   /// Ends [session] (or counts a failure with no message) for [error]. Never throws.
   static void failed(GuardSite site, MessageSession? session, Object error) {
     try {
@@ -336,9 +356,10 @@ abstract final class Safety {
     tripped = true;
     MsgLog.w('in-app messages paused until the next launch (repeated errors)');
     // Not here: this runs inside the call that failed, which may be in the middle of a frame
-    Guard.later(() {
+    Guard.always(() {
       hideAll();
-      onTripped?.call();
+      final told = onTripped;
+      if (told != null) Guard.call(GuardSite.callback, null, told);
     });
   }
 
@@ -388,17 +409,9 @@ abstract final class Safety {
         session.close();
       }
     }
-    // After the widgets are out (those of a failed message go on the next turn). A plain timer, on purpose: if
-    // giving memory back fails as well there is nothing left to try, and it must never ask for itself again
-    Timer(Duration.zero, _giveBack);
-  }
-
-  static void _giveBack() {
-    try {
-      onMemoryPressure?.call();
-    } catch (_) {
-      // Nothing more can be given back
-    }
+    // After the widgets are out (those of a failed message go on the next turn). If giving memory back fails as
+    // well there is nothing left to try: it is never asked for again because of that
+    Guard.always(() => onMemoryPressure?.call());
   }
 
   /// Tests only: as at launch.

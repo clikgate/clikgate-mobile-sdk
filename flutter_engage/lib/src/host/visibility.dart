@@ -85,7 +85,7 @@ class ViewWatch {
     if (elapsed >= _second) {
       runtime.counted.add(_key);
       _timer?.cancel();
-      runtime.display?.onViewed(ref, showId, slideId, elapsed ~/ 1000, (fraction * 100).round());
+      runtime.tell((listener) => listener.onViewed(ref, showId, slideId, elapsed ~/ 1000, (fraction * 100).round()));
       return;
     }
     _timer ??= Guard.later(() {

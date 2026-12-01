@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import '../layout/model.dart' show MessageFormat;
@@ -87,6 +86,9 @@ class Showing {
   /// Around the message itself, for a picture of it.
   final GlobalKey boundary = GlobalKey();
 
+  /// Its frame on the screen: what brings it in and takes it out.
+  final GlobalKey<State<StatefulWidget>> frame = GlobalKey<State<StatefulWidget>>();
+
   /// The message is whole on the screen: nothing of it has to be scrolled to.
   bool fits = true;
 
@@ -101,28 +103,34 @@ class Showing {
 /// layout says. Screen readers are kept inside it, and focus returns where it was. When the screen turns or
 /// its size changes, the message is planned again for the new width and stays the same showing; one that can't
 /// be drawn again closes. Leaving never depends on an animation coming to its end.
+///
+/// What is up is held in [shown], and the host widget draws exactly what that holds: the moment it holds
+/// nothing, nothing is drawn and nothing takes a touch, whatever else may have gone wrong on the way out.
 class OverlayHost {
   OverlayHost(this.runtime);
 
   final MessagesRuntime runtime;
   MessagesHostState? _state;
-  Showing? _up;
   MessageSession? _pending;
-  PreviewNote? _note;
   Timer? _noteTimer;
   BackEntry? _back;
   ModalRoute<dynamic>? _backRoute;
+  bool _rearming = false;
+
+  /// The pop-up that is up, and the note that is up.
+  final CalmNotifier<Showing?> shown = CalmNotifier<Showing?>(null);
+  final CalmNotifier<PreviewNote?> noted = CalmNotifier<PreviewNote?>(null);
 
   /// True while a pop-up is on the screen: messages in places count no time on screen under it, and carousels
   /// stand still.
-  final ValueNotifier<bool> covering = ValueNotifier<bool>(false);
+  final CalmNotifier<bool> covering = CalmNotifier<bool>(false);
 
   static const Duration enter = Duration(milliseconds: 220);
   static const Duration leave = Duration(milliseconds: 160);
   static const Duration _margin = Duration(milliseconds: 240);
 
-  Showing? get up => _up;
-  PreviewNote? get note => _note;
+  Showing? get up => shown.value;
+  PreviewNote? get note => noted.value;
 
   /// True when a pop-up could be shown now: a host widget is in the tree, nothing is up or on its way, the app
   /// is in front, messages may show, and the keyboard is down.
@@ -130,7 +138,7 @@ class OverlayHost {
     final state = _state;
     return state != null &&
         state.mounted &&
-        _up == null &&
+        up == null &&
         _pending == null &&
         runtime.gate.mayShow &&
         !Safety.tripped &&
@@ -141,34 +149,41 @@ class OverlayHost {
 
   /// Gets [asked] ready and shows it. False when it can't be shown now (ask [canShow] first); a message that
   /// has nowhere to go because the app has no host widget is reported once.
-  bool show(OverlayRequest asked) {
-    final state = _state;
-    if (state == null) {
-      Safety.note(asked.request.ref, SkipReason.hostUnavailable);
-      return false;
-    }
-    if (!canShow()) return false;
-    final session = _pending = MessageSession(asked.request.ref);
-    final width = widthOf(asked.shape, state.screen!.width);
-    runtime.pipeline.prepare(session, asked.request, runtime.around(state.context, width)).then((prepared) {
-      Guard.call(GuardSite.present, session, () {
-        // Given up meanwhile
-        if (_pending != session) return session.close();
-        _pending = null;
-        if (prepared == null) return _told(asked, 'failed');
-        _mount(asked, prepared);
+  bool show(OverlayRequest asked) => Guard.run(GuardSite.present, null, false, () {
+        final state = _state;
+        if (state == null) {
+          Safety.note(asked.request.ref, SkipReason.hostUnavailable);
+          return false;
+        }
+        if (!canShow()) return false;
+        final around = runtime.around(state.context, widthOf(asked.shape, state.screen!.width));
+        final session = _pending = MessageSession(asked.request.ref);
+        runtime.pipeline.prepare(session, asked.request, around).then((prepared) {
+          // Whatever happens next, this message is no longer on its way
+          final mine = _pending == session;
+          if (mine) _pending = null;
+          final went = Guard.call(GuardSite.present, session, () {
+            // Given up meanwhile
+            if (!mine) return session.close();
+            if (prepared == null) return _told(asked, 'failed');
+            _mount(asked, prepared);
+          });
+          // It failed before it was up: whoever asked hears of it (one that was up is told as it leaves)
+          if (!went && up?.session != session) _told(asked, 'failed');
+        });
+        return true;
       });
-    });
-    return true;
-  }
 
   void _mount(OverlayRequest asked, Prepared prepared) {
     final state = _state;
     final allowed = asked.allowed;
+    // The app may have moved on while the message was got ready (it went to the background, the keyboard came
+    // up, a quiet screen is in front): the message is given up, and whoever asked keeps its reason to show it
     if (state == null ||
         !state.mounted ||
-        _up != null ||
+        up != null ||
         !runtime.gate.mayShow ||
+        !runtime.ambient.inFront ||
         state.keyboardUp ||
         (allowed != null && !allowed())) {
       prepared.session.close();
@@ -176,20 +191,24 @@ class OverlayHost {
     }
     ErrorNet.install();
     final ref = prepared.session.ref;
-    final showing = _up = Showing(asked, prepared, runtime.nextShowId());
+    final showing = Showing(asked, prepared, runtime.nextShowId());
+    // From here on, however the message ends, everything below is undone
     prepared.session.onHide = () => _gone(showing);
+    shown.value = showing;
     covering.value = true;
     hideNote();
     _arm();
-    state.sync();
     runtime.pipeline.shown(prepared.session);
     runtime.showings[showing.showId] =
         ShownHandle(showing.boundary, () => !showing.leaving, () => showing.fits, () => [showing.prepared]);
-    runtime.display?.onShown(ref, showing.showId);
-    final watch = showing.watch = ViewWatch(runtime, ref, showing.showId, () => state.fraction(showing), popup: true);
+    runtime.tell((listener) => listener.onShown(ref, showing.showId));
+    final watch = showing.watch = ViewWatch(runtime, ref, showing.showId, () => _fraction(showing), popup: true);
     // The second on screen starts once the message has arrived
     Guard.later(watch.look, enter + const Duration(milliseconds: 80));
   }
+
+  /// How much of the pop-up's message can be seen.
+  double _fraction(Showing showing) => visibleFraction(showing.boundary.currentContext?.findRenderObject() as RenderBox?);
 
   /// Gives up a message that is being got ready (the app moved to a quiet screen): nothing was shown, nothing
   /// is reported, and the caller keeps its reason to show it later. A message that is up is left alone.
@@ -202,34 +221,44 @@ class OverlayHost {
   }
 
   /// Closes the pop-up that is up. Its leaving animation is started, and the message is closed when that ends
-  /// or a little after it should have ended, whichever comes first: nothing waits on an animation.
+  /// or a little after it should have ended, whichever comes first: nothing waits on an animation, and the
+  /// timer that closes it is one that nothing can skip.
   void dismiss(String reason) {
-    final showing = _up;
+    final showing = up;
     if (showing == null || showing.leaving) return;
     showing.leaving = true;
     showing.reason = reason;
-    showing.closer = Guard.later(() => finish(showing), leave + _margin);
-    _state?.leaving(showing);
+    showing.closer = Guard.always(() => finish(showing), leave + _margin);
+    Guard.call(GuardSite.present, showing.session, () {
+      final frame = showing.frame.currentState;
+      if (frame is _FrameState) {
+        frame.leave();
+      } else {
+        // Not drawn yet: there is nothing to animate
+        finish(showing);
+      }
+    });
   }
 
   /// The pop-up has left, or is taken out now.
   void finish(Showing showing) {
-    if (_up != showing) return;
+    if (up != showing) return;
     showing.reason ??= 'gone';
     showing.session.close();
   }
 
+  /// The pop-up's message ended, however it did. First what makes it gone for the screen and the app (nothing
+  /// here can fail), then what is told about it.
   void _gone(Showing showing) {
-    if (_up != showing) return;
-    _up = null;
+    if (up != showing) return;
+    shown.value = null;
+    covering.value = false;
     showing.closer?.cancel();
     showing.watch?.stop();
     runtime.showings.remove(showing.showId);
-    covering.value = false;
-    _disarm();
-    _state?.sync();
+    Guard.release(_disarm);
     final reason = showing.reason ?? 'failed';
-    runtime.display?.onHidden(showing.session.ref, showing.showId, reason);
+    runtime.tell((listener) => listener.onHidden(showing.session.ref, showing.showId, reason));
     _told(showing.asked, reason);
   }
 
@@ -241,56 +270,59 @@ class OverlayHost {
   /// Draws the pop-up that is up again as [request] now says (another language, another theme) or, without one,
   /// as it is for the width it has now. The same showing: nothing is hidden and nothing new is shown. A message
   /// that can't be drawn again closes.
-  void redraw([RenderRequest? request]) {
-    final showing = _up;
-    final state = _state;
-    if (showing == null || showing.leaving || state == null || state.screen == null) return;
-    final next = request ?? showing.prepared.request;
-    final session = MessageSession(next.ref);
-    final width = widthOf(showing.asked.shape, state.screen!.width);
-    runtime.pipeline.prepare(session, next, runtime.around(state.context, width)).then((prepared) {
-      Guard.call(GuardSite.present, session, () {
-        if (_up != showing || showing.leaving) return session.close();
-        if (prepared == null) return dismiss('failed');
-        final old = showing.prepared.session;
-        showing.prepared = prepared;
-        prepared.session.onHide = () => _gone(showing);
-        old.onHide = null;
-        old.close();
-        _state?.sync();
-        runtime.pipeline.shown(prepared.session);
-        runtime.display?.onRedrawn(prepared.session.ref, showing.showId);
+  void redraw([RenderRequest? request]) => Guard.call(GuardSite.present, null, () {
+        final showing = up;
+        final state = _state;
+        if (showing == null || showing.leaving || state == null || state.screen == null) return;
+        final next = request ?? showing.prepared.request;
+        final around = runtime.around(state.context, widthOf(showing.asked.shape, state.screen!.width));
+        final session = MessageSession(next.ref);
+        runtime.pipeline.prepare(session, next, around).then((prepared) {
+          final drawn = Guard.call(GuardSite.present, session, () {
+            if (up != showing || showing.leaving) return session.close();
+            if (prepared == null) return dismiss('failed');
+            final old = showing.prepared.session;
+            prepared.session.onHide = () => _gone(showing);
+            showing.prepared = prepared;
+            old.onHide = null;
+            old.close();
+            shown.poke();
+            runtime.pipeline.shown(prepared.session);
+            runtime.tell((listener) => listener.onRedrawn(prepared.session.ref, showing.showId));
+          });
+          if (!drawn) dismiss('failed');
+        });
       });
-    });
-  }
 
   /// The phone's Back. True when a pop-up took it.
   bool back() {
-    if (_up == null) return false;
+    if (up == null) return false;
     dismiss('back');
     return true;
   }
 
   /// Shows the note for a message made for a place, for a while, on a paired preview phone.
   void showNote(PreviewNote note) {
-    if (!runtime.gate.isPaired || _up != null) return;
-    _note = note;
+    if (!runtime.gate.isPaired || up != null) return;
+    noted.value = note;
     _noteTimer?.cancel();
     _noteTimer = Guard.later(hideNote, const Duration(seconds: 12));
-    _state?.sync();
   }
 
   void hideNote() {
-    if (_note == null) return;
-    _note = null;
+    if (noted.value == null) return;
+    noted.value = null;
     _noteTimer?.cancel();
-    _state?.sync();
   }
 
   /// The page on top of the app's navigator is asked not to leave while the pop-up is up, so Back (also the
   /// predictive back gesture) closes the pop-up. Without a navigator to ask, the host widget hears Back itself.
+  ///
+  /// A page goes through what it was asked when Back comes, and what it was asked must not change under it. So
+  /// nothing is ever put on a page or taken off it from inside a call the framework makes (Back itself, another
+  /// page coming on top): that is done on a turn of the add-on's own.
   void _arm() {
-    runtime.routes.onChanged = _rearm;
+    runtime.routes.onChanged = _topChanged;
     final route = runtime.routes.top;
     if (route is! ModalRoute<dynamic>) return;
     final entry = _back = BackEntry(back);
@@ -298,20 +330,31 @@ class OverlayHost {
     route.registerPopEntry(entry);
   }
 
-  void _rearm() {
-    if (_up == null) return;
-    _disarm();
-    _arm();
+  void _topChanged() {
+    if (_rearming) return;
+    _rearming = true;
+    Guard.always(() {
+      _rearming = false;
+      if (up == null) return;
+      _disarm();
+      _arm();
+    });
   }
 
   void _disarm() {
     runtime.routes.onChanged = null;
     final entry = _back;
-    if (entry == null) return;
-    _backRoute?.unregisterPopEntry(entry);
-    entry.canPopNotifier.dispose();
+    final route = _backRoute;
     _back = null;
     _backRoute = null;
+    if (entry == null) return;
+    // From this moment the page may leave again and Back is no longer the pop-up's; the entry itself is taken
+    // off the page on the next turn
+    entry.done();
+    Guard.always(() {
+      route?.unregisterPopEntry(entry);
+      entry.canPopNotifier.dispose();
+    });
   }
 
   void _attach(MessagesHostState state) => _state = state;
@@ -320,9 +363,9 @@ class OverlayHost {
     if (_state != state) return;
     _state = null;
     cancelPending();
-    final showing = _up;
+    final showing = up;
     // Its screen is gone: it goes with it, on the next turn (this is called while the tree is taken apart)
-    if (showing != null) Guard.later(() => finish(showing));
+    if (showing != null) Guard.always(() => finish(showing));
   }
 
   /// The width a pop-up of [shape] is planned for on a screen [screenWidth] wide.
@@ -346,19 +389,34 @@ class MessagesHost extends StatefulWidget {
 
 class MessagesHostState extends State<MessagesHost> with WidgetsBindingObserver, GuardedState<MessagesHost> {
   final MessagesRuntime runtime = MessagesRuntime.instance;
-  final GlobalKey<OverlayState> _overlay = GlobalKey<OverlayState>();
-  final GlobalKey<_FrameState> _frameKey = GlobalKey<_FrameState>();
-  late final OverlayEntry _base = OverlayEntry(
-    maintainState: true,
-    builder: (_) => ValueListenableBuilder<bool>(
-      valueListenable: runtime.overlay.covering,
-      // The app under a pop-up is not read out, and is there again the moment the pop-up has gone
-      builder: (_, covering, child) => ExcludeSemantics(excluding: covering, child: child),
-      child: widget.child,
+
+  /// The app; over it the pop-up that is up; over that the preview note. The two upper ones are always there
+  /// and draw nothing while there is nothing to draw (an empty one takes no touch and is read by no screen
+  /// reader): nothing is ever put into the overlay or taken out of it while the app runs.
+  late final List<OverlayEntry> _entries = [
+    OverlayEntry(
+      maintainState: true,
+      builder: (_) => ValueListenableBuilder<bool>(
+        valueListenable: runtime.overlay.covering,
+        // The app under a pop-up is not read out, and is there again the moment the pop-up has gone
+        builder: (_, covering, child) => ExcludeSemantics(excluding: covering, child: child),
+        child: widget.child,
+      ),
     ),
-  );
-  OverlayEntry? _frame;
-  OverlayEntry? _noteEntry;
+    OverlayEntry(
+      builder: (_) => ValueListenableBuilder<Showing?>(
+        valueListenable: runtime.overlay.shown,
+        builder: (_, now, __) =>
+            now == null ? const SizedBox.shrink() : _Frame(key: now.frame, host: runtime.overlay, showing: now),
+      ),
+    ),
+    OverlayEntry(
+      builder: (_) => ValueListenableBuilder<PreviewNote?>(
+        valueListenable: runtime.overlay.noted,
+        builder: (_, note, __) => note == null ? const SizedBox.shrink() : _Note(host: runtime.overlay, note: note),
+      ),
+    ),
+  ];
 
   @override
   void initState() {
@@ -370,18 +428,20 @@ class MessagesHostState extends State<MessagesHost> with WidgetsBindingObserver,
   @override
   void didUpdateWidget(MessagesHost oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _base.markNeedsBuild();
+    _entries.first.markNeedsBuild();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    runtime.overlay._detach(this);
+    Guard.release(() => runtime.overlay._detach(this));
     // An entry is taken out of its overlay before it is let go (the overlay itself is already gone here)
-    for (final entry in [_frame, _noteEntry, _base]) {
-      entry?.remove();
-      entry?.dispose();
-    }
+    Guard.release(() {
+      for (final entry in _entries) {
+        entry.remove();
+        entry.dispose();
+      }
+    });
     super.dispose();
   }
 
@@ -397,59 +457,10 @@ class MessagesHostState extends State<MessagesHost> with WidgetsBindingObserver,
 
   bool get keyboardUp => (View.maybeOf(context)?.viewInsets.bottom ?? 0) > 0;
 
-  /// How much of the pop-up's message can be seen.
-  double fraction(Showing showing) => visibleFraction(showing.boundary.currentContext?.findRenderObject() as RenderBox?);
-
-  void leaving(Showing showing) {
-    final frame = _frameKey.currentState;
-    if (frame == null) return runtime.overlay.finish(showing);
-    frame.leave();
-  }
-
-  /// Brings the overlay's entries in line with what the host says is up. Never inside a frame.
-  void sync() {
-    if (!mounted) return;
-    if (WidgetsBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => sync());
-      return;
-    }
-    Guard.call(GuardSite.present, null, () {
-      final overlay = _overlay.currentState;
-      if (overlay == null) return;
-      final host = runtime.overlay;
-      final showing = host.up;
-      if (showing == null) {
-        _frame?.remove();
-        _frame?.dispose();
-        _frame = null;
-      } else if (_frame == null) {
-        overlay.insert(_frame = OverlayEntry(builder: (_) {
-          final now = host.up;
-          return now == null ? const SizedBox.shrink() : _Frame(key: _frameKey, host: host, showing: now);
-        }));
-      } else {
-        _frame!.markNeedsBuild();
-      }
-      final note = host.note;
-      if (note == null) {
-        _noteEntry?.remove();
-        _noteEntry?.dispose();
-        _noteEntry = null;
-      } else if (_noteEntry == null) {
-        overlay.insert(_noteEntry = OverlayEntry(builder: (_) {
-          final now = host.note;
-          return now == null ? const SizedBox.shrink() : _Note(host: host, note: now);
-        }));
-      } else {
-        _noteEntry!.markNeedsBuild();
-      }
-    });
-  }
-
   @override
   Widget build(BuildContext context) => Directionality(
         textDirection: Directionality.maybeOf(context) ?? TextDirection.ltr,
-        child: Overlay(key: _overlay, initialEntries: [_base]),
+        child: Overlay(initialEntries: _entries),
       );
 }
 
@@ -467,6 +478,11 @@ class _Frame extends StatefulWidget {
 class _FrameState extends State<_Frame> with SingleTickerProviderStateMixin, GuardedState<_Frame> {
   late final AnimationController _in =
       AnimationController(vsync: this, duration: OverlayHost.enter, reverseDuration: OverlayHost.leave);
+
+  // How a sheet comes up and a dialog grows, made once: they hold nothing that has to be given back
+  late final Animation<Offset> _slide = _in.drive(
+      Tween<Offset>(begin: const Offset(0, 1), end: Offset.zero).chain(CurveTween(curve: Curves.easeOutCubic)));
+  late final Animation<double> _grow = _in.drive(Tween<double>(begin: 0.94, end: 1));
   final FocusScopeNode _scope = FocusScopeNode(debugLabel: 'clikgate message');
   FocusNode? _before;
   double _drag = 0;
@@ -486,18 +502,20 @@ class _FrameState extends State<_Frame> with SingleTickerProviderStateMixin, Gua
       _in.forward();
     }
     _before = FocusManager.instance.primaryFocus;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _scope.requestFocus();
-    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => safely(() {
+          if (mounted) _scope.requestFocus();
+        }));
   }
 
   @override
   void dispose() {
     _in.dispose();
     _scope.dispose();
-    final before = _before;
-    // Focus goes back where it was, when that is still on the screen
-    if (before != null && before.context != null) before.requestFocus();
+    Guard.release(() {
+      final before = _before;
+      // Focus goes back where it was, when that is still on the screen
+      if (before != null && before.context != null) before.requestFocus();
+    });
     super.dispose();
   }
 
@@ -593,8 +611,7 @@ class _FrameState extends State<_Frame> with SingleTickerProviderStateMixin, Gua
           panel = Align(
             alignment: Alignment.bottomCenter,
             child: SlideTransition(
-              position: Tween<Offset>(begin: const Offset(0, 1), end: Offset.zero)
-                  .animate(CurvedAnimation(parent: _in, curve: Curves.easeOutCubic)),
+              position: _slide,
               child: Transform.translate(offset: Offset(0, _drag), child: panel),
             ),
           );
@@ -611,7 +628,7 @@ class _FrameState extends State<_Frame> with SingleTickerProviderStateMixin, Gua
           );
           panel = FadeTransition(
             opacity: _in,
-            child: ScaleTransition(scale: Tween<double>(begin: 0.94, end: 1).animate(_in), child: panel),
+            child: ScaleTransition(scale: _grow, child: panel),
           );
         }
         return Semantics(

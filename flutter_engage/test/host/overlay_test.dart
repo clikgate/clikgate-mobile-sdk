@@ -198,6 +198,98 @@ void main() {
     await kit.settle();
   });
 
+  messageTest('Back with animations switched off closes the pop-up in one step, and the page is never changed under its own Back',
+      (tester, kit) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.pumpWidget(kit.app(const [Text('home')]));
+    kit.runtime.overlay.show(pop('iam_pop', 'dialog'));
+    await kit.settle();
+    expect(find.byType(MessageSurface), findsOneWidget);
+    // The message closes inside the page's own handling of Back: what the page was asked must not change there
+    await tester.binding.handlePopRoute();
+    expect(kit.heard.events.last, 'hidden iam_pop #1 back');
+    await kit.settle();
+    expect(find.byType(MessageSurface), findsNothing);
+    expectNothingEscaped(tester);
+    // The next pop-up, and its Back, work as the first
+    kit.runtime.overlay.show(pop('iam_next', 'bottom_sheet'));
+    await kit.settle();
+    await tester.binding.handlePopRoute();
+    await kit.settle();
+    expect(kit.heard.events.last, 'hidden iam_next #2 back');
+    expect(find.text('home'), findsOneWidget);
+    expectNothingEscaped(tester);
+  });
+
+  messageTest('Back in the moment a pop-up comes up, before its first frame, closes it and nothing is thrown', (tester, kit) async {
+    await tester.pumpWidget(kit.app(const [Text('home')]));
+    final failures = <Object>[];
+    final heard = kit.heard;
+    kit.runtime.display = _BackWhenShown(heard, () {
+      // As the system sends it; whatever it throws would reach the app
+      unawaited(tester.binding.handlePopRoute().then<void>((_) {}, onError: (Object error) => failures.add(error)));
+    });
+    kit.runtime.overlay.show(pop('iam_pop', 'dialog'));
+    await kit.settle();
+    expect(failures, isEmpty);
+    expect(heard.events, ['shown iam_pop #1', 'hidden iam_pop #1 back']);
+    expect(find.byType(MessageSurface), findsNothing);
+    expect(Safety.live, isEmpty);
+    expect(find.text('home'), findsOneWidget);
+    expectNothingEscaped(tester);
+  });
+
+  messageTest('a page that leaves by its own Back handler while a pop-up is up: both go, and nothing is thrown', (tester, kit) async {
+    await tester.pumpWidget(kit.app(const [Text('home')]));
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    unawaited(navigator.push(MaterialPageRoute<void>(
+      builder: (context) => PopScope<Object?>(
+        canPop: false,
+        // The app's own way of leaving a page: asked not to leave, it leaves by itself
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) Navigator.of(context).pop();
+        },
+        child: const Scaffold(body: Text('second page')),
+      ),
+    )));
+    await kit.settle();
+    kit.runtime.overlay.show(pop('iam_pop', 'dialog'));
+    await kit.settle();
+    expect(find.byType(MessageSurface), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await kit.settle(const Duration(seconds: 1));
+    expect(find.byType(MessageSurface), findsNothing);
+    expect(kit.heard.events.last, 'hidden iam_pop #1 back');
+    expect(find.text('second page'), findsNothing);
+    expect(find.text('home'), findsOneWidget);
+    expectNothingEscaped(tester);
+    // Back is the app's again on the page that is on top now
+    kit.runtime.overlay.show(pop('iam_next', 'dialog'));
+    await kit.settle();
+    await tester.binding.handlePopRoute();
+    await kit.settle();
+    expect(kit.heard.events.last, 'hidden iam_next #2 back');
+    expectNothingEscaped(tester);
+  });
+
+  messageTest('a message that is ready only after the app went to the background is given up, without a report',
+      (tester, kit) async {
+    await tester.pumpWidget(kit.app(const [Text('the app')]));
+    final closed = <String>[];
+    expect(kit.runtime.overlay.show(pop('iam_pop', 'dialog', onClosed: closed.add)), isTrue);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await kit.settle();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await kit.settle();
+    expect(closed, ['given_up']);
+    expect(find.byType(MessageSurface), findsNothing);
+    expect(kit.heard.events, isEmpty);
+    expect(kit.reports, isEmpty);
+    expect(Safety.live, isEmpty);
+    expect(kit.runtime.overlay.canShow(), isTrue);
+  });
+
   messageTest('no pop-up comes while the keyboard is up, and one on its way is given up when it comes up meanwhile',
       (tester, kit) async {
     await tester.pumpWidget(kit.app(const [Text('the app')]));
@@ -383,4 +475,21 @@ void main() {
     expect(OverlayHost.widthOf(Presentation.previewSheet, 360), 328);
     expect(SystemChannels.navigation.name, 'flutter/navigation');
   });
+}
+
+/// Hears a pop-up come up and does something in that very moment; everything is passed on.
+class _BackWhenShown extends Heard {
+  _BackWhenShown(this.inner, this.then);
+
+  final Heard inner;
+  final void Function() then;
+
+  @override
+  void onShown(MessageRef ref, int showId) {
+    inner.onShown(ref, showId);
+    then();
+  }
+
+  @override
+  void onHidden(MessageRef ref, int showId, String reason) => inner.onHidden(ref, showId, reason);
 }
