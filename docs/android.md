@@ -26,9 +26,8 @@ dependencies {
 
 The AAR ships its consumer R8 rules; nothing to add to your ProGuard files.
 
-`clikgate-android` also includes in-app messages (section 6e), which stay off until your organisation publishes a
-message. For the SDK without them, use `com.clikgate:clikgate-android-core` (same version, published from the release
-that adds in-app messages): every other API is the same.
+In-app messages are not in this package: they come with a second one, Clikgate Engage
+(`com.clikgate:clikgate-engage`), which an app adds next to it when it wants them (section 6e).
 
 ## 2. Configure in `Application.onCreate`
 
@@ -522,8 +521,25 @@ light or dark mode: inline banners, cards and carousels in named places inside y
 dialogs and full-screen messages over them. They are standard Android views (no web views, no downloaded code), and a
 message only appears once its layout and every image are stored on the phone and checked.
 
-**Packages.** `com.clikgate:clikgate-android` includes in-app messages. For the SDK without them, depend on
-`com.clikgate:clikgate-android-core` instead; every other API is the same, so switching is a one-line change.
+**Packages.** In-app messages come in their own package, **Clikgate Engage**, which you add next to the Clikgate
+SDK. The Clikgate SDK itself is the same with or without it:
+
+```kotlin
+dependencies {
+    implementation("com.clikgate:clikgate-android:2.1.8")
+    implementation("com.clikgate:clikgate-engage:1.0.0")   // in-app messages
+}
+```
+
+Clikgate Engage has its own version, and each release works with a range of Clikgate SDK versions: 1.0.0 with
+`clikgate-android` 2.1.8 and later, below 3.0.0. Its dependency names the lower end, so Gradle brings an older
+Clikgate SDK up to it. If your app holds the Clikgate SDK at a version outside the range (a forced or strict
+version), Clikgate Engage doesn't start and writes one line to Logcat (tag `ClikgateMessages`), for example
+`Clikgate Engage 1.0.0 needs Clikgate SDK 2.1.8 or later; this app has 2.1.6. In-app messages are off.` Your app
+runs as if Clikgate Engage weren't there: nothing crashes, and every `ClikgateMessages` call simply does nothing.
+"Check my setup" in the dashboard shows which of your apps have Clikgate Engage, in which version, and whether
+their Clikgate SDK is new enough. (The code is in the package `com.clikgate.messages`. The Engage features of
+section 6d, `com.clikgate.engage`, are part of the Clikgate SDK and have nothing to do with this package.)
 
 **Nothing happens until you publish.** Until your organisation publishes its first message (separately for Test and
 Live keys), the message code makes no network calls, starts no thread, downloads nothing and draws nothing. You can
@@ -647,7 +663,8 @@ servers or the network send can add a message or change one. Without your keys i
    ClikgateMessages.checkSetup { steps -> steps.forEach { Log.d("Setup", "${it.name}: ${it.passed}") } }
    ```
 
-   It checks the SDK version, the theme, that the app has a signing key for its mode, that messages can appear
+   It checks that the Clikgate SDK is a version Clikgate Engage works with, the theme, that the app has a signing
+   key for its mode, that messages can appear
    over your screens, places, screens, every button's page and custom action in the messages this phone has,
    languages, a language switch (redrawn within a second) and whether your font has every letter of each language.
    The dashboard compares the IDs of the keys the app has with the keys your signing service signs with.
@@ -736,7 +753,8 @@ minutes while it is in front, and when the network comes back; pausing a message
   themselves with animations off or TalkBack on, announce "Slide 2 of 4", and are read as a pager: TalkBack's page
   actions, and the indicator, move between slides.
 - The SDK sends message ids, event types, the language codes and the setup facts listed above, with the IDs of
-  the signing keys built into the app (an ID names a public key; it is not a key). It never sends
+  the signing keys built into the app (an ID names a public key; it is not a key), Clikgate Engage's version and
+  the Clikgate SDK's. It never sends
   screen content, message text or anything that identifies the person: in-app message calls carry the SDK key, the
   SDK version and the installation id, and never the customer ID or identity token you give `identifyUser`. Images
   are stored in the app's cache folder (at most 10 MB); the SDK's own state is in the no-backup folder, never in

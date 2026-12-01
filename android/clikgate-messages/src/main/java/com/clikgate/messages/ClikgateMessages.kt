@@ -7,6 +7,7 @@ import android.content.pm.ApplicationInfo
 import com.clikgate.messages.internal.gate.Pairing
 import com.clikgate.messages.internal.gate.PairingEntry
 import com.clikgate.messages.internal.manifest.Languages
+import com.clikgate.messages.internal.gate.OffReason
 import com.clikgate.messages.internal.manifest.Messages
 import com.clikgate.messages.internal.runtime.MessagesRuntime
 import com.clikgate.messages.internal.safety.Guard
@@ -190,7 +191,11 @@ public object ClikgateMessages {
             val done = { steps: Map<String, Boolean> ->
                 MessageThreads.onMain { Guard.run(GuardSite.CALLBACK, null, Unit) { listener.onChecked(steps.map { ClikgateSetupStep(it.key, it.value) }) } }
             }
-            if (!MessagesRuntime.active) return@run done(linkedMapOf("sdk_version" to true, "activated" to false))
+            if (!MessagesRuntime.active) {
+                // Off because the Clikgate SDK in the app isn't a version this add-on works with, or for another reason
+                val versionFits = MessagesRuntime.gate.offReason != OffReason.SDK_VERSION
+                return@run done(linkedMapOf("sdk_version" to versionFits, "activated" to false))
+            }
             MessageThreads.onState {
                 val steps = Messages.setupCheck()
                 Messages.report(JSONObject(steps as Map<*, *>))

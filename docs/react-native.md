@@ -689,7 +689,7 @@ Pasteboard modes, App Attest and the privacy manifest are covered in [ios.md](io
 
 - Releases: `com.clikgate:clikgate-android` (Maven Central); `-Pclikgate.androidVersion=x.y.z` overrides
   the version.
-- Against an unpublished SDK: `cd android && ./gradlew publishToMavenLocal`, then
+- Against an unpublished SDK: `cd android && ./gradlew :clikgate:publishToMavenLocal`, then
   `clikgate.useMavenLocal=true` in your app's `android/gradle.properties` (the module then adds
   `mavenLocal()` filtered to `com.clikgate`). This is what `react-native/example` does by default.
 - The Gradle composite build used by the Flutter example (`includeBuild(".../android")` with module
@@ -713,7 +713,7 @@ CLIKGATE_LINK_DOMAIN=inv.myapp.com CLIKGATE_PROGRAM_ID=rpg_... CLIKGATE_LEADERBO
 npx react-native start --reset-cache
 
 # Android (publishes the native SDK to ~/.m2 first)
-(cd ../../android && ./gradlew publishToMavenLocal)
+(cd ../../android && ./gradlew :clikgate:publishToMavenLocal)
 cd android && ./gradlew installDebug -Pclikgate.linkDomain=inv.myapp.com
 
 # iOS

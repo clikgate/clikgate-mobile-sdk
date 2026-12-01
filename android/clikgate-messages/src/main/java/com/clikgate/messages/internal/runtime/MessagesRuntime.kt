@@ -14,6 +14,7 @@ import com.clikgate.messages.internal.assets.HttpAssetFetcher
 import com.clikgate.messages.internal.assets.MessageHttp
 import com.clikgate.messages.internal.gate.ActivationGate
 import com.clikgate.messages.internal.gate.ActiveMode
+import com.clikgate.messages.internal.gate.Compatibility
 import com.clikgate.messages.internal.gate.CoreAccess
 import com.clikgate.messages.internal.gate.GateListener
 import com.clikgate.messages.internal.gate.OffReason
@@ -96,7 +97,20 @@ internal object MessagesRuntime {
         },
         { if (app == null) null else stateOnce.get() },
         hasKeys = { signingKeys.isNotEmpty() },
-    )
+    ).also { it.onSdkTooOld = ::tellSdkTooOld }
+
+    /**
+     * The add-on didn't start because the Clikgate SDK in the app is older than it needs. Clikgate is told once
+     * (the add-on's version, the SDK's, and the oldest SDK the add-on works with), so "Check my setup" in the
+     * dashboard can say what to update. Nothing else is sent, and nothing else of the module runs.
+     */
+    private fun tellSdkTooOld(sdk: String?) {
+        // An SDK too old to say its version is too old to be asked for a call
+        if (sdk == null) return
+        val body = "{\"engage_version\":\"" + Compatibility.ENGAGE + "\",\"clikgate_sdk_version\":\"" + sdk +
+            "\",\"requires_clikgate_sdk\":\"" + Compatibility.SDK_MIN + "\"}"
+        MessageThreads.onNetwork { http.call("POST", "/v1/sdk/inapp/report", body.toByteArray(Charsets.UTF_8), emptyMap(), 4 * 1024) }
+    }
 
     /**
      * The organisation's public keys the app was given (`cgpk_…`), as text: read (off the main thread) when the

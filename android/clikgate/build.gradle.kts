@@ -94,8 +94,7 @@ mavenPublishing {
     if (providers.gradleProperty("signingInMemoryKey").isPresent) {
         signAllPublications()
     }
-    // The core SDK. The full SDK (com.clikgate:clikgate-android) is :clikgate-messages, which depends on this.
-    coordinates("com.clikgate", "clikgate-android-core", sdkVersion)
+    coordinates("com.clikgate", "clikgate-android", sdkVersion)
 }
 
 // Kept after the merge (2.1.0): the Engage features ship in this artifact under com.clikgate.engage,

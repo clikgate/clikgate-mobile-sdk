@@ -25,6 +25,7 @@ import com.clikgate.messages.ClikgateMessageTheme
 import com.clikgate.messages.internal.events.EventQueue
 import com.clikgate.messages.internal.gate.ActionPolicy
 import com.clikgate.messages.internal.gate.ActivationGate
+import com.clikgate.messages.internal.gate.Compatibility
 import com.clikgate.messages.internal.gate.CoreBridge
 import com.clikgate.messages.internal.gate.ActiveMode
 import com.clikgate.messages.internal.gate.LinkTarget
@@ -347,6 +348,9 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         val list = appLanguages.ifEmpty { listOf(appLanguage) }
         headers["Clikgate-App-Languages"] = list.take(MAX_LANGUAGES).joinToString(",")
         if (manifest != null) etag?.let { headers["If-None-Match"] = it }
+        // Which Clikgate Engage this is, and the oldest Clikgate SDK it works with (for "Check my setup")
+        headers["Clikgate-Engage-Version"] = Compatibility.ENGAGE
+        headers["Clikgate-Engage-Requires-SDK"] = Compatibility.SDK_MIN
         val path = "manifest" + (appVersion?.let { "?app_version=" + Uri.encode(it.take(50)) } ?: "")
         MessageThreads.onNetwork({ MessageThreads.onState { scheduleRefresh(RETRY_MS) } }) {
             val answer = MessagesRuntime.http.call("GET", MSG + path, null, headers, MAX_MANIFEST)
@@ -1220,10 +1224,13 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             if (at.isNotEmpty()) place.put("screen", at)
             pl.put(place)
         }
-        val o = JSONObject().put("package", "full").put("theme", th).put("places", pl).put("screens", JSONArray(screens.toList()))
+        val o = JSONObject().put("engage_version", Compatibility.ENGAGE).put("requires_clikgate_sdk", Compatibility.SDK_MIN)
+            .put("theme", th).put("places", pl).put("screens", JSONArray(screens.toList()))
             .put("custom_actions", JSONArray(actions.keys.toList())).put("paths", JSONArray(paths.toList()))
             .put("languages", JSONArray(appLanguages.ifEmpty { listOf(appLanguage) }.take(MAX_LANGUAGES))).put("language", appLanguage)
         appVersion?.let { o.put("app_version", it.take(50)) }
+        // The Clikgate SDK the add-on runs with, as the SDK itself says it
+        MessagesRuntime.gate.sdkVersion?.let { o.put("clikgate_sdk_version", it) }
         // The IDs of the public keys built into this app version, so "Check my setup" can tell a key that is missing
         seal?.let { o.put("signing_key_ids", JSONArray(it.keyIds)) }
         val hash = o.toString().hashCode().toString()

@@ -6,6 +6,7 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import com.clikgate.messages.ClikgateMessages
 import com.clikgate.messages.ClikgatePlaceView
+import com.clikgate.messages.internal.gate.Compatibility
 import com.clikgate.messages.internal.manifest.Messages
 import com.clikgate.messages.internal.runtime.MessagesRuntime
 import com.clikgate.messages.internal.view.MessageSurfaceView
@@ -58,7 +59,8 @@ internal abstract class FeatureTest : MessageTest() {
 
     /** The module, attached as an app does, with the core saying a message is published ([sdkKey]'s mode). */
     protected fun start(sdkKey: String = "cg_sdk_live_0123456789", screen: Boolean = true, key: String = "home_top"): FakeCore {
-        core = FakeCore(feature = true, sdkKey = sdkKey, apiBaseUrl = backend.url)
+        // The Clikgate SDK the add-on is built against, saying its own version as the real one does
+        core = FakeCore(feature = true, sdkKey = sdkKey, apiBaseUrl = backend.url, sdkVersion = "android/" + Compatibility.SDK_MIN)
         MessagesRuntime.core = core
         animations(false)
         if (screen) screen(key)

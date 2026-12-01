@@ -1,57 +1,6 @@
 # Changelog — Clikgate Android SDK
 
 
-## Unreleased: In-app messages
-
-- **In-app messages** in the full SDK (`com.clikgate:clikgate-android`): messages your marketing team creates in
-  Clikgate and your app draws with its own views, in its own font and colours, light and dark. Inline banners, cards
-  and carousels in named places (`ClikgatePlaceView` with `app:clikgatePlace="home_top"`, or `ClikgatePlace("home_top")`
-  in Jetpack Compose; an empty place takes no space), and bottom sheets, dialogs and full-screen messages over the
-  screen in front. Setup: `ClikgateMessages.attach(context)`, `setTheme`, `setScreen`, `registerAction`,
-  `registerPaths`, `checkSetup`. Languages are read from the app's locale config and per-app language (Android 13+);
-  `configure(languages, language)` and `setLanguage(code)` set them on older versions or override them.
-- **The core SDK is now also published on its own** as `com.clikgate:clikgate-android-core`: every API except
-  in-app messages, byte for byte the same as the core inside the full SDK. Switching between the two is a change of
-  the dependency line only.
-- Nothing runs until your organisation publishes its first message (no network calls, downloads or drawing), and
-  `ClikgateMessages.setEnabled(false)` switches it off.
-- **Only messages your organisation signed are shown.** Give the app your organisation's public keys once, with
-  `ClikgateMessages.setSigningKeys(listOf("cgpk_live_…", "cgpk_backup_…", "cgpk_test_…"))` (Settings › In-app
-  messages › Signing). The app checks every message's signature against them (Ed25519 or ECDSA P-256), and that the
-  message is for this app, its mode (Live or Test) and its time. It checks every image against its signed checksum,
-  never goes back to an older version of a message, and refuses for good a main key that your backup key revoked.
-  Clikgate holds no key the app trusts. Without keys, in-app messages stay off. A message that fails a check is
-  reported as a skipped render with the reason `signature_invalid`.
-- A button that opens a page of your app by path hands it to the listener you gave `Clikgate.onDeepLink`, as a
-  tapped Clikgate link would: no new code in the app. Once the app lists its paths with `registerPaths` (exact,
-  `:name`, `{name}` and a last `*`), a path it doesn't list opens the button's fallback. Web buttons open a browser
-  tab inside the app (Custom Tabs) or the browser. A referral invite without a programme shares the default
-  programme's link. A tap that opens nothing is reported as failed.
-- Custom action handlers run just after the tap, outside the message: a handler that throws or takes long leaves
-  the message up and is reported as a failed tap.
-- Pop-up messages never cover a quiet screen, also when the screen is named while the message is being prepared,
-  and, once the app names its screens, never a screen it didn't name. Name screens in `onCreate` (or before
-  `super.onResume()`).
-- Screen reader words around messages ("Close", "Slide 2 of 4") in Yoruba, Hausa, Igbo and Nigerian Pidgin, as
-  well as English and French. A pop-up is read part by part, never as one control, and a tap just above a
-  carousel's indicator counts as a tap on it (a 44 dp tap area, with the carousel no higher).
-- A pop-up message taller than its room scrolls inside it and never paints over the screen around it.
-- Every font weight is drawn with your font's own file of that weight; a weight your font doesn't have uses the
-  nearest one it has, by the rule the dashboard's previews follow.
-- Test keys: `ClikgateMessages.pair(code, listener)` (or `pairFromClipboard` and `showPairingScreen` in debuggable
-  builds), `clearCache()` and `isDebugLogEnabled` (debuggable builds).
-- Jetpack Compose: `ClikgatePlace`, `ClikgateScreen` and `ClikgateMaterialTheme` in `com.clikgate.messages.compose`,
-  for apps that already use Compose 1.6 or later. The SDK is compiled against Compose but never adds it to an app.
-- No new permissions, no web views, no third-party image libraries and no new library (carousels use the SDK's own
-  small pager, built from the platform's scroller and velocity tracker).
-- In-app message calls carry the SDK key, the SDK version and the installation id only: never the customer ID or
-  identity token given to `identifyUser`.
-
-- "Preview on my phone": a paired test phone sends the dashboard a picture of the previewed message alone, with
-  its checks (fits, no text cut off, every image drawn) and the phone's details. Never with a live key.
-- `{goal_progress}` is counted on the phone ("2 of 3", in the app's language) from the message's goals and the goals
-  reached; it is never taken from the server.
-
 ## 2.1.8: Default referral programme, "already referred"
 
 - `ClikgateEngage.referrals.myLink` never makes the app wait, even the first time: `Clikgate.identifyUser` now

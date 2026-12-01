@@ -1,5 +1,6 @@
 package com.clikgate.messages.internal.gate
 
+import com.clikgate.ClikgateRequestContext
 import com.clikgate.messages.internal.safety.CrashSentinel
 import com.clikgate.messages.internal.safety.MessageRef
 import com.clikgate.messages.internal.safety.MessageThreads
@@ -28,6 +29,8 @@ internal enum class OffReason {
     BREAKER,
     /** The app was given none of its organisation's signing keys: no message could ever be checked. */
     NO_SIGNING_KEYS,
+    /** The Clikgate SDK in the app is not a version this add-on works with ([Compatibility]). */
+    SDK_VERSION,
 }
 
 /** The module is on: which mode it works in and why it woke. Holds no SDK key. */
@@ -127,6 +130,27 @@ internal class ActivationGate(
     @JvmField
     var offReason: OffReason = OffReason.UNKNOWN
 
+    /**
+     * The Clikgate SDK in this app is not a version this add-on works with: it stays off until the app is started
+     * again (a version doesn't change while an app runs).
+     */
+    @Volatile
+    private var refused = false
+
+    /** The Clikgate SDK's version as the SDK itself gave it when the module woke; null until then. */
+    @Volatile
+    @JvmField
+    var sdkVersion: String? = null
+
+    /**
+     * Told once, on the main thread, when the module didn't start because the Clikgate SDK is too old for it:
+     * its version (null when the SDK is too old to say). Whoever listens tells Clikgate, so that "Check my setup"
+     * can say what to update.
+     */
+    @Volatile
+    @JvmField
+    var onSdkTooOld: ((String?) -> Unit)? = null
+
     /** Set once the module woke for the first time in this launch (state thread). */
     @Volatile
     @JvmField
@@ -174,6 +198,16 @@ internal class ActivationGate(
      * comes to the front, and a few seconds after (the core's config may just have arrived).
      */
     fun evaluate() {
+        if (refused) return sleep(OffReason.SDK_VERSION)
+        try {
+            look()
+        } catch (_: LinkageError) {
+            // The Clikgate SDK in the app doesn't have a call this add-on makes: it is older than the add-on needs
+            refuse(Compatibility.needs(), tooOld = true, version = null)
+        }
+    }
+
+    private fun look() {
         val now = clock()
         val reason = when {
             !enabledInCode -> OffReason.DISABLED_IN_CODE
@@ -193,6 +227,41 @@ internal class ActivationGate(
         if (mode != null) return sleep(OffReason.NOT_PUBLISHED)
         offReason = OffReason.NOT_PUBLISHED
         probePairing()
+    }
+
+    /**
+     * The add-on doesn't start with the Clikgate SDK that is in the app: [line] goes to the log, once, and the
+     * module stays off for as long as the app runs. Nothing is thrown and nothing of the app changes.
+     */
+    private fun refuse(line: String, tooOld: Boolean, version: String?) {
+        synchronized(this) {
+            if (refused) return
+            refused = true
+            waking = false
+        }
+        MsgLog.w(line)
+        sleep(OffReason.SDK_VERSION)
+        if (tooOld) MessageThreads.onMain { onSdkTooOld?.invoke(version) }
+    }
+
+    /**
+     * False (and the module is off for as long as the app runs) when [ctx] comes from a Clikgate SDK this add-on
+     * doesn't work with. Asked when the module is about to wake, not before: a module that has nothing to do yet
+     * (nothing published) does nothing at all, and that includes this.
+     */
+    private fun worksWith(ctx: ClikgateRequestContext): Boolean {
+        val version = try {
+            Compatibility.sdkOf(ctx)
+        } catch (_: LinkageError) {
+            refuse(Compatibility.needs(), tooOld = true, version = null)
+            return false
+        }
+        val problem = Compatibility.problem(version) ?: run {
+            sdkVersion = version
+            return true
+        }
+        refuse(problem, tooOld = version != null && Compatibility.tooOld(version), version = version)
+        return false
     }
 
     /** A test-key build may have been paired in an earlier launch: look once, off the main thread. */
@@ -249,16 +318,22 @@ internal class ActivationGate(
                 return@onState
             }
             MessageThreads.onMain {
-                core.context { ctx ->
-                    if (ctx == null) {
-                        retryAt = clock() + RETRY_MS
-                        waking = false
-                        offReason = OffReason.CORE_SAYS_NO
-                        return@context
+                try {
+                    core.context { ctx ->
+                        if (ctx == null) {
+                            retryAt = clock() + RETRY_MS
+                            waking = false
+                            offReason = OffReason.CORE_SAYS_NO
+                            return@context
+                        }
+                        // Before anything else is done with it: is this a Clikgate SDK the add-on works with?
+                        if (!worksWith(ctx)) return@context
+                        val mode = if (isTestKey(ctx.sdkKey)) MODE_TEST else MODE_LIVE
+                        val fp = fingerprint(ctx.sdkKey)
+                        MessageThreads.onState(asleep) { activate(mode, fp, pairedOnly) }
                     }
-                    val mode = if (isTestKey(ctx.sdkKey)) MODE_TEST else MODE_LIVE
-                    val fp = fingerprint(ctx.sdkKey)
-                    MessageThreads.onState(asleep) { activate(mode, fp, pairedOnly) }
+                } catch (_: LinkageError) {
+                    refuse(Compatibility.needs(), tooOld = true, version = null)
                 }
             }
         }
@@ -371,6 +446,8 @@ internal class ActivationGate(
         safeModeUntil = 0
         pairedUntil = 0
         offReason = OffReason.UNKNOWN
+        refused = false
+        sdkVersion = null
         sentinel = null
         listeners.clear()
     }

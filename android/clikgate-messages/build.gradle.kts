@@ -9,10 +9,32 @@ plugins {
     alias(libs.plugins.vanniktech.publish)
 }
 
-// The in-app message module. It publishes the full SDK, com.clikgate:clikgate-android: this module's classes plus
-// a dependency on the core SDK (com.clikgate:clikgate-android-core, project :clikgate). The core never depends on
-// this module, and nothing here changes what the core artifact contains (scripts/check_core_unchanged.sh).
+// Clikgate Engage: in-app messages, an add-on to the Clikgate SDK. It is published by itself as
+// com.clikgate:clikgate-engage, with its own version, and depends on the Clikgate SDK (com.clikgate:clikgate-android,
+// project :clikgate). The Clikgate SDK never depends on it, and nothing here changes what the Clikgate SDK's
+// artifact contains (scripts/check_core_unchanged.sh). The code stays in the package com.clikgate.messages.
+//
+// The Clikgate SDK versions it works with: from the one it is built against (VERSION_NAME) up to, and not
+// including, ENGAGE_SDK_BELOW. The published dependency names the lower end, so a build tool brings an older
+// Clikgate SDK up to it; at run time the add-on checks both ends and doesn't start outside them.
 val sdkVersion = providers.gradleProperty("VERSION_NAME").get()
+val engageVersion = project.property("ENGAGE_VERSION_NAME") as String
+val sdkBelow = project.property("ENGAGE_SDK_BELOW") as String
+
+/** A version's numbers ("2.1.8-beta.1" reads as 2, 1, 8), for comparing two versions. */
+fun numbers(version: String): List<Int> =
+    version.substringBefore('-').substringBefore('+').split('.').map { it.toIntOrNull() ?: 0 }.let { it + List(maxOf(0, 4 - it.size)) { 0 } }
+
+fun before(a: String, b: String): Boolean {
+    val x = numbers(a)
+    val y = numbers(b)
+    for (i in 0 until 4) if (x[i] != y[i]) return x[i] < y[i]
+    return false
+}
+check(Regex("""\d+\.\d+\.\d+""").matches(engageVersion)) { "ENGAGE_VERSION_NAME must be three numbers, found $engageVersion" }
+check(before(sdkVersion, sdkBelow)) {
+    "Clikgate Engage $engageVersion says it works with Clikgate SDK versions below $sdkBelow, but it is built against $sdkVersion"
+}
 
 android {
     namespace = "com.clikgate.messages"
@@ -21,6 +43,14 @@ android {
     defaultConfig {
         minSdk = 21
         consumerProguardFiles("consumer-rules.pro")
+        // What the add-on says about itself at run time: its version and the Clikgate SDK versions it works with
+        buildConfigField("String", "ENGAGE_VERSION", "\"$engageVersion\"")
+        buildConfigField("String", "SDK_MIN", "\"$sdkVersion\"")
+        buildConfigField("String", "SDK_BELOW", "\"$sdkBelow\"")
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     buildTypes {
@@ -83,7 +113,7 @@ kotlin {
 }
 
 dependencies {
-    // The core SDK: apps that depend on the full SDK get every core API with it.
+    // The Clikgate SDK, which the add-on needs: an app that adds Clikgate Engage has it too.
     api(project(":clikgate"))
     implementation(libs.androidx.core)
     // The Compose layer: used only by apps that already have Compose, never added to an app (checkNoForcedExtras)
@@ -105,7 +135,7 @@ mavenPublishing {
     if (providers.gradleProperty("signingInMemoryKey").isPresent) {
         signAllPublications()
     }
-    coordinates("com.clikgate", "clikgate-android", sdkVersion)
+    coordinates("com.clikgate", "clikgate-engage", engageVersion)
 }
 
 // ------------------------------------------------------------------------------------------------ build checks
@@ -297,8 +327,8 @@ val sizeClasspath by configurations.creating {
         attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage::class.java, Usage.JAVA_RUNTIME))
     }
 }
-// The same for the core SDK alone (its classes and every library it brings into an app), so that the measurement can
-// take one app from the other: what the full SDK adds is counted together with the library code it pulls in.
+// The same for the Clikgate SDK alone (its classes and every library it brings into an app), so that the measurement
+// can take one app from the other: what the add-on adds is counted together with the library code it pulls in.
 val coreSizeClasspath by configurations.creating {
     isCanBeConsumed = false
     isCanBeResolved = true
@@ -321,7 +351,7 @@ val copySizeClasspath by tasks.registering(Sync::class) {
 }
 val copyCoreSizeClasspath by tasks.registering(Sync::class) {
     group = "verification"
-    description = "Copies the core SDK's release runtime jars, for the size measurement."
+    description = "Copies the Clikgate SDK's release runtime jars, for the size measurement."
     from(coreSizeClasspath)
     into(layout.buildDirectory.dir("size-classpath-core"))
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE

@@ -4,7 +4,7 @@
 //  - Releases: resolved from Maven Central at the version below.
 //  - This monorepo: example/android/settings.gradle includes ../../../android as a composite
 //    build and substitutes the module with the :clikgate project (no publishing needed).
-//  - Other apps developing against an unpublished SDK: run `./gradlew publishToMavenLocal`
+//  - Other apps developing against an unpublished SDK: run `./gradlew :clikgate:publishToMavenLocal`
 //    in android/ and set `clikgate.useMavenLocal=true` in the app's android/gradle.properties.
 //  - `clikgate.androidVersion` (gradle property) overrides the SDK version.
 

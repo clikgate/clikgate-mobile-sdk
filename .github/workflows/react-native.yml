@@ -71,7 +71,7 @@ jobs:
       # so the native SDK is built from this commit's sources first.
       - name: Publish native SDK to Maven local
         working-directory: android
-        run: ./gradlew publishToMavenLocal
+        run: ./gradlew :clikgate:publishToMavenLocal
       - name: Build example APK
         working-directory: react-native/example/android
         run: ./gradlew assembleDebug -PreactNativeArchitectures=x86_64 -Pclikgate.linkDomain=inv.example.com

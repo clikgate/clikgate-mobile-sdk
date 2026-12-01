@@ -1,3 +1,13 @@
+public final class com/clikgate/messages/BuildConfig {
+	public static final field BUILD_TYPE Ljava/lang/String;
+	public static final field DEBUG Z
+	public static final field ENGAGE_VERSION Ljava/lang/String;
+	public static final field LIBRARY_PACKAGE_NAME Ljava/lang/String;
+	public static final field SDK_BELOW Ljava/lang/String;
+	public static final field SDK_MIN Ljava/lang/String;
+	public fun <init> ()V
+}
+
 public abstract interface class com/clikgate/messages/ClikgateActionHandler {
 	public abstract fun onAction (Ljava/util/Map;)V
 }

@@ -7,7 +7,7 @@ includeBuild('../node_modules/@react-native/gradle-plugin')
 
 // Native Clikgate SDK in this monorepo (com.clikgate:clikgate-android):
 //
-//  - Default: the artifact from `../../../android/gradlew publishToMavenLocal`
+//  - Default: the artifact from `../../../android/gradlew :clikgate:publishToMavenLocal`
 //    (gradle.properties sets clikgate.useMavenLocal=true; `npm run example:android` at the package
 //    root publishes it first).
 //  - -Pclikgate.useLocalSdk=true: composite build of ../../../android with the module substituted

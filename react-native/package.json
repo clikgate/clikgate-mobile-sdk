@@ -47,7 +47,7 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p plugin/tsconfig.json",
     "lint": "eslint \"src/**/*.{ts,tsx}\" \"plugin/src/**/*.ts\" \"example/src/**/*.{ts,tsx}\" \"example/*.{js,ts,tsx}\" app.plugin.js",
     "test": "jest",
-    "example:android": "(cd ../android && ./gradlew publishToMavenLocal) && cd example/android && ./gradlew assembleDebug"
+    "example:android": "(cd ../android && ./gradlew :clikgate:publishToMavenLocal) && cd example/android && ./gradlew assembleDebug"
   },
   "keywords": [
     "react-native",

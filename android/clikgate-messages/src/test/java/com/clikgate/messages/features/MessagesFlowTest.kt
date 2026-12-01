@@ -5,6 +5,7 @@ import com.clikgate.messages.ClikgateMessageTheme
 import com.clikgate.messages.ClikgateMessages
 import com.clikgate.messages.internal.blocks.BlockView
 import com.clikgate.messages.internal.carousel.CarouselView
+import com.clikgate.messages.internal.gate.Compatibility
 import com.clikgate.messages.internal.manifest.Messages
 import com.clikgate.messages.internal.runtime.MessagesRuntime
 import com.clikgate.messages.internal.safety.MessageRef
@@ -71,6 +72,9 @@ internal class MessagesFlowTest : FeatureTest() {
         assertEquals("yo", first["clikgate-app-language"])
         assertEquals("en-NG,yo,fr", first["clikgate-app-languages"])
         assertTrue(first.containsKey("clikgate-phone-language"))
+        // Which Clikgate Engage asks, and the oldest Clikgate SDK it works with
+        assertEquals(Compatibility.ENGAGE, first["clikgate-engage-version"])
+        assertEquals(Compatibility.SDK_MIN, first["clikgate-engage-requires-sdk"])
         refetch()
         await(what = "a 304") { backend.notModified.get() == 1 }
     }
@@ -336,7 +340,10 @@ internal class MessagesFlowTest : FeatureTest() {
         assertFalse("no theme was given", s["theme"]!!)
         await(what = "the report with the check") { backend.reports.any { it.has("setup_check") } }
         val report = backend.reports.first { it.has("setup_check") }
-        assertEquals("full", report.getString("package"))
+        // Which Clikgate Engage this is, the Clikgate SDK it runs with, and the oldest one it works with
+        assertEquals(Compatibility.ENGAGE, report.getString("engage_version"))
+        assertEquals(Compatibility.SDK_MIN, report.getString("clikgate_sdk_version"))
+        assertEquals(Compatibility.SDK_MIN, report.getString("requires_clikgate_sdk"))
         assertEquals("home_top", report.getJSONArray("places").getJSONObject(0).getString("key"))
     }
 

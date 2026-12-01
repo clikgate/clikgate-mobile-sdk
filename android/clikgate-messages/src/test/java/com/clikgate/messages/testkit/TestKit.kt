@@ -60,21 +60,32 @@ internal class FakeCore(
     /** Null: the core says no call may be made (opted out, consent, a refused key). */
     @Volatile var sdkKey: String? = "cg_sdk_live_0123456789",
     @Volatile var apiBaseUrl: String = "https://sdk.clikgate.com",
+    /** What the Clikgate SDK's calls say its version is (`android/2.1.8`; a wrapper's own version when wrapped). */
+    @Volatile var sdkVersion: String = "android/test",
+    /** Under a Flutter or React Native package: the native SDK's version, which then travels separately. */
+    @Volatile var nativeSdkVersion: String? = null,
 ) : CoreAccess {
     val contextCalls = AtomicInteger()
     val offReports = AtomicInteger()
+
+    /** A Clikgate SDK so old that a call the add-on makes isn't in it: every call into it fails to link. */
+    @Volatile var tooOldToAsk: Boolean = false
 
     /** What the app gave `identifyUser`: the business's own customer, which the message module never sends. */
     @Volatile var identityToken: String? = null
     @Volatile var customerUserId: String? = null
 
-    override fun featureOn(): Boolean = feature
+    override fun featureOn(): Boolean {
+        if (tooOldToAsk) throw NoSuchMethodError("isFeatureEnabled")
+        return feature
+    }
 
     override fun context(callback: (ClikgateRequestContext?) -> Unit) {
         contextCalls.incrementAndGet()
+        if (tooOldToAsk) throw NoSuchMethodError("requestContext")
         val key = sdkKey
         val ctx = if (key == null) null else ClikgateRequestContext(
-            "11111111-2222-3333-4444-555555555555", key, "production", apiBaseUrl, identityToken, customerUserId, "android/test", null,
+            "11111111-2222-3333-4444-555555555555", key, "production", apiBaseUrl, identityToken, customerUserId, sdkVersion, nativeSdkVersion,
         )
         // Like the core: the answer comes on the main thread
         MessageThreads.onMain { callback(ctx) }
