@@ -86,16 +86,28 @@ enum MsgValueTables {
         0x65,
     ]
 
-    /// What reads as a letter: each look-alike, then the letter it is read as.
-    static let looks: [UInt8] = [48, 111, 49, 105, 51, 101, 52, 97, 53, 115, 55, 116, 64, 97, 36, 115, 108, 105, 124, 105, 33, 105]
+    /// What reads as a letter or two: each look-alike, then the two letters it is read as (0 where there is none:
+    /// `0` reads as `o`, `w` as `vv`, and a closing bracket as nothing).
+    static let looks: [UInt8] = [48, 111, 0, 49, 105, 0, 51, 101, 0, 52, 97, 0, 53, 115, 0, 55, 116, 0, 56, 98, 0, 64, 97, 0, 36, 115, 0, 108, 105, 0, 124, 105, 0, 33, 105, 0, 40, 111, 0, 41, 0, 0, 119, 118, 118]
+
+    /// The signs that are read as the letter they are drawn as when they stand between two letters or digits.
+    static let inner: [UInt8] = [64, 36, 33, 124, 40, 41]
 
     /// The pattern that finds a built-in secret word among a value's words as they read, with `|` around each
     /// word: a secret of one word wherever it stands, a secret of several words only before the `#`. `~` stands
     /// where a word ends, for ``wordEnd``.
     static let secret =
-        "\\|(?:pin|otp|cvv|cvc|cvv2|bvn|nin|mpin|tpin|password|passcode|passphrase|okwuntughe|paswoodu|cryptogramme)~|\\|(?:one~time~(?:password|pin|code)|verification~code|confirmation~code|activation~code|authentication~code|security~(?:code|answer)|secret~(?:code|number)|iogin~code|access~code|sms~code|digit~code|card~(?:number|detaiis)|expiry~date|maiden~name|code~(?:we~sent|sent|pin|secret|confidentiei|de~(?:verification|confirmation|securite)|a~usage~unique|recu|envoye)|oro~(?:asina|igbaniwoie)|nomba~(?:asiri|kaadi|nzuzo)|koodu~(?:asiri|nzuzo)|kaimar~(?:sirri|sirrinka|sirrinki|sirrinku|wucewa)|iambar~(?:sirri|sirrinka|sirrinki|sirrinku|tabbatarwa|kati|katinka|katinki|katinku)|mot~de~passe|numero~de~carte)~(?=[^#]*#)"
+        "\\|(?:pin|otp|cvv|cvc|cvv2|bvn|nin|mpin|tpin|passvvord|passcode|passphrase|okvvuntughe|pasvvoodu|cryptogramme)~|\\|(?:one~time~(?:passvvord|pin|code)|verification~code|confirmation~code|activation~code|authentication~code|security~(?:code|ansvver)|secret~(?:code|number)|iogin~code|access~code|sms~code|digit~code|card~(?:number|detaiis)|expiry~date|maiden~name|code~(?:vve~sent|sent|pin|secret|confidentiei|de~(?:verification|confirmation|securite)|a~usage~unique|recu|envoye)|token~(?:code|number|pin)|hard~token|hardvvare~token|soft~token|softvvare~token|oro~(?:asina|igbanivvoie)|nomba~(?:asiri|kaadi|nzuzo)|koodu~(?:asiri|nzuzo)|kaimar~(?:sirri|sirrinka|sirrinki|sirrinku|vvucevva)|iambar~(?:sirri|sirrinka|sirrinki|sirrinku|tabbatarvva|kati|katinka|katinki|katinku)|mot~de~passe|numero~de~carte)~(?=[^#]*#)"
 
-    /// How a word of ``secret`` ends: as it is written, or with `s` or `es` after it.
+    /// The pattern that finds a word a name of several words may not hold: one that asks the reader to do
+    /// something, or one for a way to reach somebody. Read as ``secret`` is.
+    static let phrase =
+        "\\|(?:enter|share|send|type|confirm|give|provide|submit|teii|input|insert|forvvard|disciose|reveai|suppiy|verify|quote|drop|repiy|respond|requests|need|needs|require|requires|put|jeriisi|ranse|saka|rubuta|aika|aiko|bada|raba|fada|tinye|pia|zipu|ziga|zigara|kekorita|nye|nyefee|gvva|dee|entrez|entrer|saisissez|saisir|saisis|tapez|taper|tape|partagez|partager|envoyez|envoyer|envoie|confirmez|confirmer|confirme|donnez|donner|donne|communiquez|communiquer|communique|fournissez|fournir|indiquez|indiquer|indique|renseignez|renseigner|composez|composer|transmettez|transmettre|vaiidez|vaiider|verifiez|verifier|demandera|demanderont|demandons|demanderons|caii|diai|text|sms|emaii|maii|message|dm|inbox|chat|vvhatsapp|teiegram|instagram|facebook|messenger|tvvitter|tiktok|snapchat|signai|viber|imo|vvechat|skype|gmaii|yahoo|hotmaii|outiook|ussd)~"
+
+    /// The short forms a full stop may end (`Ltd.`), a space around each.
+    static let abbreviations = " st dr mr mrs ms inc ltd co no "
+
+    /// How a word of ``secret`` or ``phrase`` ends: as it is written, or with `s` or `es` after it.
     static let wordEnd = "(?:s|es)?\\|"
 
     /// The pattern of an amount, with `~` in the two places a currency may stand, for ``money``.
@@ -112,8 +124,11 @@ enum MsgValueTables {
         "http https javascript data file vbscript about blob content intent tel sms smsto mms mailto geo market itms itms-apps itms-services ws wss ftp whatsapp tg telegram fb fb-messenger instagram twitter viber skype facetime facetime-audio maps comgooglemaps callto sip signal snapchat tiktok line weixin wechat zoomus"
 
     /// The values that are names, a space between them; for each, the most characters, words and digits it may
-    /// have; and the punctuation it may hold (the code points of each name's, a zero after them).
+    /// have, whether it may hold one year instead of its digits, and whether it is long enough to say something
+    /// (``phrase``); the first and the last year; and the punctuation a name may hold (the code points of each
+    /// name's, a zero after them).
     static let names = "first_name_of_referrer campaign_name partner_display_name"
-    static let limits: [UInt8] = [30, 2, 0, 60, 5, 4, 60, 5, 4]
+    static let limits: [UInt8] = [30, 2, 0, 0, 0, 60, 5, 2, 1, 1, 60, 5, 2, 1, 1]
+    static let years = [1900, 2100]
     static let punctuation: [UInt32] = [0x2D, 0x27, 0x2019, 0, 0x2D, 0x27, 0x2019, 0x2E, 0x2C, 0x26, 0x28, 0x29, 0x21, 0x25, 0, 0x2D, 0x27, 0x2019, 0x2E, 0x2C, 0x26, 0x28, 0x29, 0x21, 0x25, 0]
 }

@@ -357,34 +357,36 @@ enum MsgActionSafety {
 
     private static let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
 
-    /// Replaces each of the fixed placeholders in `text` with its value; anything else in braces stays as written.
-    /// With `encode` (an address, a custom action's value) the value is percent-encoded down to plain letters and
-    /// digits, so it is always one piece of the address and nothing else. `values` nil: nobody's values yet (an
-    /// address is only being looked at), and a stand-in fills each placeholder. Throws ``MsgNoValue`` for a
-    /// placeholder that has no value: a message with one isn't shown.
+    /// Replaces each of the fixed placeholders in `text` with its value, in one pass from the start: a placeholder
+    /// is `{`, one of the names and `}`, written exactly so, any other brace stays as written, and what was put in
+    /// is never looked at again. With `encode` (an address, a custom action's value) the value is percent-encoded
+    /// down to plain letters and digits, so it is always one piece of the address and nothing else (and needs
+    /// none of the marks that set it apart in a text). `values` nil: nobody's values yet (an address is only being
+    /// looked at), and a stand-in fills each placeholder. Throws ``MsgNoValue`` for a placeholder that has no
+    /// value: a message with one isn't shown.
     static func fill(_ text: String, values: [String: String]?, encode: Bool) throws -> String {
-        guard text.contains("{") else { return text }
-        var out = "", name: String?
-        for character in text {
-            if character == "}", let token = name {
-                name = nil
-                if MsgWords.has(token, in: placeholderWords) {
-                    guard let value = values == nil ? "0" : values?[token], !value.isEmpty else { throw MsgNoValue() }
-                    out += encode ? value.addingPercentEncoding(withAllowedCharacters: unreserved) ?? "" : value
-                } else {
-                    out += "{" + token + "}"
-                }
-            } else if name != nil {
-                name?.append(character)
-            } else if character == "{" {
-                name = ""
-            } else {
-                out.append(character)
+        // (Braces are single bytes, and no byte of another character is one)
+        let bytes = Array(text.utf8)
+        var out = "", start = 0, at = 0
+        while at < bytes.count {
+            var close = at + 1
+            // (The longest name has 22 letters)
+            while bytes[at] == 123, close < bytes.count, close < at + 24, bytes[close] != 125 { close += 1 }
+            let name = String(decoding: bytes[at + 1..<min(close, bytes.count)], as: UTF8.self)
+            guard bytes[at] == 123, close < bytes.count, bytes[close] == 125, MsgWords.has(name, in: placeholderWords) else {
+                at += 1
+                continue
             }
+            guard var value = values == nil ? "0" : values?[name], !value.isEmpty else { throw MsgNoValue() }
+            if encode {
+                value = value.replacingOccurrences(of: "[\u{2068}\u{2069}]", with: "", options: .regularExpression)
+                    .addingPercentEncoding(withAllowedCharacters: unreserved) ?? ""
+            }
+            out += String(decoding: bytes[start..<at], as: UTF8.self) + value
+            at = close + 1
+            start = at
         }
-        // A brace left open stays as written
-        if let rest = name { out += "{" + rest }
-        return out
+        return out + String(decoding: bytes[start...], as: UTF8.self)
     }
 
     // MARK: The values that fill placeholders
@@ -392,6 +394,7 @@ enum MsgActionSafety {
     /// What fills a message's placeholders. For each: this person's value (the one of the link that opened the
     /// app, `link`, before the manifest's, `own`; each already through ``accepted(_:)``), else the message's own
     /// signed words for it (`fallbacks`, `{placeholder: {language: words}}`, in `language`, else in `other`).
+    /// A value that isn't the message's own words is set apart as a piece of its own (``piece(_:)``).
     ///
     /// `{goal_progress}` is never taken from outside. The phone makes it from its own numbers: how many of the
     /// message's goals (`goals`) this person has reached (`done`), as "2 of 3" in the words and the numbers of
@@ -404,18 +407,25 @@ enum MsgActionSafety {
             let words = (fallbacks as? [String: Any])?.at(name) as? [String: Any]
             var text = ""
             for code in [language, other] where text.isEmpty { text = words?.at(code) as? String ?? "" }
-            if name != "goal_progress" { text = link?[name] ?? own?[name] ?? text }
+            if name != "goal_progress", let value = link?[name] ?? own?[name] { text = piece(value) }
             out[name] = text
         }
         if !goals.isEmpty {
             var reached = 0
             for key in goals where done.has(key) { reached += 1 }
             // The SDK's own word for "of" in the message's language, where it has one
-            out["goal_progress"] = String(format: "%ld " + (MsgLanguages.word(3, in: language) ?? "of") + " %ld", locale: Locale(identifier: language),
-                                          reached, goals.count)
+            out["goal_progress"] = piece(String(format: "%ld " + (MsgLanguages.word(3, in: language) ?? "of") + " %ld", locale: Locale(identifier: language),
+                                                reached, goals.count))
         }
         return out
     }
+
+    /// `value` as a piece of its own in a text: between a first strong isolate (U+2068) and its end (U+2069), so
+    /// that a name in another script can't change the order of the signed words around it. For what isn't signed
+    /// (a value that came with delivery, the phone's own count); the message's own words for a placeholder are
+    /// signed and go in as they are.
+    @inline(never)
+    private static func piece(_ value: String) -> String { "\u{2068}" + value + "\u{2069}" }
 
     /// The values Clikgate sent for this person, less every one that doesn't have its placeholder's shape.
     ///
@@ -435,10 +445,15 @@ enum MsgActionSafety {
     /// are decided by the shared tables alone (``MsgValueTables``), never by the phone's own idea of a letter:
     ///
     /// - **A name** (`first_name_of_referrer`, `campaign_name`, `partner_display_name`): a few words of letters of
-    ///   one script, each letter with at most a few marks, single spaces between the words, a little punctuation,
-    ///   few digits or none. It can't end like a web address, and it can't hold a word nobody should be asked for
-    ///   (a PIN, a one-time password, a card number), however that word is spelled: in capitals, with look-alike
-    ///   letters or digits, with marks, spaced out or run together with another word.
+    ///   one script, each letter with at most a few marks, single spaces between the words, a little punctuation.
+    ///   A first name holds no digit; a campaign or partner name at most two, or one year (1900 to 2100) and no
+    ///   other digit: a short code is a number to text or to call. A full stop only ends one letter (`J.`) or a
+    ///   listed short form (`Ltd.`), or stands inside a number (`2.5`). It can't end like a web address, and it
+    ///   can't hold a word nobody should be asked for (a PIN, a one-time password, a card number), however that
+    ///   word is spelled: in capitals, with look-alike letters, digits or signs (`P!N`, `passw()rd`), with marks,
+    ///   spaced out or run together with another word. A campaign or partner name, long enough to say something,
+    ///   can't hold a word that asks the reader to do something (`send`, `verify`) either, nor one for a way to
+    ///   reach somebody (`call`, `WhatsApp`).
     /// - **An amount** (`reward_amount`): one number with a currency before it, after it or both. No leading zero,
     ///   at most nine digits before the decimal mark, thousands in threes when it is grouped, at most two digits
     ///   after the mark. Letters only as a currency. Seven or more digits are an amount only next to a currency
@@ -454,47 +469,60 @@ enum MsgActionSafety {
         return isName(value, shape)
     }
 
-    /// A name: letters of one script with their marks, spaces between words, and the punctuation its kind allows
-    /// (`shape`: which name).
+    /// A name: letters of one script with their marks, spaces between words, and the punctuation and the digits
+    /// its kind allows (`shape`: which name).
     private static func isName(_ value: String, _ shape: Int) -> Bool {
-        let limits = MsgValueTables.limits, signs = MsgValueTables.punctuation, markTable = MsgValueTables.marks, many = MsgValueTables.many
-        guard shape * 3 + 2 < limits.count else { return false }
-        var script: UInt32 = 0xFF, letters = 0, digits = 0, words = 1, marks = 0, count = 0
+        let limits = MsgValueTables.limits, markTable = MsgValueTables.marks, many = MsgValueTables.many
+        let base = shape * 5
+        // (A long value is turned away at once, before anything looks through the whole of it)
+        guard base + 4 < limits.count, value.utf8.count <= 4 * Int(limits[base]) else { return false }
+        var points: [UInt32] = []
+        for scalar in value.unicodeScalars { points.append(scalar.value) }
+        let count = points.count
+        guard count <= Int(limits[base]) else { return false }
+        var script: UInt32 = 0xFF, letters = 0, words = 1, marks = 0
+        // The digits: how many in all, how many runs of them, and the number the last run is
+        var digits = 0, digitRuns = 0, number = 0
         // What came before: 0 nothing, 1 a letter, 2 a mark, 3 a digit, 4 a space, 5 punctuation
         var previous = 0
         // The last four characters as an address would have them (marks left out, a letter as the first letter
         // it reads as), for the shapes of an address
         var window: UInt32 = 0
-        // For the secret words: the value's words as they read, `|` before each (a word also ends where its case
-        // changes)
+        // For the words a name may not hold: the value's words as they read, `|` before each (a word also ends
+        // where its case changes)
         var read = "", fresh = true
         // The capitals the word ends with (ASCII letters only): how many, and the last one's reading, held back
         // until what follows it is known
         var capitals = 0, held: UInt8 = 0, wasSmall = false
-        for scalar in value.unicodeScalars {
-            let c = scalar.value
-            count += 1
-            if count > Int(limits[shape * 3]) { return false }
+        // The letters since the last character that wasn't a letter or a mark: how many, and what they read as
+        var run = 0, runRead = " "
+        // Where a run of signs that are read as letters ends (`P!N`, `passw()rd`)
+        var through = 0
+        var at = 0
+        while at < count {
+            let c = points[at]
+            at += 1
             // As an address would have the character: itself, or nothing an address is written with
-            var kind = 1, plain = c < 128 ? UInt8(truncatingIfNeeded: c) : 0
-            // Punctuation of this kind of name: the table's entries after `shape` zeros, up to the next
-            var zeros = 0
-            for sign in signs {
-                if sign == 0 { zeros += 1 } else if zeros == shape, sign == c { kind = 5 }
-            }
+            var kind = isSign(c, shape) ? 5 : 1, plain = c < 128 ? UInt8(truncatingIfNeeded: c) : 0
             if c == 32 {
                 if previous == 0 || previous == 4 { return false }
                 words += 1
                 kind = 4
             } else if c >= 48, c <= 57 {
+                if previous != 3 {
+                    digitRuns += 1
+                    number = 0
+                }
                 digits += 1
+                // (Only ever compared with a year: a longer run isn't counted up any further)
+                if number < 100_000 { number = number * 10 + Int(c) - 48 }
                 kind = 3
             } else if kind == 1 {
                 // Not a space, a digit or punctuation: a mark on the letter before it, or a letter
-                var at = 0
-                while at + 2 < markTable.count {
-                    if c >= markTable[at], c <= markTable[at + 1], markTable[at + 2] == 0xFF || markTable[at + 2] == script { kind = 2 }
-                    at += 3
+                var entry = 0
+                while entry + 2 < markTable.count {
+                    if c >= markTable[entry], c <= markTable[entry + 1], markTable[entry + 2] == 0xFF || markTable[entry + 2] == script { kind = 2 }
+                    entry += 3
                 }
                 if kind == 2 {
                     // A mark stands on a letter, and a letter carries only a few
@@ -517,11 +545,11 @@ enum MsgActionSafety {
                     // After a run of capitals, the last one may end that word or start the next, so it stands
                     // alone: "PINcode" is "pi", "n", "code" (neighbours are also read together)
                     fresh = true
-                    put(held, &read, &fresh)
+                    add(held, &read, &fresh)
                     held = 0
                     fresh = true
                 }
-                if held != 0 { put(held, &read, &fresh) }
+                if held != 0 { add(held, &read, &fresh) }
                 // What the letter is read as: itself, nothing Latin (`.`), or two letters
                 var first = found.code, second: UInt8 = 0
                 let pair = (Int(first) - 65) * 2
@@ -530,21 +558,45 @@ enum MsgActionSafety {
                     second = many[pair + 1]
                 }
                 plain = first == 46 ? 120 : first
-                held = isCapital ? look(first) : 0
+                held = isCapital ? first : 0
                 if !isCapital {
-                    put(look(first), &read, &fresh)
-                    if second != 0 { put(look(second), &read, &fresh) }
+                    add(first, &read, &fresh)
+                    if second != 0 { add(second, &read, &fresh) }
                 }
                 capitals = isCapital ? capitals + 1 : 0
                 wasSmall = isSmall
+                if previous != 1, previous != 2 {
+                    run = 0
+                    runRead = " "
+                }
+                run += 1
+                runRead.unicodeScalars.append(Unicode.Scalar(first))
+                if second != 0 { runRead.unicodeScalars.append(Unicode.Scalar(second)) }
             }
             if kind != 1 {
                 // A space, a digit or punctuation: the capitals' run is over
-                if held != 0 { put(held, &read, &fresh) }
+                if held != 0 { add(held, &read, &fresh) }
                 held = 0
                 capitals = 0
                 wasSmall = false
-                if kind == 3 { put(look(plain), &read, &fresh) } else { fresh = true }
+                if kind == 5, at > through, previous >= 1, previous <= 3 {
+                    // A run of signs between two letters or digits ends no word, and each is read as the letter it
+                    // is drawn as: "P!N" is "pin"
+                    var end = at - 1
+                    while end < count, isSign(points[end], shape, inner: true) { end += 1 }
+                    if end >= at, end < count, points[end] >= 48 && points[end] <= 57 || letter(points[end]).script != 0xFF { through = end }
+                }
+                if kind == 3 || at <= through {
+                    add(plain, &read, &fresh)
+                } else {
+                    // A full stop ends one letter ("J."), a listed short form ("Ltd.") or stands inside a number ("2.5")
+                    if c == 46 {
+                        let decimal = previous == 3 && at < count && points[at] >= 48 && points[at] <= 57
+                        let short = (previous == 1 || previous == 2) && (run == 1 || MsgValueTables.abbreviations.contains(runRead + " "))
+                        if !decimal, !short { return false }
+                    }
+                    fresh = true
+                }
             }
             previous = kind
             // How a web address is written: "www."; a "." with two letters straight after it; a "." between a
@@ -557,16 +609,44 @@ enum MsgActionSafety {
                 if isLetter(UInt8(truncatingIfNeeded: window >> 24), orDigit: false), isLetter(one, orDigit: true), isLetter(plain, orDigit: true) { return false }
             }
         }
-        if held != 0 { put(held, &read, &fresh) }
-        return previous != 4 && letters >= 1 && digits <= Int(limits[shape * 3 + 2]) && words <= Int(limits[shape * 3 + 1]) && !hasSecret(read)
+        if held != 0 { add(held, &read, &fresh) }
+        // Digits: a few, or one year and nothing else
+        let years = MsgValueTables.years
+        let year = limits[base + 3] == 1 && digitRuns == 1 && digits == 4 && number >= years[0] && number <= years[1]
+        return previous != 4 && letters >= 1 && (digits <= Int(limits[base + 2]) || year) && words <= Int(limits[base + 1])
+            && !holds(read, phrase: limits[base + 4] == 1)
     }
 
-    /// One more letter of the words as they read, with `|` before the first of a word.
+    /// `c` is punctuation a name of the kind `shape` may hold: the table's entries after `shape` zeros, up to the
+    /// next. With `inner`: and one of the signs that are read as letters between two letters or digits.
+    private static func isSign(_ c: UInt32, _ shape: Int, inner: Bool = false) -> Bool {
+        var zeros = 0, found = false
+        for sign in MsgValueTables.punctuation {
+            if sign == 0 { zeros += 1 } else if zeros == shape, sign == c { found = true }
+        }
+        for sign in MsgValueTables.inner where UInt32(sign) == c { return found }
+        return found && !inner
+    }
+
+    /// One more character of the words as they read, with `|` before the first of a word. A look-alike is the
+    /// letter or letters it looks like (`0` is `o`, `w` is `vv`), and a sign that reads as nothing adds nothing.
     @inline(never)
-    private static func put(_ byte: UInt8, _ read: inout String, _ fresh: inout Bool) {
+    private static func add(_ byte: UInt8, _ read: inout String, _ fresh: inout Bool) {
+        let table = MsgValueTables.looks
+        var first = byte, second: UInt8 = 0
+        var at = 0
+        while at + 2 < table.count {
+            if table[at] == byte {
+                first = table[at + 1]
+                second = table[at + 2]
+            }
+            at += 3
+        }
+        guard first != 0 else { return }
         if fresh { read.unicodeScalars.append("|") }
-        read.unicodeScalars.append(Unicode.Scalar(byte))
         fresh = false
+        read.unicodeScalars.append(Unicode.Scalar(first))
+        if second != 0 { read.unicodeScalars.append(Unicode.Scalar(second)) }
     }
 
     /// `byte` is a letter `a` to `z` (or, with `orDigit`, one of the digits that read as letters: `0 1 3 4 5 7`).
@@ -602,29 +682,25 @@ enum MsgActionSafety {
         return (0xFF, 46)
     }
 
-    /// `c` as it reads: a look-alike (`0`, `1`, `l`) is the letter it looks like.
-    private static func look(_ c: UInt8) -> UInt8 {
-        let pairs = MsgValueTables.looks
-        var at = 0
-        while at + 1 < pairs.count {
-            if pairs[at] == c { return pairs[at + 1] }
-            at += 2
-        }
-        return c
-    }
-
     /// True when the words of a value as they read (`read`, `|` before each) hold one of the built-in secret
-    /// words: as a word of its own (also with `s` or `es` after it), joined with the word after it, spelled out
-    /// letter by letter, or as the words of a secret of several words.
+    /// words, or (`phrase`: the value is long enough to say something) a word that asks the reader to do something
+    /// or names a way to reach somebody: as a word of its own (also with `s` or `es` after it), joined with the
+    /// word after it, spelled out letter by letter, or as the words of a secret of several words.
     @inline(never)
-    private static func hasSecret(_ read: String) -> Bool {
+    private static func holds(_ read: String, phrase: Bool) -> Bool {
         let words = read + "|"
         // After the words themselves (up to the `#`): every word joined with the next, between the words again;
         // and the words with every run of single letters joined
         let all = words + "#"
             + words.replacingOccurrences(of: #"\|(?=([^|]+)\|([^|]+)\|)"#, with: "|$1$2|", options: .regularExpression)
             + words.replacingOccurrences(of: #"(?<=\|[^|])\|(?=[^|]\|)"#, with: "", options: .regularExpression)
-        return all.range(of: filled(MsgValueTables.secret, MsgValueTables.wordEnd), options: .regularExpression) != nil
+        return found(MsgValueTables.secret, in: all) || phrase && found(MsgValueTables.phrase, in: all)
+    }
+
+    /// True when a pattern of words (its word ends filled in) is found in `all`.
+    @inline(never)
+    private static func found(_ pattern: String, in all: String) -> Bool {
+        all.range(of: filled(pattern, MsgValueTables.wordEnd), options: .regularExpression) != nil
     }
 
     /// An amount: a number, with a currency before it, after it or both (see ``fits(_:_:)``). One pattern, in this

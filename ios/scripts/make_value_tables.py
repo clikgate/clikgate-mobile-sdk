@@ -147,7 +147,13 @@ def build() -> str:
     names = list(shapes)
     limits: list[int] = []
     for name in names:
-        limits += [shapes[name]["max_characters"], shapes[name]["max_words"], shapes[name]["max_digits"]]
+        shape = shapes[name]
+        if any(not isinstance(shape[key], bool) for key in ("year", "phrase")):
+            sys.exit(f"error: {name}: a switch that is not true or false")
+        limits += [shape["max_characters"], shape["max_words"], shape["max_digits"], int(shape["year"]), int(shape["phrase"])]
+    years = data["value_years"]
+    if len(years) != 2 or not 1000 <= years[0] <= years[1] <= 9999:
+        sys.exit("error: the years a name may hold are not two numbers of four digits")
     signs: list[int] = []
     for name in names:
         signs += [ord(ch) for sign in shapes[name]["punctuation"] for ch in sign] + [0]
@@ -158,9 +164,18 @@ def build() -> str:
     for word in data["value_secret_words"] + data["currency_words"] + data["currency_prefixes"]:
         if not word or any(not ("a" <= ch <= "z" or ch.isdigit() or ch == " ") for ch in word):
             sys.exit(f"error: a word list entry in a form this script does not write: {word!r}")
+    # The words a name of several words may not hold (a request, a way to reach somebody) and the short forms a
+    # full stop may end: one word each, letters only
+    barred = data["value_request_words"] + data["value_contact_words"]
+    for word in barred + data["value_abbreviations"]:
+        if not word or any(not "a" <= ch <= "z" for ch in word):
+            sys.exit(f"error: a word list entry in a form this script does not write: {word!r}")
     skeleton = data["skeleton"]
-    if any(len(k) != 1 or len(v) != 1 for k, v in skeleton.items()):
-        sys.exit("error: a look-alike that is not one character")
+    if any(len(k) != 1 or ord(k) > 0x7E or len(v) > 2 or any(not "a" <= ch <= "z" for ch in v) for k, v in skeleton.items()):
+        sys.exit("error: a look-alike that is not one character read as at most two letters")
+    inner = data["inner_signs"]
+    if any(len(sign) != 1 or not 0x20 < ord(sign) < 0x7F for sign in inner):
+        sys.exit("error: an inner sign that is not one visible ASCII character")
     currency = "".join(data["currency_signs"])
     if any(ch != "$" and ord(ch) < 0x80 for ch in currency):
         sys.exit("error: a currency sign that means something inside a pattern")
@@ -172,6 +187,7 @@ def build() -> str:
     singles = [word for word in data["value_secret_words"] if " " not in word]
     phrases = [word.split(" ") for word in data["value_secret_words"] if " " in word]
     secret = r"\|(?:" + "|".join(singles) + r")~|\|" + together(phrases) + "~(?=[^#]*#)"
+    phrase = r"\|(?:" + "|".join(barred) + ")~"
 
     # An amount as one pattern. `~` stands in the two places a currency may be (the app writes `money` there, so
     # the currencies are held once). What each part allows: MsgActionSafety.isAmount
@@ -228,8 +244,12 @@ enum MsgValueTables {{
 {numbers(odd)}
     ]
 
-    /// What reads as a letter: each look-alike, then the letter it is read as.
-    static let looks: [UInt8] = [{", ".join(str(ord(ch)) for k, v in skeleton.items() for ch in (k, v))}]
+    /// What reads as a letter or two: each look-alike, then the two letters it is read as (0 where there is none:
+    /// `0` reads as `o`, `w` as `vv`, and a closing bracket as nothing).
+    static let looks: [UInt8] = [{", ".join(str(n) for k, v in skeleton.items() for n in [ord(k)] + [ord(ch) for ch in v] + [0] * (2 - len(v)))}]
+
+    /// The signs that are read as the letter they are drawn as when they stand between two letters or digits.
+    static let inner: [UInt8] = [{", ".join(str(ord(sign)) for sign in inner)}]
 
     /// The pattern that finds a built-in secret word among a value's words as they read, with `|` around each
     /// word: a secret of one word wherever it stands, a secret of several words only before the `#`. `~` stands
@@ -237,7 +257,15 @@ enum MsgValueTables {{
     static let secret =
         {text(secret)}
 
-    /// How a word of ``secret`` ends: as it is written, or with `s` or `es` after it.
+    /// The pattern that finds a word a name of several words may not hold: one that asks the reader to do
+    /// something, or one for a way to reach somebody. Read as ``secret`` is.
+    static let phrase =
+        {text(phrase)}
+
+    /// The short forms a full stop may end (`Ltd.`), a space around each.
+    static let abbreviations = {text(" " + " ".join(data["value_abbreviations"]) + " ")}
+
+    /// How a word of ``secret`` or ``phrase`` ends: as it is written, or with `s` or `es` after it.
     static let wordEnd = {text(WORD_END)}
 
     /// The pattern of an amount, with `~` in the two places a currency may stand, for ``money``.
@@ -254,9 +282,12 @@ enum MsgValueTables {{
         {text(" ".join(data["unsafe_schemes"]))}
 
     /// The values that are names, a space between them; for each, the most characters, words and digits it may
-    /// have; and the punctuation it may hold (the code points of each name's, a zero after them).
+    /// have, whether it may hold one year instead of its digits, and whether it is long enough to say something
+    /// (``phrase``); the first and the last year; and the punctuation a name may hold (the code points of each
+    /// name's, a zero after them).
     static let names = {text(" ".join(names))}
     static let limits: [UInt8] = [{", ".join(str(n) for n in limits)}]
+    static let years = [{years[0]}, {years[1]}]
     static let punctuation: [UInt32] = [{", ".join("0x%X" % n if n > 9 else str(n) for n in signs)}]
 }}
 '''

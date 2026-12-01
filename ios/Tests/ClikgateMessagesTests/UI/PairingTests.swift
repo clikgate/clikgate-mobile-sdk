@@ -290,6 +290,34 @@ final class PairingTests: XCTestCase {
         wait(4, "asked at the next look", until: { early.links.asked == 1 })
     }
 
+    func testNothingClikgateSendsMakesAPhoneAPreviewPhone() throws {
+        // A manifest that says the phone is paired, names a preview ID for it, holds a draft signed for a phone
+        // and asks for it to be shown; and an answer to a link's arrival that says the same
+        let ask: [String: Any] = ["show_now": ["message_id": draft, "mode": "preview", "honour_rules": false], "paired": true,
+                                  "preview_id": TestSigner.phone, "pairing": ["paired": true, "preview_id": TestSigner.phone, "device_id": "dev_1"]]
+        let rig = rig()
+        rig.server.always(Self.manifest, rig.signer.response(TestManifest.body(cardAndDraft(TestSigner.phone), extra: ask)))
+        let said: [String: Any] = ["message_ids": [draft], "values": [:], "expires_in_seconds": 30, "paired": true, "preview_id": TestSigner.phone]
+        rig.server.always("v1/sdk/inapp/arrival", MsgHTTPResponse(status: 200, body: try JSONSerialization.data(withJSONObject: said)))
+        rig.links.click = "clk_01JE0000000000000000000000"
+        rig.start()
+        wait(5, "the card", until: { rig.slot.showing == self.card })
+        wait(5, "the link's arrival asked about", until: { !rig.server.requests("v1/sdk/inapp/arrival").isEmpty })
+        spin(1)
+        XCTAssertEqual(rig.stage.services.signing.pairing, 0)
+        XCTAssertNil(rig.stage.services.signing.pairedId)
+        XCTAssertTrue(rig.kept.keys.filter { $0.hasPrefix("#") }.isEmpty, "nothing is kept for a pairing")
+        XCTAssertEqual(rig.slot.showing, card, "a draft is nothing on a phone its user didn't pair")
+        XCTAssertEqual(rig.links.asked, 0)
+        XCTAssertTrue(rig.server.requests(Self.byClick).isEmpty)
+        // The next launch: the same
+        rig.presenter.runtime.hideAll()
+        let again = self.rig(state: rig.state)
+        again.start()
+        wait(5, "the card", until: { again.slot.showing == self.card })
+        XCTAssertEqual(again.stage.services.signing.pairing, 0)
+    }
+
     // MARK: A pairing code as a link
 
     func testACodeThatCameAsALinkPairsOnlyAfterAYesOnThePhone() throws {

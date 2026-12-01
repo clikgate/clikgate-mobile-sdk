@@ -223,11 +223,57 @@ final class SigningVectorTests: XCTestCase {
 
     func testEveryValueOfTheVectorsIsAcceptedOrNotAsTheySay() throws {
         let values = try list(try vectors("verification"), "placeholder_values")
-        XCTAssertGreaterThanOrEqual(values.count, 184)
+        XCTAssertGreaterThanOrEqual(values.count, 226)
         for item in values {
             let name = try XCTUnwrap(item["name"] as? String), value = try XCTUnwrap(item["value"] as? String)
             XCTAssertEqual(MsgActionSafety.fits(name, value), item["accepted"] as? Bool, "\(name): \(value)")
             XCTAssertEqual(MsgActionSafety.accepted([name: value])[name] != nil, item["accepted"] as? Bool, "\(name): \(value)")
+        }
+    }
+
+    /// The values of the signing core's corpus (some three thousand, made by a seeded generator from the word
+    /// lists, each with the reference's answer). The corpus is large and isn't kept in this repository: the test
+    /// runs when `CLIKGATE_SIGNING_CORPUS` names the file (the server SDKs' `corpus.json`), as a release does.
+    func testEveryValueOfTheCorpusIsAcceptedOrNotAsItSays() throws {
+        guard let path = ProcessInfo.processInfo.environment["CLIKGATE_SIGNING_CORPUS"], !path.isEmpty else {
+            throw XCTSkip("no corpus named")
+        }
+        let corpus = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: path))) as? [String: Any])
+        let values = try list(corpus, "values")
+        XCTAssertGreaterThanOrEqual(values.count, 3_000)
+        var wrong: [String] = []
+        for item in values {
+            let name = try XCTUnwrap(item["name"] as? String), value = try XCTUnwrap(item["value"] as? String)
+            if MsgActionSafety.fits(name, value) != (item["accepted"] as? Bool) { wrong.append("\(name): \(value)") }
+        }
+        XCTAssertEqual(wrong, [], "\(wrong.count) of \(values.count)")
+    }
+
+    /// A preview as its request names it has no end; the signer writes the end, and a phone reads the signed form
+    /// only (`signed_previews`): without an end a preview is no document.
+    func testASignedPreviewAlwaysHasAnEnd() throws {
+        let signer = TestSigner()
+        let published = try list(try self.vectors("keys"), "keys").prefix(3).compactMap { $0["public"] as? String }
+        let previews = try list(try vectors("documents"), "signed_previews")
+        XCTAssertGreaterThanOrEqual(previews.count, 3)
+        for (index, item) in previews.enumerated() {
+            let asked = try XCTUnwrap(item["text"] as? String), signed = try XCTUnwrap(item["signed"] as? String)
+            let end = try XCTUnwrap((item["not_after"] as? NSNumber)?.doubleValue)
+            let document = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(signed.utf8)) as? [String: Any])
+            XCTAssertEqual((document["not_after"] as? NSNumber)?.doubleValue, end)
+            let mode = try XCTUnwrap(document["mode"] as? String), device = try XCTUnwrap((document["preview"] as? [String: Any])?["device"] as? String)
+            let signing = try app(["signing_keys": published, "mode": mode, "platform": "android", "identifier": "com.payease.app"],
+                                  file: TestFiles.folder(self).appendingPathComponent("preview-\(index).json"))
+            // (Paired a moment before the times the preview is looked at)
+            signing.setPaired(true, id: device, now: Date(timeIntervalSince1970: end - 2))
+            let key = mode == "test" ? signer.test : signer.live
+            func check(_ text: String, at now: Double) -> String {
+                MsgWords.word(signing.check(entry(for: text, by: key), showNow: nil, now: Date(timeIntervalSince1970: now)).failure, in: MsgSigning.details + " ok")
+            }
+            XCTAssertEqual(check(signed, at: end - 1), "ok", "\(index)")
+            XCTAssertEqual(check(signed, at: end), "expired", "\(index)")
+            // The same preview without its end, signed by the organisation's own key all the same
+            XCTAssertEqual(check(asked, at: end - 1), "malformed", "\(index)")
         }
     }
 
@@ -324,17 +370,34 @@ final class SigningVectorTests: XCTestCase {
         for name in names {
             let shape = try XCTUnwrap(shapes[name])
             for key in ["max_characters", "max_words", "max_digits"] { limits.append(UInt8(try XCTUnwrap(shape[key] as? Int))) }
+            // (Whether it may hold one year instead of its digits, and whether it is long enough to say something)
+            for key in ["year", "phrase"] { limits.append(try XCTUnwrap(shape[key] as? Bool) ? 1 : 0) }
             for sign in try XCTUnwrap(shape["punctuation"] as? [String]) { signs += sign.unicodeScalars.map { $0.value } }
             signs.append(0)
         }
         XCTAssertEqual(MsgValueTables.limits, limits)
         XCTAssertEqual(MsgValueTables.punctuation, signs)
-        // The look-alikes
+        XCTAssertEqual(MsgValueTables.years, data["value_years"] as? [Int])
+        XCTAssertEqual(MsgValueTables.years, [1900, 2100])
+        // The look-alikes: each is read as one letter, as two, or as nothing
         var looks: [String: String] = [:]
-        for index in stride(from: 0, to: MsgValueTables.looks.count - 1, by: 2) {
-            looks[String(UnicodeScalar(MsgValueTables.looks[index]))] = String(UnicodeScalar(MsgValueTables.looks[index + 1]))
+        XCTAssertEqual(MsgValueTables.looks.count % 3, 0)
+        for index in stride(from: 0, to: MsgValueTables.looks.count - 2, by: 3) {
+            looks[String(UnicodeScalar(MsgValueTables.looks[index]))] = MsgValueTables.looks[index + 1...index + 2].filter { $0 != 0 }
+                .map { String(UnicodeScalar($0)) }.joined()
         }
         XCTAssertEqual(looks, data["skeleton"] as? [String: String])
+        XCTAssertEqual(looks["w"], "vv")
+        XCTAssertEqual(looks[")"], "")
+        // The signs read as letters between two letters or digits, and the short forms a full stop may end
+        XCTAssertEqual(MsgValueTables.inner.map { String(UnicodeScalar($0)) }, data["inner_signs"] as? [String])
+        let short = try XCTUnwrap(data["value_abbreviations"] as? [String])
+        XCTAssertEqual(MsgValueTables.abbreviations, " " + short.joined(separator: " ") + " ")
+        for form in short {
+            XCTAssertTrue(MsgActionSafety.fits("campaign_name", "Ada \(form.capitalized). Obi"), form)
+            XCTAssertTrue(MsgActionSafety.fits("campaign_name", "Ada \(form.uppercased())."), form)
+            XCTAssertFalse(MsgActionSafety.fits("campaign_name", "Ada q\(form). Obi"), form)
+        }
         // The currencies: each sign and each word names one, before the number and after it
         let currencySigns = try XCTUnwrap(data["currency_signs"] as? [String]), currencyWords = try XCTUnwrap(data["currency_words"] as? [String])
         XCTAssertGreaterThanOrEqual(currencySigns.count, 9)
@@ -359,6 +422,26 @@ final class SigningVectorTests: XCTestCase {
         // before and after it, and (a secret of one word) spelled out or split in two
         let secrets = try XCTUnwrap(data["value_secret_words"] as? [String])
         XCTAssertGreaterThanOrEqual(secrets.count, 68)
+        // The words a campaign's or a partner's name may not hold: one that asks, one for a way to reach somebody.
+        // Each is found as it is listed, in capitals, with `s` or `es` after it, among other words, spelled out
+        // and split in two; a first name is not looked at for them
+        let asking = try XCTUnwrap(data["value_request_words"] as? [String]), reaching = try XCTUnwrap(data["value_contact_words"] as? [String])
+        XCTAssertGreaterThanOrEqual(asking.count, 86)
+        XCTAssertGreaterThanOrEqual(reaching.count, 28)
+        let barred = asking + reaching
+        for word in barred {
+            let spelled: [String] = word.map { String($0) }
+            var forms = [word, word.uppercased(), word.capitalized, "\(word)s", "\(word)es", "my \(word)", "\(word) now", "(\(word))",
+                         "\(word.prefix(1)) \(word.dropFirst())", "\(word.dropLast()) \(word.suffix(1))"]
+            if spelled.count <= 5 { forms.append(spelled.joined(separator: " ")) }
+            for form in forms where form.count <= 60 {
+                XCTAssertFalse(MsgActionSafety.fits("campaign_name", form), form)
+                XCTAssertFalse(MsgActionSafety.fits("partner_display_name", form), form)
+            }
+            // (With another letter after it a word is another word, unless that one is listed too)
+            XCTAssertEqual(MsgActionSafety.fits("campaign_name", "\(word)q"), !(barred + secrets).contains("\(word)q"), word)
+            if word.count <= 30, !secrets.contains(word) { XCTAssertTrue(MsgActionSafety.fits("first_name_of_referrer", word), word) }
+        }
         for secret in secrets {
             let words = secret.components(separatedBy: " ")
             var forms: [String] = [secret, secret.uppercased(), secret.capitalized, "\(secret)s", "\(secret)es", "my \(secret)", "\(secret) now", "(\(secret))"]
@@ -375,9 +458,10 @@ final class SigningVectorTests: XCTestCase {
             }
             // (Not the words' letters alone: with another letter after it, or before it, a word is another word.
             // What is left may still hold a secret of one word: "one time password" without its "one")
-            XCTAssertTrue(MsgActionSafety.fits("campaign_name", "\(secret)q"), secret)
-            let rest = words.dropFirst().contains { secrets.contains($0) }
-            XCTAssertEqual(MsgActionSafety.fits("campaign_name", "q\(secret)"), !rest, secret)
+            // (A campaign's name may not hold a word that asks or names a way to reach somebody either: "sms code")
+            let others = secrets + barred
+            XCTAssertEqual(MsgActionSafety.fits("campaign_name", "\(secret)q"), !words.dropLast().contains { others.contains($0) }, secret)
+            XCTAssertEqual(MsgActionSafety.fits("campaign_name", "q\(secret)"), !words.dropFirst().contains { others.contains($0) }, secret)
         }
     }
 

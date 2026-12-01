@@ -1,5 +1,5 @@
 {
-  "description": "Documents (SPEC.md, \"The message document\", \"Revocation\", \"Setup check\"). messages: writing `document` canonically gives `text`, whose SHA-256 is `sha256`, and reading `text` succeeds. invalid_messages: reading `text` as a message document fails with `problem` (checks run in the order of SPEC.md; the first problem is reported). revocations and setup_checks: `problem` is null when the text is a good notice or check. digests: the one hash for a request's documents, in order.",
+  "description": "Documents (SPEC.md, \"The message document\", \"Revocation\", \"Setup check\"). messages: writing `document` canonically gives `text`, whose SHA-256 is `sha256`, and reading `text` succeeds. request_messages: reading `text` as a document of a request (a preview names no end there) gives `problem`, or null when it reads. signed_previews: the preview `text` of a request, signed with the end `not_after`, is the text `signed`. invalid_messages: reading `text` as a message document fails with `problem` (checks run in the order of SPEC.md; the first problem is reported). revocations and setup_checks: `problem` is null when the text is a good notice or check. digests: the one hash for a request's documents, in order.",
   "messages": [
     {
       "name": "message.inline_card_two_languages",
@@ -950,6 +950,69 @@
         "code": "invalid_document",
         "path": "/version"
       }
+    }
+  ],
+  "request_messages": [
+    {
+      "name": "a_published_message",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1798761600,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": null
+    },
+    {
+      "name": "a_published_message_without_an_end",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": null
+    },
+    {
+      "name": "a_preview_without_an_end",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"device\":\"pvd_01JE0000000000000000000060\"},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":7}",
+      "problem": null
+    },
+    {
+      "name": "a_test_preview_without_an_end",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"test\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"device\":\"pvd_01JE0000000000000000000060\"},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":7}",
+      "problem": null
+    },
+    {
+      "name": "a_preview_that_names_its_end",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796085060,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"device\":\"pvd_01JE0000000000000000000060\"},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/not_after"
+      }
+    },
+    {
+      "name": "a_preview_with_a_start",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"device\":\"pvd_01JE0000000000000000000060\"},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/not_before"
+      }
+    },
+    {
+      "name": "a_preview_without_a_phone",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":true,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/preview"
+      }
+    }
+  ],
+  "signed_previews": [
+    {
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"device\":\"pvd_01JE0000000000000000000060\"},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":7}",
+      "not_after": 1796085000,
+      "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796085000,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"device\":\"pvd_01JE0000000000000000000060\"},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":7}"
+    },
+    {
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"test\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"device\":\"pvd_01JE0000000000000000000060\"},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":7}",
+      "not_after": 0,
+      "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"test\",\"not_after\":0,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"device\":\"pvd_01JE0000000000000000000060\"},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":7}"
+    },
+    {
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{\"en\":{\"title\":\"Fund your wallet\"}}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"device\":\"pvd_01JE0000000000000000000060\"},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":7}",
+      "not_after": 253402300799,
+      "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{\"en\":{\"title\":\"Fund your wallet\"}}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":253402300799,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"device\":\"pvd_01JE0000000000000000000060\"},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":7}"
     }
   ],
   "revocations": [

@@ -35,7 +35,12 @@
   (`registerPaths`), a path that isn't among them opens the button's fallback.
 - Values that fill placeholders are accepted by fixed tables that every Clikgate SDK shares (letters of one script,
   no web address, no word like PIN or password however it is spelled, amounts with a currency), so a value gets
-  the same answer on every phone.
+  the same answer on every phone. A first name holds no digit; a campaign's or a partner's name at most two, or
+  one year. A full stop only ends one letter or a short form like `Ltd.`, or stands inside a number. A sign
+  between two letters is read as the letter it is drawn as (`P!N`). A campaign's or a partner's name holds no
+  word that asks the reader to do something and none for a way to reach somebody. Placeholders are filled in one
+  pass (the value, else the message's own words in the language shown, else in its default language), and a value
+  that came with delivery is drawn as a piece of its own, between U+2068 and U+2069.
 - An action registered after the first list of messages was read (`registerAction`) lets the messages that were
   waiting for it show.
 - Every font weight is drawn with the app font's own file of that weight (a variable font is set to it); a weight

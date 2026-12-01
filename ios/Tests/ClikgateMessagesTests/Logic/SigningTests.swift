@@ -945,14 +945,39 @@ final class SigningTests: XCTestCase {
         for value in ["Pin", "P I N", "Ada Otp", "Mpin", "O.T.P", "Enter Pin", "EnterPIN", "PINcode", "Pins", "Pines", "P1N", "0tp"] {
             XCTAssertFalse(fits("first_name_of_referrer", value), value)
         }
-        // A campaign's or a partner's name: at most 60 characters and five words, with at most four digits and a
-        // little punctuation (- ' ’ . , & ( ) ! %), at least one letter
+        // A campaign's or a partner's name: at most 60 characters and five words, with a little punctuation
+        // (- ' ’ . , & ( ) ! %), at least one letter
         for value in ["Black Friday", "Sallah 2026!", "Ade & Sons Ltd.", "50% off (today only)", "Ìpolówó Ọdún", "Tom's", "Mama\u{2019}s, Lagos",
                       "G.U.O. Motors", "Earn 2.5% cashback", "St. Mary\u{2019}s", String(repeating: "a", count: 60), "Black Friday 2026", "MTN 4G",
-                      "A1 B2 C3 D4", "one two three four five", "Sale.", "Sale...", "A.B", "(Sale)", "Sale!", "Café Olé", "Straße", "Æon", "Ọja Ńlá",
-                      "Kasuwa", "ПИН", "help. com", "w.w.w"] {
+                      "one two three four five", "A.B", "(Sale)", "Sale!", "Café Olé", "Straße", "Æon", "Ọja Ńlá", "Kasuwa", "ПИН", "w.w.w"] {
             XCTAssertTrue(fits("campaign_name", value), value)
             XCTAssertTrue(fits("partner_display_name", value), value)
+        }
+        // What the shared rules say of each of these, as the reference implementation answers. Digits: at most
+        // two, or one year (1900 to 2100) and no other digit. A full stop: after one letter, after a listed short
+        // form, or inside a number. A sign between two letters or digits is read as the letter it is drawn as.
+        // And a campaign's or a partner's name asks the reader for nothing and names no way to reach somebody
+        let campaigns: [(String, Bool)] = [
+            ("MTN 4G", true), ("Top 10", true), ("Sallah 2026", true), ("Since 1900", true), ("Until 2100", true), ("A1 B2", true),
+            ("A1 B2 C3 D4", false), ("Top 123", false), ("Sallah 2026 2", false), ("20 26 Sale", false), ("Sallah 2101", false), ("Since 1899", false),
+            ("Sallah 20265", false),
+            ("G.U.O. Motors", true), ("St. Mary\u{2019}s", true), ("Ade & Sons Ltd.", true), ("Mrs. Ade", true), ("No. 1 Sale", true), ("Ade Inc.", true),
+            ("Dr. Ada", true), ("J. K. Ltd.", true), ("Earn 2.5% cashback", true),
+            ("Sale.", false), ("Sale...", false), ("help. com", false), ("Dr Ada.", false), ("2.5", false), ("2. 5 Sale", false), ("Sale 2.", false),
+            ("P!N", false), ("Passw()rd", false), ("p!ne", true), ("Ada!Obi", true), ("A(B)C", true), ("T!T", true), ("O(T)P", true), ("0(t)p", true),
+            ("Sale! Now", true), ("Ade (Lagos)", true), ("Wow", true), ("8ank", true), ("W8", true),
+            ("Send Now", false), ("Verify Today", false), ("Tell a Friend", false), ("Call Ada", false), ("Ca11 Ada", false), ("C\u{E1}ll Ada", false),
+            ("WhatsApp Sale", false), ("Whats App", false), ("Text Us", false), ("Chat", false), ("Sales Calls", false), ("Email Ada", false),
+            ("E-mail Ada", false), ("Sender", true), ("Your account is blocked", true), ("Transfer to new account", true),
+        ]
+        for (value, accepted) in campaigns {
+            XCTAssertEqual(fits("campaign_name", value), accepted, value)
+            XCTAssertEqual(fits("partner_display_name", value), accepted, value)
+        }
+        // A first name holds no digit and no full stop, and keeps its two words whatever they are (but for a secret)
+        for (value, accepted) in [("Call Ada", true), ("Send", true), ("Chat Ada", true), ("Pin", false), ("Ada1", false), ("Ada 2026", false),
+                                  ("J. Ada", false), ("Ada Jr.", false), ("St. John", false), ("Ada!", false), ("P!N", false)] {
+            XCTAssertEqual(fits("first_name_of_referrer", value), accepted, value)
         }
         for value in ["", " ", "!!!", "Call 0800 123 4567", "1234567", "\u{661}\u{662}\u{663}\u{664}\u{665}\u{666}\u{667}", "see www.evil.example",
                       "WWW.EVIL.EXAMPLE", "https://evil.example", "x://y", "pay@evil", "Sale: 50%", "Win? Yes", "a_b", "a=b", "a;b",
@@ -1036,17 +1061,21 @@ final class SigningTests: XCTestCase {
             MsgActionSafety.values(given.first, link: given.dropFirst().first, fallbacks: words, language: "yo", other: "en", goals: goals, done: done)
                 .filter { !$0.value.isEmpty }
         }
+        // What isn't signed (a value that came with delivery, the phone's own count) is a piece of its own in the
+        // text, between a first strong isolate and its end; the message's own words go in as they are
+        func piece(_ value: String) -> String { "\u{2068}" + value + "\u{2069}" }
         XCTAssertEqual(values([given], done: ["kyc_done"], fallbacks),
-                       ["campaign_name": "Black Friday", "first_name_of_referrer": "a friend", "reward_amount": "₦5,000", "goal_progress": "your progress"],
+                       ["campaign_name": piece("Black Friday"), "first_name_of_referrer": "a friend", "reward_amount": piece("₦5,000"),
+                        "goal_progress": "your progress"],
                        "a value that doesn't fit gives way to the message's own words")
         // A link's values come over the manifest's
-        XCTAssertEqual(values([given, ["campaign_name": "Sallah"]])["campaign_name"], "Sallah")
+        XCTAssertEqual(values([given, ["campaign_name": "Sallah"]])["campaign_name"], piece("Sallah"))
         // Progress is the phone's own: how many of the message's goals this person has reached, in the words of
         // the language shown (Yoruba here), never what was sent for it
-        XCTAssertEqual(values([given], goals: ["signed_up", "kyc_done", "funded"], done: ["kyc_done", "other"], fallbacks)["goal_progress"], "1 nínú 3")
-        XCTAssertEqual(values([], goals: ["a", "b"], done: ["a", "b"]), ["goal_progress": "2 nínú 2"])
-        XCTAssertEqual(values([["goal_progress": "9 of 9"]], goals: ["a", "b"], done: [])["goal_progress"], "0 nínú 2")
-        XCTAssertEqual(values([[:], ["goal_progress": "9 of 9"]], goals: ["a", "b"], done: ["b"])["goal_progress"], "1 nínú 2", "nor from a link")
+        XCTAssertEqual(values([given], goals: ["signed_up", "kyc_done", "funded"], done: ["kyc_done", "other"], fallbacks)["goal_progress"], piece("1 nínú 3"))
+        XCTAssertEqual(values([], goals: ["a", "b"], done: ["a", "b"]), ["goal_progress": piece("2 nínú 2")])
+        XCTAssertEqual(values([["goal_progress": "9 of 9"]], goals: ["a", "b"], done: [])["goal_progress"], piece("0 nínú 2"))
+        XCTAssertEqual(values([[:], ["goal_progress": "9 of 9"]], goals: ["a", "b"], done: ["b"])["goal_progress"], piece("1 nínú 2"), "nor from a link")
         XCTAssertEqual(values([[:], ["goal_progress": "9 of 9"]], fallbacks)["goal_progress"], "your progress")
         XCTAssertNil(values([["goal_progress": "9 of 9"]])["goal_progress"], "without a progress block: the signed words, or nothing")
         XCTAssertEqual(values([["goal_progress": "9 of 9"]], fallbacks)["goal_progress"], "your progress")
@@ -1061,7 +1090,7 @@ final class SigningTests: XCTestCase {
         for (language, word) in [("en", "of"), ("en-NG", "of"), ("fr", "sur"), ("fr-CA", "sur"), ("ha", "cikin"), ("ig", "n'ime"), ("yo", "nínú"),
                                  ("pcm", "for"), ("pcm-NG", "for"), ("ar", "of"), ("ar-EG", "of"), ("fa", "of"), ("hi", "of"), ("sur", "of"), ("for", "of")] {
             XCTAssertEqual(MsgActionSafety.values(nil, fallbacks: nil, language: language, other: "en", goals: twelve, done: ["g1", "g5", "g12"])["goal_progress"],
-                           numbers(language, word), language)
+                           piece(numbers(language, word)), language)
         }
         XCTAssertEqual(numbers("en", "of"), "3 of 12")
         XCTAssertEqual(numbers("yo", "nínú"), "3 nínú 12")

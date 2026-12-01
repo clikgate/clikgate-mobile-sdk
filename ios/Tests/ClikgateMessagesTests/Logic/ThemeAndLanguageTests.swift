@@ -108,12 +108,30 @@ final class ThemeAndLanguageTests: XCTestCase {
                                             fallbacks: ["first_name_of_referrer": ["en": "friend"], "campaign_name": ["en": "our"]], language: "en",
                                             other: "en", goals: [], done: [])
         XCTAssertEqual(try MsgActionSafety.fill(text, values: values, encode: false),
-                       "Hi friend, your Black Friday offer {not_a_placeholder} {reward_amount")
+                       "Hi friend, your \u{2068}Black Friday\u{2069} offer {not_a_placeholder} {reward_amount",
+                       "a value that came with delivery is a piece of its own; the message's own words go in as they are")
         // Neither a value nor words to fall back on: the text can't be made, and its message isn't shown
         XCTAssertThrowsError(try MsgActionSafety.fill(text, values: ["campaign_name": "Black Friday"], encode: false)) { XCTAssertTrue($0 is MsgNoValue) }
         XCTAssertThrowsError(try MsgActionSafety.fill("{campaign_name}", values: ["campaign_name": ""], encode: false)) { XCTAssertTrue($0 is MsgNoValue) }
         // Words without a placeholder need nothing
         XCTAssertEqual(try MsgActionSafety.fill("Save {more} today", values: [:], encode: false), "Save {more} today")
+
+        // One pass from the start: a placeholder is `{`, a name and `}`, written exactly so, and what was put in
+        // is never looked at again
+        let filled = ["reward_amount": "{campaign_name}", "campaign_name": "our {reward_amount} sale", "first_name_of_referrer": "Ada"]
+        func fill(_ text: String) throws -> String { try MsgActionSafety.fill(text, values: filled, encode: false) }
+        XCTAssertEqual(try fill("{reward_amount} and {campaign_name}"), "{campaign_name} and our {reward_amount} sale")
+        XCTAssertEqual(try fill("{{reward_amount}}"), "{{campaign_name}}", "the placeholder inside the braces is one")
+        XCTAssertEqual(try fill("{ {first_name_of_referrer} }{"), "{ Ada }{")
+        XCTAssertEqual(try fill("{first_name_of_referrer}\u{301} {first_name_of_referrer"), "Ada\u{301} {first_name_of_referrer", "by code points")
+        for same in ["{Name}", "{}", "{first_name_of_referrer }", "{ first_name_of_referrer}", "{FIRST_NAME_OF_REFERRER}", "{first_name_of_referrer",
+                     "first_name_of_referrer}", "{first_name_of_referrer campaign_name}", "}{", "{unknown_name} {\u{20A6}amount}"] {
+            XCTAssertEqual(try fill(same), same, same)
+        }
+        // In an address a value is one piece already: percent-encoded, without the marks that set it apart in a text
+        let apart = ["campaign_name": "\u{2068}Black Friday\u{2069}"]
+        XCTAssertEqual(try MsgActionSafety.fill("/sale?name={campaign_name}", values: apart, encode: true), "/sale?name=Black%20Friday")
+        XCTAssertEqual(try MsgActionSafety.fill("{campaign_name}!", values: apart, encode: false), "\u{2068}Black Friday\u{2069}!")
     }
 
     func testTranslationKeysUseTheAppsWordsOrTheTypedTextAndMissingTextIsAReason() throws {

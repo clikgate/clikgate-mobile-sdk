@@ -853,14 +853,23 @@ person moved to one in the moment the message took to get ready.
 - **Values that fill placeholders** (`{first_name_of_referrer}`, `{campaign_name}`, `{partner_display_name}`,
   `{reward_amount}`) are per person, so they can't be part of the signed text. The phone accepts a value only in
   the narrow shape of its placeholder, and otherwise uses the words the message itself carries for that case. A
-  name is a few words of letters of one script (a first name at most 30 characters and two words; a campaign's or
-  a partner's name at most 60 characters, five words and four digits, with a little punctuation); it can't end like
-  a web address, and it can't hold a word nobody should be asked for (a PIN, a one-time password, a card number),
-  however that word is spelled. An amount is one number with a currency before it, after it or both; seven or more
-  digits are an amount only next to a currency or with commas between the thousands. The same fixed tables decide
-  this in every Clikgate SDK, so a value gets the same answer on every phone. A message with a placeholder that has
-  neither a value nor words is not shown to that person. In an address a value is always percent-encoded as one
-  piece, and only ever fills a parameter. `{goal_progress}` is never sent: the phone counts it
+  name is a few words of letters of one script (a first name at most 30 characters and two words, with no digit; a
+  campaign's or a partner's name at most 60 characters and five words, with a little punctuation and at most two
+  digits, or one year from 1900 to 2100 and no other digit). A full stop only ends one letter (`J.`) or a short
+  form like `Ltd.`, or stands inside a number (`2.5`). A name can't end like a web address, and it can't hold a
+  word nobody should be asked for (a PIN, a one-time password, a card number), however that word is spelled, also
+  with signs for letters (`P!N`). A campaign's or a partner's name can't hold a word that asks the reader to do
+  something (`send`, `verify`) or one for a way to reach somebody (`call`, `WhatsApp`) either: a name like "Tell
+  a Friend" is not shown, and the message's own words are. An amount is one number with a currency before it,
+  after it or both; seven or more digits are an amount only next to a currency or with commas between the
+  thousands. The same fixed tables decide this in every Clikgate SDK, so a value gets the same answer on every
+  phone. Placeholders are filled in one pass: the value, else the message's words for it in the language shown,
+  else those in the message's default language; what was put in is never read for placeholders again, and a
+  message with a placeholder that has none of the three is not shown to that person. A value that came with
+  delivery is drawn as a piece of its own (between the invisible marks U+2068 and U+2069), so a name in another
+  script can't change the order of the signed words around it; the message's own words go in as they are. In an
+  address a value is always percent-encoded as one piece, and only ever fills a parameter. `{goal_progress}` is
+  never sent: the phone counts it
   ("2 of 3", in the language shown) from the goals of the message's progress bar, or else the message's other
   goals, and the goals this person has reached. A message that names no goal shows its own words for it.
 - All message work runs off the main thread except drawing; an error in a message hides that message and is
