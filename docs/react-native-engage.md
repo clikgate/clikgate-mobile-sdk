@@ -138,10 +138,11 @@ import { ClikgatePlace } from '@clikgate/react-native-engage';
 - **Name.** Lowercase letters, digits and `_`, starting with a letter, at most 60 characters (`home_top`,
   `wallet_after_balance`). Your team picks the place by this name in the dashboard. Anything else shows nothing.
 - **Screen.** Pass `screen="wallet"` when the screen can be covered by another while it stays mounted (a stack
-  that keeps its screens, an overlay, a sheet). The place then shows its message, and a view is counted, only while
-  your app says it is on that screen (section 5): nobody sees a place under another screen. Report the screen again
-  when the person comes back to it. Without `screen` the place shows wherever it is mounted, and the dashboard
-  lists it under the screen your app was on when the place first appeared.
+  that keeps its screens, an overlay, a sheet). A view of the place's message is then counted only while your app
+  says it is on that screen (section 5), because nobody sees a place under another screen, and the dashboard lists
+  the place under that screen. Report the screen again when the person comes back to it. Without `screen` the
+  place counts wherever it is mounted, and the dashboard lists it under the screen your app was on when the place
+  first appeared.
 - **Empty means nothing.** While there is no message for this person the place takes no height, and its margins
   above and below take none either. When a message is ready (its content and every image already on the phone) the
   place opens to the message's height in one short move, or at once when the phone has animations off.

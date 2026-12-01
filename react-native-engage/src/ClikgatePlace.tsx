@@ -8,7 +8,6 @@ import {
   type ViewStyle,
 } from 'react-native';
 
-import { screenNow, subscribeToScreen } from './ClikgateMessages';
 import { Boundary } from './internal/Boundary';
 import { gateState, subscribeToGate } from './internal/gate';
 import { guard, guarded } from './internal/guard';
@@ -27,10 +26,11 @@ export interface ClikgatePlaceProps {
    * The screen the place sits on, by the name your app gives `ClikgateMessages.setScreen`.
    *
    * Give it when the screen can be covered by another while it stays mounted (a stack that keeps
-   * its screens, an overlay, a sheet): the place then shows its message, and a view is counted,
-   * only while your app says it is on that screen. Report the screen again when the person comes
-   * back to it. Left out, the place shows wherever it is mounted, and the dashboard lists it
-   * under the screen your app was on when the place first appeared.
+   * its screens, an overlay, a sheet): a view of the place's message is then counted only while
+   * your app says it is on that screen, and the dashboard lists the place under it. Report the
+   * screen again when the person comes back to it. Left out, the place counts wherever it is
+   * mounted, and the dashboard lists it under the screen your app was on when the place first
+   * appeared.
    */
   screen?: string;
   /**
@@ -207,8 +207,9 @@ function OpenPlace({
       <Native
         style={[NATIVE, { height: room }]}
         placeKey={name}
-        // Only a screen the app named for this place: the native add-on holds a place to its
-        // screen, and the screen the app happened to be on when the place appeared is no such word
+        // Only a screen the app named for this place. The native add-on holds the place to it:
+        // while the app is on another screen, what the place shows counts no view. The screen the
+        // app happened to be on when the place appeared is no such word
         screenName={screen}
         onPlaceHeight={onPlaceHeight}
       />
@@ -216,21 +217,10 @@ function OpenPlace({
   );
 }
 
-/**
- * A place: nothing at all until in-app messages are on, then the open place. A place that says
- * which screen it sits on is there only while the app says it is on that screen: under another
- * screen nobody sees it, so nothing is shown there and no view is counted.
- */
+/** A place: nothing at all until in-app messages are on, then the open place. */
 function Place(props: PlaceProps): React.ReactElement | null {
   const gate = React.useSyncExternalStore(subscribeToGate, gateState);
-  const { screen } = props;
-  // Only whether this place's screen is in front is taken from the app's screens: a place that
-  // names none isn't drawn again when the app moves on
-  const inFront = React.useSyncExternalStore(subscribeToScreen, () => {
-    const current = screenNow();
-    return screen === undefined || current === null || current === screen;
-  });
-  if (!gate.on || !inFront) return null;
+  if (!gate.on) return null;
   return <OpenPlace {...props} />;
 }
 

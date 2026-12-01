@@ -220,9 +220,11 @@ public final class ClikgateMessagesRN: NSObject {
 @MainActor
 enum EngageHooks {
     /// Says which package wraps the add-on, with its version and the oldest Clikgate SDK for React
-    /// Native it works with. Before the signing keys are given. (The add-on has no call yet that
-    /// takes them: Clikgate is told the add-on's own versions only.)
-    static func wrapper(name: String, version: String, requiresSdk: String) {}
+    /// Native it works with: Clikgate is told them beside the add-on's own, and a phone preview
+    /// says which framework drew the message. Before the signing keys are given.
+    static func wrapper(name: String, version: String, requiresSdk: String) {
+        ClikgateMessages.setWrapper(name: name, version: version, requiresSdk: requiresSdk)
+    }
 
     /// Whether messages may show over the app: true while JavaScript's overlay host is in the app's
     /// tree. While it is false nothing is presented over the app, and a pop-up that is up is taken
@@ -236,6 +238,13 @@ enum EngageHooks {
     /// showing this one left, so a view is counted once.
     static func keepShowing(_ place: ClikgatePlaceView) {
         place.keepShowing()
+    }
+
+    /// A React Native app keeps the screens beneath the one in front in its window, where they are
+    /// still drawn. A place the app named a screen for counts a view only while the app is on that
+    /// screen.
+    static func holdToScreen(_ place: ClikgatePlaceView) {
+        place.countOnlyOnItsScreen()
     }
 
     /// `listener` hears the height `place` needs, in points, each time it changes (0: nothing to
@@ -275,6 +284,7 @@ public final class ClikgatePlaceContainer: UIView {
 
     private var place: ClikgatePlaceView?
     private var key: String?
+    private var screen: String?
 
     /// The height the place asked for last, and whether it animates there.
     private var wanted: CGFloat = 0
@@ -300,18 +310,23 @@ public final class ClikgatePlaceContainer: UIView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    /// The place's name and the screen it sits on. A new name is a new native place; a name that
-    /// isn't one shows nothing (the add-on checks it).
+    /// The place's name, and the screen it sits on when the app named one for it. A new name or
+    /// another screen is a new native place; a name that isn't one shows nothing (the add-on
+    /// checks it).
     @objc public func setPlace(_ name: String?, screen: String?) {
         let wanted = (name?.isEmpty ?? true) ? nil : name
-        guard wanted != key else { return }
+        let on = (screen?.isEmpty ?? true) ? nil : screen
+        guard wanted != key || on != self.screen else { return }
         clear()
         key = wanted
+        self.screen = on
         guard let wanted = wanted else { return }
-        let view = ClikgatePlaceView(key: wanted, screen: (screen?.isEmpty ?? true) ? nil : screen)
+        let view = ClikgatePlaceView(key: wanted, screen: on)
         // React Native makes this view again whenever it pleases: the showing goes on, a view is
         // counted once
         EngageHooks.keepShowing(view)
+        // Under another screen of the app nobody sees the place: it counts no view there
+        if on != nil { EngageHooks.holdToScreen(view) }
         EngageHooks.onHeight(view) { [weak self] height, moving in
             self?.heard(height, moving)
         }
@@ -339,6 +354,7 @@ public final class ClikgatePlaceContainer: UIView {
         }
         place = nil
         key = nil
+        screen = nil
         Self.live.removeAll { $0.view == nil || $0.view === self }
         wanted = 0
         wantedMoving = false

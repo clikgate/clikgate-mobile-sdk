@@ -471,7 +471,7 @@ describe('what the add-ons offer a host is used, each call in one place', () => 
     );
   });
 
-  it('Android: a place that names its screen is held to it by the add-on, so under another screen it counts no view', () => {
+  it('a place that names its screen is held to it by the add-on, so under another screen it counts no view', () => {
     expect(hooks).toMatch(
       /fun screen\(place: ClikgatePlaceView, name: String\?\) \{\s+ClikgateMessagesHost\.setScreen\(place, name\)\s+\}/
     );
@@ -484,6 +484,22 @@ describe('what the add-ons offer a host is used, each call in one place', () => 
     );
     expect(kotlin('ClikgatePlaceViewManager.kt')).toMatch(
       /override fun setScreenName\(view: RNClikgatePlaceView, value: String\?\) \{\s+view\.setScreenName\(value\)\s+\}/
+    );
+    // iOS: a place is made with its screen, so another screen is another native place
+    expect(swift).toMatch(
+      /static func holdToScreen\(_ place: ClikgatePlaceView\) \{\s+place\.countOnlyOnItsScreen\(\)\s+\}/
+    );
+    expect(swift).toMatch(
+      /let on = \(screen\?\.isEmpty \?\? true\) \? nil : screen\s+guard wanted != key \|\| on != self\.screen else \{ return \}/
+    );
+    expect(swift).toMatch(
+      /let view = ClikgatePlaceView\(key: wanted, screen: on\)\s+(\/\/[^\n]*\n\s+)*EngageHooks\.keepShowing\(view\)\s+(\/\/[^\n]*\n\s+)*if on != nil \{ EngageHooks\.holdToScreen\(view\) \}/
+    );
+    // A place that names no screen is never held to the one the app happened to be on
+    expect(swift.match(/holdToScreen\(/g)).toHaveLength(2);
+    expect(swift.match(/countOnlyOnItsScreen/g)).toHaveLength(1);
+    expect(read('ios', 'RNClikgatePlaceView.mm')).toContain(
+      '[_container setPlace:textOf(next.placeKey) screen:textOf(next.screenName)];'
     );
   });
 
@@ -548,9 +564,17 @@ describe('what the add-ons offer a host is used, each call in one place', () => 
     expect(kotlinModule.indexOf('EngageHooks.wrapper(')).toBeLessThan(
       kotlinModule.indexOf('ClikgateMessages.setSigningKeys(')
     );
+    expect(swift).toMatch(
+      /static func wrapper\(name: String, version: String, requiresSdk: String\) \{\s+ClikgateMessages\.setWrapper\(name: name, version: version, requiresSdk: requiresSdk\)\s+\}/
+    );
     expect(swift.indexOf('EngageHooks.wrapper(')).toBeGreaterThan(0);
     expect(swift.indexOf('EngageHooks.wrapper(')).toBeLessThan(
       swift.indexOf('ClikgateMessages.configure(signingKeys:')
+    );
+    // The name is the one the Clikgate SDK's own wrapper goes by, with this package's version
+    // and the oldest Clikgate SDK for React Native it works with
+    expect(read('src', 'ClikgateMessages.ts')).toMatch(
+      /wrapper: \{\s+name: 'react-native',\s+version: VERSION,\s+requiresSdk: CLIKGATE_SDK_MIN,\s+\}/
     );
   });
 });

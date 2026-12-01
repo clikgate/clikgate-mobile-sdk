@@ -327,14 +327,9 @@ export const ClikgateMessages = {
       if (typeof name !== 'string') return;
       const screen = name.trim();
       if (screen.length === 0 || screen.length > 100) return;
-      const changed = screen !== early.screen;
       early.screen = screen;
       // Said again for the same screen, it is a new visit of that screen for the native add-on
       if (nativeStarted()) tell('setScreen', screen);
-      if (!changed) return;
-      for (const listener of Array.from(screenListeners)) {
-        guard('gate.listener', undefined, listener);
-      }
     });
   },
 
@@ -468,21 +463,6 @@ export const ClikgateMessages = {
   },
 };
 
-const screenListeners = new Set<() => void>();
-
-/** The screen last given to `setScreen`: a place that names no screen of its own sits on this one. */
-export function screenNow(): string | null {
-  return early.screen;
-}
-
-/** Told whenever the app says it is on another screen. Returns the function that stops telling. */
-export function subscribeToScreen(listener: () => void): () => void {
-  screenListeners.add(listener);
-  return () => {
-    screenListeners.delete(listener);
-  };
-}
-
 /** Tests only: as when the app has just started. */
 export function resetApiForTests(): void {
   early.screen = null;
@@ -490,5 +470,4 @@ export function resetApiForTests(): void {
   early.theme = null;
   early.paths = [];
   early.debugLog = false;
-  screenListeners.clear();
 }

@@ -359,7 +359,7 @@ describe('the app’s own style for a place', () => {
 });
 
 describe('a place that names its screen', () => {
-  it('is there only while the app says it is on that screen: under another screen nothing is shown or counted', async () => {
+  it('stays where it is while the app is on another screen: the native add-on holds it to its screen, and counts no view there', async () => {
     const app = await launchConfigured();
     app.api.ClikgateMessages.setScreen('home');
     const { tree, unmount } = mount(app, {
@@ -368,35 +368,42 @@ describe('a place that names its screen', () => {
       style: { marginBottom: 12 },
     });
     expect(nativeViews(tree)).toHaveLength(1);
-    send(app, tree, heightEvent(120));
-    // Another screen covers this one, and the app says so: the native place goes, with its room
-    app.renderer.act(() => app.api.ClikgateMessages.setScreen('offers'));
-    expect(nativeViews(tree)).toHaveLength(0);
-    appIntact(tree);
-    // Back on the screen: the place is there again, and starts from empty
-    app.renderer.act(() => app.api.ClikgateMessages.setScreen('home'));
-    expect(nativeViews(tree)).toHaveLength(1);
     expect(nativeViews(tree)[0]!.props.screenName).toBe('home');
-    expect(flat(container(tree).props.style).height).toBe(0);
+    send(app, tree, heightEvent(120));
+    const before = nativeViews(tree)[0];
+    // Another screen covers this one, and the app says so: nothing of the place is made again
+    // (a place made again would be a new showing, and a second view when the person comes back)
+    app.renderer.act(() => app.api.ClikgateMessages.setScreen('offers'));
+    expect(nativeViews(tree)[0]).toBe(before);
+    expect(nativeViews(tree)[0]!.props.screenName).toBe('home');
+    expect(flat(container(tree).props.style).height).toBe(120);
+    appIntact(tree);
+    // The native add-on is told where the app is; whether the place counts is its to say
+    expect(app.native!.setScreen.mock.calls.map((call) => call[0])).toEqual([
+      'home',
+      'offers',
+    ]);
+    app.renderer.act(() => app.api.ClikgateMessages.setScreen('home'));
+    expect(nativeViews(tree)[0]).toBe(before);
+    expect(flat(container(tree).props.style).height).toBe(120);
     unmount();
     expect(app.guard.failureCount()).toBe(0);
   });
 
-  it('mounted while the app is on another screen, it waits for its own', async () => {
+  it('mounted while the app is on another screen, it is there with its own screen’s name', async () => {
     const app = await launchConfigured();
     app.api.ClikgateMessages.setScreen('home');
     const { tree, unmount } = mount(app, {
       name: 'offer_top',
       screen: 'offers',
     });
-    expect(nativeViews(tree)).toHaveLength(0);
-    appIntact(tree);
-    app.renderer.act(() => app.api.ClikgateMessages.setScreen('offers'));
     expect(nativeViews(tree)).toHaveLength(1);
+    expect(nativeViews(tree)[0]!.props.screenName).toBe('offers');
+    appIntact(tree);
     unmount();
   });
 
-  it('shows where it is mounted while the app has reported no screen at all', async () => {
+  it('is there while the app has reported no screen at all', async () => {
     const app = await launchConfigured();
     const { tree, unmount } = mount(app, { name: 'home_top', screen: 'home' });
     expect(nativeViews(tree)).toHaveLength(1);
@@ -404,7 +411,7 @@ describe('a place that names its screen', () => {
     unmount();
   });
 
-  it('a screen that is not a name is no screen: the place shows as one that names none', async () => {
+  it('a screen that is not a name is no screen: the place is one that names none', async () => {
     const app = await launchConfigured();
     app.api.ClikgateMessages.setScreen('home');
     for (const screen of ['', '   ', 'x'.repeat(101), 42, null, {}]) {
@@ -418,7 +425,21 @@ describe('a place that names its screen', () => {
     }
   });
 
-  it('the same screen said again and again changes nothing for a place on it', async () => {
+  it('a place that names none is never drawn again because the app moved on', async () => {
+    const app = await launchConfigured();
+    const { tree, unmount } = mount(app, { name: 'home_top' });
+    send(app, tree, heightEvent(96));
+    const before = nativeViews(tree)[0];
+    for (const screen of ['home', 'offers', 'home', 'wallet']) {
+      app.renderer.act(() => app.api.ClikgateMessages.setScreen(screen));
+    }
+    expect(nativeViews(tree)[0]).toBe(before);
+    expect(nativeViews(tree)[0]!.props.screenName).toBeUndefined();
+    expect(flat(container(tree).props.style).height).toBe(96);
+    unmount();
+  });
+
+  it('the same screen said again and again is a new visit each time for the native add-on, and changes nothing for a place', async () => {
     const app = await launchConfigured();
     app.api.ClikgateMessages.setScreen('home');
     const { tree, unmount } = mount(app, { name: 'home_top', screen: 'home' });
@@ -429,7 +450,6 @@ describe('a place that names its screen', () => {
     }
     expect(nativeViews(tree)[0]).toBe(before);
     expect(flat(container(tree).props.style).height).toBe(96);
-    // Each of them is a new visit of the screen for the native add-on
     expect(
       app.native!.setScreen.mock.calls.filter((call) => call[0] === 'home')
     ).toHaveLength(21);

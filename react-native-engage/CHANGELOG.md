@@ -12,7 +12,7 @@ Clikgate Engage for React Native starts at 3.0.0. Versions 2.x under this packag
 - `ClikgateMessages`: `configure` (public signing keys, languages, custom actions, app pages, theme), `setLanguage`,
   `setScreen`, `setTheme`, `setEnabled`, `registerAction`, `registerPaths`, `pair`, `checkSetup`, `clearCache`
   (Test mode only), `setDebugLogEnabled` and `status()` with a reason code while messages are off.
-- Components: `<ClikgatePlace name />` for inline messages (with `screen`, shown and counted only while the app is
+- Components: `<ClikgatePlace name />` for inline messages (with `screen`, a view is counted only while the app is
   on that screen), `<ClikgateOverlayHost />` for messages over the app (no pop-up shows without it), and
   `<ClikgateScreen name />` to report a screen from inside it.
 - A button's page of the app reaches `Clikgate.onDeepLink` on Android and iOS. Registered paths are the editor's
@@ -21,5 +21,5 @@ Clikgate Engage for React Native starts at 3.0.0. Versions 2.x under this packag
 - Expo config plugin `"plugins": ["@clikgate/react-native-engage"]`: no options, changes no file, warns when the New
   Architecture is off.
 - Size in an app (this package's own JavaScript and native glue; the native add-ons are measured by themselves):
-  Android arm64 128.4 KB, iOS arm64 112.0 KB; limit 150 KB. Of that the JavaScript is 42.8 KB as Hermes bytecode
-  (29.0 KB minified).
+  Android arm64 124.9 KB, iOS arm64 122.7 KB; limit 150 KB. Of that the JavaScript is 48.8 KB as Hermes bytecode
+  (33.1 KB minified).

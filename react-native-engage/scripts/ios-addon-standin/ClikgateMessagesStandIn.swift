@@ -69,6 +69,8 @@ extension ClikgateMessages {
         set {}
     }
 
+    @_spi(ClikgateWrapper) @discardableResult
+    public static func setWrapper(name: String, version: String, requiresSdk: String) -> Bool { true }
     @_spi(ClikgateWrapper) @MainActor
     public static func setPopUpsAllowed(_ allowed: Bool) {}
     @_spi(ClikgateWrapper) @MainActor
@@ -87,5 +89,6 @@ public final class ClikgatePlaceView: UIView {
     public override var intrinsicContentSize: CGSize { .zero }
     @_spi(ClikgateWrapper) public func onHeight(_ listener: ((_ height: CGFloat, _ moving: Bool) -> Void)?) {}
     @_spi(ClikgateWrapper) public func fail(_ reason: String = "render_failed") {}
+    @_spi(ClikgateWrapper) public func countOnlyOnItsScreen() {}
     @_spi(ClikgateWrapper) public func keepShowing() {}
 }
