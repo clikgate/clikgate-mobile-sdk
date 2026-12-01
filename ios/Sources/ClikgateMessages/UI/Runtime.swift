@@ -68,11 +68,12 @@ final class MsgRuntime {
 
     // MARK: Environment
 
-    /// The phone's text size setting as a factor of the standard size (1.0), from 0.5 to 3 (or `cap`). The
-    /// organisation's cap for the design frame is applied by the layout, per surface.
-    static func textScale(_ traits: UITraitCollection, cap: Double = 3) -> Double {
+    /// The phone's text size setting as a factor of the standard size (1.0), as the system gives it. The layout
+    /// takes each surface's text scale from it (1.0 up to the organisation's cap on the design frame, up to 2.0 for
+    /// Match my app).
+    static func textScale(_ traits: UITraitCollection) -> Double {
         let scaled = Double(UIFontMetrics(forTextStyle: .body).scaledValue(for: 100, compatibleWith: traits)) / 100
-        return scaled.isFinite ? min(max(scaled, 0.5), min(cap, 3)) : 1
+        return scaled.isFinite ? scaled : 1
     }
 
     /// The text size or light and dark is another in `now` than in `previous`: a message drawn with them is drawn
@@ -85,7 +86,7 @@ final class MsgRuntime {
     }
 
     /// What the engine needs to know about now, read from the view the message will sit in.
-    func environment(for view: UIView, width: CGFloat, textScaleCap: Double = 3) -> MsgLayoutEnvironment {
+    func environment(for view: UIView, width: CGFloat, textScaleCap: Double = 1.3) -> MsgLayoutEnvironment {
         var env = MsgLayoutEnvironment(width: Double(width))
         env.textScale = Self.textScale(view.traitCollection)
         env.textScaleCap = textScaleCap

@@ -9,7 +9,7 @@ final class ThemeAndLanguageTests: XCTestCase {
         // The neutral palette is the reference renderer's, so every conformance case comes out box for box the same
         let ours = MsgLayoutEngine(measurer: HalfEmMeasurer(), styles: MsgThemeStyles(theme: MsgTheme()))
         let reference = MsgLayoutEngine(measurer: HalfEmMeasurer(), styles: ReferenceStyles())
-        let cases = try XCTUnwrap(TestFiles.json("layout_conformance.json") as? [[String: Any]])
+        let cases = try XCTUnwrap((TestFiles.json("layout_conformance.json") as? [String: Any])?["cases"] as? [[String: Any]])
         var compared = 0
         for item in cases {
             let layout = try MsgLayoutParser.parse(item["layout"], format: item["format"] as? String ?? "")

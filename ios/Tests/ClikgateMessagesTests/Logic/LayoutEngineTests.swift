@@ -170,16 +170,44 @@ final class LayoutEngineTests: XCTestCase {
 
     // MARK: Limits and failures
 
-    func testAMissingTextSkipsTheMessage() throws {
-        let layout = try layout([block("t", "text", ["text": "t_a"])])
-        XCTAssertEqual(thrown { _ = try engine.layout(layout, env: env(), deadline: .none) }, .textMissing)
+    func testATextIdWithoutWordsIsAnEmptyText() throws {
+        // The words of a text id it has none for are an empty text: no lines, its place and padding kept (the words a
+        // message is shown in are checked for every text before layout)
+        let layout = try layout([block("t", "text", ["text": "t_a", "style": ["padding": 4]])])
+        let surface = try XCTUnwrap(engine.layout(layout, env: env(), deadline: .none).first)
+        XCTAssertEqual(surface.boxes[1].text?.count, 0)
+        XCTAssertEqual(surface.boxes[1].h, 8)
     }
 
-    func testFarTooMuchTextIsRefused() throws {
-        let layout = try layout([block("a", "text", ["text": "t_a"]), block("b", "text", ["text": "t_b"])])
-        let long = String(repeating: "word ", count: 150)   // 750 characters each
-        XCTAssertEqual(thrown { _ = try engine.layout(layout, env: env(texts: ["t_a": long, "t_b": long]), deadline: .none) }, .limitExceeded)
-        XCTAssertNoThrow(try engine.layout(layout, env: env(texts: ["t_a": long, "t_b": "short"]), deadline: .none))
+    func testMoreThan2000CharactersInABlockAreRefused() throws {
+        let layout = try layout([block("a", "text", ["text": "t_a", "style": ["font_size": 8]]), block("b", "text", ["text": "t_b"])])
+        // Per block, once cleaned (the dropped control character doesn't count), in code points (an emoji is one)
+        let long = String(repeating: "word ", count: 399) + "\u{1F600}\u{7}"   // 1,995 + 1
+        XCTAssertNoThrow(try engine.layout(layout, env: env(texts: ["t_a": long + "abcd", "t_b": long]), deadline: .none))
+        XCTAssertEqual(thrown { _ = try engine.layout(layout, env: env(texts: ["t_a": long + "abcde", "t_b": "short"]), deadline: .none) },
+                       .limitExceeded)
+        // A root that isn't shown counts too: the dark design in light mode
+        let dark = try self.layout([block("a", "text", ["text": "t_a"])], extra: ["dark": ["mode": "custom", "root":
+            block("droot", "container", ["children": [block("db", "text", ["text": "t_b"])]])]])
+        XCTAssertEqual(thrown { _ = try engine.layout(dark, env: env(texts: ["t_a": "Hi", "t_b": long + "abcde"]), deadline: .none) }, .limitExceeded)
+    }
+
+    func testMoreThan200LinesTallerThan4000UnitsOrOutsideTheEdgesIsRefused() throws {
+        let narrow = try layout([block("t", "text", ["text": "t_a", "style": ["width": 1, "font_size": 8]])])
+        XCTAssertNoThrow(try engine.layout(narrow, env: env(texts: ["t_a": Array(repeating: "a", count: 200).joined(separator: " ")]), deadline: .none))
+        XCTAssertEqual(thrown { _ = try engine.layout(narrow, env: env(texts: ["t_a": Array(repeating: "a", count: 201).joined(separator: " ")]),
+                                                      deadline: .none) }, .limitExceeded)
+        let tall = try layout([block("i", "image", ["asset_id": "ias_01JFIXTUREWIDE000000000000", "alt": "t_a", "style": ["height": 2_000]]),
+                               block("j", "image", ["asset_id": "ias_01JFIXTUREWIDE000000000000", "alt": "t_a", "style": ["height": 2_000]])])
+        XCTAssertEqual(try engine.layout(tall, env: env(texts: ["t_a": "x"]), deadline: .none).first?.height, 4_000)
+        let taller = try layout([block("i", "image", ["asset_id": "ias_01JFIXTUREWIDE000000000000", "alt": "t_a", "style": ["height": 2_000]]),
+                                 block("j", "image", ["asset_id": "ias_01JFIXTUREWIDE000000000000", "alt": "t_a", "style": ["height": 2_000]])],
+                                rootStyle: ["padding": [0.5, 0, 0, 0]])
+        XCTAssertEqual(thrown { _ = try engine.layout(taller, env: env(texts: ["t_a": "x"]), deadline: .none) }, .limitExceeded)
+        // A picture without pixels
+        var empty = env(texts: ["t_a": "x"])
+        empty.imageSizes["ias_01JFIXTUREWIDE000000000000"] = MsgPixelSize(width: 0, height: 10)
+        XCTAssertEqual(thrown { _ = try engine.layout(tall, env: empty, deadline: .none) }, .invalidLayout)
     }
 
     func testALayoutThatRunsOutOfTimeStops() throws {
@@ -211,17 +239,23 @@ final class LayoutEngineTests: XCTestCase {
             func width(_ text: String, font: MsgFontSpec, letterSpacing: Double) -> Double { value }
         }
         let layout = try layout([block("b", "badge", ["text": "t_a"]), block("t", "text", ["text": "t_a"])])
-        for value in [Double.nan, .infinity, -.infinity, -5] {
+        for value in [Double.nan, .infinity, -.infinity] {
             let broken = MsgLayoutEngine(measurer: Broken(value: value), styles: ReferenceStyles())
             XCTAssertEqual(thrown { _ = try broken.layout(layout, env: env(texts: ["t_a": "Hello there"]), deadline: .none) }, .layoutFailed, "\(value)")
         }
+        // A measure is never below 0: a negative one is 0
+        let negative = MsgLayoutEngine(measurer: Broken(value: -5), styles: ReferenceStyles())
+        let measured = try XCTUnwrap(negative.layout(layout, env: env(texts: ["t_a": "Hello there"]), deadline: .none).first)
+        XCTAssertEqual(measured.boxes[1].w, 8 + 8, "a badge as wide as its padding")
+        XCTAssertEqual(measured.boxes[2].text?.lines, ["Hello there"])
         // A width that isn't a width
         for width in [Double.nan, .infinity, 0, -10, 1e9] {
             XCTAssertEqual(thrown { _ = try engine.layout(layout, env: env(width: width, texts: ["t_a": "x"]), deadline: .none) }, .layoutFailed, "\(width)")
         }
+        // A text size setting that isn't a number is 1.0
         var odd = env(texts: ["t_a": "x"])
         odd.textScale = .nan
-        XCTAssertEqual(thrown { _ = try engine.layout(layout, env: odd, deadline: .none) }, .layoutFailed)
+        XCTAssertEqual(try engine.layout(layout, env: odd, deadline: .none).first?.textScale, 1)
     }
 
     func testAStyleResolverThatFailsSkipsTheMessage() throws {
@@ -246,7 +280,8 @@ final class LayoutEngineTests: XCTestCase {
         }
         let huge = MsgLayoutEngine(measurer: HalfEmMeasurer(), styles: Huge())
         let layout = try layout([block("t", "text", ["text": "t_a"])])
-        XCTAssertEqual(thrown { _ = try huge.layout(layout, env: env(texts: ["t_a": "x"]), deadline: .none) }, .layoutFailed)
+        // Far past the frame's 4,000 units and the box edges' 4,360
+        XCTAssertEqual(thrown { _ = try huge.layout(layout, env: env(texts: ["t_a": "x"]), deadline: .none) }, .limitExceeded)
     }
 
     func testFaultsAtEveryStepOfTheLayout() throws {
@@ -294,12 +329,45 @@ final class LayoutEngineTests: XCTestCase {
         XCTAssertEqual(lines.widths, [70, 50, 40])
         XCTAssertEqual(lines.widest, 70)
         XCTAssertEqual(try MsgTextBreaker.lines("abcdefghij kl", width: 40, deadline: .none, measure: measure).lines, ["abcd", "efgh", "ij", "kl"])
-        XCTAssertEqual(try MsgTextBreaker.lines("a\n\nb  \r\nc", width: 100, deadline: .none, measure: measure).lines, ["a", "", "b", "c"])
+        // (Cleaned first: the engine cleans every text once before layout)
+        XCTAssertEqual(try MsgTextBreaker.lines(MsgTextBreaker.clean("a\n\nb  \r\nc"), width: 100, deadline: .none, measure: measure).lines,
+                       ["a", "", "b", "c"])
         XCTAssertEqual(try MsgTextBreaker.lines("   \n ", width: 100, deadline: .none, measure: measure).count, 0)
         XCTAssertEqual(try MsgTextBreaker.lines("", width: 100, deadline: .none, measure: measure).count, 0)
-        // A width of nothing still ends: one letter a line, up to the line limit
+        // A width of nothing still ends: one letter a line (the 200-line limit is the engine's, on the finished layout)
         XCTAssertEqual(try MsgTextBreaker.lines("abc", width: 0, deadline: .none, measure: measure).lines, ["a", "b", "c"])
-        XCTAssertThrowsError(try MsgTextBreaker.lines(String(repeating: "a", count: 500), width: 0, deadline: .none, measure: measure))
+        XCTAssertEqual(try MsgTextBreaker.lines(String(repeating: "a", count: 500), width: 0, deadline: .none, measure: measure).count, 500)
+    }
+
+    func testTheWrittenListsOfBreakSpacesClustersAndCleaning() throws {
+        let measure: (String) -> Double = { Double($0.unicodeScalars.count) * 10 }
+        func lines(_ text: String, _ width: Double) throws -> [String] {
+            try MsgTextBreaker.lines(text, width: width, deadline: .none, measure: measure).lines
+        }
+        // Break spaces: these and no other
+        for space in [0x20, 0x1680, 0x2000, 0x2006, 0x2008, 0x200A, 0x205F, 0x3000] {
+            let text = "ab" + String(UnicodeScalar(UInt32(space))!) + "cd"
+            XCTAssertEqual(try lines(text, 30), ["ab", "cd"], String(space, radix: 16))
+        }
+        // No-break spaces, a figure space, a word joiner, hyphens and slashes are letters
+        for letter in [0xA0, 0x2007, 0x202F, 0x2060, 0x2D, 0x2F, 0x2013] {
+            let text = "ab" + String(UnicodeScalar(UInt32(letter))!) + "cd"
+            XCTAssertEqual(try lines(text, 30), ["abc", "cd"].map { $0 == "abc" ? "ab" + String(UnicodeScalar(UInt32(letter))!) : $0 },
+                           String(letter, radix: 16))
+        }
+        // A long word breaks between clusters: never before a mark, next to a joiner, inside a flag or a tag sequence
+        XCTAssertEqual(MsgTextBreaker.pieces("e\u{301}a"), ["e\u{301}", "a"])
+        XCTAssertEqual(MsgTextBreaker.pieces("\u{1F469}\u{200D}\u{1F4BB}x"), ["\u{1F469}\u{200D}\u{1F4BB}", "x"])
+        XCTAssertEqual(MsgTextBreaker.pieces("\u{1F1F3}\u{1F1EC}\u{1F1EC}\u{1F1ED}\u{1F1F3}"), ["\u{1F1F3}\u{1F1EC}", "\u{1F1EC}\u{1F1ED}", "\u{1F1F3}"])
+        let scotland = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}"
+        XCTAssertEqual(MsgTextBreaker.pieces(scotland + "a"), [scotland, "a"])
+        XCTAssertEqual(MsgTextBreaker.pieces("\u{1F44D}\u{1F3FD}\u{E31}"), ["\u{1F44D}\u{1F3FD}\u{E31}"])
+        XCTAssertEqual(try lines("ab\u{301}cd", 30), ["ab\u{301}", "cd"])
+        XCTAssertEqual(MsgTextBreaker.letters(scotland), 1)
+        // Cleaning: line separators start a line, a tab is a space, other control characters go
+        XCTAssertEqual(MsgTextBreaker.clean("a\r\nb\rc\u{2028}d\u{2029}e\u{85}f\tg\u{7}h\u{0}\u{9F}i"), "a\nb\nc\nd\ne\nf gh" + "i")
+        // A label's natural width is its widest paragraph without break spaces at either end
+        XCTAssertEqual(try MsgTextBreaker.lines("  NEW  \nLonger line ", width: .infinity, deadline: .none, measure: measure).widths, [30, 110])
     }
 
     func testLetterSpacingCountsLettersNotCombiningMarks() {
@@ -343,6 +411,8 @@ final class LayoutEngineTests: XCTestCase {
         XCTAssertEqual(MsgLayoutEngine.countdownText(to: now.addingTimeInterval(93_784), from: now), "1d 02:03:04")
         XCTAssertEqual(MsgLayoutEngine.countdownText(to: now.addingTimeInterval(59), from: now), "0d 00:00:59")
         XCTAssertEqual(MsgLayoutEngine.countdownText(to: now.addingTimeInterval(-500), from: now), "0d 00:00:00")
-        XCTAssertEqual(MsgLayoutEngine.countdownText(to: .distantFuture, from: now), "99999d 00:00:00")
+        // Whole seconds, rounded down, and no ceiling on the days
+        XCTAssertEqual(MsgLayoutEngine.countdownText(to: now.addingTimeInterval(59.9), from: now), "0d 00:00:59")
+        XCTAssertEqual(MsgLayoutEngine.countdownText(to: now.addingTimeInterval(86_400 * 123_456), from: now), "123456d 00:00:00")
     }
 }

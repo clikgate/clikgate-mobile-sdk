@@ -71,11 +71,16 @@ enum MsgLimits {
     static let maxButtons = 2
     static let maxImages = 3
     static let maxImagesPerSlide = 1
-    static let maxTextCharacters = 1_000
+    /// Characters of one block's text or caption, once filled and cleaned.
+    static let maxBlockText = 2_000
+    /// Lines of one block.
+    static let maxLines = 200
     static let minSlides = 2
     static let maxSlides = 8
     static let supportedSchemaVersion = 1
     static let designWidth = 360.0
+    /// A design frame is never drawn wider than this; a wider space centres it.
+    static let designMaxWidth = 480.0
 
     // Time
     /// Working out one message's (or one slide's) boxes. The worst case a message may hold takes about a tenth of
@@ -94,7 +99,8 @@ enum MsgLimits {
 
     // Geometry (anything outside is refused before it reaches a view)
     static let maxCoordinate = 20_000.0
-    static let maxSurfaceHeight = 8_000.0
+    /// A frame's height, in layout units.
+    static let maxSurfaceHeight = 4_000.0
 
     // Images
     static let assetStoreBytes = 10 * 1024 * 1024

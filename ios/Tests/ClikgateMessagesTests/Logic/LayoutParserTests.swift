@@ -143,7 +143,7 @@ final class LayoutParserTests: XCTestCase {
         }
         let carousel: [String: Any] = ["schema_version": 1, "slides": [
             slide("a", "match_app", ["layout": "banner", "tap_action": ["type": "close"], "hide_when_goal": "kyc", "starts_at": "2026-12-01T00:00:00Z"]),
-            slide("b", "custom", ["background": "#101010", "ends_at": "2026-12-31T23:59:59+01:00"]),
+            slide("b", "custom", ["background": "#101010", "ends_at": "2026-12-31T22:59:59Z"]),
         ], "carousel": ["slide_size": "peek", "interval_seconds": 8, "indicator": "counter"]]
         let layout = try MsgLayoutParser.parse(carousel, format: "inline_carousel")
         XCTAssertEqual(layout.slides.map { $0.id }, ["a", "b"])
@@ -160,6 +160,64 @@ final class LayoutParserTests: XCTestCase {
         XCTAssertEqual(try MsgLayoutParser.parse(manual, format: "inline_carousel").carousel?.loop, false)
         manual["carousel"] = ["movement": "swipe", "loop": true]
         XCTAssertEqual(try MsgLayoutParser.parse(manual, format: "inline_carousel").carousel?.loop, true)
+        // A date has one stored form: UTC, whole seconds
+        for date in ["2026-12-31T23:59:59+01:00", "2026-12-31T22:59:59.5Z", "2026-12-31"] {
+            var other = carousel
+            other["slides"] = [slide("a", "custom", ["ends_at": date]), slide("b", "custom")]
+            XCTAssertEqual(reason(other, format: "inline_carousel"), .invalidLayout, date)
+        }
+    }
+
+    func testTheRulesOfTheSharedLimits() throws {
+        func text(_ style: [String: Any]) -> [String: Any] { block("t", "text", ["text": "t_a", "style": style]) }
+        func placed(_ position: [String: Any]) -> [String: Any] { content([text(["position": position])], direction: "layered") }
+        // Sizes from 1; whole numbers by value
+        XCTAssertEqual(reason(content([text(["width": 0])])), .invalidLayout)
+        XCTAssertEqual(reason(content([text(["height": 0.5])])), .invalidLayout)
+        XCTAssertNoThrow(try MsgLayoutParser.parse(content([text(["width": 1, "height": 1, "font_weight": 700.0])]), format: "dialog"))
+        XCTAssertEqual(reason(content([text(["font_weight": 650])])), .invalidLayout)
+        // A layer ends inside the frame: 360 across, 4,000 down; without `w`, it starts before 360
+        XCTAssertNoThrow(try MsgLayoutParser.parse(placed(["x": 300, "w": 60, "y": 3_990, "h": 10, "z": 2.0]), format: "dialog"))
+        XCTAssertEqual(reason(placed(["x": 300, "w": 61])), .invalidLayout)
+        XCTAssertEqual(reason(placed(["y": 3_990, "h": 11])), .invalidLayout)
+        XCTAssertNoThrow(try MsgLayoutParser.parse(placed(["x": 359.5]), format: "dialog"))
+        XCTAssertEqual(reason(placed(["x": 360])), .invalidLayout)
+        // Letters never overlap: at least −0.1 × the block's font size (its own, else its kind's)
+        XCTAssertNoThrow(try MsgLayoutParser.parse(content([text(["font_size": 20, "letter_spacing": -2])]), format: "dialog"))
+        XCTAssertEqual(reason(content([text(["font_size": 20, "letter_spacing": -2.01])])), .invalidLayout)
+        XCTAssertNoThrow(try MsgLayoutParser.parse(content([block("h", "heading", ["text": "t_a", "style": ["letter_spacing": -2.2]])]), format: "dialog"))
+        XCTAssertEqual(reason(content([block("h", "heading", ["text": "t_a", "style": ["letter_spacing": -2.3]])])), .invalidLayout)
+        // Each goal once
+        XCTAssertEqual(reason(content([block("p", "progress", ["goal_keys": ["a", "a"]])])), .invalidLayout)
+    }
+
+    func testABlockTakesOnlyTheStyleKeysItReads() throws {
+        func parses(_ children: [[String: Any]], mode: String = "custom", rootStyle: [String: Any]? = nil, direction: String? = nil) -> Bool {
+            (try? MsgLayoutParser.parse(content(children, mode: mode, rootStyle: rootStyle, direction: direction), format: "dialog")) != nil
+        }
+        let picture = block("i", "image", ["asset_id": image, "alt": "t_alt"])
+        // Custom design
+        XCTAssertTrue(parses([button], rootStyle: ["padding": 4, "spacing": 4, "justify": "between"], direction: "horizontal"))
+        XCTAssertFalse(parses([button], rootStyle: ["justify": "center"]), "justify is for rows")
+        XCTAssertFalse(parses([button], rootStyle: ["padding": 4], direction: "layered"))
+        XCTAssertFalse(parses([button], rootStyle: ["spacing": 4], direction: "layered"))
+        XCTAssertTrue(parses([button], rootStyle: ["opacity": 0.5, "corner": "pill"], direction: "layered"))
+        XCTAssertFalse(parses([block("t", "text", ["text": "t_a", "style": ["emphasis": "high"]])]))
+        XCTAssertFalse(parses([block("t", "text", ["text": "t_a", "style": ["size": "large"]])]))
+        XCTAssertTrue(parses([block("ic", "icon", ["name": "gift", "style": ["size": "large", "color": "#FF0000"]])]))
+        XCTAssertFalse(parses([block("ic", "icon", ["name": "gift", "style": ["font_size": 20]])]))
+        XCTAssertFalse(parses([block("i", "image", ["asset_id": image, "alt": "t_alt", "style": ["padding": 4]])]))
+        XCTAssertTrue(parses([block("i", "image", ["asset_id": image, "alt": "t_alt", "style": ["height": 40, "corner_radius": 4]])]))
+        XCTAssertFalse(parses([block("s", "spacer", ["style": ["height": 20]])]))
+        XCTAssertFalse(parses([block("c", "countdown", ["to": "2026-12-24T00:00:00Z", "style": ["height": 20]])]))
+        XCTAssertTrue(parses([block("c", "countdown", ["to": "2026-12-24T00:00:00Z", "style": ["font_size": 20, "width": 100]])]))
+        XCTAssertFalse(parses([block("p", "progress", ["goal_keys": ["a"], "style": ["padding": 2]])]))
+        // Match my app
+        XCTAssertTrue(parses([button], mode: "match_app", rootStyle: ["justify": "end", "size": "small"], direction: "horizontal"))
+        XCTAssertFalse(parses([block("b", "badge", ["text": "t_a", "style": ["emphasis": "high"]])], mode: "match_app"))
+        XCTAssertFalse(parses([picture], mode: "match_app", rootStyle: ["color": "text"]))
+        XCTAssertFalse(parses([block("s", "spacer", ["style": ["align": "center"]])], mode: "match_app"))
+        XCTAssertTrue(parses([block("d", "divider", ["style": ["align": "center", "corner": "square"]])], mode: "match_app"))
     }
 
     // MARK: What is skipped, and why
@@ -194,7 +252,7 @@ final class LayoutParserTests: XCTestCase {
         XCTAssertEqual(reason(content([block("t", "text", ["text": "t_a", "style": ["color": "red"]])])), .invalidLayout)
         XCTAssertEqual(reason(content([block("t", "text", ["text": "t_a", "style": ["font_size": 500]])])), .invalidLayout)
         XCTAssertEqual(reason(content([block("t", "text", ["text": "t_a", "style": ["align": "middle"]])])), .invalidLayout)
-        XCTAssertEqual(reason(content([block("t", "text", ["text": "t_a", "style": ["size": "huge"]])])), .invalidLayout)
+        XCTAssertEqual(reason(content([block("i", "icon", ["name": "gift", "style": ["size": "huge"]])])), .invalidLayout)
         XCTAssertEqual(reason(content([button], rootStyle: ["padding": [1, 2, 3]])), .invalidLayout)
         XCTAssertEqual(reason(content([button], rootStyle: ["border": ["width": 2]])), .invalidLayout, "a border has a colour")
         XCTAssertEqual(reason(content([button], rootStyle: ["border": ["width": 2, "color": "#000000", "style": "dashed"]])), .unknownStyle)
@@ -315,7 +373,7 @@ final class LayoutParserTests: XCTestCase {
     }
 
     func testEveryConformanceFixtureParses() throws {
-        let cases = try XCTUnwrap(TestFiles.json("layout_conformance.json") as? [[String: Any]])
+        let cases = try XCTUnwrap((TestFiles.json("layout_conformance.json") as? [String: Any])?["cases"] as? [[String: Any]])
         for item in cases {
             XCTAssertNoThrow(try MsgLayoutParser.parse(item["layout"], format: item["format"] as? String ?? ""), item["name"] as? String ?? "")
         }

@@ -74,6 +74,7 @@ final class MsgRotation: @unchecked Sendable {
             slide.darkRoot = own.darkRoot
             slide.tapAction = own.tapAction
             slide.values = values[index]
+            slide.shrinks = own.shrinksText
             layout.slides.append(slide)
             for id in own.textIds { layout.textIds.append(slide.prefix + id) }
             for id in own.altTextIds { layout.altTextIds.append(slide.prefix + id) }

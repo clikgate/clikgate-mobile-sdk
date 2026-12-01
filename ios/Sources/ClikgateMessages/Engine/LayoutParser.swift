@@ -83,10 +83,12 @@ private final class Walker {
          direction children| text translation_key| text translation_key| asset_id alt fit aspect| text variant action\
         | text translation_key| name|| size| to label on_end| goal_keys label
         """
-    private static let matchStyleKeys = "align size emphasis corner color background"
-    private static let customStyleKeys = """
-        align size emphasis corner color background text_align font_size font_weight line_height letter_spacing padding spacing \
-        corner_radius border shadow position opacity width height
+    /// The style keys each kind of block reads, in the order of the kinds: on the design frame, then in Match my app.
+    /// L: how it looks, B: its box, T: its text, A: `align corner`. A key a block doesn't read is refused.
+    private static let styleKeys = """
+        L B padding spacing|L B padding spacing justify|L B|L B T padding|L B T padding|L B|L B T padding|L B T padding|L B color size\
+        |L B|position|L align width position T|L align width position color|A size background|A size background justify|A size background\
+        |A size emphasis color|A size emphasis color|A|A size color background|A size color background|A size color|A||A color|A color
         """
     private static let unknown = MsgSkipReason.unknownStyle
 
@@ -142,8 +144,8 @@ private final class Walker {
         slide.isCard = r.word(json, "layout", "card banner", else: .invalidLayout) != 1
         slide.darkRoot = dark(json, mode: mode, maxImages: MsgLimits.maxImagesPerSlide)
         if r.value(json, "tap_action") != nil { slide.tapAction = action(json.at("tap_action")) }
-        slide.startsAt = r.date(json, "starts_at")
-        slide.endsAt = r.date(json, "ends_at")
+        slide.startsAt = stamp(json, "starts_at")
+        slide.endsAt = stamp(json, "ends_at")
         if let goal = r.string(json, "hide_when_goal") {
             if !MsgPattern.isTextId(goal) { r.fail(.invalidLayout) }
             Self.add(goal, to: &layout.goalKeys)
@@ -182,11 +184,11 @@ private final class Walker {
         blockIds.append(id)
         if mode == .imageBanner, kind != .container, kind != .image, kind != .button, kind != .spacer { r.fail(.invalidLayout) }
         let block = MsgBlock(id: id, kind: kind)
-        if let raw = r.object(json, "style") { block.style = style(raw, custom: mode != .matchApp, layeredParent: layeredParent) }
+        if kind == .container { block.direction = r.pick(json, "direction", "vertical horizontal layered", else: .invalidLayout) ?? .vertical }
+        if let raw = r.object(json, "style") { block.style = style(raw, block, custom: mode != .matchApp, layeredParent: layeredParent) }
         switch kind {
         case .container:
             if depth > MsgLimits.maxDepth { r.fail(.limitExceeded) }
-            block.direction = r.pick(json, "direction", "vertical horizontal layered", else: .invalidLayout) ?? .vertical
             if block.direction == .layered, mode == .matchApp { r.fail(.invalidLayout) }
             let children = r.list(json, "children") ?? []
             if children.isEmpty { r.fail(.invalidLayout) }
@@ -241,7 +243,7 @@ private final class Walker {
                 block.spacerSize = size
             }
         case .countdown:
-            block.countdownTo = r.date(json, "to")
+            block.countdownTo = stamp(json, "to")
             if block.countdownTo == nil { r.fail(.invalidLayout) }
             block.labelId = textId(json, "label", required: false)
             block.hidesAtEnd = r.word(json, "on_end", "hide show_zero", else: .invalidLayout) != 1
@@ -249,7 +251,7 @@ private final class Walker {
             let goals = r.list(json, "goal_keys") ?? []
             if goals.isEmpty || goals.count > 10 { r.fail(.invalidLayout) }
             for goal in goals {
-                guard !r.isBroken, let key = goal as? String, MsgPattern.isTextId(key) else {
+                guard !r.isBroken, let key = goal as? String, MsgPattern.isTextId(key), !block.goalKeys.has(key) else {
                     r.fail(.invalidLayout)
                     break
                 }
@@ -260,6 +262,13 @@ private final class Walker {
             block.labelId = textId(json, "label", required: false)
         }
         return block
+    }
+
+    /// A date in its one stored form, `YYYY-MM-DDTHH:MM:SSZ`; any other form is refused. (The date reader also takes
+    /// a time zone and fractions of a second; in 20 characters there is room for neither.)
+    private func stamp(_ json: [String: Any], _ key: String) -> Date? {
+        if let text = r.string(json, key), text.utf8.count != 20 { r.fail(.invalidLayout) }
+        return r.date(json, key)
     }
 
     private func textId(_ json: [String: Any], _ key: String, required: Bool) -> String? {
@@ -276,12 +285,21 @@ private final class Walker {
 
     /// A style. A key that isn't a style of this design mode (or isn't a field of a border, a shadow, a position, a
     /// gradient or a colour stop) is `unknown_style`; a known key with a value it can't have is `invalid_layout`.
-    private func style(_ json: [String: Any], custom: Bool, layeredParent: Bool) -> MsgRawStyle {
+    private func style(_ json: [String: Any], _ block: MsgBlock, custom: Bool, layeredParent: Bool) -> MsgRawStyle {
         let style = MsgRawStyle()
         let unknown = Self.unknown, wrong = MsgSkipReason.invalidLayout
-        // The font is always the app's own; no font key exists, so any is refused with the other unknown keys
-        r.only(json, custom ? Self.customStyleKeys : Self.matchStyleKeys, else: unknown)
+        // The font is always the app's own; no font key exists, so any is refused with the other keys the block doesn't
+        // read. `justify` is for rows only, and a layered container has no padding or spacing
+        // (A container's row by its direction: vertical, horizontal, layered; then the other kinds)
+        let row = block.kind == .container ? block.direction.rawValue : block.kind.rawValue + 2
+        let keys = Self.styleKeys.components(separatedBy: "|")[row + (custom ? 0 : 13)]
+            .replacingOccurrences(of: "L", with: "background corner corner_radius border shadow opacity")
+            .replacingOccurrences(of: "B", with: "align width height position")
+            .replacingOccurrences(of: "T", with: "text_align color font_size font_weight line_height letter_spacing")
+            .replacingOccurrences(of: "A", with: "align corner")
+        r.only(json, keys, else: unknown)
         style.align = r.pick(json, "align", "start center end", else: wrong)
+        style.justify = r.word(json, "justify", "start center end between", else: wrong) ?? 0
         style.textAlign = r.pick(json, "text_align", "start center end", else: wrong)
         style.size = oneOf(json, "size", "small medium large")
         style.emphasis = oneOf(json, "emphasis", "low normal high")
@@ -298,8 +316,10 @@ private final class Walker {
         style.spacing = r.number(json, "spacing", 0, 200, else: wrong)
         style.cornerRadius = r.number(json, "corner_radius", 0, 200, else: wrong)
         style.opacity = r.number(json, "opacity", 0, 1, else: wrong)
-        style.width = r.number(json, "width", 0, 2_000, else: wrong)
-        style.height = r.number(json, "height", 0, 2_000, else: wrong)
+        style.width = r.number(json, "width", 1, 2_000, else: wrong)
+        style.height = r.number(json, "height", 1, 2_000, else: wrong)
+        // Letters never overlap: at least −0.1 × the block's font size
+        if custom, let spacing = style.letterSpacing, spacing < -0.1 * (style.fontSize ?? MsgDesignFrameStyles.defaults(block).fontSize) { r.fail(wrong) }
         if r.value(json, "padding") != nil { style.padding = padding(json.at("padding")) }
         if let border = r.object(json, "border") {
             r.only(border, "width color", else: unknown)
@@ -318,10 +338,13 @@ private final class Walker {
             r.only(position, "x y w h z", else: unknown)
             let z = r.int(position, "z") ?? 0
             if z < 0 || z > 30 { r.fail(wrong) }
-            style.position = MsgPosition(x: r.number(position, "x", 0, MsgLimits.designWidth, else: wrong) ?? 0,
-                                         y: r.number(position, "y", 0, 4_000, else: wrong) ?? 0,
-                                         w: r.number(position, "w", 1, MsgLimits.designWidth, else: wrong),
-                                         h: r.number(position, "h", 1, 4_000, else: wrong), z: z)
+            let at = MsgPosition(x: r.number(position, "x", 0, MsgLimits.designWidth, else: wrong) ?? 0,
+                                 y: r.number(position, "y", 0, 4_000, else: wrong) ?? 0,
+                                 w: r.number(position, "w", 1, MsgLimits.designWidth, else: wrong),
+                                 h: r.number(position, "h", 1, 4_000, else: wrong), z: z)
+            // Inside the frame: it ends by 360 across (without `w`, it starts before 360) and by 4,000 down
+            if at.x + (at.w ?? 0) > MsgLimits.designWidth || (at.w == nil && at.x >= MsgLimits.designWidth) || at.y + (at.h ?? 0) > 4_000 { r.fail(wrong) }
+            style.position = at
         }
         return style
     }

@@ -28,94 +28,130 @@ struct MsgTextLines: Sendable {
     var widest: Double { widths.max() ?? 0 }
 }
 
-/// Line breaking, the same on every platform so a design breaks the same way on every phone:
-/// - a line holds as many whole words as fit (spaces at the end of a line don't count); a line break in the text
-///   starts a new line;
-/// - a word wider than the whole line is broken between letters;
-/// - widths are measured on the whole line, so kerning between words counts.
+/// Text as every platform cleans, measures and breaks it, so a design breaks the same way on every phone. The
+/// lists below are written out (never the system's own idea of spaces and letters), so every platform has the same:
+/// - before layout a text is cleaned once: `\r\n`, `\r`, U+2028, U+2029 and U+0085 start a new line, a tab is a
+///   space, and every other control character is dropped;
+/// - a line breaks only at a break space (U+0020, U+1680, U+2000 to U+2006, U+2008 to U+200A, U+205F, U+3000); a
+///   no-break space, a hyphen and everything else is a letter; break spaces at the end of a line don't count, and a
+///   line break in the text starts a new line;
+/// - a line holds as many whole words as fit; a word wider than the whole line is broken between clusters: never
+///   before a mark, never next to a zero-width joiner, never inside a pair of regional indicators;
+/// - widths are measured on the whole line, so kerning between words counts, and are never below 0.
 enum MsgTextBreaker {
     static let epsilon = 0.01
-    static let maxLines = 200
 
+    @inline(never)
+    static func isBreak(_ value: UInt32) -> Bool {
+        switch value {
+        case 0x20, 0x1680, 0x2000...0x2006, 0x2008...0x200A, 0x205F, 0x3000: return true
+        default: return false
+        }
+    }
+
+    /// A character that sits on the letter before it (the list can grow).
+    static func isMark(_ value: UInt32) -> Bool {
+        switch value {
+        case 0x300...0x36F, 0x483...0x489, 0x591...0x5BD, 0x64B...0x65F, 0xE31, 0xE34...0xE3A, 0xE47...0xE4E, 0x1AB0...0x1AFF,
+             0x1DC0...0x1DFF, 0x20D0...0x20FF, 0xFE00...0xFE0F, 0xFE20...0xFE2F, 0x1F3FB...0x1F3FF, 0xE0020...0xE007F, 0xE0100...0xE01EF:
+            return true
+        default: return false
+        }
+    }
+
+    /// The text as it is laid out: line separators become `\n`, a tab a space, other control characters go.
+    @inline(never)
+    static func clean(_ text: String) -> String {
+        var out = String.UnicodeScalarView()
+        var afterReturn = false
+        for scalar in text.unicodeScalars {
+            let value = scalar.value
+            defer { afterReturn = value == 0x0D }
+            if value == 0x0A, afterReturn { continue }
+            switch value {
+            case 0x0A, 0x0D, 0x85, 0x2028, 0x2029: out.append("\n")
+            case 0x09: out.append(" ")
+            case 0...0x1F, 0x7F...0x9F: break
+            default: out.append(scalar)
+            }
+        }
+        return String(out)
+    }
+
+    /// `text` in pieces, in order: its clusters, the pieces a long word may be broken between (a letter with its
+    /// marks, joined emoji, a flag); or (`words`) its runs of break spaces and runs of letters.
+    @inline(never)
+    static func pieces(_ text: String, words: Bool = false) -> [String] {
+        var out: [String] = []
+        var current = String.UnicodeScalarView()
+        var run = 0, last: UInt32 = 0
+        for scalar in text.unicodeScalars {
+            let value = scalar.value
+            let regional = value >= 0x1F1E6 && value <= 0x1F1FF
+            let joins = words ? isBreak(value) == isBreak(last) : last == 0x200D || value == 0x200D || isMark(value) || (regional && run % 2 == 1)
+            if !joins, !current.isEmpty {
+                out.append(String(current))
+                current = String.UnicodeScalarView()
+            }
+            current.append(scalar)
+            run = regional ? run + 1 : 0
+            last = value
+        }
+        if !current.isEmpty { out.append(String(current)) }
+        return out
+    }
+
+    /// The letters that get letter spacing: one per cluster.
+    static func letters(_ text: String) -> Int { pieces(text).count }
+
+    /// Nothing but break spaces and line breaks.
+    static func isBlank(_ text: String) -> Bool { !text.unicodeScalars.contains { $0 != "\n" && !isBreak($0.value) } }
+
+    /// The code points of `text`.
+    @inline(never)
+    static func length(_ text: String) -> Int {
+        var count = 0
+        for _ in text.unicodeScalars { count += 1 }
+        return count
+    }
+
+    /// Greedy lines of a cleaned `text` at `width` (a paragraph a line at an infinite width, without break spaces at
+    /// either end: a label's natural width is the widest); a text of only break spaces and line breaks has none.
     static func lines(_ text: String, width: Double, deadline: MsgDeadline, measure: (String) -> Double) throws -> MsgTextLines {
-        let text = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
-        guard text.contains(where: { !$0.isWhitespace }) else { return MsgTextLines() }
+        guard !isBlank(text) else { return MsgTextLines() }
         let width = max(width, 1)
         var lines: [String] = []
-
-        func emit(_ line: String) throws {
-            guard lines.count < maxLines else { throw MsgSkipReason.limitExceeded }
-            var trimmed = Substring(line)
-            while let last = trimmed.last, last.isWhitespace { trimmed.removeLast() }
-            lines.append(String(trimmed))
-        }
-
         for paragraph in text.components(separatedBy: "\n") {
-            var line = ""
-            for token in tokens(paragraph[...]) {
+            // The break spaces after the line's last word count only once a word follows them
+            var line = "", gap = ""
+            for token in pieces(paragraph, words: true) {
                 try deadline.check()
-                if token.first?.isWhitespace == true {
-                    if !line.isEmpty { line += token }
+                if isBlank(token) {
+                    if !line.isEmpty { gap = token }
                     continue
                 }
-                let candidate = line + token
+                let candidate = line + gap + token
+                gap = ""
                 if measure(candidate) <= width + epsilon {
                     line = candidate
                     continue
                 }
-                if line.contains(where: { !$0.isWhitespace }) {
-                    try emit(line)
-                    line = ""
-                }
-                if measure(String(token)) > width + epsilon {
-                    let chunks = breakWord(token, width: width, measure: measure)
-                    for chunk in chunks.dropLast() { try emit(chunk) }
-                    line = chunks.last ?? ""
-                } else {
-                    line = String(token)
+                if !line.isEmpty { lines.append(line) }
+                line = ""
+                // A word wider than the whole line: as many clusters a line as fit
+                for piece in measure(token) > width + epsilon ? pieces(token) : [token] {
+                    if !line.isEmpty, measure(line + piece) > width + epsilon {
+                        lines.append(line)
+                        line = ""
+                    }
+                    line += piece
                 }
             }
-            try emit(line)
+            lines.append(line)
         }
-        return MsgTextLines(lines: lines, widths: lines.map(measure))
-    }
-
-    /// Runs of whitespace and runs of everything else, in order.
-    private static func tokens(_ paragraph: Substring) -> [Substring] {
-        var out: [Substring] = []
-        var start = paragraph.startIndex
-        var index = start
-        while index < paragraph.endIndex {
-            let space = paragraph[index].isWhitespace
-            var end = paragraph.index(after: index)
-            while end < paragraph.endIndex, paragraph[end].isWhitespace == space { end = paragraph.index(after: end) }
-            out.append(paragraph[start..<end])
-            start = end
-            index = end
-        }
-        return out
-    }
-
-    private static func breakWord(_ word: Substring, width: Double, measure: (String) -> Double) -> [String] {
-        var chunks: [String] = []
-        var current = ""
-        for character in word {
-            if !current.isEmpty, measure(current + String(character)) > width + epsilon {
-                chunks.append(current)
-                current = String(character)
-            } else {
-                current.append(character)
-            }
-        }
-        if !current.isEmpty { chunks.append(current) }
-        return chunks
-    }
-
-    /// Letters that get letter spacing: every character except combining marks.
-    static func letters(_ text: String) -> Int {
-        var count = 0
-        for scalar in text.unicodeScalars where !(0x0300..<0x0370).contains(scalar.value) { count += 1 }
-        return count
+        var widths: [Double] = []
+        for line in lines { widths.append(measure(line)) }
+        return MsgTextLines(lines: lines, widths: widths)
     }
 }
 
@@ -345,6 +381,6 @@ final class MsgCoreTextMeasurer: MsgTextMeasuring, @unchecked Sendable {
         guard let attributed = CFAttributedStringCreate(nil, text as CFString, attributes) else { return 0 }
         let width = Double(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(attributed), nil, nil, nil))
         guard width.isFinite else { return 0 }
-        return width + (letterSpacing == 0 ? 0 : letterSpacing * Double(MsgTextBreaker.letters(text)))
+        return max(0, width + (letterSpacing == 0 ? 0 : letterSpacing * Double(MsgTextBreaker.letters(text))))
     }
 }

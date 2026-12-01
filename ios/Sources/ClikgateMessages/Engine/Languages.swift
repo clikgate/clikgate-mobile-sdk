@@ -7,7 +7,8 @@ import Foundation
 /// fallback, the organisation's default language. Nigerian Pidgin never falls back to English unless the message
 /// says so, and a message set to "don't show if not translated" is left out instead of falling back.
 enum MsgLanguages {
-    static let rightToLeft = "ar arc dv fa he ks ku ps sd ug ur yi"
+    /// Right-to-left languages, then right-to-left scripts (four letters).
+    static let rightToLeft = "ar arc ckb dv fa he ks ku nqo ps sd syr ug ur yi arab hebr thaa syrc nkoo adlm rohg"
 
     /// `en_ng` → `en-NG`, `zh-hant-tw` → `zh-Hant-TW`. Nil unless it looks like a language code.
     @inline(never)
@@ -42,7 +43,19 @@ enum MsgLanguages {
         (code.components(separatedBy: "-").first ?? code).lowercased()
     }
 
-    static func isRTL(_ code: String) -> Bool { MsgWords.has(base(code), in: rightToLeft) }
+    /// A script subtag decides when there is one (`ku-Arab`, `pa-Arab`), else the language.
+    static func isRTL(_ code: String) -> Bool {
+        var word: String?
+        for part in code.lowercased().replacingOccurrences(of: "_", with: "-").components(separatedBy: "-") where !part.isEmpty {
+            if word == nil {
+                word = part
+            } else if MsgPattern.matches(part, 4, 4, digits: false) {
+                word = part
+                break
+            }
+        }
+        return MsgWords.has(word ?? "", in: rightToLeft)
+    }
 
     final class Choice: @unchecked Sendable {
         /// The translations key to use.

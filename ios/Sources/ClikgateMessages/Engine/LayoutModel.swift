@@ -175,6 +175,8 @@ final class MsgRawStyle: @unchecked Sendable {
 
     var align: MsgAlign?
     var textAlign: MsgAlign?
+    /// A row's children when nothing in it shares the space: 0 start, 1 center, 2 end, 3 between.
+    var justify = 0
     var size: String?
     var emphasis: String?
     var corner: String?
@@ -278,6 +280,8 @@ final class MsgSlide: @unchecked Sendable {
     /// What fills the placeholders of this slide's buttons, when that isn't what fills its message's (a rotating
     /// place's slide keeps the values of its own message).
     var values: [String: String]?
+    /// Whether its text shrinks to fit, when that isn't its message's rule (a rotating place's slide keeps its own).
+    var shrinks: Bool?
 
     init(id: String, mode: MsgDesignMode = .matchApp, root: MsgBlock) {
         self.id = id
@@ -312,6 +316,8 @@ final class MsgLayout: @unchecked Sendable {
     var imagesWaiting = false
     /// Every action in the layout (buttons, whole-message and slide taps), for the safety check.
     var actions = ContiguousArray<MsgActionSpec>()
+    /// The layout this one keeps some slides of (its limits cover every slide, shown or not).
+    private(set) var original: MsgLayout?
 
     init(format: MsgFormat) {
         self.format = format
@@ -334,6 +340,7 @@ final class MsgLayout: @unchecked Sendable {
         copy.goalKeys = goalKeys
         copy.progressKeys = progressKeys
         copy.actions = actions
+        copy.original = original ?? self
         return copy
     }
 

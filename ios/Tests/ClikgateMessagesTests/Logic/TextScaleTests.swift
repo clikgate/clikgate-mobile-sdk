@@ -1,8 +1,8 @@
 import XCTest
 @testable import ClikgateMessages
 
-/// Text grows with the phone's text size setting: a Match my app message as far as the setting goes, as the app's
-/// own text does; a message on the design frame up to the organisation's cap, slide by slide in a carousel.
+/// Text grows with the phone's text size setting: a Match my app message up to 2.0, a message on the design frame up
+/// to the organisation's cap (held to 1.15 to 1.3), slide by slide in a carousel; never below 1.0.
 final class TextScaleTests: XCTestCase {
     private let engine = MsgLayoutEngine(measurer: HalfEmMeasurer(), styles: ReferenceStyles())
 
@@ -25,15 +25,18 @@ final class TextScaleTests: XCTestCase {
         }
     }
 
-    func testMatchMyAppFollowsTheWholeSettingAndTheDesignFrameStopsAtTheCap() throws {
-        for (mode, wanted) in [("match_app", 2.5), ("custom", 1.15)] {
+    func testMatchMyAppStopsAt2AndTheDesignFrameAtTheCap() throws {
+        for (mode, wanted) in [("match_app", 2.0), ("custom", 1.15)] {
             let layout = try MsgLayoutParser.parse(["schema_version": 1, "design_mode": mode, "root": root("")], format: "inline_card")
             let normal = try XCTUnwrap(sizes(layout, scale: 1, cap: 1.15).first)
             XCTAssertGreaterThan(normal, 0)
             XCTAssertEqual(try XCTUnwrap(sizes(layout, scale: 2.5, cap: 1.15).first), normal * wanted, accuracy: 1e-9, mode)
             // Under the cap, both follow the setting
             XCTAssertEqual(try XCTUnwrap(sizes(layout, scale: 1.1, cap: 1.3).first), normal * 1.1, accuracy: 1e-9, mode)
-            XCTAssertEqual(try XCTUnwrap(sizes(layout, scale: 0.8, cap: 1.3).first), normal * 0.8, accuracy: 1e-9, mode)
+            // Below 1.0, both stay at 1.0; a cap outside 1.15 to 1.3 is held to it
+            XCTAssertEqual(try XCTUnwrap(sizes(layout, scale: 0.8, cap: 1.3).first), normal, accuracy: 1e-9, mode)
+            XCTAssertEqual(try XCTUnwrap(sizes(layout, scale: 1.5, cap: 3).first), normal * (mode == "custom" ? 1.3 : 1.5), accuracy: 1e-9, mode)
+            XCTAssertEqual(try XCTUnwrap(sizes(layout, scale: 1.5, cap: 1).first), normal * (mode == "custom" ? 1.15 : 1.5), accuracy: 1e-9, mode)
         }
     }
 
