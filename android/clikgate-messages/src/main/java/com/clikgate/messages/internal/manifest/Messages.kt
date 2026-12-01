@@ -358,6 +358,16 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     }
 
     /**
+     * The person unpaired this phone (state thread): a preview that is on screen is taken off now, a message shown
+     * only because the dashboard asked this phone to goes by its own rules again, and the manifest is asked for
+     * at its usual pace.
+     */
+    fun unpaired() {
+        previewWatchUntil = 0
+        checkClock(force = true)
+    }
+
+    /**
      * How long until the manifest is asked for again. A preview phone asks more often for as long as it is one,
      * in every launch (a preview is sent to it from the dashboard and should be there in moments), and every few
      * seconds while it waits for its first preview after a pairing.

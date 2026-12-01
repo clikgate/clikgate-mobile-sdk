@@ -128,6 +128,33 @@ internal class Backend : AutoCloseable {
                     }
                 }
             }
+            path.startsWith("/v1/sdk/inapp/pair-by-click") -> {
+                // The click of the dashboard's pairing link, taken once like a code, with the phone's own preview ID
+                val sent = JSONObject(body)
+                clickPairings.add(sent)
+                val id = sent.opt("preview_id") as? String
+                val click = sent.opt("click_id") as? String
+                val shaped = id != null && Regex("^[A-Za-z0-9_-]{16,64}$").matches(id) &&
+                    click != null && Regex("^clk_[0-9A-HJKMNP-TV-Z]{26}$").matches(click) &&
+                    Regex("^lnk_PAIR[0-9A-HJKMNP-TV-Z]{22}$").matches(sent.optString("link_id")) &&
+                    sent.keys().asSequence().all { it in setOf("click_id", "link_id", "preview_id", "device_model") }
+                if (!shaped) {
+                    MockResponse().setResponseCode(422).setBody("{\"error\":{\"code\":\"validation_error\"}}")
+                } else if (clickPairingStatus != 200 || !spentClicks.add(click!!)) {
+                    // A click that was used, is too old or was never a pairing click: one answer for all of them
+                    MockResponse().setResponseCode(if (clickPairingStatus != 200) clickPairingStatus else 404).setBody("{\"error\":{\"code\":\"not_found\"}}")
+                } else {
+                    previewId = id!!
+                    MockResponse().setBody(
+                        JSONObject().put("object", "inapp_test_device").put("paired", false).put("status", "waiting_for_confirmation")
+                            .put("device_id", "itd_1").put("preview_id", id).toString(),
+                    )
+                }
+            }
+            path.startsWith("/v1/sdk/inapp/unpair") -> {
+                unpairings.add(JSONObject(body))
+                MockResponse().setBody("{\"ok\":true}")
+            }
             path.startsWith("/v1/sdk/inapp/pair") -> {
                 // The code is taken with the preview ID the phone made for itself; the phone waits to be confirmed
                 // in the dashboard. Clikgate learns the ID and never chooses it
@@ -153,6 +180,12 @@ internal class Backend : AutoCloseable {
     /** The preview ID of the phone that paired (the phone's own; none before a pairing), and what each pairing call carried. */
     @Volatile var previewId = "pvw_no_phone_has_paired_yet"
     val pairings = CopyOnWriteArrayList<JSONObject>()
+    /** What each pairing by the click of a pairing link carried, the clicks that were taken, and what the call answers. */
+    val clickPairings = CopyOnWriteArrayList<JSONObject>()
+    private val spentClicks = ConcurrentHashMap.newKeySet<String>()
+    @Volatile var clickPairingStatus = 200
+    /** What each "this phone was unpaired" call carried. */
+    val unpairings = CopyOnWriteArrayList<JSONObject>()
     /** Which phone a preview is signed for: the one that paired, unless a test says another. */
     @Volatile var previewFor: String? = null
     /** When a preview ends (Unix seconds) when the message itself has no end: half an hour into the tests' clock. */

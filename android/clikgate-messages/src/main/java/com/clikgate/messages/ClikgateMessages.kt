@@ -257,6 +257,16 @@ public object ClikgateMessages {
             PairingEntry.show(activity, MessagesRuntime.http, MessagesRuntime.gate) { ok -> listener.onPaired(ok) }
         }
 
+    /**
+     * Ends this phone's time as a preview phone: it forgets its preview ID and its pairing, a preview that is on
+     * screen is taken off, and Clikgate is told, so that the dashboard lists the phone no more. The phone is
+     * unpaired at once, also when that call doesn't get through. Any thread. To preview again, pair it again.
+     */
+    @JvmStatic
+    public fun unpair() {
+        Guard.runDo(GuardSite.CALLBACK, null) { Pairing.unpair(MessagesRuntime.http, MessagesRuntime.gate) }
+    }
+
     /** Deletes the stored images and messages and fetches them again, to try the first download (a test tool). */
     @JvmStatic
     public fun clearCache() {

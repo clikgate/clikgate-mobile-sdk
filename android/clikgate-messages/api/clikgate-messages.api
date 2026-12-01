@@ -69,6 +69,7 @@ public final class com/clikgate/messages/ClikgateMessages {
 	public static final fun setSigningKeys (Ljava/util/List;)V
 	public static final fun setTheme (Lcom/clikgate/messages/ClikgateMessageTheme;)V
 	public static final fun showPairingScreen (Landroid/app/Activity;Lcom/clikgate/messages/ClikgatePairingListener;)Z
+	public static final fun unpair ()V
 }
 
 public final class com/clikgate/messages/ClikgateMessagesHost {

@@ -41,6 +41,11 @@ internal object MessageFeatures {
         Messages.paired()
     }
 
+    /** The person unpaired this phone: a preview that is on screen leaves now. */
+    fun onUnpaired() {
+        Messages.unpaired()
+    }
+
     /** The SDK key's mode (or the key) changed: stored manifests, limits and waiting events belong to the old one. */
     fun onModeChanged() {
         Messages.modeChanged()

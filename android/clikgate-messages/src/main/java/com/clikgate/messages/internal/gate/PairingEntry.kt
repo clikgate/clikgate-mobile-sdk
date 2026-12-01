@@ -46,6 +46,8 @@ internal object PairingEntry {
             }
             val dialog = AlertDialog.Builder(activity)
                 .setTitle(TITLE)
+                // The screen a code is typed on names the app and says what pairing does
+                .setMessage(PairingConfirm.words(activity))
                 .setView(field)
                 .setPositiveButton(PAIR) { _, _ ->
                     Guard.mainDo(GuardSite.CALLBACK, null) {

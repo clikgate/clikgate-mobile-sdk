@@ -5,6 +5,7 @@ import com.clikgate.ClikgateInternalApi
 import com.clikgate.messages.internal.actions.ActionLauncher
 import com.clikgate.messages.internal.gate.Compatibility
 import com.clikgate.messages.internal.gate.Pairing
+import com.clikgate.messages.internal.gate.PairingConfirm
 import com.clikgate.messages.internal.manifest.Messages
 import com.clikgate.messages.internal.runtime.MessagesRuntime
 import com.clikgate.messages.internal.safety.Guard
@@ -127,14 +128,23 @@ public object ClikgateMessagesHost {
     }
 
     /**
-     * A link that opened the app. True when it is the dashboard's pairing link (`clikgate-pair:<code>`, the text
-     * of its QR code): the phone is then being paired as [ClikgateMessages.pair] does, and [listener] hears the
-     * answer. False for any other link: nothing happens, and the link is the app's as before.
+     * A link that opened the app. True when it is the dashboard's pairing code as a link (`clikgate-pair:<code>`,
+     * the text of its QR code where the organisation has no link domain). A link pairs nothing by itself: the
+     * person is asked first, on a small screen that names the app and says what pairing does, and only "Pair"
+     * pairs the phone as [ClikgateMessages.pair] does. [listener] hears the answer: false too for "Not now" and
+     * when no screen of the app is in front to ask on. False for any other link: nothing happens, and the link is
+     * the app's as before.
      */
     @JvmStatic
     public fun pairFromLink(link: String, listener: ClikgatePairingListener): Boolean {
         if (!link.startsWith(Pairing.PREFIX, ignoreCase = true) || Pairing.codeFrom(link) == null) return false
-        ClikgateMessages.pair(link, listener)
+        MessageThreads.onMain {
+            val no = { Guard.run(GuardSite.CALLBACK, null, Unit) { listener.onPaired(false) } }
+            val on = MessagesRuntime.tracker.current
+            val asked = on != null && MessagesRuntime.tracker.foreground &&
+                PairingConfirm.show(on) { yes -> if (yes == true) ClikgateMessages.pair(link, listener) else no() }
+            if (!asked) no()
+        }
         return true
     }
 

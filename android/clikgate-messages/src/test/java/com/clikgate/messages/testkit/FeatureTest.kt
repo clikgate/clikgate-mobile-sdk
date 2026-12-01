@@ -102,6 +102,10 @@ internal abstract class FeatureTest : MessageTest() {
         quiesce()
     }
 
+    /** The question the add-on asks before a link pairs the phone, while it is on the screen. */
+    protected fun pairingQuestion(): android.app.AlertDialog? =
+        org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()?.takeIf { it.isShowing }
+
     /** The message in the place, once it is there. */
     protected fun awaitMessage(what: String = "the message", timeoutMs: Long = 15_000): View {
         await(timeoutMs, what) { place.childCount == 1 && place.visibility == View.VISIBLE }

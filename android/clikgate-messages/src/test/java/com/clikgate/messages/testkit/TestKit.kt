@@ -95,6 +95,19 @@ internal class FakeCore(
         offReports.incrementAndGet()
         feature = false
     }
+
+    /** What the Clikgate SDK says of the link that brought the person last (its attribution metadata). */
+    @Volatile var opened: com.clikgate.messages.internal.gate.OpenedLink? = null
+    val linkLooks = AtomicInteger()
+
+    /** A Clikgate SDK that has no call that says which link it was. */
+    @Volatile var noLinkCall: Boolean = false
+
+    override fun lastLink(): com.clikgate.messages.internal.gate.OpenedLink? {
+        linkLooks.incrementAndGet()
+        if (tooOldToAsk || noLinkCall) throw NoSuchMethodError("attributionMetadata")
+        return opened
+    }
 }
 
 /** Common setup: a module nobody has touched, and helpers to wait for work that crosses threads. */

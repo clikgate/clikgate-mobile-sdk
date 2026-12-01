@@ -28,6 +28,13 @@ internal interface CoreAccess {
 
     /** The server said messages are off: the core treats the feature as off until its next config. */
     fun reportOff()
+
+    /**
+     * The Clikgate link that brought the person to the app last, as the core remembers it (the click and the
+     * link that `Clikgate.attributionMetadata()` names); null when there is none or the core may not say. Read
+     * from memory: no network call. Any thread.
+     */
+    fun lastLink(): OpenedLink? = null
 }
 
 internal object RealCore : CoreAccess {
@@ -45,4 +52,9 @@ internal object RealCore : CoreAccess {
     }
 
     override fun reportOff() = Clikgate.reportServerError(ClikgateError.FEATURE_DISABLED, FEATURE)
+
+    override fun lastLink(): OpenedLink? {
+        val said = Clikgate.attributionMetadata()
+        return OpenedLink(said["cg_click_id"] ?: return null, said["cg_link_id"] ?: return null)
+    }
 }

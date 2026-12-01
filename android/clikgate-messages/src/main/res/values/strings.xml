@@ -4,6 +4,14 @@
     <string name="clikgate_msg_close">Close</string>
     <string name="clikgate_msg_slide">Slide %1$d of %2$d</string>
     <string name="clikgate_msg_preview">Preview</string>
+    <!-- Pairing this phone with the dashboard to preview drafts. Asked before a link pairs the phone, and shown
+         where a pairing code is typed. For the organisation's own team; %1$s is the app's name. -->
+    <string name="clikgate_msg_pair_title" translatable="false">Pair this phone to preview drafts?</string>
+    <string name="clikgate_msg_pair_text" translatable="false">%1$s will show drafts of in-app messages on this phone when its team sends them here from Clikgate. Nothing else changes. Pair only if you asked for this.</string>
+    <string name="clikgate_msg_pair_yes" translatable="false">Pair</string>
+    <string name="clikgate_msg_pair_no" translatable="false">Not now</string>
+    <string name="clikgate_msg_pair_done" translatable="false">Almost done: confirm this phone in the Clikgate dashboard.</string>
+    <string name="clikgate_msg_pair_failed" translatable="false">This phone could not be paired. Make a new code in the dashboard and try again.</string>
     <!-- {goal_progress} in a message: the goals reached of the message's goals, for example "2 of 3". -->
     <string name="clikgate_msg_goal_progress">%1$s of %2$s</string>
 </resources>

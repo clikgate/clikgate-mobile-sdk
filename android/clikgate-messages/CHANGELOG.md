@@ -95,6 +95,12 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
   phone that isn't paired obeys no request to show a message. A paired phone is a preview phone again at the next
   launch, also in the app from the store with nothing published yet, and asks for its messages every 30 seconds
   while the app is in front.
+- **Pairing with the dashboard's QR code needs no code in the app.** The QR code is a Clikgate link on your link
+  domain: the Clikgate SDK takes it like any of your links, and the phone asks the person holding it before
+  anything is paired ("Pair this phone to preview drafts?", with your app's name and what pairing does). Only
+  "Pair" pairs the phone; nothing is sent before that, and no other link causes anything. The screen a code is
+  typed on in debuggable builds says the same. `ClikgateMessages.unpair()` ends a phone's time as a preview phone:
+  it forgets its preview ID, takes a preview off the screen and tells Clikgate.
 - A message with a button for a custom action is tried again as soon as the app registers that action, also
   after the messages were read.
 - Test keys: `clearCache()` and `isDebugLogEnabled` (debuggable builds).

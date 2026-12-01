@@ -36,7 +36,8 @@ import java.io.File
 /**
  * The startup budget: the message module may add at most 20 ms to an app's start. While the organisation has
  * published nothing, starting the module does nothing but register a callback and read a few values in memory:
- * no thread, no file, no network call. The numbers measured here are written to
+ * no file is made and no network call, and one thread looks once for a pairing an earlier launch may have saved.
+ * The numbers measured here are written to
  * `build/reports/clikgate-messages-startup.txt`. They are the time the main thread itself ran for the module (what
  * the module costs), not the time that passed on a machine that is busy with other things.
  */

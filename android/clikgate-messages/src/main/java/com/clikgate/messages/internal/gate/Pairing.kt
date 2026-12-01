@@ -12,7 +12,9 @@ import org.json.JSONObject
  * code to `POST /v1/sdk/inapp/pair` with its model, which the dashboard shows to whoever confirms the phone.
  *
  * It works in a test build (a test SDK key) and in the app from the store (a live SDK key). A code works once and
- * for ten minutes.
+ * for ten minutes. The code is handed over by the person on the phone: scanned or typed on a screen that names
+ * the app and says what pairing does. A link that opens the app pairs nothing until the person has said yes
+ * ([PairingConfirm]; the dashboard's pairing link: [PairByClick]).
  *
  * With the code goes this phone's **preview ID**, which the phone makes itself for each pairing, from 160 random
  * bits: a preview of a draft is signed for one phone's preview ID, and only that phone shows it. Clikgate learns
@@ -24,6 +26,7 @@ import org.json.JSONObject
 internal object Pairing {
     const val PREFIX = "clikgate-pair:"
     private const val PATH = MessageHttp.PREFIX + "pair"
+    private const val UNPAIR_PATH = MessageHttp.PREFIX + "unpair"
 
     /** What the pairing call may say of the phone's model: at most this many characters. */
     const val MAX_MODEL = 80
@@ -94,6 +97,21 @@ internal object Pairing {
             if (answer == null || answer.status != 200 || !taken(answer.body, id)) return@onNetwork finish(false)
             // Paired once the preview ID is kept: a phone that can't keep it couldn't take a preview
             MessageThreads.onState({ finish(false) }) { finish(gate.paired(key, id)) }
+        }
+    }
+
+    /**
+     * The person unpairs this phone: it forgets its preview ID and its pairing at once, and Clikgate is told
+     * (`POST /v1/sdk/inapp/unpair`), so the dashboard lists the phone no more. The phone is unpaired whether or
+     * not that call gets through. Nothing is sent from a phone that wasn't paired. Any thread.
+     */
+    fun unpair(http: MessageHttp, gate: ActivationGate) {
+        MessageThreads.onState {
+            val id = gate.unpair() ?: return@onState
+            MessageThreads.onNetwork {
+                val ask = JSONObject().put("preview_id", id)
+                http.call("POST", UNPAIR_PATH, ask.toString().toByteArray(Charsets.UTF_8), emptyMap(), 4 * 1024)
+            }
         }
     }
 }

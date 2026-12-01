@@ -62,6 +62,9 @@ internal interface GateListener {
 
     /** State thread. This phone has just been paired with the dashboard as a preview phone. */
     fun onPaired() {}
+
+    /** State thread. The person unpaired this phone: it is no preview phone any more. */
+    fun onUnpaired() {}
 }
 
 /**
@@ -398,7 +401,7 @@ internal class ActivationGate(
         if (s.string(K_MODE) != mode || s.string(K_KEY) != fp) {
             // Live and Test never mix, and neither do two apps' keys: stored message state starts again
             changed = s.string(K_MODE) != null
-            s.clear(keep = setOf(K_ENABLED, CrashSentinel.K_SAFE_UNTIL, CrashSentinel.K_LAST_STRIKE) + pairing)
+            s.clear(keep = setOf(K_ENABLED, K_PAIR_CLICK, CrashSentinel.K_SAFE_UNTIL, CrashSentinel.K_LAST_STRIKE) + pairing)
             s.put(K_MODE, mode)
             s.put(K_KEY, fp)
         }
@@ -516,6 +519,37 @@ internal class ActivationGate(
     }
 
     /**
+     * The person unpaired this phone: its preview ID and its pairing are forgotten, in memory and in what the
+     * phone saved, whichever SDK key they were for. A module that was awake only for previews goes back to sleep.
+     * Returns the preview ID the phone had, or null when it had none. State thread.
+     */
+    fun unpair(): String? {
+        val s = store() ?: return null
+        val had = previewPhone ?: s.string(K_PREVIEW_ID)
+        previewPhone = null
+        pairedUntil = 0
+        if (had == null && s.long(K_PAIRED_UNTIL) == 0L) return null
+        s.edit { saved ->
+            for (key in PAIRING_KEYS) saved.remove(key)
+            true
+        }
+        for (l in listeners) l.onUnpaired()
+        MessageThreads.onMain { evaluate() }
+        return had
+    }
+
+    /**
+     * True when the person was already asked about the click [clickId] of a pairing link, in this launch or an
+     * earlier one. Reads the add-on's saved state when there is one, and makes none. Not on the main thread.
+     */
+    fun pairingClickKnown(clickId: String): Boolean = store()?.string(K_PAIR_CLICK) == clickId
+
+    /** The click [clickId] of a pairing link has had its answer: it isn't asked about again. Not on the main thread. */
+    fun pairingClickAnswered(clickId: String) {
+        store()?.put(K_PAIR_CLICK, clickId)
+    }
+
+    /**
      * A preview signed for this phone has just passed its check: the phone is in use as a preview phone, so its
      * pairing lasts [PAIRING_MS] from now (written at most once a day). State thread.
      */
@@ -570,6 +604,8 @@ internal class ActivationGate(
         const val K_PREVIEW_ID = "preview_id"
         const val K_PAIRED_KEY = "paired_key"
         private val PAIRING_KEYS = setOf(K_PAIRED_UNTIL, K_PREVIEW_ID, K_PAIRED_KEY)
+        /** The last click of a pairing link the person was asked about. */
+        const val K_PAIR_CLICK = "pair_click"
 
         fun isTestKey(sdkKey: String): Boolean = sdkKey.startsWith("cg_sdk_test_")
 

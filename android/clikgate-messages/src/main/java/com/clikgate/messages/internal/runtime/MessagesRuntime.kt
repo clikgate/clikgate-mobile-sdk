@@ -18,6 +18,9 @@ import com.clikgate.messages.internal.gate.Compatibility
 import com.clikgate.messages.internal.gate.CoreAccess
 import com.clikgate.messages.internal.gate.GateListener
 import com.clikgate.messages.internal.gate.OffReason
+import com.clikgate.messages.internal.gate.OpenedLink
+import com.clikgate.messages.internal.gate.PairByClick
+import com.clikgate.messages.internal.gate.PairingConfirm
 import com.clikgate.messages.internal.gate.RealCore
 import com.clikgate.messages.internal.host.ActivityTracker
 import com.clikgate.messages.internal.host.OverlayHost
@@ -106,11 +109,15 @@ internal object MessagesRuntime {
             override fun featureOn(): Boolean = core.featureOn()
             override fun context(callback: (ClikgateRequestContext?) -> Unit) = core.context(callback)
             override fun reportOff() = core.reportOff()
+            override fun lastLink(): OpenedLink? = core.lastLink()
         },
         { if (app == null) null else stateOnce.get() },
         { clock() },
         hasKeys = { signingKeys.isNotEmpty() },
     ).also { it.onSdkTooOld = ::tellSdkTooOld }
+
+    /** Pairing by the dashboard's pairing link, which asks the person first. Main thread. */
+    @JvmField val pairByClick = PairByClick({ core }, gate, { http }, { if (tracker.foreground) tracker.current else null })
 
     /**
      * The add-on didn't start because the Clikgate SDK in the app is older than it needs. Clikgate is told once
@@ -214,6 +221,8 @@ internal object MessagesRuntime {
         gate.rememberSwitch()
         gate.evaluate()
         lookAgain()
+        // An app that starts the add-on with a screen already up hears of no coming to the front
+        pairByClick.appInFront()
     }
 
     /**
@@ -258,9 +267,16 @@ internal object MessagesRuntime {
             gate.evaluate()
         }
 
+        override fun onDestroyed(activity: Activity) {
+            // A pairing question that is up on this screen goes with it
+            PairingConfirm.screenGone(activity)
+        }
+
         override fun onForeground(foreground: Boolean) {
             // Whoever measures time by the clock is told: it means nothing while the app is away
             WorkClock.inFront(foreground)
+            // Did the dashboard's pairing link bring the person here? Asked also while nothing is published
+            if (foreground) pairByClick.appInFront() else pairByClick.appAway()
             surroundings()
             if (!foreground || !active) return
             // What was given back for memory while the app was away comes back where it was
@@ -316,6 +332,10 @@ internal object MessagesRuntime {
             MessageFeatures.onPaired()
         }
 
+        override fun onUnpaired() {
+            MessageFeatures.onUnpaired()
+        }
+
         override fun onPaused(paused: Boolean) {
             MessageFeatures.onPaused(paused)
             // Downloads that waited for the pause to end go on
@@ -340,6 +360,8 @@ internal object MessagesRuntime {
         core = RealCore
         clock = System::currentTimeMillis
         gate.resetForTests()
+        PairingConfirm.resetForTests()
+        pairByClick.resetForTests()
         Gate.wired = false
         tracker.resetForTests(app)
         installed = false

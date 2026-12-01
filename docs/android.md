@@ -718,8 +718,18 @@ minutes while it is in front, and when the network comes back; pausing a message
   ClikgateMessages.pair(code) { taken -> }
   ClikgateMessages.pairFromClipboard(context) { taken -> }   // debuggable builds only
   ClikgateMessages.showPairingScreen(activity) { taken -> }  // debuggable builds only
+  ClikgateMessages.unpair()
   ```
 
+  - **Pairing with the QR code needs no code of yours.** When your organisation has a link domain, the dashboard's
+    QR code is a Clikgate link on it. Scanning it with the phone's camera opens your app like any of your Clikgate
+    links, and the Clikgate SDK takes it as it takes every link you already hand it (sections 3 and 4; your
+    `onDeepLink` listener gets it with the path `/`). The phone then asks the person holding it: "Pair this phone
+    to preview drafts?", with your app's name and what pairing does. Only "Pair" pairs the phone. Nothing is
+    sent before that answer, "Not now" changes nothing, and one scan is asked about once. This works before your
+    first message is published too. Any other link causes nothing: no call, no file, nothing on screen. For
+    a person who opted out of tracking, and where consent is required until attribution consent is given, the
+    SDK doesn't name the link that opened the app: pair with the code there.
   - **Pairing.** Give `pair` the code the dashboard shows, or the whole text of its QR code
     (`clikgate-pair:<code>`). A code works once and for ten minutes. With the code the phone sends its model
     (for the dashboard's "Pair this Pixel 8?") and a preview ID that it makes for itself from random bits for
@@ -730,8 +740,10 @@ minutes while it is in front, and when the network comes back; pausing a message
     after it was paired or last got a preview; your team can remove it in the dashboard at any time. A pairing
     belongs to the SDK key the app was built with. Call `pair` after `attach` and `setSigningKeys`: before that
     it answers `false` and sends nothing, so a code is never spent on a phone that couldn't show a preview.
-  - **Where the code comes from.** The SDK never asks for the camera. In the app from the store, hand the code to
-    `pair` from wherever your app takes it (a screen for your team, your own link). In a debuggable build,
+  - **Where the code comes from.** The SDK never asks for the camera. A phone is paired only by the person holding
+    it: in the app from the store, hand `pair` a code that person scanned or typed on a screen of yours, and have
+    that screen name your app and say that the phone will show drafts. Don't pair with a code that reached the
+    app any other way (a push, a link that opened it). In a debuggable build,
     `pairFromClipboard` reads the code you copied after scanning the QR code with the camera app, and
     `showPairingScreen` shows a small screen to type or paste the code into; in any other build
     `pairFromClipboard` doesn't read the clipboard and answers `false`, and `showPairingScreen` shows nothing and
@@ -750,6 +762,10 @@ minutes while it is in front, and when the network comes back; pausing a message
     has nothing to look up. While a phone is paired, the app asks for its messages every 30 seconds while it is
     in front (every few seconds in the first ten minutes after pairing), so a preview arrives without restarting
     the app.
+  - **Unpairing.** `ClikgateMessages.unpair()` ends the phone's time as a preview phone at once: it forgets its
+    preview ID, a preview that is on screen is taken off, and Clikgate is told so the dashboard lists the phone no
+    more (the phone is unpaired also when that call doesn't get through). Call it from the same screen for your
+    team that pairs. To preview again, pair the phone again.
 
   When a previewed message is on screen in its place (or as a pop-up), a paired phone sends the dashboard a picture
   of **the message alone** (never the rest of your screen), with three checks (it fits its place or the screen, no

@@ -402,22 +402,68 @@ internal class HostHooksTest : FeatureTest() {
     }
 
     @Test
-    fun aPairingLinkPairsThePhoneAndAnyOtherLinkIsLeftToTheApp() {
+    fun aPairingLinkAsksThePersonFirstAndAnyOtherLinkIsLeftToTheApp() {
         start(sdkKey = "cg_sdk_test_0123456789")
         val answers = CopyOnWriteArrayList<Boolean>()
-        // Not pairing links: nothing is sent, nothing is answered, and the link is the app's
+        // Not pairing links: nothing is asked, nothing is sent, nothing is answered, and the link is the app's
         for (other in listOf("https://payease.example/wallet", "payease://wallet/fund", "settings", "AB12CD34", "clikgate-pair:", "clikgate-pair:not a code!", "")) {
             assertFalse(other, ClikgateMessagesHost.pairFromLink(other) { answers.add(it) })
         }
         settle(300)
+        assertNull(pairingQuestion())
         assertTrue(backend.pairings.isEmpty())
         assertTrue(answers.isEmpty())
-        // The text of the dashboard's QR code, as the link that opened the app
+        // The text of the dashboard's QR code, as the link that opened the app. The link alone pairs nothing: the
+        // person is asked first, on a screen that names the app and says what pairing does
         assertTrue(ClikgateMessagesHost.pairFromLink("clikgate-pair:ab12cd34") { answers.add(it) })
-        await(what = "the pairing") { answers.isNotEmpty() }
-        assertEquals(listOf(true), answers.toList())
+        await(what = "the question") { pairingQuestion() != null }
+        settle(300)
+        assertTrue("nothing is sent before the person has said yes", backend.pairings.isEmpty())
+        assertTrue(answers.isEmpty())
+        assertFalse(MessagesRuntime.gate.isPaired)
+        val shown = org.robolectric.Shadows.shadowOf(pairingQuestion())
+        assertEquals("Pair this phone to preview drafts?", shown.title.toString())
+        val words = shown.message.toString()
+        assertTrue(words, words.contains(" will show drafts of in-app messages on this phone") && words.substringBefore(" will show drafts").isNotBlank())
+        // "Not now": the phone isn't paired, and the code isn't spent
+        pairingQuestion()!!.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).performClick()
+        await(what = "the answer") { answers.isNotEmpty() }
+        assertEquals(listOf(false), answers.toList())
+        assertNull(pairingQuestion())
+        assertTrue(backend.pairings.isEmpty())
+        // The link again, and "Pair" this time
+        assertTrue(ClikgateMessagesHost.pairFromLink("clikgate-pair:ab12cd34") { answers.add(it) })
+        await(what = "the question again") { pairingQuestion() != null }
+        // While one question is up, another link asks nothing more and is answered no
+        assertTrue(ClikgateMessagesHost.pairFromLink("clikgate-pair:zz99yy88") { answers.add(it) })
+        await(what = "the second link's answer") { answers.size == 2 }
+        assertEquals(listOf(false, false), answers.toList())
+        pairingQuestion()!!.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+        await(what = "the pairing") { answers.size == 3 }
+        assertEquals(listOf(false, false, true), answers.toList())
         assertEquals("AB12CD34", backend.pairings.single().getString("code"))
         assertTrue(MessagesRuntime.gate.isPaired)
+    }
+
+    @Test
+    fun aPairingLinkPairsNothingWhenNoScreenOfTheAppIsInFrontOrTheQuestionGoesWithItsScreen() {
+        start(sdkKey = "cg_sdk_test_0123456789")
+        val answers = CopyOnWriteArrayList<Boolean>()
+        // The question is up, and its screen closes under it: no answer was given, so nothing is paired
+        assertTrue(ClikgateMessagesHost.pairFromLink("clikgate-pair:ab12cd34") { answers.add(it) })
+        await(what = "the question") { pairingQuestion() != null }
+        closeScreen()
+        idle()
+        await(what = "the answer") { answers.isNotEmpty() }
+        assertEquals(listOf(false), answers.toList())
+        assertNull("the question went with its screen", pairingQuestion())
+        // With no screen of the app in front there is nobody to ask
+        assertTrue(ClikgateMessagesHost.pairFromLink("clikgate-pair:ab12cd34") { answers.add(it) })
+        await(what = "the second answer") { answers.size == 2 }
+        assertEquals(listOf(false, false), answers.toList())
+        settle(300)
+        assertTrue(backend.pairings.isEmpty())
+        assertFalse(MessagesRuntime.gate.isPaired)
     }
 
     @Test
