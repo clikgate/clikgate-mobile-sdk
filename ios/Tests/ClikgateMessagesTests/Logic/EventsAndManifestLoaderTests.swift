@@ -234,6 +234,112 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         XCTAssertFalse(MsgManifestKeys.isOwnAPI(host: "localhost"))
     }
 
+    func testTheSignedKeyListIsAskedForOnceADayWhileManifestsVerifySoARotationNeedsNoNewSDK() throws {
+        let p = parts()
+        let pinned = TestSigner(), next = TestSigner(keyId: "t2")
+        let clock = Locked(Date(timeIntervalSince1970: 1_800_000_000))
+        let file = TestFiles.folder(self).appendingPathComponent("manifest.json")
+        func made() -> (MsgManifestLoader, Locked<[MsgManifest]>) {
+            let loader = MsgManifestLoader(server: p.server, queue: p.queue, gate: p.gate, guardian: p.guardian, keys: pinned.keys,
+                                           now: { clock.value })
+            let got = Locked<[MsgManifest]>([])
+            loader.onManifest = { manifest in got.value.append(manifest) }
+            loader.restore(from: file)
+            return (loader, got)
+        }
+        func keyList(_ keys: [TestSigner], at: String) throws -> MsgHTTPResponse {
+            var listed: [String: String] = [:]
+            for key in keys { listed[key.keyId] = key.key.publicKey.rawRepresentation.base64EncodedString() }
+            let body = try JSONSerialization.data(withJSONObject: ["object": "inapp_signing_keys", "keys": listed, "current": pinned.keyId,
+                                                                   "generated_at": at])
+            return MsgHTTPResponse(status: 200, headers: ["clikgate-signature": pinned.header(body)], body: body, host: "sdk.clikgate.com")
+        }
+        func asked() -> Int { p.server.requests("v1/sdk/inapp/keys").count }
+        var manifest = pinned.response(TestManifest.body([TestManifest.card()]))
+        manifest.host = "sdk.clikgate.com"
+        let unchanged = MsgHTTPResponse(status: 304, host: "sdk.clikgate.com")
+
+        // The first manifest that verifies: the key list is asked for, and it announces the next key
+        let (loader, got) = made()
+        p.server.queue("v1/sdk/inapp/manifest", manifest)
+        p.server.queue("v1/sdk/inapp/keys", try keyList([pinned, next], at: "2027-01-15T10:00:00Z"))
+        loader.fetch(facts)
+        drain(p.queue)
+        XCTAssertEqual(got.value.count, 1)
+        XCTAssertEqual(asked(), 1)
+
+        // The same day, however often the manifest is checked (changed or not): not again
+        clock.value += 23 * 3_600
+        p.server.queue("v1/sdk/inapp/manifest", unchanged)
+        loader.fetch(facts)
+        drain(p.queue)
+        p.server.queue("v1/sdk/inapp/manifest", manifest)
+        loader.fetch(facts)
+        drain(p.queue)
+        XCTAssertEqual(asked(), 1)
+
+        // A day later, also when the manifest hasn't changed
+        clock.value += 2 * 3_600
+        p.server.queue("v1/sdk/inapp/manifest", unchanged)
+        loader.fetch(facts)
+        drain(p.queue)
+        XCTAssertEqual(asked(), 2, "also on a 304")
+
+        // After a restart the day is still counted, and the announced key is still trusted: a manifest signed with
+        // it is read, though this SDK never shipped that key
+        let (later, again) = made()
+        XCTAssertEqual(again.value.count, 1, "the kept manifest")
+        var rotated = next.response(TestManifest.body([TestManifest.card()]), etag: "W/\"2\"")
+        rotated.host = "sdk.clikgate.com"
+        p.server.queue("v1/sdk/inapp/manifest", rotated)
+        later.fetch(facts)
+        drain(p.queue)
+        XCTAssertEqual(again.value.count, 2, "signed with the next key")
+        XCTAssertEqual(asked(), 2, "not asked again within the day, across launches")
+        XCTAssertEqual(later.currentETag, "W/\"2\"")
+    }
+
+    func testTheNewestKeyListCountsAndAnOlderOneIsIgnored() throws {
+        let pinned = TestSigner(), second = TestSigner(keyId: "t2"), old = TestSigner(keyId: "t0")
+        func list(_ keys: [TestSigner], at: String?) throws -> Data {
+            var listed: [String: String] = [:]
+            for key in keys { listed[key.keyId] = key.key.publicKey.rawRepresentation.base64EncodedString() }
+            var object: [String: Any] = ["keys": listed]
+            object["generated_at"] = at
+            return try JSONSerialization.data(withJSONObject: object)
+        }
+        var keys = pinned.keys
+        let march = try list([pinned, second], at: "2027-03-01T00:00:00Z")
+        XCTAssertEqual(keys.accept(answer: march, signature: pinned.header(march), ownAPI: true), 1)
+        XCTAssertNotNil(keys.key(second.keyId))
+
+        // A list made before the one held (a replayed answer, with a key since retired) changes nothing
+        let january = try list([pinned, second, old], at: "2027-01-01T00:00:00Z")
+        XCTAssertEqual(keys.accept(answer: january, signature: pinned.header(january), ownAPI: true), 0)
+        XCTAssertNil(keys.key(old.keyId), "an old answer can't bring a retired key back")
+        XCTAssertNotNil(keys.key(second.keyId))
+
+        // A newer list that no longer names a key retires it; the pinned key stays whatever the list says
+        let june = try list([old], at: "2027-06-01T00:00:00Z")
+        XCTAssertEqual(keys.accept(answer: june, signature: second.header(june), ownAPI: true), 1)
+        XCTAssertNil(keys.key(second.keyId), "no longer listed: retired")
+        XCTAssertNotNil(keys.key(old.keyId))
+        XCTAssertNotNil(keys.key(pinned.keyId))
+
+        // Lists that can't be right are ignored whole: too many keys, or none that can be read
+        var many: [String: String] = [:]
+        for index in 0..<9 { many["k\(index)"] = TestSigner().key.publicKey.rawRepresentation.base64EncodedString() }
+        let crowd = try JSONSerialization.data(withJSONObject: ["keys": many, "generated_at": "2027-07-01T00:00:00Z"])
+        XCTAssertEqual(keys.accept(answer: crowd, signature: pinned.header(crowd), ownAPI: true), 0)
+        let empty = try JSONSerialization.data(withJSONObject: ["keys": ["bad": "AAAA"], "generated_at": "2027-08-01T00:00:00Z"])
+        XCTAssertEqual(keys.accept(answer: empty, signature: pinned.header(empty), ownAPI: true), 0)
+        XCTAssertNotNil(keys.key(old.keyId), "still the June list")
+        // A list without a date is taken when none with a date is held
+        var fresh = pinned.keys
+        let undated = try list([second], at: nil)
+        XCTAssertEqual(fresh.accept(answer: undated, signature: pinned.header(undated), ownAPI: true), 1)
+    }
+
     func testNothingIsAskedBeforeActivationAndTheLastManifestIsKeptForOfflineUse() throws {
         let p = parts(activated: false)
         let signer = TestSigner()

@@ -25,6 +25,8 @@ struct MsgAppFacts: Sendable {
 /// network).
 final class MsgManifestLoader: @unchecked Sendable {
     static let keysEverySeconds = 3_600.0
+    /// How often the signed key list is asked for while manifests verify.
+    static let keyListEverySeconds = 86_400.0
 
     private let server: MsgServer
     private let queue: MsgWorkQueue
@@ -34,6 +36,8 @@ final class MsgManifestLoader: @unchecked Sendable {
     private let lock = NSLock()
     private var keys: MsgManifestKeys
     private var keysFetchedAt: Date?
+    /// When the key list was last asked for (kept with the manifest, so it is once a day across launches).
+    private var keyListAskedAt: Date?
     private var etag: String?
     private var lastBody: Data?
     private var lastHeader: String?
@@ -74,7 +78,12 @@ final class MsgManifestLoader: @unchecked Sendable {
         let own = MsgManifestKeys.isOwnAPI(host: host)
         lock.lock()
         keys.addFetched((saved["keys"] as? [String: String]) ?? [:])
-        if !own { keys.addFetched((saved["listed"] as? [String: String]) ?? [:], trusted: false) }
+        keys.fetchedMade = (saved["keys_made"] as? NSNumber)?.doubleValue ?? 0
+        if !own {
+            keys.addFetched((saved["listed"] as? [String: String]) ?? [:], trusted: false)
+            keys.listedMade = (saved["listed_made"] as? NSNumber)?.doubleValue ?? 0
+        }
+        if let asked = (saved["keys_asked"] as? NSNumber)?.doubleValue { keyListAskedAt = Date(timeIntervalSince1970: asked) }
         let ring = keys
         lock.unlock()
         guard case .success = MsgManifestSignature.verify(body: body, header: header, keys: ring, ownAPI: own) else { return }
@@ -93,11 +102,13 @@ final class MsgManifestLoader: @unchecked Sendable {
         var fetched: [String: String] = [:], listed: [String: String] = [:]
         for (id, raw) in keys.fetched { fetched[id] = raw.base64EncodedString() }
         for (id, raw) in keys.listed { listed[id] = raw.base64EncodedString() }
+        let made = keys.fetchedMade, listedMade = keys.listedMade, asked = keyListAskedAt?.timeIntervalSince1970 ?? 0
         lock.unlock()
         guard let target = target, let body = body, let header = header else { return }
         // Keys are kept in standard base64; base64URL reads both
         let saved: [String: Any] = ["etag": tag ?? NSNull(), "signature": header, "body": body.base64EncodedString(), "keys": fetched,
-                                    "listed": listed, "host": host ?? NSNull()]
+                                    "listed": listed, "host": host ?? NSNull(), "keys_made": made, "listed_made": listedMade,
+                                    "keys_asked": asked]
         MsgFile.write(saved, to: target)
     }
 
@@ -147,6 +158,7 @@ final class MsgManifestLoader: @unchecked Sendable {
         switch response.status {
         case 304:
             MsgDebugLog.note(nil, "manifest: no change")
+            refreshKeys(host: response.host)   // the manifest held (and checked) still stands
         case 200:
             accept(response.body, header: response.headers["clikgate-signature"], etag: response.headers["etag"], host: response.host,
                    retried: false)
@@ -170,11 +182,15 @@ final class MsgManifestLoader: @unchecked Sendable {
             lock.unlock()
             persist()
             read(body)
+            refreshKeys(host: host)
         case .failure(.unknownKey(let id)):
             guard !retried else { return refuse("unknown signing key") }
             lock.lock()
             let recent = keysFetchedAt.map { now().timeIntervalSince($0) < Self.keysEverySeconds } ?? false
-            if !recent { keysFetchedAt = now() }
+            if !recent {
+                keysFetchedAt = now()
+                keyListAskedAt = keysFetchedAt
+            }
             lock.unlock()
             guard !recent else { return refuse("unknown signing key") }
             server.get("v1/sdk/inapp/keys") { [self] answer in
@@ -192,6 +208,30 @@ final class MsgManifestLoader: @unchecked Sendable {
             }
         case .failure:
             refuse("signature doesn't match")
+        }
+    }
+
+    /// Once a day while manifests verify (a new one, or "no change"): the server's signed key list. A key it
+    /// announces as the next one is trusted from then on, so a change of signing key reaches this phone without
+    /// a new version of the app; asking only once a manifest names an unknown key would be too late, because the
+    /// list is by then signed with that key.
+    private func refreshKeys(host: String?) {
+        let current = now()
+        lock.lock()
+        let due = keyListAskedAt.map { current.timeIntervalSince($0) >= Self.keyListEverySeconds || $0 > current } ?? true
+        if due { keyListAskedAt = current }
+        lock.unlock()
+        guard due, gate.mayUseNetwork else { return }
+        persist()
+        server.get("v1/sdk/inapp/keys") { [self] answer in
+            queue.async { [self] in
+                guard let answer = answer, answer.isSuccess else { return }
+                lock.lock()
+                keys.accept(answer: answer.body, signature: answer.headers["clikgate-signature"],
+                            ownAPI: MsgManifestKeys.isOwnAPI(host: host) || MsgManifestKeys.isOwnAPI(host: answer.host))
+                lock.unlock()
+                persist()
+            }
         }
     }
 
