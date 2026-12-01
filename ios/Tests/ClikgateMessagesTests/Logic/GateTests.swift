@@ -36,6 +36,28 @@ final class GateTests: XCTestCase {
         XCTAssertEqual(gate.networkBlock, .notActivated)
     }
 
+    func testWithoutTheOrganisationsSigningKeysTheModuleStaysOff() {
+        // No message could be trusted, so none is asked for: no network call, nothing drawn
+        let host = FakeHost(activated: true), breaker = MsgBreaker(), signing = MsgSigning(identifier: TestSigner.bundleId)
+        let gate = MsgGate(host: host, breaker: breaker, signing: signing)
+        XCTAssertEqual(gate.networkBlock, .noSigningKeys)
+        XCTAssertFalse(gate.mayUseNetwork)
+        gate.setRemote(.active)
+        gate.setPairedTestDevice(true)
+        XCTAssertFalse(gate.mayDownload)
+        XCTAssertFalse(gate.mayDraw, "not even for a paired test phone")
+        // Texts that aren't keys change nothing
+        signing.setKeys(["", "cgpk_live_", "not a key", "cgsk_live_" + String(repeating: "a", count: 60)])
+        XCTAssertEqual(gate.networkBlock, .noSigningKeys)
+        XCTAssertTrue(signing.keyIds.isEmpty)
+        signing.setKeys(TestSigner().keys)
+        XCTAssertTrue(gate.mayUseNetwork)
+        XCTAssertTrue(gate.mayDraw)
+        // The switch in the app still comes first
+        gate.setEnabledInApp(false)
+        XCTAssertEqual(gate.networkBlock, .switchedOffInApp)
+    }
+
     func testAnUnknownFeatureKeyIsOff() {
         let host = FakeHost(activated: true)
         XCTAssertFalse(host.isFeatureEnabled("something_else"))
@@ -200,6 +222,7 @@ final class GateTests: XCTestCase {
             earlier.willDraw()
         }
         let services = MsgServices(host: FakeHost(activated: true), assetDirectory: folder.appendingPathComponent("assets"), stateDirectory: state)
+            .withKeys()
         let reports = SkipCollector()
         services.guardian.setReporter(reports)
         services.gate.setRemote(.active)

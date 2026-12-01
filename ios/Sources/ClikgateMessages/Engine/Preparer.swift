@@ -12,6 +12,8 @@ final class MsgPrepareRequest: @unchecked Sendable {
     let assets: [String: MsgAssetRef]
     /// Screen pixels per point (2 or 3).
     var screenScale: Double
+    /// What fills the placeholders in the message's addresses at a tap (the same values its words were filled with).
+    var values: [String: String] = [:]
 
     init(message: MsgRef, layout: MsgLayout, env: MsgLayoutEnvironment, assets: [String: MsgAssetRef] = [:], screenScale: Double = 2) {
         self.message = message
@@ -35,6 +37,8 @@ final class MsgPrepared: @unchecked Sendable {
     var images: [String: MsgDecodedImage]
     let env: MsgLayoutEnvironment
     let screenScale: Double
+    /// What fills the placeholders in its addresses at a tap.
+    var values: [String: String] = [:]
 
     init(message: MsgRef, layout: MsgLayout, surfaces: MsgSurfaces, images: [String: MsgDecodedImage] = [:], env: MsgLayoutEnvironment,
          screenScale: Double) {
@@ -57,6 +61,26 @@ final class MsgPrepared: @unchecked Sendable {
         var total = 0
         for image in images.values { total += image.bytes }
         return total
+    }
+
+    /// What a phone preview checks besides the picture. `text` is false when a text is cut off: it had to grow past
+    /// the height its design gives it (so it runs over what is under it), or its box reaches outside the message.
+    /// `images` is false when an image the layout shows has no picture.
+    var checks: (text: Bool, images: Bool) {
+        var text = true, images = true, index = 0
+        for surface in surfaces {
+            for box in surface.boxes {
+                if box.text != nil {
+                    if let designed = box.style.position?.h ?? box.style.height, box.h > designed + 0.5 { text = false }
+                    if box.x < -0.5 || box.y < -0.5 || box.x + box.w > surface.width + 0.5 || box.y + box.h > surface.height + 0.5 { text = false }
+                }
+                var shows = box.kind == .image
+                if case .image? = box.style.background { shows = true }
+                if shows, image(surface: index, blockId: box.id) == nil { images = false }
+            }
+            index += 1
+        }
+        return (text, images)
     }
 }
 
@@ -100,6 +124,7 @@ struct MsgPreparer: Sendable {
 
         // 3. Every image, decoded at the size its box has on this screen
         let prepared = MsgPrepared(message: request.message, layout: request.layout, surfaces: surfaces, env: env, screenScale: screen)
+        prepared.values = request.values
         var bytes = 0
         var index = 0
         for surface in surfaces {

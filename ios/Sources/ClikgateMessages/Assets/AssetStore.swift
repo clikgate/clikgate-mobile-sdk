@@ -2,6 +2,8 @@ import CryptoKit
 import Foundation
 
 enum MsgDigest {
+    static func sha256(_ data: Data) -> Data { Data(SHA256.hash(data: data)) }
+
     static func sha256Hex(_ data: Data) -> String {
         var out = ""
         for byte in SHA256.hash(data: data) { out += String(format: "%02x", byte) }

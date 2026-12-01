@@ -5,7 +5,11 @@ import Foundation
 /// Safety limits, applied while the bytes arrive (never after buffering a whole body): the status must be 200,
 /// the declared and the received length may not pass the file's size, redirects are refused, and nothing is
 /// cached or stored by the URL loading system (the image store keeps the file, by checksum).
-final class MsgURLSessionAssetFetcher: NSObject, MsgAssetFetching, URLSessionDataDelegate, @unchecked Sendable {
+///
+/// The session is given this object as its delegate and asks it, by name, whether it answers to each call about a
+/// task or its data. Only the session's own delegate protocol is named here: naming the task and data protocols
+/// would put the whole list of their calls into the SDK for the four that are used.
+final class MsgURLSessionAssetFetcher: NSObject, MsgAssetFetching, URLSessionDelegate, @unchecked Sendable {
     /// Builds the request for a file (the API base, `/v1/sdk/inapp/assets/<checksum>`, the SDK headers), or
     /// answers nil when the SDK may not call the server right now.
     typealias RequestMaker = @Sendable (MsgAssetRef, @escaping @Sendable (URLRequest?) -> Void) -> Void
@@ -73,13 +77,15 @@ final class MsgURLSessionAssetFetcher: NSObject, MsgAssetFetching, URLSessionDat
         }
     }
 
-    // MARK: URLSessionDataDelegate
+    // MARK: What the session calls (by these names)
 
+    @objc(URLSession:task:willPerformHTTPRedirection:newRequest:completionHandler:)
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(nil)   // images never redirect
     }
 
+    @objc(URLSession:dataTask:didReceiveResponse:completionHandler:)
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
         lock.lock()
@@ -93,6 +99,7 @@ final class MsgURLSessionAssetFetcher: NSObject, MsgAssetFetching, URLSessionDat
         completionHandler(allowed ? .allow : .cancel)
     }
 
+    @objc(URLSession:dataTask:didReceiveData:)
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         lock.lock()
         var over = false
@@ -108,6 +115,7 @@ final class MsgURLSessionAssetFetcher: NSObject, MsgAssetFetching, URLSessionDat
         if over { dataTask.cancel() }
     }
 
+    @objc(URLSession:task:didCompleteWithError:)
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         lock.lock()
         let item = itemLocked(task, remove: true)

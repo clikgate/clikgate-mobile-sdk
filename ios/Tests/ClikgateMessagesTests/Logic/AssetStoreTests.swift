@@ -350,7 +350,7 @@ final class AssetLoaderTests: XCTestCase {
         MsgFault.disarmAll()
         let folder = TestFiles.folder(self)
         host = FakeHost(activated: true)
-        services = MsgServices(host: host, assetDirectory: folder.appendingPathComponent("assets"), stateDirectory: folder.appendingPathComponent("state"))
+        services = MsgServices(host: host, assetDirectory: folder.appendingPathComponent("assets"), stateDirectory: folder.appendingPathComponent("state")).withKeys()
         services.gate.setRemote(.active)
         loader = MsgAssetLoader(store: services.store, fetcher: fetcher, queue: services.queue, gate: services.gate)
     }

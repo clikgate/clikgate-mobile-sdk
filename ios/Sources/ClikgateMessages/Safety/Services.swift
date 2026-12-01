@@ -8,6 +8,8 @@ final class MsgServices: @unchecked Sendable {
     let guardian: MsgGuard
     let queue: MsgWorkQueue
     let sentinel: MsgCrashSentinel
+    /// The organisation's public keys built into the app, and the check of every message's signature.
+    let signing = MsgSigning()
     let gate: MsgGate
     let store: MsgAssetStore
     let budget = MsgImageBudget()
@@ -25,7 +27,7 @@ final class MsgServices: @unchecked Sendable {
         guardian = MsgGuard(breaker: breaker)
         queue = MsgWorkQueue(guardian: guardian)
         sentinel = MsgCrashSentinel(directory: stateDirectory)
-        gate = MsgGate(host: host, breaker: breaker, sentinel: sentinel, enabledInInfoPlist: enabledInInfoPlist)
+        gate = MsgGate(host: host, breaker: breaker, sentinel: sentinel, signing: signing, enabledInInfoPlist: enabledInInfoPlist)
         store = MsgAssetStore(directory: assetDirectory, freeBytes: { MsgAssetStore.volumeFreeBytes(assetDirectory) })
         decoder = MsgImageDecoder(budget: budget)
         measurer = MsgCoreTextMeasurer(fonts: fonts)

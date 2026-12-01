@@ -107,6 +107,11 @@ final class MsgEntry: @unchecked Sendable {
     var assets: [String: MsgAssetInfo] = [:]
     var followOnOnly = false
     var isPreview = false
+    /// The signed end. After it the message is never shown, whatever else says so.
+    var notAfter: Date?
+    /// What the dashboard knows a preview's content by (64 hexadecimal characters; only a preview has one). It goes
+    /// back with a test phone's picture of the preview, unchanged.
+    var fingerprint: String?
 
     init(id: String, version: Int, variant: String?, format: MsgFormat, layout: MsgLayout) {
         self.id = id
@@ -134,24 +139,10 @@ final class MsgEntry: @unchecked Sendable {
         return part("image_overrides", language)?[assetId] as? String
     }
 
-    /// The fallback words of the placeholders in one language.
-    func fallbacks(_ language: String) -> [String: String] { MsgManifest.strings(part("placeholder_fallbacks", language)) }
-
     /// One language's part of a map by language in the message (`translations`, `image_overrides`…).
     @inline(never)
     private func part(_ name: String, _ language: String) -> [String: Any]? {
         (raw[name] as? [String: Any])?[language] as? [String: Any]
-    }
-}
-
-final class MsgShowNow: @unchecked Sendable {
-    let messageId: String
-    let isPreview: Bool
-    let honoursRules: Bool
-    init(messageId: String, isPreview: Bool, honoursRules: Bool) {
-        self.messageId = messageId
-        self.isPreview = isPreview
-        self.honoursRules = honoursRules
     }
 }
 
@@ -178,14 +169,15 @@ final class MsgManifestSettings: @unchecked Sendable {
 final class MsgManifest: @unchecked Sendable {
     var active = false
     var reason: String?
-    var mode: String?
     var refreshSeconds = 300
     var settings = MsgManifestSettings()
     var entries = MsgEntries()
     var skipped: [(MsgRef, MsgSkipReason)] = []
-    var links: [String: MsgLinkTarget] = [:]
     var values: [String: String] = [:]
-    var showNow: MsgShowNow?
+    /// The message the dashboard asked this phone to show now, and whether its limits and schedule still count
+    /// (a paired test phone only).
+    var showNow: String?
+    var showNowHonoursRules = false
     var limitsResetAt: Date?
     /// The goals this person reached, when the manifest says (progress blocks, "hide when goal reached").
     var goalsDone: [String] = []
@@ -202,52 +194,52 @@ final class MsgManifest: @unchecked Sendable {
         var ids: [String] = []
         for entry in entries { ids.append(entry.id) }
         return MsgActionPolicy(appSchemes: schemes, linkHosts: settings.linkHosts, allowedWebDomains: settings.allowedWebDomains,
-                               customKeys: customKeys, links: links, messageIds: ids)
+                               customKeys: customKeys, messageIds: ids)
     }
 
-    static func parse(_ data: Data) throws -> MsgManifest {
+    /// Reads a manifest. Nothing in it is trusted for what a message says or does: each message is used only when
+    /// `signing` finds the organisation's own signature on it, and then everything about it comes from its signed
+    /// text. The manifest itself says which messages there are for this phone, how often they may show, the
+    /// organisation's settings and off switches, and this person's values. `stored`: one this phone kept, read back.
+    static func parse(_ data: Data, signing: MsgSigning, now: Date = Date(), stored: Bool = false) throws -> MsgManifest {
         guard data.count <= 4 * 1024 * 1024,
               let object = MsgFile.object(data) else { throw MsgSkipReason.invalidLayout }
-        return try parse(object)
-    }
-
-    static func parse(_ object: [String: Any]) throws -> MsgManifest {
         let r = MsgReader(lenient: true)
         guard r.int(object, "schema_version") == MsgLimits.supportedSchemaVersion else { throw MsgSkipReason.schemaVersionUnsupported }
         let manifest = MsgManifest()
         manifest.active = r.bool(object, "active") == true
         manifest.reason = r.string(object, "reason")
-        manifest.mode = r.string(object, "mode")
         if let seconds = r.int(object, "refresh_seconds") { manifest.refreshSeconds = min(3_600, max(60, seconds)) }
+        // The organisation's revoked keys first: a message signed only by one of them is not used
+        for raw in r.list(object, "revocations") ?? [] { _ = signing.check(raw as? [String: Any], showNow: nil, now: now, notice: true) }
         guard manifest.active else { return manifest }
         manifest.settings = settings(r, r.object(object, "settings"))
-        for (id, raw) in r.object(object, "links") ?? [:] {
-            let link = raw as? [String: Any]
-            var target = MsgLinkTarget()
-            let deep = r.object(link, "deep_link")
-            target.path = r.string(deep, "path")
-            target.data = strings(deep?.at("data"))
-            target.webURL = r.string(link, "web_url")
-            target.isActive = r.bool(link, "active") ?? true
-            if link != nil { manifest.links[id] = target }
-        }
-        manifest.values = strings(object.at("values"))
+        // This person's values, each only as far as it has its placeholder's shape
+        manifest.values = MsgActionSafety.accepted(object.at("values"))
+        // "Show now" and "Reset limits" are the dashboard's tools for a test phone it is paired with, and for no other
         let show = r.object(object, "show_now")
-        if let id = r.string(show, "message_id") {
-            manifest.showNow = MsgShowNow(messageId: id, isPreview: r.string(show, "mode") == "preview", honoursRules: r.bool(show, "honour_rules") == true)
+        if signing.isPairedTest {
+            if let id = r.string(show, "message_id") {
+                manifest.showNow = id
+                manifest.showNowHonoursRules = r.bool(show, "honour_rules") == true
+            }
+            manifest.limitsResetAt = r.date(object, "limits_reset_at")
         }
-        manifest.limitsResetAt = r.date(object, "limits_reset_at")
         // The goals this person reached: `{goal key: when}` (a plain list of keys is read too)
         var reached = texts(object.at("goals_done"))
         for (key, _) in r.object(object, "goals_done") ?? [:] { reached.append(key) }
         for key in reached where MsgPattern.isTextId(key) { manifest.goalsDone.append(key) }
         for raw in r.list(object, "messages") ?? [] where manifest.entries.count + manifest.skipped.count < 200 {
-            let message = raw as? [String: Any]
+            let listed = raw as? [String: Any]
+            let (signed, failure) = signing.check(listed, showNow: manifest.showNow, now: now, stored: stored)
             do {
-                manifest.entries.append(try entry(message ?? [:]))
+                try MsgFault.hit(.signature)
+                guard let signed = signed else { throw MsgSkipReason.signatureInvalid }
+                manifest.entries.append(try entry(signed, listed))
             } catch {
-                guard let message = message else { continue }
-                let ref = MsgRef(id: r.string(message, "id") ?? "", version: r.int(message, "version"), variant: r.string(message, "variant"))
+                guard let listed = listed, failure >= 0 else { continue }
+                let ref = MsgRef(id: r.string(listed, "id") ?? "", version: r.int(listed, "version"), variant: r.string(listed, "variant"))
+                if signed == nil { ref.detail = MsgWords.word(failure, in: MsgSigning.details) }
                 manifest.skipped.append((ref, MsgSkipReason.from(error)))
             }
         }
@@ -282,12 +274,16 @@ final class MsgManifest: @unchecked Sendable {
         return out
     }
 
-    /// One message. What names it and its layout are read strictly (the layout must parse with this SDK's schema
-    /// version); the rest leniently.
-    static func entry(_ message: [String: Any]) throws -> MsgEntry {
+    /// One message, from its signed text (`signed`, as ``MsgSigning/check(_:showNow:now:stored:notice:)`` answered it):
+    /// what it is, says, shows and does all comes from there. From beside it (`listed`, the manifest's own entry)
+    /// comes only what Clikgate decides at delivery: priority, limits, the phone's conditions, when a goal was
+    /// reached. What names the message and its layout are read strictly (the layout must parse with this SDK's
+    /// schema version); the rest leniently.
+    static func entry(_ signed: [String: Any], _ listed: [String: Any]?) throws -> MsgEntry {
         let strict = MsgReader()
-        guard let id = strict.string(message, "id"), MsgPattern.isId(id, prefix: "iam_"), let version = strict.int(message, "version"),
-              let formatName = strict.string(message, "format"), let format = MsgFormat(name: formatName) else {
+        guard let message = strict.object(signed, "message"), let id = strict.string(signed, "message_id"), MsgPattern.isId(id, prefix: "iam_"),
+              let version = strict.int(signed, "version"), let formatName = strict.string(message, "format"),
+              let format = MsgFormat(name: formatName) else {
             throw MsgSkipReason.invalidLayout
         }
         let schema = strict.int(message, "schema_version") ?? 0
@@ -295,7 +291,10 @@ final class MsgManifest: @unchecked Sendable {
         if schema > MsgLimits.supportedSchemaVersion { throw MsgSkipReason.schemaVersionUnsupported }
         let layout = try MsgLayoutParser.parse(message.at("content"), format: formatName)
         let r = MsgReader(lenient: true)
-        let entry = MsgEntry(id: id, version: version, variant: r.string(message, "variant"), format: format, layout: layout)
+        // Where its Clikgate links lead: as signed with it, and from nowhere else
+        let links = r.object(message, "links")
+        for spec in layout.actions { spec.resolve(links) }
+        let entry = MsgEntry(id: id, version: version, variant: r.string(signed, "variant"), format: format, layout: layout)
         entry.placeKey = r.string(message, "place_key")
         entry.screen = r.string(message, "screen")
         let trigger = r.object(message, "trigger")
@@ -307,8 +306,8 @@ final class MsgManifest: @unchecked Sendable {
             made.seconds = r.int(trigger, "seconds")
             entry.trigger = made
         }
-        entry.goalReachedAt = r.date(message, "goal_reached_at")
-        let priority = r.string(message, "priority")
+        entry.goalReachedAt = r.date(listed, "goal_reached_at")
+        let priority = r.string(listed, "priority")
         entry.priority = priority == "high" ? 2 : (priority == "low" ? 0 : 1)
         let schedule = MsgSchedule(), when = r.object(message, "schedule")
         schedule.startsAt = r.date(when, "starts_at")
@@ -320,8 +319,8 @@ final class MsgManifest: @unchecked Sendable {
         schedule.hoursTo = r.int(when, "hours_to")
         if let zone = r.string(when, "timezone") { schedule.timeZone = TimeZone(identifier: zone) }
         entry.schedule = schedule
-        entry.startsLater = r.bool(message, "starts_later") == true
-        let limits = MsgEntryLimits(), given = r.object(message, "limits")
+        entry.startsLater = r.bool(listed, "starts_later") == true
+        let limits = MsgEntryLimits(), given = r.object(listed, "limits")
         limits.maxPerPerson = r.int(given, "max_per_person")
         limits.stopAfterTap = r.bool(given, "stop_after_tap") == true
         limits.stopAfterGoal = r.bool(given, "stop_after_goal") == true
@@ -329,7 +328,7 @@ final class MsgManifest: @unchecked Sendable {
         limits.perDay = r.int(given, "per_day")
         limits.perWeek = r.int(given, "per_week")
         entry.limits = limits
-        let conditions = r.object(message, "device_conditions")
+        let conditions = r.object(listed, "device_conditions")
         var items = ContiguousArray<MsgCondition>()
         for raw in r.list(conditions, "conditions") ?? [] {
             let item = raw as? [String: Any]
@@ -342,10 +341,9 @@ final class MsgManifest: @unchecked Sendable {
         entry.defaultLanguage = r.string(message, "default_language") ?? "en"
         entry.hideIfUntranslated = r.string(message, "language_fallback") == "hide"
         entry.pidginFallsBackToEnglish = r.bool(message, "pcm_falls_back_to_english") == true
-        for raw in r.list(message, "assets") ?? [] {
-            let asset = raw as? [String: Any]
-            guard let assetId = r.string(asset, "asset_id") else { continue }
-            let info = MsgAssetInfo(), variants = r.object(asset, "variants")
+        // Its images' sizes and checksums: as signed with it, and from nowhere else
+        for (assetId, raw) in r.object(message, "assets") ?? [:] {
+            let info = MsgAssetInfo(), variants = r.object(raw as? [String: Any], "variants")
             for scale in 1...3 {
                 let file = r.object(variants, String(scale) + "x")
                 guard let sha = r.string(file, "sha256"), let bytes = r.int(file, "bytes"), let ref = MsgAssetRef(sha256: sha, bytes: bytes) else { continue }
@@ -353,8 +351,10 @@ final class MsgManifest: @unchecked Sendable {
             }
             entry.assets[assetId] = info
         }
-        entry.followOnOnly = r.bool(message, "follow_on_only") == true
-        entry.isPreview = r.bool(message, "preview") == true
+        entry.followOnOnly = r.bool(listed, "follow_on_only") == true
+        if let fingerprint = r.string(listed, "fingerprint"), MsgPattern.isSha256(fingerprint) { entry.fingerprint = fingerprint }
+        entry.isPreview = r.bool(signed, "preview") == true
+        if let end = r.number(signed, "not_after") { entry.notAfter = Date(timeIntervalSince1970: end) }
         return entry
     }
 

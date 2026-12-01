@@ -22,6 +22,7 @@ final class Stage {
         MsgFault.disarmAll()
         folder = TestFiles.folder(test)
         services = MsgServices(host: host, assetDirectory: folder.appendingPathComponent("assets"), stateDirectory: folder.appendingPathComponent("state"))
+            .withKeys()
         services.gate.setRemote(.active)
         services.guardian.setReporter(reports)
         services.sentinel.load()

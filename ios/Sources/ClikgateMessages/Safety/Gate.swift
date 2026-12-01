@@ -13,6 +13,8 @@ enum MsgGateBlock: Sendable {
     case switchedOffInApp
     /// The organisation has never published a message in this key's mode (or its plan doesn't include messages).
     case notActivated
+    /// The app wasn't given the organisation's public signing keys: no message could be trusted.
+    case noSigningKeys
     /// No manifest has been read yet in this session.
     case waitingForManifest
     /// The organisation paused all its messages.
@@ -50,13 +52,15 @@ enum MsgRemoteState: Sendable {
 ///
 /// From the outside in:
 /// 1. **In the app:** `ClikgateMessages.setEnabled(false)`, or `ClikgateInAppMessagesEnabled = NO` in Info.plist.
-/// 2. **Activation:** the `inapp_messages` switch in the configuration the core SDK already keeps. It is on only
+/// 2. **Signing keys:** the organisation's public keys, given at setup. Without them no message could be
+///    trusted, so the module stays off.
+/// 3. **Activation:** the `inapp_messages` switch in the configuration the core SDK already keeps. It is on only
 ///    after the organisation published its first message in this key's mode (Test and Live are separate), so
 ///    until then the module makes no network call, downloads nothing, reads nothing from disk and draws nothing.
 ///    (A phone the developer paired as a test device counts as activated: that is how a preview reaches it.)
-/// 3. **Remote off switches:** the manifest's `active` flag ("Pause all", a Clikgate stop). The module keeps
+/// 4. **Remote off switches:** the manifest's `active` flag ("Pause all", a Clikgate stop). The module keeps
 ///    asking for the manifest, so switching back on reaches phones, but downloads and draws nothing.
-/// 4. **Local safety stops:** the breaker (this session) and the crash sentinel (a day).
+/// 5. **Local safety stops:** the breaker (this session) and the crash sentinel (a day).
 final class MsgGate: @unchecked Sendable {
     static let featureKey = "inapp_messages"
     static let infoPlistKey = "ClikgateInAppMessagesEnabled"
@@ -64,6 +68,7 @@ final class MsgGate: @unchecked Sendable {
     private let host: MsgCoreHost
     private let breaker: MsgBreaker
     private let sentinel: MsgCrashSentinel?
+    private let signing: MsgSigning?
     private let lock = NSLock()
     private var enabledInApp: Bool
     private var paired = false
@@ -71,10 +76,13 @@ final class MsgGate: @unchecked Sendable {
     private var lastDraw = false
     private var listeners: [@Sendable (Bool) -> Void] = []
 
-    init(host: MsgCoreHost, breaker: MsgBreaker, sentinel: MsgCrashSentinel? = nil, enabledInInfoPlist: Bool = true) {
+    /// `signing`: where the app's signing keys are; without one the gate doesn't ask about keys (tests of the
+    /// gate alone).
+    init(host: MsgCoreHost, breaker: MsgBreaker, sentinel: MsgCrashSentinel? = nil, signing: MsgSigning? = nil, enabledInInfoPlist: Bool = true) {
         self.host = host
         self.breaker = breaker
         self.sentinel = sentinel
+        self.signing = signing
         enabledInApp = enabledInInfoPlist
         breaker.onOpen { [weak self] _ in self?.refresh() }
     }
@@ -126,6 +134,7 @@ final class MsgGate: @unchecked Sendable {
         let enabled = enabledInApp, isPaired = paired
         lock.unlock()
         if !enabled { return .switchedOffInApp }
+        if signing?.hasKeys == false { return .noSigningKeys }
         if breaker.isOpen { return .circuitOpen }
         if !isPaired, !host.isFeatureEnabled(Self.featureKey) { return .notActivated }
         return nil

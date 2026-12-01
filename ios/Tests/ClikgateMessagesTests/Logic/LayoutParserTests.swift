@@ -55,6 +55,7 @@ final class LayoutParserTests: XCTestCase {
         XCTAssertEqual(layout.altTextIds, ["t_alt"])
         XCTAssertEqual(layout.assetIds, [image])
         XCTAssertEqual(layout.goalKeys, ["kyc", "fund"])
+        XCTAssertEqual(layout.progressKeys, ["kyc", "fund"], "what its progress block counts")
         XCTAssertEqual(layout.actions.map { $0.type }.sorted(), ["close", "deep_link"])
         XCTAssertEqual(layout.root?.children.first?.style.fontSize, 24)
         XCTAssertEqual(layout.root?.children.first?.style.color, .exact(MsgColor(red: 0x11, green: 0x22, blue: 0x33)))
@@ -152,6 +153,7 @@ final class LayoutParserTests: XCTestCase {
         XCTAssertEqual(layout.slides[1].background, MsgColor(red: 0x10, green: 0x10, blue: 0x10))
         XCTAssertEqual(layout.carousel, MsgCarouselSettings(slideSize: .peek, movement: .auto, intervalSeconds: 8, loop: true, indicator: .counter, order: .fixed))
         XCTAssertEqual(layout.goalKeys, ["kyc"])
+        XCTAssertEqual(layout.progressKeys, [], "a slide that hides at a goal counts no progress")
         // Swipe-only carousels don't loop unless the layout says so
         var manual = carousel
         manual["carousel"] = ["movement": "swipe"]

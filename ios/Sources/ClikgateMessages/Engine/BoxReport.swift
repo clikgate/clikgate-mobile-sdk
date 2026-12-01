@@ -1,11 +1,10 @@
 import Foundation
 
-/// One block as it was drawn, in the form the preview service compares with the design: its box in device units
-/// from the screenshot's top-left corner, its resolved colours and how its text was set.
+/// One block as it was drawn, in the form the tests compare with the design: its box in device units from the
+/// surface's top-left corner, its resolved colours and how its text was set.
 ///
-/// The same engine and the same views draw on phones and in the preview harness; this is how they say what they
-/// drew. Anything the SDK adds around a message (a close button, a sheet's handle, a carousel's dots) is reported
-/// with an id that starts with `$` and the type `chrome`.
+/// This is how the engine and the views say what they drew. Anything the SDK adds around a message (a close
+/// button, a sheet's handle, a carousel's dots) is reported with an id that starts with `$` and the type `chrome`.
 struct MsgReportedBox: Sendable {
     var id: String
     var type: String

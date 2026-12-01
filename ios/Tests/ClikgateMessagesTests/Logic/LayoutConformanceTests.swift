@@ -1,7 +1,7 @@
 import XCTest
 @testable import ClikgateMessages
 
-/// The engine against the preview service's reference renderer: the same layouts, the same text measure (half an
+/// The engine against the reference renderer every platform is checked with: the same layouts, the same text measure (half an
 /// em per character), every box compared. `Fixtures/layout_conformance.json` holds the reference's answers for
 /// its own conformance fixtures and a few harder layouts, at normal and large text, left-to-right and
 /// right-to-left, light and dark.

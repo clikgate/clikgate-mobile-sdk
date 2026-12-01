@@ -89,7 +89,9 @@ final class MsgEventQueue: MsgSkipReporting, @unchecked Sendable {
     func messageSkipped(_ reason: MsgSkipReason, message: MsgRef?, site: MsgSite) {
         guard let message = message, reason != .faultInjected else { return }
         MsgDebugLog.note(message.id, "not shown: \(reason.code) at \(site.rawValue)")
-        add("inapp_render_skipped", message: message, fields: ["reason": reason.code])
+        var fields: [String: Any] = ["reason": reason.code]
+        if let detail = message.detail { fields["detail"] = detail }
+        add("inapp_render_skipped", message: message, fields: fields)
     }
 
     static func timestamp(_ date: Date) -> String {

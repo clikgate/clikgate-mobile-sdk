@@ -101,11 +101,19 @@ final class ThemeAndLanguageTests: XCTestCase {
         XCTAssertEqual(choose("pcm", ["en", "pcm"])?.key, "pcm")
     }
 
-    func testPlaceholdersAreFilledFromValuesThenFallbacksAndNothingElseIsTouched() {
+    func testPlaceholdersAreFilledFromValuesThenFallbacksAndNothingElseIsTouched() throws {
         let text = "Hi {first_name_of_referrer}, your {campaign_name} offer {not_a_placeholder} {reward_amount"
-        let filled = MsgLanguages.fill(text, values: ["campaign_name": "Black Friday", "first_name_of_referrer": ""],
-                                       fallbacks: ["first_name_of_referrer": "friend"])
-        XCTAssertEqual(filled, "Hi friend, your Black Friday offer {not_a_placeholder} {reward_amount")
+        // The person's values that have their placeholder's shape, then the message's own signed words
+        let values = MsgActionSafety.values(MsgActionSafety.accepted(["campaign_name": "Black Friday", "first_name_of_referrer": ""]),
+                                            fallbacks: ["first_name_of_referrer": ["en": "friend"], "campaign_name": ["en": "our"]], language: "en",
+                                            other: "en", goals: [], done: [])
+        XCTAssertEqual(try MsgActionSafety.fill(text, values: values, encode: false),
+                       "Hi friend, your Black Friday offer {not_a_placeholder} {reward_amount")
+        // Neither a value nor words to fall back on: the text can't be made, and its message isn't shown
+        XCTAssertThrowsError(try MsgActionSafety.fill(text, values: ["campaign_name": "Black Friday"], encode: false)) { XCTAssertTrue($0 is MsgNoValue) }
+        XCTAssertThrowsError(try MsgActionSafety.fill("{campaign_name}", values: ["campaign_name": ""], encode: false)) { XCTAssertTrue($0 is MsgNoValue) }
+        // Words without a placeholder need nothing
+        XCTAssertEqual(try MsgActionSafety.fill("Save {more} today", values: [:], encode: false), "Save {more} today")
     }
 
     func testTranslationKeysUseTheAppsWordsOrTheTypedTextAndMissingTextIsAReason() throws {
@@ -124,15 +132,20 @@ final class ThemeAndLanguageTests: XCTestCase {
         try Data("\"wallet.fund_now\" = \"Fund am now\";".utf8).write(to: lproj.appendingPathComponent("Localizable.strings"))
         let bundle = try XCTUnwrap(Bundle(path: folder.path))
         let own = try MsgLanguages.texts(for: layout, words: ["t_title": "Fund", "t_body": "In {campaign_name}"], values: ["campaign_name": "Sallah"],
-                                         fallbacks: [:], language: "pcm", bundle: bundle)
+                                         language: "pcm", bundle: bundle)
         XCTAssertEqual(own["t_title"], "Fund am now")
         XCTAssertEqual(own["t_body"], "In Sallah")
         XCTAssertNil(own["t_alt"], "a missing description isn't a reason by itself")
-        let typed = try MsgLanguages.texts(for: layout, words: ["t_title": "Fund", "t_body": "x"], values: [:], fallbacks: [:], language: "yo",
-                                           bundle: bundle)
+        let typed = try MsgLanguages.texts(for: layout, words: ["t_title": "Fund", "t_body": "x"], values: [:], language: "yo", bundle: bundle)
         XCTAssertEqual(typed["t_title"], "Fund")
-        XCTAssertThrowsError(try MsgLanguages.texts(for: layout, words: ["t_title": "Fund"], values: [:], fallbacks: [:], language: nil)) {
+        XCTAssertThrowsError(try MsgLanguages.texts(for: layout, words: ["t_title": "Fund"], values: [:], language: nil)) {
             XCTAssertEqual($0 as? MsgSkipReason, .textMissing)
         }
+        // A placeholder with no value keeps the whole message from showing; words that are final already are left alone
+        XCTAssertThrowsError(try MsgLanguages.texts(for: layout, words: ["t_title": "Fund", "t_body": "In {campaign_name}"], values: [:], language: nil)) {
+            XCTAssertTrue($0 is MsgNoValue)
+        }
+        XCTAssertEqual(try MsgLanguages.texts(for: layout, words: ["t_title": "Fund", "t_body": "In {campaign_name}"], values: nil, language: nil)["t_body"],
+                       "In {campaign_name}")
     }
 }

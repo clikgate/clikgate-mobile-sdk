@@ -9,22 +9,32 @@ final class ActionSafetyTests: XCTestCase {
 
     private var policy: MsgActionPolicy {
         var policy = MsgActionPolicy(appSchemes: ["payease"], linkHosts: ["go.payease.ng"])
-        policy.links = [link: MsgLinkTarget(path: "/offers/black-friday", data: ["src": "msg"], webURL: "https://payease.ng/offers"),
-                        other: MsgLinkTarget(path: nil, webURL: "https://payease.ng/web-only", isActive: true)]
         policy.messageIds = [follow]
         policy.customKeys = ["open_kyc"]
         return policy
     }
 
-    private func spec(_ json: [String: Any]) throws -> MsgActionSpec { try MsgActionSpec.parse(json) }
-
-    private func check(_ json: [String: Any], _ policy: MsgActionPolicy? = nil, values: [String: String] = [:]) throws -> MsgSafeAction {
-        try MsgActionSafety.check(spec(json), policy: policy ?? self.policy, values: values)
+    /// Where the message's Clikgate links lead, as signed with the message.
+    private var links: [String: Any] {
+        [link: ["deep_link": ["path": "/offers/black-friday", "data": ["src": "msg"]], "web_url": "https://payease.ng/offers"],
+         other: ["deep_link": NSNull(), "web_url": "https://payease.ng/web-only"]]
     }
 
-    private func refused(_ json: [String: Any], _ policy: MsgActionPolicy? = nil, file: StaticString = #filePath, line: UInt = #line) -> MsgSkipReason? {
+    private func spec(_ json: [String: Any], links: [String: Any]? = nil) throws -> MsgActionSpec {
+        let spec = try MsgActionSpec.parse(json)
+        spec.resolve(links ?? self.links)
+        return spec
+    }
+
+    private func check(_ json: [String: Any], _ policy: MsgActionPolicy? = nil, values: [String: String]? = [:],
+                       links: [String: Any]? = nil) throws -> MsgSafeAction {
+        try MsgActionSafety.check(spec(json, links: links), policy: policy ?? self.policy, values: values)
+    }
+
+    private func refused(_ json: [String: Any], _ policy: MsgActionPolicy? = nil, links: [String: Any]? = nil, file: StaticString = #filePath,
+                         line: UInt = #line) -> MsgSkipReason? {
         do {
-            _ = try check(json, policy)
+            _ = try check(json, policy, links: links)
             XCTFail("accepted: \(json)", file: file, line: line)
             return nil
         } catch {
@@ -70,7 +80,7 @@ final class ActionSafetyTests: XCTestCase {
         XCTAssertNoThrow(try check(["type": "clikgate_link", "link_id": other], limited))
     }
 
-    func testClikgateLinksOpenAsTheManifestResolvedThem() throws {
+    func testClikgateLinksOpenWhereTheMessagesOwnSignedLinksSay() throws {
         let action = try check(["type": "clikgate_link", "link_id": link])
         XCTAssertEqual(action.target, .appPath("/offers/black-friday", data: ["src": "msg"]))
         XCTAssertEqual(action.linkId, link)
@@ -95,11 +105,17 @@ final class ActionSafetyTests: XCTestCase {
         // A value can't smuggle in a host
         let host = try check(["type": "web", "url": "https://example.com/{campaign_name}"], values: ["campaign_name": "@evil.example/"])
         XCTAssertEqual(host.target, .web(URL(string: "https://example.com/%40evil.example%2F")!, inApp: true))
-        // A value that isn't known fills nothing
-        XCTAssertEqual(try check(["type": "deep_link", "path": "/a/{reward_amount}"]).target, .appPath("/a/", data: [:]))
-        // Custom values are data for the app's own code: filled as they are
+        // A placeholder without a value: the action can't be made (a message with one isn't shown)
+        XCTAssertThrowsError(try check(["type": "deep_link", "path": "/a/{reward_amount}"])) { XCTAssertTrue($0 is MsgNoValue) }
+        XCTAssertThrowsError(try check(["type": "web", "url": "https://example.com/?c={campaign_name}"], values: ["campaign_name": ""])) {
+            XCTAssertTrue($0 is MsgNoValue)
+        }
+        XCTAssertThrowsError(try check(["type": "custom", "key": "open_kyc", "values": ["who": "{campaign_name}"]])) { XCTAssertTrue($0 is MsgNoValue) }
+        // Before anybody's values are known (a manifest's messages are looked at), a stand-in fills each
+        XCTAssertEqual(try check(["type": "deep_link", "path": "/a/{reward_amount}"], values: nil).target, .appPath("/a/0", data: [:]))
+        // A custom action's values are one piece each too
         XCTAssertEqual(try check(["type": "custom", "key": "open_kyc", "values": ["who": "{campaign_name}"]], values: ["campaign_name": "A/B"]).target,
-                       .custom(key: "open_kyc", values: ["who": .string("A/B")]))
+                       .custom(key: "open_kyc", values: ["who": .string("A%2FB")]))
     }
 
     // MARK: What is refused
@@ -117,10 +133,14 @@ final class ActionSafetyTests: XCTestCase {
         for host in ["127.0.0.1", "10.0.0.2", "8.8.8.8", "[::1]", "[2001:db8::1]", "2130706433", "0x7f000001", "0x7f.1", "0177.0.0.1",
                      "127.1", "1.2.3", "192.168.1.1.", "0", "1"] {
             XCTAssertEqual(refused(["type": "web", "url": "https://\(host)/x"]), .actionUnsafe, host)
-            XCTAssertTrue(MsgActionSafety.isRawIP(host), host)
+            XCTAssertFalse(MsgActionSafety.isDomainName(host), host)
         }
-        XCTAssertFalse(MsgActionSafety.isRawIP("example.com"))
-        XCTAssertFalse(MsgActionSafety.isRawIP("1e100.net"))
+        for host in ["0x7f.0x0.0x0.0x1", "0X7F.1", "017700000001", "1.2.3.4.5", "example.0x1", "999.999.999.999", "::1", "[::ffff:127.0.0.1]"] {
+            XCTAssertFalse(MsgActionSafety.isDomainName(host), host)
+        }
+        XCTAssertTrue(MsgActionSafety.isDomainName("example.com"))
+        XCTAssertTrue(MsgActionSafety.isDomainName("1e100.net"), "a name may start with a digit; its last part may not")
+        XCTAssertTrue(MsgActionSafety.isDomainName("127.0.0.1.example.com"))
     }
 
     func testHostsThatAreNotPlainDomainNamesAreRefused() {
@@ -132,6 +152,16 @@ final class ActionSafetyTests: XCTestCase {
         }
         XCTAssertTrue(MsgActionSafety.isDomainName("xn--80ak6aa92e.com"))
         XCTAssertTrue(MsgActionSafety.isDomainName("Example.COM."))
+        XCTAssertTrue(MsgActionSafety.isDomainName("a.b.c.d.example.xn--p1ai"))
+        let label = String(repeating: "a", count: 63)
+        XCTAssertTrue(MsgActionSafety.isDomainName(label + ".com"))
+        XCTAssertFalse(MsgActionSafety.isDomainName(label + "a.com"), "64 characters in one part")
+        XCTAssertTrue(MsgActionSafety.isDomainName([label, label, label, String(repeating: "a", count: 57), "com"].joined(separator: ".")), "253 in all")
+        XCTAssertFalse(MsgActionSafety.isDomainName([label, label, label, String(repeating: "a", count: 58), "com"].joined(separator: ".")), "254")
+        for host in ["", ".", "com", "example.", ".example.com", "example..com", "-a.example.com", "a-.example.com", "example.-com", "example.com-",
+                     "exa_mple.com", "example.com.\n", "example.com\n", "exam ple.com", "example.c@m", "example.com..", "a.b\u{0}c.com"] {
+            XCTAssertFalse(MsgActionSafety.isDomainName(host), host)
+        }
     }
 
     func testDeepLinksOutsideTheAppAndItsDomainsAreRefused() {
@@ -179,16 +209,14 @@ final class ActionSafetyTests: XCTestCase {
         XCTAssertEqual(refused(["type": "custom", "key": "open_kyc", "values": many]), .actionUnsafe)
     }
 
-    func testAnInactiveOrBrokenLinkIsRefused() {
-        var policy = self.policy
-        policy.links[link] = MsgLinkTarget(path: "/x", isActive: false)
-        XCTAssertEqual(refused(["type": "clikgate_link", "link_id": link], policy), .actionUnavailable)
-        policy.links[link] = MsgLinkTarget(path: "//evil.example", isActive: true)
-        XCTAssertEqual(refused(["type": "clikgate_link", "link_id": link], policy), .actionUnsafe)
-        policy.links[link] = MsgLinkTarget(path: nil, webURL: "http://payease.ng", isActive: true)
-        XCTAssertEqual(refused(["type": "clikgate_link", "link_id": link], policy), .actionUnsafe)
-        policy.links[link] = MsgLinkTarget(path: nil, webURL: nil, isActive: true)
-        XCTAssertEqual(refused(["type": "clikgate_link", "link_id": link], policy), .actionUnavailable)
+    func testALinkThatWasNotSignedWithTheMessageOrIsBrokenIsRefused() {
+        // Only the links signed with the message count: one it doesn't carry leads nowhere
+        XCTAssertEqual(refused(["type": "clikgate_link", "link_id": link], links: [:]), .actionUnavailable)
+        XCTAssertEqual(refused(["type": "clikgate_link", "link_id": link], links: [other: ["deep_link": ["path": "/x"]]]), .actionUnavailable)
+        XCTAssertEqual(refused(["type": "clikgate_link", "link_id": link], links: [link: ["deep_link": ["path": "//evil.example"]]]), .actionUnsafe)
+        XCTAssertEqual(refused(["type": "clikgate_link", "link_id": link], links: [link: ["deep_link": NSNull(), "web_url": "http://payease.ng"]]), .actionUnsafe)
+        XCTAssertEqual(refused(["type": "clikgate_link", "link_id": link], links: [link: ["deep_link": NSNull(), "web_url": NSNull()]]), .actionUnavailable)
+        XCTAssertEqual(refused(["type": "clikgate_link", "link_id": link], links: [link: "https://payease.ng"]), .actionUnavailable)
     }
 
     func testCustomActionsAreNotCheckedAgainstKeysBeforeTheAppRegisteredAny() throws {

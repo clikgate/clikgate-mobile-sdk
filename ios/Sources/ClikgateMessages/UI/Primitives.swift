@@ -12,6 +12,15 @@ enum MsgGeometry {
         return CGRect(x: x, y: y, width: w, height: h)
     }
 
+    /// Stops `layer` animating its own changes of size, place, picture and shape: a box appears as it is. (Handed
+    /// over with the layer's own setter, so the protocol of layer actions needn't be named for "no action".)
+    @inline(never)
+    static func still(_ layer: CALayer) {
+        let none = NSMutableDictionary()
+        for key in "bounds position contents path".components(separatedBy: " ") { none.setObject(NSNull(), forKey: key as NSString) }
+        _ = layer.perform(#selector(setter: CALayer.actions), with: none)
+    }
+
     /// `value` when it is finite and within ±`limit`, else `fallback`.
     static func clean(_ value: CGFloat, limit: CGFloat = CGFloat(MsgLimits.maxCoordinate), fallback: CGFloat = 0) -> CGFloat {
         value.isFinite && abs(value) <= limit ? value : fallback
@@ -107,7 +116,7 @@ final class MsgBoxView: UIControl {
             fill.masksToBounds = true
             fill.cornerRadius = radius
             // No implicit animations: a box appears as it is
-            fill.actions = ["bounds": NSNull(), "position": NSNull(), "contents": NSNull()]
+            MsgGeometry.still(fill)
             layer.insertSublayer(fill, at: 0)
             fillLayer = fill
         }
@@ -139,7 +148,7 @@ final class MsgBoxView: UIControl {
         fillLayer.backgroundColor = fill
         for bar in [trackLayer, fillLayer] {
             bar.cornerRadius = height / 2
-            bar.actions = ["bounds": NSNull(), "position": NSNull()]
+            MsgGeometry.still(bar)
             layer.addSublayer(bar)
         }
         barLayers = [trackLayer, fillLayer]

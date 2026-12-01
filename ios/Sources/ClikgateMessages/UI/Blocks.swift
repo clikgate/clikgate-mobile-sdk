@@ -45,7 +45,7 @@ struct MsgTextComponent: MsgBlockComponent {
 struct MsgImageComponent: MsgBlockComponent {
     func makeView(_ box: MsgBox, _ context: MsgSurfaceContext) throws -> UIView {
         let view = try MsgPlainComponent().makeView(box, context)
-        let words = box.block.altId.flatMap { context.prepared.env.texts[$0] } ?? ""
+        let words = box.block.altId.flatMap { context.prepared.env.texts[context.prefix + $0] } ?? ""
         view.isAccessibilityElement = !words.isEmpty
         view.accessibilityLabel = words
         view.accessibilityTraits = .image
@@ -166,7 +166,7 @@ struct MsgIconComponent: MsgBlockComponent {
         solid.fillColor = color
         for layer in [solid, line] {
             layer.frame = try MsgGeometry.frame(x: 0, y: 0, w: box.w, h: box.h)
-            layer.actions = ["bounds": NSNull(), "position": NSNull(), "path": NSNull()]
+            MsgGeometry.still(layer)
             view.layer.addSublayer(layer)
         }
         return view

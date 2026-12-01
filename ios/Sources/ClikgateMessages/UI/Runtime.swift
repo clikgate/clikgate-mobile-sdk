@@ -27,10 +27,8 @@ final class MsgRuntime {
     let components = MsgComponents()
     /// Runs checked actions. Set by the action code.
     weak var performer: MsgActionPerforming?
-    /// What actions may open, from the app's Info.plist and the last verified manifest. Set by the manifest code.
+    /// What actions may open, from the app's Info.plist and the last manifest's settings. Set by the manifest code.
     var actionPolicy = MsgActionPolicy(appSchemes: MsgRuntime.appSchemes())
-    /// The values that fill placeholders in addresses at the moment of a tap.
-    var actionValues: [String: String] = [:]
 
     private var hosts = ContiguousArray<MsgOverlayHost>()
     private let places = NSHashTable<MsgPlaceView>.weakObjects()
@@ -104,7 +102,7 @@ final class MsgRuntime {
         let surface = services.guardian.runTimed(.surfaceBuild, prepared.message) {
             try MsgSurfaceView(prepared: prepared, index: index, components: components, fonts: services.fonts) { [weak self] box in
                 guard let action = box.block.action else { return }
-                self?.run(action, message: prepared.message, blockId: box.id)
+                self?.run(action, in: prepared, surface: index, blockId: box.id)
             }
         }
         if surface != nil { drawn() }
@@ -128,10 +126,10 @@ final class MsgRuntime {
             guard let self = self else { throw MsgSkipReason.renderFailed }
             let surface = try MsgSurfaceView(prepared: prepared, index: index, components: self.components, fonts: self.services.fonts) { [weak self] box in
                 guard let action = box.block.action else { return }
-                self?.run(action, message: prepared.message, blockId: box.id)
+                self?.run(action, in: prepared, surface: index, blockId: box.id)
             }
             if slides.indices.contains(index), let tap = slides[index].tapAction {
-                surface.onSurfaceTap = { [weak self] in self?.run(tap, message: prepared.message, blockId: slides[index].id) }
+                surface.onSurfaceTap = { [weak self] in self?.run(tap, in: prepared, surface: index, blockId: nil) }
             }
             return surface
         }
@@ -162,7 +160,7 @@ final class MsgRuntime {
             let surface = makeSurface(prepared)
             let slide = prepared.layout.format == .inlineCarousel ? prepared.layout.slides.first : nil
             if let tap = slide?.tapAction ?? prepared.layout.tapAction {
-                surface?.onSurfaceTap = { [weak self] in self?.run(tap, message: prepared.message, blockId: slide?.id) }
+                surface?.onSurfaceTap = { [weak self] in self?.run(tap, in: prepared, blockId: nil) }
             }
             view = surface
         }
@@ -236,13 +234,55 @@ final class MsgRuntime {
 
     // MARK: Actions
 
-    /// Runs a button's or a tap's action: checked again here, at the moment of the tap, then handed over.
-    func run(_ spec: MsgActionSpec, message: MsgRef, blockId: String?) {
+    /// Runs an action of the message `prepared`: a button's (`blockId`: the button) or a tap's on the whole message
+    /// or slide (`blockId` nil), on its surface number `surface`. Checked again here, at the moment of the tap,
+    /// with the values the message was shown with, then handed over.
+    ///
+    /// On a slide, the slide's own values count where it has them, a tap is reported under the slide's id, and a
+    /// button under its id behind the slide's prefix (a rotating place's slides are whole messages).
+    func run(_ spec: MsgActionSpec, in prepared: MsgPrepared, surface: Int = 0, blockId: String?) {
         guard services.gate.mayDraw else { return }
-        services.guardian.run(.actionRun, message) {
-            let action = try MsgActionSafety.check(spec, policy: actionPolicy, values: actionValues)
-            performer?.perform(action, message: message, blockId: blockId)
+        let slides = prepared.layout.slides
+        let slide = surface < slides.count ? slides[surface] : nil
+        var id = slide?.id
+        if let block = blockId { id = (slide?.prefix ?? "") + block }
+        services.guardian.run(.actionRun, prepared.message) {
+            let action = try MsgActionSafety.check(spec, policy: actionPolicy, values: slide?.values ?? prepared.values)
+            performer?.perform(action, message: prepared.message, blockId: id)
         }
+    }
+
+    // MARK: A picture for the dashboard
+
+    /// A picture of only the message `prepared` as `view` shows it (a place's content, a pop-up's card), with the
+    /// phone's own checks of it: for "Preview on my phone". Only ever on a test phone the dashboard is paired with:
+    /// anywhere else the answer is nil and nothing is drawn. The picture is of `view` and what is inside it,
+    /// never of the screen around it, and without the "Preview" mark the SDK puts on a preview. It has the
+    /// screen's own sharpness, up to 4 megapixels and 4,096 pixels a side.
+    ///
+    /// Main thread. `completion` is called on the work queue with the picture as PNG (nil when none was made) and
+    /// three answers: the message fits (it is as large as it was laid out, whole inside what holds it, on a screen
+    /// at least as wide); no text is cut off; every image it shows was drawn.
+    func picture(of view: UIView, _ prepared: MsgPrepared, completion: @escaping @Sendable (_ png: Data?, _ fits: Bool, _ textWhole: Bool, _ imagesLoaded: Bool) -> Void) {
+        let size = view.bounds.size, checks = prepared.checks
+        var image: UIImage?
+        if services.signing.isPairedTest, services.gate.mayDraw, size.width >= 1, size.height >= 1 {
+            // The message as its author made it: the SDK's own "Preview" mark isn't part of it
+            let mark = view.viewWithTag(MsgPreviewMark.markTag)
+            mark?.isHidden = true
+            let screen = view.traitCollection.displayScale
+            let most = min((4_000_000 / (size.width * size.height)).squareRoot(), 4_096 / max(size.width, size.height))
+            UIGraphicsBeginImageContextWithOptions(size, false, min(screen > 0 ? screen : 1, most))
+            if let context = UIGraphicsGetCurrentContext() { view.layer.render(in: context) }
+            image = UIGraphicsGetImageFromCurrentImageContext()
+            UIGraphicsEndImageContext()
+            mark?.isHidden = false
+        }
+        let width = prepared.env.width, height = prepared.surfaces.first?.pointHeight ?? 0
+        let fits = Double(size.width) + 0.5 >= width && Double(size.height) + 0.5 >= height && Double(view.window?.bounds.width ?? 0) + 0.5 >= width
+            && view.superview?.bounds.insetBy(dx: -0.5, dy: -0.5).contains(view.frame) == true
+        let drawn = image
+        services.queue.async { completion(drawn?.pngData(), fits, checks.text, checks.images) }
     }
 
     // MARK: Taking everything down

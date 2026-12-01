@@ -6,7 +6,7 @@ import XCTest
 
 // Shared by the tests that run on a Mac (Logic) and the ones that need the simulator (UI). Nothing here uses UIKit.
 
-/// Every character is half an em wide, as the preview service's reference renderer measures without a font.
+/// Every character is half an em wide, as the reference renderer measures without a font.
 struct HalfEmMeasurer: MsgTextMeasuring {
     func width(_ text: String, font: MsgFontSpec, letterSpacing: Double) -> Double {
         Double(text.unicodeScalars.count) * font.size * 0.5 + letterSpacing * Double(MsgTextBreaker.letters(text))

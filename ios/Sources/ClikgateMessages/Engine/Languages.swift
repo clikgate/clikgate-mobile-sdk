@@ -85,26 +85,6 @@ enum MsgLanguages {
         return nil
     }
 
-    /// Replaces each of the fixed placeholders with its value, or the message's fallback text for it, or nothing.
-    /// Anything else in braces stays as written.
-    static func fill(_ text: String, values: [String: String], fallbacks: [String: String]) -> String {
-        guard text.contains("{") else { return text }
-        var out = ""
-        var rest = Substring(text)
-        while let open = rest.firstIndex(of: "{") {
-            out += rest[..<open]
-            guard let close = rest[open...].firstIndex(of: "}") else { return out + rest[open...] }
-            let name = String(rest[rest.index(after: open)..<close])
-            if MsgActionSafety.placeholders.has(name) {
-                out += values[name].flatMap { $0.isEmpty ? nil : $0 } ?? fallbacks[name] ?? ""
-            } else {
-                out += rest[open...close]
-            }
-            rest = rest[rest.index(after: close)...]
-        }
-        return out + rest
-    }
-
     /// Every text block that may use one of the app's own translation keys: text id → key.
     static func translationKeys(_ layout: MsgLayout) -> [String: String] {
         var out: [String: String] = [:]
@@ -120,19 +100,20 @@ enum MsgLanguages {
         for child in block.children { keys(child, into: &out) }
     }
 
-    /// The words of one language version, with placeholders filled. A text that uses one of the app's own
-    /// translation keys takes the app's words when the key resolves, else the typed text. Throws `text_missing`
-    /// when a text the layout shows has no words.
-    /// `language`: the app's language to resolve its own keys in (nil: typed text only, as previews draw).
-    static func texts(for layout: MsgLayout, words: [String: String], values: [String: String], fallbacks: [String: String],
-                      language: String?, bundle: Bundle = .main) throws -> [String: String] {
+    /// The words of one language version, with placeholders filled from `values` (``MsgActionSafety/values(_:link:fallbacks:language:other:goals:done:)``;
+    /// nil: the words are final already). A text that uses one of the app's own translation keys takes the app's
+    /// words when the key resolves, else the typed text. Throws `text_missing` when a text the layout shows has no
+    /// words, and ``MsgNoValue`` when a placeholder in them has no value.
+    /// `language`: the app's language to resolve its own keys in (nil: typed text only).
+    static func texts(for layout: MsgLayout, words: [String: String], values: [String: String]?, language: String?,
+                      bundle: Bundle = .main) throws -> [String: String] {
         let keys = translationKeys(layout)
         var out: [String: String] = [:]
         for id in layout.textIds + layout.altTextIds {
             if let key = keys[id], let language = language, let own = appString(key, language: language, bundle: bundle), !own.isEmpty {
                 out[id] = own
             } else if let typed = words[id] {
-                out[id] = fill(typed, values: values, fallbacks: fallbacks)
+                out[id] = values == nil ? typed : try MsgActionSafety.fill(typed, values: values, encode: false)
             } else if layout.textIds.has(id) {
                 throw MsgSkipReason.textMissing
             }

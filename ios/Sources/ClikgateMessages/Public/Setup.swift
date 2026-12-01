@@ -89,6 +89,16 @@ public struct ClikgateSetupStep {
 }
 
 extension ClikgateMessages {
+    /// Your organisation's public signing keys (`cgpk_live_…`, `cgpk_backup_…`, `cgpk_test_…`), built into the
+    /// app. A message is shown only when it carries a signature made with one of them on your own servers, so
+    /// nobody else, Clikgate included, can put a message in your app or change one. Call once at start; without
+    /// keys no message is ever asked for or shown.
+    @MainActor
+    public static func configure(signingKeys: [String]) {
+        MsgServices.shared.signing.setKeys(signingKeys)
+        MsgPresenter.shared.start()
+    }
+
     /// Your app's theme for "Match my app" messages, and its font for every message. Call once at start, and
     /// again when the theme changes.
     @MainActor

@@ -11,7 +11,7 @@ import ClikgateEngage
 /// The message endpoints through the core SDK's request context: its SDK key, installation id and API host.
 /// Nothing is sent before `Clikgate.configure`, after an opt-out, or while the core may not call the server; then
 /// every call answers nil. Answers are capped in size and never follow a redirect.
-final class MsgLiveServer: NSObject, MsgServer, URLSessionTaskDelegate, @unchecked Sendable {
+final class MsgLiveServer: NSObject, MsgServer, URLSessionDelegate, @unchecked Sendable {
     static let maxBody = 4 * 1024 * 1024
     private let host = MsgLiveCoreHost()
     private lazy var session: URLSession = {
@@ -39,16 +39,13 @@ final class MsgLiveServer: NSObject, MsgServer, URLSessionTaskDelegate, @uncheck
             request.httpBody = body
             session.dataTask(with: request) { data, response, _ in
                 guard let http = response as? HTTPURLResponse, let data = data, data.count <= Self.maxBody else { return completion(nil) }
-                // The headers the module reads, by their lowercase names
-                var names: [String: String] = [:]
-                for name in ["clikgate-signature", "etag"] {
-                    if let value = http.value(forHTTPHeaderField: name) { names[name] = value }
-                }
-                completion(MsgHTTPResponse(status: http.statusCode, headers: names, body: data, host: http.url?.host))
+                completion(MsgHTTPResponse(status: http.statusCode, etag: http.value(forHTTPHeaderField: "etag"), body: data))
             }.resume()
         }
     }
 
+    /// A redirect is never followed. (The session asks its delegate for this call by name; see the image fetcher.)
+    @objc(URLSession:task:willPerformHTTPRedirection:newRequest:completionHandler:)
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(nil)

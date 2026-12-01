@@ -66,28 +66,202 @@ final class FakeServer: MsgServer, @unchecked Sendable {
     }
 }
 
-/// Signs manifests the way the API does (Ed25519 over the exact body bytes).
-struct TestSigner {
-    let key = Curve25519.Signing.PrivateKey()
-    var keyId = "t1"
+/// One of an organisation's signing keys with its secret half, as its own signing service holds it. Tests only:
+/// the SDK never sees a secret key.
+final class TestKey: @unchecked Sendable {
+    let role: String
+    let isP256: Bool
+    /// The public key as an app carries it (`cgpk_<role>_…`).
+    let text: String
+    /// What a signature names the key by.
+    let id: String
+    private let ed: Curve25519.Signing.PrivateKey?
+    private let ec: P256.Signing.PrivateKey?
 
-    init(keyId: String = "t1") {
-        self.keyId = keyId
+    /// The key made from `name` (the same name always gives the same key).
+    init(role: String, name: String, p256: Bool = false) {
+        self.role = role
+        isP256 = p256
+        let seed = Data(SHA256.hash(data: Data("clikgate signing vectors: \(name)".utf8)))
+        ed = p256 ? nil : try? Curve25519.Signing.PrivateKey(rawRepresentation: seed)
+        ec = p256 ? try? P256.Signing.PrivateKey(rawRepresentation: seed) : nil
+        let key = (p256 ? ec?.publicKey.rawRepresentation : ed?.publicKey.rawRepresentation) ?? Data()
+        text = TestKey.text(role: role, algorithm: p256 ? 2 : 1, key: key)
+        id = TestBase32.encode(Data(SHA256.hash(data: Data([p256 ? 2 : 1]) + key)).prefix(10))
     }
 
-    var keys: MsgManifestKeys { MsgManifestKeys(pinned: [keyId: key.publicKey.rawRepresentation]) }
+    /// `cgpk_<role>_` and the base32 of the algorithm byte, the key and four bytes of checksum.
+    static func text(role: String, algorithm: UInt8, key: Data, prefix: String = "cgpk") -> String {
+        let head = "\(prefix)_\(role)_", named = Data([algorithm]) + key
+        return head + TestBase32.encode(named + Data(SHA256.hash(data: Data(head.utf8) + named)).prefix(4))
+    }
 
-    func header(_ body: Data) -> String {
-        let signature = (try? key.signature(for: body)) ?? Data()
-        let text = signature.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+    /// The four lines a key signs for a document with this SHA-256.
+    func input(_ purpose: String, digest: String, id: String? = nil) -> Data {
+        Data("clikgate-signature-v1\n\(purpose)\n\(id ?? self.id)\n\(digest)\n".utf8)
+    }
+
+    /// The signature (64 bytes) of `document` for `purpose`.
+    func signature(_ document: Data, purpose: String = "inapp-message") -> Data {
+        let input = input(purpose, digest: SHA256.hash(data: document).map { String(format: "%02x", $0) }.joined())
+        if let ec = ec { return (try? ec.signature(for: input).rawRepresentation) ?? Data() }
+        return (try? ed?.signature(for: input)) ?? Data()
+    }
+
+    /// One entry of a `signatures` list.
+    func signed(_ document: Data, purpose: String = "inapp-message") -> [String: Any] {
+        ["kid": id, "sig": TestBase64.url(signature(document, purpose: purpose))]
+    }
+}
+
+enum TestBase64 {
+    /// URL-safe base64 without padding.
+    static func url(_ data: Data) -> String {
+        data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "=", with: "")
-        return "keyid=\"\(keyId)\", sig=\"\(text)\""
+    }
+}
+
+/// Base32 as the key format writes it (RFC 4648 alphabet, lowercase, no padding), written apart from the SDK's own.
+enum TestBase32 {
+    static func encode(_ data: Data) -> String {
+        let alphabet = Array("abcdefghijklmnopqrstuvwxyz234567")
+        var bits = "", out = ""
+        for byte in data { bits += String(repeating: "0", count: 8 - String(byte, radix: 2).count) + String(byte, radix: 2) }
+        while bits.count % 5 != 0 { bits += "0" }
+        var index = bits.startIndex
+        while index < bits.endIndex {
+            let next = bits.index(index, offsetBy: 5)
+            out.append(alphabet[Int(bits[index..<next], radix: 2) ?? 0])
+            index = next
+        }
+        return out
+    }
+}
+
+/// An organisation's signing service, as far as a phone can tell: it signs each message (and each revocation
+/// notice) with the organisation's own keys. Tests write messages the short way (one flat object); this turns each
+/// into what a manifest carries: the signed text, its signatures, and beside them what Clikgate decides at delivery.
+struct TestSigner {
+    static let organization = "org_01JE0000000000000000000000"
+    /// What the checks in tests take the app to be.
+    static let bundleId = "com.payease.app"
+
+    let live = TestKey(role: "live", name: "ed25519 live key 1")
+    let backup = TestKey(role: "backup", name: "ed25519 backup key 1")
+    let test = TestKey(role: "test", name: "ed25519 test key 1")
+    /// "test" or "live": what the messages are signed for (tests run with a test SDK key unless they say otherwise).
+    var mode = "test"
+
+    init(mode: String = "test") {
+        self.mode = mode
     }
 
-    /// A 200 answer with the signed manifest.
+    /// The public keys an app of this organisation carries.
+    var keys: [String] { [live.text, backup.text, test.text] }
+
+    /// The check as an app with these keys runs it, for this signer's mode. `file`: where it keeps what it remembers.
+    func signing(file: URL? = nil, paired: Bool = false) -> MsgSigning {
+        let signing = MsgSigning(identifier: Self.bundleId)
+        signing.setKeys(keys)
+        signing.use(file: file ?? FileManager.default.temporaryDirectory.appendingPathComponent("cg-signing-\(UUID().uuidString).json"), test: mode == "test")
+        signing.setPaired(paired)
+        return signing
+    }
+
+    /// What belongs to the signed text of a message, of what a test writes for it.
+    private static let signedKeys = [
+        "schema_version", "content", "translations", "placeholder_fallbacks", "assets", "links", "image_overrides", "format", "place_key",
+        "screen", "trigger", "schedule", "default_language", "language_fallback", "pcm_falls_back_to_english",
+    ]
+    /// What Clikgate decides at delivery, beside the signed text.
+    private static let deliveryKeys = ["priority", "limits", "device_conditions", "follow_on_only", "starts_later", "goal_reached_at", "fingerprint"]
+
+    /// The document the organisation signs for `message` (a test's flat message). `not_after` and `apps` are taken
+    /// from the message when it has them.
+    func document(_ message: [String: Any]) -> [String: Any] {
+        var inner: [String: Any] = [:]
+        for key in Self.signedKeys { inner[key] = message[key] ?? NSNull() }
+        if inner["links"] is NSNull { inner["links"] = [String: Any]() }
+        // Tests list a message's images; the signed text holds them by id
+        if let list = message["assets"] as? [[String: Any]] {
+            var byId: [String: Any] = [:]
+            for asset in list {
+                guard let id = asset["asset_id"] as? String else { continue }
+                var rest = asset
+                rest["asset_id"] = nil
+                byId[id] = rest
+            }
+            inner["assets"] = byId
+        }
+        return [
+            "v": 1, "type": "inapp_message", "org": Self.organization, "mode": message["mode"] ?? mode, "apps": message["apps"] ?? "all",
+            "message_id": message["id"] ?? NSNull(), "version": message["version"] ?? NSNull(), "variant": message["variant"] ?? NSNull(),
+            "preview": message["preview"] ?? false, "not_before": message["not_before"] ?? NSNull(), "not_after": message["not_after"] ?? NSNull(),
+            "message": inner,
+        ]
+    }
+
+    /// The bytes of a document as they are signed and sent.
+    static func text(_ document: Any) -> String {
+        String(data: (try? JSONSerialization.data(withJSONObject: document, options: [.sortedKeys])) ?? Data(), encoding: .utf8) ?? ""
+    }
+
+    /// The manifest's entry for `message`: signed by `keys` (the key of the signer's mode when nil).
+    func entry(_ message: [String: Any], by keys: [TestKey]? = nil) -> [String: Any] {
+        entry(message, signed: Self.text(document(message)), by: keys)
+    }
+
+    /// The same with the signed text given (to sign a text and change the entry around it).
+    func entry(_ message: [String: Any], signed: String, by keys: [TestKey]? = nil) -> [String: Any] {
+        var entry: [String: Any] = ["id": message["id"] ?? NSNull(), "version": message["version"] ?? NSNull(),
+                                    "variant": message["variant"] ?? NSNull(), "signed": signed]
+        entry["signatures"] = (keys ?? [mode == "test" ? test : live]).map { $0.signed(Data(signed.utf8)) }
+        for key in Self.deliveryKeys where message[key] != nil { entry[key] = message[key] }
+        return entry
+    }
+
+    /// A manifest with every message a test wrote the short way turned into a signed entry (one that already is an
+    /// entry stays as it is).
+    func manifest(_ manifest: [String: Any]) -> [String: Any] {
+        var out = manifest
+        if let messages = manifest["messages"] as? [[String: Any]] {
+            out["messages"] = messages.map { $0["signed"] == nil && $0["signatures"] == nil ? entry($0) : $0 }
+        }
+        return out
+    }
+
+    /// The bytes of a manifest as the API sends it.
+    func body(_ manifest: [String: Any]) -> Data {
+        (try? JSONSerialization.data(withJSONObject: self.manifest(manifest), options: [.sortedKeys])) ?? Data()
+    }
+
+    /// A 200 answer with the manifest.
     func response(_ manifest: [String: Any], etag: String = "W/\"1\"") -> MsgHTTPResponse {
-        let body = (try? JSONSerialization.data(withJSONObject: manifest, options: [.sortedKeys])) ?? Data()
-        return MsgHTTPResponse(status: 200, headers: ["clikgate-signature": header(body), "etag": etag], body: body)
+        MsgHTTPResponse(status: 200, etag: etag, body: body(manifest))
+    }
+
+    /// A notice that revokes `key`, signed by `signers` (the backup key when nil), as a manifest lists it.
+    func notice(revoking key: TestKey, by signers: [TestKey]? = nil, change: (inout [String: Any]) -> Void = { _ in }) -> [String: Any] {
+        var notice: [String: Any] = ["issued_at": 1_796_083_200, "org": Self.organization, "revoked_kid": key.id, "type": "revocation", "v": 1]
+        change(&notice)
+        let text = Self.text(notice)
+        return ["signed": text, "signatures": (signers ?? [backup]).map { $0.signed(Data(text.utf8), purpose: "revocation") }]
+    }
+}
+
+extension MsgSigning {
+    /// Takes in a manifest's revocation notices, one by one, as the manifest's reader does before its messages.
+    func revoke(_ notices: Any?) {
+        for raw in notices as? [Any] ?? [] { _ = check(raw as? [String: Any], showNow: nil, now: Date(), notice: true) }
+    }
+}
+
+extension MsgServices {
+    /// The same services with the organisation's test keys built in, as an app set up for messages has them.
+    func withKeys() -> MsgServices {
+        signing.setKeys(TestSigner().keys)
+        return self
     }
 }
 
@@ -129,14 +303,21 @@ enum TestManifest {
                          "quiet": ["screens": ["checkout"], "words": ["login", "pin", "otp", "password", "payment"]],
                          "text_scale_cap": 1.3, "rotating_places": [], "default_language": "en",
                          "action_policy": ["link_hosts": ["pay.example.com"], "allowed_web_domains": NSNull()]],
-            "messages": messages, "links": [:], "values": ["campaign_name": "Black Friday"], "show_now": NSNull(),
+            "messages": messages, "revocations": [], "values": ["campaign_name": "Black Friday"], "show_now": NSNull(),
             "limits_reset_at": NSNull(), "generated_at": "2026-11-30T18:00:00+00:00",
         ]
         for (key, value) in extra { out[key] = value }
         return out
     }
 
-    static func parsed(_ messages: [[String: Any]], extra: [String: Any] = [:]) throws -> MsgManifest {
-        try MsgManifest.parse(body(messages, extra: extra))
+    /// The manifest of `messages`, each signed by the organisation's test key, read the way the SDK reads one.
+    static func parsed(_ messages: [[String: Any]], extra: [String: Any] = [:], signing: MsgSigning? = nil) throws -> MsgManifest {
+        try read(body(messages, extra: extra), signing: signing)
+    }
+
+    /// A whole manifest read the way the SDK reads one (its messages signed by the organisation's test key).
+    static func read(_ manifest: [String: Any], signing: MsgSigning? = nil, now: Date = Date()) throws -> MsgManifest {
+        let signer = TestSigner()
+        return try MsgManifest.parse(signer.body(manifest), signing: signing ?? signer.signing(), now: now)
     }
 }

@@ -49,6 +49,9 @@ enum MsgSkipReason: Int, Error, Sendable {
     case renderTimeout
     /// No window to show an overlay in (no foreground scene, or the scene went away).
     case hostUnavailable
+    /// The message doesn't carry a valid signature of the organisation's own key for this app, mode and time, or
+    /// it is an older version than one this phone has seen.
+    case signatureInvalid
 
     // Safety stops
     /// The app ended while a message was being drawn on earlier launches; drawing is paused for a day.
@@ -61,7 +64,7 @@ enum MsgSkipReason: Int, Error, Sendable {
     /// The codes, in the order of the cases above.
     static let codes = """
         schema_version_unsupported invalid_layout unknown_block unknown_field unknown_style unknown_icon unknown_action limit_exceeded text_missing action_unsafe action_unavailable action_failed asset_missing asset_corrupt asset_store_full image_decode_failed \
-        image_too_large image_format_unsupported memory_low out_of_memory prepare_timeout layout_timeout layout_failed render_failed render_timeout host_unavailable previous_crash circuit_open fault_injected internal_error
+        image_too_large image_format_unsupported memory_low out_of_memory prepare_timeout layout_timeout layout_failed render_failed render_timeout host_unavailable signature_invalid previous_crash circuit_open fault_injected internal_error
         """
 
     /// The `reason` as it is sent and logged.
@@ -91,6 +94,8 @@ final class MsgRef: @unchecked Sendable {
     let variant: String?
     var placeKey: String?
     let isPreview: Bool
+    /// More about why it wasn't shown, where the reason alone doesn't say (which part of the signature check).
+    var detail: String?
 
     init(id: String, version: Int? = nil, variant: String? = nil, placeKey: String? = nil, isPreview: Bool = false) {
         self.id = id
@@ -108,7 +113,7 @@ struct MsgSite: RawRepresentable, Hashable, Sendable {
     init(rawValue: String) { self.rawValue = rawValue }
     init(_ name: String) { rawValue = name }
 
-    static let manifestVerify = MsgSite("manifest.verify")
+    static let signature = MsgSite("message.signature")
     static let parse = MsgSite("layout.parse")
     static let actionCheck = MsgSite("action.check")
     static let actionRun = MsgSite("action.run")
@@ -127,7 +132,7 @@ struct MsgSite: RawRepresentable, Hashable, Sendable {
 
     /// Every guarded step. The fault tests walk this list, so a step that isn't listed isn't proven safe.
     static var all: [MsgSite] {
-        [.manifestVerify, .parse, .actionCheck, .actionRun, .assetRead, .assetWrite, .imageDecode, .style,
+        [.signature, .parse, .actionCheck, .actionRun, .assetRead, .assetWrite, .imageDecode, .style,
          .textMeasure, .layout, .surfaceBuild, .componentMake, .placeAttach, .overlayPresent, .overlayLayout,
          .carouselPage] + extra
     }

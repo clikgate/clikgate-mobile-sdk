@@ -2,8 +2,8 @@ import UIKit
 import XCTest
 @testable import ClikgateMessages
 
-/// Fault injection at every guarded step, one step at a time, through the whole life of messages: a manifest is
-/// checked, an image stored, a layout parsed and its actions checked, a card shown in a place and tapped, a carousel
+/// Fault injection at every guarded step, one step at a time, through the whole life of messages: a message's
+/// signature is checked, an image stored, a layout parsed and its actions checked, a card shown in a place and tapped, a carousel
 /// swiped, an overlay opened and resized. Whatever is injected (an error, broken data, a slow phone), the app keeps
 /// running, nothing half-drawn stays on screen, and nothing unchecked is ever run.
 ///
@@ -17,7 +17,7 @@ final class FaultMatrixTests: XCTestCase {
     }
 
     private struct Outcome {
-        var manifestAccepted = false
+        var messageAccepted = false
         var imageStored = false
         var parsed = false
         var cardShown = false
@@ -35,13 +35,8 @@ final class FaultMatrixTests: XCTestCase {
         stage.runtime.performer = performer
         stage.services.setStyles(ReferenceStyles())
 
-        // A manifest arrives and is checked before anything in it is used
-        if let json = try TestFiles.json("manifest_signature.json") as? [String: Any], let body = json["body"] as? String,
-           let header = json["header"] as? String, let keys = json["keys"] as? [String: String] {
-            var ring = MsgManifestKeys(pinned: [:])
-            ring.addFetched(keys)
-            if case .success = MsgManifestSignature.verify(body: Data(body.utf8), header: header, keys: ring) { outcome.manifestAccepted = true }
-        }
+        // A manifest arrives, and the signature of each message in it is checked before anything of the message is used
+        outcome.messageAccepted = (try? TestManifest.parsed([TestManifest.card()]))?.entries.count == 1
 
         // Its image is downloaded and stored; a later session reads it back
         let picture = TestImages.data(width: 600, height: 300)
@@ -53,7 +48,7 @@ final class FaultMatrixTests: XCTestCase {
         let layout = stage.services.guardian.run(.parse, stage.message) { try MsgLayoutParser.parse(content, format: "inline_card") }
         if let layout = layout {
             let safe = stage.services.guardian.run(.actionCheck, stage.message) {
-                try layout.actions.map { try MsgActionSafety.check($0, policy: stage.runtime.actionPolicy) }
+                try layout.actions.map { try MsgActionSafety.check($0, policy: stage.runtime.actionPolicy, values: nil) }
             }
             outcome.parsed = safe != nil
         }
@@ -128,7 +123,7 @@ final class FaultMatrixTests: XCTestCase {
     func testWithoutAnyFaultTheWholeWalkSucceeds() throws {
         let stage = Stage(self)
         let outcome = try walk(stage)
-        XCTAssertTrue(outcome.manifestAccepted && outcome.imageStored && outcome.parsed && outcome.cardShown)
+        XCTAssertTrue(outcome.messageAccepted && outcome.imageStored && outcome.parsed && outcome.cardShown)
         XCTAssertEqual(outcome.actionsRun, 2)
         XCTAssertTrue(outcome.carouselShown && outcome.carouselAlive && outcome.overlayOpened && outcome.overlayResized)
         XCTAssertEqual(stage.reports.count, 0)
@@ -148,7 +143,7 @@ final class FaultMatrixTests: XCTestCase {
 
             // What must not have happened, step by step
             switch site {
-            case .manifestVerify: XCTAssertFalse(outcome.manifestAccepted, "a manifest that couldn't be checked is never used")
+            case .signature: XCTAssertFalse(outcome.messageAccepted, "a message whose signature couldn't be checked is never used")
             case .assetWrite: XCTAssertFalse(outcome.imageStored || outcome.cardShown || outcome.carouselShown, site.rawValue)
             case .parse, .actionCheck: XCTAssertFalse(outcome.cardShown, site.rawValue)
             case .assetRead, .imageDecode, .surfaceBuild, .componentMake, .placeAttach:
@@ -171,7 +166,7 @@ final class FaultMatrixTests: XCTestCase {
             let host = try XCTUnwrap(stage.runtime.overlayHost(near: stage.root.view))
             XCTAssertEqual(host.isPresenting, host.window != nil, site.rawValue)
             XCTAssertEqual(stage.ambient.overlayIsOpen, host.isPresenting, site.rawValue)
-            if site != .manifestVerify, site != .assetWrite {
+            if site != .signature, site != .assetWrite {
                 XCTAssertGreaterThan(stage.reports.count, 0, "\(site.rawValue): the failure is reported")
                 XCTAssertTrue(stage.reports.reasons.allSatisfy { $0 == .faultInjected || $0 == .circuitOpen || $0 == .renderFailed }, "\(site.rawValue): \(stage.reports.reasons)")
             }

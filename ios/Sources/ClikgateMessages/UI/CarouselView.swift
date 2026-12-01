@@ -16,8 +16,12 @@ import UIKit
 /// **Extension points.** `onPageChange` (slide view events, the dots), `go(to:animated:)`, `currentPage` and
 /// `pageCount` (next and previous for screen readers), and `setFooter(_:height:)` for the dots or the counter
 /// under the slides.
+///
+/// The carousel is its scroll view's delegate. UIKit asks a delegate, by name, whether it answers to each call, and
+/// the carousel answers to five; it is handed over with the scroll view's own setter and doesn't name the delegate
+/// protocol, which would put the whole list of that protocol's calls into the SDK.
 @MainActor
-final class MsgCarouselView: UIView, UIScrollViewDelegate {
+final class MsgCarouselView: UIView {
     static let peek: CGFloat = 32
     static let gap: CGFloat = 8
 
@@ -82,7 +86,7 @@ final class MsgCarouselView: UIView, UIScrollViewDelegate {
         self.makePage = makePage
         super.init(frame: .zero)
         clipsToBounds = true
-        scroll.delegate = self
+        listen()
         scroll.showsHorizontalScrollIndicator = false
         scroll.showsVerticalScrollIndicator = false
         scroll.scrollsToTop = false
@@ -122,7 +126,7 @@ final class MsgCarouselView: UIView, UIScrollViewDelegate {
         scroll.contentSize = CGSize(width: stride * CGFloat(pageCount) + extra, height: slideHeight)
         for view in pages { view.frame = frame(ofPage: view.tag) }
         scroll.contentOffset = CGPoint(x: offset(ofPage: currentPage), y: 0)
-        scroll.delegate = self
+        listen()
         updatePages()
         refreshAutoSwipe()
     }
@@ -202,6 +206,14 @@ final class MsgCarouselView: UIView, UIScrollViewDelegate {
         }
     }
 
+    /// Makes the carousel its scroll view's delegate.
+    private func listen() {
+        _ = scroll.perform(#selector(setter: UIScrollView.delegate), with: self)
+    }
+
+    // MARK: What the scroll view calls (by these names)
+
+    @objc(scrollViewDidScroll:)
     func scrollViewDidScroll(_ scrollView: UIScrollView) { settle() }
 
     private func settle() {
@@ -214,12 +226,14 @@ final class MsgCarouselView: UIView, UIScrollViewDelegate {
         onPageChange?(page)
     }
 
+    @objc(scrollViewWillBeginDragging:)
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         isTouching = true
         moveCount += 1   // the person took over: no move is put in place under their finger
         refreshAutoSwipe()
     }
 
+    @objc(scrollViewWillEndDragging:withVelocity:targetContentOffset:)
     func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint,
                                    targetContentOffset: UnsafeMutablePointer<CGPoint>) {
         // "Peek" slides are narrower than the scroll view, so the snapping is done here
@@ -230,10 +244,12 @@ final class MsgCarouselView: UIView, UIScrollViewDelegate {
         targetContentOffset.pointee.x = stride * CGFloat(target)
     }
 
+    @objc(scrollViewDidEndDragging:willDecelerate:)
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
         if !decelerate { touchReleased() }
     }
 
+    @objc(scrollViewDidEndDecelerating:)
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { touchReleased() }
 
     private func touchReleased() {

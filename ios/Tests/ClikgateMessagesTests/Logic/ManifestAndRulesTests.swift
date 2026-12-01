@@ -10,7 +10,8 @@ final class ManifestAndRulesTests: XCTestCase {
         let goal = TestManifest.overlay(TestIds.make("iam_", "G"), trigger: ["type": "goal_reached", "goal_key": "kyc_done"],
                                         extra: ["goal_reached_at": "2026-11-30T17:59:00+00:00", "priority": "high"])
         let manifest = try TestManifest.parsed([TestManifest.card(), goal], extra: ["goals_done": ["signed_up"],
-                                                                                    "limits_reset_at": "2026-11-29T00:00:00Z"])
+                                                                                    "limits_reset_at": "2026-11-29T00:00:00Z"],
+                                               signing: TestSigner().signing(paired: true))
         XCTAssertTrue(manifest.active)
         XCTAssertEqual(manifest.remoteState, .active)
         XCTAssertEqual(manifest.settings.linkHosts, ["pay.example.com"])
@@ -40,12 +41,12 @@ final class ManifestAndRulesTests: XCTestCase {
     }
 
     func testAnInactiveManifestCarriesItsReasonAndNothingElse() throws {
-        let manifest = try MsgManifest.parse(["schema_version": 1, "active": false, "reason": "paused", "refresh_seconds": 5,
+        let manifest = try TestManifest.read(["schema_version": 1, "active": false, "reason": "paused", "refresh_seconds": 5,
                                               "messages": [TestManifest.card()]])
         XCTAssertEqual(manifest.remoteState, .inactive(.paused))
         XCTAssertTrue(manifest.entries.isEmpty)
         XCTAssertEqual(manifest.refreshSeconds, 60, "never asked more than once a minute")
-        XCTAssertThrowsError(try MsgManifest.parse(["schema_version": 2, "active": true]))
+        XCTAssertThrowsError(try TestManifest.read(["schema_version": 2, "active": true]))
     }
 
     func testTheImageFileForThePhonesDensityIsChosen() throws {

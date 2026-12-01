@@ -6,6 +6,10 @@ import XCTest
 /// (the runtime, a place, the overlay host) in the two states an app can start in.
 @MainActor
 final class StartupTests: XCTestCase {
+    /// The organisation's public keys as an app carries them: three, read on the main thread at the app's start
+    /// (the measured time includes that).
+    private let keys = TestSigner().keys + [TestKey(role: "live", name: "p256 live key 1", p256: true).text]
+
     private func milliseconds(_ work: () -> Void) -> Double {
         let start = DispatchTime.now().uptimeNanoseconds
         work()
@@ -25,6 +29,7 @@ final class StartupTests: XCTestCase {
         let took = milliseconds {
             // Everything an app does at its start: the module comes up, a place is put on the first screen
             let made = MsgServices(host: host, assetDirectory: folder.appendingPathComponent("assets"), stateDirectory: folder.appendingPathComponent("state"))
+            made.signing.setKeys(keys)
             let drawing = MsgRuntime(services: made)
             let view = MsgPlaceView(frame: CGRect(x: 0, y: 0, width: 390, height: 0))
             window.rootViewController?.view.addSubview(view)
@@ -57,6 +62,7 @@ final class StartupTests: XCTestCase {
         var runtime: MsgRuntime?
         let took = milliseconds {
             let made = MsgServices(host: stage.host, assetDirectory: folder.appendingPathComponent("assets"), stateDirectory: folder.appendingPathComponent("state2"))
+            made.signing.setKeys(keys)
             made.gate.setRemote(.active)
             let drawing = MsgRuntime(services: made)
             let view = MsgPlaceView(frame: CGRect(x: 0, y: 0, width: 358, height: 0))

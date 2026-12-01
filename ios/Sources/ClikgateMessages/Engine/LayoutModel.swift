@@ -271,6 +271,13 @@ final class MsgSlide: @unchecked Sendable {
     var endsAt: Date?
     var hideWhenGoal: String?
     var background: MsgColor?
+    /// What stands before this slide's text ids in the words it is drawn with, and before its block ids in what a
+    /// tap reports. Empty, except for the slides of a rotating place: each of those is a whole message, with text
+    /// and block ids of its own.
+    var prefix = ""
+    /// What fills the placeholders of this slide's buttons, when that isn't what fills its message's (a rotating
+    /// place's slide keeps the values of its own message).
+    var values: [String: String]?
 
     init(id: String, mode: MsgDesignMode = .matchApp, root: MsgBlock) {
         self.id = id
@@ -299,6 +306,8 @@ final class MsgLayout: @unchecked Sendable {
     var altTextIds: [String] = []
     var assetIds: [String] = []
     var goalKeys: [String] = []
+    /// The goals its progress blocks count (what `{goal_progress}` is made from).
+    var progressKeys: [String] = []
     /// Every action in the layout (buttons, whole-message and slide taps), for the safety check.
     var actions = ContiguousArray<MsgActionSpec>()
 
@@ -321,6 +330,7 @@ final class MsgLayout: @unchecked Sendable {
         copy.altTextIds = altTextIds
         copy.assetIds = assetIds
         copy.goalKeys = goalKeys
+        copy.progressKeys = progressKeys
         copy.actions = actions
         return copy
     }

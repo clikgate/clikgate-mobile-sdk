@@ -352,7 +352,8 @@ final class MsgOverlayHost {
     var closeButton: UIControl? { controller?.closeButton }
     var handle: UIView? { controller?.handle }
 
-    /// The blocks and the chrome as they are on screen, in the window's coordinates (for the preview harness).
+    /// The blocks and the chrome as they are on screen, in the window's coordinates (the tests compare them with
+    /// the layout).
     func reportedBoxes() -> [MsgReportedBox] {
         guard let controller = controller, let surface = controller.surface else { return [] }
         var boxes = surface.reportedBoxes(in: nil)
@@ -368,7 +369,7 @@ final class MsgOverlayHost {
 /// The overlay's view controller: a dimmed background, the card that holds the message, and the chrome. Laid out
 /// by hand from the container's bounds every time they change.
 @MainActor
-final class MsgOverlayController: UIViewController, UIGestureRecognizerDelegate {
+final class MsgOverlayController: UIViewController {
     private weak var host: MsgOverlayHost?
     private let style: MsgOverlayStyle
     private let rules: MsgDismissRules
@@ -415,7 +416,9 @@ final class MsgOverlayController: UIViewController, UIGestureRecognizerDelegate 
             card.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
             if rules.swipe {
                 let pan = UIPanGestureRecognizer(target: self, action: #selector(sheetPanned(_:)))
-                pan.delegate = self
+                // Its delegate, handed over with the recognizer's own setter: UIKit asks a delegate by name
+                // whether it answers to each call, so the protocol and its whole list of calls needn't be named
+                _ = pan.perform(#selector(setter: UIGestureRecognizer.delegate), with: self)
                 card.addGestureRecognizer(pan)
                 let grip = UIView()
                 grip.backgroundColor = UIColor.gray.withAlphaComponent(0.5)
@@ -560,12 +563,14 @@ final class MsgOverlayController: UIViewController, UIGestureRecognizerDelegate 
 
     /// The sheet's swipe starts only on a downward drag while the content is at its top (so it never fights the
     /// content's own scrolling).
+    @objc(gestureRecognizerShouldBegin:)
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
         let velocity = pan.velocity(in: view)
         return velocity.y > abs(velocity.x) && scroll.contentOffset.y <= 0.5
     }
 
+    @objc(gestureRecognizer:shouldRecognizeSimultaneouslyWithGestureRecognizer:)
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
         false
     }

@@ -141,7 +141,14 @@ final class MsgPresenter {
     private var overlay: (entry: MsgEntry, host: MsgOverlayHost, tracker: MsgViewTracker?, choice: MsgLanguages.Choice?)?
     private var overlayBusy = false
     private var followOn: MsgEntry?
-    private var arrival: MsgArrival?
+    private var arrival: [String]?
+    private var arrivalUntil: UInt64 = 0
+    /// The values that came with the latest link that opened the app: they fill the placeholders of the messages
+    /// that link shows, and of no other.
+    private(set) var arrivalValues: [String: String] = [:]
+    /// The messages that couldn't be shown with this person's values: a placeholder had none, and the message has
+    /// no words for that. Asked again when the values, the manifest or the language change.
+    private var unfilled: [String] = []
     /// When the app last came to the front (`MsgSystemClock`), for the arrival request; nil in the background.
     private var frontAt: UInt64?
     private var appOpenDone = false
@@ -165,15 +172,15 @@ final class MsgPresenter {
     /// Where this key mode's manifest, events and limits are kept.
     let stateRoot: URL
 
-    init(runtime: MsgRuntime, server: MsgServer, links: MsgLinkSource, keys: MsgManifestKeys = MsgManifestKeys(),
-         stateRoot: URL = MsgServices.defaultStateDirectory()) {
+    init(runtime: MsgRuntime, server: MsgServer, links: MsgLinkSource, stateRoot: URL = MsgServices.defaultStateDirectory()) {
         self.runtime = runtime
         self.server = server
         self.links = links
         self.stateRoot = stateRoot
         let services = runtime.services
         events = MsgEventQueue(server: server, queue: services.queue, gate: services.gate)
-        loader = MsgManifestLoader(server: server, queue: services.queue, gate: services.gate, guardian: services.guardian, keys: keys)
+        loader = MsgManifestLoader(server: server, queue: services.queue, gate: services.gate, guardian: services.guardian,
+                                   signing: services.signing)
     }
 
     // MARK: Starting
@@ -212,9 +219,14 @@ final class MsgPresenter {
         services.startIfActive()
         guard !booted, services.gate.mayUseNetwork else { return }
         booted = true
-        let queue = services.queue, root = stateRoot
+        let queue = services.queue, root = stateRoot, signing = services.signing
         server.mode { [weak self] mode in
             let state = root.appendingPathComponent(mode ?? "unknown", isDirectory: true)
+            // The revoked keys and newest versions belong to the mode (Live or Test), whatever the SDK key: one
+            // file each, beside the folders of the keys, that nothing here ever deletes. Read here, off the main
+            // thread, before anything asks about a message
+            let test = mode?.hasPrefix("test") == true
+            signing.use(file: root.appendingPathComponent(test ? "signing-test.json" : "signing-live.json"), test: test)
             MsgMain.run { [weak self] in
                 guard let self = self else { return }
                 self.mode = mode
@@ -339,7 +351,7 @@ final class MsgPresenter {
         var passed: [String] = []
         for entry in manifest.entries {
             let ok: Bool? = guardian.run(.actionCheck, entry.ref) {
-                for spec in entry.layout.actions { _ = try MsgActionSafety.check(spec, policy: policy, values: manifest.values) }
+                for spec in entry.layout.actions { _ = try MsgActionSafety.check(spec, policy: policy, values: nil) }
                 return true
             }
             if ok == true { passed.append(entry.id) }
@@ -352,12 +364,12 @@ final class MsgPresenter {
         self.usable = usable
         if let reset = manifest.limitsResetAt { ledger.reset(at: reset) }
         runtime.actionPolicy = manifest.policy(schemes: MsgRuntime.appSchemes(), customKeys: customKeys.value)
-        runtime.actionValues = Self.merged(manifest.values, arrival?.values)
+        unfilled.removeAll()
         MsgDebugLog.note(nil, "manifest: \(manifest.active ? "active" : "inactive (\(manifest.reason ?? "-"))"), \(manifest.entries.count) messages")
         keepRefreshing()
         syncAssets()
-        if let show = manifest.showNow, let entry = manifest.entry(show.messageId) {
-            if entry.format.isInline, let key = entry.placeKey { forced[key] = entry.id } else { present(entry, ignoreRules: !show.honoursRules) }
+        if let show = manifest.showNow, let entry = manifest.entry(show) {
+            if entry.format.isInline, let key = entry.placeKey { forced[key] = entry.id } else { present(entry, ignoreRules: !manifest.showNowHonoursRules) }
         }
         for entry in manifest.entries where entry.trigger?.kind == MsgTrigger.goalReached && !entry.format.isInline {
             guard let at = entry.goalReachedAt, Date().timeIntervalSince(at) < 86_400, ledger.takeGoalMoment(entry.id, at: at) else { continue }
@@ -469,7 +481,10 @@ final class MsgPresenter {
         }
         guard usable.has(entry.id) else { return no("an action isn't allowed") }
         guard choice(entry) != nil else { return no("language not translated") }
+        guard !unfilled.has(entry.id) else { return no("a placeholder has no value and no fallback") }
         let now = Date()
+        // Past its signed end a message is never shown; only the one a paired test phone was asked to show may be
+        if let end = entry.notAfter, now >= end, !entry.isPreview, manifest.showNow != entry.id { return no("past its end") }
         if !ignoreRules {
             guard MsgRules.scheduleAllows(entry.schedule, now: now) else { return no("schedule not started or over") }
             guard MsgRules.conditionsAllow(entry.conditions, appVersion: appVersion, appLanguage: appLanguage,
@@ -696,21 +711,34 @@ final class MsgPresenter {
         env.goalsDone = manifest?.goalsDone ?? []
         let scale = Double(anchor?.window?.screen.scale ?? UIScreen.main.scale)
         let words = entry.words(choice.key)
-        let values = Self.merged(manifest?.values ?? [:], entry.trigger?.kind == MsgTrigger.linkOpen ? arrival?.values : nil)
-        let fallbacks = entry.fallbacks(choice.key)
+        // A rotating place's carousel was filled when it was put together, each slide from its own message
+        let filled = entry.id.hasPrefix(MsgRotation.idPrefix)
+        let values = filled ? [:] : self.values(entry, layout: layout, language: choice.key)
         let assets = assetRefs(entry, layout: layout, language: choice.key, scale: scale)
         let language = appLanguage
-        let guardian = services.guardian
+        let guardian = services.guardian, policy = runtime.actionPolicy
         let ref = self.ref(entry)
         ref.placeKey = entry.placeKey
         let message = ref, base = env
         services.queue.async { [weak self] in
             let made = MsgPrepareRequest(message: message, layout: layout, env: base, assets: assets, screenScale: scale)
+            made.values = values
             do {
-                made.env.texts = try MsgLanguages.texts(for: layout, words: words, values: values, fallbacks: fallbacks, language: language)
+                // With this person's values in them, the addresses are checked as they will be at a tap
+                for spec in layout.actions { _ = try MsgActionSafety.check(spec, policy: policy, values: values) }
+                made.env.texts = try MsgLanguages.texts(for: layout, words: words, values: filled ? nil : values, language: filled ? nil : language)
             } catch {
-                guardian.failed(MsgSkipReason.from(error), message: message, site: .parse)
-                return MsgMain.run { done.call(nil, choice) }
+                let reason = error as? MsgSkipReason
+                if let reason = reason { guardian.failed(reason, message: message, site: .parse) }
+                return MsgMain.run { [weak self] in
+                    done.call(nil, choice)
+                    // A placeholder without a value: not this message for this person, and the next one gets its turn
+                    if reason == nil, let self = self, !self.unfilled.has(message.id) {
+                        MsgDebugLog.note(message.id, "not shown: a placeholder has no value and no fallback")
+                        self.unfilled.append(message.id)
+                        self.refreshAll()
+                    }
+                }
             }
             let request = made
             MsgMain.run { [weak self] in
@@ -721,6 +749,23 @@ final class MsgPresenter {
     }
 
     func ref(_ entry: MsgEntry) -> MsgRef { entry.ref }
+
+    /// What fills `entry`'s placeholders in `language`: this person's values (a link's, for a message that link
+    /// opened; each was kept only if it had its placeholder's shape), the progress the phone works out, and the
+    /// message's own signed words for the rest (in `language`, else in the message's default language).
+    ///
+    /// The progress counts the goals of the message's progress blocks; a message without one, its own goals: those
+    /// its slides leave at, and the one that brings it up.
+    func values(_ entry: MsgEntry, layout: MsgLayout, language: String) -> [String: String] {
+        var goals = layout.progressKeys
+        if goals.isEmpty {
+            goals = layout.goalKeys
+            if let key = entry.trigger?.goalKey, !goals.has(key) { goals.append(key) }
+        }
+        return MsgActionSafety.values(manifest?.values, link: entry.trigger?.kind == MsgTrigger.linkOpen ? arrivalValues : nil,
+                                      fallbacks: entry.raw.at("placeholder_fallbacks"), language: language, other: entry.defaultLanguage,
+                                      goals: goals, done: manifest?.goalsDone ?? [])
+    }
 
     /// The handler the app registered for a custom action key.
     func customAction(_ key: String) -> (@MainActor ([String: Any]) -> Void)? {
@@ -735,14 +780,6 @@ final class MsgPresenter {
         keys.append(key)
         customHandlers.append(handler)
         customKeys.value = keys
-    }
-
-    /// `base` with `top`'s values put over it.
-    @inline(never)
-    static func merged(_ base: [String: String], _ top: [String: String]?) -> [String: String] {
-        var out = base
-        for (key, value) in top ?? [:] { out[key] = value }
-        return out
     }
 
     // MARK: Overlays
@@ -761,7 +798,6 @@ final class MsgPresenter {
             candidates.append(entry)
         }
         guard let entry = MsgRules.pick(candidates, shown: ledger.viewCount) else { return MsgDebugLog.note(nil, "no pop-up message for this moment") }
-        if kind == MsgTrigger.linkOpen { arrival = nil }
         present(entry, ignoreRules: false)
     }
 
@@ -777,8 +813,8 @@ final class MsgPresenter {
         case MsgTrigger.secondsOnScreen:
             return trigger.screen == name && trigger.seconds == seconds
         case MsgTrigger.linkOpen:
-            guard let arrival = arrival, MsgSystemClock().nowNanos() < arrival.until else { return false }
-            return arrival.ids.has(entry.id)
+            guard let arrival = arrival, MsgSystemClock().nowNanos() < arrivalUntil else { return false }
+            return arrival.has(entry.id)
         default:
             return true
         }
@@ -797,6 +833,10 @@ final class MsgPresenter {
             guard let self = self else { return }
             self.overlayBusy = false
             guard let prepared = prepared, self.overlay == nil else { return MsgDebugLog.note(entry.id, "not shown: couldn't be prepared") }
+            // Getting it ready took a moment: the person may be on a login or payment screen by now
+            if !ignoreRules, !followingOn, let settings = self.manifest?.settings, MsgRules.isQuiet(self.screen, settings: settings) {
+                return MsgDebugLog.note(entry.id, "not shown: a quiet screen now")
+            }
             let relayout: (CGFloat, @escaping @MainActor @Sendable (MsgPrepared?) -> Void) -> Void = { [weak self] width, done in
                 guard let self = self else { return done(nil) }
                 self.prepare(entry, layout: layout, width: width, anchor: host.window) { again, _ in done(again) }
@@ -806,6 +846,8 @@ final class MsgPresenter {
             }
             guard shown else { return MsgDebugLog.note(entry.id, "not shown: the screen couldn't take a pop-up message now") }
             if !ignoreRules && !followingOn { self.ledger.recordOverlay() }
+            // A link's message shows once: its moment is used up now that it is on screen
+            if entry.trigger?.kind == MsgTrigger.linkOpen { self.arrival = nil }
             self.ledger.markShown(entry.id)
             var tracker: MsgViewTracker?
             if let surface = host.controller?.surface, let card = host.controller?.card {
@@ -929,6 +971,7 @@ final class MsgPresenter {
         var left = candidates
         var members = MsgEntries()
         var choices: [MsgLanguages.Choice] = []
+        var values: [[String: String]] = []
         while members.count < MsgRotation.most, let next = MsgRules.pick(left, shown: ledger.viewCount) {
             var rest = MsgEntries()
             for entry in left where entry !== next { rest.append(entry) }
@@ -936,11 +979,12 @@ final class MsgPresenter {
             if let choice = choice(next) {
                 members.append(next)
                 choices.append(choice)
+                values.append(self.values(next, layout: next.layout, language: choice.key))
             }
         }
         var kept: [MsgRotation] = []
         for rotation in rotations where rotation.key != key { kept.append(rotation) }
-        let made = MsgRotation.make(key: key, entries: members, choices: choices)
+        let made = MsgRotation.make(key: key, entries: members, choices: choices, values: values, policy: runtime.actionPolicy, language: appLanguage)
         if let made = made { kept.append(made) }
         rotations = kept
         return made
@@ -986,18 +1030,20 @@ final class MsgPresenter {
             // How long the messages may still show, from now (the answer's own clock time isn't used)
             let r = MsgReader(lenient: true)
             let seconds = min(30, max(0, r.number(object, "expires_in_seconds") ?? 30))
-            let made = MsgArrival(ids: MsgManifest.texts(object.at("message_ids")), values: MsgManifest.strings(r.object(object, "values")),
-                                  until: MsgSystemClock().nowNanos() + UInt64(seconds * 1_000_000_000))
-            MsgMain.run { [weak self] in self?.arrived(made) }
+            let ids = MsgManifest.texts(object.at("message_ids")), values = MsgActionSafety.accepted(object.at("values"))
+            let until = MsgSystemClock().nowNanos() + UInt64(seconds * 1_000_000_000)
+            MsgMain.run { [weak self] in self?.arrived(ids, values, until: until) }
         }
     }
 
-    func arrived(_ made: MsgArrival) {
-        guard !made.ids.isEmpty, MsgSystemClock().nowNanos() < made.until else { return }
-        let values = made.values
-        arrival = made
-        runtime.actionValues = Self.merged(runtime.actionValues, values)
-        MsgDebugLog.note(nil, "opened from a link: \(made.ids.count) message(s) to show")
+    /// The messages a link that opened the app may show, with their values, until `until` (`MsgSystemClock`).
+    func arrived(_ ids: [String], _ values: [String: String], until: UInt64) {
+        guard !ids.isEmpty, MsgSystemClock().nowNanos() < until else { return }
+        arrival = ids
+        arrivalUntil = until
+        arrivalValues = values
+        unfilled.removeAll()
+        MsgDebugLog.note(nil, "opened from a link: \(ids.count) message(s) to show")
         // Once the link's own page has loaded: the next screen report, or a moment from now
         MsgMain.after(1.5) { [weak self] in self?.trigger(MsgTrigger.linkOpen) }
     }
@@ -1010,6 +1056,7 @@ final class MsgPresenter {
         switchStarted = DispatchTime.now().uptimeNanoseconds
         switchWaiting = overlay == nil ? 0 : 1
         #endif
+        unfilled.removeAll()
         refreshAll()
         for slot in slots where slot.entryId != nil {
             #if DEBUG
@@ -1085,7 +1132,7 @@ final class MsgPresenter {
             "package": "full", "theme": MsgFontReport.theme(theme), "places": places,
             "screens": Self.first(500, of: screensSeen, sorted: true), "custom_actions": Self.first(200, of: customKeys.value, sorted: true),
             "paths": Self.first(500, of: registeredPaths, sorted: true), "languages": Self.first(100, of: appLanguages, sorted: false),
-            "language": appLanguage,
+            "language": appLanguage, "signing_key_ids": services.signing.keyIds,
         ]
         if let version = appVersion { body["app_version"] = version.cut(50) }
         if let check = setupCheck { body["setup_check"] = check }
@@ -1128,6 +1175,7 @@ final class MsgPresenter {
                 let paired = response?.isSuccess == true
                 if paired, let self = self {
                     self.pairedTestDevice = true
+                    self.services.signing.setPaired(true)
                     self.services.gate.setPairedTestDevice(true)
                     self.wake()
                     self.fetch()
@@ -1148,18 +1196,6 @@ final class MsgPresenter {
         readyAssets.removeAll()
         refreshAll()
         fetch()
-    }
-}
-
-/// The messages a link that opened the app may show, with their values, until `until` (`MsgSystemClock`).
-final class MsgArrival: @unchecked Sendable {
-    let ids: [String]
-    let values: [String: String]
-    let until: UInt64
-    init(ids: [String], values: [String: String], until: UInt64) {
-        self.ids = ids
-        self.values = values
-        self.until = until
     }
 }
 

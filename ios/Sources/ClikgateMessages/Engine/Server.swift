@@ -1,18 +1,15 @@
 import Foundation
 
-/// A server answer: status, headers (names lowercased) and body.
+/// A server answer: status, body, and the one header the module reads (the manifest's ETag).
 final class MsgHTTPResponse: @unchecked Sendable {
     let status: Int
-    let headers: [String: String]
+    let etag: String?
     var body: Data
-    /// The host that answered. Nil when it isn't known.
-    var host: String?
 
-    init(status: Int, headers: [String: String] = [:], body: Data = Data(), host: String? = nil) {
+    init(status: Int, etag: String? = nil, body: Data = Data()) {
         self.status = status
-        self.headers = headers
+        self.etag = etag
         self.body = body
-        self.host = host
     }
 
     var isSuccess: Bool { (200..<300).contains(status) }

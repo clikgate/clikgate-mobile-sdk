@@ -70,12 +70,15 @@ public final class ClikgatePlaceView: UIView {
 }
 
 /// The state behind a SwiftUI place.
+///
+/// Whatever changes it (a message was prepared, the place measured its height) may happen while SwiftUI is making
+/// or updating the place's view, when nothing may be published. So the values change at once and SwiftUI is told
+/// on the next turn of the main thread, never inside the call that brought the change.
 @MainActor
 final class MsgPlaceModel: ObservableObject {
-    /// Tells SwiftUI before either value below changes (one publisher, no wrapper per value).
     nonisolated let objectWillChange = ObservableObjectPublisher()
-    var prepared: MsgPrepared? { willSet { objectWillChange.send() } }
-    var height: CGFloat = 0 { willSet { objectWillChange.send() } }
+    private(set) var prepared: MsgPrepared?
+    private(set) var height: CGFloat = 0
     let slot: MsgSlot
 
     init(key: String, screen: String?) {
@@ -84,21 +87,29 @@ final class MsgPlaceModel: ObservableObject {
         // A new place: the scene's width less the usual margins, until it has a width of its own
         slot.guessWidth = max(1, (window?.bounds.width ?? UIScreen.main.bounds.width) - 32)
         slot.deliver = { [weak self] prepared in
-            guard let self = self else { return }
-            self.height = CGFloat(prepared?.surfaces.first?.pointHeight ?? 0)
-            self.prepared = prepared
+            // The height the message will take: its slides, and under them the dots or the counter of a carousel
+            var height = CGFloat(prepared?.surfaces.first?.pointHeight ?? 0)
+            if let carousel = prepared?.layout.carousel, carousel.indicator != .none, (prepared?.surfaces.count ?? 0) > 1 {
+                height += MsgCarouselIndicator.height
+            }
+            self?.prepared = prepared
+            self?.change(height, moves: false)
         }
         if MsgPattern.isKey(key) { MsgPresenter.shared.register(slot, screen: screen) }
+    }
+
+    /// Takes a new height and tells SwiftUI on the next turn (animated when the place `moves`).
+    private func change(_ height: CGFloat, moves: Bool) {
+        self.height = height
+        MsgMain.async { [weak self] in
+            withAnimation(moves ? .easeInOut(duration: MsgPlaceView.animationSeconds) : nil) { self?.objectWillChange.send() }
+        }
     }
 
     func attach(_ place: MsgPlaceView) {
         place.onHeightChange = { [weak self] height, moves in
             guard let self = self, abs(self.height - height) > 0.25 else { return }
-            if moves {
-                withAnimation(.easeInOut(duration: MsgPlaceView.animationSeconds)) { self.height = height }
-            } else {
-                self.height = height
-            }
+            self.change(height, moves: moves)
         }
         place.onWidthChange = { [weak self] width in
             guard let self = self else { return }

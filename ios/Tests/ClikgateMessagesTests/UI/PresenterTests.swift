@@ -52,8 +52,7 @@ final class PresenterTests: XCTestCase {
         stage.services.gate.setRemote(.unknown)
         let server = FakeServer(), signer = TestSigner(), links = FakeLinks()
         server.always("v1/sdk/inapp/manifest", signer.response(TestManifest.body(messages, extra: extra)))
-        let presenter = MsgPresenter(runtime: stage.runtime, server: server, links: links, keys: signer.keys,
-                                     stateRoot: stage.folder.appendingPathComponent("state"))
+        let presenter = MsgPresenter(runtime: stage.runtime, server: server, links: links, stateRoot: stage.folder.appendingPathComponent("state"))
         presenter.assetFetcher = FakeFetcher(picture.map { [$0] } ?? [])
         presenter.languageOverride = "en"
         presenter.events.flushDelay = 60
@@ -582,7 +581,7 @@ final class PresenterTests: XCTestCase {
         XCTAssertFalse(CFNumberIsFloatType(opened), "a whole number")
         XCTAssertGreaterThanOrEqual(opened.intValue, 0)
         XCTAssertLessThanOrEqual(opened.intValue, 6)
-        XCTAssertEqual(rig.presenter.runtime.actionValues["partner_display_name"], "Ade Stores")
+        XCTAssertEqual(rig.presenter.arrivalValues["partner_display_name"], "Ade Stores")
     }
 
     /// The link's welcome message with the arrival answer `answer`, the app on screen "welcome" before it arrives.
@@ -611,7 +610,7 @@ final class PresenterTests: XCTestCase {
         rig.presenter.setScreen("welcome")
         spin(0.5)
         XCTAssertFalse(rig.presenter.isOverlayShowing, "0 seconds left: nothing may show")
-        XCTAssertNil(rig.presenter.runtime.actionValues["partner_display_name"])
+        XCTAssertNil(rig.presenter.arrivalValues["partner_display_name"])
     }
 
     func testALinkAnswerWithoutMessagesShowsNothing() throws {
@@ -623,7 +622,7 @@ final class PresenterTests: XCTestCase {
     func testTheTimeLeftIsCountedFromWhenTheAnswerArrived() throws {
         // A slow answer (1.5 seconds) with 2 seconds left: still time when the message shows, 1.5 seconds after it
         let (rig, id) = try arrivalRig(["expires_in_seconds": 2, "values": ["partner_display_name": "Slow"]], answerTakes: 1.5)
-        wait(3, "the answer", until: { rig.presenter.runtime.actionValues["partner_display_name"] == "Slow" })
+        wait(3, "the answer", until: { rig.presenter.arrivalValues["partner_display_name"] == "Slow" })
         wait(3, "the welcome", until: { rig.presenter.isOverlayShowing })
         XCTAssertEqual(rig.stage.runtime.overlayHost(near: rig.place)?.currentMessage?.id, id)
     }
@@ -631,7 +630,7 @@ final class PresenterTests: XCTestCase {
     func testOneSecondLeftIsOverBeforeTheMessageWouldShow() throws {
         // One second left: over by the moment the message would show (1.5 seconds after the answer)
         let (rig, _) = try arrivalRig(["expires_in_seconds": 1, "values": ["partner_display_name": "Soon"]])
-        wait(2, "the answer", until: { rig.presenter.runtime.actionValues["partner_display_name"] == "Soon" })
+        wait(2, "the answer", until: { rig.presenter.arrivalValues["partner_display_name"] == "Soon" })
         spin(2.5)
         rig.presenter.setScreen("welcome")
         spin(0.5)
@@ -640,7 +639,7 @@ final class PresenterTests: XCTestCase {
 
     func testALinksMessageIsNotShownAfterTheAppLeftTheFront() throws {
         let (rig, _) = try arrivalRig(["expires_in_seconds": 30, "values": ["partner_display_name": "Now"]])
-        wait(2, "the answer", until: { rig.presenter.runtime.actionValues["partner_display_name"] == "Now" })
+        wait(2, "the answer", until: { rig.presenter.arrivalValues["partner_display_name"] == "Now" })
         // Before the moment it would show: the app goes to the background and comes back
         NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
         NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
@@ -665,7 +664,7 @@ final class PresenterTests: XCTestCase {
         XCTAssertEqual(body["custom_actions"] as? [String], ["open_kyc"])
         XCTAssertEqual((body["places"] as? [[String: Any]])?.first?["key"] as? String, "home_top")
         XCTAssertTrue(Set(body.keys).isSubset(of: ["package", "theme", "places", "screens", "custom_actions", "paths", "languages", "language",
-                                                   "app_version"]), "nothing else")
+                                                   "app_version", "signing_key_ids"]), "nothing else")
         let steps = Dictionary(uniqueKeysWithValues: rig.presenter.setupCheck().map { ($0.step, $0.passed) })
         XCTAssertEqual(steps["sdk_version"], true)
         XCTAssertEqual(steps["places"], true)

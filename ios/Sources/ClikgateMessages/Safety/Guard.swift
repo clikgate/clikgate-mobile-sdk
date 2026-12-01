@@ -150,7 +150,7 @@ final class MsgGuard: @unchecked Sendable {
     /// Records a failure found outside a guarded closure (a late result, a check that said no).
     func failed(_ reason: MsgSkipReason, message: MsgRef?, site: MsgSite) {
         breaker.strike(reason)
-        let key = "\(message?.id ?? "-")|\(message?.version ?? 0)|\(reason.rawValue)"
+        let key = "\(message?.id ?? "-")|\(message?.version ?? 0)|\(reason.rawValue)\(message?.detail ?? "")"
         lock.lock()
         let first = reported.count < Self.maxReportsPerSession && !reported.has(key)
         if first { reported.append(key) }

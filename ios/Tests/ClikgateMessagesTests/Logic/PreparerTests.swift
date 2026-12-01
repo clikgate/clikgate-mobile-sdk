@@ -14,7 +14,7 @@ final class PreparerTests: XCTestCase {
         MsgFault.disarmAll()
         folder = TestFiles.folder(self)
         services = MsgServices(host: FakeHost(activated: true), assetDirectory: folder.appendingPathComponent("assets"),
-                               stateDirectory: folder.appendingPathComponent("state"))
+                               stateDirectory: folder.appendingPathComponent("state")).withKeys()
         services.gate.setRemote(.active)
         reports = SkipCollector()
         services.guardian.setReporter(reports)
@@ -55,6 +55,52 @@ final class PreparerTests: XCTestCase {
         }
     }
 
+    // MARK: What a phone preview checks
+
+    func testAPreparedMessageSaysWhetherATextIsCutOffAndWhetherItsImagesAreThere() throws {
+        func prepared(_ root: [String: Any], _ words: [String: String], width: Double = 328) throws -> MsgPrepared {
+            let layout = try MsgLayoutParser.parse(["schema_version": 1, "design_mode": "custom", "root": root], format: "inline_card")
+            var env = MsgLayoutEnvironment(width: width)
+            env.texts = words
+            return try services.preparer.prepare(MsgPrepareRequest(message: message, layout: layout, env: env, screenScale: 3), deadline: .none)
+        }
+        let short = ["t": "Fund your wallet"], long = ["t": String(repeating: "Fund your wallet today and get more. ", count: 12)]
+        func text(_ style: [String: Any]) -> [String: Any] {
+            ["id": "root", "type": "container", "children": [["id": "h", "type": "text", "text": "t", "style": style]]]
+        }
+        // Text that takes the room it needs is whole, however long it is
+        XCTAssertTrue(try prepared(text([:]), short).checks.text)
+        XCTAssertTrue(try prepared(text([:]), long).checks.text)
+        // A box with a height of its own in the design: whole while the words fit it, cut off once they don't
+        XCTAssertTrue(try prepared(text(["height": 60]), short).checks.text)
+        XCTAssertFalse(try prepared(text(["height": 60]), long).checks.text)
+        // The same at a fixed place in a layered design
+        func placed(_ height: Double) -> [String: Any] {
+            ["id": "root", "type": "container", "direction": "layered", "style": ["height": 200], "children": [
+                ["id": "h", "type": "text", "text": "t", "style": ["position": ["x": 16, "y": 16, "w": 200, "h": height]]],
+            ]]
+        }
+        XCTAssertTrue(try prepared(placed(60), short).checks.text)
+        XCTAssertFalse(try prepared(placed(60), long).checks.text)
+        // A button's label in a box of its own height
+        func button(_ height: Double) -> [String: Any] {
+            ["id": "root", "type": "container", "children": [
+                ["id": "go", "type": "button", "text": "t", "action": ["type": "close"], "style": ["width": 280, "height": height]],
+            ]]
+        }
+        XCTAssertTrue(try prepared(button(48), short).checks.text)
+        XCTAssertFalse(try prepared(button(48), long).checks.text)
+
+        // Images: every one the layout shows has its picture
+        let ref = stored()
+        let whole = try services.preparer.prepare(request(layout(), assets: [asset: ref]), deadline: .none)
+        XCTAssertTrue(whole.checks.images)
+        XCTAssertTrue(whole.checks.text)
+        let without = MsgPrepared(message: message, layout: whole.layout, surfaces: whole.surfaces, env: whole.env, screenScale: 3)
+        XCTAssertFalse(without.checks.images, "an image box with nothing to draw")
+        XCTAssertTrue(try prepared(text([:]), short).checks.images, "no image, nothing missing")
+    }
+
     func testAMessageIsPreparedWithEveryBoxPlacedAndEveryImageDecodedAtTheSizeShown() throws {
         let ref = stored()
         let prepared = try services.preparer.prepare(request(layout(), assets: [asset: ref]), deadline: .none)
@@ -84,7 +130,7 @@ final class PreparerTests: XCTestCase {
         let ref = stored()
         try Data("not the picture".utf8).write(to: services.store.fileURL(ref.sha256))
         let fresh = MsgServices(host: FakeHost(activated: true), assetDirectory: folder.appendingPathComponent("assets"),
-                                stateDirectory: folder.appendingPathComponent("state"))
+                                stateDirectory: folder.appendingPathComponent("state")).withKeys()
         XCTAssertThrowsError(try fresh.preparer.prepare(request(layout(), assets: [asset: ref]), deadline: .none)) {
             XCTAssertEqual($0 as? MsgSkipReason, .assetCorrupt)
         }
@@ -177,12 +223,12 @@ final class PreparerTests: XCTestCase {
                 reports.clear()
                 let home = folder.appendingPathComponent(UUID().uuidString)
                 let fresh = MsgServices(host: FakeHost(activated: true), assetDirectory: home.appendingPathComponent("assets"),
-                                        stateDirectory: home.appendingPathComponent("state"))
+                                        stateDirectory: home.appendingPathComponent("state")).withKeys()
                 fresh.guardian.setReporter(reports)
                 XCTAssertEqual(fresh.store.store(picture, as: ref), .stored)
                 // A new session: the stored file is checked again when it is first used
                 let session = MsgServices(host: FakeHost(activated: true), assetDirectory: home.appendingPathComponent("assets"),
-                                          stateDirectory: home.appendingPathComponent("state"))
+                                          stateDirectory: home.appendingPathComponent("state")).withKeys()
                 session.guardian.setReporter(reports)
                 MsgFault.arm(site, kind, times: 1)
                 let request = request(layout, assets: [asset: ref])

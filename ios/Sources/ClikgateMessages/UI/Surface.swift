@@ -19,6 +19,12 @@ final class MsgSurfaceContext {
 
     var surface: MsgSurfaceLayout { prepared.surfaces[surfaceIndex] }
 
+    /// What stands before the surface's text ids in the message's words (a slide of a rotating place).
+    var prefix: String {
+        let slides = prepared.layout.slides
+        return surfaceIndex < slides.count ? slides[surfaceIndex].prefix : ""
+    }
+
     func image(for box: MsgBox) -> MsgDecodedImage? {
         prepared.image(surface: surfaceIndex, blockId: box.id)
     }
@@ -207,8 +213,8 @@ final class MsgSurfaceView: UIView {
     // MARK: Reporting what was drawn
 
     /// Every block as it is on screen now: its box in the coordinates of `view` (nil: the window), in points,
-    /// with its resolved colours and text facts. The preview harness sends this with each screenshot; it is read
-    /// from the views themselves, so it says what was drawn, not what was meant.
+    /// with its resolved colours and text facts. It is read from the views themselves, so it says what was drawn,
+    /// not what was meant (the tests compare the two).
     func reportedBoxes(in view: UIView? = nil) -> [MsgReportedBox] {
         var reports: [MsgReportedBox] = []
         for (index, drawn) in blockViews.enumerated() where index < surface.boxes.count {

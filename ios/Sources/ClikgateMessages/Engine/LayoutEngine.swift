@@ -181,6 +181,7 @@ struct MsgLayoutEngine: Sendable {
                 throw MsgSkipReason.invalidLayout
             }
             let pass = Pass(engine: self, env: env, mode: slide.mode, shrinks: layout.shrinksText, deadline: deadline)
+            pass.prefix = slide.prefix
             let surface = try pass.surface(root, slideId: slide.id, width: env.width, background: slide.background)
             tallest = max(tallest, surface.pointHeight)
             surfaces.append(surface)
@@ -226,6 +227,8 @@ private final class Pass {
     let deadline: MsgDeadline
     var blocks = 0
     var characters = 0
+    /// What stands before the surface's text ids in the words (a slide of a rotating place).
+    var prefix = ""
 
     init(engine: MsgLayoutEngine, env: MsgLayoutEnvironment, mode: MsgDesignMode, shrinks: Bool, deadline: MsgDeadline) {
         self.engine = engine
@@ -414,7 +417,7 @@ private final class Pass {
     // MARK: Text
 
     private func words(_ textId: String?) throws -> String {
-        guard let id = textId, let words = env.texts[id] else { throw MsgSkipReason.textMissing }
+        guard let id = textId, let words = env.texts[prefix + id] else { throw MsgSkipReason.textMissing }
         characters += words.count
         guard characters <= MsgLayoutEngine.maxResolvedCharacters else { throw MsgSkipReason.limitExceeded }
         return words

@@ -614,8 +614,9 @@ Details:
 
 Messages your marketing team creates in Clikgate and your app draws itself, in your app's own font, colours and
 light or dark mode: inline banners, cards and carousels in named places inside your screens, and bottom sheets,
-dialogs and full-screen messages over them. They are native views (no web views, no downloaded code), and a
-message only appears once its layout and every image are stored on the phone and checked.
+dialogs and full-screen messages over them. They are native views (no web views, no downloaded code). A message
+only appears when it carries your organisation's own signature, and once its layout and every image are stored on
+the phone and checked.
 
 **Packages.** The full SDK (`Clikgate` product, `pod 'Clikgate'`) includes in-app messages. For the SDK without
 them, depend on the `ClikgateCore` product or `pod 'Clikgate/Core'`; every other API is the same, so switching is a
@@ -629,13 +630,31 @@ import ClikgateMessages
 ```
 
 **Nothing happens until you publish.** Until your organisation publishes its first message (separately for Test and
-Live keys), the message code makes no network calls, downloads nothing and draws nothing. You can also switch it
-off yourself: `ClikgateMessages.setEnabled(false)` (any time), or `ClikgateInAppMessagesEnabled` = `NO` in
+Live keys), the message code makes no network calls, downloads nothing and draws nothing. The same holds for an app
+that wasn't given your organisation's signing keys (step 1). You can also switch it off yourself: `ClikgateMessages.setEnabled(false)` (any time), or `ClikgateInAppMessagesEnabled` = `NO` in
 Info.plist. Deep links, attribution, goals and referrals are never affected.
 
 ### One-time setup
 
-1. **Theme** (once at start, after `Clikgate.configure`). "Match my app" messages take every colour and size from
+1. **Signing keys** (once at start). Every message is signed on your organisation's own servers, with your
+   organisation's own keys. The app carries the public halves, and shows a message only when its signature checks
+   out against one of them. So nobody else, Clikgate included, can put a message into your app or change one.
+   Copy the public keys from Settings › In-app messages › Signing:
+
+   ```swift
+   ClikgateMessages.configure(signingKeys: [
+       "cgpk_live_…",     // signs Live messages
+       "cgpk_backup_…",   // signs Live messages too, and is the only key that can revoke the live key
+       "cgpk_test_…",     // signs Test messages, previews and "Show now"
+   ])
+   ```
+
+   Public keys aren't secret; they belong in your source code. An app takes up to eight (Ed25519 or ECDSA P-256), so
+   a new key can ship in an app version before the old one is retired. A text that isn't a public key is left out,
+   and without any key no message is asked for or shown. An app built with a live SDK key never accepts a
+   message signed with a test key, and the other way round.
+
+2. **Theme** (once at start, after `Clikgate.configure`). "Match my app" messages take every colour and size from
    it, and every message uses your font. Dynamic colours (asset catalogue colours) give both light and dark:
 
    ```swift
@@ -652,12 +671,12 @@ Info.plist. Deep links, attribution, goals and referrals are never affected.
    font isn't a Google font, upload its file once in In-app messages › Theme so previews use it (it is never sent
    to phones).
 
-2. **Pop-up messages.** SwiftUI: put `.clikgateMessages()` on your root view. UIKit: call
+3. **Pop-up messages.** SwiftUI: put `.clikgateMessages()` on your root view. UIKit: call
    `ClikgateMessages.attach()` once at start. Bottom sheets, dialogs and full-screen messages then show in a window
    of their own above your app's, in the scene in front; your view controllers, keyboard and first responder are
    left alone.
 
-3. **Places.** Add a named place wherever an inline message may appear. An empty place takes no space at all:
+4. **Places.** Add a named place wherever an inline message may appear. An empty place takes no space at all:
 
    ```swift
    // SwiftUI (iOS 14+)
@@ -675,7 +694,7 @@ Info.plist. Deep links, attribution, goals and referrals are never affected.
    Places are listed in the dashboard the first time the app reports them. Keys are lowercase letters, digits and
    `_`, starting with a letter. On iOS 13 with SwiftUI, wrap `ClikgatePlaceView` in a `UIViewRepresentable`.
 
-4. **Screens.** Report each screen by name, so pop-up messages can show "on screen X" or after some seconds on it,
+5. **Screens.** Report each screen by name, so pop-up messages can show "on screen X" or after some seconds on it,
    and never on quiet screens (login, PIN, OTP, password, payment and any screen your organisation lists):
 
    ```swift
@@ -683,7 +702,7 @@ Info.plist. Deep links, attribution, goals and referrals are never affected.
    ClikgateMessages.setScreen("wallet")             // UIKit, in viewDidAppear
    ```
 
-5. **Buttons that open a page in your app.** A button can name a path such as `/wallet/fund?amount=5000`. Give the
+6. **Buttons that open a page in your app.** A button can name a path such as `/wallet/fund?amount=5000`. Give the
    SDK your router in one line; return `false` for a path your app doesn't know, and the button's fallback opens
    instead:
 
@@ -699,17 +718,19 @@ Info.plist. Deep links, attribution, goals and referrals are never affected.
    A button that opens a web page (`https` only) shows it in the system's in-app browser over your app, or in the
    phone's browser when the message says so. Nothing to set up.
 
-6. **Custom actions** (optional): `ClikgateMessages.registerAction("open_kyc") { values in showKYC(values) }`. The keys
+7. **Custom actions** (optional): `ClikgateMessages.registerAction("open_kyc") { values in showKYC(values) }`. The keys
    you register are listed in the editor.
 
-7. **Check my setup.** In a debug build with your test SDK key, run it once and see the result in the dashboard:
+8. **Check my setup.** In a debug build with your test SDK key, run it once and see the result in the dashboard:
 
    ```swift
    ClikgateMessages.checkSetup { steps in steps.forEach { print($0.name, $0.passed) } }
    ```
 
    It checks the SDK version, the theme, the pop-up host, places, screens, button paths, custom actions, languages,
-   a language switch (redrawn within a second) and whether your font has every character of each language.
+   a language switch (redrawn within a second) and whether your font has every character of each language. The
+   report also names the signing keys the app carries (their ids, which aren't secret), so the dashboard can tell
+   you when an app version is missing a key.
 
 ### Languages
 
@@ -735,14 +756,16 @@ first, then the one shown least). Pop-up messages show on app open, on a screen,
 after a goal is reached, or after the app is opened from a Clikgate link (also on the first open after install,
 once the deferred link is matched), at most one per session by default. Your organisation sets the limits (by
 default one message a day and three a week per person) and quiet screens in Settings › In-app messages. The SDK
-checks the manifest when the app opens and every 5 minutes in the foreground; pausing a message reaches phones
-within 5 minutes.
+asks for the list of messages when the app opens and every 5 minutes in the foreground; pausing a message reaches
+phones within 5 minutes, and needs no signature. A pop-up message is never shown on a quiet screen, also when the
+person moved to one in the moment the message took to get ready.
 
 ### Test mode tools (test SDK keys)
 
 - **Preview on my phone / Show now:** pair the phone with the code the dashboard shows (or its QR code's text,
   `clikgate-pair:<code>`) from your own debug menu or scanner. The SDK never asks for the camera. Pairing lasts until
-  the app is closed.
+  the app is closed. Previews and "Show now" are signed with your test key like every Test message, and only a
+  paired phone accepts them: an app that isn't paired ignores both.
 
   ```swift
   ClikgateMessages.pair(code: scannedText) { paired in }
@@ -750,11 +773,32 @@ within 5 minutes.
 
 - **Debug log** (debug builds of the SDK only): `ClikgateMessages.isDebugLogEnabled = true` explains in the Xcode
   console why each message did or didn't show, with internal ids only.
-- **Clear cache:** `ClikgateMessages.clearCache()` deletes stored images and the manifest, to try the first download
-  again.
+- **Clear cache:** `ClikgateMessages.clearCache()` deletes stored images and the stored list of messages, to try the
+  first download again. What the phone remembers about your keys and versions (below) stays.
 
 ### Safety, accessibility and privacy
 
+- **Only what your organisation signed is shown.** For each message the phone checks, in this order: a signature
+  by one of the app's keys that isn't revoked and fits the SDK key's mode; that the signed text is a message for
+  this mode and for this app (by its bundle identifier, or for every app of the organisation); that it is the
+  message, version and variant the list names; that its signed end hasn't passed; and that it isn't older than a
+  version this phone has already seen. Everything a message says, shows and opens comes from its signed text: its
+  layout, words, images (by checksum), buttons, the destinations of its Clikgate links, its place, trigger and
+  schedule. What isn't signed can only show a message less: who receives it, in which order, how often, and
+  whether it is paused. A message that fails the check is left out and reported as a skipped render
+  (`signature_invalid`); the other messages are used.
+- **Revoking a key.** A revocation notice counts only when it was signed with your backup key and names your live
+  key. The phone then refuses that key for good, also for messages it already holds. The revoked keys and the
+  newest version seen of each message are kept in the app's Application Support folder, per mode, and nothing the
+  SDK does deletes them.
+- **Values that fill placeholders** (`{first_name_of_referrer}`, `{campaign_name}`, `{partner_display_name}`,
+  `{reward_amount}`) are per person, so they can't be part of the signed text. The phone accepts a value only in
+  the narrow shape of its placeholder (a first name is letters; a campaign's or a partner's name has no address and
+  fewer than seven digits; an amount is digits with a currency), and otherwise uses the words the message itself
+  carries for that case. A message with a placeholder that has neither is not shown to that person. In an
+  address a value is always percent-encoded as one piece. `{goal_progress}` is never sent: the phone counts it
+  ("2 of 3", in the language shown) from the goals of the message's progress bar, or else the message's other
+  goals, and the goals this person has reached. A message that names no goal shows its own words for it.
 - All message work runs off the main thread except drawing; an error in a message hides that message and is
   reported as a skipped render, never a crash. Repeated failures switch messages off for the session.
 - Screen readers read messages in order; images read their description; buttons have labels and at least 44-point

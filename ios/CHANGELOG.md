@@ -17,9 +17,25 @@
 - Every font weight is drawn with the app font's own file of that weight (a variable font is set to it); a weight
   the font doesn't have uses the nearest one it has, by the rule the dashboard's previews follow. Web buttons open
   the system's in-app browser, or the phone's browser when the message says so.
-- Manifests are signed, and on Clikgate's API only the keys that ship in the SDK are trusted; a new key is accepted
-  only when one of those keys signed it. The signed list of keys is read once a day, so a new key is known before
-  it is used.
+- **Every message carries your organisation's own signature.** `ClikgateMessages.configure(signingKeys:)` gives the
+  app your organisation's public keys (`cgpk_live_…`, `cgpk_backup_…`, `cgpk_test_…`; Ed25519 or ECDSA P-256, up
+  to eight). A message is shown only when one of them signed it, for this app, this mode and this time, and when
+  it isn't older than a version the phone has seen; everything it says, shows and opens (layout, words, image
+  checksums, link destinations, schedule) comes from the signed text. A revocation notice signed with the backup
+  key retires the live key on the phone for good. A message that fails is left out and reported as
+  `signature_invalid`. Without keys no message is asked for or shown. There is no key of Clikgate's to trust: the
+  list of messages itself is no longer signed, and no keys are fetched.
+- Values that fill placeholders are accepted only in the shape of their placeholder (a name, an amount); otherwise
+  the message's own signed words are used, and a message with a placeholder that has neither is not shown. In an
+  address, and in a custom action's values, a value is always percent-encoded as one piece.
+- `{goal_progress}` is counted on the phone ("2 of 3", in the language shown) from the message's goals and the goals
+  the person has reached; it is never taken from the server.
+- "Show now", previews and a reset of limits are obeyed only by a test phone paired with the dashboard.
+- A pop-up message isn't shown when the person moved to a quiet screen while it was being prepared; a message for
+  people who opened the app from a link then waits for the next screen that isn't quiet.
+- A SwiftUI place (`ClikgatePlace`) no longer publishes a change while SwiftUI is making its view, and is given
+  the height a carousel takes with its dots, so it doesn't grow a moment after it appears.
+- The words of a message opened from a link now take the link's own values (the partner's name, for example).
 - A view is counted once each time a message shows, after a full second with at least half of it visible. Drawing
   it again (a rotation, a new width, another language or theme) or swiping back to a carousel slide never counts
   again; a slide swiped past in under a second, a message that is still arriving and a banner under a pop-up

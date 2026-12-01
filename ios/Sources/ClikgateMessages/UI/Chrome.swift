@@ -95,8 +95,12 @@ final class MsgCarouselIndicator: UIView {
 /// The small "Preview" mark in a corner of a message shown with "Preview on my phone".
 @MainActor
 final class MsgPreviewMark: UILabel {
+    /// What the mark is found by inside a message (it is left out of the picture a test phone sends).
+    static let markTag = 0x50524556
+
     init() {
         super.init(frame: .zero)
+        tag = Self.markTag
         text = "Preview"
         font = .systemFont(ofSize: 10, weight: .bold)
         textColor = .white

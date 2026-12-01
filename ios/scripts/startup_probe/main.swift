@@ -32,11 +32,21 @@ func report(_ name: String, _ took: Double) {
     if took >= limit { failed = true }
 }
 
+// The organisation's public signing keys, as an app gives them at its start (these four are the public test keys
+// of the shared signing vectors: three Ed25519 keys and a P-256 one). Reading them is main-thread time.
+let signingKeys = [
+    "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+    "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+    "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq",
+    "cgpk_live_alg6ayxx2imka7n6y6lz3tmd6o2g2v3kj2rcruus22lk7k26osmrmjxwzbel5hmadhxsohgpx46jrncdumfh35nxkdwls5irlwm32tv7zvmz4ei",
+]
+
 // 1. No message was ever published: the module comes into being and answers "no" (the very first use, cold)
 var dormant: MsgServices?
 report("not activated", milliseconds {
     let services = MsgServices(host: ProbeHost(activated: false), assetDirectory: folder.appendingPathComponent("a"),
                                stateDirectory: folder.appendingPathComponent("s"), enabledInInfoPlist: true)
+    services.signing.setKeys(signingKeys)
     services.gate.setEnabledInApp(true)
     services.startIfActive()
     _ = services.gate.mayDraw
@@ -63,6 +73,7 @@ var active: MsgServices?
 report("activated, first message handed to the background", milliseconds {
     let services = MsgServices(host: ProbeHost(activated: true), assetDirectory: folder.appendingPathComponent("a2"),
                                stateDirectory: folder.appendingPathComponent("s2"), enabledInInfoPlist: true)
+    services.signing.setKeys(signingKeys)
     services.gate.setRemote(.active)
     services.startIfActive()
     let preparer = services.preparer
@@ -74,6 +85,11 @@ report("activated, first message handed to the background", milliseconds {
     active = services
 })
 prepared.wait()
+
+if active?.signing.keyIds.count != signingKeys.count || active?.gate.mayDraw != true {
+    FileHandle.standardOutput.write(Data("error: the module didn't start with its signing keys\n".utf8))
+    failed = true
+}
 
 // 3. The questions every later screen asks, a thousand times
 if let services = active {

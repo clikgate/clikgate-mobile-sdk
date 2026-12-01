@@ -254,6 +254,7 @@ private final class Walker {
                     break
                 }
                 Self.add(key, to: &layout.goalKeys)
+                Self.add(key, to: &layout.progressKeys)
                 block.goalKeys.append(key)
             }
             block.labelId = textId(json, "label", required: false)
