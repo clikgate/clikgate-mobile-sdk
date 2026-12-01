@@ -762,8 +762,12 @@ within 5 minutes.
   designs up to your organisation's cap of 1.15× to 1.3×). Carousels don't move by themselves with Reduce Motion,
   VoiceOver or Switch Control on, and their indicator moves between slides with a swipe up or down.
 - The SDK sends message ids, event types, the language codes and the setup facts listed above. It never sends
-  screen content, message text or anything that identifies the person. Images are stored in the app's cache folder
-  (at most 10 MB).
+  screen content, message text or anything that identifies the person: message calls carry your SDK key, the SDK
+  version and the installation ID, and never the identity token you give `identifyUser`. Images are stored in the
+  app's cache folder (at most 10 MB).
+- A view is counted when a message has been at least half visible for a full second, once each time it shows. The
+  second starts when the message has arrived on screen, and starts again if it is scrolled away or covered by a
+  pop-up message; in a carousel each slide needs its own second in front.
 - No new permissions, no web views in your app's process (web pages open in the system's in-app browser, which
   the SDK already uses for links), no third-party image libraries.
 

@@ -20,8 +20,14 @@
 - Manifests are signed, and on Clikgate's API only the keys that ship in the SDK are trusted; a new key is accepted
   only when one of those keys signed it. The signed list of keys is read once a day, so a new key is known before
   it is used.
-- A view is counted once each time a message shows. Drawing it again (a rotation, a new width, another language or
-  theme) or swiping back to a carousel slide never counts again.
+- A view is counted once each time a message shows, after a full second with at least half of it visible. Drawing
+  it again (a rotation, a new width, another language or theme) or swiping back to a carousel slide never counts
+  again; a slide swiped past in under a second, a message that is still arriving and a banner under a pop-up
+  message don't count.
+- Message calls carry the SDK key, the SDK version and the installation ID only, never the identity token given to
+  `identifyUser`.
+- A message that fails is hidden at once and taken out without disturbing the screen's own layout; a pop-up message
+  that is leaving always goes, whatever becomes of its animation.
 - A message for people who opened the app from a link shows only in that visit, while the server's time for it
   lasts (counted on the phone from the server's answer). A place that shows several messages as one carousel shows
   each message's image in the language chosen for it.
