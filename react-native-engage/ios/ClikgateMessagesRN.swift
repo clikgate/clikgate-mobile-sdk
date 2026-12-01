@@ -45,6 +45,9 @@ public final class ClikgateMessagesRN: NSObject {
         if languages != nil || language != nil {
             ClikgateMessages.configure(languages: languages, language: language)
         }
+        if let theme = args["theme"] as? [String: Any] {
+            ClikgateThemeRN.apply(theme)
+        }
         if let screen = args["screen"] as? String, !screen.isEmpty {
             ClikgateMessages.setScreen(screen)
         }
@@ -57,6 +60,10 @@ public final class ClikgateMessagesRN: NSObject {
         let reason: Any = keys.isEmpty ? "no_signing_keys" : NSNull()
         let answer: [String: Any] = ["ok": !keys.isEmpty, "reason": reason]
         return answer as NSDictionary
+    }
+
+    @objc public func setTheme(_ theme: NSDictionary) {
+        ClikgateThemeRN.apply(theme as? [String: Any] ?? [:])
     }
 
     @objc public func setLanguage(_ code: String) {

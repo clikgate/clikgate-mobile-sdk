@@ -68,6 +68,7 @@ describe('the native module', () => {
     expect(METHODS.map((m) => m.name)).toEqual([
       'info',
       'configure',
+      'setTheme',
       'setLanguage',
       'setScreen',
       'setEnabled',
@@ -211,6 +212,7 @@ describe('the native module', () => {
       'signingKeys',
       'languages',
       'language',
+      'theme',
       'actions',
       'paths',
       'screen',

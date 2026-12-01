@@ -91,6 +91,13 @@ RCT_EXPORT_MODULE(ClikgateMessages)
   });
 }
 
+- (void)setTheme:(NSDictionary *)theme
+{
+  onMain(^{
+    [[ClikgateMessagesRN shared] setTheme:theme];
+  });
+}
+
 - (void)setLanguage:(NSString *)code
 {
   onMain(^{

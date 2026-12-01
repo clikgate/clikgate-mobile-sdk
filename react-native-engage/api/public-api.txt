@@ -1,6 +1,7 @@
 export ClikgateMessages
 export ClikgateOverlayHost
 export ClikgatePlace
+export ClikgateScreen
 export VERSION
 ClikgateMessages.checkSetup
 ClikgateMessages.clearCache
@@ -13,11 +14,15 @@ ClikgateMessages.setDebugLogEnabled
 ClikgateMessages.setEnabled
 ClikgateMessages.setLanguage
 ClikgateMessages.setScreen
+ClikgateMessages.setTheme
 ClikgateMessages.status
 ClikgateMessages.version
 type ClikgateActionHandler
+type ClikgateMessageColors
+type ClikgateMessageTheme
 type ClikgateMessagesConfig
 type ClikgateMessagesOffReason
 type ClikgateMessagesStatus
 type ClikgatePlaceProps
+type ClikgateScreenProps
 type ClikgateSetupStep

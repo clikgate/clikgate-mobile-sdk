@@ -14,8 +14,10 @@ export interface Spec extends TurboModule {
   /** What this build's native side is: `{bridge, version, platform}`. Answered at once, no work. */
   info(): UnsafeObject;
 
-  /** Starts in-app messages with `{signingKeys, languages, language, actions, paths, wrapper}`. Resolves `{ok, reason}`. */
+  /** Starts in-app messages with `{signingKeys, languages, language, theme, actions, paths, screen, enabled, debugLog, wrapper}`. Resolves `{ok, reason}`. */
   configure(args: UnsafeObject): Promise<UnsafeObject>;
+  /** The app's look for "Match my app" messages: `{colors, darkColors, cornerRadius, appearance, fontFamily, fontWeights}`. */
+  setTheme(theme: UnsafeObject): void;
   setLanguage(code: string): void;
   setScreen(name: string): void;
   setEnabled(enabled: boolean): void;

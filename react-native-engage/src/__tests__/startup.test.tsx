@@ -62,6 +62,7 @@ it('importing the package loads no native module, no native view and no Clikgate
     'ClikgateMessages',
     'ClikgateOverlayHost',
     'ClikgatePlace',
+    'ClikgateScreen',
     'VERSION',
   ]);
   // For the record (the limit for the whole add-on at an app's start is 20 ms; under jest this

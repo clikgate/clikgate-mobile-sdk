@@ -78,6 +78,7 @@ export function nativeConfigure(
 }
 
 type Told =
+  | 'setTheme'
   | 'setLanguage'
   | 'setScreen'
   | 'setEnabled'

@@ -10,7 +10,7 @@ import com.facebook.react.viewmanagers.ClikgatePlaceViewManagerInterface
 
 /** The view manager of `ClikgatePlaceView` (see [RNClikgatePlaceView]). */
 @ReactModule(name = ClikgatePlaceViewManager.NAME)
-class ClikgatePlaceViewManager :
+internal class ClikgatePlaceViewManager :
   SimpleViewManager<RNClikgatePlaceView>(),
   ClikgatePlaceViewManagerInterface<RNClikgatePlaceView> {
 

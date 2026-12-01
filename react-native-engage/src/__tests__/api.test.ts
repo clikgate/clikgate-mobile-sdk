@@ -21,6 +21,19 @@ const VECTORS = JSON.parse(
   invalid_secret: Array<{ name: string; text_parts: string[]; error: string }>;
 };
 
+/** This package's own steps of "Check my setup" while in-app messages are on. */
+const OWN_STEPS = [
+  'react_native_platform',
+  'new_architecture',
+  'engage_native_code',
+  'clikgate_sdk',
+  'engage_bridge',
+  'signing_keys',
+  'engage_started',
+  'enabled',
+  'healthy',
+].map((name) => ({ name, passed: true }));
+
 function sentKeys(native: { configure: jest.Mock }): string[] {
   return (native.configure.mock.calls.at(-1)![0] as { signingKeys: string[] })
     .signingKeys;
@@ -43,6 +56,7 @@ describe('configure', () => {
       signingKeys: [...KEYS, 'cgpk_test_xyz'],
       languages: ['en-NG', 'pcm', 'yo'],
       language: 'pcm',
+      theme: null,
       actions: ['open_kyc', 'show_offer'],
       paths: ['/wallet/fund', '/product/:id'],
       screen: null,
@@ -348,6 +362,7 @@ describe('after configure', () => {
     expect(app.native!.clearCache).toHaveBeenCalledTimes(1);
     expect(app.native!.setDebugLog.mock.calls).toEqual([[true], [false]]);
     await expect(ClikgateMessages.checkSetup()).resolves.toEqual([
+      ...OWN_STEPS,
       { name: 'sdk_version', passed: true },
     ]);
   });
@@ -384,11 +399,91 @@ describe('after configure', () => {
       const app = await launchConfigured({
         native: createNative({ checkSetup: jest.fn(answer) }),
       });
-      await expect(app.api.ClikgateMessages.checkSetup()).resolves.toEqual(
-        expected
-      );
+      await expect(app.api.ClikgateMessages.checkSetup()).resolves.toEqual([
+        ...OWN_STEPS,
+        ...(expected as object[]),
+      ]);
       jest.restoreAllMocks();
     }
+  });
+});
+
+describe('the app’s look', () => {
+  it('goes with the start, checked, and again whenever it changes', async () => {
+    const app = launch();
+    const { ClikgateMessages } = app.api;
+    await ClikgateMessages.configure({
+      signingKeys: KEYS,
+      theme: {
+        colors: {
+          primary: '#0b5fff',
+          onPrimary: '#fff',
+          nonsense: '#000',
+        } as never,
+        darkColors: { surface: '#121212' },
+        cornerRadius: 200,
+        appearance: 'system',
+        fontFamily: ' Inter ',
+        fontWeights: [700, 400, 450, 400],
+      },
+    });
+    expect(
+      (app.native!.configure.mock.calls[0]![0] as { theme: unknown }).theme
+    ).toEqual({
+      colors: { primary: '#0B5FFF', onPrimary: '#FFFFFF' },
+      darkColors: { surface: '#121212' },
+      cornerRadius: 64,
+      appearance: 'system',
+      fontFamily: 'Inter',
+      fontWeights: [400, 700],
+    });
+    ClikgateMessages.setTheme({ appearance: 'dark' });
+    expect(app.native!.setTheme).toHaveBeenLastCalledWith({
+      appearance: 'dark',
+    });
+  });
+
+  it('a theme with nothing usable in it never reaches the native add-on', async () => {
+    const app = await launchConfigured();
+    for (const odd of [
+      null,
+      undefined,
+      7,
+      'dark',
+      [],
+      {},
+      { colors: { primary: 'blue' } },
+    ]) {
+      app.api.ClikgateMessages.setTheme(odd as never);
+    }
+    expect(app.native!.setTheme).not.toHaveBeenCalled();
+    expect(app.guard.failureCount()).toBe(0);
+  });
+
+  it('set before configure, it goes with the start', async () => {
+    const app = launch();
+    app.api.ClikgateMessages.setTheme({ cornerRadius: 8 });
+    expect(app.native!.setTheme).not.toHaveBeenCalled();
+    await app.api.ClikgateMessages.configure({ signingKeys: KEYS });
+    expect(app.native!.configure.mock.calls[0]![0]).toMatchObject({
+      theme: { cornerRadius: 8 },
+    });
+    expect(app.native!.setTheme).not.toHaveBeenCalled();
+  });
+});
+
+describe('Check my setup while in-app messages are off', () => {
+  it('lists this package’s own steps up to the one that failed, and asks the native add-on nothing', async () => {
+    const app = launch();
+    await expect(app.api.ClikgateMessages.checkSetup()).resolves.toEqual([
+      { name: 'engage_started', passed: false },
+    ]);
+    await app.api.ClikgateMessages.configure({ signingKeys: [] });
+    await expect(app.api.ClikgateMessages.checkSetup()).resolves.toEqual([
+      ...OWN_STEPS.slice(0, 5),
+      { name: 'signing_keys', passed: false },
+    ]);
+    expect(app.native!.checkSetup).not.toHaveBeenCalled();
   });
 });
 

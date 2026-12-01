@@ -8,6 +8,7 @@ import { say } from './log';
 export const GUARD_SITES = [
   // Calls the app makes
   'api.configure',
+  'api.setTheme',
   'api.setLanguage',
   'api.setScreen',
   'api.setEnabled',

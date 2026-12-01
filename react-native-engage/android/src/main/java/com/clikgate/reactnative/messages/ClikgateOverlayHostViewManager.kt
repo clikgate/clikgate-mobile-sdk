@@ -51,7 +51,7 @@ internal class RNClikgateOverlayHostView(private val reactContext: ThemedReactCo
 
 /** The view manager of `ClikgateOverlayHostView` (see [RNClikgateOverlayHostView]). */
 @ReactModule(name = ClikgateOverlayHostViewManager.NAME)
-class ClikgateOverlayHostViewManager :
+internal class ClikgateOverlayHostViewManager :
   SimpleViewManager<RNClikgateOverlayHostView>(),
   ClikgateOverlayHostViewManagerInterface<RNClikgateOverlayHostView> {
 

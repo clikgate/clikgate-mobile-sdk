@@ -180,7 +180,14 @@ describe('a build in which they cannot run', () => {
     ClikgateMessages.clearCache();
     ClikgateMessages.setDebugLogEnabled(true);
     await expect(ClikgateMessages.pair('ABC123')).resolves.toBe(false);
-    await expect(ClikgateMessages.checkSetup()).resolves.toEqual([]);
+    ClikgateMessages.setTheme({ appearance: 'dark' });
+    // "Check my setup" says how far the build got, without asking the native add-on
+    await expect(ClikgateMessages.checkSetup()).resolves.toEqual([
+      { name: 'react_native_platform', passed: true },
+      { name: 'new_architecture', passed: true },
+      { name: 'engage_native_code', passed: true },
+      { name: 'clikgate_sdk', passed: false },
+    ]);
     const native = app.native!;
     for (const [name, fn] of Object.entries(native)) {
       expect([name, (fn as jest.Mock).mock.calls.length]).toEqual([name, 0]);

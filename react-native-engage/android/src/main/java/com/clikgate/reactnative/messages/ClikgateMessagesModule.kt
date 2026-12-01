@@ -45,6 +45,7 @@ class ClikgateMessagesModule(reactContext: ReactApplicationContext) : NativeClik
       val languages = if (isList(args, "languages")) strings(args, "languages") else null
       val language = string(args, "language")
       if (languages != null || language != null) ClikgateMessages.configure(languages, language)
+      if (isMap(args, "theme")) args.getMap("theme")?.let { ThemeBridge.apply(reactApplicationContext, it) }
       string(args, "screen")?.let { ClikgateMessages.setScreen(it) }
       if (isBoolean(args, "debugLog")) ClikgateMessages.isDebugLogEnabled = args.getBoolean("debugLog")
       // The app's own switch, as JavaScript has it in this run of the app (the add-on remembers the last one it
@@ -59,6 +60,8 @@ class ClikgateMessagesModule(reactContext: ReactApplicationContext) : NativeClik
     }
     promise.resolve(answer)
   }
+
+  override fun setTheme(theme: ReadableMap) = quietly { ThemeBridge.apply(reactApplicationContext, theme) }
 
   override fun setLanguage(code: String) = quietly { ClikgateMessages.setLanguage(code) }
 
@@ -147,6 +150,8 @@ class ClikgateMessagesModule(reactContext: ReactApplicationContext) : NativeClik
   private fun isList(args: ReadableMap, key: String): Boolean = args.hasKey(key) && args.getType(key) == ReadableType.Array
 
   private fun isBoolean(args: ReadableMap, key: String): Boolean = args.hasKey(key) && args.getType(key) == ReadableType.Boolean
+
+  private fun isMap(args: ReadableMap, key: String): Boolean = args.hasKey(key) && args.getType(key) == ReadableType.Map
 
   private fun string(args: ReadableMap, key: String): String? =
     if (args.hasKey(key) && args.getType(key) == ReadableType.String) args.getString(key)?.takeIf { it.isNotEmpty() } else null

@@ -20,6 +20,7 @@ export function createNative(overrides: Record<string, unknown> = {}) {
     configure: jest.fn((_args: object): Promise<object> =>
       Promise.resolve({ ok: true, reason: null })
     ),
+    setTheme: jest.fn((_theme: object) => {}),
     setLanguage: jest.fn((_code: string) => {}),
     setScreen: jest.fn((_name: string) => {}),
     setEnabled: jest.fn((_enabled: boolean) => {}),

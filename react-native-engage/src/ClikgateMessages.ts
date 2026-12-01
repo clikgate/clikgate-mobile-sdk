@@ -22,6 +22,8 @@ import {
   nativePair,
   tell,
 } from './internal/native';
+import { wrapperSteps } from './features/setupSteps';
+import { type ClikgateMessageTheme, themeArgs } from './features/theme';
 import { CLIKGATE_SDK_MIN, VERSION } from './version';
 
 /** What `ClikgateMessages.configure` takes. */
@@ -36,6 +38,8 @@ export interface ClikgateMessagesConfig {
   languages?: readonly string[] | null;
   /** The language your app is in now. Call `setLanguage` when it changes. */
   language?: string | null;
+  /** Your app's look, for "Match my app" messages, and its font for every message. Call `setTheme` when it changes. */
+  theme?: ClikgateMessageTheme | null;
   /** Custom actions buttons can run, by key (for example `open_kyc`). */
   actions?: Readonly<Record<string, ClikgateActionHandler>>;
   /** Pages your app opens by path (for example `/wallet/fund`), suggested to your team in the editor. */
@@ -66,9 +70,10 @@ const SECRET_KEY = /cgsk_/i;
 const early: {
   screen: string | null;
   language: string | null;
+  theme: Record<string, unknown> | null;
   paths: string[];
   debugLog: boolean;
-} = { screen: null, language: null, paths: [], debugLog: false };
+} = { screen: null, language: null, theme: null, paths: [], debugLog: false };
 
 /**
  * The public keys among `given`, each once, as they were written (the native add-on reads and
@@ -199,14 +204,17 @@ export const ClikgateMessages = {
         paths: early.paths.slice(),
         screen: early.screen,
         language: languageCode(given.language) ?? early.language,
+        theme: themeArgs(given.theme) ?? early.theme,
         enabled: enabledInApp(),
         debugLog: early.debugLog,
       };
       if (sent.language !== null) early.language = sent.language;
+      early.theme = sent.theme;
       const answer = await nativeConfigure({
         signingKeys,
         languages: languageCodes(given.languages),
         language: sent.language,
+        theme: sent.theme,
         actions: sent.actions,
         paths: sent.paths,
         screen: sent.screen,
@@ -230,6 +238,9 @@ export const ClikgateMessages = {
       if (early.language !== null && early.language !== sent.language) {
         tell('setLanguage', early.language);
       }
+      if (early.theme !== null && early.theme !== sent.theme) {
+        tell('setTheme', early.theme);
+      }
       if (early.screen !== null && early.screen !== sent.screen) {
         tell('setScreen', early.screen);
       }
@@ -242,6 +253,21 @@ export const ClikgateMessages = {
         tell('registerPaths', early.paths.slice(sent.paths.length));
       }
       return started === 'yes';
+    });
+  },
+
+  /**
+   * Your app's look for "Match my app" messages, and its font for every message: colours (light
+   * and dark), corner radius, appearance, font family and weights. Call it at start (or pass
+   * `theme` to `configure`) and again whenever your theme changes; messages on screen are drawn
+   * again with it. Values that aren't usable are left out.
+   */
+  setTheme(theme: ClikgateMessageTheme): void {
+    guard('api.setTheme', undefined, () => {
+      const args = themeArgs(theme);
+      if (args === null) return;
+      early.theme = args;
+      if (nativeStarted()) tell('setTheme', args);
     });
   },
 
@@ -339,15 +365,19 @@ export const ClikgateMessages = {
   },
 
   /**
-   * "Check my setup": the native add-on checks the theme, the places, the screens, every button's
-   * page and custom action in the messages this phone has, the languages and the font. With a
-   * test SDK key the result also appears in the dashboard. Resolves an empty list where in-app
-   * messages aren't running.
+   * "Check my setup". First this package's own steps (the platform, the New Architecture, its
+   * native code, the Clikgate SDK, the signing keys, the start: see `status()`), as far as they
+   * are known; then, while in-app messages are on, the native add-on's: the theme, the places,
+   * the screens, every button's page and custom action in the messages this phone has, the
+   * languages and the font. With a test SDK key the add-on's result also appears in the
+   * dashboard.
    */
   checkSetup(): Promise<ClikgateSetupStep[]> {
     return guardAsync('api.checkSetup', [] as ClikgateSetupStep[], async () => {
-      if (!gateState().on) return [];
-      return nativeCheckSetup();
+      const state = gateState();
+      const own: ClikgateSetupStep[] = wrapperSteps(state);
+      if (!state.on) return own;
+      return own.concat(await nativeCheckSetup());
     });
   },
 
@@ -391,6 +421,7 @@ export function screenNow(): string | null {
 export function resetApiForTests(): void {
   early.screen = null;
   early.language = null;
+  early.theme = null;
   early.paths = [];
   early.debugLog = false;
 }

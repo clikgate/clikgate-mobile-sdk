@@ -60,6 +60,7 @@ async function live(app: App, before?: (app: App) => void): Promise<Life> {
   before?.(app);
 
   ClikgateMessages.setScreen('home');
+  ClikgateMessages.setTheme({ colors: { primary: '#0B5FFF' } });
   ClikgateMessages.setLanguage('en-NG');
   ClikgateMessages.registerAction('open_kyc', () => {
     handled++;
@@ -129,6 +130,7 @@ async function live(app: App, before?: (app: App) => void): Promise<Life> {
   // The app goes on
   renderer.act(() => {
     ClikgateMessages.setLanguage('yo');
+    ClikgateMessages.setTheme({ appearance: 'dark', cornerRadius: 16 });
     ClikgateMessages.setScreen('wallet');
     ClikgateMessages.registerAction('rate_us', () => {});
     ClikgateMessages.registerPaths(['/rate']);
@@ -313,7 +315,9 @@ describe('a native module that is broken', () => {
     });
     app.api.ClikgateMessages.setScreen('home');
     await expect(app.api.ClikgateMessages.pair('ABC123')).resolves.toBe(false);
-    await expect(app.api.ClikgateMessages.checkSetup()).resolves.toEqual([]);
+    await expect(app.api.ClikgateMessages.checkSetup()).resolves.toEqual([
+      { name: 'engage_started', passed: false },
+    ]);
   });
 });
 
