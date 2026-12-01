@@ -4,10 +4,10 @@ Keeps the message-signing test vectors in shared/signing/ the same as the ones t
 
 The vectors say how a signed in-app message is checked: key texts, signatures, the check of one message step by
 step, and revocation notices. They are written once, in the server SDKs' repository
-(server/conformance/vectors/signing/), and every implementation runs them. The phones run eight of the files
+(server/conformance/vectors/signing/), and every implementation runs them. The phones run nine of the files
 (keys, signatures, the one byte form of a signed text, the shape of documents, the check of a message, revocations,
-the reading of addresses, and the tables that decide which values may fill a placeholder), copied here so that
-builds and CI need no other checkout.
+the reading of addresses, the tables that decide which values may fill a placeholder, and a generated corpus that
+says for some thousands of such values whether they may), copied here so that builds and CI need no other checkout.
 
     python3 scripts/sync_signing_vectors.py                # copy them from the checkout next to this repository
     python3 scripts/sync_signing_vectors.py --from PATH    # ... or from PATH (the folder that holds the vectors)
@@ -35,6 +35,7 @@ FILES = (
     "revocations.json",
     "addresses.json",
     "data.json",
+    "corpus.json",
 )
 
 

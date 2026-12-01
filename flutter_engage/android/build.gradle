@@ -1,5 +1,5 @@
 group = "com.clikgate.clikgate_engage"
-version = "1.0.0"
+version = "3.0.0"
 
 buildscript {
     ext.kotlin_version = "2.1.0"

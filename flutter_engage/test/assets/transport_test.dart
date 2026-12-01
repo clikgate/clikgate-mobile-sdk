@@ -177,15 +177,18 @@ void main() {
     expect(seen, isEmpty);
   });
 
-  test('only https, or plain http to the phone itself', () async {
+  test('only https, or plain http to the phone itself by its loopback address', () async {
     expect(IoTransport.reachable(Uri.parse('https://sdk.clikgate.com/v1/sdk/inapp/manifest')), isTrue);
-    expect(IoTransport.reachable(Uri.parse('http://localhost:8000/x')), isTrue);
     expect(IoTransport.reachable(Uri.parse('http://127.0.0.1/x')), isTrue);
+    expect(IoTransport.reachable(Uri.parse('http://127.0.0.1:8000/x')), isTrue);
     expect(IoTransport.reachable(Uri.parse('http://[::1]:8000/x')), isTrue);
-    expect(IoTransport.reachable(Uri.parse('http://10.0.2.2:8000/x')), isTrue);
     for (final address in [
       'http://sdk.clikgate.com/x',
       'http://192.168.1.10/x',
+      // A name, or the computer an emulator runs on, is not the phone itself
+      'http://localhost:8000/x',
+      'http://10.0.2.2:8000/x',
+      'http://0.0.0.0/x',
       'http://127.0.0.1.evil.example/x',
       'http://localhost.evil.example/x',
       'ftp://localhost/x',

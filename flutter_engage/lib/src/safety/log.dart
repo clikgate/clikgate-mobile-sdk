@@ -23,14 +23,19 @@ abstract final class MsgLog {
     }
   }
 
+  /// Writes a line to the phone's own log in every kind of build (the add-on's native side does it); set when
+  /// the add-on starts.
+  static void Function(String line)? out;
+
   /// One fixed line in every kind of build: the add-on didn't start, or paused itself.
   static void w(String line) {
     final s = sink;
-    if (s != null) {
-      s(line);
-    } else {
-      // ignore: avoid_print
-      print('ClikgateEngage: $line');
+    if (s != null) return s(line);
+    developer.log(line, name: 'ClikgateEngage', level: 900);
+    try {
+      out?.call(line);
+    } catch (_) {
+      // A line that couldn't be written is not worth more
     }
   }
 

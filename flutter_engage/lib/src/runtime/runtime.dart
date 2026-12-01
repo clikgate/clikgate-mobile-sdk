@@ -138,6 +138,7 @@ class MessagesRuntime implements GateListener {
     ];
     if (!_attached) {
       _attached = true;
+      MsgLog.out = host.log;
       Safety.onTripped = gate.tripped;
       ambient.start(() {
         gate.evaluate();

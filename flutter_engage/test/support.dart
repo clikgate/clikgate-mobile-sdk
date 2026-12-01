@@ -80,6 +80,11 @@ class FakeHost implements HostPlatform {
     opened.add('${how.name} $address');
     return opens;
   }
+
+  final List<String> logged = [];
+
+  @override
+  Future<void> log(String line) async => logged.add(line);
 }
 
 /// Both clocks in the test's hands: `advance` moves them together.

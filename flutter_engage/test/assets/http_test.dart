@@ -64,7 +64,7 @@ void main() {
       await http.call('POST', '/v1/sdk/inapp/events', body: utf8.encode('{}'));
       await http.asset(_sha, 1000);
       for (final sent in transport.sent) {
-        expect(sent.headers['Clikgate-Engage-Version'], '1.0.0');
+        expect(sent.headers['Clikgate-Engage-Version'], Compatibility.engage);
         expect(sent.headers['Clikgate-Engage-Requires-SDK'], '2.1.8');
         expect(sent.headers['Clikgate-SDK-Version'], 'flutter/2.1.8');
       }

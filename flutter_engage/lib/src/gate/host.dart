@@ -63,6 +63,9 @@ abstract class HostPlatform {
 
   /// Opens [address], which has passed the action check, in the way [how] says. True when something opened it.
   Future<bool> open(OpenHow how, String address);
+
+  /// Writes [line] to the phone's own log (the one line that says why the add-on didn't start, or paused).
+  Future<void> log(String line);
 }
 
 /// [HostPlatform] over the add-on's own platform channel.
@@ -115,4 +118,7 @@ class ChannelHost implements HostPlatform {
   @override
   Future<bool> open(OpenHow how, String address) async =>
       await _ask<bool>('open', <String, Object?>{'how': how.index, 'address': address}) ?? false;
+
+  @override
+  Future<void> log(String line) => _ask<void>('log', line);
 }

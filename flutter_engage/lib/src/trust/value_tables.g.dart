@@ -2,7 +2,7 @@
 // run the tool again.
 
 /// The Unicode version and the version of the tables this file was made from.
-const String valueTables = '18.0.0-1';
+const String valueTables = '18.0.0-2';
 
 /// The letters a value may hold: first code point, last code point and script, for every run.
 const List<int> valueLetters = [
@@ -35,47 +35,76 @@ const String valueBaseKeys =
     '\u{17f}\u{180}\u{181}\u{182}\u{183}\u{184}\u{186}\u{187}\u{188}\u{189}\u{18a}\u{18b}\u{18c}\u{18d}\u{18e}\u{18f}\u{190}\u{191}\u{192}\u{193}\u{194}\u{196}\u{197}\u{198}\u{199}\u{19a}\u{19c}\u{19d}\u{19e}\u{19f}\u{1a0}\u{1a1}\u{1a4}\u{1a5}\u{1a6}\u{1ab}\u{1ac}\u{1ad}\u{1ae}\u{1af}\u{1b0}\u{1b2}\u{1b3}\u{1b4}\u{1b5}\u{1b6}\u{1bd}\u{1bf}\u{1c0}\u{1c4}\u{1c5}\u{1c6}\u{1c7}\u{1c8}\u{1c9}\u{1ca}\u{1cb}\u{1cc}\u{1cd}\u{1ce}'
     '\u{1cf}\u{1d0}\u{1d1}\u{1d2}\u{1d3}\u{1d4}\u{1d5}\u{1d6}\u{1d7}\u{1d8}\u{1d9}\u{1da}\u{1db}\u{1dc}\u{1dd}\u{1de}\u{1df}\u{1e0}\u{1e1}\u{1e2}\u{1e3}\u{1e4}\u{1e5}\u{1e6}\u{1e7}\u{1e8}\u{1e9}\u{1ea}\u{1eb}\u{1ec}\u{1ed}\u{1f0}\u{1f1}\u{1f2}\u{1f3}\u{1f4}\u{1f5}\u{1f7}\u{1f8}\u{1f9}\u{1fa}\u{1fb}\u{1fc}\u{1fd}\u{1fe}\u{1ff}\u{200}\u{201}\u{202}\u{203}\u{204}\u{205}\u{206}\u{207}\u{208}\u{209}\u{20a}\u{20b}\u{20c}\u{20d}'
     '\u{20e}\u{20f}\u{210}\u{211}\u{212}\u{213}\u{214}\u{215}\u{216}\u{217}\u{218}\u{219}\u{21a}\u{21b}\u{21e}\u{21f}\u{220}\u{221}\u{224}\u{225}\u{226}\u{227}\u{228}\u{229}\u{22a}\u{22b}\u{22c}\u{22d}\u{22e}\u{22f}\u{230}\u{231}\u{232}\u{233}\u{234}\u{235}\u{236}\u{237}\u{23a}\u{23b}\u{23c}\u{23d}\u{23e}\u{23f}\u{240}\u{243}\u{246}\u{247}\u{248}\u{249}\u{24a}\u{24b}\u{24c}\u{24d}\u{24e}\u{24f}\u{253}\u{254}\u{256}\u{257}'
-    '\u{259}\u{25b}\u{263}\u{28b}\u{386}\u{388}\u{389}\u{38a}\u{38c}\u{38e}\u{390}\u{391}\u{392}\u{393}\u{395}\u{396}\u{397}\u{399}\u{39a}\u{39c}\u{39d}\u{39f}\u{3a1}\u{3a3}\u{3a4}\u{3a5}\u{3a7}\u{3aa}\u{3ab}\u{3ac}\u{3af}\u{3b0}\u{3b1}\u{3b3}\u{3b9}\u{3ba}\u{3bd}\u{3bf}\u{3c1}\u{3c2}\u{3c3}\u{3c4}\u{3c5}\u{3ca}\u{3cb}\u{3cc}\u{3cd}\u{400}\u{401}\u{403}\u{405}\u{406}\u{407}\u{408}\u{40c}\u{40e}\u{410}\u{412}\u{413}\u{415}'
-    '\u{41a}\u{41c}\u{41d}\u{41e}\u{420}\u{421}\u{422}\u{423}\u{425}\u{428}\u{42c}\u{430}\u{433}\u{435}\u{43e}\u{440}\u{441}\u{443}\u{445}\u{448}\u{450}\u{451}\u{453}\u{455}\u{456}\u{457}\u{458}\u{45e}\u{460}\u{461}\u{474}\u{475}\u{476}\u{477}\u{4ae}\u{4af}\u{4ba}\u{4bb}\u{4bc}\u{4bd}\u{4c0}\u{4cf}\u{4d0}\u{4d1}\u{4d2}\u{4d3}\u{4d6}\u{4d7}\u{4e6}\u{4e7}\u{4ee}\u{4ef}\u{4f0}\u{4f1}\u{4f2}\u{4f3}\u{531}\u{533}\u{536}\u{540}'
-    '\u{548}\u{54c}\u{54d}\u{54f}\u{551}\u{552}\u{554}\u{555}\u{561}\u{563}\u{566}\u{570}\u{575}\u{578}\u{57c}\u{57d}\u{581}\u{582}\u{584}\u{585}\u{5d5}\u{5d8}\u{5df}\u{5e1}\u{622}\u{623}\u{625}\u{627}\u{647}\u{675}\u{6be}\u{6c0}\u{6c1}\u{6c2}\u{6d5}\u{7ca}\u{7cb}\u{7cc}\u{7d3}\u{7d5}\u{7e0}\u{10e7}\u{110b}\u{11bc}\u{1200}\u{12d0}\u{1e00}\u{1e01}\u{1e02}\u{1e03}\u{1e04}\u{1e05}\u{1e06}\u{1e07}\u{1e08}\u{1e09}\u{1e0a}\u{1e0b}\u{1e0c}\u{1e0d}'
-    '\u{1e0e}\u{1e0f}\u{1e10}\u{1e11}\u{1e12}\u{1e13}\u{1e14}\u{1e15}\u{1e16}\u{1e17}\u{1e18}\u{1e19}\u{1e1a}\u{1e1b}\u{1e1c}\u{1e1d}\u{1e1e}\u{1e1f}\u{1e20}\u{1e21}\u{1e22}\u{1e23}\u{1e24}\u{1e25}\u{1e26}\u{1e27}\u{1e28}\u{1e29}\u{1e2a}\u{1e2b}\u{1e2c}\u{1e2d}\u{1e2e}\u{1e2f}\u{1e30}\u{1e31}\u{1e32}\u{1e33}\u{1e34}\u{1e35}\u{1e36}\u{1e37}\u{1e38}\u{1e39}\u{1e3a}\u{1e3b}\u{1e3c}\u{1e3d}\u{1e3e}\u{1e3f}\u{1e40}\u{1e41}\u{1e42}\u{1e43}\u{1e44}\u{1e45}\u{1e46}\u{1e47}\u{1e48}\u{1e49}'
-    '\u{1e4a}\u{1e4b}\u{1e4c}\u{1e4d}\u{1e4e}\u{1e4f}\u{1e50}\u{1e51}\u{1e52}\u{1e53}\u{1e54}\u{1e55}\u{1e56}\u{1e57}\u{1e58}\u{1e59}\u{1e5a}\u{1e5b}\u{1e5c}\u{1e5d}\u{1e5e}\u{1e5f}\u{1e60}\u{1e61}\u{1e62}\u{1e63}\u{1e64}\u{1e65}\u{1e66}\u{1e67}\u{1e68}\u{1e69}\u{1e6a}\u{1e6b}\u{1e6c}\u{1e6d}\u{1e6e}\u{1e6f}\u{1e70}\u{1e71}\u{1e72}\u{1e73}\u{1e74}\u{1e75}\u{1e76}\u{1e77}\u{1e78}\u{1e79}\u{1e7a}\u{1e7b}\u{1e7c}\u{1e7d}\u{1e7e}\u{1e7f}\u{1e80}\u{1e81}\u{1e82}\u{1e83}\u{1e84}\u{1e85}'
-    '\u{1e86}\u{1e87}\u{1e88}\u{1e89}\u{1e8a}\u{1e8b}\u{1e8c}\u{1e8d}\u{1e8e}\u{1e8f}\u{1e90}\u{1e91}\u{1e92}\u{1e93}\u{1e94}\u{1e95}\u{1e96}\u{1e97}\u{1e98}\u{1e99}\u{1e9a}\u{1e9b}\u{1e9d}\u{1e9e}\u{1ea0}\u{1ea1}\u{1ea2}\u{1ea3}\u{1ea4}\u{1ea5}\u{1ea6}\u{1ea7}\u{1ea8}\u{1ea9}\u{1eaa}\u{1eab}\u{1eac}\u{1ead}\u{1eae}\u{1eaf}\u{1eb0}\u{1eb1}\u{1eb2}\u{1eb3}\u{1eb4}\u{1eb5}\u{1eb6}\u{1eb7}\u{1eb8}\u{1eb9}\u{1eba}\u{1ebb}\u{1ebc}\u{1ebd}\u{1ebe}\u{1ebf}\u{1ec0}\u{1ec1}\u{1ec2}\u{1ec3}'
-    '\u{1ec4}\u{1ec5}\u{1ec6}\u{1ec7}\u{1ec8}\u{1ec9}\u{1eca}\u{1ecb}\u{1ecc}\u{1ecd}\u{1ece}\u{1ecf}\u{1ed0}\u{1ed1}\u{1ed2}\u{1ed3}\u{1ed4}\u{1ed5}\u{1ed6}\u{1ed7}\u{1ed8}\u{1ed9}\u{1eda}\u{1edb}\u{1edc}\u{1edd}\u{1ede}\u{1edf}\u{1ee0}\u{1ee1}\u{1ee2}\u{1ee3}\u{1ee4}\u{1ee5}\u{1ee6}\u{1ee7}\u{1ee8}\u{1ee9}\u{1eea}\u{1eeb}\u{1eec}\u{1eed}\u{1eee}\u{1eef}\u{1ef0}\u{1ef1}\u{1ef2}\u{1ef3}\u{1ef4}\u{1ef5}\u{1ef6}\u{1ef7}\u{1ef8}\u{1ef9}\u{1efe}\u{1eff}\u{2d38}\u{2d39}\u{2d4a}\u{2d4f}'
-    '\u{2d54}\u{2d55}\u{2d5d}\u{4e05}\u{4e2b}\u{a50b}\u{a557}\u{a56f}\u{a576}\u{a5cb}';
+    '\u{259}\u{25b}\u{263}\u{28b}\u{386}\u{388}\u{389}\u{38a}\u{38c}\u{38e}\u{390}\u{391}\u{392}\u{393}\u{395}\u{396}\u{397}\u{398}\u{399}\u{39a}\u{39c}\u{39d}\u{39f}\u{3a1}\u{3a3}\u{3a4}\u{3a5}\u{3a7}\u{3aa}\u{3ab}\u{3ac}\u{3af}\u{3b0}\u{3b1}\u{3b3}\u{3b8}\u{3b9}\u{3ba}\u{3bd}\u{3bf}\u{3c1}\u{3c2}\u{3c3}\u{3c4}\u{3c5}\u{3ca}\u{3cb}\u{3cc}\u{3cd}\u{400}\u{401}\u{403}\u{405}\u{406}\u{407}\u{408}\u{40c}\u{40d}\u{40e}\u{410}'
+    '\u{412}\u{413}\u{415}\u{418}\u{419}\u{41a}\u{41c}\u{41d}\u{41e}\u{420}\u{421}\u{422}\u{423}\u{425}\u{428}\u{42c}\u{42f}\u{430}\u{433}\u{435}\u{438}\u{439}\u{43e}\u{440}\u{441}\u{443}\u{445}\u{448}\u{44f}\u{450}\u{451}\u{453}\u{455}\u{456}\u{457}\u{458}\u{45d}\u{45e}\u{460}\u{461}\u{472}\u{473}\u{474}\u{475}\u{476}\u{477}\u{4ae}\u{4af}\u{4ba}\u{4bb}\u{4bc}\u{4bd}\u{4c0}\u{4cf}\u{4d0}\u{4d1}\u{4d2}\u{4d3}\u{4d6}\u{4d7}'
+    '\u{4e2}\u{4e3}\u{4e4}\u{4e5}\u{4e6}\u{4e7}\u{4e8}\u{4e9}\u{4ea}\u{4eb}\u{4ee}\u{4ef}\u{4f0}\u{4f1}\u{4f2}\u{4f3}\u{531}\u{533}\u{536}\u{540}\u{548}\u{54c}\u{54d}\u{54f}\u{551}\u{552}\u{554}\u{555}\u{561}\u{563}\u{566}\u{570}\u{575}\u{578}\u{57c}\u{57d}\u{581}\u{582}\u{584}\u{585}\u{5d5}\u{5d8}\u{5df}\u{5e1}\u{622}\u{623}\u{625}\u{627}\u{647}\u{675}\u{6be}\u{6c0}\u{6c1}\u{6c2}\u{6d5}\u{7ca}\u{7cb}\u{7cc}\u{7d3}\u{7d5}'
+    '\u{7e0}\u{10e7}\u{1200}\u{12d0}\u{1e00}\u{1e01}\u{1e02}\u{1e03}\u{1e04}\u{1e05}\u{1e06}\u{1e07}\u{1e08}\u{1e09}\u{1e0a}\u{1e0b}\u{1e0c}\u{1e0d}\u{1e0e}\u{1e0f}\u{1e10}\u{1e11}\u{1e12}\u{1e13}\u{1e14}\u{1e15}\u{1e16}\u{1e17}\u{1e18}\u{1e19}\u{1e1a}\u{1e1b}\u{1e1c}\u{1e1d}\u{1e1e}\u{1e1f}\u{1e20}\u{1e21}\u{1e22}\u{1e23}\u{1e24}\u{1e25}\u{1e26}\u{1e27}\u{1e28}\u{1e29}\u{1e2a}\u{1e2b}\u{1e2c}\u{1e2d}\u{1e2e}\u{1e2f}\u{1e30}\u{1e31}\u{1e32}\u{1e33}\u{1e34}\u{1e35}\u{1e36}\u{1e37}'
+    '\u{1e38}\u{1e39}\u{1e3a}\u{1e3b}\u{1e3c}\u{1e3d}\u{1e3e}\u{1e3f}\u{1e40}\u{1e41}\u{1e42}\u{1e43}\u{1e44}\u{1e45}\u{1e46}\u{1e47}\u{1e48}\u{1e49}\u{1e4a}\u{1e4b}\u{1e4c}\u{1e4d}\u{1e4e}\u{1e4f}\u{1e50}\u{1e51}\u{1e52}\u{1e53}\u{1e54}\u{1e55}\u{1e56}\u{1e57}\u{1e58}\u{1e59}\u{1e5a}\u{1e5b}\u{1e5c}\u{1e5d}\u{1e5e}\u{1e5f}\u{1e60}\u{1e61}\u{1e62}\u{1e63}\u{1e64}\u{1e65}\u{1e66}\u{1e67}\u{1e68}\u{1e69}\u{1e6a}\u{1e6b}\u{1e6c}\u{1e6d}\u{1e6e}\u{1e6f}\u{1e70}\u{1e71}\u{1e72}\u{1e73}'
+    '\u{1e74}\u{1e75}\u{1e76}\u{1e77}\u{1e78}\u{1e79}\u{1e7a}\u{1e7b}\u{1e7c}\u{1e7d}\u{1e7e}\u{1e7f}\u{1e80}\u{1e81}\u{1e82}\u{1e83}\u{1e84}\u{1e85}\u{1e86}\u{1e87}\u{1e88}\u{1e89}\u{1e8a}\u{1e8b}\u{1e8c}\u{1e8d}\u{1e8e}\u{1e8f}\u{1e90}\u{1e91}\u{1e92}\u{1e93}\u{1e94}\u{1e95}\u{1e96}\u{1e97}\u{1e98}\u{1e99}\u{1e9a}\u{1e9b}\u{1e9d}\u{1e9e}\u{1ea0}\u{1ea1}\u{1ea2}\u{1ea3}\u{1ea4}\u{1ea5}\u{1ea6}\u{1ea7}\u{1ea8}\u{1ea9}\u{1eaa}\u{1eab}\u{1eac}\u{1ead}\u{1eae}\u{1eaf}\u{1eb0}\u{1eb1}'
+    '\u{1eb2}\u{1eb3}\u{1eb4}\u{1eb5}\u{1eb6}\u{1eb7}\u{1eb8}\u{1eb9}\u{1eba}\u{1ebb}\u{1ebc}\u{1ebd}\u{1ebe}\u{1ebf}\u{1ec0}\u{1ec1}\u{1ec2}\u{1ec3}\u{1ec4}\u{1ec5}\u{1ec6}\u{1ec7}\u{1ec8}\u{1ec9}\u{1eca}\u{1ecb}\u{1ecc}\u{1ecd}\u{1ece}\u{1ecf}\u{1ed0}\u{1ed1}\u{1ed2}\u{1ed3}\u{1ed4}\u{1ed5}\u{1ed6}\u{1ed7}\u{1ed8}\u{1ed9}\u{1eda}\u{1edb}\u{1edc}\u{1edd}\u{1ede}\u{1edf}\u{1ee0}\u{1ee1}\u{1ee2}\u{1ee3}\u{1ee4}\u{1ee5}\u{1ee6}\u{1ee7}\u{1ee8}\u{1ee9}\u{1eea}\u{1eeb}\u{1eec}\u{1eed}'
+    '\u{1eee}\u{1eef}\u{1ef0}\u{1ef1}\u{1ef2}\u{1ef3}\u{1ef4}\u{1ef5}\u{1ef6}\u{1ef7}\u{1ef8}\u{1ef9}\u{1efe}\u{1eff}\u{2d38}\u{2d39}\u{2d4a}\u{2d4f}\u{2d54}\u{2d55}\u{2d5d}\u{4e05}\u{4e2b}\u{a50b}\u{a557}\u{a56f}\u{a576}\u{a5cb}';
 const String valueBases =
-    'abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzaaaaaa0ceeeeiiiidnoooooouuuuy12aaaaaa0ceeeeiiiid'
-    'noooooouuuuy1yaaaaaaccccccccddddeeeeeeeeeegggggggghhhhiiiiiiiiii33jjkkllllllllllnnnnnnnnnoooooo44rrr'
-    'rrrssssssssttttttuuuuuuuuuuuuwwyyyzzzzzzsbbbbboccddddgeeeffgglikklwnnooopprttttuuvyyzzspl555666777aa'
-    'iioouuuuuuuuuueaaaa00ggggkkooooj555ggpnnaa00ooaaaaeeeeiiiioooorrrruuuusstthhndzzaaeeooooooooyylntjac'
-    'cltszbeejjqqrryyboddeegvaehloyiabyezhlkmnopotyxlyaiuayikvopootuiuoueerslljkyabrekmhopctyxwbareopcyxw'
-    'eersiijywwvvvvyyhheellaaaaeeooyyyyyywqqhnnusgifowqqhjnnugifolvlolllloloooooloyfbtyoouoaabbbbbbccdddd'
-    'ddddddeeeeeeeeeeffgghhhhhhhhhhiiiikkkkkkllllllllmmmmmmnnnnnnnnoooooooopppprrrrrrrrsssssssssstttttttt'
-    'uuuuuuuuuuvvvvwwwwwwwwwwxxxxyyzzzzzzhtwyasf2aaaaaaaaaaaaaaaaaaaaaaaaeeeeeeeeeeeeeeeeiiiioooooooooooo'
-    'oooooooooooouuuuuuuuuuuuuuyyyyyyyyyyvelloqxtytblse';
-const List<String> valueBasePairs = ['ae', 'th', 'ss', 'ij', 'oe', 'dz', 'lj', 'nj'];
+    'abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzaaaaaa0ceeeeiiiidnoooooouuuuyp1aaaaaa0ceeeeiiiid'
+    'noooooouuuuypyaaaaaaccccccccddddeeeeeeeeeegggggggghhhhiiiiiiiiii22jjkkllllllllllnnnnnnnnnoooooo33rrr'
+    'rrrssssssssttttttuuuuuuuuuuuuwwyyyzzzzzzsbbbbboccddddgeeeffgglikklwnnooopprttttuuvyyzzspl444555666aa'
+    'iioouuuuuuuuuueaaaa00ggggkkooooj444ggpnnaa00ooaaaaeeeeiiiioooorrrruuuusstthhndzzaaeeooooooooyylntjac'
+    'cltszbeejjqqrryyboddeegvaehloyiabyezholkmnopotyxlyaiuayoikvopootuiuoueerslljknyabrennkmhopctyxwbrare'
+    'nnopcyxwreersiijnywwoovvvvyyhheellaaaaeennnnooooooyyyyyywqqhnnusgifowqqhjnnugifolvlolllloloooooloyfb'
+    'tyuoaabbbbbbccddddddddddeeeeeeeeeeffgghhhhhhhhhhiiiikkkkkkllllllllmmmmmmnnnnnnnnoooooooopppprrrrrrrr'
+    'ssssssssssttttttttuuuuuuuuuuvvvvwwwwwwwwwwxxxxyyzzzzzzhtwyasf1aaaaaaaaaaaaaaaaaaaaaaaaeeeeeeeeeeeeee'
+    'eeiiiioooooooooooooooooooooooouuuuuuuuuuuuuuyyyyyyyyyyvelloqxtytblse';
+const List<String> valueBasePairs = ['ae', 'ss', 'ij', 'oe', 'dz', 'lj', 'nj'];
 
-/// Characters that are read as a letter they look like.
-const String valueSkeletonFrom = '013457@\$l|!';
-const String valueSkeletonTo = 'oieastasiii';
+/// Characters that are read as what they look like, and what each is read as: a letter, two letters, or
+/// nothing.
+const String valueSkeletonFrom = '0134578@\$l|!()w';
+const List<String> valueSkeletonTo = ['o', 'i', 'e', 'a', 's', 't', 'b', 'a', 's', 'i', 'i', 'i', 'o', '', 'vv'];
+
+/// The signs a name may hold that are read as letters where they stand inside a word.
+const String valueInnerSigns = '!()';
 
 /// The words a value may not carry, as they are compared, with `|` between them.
 const String valueSecretWords =
-    'pin|otp|cvv|cvc|cvv2|bvn|nin|mpin|tpin|password|passcode|pas'
-    'sphrase|one time password|one time pin|one time code|verific'
-    'ation code|confirmation code|activation code|authentication '
-    'code|security code|secret code|iogin code|access code|sms co'
-    'de|digit code|card number|card detaiis|expiry date|security '
-    'answer|maiden name|code we sent|code sent|secret number|oro '
-    'asina|oro igbaniwoie|nomba asiri|koodu asiri|nomba kaadi|kai'
-    'mar sirri|kaimar sirrinka|kaimar sirrinki|kaimar sirrinku|ka'
-    'imar wucewa|iambar sirri|iambar sirrinka|iambar sirrinki|iam'
-    'bar sirrinku|iambar tabbatarwa|iambar kati|iambar katinka|ia'
-    'mbar katinki|iambar katinku|okwuntughe|paswoodu|nomba nzuzo|'
-    'koodu nzuzo|code pin|mot de passe|code secret|code confident'
-    'iei|code de verification|code de confirmation|code de securi'
-    'te|code a usage unique|numero de carte|cryptogramme|code rec'
-    'u|code envoye';
+    'pin|otp|cvv|cvc|cvv2|bvn|nin|mpin|tpin|passvvord|passcode|pa'
+    'ssphrase|one time passvvord|one time pin|one time code|verif'
+    'ication code|confirmation code|activation code|authenticatio'
+    'n code|security code|secret code|iogin code|access code|sms '
+    'code|digit code|card number|card detaiis|expiry date|securit'
+    'y ansvver|maiden name|code vve sent|code sent|token code|tok'
+    'en number|token pin|hard token|hardvvare token|soft token|so'
+    'ftvvare token|secret number|oro asina|oro igbanivvoie|nomba '
+    'asiri|koodu asiri|nomba kaadi|kaimar sirri|kaimar sirrinka|k'
+    'aimar sirrinki|kaimar sirrinku|kaimar vvucevva|iambar sirri|'
+    'iambar sirrinka|iambar sirrinki|iambar sirrinku|iambar tabba'
+    'tarvva|iambar kati|iambar katinka|iambar katinki|iambar kati'
+    'nku|okvvuntughe|pasvvoodu|nomba nzuzo|koodu nzuzo|code pin|m'
+    'ot de passe|code secret|code confidentiei|code de verificati'
+    'on|code de confirmation|code de securite|code a usage unique'
+    '|numero de carte|cryptogramme|code recu|code envoye';
+
+/// The words a name that is long enough to say something may not carry either: those that tell the reader to
+/// do something, then those that say how to reach somebody. As they are compared, with `|` between them.
+const String valuePhraseWords =
+    'enter|share|send|type|confirm|give|provide|submit|teii|input'
+    '|insert|forvvard|disciose|reveai|suppiy|verify|quote|drop|re'
+    'piy|respond|requests|need|needs|require|requires|put|jeriisi'
+    '|ranse|saka|rubuta|aika|aiko|bada|raba|fada|tinye|pia|zipu|z'
+    'iga|zigara|kekorita|nye|nyefee|gvva|dee|entrez|entrer|saisis'
+    'sez|saisir|saisis|tapez|taper|tape|partagez|partager|envoyez'
+    '|envoyer|envoie|confirmez|confirmer|confirme|donnez|donner|d'
+    'onne|communiquez|communiquer|communique|fournissez|fournir|i'
+    'ndiquez|indiquer|indique|renseignez|renseigner|composez|comp'
+    'oser|transmettez|transmettre|vaiidez|vaiider|verifiez|verifi'
+    'er|demandera|demanderont|demandons|demanderons|caii|diai|tex'
+    't|sms|emaii|maii|message|dm|inbox|chat|vvhatsapp|teiegram|in'
+    'stagram|facebook|messenger|tvvitter|tiktok|snapchat|signai|v'
+    'iber|imo|vvechat|skype|gmaii|yahoo|hotmaii|outiook|ussd';
+
+/// What a full stop may follow in a name besides a single letter (with `|` between them), and the first and
+/// the last year a name may hold.
+const String valueAbbreviations = 'st|dr|mr|mrs|ms|inc|ltd|co|no';
+const int valueFirstYear = 1900;
+const int valueLastYear = 2100;
 
 /// The currency signs, the currency words (each between spaces) and the letters that may stand straight before
 /// an amount.
@@ -97,13 +126,14 @@ const String unsafeSchemes =
     'comgooglemaps callto sip signal snapchat tiktok line weixin '
     'wechat zoomus ';
 
-/// The placeholders that are filled with a name; for each of them, in the same order, the most characters,
-/// words and digits a name has, and the punctuation it may hold.
+/// The placeholders that are filled with a name. For each of them, in the same order: the most characters,
+/// words and digits a name has, whether it may hold one year in place of those digits (1) and whether it may
+/// hold none of [valuePhraseWords] (1); and the punctuation it may hold.
 const List<String> valueNames = ['first_name_of_referrer', 'campaign_name', 'partner_display_name'];
 const List<int> valueLimits = [
-  30, 2, 0,
-  60, 5, 4,
-  60, 5, 4,
+  30, 2, 0, 0, 0,
+  60, 5, 2, 1, 1,
+  60, 5, 2, 1, 1,
 ];
 const List<String> valuePunctuation = [
   '-\'\u{2019}',

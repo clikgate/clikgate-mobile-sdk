@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.StatFs
+import android.util.Log
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
@@ -68,6 +69,11 @@ class ClikgateEngagePlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
                 "network" -> result.success(network(app))
                 "ownsScheme" -> result.success(owns(app, call.arguments as? String))
                 "open" -> result.success(open(app, call.argument<Int>("how") ?: -1, call.argument<String>("address")))
+                "log" -> {
+                    // The one line that says why the add-on didn't start or paused itself; never anything of a message
+                    Log.w(TAG, (call.arguments as? String ?: "").take(300))
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         } catch (_: Throwable) {
@@ -164,6 +170,7 @@ class ClikgateEngagePlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
 
     private companion object {
         const val CHANNEL = "com.clikgate/engage_messages"
+        const val TAG = "ClikgateEngage"
         const val CUSTOM_TABS_SESSION = "android.support.customtabs.extra.SESSION"
         val SCHEME = Regex("[a-z][a-z0-9+.-]{0,62}")
     }

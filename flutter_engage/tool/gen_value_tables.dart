@@ -1,7 +1,8 @@
 // Writes lib/src/trust/value_tables.g.dart from the published tables (shared/signing/data.json at the root of the
 // repository): which letters a value that fills a placeholder may hold, what each is read as, the words such a
-// value may not carry, and the schemes no app link is ever on. The app decides with these tables alone, never
-// with the platform's own Unicode data, so a value gets the same answer on every phone and in the signing core.
+// value may not carry, the few digits and full stops it may hold, and the schemes no app link is ever on. The app
+// decides with these tables alone, never with the platform's own Unicode data, so a value gets the same answer on
+// every phone and in the signing core.
 //
 //   dart tool/gen_value_tables.dart            write the file
 //   dart tool/gen_value_tables.dart --check    fail when the file isn't what the tables give (after a sync)
@@ -93,7 +94,10 @@ String generate(Map<String, Object?> data) {
   }
   final skeleton = (data['skeleton'] as Map<String, Object?>).cast<String, String>();
   skeleton.forEach((from, to) {
-    if (from.length != 1 || to.length != 1) throw StateError('a look-alike that is not one character for one: $from');
+    // One character, read as a letter, as two letters or as nothing
+    if (from.length != 1 || !RegExp(r'^[a-z]*$').hasMatch(to)) throw StateError('a look-alike that is not one character read as letters: $from');
+    // Only a sign is read as nothing: a letter or a digit always leaves something in what is read
+    if (to.isEmpty && RegExp(r'[A-Za-z0-9]').hasMatch(from)) throw StateError('a letter or a digit that is read as nothing: $from');
   });
   final signs = (data['currency_signs'] as List<Object?>).cast<String>();
   for (final sign in signs) {
@@ -105,6 +109,38 @@ String generate(Map<String, Object?> data) {
     if (!RegExp(r'^[a-z][a-z0-9+.-]*$').hasMatch(scheme)) throw StateError('a scheme that is not written as one: $scheme');
   }
   final shapes = (data['value_shapes'] as Map<String, Object?>).cast<String, Map<String, Object?>>();
+  final limits = <String>[];
+  final punctuation = <String>[];
+  for (final shape in shapes.values) {
+    final year = shape['year'];
+    final phrase = shape['phrase'];
+    if (year is! bool || phrase is! bool) throw StateError('a shape that does not say whether it holds a year or a phrase');
+    limits.add('  ${shape['max_characters']}, ${shape['max_words']}, ${shape['max_digits']}, ${year ? 1 : 0}, ${phrase ? 1 : 0},');
+    punctuation.add((shape['punctuation'] as List<Object?>).join());
+  }
+  // The signs that are read as letters inside a word: those a name may hold at all. They stand in the reading of
+  // a value until it is known what follows them, and in a pattern as a set of characters
+  final inner = (data['inner_signs'] as List<Object?>).cast<String>().where((sign) => punctuation.any((list) => list.contains(sign))).toList();
+  if (inner.isEmpty) throw StateError('no sign is read as a letter inside a word: the reading of a value is written for some');
+  for (final sign in inner) {
+    if (sign.length != 1 || RegExp(r'[a-z0-9.| \\\]^-]').hasMatch(sign) || !skeleton.containsKey(sign)) {
+      throw StateError('a sign inside a word that the reading of a value cannot hold: $sign');
+    }
+  }
+  final years = (data['value_years'] as List<Object?>).cast<int>();
+  if (years.length != 2 || years[0] < 1000 || years[1] > 9999 || years[0] > years[1]) throw StateError('years that are not four digits');
+  final abbreviations = (data['value_abbreviations'] as List<Object?>).cast<String>();
+  for (final abbreviation in abbreviations) {
+    // They are compared with a name written one character for each letter, where `x` also stands for a letter that
+    // is read as two letters or as none: so none of them may hold an `x`, or two letters that one letter is read as
+    if (!RegExp(r'^[a-wyz]+$').hasMatch(abbreviation) || pairs.any(abbreviation.contains)) {
+      throw StateError('an abbreviation that cannot be compared one character for each letter: $abbreviation');
+    }
+  }
+  final phrases = [...(data['value_request_words'] as List<Object?>).cast<String>(), ...(data['value_contact_words'] as List<Object?>).cast<String>()];
+  for (final word in phrases) {
+    if (!RegExp(r'^[a-z0-9]+$').hasMatch(word)) throw StateError('a word that is not letters and digits: $word');
+  }
   final words = (data['currency_words'] as List<Object?>).cast<String>();
   final prefixes = (data['currency_prefixes'] as List<Object?>).cast<String>();
   for (final word in [...words, ...prefixes]) {
@@ -114,6 +150,10 @@ String generate(Map<String, Object?> data) {
   for (final secret in secrets) {
     // They are written into a pattern, with `|` between them
     if (!RegExp(r'^[a-z0-9]+( [a-z0-9]+)*$').hasMatch(secret)) throw StateError('a word that is not letters, digits and single spaces: $secret');
+  }
+  for (final word in [...secrets, ...phrases]) {
+    // The words are published as they are compared: with every look-alike read already
+    if (word.split('').any(skeleton.containsKey)) throw StateError('a word that holds a look-alike: $word');
   }
   final out = StringBuffer()
     ..writeln('// GENERATED by tool/gen_value_tables.dart from shared/signing/data.json. Do not edit: sync the tables and')
@@ -137,12 +177,26 @@ String generate(Map<String, Object?> data) {
     ..writeln('const String valueBases =\n${wrapped(bases.toString(), 100)};')
     ..writeln('const List<String> valueBasePairs = [${pairs.map(quoted).join(', ')}];')
     ..writeln()
-    ..writeln('/// Characters that are read as a letter they look like.')
+    ..writeln('/// Characters that are read as what they look like, and what each is read as: a letter, two letters, or')
+    ..writeln('/// nothing.')
     ..writeln('const String valueSkeletonFrom = ${quoted(skeleton.keys.join())};')
-    ..writeln('const String valueSkeletonTo = ${quoted(skeleton.values.join())};')
+    ..writeln('const List<String> valueSkeletonTo = [${skeleton.values.map(quoted).join(', ')}];')
+    ..writeln()
+    ..writeln('/// The signs a name may hold that are read as letters where they stand inside a word.')
+    ..writeln('const String valueInnerSigns = ${quoted(inner.join())};')
     ..writeln()
     ..writeln('/// The words a value may not carry, as they are compared, with `|` between them.')
     ..writeln('const String valueSecretWords =\n${wrapped(secrets.join('|'))};')
+    ..writeln()
+    ..writeln('/// The words a name that is long enough to say something may not carry either: those that tell the reader to')
+    ..writeln('/// do something, then those that say how to reach somebody. As they are compared, with `|` between them.')
+    ..writeln('const String valuePhraseWords =\n${wrapped(phrases.join('|'))};')
+    ..writeln()
+    ..writeln('/// What a full stop may follow in a name besides a single letter (with `|` between them), and the first and')
+    ..writeln('/// the last year a name may hold.')
+    ..writeln('const String valueAbbreviations = ${quoted(abbreviations.join('|'))};')
+    ..writeln('const int valueFirstYear = ${years[0]};')
+    ..writeln('const int valueLastYear = ${years[1]};')
     ..writeln()
     ..writeln('/// The currency signs, the currency words (each between spaces) and the letters that may stand straight before')
     ..writeln('/// an amount.')
@@ -153,14 +207,15 @@ String generate(Map<String, Object?> data) {
     ..writeln('/// Schemes that are never an app\'s own (each between spaces): a link on one of them is never opened.')
     ..writeln('const String unsafeSchemes =\n${wrapped(' ${schemes.join(' ')} ')};')
     ..writeln()
-    ..writeln('/// The placeholders that are filled with a name; for each of them, in the same order, the most characters,')
-    ..writeln('/// words and digits a name has, and the punctuation it may hold.')
+    ..writeln('/// The placeholders that are filled with a name. For each of them, in the same order: the most characters,')
+    ..writeln('/// words and digits a name has, whether it may hold one year in place of those digits (1) and whether it may')
+    ..writeln('/// hold none of [valuePhraseWords] (1); and the punctuation it may hold.')
     ..writeln('const List<String> valueNames = [${shapes.keys.map(quoted).join(', ')}];')
     ..writeln('const List<int> valueLimits = [')
-    ..writeln(shapes.values.map((shape) => '  ${shape['max_characters']}, ${shape['max_words']}, ${shape['max_digits']},').join('\n'))
+    ..writeln(limits.join('\n'))
     ..writeln('];')
     ..writeln('const List<String> valuePunctuation = [')
-    ..writeln(shapes.values.map((shape) => '  ${quoted((shape['punctuation'] as List<Object?>).join())},').join('\n'))
+    ..writeln(punctuation.map((list) => '  ${quoted(list)},').join('\n'))
     ..writeln('];');
   return out.toString();
 }

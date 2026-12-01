@@ -410,6 +410,14 @@ void main() {
       expect(pubspec, contains("clikgate_flutter: '>=${Compatibility.sdkMin} <${Compatibility.sdkBelow}'"));
     });
 
+    test('the readme and the changelog name the same version', () {
+      expect(File('README.md').readAsStringSync(), contains('clikgate_engage: ^${Compatibility.engage}'));
+      expect(File('README.md').readAsStringSync(), contains('Clikgate Engage ${Compatibility.engage} needs Clikgate SDK ${Compatibility.sdkMin}'));
+      expect(File('CHANGELOG.md').readAsStringSync(), contains('\n## ${Compatibility.engage} '));
+      // Above the earlier package of the same name on pub.dev, whose last version was 2.0.0
+      expect(Compatibility.before('2.0.0', Compatibility.engage), isTrue);
+    });
+
     test('the native side carries the same version', () {
       expect(File('android/build.gradle').readAsStringSync(), contains('version = "${Compatibility.engage}"'));
       expect(File('ios/clikgate_engage.podspec').readAsStringSync(), contains("s.version          = '${Compatibility.engage}'"));

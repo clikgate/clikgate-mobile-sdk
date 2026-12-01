@@ -4,12 +4,17 @@ Clikgate Engage is the add-on for in-app messages: `clikgate_engage`, next to th
 (`clikgate_flutter`), which it needs and never changes. It has its own versions. The Clikgate SDK's changes are in
 [../flutter/CHANGELOG.md](../flutter/CHANGELOG.md).
 
-## 1.0.0 (unreleased): In-app messages
+## 3.0.0 (unreleased): In-app messages
 
-- **A package of its own.** Add `clikgate_engage: ^1.0.0` next to `clikgate_flutter`. The Clikgate SDK is the same
+- **This package is now the add-on for in-app messages, and its versions start at 3.0.0.** `clikgate_engage` 2.0.0
+  was an earlier package with referral links and stats, leaderboards, promo codes and share helpers. Those moved
+  into `clikgate_flutter` 2.1.0 (`import 'package:clikgate_flutter/engage.dart'`) and are not part of this package
+  any more: an app that used 2.0.0 for them takes `clikgate_flutter` 2.1.0 or later, and adds this package only if
+  it wants in-app messages.
+- **A package of its own.** Add `clikgate_engage: ^3.0.0` next to `clikgate_flutter`. The Clikgate SDK is the same
   with and without it, byte for byte. This release works with Clikgate SDK 2.1.8 and later, below 3.0.0: pub
   keeps an app inside that range, and with a Clikgate SDK outside it the add-on doesn't start and writes one line
-  to the log (`Clikgate Engage 1.0.0 needs Clikgate SDK 2.1.8 or later; this app has …`). It never crashes the
+  to the log (`Clikgate Engage 3.0.0 needs Clikgate SDK 2.1.8 or later; this app has …`). It never crashes the
   app. It tells Clikgate its version and the Clikgate SDK's, so "Check my setup" can say which app has it and what
   to update.
 - **Drawn with Flutter widgets**, in the app's own font and colours, light and dark: inline banners, cards and

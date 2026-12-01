@@ -18,11 +18,15 @@ in-app messages doesn't add it, and pays nothing for it.
 ```yaml
 dependencies:
   clikgate_flutter: ^2.1.8
-  clikgate_engage: ^1.0.0
+  clikgate_engage: ^3.0.0
 ```
 
+Versions of this package start at 3.0.0. `clikgate_engage` 2.0.0 was an earlier package (referral links,
+leaderboards, promo codes and share helpers); those are part of `clikgate_flutter` since 2.1.0
+(`import 'package:clikgate_flutter/engage.dart'`).
+
 pub keeps your app on a Clikgate SDK version this release works with. If an override puts another one in the app,
-Engage doesn't start and writes one line to the log (`Clikgate Engage 1.0.0 needs Clikgate SDK 2.1.8 or later; this
+Engage doesn't start and writes one line to the log (`Clikgate Engage 3.0.0 needs Clikgate SDK 2.1.8 or later; this
 app has …`). It never crashes the app.
 
 ## Set up
@@ -70,9 +74,19 @@ const ClikgatePlace('home_top')
 - **No web view, and no code from a message is ever run.** Messages are data; your app draws them.
 - **Small.** Everything is Dart on top of Flutter itself, with no image, crypto, HTTP or storage package, and a
   few lines of native code for what only the phone knows (the app's own name and folders, free space, the kind of
-  network, opening an address). The release notes give the size each release adds to an app.
+  network, opening an address). See [Size](#size).
 - **Accessible.** Screen readers read a message in order, buttons have names, focus moves into a pop-up and back
   out, nothing moves by itself when animations are switched off or a screen reader is on.
+
+## Size
+
+The add-on adds at most **450 KB to an app's compressed download**, and the build fails above that. It is
+measured as an app gets it: an app with the Clikgate SDK and the add-on, minus the same app with the Clikgate SDK
+alone, both built for release for arm64 and compressed the way a store download is, on Android and on iOS
+(`tool/check_size.sh`). Code from Flutter that only the add-on brings into an app counts as the add-on's.
+
+On the phone's disk nothing is compressed, so the same difference is larger there. Each release's notes give both
+figures for both platforms.
 
 ## Licence
 

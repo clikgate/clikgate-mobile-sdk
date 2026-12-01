@@ -1,5 +1,6 @@
 import Flutter
 import Network
+import os
 import SafariServices
 import UIKit
 
@@ -9,6 +10,7 @@ import UIKit
 /// everything else is Dart.
 public final class ClikgateEngagePlugin: NSObject, FlutterPlugin {
     static let channelName = "com.clikgate/engage_messages"
+    private static let log = OSLog(subsystem: "com.clikgate.engage", category: "messages")
 
     private var monitor: NWPathMonitor?
 
@@ -30,6 +32,10 @@ public final class ClikgateEngagePlugin: NSObject, FlutterPlugin {
         case "open":
             let arguments = call.arguments as? [String: Any] ?? [:]
             open(arguments["how"] as? Int ?? -1, arguments["address"] as? String, result)
+        case "log":
+            // The one line that says why the add-on didn't start or paused itself; never anything of a message
+            os_log("%{public}@", log: Self.log, type: .error, String((call.arguments as? String ?? "").prefix(300)))
+            result(nil)
         default:
             result(FlutterMethodNotImplemented)
         }

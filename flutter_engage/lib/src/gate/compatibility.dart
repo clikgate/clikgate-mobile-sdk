@@ -5,7 +5,7 @@
 /// happens. The app is never broken by it.
 abstract final class Compatibility {
   /// This add-on's version (the one in pubspec.yaml).
-  static const String engage = '1.0.0';
+  static const String engage = '3.0.0';
 
   /// The oldest Clikgate SDK (`clikgate_flutter`) this release works with, and the first one it doesn't.
   static const String sdkMin = '2.1.8';

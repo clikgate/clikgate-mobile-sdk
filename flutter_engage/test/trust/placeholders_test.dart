@@ -92,27 +92,39 @@ bool amountBySteps(String value, Map<String, Object?> data) {
   return whole < 7 || currency || (grouped && separator == 0x2c);
 }
 
-/// The name rule, step by step as the published format words it, read straight from the published tables
-/// (data.json) and not from the ones built into the package. The package says the same rule another way (one
-/// reading of the value, one pattern for the words); this is the plain way, to hold it against.
+/// The name rule, step by step, read straight from the published tables (data.json) and not from the ones built
+/// into the package. The package says the same rule another way (one pass over the value, patterns for its full
+/// stops and its words); this is the plain way, to hold it against.
 class NameSteps {
   NameSteps(Map<String, Object?> data)
       : scripts = listOf(data['value_letters']),
         marks = data['value_marks'] as List<Object?>,
         maxMarks = data['value_max_marks'] as int,
         skeleton = (data['skeleton'] as Map<String, Object?>).cast<String, String>(),
+        innerSigns = (data['inner_signs'] as List<Object?>).cast<String>(),
         secrets = [for (final entry in (data['value_secret_words'] as List<Object?>).cast<String>()) entry.split(' ')],
+        phrases = [
+          for (final word in [...data['value_request_words'] as List<Object?>, ...data['value_contact_words'] as List<Object?>]) [word as String],
+        ],
+        years = (data['value_years'] as List<Object?>).cast<int>(),
+        abbreviations = (data['value_abbreviations'] as List<Object?>).cast<String>(),
         shapes = data['value_shapes'] as Map<String, Object?>;
 
   final List<Map<String, Object?>> scripts;
   final List<Object?> marks;
   final int maxMarks;
   final Map<String, String> skeleton;
+  final List<String> innerSigns;
   final List<List<String>> secrets;
+  final List<List<String>> phrases;
+  final List<int> years;
+  final List<String> abbreviations;
   final Map<String, Object?> shapes;
 
   static bool _within(Object? ranges, int point) =>
       (ranges as List<Object?>).any((r) => point >= ((r as List<Object?>)[0] as int) && point <= (r[1] as int));
+
+  static bool _digit(int? point) => point != null && point >= 0x30 && point <= 0x39;
 
   int scriptOf(int point) {
     for (var s = 0; s < scripts.length; s++) {
@@ -140,7 +152,10 @@ class NameSteps {
 
   static bool _sameOrPlural(String unit, String word) => unit == word || unit == '${word}s' || unit == '${word}es';
 
-  bool holdsSecret(List<String> units) {
+  /// True when the words of a value, as they are read, hold one of [words]: as one of them, as two neighbours
+  /// joined, as a run of words of one character each, or, for an entry of several words, as those words one
+  /// after the other.
+  bool holds(List<String> units, List<List<String>> words) {
     for (var i = 0; i < units.length; i++) {
       final unit = units[i];
       final pair = i + 1 < units.length ? unit + units[i + 1] : null;
@@ -151,14 +166,14 @@ class NameSteps {
           run += units[j];
         }
       }
-      for (final secret in secrets) {
-        if (secret.length == 1) {
-          final word = secret.single;
-          if (_sameOrPlural(unit, word) || (pair != null && _sameOrPlural(pair, word)) || (run.length >= 2 && _sameOrPlural(run, word))) return true;
-        } else if (i + secret.length <= units.length) {
+      for (final word in words) {
+        if (word.length == 1) {
+          final only = word.single;
+          if (_sameOrPlural(unit, only) || (pair != null && _sameOrPlural(pair, only)) || (run.length >= 2 && _sameOrPlural(run, only))) return true;
+        } else if (i + word.length <= units.length) {
           var all = true;
-          for (var k = 0; k < secret.length; k++) {
-            if (!_sameOrPlural(units[i + k], secret[k])) all = false;
+          for (var k = 0; k < word.length; k++) {
+            if (!_sameOrPlural(units[i + k], word[k])) all = false;
           }
           if (all) return true;
         }
@@ -175,11 +190,16 @@ class NameSteps {
     if (points.isEmpty || points.length > (shape['max_characters'] as int)) return false;
     var script = -1;
     var letters = 0;
-    var digits = 0;
     var words = 1;
     var carried = 0;
+    // The runs of digits
+    final runs = <String>[];
     var previous = 'start';
     var plain = '';
+    // The letters since the last character that was no letter and no mark: how many, and what they are read as
+    var run = 0;
+    var runBase = '';
+    // The words of the value as they are read
     final units = <String>[];
     var unit = '';
     var capitals = 0;
@@ -191,7 +211,9 @@ class NameSteps {
       lastCase = 'none';
     }
 
-    for (final point in points) {
+    bool inner(int? point) => point != null && innerSigns.contains(String.fromCharCode(point)) && punctuation.contains(String.fromCharCode(point));
+    for (var i = 0; i < points.length; i++) {
+      final point = points[i];
       final char = String.fromCharCode(point);
       if (point == 0x20) {
         if (previous == 'start' || previous == 'space') return false;
@@ -199,17 +221,45 @@ class NameSteps {
         plain += ' ';
         endUnit();
         previous = 'space';
-      } else if (point >= 0x30 && point <= 0x39) {
-        digits++;
+      } else if (_digit(point)) {
+        if (previous == 'digit') {
+          runs[runs.length - 1] += char;
+        } else {
+          runs.add(char);
+        }
         plain += char;
-        unit += skeleton[char] ?? char;
+        unit += _read(char);
         capitals = 0;
         lastCase = 'none';
         previous = 'digit';
       } else if (punctuation.contains(char)) {
-        plain += char;
-        endUnit();
-        previous = 'punctuation';
+        // A run of signs between two letters or digits is read as the letters it is drawn as, and ends no word
+        var end = i;
+        while (inner(end < points.length ? points[end] : null)) {
+          end++;
+        }
+        final next = end < points.length ? points[end] : null;
+        if (end > i && (previous == 'letter' || previous == 'mark' || previous == 'digit') && (_digit(next) || (next != null && scriptOf(next) >= 0))) {
+          for (var j = i; j < end; j++) {
+            final sign = String.fromCharCode(points[j]);
+            unit += skeleton[sign] ?? '';
+            plain += sign;
+          }
+          capitals = 0;
+          lastCase = 'none';
+          previous = 'punctuation';
+          i = end - 1;
+        } else {
+          // A full stop stands after one letter, after a listed abbreviation or between two digits
+          if (char == '.') {
+            final decimal = previous == 'digit' && _digit(i + 1 < points.length ? points[i + 1] : null);
+            final short = (previous == 'letter' || previous == 'mark') && (run == 1 || abbreviations.contains(runBase));
+            if (!decimal && !short) return false;
+          }
+          plain += char;
+          endUnit();
+          previous = 'punctuation';
+        }
       } else if (_within(marks, point) || (script >= 0 && _within(scripts[script]['marks'], point))) {
         if (previous != 'letter' && previous != 'mark') return false;
         carried++;
@@ -226,6 +276,7 @@ class NameSteps {
         if (lastCase == 'lower' && letterCase == 'upper') {
           endUnit();
         } else if (letterCase == 'lower' && capitals >= 2) {
+          // The last capital stands alone: what is taken off is the last character of what was read
           final last = unit.substring(unit.length - 1);
           unit = unit.substring(0, unit.length - 1);
           endUnit();
@@ -235,13 +286,25 @@ class NameSteps {
         capitals = letterCase == 'upper' ? capitals + 1 : 0;
         lastCase = letterCase;
         plain += base == '.' ? 'x' : base[0];
+        if (previous != 'letter' && previous != 'mark') {
+          run = 0;
+          runBase = '';
+        }
+        run++;
+        runBase += base;
         previous = 'letter';
       }
     }
     endUnit();
-    if (previous == 'space' || letters < 1 || digits > (shape['max_digits'] as int) || words > (shape['max_words'] as int)) return false;
+    if (previous == 'space' || letters < 1 || words > (shape['max_words'] as int)) return false;
+    // A few digits, or one year and no other digit
+    final digits = runs.join().length;
+    final year = shape['year'] == true && runs.length == 1 && digits == 4 && int.parse(runs.single) >= years[0] && int.parse(runs.single) <= years[1];
+    if (digits > (shape['max_digits'] as int) && !year) return false;
     if (plain.contains('www.') || RegExp(r'\.[a-z]{2}').hasMatch(plain) || RegExp(r'[a-z]\.[a-z013457]{2}').hasMatch(plain)) return false;
-    return !holdsSecret(units);
+    if (holds(units, secrets)) return false;
+    // A name that is long enough to say something tells the reader to do nothing, and names no way to reach somebody
+    return !(shape['phrase'] == true && holds(units, phrases));
   }
 }
 
@@ -254,10 +317,23 @@ void main() {
 
   test('verification.json: every placeholder value is accepted exactly when the vectors say so', () {
     final cases = listOf(vectors('verification')['placeholder_values']);
-    expect(cases.length, greaterThanOrEqualTo(184));
+    expect(cases.length, greaterThanOrEqualTo(226));
     for (final c in cases) {
       expect(Placeholders.accept(c['name'] as String, c['value']), c['accepted'], reason: '${c['name']}: "${c['value']}"');
     }
+  });
+
+  test('corpus.json: every generated value is accepted exactly when the corpus says so', () {
+    final cases = listOf(vectors('corpus')['values']);
+    expect(cases.length, greaterThanOrEqualTo(3307));
+    var accepted = 0;
+    for (final c in cases) {
+      expect(Placeholders.accept(c['name'] as String, c['value']), c['accepted'], reason: '${c['name']}: "${c['value']}"');
+      if (c['accepted'] == true) accepted++;
+    }
+    // Names and amounts of both answers, and the names nothing is ever taken for
+    expect(accepted, inInclusiveRange(500, cases.length - 500));
+    expect(cases.map((c) => c['name']).toSet(), containsAll([...Placeholders.names, 'customer_name']));
   });
 
   group('the tables built into the package are the published ones (data.json)', () {
@@ -306,9 +382,13 @@ void main() {
     test('the limits, the words and the signs', () {
       expect(valueMaxMarks, data['value_max_marks']);
       expect(valueSecretWords.split('|'), data['value_secret_words']);
+      expect(valuePhraseWords.split('|'), [...data['value_request_words'] as List<Object?>, ...data['value_contact_words'] as List<Object?>]);
+      expect(valueAbbreviations.split('|'), data['value_abbreviations']);
+      expect([valueFirstYear, valueLastYear], data['value_years']);
+      // Every look-alike, with what it is read as: a letter, two letters, or nothing
       final skeleton = data['skeleton'] as Map<String, Object?>;
       expect(valueSkeletonFrom.split(''), skeleton.keys.toList());
-      expect(valueSkeletonTo.split(''), skeleton.values.toList());
+      expect(valueSkeletonTo, skeleton.values.toList());
       expect(valueCurrencySigns.split(''), data['currency_signs']);
       expect(valueCurrencyWords.trim().split(' '), data['currency_words']);
       expect(valueCurrencyPrefixes.trim().split(' '), data['currency_prefixes']);
@@ -316,11 +396,18 @@ void main() {
       final shapes = data['value_shapes'] as Map<String, Object?>;
       expect(valueNames, shapes.keys);
       expect(valueLimits, [
-        for (final shape in shapes.values.cast<Map<String, Object?>>()) ...[shape['max_characters'], shape['max_words'], shape['max_digits']],
+        for (final shape in shapes.values.cast<Map<String, Object?>>())
+          ...[shape['max_characters'], shape['max_words'], shape['max_digits'], shape['year'] == true ? 1 : 0, shape['phrase'] == true ? 1 : 0],
       ]);
       expect(valuePunctuation, [
         for (final shape in shapes.values.cast<Map<String, Object?>>()) (shape['punctuation'] as List<Object?>).join(),
       ]);
+      // The signs that are read as letters inside a word: those of the published list that a name may hold at all
+      expect(valueInnerSigns.split(''), [
+        for (final sign in data['inner_signs'] as List<Object?>)
+          if (valuePunctuation.any((punctuation) => punctuation.contains(sign as String))) sign,
+      ]);
+      expect(valueInnerSigns, isNotEmpty);
       // Every name that is filled with a name is one of the five, and no punctuation is a letter, a digit or a space
       expect(valueNames.every(Placeholders.names.contains), isTrue);
       for (final punctuation in valuePunctuation) {
@@ -424,35 +511,189 @@ void main() {
       }
     });
 
+    test('holds two digits at most, or one year and no other digit', () {
+      for (final value in ['Top 10 Deals', '12 Sale', 'A1 B2', 'Sale 7', 'Sale 1900', 'Sale 2026', 'Sale 2100', 'Promo (2026)', '2026 Sale', 'Sale2026', 'Version 2.0']) {
+        expect(Placeholders.accept(campaign, value), isTrue, reason: value);
+        expect(Placeholders.accept(partner, value), isTrue, reason: value);
+      }
+      for (final value in [
+        '123 Sale', '1 2 3 Sale', '1234 Sale', 'Sale 1899', 'Sale 2101', 'Sale 0190', 'Sale 20 26', 'Sale 20-26', 'Sale 2.026', 'Sale 2026 1', 'Q4 2026',
+        'Sale 2026 2027', 'Sale 20261', 'Sale 12345',
+        // Read as one number these digits are a year, on a phone that counts in 64 bits
+        'Sale 18446744073709553516', 'A ${'9' * 40}',
+      ]) {
+        expect(Placeholders.accept(campaign, value), isFalse, reason: value);
+        expect(Placeholders.accept(partner, value), isFalse, reason: value);
+      }
+      // The first and the last year are the published ones
+      expect(Placeholders.accept(campaign, 'Sale $valueFirstYear'), isTrue);
+      expect(Placeholders.accept(campaign, 'Sale ${valueFirstYear - 1}'), isFalse);
+      expect(Placeholders.accept(campaign, 'Sale $valueLastYear'), isTrue);
+      expect(Placeholders.accept(campaign, 'Sale ${valueLastYear + 1}'), isFalse);
+      // A first name holds no digit, and a year is one
+      for (final value in ['Ada2', 'Ada 7', 'Ada 2026']) {
+        expect(Placeholders.accept(first, value), isFalse, reason: value);
+      }
+    });
+
+    test('has a full stop only after one letter, after a listed abbreviation or between two digits', () {
+      for (final value in [
+        'J. Cole Live', 'Dr. Ade Clinic', 'No. 1 Deals', 'St. Mary', 'Mrs. Obi', 'Ms. Ada', 'Mr. Bo', 'Ada & Sons Ltd.', 'Acme Inc.', 'Obi & Co.',
+        'LTD. Promo', 'A.B', 'x.2', 'Version 2.0', 'É. Ada', 'E\u{301}. Ada', 'St\u{301}. Ada', 'Ĺtd. Promo',
+        // One letter, though it is read as two
+        'ß. Ada',
+      ]) {
+        expect(Placeholders.accept(campaign, value), isTrue, reason: value);
+      }
+      for (final value in [
+        'Shop. Now', 'Sale. Now', 'Ada.', 'Go. Now', '.Sale', 'Ada . Obi', 'Sale .5', 'Sale 2.', 'Sale 2. Now', '2.x', 'Mr.. Bo', 'Sales Ltd..', 'xLtd.',
+        'Ltds.', 'Mrss.', 'Jr. Ade', 'Prof. Ade', 'Go to evil(.)com', 'Visit evil. com today',
+        // Letters that are only read like an abbreviation: an I for the l, one letter for the two s
+        'Itd. Promo', 'ßt. Ada',
+      ]) {
+        expect(Placeholders.accept(campaign, value), isFalse, reason: value);
+      }
+      // Every listed abbreviation, in small letters and in capitals, and nothing that only begins or ends with one
+      final abbreviations = (data['value_abbreviations'] as List<Object?>).cast<String>();
+      expect(abbreviations.length, greaterThanOrEqualTo(9));
+      for (final abbreviation in abbreviations) {
+        expect(Placeholders.accept(partner, 'Ada $abbreviation. Obi'), isTrue, reason: abbreviation);
+        expect(Placeholders.accept(partner, 'Ada ${abbreviation.toUpperCase()}. Obi'), isTrue, reason: abbreviation);
+        expect(Placeholders.accept(partner, 'Ada x$abbreviation. Obi'), isFalse, reason: abbreviation);
+        expect(Placeholders.accept(partner, 'Ada ${abbreviation}x. Obi'), isFalse, reason: abbreviation);
+      }
+      // A first name holds no full stop at all
+      expect(Placeholders.accept(first, 'J. Ada'), isFalse);
+    });
+
+    test('that is long enough to say something tells the reader to do nothing, and names no way to reach somebody', () {
+      for (final value in [
+        'Tell a Friend', 'Share & Earn', 'Shares Week', 'Send Money Home', 'Enter to Win', 'Verify account', 'Tapez Promo', 'Give agent your code',
+        'Call us', 'Text HELP', 'DM for Deals', 'WhatsApp', 'Whatsapp Deals', 'Join us on Telegram', 'Message PayEaseHelp on Telegram',
+        // In the spellings a secret word is found in
+        'SendNow', 'S E N D now', 'Sen d', 'E-mail us', 'Calls', 'Sh4re', 'CALL-US',
+      ]) {
+        expect(Placeholders.accept(campaign, value), isFalse, reason: value);
+        expect(Placeholders.accept(partner, value), isFalse, reason: value);
+      }
+      for (final value in ['PayEase on IG', 'Transfer to new account', 'Your account is blocked', 'Sender Week', 'Calling Home', 'Chatter Box', 'Textile Fair', 'Mailbox']) {
+        expect(Placeholders.accept(campaign, value), isTrue, reason: value);
+        expect(Placeholders.accept(partner, value), isTrue, reason: value);
+      }
+      // Every listed word, alone and with an ending; with any other ending it is another word. A first name is
+      // too short to say anything, so there the same words are names
+      final words = [...data['value_request_words'] as List<Object?>, ...data['value_contact_words'] as List<Object?>].cast<String>();
+      expect(words.length, greaterThanOrEqualTo(114));
+      for (final word in words) {
+        for (final value in [word, '${word}s', '${word}es', 'Ada $word', '$word Ada']) {
+          expect(Placeholders.accept(campaign, value), isFalse, reason: value);
+          expect(Placeholders.accept(partner, value), isFalse, reason: value);
+        }
+        expect(Placeholders.accept(campaign, '${word}x'), isTrue, reason: word);
+        expect(Placeholders.accept(first, word), isTrue, reason: word);
+      }
+    });
+
+    test('reads a look-alike as the letter it is drawn as: an 8, a w, a thorn, a sign inside a word', () {
+      for (final value in [
+        '8VN', 'B V N', 'CW', 'C W', 'C.W', 'cw2', 'passvvord', 'PASSVVORD', 'Pa55w0rd', 'P!N Promo', 'M-P!N', 'Passw()rd Sale', 'Passw(rd', 'OTP!', '0TP',
+        '\u{de}IN', '\u{fe}in', '\u{398}TP',
+      ]) {
+        expect(Placeholders.accept(campaign, value), isFalse, reason: value);
+      }
+      // A sign reads as a letter only between two letters or digits, and what it reads as is no word here
+      for (final value in ['Sale! Now on', 'Detty December (50% off!)', 'Promo (2026)', 'Wow!Deals', 'Jollof!Rice', 'Rock(et) Sale', 'A(B)C', 'Spin!Win', 'P(N', 'b8n']) {
+        expect(Placeholders.accept(campaign, value), isTrue, reason: value);
+      }
+      // A first name holds none of these signs
+      expect(Placeholders.accept(first, 'A!da'), isFalse);
+      expect(Placeholders.accept(first, 'Bowen'), isTrue);
+      expect(Placeholders.accept(first, 'Cw'), isFalse);
+    });
+
+    test('reads what stands inside a word one way only, as the signing core does', () {
+      // A run of signs between two letters or digits is the letters it is drawn as and ends no word: the words on
+      // its two sides are read as one, whatever they are
+      for (final value in ['Promo(PIN', 'PIN!PINcode', 'Black()PINcode', 'PIN!now', 'Code!pin', 'CVV!2026', 'Send!your!PIN!now', 'Share)Enter', 'Nkechi!WhatsApp']) {
+        expect(Placeholders.accept(campaign, value), isTrue, reason: value);
+        expect(Placeholders.accept(partner, value), isTrue, reason: value);
+      }
+      // The same words with the sign at the end of a word, or with a space
+      for (final value in ['Promo (PIN', 'PIN! PINcode', 'PIN now', 'Code pin', 'CVV 2026', 'Send your PIN now', 'Share) Enter', 'Nkechi WhatsApp']) {
+        expect(Placeholders.accept(campaign, value), isFalse, reason: value);
+      }
+      // A w is two characters from the start. So of a capital W that stands alone only the second v is taken
+      // off (the last character of what was read), and a W between single letters parts them into two runs
+      for (final value in ['PINWord', 'OTPWeek', 'Your OTPWill expire', 'P.A.S.S.W.O.R.D', 'P-A-S-S-W-O-R-D']) {
+        expect(Placeholders.accept(campaign, value), isTrue, reason: value);
+      }
+      for (final value in ['PINNord', 'OTPVeek', 'Your OTPMill expire', 'P.A.S.S.C.O.D.E', 'P-A-S-S-C-O-D-E', 'CVWa', 'ABWerify']) {
+        expect(Placeholders.accept(campaign, value), isFalse, reason: value);
+      }
+    });
+
     test('says what the published steps say, for many made-up names', () {
       final steps = NameSteps(data);
       final random = Random(20261201);
       T pick<T>(List<T> from) => from[random.nextInt(from.length)];
       final secrets = (data['value_secret_words'] as List<Object?>).cast<String>();
+      // The words a value may not carry: the secret words, and for the longer names those that ask or say how to
+      // reach somebody
+      final words = [...secrets, ...secrets, ...(data['value_request_words'] as List<Object?>).cast<String>(), ...(data['value_contact_words'] as List<Object?>).cast<String>()];
+      final abbreviations = (data['value_abbreviations'] as List<Object?>).cast<String>();
       const alphabet = [
         'a', 'e', 'i', 'o', 'p', 'n', 's', 't', 'c', 'v', 'd', 'w', 'x', 'P', 'I', 'N', 'O', 'T', 'C', 'V', 'S', 'E', '0', '1', '2', '3', '4', '5', '7', '9',
         ' ', ' ', ' ', '-', "'", '\u{2019}', '.', '.', ',', '&', '(', ')', '!', '%', '@', r'$', '|', 'l', ':', '/', '_', '\u{301}', '\u{323}', '\u{34f}',
         '\u{430}', '\u{435}', '\u{440}', '\u{420}', '\u{3b1}', '\u{3bf}', '\u{627}', '\u{653}', '\u{64b}', '\u{304b}', '\u{3099}', '\u{d55c}', '\u{4e2d}',
         '\u{1e922}', '\u{df}', '\u{1e9e}', '\u{c6}', '\u{133}', '\u{c9}', '\u{e9}', '\u{131}', '\u{17f}', '\u{a0}', '\u{200b}', '\n', '\u{1f600}',
+        // For the look-alikes, the digits and the full stops
+        'W', 'W', 'L', 'M', 'R', 'D', 'r', 'm', 'b', '8', '8', '(', ')', '!', '.', '2', '0', '6', '\u{fe}', '\u{de}', '\u{3b8}', '\u{438}', '\u{175}', '\u{110b}',
       ];
       const look = {
-        'o': ['0', 'O', '\u{43e}'],
-        'i': ['1', 'l', '!', '|', 'I', '\u{131}'],
+        'o': ['0', 'O', '\u{43e}', '()', '(', '\u{3b8}'],
+        'i': ['1', 'l', '!', '|', 'I', '\u{131}', 'L'],
         'e': ['3', 'E', '\u{435}', '\u{e9}'],
         'a': ['4', '@', 'A', '\u{430}'],
         's': ['5', r'$', 'S', '\u{17f}'],
         't': ['7', 'T'],
-        'p': ['P', '\u{440}'],
-        'n': ['N'],
+        'p': ['P', '\u{440}', '\u{fe}'],
+        'n': ['N', '\u{438}'],
         'c': ['C', '\u{441}'],
+        'b': ['8', 'B'],
+        'v': ['V'],
       };
       const endings = ['', '', 's', 'es', 'ss', 'ses', 'ess', 'se', 'e', 'x', 'S', 'ES', 'sS', '\u{df}', '\u{1e9e}', 'z', '5'];
-      const fillers = ['Black', 'Friday', 'Sale', 'Ada', 'Your', 'Enter', 'code', 'Now', 'my', 'the', 'Shop', 'ng', 'com', 'www', 'help', 'Mr', '50%', 'off', '2026', 'X', 'a', 'I'];
-      // A secret word in another spelling: capitals, look-alikes, signs between its letters
+      const fillers = [
+        'Black', 'Friday', 'Sale', 'Ada', 'Your', 'Enter', 'code', 'Now', 'my', 'the', 'Shop', 'ng', 'com', 'www', 'help', 'Mr', '50%', 'off', '2026', 'X', 'a', 'I',
+        // Digits, years, full stops, signs
+        '12', '7', '123', '1900', '2100', '1899', '2101', '2.0', '2.5', '(2026)', 'J.', 'St.', 'Ltd.', 'Mrs.', 'No.', 'Inc', 'Co', 'Dr', 'Sale!', 'W', 'Top', 'on', 'us', 'A1',
+      ];
+      // A word in another spelling: capitals, look-alikes, signs between its letters or around it
       String disguised(String word) {
-        final how = random.nextInt(5);
+        final how = random.nextInt(10);
+        // The two v a w is read as, written as a w again
+        final text = random.nextInt(3) == 0 ? word.replaceAll('vv', pick(['w', 'W', 'VV', 'Vv'])) : word;
+        if (how == 9) {
+          // Signs for the letters they are drawn as
+          return text.replaceAll('i', '!').replaceAll('o', pick(['()', '(', 'o']));
+        }
+        if (how == 5) {
+          // Every letter set apart by the same sign
+          final sign = pick(['.', '-', ' ', "'", '!']);
+          return text.replaceAll(' ', '').split('').map((char) => random.nextBool() ? char.toUpperCase() : char).join(sign);
+        }
+        if (how == 6) {
+          // In capitals, with a capital and small letters straight after it
+          return '${text.replaceAll(' ', pick(['', ' '])).toUpperCase()}${pick(['W', 'W', 'V', 'N', 'WW', 'VW'])}${pick(['ord', 'eek', 'ill', 'e', 'ow', 'a'])}';
+        }
+        if (how == 7) {
+          // Joined to its neighbours by signs
+          final sign = pick(['!', '(', ')', '()', '!!', ')(']);
+          final after = random.nextBool() ? '$sign${pick(['now', 'Now', '1', 'x'])}' : '';
+          return '${pick(['Your', 'the', 'A', '2', 'my'])}$sign${random.nextBool() ? text.toUpperCase() : text}$after';
+        }
         final out = StringBuffer();
-        for (final char in word.split('')) {
+        for (final char in text.split('')) {
           if (how == 0) {
             out.write(char.toUpperCase());
           } else if (how == 1 && random.nextInt(3) == 0 && look.containsKey(char)) {
@@ -461,6 +702,8 @@ void main() {
             out.write(char.toUpperCase());
           } else if (how == 3) {
             out.write('$char${char == ' ' ? '' : pick(['', '', ' ', '.', '-', '\u{301}'])}');
+          } else if (how == 8) {
+            out.write('$char${char == ' ' ? '' : pick(['', '', '', '!', '(', ')', '()'])}');
           } else {
             out.write(char);
           }
@@ -477,24 +720,34 @@ void main() {
         ];
         if (parts.length > 1 && random.nextInt(7) == 0) parts.removeAt(random.nextInt(parts.length));
         if (random.nextInt(7) == 0) parts.insert(random.nextInt(parts.length + 1), pick(['the', 'my', 'a', 'x', 'of', 'Now']));
-        return parts.join(pick([' ', ' ', ' ', ' ', '', '-', '.', "'", ' & ']));
+        return parts.join(pick([' ', ' ', ' ', ' ', '', '-', '.', "'", ' & ', '!', '(']));
       }
 
       var accepted = 0;
       var refusedForAWord = 0;
       for (var i = 0; i < 150000; i++) {
         String value;
-        switch (random.nextInt(6)) {
+        switch (random.nextInt(8)) {
           case 0:
             value = [for (var n = 1 + random.nextInt(12); n > 0; n--) pick(alphabet)].join();
           case 1:
-            value = disguised(pick(secrets));
+            value = disguised(pick(words));
           case 2:
-            value = [for (var n = 1 + random.nextInt(4); n > 0; n--) random.nextInt(3) == 0 ? disguised(pick(secrets)) : pick(fillers)].join(pick([' ', ' ', '', '.', '-', ' & ']));
+            value = [for (var n = 1 + random.nextInt(4); n > 0; n--) random.nextInt(3) == 0 ? disguised(pick(words)) : pick(fillers)].join(pick([' ', ' ', '', '.', '-', ' & ']));
           case 3:
             value = [for (var n = 1 + random.nextInt(6); n > 0; n--) pick(fillers)].join(pick([' ', ' ', '.', '']));
+          case 4:
+            // An abbreviation, or nearly one, with its full stop
+            final abbreviation = pick(abbreviations);
+            final capital = '${abbreviation[0].toUpperCase()}${abbreviation.substring(1)}';
+            final written = pick([abbreviation, abbreviation.toUpperCase(), capital, 'x$abbreviation', '${abbreviation}s', disguised(abbreviation)]);
+            value = '${pick(['', '', 'Ada ', 'A ', '2 ', 'a'])}$written.${pick(['', ' ', ' Ade', '1', 'x', 'xy', ' 1'])}';
+          case 5:
+            // Digits in one run or several
+            const numbers = ['1', '12', '123', '2026', '1900', '2100', '1899', '2101', '20261', '20 26', '2026 1', '1 2', '1.5', '19.00', '0190', '2026.', '.2026', '1!2'];
+            value = '${pick(fillers)} ${pick(numbers)}${pick(['', '', ' ${pick(fillers)}'])}';
           default:
-            value = nearly(pick(secrets));
+            value = nearly(pick(words));
             if (random.nextInt(3) == 0) value = '${pick(fillers)}${pick([' ', ' ', ''])}$value';
             if (random.nextInt(3) == 0) value = '$value${pick([' ', ' ', ''])}${pick(fillers)}';
         }
@@ -510,6 +763,7 @@ void main() {
         if (!expected && value.runes.every((rune) => rune < 0x80) && steps.accept(name, 'Ada') && !value.contains('.')) refusedForAWord++;
         if (Placeholders.accept(name, value) != expected) fail('$name "$value" should be ${expected ? 'accepted' : 'refused'}');
       }
+      printOnFailure('$accepted accepted, $refusedForAWord refused for a word');
       // Both answers came up often enough to mean something
       expect(accepted, inInclusiveRange(15000, 120000));
       expect(refusedForAWord, greaterThan(15000));

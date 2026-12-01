@@ -12,10 +12,15 @@
 #      (scripts/generate_providers.py --check), and the published sources of each package pass the
 #      release scan (scripts/scan_release_packages.py: no TODO/FIXME, internal references, internal
 #      hosts, staff references or debug code). Built artefacts (AAR, XCFramework) are scanned in
-#      .github/workflows/release-scan.yml and before every release.
+#      .github/workflows/release-scan.yml and before every release;
+#   6. Clikgate Engage for Flutter (flutter_engage/, the add-on for in-app messages, a package of its own):
+#      analysis, its safety rules, its tests, the tables made from shared/signing/data.json, the Clikgate SDK
+#      neither depending on it nor importing it, the release scan, and its size as an app gets it (450 KB of compressed download);
+#      the message-signing test vectors in shared/signing are the ones the server SDKs publish
+#      (scripts/sync_signing_vectors.py --check; compared when that checkout is next to this one).
 #
 # Usage:
-#   scripts/check_sdk_boundaries.sh [--only android|ios|flutter|rn] [--skip-size] [--update]
+#   scripts/check_sdk_boundaries.sh [--only android|ios|flutter|flutter-engage|rn] [--skip-size] [--update]
 #
 #   --update     rewrite the API snapshots instead of comparing (then review the diff)
 #   --skip-size  skip the size checks (they build release artifacts)
@@ -55,6 +60,7 @@ step() {
 providers_check() { python3 "$ROOT/scripts/generate_providers.py" --check; }
 share_targets_check() { python3 "$ROOT/scripts/generate_share_targets.py" --check; }
 no_identify_check() { python3 "$ROOT/scripts/check_no_identify.py"; }
+signing_vectors_check() { python3 "$ROOT/scripts/sync_signing_vectors.py" --check; }
 scan() { python3 "$ROOT/scripts/scan_release_packages.py" "$@"; }
 
 # ------------------------------------------------------------------ Android
@@ -88,6 +94,19 @@ ios_size() { heavy "$ROOT/ios/scripts/check_size.sh"; }
 # ------------------------------------------------------------------ Flutter
 flutter_api() { "$ROOT/flutter/tool/check_api.sh" $([ $UPDATE = 1 ] && echo --update); }
 
+# ------------------------------------------------------------------ Clikgate Engage for Flutter
+flutter_bin() { echo "${FLUTTER:-$(command -v flutter || echo "$HOME/fvm/versions/3.35.4/bin/flutter")}"; }
+flutter_engage_checks() {
+  local flutter dart
+  flutter="$(flutter_bin)"
+  dart="$(dirname "$flutter")/dart"
+  (cd "$ROOT/flutter_engage" && "$flutter" pub get >/dev/null && "$flutter" analyze \
+    && "$dart" run tool/check_safety_rules.dart && "$dart" run tool/gen_value_tables.dart --check \
+    && heavy "$flutter" test --reporter=compact) \
+    && "$ROOT/flutter_engage/tool/check_core_unchanged.sh"
+}
+flutter_engage_size() { heavy "$ROOT/flutter_engage/tool/check_size.sh"; }
+
 # ------------------------------------------------------------------ React Native
 rn_api() {
   local upd=0
@@ -117,6 +136,12 @@ fi
 if want flutter; then
   step "flutter: API snapshots + no Engage in core + dependency check" flutter_api
   [ $UPDATE = 0 ] && step "flutter: release scan (pub packages)" scan --pub "$ROOT/flutter"
+fi
+if want flutter-engage; then
+  [ $UPDATE = 1 ] || step "signing vectors: shared/signing matches the server SDKs' vectors" signing_vectors_check
+  [ $UPDATE = 1 ] || step "flutter engage: analysis, safety rules, tests, value tables, the Clikgate SDK untouched" flutter_engage_checks
+  [ $SIZE = 1 ] && [ $UPDATE = 0 ] && step "flutter engage: size as an app gets it" flutter_engage_size
+  [ $UPDATE = 0 ] && step "flutter engage: release scan (pub package)" scan --pub "$ROOT/flutter_engage"
 fi
 if want rn; then
   step "react-native: API snapshots + no Engage in core + dependency check" rn_api
