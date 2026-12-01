@@ -1,8 +1,36 @@
 import UIKit
 
+/// What has been counted while one message is showing in one spot.
+///
+/// A showing lasts from the moment a message appears in a place (or pops up) until another message takes its place
+/// or it goes away. However often it is drawn again in between (a new width, a rotation of the phone, another
+/// language, another theme, a countdown that ended), its view is counted once and each of its slides once: views
+/// are what is billed, so a redraw must never add one.
+@MainActor
+final class MsgShowing {
+    /// The message showing (for a rotating place, the place's carousel).
+    let id: String
+    private var counted: [String] = []
+
+    init(id: String) {
+        self.id = id
+    }
+
+    /// True when `what` was counted in this showing: "" is the message's own view, anything else a slide (or,
+    /// in a rotating place, a message of the carousel).
+    func has(_ what: String) -> Bool { counted.contains(what) }
+
+    /// Notes `what` as counted. True the first time only.
+    func take(_ what: String) -> Bool {
+        if counted.contains(what) { return false }
+        counted.append(what)
+        return true
+    }
+}
+
 /// Counts a view the way billing defines it: on screen for at least one second with at least half of it
-/// visible, once per display. A carousel counts one view per display, however many slides are seen, and each
-/// slide's own view (a second on screen) is reported separately.
+/// visible, once per showing (``MsgShowing``). A carousel counts one view per showing, however many slides are
+/// seen, and each slide's own view (a second on screen) is reported separately, once.
 ///
 /// No timer runs while the message is off screen: the tracker is told when its view enters or leaves a window,
 /// when an enclosing scroll view moves and when the app becomes active or not, and only then starts or stops its
@@ -18,19 +46,22 @@ final class MsgViewTracker {
     private var watcher: MsgVisibilityWatcher?
     private var timer: Timer?
     private var slideTimer: Timer?
-    private var counted = false
-    private var slidesCounted: [Int] = []
+    private let showing: MsgShowing
+    /// What each slide is counted as: its slide id (or, in a rotating place, its message). Positions stand in
+    /// when none are given.
+    var slideKeys: [String] = []
     private var page = 0
     /// The view counted (`visible_percent` as a whole number).
     var onView: ((Int) -> Void)?
     /// A carousel slide was on screen for a second.
     var onSlideView: ((Int) -> Void)?
     /// Overlays are on screen once shown (their window is above the app's).
-    var hasCounted: Bool { counted }
+    var hasCounted: Bool { showing.has("") }
 
-    init(view: UIView, ambient: MsgAmbient) {
+    init(view: UIView, ambient: MsgAmbient, showing: MsgShowing) {
         self.view = view
         self.ambient = ambient
+        self.showing = showing
         view.addSubview(probe)
         watcher = MsgVisibilityWatcher(view: probe) { [weak self] in self?.check() }
         probe.onWindowChange = { [weak self] in self?.watcher?.windowChanged() }
@@ -75,8 +106,8 @@ final class MsgViewTracker {
             slideTimer = nil
             return
         }
-        if !counted, timer == nil { timer = wait { [weak self] in self?.fire() } }
-        if onSlideView != nil, !slidesCounted.contains(page), slideTimer == nil {
+        if !showing.has(""), timer == nil { timer = wait { [weak self] in self?.fire() } }
+        if onSlideView != nil, !showing.has(slideKey(page)), slideTimer == nil {
             let current = page
             slideTimer = wait { [weak self] in self?.fireSlide(current) }
         }
@@ -92,15 +123,17 @@ final class MsgViewTracker {
     func fire() {
         timer = nil
         let share = visibleShare
-        guard !counted, share >= Self.share else { return }
-        counted = true
+        guard share >= Self.share, showing.take("") else { return }
         onView?(Int((share * 100).rounded()))
     }
 
     func fireSlide(_ index: Int) {
         slideTimer = nil
-        guard index == page, !slidesCounted.contains(index), visibleShare >= Self.share else { return check() }
-        slidesCounted.append(index)
+        guard index == page, visibleShare >= Self.share, showing.take(slideKey(index)) else { return check() }
         onSlideView?(index)
+    }
+
+    private func slideKey(_ index: Int) -> String {
+        index >= 0 && index < slideKeys.count ? slideKeys[index] : "#" + String(index)
     }
 }

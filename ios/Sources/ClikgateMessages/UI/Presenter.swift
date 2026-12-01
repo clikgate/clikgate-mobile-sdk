@@ -45,6 +45,8 @@ final class MsgSlot {
     fileprivate var width: CGFloat = 0
     fileprivate var generation = 0
     fileprivate var tracker: MsgViewTracker?
+    /// What was counted since the message showing now appeared here (kept through every redraw of it).
+    fileprivate var counted: MsgShowing?
     fileprivate var choice: MsgLanguages.Choice?
     /// The messages of a rotating place's carousel now, in order.
     fileprivate var members = ""
@@ -467,6 +469,7 @@ final class MsgPresenter {
     func unregister(_ slot: MsgSlot) {
         slot.tracker?.stop()
         slot.tracker = nil
+        slot.counted = nil
         slotRefs.removeAll { $0.slot == nil || $0.slot === slot }
     }
 
@@ -549,7 +552,11 @@ final class MsgPresenter {
         slot.pending = nil
         ledger.markShown(entry.id)
         if entry.isPreview { MsgPreviewMark().pin(to: content) }
-        let tracker = track(content, entry: entry, choice: slot.choice, overlay: false)
+        // The same message drawn again where it was (a new width, another language) is still the same showing
+        let showing = slot.counted?.id == entry.id ? slot.counted : nil
+        let counted = showing ?? MsgShowing(id: entry.id)
+        slot.counted = counted
+        let tracker = track(content, entry: entry, choice: slot.choice, overlay: false, showing: counted)
         let rotation = entry.id.hasPrefix(MsgRotation.idPrefix) ? rotations[slot.key] : nil
         if let carousel = carousel {
             let previous = carousel.onPageChange
@@ -559,13 +566,16 @@ final class MsgPresenter {
             }
             let slides = prepared.layout.slides
             if let rotation = rotation {
-                // A view for each message whose slide is seen (the carousel itself isn't a message)
+                // A view for each message whose slide is seen (the carousel itself isn't a message), once each
+                // however the carousel is put together again
                 tracker.onView = nil
+                tracker.slideKeys = rotation.members.map { $0.id }
                 tracker.onSlideView = { [weak self] index in
                     guard index >= 0, index < rotation.members.count else { return }
                     self?.counted(rotation.members[index], choice: rotation.choices[index], percent: Int((tracker.visibleShare * 100).rounded()))
                 }
             } else {
+            tracker.slideKeys = slides.map { $0.id }
             tracker.onSlideView = { [weak self] index in
                 guard slides.indices.contains(index) else { return }
                 self?.events.add("inapp_slide_view", message: self?.ref(entry) ?? entry.ref, fields: ["slide_id": slides[index].id])
@@ -588,6 +598,7 @@ final class MsgPresenter {
         slot.generation += 1
         slot.tracker?.stop()
         slot.tracker = nil
+        slot.counted = nil
         guard slot.entryId != nil || slot.pending != nil else { return }
         slot.entryId = nil
         slot.pending = nil
@@ -599,6 +610,7 @@ final class MsgPresenter {
         for slot in slots {
             slot.tracker?.stop()
             slot.tracker = nil
+            slot.counted = nil
             slot.entryId = nil
             slot.pending = nil
             slot.deliver?(nil)
@@ -731,9 +743,11 @@ final class MsgPresenter {
             if !ignoreRules && !followingOn { self.ledger.recordOverlay() }
             self.ledger.markShown(entry.id)
             var tracker: MsgViewTracker?
-            if let surface = host.controller?.surface {
+            if let surface = host.controller?.surface, let card = host.controller?.card {
                 if entry.isPreview { MsgPreviewMark().pin(to: surface) }
-                tracker = self.track(surface, entry: entry, choice: choice, overlay: true, counts: !followingOn)
+                // On the card, which stays while the message in it is drawn again (a rotation, another language):
+                // one pop-up, one showing, one view
+                tracker = self.track(card, entry: entry, choice: choice, overlay: true, counts: !followingOn, showing: MsgShowing(id: entry.id))
             }
             self.overlay = (entry, host, tracker, choice)
             self.finishedSwitch()
@@ -797,8 +811,9 @@ final class MsgPresenter {
 
     // MARK: Counting
 
-    private func track(_ view: UIView, entry: MsgEntry, choice: MsgLanguages.Choice?, overlay: Bool, counts: Bool = true) -> MsgViewTracker {
-        let tracker = MsgViewTracker(view: view, ambient: runtime.ambient)
+    private func track(_ view: UIView, entry: MsgEntry, choice: MsgLanguages.Choice?, overlay: Bool, counts: Bool = true,
+                       showing: MsgShowing) -> MsgViewTracker {
+        let tracker = MsgViewTracker(view: view, ambient: runtime.ambient, showing: showing)
         tracker.onView = { [weak self] percent in
             guard let self = self else { return }
             self.counted(entry, choice: choice, percent: percent, records: counts && !entry.isPreview)

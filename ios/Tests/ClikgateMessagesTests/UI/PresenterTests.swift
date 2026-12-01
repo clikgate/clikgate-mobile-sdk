@@ -125,6 +125,143 @@ final class PresenterTests: XCTestCase {
         XCTAssertEqual(events(rig, "inapp_tap").first?["message_id"] as? String, a, "the tap is the slide's message's")
     }
 
+    // MARK: One view per showing
+
+    func testAMessageDrawnAgainWhereItIsIsStillOneViewAndANewShowingIsANewOne() throws {
+        let id = TestIds.make("iam_", "C")
+        let rig = rig([TestManifest.card()], extra: ["settings": ["limits": ["per_day": 10, "per_week": 10, "overlays_per_session": 1],
+                                                                  "default_language": "en"]])
+        wait(5, "the card", until: { rig.place.content != nil })
+        wait(3, "the view", until: { self.events(rig, "inapp_view").count == 1 })
+        let first = rig.place.content
+
+        // Drawn again in another language, with another theme, after its own content changed, and at another width
+        // (a rotation of the phone): each time new views, the same showing
+        rig.presenter.languageOverride = "pcm"
+        rig.presenter.languageChanged()
+        wait(3, "the Pidgin version", until: { rig.place.content != nil && rig.place.content !== first })
+        spin(MsgViewTracker.seconds + 0.4)
+        var theme = MsgTheme()
+        theme.isSet = true
+        rig.presenter.theme = theme
+        spin(MsgViewTracker.seconds + 0.4)
+        let themed = rig.place.content
+        rig.presenter.refresh(messageId: id)
+        wait(3, "drawn again", until: { rig.place.content != nil && rig.place.content !== themed })
+        spin(MsgViewTracker.seconds + 0.4)
+        rig.place.frame.size.width = 300
+        rig.place.layoutIfNeeded()
+        rig.presenter.widthChanged(rig.slot)
+        rig.presenter.update(rig.slot, force: true)
+        spin(MsgViewTracker.seconds + 0.6)
+        XCTAssertNotNil(rig.place.content)
+        XCTAssertEqual(events(rig, "inapp_view").count, 1, "however often it is drawn again, a showing is one view")
+        XCTAssertEqual(rig.presenter.ledger.viewCount(id), 1, "and one view towards the limits")
+
+        // Its screen is closed and opened again (a new place in a new screen): that is a new showing
+        rig.presenter.unregister(rig.slot)
+        rig.place.removeFromSuperview()
+        let place = MsgPlaceView(frame: CGRect(x: 16, y: 80, width: 358, height: 0))
+        rig.stage.root.view.addSubview(place)
+        place.onHeightChange = { [weak place] height, _ in place?.frame.size.height = height }
+        let slot = MsgSlot(key: "home_top")
+        slot.place = place
+        rig.presenter.register(slot)
+        wait(5, "the card in the new screen", until: { place.content != nil })
+        wait(3, "the second showing's view", until: { self.events(rig, "inapp_view").count == 2 })
+        spin(MsgViewTracker.seconds + 0.4)
+        XCTAssertEqual(events(rig, "inapp_view").count, 2)
+        XCTAssertEqual(rig.presenter.ledger.viewCount(id), 2)
+    }
+
+    func testSwipingBackToASlideOrDrawingTheCarouselAgainCountsNothingTwice() throws {
+        let slides: [[String: Any]] = (0..<3).map { index in
+            ["id": "s\(index)", "design_mode": "custom", "root": ["id": "r\(index)", "type": "container", "style": ["padding": 12, "background": "#FFFFFF"],
+                                                                   "children": [["id": "h\(index)", "type": "heading", "text": "t_title"]]]]
+        }
+        let id = TestIds.make("iam_", "K")
+        let message = TestManifest.card(id, format: "inline_carousel",
+                                        content: ["schema_version": 1, "slides": slides, "carousel": ["movement": "swipe", "indicator": "dots"]])
+        let rig = rig([message], extra: ["settings": ["limits": ["per_day": 10, "per_week": 10, "overlays_per_session": 1], "default_language": "en"]])
+        wait(5, "the carousel", until: { rig.place.content is MsgCarouselView })
+        func carousel() throws -> MsgCarouselView { try XCTUnwrap(rig.place.content as? MsgCarouselView) }
+        func slideViews() -> [String] { events(rig, "inapp_slide_view").compactMap { $0["slide_id"] as? String } }
+        wait(3, "the carousel's view and its first slide's", until: { self.events(rig, "inapp_view").count == 1 && slideViews() == ["s0"] })
+
+        try carousel().go(to: 1, animated: false)
+        wait(3, "the second slide's view", until: { slideViews() == ["s0", "s1"] })
+        // Back to the first slide and on to the second again: both were counted in this showing
+        try carousel().go(to: 0, animated: false)
+        spin(MsgViewTracker.seconds + 0.4)
+        try carousel().go(to: 1, animated: false)
+        spin(MsgViewTracker.seconds + 0.4)
+        XCTAssertEqual(slideViews(), ["s0", "s1"])
+
+        // The whole carousel drawn again (another language): still the same showing, slides included
+        let before = try carousel()
+        rig.presenter.languageOverride = "pcm"
+        rig.presenter.languageChanged()
+        wait(3, "the carousel drawn again", until: { rig.place.content is MsgCarouselView && rig.place.content !== before })
+        spin(MsgViewTracker.seconds + 0.4)
+        XCTAssertEqual(slideViews(), ["s0", "s1"], "the slide it comes back on was counted already")
+        try carousel().go(to: 2, animated: false)
+        wait(3, "the third slide's view", until: { slideViews() == ["s0", "s1", "s2"] })
+        XCTAssertEqual(events(rig, "inapp_view").count, 1, "one view per showing, however many slides are seen")
+        XCTAssertEqual(rig.presenter.ledger.viewCount(id), 1)
+    }
+
+    func testAMessageOfARotatingPlaceIsCountedOnceHoweverOftenItIsSwipedBackTo() throws {
+        let a = TestIds.make("iam_", "A"), b = TestIds.make("iam_", "B")
+        let rig = rig([TestManifest.card(a, extra: ["priority": "high"]), TestManifest.card(b)],
+                      extra: ["settings": ["rotating_places": ["home_top"], "limits": ["per_day": 10, "per_week": 10, "overlays_per_session": 1],
+                                           "default_language": "en"]])
+        wait(5, "the carousel", until: { rig.place.content is MsgCarouselView })
+        func carousel() throws -> MsgCarouselView { try XCTUnwrap(rig.place.content as? MsgCarouselView) }
+        func viewed() -> [String] { events(rig, "inapp_view").compactMap { $0["message_id"] as? String } }
+        wait(3, "the first message's view", until: { viewed() == [a] })
+        try carousel().go(to: 1, animated: false)
+        wait(3, "the second message's view", until: { viewed() == [a, b] })
+        try carousel().go(to: 0, animated: false)
+        spin(MsgViewTracker.seconds + 0.4)
+        try carousel().go(to: 1, animated: false)
+        spin(MsgViewTracker.seconds + 0.4)
+        XCTAssertEqual(viewed(), [a, b], "swiping back to a message isn't another view of it")
+        // Put together again (another language): the same showing of the place's carousel
+        let before = try carousel()
+        rig.presenter.languageOverride = "pcm"
+        rig.presenter.languageChanged()
+        wait(3, "the carousel drawn again", until: { rig.place.content is MsgCarouselView && rig.place.content !== before })
+        spin(MsgViewTracker.seconds + 0.4)
+        try carousel().go(to: 1, animated: false)
+        spin(MsgViewTracker.seconds + 0.4)
+        XCTAssertEqual(viewed(), [a, b])
+        XCTAssertEqual(rig.presenter.ledger.viewCount(a), 1)
+        XCTAssertEqual(rig.presenter.ledger.viewCount(b), 1)
+    }
+
+    func testAPopUpDrawnAgainInAnotherLanguageIsStillOneView() throws {
+        let id = TestIds.make("iam_", "O")
+        let rig = rig([TestManifest.overlay()])
+        rig.presenter.setScreen("home")
+        wait(4, "the sheet", until: { rig.presenter.isOverlayShowing })
+        let host = try XCTUnwrap(rig.stage.runtime.overlayHost(near: rig.place))
+        let first = host.controller?.surface
+        // Before its second on screen is up it is drawn again in another language: it is still counted, once
+        rig.presenter.languageOverride = "pcm"
+        rig.presenter.languageChanged()
+        wait(3, "the Pidgin version", until: { host.controller?.surface != nil && host.controller?.surface !== first })
+        wait(3, "the view", until: { self.events(rig, "inapp_view").count == 1 })
+        XCTAssertEqual(events(rig, "inapp_view").first?["message_id"] as? String, id)
+        let second = host.controller?.surface
+        rig.presenter.languageOverride = "en"
+        rig.presenter.languageChanged()
+        wait(3, "English again", until: { host.controller?.surface != nil && host.controller?.surface !== second })
+        spin(MsgViewTracker.seconds + 0.5)
+        XCTAssertEqual(events(rig, "inapp_view").count, 1)
+        XCTAssertEqual(rig.presenter.ledger.viewCount(id), 1)
+        host.dismiss(.closeButton, animated: false)
+    }
+
     func testWithoutAPathHandlerTheAppsSchemeOpensThePathAndAnUnknownPathOpensTheFallback() throws {
         var card = TestManifest.card()
         card["content"] = ["schema_version": 1, "design_mode": "custom", "root": ["id": "root", "type": "container", "children": [
