@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter/widgets.dart';
 
 import '../host/ambient.dart';
@@ -325,16 +326,102 @@ class CarouselState extends State<MessageCarousel> with GuardedState<MessageCaro
             SizedBox(
               width: _placeWidth,
               height: MessageCarousel.indicatorHeight,
-              child: CustomPaint(painter: _Indicator(_front, _count, widget.settings.indicator, rtl)),
+              child: _Position(this, CustomPaint(painter: _Indicator(_front, _count, widget.settings.indicator, rtl)),
+                  dots: true),
             ),
           ]);
         }
-        // Next and previous without swiping
+        // Its name, the slide in front, and next and previous without swiping
+        return _Position(
+            this, Directionality(textDirection: rtl ? TextDirection.rtl : TextDirection.ltr, child: pager));
+      });
+}
+
+/// What a screen reader hears of the carousel: its name and the slide in front ("Slide 2 of 4"), next and
+/// previous without swiping, and the slide it moved to when that happened another way (a swipe). With [dots],
+/// the dots under the slides, which say the same.
+class _Position extends StatefulWidget {
+  const _Position(this.carousel, this.child, {this.dots = false});
+
+  final CarouselState carousel;
+  final Widget child;
+  final bool dots;
+
+  @override
+  State<_Position> createState() => _PositionState();
+}
+
+class _PositionState extends State<_Position> with GuardedState<_Position> {
+  ValueNotifier<int>? _front;
+
+  /// The slide a screen reader moved to itself: it reads the new value already, so it isn't announced again.
+  int _asked = -1;
+
+  CarouselState get _carousel => widget.carousel;
+
+  @override
+  void initState() {
+    super.initState();
+    safely(_hook);
+  }
+
+  @override
+  void didUpdateWidget(_Position oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    safely(_hook);
+  }
+
+  @override
+  void dispose() {
+    Guard.release(() => _front?.removeListener(_moved));
+    super.dispose();
+  }
+
+  void _hook() {
+    final front = _carousel._front;
+    if (identical(front, _front)) return;
+    _front?.removeListener(_moved);
+    _front = front..addListener(_moved);
+  }
+
+  void _moved() => safely(() {
+        update(() {});
+        final at = _carousel.front;
+        final asked = _asked == at;
+        _asked = -1;
+        if (widget.dots || asked || !Ambient.screenReader) return;
+        final side = _carousel.widget.pages.first.prepared.request.rtl ? TextDirection.rtl : TextDirection.ltr;
+        Guard.async(GuardSite.callback, null, () => SemanticsService.announce(_say(at), side));
+      });
+
+  /// "Slide 2 of 4", in the words the app gave the add-on.
+  String _say(int at) => (_carousel.widget.runtime.words['slide_of'] ?? 'Slide {n} of {m}')
+      .replaceAll('{n}', '${at + 1}')
+      .replaceAll('{m}', '${_carousel._count}');
+
+  void _go(int step) {
+    final count = _carousel._count;
+    _asked = ((_carousel.front + step) % count + count) % count;
+    step > 0 ? _carousel.next() : _carousel.previous();
+  }
+
+  @override
+  Widget build(BuildContext context) => guarded(null, () {
+        final at = _carousel.front;
+        final count = _carousel._count;
+        if (widget.dots) return Semantics(container: true, value: _say(at), child: widget.child);
+        final forth = _carousel._loops || at < count - 1;
+        final back = _carousel._loops || at > 0;
         return Semantics(
           container: true,
-          onIncrease: next,
-          onDecrease: previous,
-          child: Directionality(textDirection: rtl ? TextDirection.rtl : TextDirection.ltr, child: pager),
+          explicitChildNodes: true,
+          label: _carousel.widget.runtime.words['carousel'] ?? 'Carousel',
+          value: _say(at),
+          increasedValue: forth ? _say((at + 1) % count) : null,
+          decreasedValue: back ? _say((at - 1 + count) % count) : null,
+          onIncrease: forth ? () => _go(1) : null,
+          onDecrease: back ? () => _go(-1) : null,
+          child: widget.child,
         );
       });
 }

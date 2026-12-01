@@ -23,7 +23,8 @@ import 'text.dart';
 ///   laid out at the width itself;
 /// - font sizes grow with the phone's text size (within the cap); padding, spacing and positions don't;
 /// - a carousel's slides are all as tall as the tallest, and an Image banner slide is centred in that height;
-/// - right-to-left languages mirror every box.
+/// - right-to-left languages mirror every box; each paragraph of a text is set from its own first strong
+///   character whatever the language ([Paragraphs]), which moves no box.
 ///
 /// Hard limits on top of the parser's: a block budget, a text budget, a time limit checked at every block and
 /// every word, and every number must be a real one within bounds. Anything else throws [Refused].
@@ -292,7 +293,8 @@ final class _Pass {
     final line = size * style.lineHeight;
     final needed = laid.lines.length * line + style.padTop + style.padBottom;
     return PlacedBlock(block, style, width, _max(needed, least))
-      ..text = PlacedText(laid.lines, laid.widths, size, weight, line, style.letterSpacing, factor, needed > fixedH + _eps);
+      ..text = PlacedText(laid.lines, laid.widths, size, weight, line, style.letterSpacing, factor, needed > fixedH + _eps,
+          laid.fromRight);
   }
 
   /// A countdown or a progress bar: an optional caption, then the digits or the bar.
@@ -305,7 +307,7 @@ final class _Pass {
       final size = _captionSize * textScale;
       final weight = _weight(400);
       final laid = _lines(input.texts[label] ?? '', width, size, 0, weight);
-      out.caption = PlacedText(laid.lines, laid.widths, size, weight, size * _captionLine, 0, 1, false);
+      out.caption = PlacedText(laid.lines, laid.widths, size, weight, size * _captionLine, 0, 1, false, laid.fromRight);
       height = laid.lines.length * size * _captionLine + (countdown ? PlacedBlock.countdownGap : PlacedBlock.progressGap);
     }
     if (countdown) {

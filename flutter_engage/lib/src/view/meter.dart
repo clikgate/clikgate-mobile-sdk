@@ -48,6 +48,7 @@ class FrameworkMeter implements TextMeter {
           letterSpacing: 0,
         ),
       ),
+      // A line is as wide set from the right as from the left, so every text is measured from the left
       textDirection: TextDirection.ltr,
       textScaler: TextScaler.noScaling,
       maxLines: 1,

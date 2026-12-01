@@ -485,6 +485,292 @@ final c = await Clikgate.getConsent();   // c.required: true / false / null (unk
   and referrer reach Clikgate unchanged, inside the launch / resolved URL. On iOS the Apple Ads token is requested
   when the install is sent (after consent when it is required) and never kept on the device.
 
+## 5f. In-app messages (Clikgate Engage)
+
+Messages your marketing team creates in Clikgate and your app draws itself, with Flutter widgets, in your app's own
+font, colours and light or dark mode: banners, cards and carousels in named places inside your screens, and bottom
+sheets, dialogs and full-screen messages over them. No web view and no downloaded code: a message is data, and it
+appears only once its layout and every image are on the phone and checked.
+
+**A package of its own.** In-app messages come in the add-on **Clikgate Engage**, `clikgate_engage`, which you add
+next to `clikgate_flutter`. The Clikgate SDK is the same with or without it. (The Engage features of §5d are part
+of `clikgate_flutter` and have nothing to do with this package.)
+
+```yaml
+dependencies:
+  clikgate_flutter: ^2.1.8
+  clikgate_engage: ^3.0.0   # in-app messages
+```
+
+Clikgate Engage has its own versions, and each release works with a range of Clikgate SDK versions: 3.0.0 with
+`clikgate_flutter` 2.1.8 and later, below 3.0.0. pub keeps your app inside that range. If an override puts another
+version in the app, Clikgate Engage doesn't start and writes one line to the log, for example `Clikgate Engage 3.0.0
+needs Clikgate SDK 2.1.8 or later; this app has 2.1.6. In-app messages are off.` Your app runs as if the add-on
+weren't there: nothing crashes, and every `ClikgateMessages` call does nothing. The dashboard shows which of your
+apps have Clikgate Engage, in which version, and whether their Clikgate SDK is new enough.
+
+**Nothing happens until you publish.** Until your organisation publishes its first message (separately for Test and
+Live keys), the add-on makes no network call, starts no isolate, downloads nothing and draws nothing. It learns
+that a message exists from the Clikgate SDK's own configuration. Deep links, attribution, goals and referrals are
+never affected by it.
+
+**Only messages your organisation signed.** Before a message can be published, your organisation's own signing
+service signs it with a key only your organisation holds. The app shows a message only when that signature checks
+out against the public keys built into the app (step 1 below). Clikgate holds no key the app trusts, so nothing its
+servers or the network send can add a message or change one. Without your keys in the app, in-app messages stay
+off.
+
+### One-time setup
+
+1. **Signing keys, theme and languages**, once, after `Clikgate.configure`:
+
+   ```dart
+   import 'package:clikgate_engage/clikgate_engage.dart';
+
+   ClikgateMessages.configure(
+     signingKeys: const ['cgpk_live_…', 'cgpk_backup_…', 'cgpk_test_…'],
+     theme: const ClikgateMessageTheme(
+       light: ClikgateMessageColors(
+         primary: Color(0xFF0A7D4F),
+         surface: Color(0xFFFFFFFF),
+         text: Color(0xFF1B1B1F),
+       ),
+       dark: ClikgateMessageColors(surface: Color(0xFF1C1C1E), text: Color(0xFFF2F2F2)),
+       cornerRadius: 12,
+       fontFamily: 'Inter',
+       fontWeights: [400, 600, 700],
+     ),
+     languages: AppLocalizations.supportedLocales,
+     language: const Locale('en', 'NG'),
+   );
+   ```
+
+   - **Signing keys.** Your organisation's public keys, as your signing setup printed them. They are public: they
+     can sit in your code or build config, and one list serves every build. A build with a live SDK key takes only
+     messages signed with the live or the backup key; a build with a test SDK key takes only messages signed with
+     the test key. Never put a secret key (`cgsk_…`) in an app: the add-on refuses it. Give each key exactly as it
+     is shown, with nothing before or after it. When your organisation changes a key, add the new public key in a
+     new app version and keep the old one for as long as messages signed with it are live (the app trusts up to 8
+     keys).
+   - **Theme.** "Match my app" messages take every colour and corner from it, and every message uses your font.
+     The add-on brings no Material library into your app, so it doesn't read your `ThemeData` itself: fill the
+     colours in from your colour scheme (primary, secondary, surface, text, accent, on-primary, muted). Colours you
+     leave out keep a neutral default. Name your font family as your app uses it; with no name, the add-on takes
+     the one font family your app registered in `pubspec.yaml` (icon fonts aside), else the phone's own font. List
+     the weights your font really includes: only those are drawn, and a message that asks for another weight gets
+     the nearest one. The font and its weights are reported to Clikgate, so the editor offers only weights your app
+     has. If the font isn't a Google font, upload its file once in the dashboard's theme page so previews use it (it
+     is never sent to phones). Call `ClikgateMessages.setTheme(theme)` when your theme changes while the app runs.
+   - **Languages.** Messages follow your app's language, not the phone's. Give the same list of locales you give
+     `MaterialApp.supportedLocales`, and the locale your app is in. When your app switches language itself, tell
+     the add-on, and messages on screen are drawn again in the new language (or close when they have no version in
+     it and no fallback):
+
+     ```dart
+     ClikgateMessages.setLanguage(const Locale('yo'));
+     ```
+
+     The version shown is the first that exists of: the exact code (`en-NG`), the base language (`en`), the
+     message's own fallback, your organisation's default language. Nigerian Pidgin (`pcm`) never falls back to
+     English unless the message says so. A text can use one of your app's own translation keys
+     (`wallet.fund_now`): give the add-on a way to look a key up in your app's language, and the typed text is used
+     when it has none. Right-to-left languages mirror the message.
+
+     ```dart
+     ClikgateMessages.setTranslations((key) => myStrings.lookup(key));   // null when there is no text for the key
+     ```
+
+2. **The host widget and the navigator observer.** Both go on your app, once:
+
+   ```dart
+   MaterialApp(
+     navigatorObservers: [ClikgateMessages.observer],
+     builder: (context, child) => ClikgateMessagesHost(child: child!),
+     home: const HomePage(),
+   );
+   ```
+
+   `ClikgateMessagesHost` is where bottom sheets, dialogs and full-screen messages are drawn, over your app and
+   never as a page of your navigator. Without it no pop-up message can show. The observer is **required**: a
+   pop-up message isn't a page of your navigator, so without the observer the phone's Back (and Android's
+   predictive back gesture) goes to your page under the message instead of closing it, and with one page the app
+   may close. It also names your screens from your routes (step 4). With a router, give the observer to the
+   router's own list of observers (for example `GoRouter(observers: [ClikgateMessages.observer])`).
+
+3. **Places.** Put a named place wherever a banner, a card or a carousel may appear. An empty place takes no space
+   at all; give it the width the message should have, and leave its height to it:
+
+   ```dart
+   Column(children: [
+     const ClikgatePlace('home_top'),
+     // your screen
+   ]);
+   ```
+
+   Places are listed in the dashboard the first time the app reports them, with the screen each was first seen on.
+   Keys are lowercase letters, digits and `_`, starting with a letter (at most 60 characters).
+
+4. **Screens.** Pop-up messages can show on a screen, or after some seconds on it, and never on quiet screens. A
+   page pushed with a name (`RouteSettings.name`, or your router's route names) is named by the observer. A page
+   without a name, a tab or a screen your router draws without a route of its own, you name yourself when it
+   appears:
+
+   ```dart
+   ClikgateMessages.setScreen('wallet');
+   ```
+
+   A name you give belongs to the page on top when you give it, so coming back to that page needs no new call.
+   Names are your own words for your screens, at most 100 characters; what follows a `?` or `#` in a route's name
+   is left out. Once your app names its screens, no pop-up message covers a page without a name (a payment
+   library's page, for example).
+
+5. **Pages of your app.** A button can open a page of your app by its path, such as `/wallet/fund?amount=5000`.
+   The add-on hands the path to your handler, usually the same router call you use for `Clikgate.onDeepLink` (§3).
+   Return `false` when your app has no such page: the button's fallback opens instead (if your team gave it one).
+   Without a handler, every such button opens its fallback:
+
+   ```dart
+   ClikgateMessages.onOpenPath((path, data) {
+     router.go(path, extra: data);   // data: what a Clikgate link hands your app besides the path
+     return true;
+   });
+   ```
+
+   Optionally list the paths your app opens, for the editor's path picker:
+   `ClikgateMessages.registerPaths(['/wallet/fund', '/product/:id', '/help/*'])`. A `:name` or `{name}` segment
+   stands for any one segment, and a last `*` for the rest of the path. Once you list any paths, a button whose path
+   matches none of them opens its fallback instead (this version of your app doesn't have that page); list none and
+   every path goes to your handler.
+
+   A button can also open your app's link in its web form, a link on your app's own scheme, an `https` web page,
+   another message or the referral share sheet. Nothing to set up for those.
+
+6. **Custom actions** (optional). An action your app runs when a button names its key:
+
+   ```dart
+   ClikgateMessages.registerAction('open_kyc', (values) => kycFlow.start(values));
+   ```
+
+   The keys you register are listed in the editor (lowercase letters, digits and `_`, starting with a letter). A
+   message whose button names a key your app hasn't registered isn't shown. The handler runs just after the tap,
+   with the values the message gives; what it throws reaches your app's own error handlers, the tap is reported as
+   failed in the dashboard, and the message stays.
+
+7. **A preview phone.** Your marketing team previews drafts on a phone paired with the dashboard, in a test build
+   or in the app from the store. The dashboard's QR code is a pairing link: open it on the phone and the app asks
+   there before it pairs. This needs nothing more than the deep link setup of §3 (the app passes Clikgate links to
+   the Clikgate SDK). Or give the app the code the dashboard shows, from wherever your app takes it:
+
+   ```dart
+   final taken = await ClikgateMessages.pair(code);   // true when Clikgate took the code
+   ```
+
+   A code works once and for ten minutes. Whoever made it then confirms the phone in the dashboard. The phone makes
+   a preview ID of its own for the pairing, and a preview is signed for that ID only, so no other phone shows it.
+   A preview carries the mark "Preview" and counts for nothing: no view, no tap, no limit. The phone stays a
+   preview phone for 90 days after it was last used.
+
+8. **Check my setup**, in a build with your test SDK key, after your app is on screen (the host widget and the
+   observer are looked for in it):
+
+   ```dart
+   final steps = await ClikgateMessages.checkSetup();
+   final failed = [for (final step in steps) if (!step.passed) step.name];   // for example [navigator_observer]
+   ```
+
+   The result also goes to Clikgate and is shown in the dashboard. In the app from the store (a live SDK key) it
+   checks nothing, sends nothing and answers an empty list. The steps:
+
+   | Step | Passes when |
+   |---|---|
+   | `sdk_version` | the Clikgate SDK in the app is a version Clikgate Engage works with |
+   | `theme` | you gave the theme your colours |
+   | `overlay_host` | `ClikgateMessagesHost` is in your app |
+   | `navigator_observer` | `ClikgateMessages.observer` is given to your navigator |
+   | `places` | a `ClikgatePlace` has been on screen |
+   | `screens` | a screen has been named |
+   | `paths` | you gave `onOpenPath` a handler, and every button of the messages on this phone that opens a page of your app can open it: the path is one you listed, or the button has a fallback |
+   | `custom_actions` | every custom action those buttons run is registered |
+   | `signing_keys` | a signing key for this build's mode is built in (a test key in a test build) |
+   | `languages` | you gave your app's languages |
+   | `language_switch` | messages are in the language your app is in now (after a switch, you called `setLanguage`) |
+
+   Before your organisation has published a Test message the add-on is still asleep: the steps are then
+   `sdk_version`, `activated` (false), `overlay_host` and `navigator_observer`. The dashboard compares the IDs of
+   the keys the app has with the keys your signing service signs with.
+
+### When messages show
+
+Inline messages show whenever their place is on screen and a message is eligible (one per place; a place your
+organisation sets to rotate shows several as a carousel). Pop-up messages show when the app opens, on a screen,
+after some seconds on a screen, after a goal is reached, or after the app was opened from a Clikgate link. Your
+organisation sets the limits (by default one message a day and three a week per person, and one pop-up per
+session) and the quiet screens. No pop-up appears while the keyboard is up or the app is in the background.
+
+### When nothing shows
+
+Turn on the debug log first (debug builds only; in release builds it stays off and costs nothing):
+
+```dart
+ClikgateMessages.isDebugLogEnabled = true;
+```
+
+It explains, in your IDE's debug console and in DevTools' logging view (under `ClikgateEngage`), why each message
+did or didn't show, with internal ids and reason codes only. Then look for:
+
+- **Nothing published yet in this mode.** A build with a test SDK key gets Test messages only, and one with a live
+  key Live messages only. Until a message is published in the key's mode, the add-on stays asleep ("Check my setup"
+  says `activated: failed`).
+- **No signing keys, or none for this mode.** With no key, or a key given with something before or after it, the
+  add-on stays off; a test build needs your test key. The `signing_keys` step says so, and a message that fails
+  its signature check is reported in the dashboard as a skipped render (`signature_invalid`).
+- **An off switch.** `ClikgateMessages.setEnabled(false)` is remembered across launches until you set it to
+  `true`. Your organisation's "Pause all", or Clikgate stopping messages, takes them down on every phone within one
+  check. After the app closed twice while a message was being drawn, messages are off on that phone for a day; after
+  repeated errors, until the next launch.
+- **A quiet screen.** No pop-up shows on a screen whose name holds `login`, `pin`, `otp`, `password` or `payment`, on
+  a screen your organisation listed as quiet, or on a page without a name while your app names its others.
+- **An image still downloading.** A message appears only once every image it needs is on the phone and checked.
+  The first time, that takes a moment; `ClikgateMessages.clearCache()` deletes the stored images and messages so
+  you can try the first download again. It never forgets a revoked key or the newest version seen of a message.
+- **No host widget or observer.** Without `ClikgateMessagesHost` no pop-up can show; without the observer Back
+  doesn't close one. "Check my setup" names both.
+- **A limit.** A person who already saw a message as often as it allows doesn't see it again. On a paired preview
+  phone your team can reset the limits from the dashboard.
+
+### What is sent to Clikgate, and what isn't
+
+- **What the app reports about itself**, a few seconds after something in it changes, and only when it differs from
+  what was sent last: the add-on's version, the Clikgate SDK's and the oldest one the add-on works with; your theme
+  (font family, its weights, colours, corner radius, light or dark); the names of places with the screen each was
+  seen on, of screens, of custom actions and of paths; your app's languages and the one it is in; your app's
+  version; and the IDs of the signing keys built into it (an ID names a public key; it is not a key). In a test build,
+  "Check my setup" adds its steps.
+- **What happened to each message:** its id and version, the event (view, tap, dismissal, slide view, skipped
+  render), the button and the kind of action, a reason code, the language code it was shown in, and how long and how
+  much of it was on screen.
+- **Every in-app call carries** the SDK key, the SDK's version and the installation ID, and never the customer ID
+  or identity token you give `Clikgate.identifyUser`. Messages are chosen without knowing who the person is.
+- **Never sent:** what is on your screens, the words of a message, the values filled into it, addresses a button
+  opens, or anything that identifies the person. Names of screens, places, actions and paths are your app's own
+  words; keep personal data out of them.
+- **On the phone:** images in the app's cache folder; the add-on's own state (limits, events waiting, a pairing) in
+  a folder of the app's that the system never empties and Android never backs up.
+
+### Accessibility
+
+- Screen readers read a message in order: headings as headings, images by their description in the language
+  shown, and buttons by their names. A banner or card that opens with a tap anywhere on it is read as one button
+  named by its words.
+- Focus moves into a pop-up message when it appears and back where it was when it closes. The app under a pop-up is
+  not read out while the pop-up is up.
+- Buttons have touch areas of at least 44 logical pixels.
+- "Match my app" text grows with the phone's text size as your app's text does. Custom designs keep their fixed
+  design; their text grows up to your organisation's cap (1.15× to 1.3×). A message taller than its room scrolls
+  inside it.
+- Nothing moves by itself when animations are switched off or a screen reader is on: carousels stand still and
+  messages appear without motion.
+
 ## 6. Push token and uninstall tracking
 
 1. Turn on uninstall tracking in the dashboard (Settings › Features) and add the app's push credentials

@@ -31,25 +31,102 @@ app has …`). It never crashes the app.
 
 ## Set up
 
+Once, in this order. Each step is one call or one widget;
+[the Flutter guide](https://github.com/clikgate/clikgate-mobile-sdk/blob/main/docs/flutter.md#5f-in-app-messages-clikgate-engage)
+has each of them in more depth.
+
+**1. Add the package**, next to the Clikgate SDK (see [Install](#install)).
+
+**2. Your signing keys, theme and languages**, after `Clikgate.configure`:
+
 ```dart
 import 'package:clikgate_engage/clikgate_engage.dart';
 import 'package:clikgate_flutter/clikgate_flutter.dart';
 
 await Clikgate.configure(sdkKey: 'cg_sdk_...');
 
-// Your organisation's public signing keys, as your signing setup printed them. They are not secret.
-ClikgateMessages.configure(signingKeys: const ['cgpk_live_...', 'cgpk_backup_...', 'cgpk_test_...']);
+ClikgateMessages.configure(
+  // Your organisation's public signing keys, as your signing setup printed them. They are not secret.
+  signingKeys: const ['cgpk_live_...', 'cgpk_backup_...', 'cgpk_test_...'],
+  // The colours, corners and font "Match my app" messages are drawn with
+  theme: const ClikgateMessageTheme(
+    light: ClikgateMessageColors(primary: Color(0xFF0A7D4F), surface: Color(0xFFFFFFFF), text: Color(0xFF1B1B1F)),
+    dark: ClikgateMessageColors(surface: Color(0xFF1C1C1E), text: Color(0xFFF2F2F2)),
+    cornerRadius: 12,
+    fontFamily: 'Inter',
+  ),
+  // The languages your app has and the one it is in: the same list you give MaterialApp
+  languages: AppLocalizations.supportedLocales,
+  language: const Locale('en', 'NG'),
+);
 
+// When your app switches language itself
+ClikgateMessages.setLanguage(const Locale('yo'));
+```
+
+**3. The host widget and the navigator observer**, on your app:
+
+```dart
 MaterialApp(
-  // Back closes a pop-up message instead of leaving the page under it
+  // Required: Back closes a pop-up message instead of leaving the page under it, and screens are named
+  // from your routes
   navigatorObservers: [ClikgateMessages.observer],
   // Pop-up messages are drawn here, over your app, and never as a page of your navigator
   builder: (context, child) => ClikgateMessagesHost(child: child!),
   home: const HomePage(),
 );
+```
 
-// Where a banner, a card or a carousel made for this place appears. Empty, it takes no space at all.
+With a router, give the observer to the router's `observers` (for `go_router`: `GoRouter(observers: [...])`).
+
+**4. Places**, where a banner, a card or a carousel made for that place appears. Empty, a place takes no space
+at all:
+
+```dart
 const ClikgatePlace('home_top')
+```
+
+**5. Screens.** A page pushed with a name (`RouteSettings.name`, or your router's route names) is named by the
+observer. Name any other screen yourself when it appears:
+
+```dart
+ClikgateMessages.setScreen('wallet');
+```
+
+**6. Pages of your app.** A button can open a page of your app by its path (`/wallet/fund?amount=5000`). Hand
+it to your router, usually with the same call you use for `Clikgate.onDeepLink`; return `false` when your app
+has no such page, and the button's fallback opens instead:
+
+```dart
+ClikgateMessages.onOpenPath((path, data) {
+  router.go(path, extra: data);
+  return true;
+});
+
+// Optional: the paths your app opens, offered in the editor's path picker
+ClikgateMessages.registerPaths(['/wallet/fund', '/product/:id', '/help/*']);
+```
+
+**7. Custom actions** (optional), that a button can run by their key:
+
+```dart
+ClikgateMessages.registerAction('open_kyc', (values) => kycFlow.start(values));
+```
+
+**8. A preview phone.** Your marketing team previews drafts on a phone paired with the dashboard. Open the
+dashboard's pairing link on the phone (scan its QR code) and the app asks there before it pairs. Or hand the
+app the pairing code:
+
+```dart
+final taken = await ClikgateMessages.pair('K7P2QX');
+```
+
+**9. Check my setup**, in a build with your test SDK key, after your app is on screen. The result is also shown
+in the dashboard:
+
+```dart
+final steps = await ClikgateMessages.checkSetup();
+final failed = [for (final step in steps) if (!step.passed) step.name];   // for example [places]
 ```
 
 `ClikgateMessages.setEnabled(false)` takes every message down at once and keeps them off until you set it to
