@@ -48,6 +48,8 @@ export interface Options {
   apiKey?: string;
   /** The `signing` command's own options. */
   signing?: SigningOptions;
+  /** setup: add (true) or leave out (false) the Clikgate Engage package with in-app messages, instead of asking. */
+  inAppMessages?: boolean;
 }
 
 export class UsageError extends Error {}
@@ -98,6 +100,8 @@ export function parseArgs(argv: string[], cwd = process.cwd()): Options {
     if (arg === '--no-color') { o.color = false; continue; }
     if (arg === '--no-install') { o.install = false; continue; }
     if (arg === '--no-wait') { o.wait = false; continue; }
+    if (arg === '--in-app-messages' && inline === undefined) { o.inAppMessages = true; continue; }
+    if (arg === '--no-in-app-messages') { o.inAppMessages = false; continue; }
     if (VALUE.has(arg)) {
       const value = inline ?? argv[++i];
       if (value === undefined || (inline === undefined && value.startsWith('--'))) {
@@ -166,7 +170,7 @@ export function parseArgs(argv: string[], cwd = process.cwd()): Options {
   if (o.json && o.command !== 'doctor') throw new UsageError('--json works with doctor only');
   if (o.fix && o.command !== 'doctor') throw new UsageError('--fix works with doctor only');
   if (o.command === 'signing') {
-    if (o.platform || o.app || o.sdkKey !== undefined || o.domains || o.json || o.fix || o.require || o.strict || o.testBuildUrl || o.websiteServer || o.webKey !== undefined || o.playSigningSha256 || !o.install || !o.wait) {
+    if (o.inAppMessages !== undefined || o.platform || o.app || o.sdkKey !== undefined || o.domains || o.json || o.fix || o.require || o.strict || o.testBuildUrl || o.websiteServer || o.webKey !== undefined || o.playSigningSha256 || !o.install || !o.wait) {
       throw new UsageError('signing works on your signing keys, not an app project: --platform, --app, --sdk-key, --domain, --json, --fix and the other setup and doctor options don\'t apply');
     }
     if (o.dryRun && o.signing?.action !== 'init') throw new UsageError('--dry-run works with signing init');
@@ -179,6 +183,7 @@ export function parseArgs(argv: string[], cwd = process.cwd()): Options {
   if ((o.require || o.strict) && o.command !== 'doctor') throw new UsageError('--require and --strict work with doctor only');
   if (o.strict && !o.require) throw new UsageError('--strict is used with --require <cells>');
   if (o.playSigningSha256 && !(o.command === 'doctor' && o.fix)) throw new UsageError('--play-signing-sha256 works with doctor --fix');
+  if (o.inAppMessages !== undefined && o.command !== 'setup') throw new UsageError('--in-app-messages and --no-in-app-messages work with setup only');
   if (o.testBuildUrl && o.command !== 'setup') throw new UsageError('--test-build-url works with setup only');
   if (o.testBuildUrl && o.sdkKey !== undefined) throw new UsageError('--test-build-url needs sign-in; offline mode (--sdk-key) sends nothing to Clikgate');
   if ((o.websiteServer || o.webKey !== undefined) && o.command !== 'website') throw new UsageError('--website-server and --web-key work with the website command only (' + setupSubcommand('website') + ')');
@@ -293,6 +298,8 @@ Options
   --test-build-url <https url> | android=<url>,ios=<url>
                      setup: where teammates get your test build (TestFlight public link, Firebase
                      App Distribution, Play internal app sharing); test links go there without the app
+  --in-app-messages, --no-in-app-messages
+                     setup: add the Clikgate Engage package (in-app messages), or not, without asking
   --api-url <url>    for Clikgate's own development
   --no-install       don't run the package manager (you run it yourself)
   --no-wait          doctor: don't wait for the first event from your app

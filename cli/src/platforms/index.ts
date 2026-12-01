@@ -1,6 +1,7 @@
 import * as path from 'node:path';
 import type { Platform } from '../args';
-import { SDK } from '../constants';
+import { ENGAGE, SDK, SIGNING_KEYGEN_PATH, signingKeysSnippets } from '../constants';
+import { setupSubcommand } from '../command';
 import type { PackageManager } from '../detect';
 import { addExpoPlugin, addPackageDependency, findClikgatePlugin, parseJsonc, setExpoValueIfMissing } from '../edit/json';
 import { setApplicationName, applicationName } from '../edit/androidManifest';
@@ -53,6 +54,8 @@ export interface PlanContext {
   install: boolean;
   /** The app's URI scheme for "Open in app" (written to Info.plist / AndroidManifest / app.json), and the URL name. */
   uriScheme?: { scheme: string; urlName: string };
+  /** In-app messages: add the Clikgate Engage package next to the Clikgate SDK. */
+  engage?: boolean;
 }
 
 function source(pb: PlanBuilder, file: string, result: SourceResult, summary: string, doneLabel: string): void {
@@ -166,6 +169,7 @@ function planFlutter(pb: PlanBuilder, ctx: PlanContext): void {
     pb.done(`${SDK.flutter.package} dependency`);
     outdated(pb, SDK.flutter.package, existing, SDK.flutter.constraint, SDK.flutter.minimum, 'pubspec.yaml');
   } else pb.change('pubspec.yaml', addPubDependency(pubspec, SDK.flutter.package, SDK.flutter.constraint), `add ${SDK.flutter.package} ${SDK.flutter.constraint}`);
+  planEngage(pb, ctx);
   nativeLinks(pb, ctx, true);
   uriScheme(pb, ctx);
   const mainRel = 'lib/main.dart';
@@ -187,6 +191,7 @@ function jsRootFile(root: string, candidates: string[]): string | undefined {
 
 function planReactNative(pb: PlanBuilder, ctx: PlanContext): void {
   addJsDependency(pb);
+  planEngage(pb, ctx);
   nativeLinks(pb, ctx, false);
   uriScheme(pb, ctx);
   if (ctx.ios) rnIosForwarding(pb, ctx.ios);
@@ -202,6 +207,7 @@ function planReactNative(pb: PlanBuilder, ctx: PlanContext): void {
 
 function planExpo(pb: PlanBuilder, ctx: PlanContext): void {
   addJsDependency(pb);
+  planEngage(pb, ctx);
   const cfgRel = ctx.appConfig ? rel(ctx.root, ctx.appConfig) : 'app.json';
   const pluginProps = { linkDomains: ctx.links.live, testLinkDomain: ctx.links.test };
   if (cfgRel === 'app.json') {
@@ -256,6 +262,7 @@ function planAndroid(pb: PlanBuilder, ctx: PlanContext): void {
   } else {
     pb.change(buildRel, addGradleDependency(build, dependencyLine(mod.kotlinDsl, false)), `add ${SDK.android.group}:${SDK.android.artifact}:${SDK.android.version}`);
   }
+  planEngage(pb, ctx);
   nativeLinks(pb, ctx, false);
   uriScheme(pb, ctx);
 
@@ -324,6 +331,7 @@ function planIos(pb: PlanBuilder, ctx: PlanContext): void {
         `In Xcode: File › Add Package Dependencies…, enter ${SDK.ios.spm}, choose "Up to Next Major Version" from ${SDK.ios.version}, and add the Clikgate library to the ${ios.target} target. (The setup command doesn't edit Swift package references in project.pbxproj: Xcode writes several linked objects for them and a partial edit would break the project.)`
       );
   }
+  planEngage(pb, ctx);
   nativeLinks(pb, ctx, false);
   uriScheme(pb, ctx);
 
@@ -345,6 +353,93 @@ function planIos(pb: PlanBuilder, ctx: PlanContext): void {
     pb.manual('Start Clikgate', `No SwiftUI App or UIKit AppDelegate found in ${ios.target}/. Call Clikgate.configure at launch and forward URLs (see docs).`);
   }
   if (appDelegate || swiftUI || objcAppDelegates(ios).length) planIosPushForward(pb, ios, 'native', Boolean(swiftUI));
+}
+
+
+// ------------------------------------------------------------------- Clikgate Engage (in-app messages)
+
+const ENGAGE_COORD = `${ENGAGE.android.group}:${ENGAGE.android.artifact}`;
+const ENGAGE_POD = new RegExp(`pod\\s+['"]${ENGAGE.ios.pod}['"/]`);
+
+/** True when the project already depends on the Clikgate Engage package. */
+export function hasEngageDependency(root: string, platform: Platform, android?: AndroidModule, ios?: IosProject): boolean {
+  const file = (f: string) => (exists(f) ? read(f) : '');
+  if (platform === 'flutter') return Boolean(dependencyConstraint(file(path.join(root, 'pubspec.yaml')), ENGAGE.flutter.package));
+  if (platform === 'react-native' || platform === 'expo') {
+    return Boolean(parseJsonc<{ dependencies?: Record<string, string> }>(file(path.join(root, 'package.json')) || '{}').dependencies?.[ENGAGE.reactNative.package]);
+  }
+  if (platform === 'android') return Boolean(android && (file(android.buildFile).includes(ENGAGE_COORD) || (android.catalog && file(android.catalog).includes(`"${ENGAGE.android.artifact}"`))));
+  if (!ios) return false;
+  return ios.podfile ? ENGAGE_POD.test(file(ios.podfile)) : file(ios.pbxproj).includes(`productName = ${ENGAGE.ios.product};`);
+}
+
+/** Adds the Clikgate Engage package next to the Clikgate SDK, and says how to build the signing keys into the app. */
+function planEngage(pb: PlanBuilder, ctx: PlanContext): void {
+  if (!ctx.engage) return;
+  const label = 'Clikgate Engage (in-app messages)';
+  if (ctx.platform === 'flutter') {
+    const pubspec = pb.current('pubspec.yaml')!;
+    const existing = dependencyConstraint(pubspec, ENGAGE.flutter.package);
+    if (existing) {
+      pb.done(`${ENGAGE.flutter.package} dependency`);
+      outdated(pb, ENGAGE.flutter.package, existing, ENGAGE.flutter.constraint, ENGAGE.flutter.minimum, 'pubspec.yaml');
+    } else pb.change('pubspec.yaml', addPubDependency(pubspec, ENGAGE.flutter.package, ENGAGE.flutter.constraint), `add ${ENGAGE.flutter.package} ${ENGAGE.flutter.constraint} (${label})`);
+  } else if (ctx.platform === 'react-native' || ctx.platform === 'expo') {
+    const pkg = pb.current('package.json');
+    if (pkg !== null) {
+      const deps = parseJsonc<{ dependencies?: Record<string, string> }>(pkg).dependencies ?? {};
+      const current = deps[ENGAGE.reactNative.package];
+      if (current) {
+        pb.done(`${ENGAGE.reactNative.package} dependency`);
+        outdated(pb, ENGAGE.reactNative.package, current, ENGAGE.reactNative.constraint, ENGAGE.reactNative.minimum, 'package.json');
+      } else pb.change('package.json', addPackageDependency(pkg, ENGAGE.reactNative.package, ENGAGE.reactNative.constraint), `add ${ENGAGE.reactNative.package} ${ENGAGE.reactNative.constraint} (${label})`);
+    }
+  } else if (ctx.platform === 'android') {
+    const mod = ctx.android!;
+    const buildRel = rel(ctx.root, mod.buildFile);
+    const build = pb.current(buildRel)!;
+    const catalog = mod.catalog ? pb.current(rel(ctx.root, mod.catalog)) : null;
+    if (build.includes(ENGAGE_COORD) || catalog?.includes(`"${ENGAGE.android.artifact}"`)) pb.done(`${ENGAGE_COORD} dependency`);
+    else {
+      const coord = `${ENGAGE_COORD}:${ENGAGE.android.version}`;
+      pb.change(buildRel, addGradleDependency(build, mod.kotlinDsl ? `implementation("${coord}")` : `implementation '${coord}'`), `add ${coord} (${label})`);
+    }
+  } else if (ctx.ios?.podfile) {
+    const podRel = rel(ctx.root, ctx.ios.podfile);
+    const text = pb.current(podRel)!;
+    const line = `pod '${ENGAGE.ios.pod}', '${ENGAGE.ios.podConstraint}'`;
+    if (ENGAGE_POD.test(text)) pb.done(`pod '${ENGAGE.ios.pod}'`);
+    else {
+      // Next to the Clikgate pod: inside the setup's own block when it wrote that one
+      const core = /^([ \t]*)pod\s+['"]Clikgate['"][^\n]*\n/m.exec(text);
+      const target = new RegExp(`^([ \\t]*)target\\s+['"]${ctx.ios.target}['"]\\s+do[ \\t]*\\n`, 'm').exec(text);
+      if (core) {
+        const at = core.index + core[0].length;
+        const inBlock = /^[ \t]*# clikgate-setup:end/.test(text.slice(at));
+        const insert = inBlock ? `${core[1]}${line}\n` : `${core[1]}# clikgate-setup:start\n${core[1]}${line}\n${core[1]}# clikgate-setup:end\n`;
+        pb.change(podRel, text.slice(0, at) + insert + text.slice(at), `add ${line} (${label})`);
+      } else if (target) {
+        const indent = `${target[1]}  `;
+        const at = target.index + target[0].length;
+        pb.change(podRel, text.slice(0, at) + `${indent}# clikgate-setup:start\n${indent}${line}\n${indent}# clikgate-setup:end\n` + text.slice(at), `add ${line} (${label})`);
+      } else pb.manual(`Add the ${ENGAGE.ios.pod} pod`, `Add ${line} to the ${ctx.ios.target} target in ${podRel}.`);
+    }
+  } else if (ctx.ios) {
+    if (read(ctx.ios.pbxproj).includes(`productName = ${ENGAGE.ios.product};`)) pb.done(`${ENGAGE.ios.product} Swift package product`);
+    else {
+      pb.manual(
+        `Add ${ENGAGE.ios.product}`,
+        `In Xcode: select the ${ctx.ios.target} target › General › Frameworks, Libraries, and Embedded Content › +, and add the ${ENGAGE.ios.product} library from the Clikgate package (${SDK.ios.spm}, from ${ENGAGE.ios.version}). Its Swift module is ${ENGAGE.ios.module}.`
+      );
+    }
+  }
+  const platform = ctx.platform === 'expo' || ctx.platform === 'react-native' || ctx.platform === 'flutter' ? 'flutter-react-native' : ctx.platform;
+  const snippet = signingKeysSnippets(['cgpk_live_…', 'cgpk_backup_…', 'cgpk_test_…']).find((x) => x.platform === platform)!;
+  pb.manual(
+    'In-app messages: your signing keys',
+    `Your app shows only messages signed with your organisation's keys. Create them in ${SIGNING_KEYGEN_PATH} (or in your own key vault: \`${setupSubcommand('signing')} init --vault gcp|aws|azure\`), then build the three public keys into the app:`,
+    snippet.lines.join('\n')
+  );
 }
 
 export function buildPlan(ctx: PlanContext): Plan {

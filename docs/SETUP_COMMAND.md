@@ -40,6 +40,8 @@ Options
   --test-build-url <https url> | android=<url>,ios=<url>
                      setup: where teammates get your test build (TestFlight public link, Firebase
                      App Distribution, Play internal app sharing); test links go there without the app
+  --in-app-messages, --no-in-app-messages
+                     setup: add the Clikgate Engage package (in-app messages), or not, without asking
   --api-url <url>    for Clikgate's own development
   --no-install       don't run the package manager (you run it yourself)
   --no-wait          doctor: don't wait for the first event from your app
@@ -135,13 +137,23 @@ wrote and reports it as already set up (an older constraint than `SDK.flutter.mi
    - **URI scheme** (`<scheme>://`, for the link page's "Open in app" when a link doesn't open the app by itself): the one Clikgate already has, else one the project registers (Info.plist `CFBundleURLTypes`, AndroidManifest VIEW filters, Expo `scheme`; other SDKs' schemes such as `fb…` or `com.googleusercontent.…` are ignored), else a suggestion from the link subdomain (`tango-fuel-lite-3` → `tangofuellite3`). It asks `URI scheme [<suggestion>] (Enter to accept, a name, or "skip")`; `--yes` accepts. The plan adds a `CFBundleURLTypes` entry to every Info.plist of the app target and a VIEW/DEFAULT/BROWSABLE intent filter (no `autoVerify`) to the launcher activity; Expo gets `scheme` in `app.json`. After the files are written, `PATCH /v1/apps/{id} {"uri_scheme": …}` on each app (never before, so "Open in app" can't point at a scheme the app doesn't register).
    - **Website** (where computer visitors of the download link go): the one Clikgate already has, else it asks `Your company's website, for visitors on a computer (e.g. acme.com, Enter to skip)` (`acme.com` becomes `https://acme.com/`; http, IP addresses and Clikgate's own link domains are refused and it asks again). Saved with `PATCH /v1/apps/{id} {"website_url": …}` on the apps. `--yes` never asks. Skipped: computers see a Clikgate page with the store buttons.
    - **Download link** (after the files are written, not with `--dry-run`): `POST /v1/apps/{id}/download-link` once per link subdomain (an iOS and Android app sharing one get one link). The summary prints `https://<link subdomain>/download` and what phones and computers get, plus a note when the iOS app isn't on the App Store yet. The link is always live and an ordinary link the organisation may edit; a repeat never undoes edits, and a paused or archived link is reported, not turned back on. An older Clikgate API without download links: nothing is asked or printed.
-7. **Plan, diff, confirm.** Steps already done show `✓ already set up`. Then it asks "Show full diff? (Y/n)" and "Apply? (y/N)". `--dry-run` prints the plan and the diffs and exits 0. `--yes` prints the diffs and applies.
-8. **Apply,** then run the package install:
+7. **In-app messages.** In-app messages ship in a separate add-on, **Clikgate Engage**, next to the unchanged
+   Clikgate SDK. In a terminal setup asks "Do you want in-app messages?" (default no) and adds the package only on
+   yes: `clikgate_engage` (Flutter), `@clikgate/react-native-engage` (React Native and Expo),
+   `com.clikgate:clikgate-engage` (Android, as a plain coordinate also when the project uses a version catalog),
+   `pod 'ClikgateEngage'` next to `pod 'Clikgate'` (iOS with CocoaPods), or, without a Podfile, a manual step to add
+   the `ClikgateEngage` product of the Clikgate Swift package (Swift module `ClikgateMessages`). It then adds a
+   manual step for the signing keys, with the app line: `import ClikgateMessages` and
+   `ClikgateMessages.configure(signingKeys: […])` on iOS, `ClikgateMessages.setSigningKeys(listOf(…))` on Android.
+   `--in-app-messages` / `--no-in-app-messages` answer without asking; `--yes` and non-interactive runs mean no.
+   When the project already has the package, it isn't asked again.
+8. **Plan, diff, confirm.** Steps already done show `✓ already set up`. Then it asks "Show full diff? (Y/n)" and "Apply? (y/N)". `--dry-run` prints the plan and the diffs and exits 0. `--yes` prints the diffs and applies.
+9. **Apply,** then run the package install:
    - `flutter pub get`, or `npm`/`yarn`/`pnpm`/`bun install`;
    - `pod install` (or `bundle exec pod install` with a Gemfile), asking first, when CocoaPods is on PATH.
    - On failure it stops, lists the changed and new files, and prints how to undo: `git checkout -- …` or the backup folder, plus the new files to delete. Exit 1.
-9. **Verify** with `doctor` (and Clikgate's setup check when signed in). Then it waits for the first test event ("Waiting for the first event from your app… (up to 5 minutes, press Enter to skip)").
-10. **Summary:** what changed, what was already set up, the manual steps with snippets, reminders, and next steps.
+10. **Verify** with `doctor` (and Clikgate's setup check when signed in). Then it waits for the first test event ("Waiting for the first event from your app… (up to 5 minutes, press Enter to skip)").
+11. **Summary:** what changed, what was already set up, the manual steps with snippets, reminders, and next steps.
     - Next steps: create a link; go live by replacing the test key at `<file>:<line>` with the live key for release builds (the command never handles the live key); send goals with the one `goal()` method, for example `Clikgate.goal("purchase", reference = "T123456", provider = Provider.PAYSTACK)` on Android (a Payment goal waits until the payment provider or the business's server confirms it); identify signed-in users (optional): Path A by default (a token from the server's `createIdentityToken(user.id)` passed to `identifyUser(...)`), Path B mentioned (send the installation ID from `getInstallationId()` to the server), with the link https://clikgate.com/docs/identify-users. Step 4 of the summary prints it.
     - The last line is **"Clikgate sees every click. Setup complete."**
 
@@ -217,7 +229,8 @@ cloud login, and sends nothing to Clikgate.
    references under `keys`, the backup reference in a comment the signing servers don't load, and the three
    public keys under `public_keys`. Never a private key. An existing file without keys gets the block added at
    its end; one that already lists keys is left alone and the block is printed.
-6. **Prints** the three `cgpk_…` public keys, the app line (`ClikgateMessages.configure(signingKeys: […])` on iOS,
+6. **Prints** the three `cgpk_…` public keys, the app lines that go with the Clikgate Engage package (`import
+   ClikgateMessages` and `ClikgateMessages.configure(signingKeys: […])` on iOS,
    `ClikgateMessages.setSigningKeys(listOf(…))` on Android), where to enter them in Clikgate
    (Settings › In-app messages › Signing › Key vault), and how the servers load the file
    (`CLIKGATE_SIGNING_RULES=clikgate-signing.yaml`).
@@ -368,6 +381,13 @@ jobs:
 | `ios` `pod` / `version` / `podConstraint` (`~> major.minor`) | `ios/Clikgate.podspec` `s.name` / `s.version` |
 | `flutter` `package` / `minimum` / `constraint` (`^version`) | `flutter/pubspec.yaml` `name` / `version` |
 | `reactNative` `package` / `minimum` / `constraint` (`^version`) | `react-native/package.json` `name` / `version` |
+
+`ENGAGE` holds the same fields for the Clikgate Engage add-on (in-app messages): `clikgate_engage`,
+`@clikgate/react-native-engage`, `com.clikgate:clikgate-engage`, `pod 'ClikgateEngage'` (product `ClikgateEngage`,
+Swift module `ClikgateMessages`). The check finds each Engage package's manifest among the tracked files by its
+name (a `pubspec.yaml`, `package.json`, podspec or `gradle.properties` with that name) and compares it the same
+way. Until a package is in this repository it is reported as not checked. The versions are 1.0.0, the planned
+first release: set them to the real versions when the Engage packages are released.
 
 `node scripts/check_cli_sdk_versions.mjs` (or `cd cli && npm run check:sdk-versions`) fails when they drift; it also checks `CLI_VERSION` against `cli/package.json` and against the Flutter runner's `setup_binaries.g.dart` (version, and the checksums when the binaries are built). CI runs it (`cli.yml` › `sdk-versions`, and before every `cli-release.yml` publish). So an SDK release that bumps a version bumps `cli/src/constants.ts`, the CLI's snapshots (`cd cli && npm run test:update`, then review), this page, and the CLI changelog in the same change. The AI guides in [clikgate/clikgate-sdks](https://github.com/clikgate/clikgate-sdks) (`ai-guides/versions.json`) are checked against the same constants there.
 

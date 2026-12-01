@@ -65,6 +65,19 @@ export const SDK = {
 } as const;
 
 /**
+ * Clikgate Engage: the add-on package with in-app messages, installed next to the unchanged Clikgate SDK when the
+ * person wants in-app messages. Tracked like SDK above: scripts/check_cli_sdk_versions.mjs compares each entry with
+ * the Engage package's own manifest in this repository (found by its package name). The iOS product is
+ * `ClikgateEngage` in the same Swift package as Clikgate; its Swift module is `ClikgateMessages`.
+ */
+export const ENGAGE = {
+  flutter: { package: 'clikgate_engage', constraint: '^1.0.0', minimum: '1.0.0' },
+  reactNative: { package: '@clikgate/react-native-engage', constraint: '^1.0.0', minimum: '1.0.0' },
+  android: { group: 'com.clikgate', artifact: 'clikgate-engage', version: '1.0.0' },
+  ios: { pod: 'ClikgateEngage', podConstraint: '~> 1.0', product: 'ClikgateEngage', module: 'ClikgateMessages', version: '1.0.0' },
+} as const;
+
+/**
  * The "Next steps" goal example per project type: one goal() method with the Provider enum. On a Payment goal
  * the app only reports the payment (provider and reference); it counts when the provider or server confirms it.
  */
@@ -140,15 +153,19 @@ export const SIGNING_KEYGEN_PATH = `${SIGNING_PAGE} › Create signing keys`;
 export const SIGNING_DOCS_URL = 'https://clikgate.com/docs/in-app-messages/signing';
 
 /**
- * The app line that builds the public signing keys into an app, per native SDK. The keys aren't secret. When an SDK
- * renames its call, change it here. Flutter and React Native pass the same keys through their own setting (docs).
+ * The app lines that build the public signing keys into an app. They belong to the Clikgate Engage package (in-app
+ * messages). The keys aren't secret. When an SDK renames its call, change it here.
  */
-export function signingKeysSnippets(keys: string[]): { platform: string; line: string }[] {
+export function signingKeysSnippets(keys: string[]): { platform: Platform | 'flutter-react-native'; label: string; lines: string[] }[] {
   const list = keys.map((k) => `"${k}"`).join(', ');
   return [
-    { platform: 'iOS', line: `ClikgateMessages.configure(signingKeys: [${list}])` },
-    { platform: 'Android', line: `ClikgateMessages.setSigningKeys(listOf(${list}))` },
-    { platform: 'Flutter, React Native', line: `the same three keys in the SDK's signing keys setting (${SIGNING_DOCS_URL})` },
+    { platform: 'ios', label: `iOS (${ENGAGE.ios.pod})`, lines: [`import ${ENGAGE.ios.module}`, `${ENGAGE.ios.module}.configure(signingKeys: [${list}])`] },
+    { platform: 'android', label: `Android (${ENGAGE.android.group}:${ENGAGE.android.artifact})`, lines: [`ClikgateMessages.setSigningKeys(listOf(${list}))`] },
+    {
+      platform: 'flutter-react-native',
+      label: `Flutter (${ENGAGE.flutter.package}), React Native (${ENGAGE.reactNative.package})`,
+      lines: [`the same three keys in the package's signing keys setting (${SIGNING_DOCS_URL})`],
+    },
   ];
 }
 

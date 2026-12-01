@@ -140,8 +140,11 @@ export async function signingInit(opts: Options, deps: Deps): Promise<number> {
   ui.out('Public keys (not secret):');
   for (const role of ROLES) ui.out(`  ${role.padEnd(7)}${keys[role].publicKey.text}   (key ID ${keys[role].publicKey.keyId})`);
   ui.out('');
-  ui.out('In your app, one line with all three:');
-  for (const snippet of signingKeysSnippets(vaultKeys.publicKeys)) ui.out(`  ${snippet.platform}: ${snippet.line}`);
+  ui.out('In your app, with the Clikgate Engage package (in-app messages), all three keys:');
+  for (const snippet of signingKeysSnippets(vaultKeys.publicKeys)) {
+    ui.out(`  ${snippet.label}:`);
+    for (const line of snippet.lines) ui.out(`    ${line}`);
+  }
   ui.out('');
   ui.out(`In Clikgate: ${SIGNING_PAGE} › Key vault: enter the three public keys.`);
   if (wrote === 'printed') {

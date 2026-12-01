@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **In-app messages with Clikgate Engage.** Setup asks "Do you want in-app messages?" and, only on yes, adds the Clikgate Engage package next to the Clikgate SDK: `clikgate_engage` ^1.0.0 (Flutter), `@clikgate/react-native-engage` ^1.0.0 (React Native, Expo), `com.clikgate:clikgate-engage:1.0.0` (Android), `pod 'ClikgateEngage', '~> 1.0'` (iOS), or the step to add the `ClikgateEngage` Swift package product. It then shows how to build your signing keys into the app (`import ClikgateMessages` + `ClikgateMessages.configure(signingKeys:)` on iOS, `ClikgateMessages.setSigningKeys(listOf(…))` on Android). `--in-app-messages` and `--no-in-app-messages` answer without asking.
 - **Message signing keys.** New `signing` commands, built on the open-source signing core (`@clikgate/signing`, bundled):
   - `signing init --vault gcp|aws|azure` creates a main, a backup and a test key in your own key vault with your own cloud login (through `gcloud`, `aws` or `az`, after checking each is installed and signed in): never exportable, with deletion protection, the backup in another project, account or vault where you give one. Only your signing servers' identity may sign with the main and test keys. It reads the public keys back, writes `clikgate-signing.yaml` with key references and public keys only, prints the public keys and the app line, and sends nothing to Clikgate.
   - `signing revoke --key live` signs a revocation notice with your backup key and sends it with your live server API key, after you type the key ID (`--print-only` to only make it).

@@ -169,6 +169,8 @@ describe('signing init --vault gcp', () => {
 
     for (const k of rules.publicKeys) expect(r.text).toContain(k.text);
     expect(r.text).toContain(`ClikgateMessages.configure(signingKeys: ["${rules.publicKeys[0].text}", "${rules.publicKeys[1].text}", "${rules.publicKeys[2].text}"])`);
+    expect(r.text).toContain('iOS (ClikgateEngage):\n    import ClikgateMessages\n    ClikgateMessages.configure(signingKeys: [');
+    expect(r.text).toContain(`Android (com.clikgate:clikgate-engage):\n    ClikgateMessages.setSigningKeys(listOf("${rules.publicKeys[0].text}"`);
     expect(r.text).toContain('Nothing is sent to Clikgate.');
     expect(r.text).toContain('Settings › In-app messages › Signing › Key vault');
     // Nothing went to Clikgate; the vault calls only read public keys
