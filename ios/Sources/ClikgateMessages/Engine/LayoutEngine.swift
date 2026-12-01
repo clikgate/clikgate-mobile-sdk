@@ -186,7 +186,6 @@ struct MsgLayoutEngine: Sendable {
     }
 
     private func carousel(_ layout: MsgLayout, env: MsgLayoutEnvironment, deadline: MsgDeadline) throws -> MsgSurfaces {
-        guard layout.slides.count <= MsgLimits.maxSlides else { throw MsgSkipReason.limitExceeded }
         var passes = ContiguousArray<Pass>()
         // Every slide is as tall as the tallest (compared in points: slides may be on different frames)
         var tallest = 0.0
@@ -204,7 +203,7 @@ struct MsgLayoutEngine: Sendable {
         }
         var surfaces = MsgSurfaces()
         for pass in passes {
-            guard var surface = pass.made else { continue }
+            guard var surface = pass.made, let root = pass.root else { continue }
             var height = tallest / surface.scale
             if abs(height - surface.height) <= 1e-9 {
                 // The same height, but for the noise of converting units
@@ -214,7 +213,7 @@ struct MsgLayoutEngine: Sendable {
                 for box in surface.boxes { box.y += offset }
             } else {
                 // The card fills the slide: its root takes the shared height, its content stays at the top
-                surface = try pass.surface(pass.root, slideId: surface.slideId, background: surface.background, fixedHeight: height)
+                surface = try pass.surface(root, slideId: surface.slideId, background: surface.background, fixedHeight: height)
             }
             surface.height = height
             try Self.check(surface)
@@ -279,7 +278,7 @@ private final class Pass {
     /// What stands before the surface's text ids in the words (a slide of a rotating place).
     var prefix = ""
     /// The root last laid out, and its surface.
-    private(set) var root = MsgBlock(id: "", kind: .container)
+    private(set) var root: MsgBlock?
     private(set) var made: MsgSurfaceLayout?
 
     init(engine: MsgLayoutEngine, env: MsgLayoutEnvironment, mode: MsgDesignMode, shrinks: Bool, deadline: MsgDeadline) {
@@ -323,7 +322,6 @@ private final class Pass {
     private func lay(_ block: MsgBlock, maxWidth: Double, parent: Parent, fixedWidth: Double?, fixedHeight: Double?,
                      isRoot: Bool = false, depth: Int) throws -> MsgBox {
         try deadline.check()
-        guard depth <= MsgLimits.maxDepth + 1 else { throw MsgSkipReason.limitExceeded }
         try MsgFault.hit(.style)
         let style = try engine.styles.style(for: block, mode: mode, isRoot: isRoot, isDark: env.isDark)
         var fixedHeight = fixedHeight
@@ -662,8 +660,6 @@ extension MsgLayoutEngine {
     /// `1d 02:03:04`: days, then hours, minutes and whole seconds left, rounded down (all zero once it has ended).
     static func countdownText(to target: Date, from now: Date) -> String {
         let left = Int(max(0, min(target.timeIntervalSince(now), 1e15)))
-        let days = left / 86_400, hours = left % 86_400 / 3_600, minutes = left % 3_600 / 60, seconds = left % 60
-        func two(_ value: Int) -> String { value < 10 ? "0\(value)" : "\(value)" }
-        return "\(days)d \(two(hours)):\(two(minutes)):\(two(seconds))"
+        return String(format: "%ldd %02ld:%02ld:%02ld", left / 86_400, left % 86_400 / 3_600, left % 3_600 / 60, left % 60)
     }
 }

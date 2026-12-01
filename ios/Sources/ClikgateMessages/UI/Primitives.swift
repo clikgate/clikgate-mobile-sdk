@@ -67,8 +67,7 @@ final class MsgBoxView: UIControl {
     private(set) var box: MsgBox
     private let image: MsgDecodedImage?
     private var fillLayer: CALayer?
-    private var barLayers: [CALayer] = []
-    private var runs: [MsgTextRun] = []
+    private(set) var runs: [MsgTextRun] = []
     /// Called when a button is tapped.
     var onTap: ((MsgBox) -> Void)?
 
@@ -156,24 +155,13 @@ final class MsgBoxView: UIControl {
 
     /// A progress bar: a track and the filled part, `top` units down, filled from the start side (the right, right to
     /// left).
+    /// (Drawn with the text, pill-shaped; the filled part at least as long as it is tall, and none at 0.)
     func setBar(top: CGFloat, height: CGFloat, track: CGColor, fill: CGColor, share: CGFloat, fromRight: Bool = false) {
-        barFromRight = fromRight
-        barLayers.forEach { $0.removeFromSuperlayer() }
-        let trackLayer = CALayer(), fillLayer = CALayer()
-        trackLayer.backgroundColor = track
-        fillLayer.backgroundColor = fill
-        for bar in [trackLayer, fillLayer] {
-            bar.cornerRadius = height / 2
-            MsgGeometry.still(bar)
-            layer.addSublayer(bar)
-        }
-        barLayers = [trackLayer, fillLayer]
-        barGeometry = (top, height, min(1, max(0, MsgGeometry.clean(share))))
-        setNeedsLayout()
+        bar = (top, height, track, fill, min(1, max(0, MsgGeometry.clean(share))), fromRight)
+        setNeedsDisplay()
     }
 
-    private var barGeometry: (top: CGFloat, height: CGFloat, share: CGFloat)?
-    private var barFromRight = false
+    private var bar: (top: CGFloat, height: CGFloat, track: CGColor, fill: CGColor, share: CGFloat, fromRight: Bool)?
 
     /// How many points one of this view's units is on screen (the surface's scale).
     private var pointsPerUnit: CGFloat = 1
@@ -211,11 +199,6 @@ final class MsgBoxView: UIControl {
             layer.shadowPath = shape.isNull || shape.isEmpty ? CGMutablePath()
                 : UIBezierPath(roundedRect: shape, cornerRadius: max(0, layer.cornerRadius + spread)).cgPath
         }
-        if let bar = barGeometry, barLayers.count == 2 {
-            barLayers[0].frame = CGRect(x: 0, y: bar.top, width: bounds.width, height: bar.height)
-            let filled = min(bounds.width, bar.share > 0 ? max(bar.height, bounds.width * bar.share) : 0)
-            barLayers[1].frame = CGRect(x: barFromRight ? bounds.width - filled : 0, y: bar.top, width: filled, height: bar.height)
-        }
     }
 
     /// A linear gradient as CSS draws it: 0° upwards, 90° to the right, the line long enough to reach the corners.
@@ -240,7 +223,20 @@ final class MsgBoxView: UIControl {
     /// Each line by its run's alignment, the font's ascent plus descent centred in the line's height (nothing from the
     /// font's own line gap).
     override func draw(_ rect: CGRect) {
-        guard !runs.isEmpty, let context = UIGraphicsGetCurrentContext() else { return }
+        guard let context = UIGraphicsGetCurrentContext() else { return }
+        if let bar = bar {
+            let width = bounds.width, filled = min(width, bar.share > 0 ? max(bar.height, width * bar.share) : 0)
+            func pill(_ x: CGFloat, _ length: CGFloat, _ color: CGColor) {
+                guard length > 0 else { return }
+                let radius = min(bar.height, length) / 2
+                context.setFillColor(color)
+                context.addPath(CGPath(roundedRect: CGRect(x: x, y: bar.top, width: length, height: bar.height), cornerWidth: radius,
+                                       cornerHeight: radius, transform: nil))
+                context.fillPath()
+            }
+            pill(0, width, bar.track)
+            pill(bar.fromRight ? width - filled : 0, filled, bar.fill)
+        }
         context.saveGState()
         context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
         for run in runs {

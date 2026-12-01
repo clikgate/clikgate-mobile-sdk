@@ -83,13 +83,17 @@ private final class Walker {
          direction children| text translation_key| text translation_key| asset_id alt fit aspect| text variant action\
         | text translation_key| name|| size| to label on_end| goal_keys label
         """
-    /// The style keys each kind of block reads, in the order of the kinds: on the design frame, then in Match my app.
-    /// L: how it looks, B: its box, T: its text, A: `align corner`. A key a block doesn't read is refused.
-    private static let styleKeys = """
-        L B padding spacing|L B padding spacing justify|L B|L B T padding|L B T padding|L B|L B T padding|L B T padding|L B color size\
-        |L B|position|L align width position T|L align width position color|A size background|A size background justify|A size background\
-        |A size emphasis color|A size emphasis color|A|A size color background|A size color background|A size color|A||A color|A color
+    /// The style keys, and which of them each kind of block reads (bit n: the nth key), in the order of the kinds: a
+    /// container's three directions (vertical, horizontal, layered) and the other kinds, on the design frame, then in
+    /// Match my app. A key a block doesn't read is refused.
+    private static let styleWords = """
+        background corner corner_radius border shadow opacity align width height position text_align color font_size font_weight line_height \
+        letter_spacing padding spacing justify size emphasis
         """
+    private static let styleMasks: [UInt32] = [
+        0x303FF, 0x703FF, 0x3FF, 0x1FFFF, 0x1FFFF, 0x3FF, 0x1FFFF, 0x1FFFF, 0x80BFF, 0x3FF, 0x200, 0xFEFF, 0xAFF,
+        0x80043, 0xC0043, 0x80043, 0x180842, 0x180842, 0x42, 0x80843, 0x80843, 0x80842, 0x42, 0, 0x842, 0x842,
+    ]
     private static let unknown = MsgSkipReason.unknownStyle
 
     init(_ reader: MsgReader, _ layout: MsgLayout) {
@@ -292,12 +296,8 @@ private final class Walker {
         // read. `justify` is for rows only, and a layered container has no padding or spacing
         // (A container's row by its direction: vertical, horizontal, layered; then the other kinds)
         let row = block.kind == .container ? block.direction.rawValue : block.kind.rawValue + 2
-        let keys = Self.styleKeys.components(separatedBy: "|")[row + (custom ? 0 : 13)]
-            .replacingOccurrences(of: "L", with: "background corner corner_radius border shadow opacity")
-            .replacingOccurrences(of: "B", with: "align width height position")
-            .replacingOccurrences(of: "T", with: "text_align color font_size font_weight line_height letter_spacing")
-            .replacingOccurrences(of: "A", with: "align corner")
-        r.only(json, keys, else: unknown)
+        let reads = Self.styleMasks[row + (custom ? 0 : 13)]
+        for key in json.keys where !(MsgWords.index(of: key, in: Self.styleWords).map { reads >> $0 & 1 == 1 } ?? false) { r.fail(unknown) }
         style.align = r.pick(json, "align", "start center end", else: wrong)
         style.justify = r.word(json, "justify", "start center end between", else: wrong) ?? 0
         style.textAlign = r.pick(json, "text_align", "start center end", else: wrong)

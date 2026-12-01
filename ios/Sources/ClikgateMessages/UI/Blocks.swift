@@ -181,22 +181,10 @@ struct MsgCountdownComponent: MsgBlockComponent {
 
     func makeView(_ box: MsgBox, _ context: MsgSurfaceContext) throws -> UIView {
         let made = try MsgPlainComponent().makeView(box, context)
-        guard let view = made as? MsgBoxView, let target = box.block.countdownTo, let size = box.fontSize else { return made }
-        let color = (box.style.color ?? MsgDesignFrameStyles.ink).cgColor
-        var runs: [MsgTextRun] = []
-        var top: CGFloat = 0, words: String?
-        if let caption = box.caption {
-            runs.append(MsgTextRun(lines: caption.text.lines, font: context.font(for: box, size: caption.fontSize, weight: 400), color: color,
-                                   lineHeight: CGFloat(caption.fontSize * MsgDesignFrameStyles.captionLineHeight), left: 0, width: CGFloat(box.w),
-                                   top: 0, align: box.textAlign))
-            top = CGFloat(caption.height + MsgDesignFrameStyles.countdownGap)
-            words = caption.text.lines.joined(separator: " ")
-        }
-        // The digits: one line, never wrapped or cut, in fixed-width figures
-        runs.append(MsgTextRun(lines: [""], font: MsgBoxView.figures(context.font(for: box, size: size)), color: color,
-                               lineHeight: CGFloat(size * box.style.lineHeight), left: 0, width: CGFloat(box.w), top: top, align: box.textAlign,
-                               fits: true))
-        let ticker = MsgTicker(target: target, hides: box.block.hidesAtEnd, message: context.prepared.message, view: view, runs: runs, words: words)
+        // The plain drawing's runs: the caption, then the digits (one line, never wrapped or cut, fixed-width figures)
+        guard let view = made as? MsgBoxView, let target = box.block.countdownTo, !view.runs.isEmpty else { return made }
+        let ticker = MsgTicker(target: target, hides: box.block.hidesAtEnd, message: context.prepared.message, view: view, runs: view.runs,
+                               words: box.caption?.text.lines.joined(separator: " "))
         ticker.onEnd = onEnd
         ticker.tick(at: context.prepared.env.now)
         view.addSubview(ticker)
