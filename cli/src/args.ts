@@ -1,8 +1,9 @@
 import { setupCommand, setupSubcommand } from './command';
 import { isHttpsUrl } from './testBuilds';
 import { normaliseFingerprint } from './keytool';
-import { API_KEY_ENV, PLAY_SIGNING_PATH, apiKeyProblem } from './constants';
+import { API_KEY, API_KEY_ENV, PLAY_SIGNING_PATH, apiKeyProblem } from './constants';
 import { parseCells, type Cell } from './readiness';
+import { parseSigning, type SigningOptions } from './signing/options';
 
 export type Platform = 'flutter' | 'react-native' | 'expo' | 'android' | 'ios';
 export const PLATFORMS: Platform[] = ['flutter', 'react-native', 'expo', 'android', 'ios'];
@@ -12,7 +13,7 @@ export type WebsiteServer = 'nextjs' | 'express' | 'laravel' | 'django' | 'sprin
 export const WEBSITE_SERVERS: WebsiteServer[] = ['nextjs', 'express', 'laravel', 'django', 'spring-boot', 'aspnet-core', 'wordpress', 'shopify'];
 
 export interface Options {
-  command: 'setup' | 'doctor' | 'website';
+  command: 'setup' | 'doctor' | 'website' | 'signing';
   dryRun: boolean;
   yes: boolean;
   cwd: string;
@@ -43,8 +44,10 @@ export interface Options {
   strict: boolean;
   /** doctor --fix: the Play app signing key's SHA-256, added to the app's live signing keys. */
   playSigningSha256?: string;
-  /** doctor: a secret API key instead of signing in (CI). Never printed. */
+  /** doctor: a secret API key instead of signing in (CI); signing revoke and dev: the server API key. Never printed. */
   apiKey?: string;
+  /** The `signing` command's own options. */
+  signing?: SigningOptions;
 }
 
 export class UsageError extends Error {}
@@ -145,18 +148,31 @@ export function parseArgs(argv: string[], cwd = process.cwd()): Options {
       }
       continue;
     }
+    if (!arg.startsWith('-') && !sawCommand && arg === 'signing') {
+      o.command = 'signing';
+      o.signing = parseSigningWords(argv.slice(i + 1), o);
+      break;
+    }
     if (!arg.startsWith('-') && !sawCommand) {
       if (arg === 'doctor' || arg === 'setup' || arg === 'website') {
         o.command = arg;
         sawCommand = true;
         continue;
       }
-      throw new UsageError(`Unknown command "${arg}". Use "doctor", "website" or no command.`);
+      throw new UsageError(`Unknown command "${arg}". Use "doctor", "website", "signing" or no command.`);
     }
     throw new UsageError(`Unknown option ${arg}`);
   }
   if (o.json && o.command !== 'doctor') throw new UsageError('--json works with doctor only');
   if (o.fix && o.command !== 'doctor') throw new UsageError('--fix works with doctor only');
+  if (o.command === 'signing') {
+    if (o.platform || o.app || o.sdkKey !== undefined || o.domains || o.json || o.fix || o.require || o.strict || o.testBuildUrl || o.websiteServer || o.webKey !== undefined || o.playSigningSha256 || !o.install || !o.wait) {
+      throw new UsageError('signing works on your signing keys, not an app project: --platform, --app, --sdk-key, --domain, --json, --fix and the other setup and doctor options don\'t apply');
+    }
+    if (o.dryRun && o.signing?.action !== 'init') throw new UsageError('--dry-run works with signing init');
+    if (o.apiKey && o.signing?.action !== 'revoke' && o.signing?.action !== 'dev') throw new UsageError('--api-key works with signing revoke and signing dev');
+    return o;
+  }
   if (o.apiKey && o.command !== 'doctor') throw new UsageError(`--api-key works with doctor only (setup signs in through your browser)`);
   if (o.apiKey && o.sdkKey !== undefined) throw new UsageError('--api-key and --sdk-key: pick one');
   if (o.fix && o.json) throw new UsageError("--fix changes things and asks questions, which --json never does: run doctor --fix without --json");
@@ -175,6 +191,49 @@ export function parseArgs(argv: string[], cwd = process.cwd()): Options {
     if (bad) throw new UsageError(`"${bad}" isn't a host name (expected e.g. yourapp.ciz.to or go.acme.com)`);
   }
   return o;
+}
+
+/** The words after `signing`: its own options, plus the ones every command has. */
+function parseSigningWords(argv: string[], o: Options): SigningOptions {
+  let k = 0;
+  const iterate = function* () {
+    for (; k < argv.length; k++) {
+      let arg = argv[k];
+      let inline: string | undefined;
+      const eq = arg.indexOf('=');
+      if (arg.startsWith('--') && eq > 0) {
+        inline = arg.slice(eq + 1);
+        arg = arg.slice(0, eq);
+      }
+      yield { arg, inline, next: () => argv[++k] };
+    }
+  };
+  const general = (arg: string, inline: string | undefined, next: () => string | undefined): boolean => {
+    if (arg in BOOLEAN && inline === undefined && ['dryRun', 'yes', 'verbose', 'version', 'help'].includes(BOOLEAN[arg])) {
+      (o as unknown as Record<string, unknown>)[BOOLEAN[arg]] = true;
+      return true;
+    }
+    if (arg === '--no-color') {
+      o.color = false;
+      return true;
+    }
+    if (arg === '--cwd' || arg === '--api-url' || arg === '--api-key') {
+      const value = inline ?? next();
+      if (value === undefined || (inline === undefined && value.startsWith('--'))) throw new UsageError(`${arg} needs a value`);
+      if (arg === '--cwd') o.cwd = value;
+      else if (arg === '--api-url') o.apiUrl = value.replace(/\/+$/, '');
+      else {
+        if (!API_KEY.test(value.trim())) throw new UsageError('--api-key must be your server API key (cg_live_… or cg_test_…), the one your server SDK uses');
+        o.apiKey = value.trim();
+      }
+      return true;
+    }
+    return false;
+  };
+  // Read lazily: a flag's `next()` moves the cursor, so its value is never read as a word of its own
+  return parseSigning(iterate(), general, (message) => {
+    throw new UsageError(message);
+  });
 }
 
 /** `<url>` for every app, or `android=<url>,ios=<url>` per platform. */
@@ -205,6 +264,7 @@ export function helpText(env: NodeJS.ProcessEnv = process.env): string {
     [`${setupCommand(env)} [options]`, 'interactive setup'],
     [`${setupSubcommand('doctor', env)} [options]`, 'checks and certifies readiness; --fix fixes what it safely can'],
     [`${setupSubcommand('website', env)} [options]`, 'add the web script (and, with your own server, the /cg/keep route)'],
+    [`${setupSubcommand('signing', env)} <command>`, 'in-app message signing: init, revoke, dev, check (signing --help)'],
   ];
   const width = Math.max(...usage.map(([c]) => c.length)) + 2;
   return `Set up Clikgate in this app project.

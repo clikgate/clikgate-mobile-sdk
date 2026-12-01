@@ -14,8 +14,8 @@ export function setupCommand(env: NodeJS.ProcessEnv = process.env): string {
   return v && SAFE.test(v) ? v : DEFAULT_SETUP_COMMAND;
 }
 
-/** `<command> doctor` / `<command> website`; with `dart run <package>`, doctor is `dart run <package>:doctor`. */
-export function setupSubcommand(sub: 'doctor' | 'website', env: NodeJS.ProcessEnv = process.env): string {
+/** `<command> doctor` / `<command> website` / `<command> signing`; with `dart run <package>`, doctor is `dart run <package>:doctor`. */
+export function setupSubcommand(sub: 'doctor' | 'website' | 'signing', env: NodeJS.ProcessEnv = process.env): string {
   const base = setupCommand(env);
   const dart = /^((?:fvm )?dart run [a-z0-9_]+)$/.exec(base);
   if (dart && sub === 'doctor') return `${dart[1]}:doctor`;

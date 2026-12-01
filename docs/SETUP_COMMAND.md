@@ -6,7 +6,7 @@ The command sets up Clikgate in a Flutter, React Native, Expo, native Android or
 
 - npm package: **`@clikgate/setup`**, bin **`clikgate-setup`**. The documented command is `npx @clikgate/setup`; Flutter projects can use `dart run clikgate_flutter` instead (no Node.js, [below](#flutter-projects-dart-run-clikgate_flutter)).
 - Node 18 or newer. One bundled file (`dist/cli.cjs`, built with tsup) with no runtime dependencies to install.
-- No telemetry. The only network calls go to the Clikgate API (`https://api.clikgate.com`, or `--api-url`), and only after the person signs in. Offline mode makes none.
+- No telemetry. The only network calls go to the Clikgate API (`https://api.clikgate.com`, or `--api-url`), and only after the person signs in. Offline mode makes none. The `signing` commands are the exception, [below](#message-signing-npx-clikgatesetup-signing): `init --vault` talks only to your own cloud (through its command-line tool and its key API), and `revoke` and `dev` use your server API key.
 
 ## Commands, flags, exit codes
 
@@ -17,6 +17,7 @@ Usage
   npx @clikgate/setup [options]          interactive setup
   npx @clikgate/setup doctor [options]   checks and certifies readiness; --fix fixes what it safely can
   npx @clikgate/setup website [options]  add the web script (and, with your own server, the /cg/keep route)
+  npx @clikgate/setup signing <command>  in-app message signing: init, revoke, dev, check (signing --help)
 
 Options
   --dry-run          show the plan and diffs, change nothing
@@ -176,6 +177,84 @@ browser's limit.
 - `--website-server <nextjs|express|laravel|django|spring-boot|aspnet-core|wordpress|shopify|none>` skips detection
   and the question (`none`: script only, no route).
 - As everywhere else, every edit is shown as a diff first; `--dry-run` and `--yes` work the same way.
+
+## Message signing: `npx @clikgate/setup signing`
+
+Every in-app message is signed by the organisation's own server, and apps show only messages signed with the
+organisation's keys. These commands help with the keys. They use the open-source signing core,
+`@clikgate/signing` (bundled into the command), so keys, key vault references and notices are exactly what the
+server SDKs read.
+
+**No command creates secret keys.** Secret keys are made in the dashboard, in the person's own browser:
+**Settings › In-app messages › Signing › Create signing keys**. `signing keygen`, `signing create-keys`,
+`signing init --secret` and the like print that path and exit 1. `signing init` without `--vault` prints it too,
+and writes the commented settings file (`clikgate-signing.yaml`, the core's built-in rules written out) when there
+is none.
+
+### `signing init --vault gcp|aws|azure`
+
+Creates a main (live), a backup and a test key inside the organisation's own key vault, with the engineer's own
+cloud login, and sends nothing to Clikgate.
+
+1. **Checks first:** the cloud's command-line tool is installed and signed in (`gcloud auth list`, `aws sts
+   get-caller-identity` with AWS CLI version 2, `az account show`), the project, region or vault exists, and
+   which keys an earlier run already made (those are used, not made again). Missing values are asked for in a
+   terminal; outside one, the flag is named.
+2. **Shows the plan** (every key, where it goes, what the signer may do) and asks once. `--dry-run` stops here;
+   `--yes` skips the question. When the backup would sit with the main key, it warns, and in a terminal asks
+   again: keep the backup in another project, account or vault with stricter access.
+3. **Creates the keys**, never exportable, with deletion protection:
+
+   | | Keys | Deletion protection | The signer (`--signer`) gets |
+   |---|---|---|---|
+   | Google Cloud KMS | key ring `clikgate` (`--key-ring`), keys `live`, `test`; `backup` in `--backup-project`. `EC_SIGN_ED25519` (or P-256), software or `--hsm` | Cloud KMS keys can't be deleted; destroying a version waits 120 days | `roles/cloudkms.signer` and `roles/cloudkms.publicKeyViewer` on `live` and `test` |
+   | AWS KMS | `alias/clikgate-signing-<role>`, `ECC_NIST_EDWARDS25519` (or `ECC_NIST_P256`); backup in the account of `--backup-profile` | the key policy refuses `kms:ScheduleKeyDeletion` to everyone | a grant for `Sign` and `GetPublicKey` on the live and test keys |
+   | Azure Key Vault | `clikgate-signing-<role>`, EC P-256 (`EC-HSM` in a Premium vault), operations `sign` and `verify` only; backup in `--backup-vault-name` | the vault's purge protection is turned on (it can't be turned off) | "Key Vault Crypto User" on the live and test keys (or `get` and `sign` in an access-policy vault) |
+
+   The signer gets nothing on the backup key: it is used only to revoke the main key.
+4. **Reads the public keys back** through the signing core's own key vault adapters, as the servers will.
+5. **Writes `clikgate-signing.yaml`** with the starter rules, `organization` (`--org`), the live and test key
+   references under `keys`, the backup reference in a comment the signing servers don't load, and the three
+   public keys under `public_keys`. Never a private key. An existing file without keys gets the block added at
+   its end; one that already lists keys is left alone and the block is printed.
+6. **Prints** the three `cgpk_…` public keys, the app line (`ClikgateMessages.configure(signingKeys: […])` on iOS,
+   `ClikgateMessages.setSigningKeys(listOf(…))` on Android), where to enter them in Clikgate
+   (Settings › In-app messages › Signing › Key vault), and how the servers load the file
+   (`CLIKGATE_SIGNING_RULES=clikgate-signing.yaml`).
+
+### `signing revoke --key live`
+
+For a main key that is lost or exposed. It builds the revocation notice for the main key, signs it with the
+backup key, and sends it to Clikgate (`POST /v1/signing/revocations`) with the **live** server API key
+(`CLIKGATE_API_KEY`, or `--api-key`). Apps then refuse everything signed with the main key, and the backup key
+signs instead, with no app release.
+
+- The backup key comes from `CLIKGATE_SIGNING_BACKUP_KEY` (a secret key or a key vault reference), the settings
+  file, or `--backup-key <key vault reference>`. Secret keys are never taken on the command line.
+- The main key is named by the settings file's `public_keys`, `CLIKGATE_SIGNING_KEY`, or `--key-id <key ID or
+  cgpk_live_…>` when it is lost. The organisation comes from `--org` or the settings file.
+- It shows what will happen and that it can't be undone, and sends only after the key ID is typed. Outside a
+  terminal it refuses. `--print-only` makes and prints the notice without an API key and sends nothing.
+- Afterwards it prints the notice and what to change on the servers: the backup key in the main key's place, and
+  for a key vault, the command that lets the signer use the backup key. Only the main key can be revoked
+  (`--key live`); a lost backup key needs a new app release.
+
+### `signing dev`
+
+A test signer for a developer's own computer. It connects out to Clikgate with a **test** server API key
+(`CLIKGATE_API_KEY=cg_test_…`), like a server SDK in automatic mode, and signs Test requests (Test messages,
+"Preview on my phone", "Show now") with the test key only (`CLIKGATE_SIGNING_TEST_KEY`, or the test key in the
+settings file), under the same rules. It refuses a live API key, ignores any live or backup key in the
+environment, prints each request and its decision, and runs until Ctrl-C.
+
+### `signing check`
+
+Loads the keys and the rules as a server SDK would (the settings file's keys, else the environment), reading key
+vault keys with the engineer's cloud login, then prints the start-up line and the public keys. It signs nothing,
+sends nothing, and exits 1 when signing would be off or the set-up is wrong.
+
+Tests (`cli/test/signing.test.ts`) play the three clouds' command-line tools and key APIs with in-memory keys
+(`cli/test/signingFakes.ts`), and Clikgate's API with stand-ins. No test reaches a real cloud.
 
 ## What gets changed
 

@@ -1,4 +1,6 @@
 import * as path from 'node:path';
+import type { FetchLike } from '@clikgate/signing';
+import type { Runner } from './signing/exec';
 import type { Options, Platform } from './args';
 import { setupSubcommand } from './command';
 import { applyPlan, undoInstructions, type ApplyDeps, type ApplyResult } from './apply';
@@ -52,6 +54,14 @@ export interface Deps {
   apply?: ApplyDeps;
   /** Doctor's first-event wait (ms); 5 minutes by default. */
   liveWaitMs?: number;
+  /** signing: runs gcloud, aws and az (tests pass a fake cloud). */
+  runner?: Runner;
+  /** signing: the network of the signing core: key vaults, and the test signer's connection (tests pass fakes). */
+  coreFetch?: FetchLike;
+  /** signing: the environment the keys and the API key are read from (default process.env). */
+  env?: Record<string, string | undefined>;
+  /** signing dev: stops the test signer (default: Ctrl-C). */
+  stop?: AbortSignal;
 }
 
 const PLATFORM_LABEL: Record<Platform, string> = {

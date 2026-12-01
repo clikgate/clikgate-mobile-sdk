@@ -130,6 +130,28 @@ export const SERVER_SDK = {
 export const PLAY_SIGNING_PATH =
   "Play Console › your app › App integrity › App signing (in older menus: Setup › App signing) › App signing key certificate › SHA-256 (or search Play Console for 'App signing')";
 
+// ------------------------------------------------------------------- message signing
+
+/** The signing settings file the server SDKs and the signing service read (rules, key vault references, public keys). */
+export const SIGNING_SETTINGS_FILE = 'clikgate-signing.yaml';
+export const SIGNING_PAGE = 'Settings › In-app messages › Signing';
+/** Where secret signing keys are made: in the dashboard, in the person's own browser. No command makes them. */
+export const SIGNING_KEYGEN_PATH = `${SIGNING_PAGE} › Create signing keys`;
+export const SIGNING_DOCS_URL = 'https://clikgate.com/docs/in-app-messages/signing';
+
+/**
+ * The app line that builds the public signing keys into an app, per native SDK. The keys aren't secret. When an SDK
+ * renames its call, change it here. Flutter and React Native pass the same keys through their own setting (docs).
+ */
+export function signingKeysSnippets(keys: string[]): { platform: string; line: string }[] {
+  const list = keys.map((k) => `"${k}"`).join(', ');
+  return [
+    { platform: 'iOS', line: `ClikgateMessages.configure(signingKeys: [${list}])` },
+    { platform: 'Android', line: `ClikgateMessages.setSigningKeys(listOf(${list}))` },
+    { platform: 'Flutter, React Native', line: `the same three keys in the SDK's signing keys setting (${SIGNING_DOCS_URL})` },
+  ];
+}
+
 export const SUCCESS_LINE = 'Clikgate sees every click. Setup complete.';
 
 export const EXIT = { OK: 0, PROBLEMS: 1, CANCELLED: 2, SIGN_IN_FAILED: 3 } as const;

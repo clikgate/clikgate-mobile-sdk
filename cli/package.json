@@ -50,6 +50,7 @@
     "prepack": "npm run build"
   },
   "devDependencies": {
+    "@clikgate/signing": "1.0.0",
     "@bacons/xcode": "1.0.0-alpha.33",
     "@types/node": "22.20.5",
     "ajv": "8.20.0",
