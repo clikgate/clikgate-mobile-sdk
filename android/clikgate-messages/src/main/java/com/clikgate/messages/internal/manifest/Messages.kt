@@ -22,6 +22,7 @@ import com.clikgate.messages.internal.blocks.Blocks
 import com.clikgate.messages.internal.blocks.Chrome
 import com.clikgate.messages.internal.blocks.Fonts
 import com.clikgate.messages.ClikgateMessageTheme
+import com.clikgate.messages.ClikgatePlaceView
 import com.clikgate.messages.internal.events.EventQueue
 import com.clikgate.messages.internal.gate.ActionPolicy
 import com.clikgate.messages.internal.gate.ActivationGate
@@ -158,6 +159,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     private val followOns = HashSet<String>()
     private var showNowDone: String? = null
     private var screenSince = 0L
+    /** The naming of a screen ([screenSince]) that brought no pop-up because the app's host let none through; 0: none. */
+    private var missedScreen = 0L
     private var epoch = 0
     private var themeLoaded: String? = null
     /** What has been counted in each showing (a view of a message, of a slide), so nothing counts twice. */
@@ -588,8 +591,16 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
 
     // ------------------------------------------------------------------------------- what a place shows
 
-    override fun forPlace(placeKey: String, availableWidthPx: Int): PlaceContent? {
-        if (places.size < 200 && places.putIfAbsent(placeKey, screen ?: "") == null) scheduleReport()
+    override fun forPlace(placeKey: String, availableWidthPx: Int): PlaceContent? = forPlace(placeKey, availableWidthPx, null)
+
+    override fun forPlace(placeKey: String, availableWidthPx: Int, on: String?): PlaceContent? {
+        // The dashboard lists a place under the screen it sits on when its host says which that is, and else
+        // under the screen the app was on when the place was first seen
+        if (on != null) {
+            if ((places.size < 200 || places.containsKey(placeKey)) && places.put(placeKey, on) != on) scheduleReport()
+        } else if (places.size < 200 && places.putIfAbsent(placeKey, screen ?: "") == null) {
+            scheduleReport()
+        }
         val m = manifest
         if (m == null || !MessagesRuntime.mayShow) return null
         val now = clock()
@@ -778,6 +789,13 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     private fun considerOverlays(moment: Int, only: String?) {
         val m = manifest ?: return
         if (!MessagesRuntime.mayShow) return
+        if (!MessagesRuntime.popUps) {
+            // A screen named now is asked about again when the host lets pop-ups through (what waits for the app
+            // to open, a goal or a link waits by itself)
+            if (moment == MOMENT_SCREEN) missedScreen = screenSince
+            MsgLog.d("the app's host lets no pop-up message through now")
+            return
+        }
         val now = clock()
         val scr = screen
         if (!mayCover()) {
@@ -796,6 +814,41 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         }
         val e = pick(due, 1).firstOrNull() ?: return
         show(e, false, false)
+    }
+
+    /**
+     * The app's host says whether pop-up messages may come up over the app. No: the one that is up leaves, one on
+     * its way is given up, and none is presented until it says yes. The moment that would have brought one up
+     * isn't lost: it is asked about again then (the screen the app is on included, when it was named meanwhile or
+     * its message was still on its way). Any thread.
+     */
+    fun popUps(allowed: Boolean) {
+        if (MessagesRuntime.popUps == allowed) return
+        MessagesRuntime.popUps = allowed
+        if (!MessagesRuntime.active) return
+        if (allowed) {
+            MessageThreads.onState {
+                val again = missedScreen != 0L && missedScreen == screenSince
+                missedScreen = 0L
+                considerOverlays(if (again) MOMENT_SCREEN else MOMENT_RESUME, null)
+            }
+        } else {
+            onMain {
+                // Let through again before this ran: nothing is taken down
+                if (MessagesRuntime.popUps || !MessagesRuntime.overlayShowing) return@onMain
+                val pending = MessagesRuntime.overlay.withdraw() ?: return@onMain
+                MessageThreads.onState { missed(pending.messageId) }
+            }
+        }
+    }
+
+    /**
+     * The pop-up message [id] was chosen and didn't come up because the app's host lets none through: when it was
+     * the screen the app is on that brought it, that screen is asked about again later. State thread.
+     */
+    private fun missed(id: String) {
+        val e = manifest?.entry(id) ?: return
+        if (e.triggerType == "screen_view" && Entry.text(e.trigger!!, "screen") == screen) missedScreen = screenSince
     }
 
     /**
@@ -826,6 +879,10 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
                     val allowed: () -> Boolean = if (force) ({ true }) else ::mayCover
                     val request = OverlayRequest(e.ref, e.format, allowed) { w -> input(e, w) }
                     if (host.show(request) && follow) MessageThreads.onState { followOns.add(e.id) }
+                } else if (!MessagesRuntime.popUps) {
+                    // The app's host took pop-ups back between the choice and this moment
+                    MsgLog.d("${e.id}: the app's host lets no pop-up message through now")
+                    if (!force) MessageThreads.onState { missed(e.id) }
                 } else if (force && tries < SHOW_TRIES) {
                     // The message it replaces is still leaving
                     MessageThreads.postMain({ show(e, true, follow, tries + 1) }, 100L)
@@ -1193,7 +1250,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     /**
      * Counts one view. A view is the message (or a slide) on screen for a full second without a break, at least
      * half of it visible, in front of the person: the app in the foreground, its window in focus, no pop-up
-     * message of the module over a message in a place, and in a carousel the slide itself in front.
+     * message of the module over a message in a place, the place on the screen the app is on (when its host said
+     * which screen it sits on), and in a carousel the slide itself in front.
      *
      * It looks four times a second and measures by the clock: the second runs from the first look that found
      * the message there to a later look at least 1,000 ms after it, and the event carries the time measured. A
@@ -1225,8 +1283,9 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             val r = android.graphics.Rect()
             val area = v.width.toLong() * v.height
             val percent = if (area > 0 && v.isShown && v.getGlobalVisibleRect(r)) (r.width().toLong() * r.height() * 100 / area).toInt() else 0
-            // A message in a place is under any pop-up message that is up, whatever its own rectangle says
-            val covered = ref.placeKey != null && MessagesRuntime.overlayCovering
+            // A message in a place is under any pop-up message that is up, whatever its own rectangle says, and
+            // nobody sees a place that sits on another screen of the app than the one the app is on
+            val covered = ref.placeKey != null && (MessagesRuntime.overlayCovering || elsewhere(v))
             val there = front && percent >= 50 && !covered && v.hasWindowFocus() && MessagesRuntime.tracker.foreground
             val now = android.os.SystemClock.uptimeMillis()
             if (!there) {
@@ -1240,6 +1299,16 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             }
             MessageThreads.postMain(this, STEP_MS)
         }
+    }
+
+    /**
+     * True when the place that holds [content] sits on a screen of the app that isn't the one the app is on now,
+     * as far as both are known: its host said where the place is, and the app names its screens. Main thread.
+     */
+    private fun elsewhere(content: View): Boolean {
+        val on = (content.parent as? ClikgatePlaceView)?.host?.screen ?: return false
+        val now = screen ?: return false
+        return on != now
     }
 
     /** The app or a screen came back to the front: the watchers that waited for it look again. Main thread. */
@@ -1328,7 +1397,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         val m = manifest
         out["sdk_version"] = true
         out["theme"] = themeSetup != null
-        out["overlay_host"] = attachCalled
+        // An app whose host lets no pop-up through (its own overlay host isn't on the screen) has none
+        out["overlay_host"] = attachCalled && MessagesRuntime.popUps
         out["places"] = places.isNotEmpty()
         out["screens"] = screens.isNotEmpty()
         var paths = CoreBridge.available() && CoreBridge.hasListener()
@@ -1470,6 +1540,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         openedAt = 0
         uptime = android.os.SystemClock::elapsedRealtime
         showNowDone = null
+        screenSince = 0
+        missedScreen = 0
         previewWatchUntil = 0
         refresh?.cancel(false)
         refresh = null

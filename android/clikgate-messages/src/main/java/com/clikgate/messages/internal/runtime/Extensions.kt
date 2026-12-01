@@ -37,6 +37,12 @@ internal interface MessageSource {
      * nothing is eligible (the place then takes no space).
      */
     fun forPlace(placeKey: String, availableWidthPx: Int): PlaceContent?
+
+    /**
+     * The same, for a place whose host said which of the app's screens it sits on ([on]; null when it didn't).
+     * A source that keeps no list of places answers as above.
+     */
+    fun forPlace(placeKey: String, availableWidthPx: Int, on: String?): PlaceContent? = forPlace(placeKey, availableWidthPx)
 }
 
 /** Where a tap came from. */

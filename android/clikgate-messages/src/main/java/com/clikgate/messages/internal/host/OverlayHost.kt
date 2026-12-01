@@ -142,6 +142,12 @@ internal class OverlayHost(
     @JvmField var actions: ActionPerformer? = null
     @JvmField var listener: DisplayListener? = null
 
+    /**
+     * Asked before anything is presented and again as a message's views go up: false while the app's host lets
+     * no pop-up message over the app (see [withdraw]).
+     */
+    @JvmField var allowed: () -> Boolean = { true }
+
     /** True while a message is up or about to be (carousels stop moving by themselves under it). */
     val showing: Boolean get() = current != null || preparing != null || waiting != null
 
@@ -155,9 +161,12 @@ internal class OverlayHost(
         tracker.addListener(this)
     }
 
-    /** True when a message could open right now: a usable screen in front, nothing else up, no keyboard. */
+    /**
+     * True when a message could open right now: the app's host lets pop-ups through, a usable screen is in front,
+     * nothing else is up, and no keyboard.
+     */
     fun canShow(): Boolean {
-        if (showing) return false
+        if (showing || !allowed()) return false
         val activity = tracker.current ?: return false
         return usable(activity) && !keyboardUp(activity)
     }
@@ -208,6 +217,18 @@ internal class OverlayHost(
         return present(activity, s.request, s.showId, s, always)
     }
 
+    /**
+     * The app's host lets no pop-up message over the app any more: the one that is up leaves (it wasn't the person
+     * who closed it), one on its way is given up, and none comes back on a screen that is being rebuilt. Returns
+     * the message that was on its way, if any, so that its moment can be kept.
+     */
+    fun withdraw(): MessageRef? {
+        comeBack = null
+        val pending = cancelPending()
+        dismiss(REASON_GONE)
+        return pending
+    }
+
     /** Closes the message that is up ([reason] goes to the events). */
     fun dismiss(reason: String) {
         val s = current ?: return
@@ -233,6 +254,8 @@ internal class OverlayHost(
     }
 
     private fun present(activity: Activity, request: OverlayRequest, showId: Long, replace: Showing?, always: Boolean = true): Boolean {
+        // However it got here (a new message, one drawn again, one coming back on a rebuilt screen)
+        if (!allowed()) return false
         val content = content(activity)
         if (content == null) {
             // A screen without the usual content frame can't hold a pop-up
@@ -348,8 +371,9 @@ internal class OverlayHost(
     private fun put(s: Showing, activity: Activity, prepared: Prepared, replace: Showing?, view: View, widthPx: Int, heightPx: Int, fill: Int) {
         val content = content(activity)
         if (content == null || !usable(activity)) return s.session.close()
-        // The last moment to say no (a drawing that takes the place of one that is up isn't a new arrival)
-        if (replace == null && !Guard.main(GuardSite.CALLBACK, s.session, false) { s.request.allowed() }) {
+        // The last moment to say no: the app's host for any drawing, the message's own moment for a new arrival (a
+        // drawing that takes the place of one that is up isn't one)
+        if (!allowed() || (replace == null && !Guard.main(GuardSite.CALLBACK, s.session, false) { s.request.allowed() })) {
             return s.session.close()
         }
         val sheet = s.request.outOfPlace

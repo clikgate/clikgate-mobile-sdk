@@ -76,7 +76,8 @@ public final class com/clikgate/messages/ClikgateMessagesHost {
 	public static final field INSTANCE Lcom/clikgate/messages/ClikgateMessagesHost;
 	public static final fun actionFailed (Ljava/lang/String;)V
 	public static final fun attach (Landroid/app/Activity;)V
-	public static final fun failPlace (Lcom/clikgate/messages/ClikgatePlaceView;Ljava/lang/String;)V
+	public static final fun fail (Lcom/clikgate/messages/ClikgatePlaceView;Ljava/lang/String;)V
+	public static final fun getPopUpsAllowed ()Z
 	public static final fun getRequiresSdk ()Ljava/lang/String;
 	public static final fun getVersion ()Ljava/lang/String;
 	public static final fun keepShowing (Lcom/clikgate/messages/ClikgatePlaceView;)V
@@ -85,6 +86,8 @@ public final class com/clikgate/messages/ClikgateMessagesHost {
 	public static final fun pairFromLink (Ljava/lang/String;Lcom/clikgate/messages/ClikgatePairingListener;)Z
 	public static final fun refusal ()Ljava/lang/String;
 	public static final fun setFontFiles (Ljava/util/Map;Ljava/lang/String;)V
+	public static final fun setPopUpsAllowed (Z)V
+	public static final fun setScreen (Lcom/clikgate/messages/ClikgatePlaceView;Ljava/lang/String;)V
 	public static final fun setWrapper (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z
 }
 

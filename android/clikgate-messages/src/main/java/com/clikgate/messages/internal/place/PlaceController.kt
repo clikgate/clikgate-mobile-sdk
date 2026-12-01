@@ -112,6 +112,19 @@ internal class PlaceController(private val view: ClikgatePlaceView) {
     var remounts = false
 
     /**
+     * The screen of the app this place sits on, when its host says so (an app whose screens share one window: a
+     * screen under another is still attached and shown). While the app is on another screen, what the place shows
+     * is seen by nobody and counts no view. Null: the place is on the screen in front, whichever that is.
+     */
+    var screen: String? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            // The place is listed under its own screen from now on
+            if (attached) refresh()
+        }
+
+    /**
      * The session of the message in the place when it holds exactly one (one message's carousel included): the
      * place's own measure, layout, draw and touch are that message's, so a failure or a slow call there is
      * traced to it. Null when the place is empty or rotates several messages.
@@ -295,10 +308,11 @@ internal class PlaceController(private val view: ClikgatePlaceView) {
             applyVisibility()
         }
         val width = widthKnown
+        val on = screen
         // If the question can't be asked or the answer breaks, the place is simply empty (never left waiting)
         val lost = { MessageThreads.onMain { if (id == request) empty() } }
         MessageThreads.onState(lost) {
-            val content = source.forPlace(place, width)
+            val content = source.forPlace(place, width, on)
             MessageThreads.onMain {
                 if (id == request && attached && !Guard.mainDo(GuardSite.PRESENT, null) { prepare(id, content) }) empty()
             }

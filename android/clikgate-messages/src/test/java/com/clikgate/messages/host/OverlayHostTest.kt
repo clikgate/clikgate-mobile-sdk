@@ -676,4 +676,122 @@ internal class OverlayHostTest : MessageTest() {
         assertFalse(host.show(request(MessageFormat.DIALOG)))
         assertTrue(out.outOfPlace)
     }
+
+    // ------------------------------------------------------------------- an app whose host lets pop-ups through or not
+
+    @Test
+    fun whileTheAppsHostLetsNoPopUpThroughNothingIsPresentedHoweverItIsAskedFor() {
+        start()
+        val activity = screen()
+        assertTrue("let through in an app that never says otherwise", host.canShow())
+        MessagesRuntime.popUps = false
+        assertFalse(host.canShow())
+        assertFalse(host.show(request(MessageFormat.DIALOG)))
+        assertFalse("a message out of its place neither", host.show(outOfPlace()))
+        settle(200)
+        assertNull(frame(activity))
+        assertFalse(host.showing)
+        assertEquals("nothing was even prepared", 0, builds.get())
+        assertTrue(events.isEmpty())
+        MessagesRuntime.popUps = true
+        assertTrue(host.canShow())
+        shown(activity, MessageFormat.DIALOG)
+        assertEquals(listOf("shown:1"), events.toList())
+    }
+
+    @Test
+    fun aMessageThatIsUpLeavesWhenTheHostTakesPopUpsBackAndIsGoneNotDismissed() {
+        start()
+        val activity = screen()
+        val frame = shown(activity, MessageFormat.BOTTOM_SHEET)
+        MessagesRuntime.popUps = false
+        assertNull("nothing else was on its way", host.withdraw())
+        await(what = "the message to leave") { !host.showing }
+        assertNull(frame.parent)
+        assertNull(frame(activity))
+        assertEquals("gone, as when its screen closes: nobody dismissed it", listOf("shown:1", "hidden:1:gone"), events.toList())
+        assertTrue(Safety.liveSessions().isEmpty())
+        assertTrue("the screen is as it was", appButton.hasFocus())
+        // Nothing of it is drawn again, and nothing comes up until the host says so
+        assertFalse(host.redraw())
+        assertFalse(host.show(request(MessageFormat.DIALOG)))
+        MessagesRuntime.popUps = true
+        shown(activity, MessageFormat.DIALOG)
+    }
+
+    @Test
+    fun aMessageOnItsWayIsGivenUpWhenTheHostTakesPopUpsBackAndItsNameIsHandedBack() {
+        start()
+        val activity = screen()
+        TestHooks.slowMeasureMs = 40
+        assertTrue(host.show(request(MessageFormat.DIALOG)))
+        assertTrue(host.showing)
+        MessagesRuntime.popUps = false
+        val pending = host.withdraw()
+        TestHooks.slowMeasureMs = 0
+        assertEquals("so that its moment can be kept", Layouts.MESSAGE_ID, pending?.messageId)
+        settle(400)
+        assertFalse(host.showing)
+        assertNull(frame(activity))
+        assertTrue(Safety.liveSessions().isEmpty())
+        assertEquals("no view of it was made", 0, TestHooks.created.get())
+        assertTrue("it never came up, so nobody is told it went", events.isEmpty())
+    }
+
+    @Test
+    fun aMessageBeingPreparedWhenTheHostChangesItsMindNeverGoesUp() {
+        start()
+        val activity = screen()
+        TestHooks.slowMeasureMs = 40
+        assertTrue(host.show(request(MessageFormat.DIALOG)))
+        // The host's word alone, with nobody taking anything down: the last look before the views go up stops it
+        MessagesRuntime.popUps = false
+        TestHooks.slowMeasureMs = 0
+        settle(600)
+        assertNull(frame(activity))
+        assertFalse(host.showing)
+        assertTrue(Safety.liveSessions().isEmpty())
+        assertTrue(events.isEmpty())
+        assertEquals(emptyList<String>(), LeakCheck.screensHeld())
+    }
+
+    @Test
+    fun aMessageDoesNotComeBackOnARebuiltScreenWhileTheHostLetsNoneThrough() {
+        start()
+        val first = screen()
+        shown(first, MessageFormat.DIALOG)
+        MessagesRuntime.popUps = false
+        // The system rebuilds the screen for a new orientation: the message would come back on the new one
+        controller.recreate()
+        val second = controller.get()
+        settle(600)
+        assertNull(frame(second))
+        assertFalse(host.showing)
+        assertEquals(listOf("shown:1", "hidden:1:gone"), events.toList())
+        // Taken back with a rotation still under way: nothing waits to come back either
+        MessagesRuntime.popUps = true
+        shown(second, MessageFormat.DIALOG)
+        MessagesRuntime.popUps = false
+        host.withdraw()
+        controller.recreate()
+        MessagesRuntime.popUps = true
+        settle(600)
+        assertNull("what the host took back doesn't return by itself", frame(controller.get()))
+        assertFalse(host.showing)
+    }
+
+    @Test
+    fun aDrawingThatWouldTakeThePlaceOfTheMessageThatIsUpClosesItWhenTheHostLetsNoneThrough() {
+        start()
+        val activity = screen()
+        shown(activity, MessageFormat.DIALOG)
+        TestHooks.slowMeasureMs = 40
+        assertTrue(host.redraw())
+        MessagesRuntime.popUps = false
+        TestHooks.slowMeasureMs = 0
+        await(what = "the message to go") { !host.showing }
+        assertNull(frame(activity))
+        assertEquals(listOf("shown:1", "hidden:1:gone"), events.toList())
+        assertTrue(Safety.liveSessions().isEmpty())
+    }
 }

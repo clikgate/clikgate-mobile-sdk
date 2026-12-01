@@ -22,6 +22,10 @@ public fun interface ClikgatePlaceHeightListener {
  * For Clikgate's own packages that put in-app messages into an app made with another framework (React Native,
  * Flutter): what such a host needs beyond the calls an app makes. Apps don't use these; they may change without
  * notice. None of them throws.
+ *
+ * An app made with such a framework is one window: its screens come and go inside it, and the host has an overlay
+ * host of its own that it puts on the screen or takes off. So the host says what a window would otherwise say:
+ * whether pop-up messages may come up at all ([setPopUpsAllowed]) and which screen a place sits on ([setScreen]).
  */
 @ClikgateInternalApi
 public object ClikgateMessagesHost {
@@ -73,12 +77,41 @@ public object ClikgateMessagesHost {
     }
 
     /**
+     * Whether pop-up messages (bottom sheets, dialogs, full-screen messages) may come up over the app. A host in
+     * another framework says no when it starts and yes while its own overlay host is on the screen. While it is
+     * no, nothing is presented over the app: a pop-up that is up leaves (the person didn't close it), and the
+     * moment that would have brought one up is asked about again when it is yes. "Check my setup" then says the
+     * overlay host is missing. In an app that never calls this, pop-ups are let through. Any thread.
+     */
+    @JvmStatic
+    public fun setPopUpsAllowed(allowed: Boolean) {
+        Guard.run(GuardSite.CALLBACK, null, Unit) { Messages.popUps(allowed) }
+    }
+
+    /** What [setPopUpsAllowed] was last told; true when it never was. */
+    @JvmStatic
+    public val popUpsAllowed: Boolean get() = MessagesRuntime.popUps
+
+    /**
+     * Says which of the app's screens [place] sits on: [screen], a name as [ClikgateMessages.setScreen] takes it.
+     * For a host whose screens share one window, where a screen under another is still attached and shown: while
+     * the app is on another screen than the place's, what the place shows counts no view, and the dashboard lists
+     * the place under its own screen. Null: the place is on whichever screen is in front, as in an app with a
+     * window for each screen. Any thread.
+     */
+    @JvmStatic
+    public fun setScreen(place: ClikgatePlaceView, screen: String?) {
+        val name = screen?.trim()?.takeIf { it.isNotEmpty() && it.length <= 100 }
+        MessageThreads.onMain { Guard.mainDo(GuardSite.CALLBACK, null) { place.host.screen = name } }
+    }
+
+    /**
      * The host's own code around [place] failed: what the place shows is taken down and reported as not shown,
      * once, for [reason] (one of the shared reasons, `render_failed` for anything else), as any failure of a
      * message is. Any thread.
      */
     @JvmStatic
-    public fun failPlace(place: ClikgatePlaceView, reason: String) {
+    public fun fail(place: ClikgatePlaceView, reason: String) {
         val why = SkipReason.values().firstOrNull { it.code == reason } ?: SkipReason.RENDER_FAILED
         MessageThreads.onMain { Guard.mainDo(GuardSite.CALLBACK, null) { place.host.fail(why) } }
     }

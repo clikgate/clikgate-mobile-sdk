@@ -3,6 +3,7 @@
 package com.clikgate.messages.features
 
 import android.app.Activity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
@@ -13,6 +14,7 @@ import com.clikgate.messages.internal.blocks.Fonts
 import com.clikgate.messages.internal.gate.Compatibility
 import com.clikgate.messages.internal.host.OverlayFrameView
 import com.clikgate.messages.internal.runtime.MessagesRuntime
+import com.clikgate.messages.internal.safety.MessageThreads
 import com.clikgate.messages.internal.safety.Safety
 import com.clikgate.messages.testkit.Backend.Companion.entry
 import com.clikgate.messages.testkit.Backend.Companion.id
@@ -41,7 +43,7 @@ import org.robolectric.annotation.Config
  * What a package that puts the add-on into an app made with another framework (React Native, Flutter) asks of it
  * beyond an app's own calls: a start with a screen already in front, who wraps it, its version and why it is off,
  * a place or a tap failed from outside, a place's height, one showing across a remount, a pairing link, fonts as
- * files.
+ * files; and, for an app that is one window, whether pop-ups may come up and which screen a place sits on.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w360dp-h800dp-xhdpi")
@@ -217,7 +219,7 @@ internal class HostHooksTest : FeatureTest() {
         backend.publish(entry(id(1), "inline_card", card, "home_top"))
         start()
         awaitMessage()
-        ClikgateMessagesHost.failPlace(place, "render_failed")
+        ClikgateMessagesHost.fail(place, "render_failed")
         await(what = "the place to empty") { place.childCount == 0 && place.visibility == View.GONE }
         await(what = "the report") { skipped().isNotEmpty() }
         assertEquals(listOf(id(1) + ":render_failed"), skipped())
@@ -227,7 +229,7 @@ internal class HostHooksTest : FeatureTest() {
         quiesce()
         settle(300)
         assertEquals(0, place.childCount)
-        ClikgateMessagesHost.failPlace(place, "render_failed")
+        ClikgateMessagesHost.fail(place, "render_failed")
         settle(200)
         assertEquals(1, skipped().size)
     }
@@ -241,7 +243,7 @@ internal class HostHooksTest : FeatureTest() {
         )
         start()
         await(what = "the three messages") { place.childCount == 1 && Safety.liveSessions().size == 3 }
-        ClikgateMessagesHost.failPlace(place, "render_failed")
+        ClikgateMessagesHost.fail(place, "render_failed")
         await(what = "the place to empty") { place.childCount == 0 }
         await(what = "the three reports") { skipped().size == 3 }
         assertEquals(setOf(id(1) + ":render_failed", id(2) + ":render_failed", id(3) + ":render_failed"), skipped().toSet())
@@ -255,7 +257,7 @@ internal class HostHooksTest : FeatureTest() {
         backend.publish(entry(id(1), "inline_card", card, "home_top"))
         start()
         awaitMessage()
-        ClikgateMessagesHost.failPlace(place, "the JavaScript threw: TypeError at line 3")
+        ClikgateMessagesHost.fail(place, "the JavaScript threw: TypeError at line 3")
         await(what = "the report") { skipped().isNotEmpty() }
         assertEquals(listOf(id(1) + ":render_failed"), skipped())
     }
@@ -491,5 +493,262 @@ internal class HostHooksTest : FeatureTest() {
         }
         assertTrue(failed)
         assertFalse(copy.exists())
+    }
+
+    // ------------------------------------------------------------------- pop-ups only while the host lets them through
+
+    private fun steps(): Map<String, Boolean> {
+        var steps: Map<String, Boolean>? = null
+        ClikgateMessages.checkSetup { list -> steps = list.associate { it.name to it.passed } }
+        await(what = "the steps of the setup check") { steps != null }
+        return steps!!
+    }
+
+    private fun awaitPopUp(what: String = "the pop-up message"): OverlayFrameView {
+        await(15_000, what) { frame() != null && MessagesRuntime.overlayShowing }
+        idle()
+        return frame()!!
+    }
+
+    private fun noPopUp(what: String) {
+        quiesce()
+        settle(500)
+        assertNull(what, frame())
+        assertFalse(what, MessagesRuntime.overlayShowing)
+    }
+
+    private fun back(f: OverlayFrameView) {
+        f.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
+        f.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK))
+        await(what = "the pop-up to go") { frame() == null && !MessagesRuntime.overlayShowing }
+    }
+
+    /** No limit of the organisation's stands in the way of a second pop-up: only its moment decides. */
+    private fun manyPopUps() {
+        backend.manifest.getJSONObject("settings").put("limits", obj("overlays_per_session" to 9, "per_day" to 9, "per_week" to 9))
+    }
+
+    private fun onOpen(n: Int) = entry(id(n), "dialog", dialog, null, "trigger" to obj("type" to "app_open"))
+    private fun onScreen(n: Int, screen: String) = entry(id(n), "dialog", dialog, null, "trigger" to obj("type" to "screen_view", "screen" to screen))
+
+    @Test
+    fun inAnAppThatNeverSaysOtherwisePopUpsAreLetThrough() {
+        assertTrue(ClikgateMessagesHost.popUpsAllowed)
+        backend.publish(onOpen(3))
+        start()
+        awaitPopUp()
+        assertTrue(steps()["overlay_host"]!!)
+    }
+
+    @Test
+    fun whileItsHostLetsNoPopUpThroughNoneComesUpAndWhatWasDueComesWhenItDoes() {
+        backend.publish(onOpen(3))
+        // The host starts with its own overlay host not on the screen yet
+        ClikgateMessagesHost.setPopUpsAllowed(false)
+        assertFalse(ClikgateMessagesHost.popUpsAllowed)
+        start()
+        await(what = "the manifest") { backend.manifestCalls.get() >= 1 }
+        noPopUp("nothing is presented over the app")
+        assertFalse("Check my setup says the overlay host is missing", steps()["overlay_host"]!!)
+        assertTrue("the message didn't fail: it waits", skipped().isEmpty())
+        assertTrue(eventsMade("inapp_view").isEmpty())
+        // The host's overlay host is on the screen now: what was due when the app opened comes up
+        ClikgateMessagesHost.setPopUpsAllowed(true)
+        assertTrue(ClikgateMessagesHost.popUpsAllowed)
+        awaitPopUp("the pop-up, now that it is let through")
+        assertTrue(steps()["overlay_host"]!!)
+        watch(1_400)
+        await(what = "its view") { eventsMade("inapp_view").size == 1 }
+    }
+
+    @Test
+    fun aPopUpThatIsUpLeavesWhenItsHostTakesPopUpsBackAndNobodyDismissedIt() {
+        backend.publish(onOpen(3))
+        manyPopUps()
+        start()
+        awaitPopUp()
+        watch(1_400)
+        await(what = "its view") { eventsMade("inapp_view").size == 1 }
+        // The host's overlay host leaves the screen (the app signs out, a checkout begins)
+        ClikgateMessagesHost.setPopUpsAllowed(false)
+        await(what = "the pop-up to leave") { frame() == null && !MessagesRuntime.overlayShowing }
+        settle(400)
+        assertTrue("the person closed nothing", eventsMade("inapp_dismiss").isEmpty())
+        assertTrue("and nothing failed", skipped().isEmpty())
+        assertTrue(Safety.liveSessions().none { it.ref.messageId == id(3) })
+        // Told the same again, nothing more happens; and back on, the message that was seen isn't due again
+        ClikgateMessagesHost.setPopUpsAllowed(false)
+        ClikgateMessagesHost.setPopUpsAllowed(true)
+        noPopUp("the app's opening was used when the message came up")
+        assertEquals(1, eventsMade("inapp_view").size)
+    }
+
+    @Test
+    fun aScreenNamedWhileNoPopUpIsLetThroughBringsItsMessageWhenTheHostIsBack() {
+        backend.publish(onScreen(4, "wallet"))
+        ClikgateMessagesHost.setPopUpsAllowed(false)
+        start()
+        await(what = "the manifest") { backend.manifestCalls.get() >= 1 }
+        quiesce()
+        // The app's first screen names itself before the host's overlay host is on the screen
+        ClikgateMessages.setScreen("wallet")
+        noPopUp("not while the host lets none through")
+        ClikgateMessagesHost.setPopUpsAllowed(true)
+        awaitPopUp("the message of the screen the app is on")
+    }
+
+    @Test
+    fun aScreenTheAppHasLeftBringsNothingWhenTheHostIsBack() {
+        backend.publish(onScreen(4, "wallet"))
+        ClikgateMessagesHost.setPopUpsAllowed(false)
+        start()
+        await(what = "the manifest") { backend.manifestCalls.get() >= 1 }
+        quiesce()
+        ClikgateMessages.setScreen("wallet")
+        quiesce()
+        ClikgateMessages.setScreen("home")
+        quiesce()
+        ClikgateMessagesHost.setPopUpsAllowed(true)
+        noPopUp("the app is on another screen now")
+    }
+
+    @Test
+    fun aHostThatGoesAndComesBackOnOneScreenDoesNotBringThatScreensMessageTwice() {
+        backend.publish(onScreen(4, "wallet"))
+        manyPopUps()
+        start()
+        await(what = "the manifest") { backend.manifestCalls.get() >= 1 }
+        quiesce()
+        ClikgateMessages.setScreen("wallet")
+        back(awaitPopUp("the screen's message"))
+        // The host's view tree is made again: its overlay host leaves and is back at once, on the same screen
+        ClikgateMessagesHost.setPopUpsAllowed(false)
+        ClikgateMessagesHost.setPopUpsAllowed(true)
+        noPopUp("the screen's moment was used when its message came up")
+        // The next time the screen is named, it is due again as ever
+        ClikgateMessages.setScreen("home")
+        quiesce()
+        ClikgateMessages.setScreen("wallet")
+        awaitPopUp("the message on the next visit of its screen")
+    }
+
+    @Test
+    fun aPopUpChosenJustBeforeItsHostTookPopUpsBackComesUpWhenTheHostIsBack() {
+        backend.publish(onScreen(4, "wallet"))
+        start()
+        await(what = "the manifest") { backend.manifestCalls.get() >= 1 }
+        quiesce()
+        ClikgateMessages.setScreen("wallet")
+        // The module has chosen the screen's message (its own thread); the screen hasn't been given it yet
+        val chosen = java.util.concurrent.CountDownLatch(1)
+        MessageThreads.onState { chosen.countDown() }
+        assertTrue(chosen.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        ClikgateMessagesHost.setPopUpsAllowed(false)
+        noPopUp("the host said no before it came up")
+        assertTrue(skipped().isEmpty())
+        ClikgateMessagesHost.setPopUpsAllowed(true)
+        awaitPopUp("the screen's message, which never came up, now that the host is back")
+    }
+
+    // ------------------------------------------------------------------- the screen a place sits on
+
+    private fun placeScreen(report: JSONObject, key: String): String? {
+        val list = report.optJSONArray("places") ?: return null
+        for (i in 0 until list.length()) {
+            val p = list.getJSONObject(i)
+            if (p.getString("key") == key) return p.optString("screen")
+        }
+        return null
+    }
+
+    @Test
+    fun aPlaceOnAScreenTheAppIsNotOnCountsNoViewUntilTheAppIsOnItsScreen() {
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        start()
+        ClikgateMessages.setScreen("wallet")
+        // The host's screens share one window: this place is on "home", which is under "wallet" now, and is
+        // attached, shown and in a window with the focus all the same
+        ClikgateMessagesHost.setScreen(place, "home")
+        awaitMessage()
+        watch(2_000)
+        assertTrue("nobody can see it: no view", eventsMade("inapp_view").isEmpty())
+        // The app is back on the place's screen: the second starts now
+        ClikgateMessages.setScreen("home")
+        watch(400)
+        assertTrue("not yet a second on its screen", eventsMade("inapp_view").isEmpty())
+        watch(1_000)
+        await(what = "the view") { eventsMade("inapp_view").size == 1 }
+        // Away and back: the same showing, counted once
+        ClikgateMessages.setScreen("wallet")
+        watch(600)
+        ClikgateMessages.setScreen("home")
+        watch(1_600)
+        assertEquals(1, eventsMade("inapp_view").size)
+    }
+
+    @Test
+    fun aSecondOnItsScreenThatIsBrokenByAnotherScreenStartsAgain() {
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        start()
+        ClikgateMessages.setScreen("home")
+        ClikgateMessagesHost.setScreen(place, "home")
+        awaitMessage()
+        // Half a second on its screen, then another screen over it, then back for half a second: no full second
+        watch(300)
+        ClikgateMessages.setScreen("wallet")
+        watch(600)
+        ClikgateMessages.setScreen("home")
+        watch(300)
+        assertTrue("never a whole second in front", eventsMade("inapp_view").isEmpty())
+        watch(1_200)
+        await(what = "the view, after a whole second") { eventsMade("inapp_view").size == 1 }
+    }
+
+    @Test
+    fun aPlaceWithAScreenInAnAppThatNamesNoScreenIsCountedAsBefore() {
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        start()
+        // Where the app is can't be known: the place's own screen takes nothing away
+        ClikgateMessagesHost.setScreen(place, "home")
+        awaitMessage()
+        watch(1_400)
+        await(what = "the view") { eventsMade("inapp_view").size == 1 }
+    }
+
+    @Test
+    fun aPlaceToldItHasNoScreenOfItsOwnIsOnTheScreenInFrontAgain() {
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        start()
+        ClikgateMessages.setScreen("wallet")
+        ClikgateMessagesHost.setScreen(place, "home")
+        awaitMessage()
+        watch(1_600)
+        assertTrue(eventsMade("inapp_view").isEmpty())
+        // A name that isn't one counts as none
+        ClikgateMessagesHost.setScreen(place, "   ")
+        watch(1_400)
+        await(what = "the view") { eventsMade("inapp_view").size == 1 }
+    }
+
+    @Test
+    fun theDashboardListsAPlaceUnderTheScreenItsHostSaysItSitsOn() {
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        ClikgateMessages.setScreen("wallet")
+        start()
+        awaitMessage()
+        // First seen while the app was on "wallet", as in an app with a window for each screen
+        await(15_000, "the setup report") { backend.reports.any { placeScreen(it, "home_top") == "wallet" } }
+        val shown = place.getChildAt(0)
+        ClikgateMessagesHost.setScreen(place, "home")
+        await(15_000, "the report with the place's own screen") { backend.reports.any { placeScreen(it, "home_top") == "home" } }
+        assertTrue("the message in the place wasn't touched", place.getChildAt(0) === shown)
+        // A place that names its screen before it has its name, or before it is in a screen, is listed the same
+        val column = place.parent as ViewGroup
+        val next = ClikgatePlaceView(controller.get())
+        ClikgateMessagesHost.setScreen(next, "offers")
+        next.placeKey = "offers_top"
+        column.addView(next, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        await(15_000, "the report with the new place") { backend.reports.any { placeScreen(it, "offers_top") == "offers" } }
+        assertEquals("home", placeScreen(backend.reports.last(), "home_top"))
     }
 }

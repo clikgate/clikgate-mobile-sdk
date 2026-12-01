@@ -158,14 +158,27 @@ internal abstract class MessageTest {
     protected fun quiesce(timeoutMs: Long = 10_000) {
         val end = System.nanoTime() + timeoutMs * 1_000_000
         var calm = 0
+        var looks = 0
+        var last = System.nanoTime()
+        var longest = 0L
         while (calm < 3) {
             idle()
             calm = if (MessageThreads.quietForTests()) calm + 1 else 0
-            if (System.nanoTime() > end) fail("the module never came to rest")
+            val now = System.nanoTime()
+            longest = maxOf(longest, now - last)
+            last = now
+            looks++
+            // What was busy, and whether it was this thread that stood still (a machine too busy to run the test)
+            if (now > end) fail("the module never came to rest in $looks looks, the longest ${longest / 1_000_000} ms apart" + busy())
             Thread.sleep(1)
             advance(1)
         }
         idle()
+    }
+
+    /** What the module's threads are doing right now, for the message of a failure. */
+    private fun busy(): String = Thread.getAllStackTraces().filterKeys { it.name.startsWith("clikgate-") }.entries.joinToString("") { (thread, frames) ->
+        "\n  ${thread.name} (${thread.state}): " + frames.take(16).joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
     }
 
     /**

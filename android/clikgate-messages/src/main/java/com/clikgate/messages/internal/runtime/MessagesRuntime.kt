@@ -85,6 +85,12 @@ internal object MessagesRuntime {
     @Volatile @JvmField var overlayChrome: OverlayChrome? = null
     @Volatile @JvmField var carouselChrome: CarouselChrome? = null
 
+    /**
+     * False while the app's host lets no pop-up message over the app (an app made with another framework, whose
+     * own overlay host isn't on the screen). True in every other app.
+     */
+    @Volatile @JvmField var popUps = true
+
     private val stateOnce = Once { StateStore(File(context().noBackupFilesDir, StateStore.FILE_NAME)) }
 
     /** The activation gate and the off switches. */
@@ -137,6 +143,7 @@ internal object MessagesRuntime {
             host.carousels = carouselChrome
             host.actions = actions
             host.listener = display
+            host.allowed = { popUps }
             host.onChanged = { surroundings() }
         }
     }
@@ -315,6 +322,7 @@ internal object MessagesRuntime {
         display = null
         overlayChrome = null
         carouselChrome = null
+        popUps = true
         components.clear()
         signingKeys = emptyList()
         core = RealCore
