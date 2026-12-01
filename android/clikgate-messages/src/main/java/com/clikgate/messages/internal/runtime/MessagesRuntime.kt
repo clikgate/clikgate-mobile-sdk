@@ -134,6 +134,7 @@ internal object MessagesRuntime {
     private val overlayOnce = Once {
         OverlayHost(tracker, pipeline, mounter, ::nextShowId).also { host ->
             host.chrome = overlayChrome
+            host.carousels = carouselChrome
             host.actions = actions
             host.listener = display
             host.onChanged = { surroundings() }
@@ -196,6 +197,14 @@ internal object MessagesRuntime {
         gate.rememberSwitch()
         gate.evaluate()
         lookAgain()
+    }
+
+    /**
+     * The add-on was started with [activity] already in front (an app made with another framework starts it from
+     * its own code): the module learns of that screen as if it had seen it start and come to the front. Any thread.
+     */
+    fun arrived(activity: Activity) {
+        MessageThreads.onMain { tracker.arrived(activity) }
     }
 
     /** The core's config may arrive a moment after the app starts: look at the gate again shortly, twice. */
@@ -282,6 +291,10 @@ internal object MessagesRuntime {
         override fun onModeChanged() {
             MessageFeatures.onModeChanged()
             MessageThreads.onWork { assetStore.clear() }
+        }
+
+        override fun onPaired() {
+            MessageFeatures.onPaired()
         }
 
         override fun onPaused(paused: Boolean) {

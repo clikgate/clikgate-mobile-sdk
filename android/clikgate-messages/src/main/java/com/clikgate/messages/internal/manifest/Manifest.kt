@@ -27,6 +27,8 @@ internal class Entry(
     @JvmField val notAfterMs: Long = 0L,
     /** Changes when the signed text does. (A draft previewed again keeps its id and version.) */
     @JvmField val stamp: Int = 0,
+    /** The signed start; 0 for none. Before it the message isn't shown. */
+    @JvmField val notBeforeMs: Long = 0L,
 ) {
     @JvmField val id: String = ref.messageId
     @JvmField val place: String? = text(json, "place_key")

@@ -1,8 +1,12 @@
 package com.clikgate.messages
 
+import android.annotation.TargetApi
 import android.content.Context
 import android.graphics.Typeface
-import androidx.core.content.res.ResourcesCompat
+import android.os.Build
+import com.clikgate.messages.internal.safety.SmallFiles
+import java.io.File
+import java.io.InputStream
 import org.xmlpull.v1.XmlPullParser
 
 /**
@@ -73,17 +77,37 @@ public class ClikgateMessageTheme @JvmOverloads constructor(
                 }
             } catch (_: Throwable) {
                 // Not a family: one font file, of its own weight
-                load(context, font)?.let { tf -> out[if (android.os.Build.VERSION.SDK_INT >= 28) tf.weight else if (tf.isBold) 700 else 400] = tf }
+                load(context, font)?.let { tf -> out[if (Build.VERSION.SDK_INT >= 28) tf.weight else if (tf.isBold) 700 else 400] = tf }
             }
         }
         for ((weight, res) in fontWeights) if (weight in 100..900 && weight % 100 == 0) load(context, res)?.let { out[weight] = it }
         return out.ifEmpty { null }
     }
 
-    private fun load(context: Context, res: Int): Typeface? = try {
-        ResourcesCompat.getFont(context, res)
+    /** The typeface of one font file resource, read by the platform itself. Null when it isn't a font. */
+    private fun load(context: Context, res: Int): Typeface? = load(context, res, Build.VERSION.SDK_INT)
+
+    internal fun load(context: Context, res: Int, sdk: Int): Typeface? = try {
+        if (sdk >= 26) Api26.font(context, res) else copied(File(context.cacheDir, ".clikgate_font_$res")) { context.resources.openRawResource(res) }
     } catch (_: Throwable) {
         null
+    }
+
+    /**
+     * Before Android 8 the platform reads a font from a file only: what [open] gives is copied out to [copy] for
+     * the moment it is read (a little at a time: a font can be several megabytes), and the copy is removed again.
+     * Null when it isn't a font; throws when it can't be copied.
+     */
+    internal fun copied(copy: File, open: () -> InputStream): Typeface? = try {
+        open().use { SmallFiles.copy(it, copy) }
+        Typeface.createFromFile(copy).takeIf { it !== Typeface.DEFAULT }
+    } finally {
+        copy.delete()
+    }
+
+    @TargetApi(26)
+    private object Api26 {
+        fun font(context: Context, res: Int): Typeface = context.resources.getFont(res)
     }
 
     internal fun name(context: Context): String? = fontName ?: if (font == 0) null else try {

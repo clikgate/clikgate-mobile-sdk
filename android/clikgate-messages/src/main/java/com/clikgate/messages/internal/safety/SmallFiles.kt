@@ -4,6 +4,7 @@ import java.io.EOFException
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.InputStream
 
 /**
  * The module's own small files (its state, the stored manifest, waiting events): read whole, written whole, and
@@ -48,6 +49,21 @@ internal object SmallFiles {
         if (tmp.renameTo(file)) return true
         file.delete()
         return tmp.renameTo(file)
+    }
+
+    /**
+     * Copies everything [input] gives to [file], a little at a time (what is copied may be several megabytes).
+     * Throws when it can't be read or written, like any stream.
+     */
+    fun copy(input: InputStream, file: File) {
+        FileOutputStream(file).use { out ->
+            val buffer = ByteArray(16 * 1024)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                out.write(buffer, 0, n)
+            }
+        }
     }
 
     /** Deletes [file] and, when it is a folder, everything in it. Never throws. */

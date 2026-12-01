@@ -40,8 +40,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * What a test phone reports back for "Preview on my phone": a picture of the message alone, and whether it fits,
- * whether any text is cut off and whether its pictures are there.
+ * What a phone paired with the dashboard reports back for "Preview on my phone": a picture of the message alone,
+ * and whether it fits, whether any text is cut off and whether its pictures are there.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w360dp-h800dp-xhdpi")
@@ -75,6 +75,12 @@ internal class MessagePictureTest : FeatureTest() {
         idle()
     }
 
+    /** The module on a phone paired with the dashboard: the only kind of phone a picture is ever taken on. */
+    private fun startPaired(sdkKey: String = testKey) {
+        start(sdkKey = sdkKey)
+        pairPhone()
+    }
+
     private fun pixels(b: Bitmap): IntArray = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
 
     private fun take(view: View): MessagePicture {
@@ -93,7 +99,7 @@ internal class MessagePictureTest : FeatureTest() {
     @Test
     fun aPictureOfAMessageInAPlaceIsTheMessageAloneAndItsChecksPass() {
         backend.publish(entry(id(1), "inline_card", plain(heading(), text(), button()), "home_top"))
-        start(sdkKey = testKey)
+        startPaired()
         redScreen()
         val view = awaitMessage()
         val p = take(view)
@@ -113,7 +119,7 @@ internal class MessagePictureTest : FeatureTest() {
     }
 
     @Test
-    fun withALiveKeyThereIsNeverAPicture() {
+    fun onAPhoneThatIsNotPairedThereIsNeverAPicture() {
         backend.publish(entry(id(1), "inline_card", plain(heading(), text()), "home_top"))
         start()
         val view = awaitMessage()
@@ -123,9 +129,28 @@ internal class MessagePictureTest : FeatureTest() {
     }
 
     @Test
+    fun inATestBuildThatIsNotPairedThereIsNeverAPictureEither() {
+        backend.publish(entry(id(1), "inline_card", plain(heading(), text()), "home_top"))
+        start(sdkKey = testKey)
+        assertNull(MessagePictures.take(awaitMessage()))
+    }
+
+    @Test
+    fun aPairedPhoneWithTheAppFromTheStoreTakesThePictureToo() {
+        backend.publish(entry(id(1), "inline_card", plain(heading(), text(), button()), "home_top"))
+        startPaired(sdkKey = "cg_sdk_live_0123456789")
+        redScreen()
+        val view = awaitMessage()
+        val p = take(view)
+        assertEquals(view.width to view.height, p.bitmap.width to p.bitmap.height)
+        assertTrue(p.fits && p.textNotCutOff && p.imagesLoaded)
+        assertFalse("nothing of the app's screen is in the picture", pixels(p.bitmap).any { it == RED })
+    }
+
+    @Test
     fun aPlaceTooLowForItsMessageIsReportedAsNotFitting() {
         backend.publish(entry(id(1), "inline_card", plain(heading(), text(), button()), "home_top"))
-        start(sdkKey = testKey)
+        startPaired()
         val view = awaitMessage()
         assertTrue(take(view).fits)
         // The app's layout gives the place less height than the message needs
@@ -144,7 +169,7 @@ internal class MessagePictureTest : FeatureTest() {
         val wide = block("text", "t", "text" to "body", "style" to obj("position" to obj("x" to 300, "y" to 0, "w" to 200)))
         val layout = message(container("root", container("layers", wide, direction = "layered"), heading()))
         backend.publish(entry(id(1), "inline_card", layout, "home_top"))
-        start(sdkKey = testKey)
+        startPaired()
         val p = take(awaitMessage())
         assertFalse("text is cut off", p.textNotCutOff)
         assertTrue("the message itself fits", p.fits)
@@ -154,7 +179,7 @@ internal class MessagePictureTest : FeatureTest() {
     fun aMessageWithItsPicturesReportsThemLoadedAndACarouselMissingASlidesPictureDoesNot() {
         val one = backend.image(Layouts.ASSET, 200, 100)
         backend.publish(entry(id(1), "inline_card", message(container("root", image(), heading())), "home_top", "assets" to arr(one)))
-        start(sdkKey = testKey)
+        startPaired()
         assertTrue(take(awaitMessage()).imagesLoaded)
         // A carousel whose second slide's picture never arrives: the slide is left out, and the check says so
         val two = backend.image(Layouts.ASSET_2, 200, 100, 0xFF993311.toInt())
@@ -177,7 +202,7 @@ internal class MessagePictureTest : FeatureTest() {
     @Test
     fun aPictureOfAPopUpLeavesOutTheDimmedScreenAndIsTheSameWhileItIsDragged() {
         backend.publish(entry(id(1), "bottom_sheet", plain(heading(), text(), button(), height = 300), null, "trigger" to obj("type" to "app_open")))
-        start(sdkKey = testKey)
+        startPaired()
         redScreen()
         val f = awaitOverlay()
         val p = take(f)
@@ -205,7 +230,7 @@ internal class MessagePictureTest : FeatureTest() {
     @Test
     fun aPopUpTallerThanItsRoomIsReportedAsNotFittingAndNeverPaintsOutsideItsRoom() {
         backend.publish(entry(id(1), "dialog", plain(heading(), text(), height = 1800), null, "trigger" to obj("type" to "app_open")))
-        start(sdkKey = testKey)
+        startPaired()
         val f = awaitOverlay()
         val p = take(f)
         assertFalse("it has to be scrolled", p.fits)
@@ -228,8 +253,7 @@ internal class MessagePictureTest : FeatureTest() {
 
     @Test
     fun aPreviewsPictureHasNoPreviewMark() {
-        start(sdkKey = testKey)
-        pairPhone()
+        startPaired()
         backend.publish(entry(id(3), "inline_card", plain(heading(), text(), button()), "home_top", "preview" to true), extra = showNow(3))
         refetch()
         val view = awaitMessage()
@@ -250,7 +274,7 @@ internal class MessagePictureTest : FeatureTest() {
     @Test
     fun aMessageThatFailsWhileItsPictureIsDrawnHasNoPictureAndComesDownLikeAnyOther() {
         backend.publish(entry(id(1), "inline_card", plain(heading(), text()), "home_top"))
-        start(sdkKey = testKey)
+        startPaired()
         val view = awaitMessage()
         val reports = ArrayList<String>()
         Safety.setReporter(SkipReporter { _, reason -> reports.add(reason.code) })

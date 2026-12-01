@@ -6,12 +6,18 @@ import android.view.View
 import android.view.ViewGroup
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import com.clikgate.messages.internal.carousel.CarouselSlide
+import com.clikgate.messages.internal.carousel.CarouselView
 import com.clikgate.messages.internal.gate.SafeAction
+import com.clikgate.messages.internal.layout.Dismiss
+import com.clikgate.messages.internal.layout.FramePlan
 import com.clikgate.messages.internal.layout.MessageFormat
+import com.clikgate.messages.internal.layout.MessagePlan
 import com.clikgate.messages.internal.layout.MountContext
 import com.clikgate.messages.internal.layout.RenderInput
 import com.clikgate.messages.internal.runtime.ActionPerformer
 import com.clikgate.messages.internal.runtime.ActionSource
+import com.clikgate.messages.internal.runtime.CarouselChrome
 import com.clikgate.messages.internal.runtime.DisplayListener
 import com.clikgate.messages.internal.runtime.MessagePipeline
 import com.clikgate.messages.internal.runtime.OverlayChrome
@@ -37,11 +43,35 @@ internal class OverlayRequest(
      */
     @JvmField val allowed: () -> Boolean = { true },
     /**
+     * True for a message of an inline format (a banner, a card, a carousel) that is shown out of its place, in a
+     * sheet over the screen in front: what a paired phone does with a previewed message whose place isn't on the
+     * screen ("Show it here"). Made with [sheet].
+     *
+     * The sheet stands on the bottom edge like a bottom sheet ([format] is [MessageFormat.BOTTOM_SHEET]) and is as
+     * wide as one. It shows the message as its place would, every slide of a carousel included, under a strip
+     * that holds the close button, so nothing covers the message. It can always be closed: by its close button, a
+     * tap outside, a swipe down and the back button, whatever the message's own layout says about closing. No
+     * picture is taken of a message out of its place ([com.clikgate.messages.internal.runtime.MessagePictures]).
+     */
+    @JvmField val outOfPlace: Boolean = false,
+    /** For a sheet ([outOfPlace]): the colour of the sheet behind and above the message; 0 for the host's own. */
+    @JvmField val surface: Int = 0,
+    /**
      * State thread: everything the layout engine needs for a message [widthPx] wide, as things are now (the
      * language, the theme), or null to give up. Called again after a rotation, a resize and [OverlayHost.redraw].
      */
     @JvmField val build: (widthPx: Int) -> RenderInput?,
-)
+) {
+    companion object {
+        /**
+         * [ref]'s message, of an inline format, in a sheet over the screen in front (see [outOfPlace]). [surface]
+         * is the colour of the sheet around the message (the app's own background, from its theme); with 0 the
+         * sheet is white, or near black when the message is drawn in its dark colours.
+         */
+        fun sheet(ref: MessageRef, surface: Int = 0, build: (widthPx: Int) -> RenderInput?): OverlayRequest =
+            OverlayRequest(ref, MessageFormat.BOTTOM_SHEET, { true }, true, surface, build)
+    }
+}
 
 /**
  * The overlay host: shows one bottom sheet, dialog or full-screen message at a time over the screen in front, and
@@ -78,8 +108,12 @@ internal class OverlayHost(
         val session: MessageSession,
         val activity: WeakReference<Activity>,
         val frameWidth: Int,
+        /** The width the message was planned for. */
+        val width: Int,
     ) {
         var frame: OverlayFrameView? = null
+        /** The slides of a carousel shown in a sheet ([OverlayRequest.outOfPlace]). */
+        var carousel: CarouselView? = null
         var leaving = false
         var reason = REASON_GONE
         var back: Any? = null
@@ -103,6 +137,8 @@ internal class OverlayHost(
     private var comeBack: Pair<OverlayRequest, Long>? = null
 
     @JvmField var chrome: OverlayChrome? = null
+    /** The indicator of a carousel shown in a sheet ([OverlayRequest.outOfPlace]). */
+    @JvmField var carousels: CarouselChrome? = null
     @JvmField var actions: ActionPerformer? = null
     @JvmField var listener: DisplayListener? = null
 
@@ -211,7 +247,7 @@ internal class OverlayHost(
         val density = activity.resources.displayMetrics.density
         val width = OverlayFrameView.availableWidth(request.format, w - box[0] - box[2], density)
         val session = MessageSession(request.ref)
-        val s = Showing(request, showId, session, WeakReference(activity), w)
+        val s = Showing(request, showId, session, WeakReference(activity), w, width)
         s.replacing = replace
         session.onHide = Runnable { remove(s) }
         preparing = s
@@ -276,73 +312,115 @@ internal class OverlayHost(
         val frames = prepared.plan.frames
         if (activity == null || !usable(activity) || tracker.current !== activity || frames.isEmpty()) return s.session.close()
         val plan = frames[0]
-        val ctx = MountContext(s.session, plan, prepared.input.env, prepared.input.texts, prepared.bitmaps) { action, block ->
-            act(s, action, ActionSource(s.session, plan, block, activity))
-        }
-        mounter.mount(activity, plan, ctx) { surface ->
-            val content = content(activity)
-            if (content == null || !usable(activity)) return@mount s.session.close()
-            // The last moment to say no (a drawing that takes the place of one that is up isn't a new arrival)
-            if (replace == null && !Guard.main(GuardSite.CALLBACK, s.session, false) { s.request.allowed() }) {
-                return@mount s.session.close()
+        val settings = prepared.plan.carousel
+        if (s.request.outOfPlace && frames.size > 1 && settings != null) {
+            // A carousel out of its place: every slide, as its place would show them
+            val slides = frames.map { CarouselSlide(it, mountContext(s, prepared, it, activity)) }
+            val carousel = CarouselView(activity, mounter)
+            carousel.session = s.session
+            val bar = carousels?.indicator(activity, slides.size, settings, carousel::show)
+            val height = slides.maxOf { it.frame.heightPx }
+            carousel.setSlides(slides, settings, plan.widthPx, height, bar)
+            carousel.appInFront = tracker.foreground
+            carousel.onPage = { index -> carousel.slideAt(index)?.let { listener?.onSlide(s.request.ref, s.showId, it.frame.slideId, index) } }
+            // Drawn again, it stays on the slide it was on
+            val before = replace?.carousel?.current ?: 0
+            if (before in 1 until slides.size) carousel.jumpTo(before)
+            s.carousel = carousel
+            put(s, activity, prepared, replace, carousel, s.width, height + (bar?.heightPx ?: 0), 0)
+            // The slide in front when the sheet comes up is seen too
+            if (current === s && replace == null) {
+                carousel.slideAt(carousel.current)?.let { listener?.onSlide(s.request.ref, s.showId, it.frame.slideId, carousel.current) }
             }
-            val frame = OverlayFrameView(activity, s.request.format, prepared.plan.dismiss)
-            frame.session = s.session
-            val box = insetsOf(content)
-            frame.setInsets(box[0], box[1], box[2], box[3])
-            frame.setContent(surface, plan.widthPx, plan.heightPx, OverlayFrameView.fillOf(plan))
+            return
+        }
+        mounter.mount(activity, plan, mountContext(s, prepared, plan, activity)) { surface ->
+            put(s, activity, prepared, replace, surface, plan.widthPx, plan.heightPx, OverlayFrameView.fillOf(plan))
+        }
+    }
+
+    private fun mountContext(s: Showing, prepared: Prepared, frame: FramePlan, activity: Activity): MountContext =
+        MountContext(s.session, frame, prepared.input.env, prepared.input.texts, prepared.bitmaps) { action, block ->
+            act(s, action, ActionSource(s.session, frame, block, activity))
+        }
+
+    /** Puts [view], the message's own views ([widthPx] by [heightPx]), on the screen in its frame. */
+    private fun put(s: Showing, activity: Activity, prepared: Prepared, replace: Showing?, view: View, widthPx: Int, heightPx: Int, fill: Int) {
+        val content = content(activity)
+        if (content == null || !usable(activity)) return s.session.close()
+        // The last moment to say no (a drawing that takes the place of one that is up isn't a new arrival)
+        if (replace == null && !Guard.main(GuardSite.CALLBACK, s.session, false) { s.request.allowed() }) {
+            return s.session.close()
+        }
+        val sheet = s.request.outOfPlace
+        val density = activity.resources.displayMetrics.density
+        // A message out of its place has no say in how its sheet closes: it always can be closed
+        val frame = OverlayFrameView(activity, s.request.format, if (sheet) SHEET_DISMISS else prepared.plan.dismiss)
+        frame.session = s.session
+        frame.outOfPlace = sheet
+        val box = insetsOf(content)
+        frame.setInsets(box[0], box[1], box[2], box[3])
+        if (sheet) {
+            val surface = if (s.request.surface != 0) s.request.surface else if (prepared.input.env.dark) SHEET_DARK else SHEET_LIGHT
+            frame.setContent(view, widthPx, heightPx, surface, Math.round(SHEET_HEADER_DP * density), surface)
+            // The sheet's own controls: the same close button every pop-up has, in the strip above the message
+            val plan = prepared.plan
+            val framed = Prepared(prepared.session, prepared.input, MessagePlan(plan.format, plan.frames, SHEET_DISMISS, plan.carousel, plan.env), prepared.bitmaps)
+            chrome?.decorate(frame, framed) { dismiss(REASON_CLOSE) }
+        } else {
+            frame.setContent(view, widthPx, heightPx, fill)
             chrome?.decorate(frame, prepared) { dismiss(REASON_CLOSE) }
-            frame.onDismissRequest = { reason -> dismiss(reason) }
-            frame.onResized = { w, _ -> resized(s, w) }
-            // Light or dark, the text size, the language, on a screen that handles the change itself
-            frame.onConfigured = {
-                MessageThreads.postMain({ Guard.mainDo(GuardSite.PRESENT, s.session) { if (current === s) redraw(always = false) } })
-            }
-            // Above everything else in the screen's content, whatever its elevation
-            frame.elevation = TOP_ELEVATION_DP * activity.resources.displayMetrics.density
-            val seen = IntArray(5)
-            frame.setOnApplyWindowInsetsListener { v, insets ->
-                Guard.mainDo(GuardSite.VIEW_STATE, s.session) {
-                    val now = insetsOf(content)
-                    frame.setInsets(now[0], now[1], now[2], now[3])
-                    // Before Android 11 the part of the window that can be seen is brought up to date just after
-                    // this call: for insets that are new it is asked once more, and that pass reads it as it is
-                    if (Build.VERSION.SDK_INT < 30 && WindowEdges.changed(insets, seen)) v.requestApplyInsets()
-                }
-                insets
-            }
-            // The app took the frame out of its screen itself (it replaced its whole content): the message has
-            // ended. Not from inside the app's own removal: on the main thread's next turn
-            frame.onDetached = {
-                MessageThreads.postMain({
-                    if (s.frame === frame && s.session.alive) {
-                        s.reason = REASON_GONE
-                        s.session.close()
-                    }
-                })
-            }
-            // Known to the host before it is attached: whatever happens next, remove() finds it and takes it out
-            s.frame = frame
-            content.addView(frame, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            takeOver(s, activity, content, frame, replace)
-            if (!s.session.alive) {
-                // It ended in the very moment it was attached: nothing of it may stay on the screen
-                remove(s)
-                return@mount
-            }
-            current = s
-            if (preparing === s) preparing = null
-            // The old drawing goes only now that the new one is in
-            s.replacing = null
-            if (replace != null) {
-                replace.reason = REASON_REDRAW
-                replace.session.close()
-            }
-            frame.enter(replace == null)
-            pipeline.shown(s.session)
-            changed()
-            if (replace == null) listener?.onShown(s.request.ref, s.showId, frame) else listener?.onRedrawn(s.request.ref, s.showId, frame)
         }
+        frame.onDismissRequest = { reason -> dismiss(reason) }
+        frame.onResized = { w, _ -> resized(s, w) }
+        // Light or dark, the text size, the language, on a screen that handles the change itself
+        frame.onConfigured = {
+            MessageThreads.postMain({ Guard.mainDo(GuardSite.PRESENT, s.session) { if (current === s) redraw(always = false) } })
+        }
+        // Above everything else in the screen's content, whatever its elevation
+        frame.elevation = TOP_ELEVATION_DP * density
+        val seen = IntArray(5)
+        frame.setOnApplyWindowInsetsListener { v, insets ->
+            Guard.mainDo(GuardSite.VIEW_STATE, s.session) {
+                val now = insetsOf(content)
+                frame.setInsets(now[0], now[1], now[2], now[3])
+                // Before Android 11 the part of the window that can be seen is brought up to date just after
+                // this call: for insets that are new it is asked once more, and that pass reads it as it is
+                if (Build.VERSION.SDK_INT < 30 && WindowEdges.changed(insets, seen)) v.requestApplyInsets()
+            }
+            insets
+        }
+        // The app took the frame out of its screen itself (it replaced its whole content): the message has
+        // ended. Not from inside the app's own removal: on the main thread's next turn
+        frame.onDetached = {
+            MessageThreads.postMain({
+                if (s.frame === frame && s.session.alive) {
+                    s.reason = REASON_GONE
+                    s.session.close()
+                }
+            })
+        }
+        // Known to the host before it is attached: whatever happens next, remove() finds it and takes it out
+        s.frame = frame
+        content.addView(frame, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        takeOver(s, activity, content, frame, replace)
+        if (!s.session.alive) {
+            // It ended in the very moment it was attached: nothing of it may stay on the screen
+            remove(s)
+            return
+        }
+        current = s
+        if (preparing === s) preparing = null
+        // The old drawing goes only now that the new one is in
+        s.replacing = null
+        if (replace != null) {
+            replace.reason = REASON_REDRAW
+            replace.session.close()
+        }
+        frame.enter(replace == null)
+        pipeline.shown(s.session)
+        changed()
+        if (replace == null) listener?.onShown(s.request.ref, s.showId, frame) else listener?.onRedrawn(s.request.ref, s.showId, frame)
     }
 
     private fun act(s: Showing, action: SafeAction, source: ActionSource) {
@@ -465,6 +543,11 @@ internal class OverlayHost(
         }
     }
 
+    /** A carousel in a sheet stops moving by itself while the app is in the background, like one in a place. */
+    override fun onForeground(foreground: Boolean) {
+        current?.carousel?.appInFront = foreground
+    }
+
     override fun onResumed(activity: Activity) {
         val again = comeBack ?: return
         comeBack = null
@@ -504,6 +587,12 @@ internal class OverlayHost(
         const val REASON_GONE = "gone"
         private const val REASON_REDRAW = "redraw"
         private const val TOP_ELEVATION_DP = 1000f
+
+        /** A sheet that holds a message out of its place: its strip for the close button, how it closes, its colours. */
+        private const val SHEET_HEADER_DP = 52f
+        private val SHEET_DISMISS = Dismiss(closeButton = true, tapOutside = true, swipe = true)
+        private const val SHEET_LIGHT = 0xFFFFFFFF.toInt()
+        private const val SHEET_DARK = 0xFF1C1C1E.toInt()
         private const val LAYOUT_WAIT_MS = 5_000L
         private const val LEAVE_MARGIN_MS = 240L
     }

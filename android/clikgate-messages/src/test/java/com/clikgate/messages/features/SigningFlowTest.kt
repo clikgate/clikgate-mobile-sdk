@@ -345,7 +345,7 @@ internal class SigningFlowTest : FeatureTest() {
     }
 
     @Test
-    fun aPreviewOfADraftIsTakenOnlyByAPairedTestPhone() {
+    fun aPreviewOfADraftIsTakenOnlyByThePairedPhoneItWasSignedFor() {
         val draft = entry(id(7), "inline_card", card, "home_top", "preview" to true)
         val shown = obj("show_now" to obj("message_id" to id(7), "mode" to "preview", "honour_rules" to false))
         // A test-key build that isn't paired: a preview in its manifest is not for it
@@ -354,7 +354,7 @@ internal class SigningFlowTest : FeatureTest() {
         decided()
         assertEquals(0, place.childCount)
         await(what = "the report") { skipped().isNotEmpty() }
-        assertEquals(listOf(id(7) + ":signature_invalid:malformed"), skipped())
+        assertEquals(listOf(id(7) + ":signature_invalid:wrong_device"), skipped())
         // Paired, the dashboard sends it again: it is shown, and it leaves no trace in the version memory (the
         // draft's later versions aren't "older")
         pairPhone()
@@ -366,17 +366,27 @@ internal class SigningFlowTest : FeatureTest() {
         refetch()
         quiesce()
         settle(300)
-        assertEquals(listOf(id(7) + ":signature_invalid:malformed"), skipped())
+        assertEquals(listOf(id(7) + ":signature_invalid:wrong_device"), skipped())
     }
 
     @Test
-    fun aLiveKeyAppNeverTakesAPreview() {
+    fun aLiveKeyAppThatIsNotPairedNeverTakesAPreviewAndALivePreviewIsNeverSignedWithTheTestKey() {
         backend.publish(entry(id(7), "inline_card", card, "home_top", "preview" to true),
             extra = obj("show_now" to obj("message_id" to id(7), "mode" to "preview", "honour_rules" to false)))
         start()
         decided()
         assertEquals(0, place.childCount)
         await(what = "the report") { skipped().isNotEmpty() }
+        assertEquals(listOf(id(7) + ":signature_invalid:wrong_device"), skipped())
+        // Paired: a preview for this phone that the test key signed is still not a Live preview
+        pairPhone()
+        backend.signers = listOf(TestKeys.TEST)
+        backend.publish(entry(id(8), "inline_card", card, "home_top", "preview" to true),
+            extra = obj("show_now" to obj("message_id" to id(8), "mode" to "preview", "honour_rules" to false), "generated_at" to "2026-11-30T10:02:00Z"))
+        refetch()
+        await(what = "the second report") { skipped().size == 2 }
+        assertEquals(id(8) + ":signature_invalid:wrong_mode", skipped().last())
+        assertEquals(0, place.childCount)
     }
 
     @Test

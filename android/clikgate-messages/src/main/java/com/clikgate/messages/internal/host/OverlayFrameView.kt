@@ -43,6 +43,10 @@ internal class OverlayFrameView(
     @JvmField
     var onDismissRequest: ((String) -> Unit)? = null
 
+    /** The message is of an inline format, shown out of its place in a sheet ([OverlayRequest.outOfPlace]). */
+    @JvmField
+    var outOfPlace: Boolean = false
+
     private class Chrome(val view: View, val width: Int, val height: Int, val place: (Rect, Rect) -> Unit)
 
     private val scrim = MessageShapeView(context)
@@ -105,18 +109,25 @@ internal class OverlayFrameView(
      * The message: [content] is [widthPx] x [heightPx]. [fillColor] (0 for none, see [fillOf]) paints the strip
      * between a bottom sheet and the screen's edge, and the whole frame behind a full-screen message, in the
      * message's own colour.
+     *
+     * For a message out of its place: [headerPx] of room above the message for the sheet's own controls, and
+     * [surface], the colour of the sheet behind the message and that room (0 for none).
      */
-    fun setContent(content: View, widthPx: Int, heightPx: Int, fillColor: Int) {
+    fun setContent(content: View, widthPx: Int, heightPx: Int, fillColor: Int, headerPx: Int = 0, surface: Int = 0) {
         panel?.let { removeView(it) }
         scroller = null
         contentWidth = widthPx
-        contentHeight = heightPx
+        contentHeight = heightPx + headerPx
         val holder = MessageScrollView(context)
         holder.session = session
         holder.isVerticalScrollBarEnabled = false
         holder.overScrollMode = View.OVER_SCROLL_NEVER
         holder.clipChildren = false
-        holder.addView(content, LayoutParams(widthPx, heightPx))
+        if (surface != 0) holder.setBackgroundColor(surface)
+        // The scroller's own kind of layout parameters: its margin is kept whatever the app targets
+        val params = android.widget.FrameLayout.LayoutParams(widthPx, heightPx)
+        params.topMargin = headerPx
+        holder.addView(content, params)
         scroller = holder
         panel = holder
         fill.setBackgroundColor(fillColor)

@@ -14,7 +14,9 @@
 #      hosts, staff references or debug code). Built artefacts (AAR, XCFramework) are scanned in
 #      .github/workflows/release-scan.yml and before every release;
 #   6. the message-signing test vectors in shared/signing are the ones the server SDKs publish
-#      (scripts/sync_signing_vectors.py --check; compared when that checkout is next to this one).
+#      (scripts/sync_signing_vectors.py --check; compared when that checkout is next to this one),
+#      and the tables Android checks values filled in on the phone with are made from them
+#      (android/scripts/make_value_tables.py --check).
 #
 # Usage:
 #   scripts/check_sdk_boundaries.sh [--only android|ios|flutter|rn] [--skip-size] [--update]
@@ -85,6 +87,7 @@ android_api() {
       :clikgate:testDebugUnitTest --tests com.clikgate.CoreBoundaryTest -q --console=plain
   fi
 }
+android_value_tables() { python3 "$ROOT/android/scripts/make_value_tables.py" --check; }
 android_size() { cd "$ROOT/android" && heavy ./scripts/check_size.sh; }
 # The Clikgate SDK's artifact (clikgate-android) is byte for byte the same with and without the add-on.
 android_core_unchanged() { cd "$ROOT/android" && heavy ./scripts/check_core_unchanged.sh; }
@@ -111,6 +114,7 @@ rn_api() {
 [ $UPDATE = 1 ] || step "signing vectors: shared/signing matches the server SDKs' vectors" signing_vectors_check
 if want android; then
   android_sdk
+  [ $UPDATE = 1 ] || step "android: the tables for values filled in on the phone match shared/signing/data.json" android_value_tables
   step "android: API snapshots + no Engage in core + dependency check" android_api
   [ $SIZE = 1 ] && [ $UPDATE = 0 ] && step "android: size budgets" android_size
   [ $SIZE = 1 ] && [ $UPDATE = 0 ] && step "android: the Clikgate SDK's artifact unchanged by Clikgate Engage" android_core_unchanged

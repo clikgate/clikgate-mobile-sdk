@@ -137,6 +137,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     private val theme = AppTheme()
     private var refresh: ScheduledFuture<*>? = null
     private var lastFetch = 0L
+    /** Until when a phone that was just paired asks for its manifest every few seconds ([paired]); 0: its usual pace. */
+    private var previewWatchUntil = 0L
     /** The placeholder values each message on show was filled with (its own, checked ones), for its buttons. */
     private val filled = HashMap<String, Map<String, String>>()
     @Volatile private var appLanguage = "en"
@@ -330,6 +332,21 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
 
     // ------------------------------------------------------------------------------- the manifest
 
+    /**
+     * The phone was just paired with the dashboard (state thread). Its first preview comes once the phone has been
+     * confirmed there and the draft has been signed for it, which takes from a few seconds to a few minutes. Until
+     * it is there, and for [PREVIEW_WATCH_MS] at most, the manifest is asked for every few seconds while the app
+     * is in front, so that nobody has to close and open the app to see it.
+     */
+    fun paired() {
+        previewWatchUntil = clock() + PREVIEW_WATCH_MS
+        if (MessagesRuntime.active && trusted && store != null) scheduleRefresh(PREVIEW_STEP_MS)
+    }
+
+    /** How long until the manifest is asked for again. */
+    private fun pace(): Long =
+        if (clock() < previewWatchUntil && MessagesRuntime.gate.isPaired) PREVIEW_STEP_MS else manifest?.refreshMs ?: DEFAULT_REFRESH_MS
+
     private fun scheduleRefresh(delayMs: Long) {
         refresh?.cancel(false)
         refresh = MessageThreads.onStateLater(delayMs) {
@@ -348,9 +365,15 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         val list = appLanguages.ifEmpty { listOf(appLanguage) }
         headers["Clikgate-App-Languages"] = list.take(MAX_LANGUAGES).joinToString(",")
         if (manifest != null) etag?.let { headers["If-None-Match"] = it }
-        // Which Clikgate Engage this is, and the oldest Clikgate SDK it works with (for "Check my setup")
+        // Which Clikgate Engage this is, and the oldest Clikgate SDK it works with (for "Check my setup"). In an app
+        // made with another framework, beside them: the package that wraps the add-on there, which is what that
+        // app's developer installs and updates, and the oldest version of the framework's SDK package it needs
         headers["Clikgate-Engage-Version"] = Compatibility.ENGAGE
         headers["Clikgate-Engage-Requires-SDK"] = Compatibility.SDK_MIN
+        Compatibility.wrapper?.let { w ->
+            headers["Clikgate-Engage-Wrapper"] = w[0] + "/" + w[1]
+            headers["Clikgate-Engage-Wrapper-Requires-SDK"] = w[2]
+        }
         val path = "manifest" + (appVersion?.let { "?app_version=" + Uri.encode(it.take(50)) } ?: "")
         MessageThreads.onNetwork({ MessageThreads.onState { scheduleRefresh(RETRY_MS) } }) {
             val answer = MessagesRuntime.http.call("GET", MSG + path, null, headers, MAX_MANIFEST)
@@ -359,7 +382,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     }
 
     private fun received(status: Int, body: ByteArray?, tag: String?) {
-        scheduleRefresh(manifest?.refreshMs ?: DEFAULT_REFRESH_MS)
+        scheduleRefresh(pace())
         // Nothing new: the manifest this phone holds still stands (its messages were checked when it came)
         if (status == 304) return
         if (status != 200 || body == null) return
@@ -410,18 +433,22 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         seal.revocations(m.revocations)
         val density = app.resources.displayMetrics.density
         val low = (app.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
-        val paired = testKey && MessagesRuntime.gate.isPaired
-        val asked = m.showNow?.optString("message_id")
+        // This phone's preview ID while it is paired with the dashboard (a test build or the app from the store):
+        // a preview of a draft is taken only when it was signed for this very ID
+        val phone = MessagesRuntime.gate.previewId
+        val asked = if (testKey && phone != null) m.showNow?.optString("message_id") else null
+        var previews = 0
         val now = clock()
         val known: ((String) -> String?)? = if (checked == null) null else ({ digest -> Entry.text(checked, digest) })
-        val customKeys = actions.keys.toSet()
+        // The actions the app has registered, as they are whenever a button is checked: one registered later counts
+        val customKeys: Set<String> = actions.keys
         val out = ArrayList<Entry>()
         val signedBy = JSONObject()
         for (i in 0 until minOf(m.raw.length(), MAX_MESSAGES)) {
             val o = m.raw.optJSONObject(i) ?: continue
             val id = o.optString("id")
             if (!ID.matches(id)) continue
-            val opened = seal.open(o, now, paired, asked == id, known)
+            val opened = seal.open(o, now, phone, asked == id, known)
             if (opened !is SealedMessage) {
                 val why = opened as? SealFailure ?: SealFailure.MALFORMED
                 MsgLog.d("$id: signature check failed (${why.code})")
@@ -433,6 +460,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
                 }
                 continue
             }
+            if (opened.preview) previews++
             val message = opened.message
             val format = MessageFormat.of(message.optString("format"))
             val ref = MessageRef(
@@ -445,6 +473,14 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         }
         // The newest version of each message is remembered for good before any of them can be shown
         if (!remembered.save()) return MsgLog.d("the signing state couldn't be saved: the messages wait")
+        // A preview signed for this phone arrived: it is in use as a preview phone, and what it waited for is here
+        if (previews > 0 && checked == null) {
+            MessagesRuntime.gate.previewTaken()
+            if (previewWatchUntil > 0) {
+                previewWatchUntil = 0
+                scheduleRefresh(pace())
+            }
+        }
         dir?.let { write(File(it, "manifest.checked"), signedBy.toString().toByteArray()) }
         m.entries = out
         manifest = m
@@ -470,7 +506,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         val message = sealed.message
         if (format == null) return SkipReason.INVALID_LAYOUT
         if (message.optInt("schema_version", 1) != Limits.SCHEMA_VERSION) return SkipReason.SCHEMA_VERSION_UNSUPPORTED
-        val e = Entry(message, delivery, ref, format, sealed.notAfterMs, sealed.digest.hashCode())
+        val e = Entry(message, delivery, ref, format, sealed.notAfterMs, sealed.digest.hashCode(), sealed.notBeforeMs)
         // A Clikgate link opens what the message itself says it opens (as it was when the message was signed)
         val links = HashMap<String, LinkTarget>()
         message.optJSONObject("links")?.let { all ->
@@ -590,7 +626,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
 
     private fun eligible(e: Entry, m: Manifest, now: Long, overlay: Boolean): Boolean {
         if (e.preview) return false
-        if (e.notAfterMs in 1..now) return no(e, "its signed end has passed")
+        if (!MessageSeal.mayShow(testKey, false, e.notBeforeMs, e.notAfterMs, now, false)) return no(e, "outside the time it was signed for")
         if (!Rules.scheduled(e.schedule, now)) return no(e, "schedule")
         if (!Rules.conditions(e.conditions, appVersion, appLanguage, phoneLanguage)) return no(e, "not in audience")
         ledger.blocked(e, m, now, overlay)?.let { return no(e, it) }
@@ -611,11 +647,12 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             return null
         }
         val lang = chosen.first
-        // The signed end holds for every way a message can come up, except what the dashboard asked a paired test
-        // phone to show (a preview, "Show now")
-        val asked = testKey && MessagesRuntime.gate.isPaired && (e.preview || m.showNow?.optString("message_id") == e.id)
-        if (e.notAfterMs in 1..clock() && !asked) {
-            no(e, "its signed end has passed")
+        // The time a message was signed for holds for every way it can come up: a preview too, which is never
+        // shown at or after its end. The one exception is a published Test message that the dashboard asked this
+        // paired test phone to show now
+        val asked = testKey && MessagesRuntime.gate.isPaired && m.showNow?.optString("message_id") == e.id
+        if (!MessageSeal.mayShow(testKey, e.preview, e.notBeforeMs, e.notAfterMs, clock(), asked)) {
+            no(e, "outside the time it was signed for")
             return null
         }
         val words = e.translations.optJSONObject(lang)
@@ -797,9 +834,16 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         }
     }
 
+    /**
+     * What the dashboard asked this phone to show now ("Preview on my phone", "Show now"). Only a phone paired with
+     * the dashboard is ever told what to show: in a test build a preview or a published Test message, in the app
+     * from the store a preview alone (which was signed for this very phone). On any other phone the manifest's
+     * word for it means nothing: a message comes up at its own moment or not at all.
+     */
     private fun showNow(m: Manifest) {
         val s = m.showNow ?: return
         val e = m.entry(s.optString("message_id")) ?: return
+        if (!MessagesRuntime.gate.isPaired || !(e.preview || testKey)) return
         val key = e.id + m.generatedAt
         if (showNowDone == key) return
         showNowDone = key
@@ -906,7 +950,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
                 clearArrival()
             }
             backgroundAt = 0
-            if (now - lastFetch > 60_000L) fetch() else scheduleRefresh(manifest?.refreshMs ?: DEFAULT_REFRESH_MS)
+            if (now - lastFetch > 60_000L) fetch() else scheduleRefresh(pace())
             events.flush()
             checkArrival()
         }
@@ -1012,7 +1056,9 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         val app = app ?: return
         val t = themeSetup
         // The same theme given again (an app sets it on every screen) changes nothing: nothing is drawn again
-        val given = t?.let { "${it.colors.toSortedMap()}|${it.darkColors.toSortedMap()}|${it.corner}|${it.mode}|${it.font}|${it.fontWeights.toSortedMap()}|${it.fontName}" } ?: ""
+        val files = fontFiles
+        val given = (t?.let { "${it.colors.toSortedMap()}|${it.darkColors.toSortedMap()}|${it.corner}|${it.mode}|${it.font}|${it.fontWeights.toSortedMap()}|${it.fontName}" } ?: "") +
+            if (files.isEmpty()) "" else "|" + files.toSortedMap()
         if (given == themeLoaded) return
         themeLoaded = given
         if (t != null) {
@@ -1020,10 +1066,36 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             theme.corner = t.corner
             theme.appearance = t.mode
         }
-        Fonts.faces = t?.faces(app)
+        var faces = t?.faces(app)
+        if (files.isNotEmpty()) {
+            // Each weight's own file again, from where a host in another framework keeps its fonts
+            val all = java.util.TreeMap<Int, android.graphics.Typeface>(faces ?: emptyMap())
+            for ((weight, path) in files) {
+                if (weight !in 100..900 || weight % 100 != 0) continue
+                try {
+                    val face = if (path.startsWith("/")) android.graphics.Typeface.createFromFile(path) else android.graphics.Typeface.createFromAsset(app.assets, path)
+                    // The platform answers a file that isn't a font with its own font: that isn't this weight's file
+                    if (face != null && face !== android.graphics.Typeface.DEFAULT) all[weight] = face
+                } catch (_: Throwable) {
+                    // A file that isn't there: that weight is drawn with the nearest one there is
+                }
+            }
+            faces = all.ifEmpty { null }
+        }
+        Fonts.faces = faces
         epoch++
         redraw()
     }
+
+    /**
+     * Font files by weight (100 to 900), each a path inside the app's assets (`fonts/Inter-Bold.ttf`) or a file's
+     * full path: for hosts in other frameworks, whose apps name fonts and keep them as files. Used together with
+     * what the theme's font resources give; for a weight given both ways, the file counts.
+     */
+    @Volatile @JvmField var fontFiles: Map<Int, String> = emptyMap()
+
+    /** The font's name for the setup report when the fonts come from files. */
+    @Volatile @JvmField var fontFilesName: String? = null
 
     // ------------------------------------------------------------------------------- events
 
@@ -1046,8 +1118,11 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         source.frame.slideId?.let { fields.put("slide_id", it) }
         MessageThreads.onState {
             events.add("inapp_tap", ref, fields)
-            ledger.tap(ref.messageId)
-            saveLedger()
+            // A preview's tap counts for nothing: "stop after a tap" is about the published message
+            if (!ref.preview) {
+                ledger.tap(ref.messageId)
+                saveLedger()
+            }
             MessagesRuntime.invalidate()
         }
     }
@@ -1062,7 +1137,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             // A pop-up that comes back on a rebuilt screen (a rotation) is the same showing
             if (overlay && once(overlaysCounted, showId) && ref.messageId !in followOns) ledger.overlays++
             if (overlay) used(ref.messageId)
-            ledger.markShown(ref.messageId)
+            // A preview leaves no trace in what the phone remembers of the message
+            if (!ref.preview) ledger.markShown(ref.messageId)
         }
         watching[showId] = WeakReference(view)
         mains[showId] = ref.messageId
@@ -1076,9 +1152,12 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         preview(ref, view)
     }
 
-    /** A message previewed from the dashboard on this paired test phone: its picture goes back to the dashboard. */
+    /**
+     * A message previewed from the dashboard on this paired phone (a test build or the app from the store): its
+     * picture goes back to the dashboard. Never from a phone that isn't paired.
+     */
     private fun preview(ref: MessageRef, view: View) {
-        if (!ref.preview || !testKey || !MessagesRuntime.gate.isPaired) return
+        if (!ref.preview || !MessagesRuntime.gate.isPaired) return
         val fingerprint = manifest?.entry(ref.messageId)?.delivery?.optString("fingerprint") ?: return
         if (!FINGERPRINT.matches(fingerprint)) return
         PhonePreviews.ask(ref, view, fingerprint, synchronized(shownLanguage) { shownLanguage[ref.messageId] }?.first)
@@ -1217,7 +1296,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         val faces = Fonts.faces
         val th = JSONObject().put("system_font", faces == null).put("weights", JSONArray(Fonts.weights().toList()))
             .put("colors", colors).put("corner_radius", theme.corner.toDouble()).put("mode", arrayOf("light", "dark", "system")[theme.appearance])
-        if (faces != null) t?.name(app)?.let { th.put("font_family", it) }
+        if (faces != null) (t?.name(app) ?: fontFilesName)?.let { th.put("font_family", it) }
         val pl = JSONArray()
         for ((k, at) in places) {
             val place = JSONObject().put("key", k)
@@ -1391,6 +1470,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         openedAt = 0
         uptime = android.os.SystemClock::elapsedRealtime
         showNowDone = null
+        previewWatchUntil = 0
         refresh?.cancel(false)
         refresh = null
         lastFetch = 0
@@ -1426,7 +1506,11 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         clickId = { Clikgate.attributionMetadata()["cg_click_id"] }
         clock = System::currentTimeMillis
         Fonts.faces = null
+        fontFiles = emptyMap()
+        fontFilesName = null
         remembered = null
+        Compatibility.wrapper = null
+        ActionLauncher.resetForTests()
     }
 
     private const val MSG = "/v1/sdk/inapp/"
@@ -1439,6 +1523,9 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     /** At most this often, a missing image of a message about to show makes the images be checked again. */
     private const val RESYNC_MS = 60_000L
     private const val DEFAULT_REFRESH_MS = 300_000L
+    /** After a pairing: how long the first preview is watched for, and how often. */
+    private const val PREVIEW_WATCH_MS = 10 * 60_000L
+    private const val PREVIEW_STEP_MS = 5_000L
     private const val RETRY_MS = 60_000L
     private const val SESSION_GAP_MS = 30 * 60_000L
     private const val ROTATING = 5

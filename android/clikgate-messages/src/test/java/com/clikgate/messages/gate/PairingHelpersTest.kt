@@ -37,7 +37,13 @@ internal class PairingHelpersTest : MessageTest() {
         server.start()
         flags = app.applicationInfo.flags
         MessagesRuntime.core = FakeCore(feature = false, sdkKey = "cg_sdk_test_0123456789", apiBaseUrl = server.url("/").toString().trimEnd('/'))
+        // The app as it is set up for messages: its organisation's keys, and the module attached
+        ClikgateMessages.setSigningKeys(com.clikgate.messages.testkit.TestKeys.PUBLIC)
+        ClikgateMessages.attach(app)
     }
+
+    /** What the API answers a phone whose code it took. */
+    private val taken = """{"object":"inapp_test_device","paired":false,"status":"waiting_for_confirmation","device_id":"itd_1"}"""
 
     @After
     fun stopServer() {
@@ -64,12 +70,41 @@ internal class PairingHelpersTest : MessageTest() {
     @Test
     fun aTestKeyPairsInABuildThatIsNotDebuggable() {
         debuggable(false)
-        server.enqueue(MockResponse().setBody("""{"paired":true,"device_id":"itd_1"}"""))
+        server.enqueue(MockResponse().setBody(taken))
         val answer = AtomicReference<Boolean>()
         ClikgateMessages.pair("clikgate-pair:ab12cd") { answer.set(it) }
         await(what = "the pairing answer") { answer.get() != null }
         assertTrue("a QA build with a test key can be paired", answer.get())
-        assertEquals("""{"code":"AB12CD"}""", server.takeRequest().body.readUtf8())
+        val sent = org.json.JSONObject(server.takeRequest().body.readUtf8())
+        assertEquals("AB12CD", sent.getString("code"))
+        assertEquals("the phone keeps the preview ID it sent", sent.getString("preview_id"), MessagesRuntime.gate.previewId)
+    }
+
+    @Test
+    fun theAppFromTheStorePairsWithItsLiveKeyThroughThePublicCall() {
+        debuggable(false)
+        MessagesRuntime.core = FakeCore(feature = false, sdkKey = "cg_sdk_live_0123456789", apiBaseUrl = server.url("/").toString().trimEnd('/'))
+        server.enqueue(MockResponse().setBody(taken))
+        val answer = AtomicReference<Boolean>()
+        ClikgateMessages.pair("clikgate-pair:ab12cd") { answer.set(it) }
+        await(what = "the pairing answer") { answer.get() != null }
+        assertTrue(answer.get())
+        assertEquals("cg_sdk_live_0123456789", server.takeRequest().getHeader("Clikgate-SDK-Key"))
+        assertTrue(MessagesRuntime.gate.isPaired)
+        await(what = "the module to wake for previews") { MessagesRuntime.active }
+        assertEquals("live", MessagesRuntime.gate.current!!.mode)
+    }
+
+    @Test
+    fun beforeTheModuleIsAttachedNoCodeIsSent() {
+        MessagesRuntime.resetForTests()
+        MessagesRuntime.core = FakeCore(feature = false, sdkKey = "cg_sdk_test_0123456789", apiBaseUrl = server.url("/").toString().trimEnd('/'))
+        val answer = AtomicReference<Boolean>()
+        ClikgateMessages.pair("clikgate-pair:ab12cd") { answer.set(it) }
+        await(what = "the answer") { answer.get() != null }
+        assertFalse(answer.get())
+        settle()
+        assertEquals("the code wasn't spent", 0, server.requestCount)
     }
 
     @Test
@@ -107,7 +142,7 @@ internal class PairingHelpersTest : MessageTest() {
     fun inADebuggableBuildTheCodeOnTheClipboardPairs() {
         debuggable(true)
         copy("clikgate-pair:AB12CD")
-        server.enqueue(MockResponse().setBody("""{"paired":true,"device_id":"itd_1"}"""))
+        server.enqueue(MockResponse().setBody(taken))
         val asked = AtomicInteger()
         val answer = AtomicReference<Boolean>()
         ClikgateMessages.pairFromClipboard(watched(asked)) { answer.set(it) }

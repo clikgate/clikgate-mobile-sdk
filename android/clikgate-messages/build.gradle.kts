@@ -115,13 +115,14 @@ kotlin {
 dependencies {
     // The Clikgate SDK, which the add-on needs: an app that adds Clikgate Engage has it too.
     api(project(":clikgate"))
-    implementation(libs.androidx.core)
     // The Compose layer: used only by apps that already have Compose, never added to an app (checkNoForcedExtras)
     compileOnly(libs.compose.runtime)
     compileOnly(libs.compose.ui)
     compileOnly(libs.compose.material3)
 
     testImplementation(libs.junit)
+    // Only the tests: what the add-on reads from the platform itself is compared with the support library's answer
+    testImplementation(libs.androidx.core)
     testImplementation(libs.compose.ui)
     testImplementation(libs.compose.material3)
     testImplementation(libs.activity.compose)

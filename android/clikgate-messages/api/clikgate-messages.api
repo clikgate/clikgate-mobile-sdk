@@ -71,8 +71,29 @@ public final class com/clikgate/messages/ClikgateMessages {
 	public static final fun showPairingScreen (Landroid/app/Activity;Lcom/clikgate/messages/ClikgatePairingListener;)Z
 }
 
+public final class com/clikgate/messages/ClikgateMessagesHost {
+	public static final field $stable I
+	public static final field INSTANCE Lcom/clikgate/messages/ClikgateMessagesHost;
+	public static final fun actionFailed (Ljava/lang/String;)V
+	public static final fun attach (Landroid/app/Activity;)V
+	public static final fun failPlace (Lcom/clikgate/messages/ClikgatePlaceView;Ljava/lang/String;)V
+	public static final fun getRequiresSdk ()Ljava/lang/String;
+	public static final fun getVersion ()Ljava/lang/String;
+	public static final fun keepShowing (Lcom/clikgate/messages/ClikgatePlaceView;)V
+	public static final fun offReason ()Ljava/lang/String;
+	public static final fun onHeight (Lcom/clikgate/messages/ClikgatePlaceView;Lcom/clikgate/messages/ClikgatePlaceHeightListener;)V
+	public static final fun pairFromLink (Ljava/lang/String;Lcom/clikgate/messages/ClikgatePairingListener;)Z
+	public static final fun refusal ()Ljava/lang/String;
+	public static final fun setFontFiles (Ljava/util/Map;Ljava/lang/String;)V
+	public static final fun setWrapper (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z
+}
+
 public abstract interface class com/clikgate/messages/ClikgatePairingListener {
 	public abstract fun onPaired (Z)V
+}
+
+public abstract interface class com/clikgate/messages/ClikgatePlaceHeightListener {
+	public abstract fun onHeight (IZ)V
 }
 
 public final class com/clikgate/messages/ClikgatePlaceView : android/view/ViewGroup {

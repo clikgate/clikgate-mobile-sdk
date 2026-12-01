@@ -523,4 +523,157 @@ internal class OverlayHostTest : MessageTest() {
         // Nothing of the message is hidden from it
         assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_YES, f.importantForAccessibility)
     }
+
+    // ------------------------------------------------------------------------------------ a message out of its place
+
+    /** A message of an inline format shown out of its place, in a sheet ("Show it here" on a paired phone). */
+    private fun outOfPlace(content: JSONObject = padded, format: MessageFormat = MessageFormat.INLINE_CARD, surface: Int = 0, dark: Boolean = false) =
+        OverlayRequest.sheet(MessageRef(Layouts.MESSAGE_ID, 1, placeKey = "home_top", preview = true), surface) { width ->
+            builds.incrementAndGet()
+            Rig.input(content, format, env = Rig.env(widthPx = width, dark = dark))
+        }
+
+    private fun sheetShown(activity: Activity, request: OverlayRequest): OverlayFrameView {
+        assertTrue(host.show(request))
+        await(what = "the sheet to be up") { frame(activity) != null }
+        idle()
+        return frame(activity)!!
+    }
+
+    private fun pixel(view: View, x: Int, y: Int): Int {
+        val picture = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(picture))
+        return picture.getPixel(x, y).also { picture.recycle() }
+    }
+
+    @Test
+    fun anInlineMessageOutOfItsPlaceStandsInASheetUnderAStripForItsCloseButton() {
+        start()
+        val activity = screen()
+        val c = content(activity)
+        val blue = message(container("root", heading(), text(), button(), style = obj("padding" to 16, "spacing" to 8, "background" to "#3366CC")))
+        val frame = sheetShown(activity, outOfPlace(blue))
+        assertTrue(frame.outOfPlace)
+        assertEquals(listOf("shown:1"), events.toList())
+        // As wide as the screen, on its bottom edge
+        val panel = frame.panelBounds()
+        assertEquals(listOf(0, c.width, c.height), listOf(panel.left, panel.right, panel.bottom))
+        val message = (0 until frame.childCount).map { frame.getChildAt(it) }.filterIsInstance<ViewGroup>().first { it.childCount == 1 && it.getChildAt(0) is MessageSurfaceView }.getChildAt(0)
+        assertEquals("the message as wide as its sheet", c.width, message.width)
+        // 52 dp of the sheet's own above the message: nothing covers the message itself
+        val header = 104
+        assertEquals(panel.height(), message.height + header)
+        assertEquals(header, message.top)
+        // The sheet is white where the message isn't, and the message is itself
+        assertEquals(0xFFFFFFFF.toInt(), pixel(frame, 20, panel.top + 20))
+        assertEquals(0xFF3366CC.toInt(), pixel(frame, 20, panel.top + header + 6))
+        assertTrue("it has the room it needs", frame.fits)
+    }
+
+    @Test
+    fun aSheetForAMessageOutOfItsPlaceTakesTheColourItIsGivenAndADarkOneOtherwise() {
+        start()
+        val activity = screen()
+        val bare = message(container("root", heading(), text(), style = obj("padding" to 16)))
+        val given = sheetShown(activity, outOfPlace(bare, surface = 0xFF102030.toInt()))
+        assertEquals("the app's own background behind a message that has none", 0xFF102030.toInt(), pixel(given, 20, given.panelBounds().top + 20))
+        back(given)
+        await { !host.showing }
+        val dark = sheetShown(activity, outOfPlace(bare, dark = true))
+        assertEquals(0xFF1C1C1E.toInt(), pixel(dark, 20, dark.panelBounds().top + 20))
+    }
+
+    @Test
+    fun aMessageOutOfItsPlaceCanAlwaysBeClosedWhateverItsOwnLayoutSays() {
+        start()
+        val activity = screen()
+        // The message says it can't be closed in any way: that is about its place, not about the sheet
+        val fixed = JSONObject(padded.toString()).put("dismiss", obj("close_button" to false, "tap_outside" to false, "swipe" to false))
+        var frame = sheetShown(activity, outOfPlace(fixed))
+        touch(frame, MotionEvent.ACTION_DOWN, 5f, 5f)
+        touch(frame, MotionEvent.ACTION_UP, 5f, 5f)
+        await(what = "a tap outside to close it") { !host.showing }
+        assertTrue(events.contains("hidden:1:outside"))
+
+        frame = sheetShown(activity, outOfPlace(fixed))
+        val panel = frame.panelBounds()
+        val x = panel.exactCenterX()
+        val y = panel.top + 20f
+        touch(frame, MotionEvent.ACTION_DOWN, x, y)
+        for (step in 1..10) touch(frame, MotionEvent.ACTION_MOVE, x, y + step * 25)
+        touch(frame, MotionEvent.ACTION_UP, x, y + 250)
+        await(what = "a swipe down to close it") { !host.showing }
+        assertTrue(events.contains("hidden:2:swipe"))
+
+        frame = sheetShown(activity, outOfPlace(fixed))
+        back(frame)
+        await(what = "the back button to close it") { !host.showing }
+        assertTrue(events.contains("hidden:3:back"))
+        // The same message as a pop-up of its own keeps what its layout says
+        val strict = shown(activity, MessageFormat.DIALOG, fixed)
+        touch(strict, MotionEvent.ACTION_DOWN, 5f, 5f)
+        touch(strict, MotionEvent.ACTION_UP, 5f, 5f)
+        settle()
+        assertTrue(host.showing)
+    }
+
+    @Test
+    fun aCarouselOutOfItsPlaceShowsEverySlideAndStaysOnItsSlideWhenItIsDrawnAgain() {
+        start()
+        val slides = CopyOnWriteArrayList<String>()
+        MessagesRuntime.display = object : DisplayListener {
+            override fun onShown(ref: MessageRef, showId: Long, view: View) { events.add("shown:$showId") }
+            override fun onHidden(ref: MessageRef, showId: Long, reason: String) { events.add("hidden:$showId:$reason") }
+            override fun onRedrawn(ref: MessageRef, showId: Long, view: View) { events.add("redrawn:$showId") }
+            override fun onSlide(ref: MessageRef, showId: Long, slideId: String?, index: Int) { slides.add("$showId:$slideId:$index") }
+        }
+        val activity = screen()
+        val c = content(activity)
+        val frame = sheetShown(activity, outOfPlace(Layouts.carousel(3), MessageFormat.INLINE_CAROUSEL))
+        fun carousel(f: OverlayFrameView): com.clikgate.messages.internal.carousel.CarouselView {
+            fun find(g: ViewGroup): com.clikgate.messages.internal.carousel.CarouselView? {
+                for (i in 0 until g.childCount) {
+                    val child = g.getChildAt(i)
+                    if (child is com.clikgate.messages.internal.carousel.CarouselView) return child
+                    if (child is ViewGroup) find(child)?.let { return it }
+                }
+                return null
+            }
+            return find(f)!!
+        }
+        val row = carousel(frame)
+        assertEquals("all three slides, not only the first", 3, row.count)
+        assertEquals(c.width, row.width)
+        assertEquals(c.height, frame.panelBounds().bottom)
+        assertEquals("the first slide is seen as the sheet comes up", listOf("1:s0:0"), slides.toList())
+        row.next()
+        await(what = "the second slide") { row.current == 1 }
+        await(what = "the second slide to be told") { slides.contains("1:s1:1") }
+        // Drawn again (another language, another theme): the same showing, on the slide it was on
+        assertTrue(host.redraw())
+        await(what = "the new drawing") { events.contains("redrawn:1") }
+        idle()
+        val again = carousel(frame(activity)!!)
+        assertTrue(again !== row)
+        assertEquals(3, again.count)
+        assertEquals(1, again.current)
+        assertEquals("nothing is seen twice", listOf("1:s0:0", "1:s1:1"), slides.toList())
+        back(frame(activity)!!)
+        await { !host.showing }
+        assertEquals(0, (0 until c.childCount).count { c.getChildAt(it) is OverlayFrameView })
+    }
+
+    @Test
+    fun aPopUpOfItsOwnFormatIsFramedAsBeforeAndOnlyOneMessageIsUpAtATime() {
+        start()
+        val activity = screen()
+        val sheet = shown(activity, MessageFormat.BOTTOM_SHEET)
+        assertFalse(sheet.outOfPlace)
+        assertFalse("one at a time, a message out of its place too", host.show(outOfPlace()))
+        back(sheet)
+        await { !host.showing }
+        val out = sheetShown(activity, outOfPlace())
+        assertFalse(host.show(request(MessageFormat.DIALOG)))
+        assertTrue(out.outOfPlace)
+    }
 }

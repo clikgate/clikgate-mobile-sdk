@@ -219,8 +219,9 @@ internal class AssetGateTest : MessageTest() {
         val (b, bBytes) = image(30_000, 2)
         val needs = listOf(need(a, aBytes.size), need(b, bBytes.size))
         val g = gate()
-        var stored = 0
-        g.onStored = { stored++ }
+        // Told on the module's own thread, just after an image is in its place
+        val stored = java.util.concurrent.atomic.AtomicInteger()
+        g.onStored = { stored.incrementAndGet() }
         assertFalse(g.ready(needs))
         served.remove(b)
         sync(g, AssetsOf(needs, liveNow = true, startsAtMs = 0))
@@ -232,7 +233,9 @@ internal class AssetGateTest : MessageTest() {
         now += AssetGate.RETRY_MS[0] + 1
         sync(g, AssetsOf(needs, liveNow = true, startsAtMs = 0))
         await(what = "the second image") { g.ready(needs) }
-        assertEquals(2, stored)
+        await(what = "both images told") { stored.get() >= 2 }
+        settle()
+        assertEquals("each image told once", 2, stored.get())
         assertTrue(g.ready(emptyList()))
     }
 

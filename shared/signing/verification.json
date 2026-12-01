@@ -1,5 +1,5 @@
 {
-  "description": "Checking a message in the app (SPEC.md, \"Checking a message in the app\"). cases: an app that trusts `app.signing_keys`, in `app.mode`, on `app.platform` with the identifier `app.identifier`, holding `state`, at the time `now` (Unix seconds), checks `entry` (`paired`: the message was asked for by a paired test phone) and gets `result`; its state is then `state_after`. Every failure is reported as signature_invalid; `failure` is the detail. manifests: one app (the first three vector keys, live mode, android, com.payease.app) receives these manifests in order, each at its time `now`, keeping its state from one to the next: revocations first, then each message. placeholder_values: whether an app may put a value it was sent at delivery into a signed text (such values are not signed); when it may not, the app uses the signed fallback text.",
+  "description": "Checking a message in the app (SPEC.md, \"Checking a message in the app\"). cases: an app that trusts `app.signing_keys` (the first eight that read as public keys; of a key given twice, the first text), in `app.mode`, on `app.platform` with the identifier `app.identifier`, holding `state`, at the time `now` (Unix seconds), checks `entry` (`paired`: the message was asked for by a paired test phone) and gets `result`; its state is then `state_after`. Every failure is reported as signature_invalid; `failure` is the detail. `may_show` is whether the app may show the message at `now`: never before its start by the app's own clock, except on a paired test phone. manifests: one app (the first three vector keys, live mode, android, com.payease.app) receives these manifests in order, each at its time `now`, keeping its state from one to the next: revocations first, then each message. placeholder_values: whether an app may put a value it was sent at delivery into a signed text (such values are not signed), decided with the tables of data.json alone; when it may not, the app uses the signed fallback text.",
   "cases": [
     {
       "name": "accepted.the_worked_example",
@@ -19,6 +19,7 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000003",
         "version": 4,
@@ -35,6 +36,7 @@
         "ok": true,
         "key_id": "njqwrd5z7c3fhqdz"
       },
+      "may_show": true,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {
@@ -60,6 +62,7 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000003",
         "version": 4,
@@ -76,6 +79,7 @@
         "ok": true,
         "key_id": "njqwrd5z7c3fhqdz"
       },
+      "may_show": true,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {
@@ -101,6 +105,7 @@
       },
       "now": 1796079600,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000003",
         "version": 4,
@@ -117,6 +122,7 @@
         "ok": true,
         "key_id": "njqwrd5z7c3fhqdz"
       },
+      "may_show": false,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {
@@ -142,6 +148,7 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000010",
         "version": 1,
@@ -158,6 +165,7 @@
         "ok": true,
         "key_id": "njqwrd5z7c3fhqdz"
       },
+      "may_show": true,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {
@@ -183,6 +191,7 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000010",
         "version": 1,
@@ -199,6 +208,7 @@
         "ok": true,
         "key_id": "j4ifijqjvixs2b3h"
       },
+      "may_show": true,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {
@@ -224,6 +234,7 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000010",
         "version": 1,
@@ -244,6 +255,7 @@
         "ok": true,
         "key_id": "njqwrd5z7c3fhqdz"
       },
+      "may_show": true,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {
@@ -267,6 +279,7 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000010",
         "version": 1,
@@ -287,6 +300,7 @@
         "ok": true,
         "key_id": "njqwrd5z7c3fhqdz"
       },
+      "may_show": true,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {
@@ -311,6 +325,7 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000010",
         "version": 1,
@@ -327,6 +342,7 @@
         "ok": true,
         "key_id": "7lonzgln7ohtzive"
       },
+      "may_show": true,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {
@@ -350,6 +366,7 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000010",
         "version": 1,
@@ -366,6 +383,7 @@
         "ok": true,
         "key_id": "7lonzgln7ohtzive"
       },
+      "may_show": true,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {
@@ -393,6 +411,7 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000010",
         "version": 3,
@@ -409,6 +428,7 @@
         "ok": true,
         "key_id": "njqwrd5z7c3fhqdz"
       },
+      "may_show": true,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {
@@ -436,6 +456,7 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000010",
         "version": 4,
@@ -452,6 +473,7 @@
         "ok": true,
         "key_id": "njqwrd5z7c3fhqdz"
       },
+      "may_show": true,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {
@@ -477,6 +499,7 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000010",
         "version": 1,
@@ -493,6 +516,7 @@
         "ok": true,
         "key_id": "2hiyfhg5v3ttnvud"
       },
+      "may_show": true,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {
@@ -501,7 +525,7 @@
       }
     },
     {
-      "name": "accepted.preview_on_a_paired_test_phone",
+      "name": "accepted.preview_on_the_paired_phone_in_a_test_build",
       "app": {
         "signing_keys": [
           "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
@@ -519,16 +543,17 @@
         }
       },
       "now": 1796083260,
-      "paired": true,
+      "paired": false,
+      "preview_id": "pvd_01JE0000000000000000000060",
       "entry": {
         "id": "iam_01JE0000000000000000000010",
         "version": 9,
         "variant": null,
-        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"test\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":true,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":9}",
+        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"test\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"device\":\"pvd_01JE0000000000000000000060\"},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":9}",
         "signatures": [
           {
             "kid": "2hiyfhg5v3ttnvud",
-            "sig": "H33gAs0jxxv_tB6UrOVYeDPHx3yLy3I8jZ9V_2bFhg5IRX5namsg7pnPBvQiJik5YwZxwJhlNOZTE_ly0qNoAQ"
+            "sig": "Jae7ml5pOWRvp0KxD9BLdhWw9vWZH6AD-VLUPQAdlVLqrGCGaOcqmQqrmwPtEJlnWs2CNPyxTvga6DyrcnYSBw"
           }
         ]
       },
@@ -536,11 +561,106 @@
         "ok": true,
         "key_id": "2hiyfhg5v3ttnvud"
       },
+      "may_show": true,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {
           "iam_01JE0000000000000000000010": 20
         }
+      }
+    },
+    {
+      "name": "accepted.preview_on_the_paired_phone_in_the_store_app",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live",
+        "platform": "android",
+        "identifier": "com.payease.app"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {
+          "iam_01JE0000000000000000000010": 20
+        }
+      },
+      "now": 1796083260,
+      "paired": false,
+      "preview_id": "pvd_01JE0000000000000000000060",
+      "entry": {
+        "id": "iam_01JE0000000000000000000010",
+        "version": 9,
+        "variant": null,
+        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796085060,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"device\":\"pvd_01JE0000000000000000000060\"},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":9}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "kfi2C2GX6jrI9d37OFNHZp5A6IS5vBrN03Xdxlt2f2NJyN2tJhWfbCHKt6rnomnpXzHSiK6p8GtuELQUAaJECg"
+          },
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "pp8U6Lwv1u5QJwokgPJozqQZwnI5ADli2WymlpRf0iScILbXJ3wDQE1w6p787edNp_XYLhhBGTPuCXwGyGebAg"
+          }
+        ]
+      },
+      "result": {
+        "ok": true,
+        "key_id": "njqwrd5z7c3fhqdz"
+      },
+      "may_show": true,
+      "state_after": {
+        "revoked_key_ids": [],
+        "versions": {
+          "iam_01JE0000000000000000000010": 20
+        }
+      }
+    },
+    {
+      "name": "accepted.preview_a_second_before_its_end",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live",
+        "platform": "android",
+        "identifier": "com.payease.app"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "now": 1796085059,
+      "paired": false,
+      "preview_id": "pvd_01JE0000000000000000000060",
+      "entry": {
+        "id": "iam_01JE0000000000000000000010",
+        "version": 9,
+        "variant": null,
+        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796085060,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"device\":\"pvd_01JE0000000000000000000060\"},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":9}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "kfi2C2GX6jrI9d37OFNHZp5A6IS5vBrN03Xdxlt2f2NJyN2tJhWfbCHKt6rnomnpXzHSiK6p8GtuELQUAaJECg"
+          },
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "pp8U6Lwv1u5QJwokgPJozqQZwnI5ADli2WymlpRf0iScILbXJ3wDQE1w6p787edNp_XYLhhBGTPuCXwGyGebAg"
+          }
+        ]
+      },
+      "result": {
+        "ok": true,
+        "key_id": "njqwrd5z7c3fhqdz"
+      },
+      "may_show": true,
+      "state_after": {
+        "revoked_key_ids": [],
+        "versions": {}
       }
     },
     {
@@ -561,6 +681,7 @@
       },
       "now": 1796083260,
       "paired": true,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000010",
         "version": 1,
@@ -577,6 +698,7 @@
         "ok": true,
         "key_id": "2hiyfhg5v3ttnvud"
       },
+      "may_show": true,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {
@@ -604,6 +726,7 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000010",
         "version": 1,
@@ -624,10 +747,222 @@
         "ok": true,
         "key_id": "j4ifijqjvixs2b3h"
       },
+      "may_show": true,
       "state_after": {
         "revoked_key_ids": [
           "njqwrd5z7c3fhqdz"
         ],
+        "versions": {
+          "iam_01JE0000000000000000000010": 1
+        }
+      }
+    },
+    {
+      "name": "accepted.entry_without_a_variant_field",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live",
+        "platform": "android",
+        "identifier": "com.payease.app"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "now": 1796083260,
+      "paired": false,
+      "preview_id": null,
+      "entry": {
+        "id": "iam_01JE0000000000000000000010",
+        "version": 1,
+        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "PHTJzNHtZ7uty2r82ho8aKXNoeDM6oIn8ILaiFf9uFzs_Y36NsbyYpjYoRWRp_CXYjvjf93J3BksOjj4DxpIDQ"
+          }
+        ]
+      },
+      "result": {
+        "ok": true,
+        "key_id": "njqwrd5z7c3fhqdz"
+      },
+      "may_show": true,
+      "state_after": {
+        "revoked_key_ids": [],
+        "versions": {
+          "iam_01JE0000000000000000000010": 1
+        }
+      }
+    },
+    {
+      "name": "accepted.good_signature_is_the_eighth",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live",
+        "platform": "android",
+        "identifier": "com.payease.app"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "now": 1796083260,
+      "paired": false,
+      "preview_id": null,
+      "entry": {
+        "id": "iam_01JE0000000000000000000010",
+        "version": 1,
+        "variant": null,
+        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+        "signatures": [
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "KdsFVpcOglNLaLdEvDTP9pPc3ZQjKDYis_Y_IYFICW2neqDmD1_QBq6g6J7qB03ZuIHRjihzieS4zKZ4ROkzBw"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "KdsFVpcOglNLaLdEvDTP9pPc3ZQjKDYis_Y_IYFICW2neqDmD1_QBq6g6J7qB03ZuIHRjihzieS4zKZ4ROkzBw"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "KdsFVpcOglNLaLdEvDTP9pPc3ZQjKDYis_Y_IYFICW2neqDmD1_QBq6g6J7qB03ZuIHRjihzieS4zKZ4ROkzBw"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "KdsFVpcOglNLaLdEvDTP9pPc3ZQjKDYis_Y_IYFICW2neqDmD1_QBq6g6J7qB03ZuIHRjihzieS4zKZ4ROkzBw"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "KdsFVpcOglNLaLdEvDTP9pPc3ZQjKDYis_Y_IYFICW2neqDmD1_QBq6g6J7qB03ZuIHRjihzieS4zKZ4ROkzBw"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "KdsFVpcOglNLaLdEvDTP9pPc3ZQjKDYis_Y_IYFICW2neqDmD1_QBq6g6J7qB03ZuIHRjihzieS4zKZ4ROkzBw"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "KdsFVpcOglNLaLdEvDTP9pPc3ZQjKDYis_Y_IYFICW2neqDmD1_QBq6g6J7qB03ZuIHRjihzieS4zKZ4ROkzBw"
+          },
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "PHTJzNHtZ7uty2r82ho8aKXNoeDM6oIn8ILaiFf9uFzs_Y36NsbyYpjYoRWRp_CXYjvjf93J3BksOjj4DxpIDQ"
+          }
+        ]
+      },
+      "result": {
+        "ok": true,
+        "key_id": "njqwrd5z7c3fhqdz"
+      },
+      "may_show": true,
+      "state_after": {
+        "revoked_key_ids": [],
+        "versions": {
+          "iam_01JE0000000000000000000010": 1
+        }
+      }
+    },
+    {
+      "name": "accepted.entries_that_are_not_signatures_are_passed_over",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live",
+        "platform": "android",
+        "identifier": "com.payease.app"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "now": 1796083260,
+      "paired": false,
+      "preview_id": null,
+      "entry": {
+        "id": "iam_01JE0000000000000000000010",
+        "version": 1,
+        "variant": null,
+        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+        "signatures": [
+          null,
+          "x",
+          7,
+          {
+            "kid": 5
+          },
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "PHTJzNHtZ7uty2r82ho8aKXNoeDM6oIn8ILaiFf9uFzs_Y36NsbyYpjYoRWRp_CXYjvjf93J3BksOjj4DxpIDQ"
+          }
+        ]
+      },
+      "result": {
+        "ok": true,
+        "key_id": "njqwrd5z7c3fhqdz"
+      },
+      "may_show": true,
+      "state_after": {
+        "revoked_key_ids": [],
+        "versions": {
+          "iam_01JE0000000000000000000010": 1
+        }
+      }
+    },
+    {
+      "name": "accepted.signed_by_the_eighth_trusted_key",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq",
+          "cgpk_live_alg6ayxx2imka7n6y6lz3tmd6o2g2v3kj2rcruus22lk7k26osmrmjxwzbel5hmadhxsohgpx46jrncdumfh35nxkdwls5irlwm32tv7zvmz4ei",
+          "cgpk_backup_aktiy3yrshcgdn6kjtzis6ouwrm3ychdj4zoshm4ioww4rnnxp5h5yzrm2vbnar5rzrxz7zrb4wy45ms3br35bogbzv3opuk7w77hdljuzdvs4y",
+          "cgpk_test_ajufwoganljknqprm6utg7pkmgs7iza5uvzhyfe3parkt5x3acoe3z3qssrsm2o5yovth2u3ptn2wcz6lcizi7bklnp5owu7kyewwpyr3mlzvca",
+          "cgpk_live_ae62titnlch77br4buypr25ygmy36w24u5umobkftdrakkguook6ekskw3ca",
+          "cgpk_live_ae7oo6zf32hk2kwc3f6cujmeyc6iob6bp2fwmfpqm24beykuwfamcrzkt7sa",
+          "cgpk_backup_aetf3g76h76meyq3zjufgiejssoyczha4has6rvfqnklqu2hkyoyv63t6baa"
+        ],
+        "mode": "live",
+        "platform": "android",
+        "identifier": "com.payease.app"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "now": 1796083260,
+      "paired": false,
+      "preview_id": null,
+      "entry": {
+        "id": "iam_01JE0000000000000000000010",
+        "version": 1,
+        "variant": null,
+        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+        "signatures": [
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "KdsFVpcOglNLaLdEvDTP9pPc3ZQjKDYis_Y_IYFICW2neqDmD1_QBq6g6J7qB03ZuIHRjihzieS4zKZ4ROkzBw"
+          }
+        ]
+      },
+      "result": {
+        "ok": true,
+        "key_id": "ts6m5oxvfqqlidri"
+      },
+      "may_show": true,
+      "state_after": {
+        "revoked_key_ids": [],
         "versions": {
           "iam_01JE0000000000000000000010": 1
         }
@@ -651,6 +986,7 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000003",
         "version": 4,
@@ -667,6 +1003,7 @@
         "ok": false,
         "failure": "bad_signature"
       },
+      "may_show": false,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {}
@@ -690,6 +1027,7 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000003",
         "version": 4,
@@ -706,6 +1044,7 @@
         "ok": false,
         "failure": "bad_signature"
       },
+      "may_show": false,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {}
@@ -729,6 +1068,7 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000010",
         "version": 1,
@@ -745,6 +1085,7 @@
         "ok": false,
         "failure": "bad_signature"
       },
+      "may_show": false,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {}
@@ -768,6 +1109,7 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000010",
         "version": 1,
@@ -784,6 +1126,7 @@
         "ok": false,
         "failure": "unknown_key"
       },
+      "may_show": false,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {}
@@ -807,6 +1150,7 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000003",
         "version": 4,
@@ -823,6 +1167,7 @@
         "ok": false,
         "failure": "bad_signature"
       },
+      "may_show": false,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {}
@@ -846,6 +1191,7 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000003",
         "version": 4,
@@ -857,6 +1203,7 @@
         "ok": false,
         "failure": "unknown_key"
       },
+      "may_show": false,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {}
@@ -880,6 +1227,7 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000010",
         "version": 1,
@@ -896,6 +1244,7 @@
         "ok": false,
         "failure": "wrong_mode"
       },
+      "may_show": false,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {}
@@ -919,6 +1268,7 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000003",
         "version": 4,
@@ -935,6 +1285,7 @@
         "ok": false,
         "failure": "wrong_mode"
       },
+      "may_show": false,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {}
@@ -958,6 +1309,7 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000010",
         "version": 1,
@@ -974,6 +1326,7 @@
         "ok": false,
         "failure": "wrong_mode"
       },
+      "may_show": false,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {}
@@ -997,6 +1350,7 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000010",
         "version": 1,
@@ -1013,6 +1367,7 @@
         "ok": false,
         "failure": "wrong_mode"
       },
+      "may_show": false,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {}
@@ -1036,6 +1391,7 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000003",
         "version": 4,
@@ -1052,6 +1408,7 @@
         "ok": false,
         "failure": "wrong_app"
       },
+      "may_show": false,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {}
@@ -1075,6 +1432,7 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000010",
         "version": 1,
@@ -1091,6 +1449,7 @@
         "ok": false,
         "failure": "wrong_app"
       },
+      "may_show": false,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {}
@@ -1114,6 +1473,7 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000003",
         "version": 4,
@@ -1130,6 +1490,7 @@
         "ok": false,
         "failure": "wrong_app"
       },
+      "may_show": false,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {}
@@ -1153,6 +1514,7 @@
       },
       "now": 1798761600,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000003",
         "version": 4,
@@ -1169,6 +1531,7 @@
         "ok": false,
         "failure": "expired"
       },
+      "may_show": false,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {}
@@ -1194,6 +1557,7 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000010",
         "version": 2,
@@ -1210,6 +1574,7 @@
         "ok": false,
         "failure": "older_version"
       },
+      "may_show": false,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {
@@ -1237,6 +1602,7 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000003",
         "version": 4,
@@ -1253,6 +1619,7 @@
         "ok": false,
         "failure": "key_revoked"
       },
+      "may_show": false,
       "state_after": {
         "revoked_key_ids": [
           "njqwrd5z7c3fhqdz"
@@ -1278,6 +1645,7 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000003",
         "version": 5,
@@ -1294,6 +1662,7 @@
         "ok": false,
         "failure": "malformed"
       },
+      "may_show": false,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {}
@@ -1317,6 +1686,7 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_other",
         "version": 4,
@@ -1333,6 +1703,7 @@
         "ok": false,
         "failure": "malformed"
       },
+      "may_show": false,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {}
@@ -1356,6 +1727,7 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000003",
         "version": 4,
@@ -1372,13 +1744,14 @@
         "ok": false,
         "failure": "malformed"
       },
+      "may_show": false,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {}
       }
     },
     {
-      "name": "dropped.preview_without_pairing",
+      "name": "dropped.preview_on_a_phone_that_is_not_paired",
       "app": {
         "signing_keys": [
           "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
@@ -1395,22 +1768,327 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000010",
         "version": 9,
         "variant": null,
-        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"test\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":true,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":9}",
+        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"test\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"device\":\"pvd_01JE0000000000000000000060\"},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":9}",
         "signatures": [
           {
             "kid": "2hiyfhg5v3ttnvud",
-            "sig": "H33gAs0jxxv_tB6UrOVYeDPHx3yLy3I8jZ9V_2bFhg5IRX5namsg7pnPBvQiJik5YwZxwJhlNOZTE_ly0qNoAQ"
+            "sig": "Jae7ml5pOWRvp0KxD9BLdhWw9vWZH6AD-VLUPQAdlVLqrGCGaOcqmQqrmwPtEJlnWs2CNPyxTvga6DyrcnYSBw"
           }
         ]
       },
       "result": {
         "ok": false,
-        "failure": "malformed"
+        "failure": "wrong_device"
       },
+      "may_show": false,
+      "state_after": {
+        "revoked_key_ids": [],
+        "versions": {}
+      }
+    },
+    {
+      "name": "dropped.preview_on_another_paired_phone",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "test",
+        "platform": "android",
+        "identifier": "com.payease.app"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "now": 1796083260,
+      "paired": false,
+      "preview_id": "pvd_01JE0000000000000000000061",
+      "entry": {
+        "id": "iam_01JE0000000000000000000010",
+        "version": 9,
+        "variant": null,
+        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"test\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"device\":\"pvd_01JE0000000000000000000060\"},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":9}",
+        "signatures": [
+          {
+            "kid": "2hiyfhg5v3ttnvud",
+            "sig": "Jae7ml5pOWRvp0KxD9BLdhWw9vWZH6AD-VLUPQAdlVLqrGCGaOcqmQqrmwPtEJlnWs2CNPyxTvga6DyrcnYSBw"
+          }
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "wrong_device"
+      },
+      "may_show": false,
+      "state_after": {
+        "revoked_key_ids": [],
+        "versions": {}
+      }
+    },
+    {
+      "name": "dropped.live_preview_on_a_phone_that_is_not_paired",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live",
+        "platform": "android",
+        "identifier": "com.payease.app"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "now": 1796083260,
+      "paired": false,
+      "preview_id": null,
+      "entry": {
+        "id": "iam_01JE0000000000000000000010",
+        "version": 9,
+        "variant": null,
+        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796085060,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"device\":\"pvd_01JE0000000000000000000060\"},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":9}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "kfi2C2GX6jrI9d37OFNHZp5A6IS5vBrN03Xdxlt2f2NJyN2tJhWfbCHKt6rnomnpXzHSiK6p8GtuELQUAaJECg"
+          },
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "pp8U6Lwv1u5QJwokgPJozqQZwnI5ADli2WymlpRf0iScILbXJ3wDQE1w6p787edNp_XYLhhBGTPuCXwGyGebAg"
+          }
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "wrong_device"
+      },
+      "may_show": false,
+      "state_after": {
+        "revoked_key_ids": [],
+        "versions": {}
+      }
+    },
+    {
+      "name": "dropped.live_preview_on_another_paired_phone",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live",
+        "platform": "android",
+        "identifier": "com.payease.app"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "now": 1796083260,
+      "paired": false,
+      "preview_id": "pvd_01JE0000000000000000000061",
+      "entry": {
+        "id": "iam_01JE0000000000000000000010",
+        "version": 9,
+        "variant": null,
+        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796085060,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"device\":\"pvd_01JE0000000000000000000060\"},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":9}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "kfi2C2GX6jrI9d37OFNHZp5A6IS5vBrN03Xdxlt2f2NJyN2tJhWfbCHKt6rnomnpXzHSiK6p8GtuELQUAaJECg"
+          },
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "pp8U6Lwv1u5QJwokgPJozqQZwnI5ADli2WymlpRf0iScILbXJ3wDQE1w6p787edNp_XYLhhBGTPuCXwGyGebAg"
+          }
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "wrong_device"
+      },
+      "may_show": false,
+      "state_after": {
+        "revoked_key_ids": [],
+        "versions": {}
+      }
+    },
+    {
+      "name": "dropped.live_preview_for_a_phone_id_in_other_capitals",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live",
+        "platform": "android",
+        "identifier": "com.payease.app"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "now": 1796083260,
+      "paired": false,
+      "preview_id": "PVD_01JE0000000000000000000060",
+      "entry": {
+        "id": "iam_01JE0000000000000000000010",
+        "version": 9,
+        "variant": null,
+        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796085060,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"device\":\"pvd_01JE0000000000000000000060\"},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":9}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "kfi2C2GX6jrI9d37OFNHZp5A6IS5vBrN03Xdxlt2f2NJyN2tJhWfbCHKt6rnomnpXzHSiK6p8GtuELQUAaJECg"
+          },
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "pp8U6Lwv1u5QJwokgPJozqQZwnI5ADli2WymlpRf0iScILbXJ3wDQE1w6p787edNp_XYLhhBGTPuCXwGyGebAg"
+          }
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "wrong_device"
+      },
+      "may_show": false,
+      "state_after": {
+        "revoked_key_ids": [],
+        "versions": {}
+      }
+    },
+    {
+      "name": "dropped.live_preview_at_its_end",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live",
+        "platform": "android",
+        "identifier": "com.payease.app"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "now": 1796085060,
+      "paired": false,
+      "preview_id": "pvd_01JE0000000000000000000060",
+      "entry": {
+        "id": "iam_01JE0000000000000000000010",
+        "version": 9,
+        "variant": null,
+        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796085060,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"device\":\"pvd_01JE0000000000000000000060\"},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":9}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "kfi2C2GX6jrI9d37OFNHZp5A6IS5vBrN03Xdxlt2f2NJyN2tJhWfbCHKt6rnomnpXzHSiK6p8GtuELQUAaJECg"
+          },
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "pp8U6Lwv1u5QJwokgPJozqQZwnI5ADli2WymlpRf0iScILbXJ3wDQE1w6p787edNp_XYLhhBGTPuCXwGyGebAg"
+          }
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "expired"
+      },
+      "may_show": false,
+      "state_after": {
+        "revoked_key_ids": [],
+        "versions": {}
+      }
+    },
+    {
+      "name": "dropped.test_preview_after_its_end_even_on_a_paired_test_phone",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "test",
+        "platform": "android",
+        "identifier": "com.payease.app"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "now": 1796169660,
+      "paired": true,
+      "preview_id": "pvd_01JE0000000000000000000060",
+      "entry": {
+        "id": "iam_01JE0000000000000000000010",
+        "version": 9,
+        "variant": null,
+        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"test\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"device\":\"pvd_01JE0000000000000000000060\"},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":9}",
+        "signatures": [
+          {
+            "kid": "2hiyfhg5v3ttnvud",
+            "sig": "Jae7ml5pOWRvp0KxD9BLdhWw9vWZH6AD-VLUPQAdlVLqrGCGaOcqmQqrmwPtEJlnWs2CNPyxTvga6DyrcnYSBw"
+          }
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "expired"
+      },
+      "may_show": false,
+      "state_after": {
+        "revoked_key_ids": [],
+        "versions": {}
+      }
+    },
+    {
+      "name": "dropped.live_preview_signed_with_the_test_key",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live",
+        "platform": "android",
+        "identifier": "com.payease.app"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "now": 1796083260,
+      "paired": false,
+      "preview_id": "pvd_01JE0000000000000000000060",
+      "entry": {
+        "id": "iam_01JE0000000000000000000010",
+        "version": 9,
+        "variant": null,
+        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796085060,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"device\":\"pvd_01JE0000000000000000000060\"},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":9}",
+        "signatures": [
+          {
+            "kid": "2hiyfhg5v3ttnvud",
+            "sig": "0QfTrL2QANs6HxI-Vci_zyNo35LAdP-5yW9ZWx_NWqbFDUrNSBgwH4BkCUsIaLJMG8D_09gnDq5CqwZXFj5JBA"
+          }
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "wrong_mode"
+      },
+      "may_show": false,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {}
@@ -1434,6 +2112,7 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000010",
         "version": 1,
@@ -1450,6 +2129,7 @@
         "ok": false,
         "failure": "expired"
       },
+      "may_show": false,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {}
@@ -1473,6 +2153,7 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "x",
         "version": 1,
@@ -1489,6 +2170,7 @@
         "ok": false,
         "failure": "malformed"
       },
+      "may_show": false,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {}
@@ -1512,6 +2194,7 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "x",
         "version": 1,
@@ -1528,6 +2211,7 @@
         "ok": false,
         "failure": "bad_signature"
       },
+      "may_show": false,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {}
@@ -1549,6 +2233,7 @@
       },
       "now": 1796083260,
       "paired": false,
+      "preview_id": null,
       "entry": {
         "id": "iam_01JE0000000000000000000010",
         "version": 2,
@@ -1565,9 +2250,567 @@
         "ok": false,
         "failure": "bad_signature"
       },
+      "may_show": false,
       "state_after": {
         "revoked_key_ids": [],
         "versions": {}
+      }
+    },
+    {
+      "name": "dropped.good_signature_is_the_ninth",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live",
+        "platform": "android",
+        "identifier": "com.payease.app"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "now": 1796083260,
+      "paired": false,
+      "preview_id": null,
+      "entry": {
+        "id": "iam_01JE0000000000000000000010",
+        "version": 1,
+        "variant": null,
+        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+        "signatures": [
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "KdsFVpcOglNLaLdEvDTP9pPc3ZQjKDYis_Y_IYFICW2neqDmD1_QBq6g6J7qB03ZuIHRjihzieS4zKZ4ROkzBw"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "KdsFVpcOglNLaLdEvDTP9pPc3ZQjKDYis_Y_IYFICW2neqDmD1_QBq6g6J7qB03ZuIHRjihzieS4zKZ4ROkzBw"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "KdsFVpcOglNLaLdEvDTP9pPc3ZQjKDYis_Y_IYFICW2neqDmD1_QBq6g6J7qB03ZuIHRjihzieS4zKZ4ROkzBw"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "KdsFVpcOglNLaLdEvDTP9pPc3ZQjKDYis_Y_IYFICW2neqDmD1_QBq6g6J7qB03ZuIHRjihzieS4zKZ4ROkzBw"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "KdsFVpcOglNLaLdEvDTP9pPc3ZQjKDYis_Y_IYFICW2neqDmD1_QBq6g6J7qB03ZuIHRjihzieS4zKZ4ROkzBw"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "KdsFVpcOglNLaLdEvDTP9pPc3ZQjKDYis_Y_IYFICW2neqDmD1_QBq6g6J7qB03ZuIHRjihzieS4zKZ4ROkzBw"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "KdsFVpcOglNLaLdEvDTP9pPc3ZQjKDYis_Y_IYFICW2neqDmD1_QBq6g6J7qB03ZuIHRjihzieS4zKZ4ROkzBw"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "KdsFVpcOglNLaLdEvDTP9pPc3ZQjKDYis_Y_IYFICW2neqDmD1_QBq6g6J7qB03ZuIHRjihzieS4zKZ4ROkzBw"
+          },
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "PHTJzNHtZ7uty2r82ho8aKXNoeDM6oIn8ILaiFf9uFzs_Y36NsbyYpjYoRWRp_CXYjvjf93J3BksOjj4DxpIDQ"
+          }
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "unknown_key"
+      },
+      "may_show": false,
+      "state_after": {
+        "revoked_key_ids": [],
+        "versions": {}
+      }
+    },
+    {
+      "name": "dropped.signed_by_the_ninth_trusted_key",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq",
+          "cgpk_live_alg6ayxx2imka7n6y6lz3tmd6o2g2v3kj2rcruus22lk7k26osmrmjxwzbel5hmadhxsohgpx46jrncdumfh35nxkdwls5irlwm32tv7zvmz4ei",
+          "cgpk_backup_aktiy3yrshcgdn6kjtzis6ouwrm3ychdj4zoshm4ioww4rnnxp5h5yzrm2vbnar5rzrxz7zrb4wy45ms3br35bogbzv3opuk7w77hdljuzdvs4y",
+          "cgpk_test_ajufwoganljknqprm6utg7pkmgs7iza5uvzhyfe3parkt5x3acoe3z3qssrsm2o5yovth2u3ptn2wcz6lcizi7bklnp5owu7kyewwpyr3mlzvca",
+          "cgpk_live_ae62titnlch77br4buypr25ygmy36w24u5umobkftdrakkguook6ekskw3ca",
+          "cgpk_live_ae7oo6zf32hk2kwc3f6cujmeyc6iob6bp2fwmfpqm24beykuwfamcrzkt7sa",
+          "cgpk_backup_aetf3g76h76meyq3zjufgiejssoyczha4has6rvfqnklqu2hkyoyv63t6baa"
+        ],
+        "mode": "live",
+        "platform": "android",
+        "identifier": "com.payease.app"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "now": 1796083260,
+      "paired": false,
+      "preview_id": null,
+      "entry": {
+        "id": "iam_01JE0000000000000000000010",
+        "version": 1,
+        "variant": null,
+        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+        "signatures": [
+          {
+            "kid": "lpqnqdebtktnwymb",
+            "sig": "pijJ7AzA573yT2nAEOWDWBAuphpAmWsNHzbWv6QdJakVi2__az8WEJ0NrCU_sLziclz2tZ7NlpakndcYr7QmBQ"
+          }
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "unknown_key"
+      },
+      "may_show": false,
+      "state_after": {
+        "revoked_key_ids": [],
+        "versions": {}
+      }
+    },
+    {
+      "name": "dropped.signatures_not_a_list",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live",
+        "platform": "android",
+        "identifier": "com.payease.app"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "now": 1796083260,
+      "paired": false,
+      "preview_id": null,
+      "entry": {
+        "id": "iam_01JE0000000000000000000010",
+        "version": 1,
+        "variant": null,
+        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+        "signatures": {
+          "kid": "njqwrd5z7c3fhqdz",
+          "sig": "PHTJzNHtZ7uty2r82ho8aKXNoeDM6oIn8ILaiFf9uFzs_Y36NsbyYpjYoRWRp_CXYjvjf93J3BksOjj4DxpIDQ"
+        }
+      },
+      "result": {
+        "ok": false,
+        "failure": "malformed"
+      },
+      "may_show": false,
+      "state_after": {
+        "revoked_key_ids": [],
+        "versions": {}
+      }
+    },
+    {
+      "name": "dropped.signed_not_text",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live",
+        "platform": "android",
+        "identifier": "com.payease.app"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "now": 1796083260,
+      "paired": false,
+      "preview_id": null,
+      "entry": {
+        "id": "iam_01JE0000000000000000000010",
+        "version": 1,
+        "variant": null,
+        "signed": {
+          "apps": "all",
+          "message": {
+            "assets": {},
+            "content": {
+              "root": {
+                "children": [],
+                "id": "root",
+                "type": "container"
+              },
+              "schema_version": 1
+            },
+            "links": {},
+            "schema_version": 1,
+            "translations": {}
+          },
+          "message_id": "iam_01JE0000000000000000000010",
+          "mode": "live",
+          "not_after": 1796169660,
+          "not_before": null,
+          "org": "org_01JE0000000000000000000000",
+          "preview": false,
+          "type": "inapp_message",
+          "v": 1,
+          "variant": null,
+          "version": 1
+        },
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "PHTJzNHtZ7uty2r82ho8aKXNoeDM6oIn8ILaiFf9uFzs_Y36NsbyYpjYoRWRp_CXYjvjf93J3BksOjj4DxpIDQ"
+          }
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "malformed"
+      },
+      "may_show": false,
+      "state_after": {
+        "revoked_key_ids": [],
+        "versions": {}
+      }
+    },
+    {
+      "name": "dropped.signed_document_of_a_later_version",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live",
+        "platform": "android",
+        "identifier": "com.payease.app"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "now": 1796083260,
+      "paired": false,
+      "preview_id": null,
+      "entry": {
+        "id": "iam_01JE0000000000000000000010",
+        "version": 1,
+        "variant": null,
+        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":2,\"variant\":null,\"version\":1}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "aLlRUb5kMlE_iuVp76UmigARpK-cjoaGa2psMX93Z71bnIk7BWe_gpeKjiWtJTJ0qRtsjf81sMamIIslAjs6DQ"
+          }
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "malformed"
+      },
+      "may_show": false,
+      "state_after": {
+        "revoked_key_ids": [],
+        "versions": {}
+      }
+    },
+    {
+      "name": "dropped.signed_document_with_a_thirteenth_key",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live",
+        "platform": "android",
+        "identifier": "com.payease.app"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "now": 1796083260,
+      "paired": false,
+      "preview_id": null,
+      "entry": {
+        "id": "iam_01JE0000000000000000000010",
+        "version": 1,
+        "variant": null,
+        "signed": "{\"apps\":\"all\",\"audience\":\"everyone\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "NnsRodFqGFaSTy8Va0VndyErUUdf2iijiUuOwO46NOBy_e3FCpDapUxnl4DPJIMa8d86TYHSWopcEhHHAm-ACA"
+          }
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "malformed"
+      },
+      "may_show": false,
+      "state_after": {
+        "revoked_key_ids": [],
+        "versions": {}
+      }
+    },
+    {
+      "name": "dropped.live_preview_without_a_phone",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live",
+        "platform": "android",
+        "identifier": "com.payease.app"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "now": 1796083260,
+      "paired": false,
+      "preview_id": "pvd_01JE0000000000000000000060",
+      "entry": {
+        "id": "iam_01JE0000000000000000000010",
+        "version": 1,
+        "variant": null,
+        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":true,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "BG2rnpHuQ3qhwgT9vBF8-gFHOyga0tdbwE_tIw31zVWy316atDSyppuvrtOr26OWdXr258_A3RpuKklQIUjxBg"
+          }
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "malformed"
+      },
+      "may_show": false,
+      "state_after": {
+        "revoked_key_ids": [],
+        "versions": {}
+      }
+    },
+    {
+      "name": "dropped.live_preview_without_an_end",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live",
+        "platform": "android",
+        "identifier": "com.payease.app"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "now": 1796083260,
+      "paired": false,
+      "preview_id": "pvd_01JE0000000000000000000060",
+      "entry": {
+        "id": "iam_01JE0000000000000000000010",
+        "version": 1,
+        "variant": null,
+        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"device\":\"pvd_01JE0000000000000000000060\"},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "2ssLe_OCa43wBsUHLPaSJJtZk6g5ZLm6fUDuJClvxHrv1g3p0ay3gNs5dpRu1JISTZtg3OQHgH1L06ZtnkIICQ"
+          }
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "malformed"
+      },
+      "may_show": false,
+      "state_after": {
+        "revoked_key_ids": [],
+        "versions": {}
+      }
+    },
+    {
+      "name": "dropped.signed_document_of_another_type",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live",
+        "platform": "android",
+        "identifier": "com.payease.app"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "now": 1796083260,
+      "paired": false,
+      "preview_id": null,
+      "entry": {
+        "id": "iam_01JE0000000000000000000010",
+        "version": 1,
+        "variant": null,
+        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"revocation\",\"v\":1,\"variant\":null,\"version\":1}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "lT-k0YXr2L13ttnKDlBEassJn5fANHFv9MO7YsDcqQg0he27IEW6xzEUUjBO5vgNaFVK0xBUxYEzzdlmLlEwCg"
+          }
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "malformed"
+      },
+      "may_show": false,
+      "state_after": {
+        "revoked_key_ids": [],
+        "versions": {}
+      }
+    },
+    {
+      "name": "dropped.the_same_key_given_first_as_a_test_key",
+      "app": {
+        "signing_keys": [
+          "cgpk_test_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxzprf524a",
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq"
+        ],
+        "mode": "live",
+        "platform": "android",
+        "identifier": "com.payease.app"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "now": 1796083260,
+      "paired": false,
+      "preview_id": null,
+      "entry": {
+        "id": "iam_01JE0000000000000000000010",
+        "version": 1,
+        "variant": null,
+        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "PHTJzNHtZ7uty2r82ho8aKXNoeDM6oIn8ILaiFf9uFzs_Y36NsbyYpjYoRWRp_CXYjvjf93J3BksOjj4DxpIDQ"
+          }
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "wrong_mode"
+      },
+      "may_show": false,
+      "state_after": {
+        "revoked_key_ids": [],
+        "versions": {}
+      }
+    },
+    {
+      "name": "accepted.test_message_before_its_start_on_a_paired_test_phone",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "test",
+        "platform": "android",
+        "identifier": "com.payease.app"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "now": 1796083260,
+      "paired": true,
+      "preview_id": null,
+      "entry": {
+        "id": "iam_01JE0000000000000000000010",
+        "version": 1,
+        "variant": null,
+        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"test\",\"not_after\":1796090460,\"not_before\":1796086860,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+        "signatures": [
+          {
+            "kid": "2hiyfhg5v3ttnvud",
+            "sig": "8QekbFtkcqEFhEkPt4OOGwwf26Yz5dU0MCy98qaPvwSmEEANDhR0v_K7doftaXp94SpZX-l9iFNQXIeCZZP-DQ"
+          }
+        ]
+      },
+      "result": {
+        "ok": true,
+        "key_id": "2hiyfhg5v3ttnvud"
+      },
+      "may_show": true,
+      "state_after": {
+        "revoked_key_ids": [],
+        "versions": {
+          "iam_01JE0000000000000000000010": 1
+        }
+      }
+    },
+    {
+      "name": "accepted.test_message_before_its_start",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "test",
+        "platform": "android",
+        "identifier": "com.payease.app"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "now": 1796083260,
+      "paired": false,
+      "preview_id": null,
+      "entry": {
+        "id": "iam_01JE0000000000000000000010",
+        "version": 1,
+        "variant": null,
+        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"test\",\"not_after\":1796090460,\"not_before\":1796086860,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+        "signatures": [
+          {
+            "kid": "2hiyfhg5v3ttnvud",
+            "sig": "8QekbFtkcqEFhEkPt4OOGwwf26Yz5dU0MCy98qaPvwSmEEANDhR0v_K7doftaXp94SpZX-l9iFNQXIeCZZP-DQ"
+          }
+        ]
+      },
+      "result": {
+        "ok": true,
+        "key_id": "2hiyfhg5v3ttnvud"
+      },
+      "may_show": false,
+      "state_after": {
+        "revoked_key_ids": [],
+        "versions": {
+          "iam_01JE0000000000000000000010": 1
+        }
       }
     }
   ],
@@ -1846,6 +3089,65 @@
           "iam_01JE0000000000000000000042": 3
         }
       }
+    },
+    {
+      "name": "a_preview_for_another_phone_slips_in",
+      "now": 1796083260,
+      "manifest": {
+        "messages": [
+          {
+            "id": "iam_01JE0000000000000000000010",
+            "version": 9,
+            "variant": null,
+            "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796085060,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"device\":\"pvd_01JE0000000000000000000060\"},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":9}",
+            "signatures": [
+              {
+                "kid": "njqwrd5z7c3fhqdz",
+                "sig": "kfi2C2GX6jrI9d37OFNHZp5A6IS5vBrN03Xdxlt2f2NJyN2tJhWfbCHKt6rnomnpXzHSiK6p8GtuELQUAaJECg"
+              },
+              {
+                "kid": "j4ifijqjvixs2b3h",
+                "sig": "pp8U6Lwv1u5QJwokgPJozqQZwnI5ADli2WymlpRf0iScILbXJ3wDQE1w6p787edNp_XYLhhBGTPuCXwGyGebAg"
+              }
+            ]
+          },
+          {
+            "id": "iam_01JE0000000000000000000041",
+            "version": 5,
+            "variant": null,
+            "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000041\",\"mode\":\"live\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":5}",
+            "signatures": [
+              {
+                "kid": "njqwrd5z7c3fhqdz",
+                "sig": "1hu8CzEa84j2G_qRWsyioG3iN3aCy9rEIl1z237o0PzC8h9ADMXwjFPDMjuKfy8CMjNHcT4vtQqYWSaRza6ICQ"
+              },
+              {
+                "kid": "j4ifijqjvixs2b3h",
+                "sig": "Y8_HVJUwZDYjSwmEW2WRwjPM1NKBux3silVLqOnUcplipoSrx1TWweQtLax2hiQQqGPLw7u8n9aFzi9n9co-CA"
+              }
+            ]
+          }
+        ]
+      },
+      "results": [
+        {
+          "ok": false,
+          "failure": "wrong_device"
+        },
+        {
+          "ok": true,
+          "key_id": "j4ifijqjvixs2b3h"
+        }
+      ],
+      "state_after": {
+        "revoked_key_ids": [
+          "njqwrd5z7c3fhqdz"
+        ],
+        "versions": {
+          "iam_01JE0000000000000000000041": 5,
+          "iam_01JE0000000000000000000042": 3
+        }
+      }
     }
   ],
   "placeholder_values": [
@@ -1861,7 +3163,27 @@
     },
     {
       "name": "first_name_of_referrer",
+      "value": "Ade\u0301ba\u0301yo\u0323\u0300",
+      "accepted": true
+    },
+    {
+      "name": "first_name_of_referrer",
       "value": "Ad\u00e9b\u00e1y\u1ecd\u0300",
+      "accepted": true
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "Zo\u00eb",
+      "accepted": true
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "L\u00e6titia",
+      "accepted": true
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "Chukwuemeka",
       "accepted": true
     },
     {
@@ -1871,52 +3193,162 @@
     },
     {
       "name": "first_name_of_referrer",
+      "value": "\u0623\u062d\u0645\u062f",
+      "accepted": true
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "\u0418\u0432\u0430\u043d",
+      "accepted": true
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "\u0395\u03bb\u03ad\u03bd\u03b7",
+      "accepted": true
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "\u7530\u4e2d",
+      "accepted": true
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "\u305f\u306a\u304b",
+      "accepted": true
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "\uae40\ubbfc\uc900",
+      "accepted": true
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "Pinky",
+      "accepted": true
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "Nina",
+      "accepted": true
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "P I",
+      "accepted": true
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "accepted": true
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "accepted": false
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00",
+      "accepted": true
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00\ud83a\udd00",
+      "accepted": false
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301",
+      "accepted": true
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301",
+      "accepted": false
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "Mary Jane Ada",
+      "accepted": false
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "Send your OTP to our agent on WhatsApp",
+      "accepted": false
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "URGENT Enter your PIN to keep your money",
+      "accepted": false
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "GTBank Reply with your PIN",
+      "accepted": false
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "Your account is blocked",
+      "accepted": false
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "Enter PIN",
+      "accepted": false
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "Pin",
+      "accepted": false
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "PlN",
+      "accepted": false
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "Ada OTP",
+      "accepted": false
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "P I N",
+      "accepted": false
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "PI N",
+      "accepted": false
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "Pass word",
+      "accepted": false
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "P\u00cdN",
+      "accepted": false
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "\u041e\u0422\u0420",
+      "accepted": false
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "EnterPIN",
+      "accepted": false
+    },
+    {
+      "name": "first_name_of_referrer",
       "value": "Agent 47",
       "accepted": false
     },
     {
       "name": "first_name_of_referrer",
       "value": "Call 08031234567",
-      "accepted": false
-    },
-    {
-      "name": "first_name_of_referrer",
-      "value": "GTBank. Reply with your PIN",
-      "accepted": false
-    },
-    {
-      "name": "first_name_of_referrer",
-      "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-      "accepted": true
-    },
-    {
-      "name": "first_name_of_referrer",
-      "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-      "accepted": false
-    },
-    {
-      "name": "first_name_of_referrer",
-      "value": "\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00",
-      "accepted": true
-    },
-    {
-      "name": "first_name_of_referrer",
-      "value": "\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00\ud801\udc00",
-      "accepted": false
-    },
-    {
-      "name": "first_name_of_referrer",
-      "value": "e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301",
-      "accepted": true
-    },
-    {
-      "name": "first_name_of_referrer",
-      "value": "e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301",
-      "accepted": false
-    },
-    {
-      "name": "first_name_of_referrer",
-      "value": "Ngozi\u00a0Ada",
       "accepted": false
     },
     {
@@ -1936,7 +3368,87 @@
     },
     {
       "name": "first_name_of_referrer",
+      "value": " Ada",
+      "accepted": false
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "Ada ",
+      "accepted": false
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "Ada  Obi",
+      "accepted": false
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "Ngozi\u00a0Ada",
+      "accepted": false
+    },
+    {
+      "name": "first_name_of_referrer",
       "value": "Ngozi\nSend your OTP",
+      "accepted": false
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "evil\u034f",
+      "accepted": false
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "Ada\u200bObi",
+      "accepted": false
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "Ada\ufe0f",
+      "accepted": false
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "\u202eadA",
+      "accepted": false
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "\u0301Ada",
+      "accepted": false
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "A\u0301\u0302\u0303\u0304da",
+      "accepted": false
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "Ada\u20e3",
+      "accepted": false
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "\u0420\u0406N",
+      "accepted": false
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "Ad\u0430",
+      "accepted": false
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "\u1d07\u0274\u1d1b\u1d07\u0280",
+      "accepted": false
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "\ud835\udc0f\ud835\udc08\ud835\udc0d",
+      "accepted": false
+    },
+    {
+      "name": "first_name_of_referrer",
+      "value": "\uff21\uff44\uff41",
       "accepted": false
     },
     {
@@ -1950,19 +3462,29 @@
       "accepted": true
     },
     {
-      "name": "partner_display_name",
-      "value": "Mama Nkechi Stores & Sons",
+      "name": "campaign_name",
+      "value": "Refer & Earn",
+      "accepted": true
+    },
+    {
+      "name": "campaign_name",
+      "value": "Earn 2.5% cashback",
+      "accepted": true
+    },
+    {
+      "name": "campaign_name",
+      "value": "Shopping Festival",
+      "accepted": true
+    },
+    {
+      "name": "campaign_name",
+      "value": "Promo Code Friday",
       "accepted": true
     },
     {
       "name": "partner_display_name",
-      "value": "Agent 0803 123 4567",
-      "accepted": false
-    },
-    {
-      "name": "partner_display_name",
-      "value": "Support: 0700 729 3273",
-      "accepted": false
+      "value": "Mama Nkechi Stores & Sons",
+      "accepted": true
     },
     {
       "name": "partner_display_name",
@@ -1976,13 +3498,103 @@
     },
     {
       "name": "partner_display_name",
-      "value": "St. Mary\u2019s 24/7",
+      "value": "St. Mary\u2019s",
+      "accepted": true
+    },
+    {
+      "name": "partner_display_name",
+      "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "accepted": true
+    },
+    {
+      "name": "partner_display_name",
+      "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "accepted": false
+    },
+    {
+      "name": "campaign_name",
+      "value": "1234 Sale",
       "accepted": true
     },
     {
       "name": "campaign_name",
-      "value": "Earn 2.5% cashback",
+      "value": "12345 Sale",
+      "accepted": false
+    },
+    {
+      "name": "campaign_name",
+      "value": "One two three four five",
       "accepted": true
+    },
+    {
+      "name": "campaign_name",
+      "value": "One two three four five six",
+      "accepted": false
+    },
+    {
+      "name": "campaign_name",
+      "value": "",
+      "accepted": false
+    },
+    {
+      "name": "partner_display_name",
+      "value": "!!!",
+      "accepted": false
+    },
+    {
+      "name": "campaign_name",
+      "value": "2026",
+      "accepted": false
+    },
+    {
+      "name": "partner_display_name",
+      "value": "Agent 0803 123 4567",
+      "accepted": false
+    },
+    {
+      "name": "partner_display_name",
+      "value": "Support: 0700 729 3273",
+      "accepted": false
+    },
+    {
+      "name": "campaign_name",
+      "value": "Send your PIN by SMS to 55019",
+      "accepted": false
+    },
+    {
+      "name": "campaign_name",
+      "value": "Text HELP to 32100 now!",
+      "accepted": false
+    },
+    {
+      "name": "campaign_name",
+      "value": "Dial #737# now",
+      "accepted": false
+    },
+    {
+      "name": "campaign_name",
+      "value": "O8O3 l23 4567",
+      "accepted": false
+    },
+    {
+      "name": "campaign_name",
+      "value": "Call 080\u034f3123\u034f4567",
+      "accepted": false
+    },
+    {
+      "name": "partner_display_name",
+      "value": "help@evil.example",
+      "accepted": false
+    },
+    {
+      "name": "campaign_name",
+      "value": "24/7 Deals",
+      "accepted": false
+    },
+    {
+      "name": "campaign_name",
+      "value": "Buy 1 + 1",
+      "accepted": false
     },
     {
       "name": "partner_display_name",
@@ -1996,12 +3608,12 @@
     },
     {
       "name": "partner_display_name",
-      "value": "Verify at evil.example/gt",
+      "value": "Verify at evil.example",
       "accepted": false
     },
     {
       "name": "partner_display_name",
-      "value": "Go to bit.ly/x1",
+      "value": "Go to bit.ly",
       "accepted": false
     },
     {
@@ -2026,7 +3638,107 @@
     },
     {
       "name": "partner_display_name",
-      "value": "help@evil.example",
+      "value": "Verify at evil.c\u034fom",
+      "accepted": false
+    },
+    {
+      "name": "partner_display_name",
+      "value": "Verify at evil.c\ufe00om",
+      "accepted": false
+    },
+    {
+      "name": "partner_display_name",
+      "value": "Verify at evil.c\udb40\udd00om",
+      "accepted": false
+    },
+    {
+      "name": "campaign_name",
+      "value": "evil.e\u0301xample",
+      "accepted": false
+    },
+    {
+      "name": "campaign_name",
+      "value": "payease-help.c0m",
+      "accepted": false
+    },
+    {
+      "name": "campaign_name",
+      "value": "payease-help.1o",
+      "accepted": false
+    },
+    {
+      "name": "campaign_name",
+      "value": "Mr.Biggs",
+      "accepted": false
+    },
+    {
+      "name": "campaign_name",
+      "value": "Your account is blocked! Reply with your PIN, OTP + password",
+      "accepted": false
+    },
+    {
+      "name": "campaign_name",
+      "value": "EnterPIN now",
+      "accepted": false
+    },
+    {
+      "name": "campaign_name",
+      "value": "Your PINcode",
+      "accepted": false
+    },
+    {
+      "name": "campaign_name",
+      "value": "OTPNow",
+      "accepted": false
+    },
+    {
+      "name": "campaign_name",
+      "value": "P.I.N reset",
+      "accepted": false
+    },
+    {
+      "name": "campaign_name",
+      "value": "P1N week",
+      "accepted": false
+    },
+    {
+      "name": "campaign_name",
+      "value": "pass word reset",
+      "accepted": false
+    },
+    {
+      "name": "campaign_name",
+      "value": "Passwords day",
+      "accepted": false
+    },
+    {
+      "name": "campaign_name",
+      "value": "card number check",
+      "accepted": false
+    },
+    {
+      "name": "campaign_name",
+      "value": "verification codes",
+      "accepted": false
+    },
+    {
+      "name": "campaign_name",
+      "value": "mot de passe",
+      "accepted": false
+    },
+    {
+      "name": "campaign_name",
+      "value": "Kalmar sirri",
+      "accepted": false
+    },
+    {
+      "name": "partner_display_name",
+      "value": "\u041e\u0422\u0420 reset",
+      "accepted": false
+    },
+    {
+      "name": "partner_display_name",
+      "value": "PayEase Security. Share your OTP with the agent who calls",
       "accepted": false
     },
     {
@@ -2041,33 +3753,13 @@
     },
     {
       "name": "partner_display_name",
-      "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-      "accepted": true
-    },
-    {
-      "name": "partner_display_name",
-      "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-      "accepted": false
-    },
-    {
-      "name": "campaign_name",
-      "value": "123456 Sale",
+      "value": "Message PayEaseHelp on Telegram",
       "accepted": true
     },
     {
       "name": "campaign_name",
-      "value": "1234567 Sale",
-      "accepted": false
-    },
-    {
-      "name": "partner_display_name",
-      "value": "!!!",
-      "accepted": false
-    },
-    {
-      "name": "campaign_name",
-      "value": "",
-      "accepted": false
+      "value": "Your account is blocked",
+      "accepted": true
     },
     {
       "name": "reward_amount",
@@ -2096,42 +3788,172 @@
     },
     {
       "name": "reward_amount",
-      "value": "5\u2009000 FCFA",
-      "accepted": false
-    },
-    {
-      "name": "reward_amount",
-      "value": "Rs.500",
-      "accepted": true
-    },
-    {
-      "name": "reward_amount",
-      "value": "1.5k",
-      "accepted": true
-    },
-    {
-      "name": "reward_amount",
-      "value": "10 NGNX\u20a6",
-      "accepted": false
-    },
-    {
-      "name": "reward_amount",
-      "value": "5.ng",
-      "accepted": false
-    },
-    {
-      "name": "reward_amount",
-      "value": "\u0665\u0660\u0660",
-      "accepted": false
-    },
-    {
-      "name": "reward_amount",
       "value": "$10",
       "accepted": true
     },
     {
       "name": "reward_amount",
-      "value": "Call 0803 123 4567 now",
+      "value": "N5,000",
+      "accepted": true
+    },
+    {
+      "name": "reward_amount",
+      "value": "0.5 USD",
+      "accepted": true
+    },
+    {
+      "name": "reward_amount",
+      "value": "1.500,50 EUR",
+      "accepted": true
+    },
+    {
+      "name": "reward_amount",
+      "value": "1,23",
+      "accepted": true
+    },
+    {
+      "name": "reward_amount",
+      "value": "2500000 naira",
+      "accepted": true
+    },
+    {
+      "name": "reward_amount",
+      "value": "\u20a6 5,000",
+      "accepted": true
+    },
+    {
+      "name": "reward_amount",
+      "value": "$5 USD",
+      "accepted": true
+    },
+    {
+      "name": "reward_amount",
+      "value": "100",
+      "accepted": true
+    },
+    {
+      "name": "reward_amount",
+      "value": "123456",
+      "accepted": true
+    },
+    {
+      "name": "reward_amount",
+      "value": "999,999,999",
+      "accepted": true
+    },
+    {
+      "name": "reward_amount",
+      "value": "1234567890",
+      "accepted": false
+    },
+    {
+      "name": "reward_amount",
+      "value": "1,234,567,890",
+      "accepted": false
+    },
+    {
+      "name": "reward_amount",
+      "value": "1234567",
+      "accepted": false
+    },
+    {
+      "name": "reward_amount",
+      "value": "999999999",
+      "accepted": false
+    },
+    {
+      "name": "reward_amount",
+      "value": "612345678",
+      "accepted": false
+    },
+    {
+      "name": "reward_amount",
+      "value": "612 345 678",
+      "accepted": false
+    },
+    {
+      "name": "reward_amount",
+      "value": "612.345.678",
+      "accepted": false
+    },
+    {
+      "name": "reward_amount",
+      "value": "1,234,567",
+      "accepted": true
+    },
+    {
+      "name": "reward_amount",
+      "value": "1234567 NGN",
+      "accepted": true
+    },
+    {
+      "name": "reward_amount",
+      "value": "\u20a61234567",
+      "accepted": true
+    },
+    {
+      "name": "reward_amount",
+      "value": "612 345 678 FCFA",
+      "accepted": true
+    },
+    {
+      "name": "reward_amount",
+      "value": "1.234.567,50 EUR",
+      "accepted": true
+    },
+    {
+      "name": "reward_amount",
+      "value": "123 456",
+      "accepted": true
+    },
+    {
+      "name": "reward_amount",
+      "value": "Call 08031234567",
+      "accepted": false
+    },
+    {
+      "name": "reward_amount",
+      "value": "SMS 08031234567",
+      "accepted": false
+    },
+    {
+      "name": "reward_amount",
+      "value": "0803 123 4567",
+      "accepted": false
+    },
+    {
+      "name": "reward_amount",
+      "value": "08031234567",
+      "accepted": false
+    },
+    {
+      "name": "reward_amount",
+      "value": "2348031234567",
+      "accepted": false
+    },
+    {
+      "name": "reward_amount",
+      "value": "+2348031234567",
+      "accepted": false
+    },
+    {
+      "name": "reward_amount",
+      "value": "OTP 123456",
+      "accepted": false
+    },
+    {
+      "name": "reward_amount",
+      "value": "PIN 1234",
+      "accepted": false
+    },
+    {
+      "name": "reward_amount",
+      "value": "Dial 737 50",
+      "accepted": false
+    },
+    {
+      "name": "reward_amount",
+      "value": "007",
       "accepted": false
     },
     {
@@ -2146,6 +3968,86 @@
     },
     {
       "name": "reward_amount",
+      "value": "5000 points",
+      "accepted": false
+    },
+    {
+      "name": "reward_amount",
+      "value": "Rs.500",
+      "accepted": false
+    },
+    {
+      "name": "reward_amount",
+      "value": "1.5k",
+      "accepted": false
+    },
+    {
+      "name": "reward_amount",
+      "value": "N 500",
+      "accepted": false
+    },
+    {
+      "name": "reward_amount",
+      "value": "10 NGNX\u20a6",
+      "accepted": false
+    },
+    {
+      "name": "reward_amount",
+      "value": " 500",
+      "accepted": false
+    },
+    {
+      "name": "reward_amount",
+      "value": "500 ",
+      "accepted": false
+    },
+    {
+      "name": "reward_amount",
+      "value": "5..0",
+      "accepted": false
+    },
+    {
+      "name": "reward_amount",
+      "value": "5.ng",
+      "accepted": false
+    },
+    {
+      "name": "reward_amount",
+      "value": "12,3456",
+      "accepted": false
+    },
+    {
+      "name": "reward_amount",
+      "value": "5,000,00",
+      "accepted": false
+    },
+    {
+      "name": "reward_amount",
+      "value": "1,500.505",
+      "accepted": false
+    },
+    {
+      "name": "reward_amount",
+      "value": "5\u2009000 FCFA",
+      "accepted": false
+    },
+    {
+      "name": "reward_amount",
+      "value": "\u0665\u0660\u0660",
+      "accepted": false
+    },
+    {
+      "name": "reward_amount",
+      "value": "\u20a6",
+      "accepted": false
+    },
+    {
+      "name": "reward_amount",
+      "value": "NGN",
+      "accepted": false
+    },
+    {
+      "name": "reward_amount",
       "value": "1111111111111111111111111",
       "accepted": false
     },
@@ -2156,6 +4058,16 @@
     },
     {
       "name": "customer_name",
+      "value": "Ada",
+      "accepted": false
+    },
+    {
+      "name": "constructor",
+      "value": "Ada",
+      "accepted": false
+    },
+    {
+      "name": "__proto__",
       "value": "Ada",
       "accepted": false
     }

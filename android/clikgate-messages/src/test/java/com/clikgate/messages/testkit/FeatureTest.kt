@@ -90,8 +90,8 @@ internal abstract class FeatureTest : MessageTest() {
     protected fun content(): ViewGroup = controller.get().findViewById(android.R.id.content)
 
     /**
-     * Pairs this phone (built with a test SDK key) with the dashboard, as "Preview on my phone" does. A preview of
-     * a draft is only ever taken by a paired test phone.
+     * Pairs this phone with the dashboard, as "Preview on my phone" does (a test build or the app from the store):
+     * the phone gets its preview ID. A preview of a draft is only ever taken by the phone it was signed for.
      */
     protected fun pairPhone() {
         var paired: Boolean? = null

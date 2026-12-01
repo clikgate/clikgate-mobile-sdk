@@ -6,7 +6,6 @@ import android.view.View
 import android.view.ViewGroup
 import com.clikgate.messages.ClikgatePlaceView
 import com.clikgate.messages.internal.carousel.CarouselView
-import com.clikgate.messages.internal.gate.ActivationGate
 import com.clikgate.messages.internal.host.OverlayFrameView
 import com.clikgate.messages.internal.layout.BlockKind
 import com.clikgate.messages.internal.layout.FramePlan
@@ -16,8 +15,8 @@ import com.clikgate.messages.internal.safety.GuardSite
 import com.clikgate.messages.internal.view.MessageSurfaceView
 
 /**
- * What a test phone can report back about a message it is showing ("Preview on my phone"): a picture of the
- * message alone, and three checks of how it came out on this phone.
+ * What a phone paired with the dashboard can report back about a message it is showing ("Preview on my phone"): a
+ * picture of the message alone, and three checks of how it came out on this phone.
  */
 internal class MessagePicture(
     /**
@@ -38,8 +37,9 @@ internal class MessagePicture(
 )
 
 /**
- * Takes [MessagePicture]s. Only in Test mode: with a live key there is never a picture. Nothing here touches the
- * network or the disk; what is done with a picture is up to whoever asked for it.
+ * Takes [MessagePicture]s. Only on a phone that is paired with the dashboard as a preview phone, in a test build
+ * or in the app from the store: on any other phone there is never a picture. Nothing here touches the network or
+ * the disk; what is done with a picture is up to whoever asked for it.
  */
 internal object MessagePictures {
     /** A picture is scaled down to at most this many pixels, and at most [MAX_SIDE] on a side. */
@@ -54,8 +54,9 @@ internal object MessagePictures {
      * Draws the message [view] shows and checks it. [view] is what [DisplayListener.onShown] or
      * [DisplayListener.onRedrawn] handed over for the showing: a place's content, or a pop-up's frame.
      *
-     * Null when there is no picture to take now: the module isn't in Test mode, the message has gone or is on its
-     * way out, its place is still opening (ask again a moment later), or there is no memory for a picture.
+     * Null when there is no picture to take now: the phone isn't paired with the dashboard, the message has gone
+     * or is on its way out, it is shown out of its place, its place is still opening (ask again a moment later),
+     * or there is no memory for a picture.
      *
      * Main thread. The message is drawn in software here, which can take longer than a frame on a slow phone; that
      * time is not held against the message.
@@ -66,10 +67,15 @@ internal object MessagePictures {
     }
 
     private fun taken(view: View): MessagePicture? {
-        if (MessagesRuntime.gate.current?.mode != ActivationGate.MODE_TEST) return null
+        // Never on a phone that isn't a preview phone, whatever asks
+        val gate = MessagesRuntime.gate
+        if (!gate.isActive || !gate.isPaired) return null
         if (!view.isAttachedToWindow || !view.isLaidOut) return null
         val frame = view as? OverlayFrameView
         if (frame != null && frame.isLeaving) return null
+        // A message shown out of its place (in a sheet) isn't in the room it was designed for: its picture and its
+        // checks are taken where it belongs
+        if (frame != null && frame.outOfPlace) return null
         val place = view.parent as? ClikgatePlaceView
         // A place that is still opening is lower than its message for a moment: that isn't the message not fitting
         if (frame == null && place?.settled != true) return null

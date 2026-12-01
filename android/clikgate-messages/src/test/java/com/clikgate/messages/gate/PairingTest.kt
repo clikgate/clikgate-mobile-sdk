@@ -22,6 +22,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -46,7 +47,16 @@ internal class PairingTest : MessageTest() {
 
     private fun core(key: String?) = FakeCore(feature = false, sdkKey = key, apiBaseUrl = server.url("/").toString().trimEnd('/'))
 
-    private fun gate(core: FakeCore) = ActivationGate(core, { StateStore(File(app.noBackupFilesDir, "pairing/state.json")) })
+    private val stateFile: File get() = File(app.noBackupFilesDir, "pairing/state.json")
+
+    private fun gate(core: FakeCore) = ActivationGate(core, { StateStore(stateFile) })
+
+    /** What the API answers a phone whose code it took: the phone waits to be confirmed in the dashboard. */
+    private fun taken() = MockResponse().setBody(
+        """{"object":"inapp_test_device","paired":false,"status":"waiting_for_confirmation","device_id":"itd_1"}""",
+    )
+
+    private val madeByThePhone = Regex("^pvw_[a-z2-7]{32}$")
 
     @Test
     fun theCodeIsWhatFollowsThePrefix() {
@@ -61,7 +71,7 @@ internal class PairingTest : MessageTest() {
 
     @Test
     fun aTestKeyPairsAndThePhoneWakesForPreviews() {
-        server.enqueue(MockResponse().setBody("""{"object":"inapp_test_device","paired":true,"device_id":"idv_1"}"""))
+        server.enqueue(taken())
         val core = core("cg_sdk_test_0123456789")
         val gate = gate(core)
         val result = AtomicReference<Boolean>()
@@ -71,10 +81,64 @@ internal class PairingTest : MessageTest() {
         val request = server.takeRequest(5, TimeUnit.SECONDS)!!
         assertEquals("POST", request.method)
         assertEquals("/v1/sdk/inapp/pair", request.path)
-        assertEquals("""{"code":"AB12CD"}""", request.body.readUtf8())
+        // The code, the preview ID the phone made for itself, and the phone's model for the dashboard's "Pair this
+        // phone?": nothing else
+        val sent = JSONObject(request.body.readUtf8())
+        assertEquals("AB12CD", sent.getString("code"))
+        assertEquals(Pairing.model(), sent.getString("device_model"))
+        val phone = sent.getString("preview_id")
+        assertTrue(phone, madeByThePhone.matches(phone))
+        assertEquals(3, sent.length())
+        // By the time the app hears of it, the phone is a preview phone with the ID it sent
+        assertTrue(gate.isPaired)
+        assertEquals(phone, gate.previewId)
         assertEquals("cg_sdk_test_0123456789", request.getHeader("Clikgate-SDK-Key"))
+        assertEquals("application/json; charset=utf-8", request.getHeader("Content-Type"))
         await(what = "the module to wake") { gate.isActive }
         assertTrue(gate.current!!.pairedOnly)
+        assertEquals("test", gate.current!!.mode)
+    }
+
+    @Test
+    fun theAppFromTheStorePairsTooWithItsLiveKeyAndKeepsItsPreviewId() {
+        server.enqueue(taken())
+        val core = core("cg_sdk_live_0123456789")
+        val gate = gate(core)
+        val result = AtomicReference<Boolean>()
+        Pairing.pair("AB12CD", MessageHttp(core), gate) { result.set(it) }
+        await(what = "the pairing answer") { result.get() != null }
+        assertTrue(result.get())
+        val request = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals("/v1/sdk/inapp/pair", request.path)
+        assertEquals("cg_sdk_live_0123456789", request.getHeader("Clikgate-SDK-Key"))
+        val sent = JSONObject(request.body.readUtf8())
+        assertEquals("AB12CD", sent.getString("code"))
+        val phone = sent.getString("preview_id")
+        await(what = "the module to wake") { gate.isActive }
+        assertEquals("live", gate.current!!.mode)
+        assertTrue(gate.current!!.pairedOnly)
+        assertEquals(phone, gate.previewId)
+        // Kept for the next launch: the ID, and which SDK key it was paired with (never the key itself)
+        val saved = stateFile.readText()
+        assertTrue(saved, saved.contains(phone))
+        assertFalse(saved, saved.contains("cg_sdk_live"))
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun thePhonesModelIsSentInTheFormTheApiTakes() {
+        assertEquals("Pixel 8", Pairing.model("Pixel 8"))
+        assertEquals("SM-A515F", Pairing.model("SM-A515F"))
+        assertEquals("TECNO KI5q", Pairing.model("TECNO KI5q"))
+        assertEquals("Redmi Note 12 (4G)", Pairing.model("Redmi Note 12 (4G)"))
+        // Nothing the API's form doesn't take: no quote, no line break, no other script; never two spaces
+        assertEquals("phone x y", Pairing.model("phone\"x\"\n\ty"))
+        assertEquals("M 1", Pairing.model("  M\u00e9\u4e2d  1  "))
+        assertEquals("a".repeat(80), Pairing.model("a".repeat(200)))
+        assertEquals(80, Pairing.MAX_MODEL)
+        for (none in listOf(null, "", "   ", "\u4e2d\u6587")) assertNull("$none", Pairing.model(none))
+        val form = Regex("^[A-Za-z0-9_ .,()+/'-]+$")
+        for (name in listOf("Pixel 8", "a/b+c,d.e'f-g_h (i)", "x".repeat(300), "!!a!!")) assertTrue(name, form.matches(Pairing.model(name)!!))
     }
 
     /** A debuggable build of the app, with a screen in front. */
@@ -86,7 +150,7 @@ internal class PairingTest : MessageTest() {
 
     @Test
     fun thePairingScreenTakesACodeAndPairsInADebuggableBuild() {
-        server.enqueue(MockResponse().setBody("""{"object":"inapp_test_device","paired":true,"device_id":"idv_1"}"""))
+        server.enqueue(taken())
         val core = core("cg_sdk_test_0123456789")
         val gate = gate(core)
         val activity = screen(debuggable = true)
@@ -101,7 +165,7 @@ internal class PairingTest : MessageTest() {
         dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
         await(what = "the pairing answer") { result.get() != null }
         assertTrue(result.get())
-        assertEquals("""{"code":"AB12CD"}""", server.takeRequest(5, TimeUnit.SECONDS)!!.body.readUtf8())
+        assertEquals("AB12CD", JSONObject(server.takeRequest(5, TimeUnit.SECONDS)!!.body.readUtf8()).getString("code"))
         await(what = "the module to wake") { gate.isActive }
         assertEquals("what can be typed is short", PairingEntry.MAX_LENGTH, 64)
     }
@@ -159,34 +223,96 @@ internal class PairingTest : MessageTest() {
     }
 
     @Test
-    fun aLiveKeySendsNothingAndNeverPairs() {
+    fun aPhoneMakesANewPreviewIdForEveryPairingFromItsOwnRandomBits() {
+        val made = (1..200).map { Pairing.newPreviewId() }
+        assertEquals("never the same twice", made.size, made.toSet().size)
+        for (id in made) {
+            assertTrue(id, madeByThePhone.matches(id))
+            assertTrue(id, com.clikgate.messages.internal.gate.MessageSeal.isPreviewId(id))
+        }
+        // 32 characters of 5 bits each: 160 random bits, every character in use
+        val used = made.flatMap { it.removePrefix("pvw_").toList() }.toSet()
+        assertEquals("abcdefghijklmnopqrstuvwxyz234567".toSet(), used)
+        // Two pairings of the same phone: two IDs, the later one kept
+        val core = core("cg_sdk_test_0123456789")
+        val gate = gate(core)
+        val ids = ArrayList<String>()
+        repeat(2) {
+            server.enqueue(taken())
+            val result = AtomicReference<Boolean>()
+            Pairing.pair("AB12CD", MessageHttp(core), gate) { result.set(it) }
+            await(what = "the pairing answer") { result.get() != null }
+            assertTrue(result.get())
+            ids.add(JSONObject(server.takeRequest(5, TimeUnit.SECONDS)!!.body.readUtf8()).getString("preview_id"))
+        }
+        assertTrue(ids[0] != ids[1])
+        assertEquals(ids[1], gate.previewId)
+    }
+
+    @Test
+    fun anAnswerThatEchoesThePhonesOwnPreviewIdPairsAndOneThatNamesAnotherDoesNot() {
         val core = core("cg_sdk_live_0123456789")
         val gate = gate(core)
-        val result = AtomicReference<Boolean>()
-        Pairing.pair("AB12CD", MessageHttp(core), gate) { result.set(it) }
-        await { result.get() != null }
-        assertFalse(result.get())
-        settle()
-        assertEquals("no request left the phone", 0, server.requestCount)
-        assertFalse(gate.isActive)
+        // The server says back the ID the phone sent: paired
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                val id = JSONObject(request.body.readUtf8()).getString("preview_id")
+                return MockResponse().setBody("""{"paired":false,"status":"waiting_for_confirmation","device_id":"itd_1","preview_id":"$id"}""")
+            }
+        }
+        val echoed = AtomicReference<Boolean>()
+        Pairing.pair("AB12CD", MessageHttp(core), gate) { echoed.set(it) }
+        await(what = "the pairing answer") { echoed.get() != null }
+        assertTrue(echoed.get())
+        val own = gate.previewId
+        assertTrue(own!!, madeByThePhone.matches(own))
+        // The server names an ID of its own choosing: the phone's ID is never chosen for it, so that is no pairing,
+        // and the phone goes on with the ID it had
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse =
+                MockResponse().setBody("""{"paired":true,"device_id":"itd_2","preview_id":"pvw_chosen_by_the_server_0123456789"}""")
+        }
+        val chosen = AtomicReference<Boolean>()
+        Pairing.pair("ZZ99ZZ", MessageHttp(core), gate) { chosen.set(it) }
+        await(what = "the second answer") { chosen.get() != null }
+        assertFalse(chosen.get())
+        assertEquals(own, gate.previewId)
+        assertFalse(stateFile.readText().contains("chosen_by_the_server"))
     }
 
     @Test
     fun aRefusedCodeOrNoAnswerDoesNotPair() {
+        for (key in listOf("cg_sdk_test_0123456789", "cg_sdk_live_0123456789")) {
+            val core = core(key)
+            val gate = gate(core)
+            for (response in listOf(
+                MockResponse().setResponseCode(404).setBody("""{"error":{"code":"not_found"}}"""),
+                MockResponse().setResponseCode(422).setBody("""{"error":{"code":"validation_error"}}"""),
+                // An answer that isn't the API's, or that names a preview ID the phone didn't make
+                MockResponse().setBody("""{"paired":true,"preview_id":"pvw_AbCdEfGhIjKlMnOpQrStUvWx"}"""),
+                MockResponse().setBody("""{"paired":true,"preview_id":7}"""),
+                MockResponse().setBody("""{"paired":true,"preview_id":null}"""),
+                MockResponse().setBody("""["paired"]"""),
+                MockResponse().setBody("not json"),
+                MockResponse().setBody(""),
+                MockResponse().setResponseCode(500).setBody("""{"paired":true}"""),
+                MockResponse().setResponseCode(201).setBody("""{"paired":true}"""),
+                MockResponse().setResponseCode(302).setHeader("Location", "https://evil.example/pair"),
+            )) {
+                server.enqueue(response)
+                val result = AtomicReference<Boolean>()
+                Pairing.pair("AB12CD", MessageHttp(core), gate) { result.set(it) }
+                await { result.get() != null }
+                assertFalse(result.get())
+                assertFalse(gate.isPaired)
+                assertNull(gate.previewId)
+            }
+            settle()
+            assertFalse(gate.isActive)
+            assertFalse("nothing was kept", stateFile.exists())
+        }
         val core = core("cg_sdk_test_0123456789")
         val gate = gate(core)
-        for (response in listOf(
-            MockResponse().setResponseCode(404).setBody("""{"error":{"code":"not_found"}}"""),
-            MockResponse().setBody("""{"paired":false}"""),
-            MockResponse().setBody("not json"),
-            MockResponse().setResponseCode(302).setHeader("Location", "https://evil.example/pair"),
-        )) {
-            server.enqueue(response)
-            val result = AtomicReference<Boolean>()
-            Pairing.pair("AB12CD", MessageHttp(core), gate) { result.set(it) }
-            await { result.get() != null }
-            assertFalse(result.get())
-        }
         // Not a code at all: nothing is sent
         val before = server.requestCount
         val result = AtomicReference<Boolean>()
@@ -199,6 +325,38 @@ internal class PairingTest : MessageTest() {
         settle()
         assertEquals(before, server.requestCount)
         assertFalse(gate.isActive)
+    }
+
+    @Test
+    fun aCodeIsNotSpentOnAPhoneThatCouldNotKeepThePairingOrShowAPreview() {
+        // A code works once. The module was never attached (it has nowhere to keep the pairing)...
+        val core = core("cg_sdk_test_0123456789")
+        val nowhere = ActivationGate(core, { null })
+        val result = AtomicReference<Boolean>()
+        Pairing.pair("AB12CD", MessageHttp(core), nowhere) { result.set(it) }
+        await { result.get() != null }
+        assertFalse(result.get())
+        // ...or the app was given no signing keys (no preview could ever pass its check)
+        val keyless = ActivationGate(core, { StateStore(stateFile) }, hasKeys = { false })
+        result.set(null)
+        Pairing.pair("AB12CD", MessageHttp(core), keyless) { result.set(it) }
+        await { result.get() != null }
+        assertFalse(result.get())
+        // ...or the app has switched in-app messages off, in this launch or in an earlier one
+        val off = gate(core)
+        off.setEnabled(false)
+        result.set(null)
+        Pairing.pair("AB12CD", MessageHttp(core), off) { result.set(it) }
+        await { result.get() != null }
+        assertFalse(result.get())
+        settle()
+        val remembered = gate(core)
+        result.set(null)
+        Pairing.pair("AB12CD", MessageHttp(core), remembered) { result.set(it) }
+        await { result.get() != null }
+        assertFalse("switched off in an earlier launch", result.get())
+        settle()
+        assertEquals("no request left the phone", 0, server.requestCount)
     }
 
     @Test

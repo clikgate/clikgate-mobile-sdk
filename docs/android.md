@@ -589,9 +589,10 @@ servers or the network send can add a message or change one. Without your keys i
    The signing keys are public: they can sit in your code or build config, and one list serves every build. A
    build with a live SDK key takes only messages signed with the live or the backup key; a build with a test SDK
    key takes only messages signed with the test key. Never put a secret key (`cgsk_…`) in an app: the SDK refuses
-   it. A text that isn't a public key is left out, and the debug log says why. When your organisation changes a
-   key, add the new public key in a new app version and keep the old one for as long as messages signed with it are
-   live (the app trusts up to 8 keys).
+   it. A text that isn't a public key is left out, and the debug log says why: give each key exactly as it is
+   shown, with nothing before or after it (a space or a line break at its end makes it another text). When your
+   organisation changes a key, add the new public key in a new app version and keep the old one for as long as
+   messages signed with it are live (the app trusts up to 8 keys).
 
 2. **Places.** Add a named place wherever an inline message may appear. An empty place is `GONE`: no height, no
    margin, no gap. Give it the width the message should have and leave its height to it:
@@ -698,28 +699,53 @@ one per session by default. Your organisation sets the limits (by default one me
 person) and quiet screens in Settings › In-app messages. The SDK checks for changes when the app opens, every 5
 minutes while it is in front, and when the network comes back; pausing a message reaches phones within 5 minutes.
 
-### Test mode tools (test SDK keys)
+### Preview and test tools
 
-- **Preview on my phone / Show now:** pair the phone with the code the dashboard shows, or the text of its QR code
-  (`clikgate-pair:<code>`), from your own debug menu. `pair` works with a test SDK key in any kind of build, so a QA
-  build can be paired too; with a live key it sends nothing. The SDK never asks for the camera; in a debuggable
-  build, `pairFromClipboard` reads the code you copied after scanning the QR code with the camera app, and
-  `showPairingScreen` shows a small screen to type or paste the code into. In any other build `pairFromClipboard`
-  doesn't read the clipboard and answers false, and `showPairingScreen` shows nothing and returns false. The
-  listener is called on the main thread.
+- **Preview on my phone / Show now:** pair the phone with the dashboard as a preview phone. It works in a test
+  build (a test SDK key) and in the app people have from the store (a live SDK key).
 
   ```kotlin
-  ClikgateMessages.pair(code) { paired -> }
-  ClikgateMessages.pairFromClipboard(context) { paired -> }
-  ClikgateMessages.showPairingScreen(activity) { paired -> }
+  ClikgateMessages.pair(code) { taken -> }
+  ClikgateMessages.pairFromClipboard(context) { taken -> }   // debuggable builds only
+  ClikgateMessages.showPairingScreen(activity) { taken -> }  // debuggable builds only
   ```
 
-  When a previewed message is on screen, a paired test phone sends the dashboard a picture of **the message alone**
-  (never the rest of your screen), with three checks (it fits its place or the screen, no text is cut off, every
-  image is drawn) and the phone's model, Android version, screen width, light or dark, text size and the language
-  the message is in. Each look is sent once: switching to dark mode or another language sends a new one. A message
-  changed in the dashboard since the phone got it is sent again once the phone has the new version. Nothing is
-  sent with a live key, from a phone that isn't paired, or for a message that isn't a preview.
+  - **Pairing.** Give `pair` the code the dashboard shows, or the whole text of its QR code
+    (`clikgate-pair:<code>`). A code works once and for ten minutes. With the code the phone sends its model
+    (for the dashboard's "Pair this Pixel 8?") and a preview ID that it makes for itself from random bits for
+    each pairing: Clikgate learns that ID and never chooses it. The listener is called on the main thread, with
+    `true` when Clikgate took the code. Whoever made the code then confirms the phone in the dashboard, and only
+    after that is a preview sent to it; for the next ten minutes the app looks for its first preview every few
+    seconds while it is in front, so nobody has to close and open it. The phone stays a preview phone for 90 days
+    after it was paired or last got a preview; your team can remove it in the dashboard at any time. A pairing
+    belongs to the SDK key the app was built with. Call `pair` after `attach` and `setSigningKeys`: before that
+    it answers `false` and sends nothing, so a code is never spent on a phone that couldn't show a preview.
+  - **Where the code comes from.** The SDK never asks for the camera. In the app from the store, hand the code to
+    `pair` from wherever your app takes it (a screen for your team, your own link). In a debuggable build,
+    `pairFromClipboard` reads the code you copied after scanning the QR code with the camera app, and
+    `showPairingScreen` shows a small screen to type or paste the code into; in any other build
+    `pairFromClipboard` doesn't read the clipboard and answers `false`, and `showPairingScreen` shows nothing and
+    returns `false`.
+  - **What a preview is.** A draft that your organisation's own signing service signed **for this one phone**
+    (for its preview ID): with your test key in a test build, with your live key in the app from the store, where
+    it ends 30 minutes after it was signed. The app shows it only when it names this phone's preview ID, letter
+    for letter, and its end hasn't passed.
+    No other phone shows it, also not another paired phone. It carries the mark "Preview", and it counts for
+    nothing: no view, no tap and no limit. "Show now" of a published Test message works in test builds; in the app
+    from the store only a preview is ever shown on request. A phone that isn't paired obeys no request to show a
+    message.
+  - **Before your first Live message.** An app from the store that was never paired, with nothing published,
+    starts no thread and reads no file. So with a live SDK key the pairing is looked up when in-app messages wake
+    for your organisation (a message has been published in Live), and until then a preview arrives in the launch
+    in which the phone was paired. A test build looks its pairing up at every launch.
+
+  When a previewed message is on screen in its place (or as a pop-up), a paired phone sends the dashboard a picture
+  of **the message alone** (never the rest of your screen), with three checks (it fits its place or the screen, no
+  text is cut off, every image is drawn) and the phone's model, Android version, screen width, light or dark, text
+  size and the language the message is in. Each look is sent once: switching to dark mode or another language
+  sends a new one. A message changed in the dashboard since the phone got it is sent again once the phone has the
+  new version. Nothing is sent from a phone that isn't paired, for a message that isn't a preview, or for a
+  message opened out of its place.
 
 - **Debug log** (debuggable builds with a test key): `ClikgateMessages.isDebugLogEnabled = true` explains in Logcat
   (tag `ClikgateMessages`) why each message did or didn't show, with internal ids only.
@@ -730,16 +756,27 @@ minutes while it is in front, and when the network comes back; pausing a message
 
 - **What the app checks before a message can show.** One of the keys built into the app signed exactly this
   message (Ed25519 or ECDSA P-256); it was signed for this app (its package name) and for its mode (Live or Test);
-  its signed end hasn't passed. Every image is checked against the checksum inside the signed message, and
+  its signed start has come and its signed end hasn't passed, by the phone's own clock; a preview of a draft was
+  signed for this very phone. Every image is checked against the checksum inside the signed message, and
   everything the message shows and does (layout, text, buttons, links) is taken from the signed message alone. The
   app remembers the newest version it has seen of each message and never goes back to an older one. When your
-  organisation revokes its main key with its backup key, the app refuses that key from then on, for good. Words
-  filled in for one person (a campaign name, a referrer's first name) are used only when they have the narrow
-  shape their placeholder allows; otherwise the words your organisation signed for that case are shown, or the
-  message isn't shown. `{goal_progress}` is never taken from outside: the app counts it itself, as "2 of 3" in the
-  app's language, from the goals of the message's progress bar (or the goals the message itself names) and the
-  goals Clikgate says this person has reached. A message that fails a check is never shown and is reported as a skipped render with the
-  reason `signature_invalid`; with the debug log on, Logcat says which check failed.
+  organisation revokes its main key with its backup key, the app refuses that key from then on, for good. A
+  message that fails a check is never shown and is reported as a skipped render with the reason
+  `signature_invalid`; with the debug log on, Logcat says which check failed.
+- **Words filled in for one person** (a campaign's or a partner's name, a referrer's first name, a reward amount)
+  come with delivery and aren't signed, so the app uses one only in a narrow shape, the same on every platform:
+  - a name is a few words (two for a first name, five for a campaign or a partner) of letters of one script,
+    with at most three marks on a letter, single spaces, a little punctuation, and no digits in a first name
+    (four at most in the others). It can't be written like a web address, and it can't hold a word nobody
+    should be asked for (a PIN, a one-time password, a card number), however it is spelled: in capitals, with
+    look-alike letters or digits, with marks, spaced out or run together;
+  - an amount is one number with a currency before it, after it or both: no leading zero, at most nine digits
+    before the decimal mark, thousands in threes when it is grouped, at most two digits after the mark.
+
+  Anything else isn't used: the words your organisation signed for that case are shown, or the message isn't
+  shown. `{goal_progress}` is never taken from outside: the app counts it itself, as "2 of 3" in the app's
+  language, from the goals of the message's progress bar (or the goals the message itself names) and the goals
+  Clikgate says this person has reached.
 - All message work runs off the main thread except building the views, which is done in short slices between
   frames. Every call into a message runs inside a guard with a time limit: an error in a message, or a call that
   holds a frame, takes that message down and is reported as a skipped render, and repeated failures switch

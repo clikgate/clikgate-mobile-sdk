@@ -3,7 +3,7 @@ package com.clikgate.messages.internal.manifest
 import android.graphics.Bitmap
 import android.os.Build
 import android.view.View
-import com.clikgate.messages.internal.gate.ActivationGate
+import com.clikgate.messages.internal.gate.Compatibility
 import com.clikgate.messages.internal.runtime.MessagePicture
 import com.clikgate.messages.internal.runtime.MessagePictures
 import com.clikgate.messages.internal.runtime.MessagesRuntime
@@ -17,10 +17,10 @@ import java.lang.ref.WeakReference
 import org.json.JSONObject
 
 /**
- * "Preview on my phone": a paired test phone sends the dashboard a picture of the previewed message alone, with how
- * it came out here (it fits, no text is cut off, every image is drawn) and what the phone is. Only with a test key
- * on a paired phone, never with a live key. Each look of a message (light or dark, text size, language, width) is
- * sent once.
+ * "Preview on my phone": a paired phone sends the dashboard a picture of the previewed message alone, with how it
+ * came out here (it fits, no text is cut off, every image is drawn) and what the phone is. Only from a phone that
+ * is paired with the dashboard, in a test build or in the app from the store; never from a phone that isn't. Each
+ * look of a message (light or dark, text size, language, width) is sent once.
  *
  * The picture is taken on the main thread (the message alone, see [MessagePictures]), turned into a PNG on a work
  * thread and recycled there, and sent on the network thread.
@@ -30,7 +30,7 @@ internal object PhonePreviews {
     private val sent = HashSet<String>()
     /** Fingerprints the server said are out of date: the message was changed in the dashboard since. Main thread. */
     private val stale = HashSet<String>()
-    /** The server said this phone may not send previews (not paired, not a test key): none for the rest of the launch. */
+    /** The server said this phone may not send previews (it isn't paired): none for the rest of the launch. */
     private var refused = false
 
     /** [view] (main thread) shows the preview [ref], whose manifest entry carries [fingerprint], in [language]. */
@@ -66,8 +66,9 @@ internal object PhonePreviews {
         clean(Build.VERSION.RELEASE, "", 40)?.let { device.put("os_version", it) }
         if (language != null && LANGUAGE.matches(language)) device.put("language", language)
         val checks = JSONObject().put("fits", p.fits).put("text_not_cut_off", p.textNotCutOff).put("images_loaded", p.imagesLoaded)
-        // The app's own framework: views and Compose are both drawn by the native Android SDK
-        return JSONObject().put("message_id", id).put("fingerprint", fingerprint).put("framework", "android")
+        // The app's own framework: views and Compose are both drawn by the native Android SDK; an app made with
+        // React Native or Flutter says so through the package that wraps this add-on
+        return JSONObject().put("message_id", id).put("fingerprint", fingerprint).put("framework", Compatibility.framework)
             .put("device", device).put("checks", checks)
     }
 
@@ -103,9 +104,9 @@ internal object PhonePreviews {
             body.write("\r\n--$boundary--\r\n".toByteArray())
             val headers = mapOf("Content-Type" to "multipart/form-data; boundary=$boundary")
             MessageThreads.onNetwork(lost) {
-                // Never with a live key, whatever happened since the picture was taken
-                val test = MessagesRuntime.gate.current?.mode == ActivationGate.MODE_TEST
-                val status = if (test) MessagesRuntime.http.call("POST", PATH, body.toByteArray(), headers, 16 * 1024)?.status ?: 0 else 403
+                // Never from a phone that isn't paired, whatever happened since the picture was taken
+                val paired = MessagesRuntime.gate.let { it.isActive && it.isPaired }
+                val status = if (paired) MessagesRuntime.http.call("POST", PATH, body.toByteArray(), headers, 16 * 1024)?.status ?: 0 else 403
                 MessageThreads.onMain { answered(status, key, fingerprint) }
             }
         }
@@ -142,7 +143,7 @@ internal object PhonePreviews {
             }
             status == 403 -> {
                 refused = true
-                MsgLog.d("phone preview refused: this phone isn't a paired test phone")
+                MsgLog.d("phone preview refused: this phone isn't paired with the dashboard")
             }
             else -> {
                 // Not sent: a later drawing of the message may try again

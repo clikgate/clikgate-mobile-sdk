@@ -24,6 +24,7 @@ import com.clikgate.messages.internal.safety.Guard
 import com.clikgate.messages.internal.safety.GuardSite
 import com.clikgate.messages.internal.safety.MessageSession
 import com.clikgate.messages.internal.safety.MessageThreads
+import com.clikgate.messages.internal.safety.SkipReason
 
 /**
  * What a place does, behind [ClikgatePlaceView].
@@ -88,6 +89,29 @@ internal class PlaceController(private val view: ClikgatePlaceView) {
     private var held: Pair<String, Long>? = null
 
     /**
+     * Told the height the place is going to, in pixels, and whether it is on its way there (true) or there
+     * (false): once for each change. For a host that lays the place out itself and gives it its room.
+     */
+    var onHeight: ((heightPx: Int, moving: Boolean) -> Unit)? = null
+        set(value) {
+            field = value
+            toldHeight = -1
+            // A place that already holds a message says so at once
+            val s = shown
+            if (value != null && s != null) tellHeight(s.height, animator != null)
+        }
+    private var toldHeight = -1
+    private var toldMoving = false
+
+    /**
+     * The place's host takes it out of its screen and puts it back as it pleases (a view tree made again, a tab
+     * switched): the same place with the same messages that is back within a few seconds goes on with the showing
+     * it left, as on a screen that is rebuilt, so a view isn't counted twice.
+     */
+    @JvmField
+    var remounts = false
+
+    /**
      * The session of the message in the place when it holds exactly one (one message's carousel included): the
      * place's own measure, layout, draw and touch are that message's, so a failure or a slow call there is
      * traced to it. Null when the place is empty or rotates several messages.
@@ -119,9 +143,9 @@ internal class PlaceController(private val view: ClikgatePlaceView) {
         stopWaitingForParent()
         val s = shown
         val place = key
-        // The screen is being rebuilt (a rotation, dark mode, a new text size): the place with this name on the
-        // new screen goes on with the same showing
-        if (s != null && place != null && ActivityTracker.activityOf(view.context)?.isChangingConfigurations == true) {
+        // The screen is being rebuilt (a rotation, dark mode, a new text size), or the place's host takes it out
+        // and puts it back: the place with this name that comes next goes on with the same showing
+        if (s != null && place != null && (remounts || ActivityTracker.activityOf(view.context)?.isChangingConfigurations == true)) {
             keep("$place|${s.refs}", s.showId)
         }
         take(null, animate = false)
@@ -208,6 +232,29 @@ internal class PlaceController(private val view: ClikgatePlaceView) {
     fun broke() {
         request++
         MessageThreads.postMain({ empty() })
+    }
+
+    /**
+     * The host's own code around the place failed: every message the place shows or is preparing ends as failed
+     * for [reason] (reported once, and kept away for the rest of the launch, as any failure), and the place is
+     * emptied. Main thread.
+     */
+    fun fail(reason: SkipReason) {
+        request++
+        val sessions = shown?.sessions.orEmpty() + pending
+        // One failure of the host's, however many messages the place rotates: each is reported and kept away, and
+        // the failure counts once
+        for ((i, s) in sessions.withIndex()) s.fail(reason, expected = i > 0)
+        empty()
+    }
+
+    /** Tells the host where the place's height is going, once for each change. */
+    private fun tellHeight(target: Int, moving: Boolean) {
+        val listener = onHeight ?: return
+        if (target == toldHeight && moving == toldMoving) return
+        toldHeight = target
+        toldMoving = moving
+        Guard.mainDo(GuardSite.CALLBACK, null) { listener(target, moving) }
     }
 
     /**
@@ -461,8 +508,10 @@ internal class PlaceController(private val view: ClikgatePlaceView) {
             setHeight(target)
             applyVisibility()
             (shown?.content as? CarouselView)?.recheck()
+            tellHeight(target, false)
             return
         }
+        tellHeight(target, true)
         val a = ValueAnimator.ofInt(height, target)
         a.duration = MOVE_MS
         a.addUpdateListener { Guard.mainDo(GuardSite.ANIMATION, null) { setHeight(it.animatedValue as Int) } }
@@ -475,6 +524,7 @@ internal class PlaceController(private val view: ClikgatePlaceView) {
                         applyVisibility()
                         // Fully open now: a carousel that waited to be in view may start moving
                         (shown?.content as? CarouselView)?.recheck()
+                        tellHeight(target, false)
                     }
                 }
             }

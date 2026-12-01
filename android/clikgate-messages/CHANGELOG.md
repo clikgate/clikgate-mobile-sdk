@@ -27,7 +27,14 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
   message is for this app, its mode (Live or Test) and its time. It checks every image against its signed checksum,
   never goes back to an older version of a message, and refuses for good a main key that your backup key revoked.
   Clikgate holds no key the app trusts. Without keys, in-app messages stay off. A message that fails a check is
-  reported as a skipped render with the reason `signature_invalid`.
+  reported as a skipped render with the reason `signature_invalid`. A message is never shown before its signed
+  start or after its signed end, by the phone's own clock. Give each key exactly as it is shown: a text with a
+  space or a line break after it isn't a key.
+- **Words filled in for one person are used only in a narrow shape** (a campaign's or a partner's name, a
+  referrer's first name, a reward amount): a few words of letters of one script, or one number with a currency.
+  A value written like a web address, a phone number or a word nobody should be asked for (a PIN, a one-time
+  password), however it is spelled, isn't used: the words your organisation signed for that case are shown. The
+  rule is the same on every platform.
 - A button that opens a page of your app by path hands it to the listener you gave `Clikgate.onDeepLink`, as a
   tapped Clikgate link would: no new code in the app. Once the app lists its paths with `registerPaths` (exact,
   `:name`, `{name}` and a last `*`), a path it doesn't list opens the button's fallback. Web buttons open a browser
@@ -44,8 +51,16 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
 - A pop-up message taller than its room scrolls inside it and never paints over the screen around it.
 - Every font weight is drawn with your font's own file of that weight; a weight your font doesn't have uses the
   nearest one it has, by the rule the dashboard's previews follow.
-- Test keys: `ClikgateMessages.pair(code, listener)` (or `pairFromClipboard` and `showPairingScreen` in debuggable
-  builds), `clearCache()` and `isDebugLogEnabled` (debuggable builds).
+- **Preview on my phone, in a test build and in the app from the store.** `ClikgateMessages.pair(code, listener)`
+  pairs the phone with the dashboard with either kind of SDK key (`pairFromClipboard` and `showPairingScreen` are
+  for debuggable builds). A code works once; the phone sends a preview ID it makes for itself, is confirmed in the
+  dashboard, looks for its first preview by itself, and stays a preview phone for 90 days after its last preview.
+  A preview of a draft is signed by your organisation for that one phone (in the app from the store with your
+  live key, for 30 minutes): no other phone shows it, and it counts for nothing (no view, no tap, no limit). A
+  phone that isn't paired obeys no request to show a message.
+- A message with a button for a custom action is tried again as soon as the app registers that action, also
+  after the messages were read.
+- Test keys: `clearCache()` and `isDebugLogEnabled` (debuggable builds).
 - Jetpack Compose: `ClikgatePlace`, `ClikgateScreen` and `ClikgateMaterialTheme` in `com.clikgate.messages.compose`,
   for apps that already use Compose 1.6 or later. The SDK is compiled against Compose but never adds it to an app.
 - No new permissions, no web views, no third-party image libraries and no new library (carousels use the SDK's own
@@ -53,7 +68,7 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
 - In-app message calls carry the SDK key, the SDK version and the installation id only: never the customer ID or
   identity token given to `identifyUser`.
 
-- "Preview on my phone": a paired test phone sends the dashboard a picture of the previewed message alone, with
-  its checks (fits, no text cut off, every image drawn) and the phone's details. Never with a live key.
+- "Preview on my phone": a paired phone sends the dashboard a picture of the previewed message alone, with its
+  checks (fits, no text cut off, every image drawn) and the phone's details. Never from a phone that isn't paired.
 - `{goal_progress}` is counted on the phone ("2 of 3", in the app's language) from the message's goals and the goals
   reached; it is never taken from the server.

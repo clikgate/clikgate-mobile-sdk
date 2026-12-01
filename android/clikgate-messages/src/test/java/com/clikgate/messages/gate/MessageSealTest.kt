@@ -42,11 +42,11 @@ internal class MessageSealTest {
 
     /** A message document as an organisation's signer is asked to sign it. */
     private fun doc(
-        id: String = "iam_01JE0000000000000000000003", version: Int = 4, mode: String = "live", variant: String? = null, preview: Boolean = false,
-        notAfter: Long? = 1_798_761_600L, apps: Any = "all",
+        id: String = "iam_01JE0000000000000000000003", version: Int = 4, mode: String = "live", variant: String? = null, preview: Any? = false,
+        notAfter: Long? = 1_798_761_600L, apps: Any = "all", notBefore: Long? = 1_796_083_200L,
     ): JSONObject = JSONObject().put("v", 1).put("type", "inapp_message").put("org", TestKeys.ORG).put("mode", mode).put("apps", apps)
-        .put("message_id", id).put("version", version).put("variant", variant ?: JSONObject.NULL).put("preview", preview)
-        .put("not_before", 1_796_083_200L).put("not_after", notAfter ?: JSONObject.NULL)
+        .put("message_id", id).put("version", version).put("variant", variant ?: JSONObject.NULL).put("preview", preview ?: JSONObject.NULL)
+        .put("not_before", notBefore ?: JSONObject.NULL).put("not_after", notAfter ?: JSONObject.NULL)
         .put("message", JSONObject().put("schema_version", 1).put("format", "inline_card"))
 
     /** The manifest's entry for [document], signed by [signers]. */
@@ -58,8 +58,9 @@ internal class MessageSealTest {
             .put("signed", signed).put("signatures", list)
     }
 
-    private fun open(seal: MessageSeal, entry: JSONObject, at: Long = now, paired: Boolean = false, asked: Boolean = false, known: ((String) -> String?)? = null) =
-        seal.open(entry, at, paired, asked, known)
+    /** [phone]: this phone's preview ID when it is paired. [asked]: the dashboard asked this paired test phone to show the message now. */
+    private fun open(seal: MessageSeal, entry: JSONObject, at: Long = now, phone: String? = null, asked: Boolean = false, known: ((String) -> String?)? = null) =
+        seal.open(entry, at, phone, asked, known)
 
     @Test
     fun thePublishedMessageWithItsPublishedSignatureIsTaken() {
@@ -71,6 +72,7 @@ internal class MessageSealTest {
         assertEquals(4, opened.version)
         assertEquals(null, opened.variant)
         assertFalse(opened.preview)
+        assertEquals(1_796_083_200_000L, opened.notBeforeMs)
         assertEquals(1_798_761_600_000L, opened.notAfterMs)
         assertEquals("e1fc7494be2ea114a1828de36e06084cf280a0dd6e218ca2ba9851193433b3e6", opened.digest)
         assertEquals("njqwrd5z7c3fhqdz", opened.keyId)
@@ -173,27 +175,87 @@ internal class MessageSealTest {
         assertTrue(open(seal(), entry(doc(notAfter = end)), at = end * 1000 - 1) is SealedMessage)
         assertEquals(SealFailure.EXPIRED, open(seal(), entry(doc(notAfter = end)), at = end * 1000))
         assertTrue("no end date", (open(seal(), entry(doc(notAfter = null)), at = Long.MAX_VALUE / 2) as SealedMessage).notAfterMs == 0L)
-        // Not started yet: its pictures are fetched ahead
-        assertTrue(open(seal(), entry(doc()), at = 1_000L) is SealedMessage)
+        // Not started yet: it is taken (its pictures are fetched ahead) and not shown before its start
+        val start = 1_796_083_200_000L
+        val early = open(seal(), entry(doc()), at = 1_000L) as SealedMessage
+        assertEquals(start, early.notBeforeMs)
+        assertFalse(MessageSeal.mayShow(false, false, early.notBeforeMs, early.notAfterMs, start - 1, false))
+        assertTrue(MessageSeal.mayShow(false, false, early.notBeforeMs, early.notAfterMs, start, false))
+        assertTrue(MessageSeal.mayShow(false, false, early.notBeforeMs, early.notAfterMs, end * 1000 - 1, false))
+        assertFalse(MessageSeal.mayShow(false, false, early.notBeforeMs, early.notAfterMs, end * 1000, false))
+        assertTrue("no start and no end", MessageSeal.mayShow(false, false, 0L, 0L, 1L, false))
         // What the dashboard asked a paired test phone to show may be outside its window; nothing else may
         val test = doc(mode = "test", notAfter = end)
-        assertEquals(SealFailure.EXPIRED, open(seal("test"), entry(test, TestKeys.TEST), at = end * 1000 + 1, paired = true, asked = false))
-        assertEquals(SealFailure.EXPIRED, open(seal("test"), entry(test, TestKeys.TEST), at = end * 1000 + 1, paired = false, asked = true))
-        assertTrue(open(seal("test"), entry(test, TestKeys.TEST), at = end * 1000 + 1, paired = true, asked = true) is SealedMessage)
-        assertEquals("Live never", SealFailure.EXPIRED, open(seal(), entry(doc(notAfter = end)), at = end * 1000 + 1, paired = true, asked = true))
+        assertEquals(SealFailure.EXPIRED, open(seal("test"), entry(test, TestKeys.TEST), at = end * 1000 + 1, phone = "pvw_AbCdEfGhIjKlMnOpQrStUvWx", asked = false))
+        assertTrue(open(seal("test"), entry(test, TestKeys.TEST), at = end * 1000 + 1, asked = true) is SealedMessage)
+        assertTrue(MessageSeal.mayShow(true, false, start, end * 1000, start - 1, true))
+        assertTrue(MessageSeal.mayShow(true, false, start, end * 1000, end * 1000 + 1, true))
+        assertFalse("a test phone that wasn't asked", MessageSeal.mayShow(true, false, start, end * 1000, start - 1, false))
+        assertFalse("a preview follows its window", MessageSeal.mayShow(true, true, start, end * 1000, start - 1, true))
+        assertEquals("Live never", SealFailure.EXPIRED, open(seal(), entry(doc(notAfter = end)), at = end * 1000 + 1, phone = "pvw_AbCdEfGhIjKlMnOpQrStUvWx", asked = true))
+        assertFalse("Live never", MessageSeal.mayShow(false, false, start, end * 1000, start - 1, true))
     }
 
     @Test
-    fun aPreviewIsOnlyForAPairedTestPhoneAndIsNeverRemembered() {
-        val preview = doc(mode = "test", preview = true, version = 1)
-        val state = state("signing-test.json")
-        val test = seal("test", state = state)
-        assertEquals(SealFailure.MALFORMED, open(test, entry(preview, TestKeys.TEST), paired = false))
-        assertTrue((open(test, entry(preview, TestKeys.TEST), paired = true) as SealedMessage).preview)
-        assertEquals("a preview leaves no trace in the version memory", 0, state.newest(preview.getString("message_id")))
-        // Never in a live-key app, whoever signed it
-        assertEquals(SealFailure.WRONG_MODE, open(seal(), entry(preview, TestKeys.TEST), paired = true))
-        assertEquals(SealFailure.MALFORMED, open(seal(), entry(doc(mode = "live", preview = true)), paired = true))
+    fun aPreviewIsTakenOnlyByThePhoneItWasSignedForUntilItsEndAndIsNeverRemembered() {
+        val phone = "pvw_AbCdEfGhIjKlMnOpQrStUvWx"
+        // Half an hour after the test's clock
+        val end = now / 1000 + 1800
+        // A preview is shown at once: it has no start
+        fun preview(mode: String, device: Any? = phone, notAfter: Long? = end, notBefore: Long? = null) =
+            doc(mode = mode, version = 1, notAfter = notAfter, notBefore = notBefore, preview = JSONObject().put("device", device))
+        val id = doc().getString("message_id")
+        // The same in a test build (the test key) and in the app from the store (the live key)
+        for ((mode, signer) in listOf("test" to TestKeys.TEST, "live" to TestKeys.LIVE)) {
+            val state = state("signing-$mode-preview.json")
+            // The phone has seen version 20 of the message: a preview is of a draft, and is no version at all
+            state.saw(id, 20)
+            val app = seal(mode, state = state)
+            val e = entry(preview(mode), signer)
+            val opened = open(app, e, phone = phone) as SealedMessage
+            assertTrue(mode, opened.preview)
+            assertEquals(mode, end * 1000, opened.notAfterMs)
+            assertEquals("$mode: a preview leaves no trace in the version memory", 20, state.newest(id))
+            // No other phone takes it, and no phone that isn't paired
+            assertEquals(mode, SealFailure.WRONG_DEVICE, open(app, e, phone = "pvw_another_phone_0123456789"))
+            assertEquals(mode, SealFailure.WRONG_DEVICE, open(app, e, phone = phone.uppercase()))
+            assertEquals(mode, SealFailure.WRONG_DEVICE, open(app, e, phone = phone + "x"))
+            assertEquals(mode, SealFailure.WRONG_DEVICE, open(app, e, phone = phone.dropLast(1)))
+            assertEquals(mode, SealFailure.WRONG_DEVICE, open(app, e, phone = ""))
+            assertEquals(mode, SealFailure.WRONG_DEVICE, open(app, e, phone = null))
+            // Until its end and not a moment longer, also on a paired test phone that was asked to show it
+            assertTrue(mode, open(app, e, at = end * 1000 - 1, phone = phone) is SealedMessage)
+            assertEquals(mode, SealFailure.EXPIRED, open(app, e, at = end * 1000, phone = phone))
+            assertEquals(mode, SealFailure.EXPIRED, open(app, e, at = end * 1000, phone = phone, asked = true))
+            assertEquals("$mode: nothing was remembered on the way", 20, state.newest(id))
+            // A published message is no preview on any phone, paired or not
+            assertFalse((open(app, entry(doc(mode = mode, version = 21), signer), phone = phone) as SealedMessage).preview)
+        }
+        // Live and Test never cross, for a preview as for anything else
+        assertEquals(SealFailure.WRONG_MODE, open(seal(), entry(preview("live"), TestKeys.TEST), phone = phone))
+        assertEquals(SealFailure.WRONG_MODE, open(seal(), entry(preview("test"), TestKeys.TEST), phone = phone))
+        assertEquals(SealFailure.WRONG_MODE, open(seal("test"), entry(preview("live"), TestKeys.LIVE), phone = phone))
+        assertEquals(SealFailure.WRONG_MODE, open(seal("test"), entry(preview("live"), TestKeys.TEST), phone = phone))
+        // Signed for this phone but for another app: not this app's
+        val elsewhere = doc(preview = JSONObject().put("device", phone), notAfter = end, notBefore = null,
+            apps = JSONArray().put(JSONObject().put("id", "app_1").put("platform", "android").put("identifier", "com.other")))
+        assertEquals(SealFailure.WRONG_APP, open(seal(), entry(elsewhere), phone = phone))
+        // Its form: `false`, or exactly the one phone it is for; and a preview always ends
+        val odd = listOf<Any?>(
+            true, null, "yes", 1, JSONObject(), JSONArray().put(phone), JSONObject().put("device", phone).put("also", 1), JSONObject().put("phone", phone),
+            JSONObject().put("device", "pvw_too_short_1"), JSONObject().put("device", "x".repeat(65)), JSONObject().put("device", "pvw_with a space_0123456789"),
+            JSONObject().put("device", "pvw_AbCdEfGhIjKlMnOpQrStUvW\u00e9"), JSONObject().put("device", 7), JSONObject().put("device", JSONObject.NULL),
+        )
+        for (bad in odd) assertEquals("$bad", SealFailure.MALFORMED, open(seal(), entry(doc(preview = bad, notAfter = end, notBefore = null)), phone = phone))
+        assertEquals("a preview without an end", SealFailure.MALFORMED, open(seal(), entry(preview("live", notAfter = null)), phone = phone))
+        assertEquals("a preview with a start", SealFailure.MALFORMED, open(seal(), entry(preview("live", notBefore = now / 1000 - 60)), phone = phone))
+        assertEquals("a preview with a start and no end", SealFailure.MALFORMED, open(seal(), entry(preview("live", notBefore = now / 1000 - 60, notAfter = null)), phone = phone))
+        // The shortest and the longest ID a phone can have
+        for (edge in listOf("a".repeat(16), "Z9_-".repeat(16))) {
+            assertTrue(edge, open(seal(), entry(preview("live", device = edge)), phone = edge) is SealedMessage)
+            assertTrue(MessageSeal.isPreviewId(edge))
+        }
+        for (notAnId in listOf(null, "", "a".repeat(15), "a".repeat(65), "pvw with spaces 0123456789", "pvw_AbCdEfGhIjKlMnOpQrStUvW\u00e9")) assertFalse("$notAnId", MessageSeal.isPreviewId(notAnId))
     }
 
     @Test

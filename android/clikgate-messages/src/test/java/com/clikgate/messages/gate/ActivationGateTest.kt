@@ -255,50 +255,274 @@ internal class ActivationGateTest : MessageTest() {
         assertNull(StateStore(file).string("anything_else"))
     }
 
+    private val phone = "pvw_AbCdEfGhIjKlMnOpQrStUvWx"
+
+    /** Pairs [g] as the pairing call does when the server took the code and answered with the phone's preview ID. */
+    private fun pair(g: ActivationGate, sdkKey: String, previewId: String = phone): Boolean {
+        val kept = java.util.concurrent.atomic.AtomicReference<Boolean>()
+        MessageThreads.onState { kept.set(g.paired(sdkKey, previewId)) }
+        await(what = "the pairing to be kept") { kept.get() != null }
+        return kept.get()
+    }
+
     @Test
-    fun aPairedTestPhoneWakesWithNothingPublishedButALiveKeyNeverDoes() {
+    fun aPairedTestPhoneWakesWithNothingPublishedAlsoInItsNextLaunchUntilThePairingRunsOut() {
         val test = FakeCore(feature = false, sdkKey = "cg_sdk_test_aaaaaaaa")
         val g = gate(test)
         g.evaluate()
         settle()
         assertFalse(g.isActive)
-        MessageThreads.onState { g.paired("cg_sdk_test_aaaaaaaa") }
+        assertFalse(g.isPaired)
+        assertNull(g.previewId)
+        assertTrue(pair(g, "cg_sdk_test_aaaaaaaa"))
         await { g.isActive }
         assertTrue(g.current!!.pairedOnly)
+        assertTrue(g.isPaired)
+        assertEquals("the phone knows its preview ID", phone, g.previewId)
         // The manifest says "nothing published": a paired phone keeps checking for previews
         MessageThreads.onState { g.serverSaysOff() }
         settle()
         assertTrue(g.isActive)
 
-        // The next launch of the paired phone wakes by itself
+        // The next launch of the paired phone wakes by itself, and is the same preview phone
         val next = gate(test)
         next.evaluate()
         await { next.isActive }
         assertTrue(next.current!!.pairedOnly)
+        assertEquals(phone, next.previewId)
 
-        // The pairing runs out
-        now += ActivationGate.PAIRING_MS + 1
+        // The pairing runs out: 90 days after the phone was paired or last took a preview
+        assertEquals(90L * 24 * 60 * 60 * 1000, ActivationGate.PAIRING_MS)
+        now += ActivationGate.PAIRING_MS - 1000
+        assertTrue(next.isPaired)
+        now += 1001
+        assertFalse(next.isPaired)
+        assertNull(next.previewId)
         next.evaluate()
         idle()
         assertFalse(next.isActive)
         await { events.contains("off:NOT_PUBLISHED") }
-
-        // A live key is never woken by a pairing, whatever is stored
+        // ...and stays run out in a launch after that
         events.clear()
-        val live = FakeCore(feature = false, sdkKey = "cg_sdk_live_bbbbbbbb")
-        val l = gate(live)
-        MessageThreads.onState { l.paired("cg_sdk_live_bbbbbbbb") }
-        l.evaluate()
+        val later = gate(test)
+        later.evaluate()
         settle()
-        assertFalse(l.isActive)
+        assertFalse(later.isActive)
+        assertFalse(later.isPaired)
         assertTrue(events.isEmpty())
+    }
+
+    @Test
+    fun aStoreAppPairsTooAndWakesAtOnceWithNothingPublished() {
+        // The app from the store: a live SDK key, nothing published in Live yet
+        val live = FakeCore(feature = false, sdkKey = "cg_sdk_live_bbbbbbbb")
+        val g = gate(live)
+        g.evaluate()
+        settle()
+        assertFalse(g.isActive)
+        assertTrue(pair(g, "cg_sdk_live_bbbbbbbb"))
+        await { g.isActive }
+        assertEquals(listOf("on:live:true"), events.toList())
+        assertEquals("live", g.current!!.mode)
+        assertTrue(g.current!!.pairedOnly)
+        assertTrue(g.isPaired)
+        assertEquals(phone, g.previewId)
+        // "Nothing published" from the manifest: this paired phone keeps checking for previews
+        MessageThreads.onState { g.serverSaysOff() }
+        settle()
+        assertTrue(g.isActive)
+        // Published: the same phone, now fully on, still a preview phone
+        live.feature = true
+        g.evaluate()
+        assertFalse(g.current!!.pairedOnly)
+        assertEquals(phone, g.previewId)
+        // The pairing runs out while messages are published: the module stays on, the phone is no preview phone
+        now += ActivationGate.PAIRING_MS + 1
+        g.evaluate()
+        idle()
+        assertTrue(g.isActive)
+        assertFalse(g.isPaired)
+        assertNull(g.previewId)
+    }
+
+    @Test
+    fun aStoreAppThatWasPairedStartsNoThreadAndReadsNoFileInALaterLaunchUntilSomethingWakesIt() {
+        val live = FakeCore(feature = false, sdkKey = "cg_sdk_live_bbbbbbbb")
+        val first = gate(live)
+        assertTrue(pair(first, "cg_sdk_live_bbbbbbbb"))
+        await { first.isActive }
+        quiesce()
+        // A later launch, nothing published: with a live key the module looks at nothing, paired or not
+        MessageThreads.resetForTests()
+        val saved = file.readText()
+        val stamp = file.lastModified()
+        val next = gate(live)
+        repeat(5) { next.evaluate() }
+        settle()
+        assertFalse(next.isActive)
+        assertEquals("no thread was started", 0, MessageThreads.threadsStarted)
+        assertEquals("the state file was not written", saved, file.readText())
+        assertEquals(stamp, file.lastModified())
+        assertEquals(OffReason.NOT_PUBLISHED, next.offReason)
+        // The moment the module wakes (a message is published, or the config says in-app messages are on for this
+        // phone), it is the preview phone it was paired as
+        live.feature = true
+        next.evaluate()
+        await { next.isActive }
+        assertFalse(next.current!!.pairedOnly)
+        assertTrue(next.isPaired)
+        assertEquals(phone, next.previewId)
+        // ...and stays awake for previews when the manifest then says nothing is published
+        MessageThreads.onState { next.serverSaysOff() }
+        settle()
+        assertTrue(next.isActive)
+        assertTrue(next.current!!.pairedOnly)
+    }
+
+    @Test
+    fun aPhonePairedInAnEarlierLaunchIsStillAPreviewPhoneWhenMessagesArePublished() {
+        // Paired yesterday; today the app starts with messages published (the usual case)
+        for (key in listOf("cg_sdk_test_aaaaaaaa", "cg_sdk_live_bbbbbbbb")) {
+            file.delete()
+            val core = FakeCore(feature = true, sdkKey = key)
+            val first = gate(core)
+            first.evaluate()
+            await { first.isActive }
+            assertFalse(first.isPaired)
+            assertTrue(pair(first, key))
+            assertTrue(first.isPaired)
+            val next = gate(core)
+            next.evaluate()
+            await { next.isActive }
+            assertFalse(next.current!!.pairedOnly)
+            assertTrue("$key: still paired in the next launch", next.isPaired)
+            assertEquals(phone, next.previewId)
+        }
+    }
+
+    @Test
+    fun aPairingBelongsToTheSdkKeyThePhoneWasPairedWith() {
+        val test = FakeCore(feature = true, sdkKey = "cg_sdk_test_aaaaaaaa")
+        val g = gate(test)
+        g.evaluate()
+        await { g.isActive }
+        assertTrue(pair(g, "cg_sdk_test_aaaaaaaa"))
+        assertEquals(phone, g.previewId)
+        // The same app built with its live key: not a preview phone, and the old pairing is gone for good
+        val live = FakeCore(feature = true, sdkKey = "cg_sdk_live_bbbbbbbb")
+        val l = gate(live)
+        l.evaluate()
+        await { l.isActive }
+        assertFalse(l.isPaired)
+        assertNull(l.previewId)
+        assertNull(StateStore(file).string(ActivationGate.K_PREVIEW_ID))
+        val back = gate(test)
+        back.evaluate()
+        await { back.isActive }
+        assertFalse(back.isPaired)
+
+        // Paired with another key while the module sleeps (nothing published): that key's pairing, when it wakes
+        file.delete()
+        val asleep = FakeCore(feature = false, sdkKey = "cg_sdk_live_bbbbbbbb")
+        val first = gate(FakeCore(feature = true, sdkKey = "cg_sdk_test_aaaaaaaa"))
+        first.evaluate()
+        await { first.isActive }
+        val second = gate(asleep)
+        assertTrue(pair(second, "cg_sdk_live_bbbbbbbb", "pvw_the_live_phone_0123456789"))
+        await { second.isActive }
+        assertEquals("live", second.current!!.mode)
+        assertEquals("pvw_the_live_phone_0123456789", second.previewId)
+        assertEquals("the other key's state was dropped, the pairing kept", "pvw_the_live_phone_0123456789", StateStore(file).string(ActivationGate.K_PREVIEW_ID))
+    }
+
+    @Test
+    fun aPreviewTakenKeepsThePhoneAPreviewPhoneForNinetyDaysMore() {
+        val core = FakeCore(feature = true, sdkKey = "cg_sdk_live_bbbbbbbb")
+        val g = gate(core)
+        g.evaluate()
+        await { g.isActive }
+        assertTrue(pair(g, "cg_sdk_live_bbbbbbbb"))
+        val day = 24L * 60 * 60 * 1000
+        // 80 days on, a preview signed for this phone arrives
+        now += 80 * day
+        assertTrue(g.isPaired)
+        MessageThreads.onState { g.previewTaken() }
+        await { StateStore(file).long(ActivationGate.K_PAIRED_UNTIL) == now + ActivationGate.PAIRING_MS }
+        now += 80 * day
+        assertTrue("160 days after pairing, 80 after its last preview", g.isPaired)
+        // ...also in a new launch
+        val next = gate(core)
+        next.evaluate()
+        await { next.isActive }
+        assertTrue(next.isPaired)
+        now += 11 * day
+        assertFalse(next.isPaired)
+        // A phone that isn't paired (any more) isn't made one by a preview
+        MessageThreads.onState { next.previewTaken() }
+        settle()
+        assertFalse(next.isPaired)
+        assertNull(next.previewId)
+    }
+
+    @Test
+    fun onlyAPreviewIdInTheRightFormPairsAndAClockSetBackCannotKeepAPairingForEver() {
+        val core = FakeCore(feature = false, sdkKey = "cg_sdk_test_aaaaaaaa")
+        val g = gate(core)
+        for (bad in listOf("", "short", "pvw with spaces 0123456789", "x".repeat(65), "pvw_AbCdEfGhIjKlMnOpQrStUvW\u00e9")) {
+            assertFalse(bad, pair(g, "cg_sdk_test_aaaaaaaa", bad))
+        }
+        settle()
+        assertFalse(g.isActive)
+        assertFalse(g.isPaired)
+        assertFalse("nothing was written", file.exists())
+        // What an earlier version of the module stored (a date and no preview ID) pairs nothing
+        val store = StateStore(file)
+        store.put(ActivationGate.K_PAIRED_UNTIL, now + 1000)
+        store.put(ActivationGate.K_KEY, ActivationGate.fingerprint("cg_sdk_test_aaaaaaaa"))
+        store.put(ActivationGate.K_MODE, "test")
+        val old = gate(core)
+        old.evaluate()
+        settle()
+        assertFalse(old.isActive)
+        assertFalse(old.isPaired)
+        // A date further ahead than a pairing can last (the clock was set back since) doesn't count
+        assertTrue(pair(g, "cg_sdk_test_aaaaaaaa"))
+        await { g.isActive }
+        now -= 400L * 24 * 60 * 60 * 1000
+        val back = gate(core)
+        back.evaluate()
+        settle()
+        assertFalse(back.isActive)
+        assertFalse(back.isPaired)
+        // Without a place to keep it, a phone isn't paired
+        val nowhere = gate(core, store = null)
+        assertFalse(pair(nowhere, "cg_sdk_test_aaaaaaaa"))
+        assertFalse(nowhere.isPaired)
+    }
+
+    @Test
+    fun aPreviewPhoneThatWasSwitchedOffIsAwakeForPreviewsAgainWhenItIsSwitchedOn() {
+        for (key in listOf("cg_sdk_test_aaaaaaaa", "cg_sdk_live_bbbbbbbb")) {
+            file.delete()
+            val core = FakeCore(feature = false, sdkKey = key)
+            val g = gate(core)
+            assertTrue(pair(g, key))
+            await { g.isActive }
+            g.setEnabled(false)
+            await { !g.isActive }
+            assertEquals(OffReason.DISABLED_IN_CODE, g.offReason)
+            g.setEnabled(true)
+            await(what = "$key: awake again for previews") { g.isActive }
+            assertTrue(g.current!!.pairedOnly)
+            assertEquals(phone, g.previewId)
+        }
     }
 
     @Test
     fun aPairedPhoneBecomesFullyOnWhenAMessageIsPublished() {
         val core = FakeCore(feature = false, sdkKey = "cg_sdk_test_aaaaaaaa")
         val g = gate(core)
-        MessageThreads.onState { g.paired("cg_sdk_test_aaaaaaaa") }
+        assertTrue(pair(g, "cg_sdk_test_aaaaaaaa"))
         await { g.isActive }
         core.feature = true
         g.evaluate()

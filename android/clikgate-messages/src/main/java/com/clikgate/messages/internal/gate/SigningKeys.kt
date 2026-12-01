@@ -85,14 +85,15 @@ internal object SigningKeys {
 
     /**
      * The keys in [texts] that are public keys in the right form, at most [MAX_KEYS], each once. One that isn't is
-     * left out; [refused] hears why (a code, never the key itself).
+     * left out; [refused] hears why (a code, never the key itself). A key has one spelling: a text with anything
+     * before or after it (a space, a line break) isn't one.
      */
     fun read(texts: List<String>, refused: ((String) -> Unit)? = null): List<TrustedKey> {
         val out = ArrayList<TrustedKey>()
         for (text in texts) {
             if (out.size >= MAX_KEYS) break
             val slot = arrayOfNulls<TrustedKey>(1)
-            val problem = parse(text.trim(), slot)
+            val problem = parse(text, slot)
             val key = slot[0]
             if (key == null) {
                 refused?.invoke(problem ?: "not_a_key")

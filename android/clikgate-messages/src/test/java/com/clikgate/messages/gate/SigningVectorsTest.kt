@@ -76,7 +76,7 @@ internal class SigningVectorsTest {
             assertTrue(name, SigningKeys.read(listOf(secret)).isEmpty())
         }
         val bad = objects(v.getJSONArray("invalid_public"))
-        assertTrue("the bad public keys", bad.size >= 8)
+        assertTrue("the bad public keys", bad.size >= 10)
         for (b in bad) {
             val text = joined(b.getJSONArray("text_parts"))
             assertEquals(b.getString("name"), b.getString("error"), SigningKeys.problem(text))
@@ -123,7 +123,7 @@ internal class SigningVectorsTest {
         }
 
         val cases = objects(v.getJSONArray("verify"))
-        assertTrue(cases.size >= 15)
+        assertTrue(cases.size >= 17)
         for (c in cases) {
             val key = SigningKeys.parse(c.getString("public_key"))!!
             assertEquals(c.getString("name"), c.getBoolean("valid"), verifies(key, c.getString("purpose"), c.getString("document"), c.getJSONObject("signature")))
@@ -136,7 +136,7 @@ internal class SigningVectorsTest {
             assertEquals(d.getString("name"), d.getString("der_hex"), SigningKeys.hex(SigningKeys.rawToDer(hex(d.getString("raw_hex")))))
             converted++
         }
-        assertTrue(converted >= 4)
+        assertTrue(converted >= 5)
     }
 
     private fun assertResult(name: String, expected: JSONObject, result: Any) {
@@ -174,21 +174,36 @@ internal class SigningVectorsTest {
     fun everyMessageCheckGivesItsResultAndLeavesWhatThePhoneRemembersAsItShould() {
         val v = vectors("verification")
         val cases = objects(v.getJSONArray("cases"))
-        assertTrue("the cases", cases.size >= 39)
+        assertTrue("the cases", cases.size >= 64)
+        var previews = 0
+        var notYet = 0
         for ((n, c) in cases.withIndex()) {
             val name = c.getString("name")
             val app = c.getJSONObject("app")
             val file = File(folder.root, "case-$n.json")
             val state = stateFrom(c.getJSONObject("state"), file)
             val keys = SigningKeys.read(strings(app.getJSONArray("signing_keys")))
-            val seal = MessageSeal(keys, app.getString("mode"), app.getString("identifier"), state, app.getString("platform"))
-            // "paired": a paired test phone that the dashboard asked to show this very message
-            val paired = c.getBoolean("paired")
+            val mode = app.getString("mode")
+            val seal = MessageSeal(keys, mode, app.getString("identifier"), state, app.getString("platform"))
+            // "paired": a paired test phone that the dashboard asked to show this very message. "preview_id": the
+            // phone's own preview ID when it is paired as a preview phone
+            val asked = c.getBoolean("paired")
+            val phone = if (c.isNull("preview_id")) null else c.getString("preview_id")
             val entry = c.getJSONObject("entry")
-            assertResult(name, c.getJSONObject("result"), seal.open(entry, c.getLong("now") * 1000L, paired, paired, null))
+            val now = c.getLong("now") * 1000L
+            val result = seal.open(entry, now, phone, asked, null)
+            assertResult(name, c.getJSONObject("result"), result)
+            // May it be on the screen at this moment? Never before its start by the phone's own clock, except what
+            // the dashboard asked a paired test phone to show
+            val shown = result is SealedMessage && MessageSeal.mayShow(mode == "test", result.preview, result.notBeforeMs, result.notAfterMs, now, asked)
+            assertEquals("$name: may it show now", c.getBoolean("may_show"), shown)
+            if (result is SealedMessage && result.preview) previews++
+            if (result is SealedMessage && !shown) notYet++
             val ids = setOfNotNull(entry.opt("id") as? String)
             assertRemembered(name, c.getJSONObject("state_after"), state, file, ids, keys.map { it.keyId }.toSet())
         }
+        assertTrue("previews that were taken: $previews", previews >= 3)
+        assertTrue("messages taken and not shown yet: $notYet", notYet >= 2)
     }
 
     @Test
@@ -198,7 +213,7 @@ internal class SigningVectorsTest {
         val trusted = objects(vectors("keys").getJSONArray("keys")).take(3).map { it.getString("public") }
         val file = File(folder.root, "app.json")
         val manifests = objects(v.getJSONArray("manifests"))
-        assertTrue(manifests.size >= 5)
+        assertTrue(manifests.size >= 6)
         for (m in manifests) {
             val name = m.getString("name")
             // Each manifest arrives in a new launch: only what was written is still known
@@ -212,7 +227,8 @@ internal class SigningVectorsTest {
             assertEquals(name, results.size, messages.size)
             // Each manifest arrives at its own time
             val now = m.getLong("now") * 1000L
-            for ((i, e) in messages.withIndex()) assertResult("$name, message ${i + 1}", results[i], seal.open(e, now, false, false, null))
+            // This app's phone is not a preview phone
+            for ((i, e) in messages.withIndex()) assertResult("$name, message ${i + 1}", results[i], seal.open(e, now, null, false, null))
             assertRemembered(name, m.getJSONObject("state_after"), state, file, messages.map { it.getString("id") }.toSet(), keys.map { it.keyId }.toSet())
         }
     }
@@ -220,7 +236,7 @@ internal class SigningVectorsTest {
     @Test
     fun aRevocationNoticeCountsOnlyFromTheAppsOwnBackupKeyAndOnlyAgainstItsMainKey() {
         val notices = objects(vectors("revocations").getJSONArray("notices"))
-        assertTrue(notices.size >= 11)
+        assertTrue(notices.size >= 17)
         for ((n, c) in notices.withIndex()) {
             val name = c.getString("name")
             val file = File(folder.root, "notice-$n.json")
@@ -241,7 +257,7 @@ internal class SigningVectorsTest {
     fun aValueSentAtDeliveryIsUsedOnlyInTheShapeItsPlaceholderAllows() {
         // Such values aren't signed: a campaign's name or a referrer's first name comes with the delivery
         val values = objects(vectors("verification").getJSONArray("placeholder_values"))
-        assertTrue("the values", values.size >= 34)
+        assertTrue("the values", values.size >= 184)
         for (v in values) {
             val name = v.getString("name")
             val value = v.getString("value")
@@ -273,7 +289,8 @@ internal class SigningVectorsTest {
         fun state() = SigningState(File(folder.root, "document-${n++}.json"))
 
         val good = objects(v.getJSONArray("messages"))
-        assertTrue(good.size >= 7)
+        assertTrue(good.size >= 8)
+        var previews = 0
         for (m in good) {
             val name = m.getString("name")
             val text = m.getString("text")
@@ -285,16 +302,26 @@ internal class SigningVectorsTest {
                 trusted, mode, apps?.getJSONObject(0)?.getString("identifier") ?: "com.payease.app", state(),
                 apps?.getJSONObject(0)?.getString("platform") ?: "android",
             )
-            // A moment inside its window; a preview is for a paired test phone
+            // A moment inside its window; a preview is for the one phone it names
             val now = (if (doc.isNull("not_after")) 1_796_083_260L else doc.getLong("not_after") - 1) * 1000L
-            val opened = seal.open(entryFor(text, if (mode == "test") TestKeys.TEST else TestKeys.LIVE), now, doc.getBoolean("preview"), false, null)
+            val phone = doc.optJSONObject("preview")?.getString("device")
+            val entry = entryFor(text, if (mode == "test") TestKeys.TEST else TestKeys.LIVE)
+            val opened = seal.open(entry, now, phone, false, null)
             assertTrue("$name is a document: ${(opened as? SealFailure)?.code}", opened is SealedMessage)
             assertEquals(name, doc.getInt("version"), (opened as SealedMessage).version)
             assertEquals(name, if (doc.isNull("variant")) null else doc.getString("variant"), opened.variant)
+            assertEquals(name, phone != null, opened.preview)
+            if (phone != null) {
+                previews++
+                // ... and for no other phone, and not for a phone that isn't paired
+                assertEquals(name, SealFailure.WRONG_DEVICE, seal.open(entry, now, phone + "x", false, null))
+                assertEquals(name, SealFailure.WRONG_DEVICE, seal.open(entry, now, null, false, null))
+            }
         }
+        assertTrue("a preview in Test and one in Live", previews >= 2)
 
         val bad = objects(v.getJSONArray("invalid_messages"))
-        assertTrue(bad.size >= 32)
+        assertTrue(bad.size >= 41)
         var refused = 0
         for (m in bad) {
             // The app checks the bytes it was given, whatever their form: what isn't canonical is the signer's to refuse
@@ -304,11 +331,18 @@ internal class SigningVectorsTest {
             // Signed by the organisation's own key all the same: it is the shape that is wrong
             for ((mode, signer) in listOf("live" to TestKeys.LIVE, "test" to TestKeys.TEST)) {
                 val seal = MessageSeal(trusted, mode, "com.payease.app", state())
-                assertEquals("$name in a $mode app", SealFailure.MALFORMED, seal.open(entryFor(text, signer), 1_796_083_260_000L, true, true, null))
+                // Whatever the phone is: paired or not, asked or not
+                val phone = try {
+                    JSONObject(text).optJSONObject("preview")?.optString("device")
+                } catch (_: Throwable) {
+                    null
+                } ?: "pvd_01JE0000000000000000000060"
+                assertEquals("$name in a $mode app", SealFailure.MALFORMED, seal.open(entryFor(text, signer), 1_796_083_260_000L, phone, true, null))
+                assertEquals("$name in a $mode app", SealFailure.MALFORMED, seal.open(entryFor(text, signer), 1_796_083_260_000L, null, false, null))
             }
             refused++
         }
-        assertTrue(refused >= 30)
+        assertTrue(refused >= 39)
 
         // A revocation notice, the same: only a text in the exact shape of one revokes
         for (c in objects(v.getJSONArray("revocations"))) {

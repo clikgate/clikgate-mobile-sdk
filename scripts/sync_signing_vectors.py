@@ -5,8 +5,8 @@ Keeps the message-signing test vectors in shared/signing/ the same as the ones t
 The vectors say how a signed in-app message is checked: key texts, signatures, the check of one message step by
 step, and revocation notices. They are written once, in the server SDKs' repository
 (server/conformance/vectors/signing/), and every implementation runs them. The phones run five of the files
-(keys, signatures, the shape of documents, the check of a message, revocations), copied here so that builds and CI
-need no other checkout.
+(keys, signatures, the shape of documents, the check of a message, revocations) and take the fixed tables for
+values filled in on the phone from a sixth (data), all copied here so that builds and CI need no other checkout.
 
     python3 scripts/sync_signing_vectors.py                # copy them from the checkout next to this repository
     python3 scripts/sync_signing_vectors.py --from PATH    # ... or from PATH (the folder that holds the vectors)
@@ -25,7 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 COPIES = ROOT / "shared" / "signing"
 SIBLING = ROOT.parent / "clikgate_sdks" / "server" / "conformance" / "vectors" / "signing"
-FILES = ("keys.json", "signatures.json", "documents.json", "verification.json", "revocations.json")
+FILES = ("keys.json", "signatures.json", "documents.json", "verification.json", "revocations.json", "data.json")
 
 
 def main() -> int:

@@ -19,6 +19,38 @@ internal object Compatibility {
     private const val OFF = " In-app messages are off."
 
     /**
+     * Set by a package that puts this add-on into an app made with another framework (React Native, Flutter): its
+     * name as the Clikgate SDK's own wrapper is called (`react-native`, `flutter`), the version of that package
+     * and the oldest version of the framework's Clikgate SDK package it works with. Clikgate is told them beside
+     * this add-on's own versions, which stay what they are: the add-on runs on the Clikgate SDK for Android, and
+     * that is the pair that has to fit.
+     */
+    @Volatile
+    @JvmField
+    var wrapper: Array<String>? = null
+
+    /** Takes [name], [version] and [requiresSdk] as the wrapper's, when each is what it should be. */
+    fun wrap(name: String, version: String, requiresSdk: String): Boolean {
+        val named = name.length in 1..30 && name[0] in 'a'..'z' && name.all { it in 'a'..'z' || it in '0'..'9' || it == '-' }
+        if (!named || !plain(version) || !plain(requiresSdk)) return false
+        wrapper = arrayOf(name, version, requiresSdk)
+        return true
+    }
+
+    /** A version as a header and a report can carry it: 1 to 40 letters, digits, `.`, `-` and `+`, starting with a number. */
+    private fun plain(version: String): Boolean =
+        version.length in 1..40 && numbers(version) != null &&
+            version.all { it in '0'..'9' || it in 'a'..'z' || it in 'A'..'Z' || it == '.' || it == '-' || it == '+' }
+
+    /** What a phone preview says drew the message: the framework the app is made with. */
+    val framework: String
+        get() = when (wrapper?.get(0)) {
+            "react-native" -> "react_native"
+            "flutter" -> "flutter"
+            else -> "android"
+        }
+
+    /**
      * The Clikgate SDK's own version as it runs in this app, from what its calls carry (`android/2.1.8`; under a
      * Flutter or React Native package the native SDK's version travels separately). Null when it can't be read.
      * It is asked of the SDK while the app runs: a version number compiled into this add-on would only say which

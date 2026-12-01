@@ -39,7 +39,7 @@ internal class ActiveMode(
     @JvmField val mode: String,
     /** Tells one SDK key from another without keeping the key. */
     @JvmField val keyFingerprint: String,
-    /** True when only a paired test phone woke the module (nothing is published yet). */
+    /** True when only this phone's pairing with the dashboard woke the module (nothing is published yet). */
     @JvmField val pairedOnly: Boolean,
 )
 
@@ -59,6 +59,9 @@ internal interface GateListener {
      * While paused nothing is shown or downloaded, but the manifest is still asked for at its usual pace.
      */
     fun onPaused(paused: Boolean) {}
+
+    /** State thread. This phone has just been paired with the dashboard as a preview phone. */
+    fun onPaired() {}
 }
 
 /**
@@ -80,8 +83,12 @@ internal interface GateListener {
  * - the core's own gates (opt-out, consent, a refused key): the module never calls when the core wouldn't;
  * - safe mode after suspected crashes ([CrashSentinel]) and the circuit breaker ([Safety.tripped]).
  *
- * A test-key build paired with the dashboard ("Preview on my phone") also wakes, so drafts can be previewed
- * before anything is published. Live keys never do.
+ * A phone paired with the dashboard ("Preview on my phone") also wakes, so drafts can be previewed before anything
+ * is published: a test build, or the app from the store. The pairing is found again in a later launch
+ * - with a test key: by one look at the module's saved state, off the main thread ([probePairing]);
+ * - with a live key: only once the module wakes for another reason (a message is published, or the config's
+ *   switch is on), so an app from the store that was never paired, with nothing published, still starts no thread
+ *   and reads no file.
  */
 internal class ActivationGate(
     private val core: CoreAccess,
@@ -126,6 +133,10 @@ internal class ActivationGate(
     @Volatile
     private var pairedUntil = 0L
 
+    /** This phone's preview ID, which it made itself when it was paired; only ever set together with [pairedUntil]. */
+    @Volatile
+    private var previewPhone: String? = null
+
     @Volatile
     @JvmField
     var offReason: OffReason = OffReason.UNKNOWN
@@ -141,6 +152,11 @@ internal class ActivationGate(
     @Volatile
     @JvmField
     var sdkVersion: String? = null
+
+    /** The line written to the log when the add-on didn't start with the Clikgate SDK in the app; null otherwise. */
+    @Volatile
+    @JvmField
+    var refusal: String? = null
 
     /**
      * Told once, on the main thread, when the module didn't start because the Clikgate SDK is too old for it:
@@ -167,8 +183,18 @@ internal class ActivationGate(
     val mayShow: Boolean get() = active != null && !paused
     val isPaused: Boolean get() = paused
 
-    /** True on a test phone paired with the dashboard (for a week): only there are previews of drafts taken. */
-    val isPaired: Boolean get() = pairedUntil > clock()
+    /**
+     * True on a phone paired with the dashboard as a preview phone, in a test build or in the app from the store,
+     * for [PAIRING_MS] after it was paired or last took a preview. A paired phone has a preview ID.
+     */
+    val isPaired: Boolean get() = pairedUntil > clock() && previewPhone != null
+
+    /**
+     * This phone's preview ID while it is paired, else null. The phone made it itself, from random bits, when it
+     * was paired: Clikgate learns it and never chooses it. A preview of a draft is signed for one phone's preview
+     * ID, and only that phone takes it.
+     */
+    val previewId: String? get() = if (pairedUntil > clock()) previewPhone else null
     val enabledInCode: Boolean get() = codeSwitch ?: remembered
 
     fun addListener(listener: GateListener) = listeners.add(listener)
@@ -226,6 +252,8 @@ internal class ActivationGate(
         if (mode != null && mode.pairedOnly && pairedUntil > now) return
         if (mode != null) return sleep(OffReason.NOT_PUBLISHED)
         offReason = OffReason.NOT_PUBLISHED
+        // A preview phone that went to sleep (the app's own switch, a pause for safety) is awake again for previews
+        if (isPaired) return wake(pairedOnly = true)
         probePairing()
     }
 
@@ -239,6 +267,7 @@ internal class ActivationGate(
             refused = true
             waking = false
         }
+        refusal = line
         MsgLog.w(line)
         sleep(OffReason.SDK_VERSION)
         if (tooOld) MessageThreads.onMain { onSdkTooOld?.invoke(version) }
@@ -264,7 +293,10 @@ internal class ActivationGate(
         return false
     }
 
-    /** A test-key build may have been paired in an earlier launch: look once, off the main thread. */
+    /**
+     * A test-key build may have been paired in an earlier launch: look once, off the main thread. Never with a
+     * live key: an app from the store with nothing published stays as it is, without a thread or a file.
+     */
     private fun probePairing() {
         if (pairProbed || waking) return
         pairProbed = true
@@ -273,13 +305,24 @@ internal class ActivationGate(
             val fp = fingerprint(ctx.sdkKey)
             MessageThreads.onState {
                 val s = store() ?: return@onState
-                val until = s.long(K_PAIRED_UNTIL)
-                if (until > clock() && s.string(K_KEY) == fp) {
-                    pairedUntil = until
-                    MessageThreads.onMain { wake(pairedOnly = true) }
-                }
+                if (loadPairing(s, fp)) MessageThreads.onMain { wake(pairedOnly = true) }
             }
         }
+    }
+
+    /**
+     * Takes the pairing an earlier launch saved, when it is this SDK key's and hasn't run out. A date further
+     * ahead than a pairing can last (the phone's clock was set back) doesn't count. State thread.
+     */
+    private fun loadPairing(s: StateStore, fp: String): Boolean {
+        val now = clock()
+        if (pairedUntil > now && previewPhone != null) return true
+        val until = s.long(K_PAIRED_UNTIL)
+        val id = s.string(K_PREVIEW_ID)
+        if (until <= now || until - now > PAIRING_MS || s.string(K_PAIRED_KEY) != fp || !MessageSeal.isPreviewId(id)) return false
+        previewPhone = id
+        pairedUntil = until
+        return true
     }
 
     private fun wake(pairedOnly: Boolean) {
@@ -346,22 +389,30 @@ internal class ActivationGate(
             return
         }
         var changed = false
+        // A pairing belongs to the SDK key the phone was paired with, and to no other
+        val pairing = if (s.string(K_PAIRED_KEY) == fp) PAIRING_KEYS else emptySet()
         if (s.string(K_MODE) != mode || s.string(K_KEY) != fp) {
             // Live and Test never mix, and neither do two apps' keys: stored message state starts again
             changed = s.string(K_MODE) != null
-            s.clear(keep = setOf(K_ENABLED, CrashSentinel.K_SAFE_UNTIL, CrashSentinel.K_LAST_STRIKE))
+            s.clear(keep = setOf(K_ENABLED, CrashSentinel.K_SAFE_UNTIL, CrashSentinel.K_LAST_STRIKE) + pairing)
             s.put(K_MODE, mode)
             s.put(K_KEY, fp)
+        }
+        if (pairing.isEmpty()) {
             pairedUntil = 0
+            previewPhone = null
+        } else {
+            // Paired in an earlier launch: the phone is still a preview phone, whatever woke the module now
+            loadPairing(s, fp)
         }
         if (changed) for (l in listeners) l.onModeChanged()
         sentinel?.blockForMs = if (mode == MODE_TEST) CrashSentinel.TEST_BLOCK_MS else CrashSentinel.LIVE_BLOCK_MS
         val now = ActiveMode(mode, fp, pairedOnly)
         synchronized(this) {
             waking = false
-            // A switch thrown while waking wins; a pairing never wakes a live key or another key
+            // A switch thrown while waking wins; a pairing that has run out, or another key's, wakes nothing
             if (!enabledInCode || Safety.tripped) return
-            if (pairedOnly && (mode != MODE_TEST || pairedUntil <= clock())) return
+            if (pairedOnly && !isPaired) return
             active = now
         }
         MsgLog.d("in-app messages on ($mode)")
@@ -409,29 +460,67 @@ internal class ActivationGate(
      * The manifest answered `active: false` because messages aren't available to this organisation (its plan,
      * the rollout switch, nothing published), or a call was refused for that reason. The module sleeps and tells
      * the core, which treats the switch as off until its next config; and whatever that config says, the module
-     * makes no further manifest call for [SERVER_OFF_MS]. A paired test phone keeps checking. State thread.
+     * makes no further manifest call for [SERVER_OFF_MS]. A paired phone keeps checking. State thread.
      */
     fun serverSaysOff() {
         val now = active ?: return
         serverOffUntil = clock() + SERVER_OFF_MS
         core.reportOff()
-        if (now.mode == MODE_TEST && pairedUntil > clock()) {
+        if (isPaired) {
             active = ActiveMode(now.mode, now.keyFingerprint, true)
             return
         }
         sleep(OffReason.NOT_PUBLISHED)
     }
 
-    /** `/v1/sdk/inapp/pair` succeeded (test keys only): this phone stays awake for previews. State thread. */
-    fun paired(sdkKey: String) {
-        if (!isTestKey(sdkKey)) return
-        val s = store() ?: return
+    /**
+     * True when this phone could be a preview phone: the module has a place to keep the pairing (the app attached
+     * it), the app was given signing keys (without them no preview could ever be shown) and it hasn't switched
+     * in-app messages off. Asked before a pairing code is sent, because a code works only once. Not on the main
+     * thread.
+     */
+    fun canPair(): Boolean {
+        val s = store() ?: return false
+        return hasKeys() && (codeSwitch ?: s.boolean(K_ENABLED, true))
+    }
+
+    /**
+     * `/v1/sdk/inapp/pair` took this phone's code together with the preview ID the phone made for itself
+     * ([previewId]): the phone is a preview phone of the SDK key [sdkKey] from now on, in a test build and in the
+     * app from the store alike, and stays awake for previews. Returns false when nothing could be kept (then the
+     * phone isn't paired). State thread.
+     */
+    fun paired(sdkKey: String, previewId: String): Boolean {
+        if (!MessageSeal.isPreviewId(previewId)) return false
+        val s = store() ?: return false
         val until = clock() + PAIRING_MS
-        pairedUntil = until
-        s.put(K_PAIRED_UNTIL, until)
-        s.put(K_KEY, fingerprint(sdkKey))
-        s.put(K_MODE, MODE_TEST)
+        val fp = fingerprint(sdkKey)
+        val kept = s.edit { saved ->
+            saved.put(K_PAIRED_UNTIL, until).put(K_PREVIEW_ID, previewId).put(K_PAIRED_KEY, fp)
+            true
+        }
+        if (!kept) return false
+        // For the module that is awake with this key at once; for one that is asleep, when it wakes ([activate])
+        val now = active
+        if (now == null || now.keyFingerprint == fp) {
+            previewPhone = previewId
+            pairedUntil = until
+        }
+        for (l in listeners) l.onPaired()
         MessageThreads.onMain { if (enabledInCode && core.configured && active == null) wake(pairedOnly = true) }
+        return true
+    }
+
+    /**
+     * A preview signed for this phone has just passed its check: the phone is in use as a preview phone, so its
+     * pairing lasts [PAIRING_MS] from now (written at most once a day). State thread.
+     */
+    fun previewTaken() {
+        val now = clock()
+        if (!isPaired || pairedUntil - now > PAIRING_MS - RENEW_MS) return
+        val until = now + PAIRING_MS
+        pairedUntil = until
+        store()?.put(K_PAIRED_UNTIL, until)
     }
 
     /** Tests only: as at launch. */
@@ -445,8 +534,10 @@ internal class ActivationGate(
         retryAt = 0
         safeModeUntil = 0
         pairedUntil = 0
+        previewPhone = null
         offReason = OffReason.UNKNOWN
         refused = false
+        refusal = null
         sdkVersion = null
         sentinel = null
         listeners.clear()
@@ -460,7 +551,9 @@ internal class ActivationGate(
         const val REASON_STOPPED = "stopped"
         const val MODE_LIVE = "live"
         const val MODE_TEST = "test"
-        const val PAIRING_MS = 7 * 24 * 60 * 60 * 1000L
+        /** How long a phone stays a preview phone after it was paired or last took a preview: 90 days. */
+        const val PAIRING_MS = 90 * 24 * 60 * 60 * 1000L
+        private const val RENEW_MS = 24 * 60 * 60 * 1000L
         /** After the manifest said "off": the earliest next manifest call. */
         const val SERVER_OFF_MS = 60 * 60 * 1000L
         /** After the core refused a call (opted out, consent): the earliest next attempt to wake. */
@@ -469,6 +562,10 @@ internal class ActivationGate(
         const val K_MODE = "mode"
         const val K_KEY = "key"
         const val K_PAIRED_UNTIL = "paired_until"
+        /** This phone's preview ID, and which SDK key (its fingerprint) the phone was paired with. */
+        const val K_PREVIEW_ID = "preview_id"
+        const val K_PAIRED_KEY = "paired_key"
+        private val PAIRING_KEYS = setOf(K_PAIRED_UNTIL, K_PREVIEW_ID, K_PAIRED_KEY)
 
         fun isTestKey(sdkKey: String): Boolean = sdkKey.startsWith("cg_sdk_test_")
 

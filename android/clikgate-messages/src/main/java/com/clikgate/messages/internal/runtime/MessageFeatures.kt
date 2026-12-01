@@ -36,6 +36,11 @@ internal object MessageFeatures {
         Messages.paused(paused)
     }
 
+    /** The phone was just paired with the dashboard: its first preview comes once it has been confirmed there. */
+    fun onPaired() {
+        Messages.paired()
+    }
+
     /** The SDK key's mode (or the key) changed: stored manifests, limits and waiting events belong to the old one. */
     fun onModeChanged() {
         Messages.modeChanged()

@@ -112,6 +112,7 @@ internal enum class SealFailure(@JvmField val code: String) {
     WRONG_MODE("wrong_mode"),
     BAD_SIGNATURE("bad_signature"),
     WRONG_APP("wrong_app"),
+    WRONG_DEVICE("wrong_device"),
     EXPIRED("expired"),
     OLDER_VERSION("older_version"),
 }
@@ -121,7 +122,10 @@ internal class SealedMessage(
     @JvmField val id: String,
     @JvmField val version: Int,
     @JvmField val variant: String?,
+    /** A preview of a draft, signed for this very phone: shown from the dashboard only, and never counted. */
     @JvmField val preview: Boolean,
+    /** The signed start in milliseconds; 0 for none. Before it the message isn't shown ([MessageSeal.mayShow]). */
+    @JvmField val notBeforeMs: Long,
     /** The signed end in milliseconds; 0 for "No end date". After it the message is never shown. */
     @JvmField val notAfterMs: Long,
     @JvmField val message: JSONObject,
@@ -143,9 +147,12 @@ internal class SealedMessage(
  * 3. the text is a message document: exactly its twelve keys, version 1;
  * 4. it is for this mode, and for this app (or for every app of the organisation);
  * 5. its ID, version and variant are the ones the manifest lists it under;
- * 6. a preview is only for a paired test phone;
- * 7. its signed end hasn't passed (a paired test phone may show what the dashboard asked for outside its window);
- * 8. it isn't older than a version of the same message this phone has already seen.
+ * 6. a preview of a draft names the one phone it was signed for: it is taken only by the phone with that preview
+ *    ID, in a test build and in the app from the store alike;
+ * 7. its signed end hasn't passed (a published Test message that the dashboard asked a paired test phone to show
+ *    may be shown outside its window; a preview never, and nothing with a live key);
+ * 8. it isn't older than a version of the same message this phone has already seen (a preview is neither
+ *    compared nor remembered).
  *
  * State thread. Never throws.
  */
@@ -199,19 +206,19 @@ internal class MessageSeal(
     /**
      * Checks one entry of the manifest. Returns the [SealedMessage], or the [SealFailure].
      *
-     * [nowMs] is the phone's clock. [paired]: this is a test phone paired with the dashboard. [asked]: the
-     * dashboard asked this phone to show this very message now ("Show now"). [known] says which key signed the
-     * bytes with a given digest when this phone checked and stored them before (null: never), so bytes read back
-     * from the phone's own storage aren't put through the slow part of the check twice; the key must still be
-     * trusted, unrevoked and of the right mode.
+     * [nowMs] is the phone's clock. [previewId]: this phone's own preview ID while it is paired with the dashboard
+     * as a preview phone, else null. [asked]: the dashboard asked this paired test phone to show this very message
+     * now ("Show now"). [known] says which key signed the bytes with a given digest when this phone checked and
+     * stored them before (null: never), so bytes read back from the phone's own storage aren't put through the
+     * slow part of the check twice; the key must still be trusted, unrevoked and of the right mode.
      */
-    fun open(entry: JSONObject, nowMs: Long, paired: Boolean, asked: Boolean, known: ((String) -> String?)?): Any = try {
-        check(entry, nowMs, paired, asked, known)
+    fun open(entry: JSONObject, nowMs: Long, previewId: String?, asked: Boolean, known: ((String) -> String?)?): Any = try {
+        check(entry, nowMs, previewId, asked, known)
     } catch (_: Throwable) {
         SealFailure.MALFORMED
     }
 
-    private fun check(entry: JSONObject, nowMs: Long, paired: Boolean, asked: Boolean, known: ((String) -> String?)?): Any {
+    private fun check(entry: JSONObject, nowMs: Long, previewId: String?, asked: Boolean, known: ((String) -> String?)?): Any {
         val signed = entry.opt("signed") as? String ?: return SealFailure.MALFORMED
         // At most 1 MB of UTF-8: a text with more characters than that is over it already
         if (signed.length > MAX_BYTES) return SealFailure.MALFORMED
@@ -236,12 +243,19 @@ internal class MessageSeal(
         if (variant != null && !(variant is String && variant.length <= 20 && variant.isNotEmpty() && variant.all { it in 'a'..'z' || it in '0'..'9' || it == '_' })) {
             return SealFailure.MALFORMED
         }
-        val preview = doc.opt("preview") as? Boolean ?: return SealFailure.MALFORMED
-        // A preview is a Test document: it never exists in Live
-        if (preview && docMode != ActivationGate.MODE_TEST) return SealFailure.MALFORMED
+        // `false` for a published message; for a preview of a draft, the one phone it is for: exactly
+        // `{"device": "<that phone's preview ID>"}`
+        val preview = doc.opt("preview")
+        val device = if (preview == false) null else {
+            val phone = (preview as? JSONObject)?.takeIf { it.length() == 1 }?.opt("device") as? String ?: return SealFailure.MALFORMED
+            if (phone.length < MIN_PREVIEW_ID || !word(phone, 64, ID_SIGNS)) return SealFailure.MALFORMED
+            phone
+        }
         val notBefore = time(doc, "not_before") ?: return SealFailure.MALFORMED
         val notAfter = time(doc, "not_after") ?: return SealFailure.MALFORMED
         if (notBefore != NONE && notAfter != NONE && notBefore >= notAfter) return SealFailure.MALFORMED
+        // A preview is shown at once and always ends: it has no start, and it has an end
+        if (device != null && (notBefore != NONE || notAfter == NONE)) return SealFailure.MALFORMED
         val message = doc.opt("message") as? JSONObject ?: return SealFailure.MALFORMED
         if (whole(message, "schema_version", 1, Int.MAX_VALUE.toLong()) == null) return SealFailure.MALFORMED
 
@@ -250,17 +264,21 @@ internal class MessageSeal(
         // What the manifest lists the message under is only an index: it must say what was signed
         val listedVariant = if (entry.isNull("variant")) null else entry.opt("variant")
         if (entry.opt("id") != id || entry.opt("version") != version || listedVariant != variant) return SealFailure.MALFORMED
-        val test = mode == ActivationGate.MODE_TEST
-        // A preview of a draft is only ever for a test phone the dashboard is paired with
-        if (preview && !(test && paired)) return SealFailure.MALFORMED
-        // A paired test phone may show what the dashboard asked for outside its window. Live never
-        val outside = test && paired && (preview || asked)
+        // A preview is for one phone: the one whose preview ID it names, letter for letter. No other phone takes
+        // it, and neither does a phone that isn't paired
+        if (device != null && device != previewId) return SealFailure.WRONG_DEVICE
+        // A published Test message the dashboard asked a paired test phone to show may be outside its window. A
+        // preview never is, and nothing is with a live key
+        val outside = mode == ActivationGate.MODE_TEST && asked && device == null
         if (notAfter != NONE && nowMs >= notAfter * 1000L && !outside) return SealFailure.EXPIRED
-        if (!preview) {
+        if (device == null) {
             if (version < state.newest(id)) return SealFailure.OLDER_VERSION
             state.saw(id, version)
         }
-        return SealedMessage(id, version, variant as? String, preview, if (notAfter == NONE) 0L else maxOf(1L, notAfter * 1000L), message, digest, signer.keyId)
+        return SealedMessage(
+            id, version, variant as? String, device != null, if (notBefore == NONE) 0L else notBefore * 1000L,
+            if (notAfter == NONE) 0L else maxOf(1L, notAfter * 1000L), message, digest, signer.keyId,
+        )
     }
 
     private fun digestOf(bytes: ByteArray): String = SigningKeys.hex(MessageDigest.getInstance("SHA-256").digest(bytes))
@@ -354,6 +372,23 @@ internal class MessageSeal(
     }
 
     companion object {
+        /**
+         * May a message that passed its check be on the screen at [nowMs], by the phone's own clock? Not before its
+         * signed start ([notBeforeMs], 0: none) and not at or after its signed end ([notAfterMs], 0: none).
+         *
+         * One exception, with a test key only ([test]): a published Test message that the dashboard asked this
+         * paired test phone to show now ([asked]) is shown outside its window. A [preview] follows its window like
+         * any other message, and with a live key nothing is ever shown outside its window.
+         */
+        fun mayShow(test: Boolean, preview: Boolean, notBeforeMs: Long, notAfterMs: Long, nowMs: Long, asked: Boolean): Boolean {
+            if (test && asked && !preview) return true
+            return nowMs >= notBeforeMs && (notAfterMs == 0L || nowMs < notAfterMs)
+        }
+
+        /** True when [text] has the form of a phone's preview ID: 16 to 64 letters, digits, `_` and `-` of ASCII. */
+        fun isPreviewId(text: String?): Boolean =
+            text != null && text.length in MIN_PREVIEW_ID..64 && text.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in ID_SIGNS }
+
         const val PURPOSE_MESSAGE = "inapp-message"
         const val PURPOSE_REVOCATION = "revocation"
         const val MAX_BYTES = 1_048_576
@@ -366,6 +401,7 @@ internal class MessageSeal(
         const val MAX_FAILURES = 24
         private const val MAX_TIME = 253_402_300_799L
         private const val ID_SIGNS = "_-"
+        private const val MIN_PREVIEW_ID = 16
         private const val IDENTIFIER_SIGNS = "._-"
         private const val PLATFORM = "android"
         private const val NONE = -1L

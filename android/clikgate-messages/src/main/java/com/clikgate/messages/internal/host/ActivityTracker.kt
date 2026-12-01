@@ -36,6 +36,9 @@ internal class ActivityTracker : Application.ActivityLifecycleCallbacks, Compone
     private val started = ArrayList<WeakReference<Activity>>()
     private var installed = false
 
+    /** Whoever listens has been told that the app is in front. */
+    private var told = false
+
     val current: Activity? get() = front?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
     val foreground: Boolean get() = started.isNotEmpty()
 
@@ -67,6 +70,27 @@ internal class ActivityTracker : Application.ActivityLifecycleCallbacks, Compone
         if (!isStarted(activity)) started.add(WeakReference(activity))
     }
 
+    /**
+     * The module was started after [activity] had come to the front (an app made with another framework starts it
+     * from its own code, with its first screen already up): whoever listens hears what the screen's start and its
+     * coming to the front would have told them. A screen whose window isn't up yet says so itself in a moment;
+     * one that everybody has heard of already is left alone. Main thread.
+     */
+    fun arrived(activity: Activity) {
+        Guard.mainDo(GuardSite.LIFECYCLE, null) {
+            if (!installed || activity.isFinishing || activity.isDestroyed) return@mainDo
+            if (activity.window?.decorView?.isAttachedToWindow != true) return@mainDo
+            if (told && front?.get() === activity) return@mainDo
+            if (!isStarted(activity)) started.add(WeakReference(activity))
+            front = WeakReference(activity)
+            if (!told) {
+                told = true
+                tell { it.onForeground(true) }
+            }
+            tell { it.onResumed(activity) }
+        }
+    }
+
     private inline fun tell(block: (ScreenListener) -> Unit) {
         for (l in listeners) Guard.mainDo(GuardSite.LIFECYCLE, null) { block(l) }
     }
@@ -76,9 +100,12 @@ internal class ActivityTracker : Application.ActivityLifecycleCallbacks, Compone
     override fun onActivityStarted(activity: Activity) {
         Guard.mainDo(GuardSite.LIFECYCLE, null) {
             if (isStarted(activity)) return@mainDo
-            val wasInFront = foreground
             started.add(WeakReference(activity))
-            if (!wasInFront) tell { it.onForeground(true) }
+            // Also when a screen was only noticed before (the module started late): told once, now
+            if (!told) {
+                told = true
+                tell { it.onForeground(true) }
+            }
         }
     }
 
@@ -97,8 +124,15 @@ internal class ActivityTracker : Application.ActivityLifecycleCallbacks, Compone
         Guard.mainDo(GuardSite.LIFECYCLE, null) {
             val wasInFront = foreground
             forget(activity)
-            if (wasInFront && !foreground) tell { it.onForeground(false) }
+            left(wasInFront)
         }
+    }
+
+    /** The last started screen is gone: whoever listens hears that the app is no longer in front. */
+    private fun left(wasInFront: Boolean) {
+        if (!wasInFront || foreground) return
+        told = false
+        tell { it.onForeground(false) }
     }
 
     override fun onActivityDestroyed(activity: Activity) {
@@ -106,7 +140,7 @@ internal class ActivityTracker : Application.ActivityLifecycleCallbacks, Compone
             if (front?.get() === activity) front = null
             val wasInFront = foreground
             forget(activity)
-            if (wasInFront && !foreground) tell { it.onForeground(false) }
+            left(wasInFront)
             tell { it.onDestroyed(activity) }
         }
     }
@@ -145,6 +179,7 @@ internal class ActivityTracker : Application.ActivityLifecycleCallbacks, Compone
         listeners.clear()
         front = null
         started.clear()
+        told = false
     }
 
     companion object {

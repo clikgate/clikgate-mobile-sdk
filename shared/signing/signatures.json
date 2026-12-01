@@ -393,6 +393,28 @@
       "valid": false
     },
     {
+      "name": "p256_r_is_the_group_order",
+      "public_key": "cgpk_live_alg6ayxx2imka7n6y6lz3tmd6o2g2v3kj2rcruus22lk7k26osmrmjxwzbel5hmadhxsohgpx46jrncdumfh35nxkdwls5irlwm32tv7zvmz4ei",
+      "purpose": "inapp-message",
+      "document": "{\"apps\":[{\"id\":\"app_01JE0000000000000000000001\",\"identifier\":\"com.payease.app\",\"platform\":\"android\"},{\"id\":\"app_01JE0000000000000000000002\",\"identifier\":\"com.payease.app\",\"platform\":\"ios\"}],\"message\":{\"assets\":{\"ias_01JE0000000000000000000004\":{\"height\":180,\"variants\":{\"2x\":{\"bytes\":48211,\"content_type\":\"image/webp\",\"height\":360,\"sha256\":\"93f7618056883ab9d5a8b26ed898586e705b462edc4e9f599e410bccce370bbd\",\"width\":640}},\"width\":320}},\"content\":{\"design_mode\":\"custom\",\"root\":{\"children\":[{\"id\":\"h\",\"text\":\"title\",\"type\":\"heading\"},{\"alt\":\"alt\",\"asset_id\":\"ias_01JE0000000000000000000004\",\"id\":\"img\",\"type\":\"image\"},{\"action\":{\"path\":\"/wallet/fund?amount=5000\",\"type\":\"deep_link\"},\"id\":\"b1\",\"text\":\"cta\",\"type\":\"button\",\"variant\":\"primary\"},{\"action\":{\"link_id\":\"lnk_01JE0000000000000000000005\",\"type\":\"clikgate_link\"},\"id\":\"b2\",\"text\":\"more\",\"type\":\"button\",\"variant\":\"text\"}],\"direction\":\"vertical\",\"id\":\"root\",\"style\":{\"opacity\":0.95,\"padding\":[16,12]},\"type\":\"container\"},\"schema_version\":1},\"default_language\":\"en\",\"format\":\"inline_card\",\"image_overrides\":{},\"language_fallback\":\"show_default\",\"links\":{\"lnk_01JE0000000000000000000005\":{\"deep_link\":null,\"web_url\":\"https://payease.example/how-it-works\"}},\"pcm_falls_back_to_english\":false,\"place_key\":\"home_top\",\"placeholder_fallbacks\":{},\"schedule\":{\"ends_at\":\"2027-01-01T08:00:00Z\",\"starts_at\":\"2026-12-01T08:00:00Z\"},\"schema_version\":1,\"screen\":null,\"translations\":{\"en\":{\"alt\":\"A wallet\",\"cta\":\"Add money\",\"more\":\"How it works\",\"title\":\"Fund your wallet\"},\"yo\":{\"alt\":\"\u00c0p\u00f2 ow\u00f3\",\"cta\":\"Fi ow\u00f3 k\u00fan un\",\"more\":\"B\u00ed \u00f3 \u1e63e \u0144 \u1e63i\u1e63\u1eb9\u0301\",\"title\":\"Fi ow\u00f3 s\u00ed \u00e0p\u00f2 r\u1eb9\"}},\"trigger\":null},\"message_id\":\"iam_01JE0000000000000000000003\",\"mode\":\"live\",\"not_after\":1798761600,\"not_before\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":4}",
+      "signature": {
+        "kid": "7lonzgln7ohtzive",
+        "sig": "_____wAAAAD__________7zm-q2nF56E87nKwvxjJVFOaumGz6-8NSi81UXJGBLjSfPcQT_IXMx9fBM1iZy1kw"
+      },
+      "valid": false
+    },
+    {
+      "name": "p256_r_is_all_ones",
+      "public_key": "cgpk_live_alg6ayxx2imka7n6y6lz3tmd6o2g2v3kj2rcruus22lk7k26osmrmjxwzbel5hmadhxsohgpx46jrncdumfh35nxkdwls5irlwm32tv7zvmz4ei",
+      "purpose": "inapp-message",
+      "document": "{\"apps\":[{\"id\":\"app_01JE0000000000000000000001\",\"identifier\":\"com.payease.app\",\"platform\":\"android\"},{\"id\":\"app_01JE0000000000000000000002\",\"identifier\":\"com.payease.app\",\"platform\":\"ios\"}],\"message\":{\"assets\":{\"ias_01JE0000000000000000000004\":{\"height\":180,\"variants\":{\"2x\":{\"bytes\":48211,\"content_type\":\"image/webp\",\"height\":360,\"sha256\":\"93f7618056883ab9d5a8b26ed898586e705b462edc4e9f599e410bccce370bbd\",\"width\":640}},\"width\":320}},\"content\":{\"design_mode\":\"custom\",\"root\":{\"children\":[{\"id\":\"h\",\"text\":\"title\",\"type\":\"heading\"},{\"alt\":\"alt\",\"asset_id\":\"ias_01JE0000000000000000000004\",\"id\":\"img\",\"type\":\"image\"},{\"action\":{\"path\":\"/wallet/fund?amount=5000\",\"type\":\"deep_link\"},\"id\":\"b1\",\"text\":\"cta\",\"type\":\"button\",\"variant\":\"primary\"},{\"action\":{\"link_id\":\"lnk_01JE0000000000000000000005\",\"type\":\"clikgate_link\"},\"id\":\"b2\",\"text\":\"more\",\"type\":\"button\",\"variant\":\"text\"}],\"direction\":\"vertical\",\"id\":\"root\",\"style\":{\"opacity\":0.95,\"padding\":[16,12]},\"type\":\"container\"},\"schema_version\":1},\"default_language\":\"en\",\"format\":\"inline_card\",\"image_overrides\":{},\"language_fallback\":\"show_default\",\"links\":{\"lnk_01JE0000000000000000000005\":{\"deep_link\":null,\"web_url\":\"https://payease.example/how-it-works\"}},\"pcm_falls_back_to_english\":false,\"place_key\":\"home_top\",\"placeholder_fallbacks\":{},\"schedule\":{\"ends_at\":\"2027-01-01T08:00:00Z\",\"starts_at\":\"2026-12-01T08:00:00Z\"},\"schema_version\":1,\"screen\":null,\"translations\":{\"en\":{\"alt\":\"A wallet\",\"cta\":\"Add money\",\"more\":\"How it works\",\"title\":\"Fund your wallet\"},\"yo\":{\"alt\":\"\u00c0p\u00f2 ow\u00f3\",\"cta\":\"Fi ow\u00f3 k\u00fan un\",\"more\":\"B\u00ed \u00f3 \u1e63e \u0144 \u1e63i\u1e63\u1eb9\u0301\",\"title\":\"Fi ow\u00f3 s\u00ed \u00e0p\u00f2 r\u1eb9\"}},\"trigger\":null},\"message_id\":\"iam_01JE0000000000000000000003\",\"mode\":\"live\",\"not_after\":1798761600,\"not_before\":1796083200,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":4}",
+      "signature": {
+        "kid": "7lonzgln7ohtzive",
+        "sig": "__________________________________________9OaumGz6-8NSi81UXJGBLjSfPcQT_IXMx9fBM1iZy1kw"
+      },
+      "valid": false
+    },
+    {
       "name": "p256_s_is_the_group_order",
       "public_key": "cgpk_live_alg6ayxx2imka7n6y6lz3tmd6o2g2v3kj2rcruus22lk7k26osmrmjxwzbel5hmadhxsohgpx46jrncdumfh35nxkdwls5irlwm32tv7zvmz4ei",
       "purpose": "inapp-message",
@@ -421,6 +443,11 @@
       "name": "short_r_and_s",
       "der_hex": "3006020101020102",
       "raw_hex": "00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000002"
+    },
+    {
+      "name": "r_is_zero",
+      "der_hex": "3006020100020101",
+      "raw_hex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"
     },
     {
       "name": "r_needs_a_leading_zero",
@@ -496,6 +523,14 @@
     {
       "signature_hex": "215859b02d014aff3df7ad722f308ee3edb0b57b8c77bfac515b85a8836c4735b1951678305043cbd7432aba36e7ed1c72f31e6c674f41b8763db78d72c66fbe",
       "low_s_hex": "215859b02d014aff3df7ad722f308ee3edb0b57b8c77bfac515b85a8836c47354e6ae986cfafbc3528bcd545c91812e349f3dc413fc85ccc7d7c1335899cb593"
+    },
+    {
+      "signature_hex": "215859b02d014aff3df7ad722f308ee3edb0b57b8c77bfac515b85a8836c47357fffffff800000007fffffffffffffffde737d56d38bcf4279dce5617e3192a8",
+      "low_s_hex": "215859b02d014aff3df7ad722f308ee3edb0b57b8c77bfac515b85a8836c47357fffffff800000007fffffffffffffffde737d56d38bcf4279dce5617e3192a8"
+    },
+    {
+      "signature_hex": "215859b02d014aff3df7ad722f308ee3edb0b57b8c77bfac515b85a8836c47357fffffff800000007fffffffffffffffde737d56d38bcf4279dce5617e3192a9",
+      "low_s_hex": "215859b02d014aff3df7ad722f308ee3edb0b57b8c77bfac515b85a8836c47357fffffff800000007fffffffffffffffde737d56d38bcf4279dce5617e3192a8"
     }
   ]
 }

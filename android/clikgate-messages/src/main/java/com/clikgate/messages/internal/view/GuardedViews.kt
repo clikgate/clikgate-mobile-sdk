@@ -224,7 +224,7 @@ internal class MessageScrollView(context: Context) : android.widget.ScrollView(c
             // The frame around lets a message paint outside its box (for its shadow). A message taller than its
             // room must not: what is scrolled out of the room above or below isn't painted over the screen
             val content = getChildAt(0)
-            if (content != null && content.height > height) {
+            if (content != null && content.bottom > height) {
                 canvas.clipRect(scrollX - width, scrollY, scrollX + 2 * width, scrollY + height)
             }
             super.draw(canvas)

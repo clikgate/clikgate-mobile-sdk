@@ -128,12 +128,35 @@ internal class Backend : AutoCloseable {
                     }
                 }
             }
-            path.startsWith("/v1/sdk/inapp/pair") -> MockResponse().setBody("{\"paired\":true,\"device_id\":\"itd_1\"}")
+            path.startsWith("/v1/sdk/inapp/pair") -> {
+                // The code is taken with the preview ID the phone made for itself; the phone waits to be confirmed
+                // in the dashboard. Clikgate learns the ID and never chooses it
+                val sent = JSONObject(body)
+                pairings.add(sent)
+                val id = sent.opt("preview_id") as? String
+                if (id == null || !Regex("^[A-Za-z0-9_-]{16,64}$").matches(id)) {
+                    MockResponse().setResponseCode(422).setBody("{\"error\":{\"code\":\"validation_error\"}}")
+                } else {
+                    previewId = id
+                    MockResponse().setBody(
+                        JSONObject().put("object", "inapp_test_device").put("paired", false).put("status", "waiting_for_confirmation")
+                            .put("device_id", "itd_1").put("preview_id", id).toString(),
+                    )
+                }
+            }
             else -> MockResponse().setResponseCode(404)
         }
     }
 
     private val signatures = ConcurrentHashMap<String, JSONObject>()
+
+    /** The preview ID of the phone that paired (the phone's own; none before a pairing), and what each pairing call carried. */
+    @Volatile var previewId = "pvw_no_phone_has_paired_yet"
+    val pairings = CopyOnWriteArrayList<JSONObject>()
+    /** Which phone a preview is signed for: the one that paired, unless a test says another. */
+    @Volatile var previewFor: String? = null
+    /** When a preview ends (Unix seconds) when the message itself has no end: half an hour into the tests' clock. */
+    @Volatile var previewEnds = 1_780_001_800L
 
     /** A phone preview as the phone sent it: its details, its picture, and the call's content type. */
     class Preview(val details: JSONObject, val picture: ByteArray, val contentType: String)
@@ -187,10 +210,15 @@ internal class Backend : AutoCloseable {
         val schedule = flat.optJSONObject("schedule")
         fun seconds(key: String): Any = schedule?.optString(key)?.takeIf { it.isNotEmpty() && !schedule.isNull(key) }
             ?.let { java.time.Instant.parse(it).epochSecond } ?: JSONObject.NULL
+        // A preview of a draft is signed for the one phone it is sent to: it has no start, and it always ends
+        val preview = flat.optBoolean("preview")
+        val ends = seconds("ends_at")
         val doc = JSONObject().put("v", 1).put("type", "inapp_message").put("org", TestKeys.ORG).put("mode", mode).put("apps", apps)
             .put("message_id", flat.getString("id")).put("version", flat.optInt("version", 1))
             .put("variant", if (flat.isNull("variant")) JSONObject.NULL else flat.get("variant"))
-            .put("preview", flat.optBoolean("preview")).put("not_before", seconds("starts_at")).put("not_after", seconds("ends_at"))
+            .put("preview", if (preview) JSONObject().put("device", previewFor ?: previewId) else false)
+            .put("not_before", if (preview) JSONObject.NULL else seconds("starts_at"))
+            .put("not_after", if (preview && ends == JSONObject.NULL) previewEnds else ends)
             .put("message", message)
         document?.invoke(doc)
         return doc

@@ -14,6 +14,7 @@ import com.clikgate.messages.internal.safety.Guard
 import com.clikgate.messages.internal.safety.GuardSite
 import com.clikgate.messages.internal.safety.MessageThreads
 import com.clikgate.messages.internal.safety.MsgLog
+import com.clikgate.messages.internal.safety.Safety
 import org.json.JSONObject
 
 /** Runs a custom action a message's button names (for example `open_kyc`), with the values the message gives. */
@@ -157,13 +158,17 @@ public object ClikgateMessages {
      * Your team picks it in the editor; [handler] runs on the main thread, just after the tap, with the values the
      * message gives. Register your actions once, in `Application.onCreate`: a handler is kept for the life of the
      * process, so it shouldn't hold on to a screen. If it throws, the message stays and the tap is reported as
-     * failed.
+     * failed. A message with a button for an action that isn't registered isn't shown; it is tried again as soon
+     * as the action is registered.
      */
     @JvmStatic
     public fun registerAction(key: String, handler: ClikgateActionHandler) {
         Guard.run(GuardSite.CALLBACK, null, Unit) {
             val ok = key.length in 1..60 && key[0] in 'a'..'z' && key.all { it in 'a'..'z' || it in '0'..'9' || it == '_' }
-            if (ok && Messages.actions.size < 200) Messages.actions[key] = { values -> handler.onAction(values) }
+            if (!ok || Messages.actions.size >= 200) return@run
+            val fresh = Messages.actions.put(key) { values -> handler.onAction(values) } == null
+            // Registered after messages were read: one that was set aside for want of this action is tried again
+            if (fresh && Safety.actionsChanged()) MessagesRuntime.invalidate()
         }
     }
 
@@ -205,9 +210,13 @@ public object ClikgateMessages {
     }
 
     /**
-     * Pairs this phone with the dashboard ("Preview on my phone", "Show now"), with the code the dashboard shows or
-     * the text of its QR code (`clikgate-pair:…`). It works with a test SDK key in any kind of build, so a QA
-     * build can be paired too; with a live key nothing is sent. [listener] hears the answer on the main thread.
+     * Pairs this phone with the dashboard as a preview phone ("Preview on my phone", "Show now"), with the code
+     * the dashboard shows or the text of its QR code (`clikgate-pair:…`). It works in every kind of build: a test
+     * build (a test SDK key) and the app from the store (a live SDK key). A code works once, for ten minutes.
+     *
+     * [listener] hears the answer on the main thread: true when Clikgate took the code. Whoever made the code then
+     * confirms this phone in the dashboard, and only after that is a preview sent to it. A preview of a draft is
+     * signed by your organisation for this one phone and is shown by no other.
      */
     @JvmStatic
     public fun pair(code: String, listener: ClikgatePairingListener) {

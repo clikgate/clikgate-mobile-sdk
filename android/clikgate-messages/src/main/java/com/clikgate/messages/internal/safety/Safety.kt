@@ -34,6 +34,8 @@ internal object Safety {
     private val reported = HashSet<String>()
     /** Message versions kept off the screen, and until when (wall clock; [FOR_THIS_LAUNCH] = until the next launch). */
     private val blocked = HashMap<String, Long>()
+    /** Of those, the ones set aside because the app hadn't registered an action one of their buttons runs. */
+    private val wantAction = HashSet<String>()
     private val waiting = ArrayList<Triple<MessageRef, SkipReason, String?>>()
     private val failureTimes = ArrayList<Long>()
     private val sessions = ArrayList<WeakReference<MessageSession>>()
@@ -100,6 +102,7 @@ internal object Safety {
                 val draft = ref.preview && expected
                 if (!draft && blocked[ref.key] != FOR_THIS_LAUNCH) {
                     blocked[ref.key] = if (passing) clock() + MEMORY_PAUSE_MS else FOR_THIS_LAUNCH
+                    if (reason == SkipReason.ACTION_UNAVAILABLE) wantAction.add(ref.key)
                 }
                 if (firstReport(ref, reason)) {
                     report = true
@@ -123,6 +126,17 @@ internal object Safety {
             // Not here: this runs inside the call that failed, which may be in the middle of a pass over the screen
             MessageThreads.postMain({ hideAll() })
         }
+    }
+
+    /**
+     * The app registered an action it hadn't registered before: the messages that were set aside for want of an
+     * action may be tried again. True when there were any.
+     */
+    fun actionsChanged(): Boolean = synchronized(lock) {
+        if (wantAction.isEmpty()) return false
+        for (key in wantAction) blocked.remove(key)
+        wantAction.clear()
+        true
     }
 
     /**
@@ -204,6 +218,7 @@ internal object Safety {
         synchronized(lock) {
             reported.clear()
             blocked.clear()
+            wantAction.clear()
             waiting.clear()
             failureTimes.clear()
             sessions.clear()

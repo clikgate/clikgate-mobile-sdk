@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import com.clikgate.ClikgateCallback
 import com.clikgate.ClikgateResult
 import com.clikgate.engage.ClikgateEngage
@@ -99,6 +100,7 @@ internal class ActionLauncher(private val listener: TapListener) : ActionPerform
         MessageThreads.postMain({
             Guard.mainDo(GuardSite.ACTION, null) {
                 try {
+                    lastCustom = Triple(action.target ?: "", ref, SystemClock.uptimeMillis())
                     handler(given)
                 } catch (t: Throwable) {
                     MsgLog.d("tap: the app's custom action handler threw (${t.javaClass.simpleName})")
@@ -175,8 +177,32 @@ internal class ActionLauncher(private val listener: TapListener) : ActionPerform
         }
     }
 
-    private companion object {
-        const val CUSTOM_TABS_SESSION = "android.support.customtabs.extra.SESSION"
+    companion object {
+        private const val CUSTOM_TABS_SESSION = "android.support.customtabs.extra.SESSION"
+
+        /** The custom action that ran last, the message its button was in, and when. Main thread. */
+        private var lastCustom: Triple<String, MessageRef, Long>? = null
+
+        /** How long after a custom action ran its handler may still be said to have failed. */
+        private const val LATE_FAILURE_MS = 30_000L
+
+        /**
+         * The handler of the custom action [key] failed after it was called (a host in another framework runs it
+         * in its own time and hears of the failure later): the tap is reported as failed, for the message whose
+         * button ran that action last. Main thread.
+         */
+        fun failed(key: String) {
+            val last = lastCustom ?: return
+            if (last.first != key || SystemClock.uptimeMillis() - last.third > LATE_FAILURE_MS) return
+            lastCustom = null
+            MsgLog.d("tap: the app's custom action handler failed afterwards")
+            Safety.note(last.second, SkipReason.ACTION_FAILED)
+        }
+
+        /** Tests only. */
+        fun resetForTests() {
+            lastCustom = null
+        }
     }
 }
 

@@ -15,13 +15,14 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** "Preview on my phone": a paired test phone sends the dashboard a picture of the message alone, with its checks. */
+/** "Preview on my phone": a paired phone sends the dashboard a picture of the message alone, with its checks. */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w360dp-h800dp-xhdpi")
 internal class PhonePreviewTest : FeatureTest() {
@@ -105,12 +106,30 @@ internal class PhonePreviewTest : FeatureTest() {
         assertTrue("a published message on a paired test phone", backend.previews.isEmpty())
     }
 
-    @Test
-    fun noPictureIsSentWithALiveKey() {
+    /** A phone that isn't paired with the dashboard, showing a message: no picture is taken, and none is sent. */
+    private fun notPaired(sdkKey: String) {
         backend.publish(entry(id(1), "inline_card", card, "home_top", "fingerprint" to fingerprint))
-        start()
+        start(sdkKey = sdkKey)
         awaitMessage()
         settle(2_000)
+        assertNull("no picture is taken at all", com.clikgate.messages.internal.runtime.MessagePictures.take(place.getChildAt(0)))
         assertFalse(backend.calls.any { it.first.startsWith("/v1/sdk/inapp/previews") })
+    }
+
+    @Test
+    fun noPictureIsSentFromAnAppFromTheStoreThatIsNotPaired() = notPaired("cg_sdk_live_0123456789")
+
+    @Test
+    fun noPictureIsSentFromATestBuildThatIsNotPaired() = notPaired(testKey)
+
+    @Test
+    fun aPhoneWhosePairingWasRemovedSendsNoMorePicturesInThisLaunch() {
+        // The dashboard removed the phone: the API answers 403, and the phone stops trying
+        backend.previewStatus = 403
+        previewed()
+        await(15_000, "the phone preview") { backend.previews.isNotEmpty() }
+        ClikgateMessages.setTheme(com.clikgate.messages.ClikgateMessageTheme(cornerRadius = 20f))
+        settle(2_500)
+        assertEquals(1, backend.previews.size)
     }
 }
