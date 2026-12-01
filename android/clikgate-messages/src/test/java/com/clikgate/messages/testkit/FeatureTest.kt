@@ -33,6 +33,8 @@ internal abstract class FeatureTest : MessageTest() {
         Messages.resetForTests()
         Messages.wireForTests = true
         Messages.clock = { now + (System.nanoTime() - started) / 1_000_000 }
+        // One clock for the whole add-on, so a test can let a pairing run out too
+        MessagesRuntime.clock = { Messages.clock() }
         // The module's free space check: a phone with room for images
         org.robolectric.shadows.ShadowStatFs.registerStats(app.cacheDir, 100_000, 100_000, 100_000)
         if (System.getenv("CLIKGATE_TEST_LOG") != null) org.robolectric.shadows.ShadowLog.stream = System.out

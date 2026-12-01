@@ -33,11 +33,13 @@ import com.clikgate.messages.internal.layout.StyleResolver
 import com.clikgate.messages.internal.place.PlaceController
 import com.clikgate.messages.internal.safety.Guard
 import com.clikgate.messages.internal.safety.GuardSite
+import com.clikgate.messages.internal.safety.MessageRef
 import com.clikgate.messages.internal.safety.MessageThreads
 import com.clikgate.messages.internal.safety.Refused
 import com.clikgate.messages.internal.safety.Safety
 import com.clikgate.messages.internal.safety.SkipReason
 import com.clikgate.messages.internal.safety.StateStore
+import com.clikgate.messages.internal.safety.WorkClock
 import com.clikgate.messages.internal.view.Mounter
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
@@ -61,9 +63,10 @@ internal class Once<T : Any>(private val make: () -> T) {
  * The module's one instance: the gate, the threads, the stores and the places, and the slots the rest of the
  * module plugs into.
  *
- * Starting it ([attach]) costs a callback registration and a few memory reads on the main thread, nothing else:
- * no file, no thread, no network call. Everything heavier is made the first time the activation gate opens, off
- * the main thread.
+ * Starting it ([attach]) costs a callback registration and a few memory reads on the main thread, and no network
+ * call. Once a launch the gate then looks, off the main thread, whether the phone was paired for previews (a small
+ * file of the add-on's own, which is read when it is there and never made by looking). Everything heavier is made
+ * the first time the activation gate opens, off the main thread.
  */
 internal object MessagesRuntime {
     @JvmField val tracker = ActivityTracker()
@@ -76,6 +79,9 @@ internal object MessagesRuntime {
 
     /** The core SDK (replaced in tests). */
     @Volatile @JvmField var core: CoreAccess = RealCore
+
+    /** The clock the gate goes by: how long a pairing lasts, a pause for safety (replaced in tests). */
+    @Volatile @JvmField var clock: () -> Long = System::currentTimeMillis
 
     // The slots the rest of the module fills in (see MessageFeatures)
     @Volatile @JvmField var source: MessageSource? = null
@@ -102,6 +108,7 @@ internal object MessagesRuntime {
             override fun reportOff() = core.reportOff()
         },
         { if (app == null) null else stateOnce.get() },
+        { clock() },
         hasKeys = { signingKeys.isNotEmpty() },
     ).also { it.onSdkTooOld = ::tellSdkTooOld }
 
@@ -178,6 +185,9 @@ internal object MessagesRuntime {
     /** True while a pop-up message is on the screen, over whatever the places show. */
     val overlayCovering: Boolean get() = overlayOnce.made && overlay.covering
 
+    /** The pop-up message that is up and staying, if any. Main thread. */
+    val overlayShown: MessageRef? get() = if (overlayOnce.made) overlay.shown else null
+
     val attached: Boolean get() = app != null
 
     /**
@@ -249,6 +259,8 @@ internal object MessagesRuntime {
         }
 
         override fun onForeground(foreground: Boolean) {
+            // Whoever measures time by the clock is told: it means nothing while the app is away
+            WorkClock.inFront(foreground)
             surroundings()
             if (!foreground || !active) return
             // What was given back for memory while the app was away comes back where it was
@@ -326,12 +338,14 @@ internal object MessagesRuntime {
         components.clear()
         signingKeys = emptyList()
         core = RealCore
+        clock = System::currentTimeMillis
         gate.resetForTests()
         Gate.wired = false
         tracker.resetForTests(app)
         installed = false
         app = null
         emptied = false
+        WorkClock.frontSince = System.nanoTime()
         showIds.set(1)
         PlaceController.resetForTests()
         for (once in arrayOf(stateOnce, memoryOnce, mounterOnce, pipelineOnce, overlayOnce, httpOnce, assetStoreOnce, assetsOnce)) once.reset()

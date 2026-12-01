@@ -80,10 +80,13 @@ internal class StartupTest : MessageTest() {
         file.writeText((kept + lines).joinToString("\n") + "\n")
     }
 
-    /** Nothing was started, read, written or called. */
+    /**
+     * Nothing was written, called or drawn, and nothing was read but one look, off the main thread, for a pairing
+     * an earlier launch may have saved (a phone that never had one has no file to read).
+     */
     private fun assertNothingStirred(core: FakeCore, place: ClikgatePlaceView) {
-        assertEquals("no thread", 0, MessageThreads.threadsStarted)
-        assertTrue(Thread.getAllStackTraces().keys.none { it.name.startsWith("clikgate-msg") })
+        assertTrue("at most the one thread of that look: ${MessageThreads.threadsStarted}", MessageThreads.threadsStarted <= 1)
+        assertTrue("no thread for work or for the network", Thread.getAllStackTraces().keys.none { it.name.startsWith("clikgate-msg-") && !it.name.matches(Regex("clikgate-msg-\\d+")) })
         assertFalse("no state file", File(app.noBackupFilesDir, StateStore.FILE_NAME).exists())
         assertFalse("no image folder", File(app.cacheDir, AssetStore.DIR_NAME).exists())
         assertFalse(File(app.noBackupFilesDir, "clikgate_messages").exists())
@@ -111,7 +114,7 @@ internal class StartupTest : MessageTest() {
         assertNothingStirred(core, place)
         val warmMs = (direct + MainBudget.totalNanos) / 1_000_000.0
         report(listOf(
-            "dormant (nothing published): ${"%.2f".format(warmMs)} ms on the main thread, 0 threads, 0 files, 0 network calls" +
+            "dormant (nothing published): ${"%.2f".format(warmMs)} ms on the main thread, one look for a saved pairing off it, 0 files, 0 network calls" +
                 " (first start in the process, classes not yet loaded: ${"%.2f".format(coldMs)} ms)",
         ))
         assertTrue("startup took $warmMs ms on the main thread", warmMs < STARTUP_BUDGET_MS / 4)

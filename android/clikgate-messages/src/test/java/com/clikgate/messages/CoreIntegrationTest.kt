@@ -109,7 +109,7 @@ internal class CoreIntegrationTest : MessageTest() {
     }
 
     @Test
-    fun aLiveKeyWithNothingPublishedStartsNoThreadAtAll() {
+    fun aLiveKeyWithNothingPublishedLooksOnceForASavedPairingAndMakesNoCall() {
         configureCore("cg_sdk_live_integration")
         ClikgateMessages.setSigningKeys(com.clikgate.messages.testkit.TestKeys.PUBLIC)
         ClikgateMessages.attach(app)
@@ -118,7 +118,8 @@ internal class CoreIntegrationTest : MessageTest() {
         advance(12_000)
         settle(300)
         assertFalse(MessagesRuntime.active)
-        assertEquals(0, MessageThreads.threadsStarted)
+        // The one look, off the main thread, whether this phone was paired in an earlier launch
+        assertTrue("threads: ${MessageThreads.threadsStarted}", MessageThreads.threadsStarted <= 1)
         assertEquals(emptyList<String>(), messageCalls())
     }
 

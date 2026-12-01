@@ -154,6 +154,9 @@ internal class OverlayHost(
     /** True while a message's views are on the screen (what the places show is under it). */
     val covering: Boolean get() = current != null
 
+    /** The message that is up and not on its way out, if any. */
+    val shown: MessageRef? get() = current?.takeIf { !it.leaving }?.request?.ref
+
     /** Told when [showing] changes. */
     @JvmField var onChanged: (() -> Unit)? = null
 

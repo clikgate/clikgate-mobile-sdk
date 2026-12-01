@@ -309,14 +309,34 @@ internal class PlaceController(private val view: ClikgatePlaceView) {
         }
         val width = widthKnown
         val on = screen
+        val showing = showingNow(place)
         // If the question can't be asked or the answer breaks, the place is simply empty (never left waiting)
         val lost = { MessageThreads.onMain { if (id == request) empty() } }
         MessageThreads.onState(lost) {
-            val content = source.forPlace(place, width, on)
+            val content = source.forPlace(place, width, on, showing)
             MessageThreads.onMain {
                 if (id == request && attached && !Guard.mainDo(GuardSite.PRESENT, null) { prepare(id, content) }) empty()
             }
         }
+    }
+
+    /**
+     * The messages whose showing in this place is going on: those that are up, those taken down while the app
+     * was away, and those a place of this name left moments ago to come back (a rebuilt screen, a host's remount).
+     */
+    private fun showingNow(place: String): Set<String> {
+        val ids = HashSet<String>()
+        shown?.sessions?.forEach { ids.add(it.ref.messageId) }
+        held?.first?.let { idsOf(it, ids) }
+        val now = SystemClock.uptimeMillis()
+        val mine = "$place|"
+        for ((name, entry) in kept) if (entry[1] >= now && name.startsWith(mine)) idsOf(name.substring(mine.length), ids)
+        return ids
+    }
+
+    /** The message ids in a showing's list of messages (`id:version|id:version`). */
+    private fun idsOf(refs: String, into: HashSet<String>) {
+        for (ref in refs.split('|')) into.add(ref.substringBefore(':'))
     }
 
     private fun prepare(id: Int, content: PlaceContent?) {

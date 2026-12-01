@@ -87,7 +87,8 @@ internal class PlaceTest : MessageTest() {
         assertEquals(0, place.height)
         assertEquals("no gap: the footer sits right under the header", 100, footer.top)
         assertEquals(0, source.calls.get())
-        assertEquals(0, MessageThreads.threadsStarted)
+        // Nothing but the one look for a saved pairing, which no place has a part in
+        assertTrue("threads: ${MessageThreads.threadsStarted}", MessageThreads.threadsStarted <= 1)
     }
 
     @Test

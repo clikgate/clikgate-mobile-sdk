@@ -5,6 +5,7 @@ import com.clikgate.messages.ClikgateMessages
 import com.clikgate.messages.internal.blocks.Chrome
 import com.clikgate.messages.internal.gate.ActivationGate
 import com.clikgate.messages.internal.host.OverlayFrameView
+import com.clikgate.messages.internal.manifest.Messages
 import com.clikgate.messages.internal.runtime.MessagePictures
 import com.clikgate.messages.internal.runtime.MessagesRuntime
 import com.clikgate.messages.internal.safety.Safety
@@ -271,6 +272,42 @@ internal class StorePreviewTest : FeatureTest() {
         assertEquals(listOf(id(7) + ":signature_invalid:expired"), skipped())
         quiesce()
         assertEquals(0, place.childCount)
+    }
+
+    @Test
+    fun aPreviewOnScreenLeavesAtItsEndWithNoAnswerFromTheServerAndNothingAskingAgain() {
+        start()
+        pairPhone()
+        // Signed to end some seconds from now
+        backend.previewEnds = (Messages.clock() + 12_000L) / 1000
+        backend.publish(draft(), extra = asked(7))
+        refetch()
+        awaitMessage()
+        // The network goes: no answer says anything any more, and nothing asks the place again
+        backend.online = false
+        await(30_000, "the preview to leave at its end") { place.childCount == 0 }
+        assertTrue("it ran out on the phone: nothing to report", skipped().isEmpty())
+    }
+
+    @Test
+    fun aPreviewLeavesAPhoneThatIsNoLongerAPreviewPhone() {
+        start()
+        pairPhone()
+        // A preview that, for the test's sake, was signed for longer than a pairing lasts
+        backend.previewEnds = (Messages.clock() + 200 * 86_400_000L) / 1000
+        backend.publish(draft(), extra = asked(7))
+        refetch()
+        awaitMessage()
+        // Ninety-one days with no preview: the pairing has run out. The app comes to the front, with no network
+        controller.pause().stop()
+        idle()
+        backend.online = false
+        now += 91 * 86_400_000L
+        assertFalse("paired for ninety days after its last preview", MessagesRuntime.gate.isPaired)
+        controller.start().resume()
+        controller.windowFocusChanged(true)
+        await(30_000, "the preview to go from a phone that isn't a preview phone any more") { place.childCount == 0 }
+        assertTrue("nothing failed: the phone's time as a preview phone was over", skipped().isEmpty())
     }
 
     @Test

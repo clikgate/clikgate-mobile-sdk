@@ -30,6 +30,23 @@ internal object WorkClock {
 
     /** The current thread's running time in nanoseconds (the clock where running time isn't available). */
     fun nanos(): Long = if (running) android.os.Debug.threadCpuTimeNanos() else System.nanoTime()
+
+    /**
+     * Since when the app has been in front without a break, on the clock ([System.nanoTime]); 0 while it is away.
+     * While an app is away the system may hold it still for as long as it likes, in the middle of anything, and
+     * the clock runs on: time measured by the clock means something only when the app was in front all the while.
+     */
+    @Volatile
+    @JvmField
+    var frontSince: Long = System.nanoTime()
+
+    /** The app came to the front or left it. Main thread. */
+    fun inFront(front: Boolean) {
+        if (!front) frontSince = 0L else if (frontSince == 0L) frontSince = System.nanoTime()
+    }
+
+    /** True when the app has been in front for the whole of the last [nanos] by the clock. */
+    fun inFrontFor(nanos: Long): Boolean = frontSince.let { it != 0L && System.nanoTime() - it >= nanos }
 }
 
 /**
@@ -112,11 +129,15 @@ internal object MainBudget {
      * ([clockNanos]), and the main thread itself ran for at least half of that ([runningNanos]) or, whatever it
      * was waiting for, the call took four times the limit. A call that was merely kept waiting for a processor on
      * a busy phone is not message code being slow. Where running time isn't available, the clock alone decides.
+     *
+     * The clock counts only for a call made while the app was in front all the while: an app that is away can be
+     * held still by the system in the middle of a call, for minutes, and that is not the call being slow.
      */
     fun tooSlow(clockNanos: Long, runningNanos: Long): Boolean {
         val limit = HARD_MS * 1_000_000L
         if (clockNanos < limit) return false
-        return !WorkClock.running || runningNanos >= limit / 2 || clockNanos >= limit * 4
+        if (WorkClock.running && runningNanos >= limit / 2) return true
+        return (!WorkClock.running || clockNanos >= limit * 4) && WorkClock.inFrontFor(clockNanos)
     }
 
     /** Main thread only (the only writer). */

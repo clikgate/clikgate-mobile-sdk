@@ -43,7 +43,7 @@ internal class ActivationGateTest : MessageTest() {
         }
 
     @Test
-    fun nothingPublishedMeansNoThreadNoFileNoCallForALiveKey() {
+    fun nothingPublishedMeansNoCallNoFileAndOneLookForASavedPairing() {
         val core = FakeCore(feature = false)
         val g = gate(core)
         repeat(5) { g.evaluate() }
@@ -51,10 +51,33 @@ internal class ActivationGateTest : MessageTest() {
         assertFalse(g.isActive)
         assertEquals(OffReason.NOT_PUBLISHED, g.offReason)
         assertTrue(events.isEmpty())
-        // A live key is asked once whether it is a test key (a memory read in the core), and that is all
+        // The key is asked for once (a memory read in the core), and the add-on looks once, off the main thread,
+        // whether an earlier launch saved a pairing. A phone that never was active or paired has no file for it
         assertEquals(1, core.contextCalls.get())
-        assertEquals("no thread was started", 0, MessageThreads.threadsStarted)
-        assertFalse("no file was read or written", file.exists())
+        assertTrue("the one look, however often the gate is asked: ${MessageThreads.threadsStarted}", MessageThreads.threadsStarted <= 1)
+        assertFalse("no file was made", file.exists())
+        assertFalse(g.isPaired)
+    }
+
+    @Test
+    fun aPhoneThatWasActiveOnceButNeverPairedStaysAsleepWhileNothingIsPublished() {
+        val core = FakeCore(feature = true)
+        val first = gate(core)
+        first.evaluate()
+        await(what = "the gate to open") { first.isActive }
+        quiesce()
+        assertTrue("it has a state file from then", file.exists())
+        // Nothing is published any more, and the app is started again: the look finds no pairing
+        core.feature = false
+        MessageThreads.resetForTests()
+        events.clear()
+        val next = gate(core)
+        repeat(3) { next.evaluate() }
+        settle()
+        assertFalse(next.isActive)
+        assertFalse(next.isPaired)
+        assertEquals(OffReason.NOT_PUBLISHED, next.offReason)
+        assertTrue(events.isEmpty())
     }
 
     @Test
@@ -346,30 +369,28 @@ internal class ActivationGateTest : MessageTest() {
     }
 
     @Test
-    fun aStoreAppThatWasPairedStartsNoThreadAndReadsNoFileInALaterLaunchUntilSomethingWakesIt() {
+    fun aStoreAppThatWasPairedIsAPreviewPhoneAgainInItsNextLaunchWithNothingPublished() {
         val live = FakeCore(feature = false, sdkKey = "cg_sdk_live_bbbbbbbb")
         val first = gate(live)
         assertTrue(pair(first, "cg_sdk_live_bbbbbbbb"))
         await { first.isActive }
         quiesce()
-        // A later launch, nothing published: with a live key the module looks at nothing, paired or not
+        // A later launch, still nothing published (the time pairing is for): the saved pairing is found by the one
+        // look off the main thread, and the phone is awake for previews as it was
         MessageThreads.resetForTests()
-        val saved = file.readText()
-        val stamp = file.lastModified()
+        events.clear()
         val next = gate(live)
+        assertFalse("nothing is read before the gate is asked", next.isPaired)
         repeat(5) { next.evaluate() }
-        settle()
-        assertFalse(next.isActive)
-        assertEquals("no thread was started", 0, MessageThreads.threadsStarted)
-        assertEquals("the state file was not written", saved, file.readText())
-        assertEquals(stamp, file.lastModified())
-        assertEquals(OffReason.NOT_PUBLISHED, next.offReason)
-        // The moment the module wakes (a message is published, or the config says in-app messages are on for this
-        // phone), it is the preview phone it was paired as
+        await(what = "the paired phone to wake") { next.isActive }
+        assertTrue(next.current!!.pairedOnly)
+        assertTrue(next.isPaired)
+        assertEquals(phone, next.previewId)
+        assertEquals(listOf("on:live:true"), events.toList())
+        // A message is published: the same phone, now fully on
         live.feature = true
         next.evaluate()
-        await { next.isActive }
-        assertFalse(next.current!!.pairedOnly)
+        await { next.current?.pairedOnly == false }
         assertTrue(next.isPaired)
         assertEquals(phone, next.previewId)
         // ...and stays awake for previews when the manifest then says nothing is published

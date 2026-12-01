@@ -1,0 +1,300 @@
+@file:OptIn(com.clikgate.ClikgateInternalApi::class)
+
+package com.clikgate.messages.features
+
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import com.clikgate.messages.ClikgateMessages
+import com.clikgate.messages.ClikgateMessagesHost
+import com.clikgate.messages.ClikgatePlaceView
+import com.clikgate.messages.internal.host.OverlayFrameView
+import com.clikgate.messages.internal.manifest.Messages
+import com.clikgate.messages.internal.runtime.MessagesRuntime
+import com.clikgate.messages.internal.safety.Safety
+import com.clikgate.messages.testkit.Backend.Companion.entry
+import com.clikgate.messages.testkit.Backend.Companion.id
+import com.clikgate.messages.testkit.FeatureTest
+import com.clikgate.messages.testkit.Layouts.button
+import com.clikgate.messages.testkit.Layouts.container
+import com.clikgate.messages.testkit.Layouts.heading
+import com.clikgate.messages.testkit.Layouts.message
+import com.clikgate.messages.testkit.Layouts.obj
+import com.clikgate.messages.testkit.Layouts.text
+import java.util.concurrent.CopyOnWriteArrayList
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * A message that is on the screen when its time ends doesn't stay there. The end it was signed for and the end of
+ * its schedule come by the clock, with no word from the server: the add-on waits for the next of them, and looks
+ * again after every answer of the server (also "nothing new"), when the app comes back to the front (also with no
+ * network), and at a tap. A message's own limits ("at most N times", "stop after a tap") are different: they
+ * count when a showing starts, and never take a message away while it is being read.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w360dp-h800dp-xhdpi")
+internal class EndsOnScreenTest : FeatureTest() {
+    private val ran = CopyOnWriteArrayList<String>()
+    private val card = message(
+        container("root", heading(), text(), button(action = obj("type" to "custom", "key" to "open_kyc")), style = obj("padding" to 16, "spacing" to 8, "background" to "#FFFFFF")),
+    )
+    private val dialog = message(container("root", heading(), text(), button(action = obj("type" to "custom", "key" to "open_kyc"))), "match_app")
+
+    private fun frame(): OverlayFrameView? {
+        val c = content()
+        return (0 until c.childCount).map { c.getChildAt(it) }.filterIsInstance<OverlayFrameView>().lastOrNull()
+    }
+
+    private fun awaitPopUp(): OverlayFrameView {
+        await(15_000, "the pop-up message") { frame() != null && MessagesRuntime.overlayShowing }
+        idle()
+        return frame()!!
+    }
+
+    private fun skipped(): List<String> = eventsMade("inapp_render_skipped").map { it.getString("message_id") + ":" + it.getString("reason") }
+
+    /** A time [ms] from now, as a schedule writes it (whole seconds). */
+    private fun at(ms: Long): String = java.time.Instant.ofEpochSecond((Messages.clock() + ms) / 1000).toString()
+
+    /** Every message is signed to end [ms] from now, whatever its schedule says. */
+    private fun signedToEndIn(ms: Long) {
+        val end = (Messages.clock() + ms) / 1000
+        backend.document = { it.put("not_after", end) }
+    }
+
+    /** Lets [ms] pass a quarter of a second at a time, as frames and timers would see it. */
+    private fun watch(ms: Long) {
+        var left = ms
+        while (left > 0) {
+            val step = minOf(left, 125L)
+            pass(step)
+            Thread.sleep(2)
+            left -= step
+        }
+        settle(200)
+    }
+
+    private fun gone(what: String) {
+        await(20_000, what) { place.childCount == 0 && place.visibility == View.GONE }
+    }
+
+    /** The app's own action that the messages' button runs. */
+    @Before
+    fun handler() {
+        ClikgateMessages.registerAction("open_kyc") { ran.add("ran") }
+    }
+
+    // ------------------------------------------------------------------------------------------ the end by the clock
+
+    @Test
+    fun aMessageInAPlaceLeavesAtTheEndItWasSignedForWithNoWordFromTheServer() {
+        signedToEndIn(7_000)
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        start()
+        awaitMessage()
+        val asked = backend.manifestCalls.get()
+        // Nothing is touched: the clock alone takes it away
+        gone("the message to leave at the end it was signed for")
+        assertEquals("the server wasn't asked again for it", asked, backend.manifestCalls.get())
+        assertTrue("it ended, it didn't fail", skipped().isEmpty())
+        assertTrue(Safety.liveSessions().isEmpty())
+    }
+
+    @Test
+    fun aMessageLeavesWhenItsScheduleEndsThoughItsSignatureGoesOn() {
+        backend.document = { it.put("not_after", JSONObject.NULL) }
+        backend.publish(entry(id(1), "inline_card", card, "home_top", "schedule" to obj("ends_at" to at(7_000))))
+        start()
+        awaitMessage()
+        gone("the message to leave at its schedule's end")
+        assertTrue(skipped().isEmpty())
+    }
+
+    @Test
+    fun aMessageWhoseStartComesWhileTheAppIsOpenAppearsThen() {
+        backend.publish(entry(id(1), "inline_card", card, "home_top", "schedule" to obj("starts_at" to at(6_000))))
+        start()
+        await(what = "the manifest") { backend.manifestCalls.get() >= 1 }
+        quiesce()
+        assertEquals("not before its start", 0, place.childCount)
+        val asked = backend.manifestCalls.get()
+        awaitMessage("the message, at its start", 20_000)
+        assertEquals(asked, backend.manifestCalls.get())
+    }
+
+    @Test
+    fun anAnswerThatSaysNothingIsNewStillTakesAnEndedMessageOff() {
+        signedToEndIn(10 * 60_000L)
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        start()
+        awaitMessage()
+        // The phone's clock moves past the end with the add-on's own timer still far off (a phone that slept, a
+        // clock that was set): the next answer of the server, which only says "nothing new", is a reason to look
+        now += 11 * 60_000L
+        val unchanged = backend.notModified.get()
+        refetch()
+        gone("the ended message to leave after the answer")
+        assertTrue("the answer was \"nothing new\"", backend.notModified.get() > unchanged)
+    }
+
+    @Test
+    fun whenTheAppComesBackToTheFrontWithNoNetworkAnEndedMessageIsTakenOff() {
+        signedToEndIn(10 * 60_000L)
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        start()
+        awaitMessage()
+        // Away over the end, and back with the network gone
+        controller.pause().stop()
+        idle()
+        backend.online = false
+        now += 11 * 60_000L
+        controller.start().resume()
+        controller.windowFocusChanged(true)
+        gone("the ended message to be gone from the screen the app comes back to")
+        assertTrue(skipped().isEmpty())
+    }
+
+    @Test
+    fun aPopUpLeavesWhenItsTimeIsOverAndNobodyDismissedIt() {
+        signedToEndIn(7_000)
+        backend.publish(entry(id(3), "dialog", dialog, null, "trigger" to obj("type" to "app_open")))
+        start()
+        awaitPopUp()
+        await(20_000, "the pop-up to leave at the end it was signed for") { frame() == null && !MessagesRuntime.overlayShowing }
+        settle(300)
+        assertTrue("the person closed nothing", eventsMade("inapp_dismiss").isEmpty())
+        assertTrue(skipped().isEmpty())
+    }
+
+    @Test
+    fun aTapOnAMessageWhoseTimeIsOverOpensNothingCountsForNothingAndTakesItOff() {
+        signedToEndIn(10 * 60_000L)
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        start()
+        awaitMessage()
+        surface().viewOf("btn")!!.performClick()
+        idle()
+        assertEquals("in its time the button works", listOf("ran"), ran.toList())
+        await(what = "the tap") { eventsMade("inapp_tap").size == 1 }
+        // The end passes unnoticed; then a finger lands on the button
+        now += 11 * 60_000L
+        surface().viewOf("btn")!!.performClick()
+        idle()
+        settle(300)
+        assertEquals("after its time nothing is run", listOf("ran"), ran.toList())
+        assertEquals("and no tap is counted", 1, eventsMade("inapp_tap").size)
+        gone("the message to be taken off by the tap that found it over")
+    }
+
+    @Test
+    fun aTapOnAPopUpWhoseTimeIsOverClosesItAndOpensNothing() {
+        signedToEndIn(10 * 60_000L)
+        backend.publish(entry(id(3), "dialog", dialog, null, "trigger" to obj("type" to "app_open")))
+        start()
+        val up = awaitPopUp()
+        now += 11 * 60_000L
+        (up.findViewWithTag<View>("btn") ?: error("the pop-up's button")).performClick()
+        idle()
+        await(what = "the pop-up to close") { frame() == null && !MessagesRuntime.overlayShowing }
+        assertTrue("nothing was run", ran.isEmpty())
+        assertTrue(eventsMade("inapp_tap").isEmpty())
+    }
+
+    // ------------------------------------------------------------------------------------------ a message's own limits
+
+    private fun newScreen() {
+        closeScreen()
+        screen()
+        quiesce()
+        settle(400)
+    }
+
+    @Test
+    fun aMessageShownAtMostOnceStaysWhileItIsBeingReadAndIsNotThereOnTheNextScreen() {
+        val once = "limits" to obj("max_per_person" to 1, "per_day" to 50, "per_week" to 200)
+        backend.publish(entry(id(1), "inline_card", card, "home_top", once))
+        start()
+        val shown = awaitMessage()
+        watch(1_400)
+        await(what = "its one view") { eventsMade("inapp_view").size == 1 }
+        // Whatever asks the place again while it is on screen (an image that arrived, a new manifest, a new
+        // language) finds the message it is showing: it isn't taken from under the person's eyes
+        MessagesRuntime.invalidate()
+        quiesce()
+        backend.publish(entry(id(1), "inline_card", card, "home_top", once), entry(id(2), "inline_card", card, "elsewhere"))
+        refetch()
+        await(what = "the new manifest") { backend.manifestCalls.get() >= 2 }
+        quiesce()
+        settle(400)
+        assertEquals(1, place.childCount)
+        assertTrue("the very views it had", place.getChildAt(0) === shown)
+        assertEquals(View.VISIBLE, place.visibility)
+        assertEquals(1, eventsMade("inapp_view").size)
+        // The next screen is a new showing: there is none left
+        newScreen()
+        assertEquals("shown once already", 0, place.childCount)
+        assertEquals(View.GONE, place.visibility)
+        assertEquals(1, eventsMade("inapp_view").size)
+    }
+
+    @Test
+    fun aMessageThatStopsAfterATapStaysOnTheScreenItWasTappedOnAndIsGoneFromTheNext() {
+        backend.publish(entry(id(1), "inline_card", card, "home_top", "limits" to obj("stop_after_tap" to true, "per_day" to 50, "per_week" to 200)))
+        start()
+        val shown = awaitMessage()
+        surface().viewOf("btn")!!.performClick()
+        idle()
+        await(what = "the tap") { eventsMade("inapp_tap").size == 1 }
+        quiesce()
+        settle(400)
+        assertEquals(listOf("ran"), ran.toList())
+        assertTrue("it stays where the person tapped it", place.childCount == 1 && place.getChildAt(0) === shown)
+        newScreen()
+        assertEquals("tapped before", 0, place.childCount)
+    }
+
+    @Test
+    fun aMessageShownOnceGoesOnInAPlaceItsHostTakesOutAndPutsBackAndNotInANewOne() {
+        val once = "limits" to obj("max_per_person" to 1, "per_day" to 50, "per_week" to 200)
+        backend.publish(entry(id(1), "inline_card", card, "home_top", once))
+        start()
+        ClikgateMessagesHost.keepShowing(place)
+        awaitMessage()
+        watch(1_400)
+        await(what = "its one view") { eventsMade("inapp_view").size == 1 }
+        // The host makes its view tree again: the same showing goes on, though the message has had its one view
+        val column = place.parent as ViewGroup
+        column.removeView(place)
+        idle()
+        val next = ClikgatePlaceView(controller.get())
+        ClikgateMessagesHost.keepShowing(next)
+        next.placeKey = "home_top"
+        column.addView(next, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        place = next
+        awaitMessage("the message in the place that came back")
+        watch(1_600)
+        assertEquals("the same showing: still one view", 1, eventsMade("inapp_view").size)
+        // A place that comes after the few seconds a showing waits for its place would start a new showing, and
+        // there is none left
+        column.removeView(place)
+        idle()
+        watch(6_000)
+        val late = ClikgatePlaceView(controller.get())
+        late.placeKey = "home_top"
+        column.addView(late, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        place = late
+        quiesce()
+        settle(400)
+        assertEquals(0, place.childCount)
+        assertFalse(place.visibility == View.VISIBLE)
+        assertEquals(1, eventsMade("inapp_view").size)
+    }
+}

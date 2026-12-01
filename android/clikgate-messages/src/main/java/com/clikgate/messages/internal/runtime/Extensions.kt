@@ -39,10 +39,12 @@ internal interface MessageSource {
     fun forPlace(placeKey: String, availableWidthPx: Int): PlaceContent?
 
     /**
-     * The same, for a place whose host said which of the app's screens it sits on ([on]; null when it didn't).
-     * A source that keeps no list of places answers as above.
+     * The same, with what the place knows of itself: [on], the screen of the app it sits on when its host said so
+     * (else null), and [showing], the messages it has up right now or is about to go on showing (a screen that
+     * is rebuilt, a host that takes the place out and puts it back). A source that needs neither answers as above.
      */
-    fun forPlace(placeKey: String, availableWidthPx: Int, on: String?): PlaceContent? = forPlace(placeKey, availableWidthPx)
+    fun forPlace(placeKey: String, availableWidthPx: Int, on: String?, showing: Set<String>): PlaceContent? =
+        forPlace(placeKey, availableWidthPx)
 }
 
 /** Where a tap came from. */

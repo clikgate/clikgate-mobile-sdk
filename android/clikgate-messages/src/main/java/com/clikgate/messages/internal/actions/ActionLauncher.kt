@@ -40,6 +40,15 @@ internal interface TapListener {
 
     /** True when this app version opens the page at [path] (a path with its query). */
     fun knowsPath(path: String): Boolean
+
+    /**
+     * True while the message [ref] may be on screen by the clock: inside the time it was signed for and its
+     * schedule, and, for a preview, on a phone that is still a preview phone. Main thread.
+     */
+    fun live(ref: MessageRef): Boolean = true
+
+    /** A message was found on screen after its time: whatever is on screen is looked at again. Main thread. */
+    fun ended() {}
 }
 
 /**
@@ -60,12 +69,20 @@ internal interface TapListener {
  *   task of its own just after the tap: what it does and what it throws are the app's, never the message's.
  *
  * A tap that opens nothing (nor its fallback) is reported as `action_failed`. A button of a pop-up closes it; an
- * inline message stays.
+ * inline message stays. A tap on a message whose time is over (its signed end, its schedule's end, the end of a
+ * preview or of the phone's pairing) does nothing but take it off the screen.
  */
 internal class ActionLauncher(private val listener: TapListener) : ActionPerformer {
     override fun perform(action: SafeAction, source: ActionSource): Boolean {
-        listener.tapped(action, source)
         val overlay = source.session.ref.placeKey == null
+        if (!listener.live(source.session.ref)) {
+            // Its time ran out while it was on screen: the tap opens nothing and counts for nothing, a pop-up
+            // closes, and what is in the places is asked about again
+            MsgLog.d("tap: the message's time is over")
+            listener.ended()
+            return overlay
+        }
+        listener.tapped(action, source)
         if (action.kind == SafeAction.Kind.MESSAGE) {
             listener.followOn(action.target ?: return overlay, source)
             return overlay

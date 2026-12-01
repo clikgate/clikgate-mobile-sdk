@@ -113,6 +113,25 @@ internal class RulesTest {
     }
 
     @Test
+    fun aScheduleWithDaysOrHoursCanChangeItsAnswerAtTheNextHourOfItsOwnTimeZone() {
+        fun at(text: String) = java.time.Instant.parse(text).toEpochMilli()
+        // 16:30 in Lagos (UTC+1): the allowed hours can end at 17:00 there
+        val lagos = obj("hours_from" to 9, "hours_to" to 17, "timezone" to "Africa/Lagos")
+        assertEquals(at("2026-03-02T16:00:00Z"), Rules.nextHour(lagos, at("2026-03-02T15:30:00Z")))
+        assertTrue(Rules.scheduled(lagos, at("2026-03-02T15:59:59Z")))
+        assertFalse(Rules.scheduled(lagos, at("2026-03-02T16:00:00Z")))
+        // A zone that is half an hour off: its hours, and its midnight, fall on the half hour elsewhere
+        val kolkata = obj("days_of_week" to arr(1), "timezone" to "Asia/Kolkata")
+        assertEquals(at("2026-03-02T18:30:00Z"), Rules.nextHour(kolkata, at("2026-03-02T18:10:00Z")))
+        assertTrue("Monday there until midnight there", Rules.scheduled(kolkata, at("2026-03-02T18:29:59Z")))
+        assertFalse(Rules.scheduled(kolkata, at("2026-03-02T18:30:00Z")))
+        // Only a start and an end: nothing changes on the hour
+        assertEquals(0L, Rules.nextHour(obj("starts_at" to "2026-03-01T00:00:00Z", "ends_at" to "2026-04-01T00:00:00Z"), at("2026-03-02T18:10:00Z")))
+        assertEquals(0L, Rules.nextHour(obj(), at("2026-03-02T18:10:00Z")))
+        assertEquals(0L, Rules.nextHour(obj("hours_from" to JSONObject.NULL, "hours_to" to JSONObject.NULL, "days_of_week" to arr()), 0L))
+    }
+
+    @Test
     fun quietScreensAreTheListedOnesAndAnyNamedWithAQuietWord() {
         val m = Manifest(obj("active" to true, "settings" to obj("quiet" to obj("screens" to arr("checkout"), "words" to arr("login", "pin")))))
         assertTrue(m.quiet("checkout"))

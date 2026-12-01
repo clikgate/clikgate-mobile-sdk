@@ -64,14 +64,17 @@ internal class FullStartupTest : FeatureTest() {
     fun withNothingPublishedTheWholeModuleStillDoesNothing() {
         launch(feature = false)
         settle(300)
-        assertEquals(0, MessageThreads.threadsStarted)
+        // Nothing but the one look, off the main thread, for a pairing saved by an earlier launch
+        assertTrue("threads: ${MessageThreads.threadsStarted}", MessageThreads.threadsStarted <= 1)
         assertFalse(File(app.noBackupFilesDir, "clikgate_messages").exists())
         assertEquals(0, backend.manifestCalls.get())
+        assertEquals("no call at all", 0, backend.calls.size)
         assertEquals(View.GONE, place.visibility)
         // Screens reported while dormant are only remembered
         ClikgateMessages.setScreen("home")
         settle(100)
-        assertEquals(0, MessageThreads.threadsStarted)
+        assertTrue("threads: ${MessageThreads.threadsStarted}", MessageThreads.threadsStarted <= 1)
+        assertEquals(0, backend.calls.size)
     }
 
     @Test

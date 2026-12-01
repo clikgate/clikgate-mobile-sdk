@@ -180,7 +180,8 @@ internal class CompatibilityTest : MessageTest() {
         assertEquals(OffReason.NOT_PUBLISHED, g.offReason)
         assertTrue(lines().isEmpty())
         assertTrue(told.isEmpty())
-        assertEquals(0, MessageThreads.threadsStarted)
+        // The one look for a saved pairing is all that happens, and it checks no version
+        assertTrue("threads: ${MessageThreads.threadsStarted}", MessageThreads.threadsStarted <= 1)
         assertFalse(file.exists())
     }
 }

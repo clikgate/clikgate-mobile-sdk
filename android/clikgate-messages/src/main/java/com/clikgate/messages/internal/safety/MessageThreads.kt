@@ -170,7 +170,8 @@ internal object MessageThreads {
      * If [task] fails or doesn't finish within [timeoutMs] by the clock, the session ends
      * ([SkipReason.PREPARE_TIMEOUT] for a timeout) and [then] never runs. A timeout is the phone being busy, not
      * the module breaking: it is reported, the message is tried again later, and it doesn't count toward the
-     * breaker. Returns false when the work couldn't even be queued.
+     * breaker. Time during which the app was away doesn't count: the system may hold an app still there, with the
+     * work half done, and the wait starts again when it is back. Returns false when the work couldn't even be queued.
      */
     fun <T : Any> background(
         site: GuardSite,
@@ -181,18 +182,30 @@ internal object MessageThreads {
     ): Boolean {
         val settled = AtomicBoolean(false)
         val running = AtomicReference<Future<*>?>()
-        val watchdog = onStateLater(timeoutMs) {
-            if (settled.compareAndSet(false, true)) {
-                running.get()?.cancel(true)
-                session.fail(SkipReason.PREPARE_TIMEOUT, expected = true)
+        val watchdog = AtomicReference<Future<*>?>()
+        val timeout = object : Runnable {
+            override fun run() {
+                if (settled.get()) return
+                // Only a wait that the app spent in front, all of it, is the work taking too long
+                if (!WorkClock.inFrontFor(timeoutMs * 1_000_000L)) {
+                    watchdog.set(onStateLater(timeoutMs) { this.run() })
+                    // It finished in the meantime: the new wait isn't needed
+                    if (settled.get()) watchdog.get()?.cancel(false)
+                    return
+                }
+                if (settled.compareAndSet(false, true)) {
+                    running.get()?.cancel(true)
+                    session.fail(SkipReason.PREPARE_TIMEOUT, expected = true)
+                }
             }
         }
+        watchdog.set(onStateLater(timeoutMs) { timeout.run() })
         try {
             running.set(
                 work().submit {
                     val result = Guard.run(site, session, null) { if (session.alive) task() else null }
                     val first = settled.compareAndSet(false, true)
-                    watchdog?.cancel(false)
+                    watchdog.get()?.cancel(false)
                     if (!first || result == null || !session.alive) return@submit
                     mainHandler.post {
                         if (session.alive) Guard.mainDo(site, session) { then(result) }
@@ -200,8 +213,8 @@ internal object MessageThreads {
                 },
             )
         } catch (_: RejectedExecutionException) {
-            watchdog?.cancel(false)
             settled.set(true)
+            watchdog.get()?.cancel(false)
             session.fail(SkipReason.INTERNAL_ERROR)
             return false
         }

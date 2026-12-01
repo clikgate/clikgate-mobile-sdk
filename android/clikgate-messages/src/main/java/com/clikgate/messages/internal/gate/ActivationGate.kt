@@ -68,10 +68,10 @@ internal interface GateListener {
  * The activation gate and the off switches.
  *
  * Until the organisation publishes its first message in the mode of the app's SDK key, the module is dormant: it
- * makes no network call, starts no thread, reads no file, downloads nothing and draws nothing. It learns that a
- * message exists from the core's own `/v1/sdk/config` answer (the `inapp_messages` feature switch, true for the
- * key's mode once a message was ever published in it, the plan includes messages and the rollout switch is on),
- * which the core fetches anyway, so waking needs no call of its own.
+ * makes no network call, downloads nothing and draws nothing. It learns that a message exists from the core's own
+ * `/v1/sdk/config` answer (the `inapp_messages` feature switch, true for the key's mode once a message was ever
+ * published in it, the plan includes messages and the rollout switch is on), which the core fetches anyway, so
+ * waking needs no call of its own.
  *
  * Off switches, any of which takes messages on screen down at once:
  * - the organisation's "Pause all" and Clikgate's stop: the manifest says so ([manifestSays]). The module then
@@ -84,11 +84,9 @@ internal interface GateListener {
  * - safe mode after suspected crashes ([CrashSentinel]) and the circuit breaker ([Safety.tripped]).
  *
  * A phone paired with the dashboard ("Preview on my phone") also wakes, so drafts can be previewed before anything
- * is published: a test build, or the app from the store. The pairing is found again in a later launch
- * - with a test key: by one look at the module's saved state, off the main thread ([probePairing]);
- * - with a live key: only once the module wakes for another reason (a message is published, or the config's
- *   switch is on), so an app from the store that was never paired, with nothing published, still starts no thread
- *   and reads no file.
+ * is published: a test build, or the app from the store. The pairing is found again in a later launch by one look
+ * at the module's saved state, off the main thread ([probePairing]): the one thing a dormant module does. A phone
+ * that was never active or paired has no such file, and none is made; no call is made and nothing is drawn.
  */
 internal class ActivationGate(
     private val core: CoreAccess,
@@ -195,6 +193,9 @@ internal class ActivationGate(
      * ID, and only that phone takes it.
      */
     val previewId: String? get() = if (pairedUntil > clock()) previewPhone else null
+
+    /** When this phone stops being a preview phone unless it takes another preview before; 0 when it isn't one. */
+    val pairingEnds: Long get() = if (previewPhone != null) pairedUntil else 0L
     val enabledInCode: Boolean get() = codeSwitch ?: remembered
 
     fun addListener(listener: GateListener) = listeners.add(listener)
@@ -220,8 +221,9 @@ internal class ActivationGate(
 
     /**
      * Looks at the switches and wakes or sleeps the module. Main thread; costs a few memory reads while the
-     * module is dormant (no thread, no file, no call). Called when the app touches the module, when a screen
-     * comes to the front, and a few seconds after (the core's config may just have arrived).
+     * module is dormant (no call; the first time in a launch, the one look for a saved pairing is started, off
+     * the main thread). Called when the app touches the module, when a screen comes to the front, and a few
+     * seconds after (the core's config may just have arrived).
      */
     fun evaluate() {
         if (refused) return sleep(OffReason.SDK_VERSION)
@@ -294,14 +296,16 @@ internal class ActivationGate(
     }
 
     /**
-     * A test-key build may have been paired in an earlier launch: look once, off the main thread. Never with a
-     * live key: an app from the store with nothing published stays as it is, without a thread or a file.
+     * The phone may have been paired with the dashboard in an earlier launch, in a test build or in the app from
+     * the store: look once a launch, off the main thread, also while nothing is published (pairing exists for
+     * exactly that time). It is one look at the add-on's own small file, which a phone that was never active or
+     * paired doesn't have; no call is made and nothing is drawn.
      */
     private fun probePairing() {
         if (pairProbed || waking) return
         pairProbed = true
         core.context { ctx ->
-            if (ctx == null || !isTestKey(ctx.sdkKey)) return@context
+            if (ctx == null) return@context
             val fp = fingerprint(ctx.sdkKey)
             MessageThreads.onState {
                 val s = store() ?: return@onState

@@ -20,7 +20,8 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
   `registerPaths`, `checkSetup`. Languages are read from the app's locale config and per-app language (Android 13+);
   `configure(languages, language)` and `setLanguage(code)` set them on older versions or override them.
 - Nothing runs until your organisation publishes its first message (no network calls, downloads or drawing), and
-  `ClikgateMessages.setEnabled(false)` switches it off.
+  `ClikgateMessages.setEnabled(false)` switches it off. The one thing looked up at launch, off the main thread, is
+  whether the phone was paired for previews.
 - **Only messages your organisation signed are shown.** Give the app your organisation's public keys once, with
   `ClikgateMessages.setSigningKeys(listOf("cgpk_live_…", "cgpk_backup_…", "cgpk_test_…"))` (Settings › In-app
   messages › Signing). The app checks every message's signature against them (Ed25519 or ECDSA P-256), and that the
@@ -55,6 +56,22 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
   well as English and French. A pop-up is read part by part, never as one control, and a tap just above a
   carousel's indicator counts as a tap on it (a 44 dp tap area, with the carousel no higher).
 - A pop-up message taller than its room scrolls inside it and never paints over the screen around it.
+- **A message leaves the screen when its time is over.** The end it was signed for, the end of its schedule and,
+  for a preview, the end of the phone's time as a preview phone are kept by the phone's own clock while the message
+  is on screen. It is taken off at that moment with no word from the server, also when the server only answers
+  "nothing new" and when the app comes back to the front with no network. A tap on a message whose time is over
+  opens nothing, counts for nothing and takes it off. A message whose start comes while the app is open appears
+  then.
+- A message with a limit ("at most 3 times", "stop after a tap") stays where it is while the person is on that
+  screen: the limit decides from the next screen on, so nothing disappears while it is being read.
+- **A view is counted only for a message somebody could see**: not while something of the app's own is drawn over
+  more than half of it (a cover, a sheet, a dimmed screen), and not while another window has the focus (a dialog,
+  a lock screen of the app).
+- A button on a message that opens with a tap anywhere on it runs its own action; a finger beside the button runs
+  the message's. A page of the app and a link on the app's own scheme never leave the app: no other app on the
+  phone is offered them.
+- Time that passes while the app is away is held against no message: a call or a piece of work that only took long
+  by the clock while the app was in the background takes nothing down and reports nothing.
 - **Text size, light and dark.** "Match my app" messages follow the phone's text size as the app's own text does
   (up to 2×, the largest size Android offers); Custom designs and Image banners grow up to your organisation's cap
   (1.15× to 1.3×), and each carousel slide follows its own design. A message that is up is drawn again when the
@@ -74,7 +91,9 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
   dashboard, looks for its first preview by itself, and stays a preview phone for 90 days after its last preview.
   A preview of a draft is signed by your organisation for that one phone (in the app from the store with your
   live key, for 30 minutes): no other phone shows it, and it counts for nothing (no view, no tap, no limit). A
-  phone that isn't paired obeys no request to show a message.
+  phone that isn't paired obeys no request to show a message. A paired phone is a preview phone again at the next
+  launch, also in the app from the store with nothing published yet, and asks for its messages every 30 seconds
+  while the app is in front.
 - A message with a button for a custom action is tried again as soon as the app registers that action, also
   after the messages were read.
 - Test keys: `clearCache()` and `isDebugLogEnabled` (debuggable builds).

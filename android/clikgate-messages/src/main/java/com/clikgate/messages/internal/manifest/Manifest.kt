@@ -169,6 +169,24 @@ internal object Rules {
         return if (f <= t) hour in f until t else hour >= f || hour < t
     }
 
+    /**
+     * For a schedule with allowed days or hours: the start of the next hour in the schedule's time zone, which is
+     * the earliest moment its answer can change (a day changes on the hour too). 0 for a schedule without them.
+     */
+    fun nextHour(s: JSONObject, now: Long): Long {
+        val days = s.optJSONArray("days_of_week")
+        val hours = !(s.isNull("hours_from") && s.isNull("hours_to")) && (s.optInt("hours_from", -1) >= 0 || s.optInt("hours_to", -1) >= 0)
+        if ((days == null || days.length() == 0) && !hours) return 0L
+        val zone = Entry.text(s, "timezone")?.let { TimeZone.getTimeZone(it) } ?: TimeZone.getDefault()
+        val cal = Calendar.getInstance(zone)
+        cal.timeInMillis = now
+        cal.set(Calendar.MINUTE, 0)
+        cal.set(Calendar.SECOND, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+        cal.add(Calendar.HOUR_OF_DAY, 1)
+        return cal.timeInMillis
+    }
+
     /** The audience's conditions only the phone knows: app version, app language, phone language. */
     fun conditions(c: JSONObject?, appVersion: String?, app: String, phone: String): Boolean {
         val list = c?.optJSONArray("conditions") ?: return true
@@ -310,12 +328,18 @@ internal class Ledger(private val saved: JSONObject?) {
         return true
     }
 
-    /** Why [e] may not start showing now (a debug-log phrase), or null when it may. Previews and follow-ons count no limit. */
-    fun blocked(e: Entry, m: Manifest, now: Long, overlay: Boolean): String? {
+    /**
+     * Why [e] may not start showing now (a debug-log phrase), or null when it may. Previews and follow-ons count
+     * no limit. [showing]: it is on show in the place that asks. Then "at most N times" and "stop after a tap"
+     * don't take it away under the person's eyes: they count when a showing starts, and the next one doesn't.
+     */
+    fun blocked(e: Entry, m: Manifest, now: Long, overlay: Boolean, showing: Boolean = false): String? {
         val l = e.limits
-        if (l.optBoolean("stop_after_tap") && e.id in tapped) return "tapped before"
-        val most = l.optInt("max_per_person", 0)
-        if (most > 0 && count(e.id) >= most) return "limit reached"
+        if (!showing) {
+            if (l.optBoolean("stop_after_tap") && e.id in tapped) return "tapped before"
+            val most = l.optInt("max_per_person", 0)
+            if (most > 0 && count(e.id) >= most) return "limit reached"
+        }
         if (l.optBoolean("stop_after_goal") && Entry.text(l, "goal_key")?.let { it in m.goalsDone } == true) return "goal reached"
         // An inline message already showing in this session keeps its place
         if (!overlay && shownThisSession(e.id)) return null

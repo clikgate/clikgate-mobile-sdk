@@ -542,8 +542,10 @@ their Clikgate SDK is new enough. (The code is in the package `com.clikgate.mess
 section 6d, `com.clikgate.engage`, are part of the Clikgate SDK and have nothing to do with this package.)
 
 **Nothing happens until you publish.** Until your organisation publishes its first message (separately for Test and
-Live keys), the message code makes no network calls, starts no thread, downloads nothing and draws nothing. You can
-also switch it off yourself with `ClikgateMessages.setEnabled(false)` (any time, from any thread; remembered across
+Live keys), the message code makes no network calls, downloads nothing and draws nothing. The one thing it does is
+look once a launch, off the main thread, whether this phone was paired for previews (below): a small file of its
+own, which a phone that was never paired doesn't have, and which isn't made by looking. You can also switch
+messages off yourself with `ClikgateMessages.setEnabled(false)` (any time, from any thread; remembered across
 launches). Deep links, attribution, goals and referrals are never affected.
 
 **Only messages your organisation signed.** Before a message can be published, your organisation's own signing
@@ -742,10 +744,12 @@ minutes while it is in front, and when the network comes back; pausing a message
     nothing: no view, no tap and no limit. "Show now" of a published Test message works in test builds; in the app
     from the store only a preview is ever shown on request. A phone that isn't paired obeys no request to show a
     message.
-  - **Before your first Live message.** An app from the store that was never paired, with nothing published,
-    starts no thread and reads no file. So with a live SDK key the pairing is looked up when in-app messages wake
-    for your organisation (a message has been published in Live), and until then a preview arrives in the launch
-    in which the phone was paired. A test build looks its pairing up at every launch.
+  - **Before your first Live message.** A paired phone stays a preview phone from one launch to the next, in a
+    test build and in the app from the store, also while nothing is published: at each launch the pairing the
+    phone saved is looked up once, off the main thread. No call is made for it, and a phone that was never paired
+    has nothing to look up. While a phone is paired, the app asks for its messages every 30 seconds while it is
+    in front (every few seconds in the first ten minutes after pairing), so a preview arrives without restarting
+    the app.
 
   When a previewed message is on screen in its place (or as a pop-up), a paired phone sends the dashboard a picture
   of **the message alone** (never the rest of your screen), with three checks (it fits its place or the screen, no

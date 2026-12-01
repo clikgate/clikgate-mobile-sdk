@@ -37,6 +37,8 @@ import com.clikgate.messages.internal.gate.SealFailure
 import com.clikgate.messages.internal.gate.SealedMessage
 import com.clikgate.messages.internal.gate.SigningKeys
 import com.clikgate.messages.internal.gate.SigningState
+import com.clikgate.messages.internal.host.Covering
+import com.clikgate.messages.internal.host.OverlayHost
 import com.clikgate.messages.internal.host.OverlayRequest
 import com.clikgate.messages.internal.host.ScreenListener
 import com.clikgate.messages.internal.layout.Block
@@ -130,7 +132,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     private var signing: SigningState? = null
     /** True when the app was given a signing key that fits its mode: without one nothing is fetched or shown. */
     @Volatile private var trusted = false
-    private var testKey = false
+    @Volatile private var testKey = false
     @Volatile private var manifest: Manifest? = null
     private var etag: String? = null
     private var ledger = Ledger(null)
@@ -155,12 +157,19 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     private var arrivalUntil = 0L
     /** When the app last came to the front, on the same clock: a link that opened the app opened it then. */
     private var openedAt = 0L
-    private val overrides = HashMap<String, String>()
+    private val overrides = ConcurrentHashMap<String, String>()
     private val followOns = HashSet<String>()
     private var showNowDone: String? = null
     private var screenSince = 0L
     /** The naming of a screen ([screenSince]) that brought no pop-up because the app's host let none through; 0: none. */
     private var missedScreen = 0L
+    /** The next moment by the clock at which what may show changes (a start or an end of some message); 0: none known. */
+    private var nextMoment = 0L
+    private var momentTimer: ScheduledFuture<*>? = null
+    /** The pop-up message that is up, and whether it came by force (a preview, "Show now", a follow-on). Written on the main thread. */
+    @Volatile private var popUpId: String? = null
+    @Volatile private var popUpForced = false
+    private var forcedShow = false
     private var epoch = 0
     private var themeLoaded: String? = null
     /** What has been counted in each showing (a view of a message, of a slide), so nothing counts twice. */
@@ -286,6 +295,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     fun dormant() {
         refresh?.cancel(false)
         refresh = null
+        momentTimer?.cancel(false)
+        momentTimer = null
         val cb = network ?: return
         network = null
         try {
@@ -346,9 +357,16 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         if (MessagesRuntime.active && trusted && store != null) scheduleRefresh(PREVIEW_STEP_MS)
     }
 
-    /** How long until the manifest is asked for again. */
-    private fun pace(): Long =
-        if (clock() < previewWatchUntil && MessagesRuntime.gate.isPaired) PREVIEW_STEP_MS else manifest?.refreshMs ?: DEFAULT_REFRESH_MS
+    /**
+     * How long until the manifest is asked for again. A preview phone asks more often for as long as it is one,
+     * in every launch (a preview is sent to it from the dashboard and should be there in moments), and every few
+     * seconds while it waits for its first preview after a pairing.
+     */
+    private fun pace(): Long {
+        val usual = manifest?.refreshMs ?: DEFAULT_REFRESH_MS
+        if (!MessagesRuntime.gate.isPaired) return usual
+        return if (clock() < previewWatchUntil) PREVIEW_STEP_MS else minOf(usual, PAIRED_STEP_MS)
+    }
 
     private fun scheduleRefresh(delayMs: Long) {
         refresh?.cancel(false)
@@ -386,6 +404,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
 
     private fun received(status: Int, body: ByteArray?, tag: String?) {
         scheduleRefresh(pace())
+        // Whatever the server said (nothing new, or nothing at all): the clock may have ended something meanwhile
+        checkClock()
         // Nothing new: the manifest this phone holds still stands (its messages were checked when it came)
         if (status == 304) return
         if (status != 200 || body == null) return
@@ -495,6 +515,82 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         MessagesRuntime.invalidate()
         considerOverlays(MOMENT_MANIFEST, null)
         scheduleReport()
+        watchClock(now)
+    }
+
+    // ------------------------------------------------------------------------------- starts and ends by the clock
+
+    /**
+     * A message is never on screen outside the time it was signed for, outside its schedule, or (a preview) on a
+     * phone that is no longer a preview phone. Those ends come by the clock, with no word from the server: so the
+     * next of them is waited for, and looked for again after every answer of the server (also "nothing new"),
+     * when the app comes to the front, and at a tap. State thread.
+     */
+    private fun watchClock(now: Long) {
+        nextMoment = nextMomentAfter(now)
+        armClock(now)
+    }
+
+    /** Has a start or an end passed? Then every place asks again, and a pop-up whose time is over leaves. */
+    private fun checkClock(force: Boolean = false) {
+        if (manifest == null) return
+        val now = clock()
+        if (!force && (nextMoment == 0L || now < nextMoment)) return armClock(now)
+        MessagesRuntime.invalidate()
+        val up = popUpId
+        if (up != null && !mayStay(up, now)) {
+            MsgLog.d("$up: its time is over: taken off the screen")
+            onMain { if (MessagesRuntime.overlayShown?.messageId == up) MessagesRuntime.overlay.dismiss(OverlayHost.REASON_GONE) }
+        }
+        watchClock(now)
+    }
+
+    private fun armClock(now: Long) {
+        momentTimer?.cancel(false)
+        momentTimer = null
+        // Not while the app is away: it looks again when it is back in front
+        if (nextMoment == 0L || !MessagesRuntime.tracker.foreground) return
+        momentTimer = MessageThreads.onStateLater((nextMoment - now).coerceIn(0L, MOMENT_WAIT_MOST_MS) + MOMENT_SLACK_MS) {
+            momentTimer = null
+            checkClock()
+        }
+    }
+
+    /** The earliest start or end after [now] among the messages this phone holds; 0 when there is none. */
+    private fun nextMomentAfter(now: Long): Long {
+        val m = manifest ?: return 0L
+        var next = Long.MAX_VALUE
+        var previews = false
+        for (e in m.entries) {
+            previews = previews || e.preview
+            for (at in longArrayOf(e.notBeforeMs, e.notAfterMs, Entry.time(e.schedule, "starts_at"), Entry.time(e.schedule, "ends_at"), Rules.nextHour(e.schedule, now))) {
+                if (at > now && at < next) next = at
+            }
+        }
+        if (previews) MessagesRuntime.gate.pairingEnds.let { if (it > now && it < next) next = it }
+        return if (next == Long.MAX_VALUE) 0L else next
+    }
+
+    /**
+     * May the message [id], which is on screen, stay there at [now]? Not when it left the manifest, after the end
+     * it was signed for, after its schedule's end (unless it was shown by force, which no schedule decides), nor
+     * a preview on a phone that isn't a preview phone any more. Any thread.
+     */
+    private fun mayStay(id: String, now: Long): Boolean {
+        val m = manifest ?: return true
+        val e = m.entry(id) ?: return false
+        if (e.preview && !MessagesRuntime.gate.isPaired) return false
+        val asked = testKey && MessagesRuntime.gate.isPaired && m.showNow?.optString("message_id") == id
+        if (!MessageSeal.mayShow(testKey, e.preview, e.notBeforeMs, e.notAfterMs, now, asked)) return false
+        val forced = e.preview || asked || (popUpId == id && popUpForced) || overrides.containsValue(id)
+        val end = Entry.time(e.schedule, "ends_at")
+        return forced || end <= 0L || now < end
+    }
+
+    override fun live(ref: MessageRef): Boolean = mayStay(ref.messageId, clock())
+
+    override fun ended() {
+        MessageThreads.onState { checkClock(force = true) }
     }
 
     /**
@@ -591,9 +687,9 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
 
     // ------------------------------------------------------------------------------- what a place shows
 
-    override fun forPlace(placeKey: String, availableWidthPx: Int): PlaceContent? = forPlace(placeKey, availableWidthPx, null)
+    override fun forPlace(placeKey: String, availableWidthPx: Int): PlaceContent? = forPlace(placeKey, availableWidthPx, null, emptySet())
 
-    override fun forPlace(placeKey: String, availableWidthPx: Int, on: String?): PlaceContent? {
+    override fun forPlace(placeKey: String, availableWidthPx: Int, on: String?, showing: Set<String>): PlaceContent? {
         // The dashboard lists a place under the screen it sits on when its host says which that is, and else
         // under the screen the app was on when the place was first seen
         if (on != null) {
@@ -609,7 +705,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         if (forced != null) {
             chosen.add(forced)
         } else {
-            val candidates = m.entries.filter { e -> !e.overlay && e.place == placeKey && !e.followOnOnly && eligible(e, m, now, false) }
+            val candidates = m.entries.filter { e -> !e.overlay && e.place == placeKey && !e.followOnOnly && eligible(e, m, now, false, e.id in showing) }
             chosen.addAll(pick(candidates, if (placeKey in m.rotating) ROTATING else 1))
         }
         if (chosen.isEmpty()) return null
@@ -635,12 +731,13 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         return false
     }
 
-    private fun eligible(e: Entry, m: Manifest, now: Long, overlay: Boolean): Boolean {
+    /** [showing]: the place that asks has [e] up, so the limits that count when a showing starts don't end this one. */
+    private fun eligible(e: Entry, m: Manifest, now: Long, overlay: Boolean, showing: Boolean = false): Boolean {
         if (e.preview) return false
         if (!MessageSeal.mayShow(testKey, false, e.notBeforeMs, e.notAfterMs, now, false)) return no(e, "outside the time it was signed for")
         if (!Rules.scheduled(e.schedule, now)) return no(e, "schedule")
         if (!Rules.conditions(e.conditions, appVersion, appLanguage, phoneLanguage)) return no(e, "not in audience")
-        ledger.blocked(e, m, now, overlay)?.let { return no(e, it) }
+        ledger.blocked(e, m, now, overlay, showing)?.let { return no(e, it) }
         if (!Safety.mayShow(e.ref)) return no(e, "failed in this launch")
         return true
     }
@@ -664,6 +761,10 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         val asked = testKey && MessagesRuntime.gate.isPaired && m.showNow?.optString("message_id") == e.id
         if (!MessageSeal.mayShow(testKey, e.preview, e.notBeforeMs, e.notAfterMs, clock(), asked)) {
             no(e, "outside the time it was signed for")
+            return null
+        }
+        if (e.preview && !MessagesRuntime.gate.isPaired) {
+            no(e, "a preview, and this phone is no longer a preview phone")
             return null
         }
         val words = e.translations.optJSONObject(lang)
@@ -879,7 +980,10 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
                     // quiet one while it was being prepared. A preview, "Show now" and a follow-on are asked for
                     val allowed: () -> Boolean = if (force) ({ true }) else ::mayCover
                     val request = OverlayRequest(e.ref, e.format, allowed) { w -> input(e, w) }
-                    if (host.show(request) && follow) MessageThreads.onState { followOns.add(e.id) }
+                    if (host.show(request)) {
+                        forcedShow = force
+                        if (follow) MessageThreads.onState { followOns.add(e.id) }
+                    }
                 } else if (!MessagesRuntime.popUps) {
                     // The app's host took pop-ups back between the choice and this moment
                     MsgLog.d("${e.id}: the app's host lets no pop-up message through now")
@@ -996,10 +1100,14 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             if (!foreground) {
                 backgroundAt = now
                 refresh?.cancel(false)
+                momentTimer?.cancel(false)
+                momentTimer = null
                 return@onState
             }
             openedAt = up
             if (!MessagesRuntime.active) return@onState
+            // What ended by the clock while the app was away is taken off the screen it comes back to
+            checkClock()
             // Back after half an hour away: a new session, with its own pop-up message. What a link brought
             // belongs to the session it opened
             if (backgroundAt > 0 && now - backgroundAt > SESSION_GAP_MS) {
@@ -1187,6 +1295,10 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
 
     override fun onShown(ref: MessageRef, showId: Long, view: View) {
         val overlay = ref.placeKey == null
+        if (overlay) {
+            popUpForced = forcedShow
+            popUpId = ref.messageId
+        }
         MessageThreads.onState {
             if (switchAt > 0) {
                 lastSwitchMs = clock() - switchAt
@@ -1230,6 +1342,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     override fun onHidden(ref: MessageRef, showId: Long, reason: String) {
         watching.remove(showId)
         mains.remove(showId)
+        if (ref.placeKey == null && popUpId == ref.messageId) popUpId = null
         if (reason == "close" || reason == "outside" || reason == "swipe" || reason == "back") {
             MessageThreads.onState { events.add("inapp_dismiss", ref, null) }
         }
@@ -1250,7 +1363,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
 
     /**
      * Counts one view. A view is the message (or a slide) on screen for a full second without a break, at least
-     * half of it visible, in front of the person: the app in the foreground, its window in focus, no pop-up
+     * half of it visible, in front of the person: the app in the foreground, its window in focus (no dialog and
+     * no other screen over it), nothing of the app's own painted over it in its window ([Covering]), no pop-up
      * message of the module over a message in a place, the place on the screen the app is on (when its host said
      * which screen it sits on), and in a carousel the slide itself in front.
      *
@@ -1287,7 +1401,14 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             // A message in a place is under any pop-up message that is up, whatever its own rectangle says, and
             // nobody sees a place that sits on another screen of the app than the one the app is on
             val covered = ref.placeKey != null && (MessagesRuntime.overlayCovering || elsewhere(v))
-            val there = front && percent >= 50 && !covered && v.hasWindowFocus() && MessagesRuntime.tracker.foreground
+            var there = front && percent >= 50 && !covered && v.hasWindowFocus() && MessagesRuntime.tracker.foreground
+            var seen = percent
+            if (there) {
+                // What the app itself has put over the message hides it too: a cover of its own, a sheet, another
+                // screen laid over this one. (Another window over it has taken the focus, which is asked above)
+                seen = percent * Covering.open(v, r) / 100
+                there = seen >= 50
+            }
             val now = android.os.SystemClock.uptimeMillis()
             if (!there) {
                 since = 0L
@@ -1295,7 +1416,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
                 since = now
             } else if (now - since >= VIEW_MS) {
                 val ms = now - since
-                MessageThreads.onState { counted(ref, showId, slide, percent, ms) }
+                MessageThreads.onState { counted(ref, showId, slide, seen, ms) }
                 return
             }
             MessageThreads.postMain(this, STEP_MS)
@@ -1543,6 +1664,12 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         showNowDone = null
         screenSince = 0
         missedScreen = 0
+        nextMoment = 0
+        momentTimer?.cancel(false)
+        momentTimer = null
+        popUpId = null
+        popUpForced = false
+        forcedShow = false
         previewWatchUntil = 0
         refresh?.cancel(false)
         refresh = null
@@ -1599,7 +1726,12 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     /** After a pairing: how long the first preview is watched for, and how often. */
     private const val PREVIEW_WATCH_MS = 10 * 60_000L
     private const val PREVIEW_STEP_MS = 5_000L
+    /** How often a preview phone asks for its manifest while the app is in front. */
+    private const val PAIRED_STEP_MS = 30_000L
     private const val RETRY_MS = 60_000L
+    /** A timer for the next start or end never waits longer than this before it looks again (the phone's clock may be set). */
+    private const val MOMENT_WAIT_MOST_MS = 60 * 60_000L
+    private const val MOMENT_SLACK_MS = 20L
     private const val SESSION_GAP_MS = 30 * 60_000L
     private const val ROTATING = 5
     private const val COUNTED_KEPT = 500
