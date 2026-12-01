@@ -11,6 +11,8 @@ final class FakeServer: MsgServer, @unchecked Sendable {
         var query: [String: String]
         var headers: [String: String]
         var json: Any?
+        /// The body as it was sent (a form isn't JSON).
+        var body: Data?
     }
 
     private let lock = NSLock()
@@ -42,7 +44,7 @@ final class FakeServer: MsgServer, @unchecked Sendable {
               completion: @escaping @Sendable (MsgHTTPResponse?) -> Void) {
         lock.lock()
         log.append(Request(path: path, method: method, query: query, headers: headers,
-                           json: body.flatMap { try? JSONSerialization.jsonObject(with: $0) }))
+                           json: body.flatMap { try? JSONSerialization.jsonObject(with: $0) }, body: body))
         var answer: MsgHTTPResponse?
         if var list = answers[path], !list.isEmpty {
             answer = list.removeFirst()

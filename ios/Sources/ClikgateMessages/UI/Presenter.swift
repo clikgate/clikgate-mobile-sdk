@@ -149,6 +149,9 @@ final class MsgPresenter {
     /// The messages that couldn't be shown with this person's values: a placeholder had none, and the message has
     /// no words for that. Asked again when the values, the manifest or the language change.
     private var unfilled: [String] = []
+    /// Phone previews (`PhonePreviews.swift`): each look sent or on its way, the fingerprints the server called out
+    /// of date ("stale " and the fingerprint) and "refused" when it refused this phone for the rest of the launch.
+    var previews: [String: String] = [:]
     /// When the app last came to the front (`MsgSystemClock`), for the arrival request; nil in the background.
     private var frontAt: UInt64?
     private var appOpenDone = false
@@ -601,7 +604,10 @@ final class MsgPresenter {
         slot.entryId = entry.id
         slot.pending = nil
         ledger.markShown(entry.id)
-        if entry.isPreview { MsgPreviewMark().pin(to: content) }
+        if entry.isPreview {
+            MsgPreviewMark().pin(to: content)
+            askPreview(entry, content, prepared, language: slot.choice?.key)
+        }
         // The same message drawn again where it was (a new width, another language) is still the same showing
         let showing = slot.counted?.id == entry.id ? slot.counted : nil
         let counted = showing ?? MsgShowing(id: entry.id)
@@ -839,19 +845,27 @@ final class MsgPresenter {
             }
             let relayout: (CGFloat, @escaping @MainActor @Sendable (MsgPrepared?) -> Void) -> Void = { [weak self] width, done in
                 guard let self = self else { return done(nil) }
-                self.prepare(entry, layout: layout, width: width, anchor: host.window) { again, _ in done(again) }
+                self.prepare(entry, layout: layout, width: width, anchor: host.window) { [weak self] again, choice in
+                    done(again)
+                    // The pop-up is drawn again at its new width: a new look of a preview
+                    if let again = again, let card = host.controller?.card { self?.askPreview(entry, card, again, language: choice?.key) }
+                }
             }
             let shown = self.runtime.present(prepared, near: anchor, backdrop: Self.backdrop(prepared), relayout: relayout) { [weak self] cause in
                 self?.overlayDismissed(entry, cause: cause)
             }
             guard shown else { return MsgDebugLog.note(entry.id, "not shown: the screen couldn't take a pop-up message now") }
             if !ignoreRules && !followingOn { self.ledger.recordOverlay() }
+            if let close = MsgPreviewMark.word(1) { host.closeButton?.accessibilityLabel = close }
             // A link's message shows once: its moment is used up now that it is on screen
             if entry.trigger?.kind == MsgTrigger.linkOpen { self.arrival = nil }
             self.ledger.markShown(entry.id)
             var tracker: MsgViewTracker?
             if let surface = host.controller?.surface, let card = host.controller?.card {
-                if entry.isPreview { MsgPreviewMark().pin(to: surface) }
+                if entry.isPreview {
+                    MsgPreviewMark().pin(to: surface)
+                    self.askPreview(entry, card, prepared, language: choice?.key)
+                }
                 // On the card, which stays while the message in it is drawn again (a rotation, another language):
                 // one pop-up, one showing, one view
                 tracker = self.track(card, entry: entry, choice: choice, overlay: true, counts: !followingOn, showing: MsgShowing(id: entry.id))
@@ -1075,6 +1089,7 @@ final class MsgPresenter {
                     return open.host.dismiss(.failure, animated: false)
                 }
                 self.overlay?.choice = choice
+                if let card = open.host.controller?.card { self.askPreview(current.entry, card, prepared, language: choice?.key) }
                 self.finishedSwitch()
             }
         }

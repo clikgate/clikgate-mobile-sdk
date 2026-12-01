@@ -31,6 +31,13 @@
 - `{goal_progress}` is counted on the phone ("2 of 3", in the language shown) from the message's goals and the goals
   the person has reached; it is never taken from the server.
 - "Show now", previews and a reset of limits are obeyed only by a test phone paired with the dashboard.
+- **Previews report back.** On a test phone paired with the dashboard, a previewed message sends the dashboard a
+  picture of the message alone (never the rest of the screen, without the "Preview" mark) with three checks (it
+  fits, no text is cut off, every image is drawn) and the phone's model, system version, screen width, light or
+  dark, text size and language. Each look is sent once; a message changed in the dashboard since is fetched again.
+  Never with a live key.
+- Screen readers hear the carousel's "Slide 2 of 4", the close button and the "Preview" mark in French, Hausa, Igbo,
+  Yoruba and Nigerian Pidgin as well as English, as on Android.
 - A pop-up message isn't shown when the person moved to a quiet screen while it was being prepared; a message for
   people who opened the app from a link then waits for the next screen that isn't quiet.
 - A SwiftUI place (`ClikgatePlace`) no longer publishes a change while SwiftUI is making its view, and is given
