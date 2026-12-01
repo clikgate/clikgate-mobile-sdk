@@ -40,3 +40,9 @@ extension Dictionary where Key == String, Value == Any {
     @inline(never)
     func at(_ key: String) -> Any? { self[key] }
 }
+
+extension String {
+    /// The first `count` characters (one function for every cut, instead of the standard `prefix` at each).
+    @inline(never)
+    func cut(_ count: Int) -> String { String(prefix(count)) }
+}

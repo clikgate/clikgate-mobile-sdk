@@ -16,7 +16,7 @@ enum MsgFontReport {
         var out: [String: Any] = ["system_font": theme.fontFamily == nil, "colors": colors, "corner_radius": theme.cornerRadius,
                                   "mode": theme.appearance.name]
         if let family = theme.fontFamily {
-            out["font_family"] = String(family.prefix(100))
+            out["font_family"] = family.cut(100)
             out["weights"] = Array((theme.weights.isEmpty ? weights(of: family) : theme.weights).prefix(9))
         }
         return out

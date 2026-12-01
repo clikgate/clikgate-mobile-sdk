@@ -146,7 +146,7 @@ final class MsgManifestLoader: @unchecked Sendable {
             if !facts.languages.isEmpty { headers["Clikgate-App-Languages"] = facts.languages.prefix(100).joined(separator: ",") }
             if let tag = tag { headers["If-None-Match"] = tag }
             var query: [String: String] = [:]
-            if let version = facts.appVersion { query["app_version"] = String(version.prefix(50)) }
+            if let version = facts.appVersion { query["app_version"] = version.cut(50) }
             server.get("v1/sdk/inapp/manifest", query: query, headers: headers) { [self] response in
                 queue.async { [self] in
                     received(response)

@@ -70,7 +70,7 @@ final class MsgLiveServer: NSObject, MsgServer, URLSessionTaskDelegate, @uncheck
 enum MsgLiveCore {
     static func mode(sdkKey: String) -> String {
         let digest = MsgDigest.sha256Hex(sdkKey.data(using: .utf8) ?? Data())
-        return (sdkKey.hasPrefix("cg_sdk_test_") ? "test-" : "live-") + String(digest.prefix(12))
+        return (sdkKey.hasPrefix("cg_sdk_test_") ? "test-" : "live-") + digest.cut(12)
     }
 
     /// The click id of the latest Clikgate link that opened the app (else the install's own link).

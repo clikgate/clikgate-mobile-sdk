@@ -112,15 +112,15 @@ final class MsgPresenter {
         weak var slot: MsgSlot?
         init(_ slot: MsgSlot) { self.slot = slot }
     }
-    private var slotRefs: [WeakSlot] = []
+    private var slotRefs = ContiguousArray<WeakSlot>()
     /// The places on screen or alive now (a place that went away is dropped).
-    private var slots: [MsgSlot] { live(except: nil) }
+    private var slots: ContiguousArray<MsgSlot> { live(except: nil) }
 
     /// The places alive now, without `except`; the list of places is pruned to them.
     @inline(never)
-    private func live(except: MsgSlot?) -> [MsgSlot] {
-        var out: [MsgSlot] = []
-        var kept: [WeakSlot] = []
+    private func live(except: MsgSlot?) -> ContiguousArray<MsgSlot> {
+        var out = ContiguousArray<MsgSlot>()
+        var kept = ContiguousArray<WeakSlot>()
         for ref in slotRefs {
             guard let slot = ref.slot, slot !== except else { continue }
             out.append(slot)
@@ -298,7 +298,7 @@ final class MsgPresenter {
 
     /// The app showed a screen (by the name the app gives it).
     func setScreen(_ name: String) {
-        let name = String(name.prefix(100))
+        let name = name.cut(100)
         start()
         screen = name
         if !screensSeen.has(name) {
@@ -400,7 +400,7 @@ final class MsgPresenter {
         let scale = Double(UIScreen.main.scale)
         var needs: [MsgAssetNeed] = []
         let now = Date()
-        var all: [Images] = []
+        var all = ContiguousArray<Images>()
         for entry in manifest.entries where usable.has(entry.id) {
             let images = Images(id: entry.id)
             for (asset, ref) in assetRefs(entry, layout: entry.layout, language: choice(entry)?.key, scale: scale) {
@@ -531,7 +531,7 @@ final class MsgPresenter {
             found = entry
             layout = forcedLayout
         } else {
-            var candidates: [MsgEntry] = []
+            var candidates = MsgEntries()
             var layouts: [MsgLayout] = []
             for entry in manifest.entries where entry.format.isInline && entry.placeKey == slot.key && !entry.followOnOnly
                 && !closedInline.has(entry.id) {
@@ -754,7 +754,7 @@ final class MsgPresenter {
         if MsgRules.isQuiet(screen, settings: manifest.settings) {
             return MsgDebugLog.note(nil, "quiet screen: no pop-up message now")
         }
-        var candidates: [MsgEntry] = []
+        var candidates = MsgEntries()
         for entry in manifest.entries where !entry.format.isInline && !entry.followOnOnly && (only == nil || entry.id == only) {
             guard matches(entry, moment), eligible(entry, overlay: true) != nil else { continue }
             candidates.append(entry)
@@ -909,12 +909,12 @@ final class MsgPresenter {
     }
 
     /// A rotating place's carousel: its members in priority order (each with its language), at most five.
-    private func rotation(_ key: String, _ candidates: [MsgEntry]) -> MsgRotation? {
+    private func rotation(_ key: String, _ candidates: MsgEntries) -> MsgRotation? {
         var left = candidates
-        var members: [MsgEntry] = []
+        var members = MsgEntries()
         var choices: [MsgLanguages.Choice] = []
         while members.count < MsgRotation.most, let next = MsgRules.pick(left, shown: ledger.viewCount) {
-            var rest: [MsgEntry] = []
+            var rest = MsgEntries()
             for entry in left where entry !== next { rest.append(entry) }
             left = rest
             if let choice = choice(next) {
@@ -935,7 +935,7 @@ final class MsgPresenter {
         ledger.recordTap(message.id)
         var fields: [String: Any] = ["action_type": action.type]
         if let block = blockId {
-            fields["button_id"] = String(block.prefix(40))
+            fields["button_id"] = block.cut(40)
             for slide in manifest?.entry(message.id)?.layout.slides ?? [] where slide.id == block { fields["slide_id"] = block }
         }
         if let link = action.linkId { fields["link_id"] = link }
@@ -963,7 +963,7 @@ final class MsgPresenter {
         let opened = min(86_400, (now - min(now, frontAt ?? now)) / 1_000_000_000)
         let ledger = self.ledger
         services.queue.async { ledger.save() }
-        server.post("v1/sdk/inapp/arrival", json: ["click_id": String(click.prefix(64)), "opened_seconds_ago": Int(opened)]) { [weak self] response in
+        server.post("v1/sdk/inapp/arrival", json: ["click_id": click.cut(64), "opened_seconds_ago": Int(opened)]) { [weak self] response in
             guard let response = response, response.isSuccess, let object = MsgFile.object(response.body) else { return }
             // How long the messages may still show, from now (the answer's own clock time isn't used)
             let r = MsgReader(lenient: true)
@@ -1049,7 +1049,7 @@ final class MsgPresenter {
         for key in Self.first(200, of: placeKeys, sorted: true) {
             var place: [String: Any] = ["key": key]
             for (index, seen) in placeKeys.enumerated() where seen == key && !placeScreens[index].isEmpty {
-                place["screen"] = String(placeScreens[index].prefix(100))
+                place["screen"] = placeScreens[index].cut(100)
             }
             places.append(place)
         }
@@ -1059,7 +1059,7 @@ final class MsgPresenter {
             "paths": Self.first(500, of: registeredPaths, sorted: true), "languages": Self.first(100, of: appLanguages, sorted: false),
             "language": appLanguage,
         ]
-        if let version = appVersion { body["app_version"] = String(version.prefix(50)) }
+        if let version = appVersion { body["app_version"] = version.cut(50) }
         if let check = setupCheck { body["setup_check"] = check }
         return body
     }

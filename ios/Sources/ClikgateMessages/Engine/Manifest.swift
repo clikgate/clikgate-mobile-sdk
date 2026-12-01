@@ -1,5 +1,8 @@
 import Foundation
 
+/// Messages in a list of their own (no bridging checks when one is read).
+typealias MsgEntries = ContiguousArray<MsgEntry>
+
 /// When an overlay message shows.
 final class MsgTrigger: @unchecked Sendable {
     /// The kinds, numbered in the order of ``kindNames``.
@@ -51,8 +54,8 @@ final class MsgCondition: @unchecked Sendable {
 
 final class MsgConditions: @unchecked Sendable {
     let matchAll: Bool
-    let items: [MsgCondition]
-    init(matchAll: Bool, items: [MsgCondition]) {
+    let items: ContiguousArray<MsgCondition>
+    init(matchAll: Bool, items: ContiguousArray<MsgCondition>) {
         self.matchAll = matchAll
         self.items = items
     }
@@ -178,7 +181,7 @@ final class MsgManifest: @unchecked Sendable {
     var mode: String?
     var refreshSeconds = 300
     var settings = MsgManifestSettings()
-    var entries: [MsgEntry] = []
+    var entries = MsgEntries()
     var skipped: [(MsgRef, MsgSkipReason)] = []
     var links: [String: MsgLinkTarget] = [:]
     var values: [String: String] = [:]
@@ -327,7 +330,7 @@ final class MsgManifest: @unchecked Sendable {
         limits.perWeek = r.int(given, "per_week")
         entry.limits = limits
         let conditions = r.object(message, "device_conditions")
-        var items: [MsgCondition] = []
+        var items = ContiguousArray<MsgCondition>()
         for raw in r.list(conditions, "conditions") ?? [] {
             let item = raw as? [String: Any]
             guard let type = r.string(item, "type") else { continue }

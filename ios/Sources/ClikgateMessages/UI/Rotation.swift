@@ -12,14 +12,14 @@ final class MsgRotation: @unchecked Sendable {
     static let idPrefix = "rotation:"
 
     let key: String
-    let members: [MsgEntry]
+    let members: MsgEntries
     let choices: [MsgLanguages.Choice]
     /// The carousel as one entry (its id is `rotation:<place>`; events never carry it).
     let entry: MsgEntry
     /// The members' ids, one space between each (what tells one carousel from another).
     let memberIds: String
 
-    private init(key: String, members: [MsgEntry], choices: [MsgLanguages.Choice], entry: MsgEntry) {
+    private init(key: String, members: MsgEntries, choices: [MsgLanguages.Choice], entry: MsgEntry) {
         self.key = key
         self.members = members
         self.choices = choices
@@ -41,10 +41,10 @@ final class MsgRotation: @unchecked Sendable {
     /// (`choices`, side by side). Nil when fewer than two can be slides (a member that isn't a single banner or
     /// card, or has more than one image, is left out; so is one showing another member's image as a different file
     /// in its language).
-    static func make(key: String, entries: [MsgEntry], choices: [MsgLanguages.Choice]) -> MsgRotation? {
+    static func make(key: String, entries: MsgEntries, choices: [MsgLanguages.Choice]) -> MsgRotation? {
         var slides: [Any] = []
         var words: [String: Any] = [:]
-        var kept: [MsgEntry] = []
+        var kept = MsgEntries()
         var keptChoices: [MsgLanguages.Choice] = []
         var assets: [String: MsgAssetInfo] = [:]
         // Asset id → the file it shows in its member's language (the carousel's own language is "und")
@@ -88,10 +88,14 @@ final class MsgRotation: @unchecked Sendable {
 
     /// The same JSON with every block id and text id prefixed (ids, `text`, `label`, `alt`).
     private static func renamed(_ any: Any, _ prefix: String) -> Any {
-        if let list = any as? [Any] { return list.map { renamed($0, prefix) } }
+        if let list = any as? [Any] {
+            var out: [Any] = []
+            for item in list { out.append(renamed(item, prefix)) }
+            return out
+        }
         guard var object = any as? [String: Any] else { return any }
         for (key, value) in object {
-            if key == "id" || key == "text" || key == "label" || key == "alt", let text = value as? String {
+            if let text = value as? String, MsgWords.has(key, in: "id text label alt") {
                 object[key] = prefix + text
             } else if key == "children" || key == "root" {
                 object[key] = renamed(value, prefix)

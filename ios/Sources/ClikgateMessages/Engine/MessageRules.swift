@@ -81,7 +81,7 @@ enum MsgRules {
 
     /// The message to show among `candidates`: the highest priority, then the one shown least to this person,
     /// then the lowest id (so every phone decides the same way).
-    static func pick(_ candidates: [MsgEntry], shown: (String) -> Int) -> MsgEntry? {
+    static func pick(_ candidates: MsgEntries, shown: (String) -> Int) -> MsgEntry? {
         var best: MsgEntry?
         for entry in candidates {
             guard let current = best else {
