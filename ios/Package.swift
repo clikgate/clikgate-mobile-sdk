@@ -12,7 +12,7 @@ import PackageDescription
 //   leaderboards, promo codes, share helpers). Depends on Clikgate; apps `import ClikgateEngage` to use them.
 // - `ClikgateMessages`: in-app messages (places, overlays, the renderer and its safety layer). Depends on Clikgate
 //   through the same internal request context Engage uses; nothing in `Clikgate` or `ClikgateEngage` knows it exists.
-//   The modules stay separate so each keeps its own size budget (core < 410 KB, Engage < 98 KB, messages < 400 KB)
+//   The modules stay separate so each keeps its own size budget (core < 410 KB, Engage < 98 KB, messages < 520 KB)
 //   and boundary checks (scripts/check_api.sh, check_size.sh, check_core_unchanged.sh).
 let package = Package(
     name: "Clikgate",

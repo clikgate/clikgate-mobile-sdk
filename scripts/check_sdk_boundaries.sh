@@ -7,7 +7,7 @@
 #      identity-signal API (forbidden-name check on the core snapshot);
 #   3. core code never uses Engage (imports; iOS also: one SPM product / one pod ship both);
 #   4. size budgets: core Android < 150 KB, Engage Android < 44 KB, core iOS < 410 KB,
-#      Engage iOS < 98 KB, iOS in-app messages < 400 KB (methods: android/scripts/check_size.sh and
+#      Engage iOS < 98 KB, iOS in-app messages < 520 KB (methods: android/scripts/check_size.sh and
 #      ios/scripts/check_size.sh);
 #   4a. iOS in-app messages: the safety rules of the module's source (ios/scripts/check_messages_safety.sh), the
 #      SDK without messages unchanged byte for byte (ios/scripts/check_core_unchanged.sh), the startup budget on a

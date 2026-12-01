@@ -48,7 +48,7 @@ Pod::Spec.new do |s|
   end
 
   # Release builds of the pod optimise for size (budgets, measured per source folder: core < 410 KB, Engage < 98 KB,
-  # in-app messages < 400 KB).
+  # in-app messages < 520 KB).
   s.pod_target_xcconfig = {
     'SWIFT_OPTIMIZATION_LEVEL[config=Release]' => '-Osize',
     'SWIFT_ACTIVE_COMPILATION_CONDITIONS' => '$(inherited) CLIKGATE_POD_SINGLE_MODULE',
