@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths: ["ios/**", "shared/**", ".github/workflows/ios.yml"]
-    tags: ["ios-v*"]
+    tags: ["ios-v*", "ios-engage-v*"]
   pull_request:
     paths: ["ios/**", "shared/**", ".github/workflows/ios.yml"]
 
@@ -52,11 +52,11 @@ jobs:
         working-directory: ios
         run: ./scripts/check_api.sh
 
-      - name: Size budgets (core < 410 KB, Engage < 98 KB, in-app messages < 520 KB)
+      - name: Size budgets (core < 410 KB, Engage < 98 KB; the in-app messages add-on < 520 KB)
         working-directory: ios
         run: ./scripts/check_size.sh
 
-      - name: The SDK without in-app messages is unchanged, byte for byte
+      - name: The Clikgate SDK is unchanged by the in-app messages add-on, byte for byte
         working-directory: ios
         run: |
           git fetch --no-tags --depth=200 origin main || true
@@ -78,11 +78,11 @@ jobs:
             -destination "generic/platform=iOS Simulator" -derivedDataPath ../build/sample \
             CODE_SIGNING_ALLOWED=NO -quiet
 
-      - name: CocoaPods lint (the full pod, and the pod without in-app messages)
+      - name: CocoaPods lint (the Clikgate pod, and the Clikgate Engage add-on on top of it)
         working-directory: ios
         run: |
           pod lib lint Clikgate.podspec --allow-warnings --platforms=ios
-          pod lib lint Clikgate.podspec --allow-warnings --platforms=ios --subspec=Core
+          pod lib lint ClikgateEngage.podspec --include-podspecs=Clikgate.podspec --allow-warnings --platforms=ios
 
       - name: XCFrameworks (Clikgate + ClikgateEngage) + size report
         working-directory: ios
@@ -183,3 +183,44 @@ jobs:
         env:
           COCOAPODS_TRUNK_TOKEN: ${{ secrets.COCOAPODS_TRUNK_TOKEN }}
         run: pod trunk push ios/Clikgate.podspec --allow-warnings
+
+  # The in-app messages add-on, Clikgate Engage, has its own version and tag (`ios-engage-v<version>`) and its own
+  # pod, which depends on a range of the Clikgate pod. (With Swift Package Manager it is the `ClikgateEngage`
+  # product of the same package, published with the SDK's own releases above.) Same secrets and gate as above.
+  release-engage:
+    if: vars.PUBLIC_SDK_RELEASES_ENABLED == 'true' && startsWith(github.ref, 'refs/tags/ios-engage-v')
+    needs: test
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+
+      - name: Check versions match the tag (the add-on and its podspec)
+        run: |
+          VERSION="${GITHUB_REF_NAME#ios-engage-v}"
+          grep -q "static let version = \"$VERSION\"" ios/Sources/ClikgateMessages/Bridge/AddOn.swift \
+            || { echo "MsgAddOn.version != $VERSION"; exit 1; }
+          grep -q "s.version          = '$VERSION'" ios/ClikgateEngage.podspec \
+            || { echo "ClikgateEngage.podspec version != $VERSION"; exit 1; }
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Package and scan the add-on's CocoaPods source zip
+        run: |
+          (cd ios && zip -qry "../ClikgateEngage-ios-${VERSION}.zip" ClikgateEngage.podspec Sources/ClikgateMessages LICENSE)
+          python3 scripts/scan_release_packages.py "ClikgateEngage-ios-${VERSION}.zip"
+
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --title "Clikgate Engage for iOS $VERSION" \
+            --notes "Clikgate Engage (in-app messages) for iOS $VERSION" "ClikgateEngage-ios-${VERSION}.zip"
+
+      - name: CocoaPods trunk push
+        env:
+          COCOAPODS_TRUNK_TOKEN: ${{ secrets.COCOAPODS_TRUNK_TOKEN }}
+        run: pod trunk push ios/ClikgateEngage.podspec --allow-warnings

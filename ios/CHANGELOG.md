@@ -3,7 +3,10 @@
 
 ## Unreleased: In-app messages
 
-- **In-app messages** in the full SDK (`Clikgate` product, `pod 'Clikgate'`): messages your marketing team creates in
+- **In-app messages**, in a separate add-on, **Clikgate Engage 1.0.0** (SPM product `ClikgateEngage` of this package,
+  `pod 'ClikgateEngage'`; `import ClikgateMessages`), installed on top of the Clikgate SDK, which stays exactly as it
+  is (the Engage helpers included). It works with Clikgate SDK 2.1.8 or later, before 3.0; with another it stays off
+  and logs one line. Messages your marketing team creates in
   Clikgate and the app draws natively, in its own font and colours, light and dark. Inline banners, cards and
   carousels in named places (`ClikgatePlace("home_top")` in SwiftUI, `ClikgatePlaceView(key:)` in UIKit; an empty
   place takes no space), and bottom sheets, dialogs and full-screen messages over the app (`.clikgateMessages()` or
@@ -12,7 +15,6 @@
   from the app's localizations; `configure(languages:language:)` and `setLanguage(_:)` override them.
 - Nothing runs until the organisation publishes its first message (no network calls, downloads or drawing), and
   `ClikgateMessages.setEnabled(false)` or `ClikgateInAppMessagesEnabled = NO` in Info.plist switch it off.
-- `ClikgateCore` product and `pod 'Clikgate/Core'`: the SDK without in-app messages, with every other API unchanged.
 - Test keys: `ClikgateMessages.pair(code:completion:)`, `clearCache()`, and `isDebugLogEnabled` (debug builds).
 - Every font weight is drawn with the app font's own file of that weight (a variable font is set to it); a weight
   the font doesn't have uses the nearest one it has, by the rule the dashboard's previews follow. Web buttons open

@@ -5,12 +5,13 @@
 #   1. public-API snapshots of the core and of its Engage features, checked in;
 #   2. the core public API has no leaderboard, referral-stats, link-creation, code, share or
 #      identity-signal API (forbidden-name check on the core snapshot);
-#   3. core code never uses Engage (imports; iOS also: one SPM product / one pod ship both);
+#   3. core code never uses Engage (imports; iOS also: one SPM product / one pod ship both, and the in-app
+#      messages add-on, Clikgate Engage, is its own SPM product and pod on top);
 #   4. size budgets: core Android < 150 KB, Engage Android < 44 KB, core iOS < 410 KB,
-#      Engage iOS < 98 KB, iOS in-app messages < 520 KB (methods: android/scripts/check_size.sh and
+#      Engage iOS < 98 KB, the iOS in-app messages add-on < 520 KB (methods: android/scripts/check_size.sh and
 #      ios/scripts/check_size.sh);
 #   4a. iOS in-app messages: the safety rules of the module's source (ios/scripts/check_messages_safety.sh), the
-#      SDK without messages unchanged byte for byte (ios/scripts/check_core_unchanged.sh), the startup budget on a
+#      Clikgate SDK unchanged byte for byte, packaging included (ios/scripts/check_core_unchanged.sh), the startup budget on a
 #      release build (ios/scripts/check_startup.sh) and the module's platform-neutral tests
 #      (ios/scripts/test_messages_host.sh);
 #   5. the generated Provider types match shared/providers.json
@@ -119,7 +120,7 @@ if want ios; then
     step "ios: API snapshots + no Engage in core + dependency check" ios_api
     [ $UPDATE = 0 ] && step "ios: in-app messages safety rules" ios_messages_safety
     [ $SIZE = 1 ] && [ $UPDATE = 0 ] && step "ios: size budgets" ios_size
-    [ $SIZE = 1 ] && [ $UPDATE = 0 ] && step "ios: the SDK without in-app messages is unchanged" ios_core_unchanged
+    [ $SIZE = 1 ] && [ $UPDATE = 0 ] && step "ios: the Clikgate SDK is unchanged by the in-app messages add-on" ios_core_unchanged
     [ $SIZE = 1 ] && [ $UPDATE = 0 ] && step "ios: in-app messages startup budget (release build)" ios_startup
     [ $UPDATE = 0 ] && step "ios: in-app messages platform-neutral tests" ios_messages_tests
     [ $UPDATE = 0 ] && step "ios: release scan (CocoaPods source zip and SPM mirror files)" scan --pod "$ROOT/ios" --spm

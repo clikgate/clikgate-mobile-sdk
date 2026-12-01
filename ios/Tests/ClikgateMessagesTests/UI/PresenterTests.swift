@@ -1,3 +1,4 @@
+import Clikgate
 import UIKit
 import XCTest
 @testable import ClikgateMessages
@@ -659,11 +660,15 @@ final class PresenterTests: XCTestCase {
         rig.presenter.overlayAttached = true
         wait(5, "the card", until: { rig.place.content != nil })
         let body = rig.presenter.reportBody(setupCheck: nil)
-        XCTAssertEqual(body["package"] as? String, "full")
+        // Clikgate Engage (the add-on), the Clikgate SDK it runs with and the oldest it works with
+        XCTAssertEqual(body["engage_version"] as? String, MsgAddOn.version)
+        XCTAssertEqual(body["clikgate_sdk_version"] as? String, Clikgate.sdkVersion)
+        XCTAssertEqual(body["requires_clikgate_sdk"] as? String, "2.1.8")
+        XCTAssertNil(body["package"], "the add-on is its own package: no full or core")
         XCTAssertEqual(body["screens"] as? [String], ["home"])
         XCTAssertEqual(body["custom_actions"] as? [String], ["open_kyc"])
         XCTAssertEqual((body["places"] as? [[String: Any]])?.first?["key"] as? String, "home_top")
-        XCTAssertTrue(Set(body.keys).isSubset(of: ["package", "theme", "places", "screens", "custom_actions", "paths", "languages", "language",
+        XCTAssertTrue(Set(body.keys).isSubset(of: ["engage_version", "clikgate_sdk_version", "requires_clikgate_sdk", "theme", "places", "screens", "custom_actions", "paths", "languages", "language",
                                                    "app_version", "signing_key_ids"]), "nothing else")
         let steps = Dictionary(uniqueKeysWithValues: rig.presenter.setupCheck().map { ($0.step, $0.passed) })
         XCTAssertEqual(steps["sdk_version"], true)

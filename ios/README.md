@@ -8,13 +8,15 @@ iOS 13+, in Swift, with no third-party dependencies. Build with Xcode 26 or newe
 **Swift Package Manager:** add `https://github.com/clikgate/clikgate-ios-sdk` and link the `Clikgate` product. It
 includes the Engage features for apps without a backend (imports below).
 
-**CocoaPods:** `pod 'Clikgate', '~> 2.1'` (core, Engage and in-app messages).
+**CocoaPods:** `pod 'Clikgate', '~> 2.1'` (core and Engage).
 
-**In-app messages** are included: messages your marketing team creates in Clikgate and your app draws natively, in
-named places and over your screens. Every message carries your organisation's own signature, and the app shows
-only what one of the public keys you build into it signed. They do nothing until your organisation publishes its
-first message. For the SDK without them, use the `ClikgateCore` product or `pod 'Clikgate/Core'` (every other API
-is the same). Setup (your signing keys with `ClikgateMessages.configure(signingKeys:)`, a theme,
+**In-app messages** are a separate add-on, **Clikgate Engage**, installed on top of the SDK (which it leaves exactly
+as it is): link the `ClikgateEngage` product of the same package, or add `pod 'ClikgateEngage', '~> 1.0'`, and
+`import ClikgateMessages`. It needs Clikgate SDK 2.1.8 or later. The Engage helpers below (referral links, stats,
+leaderboards, codes, sharing) stay part of the SDK itself. In-app messages are messages your marketing team creates
+in Clikgate and your app draws natively, in named places and over your screens. Every message carries your
+organisation's own signature, and the app shows only what one of the public keys you build into it signed. They do
+nothing until your organisation publishes its first message. Setup (your signing keys with `ClikgateMessages.configure(signingKeys:)`, a theme,
 `.clikgateMessages()` or `ClikgateMessages.attach()`, places with `ClikgatePlace("home_top")` or
 `ClikgatePlaceView(key:)`, screen names): see section 7c of the guide.
 

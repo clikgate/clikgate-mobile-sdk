@@ -14,10 +14,12 @@
 #      constants `ClikgateFeatures.leaderboards` / `.whatsappAttribution` (string keys for
 #      isFeatureEnabled; `whatsapp_attribution` is a server-side attribution feature);
 #   3. core never depends on Engage or on in-app messages, and Engage never depends on in-app messages:
-#      Package.swift's Clikgate target has no dependencies and neither source folder imports the others. Engage
-#      ships inside both SPM products and inside the pod's Core subspec (no Engage product or subspec); in-app
-#      messages ship only in the `Clikgate` product and the pod's Messages subspec. The package and podspec checks
-#      below enforce that too (ios/scripts/check_core_unchanged.sh proves the compiled core is unchanged).
+#      Package.swift's Clikgate target has no dependencies and neither source folder imports the others. The
+#      Engage helpers ship inside the `Clikgate` product and `pod 'Clikgate'` (one pod, no subspecs), as before;
+#      in-app messages are the separate Clikgate Engage add-on: the `ClikgateEngage` product (the
+#      `ClikgateMessages` target only) and ClikgateEngage.podspec (module `ClikgateMessages`, depending on the
+#      Clikgate pod). The package and podspec checks below enforce that too (ios/scripts/check_core_unchanged.sh
+#      proves the Clikgate SDK, compiled and packaged, is unchanged).
 set -euo pipefail
 
 IOS_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -108,26 +110,30 @@ fi
 if grep -rnE '^\s*(@[_A-Za-z()]+\s+)*import\s+ClikgateMessages' "$IOS_DIR/Sources/ClikgateEngage"; then
   echo "error: Sources/ClikgateEngage imports ClikgateMessages" >&2; fail=1
 fi
-python3 - "$IOS_DIR/Package.swift" "$IOS_DIR/Clikgate.podspec" <<'PY' || fail=1
+python3 - "$IOS_DIR/Package.swift" "$IOS_DIR/Clikgate.podspec" "$IOS_DIR/ClikgateEngage.podspec" <<'PY' || fail=1
 import re, sys
 pkg = open(sys.argv[1]).read()
 m = re.search(r'\.target\(\s*name:\s*"Clikgate",(.*?)\n\s*\),', pkg, re.S)
 if not m or "dependencies" in m.group(1):
     sys.exit("error: Package.swift: the Clikgate target must have no dependencies")
-if re.search(r'\.library\(\s*name:\s*"(ClikgateEngage|ClikgateMessages)"', pkg):
-    sys.exit("error: Package.swift: Engage and in-app messages ship inside the Clikgate products, not as their own")
-for product, wanted in (("Clikgate", ["Clikgate", "ClikgateEngage", "ClikgateMessages"]), ("ClikgateCore", ["Clikgate", "ClikgateEngage"])):
-    prod = re.search(r'\.library\(\s*name:\s*"%s",\s*targets:\s*\[([^\]]*)\]' % product, pkg)
-    if not prod or re.findall(r'"([^"]+)"', prod.group(1)) != wanted:
-        sys.exit(f"error: Package.swift: the {product} product must hold exactly {', '.join(wanted)}")
+products = {p.group(1): re.findall(r'"([^"]+)"', p.group(2))
+            for p in re.finditer(r'\.library\(\s*name:\s*"([^"]+)",\s*targets:\s*\[([^\]]*)\]', pkg)}
+wanted = {"Clikgate": ["Clikgate", "ClikgateEngage"], "ClikgateEngage": ["ClikgateMessages"]}
+if products != wanted:
+    sys.exit(f"error: Package.swift: the Clikgate product holds Clikgate and ClikgateEngage; the ClikgateEngage add-on holds "
+             f"ClikgateMessages only; nothing else (found {products})")
 pod = open(sys.argv[2]).read()
-subspecs = re.findall(r"\.subspec\s+'([^']+)'", pod)
-if subspecs != ["Core", "Messages"]:
-    sys.exit("error: Clikgate.podspec: two subspecs, Core (the core SDK with Engage) and Messages (in-app messages)")
-core = re.search(r"s\.subspec 'Core' do \|\w+\|(.*?)\n  end", pod, re.S).group(1)
-if "Sources/ClikgateEngage" not in core or "Sources/Clikgate/" not in core or "Sources/ClikgateMessages" in core:
-    sys.exit("error: Clikgate.podspec: the Core subspec holds the core and Engage sources, and nothing of in-app messages")
-print("dependency check: core never depends on Engage or in-app messages; two SPM products and two subspecs ship them (Package.swift, podspec, imports)")
+if re.search(r"\.subspec\s", pod):
+    sys.exit("error: Clikgate.podspec: one pod, no subspecs (Engage ships in the default pod)")
+if "Sources/ClikgateEngage" not in pod or "Sources/ClikgateMessages" in pod:
+    sys.exit("error: Clikgate.podspec: the pod holds the core and Engage sources, and nothing of in-app messages")
+addon = open(sys.argv[3]).read()
+if "s.name             = 'ClikgateEngage'" not in addon or "s.module_name      = 'ClikgateMessages'" not in addon:
+    sys.exit("error: ClikgateEngage.podspec: the add-on is pod ClikgateEngage, module ClikgateMessages")
+if not re.search(r"s\.dependency 'Clikgate', ", addon) or "Sources/Clikgate/" in addon or "Sources/ClikgateEngage" in addon:
+    sys.exit("error: ClikgateEngage.podspec: the add-on depends on the Clikgate pod and holds none of its sources")
+print("dependency check: core never depends on Engage or in-app messages; the Clikgate product and pod ship core and Engage, "
+      "the ClikgateEngage add-on ships in-app messages (Package.swift, podspecs, imports)")
 PY
 
 exit $fail

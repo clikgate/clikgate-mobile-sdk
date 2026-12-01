@@ -190,6 +190,8 @@ final class MsgPresenter {
 
     /// Brings the module up: idempotent, cheap (no disk, no network until the gate is open).
     func start() {
+        // An add-on paired with a Clikgate SDK it wasn't made for stays off (the log says why)
+        guard MsgAddOn.works else { return }
         guard !started else { return wake() }
         started = true
         MsgBlocks.register(in: runtime.components) { [weak self] ref in self?.refresh(messageId: ref.id) }
@@ -1144,7 +1146,9 @@ final class MsgPresenter {
             places.append(place)
         }
         var body: [String: Any] = [
-            "package": "full", "theme": MsgFontReport.theme(theme), "places": places,
+            // Which Clikgate Engage this is, the Clikgate SDK it runs with and the oldest one it works with
+            "engage_version": MsgAddOn.version, "clikgate_sdk_version": MsgAddOn.sdk, "requires_clikgate_sdk": MsgAddOn.firstSDK,
+            "theme": MsgFontReport.theme(theme), "places": places,
             "screens": Self.first(500, of: screensSeen, sorted: true), "custom_actions": Self.first(200, of: customKeys.value, sorted: true),
             "paths": Self.first(500, of: registeredPaths, sorted: true), "languages": Self.first(100, of: appLanguages, sorted: false),
             "language": appLanguage, "signing_key_ids": services.signing.keyIds,

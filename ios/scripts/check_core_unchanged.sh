@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
-# Proves that in-app messages leave the SDK without messages (SPM product `ClikgateCore`, `pod 'Clikgate/Core'`)
-# exactly as it was: the same source, and byte for byte the same compiled code.
+# Proves that the in-app messages add-on leaves the Clikgate SDK (SPM product `Clikgate`, `pod 'Clikgate'`) exactly
+# as it was: the same source, byte for byte the same compiled code, and the same packaging.
 #
 #   ios/scripts/check_core_unchanged.sh [base-ref]     # default: where this branch left main
 #
 # 1. Source: nothing under Sources/Clikgate or Sources/ClikgateEngage differs from the base.
 # 2. Compiled code: the core and Engage modules are compiled for arm64 iOS the way they ship (`-Osize`, whole
 #    module), once from the base's sources and once from the working tree's, in the same folder, and the object
-#    files are compared byte for byte. The same again for the CocoaPods layout (`pod 'Clikgate/Core'`: both source
+#    files are compared byte for byte. The same again for the CocoaPods layout (`pod 'Clikgate'`: both source
 #    folders in one module).
-# 3. Packaging: the `ClikgateCore` product and the `Core` subspec hold the core and Engage only, with the files and
-#    settings they had; the core and Engage targets depend on nothing new; and when the message module's sources
-#    are added to the CocoaPods module (`pod 'Clikgate'`), everything still compiles as one module.
+# 3. Packaging: Clikgate.podspec is the base's, byte for byte; the `Clikgate` product holds the core and Engage
+#    targets as it did, and they depend on nothing new. The add-on is apart: the `ClikgateEngage` product holds
+#    only the message module, and ClikgateEngage.podspec (module `ClikgateMessages`) only its sources, depending on
+#    the `Clikgate` pod. With CocoaPods the add-on compiles as its own module against the `Clikgate` pod's one module.
 #
 # On main itself the base is the commit before, so steps 1 and 2 show what the last commit did to the core.
 set -euo pipefail
@@ -99,48 +100,55 @@ sys.exit(1 if failed else 0)
 PY
 
 echo "==> 3. Packaging"
-# `pod 'Clikgate'`: the message module's sources join the same module, and it must still compile
-if xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name Clikgate -parse-as-library -wmo -Onone -typecheck -D CLIKGATE_POD_SINGLE_MODULE \
-     $(find "$IOS_DIR/Sources/Clikgate" "$IOS_DIR/Sources/ClikgateEngage" "$IOS_DIR/Sources/ClikgateMessages" -name '*.swift' | sort) 2>"$WORK/pod.log"; then
-  echo "CocoaPods layout: core, Engage and messages compile as one module"
+# `pod 'ClikgateEngage'`: its own module, against the `Clikgate` pod's single module (core and Engage in one)
+mkdir -p "$WORK/pod"
+if xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name Clikgate -parse-as-library -wmo -Onone -D CLIKGATE_POD_SINGLE_MODULE \
+     -emit-module -emit-module-path "$WORK/pod/Clikgate.swiftmodule" \
+     $(find "$IOS_DIR/Sources/Clikgate" "$IOS_DIR/Sources/ClikgateEngage" -name '*.swift' | sort) 2>"$WORK/pod.log" \
+   && xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name ClikgateMessages -parse-as-library -wmo -Onone -typecheck -I "$WORK/pod" \
+     $(find "$IOS_DIR/Sources/ClikgateMessages" -name '*.swift' | sort) 2>>"$WORK/pod.log"; then
+  echo "CocoaPods layout: the add-on compiles as its own module against the Clikgate pod"
 else
-  echo "error: the CocoaPods layout (one module) doesn't compile:" >&2
+  echo "error: the add-on doesn't compile against the Clikgate pod:" >&2
   grep -E "error" "$WORK/pod.log" | head -10 >&2
   fail=1
 fi
-python3 - "$IOS_DIR/Package.swift" "$IOS_DIR/Clikgate.podspec" <<'PY' || fail=1
+if git -C "$REPO" show "$BASE:ios/Clikgate.podspec" > "$WORK/base.podspec" 2>/dev/null && cmp -s "$WORK/base.podspec" "$IOS_DIR/Clikgate.podspec"; then
+  echo "Clikgate.podspec: byte for byte the base's"
+else
+  echo "error: Clikgate.podspec differs from the base's (the Clikgate pod must stay as it is)" >&2
+  fail=1
+fi
+git -C "$REPO" show "$BASE:ios/Package.swift" > "$WORK/base.Package.swift" 2>/dev/null || : > "$WORK/base.Package.swift"
+python3 - "$IOS_DIR/Package.swift" "$WORK/base.Package.swift" "$IOS_DIR/ClikgateEngage.podspec" <<'PY' || fail=1
 import re, sys
-pkg = open(sys.argv[1]).read()
-pod = open(sys.argv[2]).read()
+pkg, base = open(sys.argv[1]).read(), open(sys.argv[2]).read()
+addon = open(sys.argv[3]).read()
 
-def targets(product):
-    m = re.search(r'\.library\(\s*name:\s*"%s",\s*targets:\s*\[([^\]]*)\]' % product, pkg)
-    return re.findall(r'"([^"]+)"', m.group(1)) if m else None
+def products(text):
+    return {m.group(1): re.findall(r'"([^"]+)"', m.group(2))
+            for m in re.finditer(r'\.library\(\s*name:\s*"([^"]+)",\s*targets:\s*\[([^\]]*)\]', text)}
 
-if targets("ClikgateCore") != ["Clikgate", "ClikgateEngage"]:
-    sys.exit("error: Package.swift: the ClikgateCore product must hold exactly the Clikgate and ClikgateEngage targets")
-if targets("Clikgate") != ["Clikgate", "ClikgateEngage", "ClikgateMessages"]:
-    sys.exit("error: Package.swift: the Clikgate product must hold Clikgate, ClikgateEngage and ClikgateMessages")
-core = re.search(r'\.target\(\s*name:\s*"Clikgate",(.*?)\n\s*\),', pkg, re.S)
-engage = re.search(r'\.target\(\s*name:\s*"ClikgateEngage",(.*?)\n\s*\),', pkg, re.S)
-if not core or "dependencies" in core.group(1):
-    sys.exit("error: Package.swift: the Clikgate target must have no dependencies")
-if not engage or not re.search(r'dependencies:\s*\["Clikgate"\]', engage.group(1)):
-    sys.exit("error: Package.swift: the ClikgateEngage target must depend on Clikgate only")
+def target(text, name):
+    m = re.search(r'\.target\(\s*name:\s*"%s",(.*?)\n\s*\),' % name, text, re.S)
+    return re.sub(r"\s+", " ", m.group(1)) if m else None
 
-sub = re.search(r"s\.subspec 'Core' do \|(\w+)\|(.*?)\n  end", pod, re.S)
-if not sub:
-    sys.exit("error: Clikgate.podspec: no Core subspec")
-body = sub.group(2)
-if "Sources/ClikgateMessages" in body or "dependency" in body:
-    sys.exit("error: Clikgate.podspec: the Core subspec must not include or depend on in-app messages")
-wanted = "'Sources/Clikgate/**/*.swift', 'Sources/ClikgateEngage/**/*.swift'"
-if wanted not in body:
-    sys.exit("error: Clikgate.podspec: the Core subspec's source files changed")
-if not re.search(r"s\.default_subspecs\s*=\s*'Core',\s*'Messages'", pod):
-    sys.exit("error: Clikgate.podspec: `pod 'Clikgate'` must install Core and Messages")
-print("packaging: ClikgateCore = core + Engage; pod 'Clikgate/Core' = core + Engage; the full SDK adds messages on top")
+now, was = products(pkg), products(base)
+if now.get("Clikgate") != was.get("Clikgate", ["Clikgate", "ClikgateEngage"]):
+    sys.exit(f"error: Package.swift: the Clikgate product must hold what it held: {was.get('Clikgate')}")
+for name in ("Clikgate", "ClikgateEngage"):
+    if base and target(pkg, name) != target(base, name):
+        sys.exit(f"error: Package.swift: the {name} target changed")
+if now.get("ClikgateEngage") != ["ClikgateMessages"]:
+    sys.exit("error: Package.swift: the ClikgateEngage product (the add-on) must hold the ClikgateMessages target only")
+if set(now) != {"Clikgate", "ClikgateEngage"}:
+    sys.exit(f"error: Package.swift: two products, Clikgate and the ClikgateEngage add-on (found {sorted(now)})")
+if "s.module_name      = 'ClikgateMessages'" not in addon or not re.search(r"s\.dependency 'Clikgate', '>= [0-9.]+', '< [0-9.]+'", addon):
+    sys.exit("error: ClikgateEngage.podspec: module ClikgateMessages, depending on a range of the Clikgate pod")
+if re.findall(r"source_files\s*=\s*(.*)", addon) != ["'Sources/ClikgateMessages/**/*.swift'"] or ".subspec" in addon:
+    sys.exit("error: ClikgateEngage.podspec: the message module's sources only")
+print("packaging: the Clikgate product and pod as they were; the ClikgateEngage add-on holds the message module only")
 PY
 
-[ $fail = 0 ] && echo "The SDK without messages is unchanged."
+[ $fail = 0 ] && echo "The Clikgate SDK is unchanged."
 exit $fail

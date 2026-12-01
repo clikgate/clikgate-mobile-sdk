@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Size budgets of the iOS SDK: core < 410 KB, Engage < 98 KB (95 KB before myLink and the token-only stats read; 80 KB
-# before share.link), in-app messages < 520 KB.
+# before share.link); and of the in-app messages add-on (Clikgate Engage: SPM product `ClikgateEngage`,
+# `pod 'ClikgateEngage'`, module `ClikgateMessages`) < 520 KB, measured on its own.
 #
 #   ios/scripts/check_size.sh
 #
@@ -12,10 +13,10 @@
 # __unwind_info) and the __LLVM marker. No dead stripping is applied, so it is the contribution
 # with *every* public API in use (an app that uses less links less).
 #
-# The in-app message module is measured the same way, on its own: its figure is exactly what the full SDK
-# (`Clikgate`) adds to an app over the SDK without messages (`ClikgateCore`), because the core and Engage objects
-# are the same in both. It is compiled against both other modules, as apps get it (the referral invite needs
-# Engage). The figures are printed (and written to the job summary) so each release can publish them.
+# The add-on is measured the same way, on its own: its module's figure is exactly what installing it adds to an app
+# that has the Clikgate SDK, whose core and Engage objects stay what they are (check_core_unchanged.sh proves it).
+# It is compiled against both other modules, as apps get it (the referral invite needs Engage). The figures are
+# printed (and written to the job summary) so each release can publish them.
 #
 # A whole-module build leaves out code that no public API reaches, which is right for what ships but would flatter
 # a module whose parts aren't wired up yet. So the message module is also built with every internal declaration
@@ -65,16 +66,16 @@ kb() { awk -v b="$1" 'BEGIN { printf "%.1f KB", b / 1024 }'; }
 build -O
 echo "-O     (info):   core $(kb "$CORE"), Engage $(kb "$ENGAGE"), in-app messages $(kb "$MESSAGES")"
 build -Osize
-echo "-Osize (budget): core $(kb "$CORE") (< 410 KB), Engage $(kb "$ENGAGE") (< 98 KB), in-app messages $(kb "$MESSAGES") (< 520 KB)"
-echo "full SDK = SDK without messages + $(kb "$MESSAGES")"
+echo "-Osize (budget): core $(kb "$CORE") (< 410 KB), Engage $(kb "$ENGAGE") (< 98 KB); in-app messages add-on $(kb "$MESSAGES") (< 520 KB)"
+echo "the add-on adds $(kb "$MESSAGES") to an app with the Clikgate SDK, which stays as it is"
 build_messages_whole
 echo "in-app messages with every internal declaration kept: $(kb "$MESSAGES_WHOLE") (what ships is what the public API reaches)"
 
 fail=0
 [ "$CORE" -lt "$CORE_BUDGET" ] || { echo "error: core iOS SDK is $(kb "$CORE"), budget 410 KB (a hard ceiling: trim, do not raise it)" >&2; fail=1; }
 [ "$ENGAGE" -lt "$ENGAGE_BUDGET" ] || { echo "error: ClikgateEngage is $(kb "$ENGAGE"), budget 98 KB" >&2; fail=1; }
-[ "$MESSAGES" -lt "$MESSAGES_BUDGET" ] || { echo "error: in-app messages are $(kb "$MESSAGES"), budget 520 KB" >&2; fail=1; }
+[ "$MESSAGES" -lt "$MESSAGES_BUDGET" ] || { echo "error: the in-app messages add-on is $(kb "$MESSAGES"), budget 520 KB" >&2; fail=1; }
 # More than 35 % of code that no public API reaches: the figure above would leave out parts that aren't wired up yet
 [ $((MESSAGES_WHOLE * 100)) -le $((MESSAGES * 135)) ] || { echo "error: the in-app message module holds code its public API doesn't reach ($(kb "$MESSAGES_WHOLE") with everything kept against $(kb "$MESSAGES") shipped): wire it up or remove it, so the size figure covers the whole module" >&2; fail=1; }
-[ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "iOS sizes (-Osize, arm64): core $(kb "$CORE"), Engage $(kb "$ENGAGE"), in-app messages $(kb "$MESSAGES") (the full SDK adds this over the SDK without messages)" >> "$GITHUB_STEP_SUMMARY"
+[ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "iOS sizes (-Osize, arm64): core $(kb "$CORE"), Engage $(kb "$ENGAGE"), in-app messages add-on $(kb "$MESSAGES") (on top of the Clikgate SDK)" >> "$GITHUB_STEP_SUMMARY"
 exit $fail

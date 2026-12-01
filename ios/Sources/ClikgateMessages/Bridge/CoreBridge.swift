@@ -1,7 +1,5 @@
 import Foundation
-#if !CLIKGATE_POD_SINGLE_MODULE
 @_spi(ClikgateEngage) import Clikgate
-#endif
 
 /// The core SDK, as the message module uses it: only API the core already has. Nothing in the core knows that
 /// messages exist, and the core is exactly the same with or without this module.
@@ -42,6 +40,11 @@ struct MsgLiveCoreHost: MsgCoreHost {
         request.setValue(context.sdkVersion, forHTTPHeaderField: "Clikgate-SDK-Version")
         request.setValue(context.nativeSdkVersion, forHTTPHeaderField: "Clikgate-SDK-Native-Version")
         request.setValue(context.installationId, forHTTPHeaderField: "Clikgate-Installation-Id")
+        if path.hasSuffix("/manifest") {
+            // Which Clikgate Engage asks for its messages, and the oldest Clikgate SDK it works with
+            request.setValue(MsgAddOn.version, forHTTPHeaderField: "Clikgate-Engage-Version")
+            request.setValue(MsgAddOn.firstSDK, forHTTPHeaderField: "Clikgate-Engage-Requires-SDK")
+        }
         return request
     }
 

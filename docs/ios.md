@@ -1,11 +1,13 @@
 # Clikgate iOS SDK — integration guide
 
 Deep links (Universal Links and custom schemes), deferred deep links, install attribution, goals,
-identifyUser, referee-side referral calls, push-token registration for uninstall tracking, and in-app messages
-(section 7c) — the things that must happen on the device. Referrer-side features (the user's invite link and stats,
+identifyUser, referee-side referral calls and push-token registration for uninstall tracking — the things that
+must happen on the device. In-app messages are a separate add-on, **Clikgate Engage**, installed on top of the SDK
+(section 7c). Referrer-side features (the user's invite link and stats,
 leaderboards, promo codes, share helpers) are **not** in the core SDK: the recommended path is your
 backend calling the Clikgate control-plane API; apps without a backend can use the **Engage
-features** (`ClikgateEngage`, section 7b), which ship in the same package. See [engage.md](engage.md).
+features** (`ClikgateEngage`, section 7b), which ship in the same package. See [engage.md](engage.md). (The Engage
+helpers are part of the Clikgate SDK itself; the in-app messages add-on is installed separately.)
 
 - iOS 13+ devices. Build with **Xcode 26 or newer** (Swift 6.2; clean under strict concurrency): App Store
   submissions need the iOS 26 SDK, and CI builds and tests only with Xcode 26.
@@ -618,16 +620,23 @@ dialogs and full-screen messages over them. They are native views (no web views,
 only appears when it carries your organisation's own signature, and once its layout and every image are stored on
 the phone and checked.
 
-**Packages.** The full SDK (`Clikgate` product, `pod 'Clikgate'`) includes in-app messages. For the SDK without
-them, depend on the `ClikgateCore` product or `pod 'Clikgate/Core'`; every other API is the same, so switching is a
-one-line change. With Swift Package Manager the message API is in the `ClikgateMessages` module:
+**Install the add-on.** In-app messages come in a separate add-on, Clikgate Engage, on top of the Clikgate SDK
+(which stays exactly as it is, Engage helpers of section 7b included):
+
+- **Swift Package Manager:** from the same package, also link the **`ClikgateEngage`** product.
+- **CocoaPods:** add `pod 'ClikgateEngage', '~> 1.0'` next to `pod 'Clikgate'`.
+
+Either way the message API is in the `ClikgateMessages` module:
 
 ```swift
 import Clikgate
-#if canImport(ClikgateMessages)
 import ClikgateMessages
-#endif
 ```
+
+Clikgate Engage 1.0 works with Clikgate SDK 2.1.8 or later (before 3.0); CocoaPods enforces that range. When the add-on
+finds a Clikgate SDK it wasn't made for, it stays off for that launch (no network call, nothing drawn) and logs one
+line, for example "Clikgate Engage 1.0.0 needs Clikgate SDK 2.1.8 or later, before 3.0 (this app has 2.1.7): in-app
+messages are off." It never stops the app. The dashboard shows which apps have the add-on, with which SDK.
 
 **Nothing happens until you publish.** Until your organisation publishes its first message (separately for Test and
 Live keys), the message code makes no network calls, downloads nothing and draws nothing. The same holds for an app

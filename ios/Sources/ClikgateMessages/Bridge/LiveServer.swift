@@ -1,11 +1,10 @@
 import CryptoKit
 import Foundation
 import UIKit
-#if !CLIKGATE_POD_SINGLE_MODULE
 @_spi(ClikgateEngage) import Clikgate
+// The Engage helpers are their own module with Swift Package Manager, and part of the Clikgate module with CocoaPods
 #if canImport(ClikgateEngage)
 import ClikgateEngage
-#endif
 #endif
 
 /// The message endpoints through the core SDK's request context: its SDK key, installation id and API host.
@@ -24,6 +23,8 @@ final class MsgLiveServer: NSObject, MsgServer, URLSessionDelegate, @unchecked S
 
     func send(_ path: String, method: String, query: [String: String], headers: [String: String], body: Data?,
               completion: @escaping @Sendable (MsgHTTPResponse?) -> Void) {
+        // Not one call with a Clikgate SDK the add-on wasn't made for
+        guard MsgAddOn.works else { return completion(nil) }
         host.request(path: path, method: method) { [self] made in
             guard var request = made else { return completion(nil) }
             if !query.isEmpty, let url = request.url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
@@ -82,10 +83,9 @@ enum MsgLiveCore {
         Clikgate.shared.handle(url: url)
     }
 
-    /// The person's own referral link in the share sheet. False when sharing isn't available in this build.
+    /// The person's own referral link in the share sheet. False when it couldn't be shared.
     @MainActor
     static func shareReferral(programId: String?, completion: @escaping @MainActor (Bool) -> Void) {
-        #if CLIKGATE_POD_SINGLE_MODULE || canImport(ClikgateEngage)
         Task { @MainActor in
             do {
                 let link: ClikgateReferralLink
@@ -99,8 +99,5 @@ enum MsgLiveCore {
                 completion(false)
             }
         }
-        #else
-        completion(false)
-        #endif
     }
 }
