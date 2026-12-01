@@ -501,6 +501,104 @@ describe('Check my setup while in-app messages are off', () => {
   });
 });
 
+describe('a preview is for one phone, and JavaScript has no say in which', () => {
+  // A preview is signed for one paired phone: its signed text names that phone's preview ID, which
+  // the native add-on makes itself and keeps to itself. Nothing an app's JavaScript passes can
+  // set it, replace it or reach it.
+  const HOSTILE = {
+    preview: { device: 'AAAAAAAAAAAAAAAAAAAAAA' },
+    previewId: 'AAAAAAAAAAAAAAAAAAAAAA',
+    previewID: 'AAAAAAAAAAAAAAAAAAAAAA',
+    preview_id: 'AAAAAAAAAAAAAAAAAAAAAA',
+    device: 'AAAAAAAAAAAAAAAAAAAAAA',
+    deviceId: 'AAAAAAAAAAAAAAAAAAAAAA',
+    installationId: 'inst-1',
+    paired: true,
+    mode: 'live',
+    wrapper: { name: 'evil', version: '9.9.9', requiresSdk: '0.0.1' },
+    __proto__: { preview: { device: 'BBBBBBBBBBBBBBBBBBBBBB' } },
+  };
+
+  it('configure hands over its own keys and nothing else, whatever the app adds', async () => {
+    const app = launch();
+    await app.api.ClikgateMessages.configure({
+      signingKeys: KEYS,
+      ...HOSTILE,
+      theme: { appearance: 'dark', ...HOSTILE },
+      actions: { open_kyc: () => {} },
+    } as never);
+    const sent = app.native!.configure.mock.calls[0]![0] as Record<
+      string,
+      unknown
+    >;
+    expect(Object.keys(sent).sort()).toEqual([
+      'actions',
+      'debugLog',
+      'enabled',
+      'language',
+      'languages',
+      'paths',
+      'screen',
+      'signingKeys',
+      'theme',
+      'wrapper',
+    ]);
+    expect(sent.wrapper).toEqual({
+      name: 'react-native',
+      version: '3.0.0',
+      requiresSdk: '2.1.8',
+    });
+    expect(sent.theme).toEqual({ appearance: 'dark' });
+    expect(JSON.stringify(sent)).not.toMatch(
+      /AAAAAAAAAAAAAAAAAAAAAA|BBBBBBBBBBBBBBBBBBBBBB|preview|device|paired|inst-1/i
+    );
+  });
+
+  it('setTheme, setScreen, setLanguage and registerPaths pass their own values only', async () => {
+    const app = await launchConfigured();
+    const { ClikgateMessages } = app.api;
+    ClikgateMessages.setTheme({ cornerRadius: 8, ...HOSTILE } as never);
+    expect(app.native!.setTheme).toHaveBeenLastCalledWith({ cornerRadius: 8 });
+    ClikgateMessages.setScreen(HOSTILE as never);
+    ClikgateMessages.setLanguage(HOSTILE as never);
+    ClikgateMessages.registerPaths([HOSTILE] as never);
+    expect(app.native!.setScreen).not.toHaveBeenCalled();
+    expect(app.native!.setLanguage).not.toHaveBeenCalled();
+    expect(app.native!.registerPaths).not.toHaveBeenCalled();
+  });
+
+  it('pair passes text and nothing else: an object that claims a phone is refused before the native call', async () => {
+    const app = await launchConfigured();
+    for (const claim of [
+      HOSTILE,
+      { code: 'ABC123', device: 'x' },
+      ['ABC123', 'x'],
+      123456,
+    ]) {
+      await expect(app.api.ClikgateMessages.pair(claim as never)).resolves.toBe(
+        false
+      );
+    }
+    expect(app.native!.pair).not.toHaveBeenCalled();
+    await app.api.ClikgateMessages.pair('ABC123');
+    expect(app.native!.pair.mock.calls).toEqual([['ABC123']]);
+  });
+
+  it('nothing the native add-on answers about pairing reaches the app but a boolean', async () => {
+    const native = createNative({
+      pair: jest.fn(() =>
+        Promise.resolve({ paired: true, previewId: 'AAAAAAAAAAAAAAAAAAAAAA' })
+      ),
+    });
+    const app = await launchConfigured({ native });
+    await expect(app.api.ClikgateMessages.pair('ABC123')).resolves.toBe(false);
+    const answered = await launchConfigured();
+    await expect(answered.api.ClikgateMessages.pair('ABC123')).resolves.toBe(
+      true
+    );
+  });
+});
+
 describe('pairing with the dashboard', () => {
   it('passes the code or the text of the QR code on, in any kind of build, and answers a boolean', async () => {
     const app = await launchConfigured();

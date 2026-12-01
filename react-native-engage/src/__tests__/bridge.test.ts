@@ -380,6 +380,53 @@ describe('what the native code may use', () => {
   });
 });
 
+describe('a preview ID is the native add-on’s own', () => {
+  it('no method, argument, prop, event field or text of the bridge names a preview or a phone', () => {
+    // The add-on makes a phone's preview ID when it is paired and checks it against the signed
+    // text of a preview. Were there a word for it in the bridge, JavaScript could say it
+    const code = (text: string) =>
+      text
+        .split('\n')
+        .filter((line) => !/^\s*(\/\/|\/\*|\*|#)/.test(line))
+        .join('\n');
+    const sources: Array<[string, string]> = [
+      ['module spec', moduleSpec],
+      ['place spec', placeSpec],
+      ['host spec', hostSpec],
+      ...readdirSync(join(ROOT, KOTLIN_DIR))
+        .filter((f) => f.endsWith('.kt'))
+        .map((f): [string, string] => [f, kotlin(f)]),
+      ...readdirSync(join(ROOT, 'ios'))
+        .filter((f) => /\.(mm|swift|h)$/.test(f))
+        .map((f): [string, string] => [f, read('ios', f)]),
+    ];
+    expect(sources.length).toBeGreaterThanOrEqual(15);
+    for (const [name, text] of sources) {
+      const hits = code(text)
+        .split('\n')
+        // (React Native's own call for sending an event to JavaScript is named emitDeviceEvent)
+        .filter((line) =>
+          /preview|device|installation/i.test(
+            line.replace(/emitDeviceEvent/g, '')
+          )
+        );
+      expect([name, hits]).toEqual([name, []]);
+    }
+  });
+
+  it('pairing crosses the bridge as one text in and one boolean out', () => {
+    expect(moduleSpec).toMatch(/pair\(text: string\): Promise<boolean>;/);
+    expect(kotlinModule).toMatch(
+      /override fun pair\(text: String, promise: Promise\)/
+    );
+    expect(kotlinModule).toMatch(
+      /ClikgateMessages\.pair\(text\) \{ paired -> answer\(paired\) \}/
+    );
+    expect(swift).toMatch(/ClikgateMessages\.pair\(code: text\) \{ paired in/);
+    expect(objcModule).toMatch(/resolve\(@\(paired\)\);/);
+  });
+});
+
 describe('the native packages this bridge is built on', () => {
   it('Gradle and CocoaPods ask for the same release line of the add-on', () => {
     const gradle = read('android', 'build.gradle');

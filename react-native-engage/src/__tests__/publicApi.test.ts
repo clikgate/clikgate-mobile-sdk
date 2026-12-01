@@ -54,7 +54,7 @@ describe('public API', () => {
     expect(current).toBe(readFileSync(SNAPSHOT, 'utf8'));
   });
 
-  it('has no way to show, build or change a message from JavaScript', () => {
+  it('has no way to show, build or change a message, or to name a preview or a phone, from JavaScript', () => {
     // Messages come only from the native add-on, after their signature was checked there
     const forbidden = [
       'show',
@@ -66,6 +66,8 @@ describe('public API', () => {
       'manifest',
       'verify',
       'sign',
+      'preview',
+      'device',
     ];
     const offending = listing()
       .split('\n')
