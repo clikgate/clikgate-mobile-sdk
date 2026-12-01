@@ -69,6 +69,17 @@ final class MsgBoxView: UIControl {
     /// Called when a button is tapped.
     var onTap: ((MsgBox) -> Void)?
 
+    /// A button's touch is the button's own. A single tap that a view around it is listening for (a message that
+    /// can also be tapped as a whole) doesn't begin on a button, so the button's action runs and no other. The
+    /// system keeps such a tap away from its own controls only, and this is a plain control.
+    override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+        if box.kind == .button, recognizer.view !== self, let tap = recognizer as? UITapGestureRecognizer,
+           tap.numberOfTapsRequired == 1, tap.numberOfTouchesRequired == 1 {
+            return false
+        }
+        return super.gestureRecognizerShouldBegin(recognizer)
+    }
+
     init(box: MsgBox, image: MsgDecodedImage? = nil) {
         self.box = box
         self.image = image

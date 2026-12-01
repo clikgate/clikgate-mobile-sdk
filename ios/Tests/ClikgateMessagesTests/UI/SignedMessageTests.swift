@@ -804,6 +804,40 @@ final class SignedMessageTests: XCTestCase {
         ClikgateMessages.setPopUpsAllowed(true)
     }
 
+    func testAButtonOnAMessageThatCanAlsoBeTappedAsAWholeKeepsItsOwnTouch() throws {
+        // A card that opens an offer when it is tapped, with a button that opens something else
+        var tappable = card("A", title: "Offer", path: "/wallet/fund")
+        var content = try XCTUnwrap(tappable["content"] as? [String: Any])
+        content["tap_action"] = ["type": "deep_link", "path": "/offers"]
+        tappable["content"] = content
+        let rig = rig([tappable])
+        wait(5, "the card", until: { rig.place.content != nil })
+        let surface = try XCTUnwrap(rig.place.content as? MsgSurfaceView)
+        let button = try XCTUnwrap(buttons(in: surface).first)
+        let whole = try XCTUnwrap(surface.gestureRecognizers?.compactMap { $0 as? UITapGestureRecognizer }.first)
+        XCTAssertTrue(whole.isEnabled, "the message can be tapped as a whole")
+        // A touch on the button lands on the button, and the message's own tap doesn't begin there: without
+        // that, the tap would take the touch away and run the message's action in the button's place
+        let inside = surface.convert(CGPoint(x: button.bounds.midX, y: button.bounds.midY), from: button)
+        XCTAssertTrue(surface.hitTest(inside, with: nil) === button)
+        XCTAssertFalse(button.gestureRecognizerShouldBegin(whole))
+        // Anywhere else on the message it does, and so does whatever isn't a single tap (a scroll, a double tap)
+        XCTAssertTrue(surface.gestureRecognizerShouldBegin(whole))
+        XCTAssertTrue(button.gestureRecognizerShouldBegin(UIPanGestureRecognizer()))
+        let double = UITapGestureRecognizer()
+        double.numberOfTapsRequired = 2
+        XCTAssertTrue(button.gestureRecognizerShouldBegin(double))
+        // Each runs its own action
+        var opened: [String] = []
+        rig.presenter.pathHandler = { path, _ in opened.append(path); return true }
+        button.fire()
+        XCTAssertEqual(opened, ["/wallet/fund"])
+        XCTAssertEqual(events(rig, "inapp_tap").last?["button_id"] as? String, "go")
+        surface.onSurfaceTap?()
+        XCTAssertEqual(opened, ["/wallet/fund", "/offers"])
+        XCTAssertNil(events(rig, "inapp_tap").last?["button_id"])
+    }
+
     // MARK: Opening an address
 
     func testTheSystemsCallToOpenAnAddressIsTheOneTheSystemDeclares() throws {
