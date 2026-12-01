@@ -3,4 +3,5 @@
     <string name="clikgate_msg_close">Padé</string>
     <string name="clikgate_msg_slide">Àwòrán %1$d nínú %2$d</string>
     <string name="clikgate_msg_preview">Àwòtẹ́lẹ̀</string>
+    <string name="clikgate_msg_goal_progress">%1$s nínú %2$s</string>
 </resources>

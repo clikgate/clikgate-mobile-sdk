@@ -66,7 +66,8 @@ internal class Backend : AutoCloseable {
     private fun answer(r: RecordedRequest): MockResponse {
         if (!online) return MockResponse().setResponseCode(503)
         val path = r.path ?: ""
-        val body = r.body.readUtf8()
+        val raw = r.body.readByteArray()
+        val body = String(raw, Charsets.UTF_8)
         calls.add(path to r.headers.toMultimap().mapValues { it.value.joinToString(",") })
         return when {
             path.startsWith("/v1/sdk/inapp/manifest") -> {
@@ -108,12 +109,41 @@ internal class Backend : AutoCloseable {
                 arrivalBodies.add(JSONObject(body))
                 MockResponse().setBody((arrival ?: JSONObject().put("message_ids", JSONArray()).put("values", JSONObject())).toString())
             }
+            path.startsWith("/v1/sdk/inapp/previews") -> {
+                val parts = parts(raw)
+                previews.add(Preview(JSONObject(String(parts.getValue("details"), Charsets.UTF_8)), parts.getValue("picture"), r.getHeader("Content-Type").orEmpty()))
+                if (previewStatus == 201) {
+                    MockResponse().setResponseCode(201).setBody("{\"object\":\"inapp_phone_preview\",\"id\":\"ipp_1\",\"passed\":true}")
+                } else {
+                    MockResponse().setResponseCode(previewStatus).setBody("{\"error\":{\"code\":\"preview_out_of_date\"}}")
+                }
+            }
             path.startsWith("/v1/sdk/inapp/pair") -> MockResponse().setBody("{\"paired\":true,\"device_id\":\"itd_1\"}")
             else -> MockResponse().setResponseCode(404)
         }
     }
 
     private val signatures = ConcurrentHashMap<String, JSONObject>()
+
+    /** A phone preview as the phone sent it: its details, its picture, and the call's content type. */
+    class Preview(val details: JSONObject, val picture: ByteArray, val contentType: String)
+
+    val previews = CopyOnWriteArrayList<Preview>()
+    @Volatile var previewStatus = 201
+
+    /** The parts of a multipart form, by name (the boundary is read from the body's first line). */
+    private fun parts(bytes: ByteArray): Map<String, ByteArray> {
+        val text = String(bytes, Charsets.ISO_8859_1)
+        val boundary = text.substringBefore("\r\n")
+        val out = HashMap<String, ByteArray>()
+        for (chunk in text.split(boundary)) {
+            if (chunk.isBlank() || chunk.startsWith("--")) continue
+            val head = chunk.substringBefore("\r\n\r\n")
+            val name = Regex("name=\"([^\"]+)\"").find(head)?.groupValues?.get(1) ?: continue
+            out[name] = chunk.substringAfter("\r\n\r\n").removeSuffix("\r\n").toByteArray(Charsets.ISO_8859_1)
+        }
+        return out
+    }
 
     /** The manifest as it goes to a phone in [mode]: each message as its signed text and signatures. */
     fun wire(mode: String): JSONObject {
@@ -215,7 +245,7 @@ internal class Backend : AutoCloseable {
 
         /** Who gets it and how often: beside the signed text, decided at delivery. */
         private val DELIVERY = listOf(
-            "priority", "limits", "device_conditions", "follow_on_only", "starts_later", "goal_reached_at", "arrival_trigger", "preview",
+            "priority", "limits", "device_conditions", "follow_on_only", "starts_later", "goal_reached_at", "arrival_trigger", "preview", "fingerprint",
         )
 
         fun sha(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }

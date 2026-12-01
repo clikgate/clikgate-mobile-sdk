@@ -166,6 +166,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     private var switchAt = 0L
     private val owns = HashMap<String, Boolean>()
     private var declared: List<String>? = null
+    /** "%1$s of %2$s" in each language asked for. */
+    private val progressWords = HashMap<String, String>()
     private var resyncAt = 0L
 
     // ------------------------------------------------------------------------------- wiring
@@ -662,11 +664,47 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         for (name in SafeAction.PLACEHOLDERS) {
             if (name !in e.addressPlaceholders && "{$name}" !in text) continue
             val own = fallbacks?.optJSONObject(name)
-            out[name] = Placeholders.accept(name, given[name])
+            // The progress is the phone's own count, never a value from outside
+            out[name] = (if (name == GOAL_PROGRESS) goalProgress(e, m, lang) else Placeholders.accept(name, given[name]))
                 ?: own?.let { Entry.text(it, lang) ?: Entry.text(e.json, "default_language")?.let { d -> Entry.text(it, d) } }
                 ?: return null
         }
         return out
+    }
+
+    /**
+     * `{goal_progress}`: "2 of 3" in [lang], counted on the phone. The goals are those of the message's progress
+     * blocks, else the message's own goals (a slide hidden when a goal is reached, the goal that brings it up); done
+     * are those the manifest lists as reached. Null when the signed message names no goal: its fallback is shown.
+     */
+    private fun goalProgress(e: Entry, m: Manifest, lang: String): String? {
+        val goals = LinkedHashSet<String>()
+        fun walk(b: Block?) {
+            if (b == null) return
+            goals.addAll(b.goalKeys)
+            for (c in b.children) walk(c)
+        }
+        for (f in e.parsed?.frames ?: emptyList()) {
+            walk(f.root)
+            walk(f.darkRoot)
+        }
+        if (goals.isEmpty()) {
+            val slides = e.content.optJSONArray("slides")
+            for (i in 0 until (slides?.length() ?: 0)) Entry.text(slides!!.optJSONObject(i) ?: continue, "hide_when_goal")?.let { goals.add(it) }
+            e.trigger?.let { t -> Entry.text(t, "goal_key")?.let { goals.add(it) } }
+        }
+        if (goals.isEmpty()) return null
+        val app = app ?: return null
+        val locale = java.util.Locale.forLanguageTag(lang)
+        val number = java.text.NumberFormat.getIntegerInstance(locale)
+        val words = synchronized(progressWords) {
+            progressWords.getOrPut(lang) {
+                val config = Configuration(app.resources.configuration)
+                config.setLocale(locale)
+                app.createConfigurationContext(config).getString(com.clikgate.messages.R.string.clikgate_msg_goal_progress)
+            }
+        }
+        return String.format(locale, words, number.format(goals.count { it in m.goalsDone }), number.format(goals.size))
     }
 
     private fun assetIds(p: ParsedMessage): Set<String> {
@@ -1025,11 +1063,21 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         watching[showId] = WeakReference(view)
         mains[showId] = ref.messageId
         Watch(ref, showId, null, whole = true).run()
+        preview(ref, view)
     }
 
     /** The same showing, drawn again (a new language or theme, a new width): whoever watches it looks at the new views. */
     override fun onRedrawn(ref: MessageRef, showId: Long, view: View) {
         if (watching.containsKey(showId)) watching[showId] = WeakReference(view)
+        preview(ref, view)
+    }
+
+    /** A message previewed from the dashboard on this paired test phone: its picture goes back to the dashboard. */
+    private fun preview(ref: MessageRef, view: View) {
+        if (!ref.preview || !testKey || !MessagesRuntime.gate.isPaired) return
+        val fingerprint = manifest?.entry(ref.messageId)?.delivery?.optString("fingerprint") ?: return
+        if (!FINGERPRINT.matches(fingerprint)) return
+        PhonePreviews.ask(ref, view, fingerprint, synchronized(shownLanguage) { shownLanguage[ref.messageId] }?.first)
     }
 
     private fun <T> once(set: LinkedHashSet<T>, item: T): Boolean {
@@ -1358,6 +1406,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         watching.clear()
         mains.clear()
         parked.clear()
+        PhonePreviews.resetForTests()
+        progressWords.clear()
         named.clear()
         resumedNow = null
         nameWaiting = null
@@ -1376,6 +1426,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     /** The largest manifest taken (200 messages fit in far less). */
     private const val MAX_MANIFEST = 1024 * 1024
     private const val MAX_MESSAGES = 200
+    private const val GOAL_PROGRESS = "goal_progress"
     /** The most languages the server takes in a header or a report. */
     private const val MAX_LANGUAGES = 100
     /** At most this often, a missing image of a message about to show makes the images be checked again. */
@@ -1396,6 +1447,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     private const val ARRIVAL_AGO_MOST = 86_400L
     private val ARRIVAL_CHECKS = longArrayOf(500L, 1_500L, 3_000L, 6_000L, 12_000L)
     private val ID = Regex("^iam_[0-9A-Za-z]{26}$")
+    private val FINGERPRINT = Regex("^[0-9a-f]{64}$")
 
     private const val MOMENT_OPEN = 0
     private const val MOMENT_MANIFEST = 1

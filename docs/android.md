@@ -697,6 +697,13 @@ minutes while it is in front, and when the network comes back; pausing a message
   ClikgateMessages.showPairingScreen(activity) { paired -> }
   ```
 
+  When a previewed message is on screen, a paired test phone sends the dashboard a picture of **the message alone**
+  (never the rest of your screen), with three checks (it fits its place or the screen, no text is cut off, every
+  image is drawn) and the phone's model, Android version, screen width, light or dark, text size and the language
+  the message is in. Each look is sent once: switching to dark mode or another language sends a new one. A message
+  changed in the dashboard since the phone got it is sent again once the phone has the new version. Nothing is
+  sent with a live key, from a phone that isn't paired, or for a message that isn't a preview.
+
 - **Debug log** (debuggable builds with a test key): `ClikgateMessages.isDebugLogEnabled = true` explains in Logcat
   (tag `ClikgateMessages`) why each message did or didn't show, with internal ids only.
 - **Clear cache:** `ClikgateMessages.clearCache()` deletes stored images and messages, to try the first download
@@ -712,7 +719,9 @@ minutes while it is in front, and when the network comes back; pausing a message
   organisation revokes its main key with its backup key, the app refuses that key from then on, for good. Words
   filled in for one person (a campaign name, a referrer's first name) are used only when they have the narrow
   shape their placeholder allows; otherwise the words your organisation signed for that case are shown, or the
-  message isn't shown. A message that fails a check is never shown and is reported as a skipped render with the
+  message isn't shown. `{goal_progress}` is never taken from outside: the app counts it itself, as "2 of 3" in the
+  app's language, from the goals of the message's progress bar (or the goals the message itself names) and the
+  goals Clikgate says this person has reached. A message that fails a check is never shown and is reported as a skipped render with the
   reason `signature_invalid`; with the debug log on, Logcat says which check failed.
 - All message work runs off the main thread except building the views, which is done in short slices between
   frames. Every call into a message runs inside a guard with a time limit: an error in a message, or a call that

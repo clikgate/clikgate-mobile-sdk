@@ -390,4 +390,45 @@ internal class MessagesFlowTest : FeatureTest() {
         await(timeoutMs = 15_000, what = "the report") { backend.reports.isNotEmpty() }
         assertEquals(listOf("en", "fr"), (0 until backend.reports.last().getJSONArray("languages").length()).map { backend.reports.last().getJSONArray("languages").getString(it) })
     }
+
+    /** A card whose heading is "You're at {goal_progress}", with a progress block over [goals]. */
+    private fun progressCard(vararg goals: String, extra: Array<Pair<String, Any?>> = emptyArray()): JSONObject {
+        val blocks = if (goals.isEmpty()) arrayOf(heading("h", "welcome")) else arrayOf(heading("h", "welcome"), Layouts.block("progress", "pg", "goal_keys" to arr(*goals)))
+        val texts = JSONObject(Layouts.TEXTS).put("welcome", "You're at {goal_progress}")
+        return entry(id(1), "inline_card", message(container("root", *blocks)), "home_top", "translations" to obj("en" to texts, "fr" to JSONObject(texts.toString()).put("welcome", "Vous en êtes à {goal_progress}")), *extra)
+    }
+
+    @Test
+    fun goalProgressIsCountedOnThePhoneFromTheMessagesGoalsAndNeverTakenFromTheServer() {
+        backend.publish(progressCard("kyc", "fund", "invite"), extra = obj(
+            "goals_done" to obj("kyc" to "2026-11-30T09:00:00Z", "fund" to "2026-11-30T09:30:00Z", "other" to "2026-11-30T09:40:00Z"),
+            // What the server says the progress is counts for nothing
+            "values" to obj("goal_progress" to "99 of 99"),
+        ))
+        start()
+        awaitMessage()
+        assertEquals("You're at 2 of 3", surface().viewOf("h")!!.contentDescription)
+    }
+
+    @Test
+    fun goalProgressIsInTheAppsLanguage() {
+        ClikgateMessages.configure(listOf("en", "fr"), "fr")
+        backend.publish(progressCard("kyc", "fund", "invite"), extra = obj("goals_done" to obj("kyc" to "2026-11-30T09:00:00Z")))
+        start()
+        awaitMessage()
+        assertEquals("Vous en êtes à 1 sur 3", surface().viewOf("h")!!.contentDescription)
+    }
+
+    @Test
+    fun withoutGoalsGoalProgressShowsTheSignedFallbackOrNothing() {
+        val fallback = "placeholder_fallbacks" to obj("goal_progress" to obj("en" to "a few steps"))
+        backend.publish(progressCard(extra = arrayOf(fallback)), extra = obj("values" to obj("goal_progress" to "2 of 3")))
+        start()
+        awaitMessage()
+        assertEquals("You're at a few steps", surface().viewOf("h")!!.contentDescription)
+        // Without a fallback the message isn't shown at all
+        backend.publish(progressCard(), extra = obj("values" to obj("goal_progress" to "2 of 3"), "generated_at" to "2026-11-30T10:05:00Z"))
+        refetch()
+        await(what = "the message gone") { place.childCount == 0 }
+    }
 }

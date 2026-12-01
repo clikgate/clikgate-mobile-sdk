@@ -47,6 +47,11 @@
 - In-app message calls carry the SDK key, the SDK version and the installation id only: never the customer ID or
   identity token given to `identifyUser`.
 
+- "Preview on my phone": a paired test phone sends the dashboard a picture of the previewed message alone, with
+  its checks (fits, no text cut off, every image drawn) and the phone's details. Never with a live key.
+- `{goal_progress}` is counted on the phone ("2 of 3", in the app's language) from the message's goals and the goals
+  reached; it is never taken from the server.
+
 ## 2.1.8: Default referral programme, "already referred"
 
 - `ClikgateEngage.referrals.myLink` never makes the app wait, even the first time: `Clikgate.identifyUser` now

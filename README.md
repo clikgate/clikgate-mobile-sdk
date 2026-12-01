@@ -27,7 +27,10 @@ queueing and referral logic is in the native code.
 Messages a business's marketing team creates in Clikgate and its app draws with its own views, fonts and colours, in
 named places inside its screens and over them. They ship in the full SDK and stay off (no network calls, no
 downloads, nothing drawn) until the organisation publishes its first message. The Android SDK is also published
-without them as `com.clikgate:clikgate-android-core`. Setup: [docs/android.md](docs/android.md) (section 6e).
+without them as `com.clikgate:clikgate-android-core`. An app shows only messages signed with its organisation's own
+keys: on Android it gives their public keys with
+`ClikgateMessages.setSigningKeys(listOf("cgpk_live_…", "cgpk_backup_…", "cgpk_test_…"))`. Setup:
+[docs/android.md](docs/android.md) (section 6e).
 
 ### Engage features (in every SDK, for apps without a backend)
 
