@@ -27,7 +27,7 @@ enum MsgFontReport {
     /// letters…). The phone's system font covers them all.
     static func missingCharacters(_ text: String, family: String?) -> [Character] {
         guard let family = family else { return [] }
-        let font = CTFontCreateWithFontDescriptor(CTFontDescriptorCreateWithAttributes([kCTFontFamilyNameAttribute: family] as CFDictionary), 15, nil)
+        let font = CTFontCreateWithFontDescriptor(CTFontDescriptorCreateWithAttributes(NSDictionary(object: family, forKey: kCTFontFamilyNameAttribute as NSString)), 15, nil)
         guard (CTFontCopyFamilyName(font) as String).caseInsensitiveCompare(family) == .orderedSame else { return [] }
         var missing: [Character] = []
         for character in text where !character.isWhitespace && !character.isPunctuation && !missing.contains(character) {

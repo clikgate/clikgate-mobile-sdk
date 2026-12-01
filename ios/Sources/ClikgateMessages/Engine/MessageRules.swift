@@ -58,12 +58,10 @@ enum MsgRules {
 
     /// Negative, zero or positive, comparing dotted numbers (`3.4` equals `3.4.0`).
     static func compareVersions(_ a: String, _ b: String) -> Int {
-        func numbers(_ text: String) -> [Int] {
-            text.components(separatedBy: ".").map { Int($0.prefix { $0.isNumber }) ?? 0 }
-        }
-        let left = numbers(a), right = numbers(b)
+        let left = a.components(separatedBy: "."), right = b.components(separatedBy: ".")
         for index in 0..<max(left.count, right.count) {
-            let l = index < left.count ? left[index] : 0, r = index < right.count ? right[index] : 0
+            let l = index < left.count ? MsgJSON.leadingNumber(left[index]) ?? 0 : 0
+            let r = index < right.count ? MsgJSON.leadingNumber(right[index]) ?? 0 : 0
             if l != r { return l < r ? -1 : 1 }
         }
         return 0

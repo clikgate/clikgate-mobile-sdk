@@ -23,9 +23,9 @@ final class MsgActionRunner: MsgActionPerforming {
         guard let presenter = presenter else { return }
         presenter.tapped(message, blockId: blockId, action: action)
         MsgDebugLog.note(message.id, "tap: \(action.type)")
-        switch action.target {
-        case .message(let id):
-            return presenter.showFollowOn(id, from: message)
+        switch action.target.kind {
+        case .message:
+            return presenter.showFollowOn(action.target.text ?? "", from: message)
         case .close:
             if presenter.isOverlayShowing { presenter.closeOverlay(message, cause: .action) } else { presenter.closeInline(message) }
             return
@@ -46,38 +46,32 @@ final class MsgActionRunner: MsgActionPerforming {
             MsgDebugLog.note(message.id, "opening the fallback")
             self?.open(fallback, fallback: nil, message: message)
         }
-        switch target {
-        case .appPath(let path, let data):
+        let text = target.text ?? ""
+        var url = target.url
+        switch target.kind {
+        case .appPath:
             if let handler = presenter.pathHandler {
-                if !handler(path, data) { next() }
+                if !handler(text, target.data) { next() }
                 return
             }
-            guard let url = Self.schemeURL(path: path, data: data, schemes: presenter.runtime.actionPolicy.appSchemes) else { return next() }
-            presenter.links.open(url) { opened in if !opened { next() } }
-        case .appURL(let url):
-            if url.scheme?.lowercased() == "https", presenter.links.handleLink(url) { return }
-            presenter.links.open(url) { opened in if !opened { next() } }
-        case .web(let url, let inApp):
-            if inApp, presenter.links.browse(url) { return }
-            presenter.links.open(url) { opened in if !opened { next() } }
-        case .referralInvite(let program):
-            presenter.links.shareReferral(programId: program) { shared in
+            url = Self.schemeURL(path: text, data: target.data, schemes: presenter.runtime.actionPolicy.appSchemes)
+        case .appURL:
+            if let link = url, link.scheme?.lowercased() == "https", presenter.links.handleLink(link) { return }
+        case .web:
+            if let page = url, target.inApp, presenter.links.browse(page) { return }
+        case .referralInvite:
+            return presenter.links.shareReferral(programId: target.text) { shared in
                 if !shared { MsgDebugLog.note(message.id, "the referral invite couldn't be shared") }
             }
-        case .custom(let key, let values):
-            guard let handler = presenter.customActions[key] else { return MsgDebugLog.note(message.id, "custom action \(key) isn't registered") }
-            var plain: [String: Any] = [:]
-            for (name, value) in values {
-                switch value {
-                case .string(let text): plain[name] = text
-                case .number(let number): plain[name] = number
-                case .bool(let flag): plain[name] = flag
-                }
-            }
-            handler(plain)
+        case .custom:
+            guard let handler = presenter.customActions[text] else { return MsgDebugLog.note(message.id, "custom action \(text) isn't registered") }
+            return handler(target.values)
         case .message, .close:
-            break
+            return
         }
+        // A page of the app by its scheme, a full link, or a web page: the system opens it
+        guard let url = url else { return next() }
+        presenter.links.open(url) { opened in if !opened { next() } }
     }
 
     /// `<scheme>://wallet/fund?amount=5000` for `/wallet/fund?amount=5000` (the app's first scheme), with the

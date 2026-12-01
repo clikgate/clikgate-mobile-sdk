@@ -28,7 +28,7 @@ enum MsgGateBlock: Sendable {
 }
 
 /// The on/off state the last verified manifest of this mode gave.
-enum MsgRemoteState: Equatable, Sendable {
+enum MsgRemoteState: Sendable {
     case unknown
     case active
     case inactive(MsgGateBlock)
@@ -215,8 +215,7 @@ final class MsgCrashSentinel: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         guard !loaded else { return false }
         loaded = true
-        guard let data = try? Data(contentsOf: file),
-              let saved = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return false }
+        guard let saved = MsgFile.read(file) as? [String: Any] else { return false }
         strikes = (saved["strikes"] as? Int) ?? 0
         blockedUntil = (saved["blocked_until"] as? Double) ?? 0
         guard (saved["drawing"] as? Bool) == true else { return false }
@@ -255,9 +254,6 @@ final class MsgCrashSentinel: @unchecked Sendable {
     }
 
     private func writeLocked(drawing: Bool) {
-        let body: [String: Any] = ["drawing": drawing, "strikes": strikes, "blocked_until": blockedUntil]
-        guard let data = try? JSONSerialization.data(withJSONObject: body) else { return }
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: file, options: .atomic)
+        MsgFile.write(["drawing": drawing, "strikes": strikes, "blocked_until": blockedUntil] as [String: Any], to: file)
     }
 }

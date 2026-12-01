@@ -46,14 +46,18 @@ final class MsgPrepared: @unchecked Sendable {
         self.screenScale = screenScale
     }
 
-    static func imageKey(surface: Int, blockId: String) -> String { "\(surface)|\(blockId)" }
+    static func imageKey(surface: Int, blockId: String) -> String { String(surface) + "|" + blockId }
 
     func image(surface: Int, blockId: String) -> MsgDecodedImage? {
         images[Self.imageKey(surface: surface, blockId: blockId)]
     }
 
     /// The memory the decoded images take.
-    var decodedBytes: Int { images.values.reduce(0) { $0 + $1.bytes } }
+    var decodedBytes: Int {
+        var total = 0
+        for image in images.values { total += image.bytes }
+        return total
+    }
 }
 
 /// The off-main half of showing a message: the asset gate, the layout engine and image decoding, in that order,
@@ -73,18 +77,20 @@ struct MsgPreparer: Sendable {
     }
 
     func prepare(_ request: MsgPrepareRequest, deadline: MsgDeadline) throws -> MsgPrepared {
-        guard request.screenScale.isFinite, (1...4).contains(request.screenScale) else { throw MsgSkipReason.layoutFailed }
+        let screen = request.screenScale
+        guard screen.isFinite, screen >= 1, screen <= 4 else { throw MsgSkipReason.layoutFailed }
         if sentinel?.isBlocked == true { throw MsgSkipReason.previousCrash }
 
         // 1. The asset gate: every image the layout names must be stored and still match its checksum
-        var files: [String: (url: URL, ref: MsgAssetRef)] = [:]
+        let ids = request.layout.assetIds
+        var files: [URL] = []
         var env = request.env
-        for assetId in request.layout.assetIds {
-            guard let ref = request.assets[assetId] else { throw MsgSkipReason.assetMissing }
+        for id in ids {
+            guard let ref = request.assets[id] else { throw MsgSkipReason.assetMissing }
             let file = try store.verifiedFile(ref)
             let size = try MsgImageDecoder.pixelSize(file)
-            env.imageSizes[assetId] = MsgPixelSize(width: size.width, height: size.height)
-            files[assetId] = (file, ref)
+            env.imageSizes[id] = MsgPixelSize(width: size.width, height: size.height)
+            files.append(file)
         }
         try deadline.check()
 
@@ -93,25 +99,28 @@ struct MsgPreparer: Sendable {
         let surfaces = try engine.layout(request.layout, env: env, deadline: deadline.within(milliseconds: layoutLimit, reason: .layoutTimeout))
 
         // 3. Every image, decoded at the size its box has on this screen
-        let prepared = MsgPrepared(message: request.message, layout: request.layout, surfaces: surfaces, env: env,
-                                   screenScale: request.screenScale)
+        let prepared = MsgPrepared(message: request.message, layout: request.layout, surfaces: surfaces, env: env, screenScale: screen)
         var bytes = 0
-        for (index, surface) in surfaces.enumerated() {
+        var index = 0
+        for surface in surfaces {
+            let pixels = surface.scale * screen
             for box in surface.boxes {
                 var assetId = box.kind == .image ? box.block.assetId : nil
-                var fit = box.block.fit
-                if case .image(let background)? = box.style.background { assetId = background; fit = .cover }
+                var cover = box.block.fit == .cover
+                if case .image(let background)? = box.style.background {
+                    assetId = background
+                    cover = true
+                }
                 guard let id = assetId else { continue }
-                guard let file = files[id] else { throw MsgSkipReason.assetMissing }
-                let pixels = surface.scale * request.screenScale
-                let image = try decoder.decode(file.url, checksum: file.ref.sha256,
-                                               boxWidth: max(1, Int((box.w * pixels).rounded(.up))),
-                                               boxHeight: max(1, Int((box.h * pixels).rounded(.up))),
-                                               fit: fit == .cover ? .cover : .contain, deadline: deadline)
+                guard let place = ids.firstIndex(of: id), place < files.count, let ref = request.assets[id] else { throw MsgSkipReason.assetMissing }
+                let image = try decoder.decode(files[place], checksum: ref.sha256, boxWidth: max(1, Int((box.w * pixels).rounded(.up))),
+                                               boxHeight: max(1, Int((box.h * pixels).rounded(.up))), fit: cover ? .cover : .contain,
+                                               deadline: deadline)
                 bytes += image.bytes
-                guard bytes <= MsgLimits.decodedImageBytesPerMessage else { throw MsgSkipReason.memoryLow }
+                if bytes > MsgLimits.decodedImageBytesPerMessage { throw MsgSkipReason.memoryLow }
                 prepared.images[MsgPrepared.imageKey(surface: index, blockId: box.id)] = image
             }
+            index += 1
         }
         try deadline.check()
 

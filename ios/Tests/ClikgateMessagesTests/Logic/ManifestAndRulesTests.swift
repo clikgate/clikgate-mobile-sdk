@@ -102,6 +102,23 @@ final class ManifestAndRulesTests: XCTestCase {
         XCTAssertFalse(MsgRules.languageMatches("en", ["en-NG"]), "a regional value doesn't match the base language")
     }
 
+    func testVersionsCompareByTheNumberEachPartStartsWith() {
+        XCTAssertEqual(MsgRules.compareVersions("3.10", "3.9"), 1)
+        XCTAssertEqual(MsgRules.compareVersions("3.4.1-beta", "3.4.1"), 0)
+        XCTAssertEqual(MsgRules.compareVersions("3.4b2", "3.5"), -1)
+        XCTAssertEqual(MsgRules.compareVersions("v3", "0"), 0, "a part that doesn't start with a digit counts as 0")
+        XCTAssertEqual(MsgJSON.leadingNumber("12-beta"), 12)
+        XCTAssertEqual(MsgJSON.leadingNumber("007"), 7)
+        XCTAssertNil(MsgJSON.leadingNumber(""))
+        XCTAssertNil(MsgJSON.leadingNumber("x2"))
+        XCTAssertEqual(MsgJSON.leadingNumber("2", whole: true), 2)
+        XCTAssertNil(MsgJSON.leadingNumber("2x", whole: true))
+        XCTAssertNil(MsgJSON.leadingNumber("+2", whole: true))
+        // A number too long to be one never overflows
+        XCTAssertNil(MsgJSON.leadingNumber(String(repeating: "9", count: 30), whole: true))
+        XCTAssertEqual(MsgJSON.leadingNumber(String(repeating: "9", count: 30)), 999_999_999_999_999_999)
+    }
+
     func testQuietScreensAreTheListedOnesAndAnyWithAQuietWord() {
         let settings = MsgManifestSettings()
         settings.quietScreens = ["checkout"]

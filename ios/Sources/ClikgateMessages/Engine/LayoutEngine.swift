@@ -20,7 +20,7 @@ struct MsgLayoutEnvironment: Sendable {
     var fontFamily: String?
 }
 
-struct MsgPixelSize: Hashable, Sendable {
+struct MsgPixelSize: Sendable {
     var width: Int
     var height: Int
 }
@@ -39,9 +39,10 @@ struct MsgCaption: Sendable {
 final class MsgBox: @unchecked Sendable {
     let id: String
     let kind: MsgBlockKind
-    var x: Double, y: Double, w: Double, h: Double
-    let parent: Int?
-    let depth: Int
+    /// From the surface's top-left corner once the surface is finished (from the parent's corner before that).
+    var x = 0.0, y = 0.0, w: Double, h: Double
+    var parent: Int?
+    var depth = 0
     var z = 0
     /// The block's own opacity multiplied by its ancestors'.
     var opacity = 1.0
@@ -64,15 +65,15 @@ final class MsgBox: @unchecked Sendable {
     var progressDone = 0
     var progressTotal = 0
 
-    init(id: String, kind: MsgBlockKind, x: Double, y: Double, w: Double, h: Double, parent: Int?, depth: Int, style: MsgStyle, block: MsgBlock) {
-        self.id = id
-        self.kind = kind
-        self.x = x
-        self.y = y
+    /// The boxes inside this one while the engine works. A finished surface holds its boxes as one list, and
+    /// this is empty.
+    fileprivate var children: ContiguousArray<MsgBox> = []
+
+    fileprivate init(_ block: MsgBlock, _ style: MsgStyle, w: Double, h: Double) {
+        id = block.id
+        kind = block.kind
         self.w = w
         self.h = h
-        self.parent = parent
-        self.depth = depth
         self.style = style
         self.block = block
     }
@@ -134,7 +135,8 @@ final class MsgSurfaceLayout: @unchecked Sendable {
 /// checked at every block and every word, and a final check that every number is finite and in range. Anything
 /// over a limit throws, and the guard turns that into a skipped message.
 struct MsgLayoutEngine: Sendable {
-    static let shrinkSteps: [Double] = (85...99).reversed().map { Double($0) / 100 }
+    /// Text that doesn't fit a fixed box is tried at 99 %, 98 % and so on down to this, in whole per cent.
+    static let smallestShrinkPercent = 85
     /// The reference renderer's own allowance for rounding.
     static let epsilon = MsgTextBreaker.epsilon
     /// 1,000 characters per language, plus room for the values that fill placeholders.
@@ -159,31 +161,34 @@ struct MsgLayoutEngine: Sendable {
         guard let root = Self.root(layout.root, dark: layout.darkRoot, mode: layout.mode, isDark: env.isDark) else {
             throw MsgSkipReason.invalidLayout
         }
-        var pass = Pass(engine: self, env: env, mode: layout.mode, shrinks: layout.shrinksText, deadline: deadline)
+        let pass = Pass(engine: self, env: env, mode: layout.mode, shrinks: layout.shrinksText, deadline: deadline)
         let surface = try pass.surface(root, slideId: nil, width: env.width, background: nil)
-        return [try Self.checked(surface)]
+        try Self.check(surface)
+        return [surface]
     }
 
     private func carousel(_ layout: MsgLayout, env: MsgLayoutEnvironment, deadline: MsgDeadline) throws -> [MsgSurfaceLayout] {
         guard !layout.slides.isEmpty, layout.slides.count <= MsgLimits.maxSlides else { throw MsgSkipReason.limitExceeded }
         var surfaces: [MsgSurfaceLayout] = []
+        // Every slide is as tall as the tallest (compared in points: slides may be on different frames)
+        var tallest = 0.0
         for slide in layout.slides {
             guard let root = Self.root(slide.root, dark: slide.darkRoot, mode: slide.mode, isDark: env.isDark) else {
                 throw MsgSkipReason.invalidLayout
             }
-            var pass = Pass(engine: self, env: env, mode: slide.mode, shrinks: layout.shrinksText, deadline: deadline)
-            surfaces.append(try pass.surface(root, slideId: slide.id, width: env.width, background: slide.background))
+            let pass = Pass(engine: self, env: env, mode: slide.mode, shrinks: layout.shrinksText, deadline: deadline)
+            let surface = try pass.surface(root, slideId: slide.id, width: env.width, background: slide.background)
+            tallest = max(tallest, surface.pointHeight)
+            surfaces.append(surface)
         }
-        // Every slide is as tall as the tallest (compared in points: slides may be on different frames)
-        let tallest = surfaces.map { $0.pointHeight }.max() ?? 0
-        for index in surfaces.indices {
-            let height = tallest / surfaces[index].scale
-            if surfaces[index].mode == .imageBanner {
-                let offset = (height - surfaces[index].height) / 2
-                for box in surfaces[index].boxes.indices { surfaces[index].boxes[box].y += offset }
+        for surface in surfaces {
+            let height = tallest / surface.scale
+            if surface.mode == .imageBanner {
+                let offset = (height - surface.height) / 2
+                for box in surface.boxes { box.y += offset }
             }
-            surfaces[index].height = height
-            surfaces[index] = try Self.checked(surfaces[index])
+            surface.height = height
+            try Self.check(surface)
         }
         return surfaces
     }
@@ -195,47 +200,21 @@ struct MsgLayoutEngine: Sendable {
     }
 
     /// The last line of defence before a view ever sees these numbers.
-    private static func checked(_ surface: MsgSurfaceLayout) throws -> MsgSurfaceLayout {
+    private static func check(_ surface: MsgSurfaceLayout) throws {
+        let most = MsgLimits.maxCoordinate
         guard surface.width.isFinite, surface.height.isFinite, surface.scale.isFinite, surface.scale > 0,
               surface.width > 0, surface.height >= 0, surface.height <= MsgLimits.maxSurfaceHeight,
               !surface.boxes.isEmpty else { throw MsgSkipReason.layoutFailed }
         for box in surface.boxes {
-            for value in [box.x, box.y, box.w, box.h, box.opacity] where !value.isFinite {
-                throw MsgSkipReason.layoutFailed
-            }
-            guard box.w >= 0, box.h >= 0, abs(box.x) <= MsgLimits.maxCoordinate, abs(box.y) <= MsgLimits.maxCoordinate,
-                  box.w <= MsgLimits.maxCoordinate, box.h <= MsgLimits.maxCoordinate else { throw MsgSkipReason.layoutFailed }
+            // A sum is finite only when every part is
+            guard (box.x + box.y + box.w + box.h + box.opacity).isFinite, box.w >= 0, box.h >= 0, abs(box.x) <= most, abs(box.y) <= most,
+                  box.w <= most, box.h <= most else { throw MsgSkipReason.layoutFailed }
         }
-        return surface
     }
 }
 
-/// A block after layout, before its position on the surface is known.
-private final class Laid {
-    let block: MsgBlock
-    let style: MsgStyle
-    var w: Double
-    var h: Double
-    var children: [(item: Laid, x: Double, y: Double)] = []
-    var text: MsgTextLines?
-    var fontSize: Double?
-    var lineHeight: Double?
-    var shrink = 1.0
-    var z = 0
-    var caption: MsgCaption?
-    var digits: String?
-    var done = 0
-    var total = 0
-
-    init(_ block: MsgBlock, _ style: MsgStyle, w: Double, h: Double) {
-        self.block = block
-        self.style = style
-        self.w = w
-        self.h = h
-    }
-}
-
-private struct Pass {
+/// One surface being laid out: what it is laid out with, and how much of the limits it has used.
+private final class Pass {
     let engine: MsgLayoutEngine
     let env: MsgLayoutEnvironment
     let mode: MsgDesignMode
@@ -244,19 +223,27 @@ private struct Pass {
     var blocks = 0
     var characters = 0
 
+    init(engine: MsgLayoutEngine, env: MsgLayoutEnvironment, mode: MsgDesignMode, shrinks: Bool, deadline: MsgDeadline) {
+        self.engine = engine
+        self.env = env
+        self.mode = mode
+        self.shrinks = shrinks
+        self.deadline = deadline
+    }
+
     private enum Parent { case vertical, horizontal, layered }
 
-    mutating func surface(_ root: MsgBlock, slideId: String?, width available: Double, background: MsgColor?) throws -> MsgSurfaceLayout {
+    func surface(_ root: MsgBlock, slideId: String?, width available: Double, background: MsgColor?) throws -> MsgSurfaceLayout {
         let width = mode.usesDesignFrame ? MsgLimits.designWidth : available
         let laid = try lay(root, maxWidth: width, parent: .vertical, fixedWidth: nil, fixedHeight: nil, isRoot: true, depth: 1)
         var boxes: [MsgBox] = []
         flatten(laid, x: 0, y: 0, parent: nil, depth: 0, opacity: 1, parentAlign: nil, into: &boxes)
         if env.isRTL {
-            for index in boxes.indices {
-                boxes[index].x = width - boxes[index].x - boxes[index].w
-                switch boxes[index].textAlign {
-                case .start: boxes[index].textAlign = .end
-                case .end: boxes[index].textAlign = .start
+            for box in boxes {
+                box.x = width - box.x - box.w
+                switch box.textAlign {
+                case .start: box.textAlign = .end
+                case .end: box.textAlign = .start
                 case .center: break
                 }
             }
@@ -267,8 +254,8 @@ private struct Pass {
 
     // MARK: Blocks
 
-    private mutating func lay(_ block: MsgBlock, maxWidth: Double, parent: Parent, fixedWidth: Double?, fixedHeight: Double?,
-                              isRoot: Bool = false, depth: Int) throws -> Laid {
+    private func lay(_ block: MsgBlock, maxWidth: Double, parent: Parent, fixedWidth: Double?, fixedHeight: Double?,
+                              isRoot: Bool = false, depth: Int) throws -> MsgBox {
         try deadline.check()
         blocks += 1
         guard blocks <= MsgLimits.maxBlocks, depth <= MsgLimits.maxDepth + 1 else { throw MsgSkipReason.limitExceeded }
@@ -292,17 +279,17 @@ private struct Pass {
                 aspect = Double(size.width) / Double(size.height)
             }
             if aspect <= 0 { aspect = 16.0 / 9.0 }
-            return Laid(block, style, w: width, h: fixedHeight ?? style.height ?? width / aspect)
+            return MsgBox(block, style, w: width, h: fixedHeight ?? style.height ?? width / aspect)
         case .icon:
             let width = fixedWidth ?? min(style.width ?? style.iconSize, maxWidth)
-            return Laid(block, style, w: width, h: fixedHeight ?? style.height ?? style.iconSize)
+            return MsgBox(block, style, w: width, h: fixedHeight ?? style.height ?? style.iconSize)
         case .divider:
-            if parent == .horizontal { return Laid(block, style, w: style.width ?? 1, h: 0) }
-            return Laid(block, style, w: fixedWidth ?? ownWidth, h: fixedHeight ?? style.height ?? 1)
+            if parent == .horizontal { return MsgBox(block, style, w: style.width ?? 1, h: 0) }
+            return MsgBox(block, style, w: fixedWidth ?? ownWidth, h: fixedHeight ?? style.height ?? 1)
         case .spacer:
             let size = MsgDesignFrameStyles.spacerSizes[block.spacerSize] ?? 16
-            if parent == .horizontal { return Laid(block, style, w: size, h: 0) }
-            return Laid(block, style, w: fixedWidth ?? maxWidth, h: fixedHeight ?? size)
+            if parent == .horizontal { return MsgBox(block, style, w: size, h: 0) }
+            return MsgBox(block, style, w: fixedWidth ?? maxWidth, h: fixedHeight ?? size)
         case .countdown:
             return try countdown(block, style, fixedWidth ?? ownWidth, fixedHeight)
         case .progress:
@@ -316,12 +303,13 @@ private struct Pass {
         return true
     }
 
-    private mutating func container(_ block: MsgBlock, _ style: MsgStyle, _ width: Double, _ fixedHeight: Double?, depth: Int) throws -> Laid {
+    private func container(_ block: MsgBlock, _ style: MsgStyle, _ width: Double, _ fixedHeight: Double?, depth: Int) throws -> MsgBox {
         let pad = style.padding
         let inner = max(0, width - pad.left - pad.right)
-        let children = block.children.filter(isVisible)
+        var children: [MsgBlock] = []
+        for child in block.children where isVisible(child) { children.append(child) }
         let least = max(style.height ?? 0, fixedHeight ?? 0)
-        let laid = Laid(block, style, w: width, h: 0)
+        let laid = MsgBox(block, style, w: width, h: 0)
         switch block.direction {
         case .layered:
             var lowest = 0.0
@@ -332,8 +320,10 @@ private struct Pass {
                 let item = try lay(child, maxWidth: childWidth, parent: .layered, fixedWidth: childWidth,
                                    fixedHeight: position?.h, depth: depth + 1)
                 item.z = position?.z ?? 0
-                laid.children.append((item, position?.x ?? 0, position?.y ?? 0))
-                lowest = max(lowest, (position?.y ?? 0) + item.h)
+                item.x = position?.x ?? 0
+                item.y = position?.y ?? 0
+                laid.children.append(item)
+                lowest = max(lowest, item.y + item.h)
             }
             laid.h = max(lowest, least)
         case .horizontal:
@@ -344,8 +334,9 @@ private struct Pass {
             var y = pad.top
             for (index, child) in children.enumerated() {
                 let item = try lay(child, maxWidth: inner, parent: .vertical, fixedWidth: nil, fixedHeight: nil, depth: depth + 1)
-                let align = item.style.align ?? style.align ?? .start
-                laid.children.append((item, pad.left + Self.offset(align, inner, item.w), y))
+                item.x = pad.left + Self.offset(item.style.align ?? style.align ?? .start, inner, item.w)
+                item.y = y
+                laid.children.append(item)
                 y += item.h + (index < children.count - 1 ? style.spacing : 0)
             }
             laid.h = max(y + pad.bottom, least)
@@ -362,51 +353,55 @@ private struct Pass {
         }
     }
 
-    private mutating func row(_ children: [MsgBlock], _ style: MsgStyle, inner: Double, leastInnerHeight: Double, depth: Int,
-                              into laid: Laid) throws -> Double {
+    /// A row. The children that keep their own width come first; the others share what is left equally.
+    private func row(_ children: [MsgBlock], _ style: MsgStyle, inner: Double, leastInnerHeight: Double, depth: Int,
+                              into laid: MsgBox) throws -> Double {
         let count = children.count
         let gaps = style.spacing * Double(max(0, count - 1))
-        let fixed = children.indices.filter { !isFlexible(children[$0]) }
-        let flexible = children.indices.filter { isFlexible(children[$0]) }
-        var items = [Int: Laid]()
-        var used = 0.0
+        var fixedCount = 0
+        for child in children where !isFlexible(child) { fixedCount += 1 }
         let before = blocks, charactersBefore = characters
-        for index in fixed {
-            let item = try lay(children[index], maxWidth: inner, parent: .horizontal, fixedWidth: nil, fixedHeight: nil, depth: depth + 1)
-            items[index] = item
-            used += item.w
-        }
-        if !fixed.isEmpty, used + gaps > inner + MsgLayoutEngine.epsilon {
-            // Too wide together: each fixed child gets an equal share (laid out again, not counted twice)
-            blocks = before
-            characters = charactersBefore
-            let cap = max(0, (inner - gaps) / Double(fixed.count))
+        var fixed: ContiguousArray<MsgBox> = []
+        var used = 0.0
+        var cap = inner
+        for round in 0..<2 {
+            fixed = []
             used = 0
-            for index in fixed {
-                let item = try lay(children[index], maxWidth: cap, parent: .horizontal, fixedWidth: nil, fixedHeight: nil, depth: depth + 1)
-                items[index] = item
+            for child in children where !isFlexible(child) {
+                let item = try lay(child, maxWidth: cap, parent: .horizontal, fixedWidth: nil, fixedHeight: nil, depth: depth + 1)
+                fixed.append(item)
                 used += item.w
             }
+            // Too wide together: each gets an equal share (laid out again, not counted twice)
+            guard round == 0, fixedCount > 0, used + gaps > inner + MsgLayoutEngine.epsilon else { break }
+            blocks = before
+            characters = charactersBefore
+            cap = max(0, (inner - gaps) / Double(fixedCount))
         }
-        let share = flexible.isEmpty ? 0 : max(0, inner - gaps - used) / Double(flexible.count)
-        for index in flexible {
-            items[index] = try lay(children[index], maxWidth: share, parent: .horizontal, fixedWidth: share, fixedHeight: nil, depth: depth + 1)
-        }
+        let share = fixedCount == count ? 0 : max(0, inner - gaps - used) / Double(count - fixedCount)
         var content = 0.0
-        for index in children.indices {
-            if let item = items[index], item.block.kind != .divider, item.block.kind != .spacer { content = max(content, item.h) }
+        var next = 0
+        for child in children {
+            let item: MsgBox
+            if isFlexible(child) {
+                item = try lay(child, maxWidth: share, parent: .horizontal, fixedWidth: share, fixedHeight: nil, depth: depth + 1)
+            } else {
+                item = fixed[next]
+                next += 1
+            }
+            laid.children.append(item)
+            if item.kind != .divider, item.kind != .spacer { content = max(content, item.h) }
         }
         let innerHeight = max(content, leastInnerHeight)
         var x = style.padding.left
-        for index in children.indices {
-            guard let item = items[index] else { continue }
-            var y = style.padding.top
-            if item.block.kind == .divider || item.block.kind == .spacer {
+        for (index, item) in laid.children.enumerated() {
+            item.x = x
+            item.y = style.padding.top
+            if item.kind == .divider || item.kind == .spacer {
                 item.h = innerHeight
             } else {
-                y += Self.offset(item.style.align ?? style.align ?? .center, innerHeight, item.h)
+                item.y += Self.offset(item.style.align ?? style.align ?? .center, innerHeight, item.h)
             }
-            laid.children.append((item, x, y))
             x += item.w + (index < count - 1 ? style.spacing : 0)
         }
         return innerHeight
@@ -414,7 +409,7 @@ private struct Pass {
 
     // MARK: Text
 
-    private mutating func words(_ textId: String?) throws -> String {
+    private func words(_ textId: String?) throws -> String {
         guard let id = textId, let words = env.texts[id] else { throw MsgSkipReason.textMissing }
         characters += words.count
         guard characters <= MsgLayoutEngine.maxResolvedCharacters else { throw MsgSkipReason.limitExceeded }
@@ -454,32 +449,39 @@ private struct Pass {
             return (laid, size, 1)
         }
         var smallest = laid
-        for factor in MsgLayoutEngine.shrinkSteps {
+        var percent = 99
+        while true {
+            let factor = Double(percent) / 100
             smallest = try lines(text, width: width, style, size: size * factor)
-            if Double(smallest.count) * size * factor * style.lineHeight <= room + MsgLayoutEngine.epsilon {
+            if percent == MsgLayoutEngine.smallestShrinkPercent || Double(smallest.count) * size * factor * style.lineHeight <= room + MsgLayoutEngine.epsilon {
                 return (smallest, size * factor, factor)
             }
+            percent -= 1
         }
-        let last = MsgLayoutEngine.shrinkSteps.last ?? 0.85
-        return (smallest, size * last, last)
     }
 
-    private mutating func text(_ block: MsgBlock, _ style: MsgStyle, _ width: Double, _ fixedHeight: Double?) throws -> Laid {
+    /// A box of text: its lines, each exactly font size × line height tall, inside the padding.
+    private func textBox(_ block: MsgBlock, _ style: MsgStyle, _ width: Double, _ fitted: (MsgTextLines, Double, Double), least: Double) -> MsgBox {
         let pad = style.padding
-        let inner = max(0, width - pad.left - pad.right)
-        let room = fixedHeight.map { $0 - pad.top - pad.bottom }
-        let (laidText, size, factor) = try fit(try words(block.textId), width: inner, size: style.fontSize * env.textScale, style, room: room)
-        let lineHeight = size * style.lineHeight
-        let laid = Laid(block, style, w: width, h: max(Double(laidText.count) * lineHeight + pad.top + pad.bottom, fixedHeight ?? 0))
-        laid.text = laidText
-        laid.fontSize = size
+        let lineHeight = fitted.1 * style.lineHeight
+        let laid = MsgBox(block, style, w: width, h: max(Double(fitted.0.count) * lineHeight + pad.top + pad.bottom, least))
+        laid.text = fitted.0
+        laid.fontSize = fitted.1
         laid.lineHeight = lineHeight
-        laid.shrink = factor
+        laid.shrink = fitted.2
         return laid
     }
 
+    private func text(_ block: MsgBlock, _ style: MsgStyle, _ width: Double, _ fixedHeight: Double?) throws -> MsgBox {
+        let pad = style.padding
+        let inner = max(0, width - pad.left - pad.right)
+        let room = fixedHeight.map { $0 - pad.top - pad.bottom }
+        let fitted = try fit(try words(block.textId), width: inner, size: style.fontSize * env.textScale, style, room: room)
+        return textBox(block, style, width, fitted, least: fixedHeight ?? 0)
+    }
+
     /// Badges and buttons: as wide as their label plus padding, never wider than their space.
-    private mutating func label(_ block: MsgBlock, _ style: MsgStyle, maxWidth: Double, fixedWidth: Double?, fixedHeight: Double?) throws -> Laid {
+    private func label(_ block: MsgBlock, _ style: MsgStyle, maxWidth: Double, fixedWidth: Double?, fixedHeight: Double?) throws -> MsgBox {
         let text = try words(block.textId)
         let pad = style.padding
         var size = style.fontSize * env.textScale
@@ -488,27 +490,21 @@ private struct Pass {
         var factor = 1.0
         var natural = try measure(text, style, size: size)
         if natural > room + MsgLayoutEngine.epsilon, shrinks {
-            factor = MsgLayoutEngine.shrinkSteps.last ?? 0.85
-            for step in MsgLayoutEngine.shrinkSteps where try measure(text, style, size: size * step) <= room + MsgLayoutEngine.epsilon {
-                factor = step
-                break
+            var percent = 99
+            while true {
+                factor = Double(percent) / 100
+                if try measure(text, style, size: size * factor) <= room + MsgLayoutEngine.epsilon || percent == MsgLayoutEngine.smallestShrinkPercent { break }
+                percent -= 1
             }
             size *= factor
             natural = try measure(text, style, size: size)
         }
         let laidText = try lines(text, width: room, style, size: size)
         let width = given ?? (laidText.count <= 1 ? min(maxWidth, natural + pad.left + pad.right) : maxWidth)
-        let lineHeight = size * style.lineHeight
-        let laid = Laid(block, style, w: width,
-                        h: max(Double(laidText.count) * lineHeight + pad.top + pad.bottom, style.minHeight, fixedHeight ?? 0))
-        laid.text = laidText
-        laid.fontSize = size
-        laid.lineHeight = lineHeight
-        laid.shrink = factor
-        return laid
+        return textBox(block, style, width, (laidText, size, factor), least: max(style.minHeight, fixedHeight ?? 0))
     }
 
-    private mutating func caption(_ block: MsgBlock, width: Double) throws -> MsgCaption? {
+    private func caption(_ block: MsgBlock, width: Double) throws -> MsgCaption? {
         guard block.labelId != nil else { return nil }
         let size = MsgDesignFrameStyles.captionSize * env.textScale
         let style = MsgStyle()
@@ -519,24 +515,24 @@ private struct Pass {
         return MsgCaption(text: text, fontSize: size, height: Double(text.count) * size * MsgDesignFrameStyles.captionLineHeight)
     }
 
-    private mutating func countdown(_ block: MsgBlock, _ style: MsgStyle, _ width: Double, _ fixedHeight: Double?) throws -> Laid {
+    private func countdown(_ block: MsgBlock, _ style: MsgStyle, _ width: Double, _ fixedHeight: Double?) throws -> MsgBox {
         let caption = try caption(block, width: width)
         let size = style.fontSize * env.textScale
         let height = (caption?.height ?? 0) + (caption == nil ? 0 : MsgDesignFrameStyles.countdownGap) + size * style.lineHeight
-        let laid = Laid(block, style, w: width, h: max(height, fixedHeight ?? 0))
+        let laid = MsgBox(block, style, w: width, h: max(height, fixedHeight ?? 0))
         laid.caption = caption
         laid.fontSize = size
         laid.digits = MsgLayoutEngine.countdownText(to: block.countdownTo ?? env.now, from: env.now)
         return laid
     }
 
-    private mutating func progress(_ block: MsgBlock, _ style: MsgStyle, _ width: Double, _ fixedHeight: Double?) throws -> Laid {
+    private func progress(_ block: MsgBlock, _ style: MsgStyle, _ width: Double, _ fixedHeight: Double?) throws -> MsgBox {
         let caption = try caption(block, width: width)
         let height = (caption?.height ?? 0) + (caption == nil ? 0 : MsgDesignFrameStyles.progressGap) + MsgDesignFrameStyles.progressBar
-        let laid = Laid(block, style, w: width, h: max(height, fixedHeight ?? 0))
+        let laid = MsgBox(block, style, w: width, h: max(height, fixedHeight ?? 0))
         laid.caption = caption
-        laid.total = block.goalKeys.count
-        laid.done = block.goalKeys.filter { env.goalsDone.contains($0) }.count
+        laid.progressTotal = block.goalKeys.count
+        for key in block.goalKeys where env.goalsDone.contains(key) { laid.progressDone += 1 }
         return laid
     }
 
@@ -550,32 +546,26 @@ private struct Pass {
         }
     }
 
-    private func flatten(_ laid: Laid, x: Double, y: Double, parent: Int?, depth: Int, opacity: Double,
+    /// Puts `box` and everything inside it on the surface's list, in paint order, at its place on the surface.
+    private func flatten(_ box: MsgBox, x: Double, y: Double, parent: Int?, depth: Int, opacity: Double,
                          parentAlign: MsgAlign?, into boxes: inout [MsgBox]) {
-        let style = laid.style
-        let effective = opacity * style.opacity
-        let box = MsgBox(id: laid.block.id, kind: laid.block.kind, x: x, y: y, w: laid.w, h: laid.h, parent: parent,
-                         depth: depth, style: style, block: laid.block)
-        box.z = laid.z
-        box.opacity = effective
-        box.text = laid.text
-        box.fontSize = laid.fontSize
-        box.lineHeight = laid.lineHeight
+        let style = box.style
+        box.x = x
+        box.y = y
+        box.parent = parent
+        box.depth = depth
+        box.opacity = opacity * style.opacity
         box.textAlign = style.textAlign ?? style.align ?? parentAlign ?? .start
-        box.shrink = laid.shrink
-        box.caption = laid.caption
-        box.digits = laid.digits
-        box.progressDone = laid.done
-        box.progressTotal = laid.total
         let index = boxes.count
         boxes.append(box)
-        var children = laid.children
-        if laid.block.direction == .layered {
+        var children = box.children
+        box.children = []
+        if box.block.direction == .layered {
             // Painted by z, in the layout's own order where z is equal
             var place = 1
             while place < children.count {
                 var at = place
-                while at > 0, children[at - 1].item.z > children[at].item.z {
+                while at > 0, children[at - 1].z > children[at].z {
                     children.swapAt(at - 1, at)
                     at -= 1
                 }
@@ -583,7 +573,7 @@ private struct Pass {
             }
         }
         for child in children {
-            flatten(child.item, x: x + child.x, y: y + child.y, parent: index, depth: depth + 1, opacity: effective,
+            flatten(child, x: x + child.x, y: y + child.y, parent: index, depth: depth + 1, opacity: box.opacity,
                     parentAlign: style.align, into: &boxes)
         }
     }

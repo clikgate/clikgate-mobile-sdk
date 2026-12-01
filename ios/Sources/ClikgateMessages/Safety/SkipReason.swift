@@ -5,7 +5,7 @@ import Foundation
 /// ``code`` is the `reason` sent with an `inapp_render_skipped` event: lowercase letters, digits and `_`, at
 /// most 40 characters. The same codes are used on every platform, so a reason means the same thing in the
 /// dashboard whichever SDK reported it. Add a case here before using a new reason anywhere.
-enum MsgSkipReason: Int, Error, Sendable, CaseIterable {
+enum MsgSkipReason: Int, Error, Sendable {
     // Content this SDK version doesn't understand. The message is left out; nothing is drawn.
     case schemaVersionUnsupported
     case invalidLayout

@@ -19,20 +19,40 @@ import Foundation
 /// - **On any other API address** (a test environment of the developer's own) the keys that server lists are
 ///   used, for that address's manifests only: they never count on Clikgate's own API.
 struct MsgManifestKeys: Sendable {
-    /// Key id → raw 32-byte Ed25519 public key.
-    private(set) var pinned: [String: Data]
-    /// Brought in by a keys answer that a trusted key signed.
-    private(set) var fetched: [String: Data] = [:]
-    /// Listed by an API address that isn't Clikgate's own.
-    private(set) var listed: [String: Data] = [:]
-    /// When the lists those two came from were made (`generated_at`, seconds since 1970; 0 when not known).
-    var fetchedMade = 0.0
-    var listedMade = 0.0
+    /// Key id → the raw 32-byte Ed25519 public key, kept as base64 text (keys are compared and stored far more
+    /// often than they are used).
+    private var pinned: [String: String]
+    /// Two more sets of keys, each with when its list was made (`generated_at`, seconds since 1970; 0 when not
+    /// known): 0, brought in by a keys answer that a trusted key signed; 1, listed by an API address that isn't
+    /// Clikgate's own.
+    private var slots: [[String: String]] = [[:], [:]]
+    private var made: [Double] = [0, 0]
     /// A key list never has more keys than this (the one in use, the next one, a few older ones).
     static let maxListed = 8
 
-    init(pinned: [String: Data] = MsgManifestKeys.shipped) {
-        self.pinned = pinned
+    /// The keys this SDK version ships with.
+    init() {
+        pinned = Self.readable(Self.shippedText)
+    }
+
+    /// Other pinned keys (tests).
+    init(pinned: [String: Data]) {
+        var keys: [String: String] = [:]
+        for (id, raw) in pinned { keys[id] = raw.base64EncodedString() }
+        self.pinned = keys
+    }
+
+    /// Brought in by a signed keys answer, as base64 text by key id.
+    var fetched: [String: String] { slots[0] }
+    /// Listed by another API address, as base64 text by key id.
+    var listed: [String: String] { slots[1] }
+    var fetchedMade: Double {
+        get { made[0] }
+        set { made[0] = newValue }
+    }
+    var listedMade: Double {
+        get { made[1] }
+        set { made[1] = newValue }
     }
 
     /// The production signing keys this SDK version ships with (key id → base64url of the raw public key).
@@ -40,30 +60,36 @@ struct MsgManifestKeys: Sendable {
     /// from the keys endpoint of the configured API host.
     static let shippedText: [String: String] = [:]
 
-    static var shipped: [String: Data] {
-        var keys: [String: Data] = [:]
-        for (id, text) in shippedText {
-            if let raw = base64URL(text), raw.count == 32 { keys[id] = raw }
+    /// The keys of a list that can be keys (ids of up to 32 characters, 32 bytes each), in one spelling.
+    private static func readable(_ keys: [String: String]) -> [String: String] {
+        var out: [String: String] = [:]
+        for (id, text) in keys {
+            if id.utf8.count <= 32, let raw = base64URL(text), raw.count == 32 { out[id] = raw.base64EncodedString() }
         }
-        return keys
+        return out
     }
 
     /// The key for a manifest (or a keys answer) from Clikgate's own API, or with `ownAPI` false from another
     /// address.
     func key(_ id: String, ownAPI: Bool = true) -> Data? {
-        pinned[id] ?? fetched[id] ?? (ownAPI ? nil : listed[id])
+        (pinned[id] ?? slots[0][id] ?? (ownAPI ? nil : slots[1][id])).flatMap { Data(base64Encoded: $0) }
     }
 
     /// Adds keys (`{"<key id>": "<base64url>"}`) that a trusted key vouched for, or with `trusted` false keys that
     /// another API address listed. Pinned ids are never replaced. Returns how many keys are new.
     @discardableResult
     mutating func addFetched(_ keys: [String: String], trusted: Bool = true) -> Int {
+        take(Self.readable(keys), slot: trusted ? 0 : 1, replacing: false)
+    }
+
+    private mutating func take(_ keys: [String: String], slot: Int, replacing: Bool) -> Int {
+        var held = replacing ? [:] : slots[slot]
         var added = 0
         for (id, text) in keys where pinned[id] == nil {
-            guard id.utf8.count <= 40, let raw = Self.base64URL(text), raw.count == 32 else { continue }
-            if (trusted ? fetched[id] : listed[id]) != raw { added += 1 }
-            if trusted { fetched[id] = raw } else { listed[id] = raw }
+            if slots[slot][id] != text { added += 1 }
+            held[id] = text
         }
+        slots[slot] = held
         return added
     }
 
@@ -72,33 +98,17 @@ struct MsgManifestKeys: Sendable {
     /// Returns how many keys are new.
     @discardableResult
     mutating func accept(answer body: Data, signature header: String?, ownAPI: Bool) -> Int {
-        if ownAPI {
-            guard let (id, signature) = MsgManifestSignature.parseHeader(header), let raw = key(id),
-                  let key = try? Curve25519.Signing.PublicKey(rawRepresentation: raw), key.isValidSignature(signature, for: body) else { return 0 }
-        }
+        if ownAPI, case .failure = MsgManifestSignature.verify(body: body, header: header, keys: self) { return 0 }
+        let slot = ownAPI ? 0 : 1
         guard let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
               let published = object["keys"] as? [String: String], published.count <= Self.maxListed else { return 0 }
-        let made = (object["generated_at"] as? String).flatMap(MsgJSON.date)?.timeIntervalSince1970 ?? 0
-        if made < (ownAPI ? fetchedMade : listedMade) { return 0 }   // made before the list already held
-        var fresh: [String: Data] = [:]
-        var readable = 0, added = 0
-        for (id, text) in published {
-            guard id.utf8.count <= 32, let raw = Self.base64URL(text), raw.count == 32 else { continue }
-            readable += 1
-            if pinned[id] != nil { continue }   // a pinned id is never replaced
-            if (ownAPI ? fetched[id] : listed[id]) != raw { added += 1 }
-            fresh[id] = raw
-        }
-        guard readable > 0 else { return 0 }
+        let when = (object["generated_at"] as? String).flatMap(MsgJSON.date)?.timeIntervalSince1970 ?? 0
+        let keys = Self.readable(published)
+        // Made before the list already held, or nothing in it that can be a key: ignored whole
+        if when < made[slot] || keys.isEmpty { return 0 }
+        if when > 0 { made[slot] = when }
         // The newest list is the one that counts: what it no longer names is retired
-        if ownAPI {
-            fetched = fresh
-            if made > 0 { fetchedMade = made }
-        } else {
-            listed = fresh
-            if made > 0 { listedMade = made }
-        }
-        return added
+        return take(keys, slot: slot, replacing: true)
     }
 
     /// True for Clikgate's own API (`sdk.clikgate.com`), and for an answer whose host isn't known (the strict
@@ -128,17 +138,17 @@ enum MsgManifestSignature {
     /// `keyid="im1", sig="..."` → (key id, signature bytes).
     static func parseHeader(_ header: String?) -> (keyId: String, signature: Data)? {
         guard let header = header, header.utf8.count <= 400 else { return nil }
-        var fields: [String: String] = [:]
-        for part in header.split(separator: ",") {
-            let pair = part.split(separator: "=", maxSplits: 1)
-            guard pair.count == 2 else { return nil }
-            let name = pair[0].trimmingCharacters(in: .whitespaces).lowercased()
-            let value = pair[1].trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
-            fields[name] = value
+        var keyId = "", signature: Data?
+        for part in header.components(separatedBy: ",") {
+            let text = part as NSString
+            let equals = text.range(of: "=")
+            guard equals.location != NSNotFound else { return nil }
+            let name = text.substring(to: equals.location).trimmingCharacters(in: .whitespaces).lowercased()
+            let value = text.substring(from: equals.location + 1).trimmingCharacters(in: CharacterSet(charactersIn: "\" "))
+            if name == "keyid" { keyId = value } else if name == "sig" { signature = MsgManifestKeys.base64URL(value) }
         }
-        guard let id = fields["keyid"], !id.isEmpty, let text = fields["sig"],
-              let signature = MsgManifestKeys.base64URL(text), signature.count == 64 else { return nil }
-        return (id, signature)
+        guard !keyId.isEmpty, let bytes = signature, bytes.count == 64 else { return nil }
+        return (keyId, bytes)
     }
 
     /// Verifies `body` against the header with the known keys. `ownAPI` false: the body came from an API address

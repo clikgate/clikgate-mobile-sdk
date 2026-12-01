@@ -27,7 +27,8 @@ final class MsgRotation: @unchecked Sendable {
     /// The member a block id or slide id of the carousel belongs to.
     func member(_ blockId: String?) -> Int? {
         guard let id = blockId, id.hasPrefix("m"), let end = id.firstIndex(of: "_") else { return nil }
-        guard let index = Int(id[id.index(after: id.startIndex)..<end]), index >= 0, index < members.count else { return nil }
+        guard let index = MsgJSON.leadingNumber(String(id[id.index(after: id.startIndex)..<end]), whole: true),
+              index < members.count else { return nil }
         return index
     }
 

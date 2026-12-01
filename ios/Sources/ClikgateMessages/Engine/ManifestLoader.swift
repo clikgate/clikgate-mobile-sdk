@@ -99,9 +99,7 @@ final class MsgManifestLoader: @unchecked Sendable {
     private func persist() {
         lock.lock()
         let target = file, body = lastBody, header = lastHeader, tag = etag, host = lastHost
-        var fetched: [String: String] = [:], listed: [String: String] = [:]
-        for (id, raw) in keys.fetched { fetched[id] = raw.base64EncodedString() }
-        for (id, raw) in keys.listed { listed[id] = raw.base64EncodedString() }
+        let fetched = keys.fetched, listed = keys.listed
         let made = keys.fetchedMade, listedMade = keys.listedMade, asked = keyListAskedAt?.timeIntervalSince1970 ?? 0
         lock.unlock()
         guard let target = target, let body = body, let header = header else { return }

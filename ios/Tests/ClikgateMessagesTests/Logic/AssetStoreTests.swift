@@ -121,12 +121,27 @@ final class AssetStoreTests: XCTestCase {
         let first = store()
         XCTAssertEqual(first.store(a.data, as: a.ref), .stored)
         XCTAssertEqual(first.store(b.data, as: b.ref), .stored)
-        try FileManager.default.removeItem(at: folder.appendingPathComponent("index.json"))
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("index.txt"))
         try Data("junk".utf8).write(to: folder.appendingPathComponent("not-an-image.tmp"))
         let later = store()
         XCTAssertEqual(Set(later.storedChecksums), [a.ref.sha256, b.ref.sha256])
         XCTAssertEqual(later.totalBytes, 3_000)
         XCTAssertTrue(later.isReady([a.ref, b.ref]))
+    }
+
+    func testLinesOfTheIndexThatCannotBeRightAreLeftOut() throws {
+        let a = blob(8)
+        XCTAssertEqual(store().store(a.data, as: a.ref), .stored)
+        let index = folder.appendingPathComponent("index.txt")
+        let saved = try String(contentsOf: index, encoding: .utf8)
+        let wrong = ["junk", String(repeating: "g", count: 64) + " 100 0", a.ref.sha256 + " -5 0",
+                     String(repeating: "a", count: 64) + " 99999999999 0", a.ref.sha256 + " 12",
+                     a.ref.sha256 + " 1000 5"]   // the last one: a file listed twice counts once
+        try (saved + wrong.joined(separator: "\n") + "\n").write(to: index, atomically: true, encoding: .utf8)
+        let later = store()
+        XCTAssertEqual(later.storedChecksums, [a.ref.sha256])
+        XCTAssertEqual(later.totalBytes, a.ref.bytes)
+        XCTAssertTrue(later.isReady([a.ref]))
     }
 
     func testTheStoreStaysWithinItsCapByRemovingTheLeastRecentlyUsed() throws {

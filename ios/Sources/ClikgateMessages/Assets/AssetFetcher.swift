@@ -10,17 +10,25 @@ final class MsgURLSessionAssetFetcher: NSObject, MsgAssetFetching, URLSessionDat
     /// answers nil when the SDK may not call the server right now.
     typealias RequestMaker = @Sendable (MsgAssetRef, @escaping @Sendable (URLRequest?) -> Void) -> Void
 
-    private struct Pending {
+    /// One download on its way, by its task's number.
+    private final class Pending {
+        let task: Int
         let ref: MsgAssetRef
         var data = Data()
         var refused = false
         let completion: @Sendable (Data?) -> Void
+
+        init(_ task: Int, _ ref: MsgAssetRef, _ completion: @escaping @Sendable (Data?) -> Void) {
+            self.task = task
+            self.ref = ref
+            self.completion = completion
+        }
     }
 
     private let makeRequest: RequestMaker
     private let protocolClasses: [AnyClass]?
     private let lock = NSLock()
-    private var pending: [Int: Pending] = [:]
+    private var pending: [Pending] = []
     private var session: URLSession?
 
     /// `protocolClasses`: tests answer requests in the process instead of on the network.
@@ -59,7 +67,7 @@ final class MsgURLSessionAssetFetcher: NSObject, MsgAssetFetching, URLSessionDat
             request.setValue("image/webp, image/png", forHTTPHeaderField: "Accept")
             let task = self.liveSession().dataTask(with: request)
             self.lock.lock()
-            self.pending[task.taskIdentifier] = Pending(ref: ref, completion: completion)
+            self.pending.append(Pending(task.taskIdentifier, ref, completion))
             self.lock.unlock()
             task.resume()
         }
@@ -75,25 +83,26 @@ final class MsgURLSessionAssetFetcher: NSObject, MsgAssetFetching, URLSessionDat
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
         lock.lock()
-        let ref = pending[dataTask.taskIdentifier]?.ref
-        lock.unlock()
-        let http = response as? HTTPURLResponse
-        let length = response.expectedContentLength
-        guard let ref = ref, http?.statusCode == 200, length <= Int64(ref.bytes) else {
-            refuse(dataTask)
-            return completionHandler(.cancel)
+        var allowed = false
+        if let item = itemLocked(dataTask) {
+            // A length that isn't declared is -1: the bytes are counted as they arrive
+            allowed = (response as? HTTPURLResponse)?.statusCode == 200 && response.expectedContentLength <= Int64(item.ref.bytes)
+            item.refused = !allowed
         }
-        completionHandler(.allow)
+        lock.unlock()
+        completionHandler(allowed ? .allow : .cancel)
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         lock.lock()
         var over = false
-        if var item = pending[dataTask.taskIdentifier] {
+        if let item = itemLocked(dataTask) {
             item.data.append(data)
             over = item.data.count > item.ref.bytes
-            if over { item.refused = true; item.data = Data() }
-            pending[dataTask.taskIdentifier] = item
+            if over {
+                item.refused = true
+                item.data = Data()
+            }
         }
         lock.unlock()
         if over { dataTask.cancel() }
@@ -101,16 +110,19 @@ final class MsgURLSessionAssetFetcher: NSObject, MsgAssetFetching, URLSessionDat
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         lock.lock()
-        let item = pending.removeValue(forKey: task.taskIdentifier)
+        let item = itemLocked(task, remove: true)
         lock.unlock()
         guard let item = item else { return }
         let whole = error == nil && !item.refused && item.data.count == item.ref.bytes
         item.completion(whole ? item.data : nil)
     }
 
-    private func refuse(_ task: URLSessionTask) {
-        lock.lock()
-        pending[task.taskIdentifier]?.refused = true
-        lock.unlock()
+    /// The download `task` belongs to. With `remove`, it is taken off the list as well.
+    private func itemLocked(_ task: URLSessionTask, remove: Bool = false) -> Pending? {
+        for (index, item) in pending.enumerated() where item.task == task.taskIdentifier {
+            if remove { pending.remove(at: index) }
+            return item
+        }
+        return nil
     }
 }

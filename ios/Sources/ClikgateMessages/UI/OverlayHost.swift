@@ -107,7 +107,8 @@ final class MsgOverlayWindow: UIWindow {}
 final class MsgOverlayHost {
     private enum Phase { case idle, presenting, presented, dismissing }
 
-    private weak var scene: UIWindowScene?
+    /// The scene this host shows in. Nil once that scene no longer exists.
+    private(set) weak var scene: UIWindowScene?
     private let ambient: MsgAmbient
     private let guardian: MsgGuard
     private var phase = Phase.idle
@@ -125,9 +126,6 @@ final class MsgOverlayHost {
     }
 
     var isPresenting: Bool { phase != .idle }
-
-    /// True once the scene this host belongs to no longer exists.
-    var isSceneGone: Bool { scene == nil }
 
     /// The message showing now.
     var currentMessage: MsgRef? { request?.message }
@@ -570,9 +568,16 @@ final class MsgOverlayController: UIViewController, UIGestureRecognizerDelegate 
     /// The app's own top view controller in this scene.
     private var appController: UIViewController? {
         guard let scene = view.window?.windowScene else { return nil }
-        let windows = scene.windows.filter { !($0 is MsgOverlayWindow) && !$0.isHidden && $0.rootViewController != nil }
         // The key window; else the app's largest visible window
-        let main = windows.first { $0.isKeyWindow } ?? windows.max { $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height }
+        var main: UIWindow?
+        var area: CGFloat = -1
+        for window in scene.windows where !(window is MsgOverlayWindow) && !window.isHidden && window.rootViewController != nil {
+            let size = window.isKeyWindow ? .greatestFiniteMagnitude : window.bounds.width * window.bounds.height
+            if size > area {
+                main = window
+                area = size
+            }
+        }
         var top = main?.rootViewController
         while let presented = top?.presentedViewController, !presented.isBeingDismissed { top = presented }
         return top

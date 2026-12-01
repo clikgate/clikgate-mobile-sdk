@@ -78,12 +78,21 @@ final class MsgAmbient {
 
     /// Calls `change` whenever anything here changes, for as long as `owner` lives.
     func listen(_ owner: AnyObject, _ change: @escaping () -> Void) {
-        listeners.removeAll { $0.owner == nil }
+        drop(nil)
         listeners.append(Listener(owner: owner, call: change))
     }
 
     func stopListening(_ owner: AnyObject) {
-        listeners.removeAll { $0.owner == nil || $0.owner === owner }
+        drop(owner)
+    }
+
+    /// Forgets the listeners whose owner is gone, and `owner`'s.
+    private func drop(_ owner: AnyObject?) {
+        var kept: [Listener] = []
+        for listener in listeners {
+            if let alive = listener.owner, alive !== owner { kept.append(listener) }
+        }
+        listeners = kept
     }
 
     /// How long and how the keyboard moves (so an overlay can move with it).
@@ -105,7 +114,7 @@ final class MsgAmbient {
     }
 
     private func changed() {
-        listeners.removeAll { $0.owner == nil }
+        drop(nil)
         for listener in listeners { listener.call() }
     }
 }

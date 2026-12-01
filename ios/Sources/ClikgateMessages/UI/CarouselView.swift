@@ -136,11 +136,14 @@ final class MsgCarouselView: UIView, UIScrollViewDelegate {
     /// Builds the current slide and its neighbours; lets go of the rest.
     private func updatePages() {
         guard !failed, pageCount > 0, bounds.width > 0 else { return }
-        let wanted = [currentPage - 1, currentPage, currentPage + 1].filter { $0 >= 0 && $0 < pageCount }
-        for index in Array(pages.keys) where !wanted.contains(index) {
-            pages.removeValue(forKey: index)?.removeFromSuperview()
+        let first = max(0, currentPage - 1), last = min(pageCount - 1, currentPage + 1)
+        var gone: [Int] = []
+        for (index, view) in pages where index < first || index > last {
+            view.removeFromSuperview()
+            gone.append(index)
         }
-        for index in wanted where pages[index] == nil {
+        for index in gone { pages[index] = nil }
+        for index in first...max(first, last) where pages[index] == nil {
             let made = guardian.runTimed(.carouselPage, message) { try makePage(index) }
             guard let view = made else { return fail() }
             view.frame = frame(ofPage: index)

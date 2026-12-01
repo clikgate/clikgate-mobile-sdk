@@ -50,9 +50,9 @@ enum MsgTextBreaker {
             lines.append(String(trimmed))
         }
 
-        for paragraph in text.split(separator: "\n", omittingEmptySubsequences: false) {
+        for paragraph in text.components(separatedBy: "\n") {
             var line = ""
-            for token in tokens(paragraph) {
+            for token in tokens(paragraph[...]) {
                 try deadline.check()
                 if token.first?.isWhitespace == true {
                     if !line.isEmpty { line += token }
@@ -201,8 +201,10 @@ final class MsgFontBook: @unchecked Sendable {
     /// Tells the book each weight's file of a family outright, instead of the faces it finds in the app.
     func setFaces(_ faces: [MsgFontFace], family: String) {
         lock.lock(); defer { lock.unlock() }
-        families.removeAll { $0.name.caseInsensitiveCompare(family) == .orderedSame }
-        families.append((family, faces))
+        var others: [(name: String, faces: [MsgFontFace])] = []
+        for entry in families where entry.name.caseInsensitiveCompare(family) != .orderedSame { others.append(entry) }
+        others.append((family, faces))
+        families = others
         kept.removeAll()
     }
 
@@ -273,7 +275,7 @@ final class MsgFontBook: @unchecked Sendable {
 
     /// The faces of a family among the fonts the app registered: upright ones of normal width when there are any.
     private static func find(_ family: String) -> [MsgFontFace] {
-        let wanted = CTFontDescriptorCreateWithAttributes([kCTFontFamilyNameAttribute: family] as CFDictionary)
+        let wanted = CTFontDescriptorCreateWithAttributes(NSDictionary(object: family, forKey: kCTFontFamilyNameAttribute as NSString))
         guard let found = CTFontDescriptorCreateMatchingFontDescriptors(wanted, nil) as? [CTFontDescriptor] else { return [] }
         var faces: [MsgFontFace] = []
         var best = Int.max
@@ -339,7 +341,7 @@ final class MsgCoreTextMeasurer: MsgTextMeasuring, @unchecked Sendable {
 
     func width(_ text: String, font: MsgFontSpec, letterSpacing: Double) -> Double {
         guard !text.isEmpty else { return 0 }
-        let attributes = [kCTFontAttributeName: fonts.font(font)] as CFDictionary
+        let attributes = NSDictionary(object: fonts.font(font), forKey: kCTFontAttributeName as NSString)
         guard let attributed = CFAttributedStringCreate(nil, text as CFString, attributes) else { return 0 }
         let width = Double(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(attributed), nil, nil, nil))
         guard width.isFinite else { return 0 }

@@ -43,7 +43,7 @@ enum MsgOrder {
     }
 }
 
-enum MsgFormat: Int, Sendable, CaseIterable {
+enum MsgFormat: Int, Sendable {
     case inlineBanner, inlineCard, inlineCarousel, bottomSheet, dialog, fullScreen
 
     static let words = "inline_banner inline_card inline_carousel bottom_sheet dialog full_screen"
@@ -70,7 +70,7 @@ enum MsgDesignMode: Int, Sendable {
     var usesDesignFrame: Bool { self != .matchApp }
 }
 
-enum MsgBlockKind: Int, Sendable, CaseIterable {
+enum MsgBlockKind: Int, Sendable {
     case container, heading, text, image, button, badge, icon, divider, spacer, countdown, progress
 
     static let words = "container heading text image button badge icon divider spacer countdown progress"
@@ -85,7 +85,7 @@ enum MsgAlign: Int, Sendable { case start, center, end }
 enum MsgImageFit: Int, Sendable { case cover, contain }
 
 /// A colour as four bytes.
-struct MsgColor: Equatable, Sendable {
+struct MsgColor: Sendable {
     var red: UInt8, green: UInt8, blue: UInt8, alpha: UInt8
 
     init(red: UInt8, green: UInt8, blue: UInt8, alpha: UInt8 = 255) {
@@ -142,7 +142,7 @@ enum MsgFillValue: Sendable {
 }
 
 /// Top, right, bottom, left.
-struct MsgEdges: Equatable, Sendable {
+struct MsgEdges: Sendable {
     var top = 0.0, right = 0.0, bottom = 0.0, left = 0.0
     static let zero = MsgEdges()
     init(top: Double = 0, right: Double = 0, bottom: Double = 0, left: Double = 0) {
@@ -237,13 +237,13 @@ final class MsgBlock: @unchecked Sendable {
     }
 }
 
-struct MsgDismissRules: Sendable, Equatable {
+struct MsgDismissRules: Sendable {
     var closeButton = true
     var tapOutside = true
     var swipe = false
 }
 
-struct MsgCarouselSettings: Sendable, Equatable {
+struct MsgCarouselSettings: Sendable {
     enum SlideSize: Int, Sendable { case full, peek }
     enum Movement: Int, Sendable { case auto, swipe }
     enum Indicator: Int, Sendable { case pill, dots, counter, none }

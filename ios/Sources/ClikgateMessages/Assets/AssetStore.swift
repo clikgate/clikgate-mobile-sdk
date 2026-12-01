@@ -94,9 +94,14 @@ final class MsgAssetStore: @unchecked Sendable {
 
     /// The free space of the volume the store is on (the system's "important usage" figure).
     static func volumeFreeBytes(_ directory: URL) -> Int64? {
-        let folder = directory.deletingLastPathComponent().deletingLastPathComponent()
-        return (try? folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
-            .volumeAvailableCapacityForImportantUsage
+        number(directory.deletingLastPathComponent().deletingLastPathComponent(), .volumeAvailableCapacityForImportantUsageKey)?.int64Value
+    }
+
+    /// One number the system keeps about a file or its volume.
+    private static func number(_ url: URL, _ key: URLResourceKey) -> NSNumber? {
+        var value: AnyObject?
+        try? (url as NSURL).getResourceValue(&value, forKey: key)
+        return value as? NSNumber
     }
 
     // MARK: Reading
@@ -177,7 +182,7 @@ final class MsgAssetStore: @unchecked Sendable {
         } catch {
             return .failed
         }
-        items.removeAll { $0.sha256 == ref.sha256 }
+        dropLocked(ref.sha256)
         let item = Item(ref.sha256, ref.bytes, now().timeIntervalSince1970)
         item.verified = true
         items.append(item)
@@ -241,48 +246,57 @@ final class MsgAssetStore: @unchecked Sendable {
 
     private func removeLocked(_ item: Item) {
         try? FileManager.default.removeItem(at: fileURL(item.sha256))
-        items.removeAll { $0 === item }
-        dirty = true
+        dropLocked(item.sha256)
     }
 
     /// Forgets a file that is gone or wrong and hands back the reason to throw.
     private func forgetLocked(_ item: Item, _ reason: MsgSkipReason) -> MsgSkipReason {
-        items.removeAll { $0 === item }
-        dirty = true
+        dropLocked(item.sha256)
         return reason
     }
 
-    private var indexURL: URL { directory.appendingPathComponent("index.json") }
+    private func dropLocked(_ sha256: String) {
+        var kept: [Item] = []
+        for item in items where item.sha256 != sha256 { kept.append(item) }
+        items = kept
+        dirty = true
+    }
+
+    /// One line for each file: its checksum, its size and when it was last used.
+    private var indexURL: URL { directory.appendingPathComponent("index.txt") }
 
     /// The index (sizes and last-use times), or, when it is lost, what the folder holds.
     private func loadLocked() {
         guard !loaded else { return }
         loaded = true
-        if let data = try? Data(contentsOf: indexURL), let saved = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
-            for (sha, value) in saved where MsgPattern.isSha256(sha) {
-                let entry = value as? [String: Any]
-                guard let bytes = entry?["b"] as? Int, bytes > 0, bytes <= MsgLimits.maxAssetBytes else { continue }
-                items.append(Item(sha, bytes, (entry?["u"] as? Double) ?? 0))
+        if let saved = try? String(contentsOf: indexURL, encoding: .utf8) {
+            for line in saved.components(separatedBy: "\n") {
+                let parts = line.components(separatedBy: " ")
+                if parts.count == 3, let bytes = Double(parts[1]), let used = Double(parts[2]) { addLocked(parts[0], bytes, used) }
             }
             return
         }
         for name in (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [] where MsgPattern.isSha256(name) {
-            let size = (try? fileURL(name).resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
-            if size > 0, size <= MsgLimits.maxAssetBytes {
-                items.append(Item(name, size, 0))
-            } else {
-                try? FileManager.default.removeItem(at: fileURL(name))
-            }
+            let size = Self.number(fileURL(name), .fileSizeKey)?.doubleValue ?? 0
+            if !addLocked(name, size, 0) { try? FileManager.default.removeItem(at: fileURL(name)) }
         }
         dirty = !items.isEmpty
     }
 
+    /// Puts a file on the list, once, when its name and its size can be an image's. False when they can't.
+    @discardableResult
+    private func addLocked(_ sha256: String, _ bytes: Double, _ used: Double) -> Bool {
+        guard MsgPattern.isSha256(sha256), bytes >= 1, bytes <= Double(MsgLimits.maxAssetBytes) else { return false }
+        for item in items where item.sha256 == sha256 { return true }
+        items.append(Item(sha256, Int(bytes), used))
+        return true
+    }
+
     private func saveLocked() {
         dirty = false
-        var out: [String: Any] = [:]
-        for item in items { out[item.sha256] = ["b": item.bytes, "u": item.used] as [String: Any] }
-        guard let data = try? JSONSerialization.data(withJSONObject: out) else { return }
+        var out = ""
+        for item in items { out += item.sha256 + " " + item.bytes.description + " " + item.used.description + "\n" }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try? data.write(to: indexURL, options: .atomic)
+        try? out.write(to: indexURL, atomically: true, encoding: .utf8)
     }
 }

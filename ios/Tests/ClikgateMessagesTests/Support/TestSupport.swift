@@ -275,28 +275,123 @@ extension MsgFillValue: Equatable {
     }
 }
 
-extension MsgActionSpec.Value: Equatable {
-    public static func == (a: MsgActionSpec.Value, b: MsgActionSpec.Value) -> Bool {
+extension MsgColor: Equatable {
+    public static func == (a: MsgColor, b: MsgColor) -> Bool {
+        a.red == b.red && a.green == b.green && a.blue == b.blue && a.alpha == b.alpha
+    }
+}
+
+extension MsgEdges: Equatable {
+    public static func == (a: MsgEdges, b: MsgEdges) -> Bool {
+        a.top == b.top && a.right == b.right && a.bottom == b.bottom && a.left == b.left
+    }
+}
+
+extension MsgDismissRules: Equatable {
+    public static func == (a: MsgDismissRules, b: MsgDismissRules) -> Bool {
+        a.closeButton == b.closeButton && a.tapOutside == b.tapOutside && a.swipe == b.swipe
+    }
+}
+
+extension MsgCarouselSettings: Equatable {
+    public static func == (a: MsgCarouselSettings, b: MsgCarouselSettings) -> Bool {
+        a.slideSize == b.slideSize && a.movement == b.movement && a.intervalSeconds == b.intervalSeconds && a.loop == b.loop
+            && a.indicator == b.indicator && a.order == b.order
+    }
+}
+
+extension MsgLanguages.Choice: Equatable {
+    public static func == (a: MsgLanguages.Choice, b: MsgLanguages.Choice) -> Bool {
+        a.key == b.key && a.usedFallback == b.usedFallback
+    }
+}
+
+extension MsgRemoteState: Equatable {
+    public static func == (a: MsgRemoteState, b: MsgRemoteState) -> Bool {
         switch (a, b) {
-        case (.string(let left), .string(let right)): return left == right
-        case (.number(let left), .number(let right)): return left == right
-        case (.bool(let left), .bool(let right)): return left == right
+        case (.unknown, .unknown), (.active, .active): return true
+        case (.inactive(let left), .inactive(let right)): return left == right
         default: return false
         }
     }
 }
 
-extension MsgSafeAction.Target: Equatable {
-    public static func == (a: MsgSafeAction.Target, b: MsgSafeAction.Target) -> Bool {
-        switch (a, b) {
-        case (.appPath(let left, let leftData), .appPath(let right, let rightData)): return left == right && leftData == rightData
-        case (.appURL(let left), .appURL(let right)): return left == right
-        case (.web(let left, let leftInApp), .web(let right, let rightInApp)): return left == right && leftInApp == rightInApp
-        case (.message(let left), .message(let right)): return left == right
-        case (.referralInvite(let left), .referralInvite(let right)): return left == right
-        case (.custom(let left, let leftValues), .custom(let right, let rightValues)): return left == right && leftValues == rightValues
-        case (.close, .close): return true
-        default: return false
+extension MsgSkipReason {
+    /// Every reason, found by counting through their numbers (the module itself never needs the list).
+    static var allCases: [MsgSkipReason] {
+        var all: [MsgSkipReason] = []
+        while let reason = MsgSkipReason(rawValue: all.count) { all.append(reason) }
+        return all
+    }
+}
+
+/// A custom action's value as a test writes it: text, a number or a yes-or-no value, each of its own type.
+enum TestActionValue: Equatable {
+    case string(String)
+    case number(Double)
+    case bool(Bool)
+
+    /// Nil for anything that isn't exactly a `String`, a `Double` or a `Bool`.
+    init?(_ any: Any) {
+        if type(of: any) == String.self, let text = any as? String {
+            self = .string(text)
+        } else if type(of: any) == Double.self, let number = any as? Double {
+            self = .number(number)
+        } else if type(of: any) == Bool.self, let flag = any as? Bool {
+            self = .bool(flag)
+        } else {
+            return nil
         }
     }
+}
+
+/// Where a checked action leads, as a test writes it. `MsgSafeAction.Target` compares equal to one of these when
+/// it is that kind of target and every part of it is the same.
+enum TestActionTarget: Equatable {
+    case appPath(String, data: [String: String])
+    case appURL(URL)
+    case web(URL, inApp: Bool)
+    case message(id: String)
+    case referralInvite(programId: String?)
+    case custom(key: String, values: [String: TestActionValue])
+    case close
+    /// A target with a part missing or of the wrong type. Equal to nothing a test expects.
+    case broken
+
+    init(_ target: MsgSafeAction.Target) {
+        switch target.kind {
+        case .appPath:
+            self = target.text.map { .appPath($0, data: target.data) } ?? .broken
+        case .appURL:
+            self = target.url.map { .appURL($0) } ?? .broken
+        case .web:
+            self = target.url.map { .web($0, inApp: target.inApp) } ?? .broken
+        case .message:
+            self = target.text.map { .message(id: $0) } ?? .broken
+        case .referralInvite:
+            self = .referralInvite(programId: target.text)
+        case .custom:
+            var values: [String: TestActionValue] = [:]
+            for (name, value) in target.values {
+                guard let known = TestActionValue(value) else {
+                    self = .broken
+                    return
+                }
+                values[name] = known
+            }
+            self = target.text.map { .custom(key: $0, values: values) } ?? .broken
+        case .close:
+            self = .close
+        }
+    }
+}
+
+func XCTAssertEqual(_ target: @autoclosure () throws -> MsgSafeAction.Target?, _ expected: TestActionTarget,
+                    file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertEqual(try target().map(TestActionTarget.init), expected, file: file, line: line)
+}
+
+func XCTAssertEqual(_ targets: @autoclosure () throws -> [MsgSafeAction.Target], _ expected: [TestActionTarget],
+                    file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertEqual(try targets().map(TestActionTarget.init), expected, file: file, line: line)
 }

@@ -214,9 +214,11 @@ final class MsgBoxView: UIControl {
             for line in run.lines {
                 defer { top += run.lineHeight }
                 guard !line.isEmpty else { continue }
-                var attributes: [CFString: Any] = [kCTFontAttributeName: run.font, kCTForegroundColorAttributeName: run.color]
-                if run.letterSpacing != 0 { attributes[kCTKernAttributeName] = run.letterSpacing }
-                guard let text = CFAttributedStringCreate(nil, line as CFString, attributes as CFDictionary) else { continue }
+                let attributes = NSMutableDictionary()
+                attributes.setObject(run.font, forKey: kCTFontAttributeName as NSString)
+                attributes.setObject(run.color, forKey: kCTForegroundColorAttributeName as NSString)
+                if run.letterSpacing != 0 { attributes.setObject(run.letterSpacing, forKey: kCTKernAttributeName as NSString) }
+                guard let text = CFAttributedStringCreate(nil, line as CFString, attributes) else { continue }
                 let drawn = CTLineCreateWithAttributedString(text)
                 let width = CGFloat(CTLineGetTypographicBounds(drawn, nil, nil, nil))
                 var x = run.left

@@ -46,18 +46,17 @@ protocol MsgBlockComponent {
 /// states, theme, accessibility.
 @MainActor
 final class MsgComponents {
-    private var table: [MsgBlockKind: MsgBlockComponent] = [:]
-
-    init() {
-        let plain = MsgPlainComponent()
-        for kind in MsgBlockKind.allCases { table[kind] = plain }
-    }
+    /// By the kind's number. A kind nothing was registered for has the plain component.
+    private var table: [MsgBlockComponent] = []
 
     func register(_ component: MsgBlockComponent, for kind: MsgBlockKind) {
-        table[kind] = component
+        while table.count <= kind.rawValue { table.append(MsgPlainComponent()) }
+        table[kind.rawValue] = component
     }
 
-    func component(for kind: MsgBlockKind) -> MsgBlockComponent? { table[kind] }
+    func component(for kind: MsgBlockKind) -> MsgBlockComponent {
+        kind.rawValue < table.count ? table[kind.rawValue] : MsgPlainComponent()
+    }
 }
 
 /// The core's plain drawing of every block kind: the box (background, corners, border, shadow, opacity), its
@@ -150,7 +149,7 @@ final class MsgSurfaceView: UIView {
 
         let context = MsgSurfaceContext(prepared: prepared, surfaceIndex: index, fonts: fonts, onTap: onTap)
         for box in surface.boxes {
-            guard let component = components.component(for: box.kind) else { throw MsgSkipReason.unknownBlock }
+            let component = components.component(for: box.kind)
             try MsgFault.hit(.componentMake)
             var frame = try MsgGeometry.frame(x: box.x, y: box.y, w: box.w, h: box.h)
             if MsgFault.shouldCorrupt(.componentMake) { frame.origin.x = .nan }

@@ -4,6 +4,22 @@ import Foundation
 enum MsgJSON {
     static func isBool(_ number: NSNumber) -> Bool { CFGetTypeID(number) == CFBooleanGetTypeID() }
 
+    /// The whole number `text` starts with (12 for "12-beta"); nil when it starts with no digit. With `whole`,
+    /// nil as well unless `text` is that number and nothing else.
+    @inline(never)
+    static func leadingNumber(_ text: String, whole: Bool = false) -> Int? {
+        var value = 0, count = 0
+        for byte in text.utf8 {
+            guard MsgPattern.isDigit(byte), count < 18 else {
+                if whole { return nil }
+                break
+            }
+            value = value * 10 + Int(byte) - 48
+            count += 1
+        }
+        return count == 0 ? nil : value
+    }
+
     static func number(_ any: Any?) -> Double? {
         guard let number = any as? NSNumber, !isBool(number) else { return nil }
         let value = number.doubleValue
@@ -169,60 +185,49 @@ final class MsgReader {
 
 /// Small pattern checks without regular expressions (they are slow to build and easy to get wrong).
 enum MsgPattern {
-    private static let lower = UInt8(ascii: "a")...UInt8(ascii: "z")
-    private static let upper = UInt8(ascii: "A")...UInt8(ascii: "Z")
-    private static let digit = UInt8(ascii: "0")...UInt8(ascii: "9")
+    static func isLower(_ c: UInt8) -> Bool { c >= 97 && c <= 122 }
+    static func isDigit(_ c: UInt8) -> Bool { c >= 48 && c <= 57 }
+    static func isAlphanumeric(_ c: UInt8) -> Bool { isLower(c) || isDigit(c) || (c >= 65 && c <= 90) }
 
-    static func isLower(_ c: UInt8) -> Bool { lower.contains(c) }
-    static func isDigit(_ c: UInt8) -> Bool { digit.contains(c) }
-    static func isAlphanumeric(_ c: UInt8) -> Bool { lower.contains(c) || upper.contains(c) || digit.contains(c) }
+    /// True when `text` has `low` to `high` characters and each is one of: a lowercase letter up to `lastLetter`
+    /// (ASCII code), a digit (with `digits`), an uppercase letter (with `upper`), or a character of `extra`.
+    @inline(never)
+    static func matches(_ text: String, _ low: Int, _ high: Int, lastLetter: UInt8 = 122, digits: Bool = true, upper: Bool = false,
+                        extra: String = "") -> Bool {
+        var count = 0
+        for c in text.utf8 {
+            count += 1
+            if (c >= 97 && c <= lastLetter) || (digits && isDigit(c)) || (upper && c >= 65 && c <= 90) || extra.utf8.contains(c) { continue }
+            return false
+        }
+        return count >= low && count <= high
+    }
 
     /// `prefix_` followed by exactly 26 letters and digits (`iam_…`, `lnk_…`, `ias_…`).
     static func isId(_ text: String, prefix: String) -> Bool {
-        let bytes = Array(text.utf8), head = Array(prefix.utf8)
-        guard bytes.count == head.count + 26, Array(bytes.prefix(head.count)) == head else { return false }
-        return bytes.dropFirst(head.count).allSatisfy(isAlphanumeric)
+        text.hasPrefix(prefix) && matches(String(text.dropFirst(prefix.count)), 26, 26, upper: true)
     }
 
     /// Two to four lowercase letters, `_`, then 26 letters and digits (referral programme ids).
     static func isProgramId(_ text: String) -> Bool {
-        let bytes = Array(text.utf8)
-        guard let split = bytes.firstIndex(of: UInt8(ascii: "_")), (2...4).contains(split),
-              bytes.count == split + 27 else { return false }
-        return bytes[..<split].allSatisfy(isLower) && bytes[(split + 1)...].allSatisfy(isAlphanumeric)
+        let parts = text.components(separatedBy: "_")
+        return parts.count == 2 && matches(parts[0], 2, 4, digits: false) && matches(parts[1], 26, 26, upper: true)
     }
 
     /// `^[a-z][a-z0-9_]{0,59}$` (custom action keys, place keys, value names).
     static func isKey(_ text: String) -> Bool {
-        let bytes = Array(text.utf8)
-        guard let first = bytes.first, isLower(first), bytes.count <= 60 else { return false }
-        return bytes.allSatisfy { isLower($0) || isDigit($0) || $0 == UInt8(ascii: "_") }
+        matches(text, 1, 60, extra: "_") && matches(String(text.prefix(1)), 1, 1, digits: false)
     }
 
     /// `^[a-z0-9_]{1,40}$` (text ids, goal keys).
-    static func isTextId(_ text: String) -> Bool {
-        let bytes = Array(text.utf8)
-        return (1...40).contains(bytes.count) && bytes.allSatisfy { isLower($0) || isDigit($0) || $0 == UInt8(ascii: "_") }
-    }
+    static func isTextId(_ text: String) -> Bool { matches(text, 1, 40, extra: "_") }
 
     /// `^[A-Za-z0-9_-]{1,40}$` (block and slide ids).
-    static func isBlockId(_ text: String) -> Bool {
-        let bytes = Array(text.utf8)
-        return (1...40).contains(bytes.count)
-            && bytes.allSatisfy { isAlphanumeric($0) || $0 == UInt8(ascii: "_") || $0 == UInt8(ascii: "-") }
-    }
+    static func isBlockId(_ text: String) -> Bool { matches(text, 1, 40, upper: true, extra: "_-") }
 
     /// `^[A-Za-z0-9_.-]{1,120}$` (the app's own translation keys).
-    static func isTranslationKey(_ text: String) -> Bool {
-        let bytes = Array(text.utf8)
-        return (1...120).contains(bytes.count) && bytes.allSatisfy {
-            isAlphanumeric($0) || $0 == UInt8(ascii: "_") || $0 == UInt8(ascii: ".") || $0 == UInt8(ascii: "-")
-        }
-    }
+    static func isTranslationKey(_ text: String) -> Bool { matches(text, 1, 120, upper: true, extra: "_.-") }
 
     /// 64 lowercase hexadecimal characters.
-    static func isSha256(_ text: String) -> Bool {
-        let bytes = Array(text.utf8)
-        return bytes.count == 64 && bytes.allSatisfy { isDigit($0) || (UInt8(ascii: "a")...UInt8(ascii: "f")).contains($0) }
-    }
+    static func isSha256(_ text: String) -> Bool { matches(text, 64, 64, lastLetter: 102) }
 }

@@ -58,11 +58,14 @@ final class MsgImageBudget: @unchecked Sendable {
 final class MsgDecodedImage: @unchecked Sendable {
     let image: CGImage
     let bytes: Int
+    /// The file and the size it was decoded to: what the decoder finds it again by.
+    fileprivate let key: String
     private let budget: MsgImageBudget
 
-    fileprivate init(image: CGImage, bytes: Int, budget: MsgImageBudget) {
+    fileprivate init(image: CGImage, bytes: Int, key: String, budget: MsgImageBudget) {
         self.image = image
         self.bytes = bytes
+        self.key = key
         self.budget = budget
     }
 
@@ -91,7 +94,7 @@ final class MsgImageDecoder: @unchecked Sendable {
     private let lock = NSLock()
     /// Recently decoded images that nothing may be showing any more, newest last. Kept so a place that comes
     /// back on screen, or a carousel slide that returns, doesn't decode again.
-    private var recent: [(key: String, image: MsgDecodedImage)] = []
+    private var recent: [MsgDecodedImage] = []
     private let recentLimit: Int
 
     init(budget: MsgImageBudget = MsgImageBudget(), recentLimit: Int = 6) {
@@ -123,20 +126,19 @@ final class MsgImageDecoder: @unchecked Sendable {
             guard budget.reserve(bytes) else { throw MsgSkipReason.memoryLow }
         }
         try deadline.checkOr { budget.release(bytes) }   // out of time before decoding: the deadline's own reason
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: side,
-        ]
+        let options = NSMutableDictionary()
+        options.setObject(true, forKey: kCGImageSourceCreateThumbnailFromImageAlways as NSString)
+        options.setObject(true, forKey: kCGImageSourceCreateThumbnailWithTransform as NSString)
+        options.setObject(true, forKey: kCGImageSourceShouldCacheImmediately as NSString)
+        options.setObject(side, forKey: kCGImageSourceThumbnailMaxPixelSize as NSString)
         guard !MsgFault.shouldCorrupt(.imageDecode),
-              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options),
               image.width > 0, image.height > 0, CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else {
             budget.release(bytes)
             throw MsgSkipReason.imageDecodeFailed
         }
-        let decoded = MsgDecodedImage(image: image, bytes: bytes, budget: budget)
-        remember(key, decoded)
+        let decoded = MsgDecodedImage(image: image, bytes: bytes, key: key, budget: budget)
+        remember(decoded)
         return decoded
     }
 
@@ -166,9 +168,11 @@ final class MsgImageDecoder: @unchecked Sendable {
         return max(1, min(MsgLimits.maxDecodedSide, Int(longest.rounded(.up))))
     }
 
+    /// Nothing is decoded, or kept, just for looking at a file.
+    private static var lookOnly: NSDictionary { NSDictionary(object: false, forKey: kCGImageSourceShouldCache as NSString) }
+
     private static func open(_ file: URL) throws -> CGImageSource {
-        let options = [kCGImageSourceShouldCache: false] as CFDictionary
-        guard let source = CGImageSourceCreateWithURL(file as CFURL, options) else { throw MsgSkipReason.imageDecodeFailed }
+        guard let source = CGImageSourceCreateWithURL(file as CFURL, lookOnly) else { throw MsgSkipReason.imageDecodeFailed }
         guard let type = CGImageSourceGetType(source) as String?, MsgWords.has(type, in: allowedTypes),
               CGImageSourceGetCount(source) == 1 else { throw MsgSkipReason.imageFormatUnsupported }
         // ImageIO is happy to draw the top of a file that was cut short. A message never shows part of a picture.
@@ -182,33 +186,28 @@ final class MsgImageDecoder: @unchecked Sendable {
     /// WebP with the length its header declares. (The image store already checked the checksum; this is the
     /// decoder's own check, from the first and last bytes only.)
     static func isWhole(_ file: URL, type: String) -> Bool {
-        guard let handle = try? FileHandle(forReadingFrom: file) else { return false }
-        defer { try? handle.close() }
-        let size = handle.seekToEndOfFile()
-        guard size >= 12 else { return false }
-        handle.seek(toFileOffset: 0)
-        let head = [UInt8](handle.readData(ofLength: 12))
-        handle.seek(toFileOffset: size - 8)
-        let tail = [UInt8](handle.readData(ofLength: 8))
-        guard head.count == 12, tail.count == 8 else { return false }
+        // Read into memory (never mapped, and never through calls that stop the app when a read fails)
+        guard let data = try? Data(contentsOf: file), data.count >= 12 else { return false }
+        let bytes = [UInt8](data)
+        let size = bytes.count
         switch type {
         case "public.png":
-            return tail == [0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82]
+            let end: [UInt8] = [0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82]
+            for index in 0..<8 where bytes[size - 8 + index] != end[index] { return false }
+            return true
         case "public.jpeg":
-            return tail[6] == 0xFF && tail[7] == 0xD9
+            return bytes[size - 2] == 0xFF && bytes[size - 1] == 0xD9
         case "org.webmproject.webp":
-            let declared = UInt64(head[4]) | UInt64(head[5]) << 8 | UInt64(head[6]) << 16 | UInt64(head[7]) << 24
-            return declared + 8 == size
+            return Int(bytes[4]) | Int(bytes[5]) << 8 | Int(bytes[6]) << 16 | Int(bytes[7]) << 24 == size - 8
         default:
             return false
         }
     }
 
     private static func checkedSize(_ source: CGImageSource) throws -> (width: Int, height: Int) {
-        let options = [kCGImageSourceShouldCache: false] as CFDictionary
-        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, options) as? [CFString: Any],
-              let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
-              let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
+        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, lookOnly) as NSDictionary?,
+              let width = (properties.object(forKey: kCGImagePropertyPixelWidth) as? NSNumber)?.intValue,
+              let height = (properties.object(forKey: kCGImagePropertyPixelHeight) as? NSNumber)?.intValue,
               width > 0, height > 0 else { throw MsgSkipReason.imageDecodeFailed }
         guard width <= MsgLimits.maxSourceSide, height <= MsgLimits.maxSourceSide,
               width * height <= MsgLimits.maxSourcePixels else { throw MsgSkipReason.imageTooLarge }
@@ -217,17 +216,19 @@ final class MsgImageDecoder: @unchecked Sendable {
 
     private func cached(_ key: String) -> MsgDecodedImage? {
         lock.lock(); defer { lock.unlock() }
-        guard let index = recent.firstIndex(where: { $0.key == key }) else { return nil }
-        let entry = recent.remove(at: index)
-        recent.append(entry)
-        return entry.image
+        for (index, image) in recent.enumerated() where image.key == key {
+            recent.remove(at: index)
+            recent.append(image)
+            return image
+        }
+        return nil
     }
 
-    private func remember(_ key: String, _ image: MsgDecodedImage) {
+    private func remember(_ image: MsgDecodedImage) {
         lock.lock()
-        recent.append((key, image))
-        let overflow = recent.count > recentLimit ? Array(recent.prefix(recent.count - recentLimit)) : []
-        if !overflow.isEmpty { recent.removeFirst(overflow.count) }
+        recent.append(image)
+        var overflow: [MsgDecodedImage] = []
+        while recent.count > recentLimit { overflow.append(recent.remove(at: 0)) }
         lock.unlock()
         _ = overflow   // released outside the lock
     }

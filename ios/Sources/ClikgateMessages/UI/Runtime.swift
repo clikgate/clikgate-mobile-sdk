@@ -32,7 +32,7 @@ final class MsgRuntime {
     /// The values that fill placeholders in addresses at the moment of a tap.
     var actionValues: [String: String] = [:]
 
-    private var hosts: [ObjectIdentifier: MsgOverlayHost] = [:]
+    private var hosts: [MsgOverlayHost] = []
     private let places = NSHashTable<MsgPlaceView>.weakObjects()
     private var settleScheduled = false
 
@@ -176,17 +176,31 @@ final class MsgRuntime {
 
     /// The overlay host of the scene `anchor` is in (nil: the scene in front).
     func overlayHost(near anchor: UIView? = nil) -> MsgOverlayHost? {
-        // Hosts of scenes that no longer exist are let go
-        for (key, host) in hosts where host.isSceneGone {
-            host.tearDown()
-            hosts[key] = nil
+        var found = anchor?.window?.windowScene
+        if found == nil {
+            for scene in UIApplication.shared.connectedScenes where scene.activationState == .foregroundActive {
+                if let front = scene as? UIWindowScene {
+                    found = front
+                    break
+                }
+            }
         }
-        let front = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
-        guard let scene = anchor?.window?.windowScene ?? front else { return nil }
-        let key = ObjectIdentifier(scene)
-        if let host = hosts[key] { return host }
+        // Hosts of scenes that no longer exist are let go
+        var kept: [MsgOverlayHost] = []
+        var existing: MsgOverlayHost?
+        for host in hosts {
+            guard let scene = host.scene else {
+                host.tearDown()
+                continue
+            }
+            kept.append(host)
+            if scene === found { existing = host }
+        }
+        hosts = kept
+        guard let scene = found else { return nil }
+        if let host = existing { return host }
         let host = MsgOverlayHost(scene: scene, ambient: ambient, guardian: services.guardian)
-        hosts[key] = host
+        hosts.append(host)
         return host
     }
 
@@ -233,7 +247,7 @@ final class MsgRuntime {
     /// (switched off in the app, paused or stopped remotely, the breaker opened).
     func hideAll() {
         for place in places.allObjects { place.clear(animated: false) }
-        for host in hosts.values { host.dismiss(.hostGone, animated: false) }
+        for host in hosts { host.dismiss(.hostGone, animated: false) }
     }
 
     /// A message was drawn and the app is still running: a few seconds later, clear the crash note.

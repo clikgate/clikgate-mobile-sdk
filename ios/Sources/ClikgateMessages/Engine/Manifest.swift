@@ -314,7 +314,7 @@ final class MsgManifest: @unchecked Sendable {
             guard let asset = raw as? [String: Any], let assetId = asset["asset_id"] as? String else { continue }
             let info = MsgAssetInfo()
             for (density, file) in r.object(asset, "variants") ?? [:] {
-                guard let scale = Int(density.replacingOccurrences(of: "x", with: "")), let file = file as? [String: Any],
+                guard let scale = MsgJSON.leadingNumber(density.replacingOccurrences(of: "x", with: ""), whole: true), let file = file as? [String: Any],
                       let sha = file["sha256"] as? String, let bytes = (file["bytes"] as? NSNumber)?.intValue,
                       let ref = MsgAssetRef(sha256: sha, bytes: bytes) else { continue }
                 info.set(ref, scale: scale)

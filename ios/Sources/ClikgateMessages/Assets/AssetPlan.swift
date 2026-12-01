@@ -43,7 +43,7 @@ struct MsgNetwork: Sendable {
 /// - Nothing is downloaded while the phone is almost out of space or offline.
 /// - Live messages come first, by priority; then scheduled ones, soonest first.
 enum MsgAssetPlan {
-    enum Decision: Equatable, Sendable {
+    enum Decision: Sendable {
         case now
         case waitForWifi
         case waitForSpace
@@ -87,7 +87,8 @@ enum MsgAssetPlan {
     private static func comesBefore(_ a: MsgAssetNeed, _ b: MsgAssetNeed) -> Bool {
         if a.isLive != b.isLive { return a.isLive }
         if a.priority != b.priority { return a.priority > b.priority }
-        let left = a.startsAt ?? .distantPast, right = b.startsAt ?? .distantPast
+        // A message without a start comes before any that has one
+        let left = a.startsAt?.timeIntervalSince1970 ?? -.infinity, right = b.startsAt?.timeIntervalSince1970 ?? -.infinity
         return left != right ? left < right : a.ref.sha256 < b.ref.sha256
     }
 }
@@ -158,7 +159,7 @@ final class MsgAssetLoader: @unchecked Sendable {
 
     private func release(_ sha256: String) {
         lock.lock()
-        inFlight.removeAll { $0 == sha256 }
+        if let index = inFlight.firstIndex(of: sha256) { inFlight.remove(at: index) }
         lock.unlock()
     }
 }

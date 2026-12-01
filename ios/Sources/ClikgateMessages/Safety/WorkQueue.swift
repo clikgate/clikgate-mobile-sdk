@@ -88,6 +88,7 @@ final class MsgOnce: @unchecked Sendable {
 /// The main thread: the only place views are created, changed or removed.
 enum MsgMain {
     /// Runs `body` on the main thread, later (even when already there).
+    @inline(never)
     static func async(_ body: @escaping @MainActor @Sendable () -> Void) {
         DispatchQueue.main.async { MainActor.assumeIsolated(body) }
     }
@@ -98,6 +99,7 @@ enum MsgMain {
     }
 
     /// Runs `body` on the main thread after `seconds`.
+    @inline(never)
     static func after(_ seconds: Double, _ body: @escaping @MainActor @Sendable () -> Void) {
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { MainActor.assumeIsolated(body) }
     }

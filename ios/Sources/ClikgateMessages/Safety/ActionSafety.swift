@@ -4,12 +4,6 @@ import Foundation
 ///
 /// A reference type: the parser fills it in and nothing changes it afterwards.
 final class MsgActionSpec: @unchecked Sendable {
-    enum Value: Sendable {
-        case string(String)
-        case number(Double)
-        case bool(Bool)
-    }
-
     let type: String
     var path: String?
     var fallbackPath: String?
@@ -20,7 +14,8 @@ final class MsgActionSpec: @unchecked Sendable {
     var messageId: String?
     var programId: String?
     var key: String?
-    var values: [String: Value] = [:]
+    /// A custom action's own values: text, numbers (`Double`) and yes-or-no values (`Bool`).
+    var values: [String: Any] = [:]
 
     init(type: String) {
         self.type = type
@@ -62,10 +57,10 @@ final class MsgActionSpec: @unchecked Sendable {
         spec.programId = r.string(json, "program_id")
         spec.key = r.string(json, "key")
         for (name, raw) in r.object(json, "values") ?? [:] {
-            if let text = raw as? String {
-                spec.values[name] = .string(text)
-            } else if let number = raw as? NSNumber {
-                spec.values[name] = MsgJSON.isBool(number) ? .bool(number.boolValue) : .number(number.doubleValue)
+            if let number = raw as? NSNumber {
+                spec.values[name] = MsgJSON.isBool(number) ? number.boolValue as Any : number.doubleValue as Any
+            } else if raw is String {
+                spec.values[name] = raw
             } else {
                 r.fail(.actionUnsafe)
             }
@@ -102,17 +97,37 @@ struct MsgActionPolicy: Sendable {
 /// An action that passed the safety check. Only ``MsgActionSafety`` can make one, and the code that opens links,
 /// pages and share sheets accepts nothing else: there is no way to run an unchecked action.
 final class MsgSafeAction: @unchecked Sendable {
-    enum Target: Sendable {
-        /// A page in the app, by path. Handed to the app's own link handling.
-        case appPath(String, data: [String: String])
-        /// A full link on the app's own scheme or on one of the organisation's link domains.
-        case appURL(URL)
-        /// An `https` page, in the in-app browser or the phone's browser.
-        case web(URL, inApp: Bool)
-        case message(id: String)
-        case referralInvite(programId: String?)
-        case custom(key: String, values: [String: MsgActionSpec.Value])
+    enum Kind: Int, Sendable {
+        /// A page in the app, by path (`text`), with the link's own values (`data`). Handed to the app's own
+        /// link handling.
+        case appPath
+        /// A full link (`url`) on the app's own scheme or on one of the organisation's link domains.
+        case appURL
+        /// An `https` page (`url`), in the in-app browser or the phone's browser (`inApp`).
+        case web
+        /// Another message, by id (`text`).
+        case message
+        /// The referral share sheet, for a programme (`text`) or the app's default one.
+        case referralInvite
+        /// The app's own action, by key (`text`), with its `values`.
+        case custom
         case close
+    }
+
+    /// Where an action leads. Filled in by the check and never changed afterwards.
+    final class Target: @unchecked Sendable {
+        let kind: Kind
+        fileprivate(set) var text: String?
+        fileprivate(set) var url: URL?
+        fileprivate(set) var data: [String: String] = [:]
+        fileprivate(set) var inApp = true
+        fileprivate(set) var values: [String: Any] = [:]
+
+        fileprivate init(_ kind: Kind, _ text: String? = nil, url: URL? = nil) {
+            self.kind = kind
+            self.text = text
+            self.url = url
+        }
     }
 
     let target: Target
@@ -149,88 +164,88 @@ enum MsgActionSafety {
     /// again after filling.
     static func check(_ spec: MsgActionSpec, policy: MsgActionPolicy, values: [String: String] = [:]) throws -> MsgSafeAction {
         try MsgFault.hit(.actionCheck)
+        let unsafe = MsgSkipReason.actionUnsafe, unavailable = MsgSkipReason.actionUnavailable
+        var target = MsgSafeAction.Target(.close)
+        var fallback: MsgSafeAction.Target?
+        var linkId: String?
         switch spec.type {
         case "deep_link":
-            guard let path = spec.path else { throw MsgSkipReason.actionUnsafe }
-            let target = try appTarget(path, policy: policy, values: values)
-            var fallback: MsgSafeAction.Target?
+            guard let path = spec.path else { throw unsafe }
+            target = try appTarget(path, policy: policy, values: values)
             if let other = spec.fallbackPath {
-                guard spec.fallbackURL == nil else { throw MsgSkipReason.actionUnsafe }
+                guard spec.fallbackURL == nil else { throw unsafe }
                 fallback = try appTarget(other, policy: policy, values: values)
             } else if let page = spec.fallbackURL {
-                fallback = .web(try webURL(page, policy: policy, values: values), inApp: true)
+                fallback = try web(page, policy.allowedWebDomains, values)
             }
-            return MsgSafeAction(target, fallback: fallback, type: spec.type)
         case "clikgate_link":
-            guard let id = spec.linkId, MsgPattern.isId(id, prefix: "lnk_") else { throw MsgSkipReason.actionUnsafe }
-            guard let link = policy.links[id], link.isActive else { throw MsgSkipReason.actionUnavailable }
+            guard let id = spec.linkId, MsgPattern.isId(id, prefix: "lnk_") else { throw unsafe }
+            guard let link = policy.links[id], link.isActive else { throw unavailable }
+            linkId = id
             if let path = link.path {
-                guard isAppPath(path) else { throw MsgSkipReason.actionUnsafe }
-                return MsgSafeAction(.appPath(path, data: link.data), type: spec.type, linkId: id)
+                guard isAppPath(path) else { throw unsafe }
+                target = MsgSafeAction.Target(.appPath, path)
+                target.data = link.data
+            } else {
+                guard let page = link.webURL else { throw unavailable }
+                // The link's own destination: an https page, but not limited to the allowed web domains
+                target = try web(page, nil, [:])
             }
-            guard let page = link.webURL else { throw MsgSkipReason.actionUnavailable }
-            // The link's own destination: an https page, but not limited to the allowed web domains
-            var open = policy
-            open.allowedWebDomains = nil
-            return MsgSafeAction(.web(try webURL(page, policy: open, values: [:]), inApp: true), type: spec.type, linkId: id)
         case "web":
-            guard let page = spec.url else { throw MsgSkipReason.actionUnsafe }
-            let inApp: Bool
+            guard let page = spec.url else { throw unsafe }
+            target = try web(page, policy.allowedWebDomains, values)
             switch spec.openIn {
-            case nil, "in_app": inApp = true
-            case "browser": inApp = false
-            default: throw MsgSkipReason.actionUnsafe
+            case nil, "in_app": break
+            case "browser": target.inApp = false
+            default: throw unsafe
             }
-            return MsgSafeAction(.web(try webURL(page, policy: policy, values: values), inApp: inApp), type: spec.type)
         case "message":
-            guard let id = spec.messageId, MsgPattern.isId(id, prefix: "iam_") else { throw MsgSkipReason.actionUnsafe }
-            guard policy.messageIds.contains(id) else { throw MsgSkipReason.actionUnavailable }
-            return MsgSafeAction(.message(id: id), type: spec.type)
+            guard let id = spec.messageId, MsgPattern.isId(id, prefix: "iam_") else { throw unsafe }
+            guard policy.messageIds.contains(id) else { throw unavailable }
+            target = MsgSafeAction.Target(.message, id)
         case "referral_invite":
-            if let program = spec.programId, !MsgPattern.isProgramId(program) { throw MsgSkipReason.actionUnsafe }
-            return MsgSafeAction(.referralInvite(programId: spec.programId), type: spec.type)
+            if let program = spec.programId, !MsgPattern.isProgramId(program) { throw unsafe }
+            target = MsgSafeAction.Target(.referralInvite, spec.programId)
         case "custom":
-            guard let key = spec.key, MsgPattern.isKey(key), spec.values.count <= 10 else { throw MsgSkipReason.actionUnsafe }
-            if let known = policy.customKeys, !known.contains(key) { throw MsgSkipReason.actionUnavailable }
-            var filled: [String: MsgActionSpec.Value] = [:]
+            guard let key = spec.key, MsgPattern.isKey(key), spec.values.count <= 10 else { throw unsafe }
+            if let known = policy.customKeys, !known.contains(key) { throw unavailable }
+            target = MsgSafeAction.Target(.custom, key)
             for (name, value) in spec.values {
-                guard MsgPattern.isKey(name) else { throw MsgSkipReason.actionUnsafe }
-                if case .string(let text) = value {
-                    guard text.count <= 200, placeholdersAreKnown(text) else { throw MsgSkipReason.actionUnsafe }
-                    filled[name] = .string(fill(text, values: values, encode: false))
+                guard MsgPattern.isKey(name) else { throw unsafe }
+                if let text = value as? String {
+                    guard text.count <= 200, placeholdersAreKnown(text) else { throw unsafe }
+                    target.values[name] = fill(text, values: values, encode: false)
                 } else {
-                    filled[name] = value
+                    target.values[name] = value
                 }
             }
-            return MsgSafeAction(.custom(key: key, values: filled), type: spec.type)
         case "close":
-            return MsgSafeAction(.close, type: spec.type)
+            break
         default:
             throw MsgSkipReason.unknownAction
         }
+        return MsgSafeAction(target, fallback: fallback, type: spec.type, linkId: linkId)
     }
 
     // MARK: App pages
 
     /// A deep link: an app path, a link on the app's own scheme, or `https` on one of the organisation's domains.
     private static func appTarget(_ raw: String, policy: MsgActionPolicy, values: [String: String]) throws -> MsgSafeAction.Target {
-        guard !raw.isEmpty, raw.utf8.count <= maxLength, placeholdersAreKnown(raw) else { throw MsgSkipReason.actionUnsafe }
-        if raw.hasPrefix("/") {
-            let filled = fill(raw, values: values, encode: true)
-            guard isAppPath(raw), isAppPath(filled) else { throw MsgSkipReason.actionUnsafe }
-            return .appPath(filled, data: [:])
-        }
+        let unsafe = MsgSkipReason.actionUnsafe
+        guard !raw.isEmpty, raw.utf8.count <= maxLength, placeholdersAreKnown(raw) else { throw unsafe }
         let filled = fill(raw, values: values, encode: true)
-        guard let parts = components(filled), let scheme = parts.scheme?.lowercased() else { throw MsgSkipReason.actionUnsafe }
+        if raw.hasPrefix("/") {
+            guard isAppPath(raw), isAppPath(filled) else { throw unsafe }
+            return MsgSafeAction.Target(.appPath, filled)
+        }
+        guard let parts = components(filled), let scheme = parts.scheme?.lowercased(), parts.user == nil, parts.password == nil,
+              let url = parts.url else { throw unsafe }
         if scheme == "https" {
-            guard let host = parts.host?.lowercased(), isDomainName(host), parts.user == nil, parts.password == nil,
-                  hostAllowed(host, policy.linkHosts), let url = parts.url else { throw MsgSkipReason.actionUnsafe }
-            return .appURL(url)
+            guard let host = parts.host?.lowercased(), isDomainName(host), hostAllowed(host, policy.linkHosts) else { throw unsafe }
+        } else if !policy.appSchemes.contains(scheme) {
+            throw unsafe
         }
-        guard policy.appSchemes.contains(scheme), parts.user == nil, parts.password == nil, let url = parts.url else {
-            throw MsgSkipReason.actionUnsafe
-        }
-        return .appURL(url)
+        return MsgSafeAction.Target(.appURL, url: url)
     }
 
     /// `/wallet/fund?amount=5000`: starts with one `/`, no spaces, only URL characters (and `{}` for placeholders).
@@ -253,15 +268,16 @@ enum MsgActionSafety {
     // MARK: Web pages
 
     /// An `https` address with a domain name: no other scheme, no raw IP address, no user name or password, and
-    /// inside the organisation's allowed web domains when it set any.
-    private static func webURL(_ raw: String, policy: MsgActionPolicy, values: [String: String]) throws -> URL {
-        guard !raw.isEmpty, raw.utf8.count <= maxLength, placeholdersAreKnown(raw) else { throw MsgSkipReason.actionUnsafe }
+    /// inside the organisation's allowed web domains (`allowed`) when it set any.
+    private static func web(_ raw: String, _ allowed: [String]?, _ values: [String: String]) throws -> MsgSafeAction.Target {
+        let unsafe = MsgSkipReason.actionUnsafe
+        guard !raw.isEmpty, raw.utf8.count <= maxLength, placeholdersAreKnown(raw) else { throw unsafe }
         let filled = fill(raw, values: values, encode: true)
         guard let parts = components(filled), parts.scheme?.lowercased() == "https",
               let host = parts.host?.lowercased(), isDomainName(host), parts.user == nil, parts.password == nil,
-              let url = parts.url else { throw MsgSkipReason.actionUnsafe }
-        if let allowed = policy.allowedWebDomains, !hostAllowed(host, allowed) { throw MsgSkipReason.actionUnsafe }
-        return url
+              let url = parts.url else { throw unsafe }
+        if let allowed = allowed, !hostAllowed(host, allowed) { throw unsafe }
+        return MsgSafeAction.Target(.web, url: url)
     }
 
     /// Strict parsing: the address must survive being taken apart and put together again, with nothing a browser
@@ -282,8 +298,10 @@ enum MsgActionSafety {
     }
 
     static func hostAllowed(_ host: String, _ domains: [String]) -> Bool {
-        let name = host.hasSuffix(".") ? String(host.dropLast()) : host
-        return domains.contains { name == $0 || name.hasSuffix("." + $0) }
+        var name = host
+        if name.hasSuffix(".") { name.removeLast() }
+        for domain in domains where name == domain || name.hasSuffix("." + domain) { return true }
+        return false
     }
 
     /// A real domain name: letters, digits and hyphens in at least two labels, the last one not a number. That
@@ -293,7 +311,7 @@ enum MsgActionSafety {
         var name = host.lowercased()
         if name.hasSuffix(".") { name.removeLast() }
         guard !name.isEmpty, name.utf8.count <= 253, !isRawIP(name) else { return false }
-        let labels = name.split(separator: ".", omittingEmptySubsequences: false)
+        let labels = name.components(separatedBy: ".")
         guard labels.count >= 2 else { return false }
         for label in labels {
             let bytes = Array(label.utf8)
@@ -309,10 +327,13 @@ enum MsgActionSafety {
     /// forms browsers accept (`2130706433`, `0x7f.1`, `0177.0.0.1`).
     static func isRawIP(_ host: String) -> Bool {
         var name = host.lowercased()
-        if name.hasPrefix("["), name.hasSuffix("]") { name = String(name.dropFirst().dropLast()) }
+        if name.hasPrefix("["), name.hasSuffix("]") {
+            name.removeFirst()
+            name.removeLast()
+        }
         if name.hasSuffix(".") { name.removeLast() }
         if name.contains(":") { return true }
-        let parts = name.split(separator: ".", omittingEmptySubsequences: false)
+        let parts = name.components(separatedBy: ".")
         guard (1...4).contains(parts.count) else { return false }
         return parts.allSatisfy { part in
             let bytes = Array(part.utf8)
