@@ -30,7 +30,7 @@ Pod::Spec.new do |s|
   s.resource_bundles = { 'ClikgateMessages_Privacy' => ['Sources/ClikgateMessages/Resources/PrivacyInfo.xcprivacy'] }
   s.frameworks       = 'Foundation', 'UIKit', 'CoreGraphics', 'CoreText', 'ImageIO', 'QuartzCore', 'CryptoKit', 'SafariServices'
 
-  # Release builds of the pod optimise for size (budget, measured on its own: < 535 KB).
+  # Release builds of the pod optimise for size (budget, measured on its own: < 550 KB).
   s.pod_target_xcconfig = {
     'SWIFT_OPTIMIZATION_LEVEL[config=Release]' => '-Osize',
   }
