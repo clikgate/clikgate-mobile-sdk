@@ -1,6 +1,6 @@
 {
   "name": "@clikgate/react-native-engage",
-  "version": "1.0.0",
+  "version": "3.0.0",
   "description": "Clikgate Engage for React Native and Expo: in-app messages your team creates in Clikgate, drawn natively by your app in its own font and colours. An add-on to @clikgate/react-native (a thin bridge over the native Clikgate Engage add-ons for Android and iOS), with an Expo config plugin.",
   "main": "./lib/module/index.js",
   "types": "./lib/typescript/src/index.d.ts",

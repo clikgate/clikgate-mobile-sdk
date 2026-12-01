@@ -62,7 +62,7 @@ describe('configure', () => {
       screen: null,
       enabled: true,
       debugLog: false,
-      wrapper: { name: 'react-native', version: '1.0.0', requiresSdk: '2.1.8' },
+      wrapper: { name: 'react-native', version: '3.0.0', requiresSdk: '2.1.8' },
     });
     expect(ClikgateMessages.status()).toEqual({ on: true, reason: null });
   });

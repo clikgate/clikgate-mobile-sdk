@@ -174,7 +174,7 @@ class ClikgateMessagesModule(reactContext: ReactApplicationContext) : NativeClik
     const val BRIDGE = 1
 
     /** The version of @clikgate/react-native-engage this native code was built from (package.json). */
-    const val VERSION = "1.0.0"
+    const val VERSION = "3.0.0"
 
     const val EVENT_ACTION = "ClikgateMessagesAction"
   }

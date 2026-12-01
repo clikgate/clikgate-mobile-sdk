@@ -123,7 +123,7 @@ describe('a build in which they cannot run', () => {
   it('the Clikgate SDK is older than this release needs: off, one line with both versions', async () => {
     const app = await refused({ sdk: '2.1.7' }, 'sdk_too_old');
     expect(app.lines()).toEqual([
-      '[Clikgate Engage] Clikgate Engage 1.0.0 needs the Clikgate SDK (@clikgate/react-native) 2.1.8 or later; ' +
+      '[Clikgate Engage] Clikgate Engage 3.0.0 needs the Clikgate SDK (@clikgate/react-native) 2.1.8 or later; ' +
         'this app has 2.1.7. ' +
         OFF,
     ]);

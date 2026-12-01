@@ -24,7 +24,7 @@ Requirements:
 ## 1. Install
 
 ```sh
-npm install @clikgate/react-native-engage
+npm install @clikgate/react-native-engage@^3.0.0
 cd ios && pod install
 ```
 
