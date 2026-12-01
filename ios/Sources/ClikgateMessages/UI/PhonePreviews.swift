@@ -8,7 +8,8 @@ import UIKit
 /// The picture is taken on the main thread by ``MsgRuntime/picture(of:_:completion:)`` and put into the form on the
 /// work queue (made smaller first when it has to be).
 extension MsgPresenter {
-    /// `view` (a place's content, a pop-up's card) shows `entry` as `prepared`, in `language`, now or drawn again:
+    /// `view` (a place's content, drawn the first time or again; a pop-up's card, when it first shows) shows
+    /// `entry` as `prepared`, in `language`:
     /// once it has settled, its picture goes to the dashboard if it is a preview on a paired test phone. Asked
     /// 600 ms later, then every 400 ms, at most eight times, while no picture can be made yet.
     func askPreview(_ entry: MsgEntry, _ view: UIView, _ prepared: MsgPrepared, language: String?, tries: Int = 0) {

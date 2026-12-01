@@ -23,8 +23,6 @@ final class MsgLiveServer: NSObject, MsgServer, URLSessionDelegate, @unchecked S
 
     func send(_ path: String, method: String, query: [String: String], headers: [String: String], body: Data?,
               completion: @escaping @Sendable (MsgHTTPResponse?) -> Void) {
-        // Not one call with a Clikgate SDK the add-on wasn't made for
-        guard MsgAddOn.works else { return completion(nil) }
         host.request(path: path, method: method) { [self] made in
             guard var request = made else { return completion(nil) }
             if !query.isEmpty, let url = request.url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {

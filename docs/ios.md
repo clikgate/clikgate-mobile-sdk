@@ -625,6 +625,9 @@ the phone and checked.
 
 - **Swift Package Manager:** from the same package, also link the **`ClikgateEngage`** product.
 - **CocoaPods:** add `pod 'ClikgateEngage', '~> 1.0'` next to `pod 'Clikgate'`.
+- **XCFramework:** add `ClikgateMessages-<version>.xcframework.zip` from the add-on's GitHub release
+  (`ios-engage-v<version>`) next to `Clikgate.xcframework` and `ClikgateEngage.xcframework`. It is named after its
+  module, because `ClikgateEngage.xcframework` is already the SDK's own Engage helpers.
 
 Either way the message API is in the `ClikgateMessages` module:
 
@@ -633,10 +636,11 @@ import Clikgate
 import ClikgateMessages
 ```
 
-Clikgate Engage 1.0 works with Clikgate SDK 2.1.8 or later (before 3.0); CocoaPods enforces that range. When the add-on
-finds a Clikgate SDK it wasn't made for, it stays off for that launch (no network call, nothing drawn) and logs one
-line, for example "Clikgate Engage 1.0.0 needs Clikgate SDK 2.1.8 or later, before 3.0 (this app has 2.1.7): in-app
-messages are off." It never stops the app. The dashboard shows which apps have the add-on, with which SDK.
+Clikgate Engage 1.0 works with Clikgate SDK 2.1.8 or later (before 3.0). The package managers hold your app to that:
+CocoaPods by the add-on's dependency range, and Swift Package Manager because the add-on and the SDK come from the
+same package version. The add-on doesn't check the version again when the app starts, so don't put an Engage build
+next to a Clikgate SDK outside that range by other means (a copied framework, for example). The dashboard shows which
+apps have the add-on, with which SDK.
 
 **Nothing happens until you publish.** Until your organisation publishes its first message (separately for Test and
 Live keys), the message code makes no network calls, downloads nothing and draws nothing. The same holds for an app

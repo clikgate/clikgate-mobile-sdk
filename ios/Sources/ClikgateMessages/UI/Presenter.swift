@@ -190,8 +190,6 @@ final class MsgPresenter {
 
     /// Brings the module up: idempotent, cheap (no disk, no network until the gate is open).
     func start() {
-        // An add-on paired with a Clikgate SDK it wasn't made for stays off (the log says why)
-        guard MsgAddOn.works else { return }
         guard !started else { return wake() }
         started = true
         MsgBlocks.register(in: runtime.components) { [weak self] ref in self?.refresh(messageId: ref.id) }
@@ -274,11 +272,11 @@ final class MsgPresenter {
     private func keepRefreshing() {
         guard let manifest = manifest else { return }
         let facts = self.facts
-        let seconds = services.gate.mayDraw && mode?.hasPrefix("test") == true && pairedTestDevice ? 30 : manifest.refreshSeconds
+        // A paired test phone (a test key, paired) asks every 30 seconds while messages may show
+        let seconds = services.gate.mayDraw && services.signing.isPairedTest ? 30 : manifest.refreshSeconds
         loader.keepRefreshing(every: seconds) { facts }
     }
 
-    var pairedTestDevice = false
 
     // MARK: The app's moments
 
@@ -526,7 +524,7 @@ final class MsgPresenter {
     }
 
     func refreshAll() {
-        slots.forEach { update($0) }
+        for slot in slots { update(slot) }
     }
 
     /// A message's content changed on its own (a countdown that hides at its end ended): draw it again.
@@ -553,21 +551,18 @@ final class MsgPresenter {
             layout = forcedLayout
         } else {
             var candidates = MsgEntries()
-            var layouts: [MsgLayout] = []
             for entry in manifest.entries where entry.format.isInline && entry.placeKey == slot.key && !entry.followOnOnly
-                && !closedInline.has(entry.id) {
-                if let made = eligible(entry, overlay: false) {
-                    candidates.append(entry)
-                    layouts.append(made)
-                }
+                && !closedInline.has(entry.id) && eligible(entry, overlay: false) != nil {
+                candidates.append(entry)
             }
             if candidates.count > 1, manifest.settings.rotatingPlaces.has(slot.key), let rotation = rotation(slot.key, candidates) {
                 found = rotation.entry
                 layout = rotation.entry.layout
                 members = rotation.memberIds
             } else if let entry = MsgRules.pick(candidates, shown: ledger.viewCount) {
-                for (index, candidate) in candidates.enumerated() where candidate === entry { layout = layouts[index] }
+                // Asked again for the one picked (its slides as they are now), rather than kept for every candidate
                 found = entry
+                layout = eligible(entry, overlay: false)
             }
         }
         guard let entry = found, let layout = layout else { return clear(slot) }
@@ -847,11 +842,7 @@ final class MsgPresenter {
             }
             let relayout: (CGFloat, @escaping @MainActor @Sendable (MsgPrepared?) -> Void) -> Void = { [weak self] width, done in
                 guard let self = self else { return done(nil) }
-                self.prepare(entry, layout: layout, width: width, anchor: host.window) { [weak self] again, choice in
-                    done(again)
-                    // The pop-up is drawn again at its new width: a new look of a preview
-                    if let again = again, let card = host.controller?.card { self?.askPreview(entry, card, again, language: choice?.key) }
-                }
+                self.prepare(entry, layout: layout, width: width, anchor: host.window) { again, _ in done(again) }
             }
             let shown = self.runtime.present(prepared, near: anchor, backdrop: Self.backdrop(prepared), relayout: relayout) { [weak self] cause in
                 self?.overlayDismissed(entry, cause: cause)
@@ -1091,7 +1082,6 @@ final class MsgPresenter {
                     return open.host.dismiss(.failure, animated: false)
                 }
                 self.overlay?.choice = choice
-                if let card = open.host.controller?.card { self.askPreview(current.entry, card, prepared, language: choice?.key) }
                 self.finishedSwitch()
             }
         }
@@ -1140,9 +1130,7 @@ final class MsgPresenter {
         var places: [[String: Any]] = []
         for key in Self.first(200, of: placeKeys, sorted: true) {
             var place: [String: Any] = ["key": key]
-            for (index, seen) in placeKeys.enumerated() where seen == key && !placeScreens[index].isEmpty {
-                place["screen"] = placeScreens[index].cut(100)
-            }
+            if let index = placeKeys.firstIndex(of: key), !placeScreens[index].isEmpty { place["screen"] = placeScreens[index].cut(100) }
             places.append(place)
         }
         var body: [String: Any] = [
@@ -1193,7 +1181,6 @@ final class MsgPresenter {
             MsgMain.run { [weak self] in
                 let paired = response?.isSuccess == true
                 if paired, let self = self {
-                    self.pairedTestDevice = true
                     self.services.signing.setPaired(true)
                     self.services.gate.setPairedTestDevice(true)
                     self.wake()

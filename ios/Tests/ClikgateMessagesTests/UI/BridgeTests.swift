@@ -41,22 +41,14 @@ final class BridgeTests: XCTestCase {
 
     // MARK: The add-on and the Clikgate SDK
 
-    func testTheAddOnWorksOnlyWithTheClikgateSDKVersionsItWasMadeFor() {
-        XCTAssertTrue(MsgAddOn.works, "the SDK in this package: \(Clikgate.sdkVersion)")
-        for version in ["2.1.8", "2.1.9", "2.1.10", "2.2.0", "2.10.0", "2.99.99", "2.1.8-beta.1"] {
-            XCTAssertNil(MsgAddOn.refusal(sdk: version), version)
-        }
-        for version in ["2.1.7", "2.0.9", "1.9.9", "3.0.0", "3.2.0", "10.0.0", "2.1", "", "next", "2.x.1"] {
-            let line = MsgAddOn.refusal(sdk: version)
-            XCTAssertEqual(line, "Clikgate Engage 1.0.0 needs Clikgate SDK 2.1.8 or later, before 3.0 (this app has \(version)): in-app messages are off.",
-                           version)
-        }
+    func testTheAddOnNamesItselfTheSDKAndTheRangeThePodspecHoldsAppsTo() {
+        XCTAssertEqual(MsgAddOn.sdk, Clikgate.sdkVersion)
         // The podspec says the same
         let podspec = (try? String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("../../../ClikgateEngage.podspec").standardizedFileURL, encoding: .utf8)) ?? ""
         if !podspec.isEmpty {
             XCTAssertTrue(podspec.contains("s.version          = '\(MsgAddOn.version)'"))
-            XCTAssertTrue(podspec.contains("s.dependency 'Clikgate', '>= \(MsgAddOn.firstSDK)', '< \(MsgAddOn.beforeMajor).0'"))
+            XCTAssertTrue(podspec.contains("s.dependency 'Clikgate', '>= \(MsgAddOn.firstSDK)', '< 3.0'"))
         }
     }
 }

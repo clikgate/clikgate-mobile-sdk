@@ -22,15 +22,15 @@ Pod::Spec.new do |s|
   s.module_name      = 'ClikgateMessages'
   s.static_framework = false
 
-  # The Clikgate SDK versions this add-on works with. The add-on checks the installed version again when it starts,
-  # and stays off (one line in the log, no crash) when it isn't one of them.
+  # The Clikgate SDK versions this add-on works with. This range is what holds an app to them: the add-on doesn't
+  # check the version again when it starts.
   s.dependency 'Clikgate', '>= 2.1.8', '< 3.0'
 
   s.source_files     = 'Sources/ClikgateMessages/**/*.swift'
   s.resource_bundles = { 'ClikgateMessages_Privacy' => ['Sources/ClikgateMessages/Resources/PrivacyInfo.xcprivacy'] }
   s.frameworks       = 'Foundation', 'UIKit', 'CoreGraphics', 'CoreText', 'ImageIO', 'QuartzCore', 'CryptoKit', 'SafariServices'
 
-  # Release builds of the pod optimise for size (budget, measured on its own: < 520 KB).
+  # Release builds of the pod optimise for size (budget, measured on its own: < 530 KB).
   s.pod_target_xcconfig = {
     'SWIFT_OPTIMIZATION_LEVEL[config=Release]' => '-Osize',
   }

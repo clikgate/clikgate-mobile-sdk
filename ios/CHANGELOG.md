@@ -5,8 +5,9 @@
 
 - **In-app messages**, in a separate add-on, **Clikgate Engage 1.0.0** (SPM product `ClikgateEngage` of this package,
   `pod 'ClikgateEngage'`; `import ClikgateMessages`), installed on top of the Clikgate SDK, which stays exactly as it
-  is (the Engage helpers included). It works with Clikgate SDK 2.1.8 or later, before 3.0; with another it stays off
-  and logs one line. Messages your marketing team creates in
+  is (the Engage helpers included). It works with Clikgate SDK 2.1.8 or later, before 3.0 (CocoaPods holds apps to
+  that range; with SPM both come from one package version). As a binary it is `ClikgateMessages.xcframework`, next to
+  `Clikgate.xcframework` and `ClikgateEngage.xcframework`. Messages your marketing team creates in
   Clikgate and the app draws natively, in its own font and colours, light and dark. Inline banners, cards and
   carousels in named places (`ClikgatePlace("home_top")` in SwiftUI, `ClikgatePlaceView(key:)` in UIKit; an empty
   place takes no space), and bottom sheets, dialogs and full-screen messages over the app (`.clikgateMessages()` or

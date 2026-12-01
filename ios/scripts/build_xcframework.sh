@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Builds Clikgate.xcframework (core) and ClikgateEngage.xcframework (the Engage features; one SPM
 # product / one pod since 2.1.0, two modules) — static, library evolution enabled — from the Swift package.
+# Then ClikgateMessages.xcframework: the in-app messages add-on, Clikgate Engage (SPM product `ClikgateEngage`,
+# `pod 'ClikgateEngage'`). Its binary is named after its module, `ClikgateMessages`, because
+# ClikgateEngage.xcframework is already the Engage helpers of the SDK itself; it needs both of those next to it.
 #
 #   ios/scripts/build_xcframework.sh [output-dir]      # default: ios/build/xcframework
 #
@@ -12,8 +15,10 @@
 # Each module and its main type share a name (`Clikgate`, `ClikgateEngage`);
 # `-alias-module-names-in-module-interface` keeps the emitted .swiftinterface files buildable
 # (swiftlang/swift#56573).
-# Outputs: Clikgate.xcframework, ClikgateEngage.xcframework, a zip + SwiftPM checksum of each
-# (Clikgate-<version>.xcframework.zip, ClikgateEngage-<engage version>.xcframework.zip).
+# Outputs: Clikgate.xcframework, ClikgateEngage.xcframework, ClikgateMessages.xcframework, a zip + SwiftPM checksum
+# of each (Clikgate-<version>.xcframework.zip, ClikgateEngage-<engage version>.xcframework.zip,
+# ClikgateMessages-<add-on version>.xcframework.zip). The SDK's two are archived exactly as before; the add-on is
+# archived on its own (the `ClikgateEngage` scheme: the add-on product).
 # Prints the size of each device binary (arm64 slice) at the end.
 set -euo pipefail
 
@@ -23,7 +28,8 @@ WORK="$OUT/work"
 DERIVED="$WORK/DerivedData"
 VERSION="$(sed -n 's/.*sdkVersion = "\(.*\)".*/\1/p' "$IOS_DIR/Sources/Clikgate/Public/Clikgate.swift" | head -1)"
 ENGAGE_VERSION="$(sed -n 's/.*static var version: String { "\(.*\)" }.*/\1/p' "$IOS_DIR/Sources/ClikgateEngage/ClikgateEngage.swift" | head -1)"
-[ -n "$VERSION" ] && [ -n "$ENGAGE_VERSION" ] || { echo "could not read the core / Engage versions" >&2; exit 1; }
+MESSAGES_VERSION="$(sed -n 's/.*static let version = "\(.*\)".*/\1/p' "$IOS_DIR/Sources/ClikgateMessages/Bridge/AddOn.swift" | head -1)"
+[ -n "$VERSION" ] && [ -n "$ENGAGE_VERSION" ] && [ -n "$MESSAGES_VERSION" ] || { echo "could not read the core / Engage / add-on versions" >&2; exit 1; }
 
 rm -rf "$OUT"
 mkdir -p "$WORK"
@@ -45,14 +51,14 @@ archive() { # $1 = scheme, $2 = destination, $3 = archive name
     -quiet
 }
 
-make_framework() { # $1 = module, $2 = archive name, $3 = platform dir (Release-iphoneos / -iphonesimulator), $4 = version
-  local name="$1" arch="$2" platform="$3" version="$4"
+make_framework() { # $1 = module, $2 = archive name, $3 = platform dir (Release-iphoneos / -iphonesimulator), $4 = version, $5 = scheme
+  local name="$1" arch="$2" platform="$3" version="$4" scheme="${5:-Clikgate}"
   local fw="$WORK/$arch/$name.framework"
   local obj
   obj="$(find "$WORK/$arch.xcarchive" -name "$name.o" | head -1)"
   [ -n "$obj" ] || { echo "$name.o not found in $arch archive" >&2; exit 1; }
   local module
-  module="$(find "$DERIVED/$arch/Build/Intermediates.noindex/ArchiveIntermediates/Clikgate/BuildProductsPath/$platform" -maxdepth 1 -name "$name.swiftmodule" -type d | head -1)"
+  module="$(find "$DERIVED/$arch/Build/Intermediates.noindex/ArchiveIntermediates/$scheme/BuildProductsPath/$platform" -maxdepth 1 -name "$name.swiftmodule" -type d | head -1)"
   [ -n "$module" ] || { echo "$name.swiftmodule not found for $platform" >&2; exit 1; }
 
   mkdir -p "$fw/Modules"
@@ -64,11 +70,12 @@ make_framework() { # $1 = module, $2 = archive name, $3 = platform dir (Release-
   # Only the textual interfaces are needed with library evolution; drop compiled modules, and the
   # API digester's .abi.json / source info, which list the build machine's source paths.
   find "$fw/Modules/$name.swiftmodule" \( -name '*.swiftmodule' -o -name '*.abi.json' -o -name '*.swiftsourceinfo' \) -type f -delete
-  if [ "$name" = Clikgate ]; then
-    cp "$IOS_DIR/Sources/Clikgate/Resources/PrivacyInfo.xcprivacy" "$fw/PrivacyInfo.xcprivacy"
+  if [ "$name" = Clikgate ] || [ "$name" = ClikgateMessages ]; then
+    cp "$IOS_DIR/Sources/$name/Resources/PrivacyInfo.xcprivacy" "$fw/PrivacyInfo.xcprivacy"
   fi
   local bundle_id="com.clikgate.sdk"
   [ "$name" = Clikgate ] || bundle_id="com.clikgate.engage"
+  [ "$name" != ClikgateMessages ] || bundle_id="com.clikgate.messages"
   cat > "$fw/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -86,15 +93,15 @@ make_framework() { # $1 = module, $2 = archive name, $3 = platform dir (Release-
 PLIST
 }
 
-build_module() { # $1 = module, $2 = version (archives: ios, ios-simulator)
-  local name="$1" version="$2"
-  make_framework "$name" ios Release-iphoneos "$version"
-  make_framework "$name" ios-simulator Release-iphonesimulator "$version"
+build_module() { # $1 = module, $2 = version, $3 = archive prefix (default ios: archives ios, ios-simulator), $4 = scheme
+  local name="$1" version="$2" prefix="${3:-ios}" scheme="${4:-Clikgate}"
+  make_framework "$name" "$prefix" Release-iphoneos "$version" "$scheme"
+  make_framework "$name" "$prefix-simulator" Release-iphonesimulator "$version" "$scheme"
 
   echo "==> $name: creating XCFramework"
   xcodebuild -create-xcframework \
-    -framework "$WORK/ios/$name.framework" \
-    -framework "$WORK/ios-simulator/$name.framework" \
+    -framework "$WORK/$prefix/$name.framework" \
+    -framework "$WORK/$prefix-simulator/$name.framework" \
     -output "$OUT/$name.xcframework"
 
   (cd "$OUT" && zip -qry "$name-${version}.xcframework.zip" "$name.xcframework")
@@ -119,7 +126,14 @@ archive Clikgate "generic/platform=iOS Simulator" ios-simulator
 build_module Clikgate "$VERSION"
 build_module ClikgateEngage "$ENGAGE_VERSION"
 
-echo "==> Done: $OUT/Clikgate.xcframework, $OUT/ClikgateEngage.xcframework"
+echo "==> Clikgate Engage add-on (ClikgateMessages module): archiving for iOS devices"
+archive ClikgateEngage "generic/platform=iOS" addon
+echo "==> Clikgate Engage add-on (ClikgateMessages module): archiving for iOS Simulator"
+archive ClikgateEngage "generic/platform=iOS Simulator" addon-simulator
+build_module ClikgateMessages "$MESSAGES_VERSION" addon ClikgateEngage
+
+echo "==> Done: $OUT/Clikgate.xcframework, $OUT/ClikgateEngage.xcframework, $OUT/ClikgateMessages.xcframework"
 report_size Clikgate
 report_size ClikgateEngage
+report_size ClikgateMessages
 rm -rf "$WORK/DerivedData"
