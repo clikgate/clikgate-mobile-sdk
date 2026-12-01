@@ -1,8 +1,6 @@
 package com.clikgate.messages.internal.gate
 
 import android.app.Activity
-import android.widget.Toast
-import com.clikgate.messages.R
 import com.clikgate.messages.internal.assets.MessageHttp
 import com.clikgate.messages.internal.safety.Guard
 import com.clikgate.messages.internal.safety.GuardSite
@@ -40,7 +38,6 @@ internal class PairByClick(
     private val screen: () -> Activity?,
 ) {
     private var round = 0
-    private var busy = false
 
     /** The pairing click that has had its turn in this launch. */
     private var dealt: String? = null
@@ -60,7 +57,7 @@ internal class PairByClick(
 
     private fun look() {
         // Not in an app that switched messages off, nor with a Clikgate SDK the add-on doesn't run with
-        if (busy || PairingConfirm.showing || !gate.enabledInCode || gate.refusal != null) return
+        if (PairingConfirm.showing || !gate.enabledInCode || gate.refusal != null) return
         // What the SDK remembers of the last link. An SDK too old to say it knows no pairing links either
         val link = try {
             core().lastLink()
@@ -68,23 +65,18 @@ internal class PairByClick(
             null
         } ?: return
         if (link.clickId == dealt || !isPairingLink(link.linkId) || !isPairingClick(link.clickId)) return
-        busy = true
         // Was this click asked about in an earlier launch, and could this phone be a preview phone at all? One
-        // look at the add-on's own small file, off the main thread
-        MessageThreads.onState({ MessageThreads.onMain { busy = false } }) {
+        // look at the add-on's own small file, off the main thread. (Two looks that overlap ask once: the second
+        // finds the question up, or the click dealt with.)
+        MessageThreads.onState {
             val known = gate.pairingClickKnown(link.clickId)
             val can = !known && gate.canPair()
-            MessageThreads.onMain {
-                Guard.mainDo(GuardSite.LIFECYCLE, null) {
-                    busy = false
-                    if (known) dealt = link.clickId else if (can) ask(link)
-                }
-            }
+            MessageThreads.onMain { Guard.mainDo(GuardSite.LIFECYCLE, null) { if (known) dealt = link.clickId else if (can) ask(link) } }
         }
     }
 
     private fun ask(link: OpenedLink) {
-        if (link.clickId == dealt) return
+        if (link.clickId == dealt || PairingConfirm.showing) return
         // Nobody to ask while no screen of the app is in front: the click is looked at again
         val activity = screen() ?: return
         if (PairingConfirm.show(activity) { yes -> answered(link, yes) }) dealt = link.clickId
@@ -98,47 +90,31 @@ internal class PairByClick(
             appInFront()
             return
         }
-        if (!yes) {
-            MessageThreads.onState { gate.pairingClickAnswered(link.clickId) }
-            return
-        }
-        MessageThreads.onNetwork({ told(link, null) }) { send(link) }
+        // "Pair" sends the click. "Not now" is an answer too: the click isn't asked about again
+        if (yes) MessageThreads.onNetwork { send(link) } else MessageThreads.onState { gate.pairingClickAnswered(link.clickId) }
     }
 
-    /** Network thread. */
+    /**
+     * Sends the click. A click that got an answer is never asked about again: taken (the phone is a preview phone
+     * once its preview ID is kept) or refused (it was used, or its ten minutes are over). One that got none is
+     * asked about again the next time the app is started. Nothing more is said on the phone: whoever scanned the
+     * code sees in the dashboard whether the phone came. Network thread.
+     */
     private fun send(link: OpenedLink) {
         // When the core makes no calls (opted out, no consent), neither does pairing
-        val key = http().context()?.sdkKey ?: return told(link, null)
+        val key = http().context()?.sdkKey ?: return
         val id = Pairing.newPreviewId()
         val ask = JSONObject().put("click_id", link.clickId).put("link_id", link.linkId).put("preview_id", id)
         Pairing.model()?.let { ask.put("device_model", it) }
         val answer = http().call("POST", PATH, ask.toString().toByteArray(Charsets.UTF_8), emptyMap(), 4 * 1024)
         // No answer, or one that says "later": nothing is known about the click
-        if (answer == null || answer.status >= 500 || answer.status == 429 || answer.status == 408) return told(link, null)
-        if (answer.status != 200 || !Pairing.taken(answer.body, id)) return told(link, false)
-        // Paired once the preview ID is kept: a phone that can't keep it couldn't take a preview
-        MessageThreads.onState({ told(link, null) }) { told(link, if (gate.paired(key, id)) true else null) }
-    }
-
-    /**
-     * [paired]: true when the phone is a preview phone now, false when Clikgate refused the click (it was used, or
-     * its ten minutes are over), null when no answer came. Any thread.
-     */
-    private fun told(link: OpenedLink, paired: Boolean?) {
-        // A click with an answer is never asked about again; one without is, the next time the app is started
-        if (paired != null) MessageThreads.onState { gate.pairingClickAnswered(link.clickId) }
-        MessageThreads.onMain {
-            Guard.mainDo(GuardSite.CALLBACK, null) {
-                val on = screen() ?: return@mainDo
-                val words = if (paired == true) R.string.clikgate_msg_pair_done else R.string.clikgate_msg_pair_failed
-                Toast.makeText(on.applicationContext, words, Toast.LENGTH_LONG).show()
-            }
-        }
+        if (answer == null || answer.status >= 500 || answer.status == 429 || answer.status == 408) return
+        if (answer.status != 200 || !Pairing.taken(answer.body, id)) return gate.pairingClickAnswered(link.clickId)
+        MessageThreads.onState { if (gate.paired(key, id)) gate.pairingClickAnswered(link.clickId) }
     }
 
     /** Tests only: as at launch. Main thread. */
     fun resetForTests() {
-        busy = false
         dealt = null
         round++
     }

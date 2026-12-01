@@ -275,7 +275,8 @@ public object ClikgateMessages {
 
     /**
      * Explains in Logcat (tag `ClikgateMessages`) why each message did or didn't show, with internal ids only.
-     * It works in debuggable builds with a test SDK key; anywhere else it stays off.
+     * It works in debuggable builds with a test SDK key; anywhere else it stays off. A build that R8 shrinks
+     * doesn't carry the log's lines (the add-on's consumer rules leave them out), so there it says nothing.
      */
     @JvmStatic
     public var isDebugLogEnabled: Boolean

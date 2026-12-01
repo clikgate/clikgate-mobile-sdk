@@ -56,6 +56,49 @@ def numbers(values: list[int], indent: str = "        ") -> str:
     return "\n".join(lines)
 
 
+def packed_numbers(values: list[int], step: int) -> str:
+    """
+    Numbers as one text, a character or a few for each. A number is written as its difference from the number
+    `step` places before it (0 for the first ones): 2d for a difference d that isn't negative, -2d - 1 for one
+    that is. That is cut into digits of 63, the first digit first; every digit but the last has 63 added; a digit
+    is the character one above it. Every character is a single byte in the app. ValueTables.numbers reads it back.
+    """
+    out = []
+    for i, value in enumerate(values):
+        d = value - (values[i - step] if i >= step else 0)
+        z = 2 * d if d >= 0 else -2 * d - 1
+        digits = []
+        while True:
+            digits.append(z % 63)
+            z //= 63
+            if z == 0:
+                break
+        digits.reverse()
+        out += [chr((digit if k == len(digits) - 1 else digit + 63) + 1) for k, digit in enumerate(digits)]
+    return "".join(out)
+
+
+def packed_text(value: str, letters: str) -> tuple[str, int]:
+    """
+    A text of few different characters in fewer bytes: each character is its place in `letters`, counted from 1,
+    in as many bits as the largest place needs. The bits are cut into groups of 7, the last group filled with
+    zeros, and each group is the character one above it. Returns the packed text and the bits for a character.
+    ValueTables.words reads it back.
+    """
+    bits = len(letters).bit_length()
+    acc, held, out = 0, 0, []
+    for ch in value:
+        acc = (acc << bits) | (letters.index(ch) + 1)
+        held += bits
+        while held >= 7:
+            held -= 7
+            out.append(chr(((acc >> held) & 127) + 1))
+        acc &= (1 << held) - 1
+    if held:
+        out.append(chr(((acc << (7 - held)) & 127) + 1))
+    return "".join(out), bits
+
+
 def long_text(value: str, indent: str = "        ") -> str:
     """One string, written as pieces joined with +, each piece on its own line."""
     step = 96
@@ -146,6 +189,19 @@ def build() -> str:
         if not re.fullmatch(r"[a-z][a-z0-9+.-]{0,31}", scheme):
             sys.exit(f"error: a scheme in a form this script does not write: {scheme!r}")
 
+    # The word lists and the readings are packed: they are most of this file's bytes in an app
+    secrets = "|".join(data["value_secret_words"])
+    phrases = "|".join(data["value_request_words"] + data["value_contact_words"])
+    currencies = " " + " ".join(data["currency_words"]) + " "
+    word_letters = "".join(sorted(set(secrets + phrases + currencies)))
+    packed_secrets, word_bits = packed_text(secrets, word_letters)
+    packed_phrases, _ = packed_text(phrases, word_letters)
+    packed_currencies, _ = packed_text(currencies, word_letters)
+    read_letters = "".join(sorted(set(read)))
+    packed_read, read_bits = packed_text(read, read_letters)
+    flat_letters = [n for item in letters for n in item]
+    flat_odd = [cp for cp, _ in odd]
+
     return f'''package com.clikgate.messages.internal.gate
 
 /**
@@ -162,11 +218,55 @@ internal object ValueTables {{
     const val UNICODE = {text(data["unicode_version"])}
     const val VERSION = {data["table_version"]}
 
+    /**
+     * The numbers written in [packed] by the script: each as its difference from the number [step] places before
+     * it (twice the difference, or twice its amount less one when it is negative), in digits of 63 with the first
+     * digit first, every digit but a number's last with 63 added, a digit being the character one above it.
+     */
+    private fun numbers(packed: String, step: Int): IntArray {{
+        var count = 0
+        for (c in packed) if (c.code <= 63) count++
+        val out = IntArray(count)
+        var at = 0
+        var z = 0
+        for (c in packed) {{
+            val digit = c.code - 1
+            if (digit >= 63) {{
+                z = z * 63 + digit - 63
+                continue
+            }}
+            z = z * 63 + digit
+            out[at] = (if (z and 1 == 0) z shr 1 else -(z shr 1) - 1) + (if (at >= step) out[at - step] else 0)
+            at++
+            z = 0
+        }}
+        return out
+    }}
+
+    /**
+     * The text written in [packed] by the script: [bits] bits for each character (its place in [letters], counted
+     * from 1), the bits cut into groups of 7, each group the character one above it.
+     */
+    private fun words(packed: String, letters: String, bits: Int): String {{
+        val out = StringBuilder(packed.length * 7 / bits)
+        var acc = 0
+        var held = 0
+        for (c in packed) {{
+            acc = (acc shl 7) or (c.code - 1)
+            held += 7
+            while (held >= bits) {{
+                held -= bits
+                val place = (acc shr held) and ((1 shl bits) - 1)
+                if (place != 0) out.append(letters[place - 1])
+            }}
+            acc = acc and ((1 shl held) - 1)
+        }}
+        return out.toString()
+    }}
+
     /** The letters a value may hold: `from, to, script` for each range, in order. All of a value's letters are of one script. */
     @JvmField
-    val LETTERS: IntArray = intArrayOf(
-{numbers([n for item in letters for n in item])}
-    )
+    val LETTERS: IntArray = numbers({text(packed_numbers(flat_letters, 3))}, 3)
 
     /** The scripts, by their number in [LETTERS]. */
     const val SCRIPTS = {text(" ".join(script["script"] for script in scripts))}
@@ -188,21 +288,17 @@ internal object ValueTables {{
      * one of [MANY] (`A` the first), `.` is a letter with no Latin reading.
      */
     @JvmField
-    val RUNS: IntArray = intArrayOf(
-{numbers(runs)}
-    )
+    val RUNS: IntArray = numbers({text(packed_numbers(runs, 3))}, 3)
 
-    const val READ: String =
-        {long_text(read)}
+    @JvmField
+    val READ: String = words({text(packed_read)}, {text(read_letters)}, {read_bits})
 
     /** Readings of more than one letter, by their capital in [READ] and [ODD_READ]. */
     const val MANY = {text(" ".join(many))}
 
     /** The letters outside [RUNS] that have a reading, in order, and their readings: one character of [ODD_READ] each. */
     @JvmField
-    val ODD: IntArray = intArrayOf(
-{numbers([cp for cp, _ in odd])}
-    )
+    val ODD: IntArray = numbers({text(packed_numbers(flat_odd, 1))}, 1)
 
     const val ODD_READ = {text("".join(ch for _, ch in odd))}
 
@@ -225,21 +321,24 @@ internal object ValueTables {{
     const val YEAR_FROM = {years[0]}
     const val YEAR_TO = {years[1]}
 
+    /** The characters of the word lists, for [words]. */
+    private const val WORD_LETTERS = {text(word_letters)}
+
     /** The built-in secret words as a phone compares them, `|` between entries; an entry of several words has spaces. */
-    const val SECRETS: String =
-        {long_text("|".join(data["value_secret_words"]))}
+    @JvmField
+    val SECRETS: String = words({text(packed_secrets)}, WORD_LETTERS, {word_bits})
 
     /**
      * What a name of several words may not hold, as a phone compares them, `|` between entries: the words that ask
      * the reader to do something, then the words for reaching somebody.
      */
-    const val PHRASE_WORDS: String =
-        {long_text("|".join(data["value_request_words"] + data["value_contact_words"]))}
+    @JvmField
+    val PHRASE_WORDS: String = words({text(packed_phrases)}, WORD_LETTERS, {word_bits})
 
     /** The signs and the words an amount may name its currency by, and the letters that may stand straight before its digits. */
     const val CURRENCY_SIGNS = {text("".join(data["currency_signs"]))}
-    const val CURRENCY_WORDS: String =
-        {long_text(" " + " ".join(data["currency_words"]) + " ")}
+    @JvmField
+    val CURRENCY_WORDS: String = words({text(packed_currencies)}, WORD_LETTERS, {word_bits})
     const val CURRENCY_PREFIXES = {text(" " + " ".join(data["currency_prefixes"]) + " ")}
 
     /**

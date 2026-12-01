@@ -41,6 +41,8 @@ internal class Backend : AutoCloseable {
     @Volatile var arrival: JSONObject? = null
     @Volatile var eventsStatus = 200
     @Volatile var online = true
+    /** How many calls came while the server was down ([online] false). */
+    val refused = AtomicInteger()
     val manifestCalls = AtomicInteger()
     val keyCalls = AtomicInteger()
     val notModified = AtomicInteger()
@@ -64,7 +66,10 @@ internal class Backend : AutoCloseable {
     val url: String get() = server.url("/").toString().trimEnd('/')
 
     private fun answer(r: RecordedRequest): MockResponse {
-        if (!online) return MockResponse().setResponseCode(503)
+        if (!online) {
+            refused.incrementAndGet()
+            return MockResponse().setResponseCode(503)
+        }
         val path = r.path ?: ""
         val raw = r.body.readByteArray()
         val body = String(raw, Charsets.UTF_8)

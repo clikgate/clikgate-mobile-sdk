@@ -15,3 +15,10 @@
 # The Compose layer (com.clikgate.messages.compose) is compiled against Compose but never brings it: an app without
 # Compose doesn't use it, and R8 removes it.
 -dontwarn androidx.compose.**
+
+# The log that explains why a message did or didn't show (ClikgateMessages.isDebugLogEnabled) is written in
+# debuggable builds only. A build that R8 shrinks never writes it, so its lines aren't carried there.
+-assumenosideeffects class com.clikgate.messages.internal.safety.MsgLog {
+    void d(java.lang.String);
+    void failure(java.lang.String, java.lang.String, java.lang.Throwable);
+}

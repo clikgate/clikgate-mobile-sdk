@@ -35,6 +35,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowToast
 
 /**
@@ -107,7 +108,11 @@ internal class PairByClickTest : FeatureTest() {
 
     private fun saved(): JSONObject = if (stateFile.exists()) JSONObject(stateFile.readText()) else JSONObject()
 
-    private fun toast(): String? = ShadowToast.getTextOfLatestToast()
+    /** The add-on says nothing more on the phone than its one question: no second window, no passing line. */
+    private fun nothingMoreSaid() {
+        assertNull("no passing line on screen", ShadowToast.getTextOfLatestToast())
+        assertEquals("one question, and no other dialog", 1, ShadowDialog.getShownDialogs().size)
+    }
 
     @Test
     fun aPairingLinkIsToldFromEveryOtherLinkByItsIds() {
@@ -150,7 +155,8 @@ internal class PairByClickTest : FeatureTest() {
         assertFalse(File(app.noBackupFilesDir, "clikgate_messages").exists())
         assertTrue("no thread but the one look for a saved pairing: ${MessageThreads.threadsStarted}", MessageThreads.threadsStarted <= 1)
         assertFalse(MessagesRuntime.active)
-        assertNull("nothing was said on screen", toast())
+        assertNull("nothing was said on screen", ShadowToast.getTextOfLatestToast())
+        assertTrue("and nothing was asked", ShadowDialog.getShownDialogs().isEmpty())
     }
 
     @Test
@@ -184,9 +190,8 @@ internal class PairByClickTest : FeatureTest() {
         assertEquals(sent.getString("preview_id"), MessagesRuntime.gate.previewId)
         // It is awake for previews, though nothing is published
         await(what = "the add-on to wake for previews") { MessagesRuntime.active }
-        await(what = "the words that say what comes next") { toast() != null }
-        assertEquals("Almost done: confirm this phone in the Clikgate dashboard.", toast())
         quiesce()
+        nothingMoreSaid()
         assertEquals("the pairing is kept", sent.getString("preview_id"), saved().getString(ActivationGate.K_PREVIEW_ID))
         assertEquals("and so is the click that was answered", pairing.clickId, saved().getString(ActivationGate.K_PAIR_CLICK))
         // The SDK goes on naming that click: it is never asked about again, nor sent again
@@ -227,7 +232,7 @@ internal class PairByClickTest : FeatureTest() {
         assertNull(pairingQuestion())
         assertTrue("nothing was sent", backend.calls.isEmpty())
         assertFalse(MessagesRuntime.gate.isPaired)
-        assertNull("nothing more is said", toast())
+        nothingMoreSaid()
         // Back in front, with the SDK still naming that click: not asked
         awayAndBack()
         notAsked("the person said no to this click")
@@ -266,11 +271,10 @@ internal class PairByClickTest : FeatureTest() {
         open()
         awaitQuestion().getButton(DialogInterface.BUTTON_POSITIVE).performClick()
         await(what = "the pairing call") { backend.clickPairings.size == 1 }
-        await(what = "the words that say it didn't work") { toast() != null }
-        assertEquals("This phone could not be paired. Make a new code in the dashboard and try again.", toast())
+        quiesce()
         assertFalse(MessagesRuntime.gate.isPaired)
         assertFalse(MessagesRuntime.active)
-        quiesce()
+        nothingMoreSaid()
         assertFalse("no preview ID is kept for a pairing that didn't happen", saved().has(ActivationGate.K_PREVIEW_ID))
         awayAndBack()
         notAsked("the click is spent")
@@ -286,8 +290,8 @@ internal class PairByClickTest : FeatureTest() {
         startAsleep(opened = pairing)
         open()
         awaitQuestion().getButton(DialogInterface.BUTTON_POSITIVE).performClick()
-        await(what = "the words that say it didn't work") { toast() != null }
-        assertEquals("This phone could not be paired. Make a new code in the dashboard and try again.", toast())
+        await(what = "the call that gets no answer") { backend.refused.get() >= 1 }
+        quiesce()
         assertFalse(MessagesRuntime.gate.isPaired)
         // Not again and again while the app runs
         awayAndBack()

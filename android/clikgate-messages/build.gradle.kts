@@ -203,13 +203,14 @@ val checkMessageSafetyRules by tasks.registering {
                 Regex("""(?<![A-Za-z0-9_.])(TextView|ImageView|Button|ScrollView|HorizontalScrollView|LinearLayout|FrameLayout|RelativeLayout|RecyclerView|ViewPager|ViewPager2|ComposeView)\("""),
                 setOf("GuardedViews.kt"),
             ),
-            // Messages never take typing and never open a window of their own. The one exception is the developer's
-            // pairing screen, which exists in debuggable builds only
+            // Messages never take typing and never open a window of their own. The exceptions are the two pairing
+            // screens, which show nothing of a message: the developer's, which exists in debuggable builds only, and
+            // the question a phone asks before a link may pair it (the module's own fixed words, in the system's dialog)
             Triple("a text field", Regex("""(?<![A-Za-z0-9_.])EditText\("""), setOf("GuardedViews.kt", "PairingEntry.kt")),
             Triple(
                 "a window or dialog of its own",
                 Regex("""\bAlertDialog\b|\bDialog\(|\bPopupWindow\b|\bDialogFragment\b|TYPE_APPLICATION_OVERLAY|\bToast\b"""),
-                setOf("PairingEntry.kt"),
+                setOf("PairingEntry.kt", "PairingConfirm.kt"),
             ),
         )
         val problems = ArrayList<String>()

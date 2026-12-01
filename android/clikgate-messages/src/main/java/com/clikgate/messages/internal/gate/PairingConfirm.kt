@@ -50,17 +50,17 @@ internal object PairingConfirm {
             if (!answered) {
                 answered = true
                 up = null
-                Guard.mainDo(GuardSite.CALLBACK, null) { done(yes) }
+                done(yes)
             }
         }
         val dialog = AlertDialog.Builder(activity)
             .setTitle(R.string.clikgate_msg_pair_title)
             .setMessage(words(activity))
-            .setPositiveButton(R.string.clikgate_msg_pair_yes) { _, _ -> answer(true) }
-            .setNegativeButton(R.string.clikgate_msg_pair_no) { _, _ -> answer(false) }
-            .setOnCancelListener { answer(false) }
+            .setPositiveButton(R.string.clikgate_msg_pair_yes) { _, _ -> Guard.mainDo(GuardSite.CALLBACK, null) { answer(true) } }
+            .setNegativeButton(R.string.clikgate_msg_pair_no) { _, _ -> Guard.mainDo(GuardSite.CALLBACK, null) { answer(false) } }
+            .setOnCancelListener { Guard.mainDo(GuardSite.CALLBACK, null) { answer(false) } }
             // After a button or a cancel this changes nothing; alone, the question went with its screen
-            .setOnDismissListener { answer(null) }
+            .setOnDismissListener { Guard.mainDo(GuardSite.CALLBACK, null) { answer(null) } }
             .create()
         dialog.show()
         up = Question(dialog, WeakReference(activity), answer)
@@ -75,7 +75,7 @@ internal object PairingConfirm {
             question.dialog.dismiss()
         } catch (_: Throwable) {
         }
-        question.answer(null)
+        Guard.mainDo(GuardSite.CALLBACK, null) { question.answer(null) }
     }
 
     /** Tests only: no question is up, and none is answered. */

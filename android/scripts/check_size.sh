@@ -23,6 +23,13 @@
 # printed too, for orientation; that figure leaves out what the add-on uses of its libraries, so it is not the
 # budget figure.
 #
+# The budget is for a native Android app: the public API an app's own code calls. ClikgateMessagesHost is not part
+# of that. It holds the hooks for Clikgate's packages for other frameworks (React Native, Flutter), behind
+# @ClikgateInternalApi; a native app never calls them, and its R8 removes them. So the budget figure is measured
+# without them kept, and a second figure says what an app made with React Native or Flutter carries, with the
+# hooks kept as well. That second figure is printed and written down, and no budget is held against it.
+# Both figures are written to clikgate-messages/build/reports/clikgate-messages-size.txt.
+#
 # It also prints the startup figures the add-on's unit tests measured (StartupTest), when they have run.
 #
 # Usage: android/scripts/check_size.sh [--no-build]
@@ -36,6 +43,8 @@ cd "$(dirname "$0")/.."
 CORE_BUDGET_KB=150
 ENGAGE_BUDGET_KB=44
 MESSAGES_BUDGET_KB=300
+# The hooks for hosts in other frameworks, which a native Android app never calls (see above)
+HOOKS_CLASS=com.clikgate.messages.ClikgateMessagesHost
 AGP_BUILD_TOOLS=35.0.0 # AGP 8.9's default; update together with agp in gradle/libs.versions.toml
 
 if [ "${1:-}" != "--no-build" ]; then
@@ -61,8 +70,8 @@ trap 'rm -rf "$WORK"' EXIT
 
 kb() { awk "BEGIN { printf \"%.1f\", $1 / 1024 }"; }
 
-measure() { # name classes-jar keep-package classpath-jars(colon-separated) consumer-rules
-  local name="$1" src="$2" pkg="$3" cp="${4:-}"
+measure() { # name classes-jar keep-package classpath-jars(colon-separated) consumer-rules [classes to keep, default: keep-package.*]
+  local name="$1" src="$2" pkg="$3" cp="${4:-}" kept="${6:-$3.*}"
   local dir="$WORK/$name"
   mkdir -p "$dir/x" "$dir/d8" "$dir/r8"
   cp "$src" "$dir/classes.jar"
@@ -79,7 +88,7 @@ measure() { # name classes-jar keep-package classpath-jars(colon-separated) cons
     --output "$dir/d8" "$dir/classes.jar" > "$dir/d8.log" 2>&1 || { echo "d8 failed for $name:"; tail -20 "$dir/d8.log"; exit 2; }
   local d8=$(stat -f%z "$dir/d8/classes.dex" 2>/dev/null || stat -c%s "$dir/d8/classes.dex")
   cat > "$dir/keep.pro" <<PRO
--keep public class $pkg.* { public protected *; }
+-keep public class $kept { public protected *; }
 -keepattributes Signature,InnerClasses,EnclosingMethod
 -dontwarn **
 -ignorewarnings
@@ -121,7 +130,8 @@ for jar in clikgate-messages/build/size-classpath-core/*.jar; do
   [ -f "$jar" ] && CORE_JARS+=("$jar")
 done
 [ ${#CORE_JARS[@]} -gt 0 ] || { echo "clikgate-messages/build/size-classpath-core is empty (run :clikgate-messages:copyCoreSizeClasspath)"; exit 2; }
-measure add-on "$WORK/messages-aar/classes.jar" com.clikgate.messages "$MESSAGES_CP" clikgate-messages/consumer-rules.pro
+measure add-on "$WORK/messages-aar/classes.jar" com.clikgate.messages "$MESSAGES_CP" clikgate-messages/consumer-rules.pro \
+  "!$HOOKS_CLASS,com.clikgate.messages.*"
 messages_res=0
 if [ -d "$WORK/messages-aar/res" ]; then
   messages_res=$(find "$WORK/messages-aar/res" -type f -exec cat {} + | wc -c | tr -d ' ')
@@ -133,7 +143,8 @@ cat clikgate-messages/consumer-rules.pro >> "$WORK/messages-all.pro"
 measure add-on-all "$WORK/messages-aar/classes.jar" com.clikgate.messages "$MESSAGES_CP" "$WORK/messages-all.pro" > /dev/null
 printf "the add-on alone, nothing removed (upper bound of its own classes): %s KB\n" "$(kb "$(cat "$WORK/add-on-all.r8")")"
 
-# The budget figure. One app is shrunk whole: the given jars are all program code, the public API is kept.
+# The budget figure. One app is shrunk whole: the given jars are all program code, the public API is kept (for
+# the add-on: what a native app calls; then once more with the hooks for other frameworks kept as well).
 app() { # name rules jar...
   local name="$1" rules="$2"
   shift 2
@@ -156,26 +167,42 @@ app() { # name rules jar...
 } > "$WORK/app-core.pro"
 {
   cat "$WORK/app-core.pro"
-  printf -- '\n-keep public class com.clikgate.messages.* { public protected *; }\n'
+  printf -- '\n-keep public class !%s,com.clikgate.messages.* { public protected *; }\n' "$HOOKS_CLASS"
   cat clikgate-messages/consumer-rules.pro
 } > "$WORK/app-full.pro"
 {
   cat "$WORK/app-full.pro"
   printf -- '\n-keep public class com.clikgate.messages.compose.* { public protected *; }\n'
 } > "$WORK/app-full-compose.pro"
+{
+  cat "$WORK/app-full.pro"
+  printf -- '\n-keep public class %s { public protected *; }\n' "$HOOKS_CLASS"
+} > "$WORK/app-full-hooks.pro"
 app app-core "$WORK/app-core.pro" "${CORE_JARS[@]}"
 app app-full "$WORK/app-full.pro" "${FULL_JARS[@]}" "$WORK/messages-aar/classes.jar"
+# An app made with React Native or Flutter: the same app with the hooks for those hosts kept as well
+app app-full-hooks "$WORK/app-full-hooks.pro" "${FULL_JARS[@]}" "$WORK/messages-aar/classes.jar"
 # The Compose layer (com.clikgate.messages.compose) is used only by apps that already have Compose: the same app with
 # that layer kept as well (Compose itself is the app's own, and not counted).
 app app-full-compose "$WORK/app-full-compose.pro" "${FULL_JARS[@]}" "$WORK/messages-aar/classes.jar"
 core_app=$(cat "$WORK/app-core.app")
 messages_total=$(( $(cat "$WORK/app-full.app") - core_app + messages_res ))
 compose_total=$(( $(cat "$WORK/app-full-compose.app") - core_app + messages_res ))
+hooks_total=$(( $(cat "$WORK/app-full-hooks.app") - core_app + messages_res ))
 libraries=$(( messages_total - messages_res - $(cat "$WORK/add-on.r8") ))
 printf "an app with the Clikgate SDK and its libraries: %s KB; with Clikgate Engage added: %s KB\n" "$(kb "$core_app")" "$(kb "$(cat "$WORK/app-full.app")")"
-printf "Clikgate Engage by itself in an app: %s KB = its own classes %s KB + what it uses of its libraries %s KB + resources %s KB (the app with the add-on minus the same app with the Clikgate SDK alone; budget %s KB)\n" \
+printf "Clikgate Engage by itself in a native Android app: %s KB = its own classes %s KB + what it uses of its libraries %s KB + resources %s KB (the app with the add-on minus the same app with the Clikgate SDK alone; budget %s KB)\n" \
   "$(kb "$messages_total")" "$(kb "$(cat "$WORK/add-on.r8")")" "$(kb "$libraries")" "$(kb "$messages_res")" "$MESSAGES_BUDGET_KB"
-printf "Clikgate Engage by itself in an app with its Compose layer in use: %s KB (apps that have Compose; budget %s KB)\n" "$(kb "$compose_total")" "$MESSAGES_BUDGET_KB"
+printf "Clikgate Engage by itself in a native Android app with its Compose layer in use: %s KB (apps that have Compose; budget %s KB)\n" "$(kb "$compose_total")" "$MESSAGES_BUDGET_KB"
+printf "Clikgate Engage by itself in an app made with React Native or Flutter: %s KB (the hooks for hosts in other frameworks kept as well: %s KB more; no budget is held against this figure)\n" \
+  "$(kb "$hooks_total")" "$(kb "$(( hooks_total - messages_total ))")"
+mkdir -p clikgate-messages/build/reports
+{
+  printf "native Android app: %s KB\n" "$(kb "$messages_total")"
+  printf "native Android app with the Compose layer in use: %s KB\n" "$(kb "$compose_total")"
+  printf "app made with React Native or Flutter (hooks kept): %s KB\n" "$(kb "$hooks_total")"
+  printf "budget (native Android app, with and without the Compose layer): %s KB\n" "$MESSAGES_BUDGET_KB"
+} > clikgate-messages/build/reports/clikgate-messages-size.txt
 
 STARTUP=clikgate-messages/build/reports/clikgate-messages-startup.txt
 if [ -f "$STARTUP" ]; then
@@ -188,7 +215,7 @@ core_kb=$(( $(cat "$WORK/core.r8") / 1024 ))
 engage_kb=$(( $(cat "$WORK/engage.r8") / 1024 ))
 [ "$core_kb" -lt "$CORE_BUDGET_KB" ] || { echo "FAIL: core R8 dex ${core_kb} KB >= ${CORE_BUDGET_KB} KB"; fail=1; }
 [ "$engage_kb" -lt "$ENGAGE_BUDGET_KB" ] || { echo "FAIL: engage R8 dex ${engage_kb} KB >= ${ENGAGE_BUDGET_KB} KB"; fail=1; }
-[ "$messages_total" -le $(( MESSAGES_BUDGET_KB * 1024 )) ] || { echo "FAIL: Clikgate Engage by itself in an app $(kb "$messages_total") KB > ${MESSAGES_BUDGET_KB} KB"; fail=1; }
-[ "$compose_total" -le $(( MESSAGES_BUDGET_KB * 1024 )) ] || { echo "FAIL: Clikgate Engage by itself in an app with its Compose layer $(kb "$compose_total") KB > ${MESSAGES_BUDGET_KB} KB"; fail=1; }
-[ $fail -eq 0 ] && echo "Size budgets OK (Clikgate SDK: core < ${CORE_BUDGET_KB} KB, its Engage features < ${ENGAGE_BUDGET_KB} KB; Clikgate Engage, the add-on, by itself in an app with its libraries <= ${MESSAGES_BUDGET_KB} KB; R8 dex with public API kept)"
+[ "$messages_total" -le $(( MESSAGES_BUDGET_KB * 1024 )) ] || { echo "FAIL: Clikgate Engage by itself in a native Android app $(kb "$messages_total") KB > ${MESSAGES_BUDGET_KB} KB"; fail=1; }
+[ "$compose_total" -le $(( MESSAGES_BUDGET_KB * 1024 )) ] || { echo "FAIL: Clikgate Engage by itself in a native Android app with its Compose layer $(kb "$compose_total") KB > ${MESSAGES_BUDGET_KB} KB"; fail=1; }
+[ $fail -eq 0 ] && echo "Size budgets OK (Clikgate SDK: core < ${CORE_BUDGET_KB} KB, its Engage features < ${ENGAGE_BUDGET_KB} KB; Clikgate Engage, the add-on, by itself in a native Android app with its libraries <= ${MESSAGES_BUDGET_KB} KB; R8 dex with the public API an app calls kept)"
 exit $fail
