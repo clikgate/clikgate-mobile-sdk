@@ -57,7 +57,12 @@ react {
 /**
  * Set this to true to Run Proguard on Release builds to minify the Java bytecode.
  */
-def enableProguardInReleaseBuilds = false
+// -Pclikgate.measure=true: the release build that the package's size is measured from
+// (../../scripts/measure_glue_android.py). It shrinks the app as a release build does, and holds
+// the native Clikgate Engage add-on whole, with or without @clikgate/react-native-engage in the
+// app, so that the difference between the two builds is that package's own code.
+def clikgateMeasure = project.findProperty("clikgate.measure") == "true"
+def enableProguardInReleaseBuilds = clikgateMeasure
 
 /**
  * The preferred build flavor of JavaScriptCore (JSC)
@@ -103,6 +108,9 @@ android {
             signingConfig signingConfigs.debug
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
+            if (clikgateMeasure) {
+                proguardFile "proguard-measure.pro"
+            }
         }
     }
 }
@@ -115,5 +123,9 @@ dependencies {
         implementation("com.facebook.react:hermes-android")
     } else {
         implementation jscFlavor
+    }
+
+    if (clikgateMeasure) {
+        implementation "com.clikgate:clikgate-engage:${project.findProperty("clikgate.engageVersion") ?: "1.0.0"}"
     }
 }

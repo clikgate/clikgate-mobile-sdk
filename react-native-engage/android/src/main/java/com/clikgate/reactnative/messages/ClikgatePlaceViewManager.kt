@@ -27,9 +27,10 @@ internal class ClikgatePlaceViewManager :
     view.setPlaceKey(value)
   }
 
-  // On Android the add-on knows the screen a place sits on from ClikgateMessages.setScreen
   @ReactProp(name = "screenName")
-  override fun setScreenName(view: RNClikgatePlaceView, value: String?) = Unit
+  override fun setScreenName(view: RNClikgatePlaceView, value: String?) {
+    view.setScreenName(value)
+  }
 
   override fun onDropViewInstance(view: RNClikgatePlaceView) {
     super.onDropViewInstance(view)

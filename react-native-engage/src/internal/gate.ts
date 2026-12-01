@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 import { bridgeProblem, sdkProblem } from './compat';
 import { breakerOpen, guard, onBreaker } from './guard';
 import { say } from './log';
-import { nativeInfo, nativeModule } from './native';
+import { nativeInfo, nativeModule, tell } from './native';
 
 declare const require: (name: string) => unknown;
 
@@ -19,7 +19,7 @@ declare const require: (name: string) => unknown;
  * - `no_signing_keys`: `configure` was given no public signing key.
  * - `native_refused`: the native add-on didn't start (its own line in the device log says why).
  * - `disabled`: the app called `setEnabled(false)`.
- * - `circuit_open`: three failures in ten minutes; off until the app starts again.
+ * - `circuit_open`: three failures in ten minutes; off, natively too, until the app starts again.
  */
 export type OffReason =
   | 'unsupported_platform'
@@ -110,9 +110,19 @@ function canRun(): Environment {
       { ok: false, reason: 'not_linked' } as Environment,
       look
     );
-    if (stopBreaker === null) stopBreaker = onBreaker(refresh);
+    if (stopBreaker === null) stopBreaker = onBreaker(breakerOpened);
   }
   return environment;
+}
+
+/**
+ * Three failures: off means off. The native add-on is switched off too, so no message shows over
+ * an app whose JavaScript side says in-app messages are off, and it isn't switched on again in
+ * this run of the app.
+ */
+function breakerOpened(): void {
+  if (nativeStarted()) tell('setEnabled', false);
+  refresh();
 }
 
 function compute(): GateState {
@@ -172,6 +182,14 @@ export function setEnabledInApp(value: boolean): void {
 
 export function enabledInApp(): boolean {
   return enabled;
+}
+
+/**
+ * What the native add-on's own switch is told: on, unless the app switched in-app messages off or
+ * three failures did.
+ */
+export function nativeMayRun(): boolean {
+  return enabled && !breakerOpen();
 }
 
 /**

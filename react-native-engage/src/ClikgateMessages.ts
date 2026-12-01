@@ -10,18 +10,21 @@ import {
   enabledInApp,
   environmentAllows,
   gateState,
+  nativeMayRun,
   nativeStarted,
   setConfigured,
   setEnabledInApp,
 } from './internal/gate';
-import { guard, guardAsync } from './internal/guard';
+import { breakerOpen, guard, guardAsync } from './internal/guard';
 import { say } from './internal/log';
+import { testMode } from './internal/mode';
 import {
   nativeCheckSetup,
   nativeConfigure,
   nativePair,
   tell,
 } from './internal/native';
+import { listenForPaths } from './internal/paths';
 import { wrapperSteps } from './features/setupSteps';
 import { type ClikgateMessageTheme, themeArgs } from './features/theme';
 import { CLIKGATE_SDK_MIN, VERSION } from './version';
@@ -32,6 +35,9 @@ export interface ClikgateMessagesConfig {
    * Your organisation's public signing keys, as text (`cgpk_live_…`, `cgpk_backup_…`,
    * `cgpk_test_…`): the ones your signing setup printed. They aren't secret. The app shows a
    * message only when one of these keys signed it. Never put a secret key (`cgsk_…`) in an app.
+   *
+   * The keys of the first `configure` that brings any hold for as long as the app runs: a later
+   * call can't change them. New keys reach your users with a new version of your app.
    */
   signingKeys: readonly string[];
   /** Your app's languages, as BCP-47 codes (`en-NG`, `pcm`, `yo`, `ha`, `ig`, `fr`). */
@@ -42,7 +48,12 @@ export interface ClikgateMessagesConfig {
   theme?: ClikgateMessageTheme | null;
   /** Custom actions buttons can run, by key (for example `open_kyc`). */
   actions?: Readonly<Record<string, ClikgateActionHandler>>;
-  /** Pages your app opens by path (for example `/wallet/fund`), suggested to your team in the editor. */
+  /**
+   * Pages your app opens by path (for example `/wallet/fund` or `/product/:id`). They are
+   * suggested to your team in the editor, and they are the list the phone checks: once your app
+   * has registered any, a button whose page matches none of them opens its fallback instead.
+   * Register none and every page goes to your `Clikgate.onDeepLink` listener.
+   */
   paths?: readonly string[];
 }
 
@@ -65,6 +76,8 @@ const MOST_PATHS = 500;
 const LONGEST_PAIRING_TEXT = 2048;
 const LANGUAGE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$/;
 const SECRET_KEY = /cgsk_/i;
+/** What a public key's text looks like. Whether it is a key is the native add-on's to say. */
+const PUBLIC_KEY = /^cgpk_(live|backup|test)_[a-z2-7]+$/;
 
 /** What the app said before `configure`: handed to the native add-on when it starts. */
 const early: {
@@ -77,8 +90,9 @@ const early: {
 
 /**
  * The public keys among `given`, each once, as they were written (the native add-on reads and
- * checks them). A secret key never leaves this function: it is left out, and the log says so
- * without showing it.
+ * checks them). Only a text with the form of a public key leaves this function. A secret key is
+ * left out, and the log says so without showing it; so is anything else (another kind of key
+ * pasted by mistake, half a key).
  */
 function publicKeys(given: unknown): string[] {
   const out: string[] = [];
@@ -86,11 +100,18 @@ function publicKeys(given: unknown): string[] {
   for (const item of given) {
     if (typeof item !== 'string') continue;
     const key = item.trim();
-    if (key.length === 0 || key.length > LONGEST_KEY) continue;
+    if (key.length === 0) continue;
     if (SECRET_KEY.test(key)) {
       say(
         'Clikgate Engage: a secret signing key (cgsk_…) was given to configure and left out. ' +
           'Secret keys stay on your server; an app holds the public keys (cgpk_…) only.'
+      );
+      continue;
+    }
+    if (key.length > LONGEST_KEY || !PUBLIC_KEY.test(key)) {
+      say(
+        "Clikgate Engage: a text given to configure as a signing key isn't a public key " +
+          '(cgpk_live_…, cgpk_backup_… or cgpk_test_…) and was left out.'
       );
       continue;
     }
@@ -199,13 +220,14 @@ export const ClikgateMessages = {
       early.paths.push(...appPaths(given.paths, early.paths));
       // Custom actions are known to the native add-on before it reads its first message
       listenForActions();
+      listenForPaths();
       const sent = {
         actions: actionKeys(),
         paths: early.paths.slice(),
         screen: early.screen,
         language: languageCode(given.language) ?? early.language,
         theme: themeArgs(given.theme) ?? early.theme,
-        enabled: enabledInApp(),
+        enabled: nativeMayRun(),
         debugLog: early.debugLog,
       };
       if (sent.language !== null) early.language = sent.language;
@@ -227,8 +249,15 @@ export const ClikgateMessages = {
           requiresSdk: CLIKGATE_SDK_MIN,
         },
       });
+      if (answer.keysKept) {
+        say(
+          'Clikgate Engage: configure was called again with other signing keys, or with none. ' +
+            'The first ones hold until the app starts again.'
+        );
+      }
+      // The keys the native add-on holds are what counts: the ones given now, or the first ones
       const started =
-        signingKeys.length === 0
+        signingKeys.length === 0 && !answer.keysKept
           ? refusal('no_signing_keys')
           : answer.ok
             ? 'yes'
@@ -244,7 +273,7 @@ export const ClikgateMessages = {
       if (early.screen !== null && early.screen !== sent.screen) {
         tell('setScreen', early.screen);
       }
-      if (enabledInApp() !== sent.enabled) tell('setEnabled', enabledInApp());
+      if (nativeMayRun() !== sent.enabled) tell('setEnabled', nativeMayRun());
       if (early.debugLog !== sent.debugLog) {
         tell('setDebugLog', early.debugLog);
       }
@@ -252,7 +281,8 @@ export const ClikgateMessages = {
       if (early.paths.length > sent.paths.length) {
         tell('registerPaths', early.paths.slice(sent.paths.length));
       }
-      return started === 'yes';
+      // After three failures in-app messages stay off until the app starts again
+      return started === 'yes' && !breakerOpen();
     });
   },
 
@@ -297,8 +327,14 @@ export const ClikgateMessages = {
       if (typeof name !== 'string') return;
       const screen = name.trim();
       if (screen.length === 0 || screen.length > 100) return;
+      const changed = screen !== early.screen;
       early.screen = screen;
+      // Said again for the same screen, it is a new visit of that screen for the native add-on
       if (nativeStarted()) tell('setScreen', screen);
+      if (!changed) return;
+      for (const listener of Array.from(screenListeners)) {
+        guard('gate.listener', undefined, listener);
+      }
     });
   },
 
@@ -312,7 +348,8 @@ export const ClikgateMessages = {
     guard('api.setEnabled', undefined, () => {
       const value = enabled !== false;
       setEnabledInApp(value);
-      if (nativeStarted()) tell('setEnabled', value);
+      // After three failures the native add-on stays off, whatever the app's own switch says
+      if (nativeStarted()) tell('setEnabled', nativeMayRun());
     });
   },
 
@@ -336,8 +373,11 @@ export const ClikgateMessages = {
   },
 
   /**
-   * Pages your app opens by path (for example `/wallet/fund` or `/product/:id`), suggested to
-   * your team in the editor.
+   * Pages your app opens by path (for example `/wallet/fund` or `/product/:id`). They are
+   * suggested to your team in the editor, and they are the list the phone checks: once your app
+   * has registered any, a button whose page matches none of them opens its fallback instead of
+   * reaching your `Clikgate.onDeepLink` listener. Register none and every page goes to your
+   * listener.
    */
   registerPaths(paths: readonly string[]): void {
     guard('api.registerPaths', undefined, () => {
@@ -381,10 +421,26 @@ export const ClikgateMessages = {
     });
   },
 
-  /** Deletes the stored images and messages and fetches them again, to try the first download (a test tool). */
+  /**
+   * A test tool: deletes the stored images and messages and fetches them again, to try the first
+   * download. It works in Test mode only, that is while your app's Clikgate SDK key is a test key
+   * (`cg_sdk_test_…`). With a live key it does nothing, so a call left in your code never costs
+   * your users a download.
+   */
   clearCache(): void {
     guard('api.clearCache', undefined, () => {
-      if (nativeStarted()) tell('clearCache');
+      if (!nativeStarted()) return;
+      const asked = testMode().then((test) => {
+        if (test === true) return tell('clearCache');
+        say(
+          test === false
+            ? 'Clikgate Engage: clearCache is a tool for Test mode. With a live SDK key it does nothing.'
+            : "Clikgate Engage: clearCache is a tool for Test mode, and the app's SDK key isn't known yet. " +
+                'Call it after Clikgate.configure has answered.'
+        );
+      });
+      // testMode never rejects; whatever tell or say did wrong is theirs
+      asked.then(undefined, () => {});
     });
   },
 
@@ -412,9 +468,19 @@ export const ClikgateMessages = {
   },
 };
 
+const screenListeners = new Set<() => void>();
+
 /** The screen last given to `setScreen`: a place that names no screen of its own sits on this one. */
 export function screenNow(): string | null {
   return early.screen;
+}
+
+/** Told whenever the app says it is on another screen. Returns the function that stops telling. */
+export function subscribeToScreen(listener: () => void): () => void {
+  screenListeners.add(listener);
+  return () => {
+    screenListeners.delete(listener);
+  };
 }
 
 /** Tests only: as when the app has just started. */
@@ -424,4 +490,5 @@ export function resetApiForTests(): void {
   early.theme = null;
   early.paths = [];
   early.debugLog = false;
+  screenListeners.clear();
 }

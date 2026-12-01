@@ -5,16 +5,23 @@ import { gateState, subscribeToGate } from './internal/gate';
 import { guard } from './internal/guard';
 import { tell } from './internal/native';
 
+/** How many hosts are in the app's tree with in-app messages on (one, unless the app made a mistake). */
+let hosts = 0;
+
 /**
- * Draws nothing and holds nothing: there is no view behind it. While it is in the app's tree and
- * in-app messages are on, the native add-on is told that messages may show over the app: when
- * that becomes true, and again each time it becomes true again (messages were switched off and
- * on, or the host was taken out and put back).
+ * Draws nothing and holds nothing: there is no view behind it. While at least one host is in the
+ * app's tree and in-app messages are on, messages may show over the app: the native add-on is
+ * told when that becomes true, and told again when it stops being true (the last host was taken
+ * out, or messages went off).
  */
 function Host(): null {
   const on = React.useSyncExternalStore(subscribeToGate, gateState).on;
   React.useEffect(() => {
-    if (on) tell('attachOverlays');
+    if (!on) return undefined;
+    if (++hosts === 1) tell('attachOverlays');
+    return () => {
+      if (--hosts === 0) tell('detachOverlays');
+    };
   }, [on]);
   return null;
 }
@@ -40,4 +47,9 @@ export function ClikgateOverlayHost(): React.ReactElement | null {
       <Host />
     </Boundary>
   ));
+}
+
+/** Tests only: as when the app has just started. */
+export function resetHostForTests(): void {
+  hosts = 0;
 }

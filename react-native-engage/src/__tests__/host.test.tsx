@@ -1,7 +1,8 @@
 /**
- * The overlay host: it draws nothing and has no view behind it. While it is in the app's tree and
- * in-app messages are on, the native add-on is told that messages may show over the app. It has
- * no children and changes nothing in the app's layout.
+ * The overlay host: it draws nothing and has no view behind it. While at least one is in the
+ * app's tree and in-app messages are on, the native add-on is told that messages may show over
+ * the app; when the last one goes, or messages go off, it is told that they may not. It has no
+ * children and changes nothing in the app's layout.
  */
 import type { ReactTestRenderer } from 'react-test-renderer';
 
@@ -44,7 +45,11 @@ function withoutHost(app: App) {
   return shown;
 }
 
-const told = (app: App) => app.native!.attachOverlays.mock.calls.length;
+/** How often the native add-on was told "may show" and "may not". */
+const told = (app: App) => [
+  app.native!.attachOverlays.mock.calls.length,
+  app.native!.detachOverlays.mock.calls.length,
+];
 
 it('draws nothing at all, in or out of the layout: the app’s tree is what it is without it', async () => {
   const app = await launchConfigured();
@@ -59,57 +64,75 @@ it('draws nothing at all, in or out of the layout: the app’s tree is what it i
   expect(app.guard.failureCount()).toBe(0);
 });
 
-it('tells the native add-on once, with nothing, that messages may show over the app', async () => {
+it('tells the native add-on once, with nothing, that messages may show over the app; and once that they may not, when it goes', async () => {
   const app = await launchConfigured();
-  expect(told(app)).toBe(0);
+  expect(told(app)).toEqual([0, 0]);
   const tree = mount(app);
-  expect(told(app)).toBe(1);
+  expect(told(app)).toEqual([1, 0]);
   expect(app.native!.attachOverlays).toHaveBeenCalledWith();
   // Drawn again and again, it says nothing more
   for (let i = 0; i < 50; i++) {
     app.renderer.act(() => tree.update(screen(app)));
   }
-  expect(told(app)).toBe(1);
+  expect(told(app)).toEqual([1, 0]);
   app.renderer.act(() => tree.unmount());
-  expect(told(app)).toBe(1);
+  expect(told(app)).toEqual([1, 1]);
+  expect(app.native!.detachOverlays).toHaveBeenCalledWith();
   expect(app.guard.failureCount()).toBe(0);
 });
 
-it('says nothing before configure, tells when in-app messages start, and again when they are switched back on', async () => {
+it('says nothing before configure; may show when in-app messages start, may not when they are switched off, may again when they are back', async () => {
   const app = launch();
   const tree = mount(app);
-  expect(told(app)).toBe(0);
+  expect(told(app)).toEqual([0, 0]);
   await app.renderer.act(async () => {
     await app.api.ClikgateMessages.configure({ signingKeys: ['cgpk_live_x'] });
   });
-  expect(told(app)).toBe(1);
+  expect(told(app)).toEqual([1, 0]);
   app.renderer.act(() => app.api.ClikgateMessages.setEnabled(false));
-  expect(told(app)).toBe(1);
+  expect(told(app)).toEqual([1, 1]);
   app.renderer.act(() => app.api.ClikgateMessages.setEnabled(true));
-  expect(told(app)).toBe(2);
+  expect(told(app)).toEqual([2, 1]);
   app.renderer.act(() => tree.unmount());
-  expect(told(app)).toBe(2);
+  expect(told(app)).toEqual([2, 2]);
 });
 
 it('taken out and put back, it tells again', async () => {
   const app = await launchConfigured();
   const first = mount(app);
   app.renderer.act(() => first.unmount());
+  expect(told(app)).toEqual([1, 1]);
   const second = mount(app);
-  expect(told(app)).toBe(2);
+  expect(told(app)).toEqual([2, 1]);
   app.renderer.act(() => second.unmount());
+  expect(told(app)).toEqual([2, 2]);
   expect(app.guard.failureCount()).toBe(0);
 });
 
-it('mounted twice by mistake, the add-on is simply told twice: nothing fails', async () => {
+it('mounted twice by mistake: messages may show while either is there, and may not once both are gone', async () => {
   const app = await launchConfigured();
   const first = mount(app);
   const second = mount(app);
-  expect(told(app)).toBe(2);
+  expect(told(app)).toEqual([1, 0]);
   expect(first.toJSON()).toEqual(second.toJSON());
   app.renderer.act(() => first.unmount());
+  expect(told(app)).toEqual([1, 0]);
   app.renderer.act(() => second.unmount());
+  expect(told(app)).toEqual([1, 1]);
   expect(app.guard.failureCount()).toBe(0);
+});
+
+it('three failures switch in-app messages off: the host says "may not", once', async () => {
+  const app = await launchConfigured();
+  const tree = mount(app);
+  expect(told(app)).toEqual([1, 0]);
+  app.renderer.act(() => {
+    for (let i = 0; i < 3; i++) app.emitAction(null);
+  });
+  expect(app.guard.breakerOpen()).toBe(true);
+  expect(told(app)).toEqual([1, 1]);
+  app.renderer.act(() => tree.unmount());
+  expect(told(app)).toEqual([1, 1]);
 });
 
 it('while in-app messages are off it never tells: not linked, old architecture, no keys, switched off', async () => {
@@ -127,9 +150,10 @@ it('while in-app messages are off it never tells: not linked, old architecture, 
       });
     });
     expect(app.api.ClikgateMessages.status().on).toBe(false);
-    if (app.native) expect(told(app)).toBe(0);
+    if (app.native) expect(told(app)).toEqual([0, 0]);
     expect(tree.toJSON()).toEqual(withoutHost(app));
     app.renderer.act(() => tree.unmount());
+    if (app.native) expect(told(app)).toEqual([0, 0]);
   }
   const none = launch();
   const tree = mount(none);
@@ -140,14 +164,14 @@ it('while in-app messages are off it never tells: not linked, old architecture, 
     on: false,
     reason: 'no_signing_keys',
   });
-  expect(told(none)).toBe(0);
   none.renderer.act(() => tree.unmount());
+  expect(told(none)).toEqual([0, 0]);
   const off = launch();
   off.api.ClikgateMessages.setEnabled(false);
   const offTree = mount(off);
   await off.renderer.act(async () => {
     await off.api.ClikgateMessages.configure({ signingKeys: ['cgpk_live_x'] });
   });
-  expect(told(off)).toBe(0);
   off.renderer.act(() => offTree.unmount());
+  expect(told(off)).toEqual([0, 0]);
 });

@@ -69,7 +69,7 @@ await ClikgateMessages.configure({
 | `languages` | Your app's languages, as BCP-47 codes (`en-NG`, `pcm`, `yo`, `ha`, `ig`, `fr`). |
 | `language` | The language your app is in now. |
 | `actions` | Custom actions buttons can run, by key (section 6). |
-| `paths` | Pages your app opens by path, suggested to your team in the editor (section 6). |
+| `paths` | Pages your app opens by path: suggested to your team in the editor, and the list the phone checks (section 6). |
 | `theme` | Your colours, corner radius and font (section 8). |
 
 `configure` resolves `true` when in-app messages may run in this build, and `false` when they can't
@@ -87,8 +87,11 @@ message changed on the way, or made by anyone without your secret key, isn't sho
 - Public keys start with `cgpk_live_`, `cgpk_backup_` or `cgpk_test_`. Pass all the ones your signing setup gave
   you. They aren't secret: they can only check a signature, never make one.
 - A secret key (`cgsk_...`) must never be put in an app. If one is passed to `configure`, it is left out and the log
-  says so without showing it.
+  says so without showing it. So is any other text that doesn't have the form of a public key.
 - Without a public key in-app messages stay off (`no_signing_keys`).
+- **The first keys hold for as long as the app runs.** The keys of the first `configure` that brings any can't be
+  changed by a later call, from your code or anyone else's: the later call is told that the first ones were kept,
+  and the log says so once. New keys reach your users with a new version of your app.
 
 ## 3. The overlay host
 
@@ -109,9 +112,14 @@ export function App() {
 }
 ```
 
-It has no children, takes no space and no touches, and draws nothing itself. When it mounts, the native add-on
-learns that your own screens are up and messages may show over them. It draws each message above your app with
-native views and takes it away again; nothing of your app is changed. A React Native `Modal` stays above messages.
+It has no children, takes no space and no touches, and draws nothing itself. While it is mounted, the native
+add-on knows that your own screens are up and messages may show over them. It draws each message above your app
+with native views and takes it away again; nothing of your app is changed. A React Native `Modal` stays above
+messages.
+
+**No pop-up shows without it.** Leave the host out and your app gets inline messages in places only. Mount it only
+where pop-ups are welcome (after sign-in, outside a checkout) and they stay away everywhere else: when the host
+is taken out, a pop-up that is up leaves, and none comes until the host is back.
 
 ## 4. Places
 
@@ -129,8 +137,11 @@ import { ClikgatePlace } from '@clikgate/react-native-engage';
 
 - **Name.** Lowercase letters, digits and `_`, starting with a letter, at most 60 characters (`home_top`,
   `wallet_after_balance`). Your team picks the place by this name in the dashboard. Anything else shows nothing.
-- **Screen.** A place belongs to the screen last given to `setScreen` when it appeared. Pass `screen="wallet"` to
-  name it yourself.
+- **Screen.** Pass `screen="wallet"` when the screen can be covered by another while it stays mounted (a stack
+  that keeps its screens, an overlay, a sheet). The place then shows its message, and a view is counted, only while
+  your app says it is on that screen (section 5): nobody sees a place under another screen. Report the screen again
+  when the person comes back to it. Without `screen` the place shows wherever it is mounted, and the dashboard
+  lists it under the screen your app was on when the place first appeared.
 - **Empty means nothing.** While there is no message for this person the place takes no height, and its margins
   above and below take none either. When a message is ready (its content and every image already on the phone) the
   place opens to the message's height in one short move, or at once when the phone has animations off.
@@ -244,12 +255,21 @@ ClikgateMessages.registerAction('open_kyc', (values) => {
   In a development build you see your own error. It never counts against the package.
 
 **App pages.** A button can open a page of your app by path (for example `/wallet/fund`). It reaches your
-`Clikgate.onDeepLink` listener as a link into your app does, so the routing you have for links handles it. To have
-your pages suggested to your team in the editor, pass them to `configure` as `paths`, or later:
+`Clikgate.onDeepLink` listener as a link into your app does, on Android and on iOS, so the routing you have for
+links handles it: `link.path` is the page, `link.data` the values the button carries, and `link.matchType` is
+`in_app_message`. Your app needs no URL scheme for this. Call `Clikgate.configure` before
+`ClikgateMessages.configure`, so that the listener is there.
+
+Tell the package which pages your app opens, with `configure` as `paths`, or later:
 
 ```ts
 ClikgateMessages.registerPaths(['/wallet/fund', '/product/:id']);
 ```
+
+The paths do two things. They are suggested to your team in the editor. And they are the list the phone checks:
+once your app has registered any, a button whose page matches none of them opens its fallback instead of reaching
+your listener, because this version of your app doesn't know that page. Register none, and every page goes to
+your listener.
 
 ## 7. Languages
 
@@ -308,7 +328,8 @@ dashboard shows, or the whole text of its QR code if your app can scan one:
 const paired = await ClikgateMessages.pair(code);
 ```
 
-It resolves `true` when the phone was paired, and never rejects. Pairing works in test builds and in the app from
+It resolves `true` when the phone was paired, never rejects, and always answers (`false` when the native add-on
+doesn't within thirty seconds). Pairing works in test builds and in the app from
 the store: what a paired phone may show is decided by the native add-on from each message's signature, and a
 preview shows only on the phone that was paired, for a limited time. Previews of every format need the overlay host
 (section 3).
@@ -321,8 +342,9 @@ A simple way in: a hidden field in your app's debug or settings menu where you t
 const steps = await ClikgateMessages.checkSetup(); // [{ name, passed }]
 ```
 
-Each step has a name and whether it passed. The first steps are this package's own, in the order it checks them
-when you call `configure`:
+The call always answers: when the native add-on doesn't within fifteen seconds, the list has this package's own
+steps only. Each step has a name and whether it passed. The first steps are this package's own, in the order it
+checks them when you call `configure`:
 
 | Step | Passes when |
 |---|---|
@@ -334,7 +356,7 @@ when you call `configure`:
 | `signing_keys` | `configure` was given a public signing key. |
 | `engage_started` | `configure` was called and the native add-on started. |
 | `enabled` | The app hasn't switched in-app messages off. |
-| `healthy` | The package hasn't switched its JavaScript side off after repeated failures. |
+| `healthy` | The package hasn't switched in-app messages off after repeated failures. |
 
 Only what is known is listed: while in-app messages are off, the list ends with the step that failed, and steps
 that weren't checked yet are left out. Before `configure` only `engage_started` is listed, as failed.
@@ -380,7 +402,7 @@ const { on, reason } = ClikgateMessages.status();
 | `no_signing_keys` | `configure` was given no public signing key. |
 | `native_refused` | The native add-on didn't start. |
 | `disabled` | The app called `setEnabled(false)`. |
-| `circuit_open` | Three failures in ten minutes; off until the app starts again. |
+| `circuit_open` | Three failures in ten minutes; off, in the native add-on too, until the app starts again. |
 
 The build is looked at once, the first time you call `configure`, in the order of the table, and the first check
 that fails is the reason. When a check of the build or of `configure` fails, the log gets one line (once) that says
@@ -426,9 +448,12 @@ case: `native_mismatch`, one line, messages off until the app is built again.
 - **Your tree stays yours.** The components are leaves: they never wrap your own components, so their error
   boundary can't hide an error of yours. A failure in or under a place leaves nothing in its position and the rest
   of the screen as it was without it.
-- **A breaker.** After three failures of its own in ten minutes, the package switches its JavaScript side off until
-  the app starts again (`circuit_open`). An error in your own action handler is a failed tap, not a failure of the
-  package.
+- **A breaker.** After three failures of its own in ten minutes, the package switches in-app messages off until
+  the app starts again (`circuit_open`): its places close, and the native add-on is switched off too, so no pop-up
+  shows either. An error in your own action handler, or a style of yours that can't be read, is yours: it never
+  counts against the package.
+- **The keys can't be swapped.** The public signing keys of the first `configure` hold for as long as the app
+  runs. No later call, from any code in the app, can change the keys a message's signature is checked against.
 - **Drawing is native.** Signatures, images, layout, time limits and drawing are the native add-ons', with their
   own checks. Message code runs outside React Native's own layout pass, and a place opens only when its message is
   ready.
@@ -466,7 +491,21 @@ Messages are on but one doesn't show:
 
 `ClikgateMessages.setDebugLogEnabled(true)` explains in the device log why each message did or didn't show, with
 internal IDs only. The native add-ons keep it to test builds. `ClikgateMessages.clearCache()` deletes the stored
-messages and images and fetches them again, to try the first download.
+messages and images and fetches them again, to try the first download. It is a tool for Test mode: it works while
+your app's Clikgate SDK key is a test key (`cg_sdk_test_...`), and does nothing with a live key, so a call left
+in your code never costs your users a download.
+
+### Jest
+
+The package is published as ES modules. If your app's own Jest tests import it, let Jest transform it, as for
+other React Native packages:
+
+```js
+// jest.config.js
+transformIgnorePatterns: [
+  'node_modules/(?!(react-native|@react-native|@clikgate/react-native|@clikgate/react-native-engage)/)',
+],
+```
 
 ## 17. Example app
 
@@ -500,21 +539,32 @@ npm ci --ignore-scripts   # the Clikgate SDK is linked from ../react-native; its
 npm test                  # Jest: the API, the guard, places, the overlay host, the bridge as text, the Expo plugin
 npm run typecheck
 npm run lint
-npm run check:size        # JavaScript size (minified, and as Hermes bytecode) and what importing the package costs
+npm run check:js          # the JavaScript's own share (minified, and as Hermes bytecode) and what importing the package costs
 npm run build             # lib/ (bob) + plugin/build
 ```
 
 The package's own size in an app may be at most 150 KB: its JavaScript plus its native glue (the native add-ons
-have budgets of their own). The glue is measured from the example app's builds:
+have budgets of their own). `npm run check:size` checks both platforms and fails when either wasn't measured.
+The glue is measured from release builds of the example app, never from a debug build or by hand:
 
 ```sh
-# Android: after ./gradlew assembleDebug -PreactNativeArchitectures=arm64-v8a in example/android
-scripts/measure_glue_android.py
-# iOS: after a Release build for a device with the linker's map (the command is at the top of the script)
+# Android: two release builds for arm64, shrunk by R8, with the package and without it (in example/android)
+./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a -Pclikgate.measure=true
+#   keep app/build/outputs/apk/release/app-release.apk and app/build/outputs/mapping/release/mapping.txt
+rm -rf build/generated/autolinking
+CLIKGATE_MEASURE_WITHOUT=1 ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a -Pclikgate.measure=true
+#   keep the same two files of this build
+scripts/measure_glue_android.py --with with.apk --with-mapping with.txt --without without.apk --without-mapping without.txt
+# iOS: a Release build for a device with the linker's map (the command is at the top of the script)
 scripts/measure_glue_ios.py example/ios/build/linkmap.txt
 # Then, with the numbers they print:
 node scripts/check_size.mjs --android-classes <bytes> --android-native <bytes> --ios-native <bytes>
 ```
+
+The Android script fails when a build wasn't shrunk, when the package isn't in the first build or is in the
+second, when the native add-on isn't whole in both, and when the two builds' JavaScript differs. On a machine
+that builds one platform, `--platform android` (or `ios`) checks that one. `--write-changelog` writes the measured sizes into the
+changelog's "Size in an app" line: that line is never written by hand.
 
 After an intended change of the public API: `UPDATE_API_SNAPSHOT=1 npx jest publicApi`. After a change of the
 native code or the specs, `scripts/check_ios_glue.sh` type-checks the Swift without a build, and

@@ -29,7 +29,9 @@ export const GUARD_SITES = [
   // A custom action: finding its handler, and the app's handler itself
   'action.dispatch',
   'action.handler',
-  // A place: drawing its container, taking a height from the native view, moving to it
+  // A place: the app's own style for it, drawing its container, taking a height from the native
+  // view, moving to it
+  'place.style',
   'place.render',
   'place.height',
   'place.animation',
@@ -43,9 +45,10 @@ export type GuardSite = (typeof GUARD_SITES)[number];
 /** Steps that run the app's own code: a failure there is the app's, and is never held against in-app messages. */
 const APP_SITES: ReadonlySet<GuardSite> = new Set<GuardSite>([
   'action.handler',
+  'place.style',
 ]);
 
-/** Three failures of this package's own steps within ten minutes switch its JavaScript side off until the app starts again. */
+/** Three failures of this package's own steps within ten minutes switch in-app messages off, natively too, until the app starts again. */
 export const BREAKER_STRIKES = 3;
 export const BREAKER_WINDOW_MS = 10 * 60 * 1000;
 
@@ -92,7 +95,7 @@ export function failed(site: GuardSite, error: unknown): void {
     if (strikes.length < BREAKER_STRIKES) return;
     open = true;
     say(
-      'Clikgate Engage: three failures in ten minutes. Its places are off until the app starts again.'
+      'Clikgate Engage: three failures in ten minutes. In-app messages are off until the app starts again.'
     );
     for (const listener of Array.from(listeners)) {
       try {

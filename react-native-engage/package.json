@@ -46,6 +46,7 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p plugin/tsconfig.json",
     "lint": "eslint \"src/**/*.{ts,tsx}\" \"plugin/src/**/*.ts\" \"example/src/**/*.{ts,tsx}\" \"example/*.{js,ts,tsx}\" app.plugin.js",
     "test": "jest",
+    "check:js": "node scripts/check_size.mjs --javascript-only",
     "check:size": "node scripts/check_size.mjs",
     "check:ios": "scripts/check_ios_glue.sh",
     "check:sdk": "scripts/check_sdk_unchanged.sh",

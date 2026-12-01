@@ -64,6 +64,8 @@ navigation (not around it). It has no children and takes no space:
 </>
 ```
 
+No pop-up shows while it isn't mounted: leave it out for inline messages only.
+
 **3. Add places** where your team can show inline messages. Give each one a name your team will see in the
 dashboard:
 
@@ -91,6 +93,11 @@ ClikgateMessages.registerAction('open_kyc', () => navigation.navigate('Kyc'));
 
 A message whose button names an action your app hasn't registered isn't shown.
 
+A button can also open a page of your app by its path. It reaches your `Clikgate.onDeepLink` listener, on Android
+and on iOS. Pages you register (`paths` in `configure`, or `registerPaths`) are suggested to your team in the
+editor and are the list the phone checks: once you register any, a button whose page matches none of them opens
+its fallback instead.
+
 ## Signing keys
 
 Every message is signed on your organisation's own server, with your organisation's secret key, before it can
@@ -100,6 +107,9 @@ check a signature, never make one.
 
 A secret key (`cgsk_...`) must never be put in an app. If one is passed to `configure` it is left out, and the
 log says so without showing it.
+
+The keys of the first `configure` that brings any hold for as long as the app runs: no later call can change
+them. New keys reach your users with a new version of your app.
 
 ## Languages
 
@@ -168,7 +178,7 @@ Deep links, attribution, goals and referrals are never affected.
 | `no_signing_keys` | `configure` was given no public signing key. |
 | `native_refused` | The native add-on didn't start; its own line in the device log says why. |
 | `disabled` | The app called `setEnabled(false)`. |
-| `circuit_open` | Three failures in ten minutes; off until the app starts again. |
+| `circuit_open` | Three failures in ten minutes; off, in the native add-on too, until the app starts again. |
 
 When a check of the build or of `configure` fails, the log also gets one line (once) that says what is wrong.
 
@@ -192,8 +202,10 @@ When a check of the build or of `configure` fails, the log also gets one line (o
   A call that can't be honoured does nothing, and `status()` says why.
 - The components are leaves: they never wrap your own components. Each sits inside its own error boundary, so a
   failure in a place leaves nothing in its position and the rest of your screen as it was.
-- After three failures of its own in ten minutes, the package switches its JavaScript side off until the app starts
-  again. An error in your own action handler counts as a failed tap, not against the package.
+- After three failures of its own in ten minutes, the package switches in-app messages off until the app starts
+  again, in the native add-on too. An error in your own action handler counts as a failed tap, not against the
+  package.
+- The signing keys of the first `configure` can't be changed by a later call from any code in the app.
 - A place opens only when its message is ready, with every image already on the phone.
 
 ## Licence

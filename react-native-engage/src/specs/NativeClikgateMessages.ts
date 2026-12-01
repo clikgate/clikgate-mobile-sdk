@@ -14,7 +14,11 @@ export interface Spec extends TurboModule {
   /** What this build's native side is: `{bridge, version, platform}`. Answered at once, no work. */
   info(): UnsafeObject;
 
-  /** Starts in-app messages with `{signingKeys, languages, language, theme, actions, paths, screen, enabled, debugLog, wrapper}`. Resolves `{ok, reason}`. */
+  /**
+   * Starts in-app messages with `{signingKeys, languages, language, theme, actions, paths, screen, enabled, debugLog, wrapper}`.
+   * Resolves `{ok, reason, keysKept}`. The signing keys of the first call that brings any hold for
+   * this run of the app: a later call can't change them (`keysKept`).
+   */
   configure(args: UnsafeObject): Promise<UnsafeObject>;
   /** The app's look for "Match my app" messages: `{colors, darkColors, cornerRadius, appearance, fontFamily, fontWeights}`. */
   setTheme(theme: UnsafeObject): void;
@@ -23,6 +27,8 @@ export interface Spec extends TurboModule {
   setEnabled(enabled: boolean): void;
   /** The app's overlay host is mounted: messages may show over the app from now on. */
   attachOverlays(): void;
+  /** The app's last overlay host is gone (or messages went off): no message may show over the app. */
+  detachOverlays(): void;
 
   /** The keys of the custom actions JavaScript has handlers for. */
   registerActions(keys: Array<string>): void;
@@ -36,6 +42,7 @@ export interface Spec extends TurboModule {
   pair(text: string): Promise<boolean>;
   /** Resolves `{steps: [{name, passed}]}`. */
   checkSetup(): Promise<UnsafeObject>;
+  /** A tool for Test mode: JavaScript calls it only while the app's Clikgate SDK key is a test key. */
   clearCache(): void;
   setDebugLog(enabled: boolean): void;
 

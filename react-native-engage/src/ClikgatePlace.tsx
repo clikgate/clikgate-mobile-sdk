@@ -4,10 +4,11 @@ import {
   Easing,
   Platform,
   type StyleProp,
+  StyleSheet,
   type ViewStyle,
 } from 'react-native';
 
-import { screenNow } from './ClikgateMessages';
+import { screenNow, subscribeToScreen } from './ClikgateMessages';
 import { Boundary } from './internal/Boundary';
 import { gateState, subscribeToGate } from './internal/gate';
 import { guard, guarded } from './internal/guard';
@@ -23,8 +24,13 @@ export interface ClikgatePlaceProps {
    */
   name: string;
   /**
-   * The screen the place sits on, for the dashboard's list of places. Left out, it is the screen
-   * last given to `ClikgateMessages.setScreen`.
+   * The screen the place sits on, by the name your app gives `ClikgateMessages.setScreen`.
+   *
+   * Give it when the screen can be covered by another while it stays mounted (a stack that keeps
+   * its screens, an overlay, a sheet): the place then shows its message, and a view is counted,
+   * only while your app says it is on that screen. Report the screen again when the person comes
+   * back to it. Left out, the place shows wherever it is mounted, and the dashboard lists it
+   * under the screen your app was on when the place first appeared.
    */
   screen?: string;
   /**
@@ -92,7 +98,8 @@ const NATIVE: ViewStyle = { alignSelf: 'stretch' };
 interface PlaceProps {
   name: string;
   screen: string | undefined;
-  style: StyleProp<ViewStyle>;
+  /** The app's style for the place, already made one plain object (or nothing). */
+  style: ViewStyle | undefined;
   testID: string | undefined;
 }
 
@@ -115,8 +122,6 @@ function OpenPlace({
   if (height.current === null) height.current = new Animated.Value(0);
   const asked = React.useRef(0);
   const running = React.useRef<Animated.CompositeAnimation | null>(null);
-  /** A place that names no screen sits on the screen the app was on when the place appeared. */
-  const [screenThen] = React.useState(screenNow);
 
   // Gone from the screen: nothing keeps moving, nothing is told afterwards
   React.useEffect(
@@ -202,17 +207,30 @@ function OpenPlace({
       <Native
         style={[NATIVE, { height: room }]}
         placeKey={name}
-        screenName={screen ?? screenThen ?? undefined}
+        // Only a screen the app named for this place: the native add-on holds a place to its
+        // screen, and the screen the app happened to be on when the place appeared is no such word
+        screenName={screen}
         onPlaceHeight={onPlaceHeight}
       />
     </Animated.View>
   );
 }
 
-/** A place: nothing at all until in-app messages are on, then the open place. */
+/**
+ * A place: nothing at all until in-app messages are on, then the open place. A place that says
+ * which screen it sits on is there only while the app says it is on that screen: under another
+ * screen nobody sees it, so nothing is shown there and no view is counted.
+ */
 function Place(props: PlaceProps): React.ReactElement | null {
   const gate = React.useSyncExternalStore(subscribeToGate, gateState);
-  if (!gate.on) return null;
+  const { screen } = props;
+  // Only whether this place's screen is in front is taken from the app's screens: a place that
+  // names none isn't drawn again when the app moves on
+  const inFront = React.useSyncExternalStore(subscribeToScreen, () => {
+    const current = screenNow();
+    return screen === undefined || current === null || current === screen;
+  });
+  if (!gate.on || !inFront) return null;
   return <OpenPlace {...props} />;
 }
 
@@ -247,13 +265,24 @@ export function ClikgatePlace(
       typeof given === 'string' && PLACE_KEY.test(given) ? given : null;
     // A name that isn't one shows nothing, and nothing is created for it
     if (name === null) return null;
+    // The style is the app's own: one that can't be read is left out, and isn't held against
+    // in-app messages
+    const style = guard<ViewStyle | undefined>('place.style', undefined, () => {
+      const flat: unknown = StyleSheet.flatten(props.style);
+      return typeof flat === 'object' && flat !== null
+        ? ({ ...flat } as ViewStyle)
+        : undefined;
+    });
+    const screen = typeof props.screen === 'string' ? props.screen.trim() : '';
     return (
       <Boundary site="place.render" placeKey={name}>
         <Place
           key={name}
           name={name}
-          screen={typeof props.screen === 'string' ? props.screen : undefined}
-          style={props.style}
+          screen={
+            screen.length > 0 && screen.length <= 100 ? screen : undefined
+          }
+          style={style}
           testID={props.testID}
         />
       </Boundary>

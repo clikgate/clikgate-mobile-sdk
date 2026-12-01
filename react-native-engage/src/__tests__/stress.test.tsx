@@ -10,6 +10,7 @@ import {
   KEYS,
   PLACE_VIEW,
   heightEvent,
+  launch,
   launchConfigured,
 } from './harness';
 
@@ -59,6 +60,8 @@ it('300 mounts and unmounts of a screen with two places and the overlay host', a
       )
     );
     renderer.act(() => tree.unmount());
+    // And once, as it went, that messages may not show over the app
+    expect(app.native!.detachOverlays).toHaveBeenCalledTimes(i + 1);
   }
   expect(errors).not.toHaveBeenCalled();
   nothingLeft(app);
@@ -201,8 +204,9 @@ it('switching in-app messages off and on 300 times with places on screen', async
   for (let i = 0; i < 300; i++) {
     renderer.act(() => app.api.ClikgateMessages.setEnabled(false));
     expect(count(tree, PLACE_VIEW)).toBe(0);
-    // Off: the host says nothing
+    // Off: the host says that messages may not show over the app, and nothing else
     expect(app.native!.attachOverlays).toHaveBeenCalledTimes(i + 1);
+    expect(app.native!.detachOverlays).toHaveBeenCalledTimes(i + 1);
     renderer.act(() => app.api.ClikgateMessages.setEnabled(true));
     expect(count(tree, PLACE_VIEW)).toBe(1);
     // On again: the place is back, and the host tells the add-on once more
@@ -281,5 +285,55 @@ describe('the breaker', () => {
       on: true,
       reason: null,
     });
+    expect(next.native!.setEnabled).not.toHaveBeenCalled();
+  });
+
+  it('off means off: the native add-on is switched off too, and nothing switches it on again in that run', async () => {
+    const app = await launchConfigured();
+    expect(app.native!.setEnabled).not.toHaveBeenCalled();
+    for (let i = 0; i < 3; i++) app.emitAction(null);
+    expect(app.guard.breakerOpen()).toBe(true);
+    expect(app.native!.setEnabled.mock.calls).toEqual([[false]]);
+    expect(app.lines().at(-1)).toContain(
+      'In-app messages are off until the app starts again'
+    );
+    // Not the app's own switch
+    app.api.ClikgateMessages.setEnabled(true);
+    app.api.ClikgateMessages.setEnabled(false);
+    app.api.ClikgateMessages.setEnabled(true);
+    expect(app.api.ClikgateMessages.isEnabled()).toBe(true);
+    expect(
+      app.native!.setEnabled.mock.calls.every((call) => call[0] === false)
+    ).toBe(true);
+    // Nor a second configure: the native add-on is told it is switched off
+    await app.api.ClikgateMessages.configure({ signingKeys: KEYS });
+    expect(
+      (app.native!.configure.mock.calls.at(-1)![0] as { enabled: boolean })
+        .enabled
+    ).toBe(false);
+    expect(app.api.ClikgateMessages.status()).toEqual({
+      on: false,
+      reason: 'circuit_open',
+    });
+    // More failures say nothing more to it
+    const calls = app.native!.setEnabled.mock.calls.length;
+    for (let i = 0; i < 5; i++) app.emitAction(null);
+    expect(app.native!.setEnabled.mock.calls).toHaveLength(calls);
+  });
+
+  it('open before configure: the native add-on is started switched off', async () => {
+    const app = launch();
+    for (let i = 0; i < 3; i++) {
+      app.guard.failed('native.call', new Error('injected'));
+    }
+    expect(app.guard.breakerOpen()).toBe(true);
+    await expect(
+      app.api.ClikgateMessages.configure({ signingKeys: KEYS })
+    ).resolves.toBe(false);
+    expect(
+      (app.native!.configure.mock.calls.at(-1)![0] as { enabled: boolean })
+        .enabled
+    ).toBe(false);
+    expect(app.api.ClikgateMessages.status().reason).toBe('circuit_open');
   });
 });

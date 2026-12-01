@@ -10,8 +10,9 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-function counted() {
+function counted(platform: 'android' | 'ios' = 'android') {
   jest.resetModules();
+  require('react-native').Platform.OS = platform;
   const loads = { module: 0, place: 0, sdk: 0 };
   const native = createNative();
   (globalThis as { nativeFabricUIManager?: unknown }).nativeFabricUIManager =
@@ -96,22 +97,29 @@ it('components on screen before configure load nothing either', () => {
   }
 });
 
-it('configure is what wakes it: one look at the build, one call to the native add-on, one listener', async () => {
-  const { loads, native } = counted();
-  const api = require('../index');
-  const started = process.hrtime.bigint();
-  const answer = api.ClikgateMessages.configure({
-    signingKeys: ['cgpk_live_x'],
-  });
-  const took = Number(process.hrtime.bigint() - started) / 1e6;
-  await answer;
-  expect(loads).toEqual({ module: 1, place: 0, sdk: 1 });
-  expect(native.info).toHaveBeenCalledTimes(1);
-  expect(native.configure).toHaveBeenCalledTimes(1);
-  expect(native.addListener).toHaveBeenCalledTimes(1);
-  // No overlay host is on screen: the add-on isn't told that messages may show over the app
-  expect(native.attachOverlays).not.toHaveBeenCalled();
-  process.stdout.write(
-    `startup: configure returned to the app after ${took.toFixed(2)} ms\n`
-  );
-});
+it.each([
+  ['android', [['ClikgateMessagesAction']]],
+  ['ios', [['ClikgateMessagesAction'], ['ClikgateMessagesPath']]],
+] as const)(
+  'configure is what wakes it on %s: one look at the build, one call to the native add-on, one listener for each event it can send',
+  async (platform, listeners) => {
+    const { loads, native } = counted(platform);
+    const api = require('../index');
+    const started = process.hrtime.bigint();
+    const answer = api.ClikgateMessages.configure({
+      signingKeys: ['cgpk_live_x'],
+    });
+    const took = Number(process.hrtime.bigint() - started) / 1e6;
+    await answer;
+    expect(loads).toEqual({ module: 1, place: 0, sdk: 1 });
+    expect(native.info).toHaveBeenCalledTimes(1);
+    expect(native.configure).toHaveBeenCalledTimes(1);
+    // Custom actions; on iOS also the pages of the app a button opens
+    expect(native.addListener.mock.calls).toEqual(listeners);
+    // No overlay host is on screen: the add-on isn't told that messages may show over the app
+    expect(native.attachOverlays).not.toHaveBeenCalled();
+    process.stdout.write(
+      `startup: configure returned to the app after ${took.toFixed(2)} ms\n`
+    );
+  }
+);

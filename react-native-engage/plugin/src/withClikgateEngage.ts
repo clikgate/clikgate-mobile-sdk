@@ -1,10 +1,21 @@
-import {
-  type ConfigPlugin,
-  WarningAggregator,
-  createRunOncePlugin,
-} from '@expo/config-plugins';
+import type { ConfigPlugin } from '@expo/config-plugins';
 
 const pkg: { name: string; version: string } = require('../../package.json');
+
+/**
+ * Expo's tools for config plugins. They come from the app's own `expo` package, which is how
+ * Expo offers them to plugins and what every package manager's layout lets this package find;
+ * from `@expo/config-plugins` itself where only that can be found.
+ */
+function configPlugins(): typeof import('@expo/config-plugins') {
+  try {
+    return require('expo/config-plugins');
+  } catch {
+    return require('@expo/config-plugins');
+  }
+}
+
+const { WarningAggregator, createRunOncePlugin } = configPlugins();
 
 /** The plugin takes no options: signing keys, languages and actions are given to `ClikgateMessages.configure`. */
 export type ClikgateEngagePluginProps = Record<string, never> | void;

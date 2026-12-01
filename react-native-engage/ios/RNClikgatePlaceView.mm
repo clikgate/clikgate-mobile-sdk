@@ -42,24 +42,26 @@ static NSString *_Nullable textOf(const std::string &value)
 
     _container = [[ClikgateRNPlaceContainer alloc] initWithFrame:self.bounds];
     __weak RNClikgatePlaceView *weakSelf = self;
-    _container.onHeight = ^(CGFloat height, BOOL moving) {
-      [weakSelf tellHeight:height moving:moving];
+    _container.onHeight = ^BOOL(CGFloat height, BOOL moving) {
+      return [weakSelf tellHeight:height moving:moving];
     };
     self.contentView = _container;
   }
   return self;
 }
 
-/// Tells JavaScript the height the place needs. Nothing waits for an answer.
-- (void)tellHeight:(CGFloat)height moving:(BOOL)moving
+/// Tells JavaScript the height the place needs. NO when JavaScript can't be told yet (the view asks
+/// again at its next layout). Nothing waits for an answer.
+- (BOOL)tellHeight:(CGFloat)height moving:(BOOL)moving
 {
   if (!_eventEmitter) {
-    return;
+    return NO;
   }
   ClikgatePlaceViewEventEmitter::OnPlaceHeight event{};
   event.height = static_cast<double>(height);
   event.animated = moving == YES;
   static_cast<const ClikgatePlaceViewEventEmitter &>(*_eventEmitter).onPlaceHeight(event);
+  return YES;
 }
 
 - (void)updateProps:(const Props::Shared &)props oldProps:(const Props::Shared &)oldProps

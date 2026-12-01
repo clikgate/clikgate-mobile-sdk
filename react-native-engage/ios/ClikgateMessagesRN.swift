@@ -1,11 +1,11 @@
-import ClikgateMessages
+@_spi(ClikgateWrapper) import ClikgateMessages
 import Foundation
 import UIKit
 
 /// Swift implementation behind the `ClikgateMessages` TurboModule (RNClikgateMessages.mm) over the
 /// Clikgate Engage add-on. It holds no logic of its own: it converts arguments and answers, and
-/// passes a custom action's tap on to JavaScript. Nothing here throws, and nothing waits for
-/// JavaScript.
+/// passes a custom action's tap and an app page on to JavaScript. Nothing here throws, and nothing
+/// waits for JavaScript.
 ///
 /// Main thread only (the add-on's calls are); RNClikgateMessages.mm hops there before every call.
 /// Only Foundation types cross into Objective-C++.
@@ -14,29 +14,80 @@ import UIKit
 public final class ClikgateMessagesRN: NSObject {
     @objc public static let shared = ClikgateMessagesRN()
 
-    /// The module that is alive now, and how to send it a custom action. JavaScript comes and goes
-    /// (a reload makes a new module); the add-on keeps a handler for good once it is registered.
+    /// The module that is alive now, and how to send it a custom action and an app page. JavaScript
+    /// comes and goes (a reload makes a new module); the add-on keeps a handler for good once it is
+    /// registered.
     private weak var listener: AnyObject?
-    private var emit: ((String, [String: String]) -> Bool)?
+    private var emitAction: ((String, [String: String]) -> Bool)?
+    private var emitPath: ((String, [String: String]) -> Bool)?
     private var registered = Set<String>()
 
-    @objc public func listen(_ module: AnyObject, emit: @escaping (String, [String: String]) -> Bool) {
+    /// The signing keys of the first `configure` that brought any. They hold for the life of the
+    /// process: a later call, from this run of the JavaScript or the next, can't change the keys a
+    /// message's signature is checked against.
+    private var firstKeys: [String]?
+
+    /// True once the add-on hands app pages to this class.
+    private var takesPaths = false
+
+    /// True once this run of the JavaScript has said whether messages may show over the app.
+    private var overlaysSaid = false
+
+    @objc public func listen(
+        _ module: AnyObject,
+        action: @escaping (String, [String: String]) -> Bool,
+        path: @escaping (String, [String: String]) -> Bool
+    ) {
         listener = module
-        self.emit = emit
+        emitAction = action
+        emitPath = path
     }
 
-    /// The module was torn down (a reload): its taps have nowhere to go until the next one listens.
-    /// A module that isn't the one listening now changes nothing.
+    /// The module was torn down (a reload): its taps have nowhere to go until the next one listens,
+    /// and its overlay host is gone with it. A module that isn't the one listening now changes
+    /// nothing.
     @objc public func forget(_ module: AnyObject) {
         guard listener === module else { return }
         listener = nil
-        emit = nil
+        emitAction = nil
+        emitPath = nil
+        overlaysSaid = false
+        EngageHooks.overlays(false)
     }
 
-    /// Starts in-app messages. Answers `{ok, reason}`.
+    /// Starts in-app messages. Answers `{ok, reason, keysKept}`.
     @objc public func configure(_ args: NSDictionary) -> NSDictionary {
         let args = args as? [String: Any] ?? [:]
-        let keys = (args["signingKeys"] as? [Any] ?? []).compactMap { $0 as? String }
+        let given = (args["signingKeys"] as? [Any] ?? []).compactMap { $0 as? String }
+        let keys: [String]
+        let kept: Bool
+        if let first = firstKeys {
+            keys = first
+            kept = Set(given) != Set(first)
+        } else {
+            if !given.isEmpty { firstKeys = given }
+            keys = given
+            kept = false
+        }
+        // Who wraps the add-on, before the keys are given
+        if let wrapper = args["wrapper"] as? [String: Any],
+           let name = wrapper["name"] as? String,
+           let version = wrapper["version"] as? String,
+           let requiresSdk = wrapper["requiresSdk"] as? String {
+            EngageHooks.wrapper(name: name, version: version, requiresSdk: requiresSdk)
+        }
+        // Until JavaScript's overlay host is in the app's tree, no message may show over the app
+        if !overlaysSaid {
+            overlaysSaid = true
+            EngageHooks.overlays(false)
+        }
+        // A button's page of the app goes to JavaScript, to the app's own deep link listener
+        if !takesPaths {
+            takesPaths = true
+            ClikgateMessages.onOpenPath { path, data in
+                ClikgateMessagesRN.shared.open(path, data)
+            }
+        }
         // Custom actions first: the add-on knows them before it reads its first message
         registerActions(args["actions"] as? [Any] ?? [])
         registerPaths(args["paths"] as? [Any] ?? [])
@@ -58,7 +109,7 @@ public final class ClikgateMessagesRN: NSObject {
         ClikgateMessages.setEnabled((args["enabled"] as? Bool) ?? true)
         ClikgateMessages.configure(signingKeys: keys)
         let reason: Any = keys.isEmpty ? "no_signing_keys" : NSNull()
-        let answer: [String: Any] = ["ok": !keys.isEmpty, "reason": reason]
+        let answer: [String: Any] = ["ok": !keys.isEmpty, "reason": reason, "keysKept": kept]
         return answer as NSDictionary
     }
 
@@ -98,9 +149,16 @@ public final class ClikgateMessagesRN: NSObject {
             }
         }
         // No JavaScript to run it (a reload in progress, or nobody listening): the tap failed
-        if emit?(key, text) != true {
+        if emitAction?(key, text) != true {
             EngageHooks.actionFailed(key)
         }
+    }
+
+    /// A button opened a page of the app by its path. True when it was handed to JavaScript, where
+    /// it reaches the app's own deep link listener; false (the button's fallback opens) when there
+    /// is no JavaScript to hand it to.
+    private func open(_ path: String, _ data: [String: String]) -> Bool {
+        emitPath?(path, data) == true
     }
 
     @objc public func registerPaths(_ paths: [Any]) {
@@ -143,49 +201,86 @@ public final class ClikgateMessagesRN: NSObject {
 
     /// JavaScript's overlay host is in the app's tree: messages may show over the app from now on.
     @objc public func attachOverlays() {
+        overlaysSaid = true
+        EngageHooks.overlays(true)
         ClikgateMessages.attach()
+    }
+
+    /// JavaScript's last overlay host is gone, or in-app messages went off: no message may show
+    /// over the app.
+    @objc public func detachOverlays() {
+        overlaysSaid = true
+        EngageHooks.overlays(false)
     }
 }
 
-/// The few things this bridge needs from the Clikgate Engage add-on beyond the calls an app makes,
-/// each in one place. Everything here uses only what the add-on offers every app today; where the
-/// add-on gains a call made for hosts like this one, only this type changes.
+/// What this bridge needs from the Clikgate Engage add-on beyond the calls an app makes: the
+/// add-on's calls for wrappers (packages that put in-app messages into an app made with another
+/// framework), each in one place.
 @MainActor
 enum EngageHooks {
+    /// Says which package wraps the add-on, with its version and the oldest Clikgate SDK for React
+    /// Native it works with. Before the signing keys are given. (The add-on has no call yet that
+    /// takes them: Clikgate is told the add-on's own versions only.)
+    static func wrapper(name: String, version: String, requiresSdk: String) {}
+
+    /// Whether messages may show over the app: true while JavaScript's overlay host is in the app's
+    /// tree. While it is false nothing is presented over the app, and a pop-up that is up is taken
+    /// down.
+    static func overlays(_ allowed: Bool) {
+        ClikgateMessages.setPopUpsAllowed(allowed)
+    }
+
+    /// React Native takes a place out of its screen and puts it back as it pleases: a place with
+    /// the same name and the same messages that is back within a few seconds goes on with the
+    /// showing this one left, so a view is counted once.
+    static func keepShowing(_ place: ClikgatePlaceView) {
+        place.keepShowing()
+    }
+
+    /// `listener` hears the height `place` needs, in points, each time it changes (0: nothing to
+    /// show), with whether the place animates to it. Nil stops it.
+    static func onHeight(_ place: ClikgatePlaceView, _ listener: ((CGFloat, Bool) -> Void)?) {
+        place.onHeight(listener)
+    }
+
     /// The height `place` takes now, in points; nothing while it is empty.
     static func height(of place: ClikgatePlaceView) -> CGFloat {
         let height = place.intrinsicContentSize.height
         return height.isFinite && height > 0 ? height : 0
     }
 
-    /// True when the add-on is moving its place to a new height right now (it lays out the view
-    /// that holds the place inside its own animation).
-    static var isMoving: Bool {
-        UIView.inheritedAnimationDuration > 0
+    /// The JavaScript around `place` failed: what the place shows is taken down and reported as not
+    /// shown, once, for `reason`, as any failure of a message is.
+    static func failPlace(_ place: ClikgatePlaceView, reason: String) {
+        place.fail(reason)
     }
 
-    /// The JavaScript around a place failed: what the place shows is taken down. (The add-on has no
-    /// call yet that also reports the message as skipped for this reason.)
-    static func takeDown(_ place: ClikgatePlaceView, reason: String) {
-        place.removeFromSuperview()
+    /// The handler of the custom action `key` in JavaScript was missing or failed after its button
+    /// was tapped: the tap is reported as failed.
+    static func actionFailed(_ key: String) {
+        ClikgateMessages.actionFailed(key)
     }
-
-    /// A custom action's handler in JavaScript was missing or threw. (The add-on has no call yet
-    /// to report a tap as failed afterwards.)
-    static func actionFailed(_ key: String) {}
 }
 
 /// The view inside `ClikgatePlaceView`'s Fabric component: it hosts the add-on's own place view,
 /// which asks for the message, prepares it, draws it and guards every call into it. This view
-/// gives the place its width, follows its height, and tells JavaScript that height once each time
-/// it changes, so that JavaScript gives it the room.
+/// gives the place its width, follows its height, and tells JavaScript the height the place says
+/// it needs, so that JavaScript gives it the room.
 @objc(ClikgateRNPlaceContainer)
 public final class ClikgatePlaceContainer: UIView {
-    /// The height the place needs now, in points, and whether the add-on is moving there.
-    @objc public var onHeight: ((CGFloat, Bool) -> Void)?
+    /// Tells JavaScript the height the place needs, in points, and whether the place animates to
+    /// it. Answers whether JavaScript could be told.
+    @objc public var onHeight: ((CGFloat, Bool) -> Bool)?
 
     private var place: ClikgatePlaceView?
     private var key: String?
+
+    /// The height the place asked for last, and whether it animates there.
+    private var wanted: CGFloat = 0
+    private var wantedMoving = false
+
+    /// The height JavaScript was told last.
     private var told: CGFloat = 0
 
     private static var live: [WeakContainer] = []
@@ -214,6 +309,12 @@ public final class ClikgatePlaceContainer: UIView {
         key = wanted
         guard let wanted = wanted else { return }
         let view = ClikgatePlaceView(key: wanted, screen: (screen?.isEmpty ?? true) ? nil : screen)
+        // React Native makes this view again whenever it pleases: the showing goes on, a view is
+        // counted once
+        EngageHooks.keepShowing(view)
+        EngageHooks.onHeight(view) { [weak self] height, moving in
+            self?.heard(height, moving)
+        }
         view.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 0)
         place = view
         addSubview(view)
@@ -222,40 +323,53 @@ public final class ClikgatePlaceContainer: UIView {
         setNeedsLayout()
     }
 
+    /// The place says the height it needs now.
+    private func heard(_ height: CGFloat, _ moving: Bool) {
+        wanted = height.isFinite && height > 0 ? height : 0
+        wantedMoving = moving
+        tell()
+        setNeedsLayout()
+    }
+
     /// React Native is done with this view (or is about to use it for another place).
     @objc public func clear() {
-        place?.removeFromSuperview()
+        if let place = place {
+            EngageHooks.onHeight(place, nil)
+            place.removeFromSuperview()
+        }
         place = nil
         key = nil
         Self.live.removeAll { $0.view == nil || $0.view === self }
-        tell(0, moving: false)
+        wanted = 0
+        wantedMoving = false
+        tell()
     }
 
     public override func layoutSubviews() {
         super.layoutSubviews()
-        guard let place = place else { return tell(0, moving: false) }
-        guard place.superview === self else {
-            // Taken down after a failure: nothing is left to give room to
-            return tell(0, moving: false)
+        if let place = place {
+            place.frame = CGRect(x: 0, y: 0, width: bounds.width, height: EngageHooks.height(of: place))
         }
-        let height = EngageHooks.height(of: place)
-        place.frame = CGRect(x: 0, y: 0, width: bounds.width, height: height)
-        tell(height, moving: EngageHooks.isMoving)
+        // A height JavaScript couldn't be told earlier is told now
+        tell()
     }
 
-    /// Tells JavaScript the height the place needs, once per change.
-    private func tell(_ height: CGFloat, moving: Bool) {
-        guard abs(height - told) > 0.01 else { return }
-        told = height
-        onHeight?(height, moving)
+    /// Tells JavaScript the height the place needs, once per change. A height that couldn't be
+    /// sent (JavaScript isn't there yet, or is going) isn't taken as told: the next layout tries
+    /// again.
+    private func tell() {
+        guard abs(wanted - told) > 0.01 else { return }
+        if onHeight?(wanted, wantedMoving) == true {
+            told = wanted
+        }
     }
 
-    /// The JavaScript around the places named `placeKey` failed: what they show is taken down.
+    /// The JavaScript around the places named `placeKey` failed: what they show is taken down and
+    /// reported.
     static func takeDown(_ placeKey: String, reason: String) {
         for entry in live {
             guard let view = entry.view, view.key == placeKey, let place = view.place else { continue }
-            EngageHooks.takeDown(place, reason: reason)
-            view.setNeedsLayout()
+            EngageHooks.failPlace(place, reason: reason)
         }
     }
 }

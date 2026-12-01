@@ -81,4 +81,26 @@ describe('the Expo config plugin', () => {
       android: false,
     });
   });
+
+  it('takes Expo’s tools from the app’s own expo package when it is there, else from @expo/config-plugins', () => {
+    const real = jest.requireActual('@expo/config-plugins');
+    const fromExpo = jest.fn(real.createRunOncePlugin);
+    jest.isolateModules(() => {
+      jest.doMock(
+        'expo/config-plugins',
+        () => ({ ...real, createRunOncePlugin: fromExpo }),
+        { virtual: true }
+      );
+      require('../withClikgateEngage');
+    });
+    expect(fromExpo).toHaveBeenCalledTimes(1);
+    jest.dontMock('expo/config-plugins');
+    // Without it (as in this package's own tests) the plugin loads all the same
+    let plugin: unknown;
+    jest.isolateModules(() => {
+      plugin = require('../withClikgateEngage').default;
+    });
+    expect(typeof plugin).toBe('function');
+    expect(fromExpo).toHaveBeenCalledTimes(1);
+  });
 });

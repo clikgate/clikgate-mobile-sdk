@@ -15,7 +15,7 @@ type PlaceHeightEvent = Readonly<{
  */
 export interface NativeProps extends ViewProps {
   placeKey: string;
-  /** The screen the place sits on, for the dashboard's list of places. */
+  /** The screen the place sits on, when the app named it for this place. */
   screenName?: string;
   onPlaceHeight?: DirectEventHandler<PlaceHeightEvent>;
 }

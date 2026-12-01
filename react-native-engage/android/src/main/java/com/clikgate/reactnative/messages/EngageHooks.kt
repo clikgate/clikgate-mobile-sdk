@@ -1,73 +1,90 @@
+@file:OptIn(ClikgateInternalApi::class)
+
 package com.clikgate.reactnative.messages
 
 import android.app.Activity
-import android.view.View
-import android.view.ViewGroup
+import android.content.Context
+import com.clikgate.ClikgateInternalApi
+import com.clikgate.messages.ClikgateMessages
+import com.clikgate.messages.ClikgateMessagesHost
+import com.clikgate.messages.ClikgatePlaceHeightListener
 import com.clikgate.messages.ClikgatePlaceView
 
 /**
- * The few things this bridge needs from the Clikgate Engage add-on beyond the calls an app makes, each in one
- * place. Everything here uses only what the add-on offers every app today; where the add-on gains a call made
- * for hosts like this one, only this file changes.
+ * What this bridge needs from the Clikgate Engage add-on beyond the calls an app makes: the add-on's calls for
+ * hosts (packages that put in-app messages into an app made with another framework), each in one place. The
+ * one name taken from the Clikgate SDK here is the marker those calls ask a caller to accept.
  */
 internal object EngageHooks {
   /**
-   * The height [place] takes once it has stopped moving, in pixels: its message's own height, or nothing while
-   * it is empty or on its way out. The place must have been measured for its width.
+   * Says which package wraps the add-on, with its version and the oldest Clikgate SDK for React Native it works
+   * with: Clikgate is told them beside the add-on's own, and a phone preview says which framework drew the
+   * message. Before the signing keys are given.
    */
-  fun restingHeight(place: ClikgatePlaceView): Int {
-    if (place.visibility != View.VISIBLE || place.childCount == 0) return 0
-    val message = place.getChildAt(0) ?: return 0
-    return message.measuredHeight + place.paddingTop + place.paddingBottom
-  }
-
-  /** True while [place] is on its way to [resting] (it opens and closes in one short move). */
-  fun isMoving(place: ClikgatePlaceView, resting: Int): Boolean =
-    place.visibility == View.VISIBLE && place.measuredHeight != resting
-
-  /**
-   * The JavaScript around [place] failed: what the place shows is taken down. (The add-on has no call yet that
-   * also reports the message as skipped for this reason.)
-   */
-  @Suppress("UNUSED_PARAMETER")
-  fun takeDown(place: ClikgatePlaceView, reason: String) {
-    place.placeKey = null
+  fun wrapper(name: String, version: String, requiresSdk: String) {
+    ClikgateMessagesHost.setWrapper(name, version, requiresSdk)
   }
 
   /**
-   * A custom action's handler in JavaScript was missing or threw. (The add-on has no call yet to report a tap
-   * as failed afterwards; a handler that fails at once is reported by the add-on itself.)
+   * Messages may show over the app's screens. A React Native app starts the add-on from JavaScript, after its
+   * first screen is already in front: [activity] counts as started and in front from now on.
    */
-  @Suppress("UNUSED_PARAMETER")
-  fun actionFailed(key: String) = Unit
+  fun attach(context: Context, activity: Activity?) {
+    if (activity != null) ClikgateMessagesHost.attach(activity) else ClikgateMessages.attach(context)
+  }
 
   /**
-   * The add-on follows the app's screens from the moment it starts. A React Native app starts it from
-   * JavaScript, after its first screen is already in front; a place view that comes into that screen's window
-   * is how the add-on learns of it. The view has no name and no size, shows nothing, and is taken out again as
-   * soon as it has been in the window: nothing stays in the app's screen.
+   * Whether messages may show over the app: true while JavaScript's overlay host is in the app's tree. While it
+   * is false the add-on presents nothing over the app: a pop-up that is up leaves (the person didn't close it),
+   * and the moment that would have brought one up is asked about again once a host is there.
    */
-  fun noticeScreen(activity: Activity) {
-    val content = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
-    val beacon = ClikgatePlaceView(activity)
-    content.addView(beacon, ViewGroup.LayoutParams(0, 0))
-    if (beacon.isAttachedToWindow) {
-      content.removeView(beacon)
-      return
-    }
-    // The screen's window isn't up yet: the view goes just after it has come into it
-    beacon.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-      override fun onViewAttachedToWindow(view: View) {
-        view.post {
-          try {
-            (view.parent as? ViewGroup)?.removeView(view)
-          } catch (t: Throwable) {
-            // Nothing to do
-          }
-        }
-      }
+  fun overlays(allowed: Boolean) {
+    ClikgateMessagesHost.setPopUpsAllowed(allowed)
+  }
 
-      override fun onViewDetachedFromWindow(view: View) = Unit
-    })
+  /**
+   * React Native takes a place out of its screen and puts it back as it pleases (a view tree made again, a tab
+   * switched, a screen detached while another is in front): a place with the same name and the same messages
+   * that is back within a few seconds goes on with the showing it left, so a view is counted once.
+   */
+  fun keepShowing(place: ClikgatePlaceView) {
+    ClikgateMessagesHost.keepShowing(place)
+  }
+
+  /**
+   * [listener] hears the height [place] is going to, in pixels, and whether it is on its way there, once for
+   * each change. Null stops it.
+   */
+  fun onHeight(place: ClikgatePlaceView, listener: ((heightPx: Int, moving: Boolean) -> Unit)?) {
+    ClikgateMessagesHost.onHeight(
+      place,
+      if (listener == null) null else ClikgatePlaceHeightListener { heightPx, moving -> listener(heightPx, moving) },
+    )
+  }
+
+  /**
+   * The screen [place] sits on, as the app named it for this place in JavaScript. A React Native app is one
+   * window, where a screen under another is still attached and drawn: while the app is on another screen than
+   * the place's, what the place shows counts no view, and the dashboard lists the place under its own screen.
+   * Null: the place is on whichever screen is in front.
+   */
+  fun screen(place: ClikgatePlaceView, name: String?) {
+    ClikgateMessagesHost.setScreen(place, name)
+  }
+
+  /**
+   * The JavaScript around [place] failed: what the place shows is taken down and reported as not shown, once,
+   * for [reason] (one of the shared reasons), as any failure of a message is.
+   */
+  fun failPlace(place: ClikgatePlaceView, reason: String) {
+    ClikgateMessagesHost.fail(place, reason)
+  }
+
+  /**
+   * The handler of the custom action [key] in JavaScript was missing or failed after the add-on had called it:
+   * the tap is reported as failed.
+   */
+  fun actionFailed(key: String) {
+    ClikgateMessagesHost.actionFailed(key)
   }
 }

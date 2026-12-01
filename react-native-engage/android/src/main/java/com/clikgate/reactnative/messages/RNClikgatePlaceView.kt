@@ -1,10 +1,17 @@
 package com.clikgate.reactnative.messages
 
+import android.graphics.Rect
+import android.view.View
 import android.view.ViewGroup
+import android.view.ViewParent
+import android.view.ViewTreeObserver
+import android.widget.HorizontalScrollView
+import android.widget.ScrollView
 import com.clikgate.messages.ClikgatePlaceView
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.uimanager.PixelUtil
+import com.facebook.react.uimanager.ReactOverflowView
 import com.facebook.react.uimanager.ThemedReactContext
 import com.facebook.react.uimanager.UIManagerHelper
 import com.facebook.react.uimanager.events.Event
@@ -28,18 +35,30 @@ internal class PlaceHeightEvent(surfaceId: Int, viewTag: Int, private val height
 
 /**
  * The native view behind `ClikgatePlace`: it hosts the add-on's own place view, which asks for the message,
- * prepares it, draws it and guards every call into it. This view does two things only. React Native lays its
- * views out without measuring what is inside them, so it measures and lays out the place for the width it has;
- * and it tells JavaScript the height the place needs, once each time that changes, so that JavaScript gives it
- * the room. Main thread only.
+ * prepares it, draws it and guards every call into it. This view does three things only. React Native lays its
+ * views out without measuring what is inside them, so it measures and lays out the place for the width it has.
+ * It passes on to JavaScript the height the place says it needs, so that JavaScript gives it the room. And it
+ * carries, as its clip, what React Native lets of it be seen, so that a view of a message is counted only when
+ * the person can see the message. Main thread only.
  */
 internal class RNClikgatePlaceView(private val reactContext: ThemedReactContext) : ViewGroup(reactContext) {
   private var place: ClikgatePlaceView? = null
   private var key: String? = null
+  private var screen: String? = null
 
-  /** The height last told to JavaScript, in pixels. */
+  /** The height the place asked for last, in pixels, and whether it was moving there. */
+  private var wanted = 0
+  private var wantedMoving = false
+
+  /** The height JavaScript was told last, in pixels. */
   private var told = 0
   private var scheduled = false
+
+  /** This view's clip as it was set last (see [fitClip]); [clipped] false: none. */
+  private val clip = Rect()
+  private var clipped = false
+  private val here = IntArray(2)
+  private val there = IntArray(2)
 
   private val pass = Runnable {
     scheduled = false
@@ -49,6 +68,23 @@ internal class RNClikgatePlaceView(private val reactContext: ThemedReactContext)
     } catch (t: Throwable) {
       // A pass that fails leaves the place as it was
     }
+  }
+
+  /** The place says the height it is going to, in pixels, and whether it is on its way there. */
+  private val heard: (Int, Boolean) -> Unit = { heightPx, moving ->
+    wanted = heightPx
+    wantedMoving = moving
+    tell()
+  }
+
+  /** Before every frame of the screen. It never holds a frame back. */
+  private val beforeDraw = ViewTreeObserver.OnPreDrawListener {
+    try {
+      fitClip()
+    } catch (t: Throwable) {
+      // The clip stays as it was
+    }
+    true
   }
 
   init {
@@ -68,11 +104,28 @@ internal class RNClikgatePlaceView(private val reactContext: ThemedReactContext)
     }
   }
 
+  /**
+   * The screen the place sits on, when the app named one for it: the add-on then counts a view of what the
+   * place shows only while the app is on that screen. Null: whichever screen is in front.
+   */
+  fun setScreenName(value: String?) {
+    screen = value?.takeIf { it.isNotEmpty() }
+    try {
+      place?.let { EngageHooks.screen(it, screen) }
+    } catch (t: Throwable) {
+      // The place counts as on the screen in front
+    }
+  }
+
   private fun create(): ClikgatePlaceView? {
     if (key == null) return null
     // The screen this view is in, when there is one: the add-on follows screens, not React Native's own context
     val native = ClikgatePlaceView(reactContext.currentActivity ?: reactContext)
     place = native
+    // React Native makes this view again whenever it pleases: the showing goes on, a view is counted once
+    EngageHooks.keepShowing(native)
+    EngageHooks.screen(native, screen)
+    EngageHooks.onHeight(native, heard)
     addView(native, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     PlaceRegistry.add(this)
     return native
@@ -81,10 +134,10 @@ internal class RNClikgatePlaceView(private val reactContext: ThemedReactContext)
   /** The place with this view's name is what [PlaceRegistry] looks for. */
   fun shows(placeKey: String): Boolean = key == placeKey && place != null
 
-  /** The JavaScript around this place failed: what it shows is taken down. */
+  /** The JavaScript around this place failed: what it shows is taken down and reported. */
   fun takeDown(reason: String) {
     val native = place ?: return
-    EngageHooks.takeDown(native, reason)
+    EngageHooks.failPlace(native, reason)
   }
 
   /** React Native is done with this view. */
@@ -95,6 +148,7 @@ internal class RNClikgatePlaceView(private val reactContext: ThemedReactContext)
     val native = place ?: return
     place = null
     try {
+      EngageHooks.onHeight(native, null)
       removeView(native)
     } catch (t: Throwable) {
       // Nothing to do
@@ -120,42 +174,129 @@ internal class RNClikgatePlaceView(private val reactContext: ThemedReactContext)
     val native = place ?: return
     try {
       val width = right - left
-      // The place takes the width it is given and says how high it is now (it moves there in a short animation)
+      // The place takes the width it is given and is as high as it is now (it moves in a short animation)
       native.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
       native.layout(0, 0, width, native.measuredHeight)
-      val resting = EngageHooks.restingHeight(native)
-      tell(resting, EngageHooks.isMoving(native, resting))
+      // A height JavaScript couldn't be told earlier is told now
+      tell()
     } catch (t: Throwable) {
-      tell(0, false)
+      // The place stays as it was
     }
   }
 
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
-    // Back on screen: the place asks for its message again, and says what it needs
+    try {
+      viewTreeObserver.addOnPreDrawListener(beforeDraw)
+      // Back on screen: asked again, a place that holds a message says its height again
+      place?.let { EngageHooks.onHeight(it, heard) }
+    } catch (t: Throwable) {
+      // Without them the clip and the room are only as good as the last layout
+    }
+    // The place asks for its message again, and is laid out for it
     requestLayout()
   }
 
   override fun onDetachedFromWindow() {
+    try {
+      viewTreeObserver.removeOnPreDrawListener(beforeDraw)
+    } catch (t: Throwable) {
+      // Nothing to do
+    }
     super.onDetachedFromWindow()
     // Off screen the place holds nothing: JavaScript closes the room at once
-    tell(0, false)
+    wanted = 0
+    wantedMoving = false
+    tell()
   }
 
-  /** Tells JavaScript the height the place needs, once per change. */
+  /**
+   * Tells JavaScript the height the place needs, once per change. A height that couldn't be sent (JavaScript
+   * isn't there yet, or is going) isn't taken as told: the next layout tries again.
+   */
   // The call that takes the view's tag is the one every supported React Native version has (the
   // one without it came later, and deprecated this one)
   @Suppress("DEPRECATION")
-  private fun tell(heightPx: Int, animated: Boolean) {
+  private fun tell() {
+    val heightPx = wanted
     if (heightPx == told) return
-    told = heightPx
     try {
       val dispatcher = UIManagerHelper.getEventDispatcherForReactTag(reactContext, id) ?: return
       val height = PixelUtil.toDIPFromPixel(heightPx.toFloat()).toDouble()
-      dispatcher.dispatchEvent(PlaceHeightEvent(UIManagerHelper.getSurfaceId(this), id, height, animated))
+      dispatcher.dispatchEvent(PlaceHeightEvent(UIManagerHelper.getSurfaceId(this), id, height, wantedMoving))
+      told = heightPx
     } catch (t: Throwable) {
       // JavaScript is gone or going: there is nobody to tell
     }
+  }
+
+  /**
+   * React Native cuts what a view shows in ways the platform's own "how much of this view can be seen" doesn't
+   * see: a parent with `overflow: hidden` clips while it draws, and a scroll view inside a React Native view
+   * isn't asked at all. The add-on counts a view of a message with that platform check. So this view carries,
+   * as its own clip, exactly what React Native lets of it be seen: the room JavaScript gave it (a message is
+   * laid out at its own height before JavaScript has made room for it, and while the room moves), cut by every
+   * parent that clips. What is drawn doesn't change, because those parents cut the same pixels; what is counted
+   * does. With nothing cutting it there is no clip, and a message at rest keeps its shadow.
+   */
+  private fun fitClip() {
+    val native = place
+    var left = Int.MIN_VALUE
+    var top = Int.MIN_VALUE
+    var right = Int.MAX_VALUE
+    var bottom = Int.MAX_VALUE
+    var cut = false
+    if (native != null && (native.height > height || native.width > width)) {
+      left = 0
+      top = 0
+      right = width
+      bottom = height
+      cut = true
+    }
+    if (native != null) {
+      getLocationInWindow(here)
+      var above: ViewParent? = parent
+      while (above is View) {
+        val view: View = above
+        if (clips(view)) {
+          view.getLocationInWindow(there)
+          val x = there[0] - here[0]
+          val y = there[1] - here[1]
+          left = maxOf(left, x)
+          top = maxOf(top, y)
+          right = minOf(right, x + view.width)
+          bottom = minOf(bottom, y + view.height)
+          cut = true
+        }
+        above = view.parent
+      }
+    }
+    if (!cut) {
+      if (clipped) {
+        clipped = false
+        clipBounds = null
+      }
+      return
+    }
+    if (right <= left || bottom <= top) {
+      left = 0
+      top = 0
+      right = 0
+      bottom = 0
+    }
+    if (clipped && clip.left == left && clip.top == top && clip.right == right && clip.bottom == bottom) return
+    clip.set(left, top, right, bottom)
+    clipped = true
+    clipBounds = clip
+  }
+
+  /** True when [view] cuts what its children show: a React Native view or scroll view that hides its overflow. */
+  private fun clips(view: View): Boolean {
+    if (view is ReactOverflowView) {
+      val overflow = view.overflow
+      return overflow == "hidden" || overflow == "scroll"
+    }
+    return view is ScrollView || view is HorizontalScrollView
   }
 }
 

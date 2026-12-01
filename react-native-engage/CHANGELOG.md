@@ -10,10 +10,14 @@ Clikgate Engage for React Native starts at 3.0.0. Versions 2.x under this packag
   for Android and iOS. An add-on to `@clikgate/react-native` 2.1.8 or later; React Native 0.76+ with the New
   Architecture, Expo SDK 52+ with a development build or prebuild.
 - `ClikgateMessages`: `configure` (public signing keys, languages, custom actions, app pages, theme), `setLanguage`,
-  `setScreen`, `setTheme`, `setEnabled`, `registerAction`, `registerPaths`, `pair`, `checkSetup`, `clearCache`,
-  `setDebugLogEnabled` and `status()` with a reason code while messages are off.
-- Components: `<ClikgatePlace name />` for inline messages, `<ClikgateOverlayHost />` for messages over the app, and
+  `setScreen`, `setTheme`, `setEnabled`, `registerAction`, `registerPaths`, `pair`, `checkSetup`, `clearCache`
+  (Test mode only), `setDebugLogEnabled` and `status()` with a reason code while messages are off.
+- Components: `<ClikgatePlace name />` for inline messages (with `screen`, shown and counted only while the app is
+  on that screen), `<ClikgateOverlayHost />` for messages over the app (no pop-up shows without it), and
   `<ClikgateScreen name />` to report a screen from inside it.
+- A button's page of the app reaches `Clikgate.onDeepLink` on Android and iOS. Registered paths are the editor's
+  suggestions and the list the phone checks.
+- The public signing keys of the first `configure` hold for as long as the app runs.
 - Expo config plugin `"plugins": ["@clikgate/react-native-engage"]`: no options, changes no file, warns when the New
   Architecture is off.
 - Size in an app (this package's own JavaScript and native glue; the native add-ons are measured by themselves):

@@ -282,18 +282,158 @@ describe('names and screens', () => {
     unmount();
   });
 
-  it('a place sits on the screen it names, else on the screen the app was on when it appeared', async () => {
+  it('a place sits on the screen it names; one that names none gives the native add-on no screen', async () => {
     const app = await launchConfigured();
-    app.api.ClikgateMessages.setScreen('home');
-    const named = mount(app, { name: 'home_top', screen: 'offers' });
+    app.api.ClikgateMessages.setScreen('offers');
+    const named = mount(app, { name: 'home_top', screen: ' offers ' });
     expect(nativeViews(named.tree)[0]!.props.screenName).toBe('offers');
     named.unmount();
+    app.renderer.act(() => app.api.ClikgateMessages.setScreen('home'));
+    // A place that names no screen gives the native add-on none: the screen the app happens to
+    // be on is never passed off as the place's own
     const unnamed = mount(app, { name: 'home_top' });
-    expect(nativeViews(unnamed.tree)[0]!.props.screenName).toBe('home');
-    // Moving on to another screen doesn't move a place that is still mounted
+    expect(nativeViews(unnamed.tree)[0]!.props.screenName).toBeUndefined();
+    // And it stays wherever it is mounted when the app moves on
     app.renderer.act(() => app.api.ClikgateMessages.setScreen('wallet'));
-    expect(nativeViews(unnamed.tree)[0]!.props.screenName).toBe('home');
+    expect(nativeViews(unnamed.tree)).toHaveLength(1);
+    expect(nativeViews(unnamed.tree)[0]!.props.screenName).toBeUndefined();
     unnamed.unmount();
+  });
+});
+
+describe('the app’s own style for a place', () => {
+  it('a style that can’t be read is left out: the place is there without it, and it is never held against in-app messages', async () => {
+    const app = await launchConfigured();
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    const unreadable = new Proxy(
+      {},
+      {
+        ownKeys() {
+          throw new TypeError('the app’s own mistake');
+        },
+        get() {
+          throw new TypeError('the app’s own mistake');
+        },
+      }
+    );
+    for (let i = 0; i < 10; i++) {
+      const { tree, unmount } = mount(app, {
+        name: 'home_top',
+        style: unreadable as never,
+      });
+      expect(nativeViews(tree)).toHaveLength(1);
+      send(app, tree, heightEvent(80));
+      expect(flat(container(tree).props.style).height).toBe(80);
+      appIntact(tree);
+      unmount();
+    }
+    // Ten of the app's own mistakes: counted, said once by name, and never a strike
+    expect(app.guard.failureCount()).toBe(10);
+    expect(app.guard.breakerOpen()).toBe(false);
+    expect(app.api.ClikgateMessages.status()).toEqual({
+      on: true,
+      reason: null,
+    });
+    expect(
+      app.lines().filter((line) => line.includes('place.style'))
+    ).toHaveLength(1);
+  });
+
+  it('an array of styles and a style made with StyleSheet.create are read as one', async () => {
+    const app = await launchConfigured();
+    const { StyleSheet } = require('react-native');
+    const sheet = StyleSheet.create({ a: { marginHorizontal: 16 } });
+    const { tree, unmount } = mount(app, {
+      name: 'home_top',
+      style: [sheet.a, null, [{ marginBottom: 12 }], false] as never,
+    });
+    send(app, tree, heightEvent(80));
+    expect(flat(container(tree).props.style)).toMatchObject({
+      marginHorizontal: 16,
+      marginBottom: 12,
+      height: 80,
+    });
+    unmount();
+    expect(app.guard.failureCount()).toBe(0);
+  });
+});
+
+describe('a place that names its screen', () => {
+  it('is there only while the app says it is on that screen: under another screen nothing is shown or counted', async () => {
+    const app = await launchConfigured();
+    app.api.ClikgateMessages.setScreen('home');
+    const { tree, unmount } = mount(app, {
+      name: 'home_top',
+      screen: 'home',
+      style: { marginBottom: 12 },
+    });
+    expect(nativeViews(tree)).toHaveLength(1);
+    send(app, tree, heightEvent(120));
+    // Another screen covers this one, and the app says so: the native place goes, with its room
+    app.renderer.act(() => app.api.ClikgateMessages.setScreen('offers'));
+    expect(nativeViews(tree)).toHaveLength(0);
+    appIntact(tree);
+    // Back on the screen: the place is there again, and starts from empty
+    app.renderer.act(() => app.api.ClikgateMessages.setScreen('home'));
+    expect(nativeViews(tree)).toHaveLength(1);
+    expect(nativeViews(tree)[0]!.props.screenName).toBe('home');
+    expect(flat(container(tree).props.style).height).toBe(0);
+    unmount();
+    expect(app.guard.failureCount()).toBe(0);
+  });
+
+  it('mounted while the app is on another screen, it waits for its own', async () => {
+    const app = await launchConfigured();
+    app.api.ClikgateMessages.setScreen('home');
+    const { tree, unmount } = mount(app, {
+      name: 'offer_top',
+      screen: 'offers',
+    });
+    expect(nativeViews(tree)).toHaveLength(0);
+    appIntact(tree);
+    app.renderer.act(() => app.api.ClikgateMessages.setScreen('offers'));
+    expect(nativeViews(tree)).toHaveLength(1);
+    unmount();
+  });
+
+  it('shows where it is mounted while the app has reported no screen at all', async () => {
+    const app = await launchConfigured();
+    const { tree, unmount } = mount(app, { name: 'home_top', screen: 'home' });
+    expect(nativeViews(tree)).toHaveLength(1);
+    expect(nativeViews(tree)[0]!.props.screenName).toBe('home');
+    unmount();
+  });
+
+  it('a screen that is not a name is no screen: the place shows as one that names none', async () => {
+    const app = await launchConfigured();
+    app.api.ClikgateMessages.setScreen('home');
+    for (const screen of ['', '   ', 'x'.repeat(101), 42, null, {}]) {
+      const { tree, unmount } = mount(app, {
+        name: 'home_top',
+        screen: screen as never,
+      });
+      expect(nativeViews(tree)).toHaveLength(1);
+      expect(nativeViews(tree)[0]!.props.screenName).toBeUndefined();
+      unmount();
+    }
+  });
+
+  it('the same screen said again and again changes nothing for a place on it', async () => {
+    const app = await launchConfigured();
+    app.api.ClikgateMessages.setScreen('home');
+    const { tree, unmount } = mount(app, { name: 'home_top', screen: 'home' });
+    send(app, tree, heightEvent(96));
+    const before = nativeViews(tree)[0];
+    for (let i = 0; i < 20; i++) {
+      app.renderer.act(() => app.api.ClikgateMessages.setScreen('home'));
+    }
+    expect(nativeViews(tree)[0]).toBe(before);
+    expect(flat(container(tree).props.style).height).toBe(96);
+    // Each of them is a new visit of the screen for the native add-on
+    expect(
+      app.native!.setScreen.mock.calls.filter((call) => call[0] === 'home')
+    ).toHaveLength(21);
+    unmount();
   });
 });
 

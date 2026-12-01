@@ -19,10 +19,16 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class ClikgateMessagesModule(reactContext: ReactApplicationContext) : NativeClikgateMessagesSpec(reactContext) {
 
+  /** True once this run of the JavaScript has said whether messages may show over the app. */
+  @Volatile
+  private var overlaysSaid = false
+
   override fun getName(): String = NAME
 
   override fun invalidate() {
     ActionHub.detach(this)
+    // This run of the JavaScript is over, and its overlay host with it
+    quietly { UiThreadUtil.runOnUiThread { quietly { EngageHooks.overlays(false) } } }
     super.invalidate()
   }
 
@@ -36,7 +42,23 @@ class ClikgateMessagesModule(reactContext: ReactApplicationContext) : NativeClik
   override fun configure(args: ReadableMap, promise: Promise) {
     val answer = Arguments.createMap()
     try {
-      val keys = strings(args, "signingKeys")
+      // The signing keys of the first call that brings any hold for the life of the process
+      val held = SigningKeys.hold(strings(args, "signingKeys"))
+      val keys = held.keys
+      // Who wraps the add-on, before the keys are given
+      if (isMap(args, "wrapper")) {
+        args.getMap("wrapper")?.let { wrapper ->
+          val name = string(wrapper, "name")
+          val version = string(wrapper, "version")
+          val requiresSdk = string(wrapper, "requiresSdk")
+          if (name != null && version != null && requiresSdk != null) EngageHooks.wrapper(name, version, requiresSdk)
+        }
+      }
+      // Until JavaScript's overlay host is in the app's tree, no message may show over the app
+      if (!overlaysSaid) {
+        overlaysSaid = true
+        EngageHooks.overlays(false)
+      }
       // Custom actions first: the add-on knows them before it reads its first message
       ActionHub.attach(this)
       ActionHub.register(strings(args, "actions"))
@@ -53,9 +75,11 @@ class ClikgateMessagesModule(reactContext: ReactApplicationContext) : NativeClik
       ClikgateMessages.setEnabled(!isBoolean(args, "enabled") || args.getBoolean("enabled"))
       ClikgateMessages.setSigningKeys(keys)
       answer.putBoolean("ok", keys.isNotEmpty())
+      answer.putBoolean("keysKept", held.kept)
       if (keys.isEmpty()) answer.putString("reason", "no_signing_keys") else answer.putNull("reason")
     } catch (t: Throwable) {
       answer.putBoolean("ok", false)
+      answer.putBoolean("keysKept", false)
       answer.putString("reason", "native_failed")
     }
     promise.resolve(answer)
@@ -75,13 +99,19 @@ class ClikgateMessagesModule(reactContext: ReactApplicationContext) : NativeClik
    * screen with views of its own, and takes them away again; nothing of React Native's is touched.
    */
   override fun attachOverlays() = quietly {
+    overlaysSaid = true
     UiThreadUtil.runOnUiThread {
       quietly {
-        val activity = reactApplicationContext.currentActivity
-        ClikgateMessages.attach(activity ?: reactApplicationContext)
-        if (activity != null) EngageHooks.noticeScreen(activity)
+        EngageHooks.overlays(true)
+        EngageHooks.attach(reactApplicationContext, reactApplicationContext.currentActivity)
       }
     }
+  }
+
+  /** JavaScript's last overlay host is gone, or in-app messages went off: no message may show over the app. */
+  override fun detachOverlays() = quietly {
+    overlaysSaid = true
+    UiThreadUtil.runOnUiThread { quietly { EngageHooks.overlays(false) } }
   }
 
   override fun registerActions(keys: ReadableArray) = quietly {
@@ -129,6 +159,7 @@ class ClikgateMessagesModule(reactContext: ReactApplicationContext) : NativeClik
     }
   }
 
+  /** A tool for Test mode: JavaScript calls it only while the app's Clikgate SDK key is a test key. */
   override fun clearCache() = quietly { ClikgateMessages.clearCache() }
 
   override fun setDebugLog(enabled: Boolean) = quietly { ClikgateMessages.isDebugLogEnabled = enabled }
@@ -177,7 +208,10 @@ class ClikgateMessagesModule(reactContext: ReactApplicationContext) : NativeClik
     val out = ArrayList<String>()
     if (array == null) return out
     for (i in 0 until array.size()) {
-      if (array.getType(i) == ReadableType.String) array.getString(i)?.let { out.add(it) }
+      if (array.getType(i) != ReadableType.String) continue
+      // (Some React Native versions say this can be null, others that it can't)
+      val text: String? = array.getString(i)
+      if (text != null) out.add(text)
     }
     return out
   }

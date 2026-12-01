@@ -15,16 +15,25 @@
 //                                       (both from scripts/measure_glue_android.py)
 //       --ios-native <file|bytes>       the glue and its generated code in the app's binary for
 //                                       arm64 (scripts/measure_glue_ios.py)
-//     A platform is measured when all of its parts are given. Without them the glue is not
-//     measured here, and the script says so (it never counts an unmeasured part as fitting);
+//     A platform is measured when all of its parts are given;
 //   - startup: how long importing the package takes (nothing may run at import), in a plain
 //     JavaScript engine with a stand-in for react-native.
 //
-// It fails when the minified JavaScript passes its own share (40 KB), when a measured total
-// passes 150 KB, when only some of a platform's parts are given, or when importing the package
-// takes more than 5 ms.
+// It fails when the minified JavaScript passes its own share (40 KB), when a total passes
+// 150 KB, when importing the package takes more than 5 ms, and when a platform it was asked to
+// check wasn't measured: an unmeasured part is never counted as fitting. Which platforms it is
+// asked to check:
 //
-// Usage: node scripts/check_size.mjs [--android-classes N --android-native N] [--ios-native N] [--json]
+//   (nothing)            both: every part of both must be given;
+//   --platform android   Android only (a build machine that builds one platform); or ios;
+//   --javascript-only    none: the JavaScript's own share and the startup check only. It says
+//                        that the package's size in an app was not checked.
+//
+// --write-changelog (with both platforms measured and inside the limit) writes the sizes into
+// CHANGELOG.md, in the line of the newest entry that begins "- Size in an app".
+//
+// Usage: node scripts/check_size.mjs [--android-classes N --android-native N] [--ios-native N]
+//          [--platform android|ios | --javascript-only] [--write-changelog] [--json]
 import { transformSync } from '@babel/core';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -184,13 +193,18 @@ const parts = {
   android: { '--android-classes': given('--android-classes'), '--android-native': given('--android-native') },
   ios: { '--ios-native': given('--ios-native') },
 };
+// Which platforms this run must have measured
+const only = option('--platform');
+if (only !== null && !(only in parts)) problems.push(`--platform: ${only} is not android or ios`);
+const javascriptOnly = args.includes('--javascript-only');
+const asked = javascriptOnly ? [] : Object.keys(parts).filter((name) => only === null || only === name);
 // A platform's glue is measured when every part of it was given
 const sizes = {};
 for (const [name, values] of Object.entries(parts)) {
   const got = Object.values(values).filter((value) => value !== null);
   sizes[name] = got.length === Object.keys(values).length ? got.reduce((sum, value) => sum + value, 0) : null;
-  if (got.length > 0 && sizes[name] === null) {
-    problems.push(`${name}: only some of its parts were given (${Object.keys(values).join(', ')}): not measured`);
+  if (sizes[name] === null && (got.length > 0 || asked.includes(name))) {
+    problems.push(`${name}: not measured (give ${Object.keys(values).join(' and ')})`);
   }
 }
 
@@ -240,6 +254,40 @@ if (args.includes('--json')) {
   }
   line('Importing the package', `${best.toFixed(2)} ms at best, ${median.toFixed(2)} ms median (limit ${LIMIT_IMPORT_MS} ms; ${first.loaded} files run)`);
   for (const problem of problems) process.stdout.write(`FAILED: ${problem}\n`);
-  if (problems.length === 0) process.stdout.write('Size and startup check passed.\n');
+  if (problems.length === 0) {
+    process.stdout.write(
+      asked.length === 0
+        ? "The JavaScript's own share and the startup check passed. The package's size in an app was not checked here.\n"
+        : `Size and startup check passed (${asked.join(' and ')}).\n`
+    );
+  }
+}
+
+// The sizes as they were measured, in the changelog's own line: never written by hand
+if (args.includes('--write-changelog')) {
+  const kb = (bytes) => (bytes / KB).toFixed(1);
+  if (problems.length > 0 || sizes.android === null || sizes.ios === null) {
+    process.stdout.write('FAILED: the changelog is written only from a check of both platforms that passed.\n');
+    process.exit(1);
+  }
+  const file = path.join(ROOT, 'CHANGELOG.md');
+  const lines = fs.readFileSync(file, 'utf8').split('\n');
+  const at = lines.findIndex((text) => text.startsWith('- Size in an app'));
+  if (at === -1) {
+    process.stdout.write('FAILED: CHANGELOG.md has no line that begins "- Size in an app".\n');
+    process.exit(1);
+  }
+  let end = at + 1;
+  while (end < lines.length && lines[end].startsWith('  ')) end++;
+  lines.splice(
+    at,
+    end - at,
+    '- Size in an app (this package\'s own JavaScript and native glue; the native add-ons are measured by themselves):',
+    `  Android arm64 ${kb(inApp + sizes.android)} KB, iOS arm64 ${kb(inApp + sizes.ios)} KB; limit ${LIMIT_TOTAL / KB} KB. Of that the JavaScript is ${kb(inApp)} KB` +
+      (hermes === null ? ' minified.' : ' as Hermes bytecode'),
+    ...(hermes === null ? [] : [`  (${kb(js)} KB minified).`])
+  );
+  fs.writeFileSync(file, lines.join('\n'));
+  process.stdout.write('CHANGELOG.md: the sizes were written.\n');
 }
 process.exit(problems.length === 0 ? 0 : 1);

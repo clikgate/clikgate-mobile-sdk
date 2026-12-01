@@ -18,13 +18,14 @@ export function createNative(overrides: Record<string, unknown> = {}) {
       platform: 'test',
     })),
     configure: jest.fn((_args: object): Promise<object> =>
-      Promise.resolve({ ok: true, reason: null })
+      Promise.resolve({ ok: true, reason: null, keysKept: false })
     ),
     setTheme: jest.fn((_theme: object) => {}),
     setLanguage: jest.fn((_code: string) => {}),
     setScreen: jest.fn((_name: string) => {}),
     setEnabled: jest.fn((_enabled: boolean) => {}),
     attachOverlays: jest.fn(() => {}),
+    detachOverlays: jest.fn(() => {}),
     registerActions: jest.fn((_keys: string[]) => {}),
     registerPaths: jest.fn((_paths: string[]) => {}),
     actionFailed: jest.fn((_key: string) => {}),
@@ -50,6 +51,12 @@ export interface LaunchOptions {
   sdk?: unknown;
   /** Whether `@clikgate/react-native` is installed at all. */
   sdkInstalled?: boolean;
+  /**
+   * What the Clikgate SDK answers when it is asked for the key it was configured with: a key (a
+   * test key when left out, so the tools for Test mode work), or a function that answers or
+   * rejects as the Clikgate SDK would. Null: this Clikgate SDK has no such call.
+   */
+  sdkKey?: string | null | (() => Promise<unknown>);
   platform?: string;
   newArchitecture?: boolean;
   /** The native place view; a function component here stands for one that can't be had. */
@@ -67,8 +74,14 @@ export interface App {
   lines: () => string[];
   /** Sends the event the native module sends for a custom action. */
   emitAction: (event: unknown) => void;
+  /** Sends the event the native module sends (on iOS) when a button opens a page of the app. */
+  emitPath: (event: unknown) => void;
   /** How many listeners the native module's action event has. */
   actionListeners: () => number;
+  /** The Clikgate SDK's call that says which key it was configured with (null: it has none). */
+  sdkContext: jest.Mock | null;
+  /** Lets what was started without being waited for (a call that asks the Clikgate SDK first) finish. */
+  settle: () => Promise<void>;
   warn: jest.SpyInstance;
 }
 
@@ -87,6 +100,16 @@ export function launch(options: LaunchOptions = {}): App {
   globals.nativeFabricUIManager =
     options.newArchitecture === false ? undefined : {};
 
+  const key =
+    options.sdkKey === undefined ? 'cg_sdk_test_example' : options.sdkKey;
+  const sdkContext: jest.Mock | null =
+    key === null
+      ? null
+      : jest.fn(
+          typeof key === 'function'
+            ? key
+            : () => Promise.resolve({ sdkKey: key, installationId: 'inst-1' })
+        );
   jest.doMock('../specs/NativeClikgateMessages', () => ({
     __esModule: true,
     default: native,
@@ -105,9 +128,14 @@ export function launch(options: LaunchOptions = {}): App {
     );
   } else {
     const version = 'sdk' in options ? options.sdk : '2.1.8';
-    jest.doMock('@clikgate/react-native', () => ({ VERSION: version }), {
-      virtual: true,
-    });
+    jest.doMock(
+      '@clikgate/react-native',
+      () =>
+        sdkContext === null
+          ? { VERSION: version }
+          : { VERSION: version, Clikgate: { getRequestContext: sdkContext } },
+      { virtual: true }
+    );
   }
 
   const RN = require('react-native');
@@ -128,8 +156,14 @@ export function launch(options: LaunchOptions = {}): App {
         .filter((line) => line.startsWith('[Clikgate Engage] ')),
     emitAction: (event) =>
       RN.DeviceEventEmitter.emit('ClikgateMessagesAction', event),
+    emitPath: (event) =>
+      RN.DeviceEventEmitter.emit('ClikgateMessagesPath', event),
     actionListeners: () =>
       RN.DeviceEventEmitter.listenerCount('ClikgateMessagesAction'),
+    sdkContext,
+    settle: async () => {
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+    },
   };
 }
 

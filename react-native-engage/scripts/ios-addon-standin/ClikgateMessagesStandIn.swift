@@ -1,5 +1,6 @@
 // A stand-in for the Clikgate Engage add-on's iOS module (`ClikgateMessages`): the public declarations the
-// React Native glue uses, copied from the add-on's Public/*.swift, with empty bodies. It lets
+// React Native glue uses (the calls an app makes, and the add-on's calls for wrappers, marked
+// `@_spi(ClikgateWrapper)`), copied from the add-on's Public/*.swift, with empty bodies. It lets
 // scripts/check_ios_glue.sh type-check the glue in ios/ without building the add-on. That script also checks,
 // when the add-on's sources are in the checkout, that every public declaration here is in them word for word.
 //
@@ -67,6 +68,11 @@ extension ClikgateMessages {
         get { false }
         set {}
     }
+
+    @_spi(ClikgateWrapper) @MainActor
+    public static func setPopUpsAllowed(_ allowed: Bool) {}
+    @_spi(ClikgateWrapper) @MainActor
+    public static func actionFailed(_ key: String) {}
 }
 
 @MainActor
@@ -79,4 +85,7 @@ public final class ClikgatePlaceView: UIView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
     public override var intrinsicContentSize: CGSize { .zero }
+    @_spi(ClikgateWrapper) public func onHeight(_ listener: ((_ height: CGFloat, _ moving: Bool) -> Void)?) {}
+    @_spi(ClikgateWrapper) public func fail(_ reason: String = "render_failed") {}
+    @_spi(ClikgateWrapper) public func keepShowing() {}
 }

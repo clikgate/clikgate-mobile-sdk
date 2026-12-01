@@ -7,6 +7,7 @@
 #endif
 
 static NSString *const kActionEvent = @"ClikgateMessagesAction";
+static NSString *const kPathEvent = @"ClikgateMessagesPath";
 
 /// How this native code and the package's JavaScript talk to each other (src/version.ts names the same number).
 static const NSInteger kBridge = 1;
@@ -43,7 +44,7 @@ RCT_EXPORT_MODULE(ClikgateMessages)
 
 - (NSArray<NSString *> *)supportedEvents
 {
-  return @[ kActionEvent ];
+  return @[ kActionEvent, kPathEvent ];
 }
 
 - (void)startObserving
@@ -69,6 +70,17 @@ RCT_EXPORT_MODULE(ClikgateMessages)
   return YES;
 }
 
+/// Sends a page of the app, opened by a button, to JavaScript: it goes to the app's own deep link
+/// listener there. NO when nobody listens. Never waits for an answer.
+- (BOOL)emitPath:(NSString *)path data:(NSDictionary<NSString *, NSString *> *)data
+{
+  if (!_hasListeners) {
+    return NO;
+  }
+  [self sendEventWithName:kPathEvent body:@{ @"path" : path, @"data" : data }];
+  return YES;
+}
+
 /// What this build's native side is. Answered at once, on the JavaScript thread: nothing is touched.
 - (NSDictionary *)info
 {
@@ -83,8 +95,11 @@ RCT_EXPORT_MODULE(ClikgateMessages)
     ClikgateMessagesRN *impl = [ClikgateMessagesRN shared];
     if (module != nil) {
       [impl listen:module
-              emit:^BOOL(NSString *key, NSDictionary<NSString *, NSString *> *values) {
-                return [weakSelf emitAction:key values:values];
+            action:^BOOL(NSString *key, NSDictionary<NSString *, NSString *> *values) {
+              return [weakSelf emitAction:key values:values];
+            }
+              path:^BOOL(NSString *path, NSDictionary<NSString *, NSString *> *data) {
+                return [weakSelf emitPath:path data:data];
               }];
     }
     resolve([impl configure:args]);
@@ -129,6 +144,15 @@ RCT_EXPORT_MODULE(ClikgateMessages)
   });
 }
 
+/// JavaScript's last overlay host is gone, or in-app messages went off: no message may show over
+/// the app.
+- (void)detachOverlays
+{
+  onMain(^{
+    [[ClikgateMessagesRN shared] detachOverlays];
+  });
+}
+
 - (void)registerActions:(NSArray *)keys
 {
   onMain(^{
@@ -160,8 +184,14 @@ RCT_EXPORT_MODULE(ClikgateMessages)
 - (void)pair:(NSString *)text resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
 {
   onMain(^{
+    // Answered once, whatever the add-on does with its callback
+    __block BOOL answered = NO;
     [[ClikgateMessagesRN shared] pair:text
                              completion:^(BOOL paired) {
+                               if (answered) {
+                                 return;
+                               }
+                               answered = YES;
                                resolve(@(paired));
                              }];
   });
@@ -170,12 +200,18 @@ RCT_EXPORT_MODULE(ClikgateMessages)
 - (void)checkSetup:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
 {
   onMain(^{
+    __block BOOL answered = NO;
     [[ClikgateMessagesRN shared] checkSetup:^(NSDictionary *answer) {
+      if (answered) {
+        return;
+      }
+      answered = YES;
       resolve(answer);
     }];
   });
 }
 
+/// A tool for Test mode: JavaScript calls it only while the app's Clikgate SDK key is a test key.
 - (void)clearCache
 {
   onMain(^{

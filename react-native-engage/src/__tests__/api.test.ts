@@ -120,7 +120,11 @@ describe('configure', () => {
 
   it('keeps each key once, trims white space around it and passes at most 16', async () => {
     const app = launch();
-    const many = Array.from({ length: 30 }, (_, i) => `cgpk_live_key${i}`);
+    const letters = 'abcdefghijklmnopqrstuvwxyz234567';
+    const many = Array.from(
+      { length: 30 },
+      (_, i) => `cgpk_live_key${letters[i]}`
+    );
     await app.api.ClikgateMessages.configure({
       signingKeys: ['  cgpk_live_a \n', 'cgpk_live_a', 'cgpk_live_b', ...many],
     });
@@ -129,7 +133,7 @@ describe('configure', () => {
     expect(sent.slice(0, 3)).toEqual([
       'cgpk_live_a',
       'cgpk_live_b',
-      'cgpk_live_key0',
+      'cgpk_live_keya',
     ]);
   });
 
@@ -170,6 +174,58 @@ describe('configure', () => {
     expect(app.native!.info).toHaveBeenCalledTimes(1);
     expect(app.actionListeners()).toBe(1);
     expect(app.api.ClikgateMessages.status().on).toBe(true);
+    expect(app.lines()).toEqual([]);
+  });
+
+  it('the first keys hold for the run of the app: a later configure with other keys, or none, changes nothing and says so once', async () => {
+    // The native side keeps the first keys and says so
+    const answers = [
+      { ok: true, reason: null, keysKept: false },
+      { ok: true, reason: null, keysKept: true },
+      { ok: true, reason: null, keysKept: true },
+    ];
+    const native = createNative({
+      configure: jest.fn(() => Promise.resolve(answers.shift())),
+    });
+    const app = launch({ native });
+    const { ClikgateMessages } = app.api;
+    await expect(
+      ClikgateMessages.configure({ signingKeys: KEYS })
+    ).resolves.toBe(true);
+    await expect(
+      ClikgateMessages.configure({ signingKeys: ['cgpk_live_other'] })
+    ).resolves.toBe(true);
+    // Not even a call without keys switches messages off, or on with other keys: the first hold
+    await expect(ClikgateMessages.configure({ signingKeys: [] })).resolves.toBe(
+      true
+    );
+    expect(ClikgateMessages.status()).toEqual({ on: true, reason: null });
+    expect(
+      app.lines().filter((line) => line.includes('The first ones hold'))
+    ).toHaveLength(1);
+    for (const line of app.lines()) expect(line).not.toContain('cgpk_');
+  });
+
+  it('a first configure without keys is off; keys given later in the same run start messages', async () => {
+    const answers = [
+      { ok: false, reason: 'no_signing_keys', keysKept: false },
+      { ok: true, reason: null, keysKept: false },
+    ];
+    const native = createNative({
+      configure: jest.fn(() => Promise.resolve(answers.shift())),
+    });
+    const app = launch({ native });
+    await expect(
+      app.api.ClikgateMessages.configure({ signingKeys: [] })
+    ).resolves.toBe(false);
+    expect(app.api.ClikgateMessages.status().reason).toBe('no_signing_keys');
+    await expect(
+      app.api.ClikgateMessages.configure({ signingKeys: KEYS })
+    ).resolves.toBe(true);
+    expect(app.api.ClikgateMessages.status()).toEqual({
+      on: true,
+      reason: null,
+    });
   });
 });
 
@@ -243,6 +299,36 @@ describe('signing keys: only public keys ever reach the native add-on', () => {
         jest.restoreAllMocks();
       }
     }
+  });
+
+  it('only a text with the form of a public key crosses: anything else is left out, with a line that never shows it', async () => {
+    const notKeys = [
+      'cg_sdk_live_abcdefghij',
+      'sk_live_0123456789abcdef',
+      'agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq',
+      'cgpk_live_',
+      'cgpk_staging_abcdef',
+      'CGPK_LIVE_ABCDEF',
+      'cgpk_live_abc def',
+      'cgpk_live_abc0189',
+      'cgpk_live_abc\ncgpk_live_def',
+      `cgpk_live_${'a'.repeat(200)}`,
+      'https://example.com/cgpk_live_abcdef',
+    ];
+    const app = launch();
+    await app.api.ClikgateMessages.configure({
+      signingKeys: [...notKeys, 'cgpk_test_xyz', 42, null, {}] as never,
+    });
+    expect(sentKeys(app.native!)).toEqual(['cgpk_test_xyz']);
+    const said = app
+      .lines()
+      .filter((line) => line.includes("isn't a public key"));
+    expect(said).toHaveLength(1);
+    // (The line names the three beginnings a public key can have; that is all of a key it says)
+    for (const text of notKeys.filter((item) => item !== 'cgpk_live_')) {
+      for (const line of app.lines()) expect(line).not.toContain(text.trim());
+    }
+    expect(app.api.ClikgateMessages.status().on).toBe(true);
   });
 
   it('only secret keys: nothing crosses and messages stay off', async () => {
@@ -367,18 +453,84 @@ describe('after configure', () => {
     expect(app.native!.registerPaths).toHaveBeenCalledTimes(1);
   });
 
-  it('the test tools reach the native add-on', async () => {
+  it('the test tools reach the native add-on in Test mode (the app’s SDK key is a test key)', async () => {
     const app = await launchConfigured();
     const { ClikgateMessages } = app.api;
     ClikgateMessages.clearCache();
     ClikgateMessages.setDebugLogEnabled(true);
     ClikgateMessages.setDebugLogEnabled('yes' as never);
+    await app.settle();
     expect(app.native!.clearCache).toHaveBeenCalledTimes(1);
     expect(app.native!.setDebugLog.mock.calls).toEqual([[true], [false]]);
     await expect(ClikgateMessages.checkSetup()).resolves.toEqual([
       ...OWN_STEPS,
       { name: 'sdk_version', passed: true },
     ]);
+    expect(app.lines()).toEqual([]);
+    // The Clikgate SDK is asked for the kind of key once, without waiting for anything
+    for (let i = 0; i < 5; i++) ClikgateMessages.clearCache();
+    await app.settle();
+    expect(app.native!.clearCache).toHaveBeenCalledTimes(6);
+    expect(app.sdkContext!.mock.calls).toEqual([[{ wait: false }]]);
+  });
+
+  it('clearCache does nothing with a live SDK key: the native add-on is never asked, and one line says so without the key', async () => {
+    for (const key of [
+      'cg_sdk_live_0123456789abcdef',
+      'cg_sdk_example',
+      'CG_SDK_TEST_upper',
+      ' cg_sdk_test_with_a_space_before',
+    ]) {
+      const app = await launchConfigured({ sdkKey: key });
+      expect(app.api.ClikgateMessages.status().on).toBe(true);
+      for (let i = 0; i < 5; i++) app.api.ClikgateMessages.clearCache();
+      await app.settle();
+      expect(app.native!.clearCache).not.toHaveBeenCalled();
+      expect(
+        app.lines().filter((line) => line.includes('a tool for Test mode'))
+      ).toHaveLength(1);
+      for (const line of app.lines()) expect(line).not.toContain(key.trim());
+      expect(app.sdkContext).toHaveBeenCalledTimes(1);
+      expect(app.guard.failureCount()).toBe(0);
+      jest.restoreAllMocks();
+    }
+  });
+
+  it('while the Clikgate SDK can’t say which key it has, clearCache does nothing; once it can, it is asked no more', async () => {
+    const answers: Array<() => Promise<unknown>> = [
+      () => Promise.reject(new Error('not_configured')),
+      () => Promise.resolve(null),
+      () => Promise.resolve({ sdkKey: 42 }),
+      () => Promise.resolve({ sdkKey: '' }),
+      () => Promise.resolve({ sdkKey: 'cg_sdk_test_abc' }),
+    ];
+    const app = await launchConfigured({ sdkKey: () => answers.shift()!() });
+    for (let i = 0; i < 4; i++) {
+      app.api.ClikgateMessages.clearCache();
+      await app.settle();
+      expect(app.native!.clearCache).not.toHaveBeenCalled();
+    }
+    expect(
+      app.lines().filter((line) => line.includes("isn't known yet"))
+    ).toHaveLength(1);
+    app.api.ClikgateMessages.clearCache();
+    app.api.ClikgateMessages.clearCache();
+    await app.settle();
+    expect(app.native!.clearCache.mock.calls.length).toBeGreaterThanOrEqual(1);
+    app.api.ClikgateMessages.clearCache();
+    await app.settle();
+    // None of that is a failure of this package
+    expect(app.guard.failureCount()).toBe(0);
+    for (const line of app.lines()) expect(line).not.toContain('cg_sdk_');
+  });
+
+  it('a Clikgate SDK that has no such call: clearCache does nothing, and nothing fails', async () => {
+    const app = await launchConfigured({ sdkKey: null });
+    app.api.ClikgateMessages.clearCache();
+    await app.settle();
+    expect(app.native!.clearCache).not.toHaveBeenCalled();
+    expect(app.guard.failureCount()).toBe(0);
+    expect(app.api.ClikgateMessages.status().on).toBe(true);
   });
 
   it('checkSetup answers a list whatever the native add-on answers', async () => {
@@ -639,6 +791,71 @@ describe('pairing with the dashboard', () => {
       );
     }
     expect(app.native!.pair).not.toHaveBeenCalled();
+  });
+});
+
+describe('a native add-on that never answers', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('pair answers false after its time limit, and the app never waits for ever', async () => {
+    jest.useFakeTimers();
+    const native = createNative({
+      pair: jest.fn(() => new Promise<boolean>(() => {})),
+    });
+    const app = await launchConfigured({ native });
+    const before = jest.getTimerCount();
+    let answer: boolean | undefined;
+    app.api.ClikgateMessages.pair('ABC123').then((paired) => {
+      answer = paired;
+    });
+    await jest.advanceTimersByTimeAsync(29_999);
+    expect(answer).toBeUndefined();
+    await jest.advanceTimersByTimeAsync(2);
+    expect(answer).toBe(false);
+    expect(jest.getTimerCount()).toBe(before);
+    expect(app.guard.failureCount()).toBe(0);
+    expect(app.api.ClikgateMessages.status().on).toBe(true);
+  });
+
+  it('Check my setup answers this package’s own steps after its time limit', async () => {
+    jest.useFakeTimers();
+    const native = createNative({
+      checkSetup: jest.fn(() => new Promise<object>(() => {})),
+    });
+    const app = await launchConfigured({ native });
+    let answer: unknown;
+    app.api.ClikgateMessages.checkSetup().then((steps) => {
+      answer = steps;
+    });
+    await jest.advanceTimersByTimeAsync(14_999);
+    expect(answer).toBeUndefined();
+    await jest.advanceTimersByTimeAsync(2);
+    expect(answer).toEqual(OWN_STEPS);
+    expect(app.guard.failureCount()).toBe(0);
+  });
+
+  it('an answer in time stops the clock: nothing is left running', async () => {
+    jest.useFakeTimers();
+    const app = await launchConfigured();
+    const before = jest.getTimerCount();
+    await expect(app.api.ClikgateMessages.pair('ABC123')).resolves.toBe(true);
+    await expect(app.api.ClikgateMessages.checkSetup()).resolves.toEqual([
+      ...OWN_STEPS,
+      { name: 'sdk_version', passed: true },
+    ]);
+    expect(jest.getTimerCount()).toBe(before);
+    // A refusal stops it too
+    const failing = await launchConfigured({
+      native: createNative({
+        pair: jest.fn(() => Promise.reject(new Error('native failed'))),
+      }),
+    });
+    await expect(failing.api.ClikgateMessages.pair('ABC123')).resolves.toBe(
+      false
+    );
+    expect(jest.getTimerCount()).toBe(before);
   });
 });
 

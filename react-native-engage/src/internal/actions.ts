@@ -1,5 +1,5 @@
 import { failed, guard } from './guard';
-import { listenToActions, tell } from './native';
+import { ACTION_EVENT, listenTo, tell } from './native';
 
 /** Runs a custom action a message's button names (for example `open_kyc`), with the values the message gives. */
 export type ClikgateActionHandler = (
@@ -110,7 +110,9 @@ export function dispatchAction(event: unknown): void {
 
 /** Starts listening for custom actions from the native module (once). */
 export function listenForActions(): void {
-  if (stopListening === null) stopListening = listenToActions(dispatchAction);
+  if (stopListening === null) {
+    stopListening = listenTo(ACTION_EVENT, dispatchAction);
+  }
 }
 
 /** Tells the native add-on which custom actions JavaScript can run. */

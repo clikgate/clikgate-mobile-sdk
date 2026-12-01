@@ -6,7 +6,7 @@
 import { readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
 
-import { ACTION_EVENT } from '../internal/native';
+import { ACTION_EVENT, PATH_EVENT } from '../internal/native';
 import { BRIDGE, BRIDGE_OLDEST, VERSION } from '../version';
 
 const ROOT = join(__dirname, '..', '..');
@@ -68,6 +68,7 @@ describe('the native module', () => {
       'setScreen',
       'setEnabled',
       'attachOverlays',
+      'detachOverlays',
       'registerActions',
       'registerPaths',
       'actionFailed',
@@ -214,53 +215,118 @@ describe('the native module', () => {
       'screen',
       'enabled',
       'debugLog',
+      'wrapper',
     ]) {
       expect(kotlinModule).toContain(`"${key}"`);
       expect(swift).toContain(`args["${key}"]`);
+    }
+    for (const source of [kotlinModule, swift]) {
+      expect(source).toContain('"keysKept"');
     }
   });
 });
 
 describe('the overlay host', () => {
-  it('has no native view: one call of the module, on the main thread, into the add-on', () => {
+  it('has no native view: two calls of the module, on the main thread, into the add-on', () => {
     expect(moduleSpec).toMatch(/^\s{2}attachOverlays\(\): void;$/m);
-    const kotlinCall = kotlinModule.slice(
+    expect(moduleSpec).toMatch(/^\s{2}detachOverlays\(\): void;$/m);
+    const kotlinAttach = kotlinModule.slice(
       kotlinModule.indexOf('override fun attachOverlays()'),
+      kotlinModule.indexOf('override fun detachOverlays()')
+    );
+    // Messages may show over the app, and the add-on is started with the screen that is in front
+    expect(kotlinAttach).toMatch(
+      /^override fun attachOverlays\(\) = quietly \{\s+overlaysSaid = true\s+UiThreadUtil\.runOnUiThread \{\s+quietly \{\s+EngageHooks\.overlays\(true\)\s+EngageHooks\.attach\(reactApplicationContext, reactApplicationContext\.currentActivity\)/
+    );
+    const kotlinDetach = kotlinModule.slice(
+      kotlinModule.indexOf('override fun detachOverlays()'),
       kotlinModule.indexOf('override fun registerActions(')
     );
-    expect(kotlinCall).toMatch(
-      /^override fun attachOverlays\(\) = quietly \{\s+UiThreadUtil\.runOnUiThread \{\s+quietly \{/
+    expect(kotlinDetach).toMatch(
+      /^override fun detachOverlays\(\) = quietly \{\s+overlaysSaid = true\s+UiThreadUtil\.runOnUiThread \{ quietly \{ EngageHooks\.overlays\(false\) \} \}/
     );
-    expect(kotlinCall).toContain(
-      'ClikgateMessages.attach(activity ?: reactApplicationContext)'
-    );
-    expect(kotlinCall).toContain(
-      'if (activity != null) EngageHooks.noticeScreen(activity)'
-    );
-    expect(objcModule).toMatch(
-      /- \(void\)attachOverlays\s*\{\s*onMain\(\^\{\s*\[\[ClikgateMessagesRN shared\] attachOverlays\];\s*\}\);\s*\}/
+    for (const call of ['attachOverlays', 'detachOverlays']) {
+      expect(objcModule).toMatch(
+        new RegExp(
+          `- \\(void\\)${call}\\s*\\{\\s*onMain\\(\\^\\{\\s*\\[\\[ClikgateMessagesRN shared\\] ${call}\\];\\s*\\}\\);\\s*\\}`
+        )
+      );
+    }
+    expect(swift).toMatch(
+      /@objc public func attachOverlays\(\) \{\s+overlaysSaid = true\s+EngageHooks\.overlays\(true\)\s+ClikgateMessages\.attach\(\)\s+\}/
     );
     expect(swift).toMatch(
-      /@objc public func attachOverlays\(\) \{\s+ClikgateMessages\.attach\(\)\s+\}/
+      /@objc public func detachOverlays\(\) \{\s+overlaysSaid = true\s+EngageHooks\.overlays\(false\)\s+\}/
     );
   });
 
-  it('the view that lets the Android add-on notice the screen in front is taken out again at once', () => {
+  it('until a host says otherwise in a run of the JavaScript, and when that run ends, no message may show over the app', () => {
+    // At the start, before anything else the add-on is given
+    expect(kotlinModule).toMatch(
+      /if \(!overlaysSaid\) \{\s+overlaysSaid = true\s+EngageHooks\.overlays\(false\)\s+\}/
+    );
+    expect(swift).toMatch(
+      /if !overlaysSaid \{\s+overlaysSaid = true\s+EngageHooks\.overlays\(false\)\s+\}/
+    );
+    // And when the module of that run goes
+    expect(kotlinModule).toMatch(
+      /override fun invalidate\(\) \{\s+ActionHub\.detach\(this\)[\s\S]{0,160}EngageHooks\.overlays\(false\)[\s\S]{0,40}super\.invalidate\(\)/
+    );
+    expect(swift).toMatch(
+      /public func forget\(_ module: AnyObject\) \{[\s\S]{0,260}overlaysSaid = false\s+EngageHooks\.overlays\(false\)\s+\}/
+    );
+  });
+
+  it('the host is what lets a pop-up through: each add-on is told whether one may show, in one place', () => {
+    expect(kotlin('EngageHooks.kt')).toMatch(
+      /fun overlays\(allowed: Boolean\) \{\s+ClikgateMessagesHost\.setPopUpsAllowed\(allowed\)\s+\}/
+    );
+    expect(swift).toMatch(
+      /static func overlays\(_ allowed: Bool\) \{\s+ClikgateMessages\.setPopUpsAllowed\(allowed\)\s+\}/
+    );
+    // Nowhere else, and never a word of this package's own in its place
+    for (const file of readdirSync(join(ROOT, KOTLIN_DIR))) {
+      expect([
+        file,
+        (kotlin(file).match(/setPopUpsAllowed/g) ?? []).length,
+      ]).toEqual([file, file === 'EngageHooks.kt' ? 1 : 0]);
+    }
+    expect(swift.match(/setPopUpsAllowed/g)).toHaveLength(1);
+    // Every way to it is one of the three: the start, a host that came, a host that went
+    expect(
+      kotlinModule.match(/EngageHooks\.overlays\((true|false)\)/g)
+    ).toEqual([
+      'EngageHooks.overlays(false)',
+      'EngageHooks.overlays(false)',
+      'EngageHooks.overlays(true)',
+      'EngageHooks.overlays(false)',
+    ]);
+    expect(swift.match(/EngageHooks\.overlays\((true|false)\)/g)).toEqual([
+      'EngageHooks.overlays(false)',
+      'EngageHooks.overlays(false)',
+      'EngageHooks.overlays(true)',
+      'EngageHooks.overlays(false)',
+    ]);
+  });
+
+  it('Android: the add-on’s own call for a host that starts late is used, and no view of this package is put into the app’s screen', () => {
     const hooks = kotlin('EngageHooks.kt');
-    const notice = hooks.slice(
-      hooks.indexOf('fun noticeScreen(activity: Activity)')
+    expect(hooks).toMatch(
+      /fun attach\(context: Context, activity: Activity\?\) \{\s+if \(activity != null\) ClikgateMessagesHost\.attach\(activity\) else ClikgateMessages\.attach\(context\)\s+\}/
     );
-    expect(notice).toContain('findViewById<ViewGroup>(android.R.id.content)');
-    expect(notice).toContain(
-      'content.addView(beacon, ViewGroup.LayoutParams(0, 0))'
-    );
-    // In the window already: out again in the same turn. Not yet: out just after it has been in it
-    expect(notice).toMatch(
-      /if \(beacon\.isAttachedToWindow\) \{\s+content\.removeView\(beacon\)\s+return\s+\}/
-    );
-    expect(notice).toMatch(
-      /override fun onViewAttachedToWindow\(view: View\) \{\s+view\.post \{\s+try \{\s+\(view\.parent as\? ViewGroup\)\?\.removeView\(view\)/
-    );
+    for (const file of readdirSync(join(ROOT, KOTLIN_DIR))) {
+      const text = kotlin(file);
+      expect([
+        file,
+        /findViewById|android\.R\.id\.content|decorView/.test(text),
+      ]).toEqual([file, false]);
+      // The one view this package adds to anything is the add-on's place, inside its own view
+      const added = text.match(/addView\(/g) ?? [];
+      expect([file, added.length]).toEqual([
+        file,
+        file === 'RNClikgatePlaceView.kt' ? 1 : 0,
+      ]);
+    }
   });
 
   it('nothing else of it exists: no spec, no view manager, no component view', () => {
@@ -383,6 +449,224 @@ describe('the native view of a place', () => {
   });
 });
 
+describe('what the add-ons offer a host is used, each call in one place', () => {
+  const hooks = kotlin('EngageHooks.kt');
+  const place = kotlin('RNClikgatePlaceView.kt');
+
+  it('a place that React Native makes again goes on with the showing it left: a view is counted once', () => {
+    // Every native place this package makes, as it is made
+    expect(place).toMatch(
+      /val native = ClikgatePlaceView\([^)]*\)\s+place = native\s+(\/\/[^\n]*\n\s+)*EngageHooks\.keepShowing\(native\)/
+    );
+    expect(place.match(/(?<![A-Za-z])ClikgatePlaceView\(/g)).toHaveLength(1);
+    expect(hooks).toMatch(
+      /fun keepShowing\(place: ClikgatePlaceView\) \{\s+ClikgateMessagesHost\.keepShowing\(place\)\s+\}/
+    );
+    expect(swift).toMatch(
+      /let view = ClikgatePlaceView\(key: wanted, screen: [^\n]*\)\s+(\/\/[^\n]*\n\s+)*EngageHooks\.keepShowing\(view\)/
+    );
+    expect(swift.match(/ClikgatePlaceView\(key:/g)).toHaveLength(1);
+    expect(swift).toMatch(
+      /static func keepShowing\(_ place: ClikgatePlaceView\) \{\s+place\.keepShowing\(\)\s+\}/
+    );
+  });
+
+  it('Android: a place that names its screen is held to it by the add-on, so under another screen it counts no view', () => {
+    expect(hooks).toMatch(
+      /fun screen\(place: ClikgatePlaceView, name: String\?\) \{\s+ClikgateMessagesHost\.setScreen\(place, name\)\s+\}/
+    );
+    // As the place is made, and whenever the app names another screen for it
+    expect(place).toMatch(
+      /EngageHooks\.keepShowing\(native\)\s+EngageHooks\.screen\(native, screen\)/
+    );
+    expect(place).toMatch(
+      /fun setScreenName\(value: String\?\) \{\s+screen = value\?\.takeIf \{ it\.isNotEmpty\(\) \}\s+try \{\s+place\?\.let \{ EngageHooks\.screen\(it, screen\) \}/
+    );
+    expect(kotlin('ClikgatePlaceViewManager.kt')).toMatch(
+      /override fun setScreenName\(view: RNClikgatePlaceView, value: String\?\) \{\s+view\.setScreenName\(value\)\s+\}/
+    );
+  });
+
+  it('the place says its height itself; a height JavaScript couldn’t be told is told at the next layout', () => {
+    expect(hooks).toContain('ClikgateMessagesHost.onHeight(');
+    expect(place).toContain('EngageHooks.onHeight(native, heard)');
+    // Told only once it was sent
+    expect(place).toMatch(
+      /dispatcher\.dispatchEvent\(PlaceHeightEvent\([^\n]*\)\)\s+told = heightPx/
+    );
+    expect(place).toMatch(
+      /getEventDispatcherForReactTag\(reactContext, id\) \?: return/
+    );
+    expect(swift).toMatch(
+      /static func onHeight\(_ place: ClikgatePlaceView, _ listener: [^\n]*\) \{\s+place\.onHeight\(listener\)\s+\}/
+    );
+    expect(swift).toMatch(
+      /if onHeight\?\(wanted, wantedMoving\) == true \{\s+told = wanted\s+\}/
+    );
+    const mm = read('ios', 'RNClikgatePlaceView.mm');
+    expect(mm).toMatch(
+      /- \(BOOL\)tellHeight:\(CGFloat\)height moving:\(BOOL\)moving\s*\{\s*if \(!_eventEmitter\) \{\s*return NO;\s*\}/
+    );
+    // Nothing is guessed from what the place holds or from an animation that happens to run
+    for (const text of [hooks, place, swift]) {
+      expect(text).not.toMatch(
+        /getChildAt|childCount|inheritedAnimationDuration|restingHeight|isMoving/
+      );
+    }
+  });
+
+  it('a failure in JavaScript is reported by the add-on: a place’s, and a custom action’s', () => {
+    expect(hooks).toMatch(
+      /fun failPlace\(place: ClikgatePlaceView, reason: String\) \{\s+ClikgateMessagesHost\.fail\(place, reason\)\s+\}/
+    );
+    expect(hooks).toMatch(
+      /fun actionFailed\(key: String\) \{\s+ClikgateMessagesHost\.actionFailed\(key\)\s+\}/
+    );
+    expect(place).toMatch(
+      /fun takeDown\(reason: String\) \{\s+val native = place \?: return\s+EngageHooks\.failPlace\(native, reason\)\s+\}/
+    );
+    expect(kotlinModule).toContain(
+      'override fun actionFailed(key: String) = quietly { EngageHooks.actionFailed(key) }'
+    );
+    expect(swift).toMatch(
+      /static func failPlace\(_ place: ClikgatePlaceView, reason: String\) \{\s+place\.fail\(reason\)\s+\}/
+    );
+    expect(swift).toMatch(
+      /static func actionFailed\(_ key: String\) \{\s+ClikgateMessages\.actionFailed\(key\)\s+\}/
+    );
+    // No JavaScript to run an action, or a handler that failed there: the same report
+    expect(swift).toMatch(
+      /if emitAction\?\(key, text\) != true \{\s+EngageHooks\.actionFailed\(key\)\s+\}/
+    );
+  });
+
+  it('who wraps the add-on is said before the signing keys are given', () => {
+    expect(hooks).toMatch(
+      /fun wrapper\(name: String, version: String, requiresSdk: String\) \{\s+ClikgateMessagesHost\.setWrapper\(name, version, requiresSdk\)\s+\}/
+    );
+    expect(kotlinModule.indexOf('EngageHooks.wrapper(')).toBeGreaterThan(0);
+    expect(kotlinModule.indexOf('EngageHooks.wrapper(')).toBeLessThan(
+      kotlinModule.indexOf('ClikgateMessages.setSigningKeys(')
+    );
+    expect(swift.indexOf('EngageHooks.wrapper(')).toBeGreaterThan(0);
+    expect(swift.indexOf('EngageHooks.wrapper(')).toBeLessThan(
+      swift.indexOf('ClikgateMessages.configure(signingKeys:')
+    );
+  });
+});
+
+describe('a view is counted only when the person can see the message (Android)', () => {
+  const place = kotlin('RNClikgatePlaceView.kt');
+
+  it('the native view carries what React Native lets of it be seen as its clip, before every frame', () => {
+    expect(place).toMatch(
+      /private val beforeDraw = ViewTreeObserver\.OnPreDrawListener \{\s+try \{\s+fitClip\(\)\s+\} catch \(t: Throwable\) \{[^}]*\}\s+true\s+\}/
+    );
+    expect(place).toContain(
+      'viewTreeObserver.addOnPreDrawListener(beforeDraw)'
+    );
+    expect(place).toContain(
+      'viewTreeObserver.removeOnPreDrawListener(beforeDraw)'
+    );
+    // Never more than the room JavaScript gave it
+    expect(place).toMatch(
+      /if \(native != null && \(native\.height > height \|\| native\.width > width\)\) \{\s+left = 0\s+top = 0\s+right = width\s+bottom = height\s+cut = true\s+\}/
+    );
+    // Cut by every parent that hides its overflow, scroll views among them
+    expect(place).toMatch(
+      /if \(view is ReactOverflowView\) \{\s+val overflow = view\.overflow\s+return overflow == "hidden" \|\| overflow == "scroll"\s+\}\s+return view is ScrollView \|\| view is HorizontalScrollView/
+    );
+    // Nothing left to see is an empty clip; nothing cutting it is no clip at all
+    expect(place).toMatch(
+      /if \(right <= left \|\| bottom <= top\) \{\s+left = 0\s+top = 0\s+right = 0\s+bottom = 0\s+\}/
+    );
+    expect(place).toMatch(
+      /if \(!cut\) \{\s+if \(clipped\) \{\s+clipped = false\s+clipBounds = null\s+\}\s+return\s+\}/
+    );
+    expect(place.match(/clipBounds = /g)).toHaveLength(2);
+  });
+});
+
+describe('the test tools are for Test mode', () => {
+  it('JavaScript asks the Clikgate SDK which kind of key the app has, and calls clearCache only with a test key', () => {
+    const mode = read('src', 'internal', 'mode.ts');
+    expect(mode).toContain("const TEST_KEY = 'cg_sdk_test_';");
+    expect(mode).toMatch(
+      /known = key\.startsWith\(TEST_KEY\) \? 'test' : 'live';/
+    );
+    // Only the kind of key is kept, never the key, and nothing is said about it
+    expect(mode).toContain("let known: 'test' | 'live' | undefined;");
+    expect(mode.match(/^let /gm)).toHaveLength(2);
+    expect(mode).not.toMatch(/say\(|console\./);
+    const api = read('src', 'ClikgateMessages.ts');
+    expect(api).toMatch(
+      /const asked = testMode\(\)\.then\(\(test\) => \{\s+if \(test === true\) return tell\('clearCache'\);/
+    );
+    expect(api.match(/tell\('clearCache'\)/g)).toHaveLength(1);
+    // The native side passes the call on: the mode is JavaScript's to know
+    expect(kotlinModule).toContain(
+      'override fun clearCache() = quietly { ClikgateMessages.clearCache() }'
+    );
+    expect(objcModule).toMatch(
+      /- \(void\)clearCache\s*\{\s*onMain\(\^\{\s*\[\[ClikgateMessagesRN shared\] clearCache\];/
+    );
+  });
+});
+
+describe('the signing keys of the first configure hold for the life of the process', () => {
+  it('Android: a later call can only repeat them; other keys, or none, are not taken, and the answer says so', () => {
+    const keys = kotlin('SigningKeys.kt');
+    expect(keys).toMatch(
+      /@Synchronized\s+fun hold\(given: List<String>\): Held \{\s+val held = first\s+if \(held == null\) \{\s+if \(given\.isNotEmpty\(\)\) first = ArrayList\(given\)\s+return Held\(given, false\)\s+\}\s+return Held\(held, HashSet\(given\) != HashSet\(held\)\)\s+\}/
+    );
+    expect(keys.match(/first = /g)).toHaveLength(1);
+    expect(kotlinModule).toContain(
+      'val held = SigningKeys.hold(strings(args, "signingKeys"))'
+    );
+    expect(kotlinModule).toContain('val keys = held.keys');
+    expect(kotlinModule).toContain('answer.putBoolean("keysKept", held.kept)');
+    // The add-on is given keys in one place, and only what was held
+    expect(kotlinModule.match(/setSigningKeys\(/g)).toHaveLength(1);
+    expect(kotlinModule).toContain('ClikgateMessages.setSigningKeys(keys)');
+    for (const file of readdirSync(join(ROOT, KOTLIN_DIR))) {
+      if (file === 'ClikgateMessagesModule.kt') continue;
+      expect([file, kotlin(file).includes('setSigningKeys')]).toEqual([
+        file,
+        false,
+      ]);
+    }
+  });
+
+  it('iOS: the same', () => {
+    expect(swift).toMatch(
+      /if let first = firstKeys \{\s+keys = first\s+kept = Set\(given\) != Set\(first\)\s+\} else \{\s+if !given\.isEmpty \{ firstKeys = given \}\s+keys = given\s+kept = false\s+\}/
+    );
+    expect(swift.match(/firstKeys = /g)).toHaveLength(1);
+    expect(swift.match(/configure\(signingKeys:/g)).toHaveLength(1);
+    expect(swift).toContain('ClikgateMessages.configure(signingKeys: keys)');
+    expect(swift).toContain('"keysKept": kept');
+  });
+});
+
+describe('a button’s page of the app reaches the app’s own deep link listener (iOS)', () => {
+  it('the add-on hands the path to this package, which sends it to JavaScript under one event name', () => {
+    expect(PATH_EVENT).toBe('ClikgateMessagesPath');
+    expect(objcModule).toContain(`kPathEvent = @"${PATH_EVENT}"`);
+    expect(objcModule).toContain('return @[ kActionEvent, kPathEvent ];');
+    expect(objcModule).toMatch(/@"path" : path, @"data" : data/);
+    expect(swift).toMatch(
+      /if !takesPaths \{\s+takesPaths = true\s+ClikgateMessages\.onOpenPath \{ path, data in\s+ClikgateMessagesRN\.shared\.open\(path, data\)\s+\}\s+\}/
+    );
+    // Handed over when JavaScript listens; otherwise the add-on opens the button's fallback
+    expect(swift).toMatch(
+      /private func open\(_ path: String, _ data: \[String: String\]\) -> Bool \{\s+emitPath\?\(path, data\) == true\s+\}/
+    );
+    expect(objcModule).toMatch(
+      /- \(BOOL\)emitPath:\(NSString \*\)path data:\([^)]*\)data\s*\{\s*if \(!_hasListeners\) \{\s*return NO;\s*\}/
+    );
+  });
+});
+
 describe('what the native code may use', () => {
   const kotlinFiles = readdirSync(join(ROOT, KOTLIN_DIR)).filter((f) =>
     f.endsWith('.kt')
@@ -390,28 +674,45 @@ describe('what the native code may use', () => {
   const iosFiles = readdirSync(join(ROOT, 'ios'));
 
   it('Kotlin: the add-on, React Native and the platform, nothing else', () => {
-    expect(kotlinFiles.length).toBeGreaterThanOrEqual(7);
+    expect(kotlinFiles.length).toBeGreaterThanOrEqual(8);
     for (const file of kotlinFiles) {
       const imports = [...kotlin(file).matchAll(/^import (\S+)/gm)].map(
         (m) => m[1]!
       );
       for (const name of imports) {
+        // The one name from the Clikgate SDK is the marker the add-on's calls for hosts ask a
+        // caller to accept, in the one file that makes those calls
+        const marker =
+          file === 'EngageHooks.kt' &&
+          name === 'com.clikgate.ClikgateInternalApi';
         expect([
           file,
           name,
-          /^(com\.clikgate\.messages\.|com\.facebook\.react\.|android\.|java\.)/.test(
-            name
-          ),
+          marker ||
+            /^(com\.clikgate\.messages\.|com\.facebook\.react\.|android\.|java\.)/.test(
+              name
+            ),
         ]).toEqual([file, name, true]);
       }
     }
+    // The add-on's calls for hosts are made in that one file
+    for (const file of kotlinFiles) {
+      expect([file, kotlin(file).includes('ClikgateMessagesHost')]).toEqual([
+        file,
+        file === 'EngageHooks.kt',
+      ]);
+    }
   });
 
-  it('Swift: the add-on, Foundation and UIKit, nothing else', () => {
-    const imports = [...swift.matchAll(/^import (\S+)/gm)]
-      .map((m) => m[1]!)
+  it('Swift: the add-on (with its calls for wrappers), Foundation and UIKit, nothing else', () => {
+    const imports = [...swift.matchAll(/^(@_spi\(\w+\) )?import (\S+)/gm)]
+      .map((m) => `${m[1] ?? ''}${m[2]!}`)
       .sort();
-    expect(imports).toEqual(['ClikgateMessages', 'Foundation', 'UIKit']);
+    expect(imports).toEqual([
+      '@_spi(ClikgateWrapper) ClikgateMessages',
+      'Foundation',
+      'UIKit',
+    ]);
   });
 
   it('no thread, network call, file, timer, web view or reflection of its own; nothing is written to a log', () => {
@@ -434,9 +735,19 @@ describe('what the native code may use', () => {
   it('the Clikgate SDK itself is never called: everything goes through the add-on', () => {
     for (const file of kotlinFiles)
       expect(kotlin(file)).not.toMatch(
-        /com\.clikgate\.(?!messages\.|reactnative\.messages)/
+        /com\.clikgate\.(?!messages\.|reactnative\.messages|ClikgateInternalApi\b)/
       );
-    expect(swift).not.toMatch(/import Clikgate\b|@_spi/);
+    for (const file of iosFiles.filter((f) => f.endsWith('.swift'))) {
+      const text = read('ios', file);
+      expect([file, /import Clikgate\b/.test(text)]).toEqual([file, false]);
+      // The only door beyond the add-on's public calls is its own one for wrappers
+      expect([
+        file,
+        (text.match(/@_spi\([^)]*\)/g) ?? []).filter(
+          (spi) => spi !== '@_spi(ClikgateWrapper)'
+        ),
+      ]).toEqual([file, []]);
+    }
   });
 });
 
@@ -455,7 +766,7 @@ describe('links are opened by the native add-on, never here', () => {
 
   it('the JavaScript has no Linking, no network call and no address in it', () => {
     const files = sourceFiles('src');
-    expect(files.length).toBeGreaterThanOrEqual(18);
+    expect(files.length).toBeGreaterThanOrEqual(19);
     const forbidden =
       /\bLinking\b|openURL|canOpenURL|openSettings|\bfetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon|EventSource|https?:\/\/|\bURL\b|URLSearchParams/;
     for (const file of files) {
@@ -465,7 +776,8 @@ describe('links are opened by the native add-on, never here', () => {
       expect([file, hits]).toEqual([file, []]);
     }
     // What it takes from React Native: the platform's name, the module and view registries, the
-    // event emitter and the animation of a place's height. Nothing that leaves the app
+    // event emitters (the app's deep link listeners hear a page through one), a style made one
+    // object, and the animation of a place's height. Nothing that leaves the app
     const taken = new Set<string>();
     for (const file of files) {
       for (const m of read(file).matchAll(
@@ -479,12 +791,14 @@ describe('links are opened by the native add-on, never here', () => {
     }
     expect([...taken].sort()).toEqual([
       'Animated',
+      'DeviceEventEmitter',
       'Easing',
       'HostComponent',
       'NativeEventEmitter',
       'NativeSyntheticEvent',
       'Platform',
       'StyleProp',
+      'StyleSheet',
       'TurboModule',
       'TurboModuleRegistry',
       'ViewProps',

@@ -3,7 +3,12 @@ name: React Native Engage package
 # @clikgate/react-native-engage: in-app messages for React Native, a bridge over the native Clikgate Engage
 # add-ons. The example app (react-native-engage/example) is built on Android and iOS against the native Clikgate
 # SDK and the Clikgate Engage add-on from this repository's sources, as react-native.yml does for the Clikgate
-# SDK. No release job yet.
+# SDK.
+#
+# The package's own size in an app may be at most 150 KB. It is measured from release builds of the example on
+# both platforms (the android and ios jobs), and each job fails over the limit and when a part wasn't measured.
+# No release job yet: before a release, the sizes are measured on both platforms and written into the changelog
+# by the size check itself (node scripts/check_size.mjs … --write-changelog), never by hand.
 
 on:
   push:
@@ -63,8 +68,10 @@ jobs:
         run: npm run lint
       - name: Unit tests (API, guard, places, overlay host, theme, bridge text checks, Expo plugin)
         run: npm test -- --ci
-      - name: Size and startup
-        run: npm run check:size
+      # The JavaScript's own share (40 KB) and what importing the package costs. The package's size in an app is
+      # checked where it is measured: in the android and ios jobs
+      - name: JavaScript size and startup
+        run: npm run check:js
       - name: The Clikgate SDK for React Native is unchanged
         run: scripts/check_sdk_unchanged.sh --base origin/main
       - name: Build (lib + plugin) and pack dry run
@@ -106,23 +113,43 @@ jobs:
       - name: Publish the native SDK and the Clikgate Engage add-on to Maven local
         working-directory: android
         run: ./gradlew :clikgate:publishToMavenLocal :clikgate-messages:publishToMavenLocal
-      # Compiles the Kotlin glue against React Native's generated interfaces and the add-on (arm64: the ABI
-      # the size is measured for)
-      - name: Build example APK
+      # Two release builds of the example for the ABI phones use, shrunk as an app's release build is (R8): with
+      # the package and without it. The first also compiles the Kotlin glue against React Native's generated
+      # interfaces and the add-on.
+      - name: Build the example, release, with the package
         working-directory: react-native-engage/example/android
-        run: ./gradlew assembleDebug -PreactNativeArchitectures=arm64-v8a
-      # The package's own size in an app, at most 150 KB: its JavaScript and what its glue adds on Android
+        run: |
+          ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a -Pclikgate.measure=true
+          mkdir -p "$RUNNER_TEMP/size"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/size/with.apk"
+          cp app/build/outputs/mapping/release/mapping.txt "$RUNNER_TEMP/size/with.txt"
+      - name: Build the example, release, without the package
+        working-directory: react-native-engage/example/android
+        env:
+          CLIKGATE_MEASURE_WITHOUT: "1"
+        run: |
+          # The list of linked packages is kept from build to build
+          rm -rf build/generated/autolinking
+          ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a -Pclikgate.measure=true
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/size/without.apk"
+          cp app/build/outputs/mapping/release/mapping.txt "$RUNNER_TEMP/size/without.txt"
+      # What differs between the two APKs is the package's own code. Fails over 150 KB, when a build wasn't
+      # shrunk by R8, and when a part isn't measured
       - name: Size with the Android glue
         working-directory: react-native-engage
         run: |
-          python3 scripts/measure_glue_android.py --json > "$RUNNER_TEMP/glue.json"
-          cat "$RUNNER_TEMP/glue.json"
-          part() { python3 -c "import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])" "$RUNNER_TEMP/glue.json" "$1"; }
-          node scripts/check_size.mjs --android-classes "$(part classes_bytes)" --android-native "$(part native_bytes)"
+          python3 scripts/measure_glue_android.py --json \
+            --with "$RUNNER_TEMP/size/with.apk" --with-mapping "$RUNNER_TEMP/size/with.txt" \
+            --without "$RUNNER_TEMP/size/without.apk" --without-mapping "$RUNNER_TEMP/size/without.txt" \
+            > "$RUNNER_TEMP/size/android.json"
+          cat "$RUNNER_TEMP/size/android.json"
+          part() { python3 -c "import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])" "$RUNNER_TEMP/size/android.json" "$1"; }
+          node scripts/check_size.mjs --platform android --android-classes "$(part classes_bytes)" --android-native "$(part native_bytes)"
 
   ios:
-    # RELEASE_WITHOUT_MACOS=true skips this job when GitHub has no macOS runners; the example is then built on a
-    # Mac (react-native-engage/example: npm run pods, npm run build:ios). Unset it again afterwards.
+    # RELEASE_WITHOUT_MACOS=true skips this job when GitHub has no macOS runners; the example is then built, and
+    # the package's size on iOS measured, on a Mac (react-native-engage/example: npm run pods, npm run build:ios;
+    # docs/react-native-engage.md, Development). Unset it again afterwards.
     if: vars.RELEASE_WITHOUT_MACOS != 'true'
     runs-on: macos-15 # has Xcode 26.x (selected below); macos-26 runners got no capacity in Nov 2026
     timeout-minutes: 60
@@ -158,6 +185,26 @@ jobs:
             # The compiler errors, which the last lines of the log don't show.
             grep -E "error:" -A4 "$RUNNER_TEMP/xcodebuild.log" | head -150; tail -20 "$RUNNER_TEMP/xcodebuild.log"; exit 1; }
           tail -50 "$RUNNER_TEMP/xcodebuild.log"
+      # A release build for a device, with the linker's map: what the package's pod and the code generated for
+      # it are in the app's binary after unused code was dropped
+      - name: Build example for a device, release, with the linker's map
+        working-directory: react-native-engage/example/ios
+        run: |
+          set -o pipefail
+          xcodebuild -workspace ClikgateEngageExample.xcworkspace -scheme ClikgateEngageExample \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO LD_GENERATE_MAP_FILE=YES LD_MAP_FILE_PATH="$RUNNER_TEMP/linkmap.txt" \
+            build > "$RUNNER_TEMP/xcodebuild-release.log" 2>&1 || {
+            grep -E "error:" -A4 "$RUNNER_TEMP/xcodebuild-release.log" | head -150; tail -20 "$RUNNER_TEMP/xcodebuild-release.log"; exit 1; }
+          tail -5 "$RUNNER_TEMP/xcodebuild-release.log"
+      # Fails over 150 KB, and when the glue isn't measured
+      - name: Size with the iOS glue
+        working-directory: react-native-engage
+        run: |
+          python3 scripts/measure_glue_ios.py "$RUNNER_TEMP/linkmap.txt" --json > "$RUNNER_TEMP/ios.json"
+          cat "$RUNNER_TEMP/ios.json"
+          node scripts/check_size.mjs --platform ios \
+            --ios-native "$(python3 -c "import json, sys; print(json.load(open(sys.argv[1]))['total_bytes'])" "$RUNNER_TEMP/ios.json")"
 
   ios-glue:
     # RELEASE_WITHOUT_MACOS=true skips this job when GitHub has no macOS runners; the check is then run on a Mac
