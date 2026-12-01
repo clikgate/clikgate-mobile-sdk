@@ -19,8 +19,10 @@ Clikgate Engage for React Native starts at 3.0.0. Versions 2.x under this packag
 - A button's page of the app reaches `Clikgate.onDeepLink` on Android and iOS. Registered paths are the editor's
   suggestions and the list the phone checks.
 - The public signing keys of the first `configure` that brings any hold for as long as the app runs.
+- Your font on Android is found among the font files a React Native app keeps in `assets/fonts`, by the family's
+  name and a weight, or by the files you name in the theme's `fontFiles`; a font resource in `res/font` works too.
 - Expo config plugin `"plugins": ["@clikgate/react-native-engage"]`: no options, changes no file, warns when the New
   Architecture is off.
 - Size in an app (this package's own JavaScript and native glue; the native add-ons are measured by themselves):
-  Android arm64 124.9 KB, iOS arm64 122.6 KB; limit 150 KB. Of that the JavaScript is 48.8 KB as Hermes bytecode
-  (33.1 KB minified).
+  Android arm64 128.1 KB, iOS arm64 124.4 KB; limit 150 KB. Of that the JavaScript is 50.5 KB as Hermes bytecode
+  (34.0 KB minified).

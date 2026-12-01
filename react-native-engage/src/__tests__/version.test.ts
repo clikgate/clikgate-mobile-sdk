@@ -93,11 +93,12 @@ describe('the changelog', () => {
   });
 });
 
-it('installs wherever the oldest React Native it works with does', () => {
-  // React Native 0.76 runs on Node 18: a higher floor here would make a package manager that
-  // enforces it refuse the install there
-  expect(pkg.peerDependencies['react-native']).toBe('>=0.76.0');
-  expect(pkg.engines).toEqual({ node: '>= 18' });
+it('asks for the Node version the Clikgate SDK asks for: it is installed with it and can promise no less', () => {
+  const sdk = JSON.parse(
+    readFileSync(join(ROOT, '..', 'react-native', 'package.json'), 'utf8')
+  );
+  expect(pkg.engines).toEqual(sdk.engines);
+  expect(pkg.engines).toEqual({ node: '>= 20.19.4' });
   const lock = JSON.parse(
     readFileSync(join(ROOT, 'package-lock.json'), 'utf8')
   );

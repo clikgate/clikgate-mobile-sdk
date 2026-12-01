@@ -56,17 +56,52 @@ export interface ClikgateMessageTheme {
   /** `light` or `dark` always, or `system` to follow the phone's setting. */
   appearance?: 'light' | 'dark' | 'system';
   /**
-   * Your app's font. On iOS its family name (for example `Inter`). On Android a font resource in
-   * `res/font`: `Inter` finds `res/font/inter.ttf` or `res/font/inter.xml` (the name in lower
-   * case, with `_` for anything but letters and digits). Messages use the phone's own font when
-   * it can't be found.
+   * Your app's font, by its family name (for example `Inter`). iOS finds it among the fonts your
+   * app includes. Android looks for it in this order: the files you name in `fontFiles`; a font
+   * resource of that name (`res/font/inter.ttf` or `res/font/inter.xml`); the files in your
+   * app's `assets/fonts` that are named after it (`Inter-Regular.ttf`, `Inter-SemiBold.otf`,
+   * `Inter_700Bold.ttf`). Messages use the phone's own font when it can't be found.
    */
   fontFamily?: string;
   /**
    * The weights of that font your app has (multiples of 100 from 100 to 900), for example
-   * `[400, 700]`. iOS only: on Android the weights come from the font resource itself.
+   * `[400, 700]`. iOS only: on Android the weights are the ones the font's files give.
    */
   fontWeights?: readonly number[];
+  /**
+   * Android only: your font's files in your app's `assets/fonts`, by weight, each by its file
+   * name, with or without `.ttf` or `.otf`: `{ 400: 'Inter-Regular', 700: 'Inter-Bold' }`. Give
+   * it when the files aren't named after the family and a weight (see `fontFamily`), and give
+   * `fontFamily` with it: that is the name Clikgate shows for your font. Names are compared
+   * without regard to letter case, spaces, `-` and `_`.
+   */
+  fontFiles?: Readonly<Record<number, string>>;
+}
+
+/**
+ * The font weights, each with the words a font file's name usually has for it (as names are
+ * compared: lower case, letters and digits only). The empty word is the family's name alone.
+ */
+function weightWords(): ReadonlyArray<readonly [number, readonly string[]]> {
+  return [
+    [100, ['thin', 'hairline']],
+    [200, ['extralight', 'ultralight']],
+    [300, ['light']],
+    [400, ['regular', '', 'normal', 'book']],
+    [500, ['medium']],
+    [600, ['semibold', 'demibold']],
+    [700, ['bold']],
+    [800, ['extrabold', 'ultrabold']],
+    [900, ['black', 'heavy']],
+  ];
+}
+
+/** A font file's name as names are compared: without `.ttf` or `.otf`, lower case, letters and digits only. */
+function fileKey(name: string): string {
+  return name
+    .replace(/\.(ttf|otf)$/i, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
 }
 
 /** The colour tokens a theme may set, in the order they are written out. */
@@ -155,6 +190,47 @@ function fontWeights(value: unknown): number[] | null {
 }
 
 /**
+ * The font files the app names, by weight: for each weight the one name to look for, as names
+ * are compared. Null when none is usable. A name with a folder in it isn't one: the files are in
+ * the app's own fonts folder.
+ */
+function fontFiles(value: unknown): Record<string, string[]> | null {
+  if (!isRecord(value)) return null;
+  const out: Record<string, string[]> = {};
+  let any = false;
+  for (const [weight] of weightWords()) {
+    const name: unknown = value[weight];
+    if (typeof name !== 'string' || name.length > 200) continue;
+    if (name.includes('/') || name.includes('\\')) continue;
+    const key = fileKey(name);
+    if (key.length === 0) continue;
+    out[weight] = [key];
+    any = true;
+  }
+  return any ? out : null;
+}
+
+/**
+ * The names the files of the font `family` usually have in an app, by weight, as names are
+ * compared and in the order they are looked for: the family and the weight's word
+ * (`Inter-Bold`), then with the weight's number before the word (`Inter_700Bold`), then the
+ * number alone (`Inter-700`). For 400 the family's name alone is one of them. Null when the
+ * family's name has no letter or digit.
+ */
+function fontLookup(family: string): Record<string, string[]> | null {
+  const base = fileKey(family);
+  if (base.length === 0) return null;
+  const out: Record<string, string[]> = {};
+  for (const [weight, words] of weightWords()) {
+    const names: string[] = [];
+    for (const word of words) names.push(base + word, base + weight + word);
+    if (!names.includes(base + weight)) names.push(base + weight);
+    out[weight] = names;
+  }
+  return out;
+}
+
+/**
  * A theme as the native add-ons take it: plain values only, each one checked. Colours come out as
  * upper-case `#RRGGBB` or `#RRGGBBAA`, the corner radius between 0 and 64, the font weights
  * sorted. A value that isn't usable is left out, and so is a key with nothing left in it.
@@ -176,6 +252,15 @@ export function themeArgs(theme: unknown): Record<string, unknown> | null {
     if (family !== null) out.fontFamily = family;
     const weights = fontWeights(theme.fontWeights);
     if (weights !== null) out.fontWeights = weights;
+    // Android keeps a React Native app's fonts as files: the ones the app names, or else the names
+    // the family's files usually have, for the native side to look for
+    const files = fontFiles(theme.fontFiles);
+    if (files !== null) {
+      out.fontFiles = files;
+    } else if (family !== null) {
+      const lookup = fontLookup(family);
+      if (lookup !== null) out.fontLookup = lookup;
+    }
     return Object.keys(out).length > 0 ? out : null;
   } catch {
     // Whatever the app passed (a getter that throws, a proxy), the theme is simply not used

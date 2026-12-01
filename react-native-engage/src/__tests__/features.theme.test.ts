@@ -4,6 +4,58 @@
  */
 import { themeArgs } from '../features/theme';
 
+/** The names the files of the font family Inter usually have in an app, by weight, as names are compared. */
+const INTER = {
+  '100': [
+    'interthin',
+    'inter100thin',
+    'interhairline',
+    'inter100hairline',
+    'inter100',
+  ],
+  '200': [
+    'interextralight',
+    'inter200extralight',
+    'interultralight',
+    'inter200ultralight',
+    'inter200',
+  ],
+  '300': ['interlight', 'inter300light', 'inter300'],
+  '400': [
+    'interregular',
+    'inter400regular',
+    'inter',
+    'inter400',
+    'internormal',
+    'inter400normal',
+    'interbook',
+    'inter400book',
+  ],
+  '500': ['intermedium', 'inter500medium', 'inter500'],
+  '600': [
+    'intersemibold',
+    'inter600semibold',
+    'interdemibold',
+    'inter600demibold',
+    'inter600',
+  ],
+  '700': ['interbold', 'inter700bold', 'inter700'],
+  '800': [
+    'interextrabold',
+    'inter800extrabold',
+    'interultrabold',
+    'inter800ultrabold',
+    'inter800',
+  ],
+  '900': [
+    'interblack',
+    'inter900black',
+    'interheavy',
+    'inter900heavy',
+    'inter900',
+  ],
+};
+
 describe('a theme that is all there', () => {
   it('is passed on with every value written out the one way', () => {
     expect(
@@ -38,6 +90,8 @@ describe('a theme that is all there', () => {
       appearance: 'system',
       fontFamily: 'Inter',
       fontWeights: [400, 600, 700],
+      // The names the family's files usually have, for Android to look for among the app's fonts
+      fontLookup: INTER,
     });
   });
 
@@ -312,6 +366,137 @@ describe('font weights', () => {
 
   it('a read-only list is fine', () => {
     expect(weights(Object.freeze([700, 400]))).toEqual([400, 700]);
+  });
+});
+
+describe('font files (Android keeps a React Native app’s fonts as files)', () => {
+  it('the files the app names go by weight, each as names are compared: no ending, lower case, letters and digits only', () => {
+    expect(
+      themeArgs({
+        fontFamily: 'Open Sans',
+        fontFiles: {
+          400: 'OpenSans-Regular.ttf',
+          600: 'Open_Sans SemiBold.OTF',
+          700: 'opensans-bold',
+        },
+      })
+    ).toEqual({
+      fontFamily: 'Open Sans',
+      fontFiles: {
+        '400': ['opensansregular'],
+        '600': ['opensanssemibold'],
+        '700': ['opensansbold'],
+      },
+    });
+  });
+
+  it('named files are all that is looked for: the family’s usual names are not sent with them', () => {
+    const args = themeArgs({
+      fontFamily: 'Inter',
+      fontFiles: { 700: 'Brand-Heavy' },
+    });
+    expect(args).toEqual({
+      fontFamily: 'Inter',
+      fontFiles: { '700': ['brandheavy'] },
+    });
+    expect(args).not.toHaveProperty('fontLookup');
+  });
+
+  it('files without a family are still a theme', () => {
+    expect(themeArgs({ fontFiles: { 400: 'Inter-Regular.ttf' } })).toEqual({
+      fontFiles: { '400': ['interregular'] },
+    });
+  });
+
+  it('leaves out what is not a weight or not a file’s name', () => {
+    expect(
+      themeArgs({
+        fontFamily: 'Inter',
+        fontFiles: {
+          400: 'Inter-Regular.ttf',
+          450: 'Inter-Odd.ttf',
+          50: 'Inter-Hairline.ttf',
+          1000: 'Inter-Ultra.ttf',
+          500: 'fonts/Inter-Medium.ttf',
+          600: '..\\Inter-SemiBold.ttf',
+          700: 7,
+          800: '',
+          900: '---',
+          bold: 'Inter-Bold.ttf',
+        } as never,
+      })
+    ).toEqual({
+      fontFamily: 'Inter',
+      fontFiles: { '400': ['interregular'] },
+    });
+    // A name of more than 200 characters isn't one
+    expect(themeArgs({ fontFiles: { 400: `${'a'.repeat(196)}.ttf` } })).toEqual(
+      { fontFiles: { '400': ['a'.repeat(196)] } }
+    );
+    expect(
+      themeArgs({ fontFiles: { 400: `${'a'.repeat(197)}.ttf` } })
+    ).toBeNull();
+  });
+
+  it('with nothing usable named, the family’s usual names are sent instead', () => {
+    for (const files of [
+      undefined,
+      null,
+      {},
+      [],
+      'Inter-Bold.ttf',
+      { 450: 'x' },
+    ]) {
+      expect(
+        themeArgs({ fontFamily: 'Inter', fontFiles: files as never })
+      ).toEqual({
+        fontFamily: 'Inter',
+        fontLookup: INTER,
+      });
+    }
+  });
+
+  it('the usual names: the family with the weight’s word, then with the number before the word, then the number alone', () => {
+    const lookup = (
+      themeArgs({ fontFamily: 'Open Sans' }) as {
+        fontLookup: Record<string, string[]>;
+      }
+    ).fontLookup;
+    expect(Object.keys(lookup)).toEqual([
+      '100',
+      '200',
+      '300',
+      '400',
+      '500',
+      '600',
+      '700',
+      '800',
+      '900',
+    ]);
+    // OpenSans-Bold.ttf, Open_Sans-Bold.otf, OpenSans_700Bold.ttf, OpenSans-700.ttf
+    expect(lookup['700']).toEqual([
+      'opensansbold',
+      'opensans700bold',
+      'opensans700',
+    ]);
+    // The family's name alone is its regular weight
+    expect(lookup['400']).toContain('opensans');
+    expect(lookup['400']![0]).toBe('opensansregular');
+    for (const [weight, names] of Object.entries(lookup)) {
+      // Each name once, never more than Android reads, and the number alone last
+      expect(new Set(names).size).toBe(names.length);
+      expect(names.length).toBeLessThanOrEqual(20);
+      expect(names).toContain(`opensans${weight}`);
+      for (const name of names) expect(name).toMatch(/^opensans[a-z0-9]*$/);
+      // No italic, and no name that is another weight's
+      for (const name of names) expect(name).not.toMatch(/italic|oblique/);
+    }
+    const all = Object.values(lookup).flat();
+    expect(new Set(all).size).toBe(all.length);
+  });
+
+  it('a family whose name has no letter or digit has no usual names', () => {
+    expect(themeArgs({ fontFamily: '— —' })).toEqual({ fontFamily: '— —' });
   });
 });
 

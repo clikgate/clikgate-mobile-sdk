@@ -325,22 +325,30 @@ ClikgateMessages.setTheme(theme); // when it changes, for example when the perso
 | `colors`, `darkColors` | `ClikgateMessageColors`: `primary`, `secondary`, `surface`, `text`, `accent`, `onPrimary`, `muted`, each `#RGB`, `#RRGGBB` or `#RRGGBBAA` (the last two digits are the opacity), any letter case. `darkColors` apply in dark appearance. Your `primary`, `secondary` and `accent` are used there too unless `darkColors` gives them; the other colours keep a neutral dark default. On iOS a colour in `darkColors` counts only when `colors` gives that token too. |
 | `cornerRadius` | Layout units for cards, sheets and buttons. Values below 0 or above 64 are taken as 0 or 64. |
 | `appearance` | `light`, `dark`, or `system` to follow the phone's setting. |
-| `fontFamily` | Your font. On iOS its family name (for example `Inter`). On Android a font resource in `res/font`: the name is put in lower case, with `_` for anything but letters and digits, so `Inter` finds `res/font/inter.ttf` or `res/font/inter.xml`, and `Inter Display` finds `inter_display`. |
-| `fontWeights` | iOS: the weights of that font your app has, multiples of 100 from 100 to 900. Android doesn't read it: the weights come from the font resource (below). |
+| `fontFamily` | Your font, by its family name (for example `Inter`). iOS finds it among the fonts your app includes. For Android see "Fonts on Android" below. |
+| `fontWeights` | iOS: the weights of that font your app has, multiples of 100 from 100 to 900. Android doesn't read it: the weights are the ones the font's files give. |
+| `fontFiles` | Android only: your font's files in `assets/fonts`, by weight, each by its file name with or without `.ttf` or `.otf`, for example `{ 400: 'Inter-Regular', 700: 'Inter-Bold' }`. Needed only when the files aren't named after the family and a weight (below). Give `fontFamily` with it: that is the name Clikgate shows for your font. |
 
 Everything is optional. A colour you leave out keeps a neutral default, the one the dashboard's previews use. A
 value that isn't one of the above is left out, and the rest still apply. A font the phone can't find falls back to
 the phone's own font.
 
-**Fonts on Android.** The font is looked up in the app's `res/font` only. A font your app keeps only as a file in
-`assets/fonts` isn't found, and messages then use the phone's own font. To use it in messages, put the font in
-`android/app/src/main/res/font` as well, under a name of lower-case letters, digits and `_`:
+**Fonts on Android.** A React Native app usually keeps its fonts as files in
+`android/app/src/main/assets/fonts`. Android looks for your font in this order, and takes the first that gives a
+file:
 
-- one font file (`inter.ttf`) gives one weight;
-- for several weights, add a font family file (`res/font/inter.xml`) with one `<font>` entry for each weight's
-  file (`fontWeight`, `font`). Italic entries aren't used.
+1. the files you name in `fontFiles`, in `assets/fonts`;
+2. a font resource named after the family: `Inter` finds `res/font/inter.ttf` or `res/font/inter.xml` (the name
+   in lower case, with `_` for anything but letters and digits). A font family file gives one weight for each
+   `<font>` entry;
+3. the files in `assets/fonts` that are named after the family and a weight: `Inter-Regular.ttf`,
+   `Inter-Medium.ttf`, `Inter-SemiBold.otf`, `Inter-Bold.ttf`, and also `Inter_700Bold.ttf` or `Inter-700.ttf`.
+   `Inter.ttf` alone is the regular weight.
 
-With Expo, the font has to be in `res/font` of the Android project that prebuild makes.
+The weight words are Thin or Hairline (100), ExtraLight or UltraLight (200), Light (300), Regular, Normal or Book
+(400), Medium (500), SemiBold or DemiBold (600), Bold (700), ExtraBold or UltraBold (800), Black or Heavy (900).
+File names are compared without regard to letter case, spaces, `-` and `_`. Italic files aren't used. When
+nothing is found, messages use the phone's own font.
 
 ## 9. Previews and pairing
 

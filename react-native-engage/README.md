@@ -148,9 +148,10 @@ ClikgateMessages.setTheme(nextTheme); // later, for example when the person pick
 
 Colours are `#RGB`, `#RRGGBB` or `#RRGGBBAA`. A value that isn't usable is left out; the rest still apply.
 
-On Android the font is looked up in `res/font` only (`Inter` finds `res/font/inter.ttf` or `inter.xml`), and its
-weights come from that resource, not from `fontWeights`. A font kept only in `assets/fonts` isn't found, and
-messages then use the phone's own font. The guide's "Your brand" section says what to add.
+On Android the font's files are found in your app's `assets/fonts` by the family's name and a weight
+(`Inter-Regular.ttf`, `Inter-Bold.ttf`), or in `res/font` (`inter.ttf`, `inter.xml`). When your files are named
+otherwise, name them by weight: `fontFiles: { 400: 'Brand-Text', 700: 'Brand-Heavy' }`. The guide's "Your brand"
+section has the rules.
 
 ## Previews on your phone
 

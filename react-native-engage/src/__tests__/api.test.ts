@@ -602,6 +602,11 @@ describe('the app’s look', () => {
       appearance: 'system',
       fontFamily: 'Inter',
       fontWeights: [400, 700],
+      // For Android, which keeps a React Native app's fonts as files: the names to look for
+      fontLookup: expect.objectContaining({
+        '400': expect.arrayContaining(['interregular', 'inter']),
+        '700': ['interbold', 'inter700bold', 'inter700'],
+      }),
     });
     ClikgateMessages.setTheme({ appearance: 'dark' });
     expect(app.native!.setTheme).toHaveBeenLastCalledWith({

@@ -23,6 +23,17 @@ const kotlin = read(
   'messages',
   'ThemeBridge.kt'
 );
+const hooks = read(
+  'android',
+  'src',
+  'main',
+  'java',
+  'com',
+  'clikgate',
+  'reactnative',
+  'messages',
+  'EngageHooks.kt'
+);
 const swift = read('ios', 'ClikgateThemeRN.swift');
 const standIn = read(
   'scripts',
@@ -79,31 +90,50 @@ const kotlinKeys = [...kotlin.matchAll(/\w+\(args, "(\w+)"/g)].map(
 );
 
 describe('the theme on both platforms', () => {
-  it('Swift reads every key the JavaScript sends, and nothing else', () => {
-    const sent = Object.keys(
-      themeArgs({
-        colors: { primary: '#0B5FFF' },
-        darkColors: { primary: '#5C9DFF' },
-        cornerRadius: 12,
-        appearance: 'dark',
-        fontFamily: 'Inter',
-        fontWeights: [400, 700],
-      }) ?? {}
-    ).sort();
+  /** Every key the JavaScript can send: with the font's files named, and with their usual names. */
+  const sent = [
+    ...new Set(
+      [
+        { fontFiles: { 400: 'Inter-Regular.ttf' } },
+        { fontFiles: undefined },
+      ].flatMap((files) =>
+        Object.keys(
+          themeArgs({
+            colors: { primary: '#0B5FFF' },
+            darkColors: { primary: '#5C9DFF' },
+            cornerRadius: 12,
+            appearance: 'dark',
+            fontFamily: 'Inter',
+            fontWeights: [400, 700],
+            ...files,
+          }) ?? {}
+        )
+      )
+    ),
+  ].sort();
+  /** Android only: a React Native app's fonts are files there. iOS finds a font by its family's name. */
+  const ANDROID_ONLY = ['fontFiles', 'fontLookup'];
+
+  it('Swift reads every key the JavaScript sends but the two for Android’s font files, and nothing else', () => {
     expect(sent).toEqual([
       'appearance',
       'colors',
       'cornerRadius',
       'darkColors',
       'fontFamily',
+      'fontFiles',
+      'fontLookup',
       'fontWeights',
     ]);
-    expect([...new Set(swiftKeys)].sort()).toEqual(sent);
+    expect([...new Set(swiftKeys)].sort()).toEqual(
+      sent.filter((key) => !ANDROID_ONLY.includes(key))
+    );
+    for (const key of ANDROID_ONLY) expect(swift).not.toContain(key);
   });
 
-  it('Kotlin reads the same keys, except the weights, which the add-on reads from the font resource', () => {
+  it('Kotlin reads every key but the weights, which are the ones the font’s files give', () => {
     expect([...new Set(kotlinKeys)].sort()).toEqual(
-      [...new Set(swiftKeys)].filter((key) => key !== 'fontWeights').sort()
+      sent.filter((key) => key !== 'fontWeights')
     );
     expect(kotlin).not.toContain('"fontWeights"');
     expect(kotlin).toMatch(/fontWeights = emptyMap\(\)/);
@@ -125,6 +155,58 @@ describe('the theme on both platforms', () => {
     const swiftTokens = [...swift.matchAll(/(\w+): color\("(\w+)"\)/g)];
     expect(swiftTokens.map((m) => m[2])).toEqual(TOKENS);
     for (const m of swiftTokens) expect(m[1]).toBe(m[2]);
+  });
+
+  it('Android: the font is the files the app named, else a font resource of the family’s name, else the files named after the family', () => {
+    expect(kotlin).toMatch(
+      /val named = fontFiles\(context, map\(args, "fontFiles"\)\)\n\s+val resource = if \(family == null \|\| named\.isNotEmpty\(\)\) 0 else fontResource\(context, family\)\n\s+val files = if \(named\.isNotEmpty\(\) \|\| resource != 0\) named else fontFiles\(context, map\(args, "fontLookup"\)\)/
+    );
+    // The files are the ones in the app's own fonts folder, listed once, and nothing else is read
+    expect(kotlin).toContain('private const val FONTS = "fonts"');
+    expect(kotlin).toMatch(
+      /val there = fontsThere \?: index\(context\.assets\.list\(FONTS\) \?: emptyArray\(\)\)\.also \{ fontsThere = it \}/
+    );
+    expect(kotlin.match(/\bassets\.\w+\(/g)).toEqual(['assets.list(']);
+    expect(kotlin).not.toMatch(/\.open\(|createFromAsset|Typeface|InputStream/);
+    // Only font files, by their names as the JavaScript writes them: no ending, lower case, letters
+    // and digits only; of two with the same such name, the first in the alphabet
+    expect(kotlin).toMatch(/for \(file in files\.sortedArray\(\)\) \{/);
+    expect(kotlin).toMatch(
+      /if \(ending != "ttf" && ending != "otf"\) continue/
+    );
+    expect(kotlin).toMatch(
+      /for \(c in file\.substring\(0, dot\)\.lowercase\(Locale\.ROOT\)\) if \(c in 'a'\.\.'z' \|\| c in '0'\.\.'9'\) append\(c\)/
+    );
+    expect(kotlin).toMatch(
+      /if \(key\.isNotEmpty\(\) && !out\.containsKey\(key\)\) out\[key\] = file/
+    );
+    // For each weight, the first name that is a file there, as a path inside the app's assets
+    expect(kotlin).toMatch(
+      /for \(weight in 100\.\.900 step 100\) \{\s+for \(name in wanted\(weight\)\) \{\s+val file = there\[name\] \?: continue\s+out\[weight\] = "\$FONTS\/\$file"\s+break\s+\}\s+\}/
+    );
+    expect(kotlin).toMatch(
+      /pick\(there\) \{ weight -> names\(wanted, weight\.toString\(\)\) \}/
+    );
+    // And they reach the add-on through its call for hosts, in the one file that makes those calls
+    expect(hooks).toMatch(
+      /fun fontFiles\(files: Map<Int, String>, name: String\?\) \{\s+ClikgateMessagesHost\.setFontFiles\(files, name\)\s+\}/
+    );
+  });
+
+  it('the JavaScript and Android compare a file’s name the same way', () => {
+    // What the JavaScript sends for a name is what Android makes of the file's name
+    const js = readFileSync(join(ROOT, 'src', 'features', 'theme.ts'), 'utf8');
+    expect(js).toMatch(
+      /return name\s+\.replace\(\/\\\.\(ttf\|otf\)\$\/i, ''\)\s+\.toLowerCase\(\)\s+\.replace\(\/\[\^a-z0-9\]\/g, ''\);/
+    );
+    const args = themeArgs({
+      fontFiles: { 400: 'Inter_18pt-Regular.TTF', 700: 'Ínter Böld.otf' },
+    }) as { fontFiles: Record<string, string[]> };
+    expect(args.fontFiles).toEqual({
+      '400': ['inter18ptregular'],
+      // Letters outside a to z are left out on both sides
+      '700': ['nterbld'],
+    });
   });
 
   it('light and dark colours reach each add-on in the form it takes them', () => {
@@ -211,9 +293,11 @@ describe('what the theme glue may use', () => {
       ]).toEqual([name, true]);
     }
     expect(kotlin).toMatch(/^internal object ThemeBridge \{/m);
+    // One way to the add-on's theme, and the font's files are given just before it
     expect(kotlin).toMatch(
-      /fun apply\(context: Context, args: ReadableMap\) \{\n\s+ClikgateMessages\.setTheme\(/
+      /EngageHooks\.fontFiles\(files, if \(files\.isEmpty\(\)\) null else family\)\n\s+ClikgateMessages\.setTheme\(theme\(args, family, resource\)\)/
     );
+    expect(kotlin.match(/ClikgateMessages\.setTheme\(/g)).toHaveLength(1);
   });
 
   it('Swift: the add-on, Foundation and UIKit, nothing else', () => {

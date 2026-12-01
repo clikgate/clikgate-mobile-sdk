@@ -73,6 +73,14 @@ internal object EngageHooks {
   }
 
   /**
+   * The app's font as files in its assets, by weight (100 to 900), with the font's name as Clikgate shows it: a
+   * React Native app names its fonts and keeps them as files. An empty map takes them away.
+   */
+  fun fontFiles(files: Map<Int, String>, name: String?) {
+    ClikgateMessagesHost.setFontFiles(files, name)
+  }
+
+  /**
    * The JavaScript around [place] failed: what the place shows is taken down and reported as not shown, once,
    * for [reason] (one of the shared reasons), as any failure of a message is.
    */
