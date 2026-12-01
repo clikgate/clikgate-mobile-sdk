@@ -83,6 +83,14 @@ public final class ClikgatePlaceView: UIView {
         MsgPresenter.shared.failed(slot, reason: reason)
     }
 
+    /// For a wrapper that keeps the screens beneath the current one in the window (a stack of screens): the place
+    /// counts a view only while its own screen, the `screen` it was made with, is the current one
+    /// (`ClikgateMessages.setScreen(_:)`). Both must be known: a place made without a screen counts as before,
+    /// and so does every place while the app has named no screen.
+    @_spi(ClikgateWrapper) public func countOnlyOnItsScreen() {
+        slot.screenOnly = screen
+    }
+
     /// For a wrapper that takes the place out of its screen and puts it back as it pleases (its view tree is made
     /// again, a tab is switched, a list is pulled to refresh): a place with the same name and the same messages
     /// that is back within five seconds goes on with the showing this one left, so a view is counted once and

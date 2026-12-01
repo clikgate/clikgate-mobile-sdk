@@ -797,8 +797,9 @@ person moved to one in the moment the message took to get ready.
 
   With the code the phone sends its model and a **preview ID** that it makes itself for this pairing, from the
   system's secure random source. Clikgate learns that ID and never chooses it. The phone keeps it with what it
-  remembers about your keys (below), so it is still a preview phone when the app is opened again, until it is
-  paired again; the dashboard lists your preview phones and lets one go when you remove it there.
+  remembers about your keys (below), so it is still a preview phone when the app is opened again: for 90 days
+  after it was paired or last shown a preview, or until it is paired again. The dashboard lists your preview
+  phones and lets one go when you remove it there.
 
   A preview of a draft is signed by your organisation for one phone, by that phone's preview ID: with your test key
   in a test build, and in the store's app with your live key and for at most 30 minutes. Only the phone it names

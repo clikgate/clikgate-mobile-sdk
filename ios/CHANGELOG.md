@@ -18,7 +18,8 @@
   `ClikgateMessages.setEnabled(false)` or `ClikgateInAppMessagesEnabled = NO` in Info.plist switch it off.
 - **Preview on my phone** in a test build and in the app from the App Store: `ClikgateMessages.pair(code:completion:)`
   pairs the phone with the dashboard. The phone makes its own preview ID for each pairing, sends it with the code
-  and its model, and keeps it, so it stays a preview phone when the app is opened again. A preview is signed by
+  and its model, and keeps it, so it stays a preview phone when the app is opened again (for 90 days after it
+  was paired or last shown a preview). A preview is signed by
   the organisation for one phone (test key in a test build; live key and at most 30 minutes in the store's app):
   only that phone shows it, never at or after its end, and it is never counted. "Show now" and starting the limits
   again are for a paired test phone only. Also `clearCache()` and `isDebugLogEnabled` (debug builds).

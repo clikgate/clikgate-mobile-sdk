@@ -72,6 +72,8 @@ final class MsgSigning: @unchecked Sendable {
     static let maxBytes = 1_048_576
     /// The newest version of at least this many messages is remembered before the oldest message's is let go.
     static let maxVersions = 10_000
+    /// How long a phone stays paired with the dashboard after it was paired or last took a preview: 90 days.
+    static let pairingSeconds = 7_776_000.0
     /// The last moment a document can name (the end of the year 9999).
     private static let lastSecond = 253_402_300_799.0
     /// A signature that names one of the app's keys and doesn't hold never comes from the organisation. Once one
@@ -88,8 +90,10 @@ final class MsgSigning: @unchecked Sendable {
     /// paired: Clikgate learns it and never chooses it); nil while it isn't.
     private var previewId: String?
     /// What the preview ID is kept under in the mode's file: `#` and the SDK key's mode and fingerprint, so a
-    /// pairing is only ever its own key's (no key's id and no message's id is that).
+    /// pairing is only ever its own key's (no key's id and no message's id is that). Until when the pairing lasts
+    /// (seconds) is kept under the same with `+` after it.
     private var pairKey = "#"
+    private var pairedUntil = 0.0
     private var file: URL?
     /// What is remembered for good, as it is written: `true` under `#` and the id of each revoked key, the
     /// newest version seen under each message's id, and the phone's preview ID while it is paired.
@@ -143,8 +147,9 @@ final class MsgSigning: @unchecked Sendable {
 
     /// The key mode and where this mode's revoked keys and newest versions are kept, with the phone's pairing
     /// for this SDK key (`key`: the mode and a fingerprint of the SDK key): a phone that was paired in an earlier
-    /// launch is a preview phone still, with the preview ID it made then. Off the main thread.
-    func use(file: URL, test: Bool, key: String = "") {
+    /// launch is a preview phone still, with the preview ID it made then, while the pairing lasts (one that
+    /// would last longer than a pairing can doesn't count: the phone's clock was set back). Off the main thread.
+    func use(file: URL, test: Bool, key: String = "", now: Date = Date()) {
         let saved = MsgFile.read(file) as? [String: Any]
         lock.lock()
         self.file = file
@@ -152,12 +157,14 @@ final class MsgSigning: @unchecked Sendable {
         kept = saved ?? [:]
         changed = false
         pairKey = "#" + key
-        let id = kept[pairKey] as? String
+        let id = kept[pairKey] as? String, until = (kept[pairKey + "+"] as? NSNumber)?.doubleValue ?? 0
+        let left = until - now.timeIntervalSince1970
         if previewId != nil {
             // Paired before the file was read: kept in it from now on
             keepPairing()
-        } else if Self.isPreviewId(id) {
+        } else if left > 0, left <= Self.pairingSeconds, Self.isPreviewId(id) {
             previewId = id
+            pairedUntil = until
         }
         lock.unlock()
     }
@@ -165,19 +172,20 @@ final class MsgSigning: @unchecked Sendable {
     /// The dashboard was paired with this phone, a test build or the store's app (`id`: the phone's own preview
     /// ID, made on the phone for this pairing). Only a paired phone is shown a preview (one signed for its ID),
     /// sends its picture of one, or is asked to show a message now. The phone stays a preview phone, with this
-    /// ID, until it is paired again: the pairing is written with the next ``save()``. (The dashboard lists its
-    /// preview phones and lets one go when it is removed there or not used for a long time; nothing is signed
-    /// for a phone it let go.)
-    func setPaired(_ value: Bool, id: String = "") {
+    /// ID, for ``pairingSeconds`` after it was paired or last took a preview, or until it is paired again: the
+    /// pairing is written with the next ``save()``.
+    func setPaired(_ value: Bool, id: String = "", now: Date = Date()) {
         lock.lock()
         previewId = value ? id : nil
+        pairedUntil = now.timeIntervalSince1970 + Self.pairingSeconds
         keepPairing()
         lock.unlock()
     }
 
-    /// Notes the pairing for the mode's file. With the lock held.
+    /// Notes the pairing, and until when it lasts, for the mode's file. With the lock held.
     private func keepPairing() {
         kept[pairKey] = previewId
+        kept[pairKey + "+"] = pairedUntil
         changed = true
     }
 
@@ -185,7 +193,7 @@ final class MsgSigning: @unchecked Sendable {
     /// with a test key.
     var pairing: Int {
         lock.lock(); defer { lock.unlock() }
-        return previewId == nil ? 0 : (isTest ? 2 : 1)
+        return previewId == nil || pairedUntil <= Date().timeIntervalSince1970 ? 0 : (isTest ? 2 : 1)
     }
 
     /// A phone the dashboard is paired with, whatever its key.
@@ -276,6 +284,8 @@ final class MsgSigning: @unchecked Sendable {
         }
         // `preview` is false, or names the one phone a preview is for (its preview ID: 16 to 64 letters, digits,
         // `_` and `-`) and nothing else. A preview has no start and always has an end
+        // (The phone's own preview ID, while its pairing lasts)
+        let seconds = now.timeIntervalSince1970, own = pairedUntil > seconds ? previewId : nil
         let phone = listed.object(object, "preview"), device = listed.string(phone, "device")
         let preview = device != nil
         var shaped = false
@@ -289,19 +299,19 @@ final class MsgSigning: @unchecked Sendable {
         let known = (kept[id] as? NSNumber)?.doubleValue ?? 0
         // The one message that may be shown outside its window: a published Test message that a paired test phone
         // was asked to show now. A preview never is, and with a live key nothing is
-        let asked = isTest && previewId != nil && !preview && id == showNow
+        let asked = isTest && own != nil && !preview && id == showNow
         if mode != (isTest ? "test" : "live") {
             code = 3
         } else if !mine {
             code = 5
         } else if id != r.string(entry, "id") || version != r.number(entry, "version") || variant != r.string(entry, "variant") || r.isBroken {
             // The signed text is the message its entry names
-        } else if preview, device != previewId {
+        } else if preview, device != own {
             // A preview is for one phone: the one whose own preview ID it names, letter for letter. On any other
             // phone, and on a phone that isn't paired, it is nothing (one kept from an earlier pairing is let go
             // quietly)
             code = stored ? -1 : 8
-        } else if let end = end, now.timeIntervalSince1970 >= end, !asked {
+        } else if let end = end, seconds >= end, !asked {
             // At and after its signed end a message is never shown, and a preview never outlives its end
             code = stored ? -1 : 6
         } else if !preview, version < known {
@@ -314,9 +324,15 @@ final class MsgSigning: @unchecked Sendable {
                 object["not_before"] = nil
                 object["not_after"] = nil
             }
-            if !preview, version > known {
-                // A newer one is remembered (and written, see ``save()``) before the message can go any further.
-                // A preview is neither compared with what is remembered nor remembered itself
+            if preview {
+                // A preview is neither compared with what is remembered nor remembered itself. The phone is in
+                // use as a preview phone: its pairing lasts ninety days from now (noted once a day at most)
+                if !stored, pairedUntil - seconds < Self.pairingSeconds - 86_400 {
+                    pairedUntil = seconds + Self.pairingSeconds
+                    keepPairing()
+                }
+            } else if version > known {
+                // A newer one is remembered (and written, see ``save()``) before the message can go any further
                 if kept.count >= Self.maxVersions + Self.maxKeys {
                     var oldest = "{"   // after every message id
                     for (other, _) in kept where !other.hasPrefix("#") && other < oldest { oldest = other }

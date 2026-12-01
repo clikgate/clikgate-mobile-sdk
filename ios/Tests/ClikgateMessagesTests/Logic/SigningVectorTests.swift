@@ -53,8 +53,8 @@ final class SigningVectorTests: XCTestCase {
         guard FileManager.default.fileExists(atPath: file.path) else { return ([], [:]) }
         let kept = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
         var revoked: [String] = [], versions: [String: Int] = [:]
-        // (`#` alone is where the phone's pairing is kept, for the app of a vector, which has no SDK key)
-        for (name, value) in kept where name != "#" {
+        // (`#` alone, and `#+`, is where the phone's pairing is kept, for the app of a vector, which has no SDK key)
+        for (name, value) in kept where name != "#" && name != "#+" {
             if name.hasPrefix("#") { revoked.append(String(name.dropFirst())) } else { versions[name] = (value as? NSNumber)?.intValue }
         }
         return (revoked.sorted(), versions)

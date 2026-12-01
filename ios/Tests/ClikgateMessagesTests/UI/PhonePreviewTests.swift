@@ -125,6 +125,15 @@ final class PhonePreviewTests: XCTestCase {
         XCTAssertEqual(rig.server.requests(path).count, 1)
     }
 
+    func testAPreviewInAnAppMadeWithAnotherFrameworkSaysWhichOneDrewIt() throws {
+        addTeardownBlock { MsgAddOn.wrapper.value = [] }
+        MsgAddOn.wrapper.value = ["react-native/3.0.0", "2.1.8", "react_native"]
+        let rig = previewed()
+        wait(8, "the picture sent", until: { !rig.server.requests(self.path).isEmpty })
+        let details = try details(try XCTUnwrap(rig.server.requests(path).first))
+        XCTAssertEqual(details["framework"] as? String, "react_native")
+    }
+
     func testANewLookOfThePreviewIsSentToo() throws {
         let rig = previewed()
         wait(10, "the first phone preview", until: { !rig.server.requests(self.path).isEmpty })

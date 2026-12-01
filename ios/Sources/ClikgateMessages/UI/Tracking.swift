@@ -62,6 +62,9 @@ final class MsgViewTracker {
     var onView: ((Int) -> Void)?
     /// A carousel slide was on screen for a second.
     var onSlideView: ((Int) -> Void)?
+    /// The message is in a screen that isn't the current one (a host keeps the screens beneath it in the window):
+    /// it isn't seen there, whatever the window says.
+    var isOffScreen = false
     /// Overlays are on screen once shown (their window is above the app's).
     var hasCounted: Bool { showing.has("") }
 
@@ -106,7 +109,7 @@ final class MsgViewTracker {
     /// How much of the message is seen now: nothing before it has arrived, in an app that isn't active, or (for a
     /// message in the app's own screen) under one of the module's pop-ups.
     var visibleShare: CGFloat {
-        guard let view = view, watcher != nil, ambient.appIsActive else { return 0 }
+        guard let view = view, watcher != nil, ambient.appIsActive, !isOffScreen else { return 0 }
         if ambient.overlayIsOpen, !(view.window is MsgOverlayWindow) { return 0 }
         return MsgVisibility.fraction(of: view)
     }

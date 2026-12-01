@@ -190,6 +190,22 @@ extension ClikgateMessages {
     /// The add-on's version.
     @_spi(ClikgateWrapper) public static var version: String { MsgAddOn.version }
 
+    /// Says which package wraps the add-on: `name` as the Clikgate SDK's own wrapper is called (`react-native`,
+    /// `flutter`), that package's `version`, and `requiresSdk`, the oldest version of the framework's Clikgate
+    /// SDK package it works with. Clikgate is then told them beside the add-on's own versions (they are the
+    /// packages the app's developer installs and updates), and a phone preview says which framework drew the
+    /// message. Call it before the signing keys are given. False when a value isn't what it should be (a name of
+    /// 1 to 30 small letters, digits and `-`, starting with a letter; versions of 1 to 40 letters, digits and
+    /// `. - +`, starting with a digit): nothing changes then.
+    @_spi(ClikgateWrapper) @discardableResult
+    public static func setWrapper(name: String, version: String, requiresSdk: String) -> Bool {
+        let named = name + "/" + version
+        guard (named + " " + requiresSdk).range(of: #"\A[a-z][a-z0-9-]{0,29}/[0-9][0-9A-Za-z.+-]{0,39} [0-9][0-9A-Za-z.+-]{0,39}\z"#, options: .regularExpression) != nil
+        else { return false }
+        MsgAddOn.wrapper.value = [named, requiresSdk, name == "react-native" ? "react_native" : (name == "flutter" ? name : "ios")]
+        return true
+    }
+
     /// Whether messages may show over the app (they may, until a host says otherwise). A host that draws the
     /// app's screens itself says `false` while none of them is up: nothing is then presented over the app, and a
     /// pop-up that is up is taken down.

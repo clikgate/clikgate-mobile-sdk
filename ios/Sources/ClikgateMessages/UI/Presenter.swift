@@ -47,6 +47,10 @@ final class MsgSlot {
     fileprivate var choice: MsgLanguages.Choice?
     /// For a place whose host puts places back as it pleases: the showing it left when it was taken out of its
     /// screen, and when that was (seconds of the reference date).
+    /// For a place of a host that keeps the screens beneath the current one in the window: the screen the place
+    /// is on. Once the app has named its current screen, the place's message is seen, and a view counted, only
+    /// while that screen is the current one.
+    var screenOnly: String?
     fileprivate var left: MsgShowing?
     fileprivate var leftAt = 0.0
     /// The messages of a rotating place's carousel now, in order.
@@ -335,6 +339,11 @@ final class MsgPresenter {
             scheduleReport()
         }
         screenCount += 1
+        // A place that counts only on its own screen is seen from now on, or no longer
+        for slot in slots where slot.screenOnly != nil {
+            slot.tracker?.isOffScreen = slot.screenOnly != name
+            slot.tracker?.check()
+        }
         guard let manifest = manifest else { return }
         trigger(MsgTrigger.screenView, screen: name)
         var waits: [Int] = []
@@ -639,6 +648,8 @@ final class MsgPresenter {
         let counted = showing ?? MsgShowing(id: entry.id)
         slot.counted = counted
         let tracker = track(content, entry: entry, choice: slot.choice, overlay: false, showing: counted)
+        // (Only when both are known: while the app has named no screen, the place counts as any other)
+        tracker.isOffScreen = slot.screenOnly != nil && screen != nil && slot.screenOnly != screen
         let rotation = entry.id.hasPrefix(MsgRotation.idPrefix) ? rotation(at: slot.key) : nil
         if let carousel = carousel {
             let previous = carousel.onPageChange

@@ -698,6 +698,43 @@ final class SignedMessageTests: XCTestCase {
         XCTAssertEqual(left, 1, "at once, not a turn later")
     }
 
+    func testAPlaceWhoseScreenIsNotTheCurrentOneCountsNoView() throws {
+        let id = TestIds.make("iam_", "A")
+        let rig = rig([card("A", title: "First")], start: false)
+        // A host keeps the screens beneath the current one in the window: this place is on "home", and the
+        // person is on "details"
+        rig.slot.screenOnly = "home"
+        rig.presenter.start()
+        rig.presenter.setScreen("details")
+        rig.presenter.register(rig.slot)
+        wait(5, "the card", until: { rig.slot.showing == id })
+        spin(1.8)
+        XCTAssertTrue(events(rig, "inapp_view").isEmpty, "in the window, but not on the screen in front")
+        // The person comes back to its screen: the message is seen for its second, and counted
+        rig.presenter.setScreen("home")
+        wait(5, "the view", until: { self.events(rig, "inapp_view").count == 1 })
+        XCTAssertEqual(events(rig, "inapp_view").first?["message_id"] as? String, id)
+        rig.presenter.setScreen("details")
+        spin(1.5)
+        XCTAssertEqual(events(rig, "inapp_view").count, 1)
+        // While the app has named no screen at all, a place with a screen counts as any other
+        let unnamed = self.rig([card("A", title: "First")], start: false)
+        unnamed.slot.screenOnly = "home"
+        unnamed.presenter.start()
+        unnamed.presenter.register(unnamed.slot)
+        XCTAssertNil(unnamed.presenter.screen)
+        wait(5, "the card", until: { unnamed.slot.showing == id })
+        wait(5, "its view", until: { self.events(unnamed, "inapp_view").count == 1 })
+        // The public place asks for it with one call, for the screen it was made with; without one it counts as before
+        let place = ClikgatePlaceView(key: "home_top", screen: "home")
+        XCTAssertNil(place.slot.screenOnly)
+        place.countOnlyOnItsScreen()
+        XCTAssertEqual(place.slot.screenOnly, "home")
+        let plain = ClikgatePlaceView(key: "home_top")
+        plain.countOnlyOnItsScreen()
+        XCTAssertNil(plain.slot.screenOnly)
+    }
+
     func testAWrapperHearsAUIKitPlacesHeightAndTheAddOnsVersion() throws {
         let place = ClikgatePlaceView(key: "home_top")
         var heights: [CGFloat] = [], moves: [Bool] = []

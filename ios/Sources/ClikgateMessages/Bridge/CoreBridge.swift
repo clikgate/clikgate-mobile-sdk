@@ -44,6 +44,13 @@ struct MsgLiveCoreHost: MsgCoreHost {
             // Which Clikgate Engage asks for its messages, and the oldest Clikgate SDK it works with
             request.setValue(MsgAddOn.version, forHTTPHeaderField: "Clikgate-Engage-Version")
             request.setValue(MsgAddOn.firstSDK, forHTTPHeaderField: "Clikgate-Engage-Requires-SDK")
+            // And, in an app made with another framework, the package that wraps the add-on: the versions the
+            // app's developer installs and updates
+            let wrapper = MsgAddOn.wrapper.value
+            if wrapper.count == 3 {
+                request.setValue(wrapper[0], forHTTPHeaderField: "Clikgate-Engage-Wrapper")
+                request.setValue(wrapper[1], forHTTPHeaderField: "Clikgate-Engage-Wrapper-Requires-SDK")
+            }
         }
         return request
     }

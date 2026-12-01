@@ -12,4 +12,8 @@ enum MsgAddOn {
     static let firstSDK = "2.1.8"
     /// The Clikgate SDK in the app.
     static let sdk = Clikgate.sdkVersion
+    /// The package that wraps the add-on, when one does (React Native, Flutter): its name as the Clikgate SDK's
+    /// own wrapper is called with its version after a `/`, the oldest version of the framework's Clikgate SDK
+    /// package it works with, and what a phone preview says drew the message. Empty in a native app.
+    static let wrapper = MsgSharedList()
 }

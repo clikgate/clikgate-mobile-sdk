@@ -648,6 +648,59 @@ final class SigningTests: XCTestCase {
         }
     }
 
+    func testAPairingLastsNinetyDaysFromWhenItWasMadeOrLastTookAPreview() throws {
+        let test = TestSigner(mode: "test"), folder = TestFiles.folder(self)
+        let file = folder.appendingPathComponent("signing-test.json"), key = "test-0123456789ab", day = 86_400.0
+        let preview = test.entry(card("P", ["preview": true]))
+        func launch(now: Date = Date()) -> MsgSigning {
+            let signing = MsgSigning(identifier: TestSigner.bundleId)
+            signing.setKeys(test.keys)
+            signing.use(file: file, test: true, key: key, now: now)
+            return signing
+        }
+        func until() -> Double { ((MsgFile.read(file) as? [String: Any])?["#" + key + "+"] as? NSNumber)?.doubleValue ?? 0 }
+        let start = Date(), made = start.timeIntervalSince1970
+        let first = launch()
+        first.setPaired(true, id: TestSigner.phone, now: start)
+        XCTAssertTrue(first.save())
+        XCTAssertEqual(until(), made + 90 * day, accuracy: 1)
+        // Found again for ninety days, and not a second longer
+        XCTAssertEqual(launch(now: start.addingTimeInterval(89 * day)).pairing, 2)
+        let late = launch(now: start.addingTimeInterval(90 * day + 1))
+        XCTAssertEqual(late.pairing, 0)
+        XCTAssertEqual(outcome(late, preview), "wrong_device")
+        // One that would last longer than a pairing can doesn't count (the phone's clock was set back)
+        XCTAssertEqual(launch(now: start.addingTimeInterval(-2 * day)).pairing, 0)
+        // In an app that is running it ends at its time too
+        let old = launch()
+        XCTAssertEqual(old.pairing, 2)
+        old.setPaired(true, id: TestSigner.phone, now: start.addingTimeInterval(-90 * day - 1))
+        XCTAssertEqual(old.pairing, 0)
+        XCTAssertEqual(outcome(old, preview, now: start), "wrong_device")
+        XCTAssertEqual(outcome(old, test.entry(card("O", ["not_after": 1_700_000_000])), showNow: TestIds.make("iam_", "O"), now: start), "expired",
+                       "and nothing is asked of it outside its window")
+        // A preview that passes renews it: ninety days from then. One read back from the phone's storage doesn't,
+        // and neither does a published message
+        let used = launch()
+        used.setPaired(true, id: TestSigner.phone, now: start.addingTimeInterval(-10 * day))
+        XCTAssertTrue(used.save())
+        XCTAssertEqual(until(), made + 80 * day, accuracy: 1)
+        XCTAssertEqual(outcome(used, preview, now: start, stored: true), "ok")
+        XCTAssertEqual(outcome(used, test.entry(card("V")), now: start), "ok")
+        XCTAssertTrue(used.save())
+        XCTAssertEqual(until(), made + 80 * day, accuracy: 1)
+        XCTAssertEqual(outcome(used, preview, now: start), "ok")
+        XCTAssertTrue(used.save())
+        XCTAssertEqual(until(), made + 90 * day, accuracy: 1)
+        // (Noted once a day at most: a preview an hour later changes nothing, one two days later does)
+        XCTAssertEqual(outcome(used, preview, now: start.addingTimeInterval(3_600)), "ok")
+        XCTAssertTrue(used.save())
+        XCTAssertEqual(until(), made + 90 * day, accuracy: 1)
+        XCTAssertEqual(outcome(used, preview, now: start.addingTimeInterval(2 * day)), "ok")
+        XCTAssertTrue(used.save())
+        XCTAssertEqual(until(), made + 92 * day, accuracy: 1)
+    }
+
     func testAPhoneMakesItsOwnPreviewIdFrom160RandomBits() {
         var seen = Set<String>()
         for _ in 0..<200 {
@@ -687,7 +740,7 @@ final class SigningTests: XCTestCase {
         XCTAssertTrue(first.save())
         let written = try XCTUnwrap(MsgFile.read(file) as? [String: Any])
         XCTAssertEqual(written["#" + key] as? String, TestSigner.phone)
-        XCTAssertEqual(written.count, 1)
+        XCTAssertEqual(Set(written.keys), ["#" + key, "#" + key + "+"], "the preview ID, and until when the pairing lasts")
         // The next launch: a preview phone still, with the same ID
         let second = launch(key)
         XCTAssertEqual(second.pairing, 2)
@@ -717,7 +770,7 @@ final class SigningTests: XCTestCase {
         // What is kept under a pairing's name is a preview ID or nothing
         for (index, kept) in ([7, true, "short", String(repeating: "a", count: 65), "pvw 0123456789abcdefghijklmn", ["id": TestSigner.phone]] as [Any]).enumerated() {
             let broken = folder.appendingPathComponent("broken-\(index).json")
-            XCTAssertTrue(MsgFile.write(["#" + key: kept], to: broken))
+            XCTAssertTrue(MsgFile.write(["#" + key: kept, "#" + key + "+": Date().timeIntervalSince1970 + 1_000], to: broken))
             XCTAssertEqual(launch(key, at: broken).pairing, 0, "\(kept)")
         }
         // Forgetting a pairing is written too

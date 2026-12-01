@@ -25,7 +25,7 @@ extension MsgPresenter {
             // What the phone is and how the message looks on it, written out here: every value has a narrow shape (the
             // signed id, 64 hexadecimal characters, the system's model and version names, numbers, a word, a language
             // code of the API's pattern)
-            var parts = ["{\"message_id\":\"", entry.id, "\",\"fingerprint\":\"", fingerprint, "\",\"framework\":\"ios\",\"device\":{\"model\":\"",
+            var parts = ["{\"message_id\":\"", entry.id, "\",\"fingerprint\":\"", fingerprint, "\",\"framework\":\"", MsgAddOn.wrapper.value.last ?? "ios", "\",\"device\":{\"model\":\"",
                          MsgPairCode.model(), "\",\"os_version\":\"",
                          UIDevice.current.systemVersion.cut(40), "\",\"screen_width\":", String(Int(min(max(window.bounds.width.rounded(), 200), 3_000))),
                          ",\"appearance\":\"", env.isDark ? "dark" : "light", "\",\"text_scale\":", String(min(max(env.textScale, 0.5), 4))]

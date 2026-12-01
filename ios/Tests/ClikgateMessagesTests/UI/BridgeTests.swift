@@ -1,6 +1,6 @@
 @_spi(ClikgateEngage) import Clikgate
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateWrapper) @testable import ClikgateMessages
 
 /// What a message call says about who is asking.
 final class BridgeTests: XCTestCase {
@@ -37,6 +37,44 @@ final class BridgeTests: XCTestCase {
                 }
             }
         }
+    }
+
+    func testAPackageThatWrapsTheAddOnIsNamedOnTheManifestCallAndNowhereElse() throws {
+        addTeardownBlock { MsgAddOn.wrapper.value = [] }
+        let context = ClikgateRequestContext(installationId: "6a1f0c2e-0000-4000-8000-000000000001", sdkKey: "cg_sdk_test_abc",
+                                             environment: "sandbox", apiBaseUrl: try XCTUnwrap(URL(string: "https://sdk.clikgate.com")),
+                                             identityToken: nil, customerUserId: nil, sdkVersion: "react-native/2.1.8", nativeSdkVersion: "ios/2.1.8")
+        func headers(_ path: String) -> [String: String] { MsgLiveCoreHost.request(context, path: path, method: "GET").allHTTPHeaderFields ?? [:] }
+        // A native app: no wrapper is named
+        XCTAssertNil(headers("v1/sdk/inapp/manifest")["Clikgate-Engage-Wrapper"])
+        XCTAssertNil(headers("v1/sdk/inapp/manifest")["Clikgate-Engage-Wrapper-Requires-SDK"])
+        // Values that aren't what they should be change nothing
+        for (name, version, needs) in [("React Native", "3.0.0", "2.1.8"), ("", "3.0.0", "2.1.8"), ("9native", "3.0.0", "2.1.8"), ("react_native", "3.0.0", "2.1.8"),
+                                       (String(repeating: "a", count: 31), "3.0.0", "2.1.8"), ("react-native", "", "2.1.8"), ("react-native", "v3", "2.1.8"),
+                                       ("react-native", "3.0.0\r\nX-Evil: 1", "2.1.8"), ("react-native", "3.0.0", ""), ("react-native", "3.0.0", "two"),
+                                       ("react-native", "3.0.0", "2.1.8 "), ("react-native", "3.0.0", String(repeating: "1", count: 41)), ("react-native/x", "3.0.0", "2.1.8")] {
+            XCTAssertFalse(ClikgateMessages.setWrapper(name: name, version: version, requiresSdk: needs), "\(name) \(version) \(needs)")
+        }
+        XCTAssertEqual(MsgAddOn.wrapper.value, [])
+        XCTAssertNil(headers("v1/sdk/inapp/manifest")["Clikgate-Engage-Wrapper"])
+        // The package says who it is: its name and version, and the oldest of its framework's Clikgate SDK it
+        // works with, beside the add-on's own versions
+        XCTAssertTrue(ClikgateMessages.setWrapper(name: "react-native", version: "3.0.0-beta.1+build", requiresSdk: "2.1.8"))
+        let manifest = headers("v1/sdk/inapp/manifest")
+        XCTAssertEqual(manifest["Clikgate-Engage-Wrapper"], "react-native/3.0.0-beta.1+build")
+        XCTAssertEqual(manifest["Clikgate-Engage-Wrapper-Requires-SDK"], "2.1.8")
+        XCTAssertEqual(manifest["Clikgate-Engage-Version"], MsgAddOn.version)
+        XCTAssertEqual(manifest["Clikgate-Engage-Requires-SDK"], MsgAddOn.firstSDK)
+        for path in ["v1/sdk/inapp/events", "v1/sdk/inapp/pair", "v1/sdk/inapp/previews", "v1/sdk/inapp/report"] {
+            XCTAssertNil(headers(path)["Clikgate-Engage-Wrapper"], path)
+            XCTAssertNil(headers(path)["Clikgate-Engage-Wrapper-Requires-SDK"], path)
+        }
+        // And a phone preview says which framework drew the message
+        XCTAssertEqual(MsgAddOn.wrapper.value.last, "react_native")
+        XCTAssertTrue(ClikgateMessages.setWrapper(name: "flutter", version: "1.0.0", requiresSdk: "2.1.8"))
+        XCTAssertEqual(MsgAddOn.wrapper.value, ["flutter/1.0.0", "2.1.8", "flutter"])
+        XCTAssertTrue(ClikgateMessages.setWrapper(name: "another", version: "1.0.0", requiresSdk: "2.1.8"))
+        XCTAssertEqual(MsgAddOn.wrapper.value.last, "ios", "a framework Clikgate doesn't know draws with the iOS add-on")
     }
 
     // MARK: The add-on and the Clikgate SDK
