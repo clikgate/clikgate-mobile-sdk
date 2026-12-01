@@ -366,6 +366,129 @@ final class OverlayTests: XCTestCase {
         XCTAssertTrue(stage.runtime.present(prepared, near: stage.root.view) { _ in })
     }
 
+    // MARK: Leaving, and failing inside a layout pass
+
+    func testAPopUpThatIsLeavingGoesEvenWhenItsAnimationNeverEnds() throws {
+        let stage = Stage(self)
+        let causes = Locked<[MsgDismissCause]>([])
+        let host = try present(stage, format: "bottom_sheet", causes: causes)
+        wait(2, "the overlay to be up") { host.isPresenting }
+        spin(0.05)
+        host.dismiss(.closeButton, animated: true)
+        XCTAssertTrue(host.isPresenting, "still leaving")
+        // The leaving animation is stopped (as when the app leaves the front): it never says that it ended
+        try XCTUnwrap(host.animator).stopAnimation(true)
+        // Meanwhile the pop-up takes no touch, so the app underneath is never held by it
+        XCTAssertEqual(host.window?.isUserInteractionEnabled, false)
+        wait(2, "the overlay to go all the same") { !host.isPresenting }
+        XCTAssertEqual(causes.value, [.closeButton])
+        XCTAssertNil(host.window)
+        XCTAssertFalse(stage.ambient.overlayIsOpen)
+        XCTAssertFalse(stage.scene?.windows.contains { $0 is MsgOverlayWindow } ?? true)
+        // Whatever ends later changes nothing, and the next pop-up opens as usual
+        let again = try present(stage, format: "dialog", causes: causes)
+        spin(0.5)
+        XCTAssertTrue(again.isPresenting)
+        XCTAssertEqual(again.window?.isUserInteractionEnabled, true)
+        XCTAssertEqual(causes.value, [.closeButton], "closed once")
+    }
+
+    func testAnOpeningWhoseAnimationNeverEndsIsStillOpenAndCanBeSwipedAway() throws {
+        let stage = Stage(self)
+        let causes = Locked<[MsgDismissCause]>([])
+        let host = try present(stage, format: "bottom_sheet", animated: true, causes: causes)
+        try XCTUnwrap(host.animator).stopAnimation(true)
+        spin(0.6)
+        XCTAssertTrue(host.isPresenting)
+        host.dragged(CGPoint(x: 0, y: 20), velocity: CGPoint(x: 0, y: 1_500), state: .ended, vertical: true)
+        wait(2, "the swipe to close it") { !host.isPresenting }
+        XCTAssertEqual(causes.value, [.swipe])
+    }
+
+    func testADragReleasedRightAfterAClosingNeverBringsThePopUpBack() throws {
+        let stage = Stage(self)
+        let causes = Locked<[MsgDismissCause]>([])
+        let host = try present(stage, format: "bottom_sheet", causes: causes)
+        let controller = try XCTUnwrap(host.controller)
+        wait(2, "the overlay to be up") { host.isPresenting }
+        spin(0.05)
+        // A finger is dragging the sheet when the screen reader's escape closes it; the finger lifts after a short drag
+        host.dragged(CGPoint(x: 0, y: 25), velocity: .zero, state: .changed, vertical: true)
+        XCTAssertTrue(controller.accessibilityPerformEscape())
+        host.dragged(CGPoint(x: 0, y: 30), velocity: .zero, state: .changed, vertical: true)
+        host.dragged(CGPoint(x: 0, y: 30), velocity: CGPoint(x: 0, y: 40), state: .ended, vertical: true)
+        XCTAssertNotEqual(controller.card.transform, .identity, "the sheet is on its way out, not settling back")
+        XCTAssertEqual(controller.scrim.alpha, 0)
+        wait(2, "the overlay to close") { !host.isPresenting }
+        XCTAssertEqual(causes.value, [.back])
+        XCTAssertNil(host.window)
+    }
+
+    func testAPopUpThatCannotBeLaidOutAgainIsTakenDownAfterTheLayoutPassNotInsideIt() throws {
+        let stage = Stage(self)
+        stage.services.setStyles(ReferenceStyles())
+        let causes = Locked<[MsgDismissCause]>([])
+        // A Match my app message, and no way to lay it out again for another width
+        let host = try present(stage, format: "dialog", content: stage.cardContent(mode: "match_app"), causes: causes)
+        let controller = try XCTUnwrap(host.controller)
+        try XCTUnwrap(host.window).frame.size.width = 320
+        controller.view.frame.size.width = 320
+        controller.view.setNeedsLayout()
+        controller.view.layoutIfNeeded()
+        controller.view.layoutIfNeeded()
+        // The layout pass is over and the pop-up is still whole: nothing was taken out from inside the pass
+        XCTAssertTrue(host.isPresenting)
+        XCTAssertNotNil(host.window)
+        XCTAssertNotNil(controller.view.window)
+        XCTAssertNotNil(controller.surface)
+        XCTAssertEqual(causes.value, [])
+        wait(2, "the overlay to close after the pass") { !host.isPresenting }
+        XCTAssertEqual(causes.value, [.failure], "once, however often it was laid out")
+        XCTAssertNil(host.window)
+    }
+
+    func testWhenTheBreakerOpensInsideALayoutPassNothingIsTakenOutUntilThePassIsOver() throws {
+        /// A view of the app's screen whose layout pass runs message code that fails for the third time.
+        final class Failing: UIView {
+            var inPass: (() -> Void)?
+            override func layoutSubviews() {
+                super.layoutSubviews()
+                inPass?()
+            }
+        }
+        let stage = Stage(self)
+        let causes = Locked<[MsgDismissCause]>([])
+        let host = try present(stage, format: "dialog", causes: causes)
+        let place = MsgPlaceView(frame: CGRect(x: 16, y: 80, width: 358, height: 0))
+        stage.root.view.addSubview(place)
+        let prepared = try XCTUnwrap(stage.prepare(self, stage.cardContent(), width: 358))
+        XCTAssertTrue(stage.runtime.show(prepared, in: place, animated: false))
+        var heights: [CGFloat] = []
+        place.onHeightChange = { height, _ in heights.append(height) }
+
+        let failing = Failing(frame: CGRect(x: 0, y: 0, width: 10, height: 10))
+        stage.root.view.addSubview(failing)
+        var inside: [Bool] = []
+        failing.inPass = {
+            for _ in 0..<MsgBreaker.strikesToOpen {
+                stage.services.guardian.run(.surfaceBuild, stage.message) { () throws -> Void in throw MsgSkipReason.renderFailed }
+            }
+            // Still inside the layout pass that failed
+            inside = [stage.services.breaker.isOpen, !stage.services.gate.mayDraw, !place.isEmpty, heights.isEmpty, host.isPresenting,
+                      host.window != nil, causes.value.isEmpty]
+        }
+        failing.setNeedsLayout()
+        failing.layoutIfNeeded()
+        failing.inPass = nil
+        XCTAssertEqual(inside, [true, true, true, true, true, true, true],
+                       "drawing stopped at once; the place, the pop-up and the screen's own layout were left alone inside the pass")
+        XCTAssertFalse(stage.runtime.show(prepared, in: place, animated: false), "and nothing new is drawn")
+        wait(2, "everything to be taken down after the pass") { place.isEmpty && !host.isPresenting }
+        XCTAssertEqual(causes.value, [.hostGone])
+        XCTAssertEqual(heights, [0])
+        XCTAssertNil(host.window)
+    }
+
     func testInlineFormatsAreNotOverlays() throws {
         let stage = Stage(self)
         let prepared = try XCTUnwrap(stage.prepare(self, stage.cardContent(), format: "inline_card", width: 300))

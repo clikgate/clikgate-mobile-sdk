@@ -166,20 +166,20 @@ final class PresenterTests: XCTestCase {
         rig.presenter.languageOverride = "pcm"
         rig.presenter.languageChanged()
         wait(3, "the Pidgin version", until: { rig.place.content != nil && rig.place.content !== first })
-        spin(MsgViewTracker.seconds + 0.4)
+        spin(MsgViewTracker.arrivalSeconds + MsgViewTracker.seconds + 0.4)
         var theme = MsgTheme()
         theme.isSet = true
         rig.presenter.theme = theme
-        spin(MsgViewTracker.seconds + 0.4)
+        spin(MsgViewTracker.arrivalSeconds + MsgViewTracker.seconds + 0.4)
         let themed = rig.place.content
         rig.presenter.refresh(messageId: id)
         wait(3, "drawn again", until: { rig.place.content != nil && rig.place.content !== themed })
-        spin(MsgViewTracker.seconds + 0.4)
+        spin(MsgViewTracker.arrivalSeconds + MsgViewTracker.seconds + 0.4)
         rig.place.frame.size.width = 300
         rig.place.layoutIfNeeded()
         rig.presenter.widthChanged(rig.slot)
         rig.presenter.update(rig.slot, force: true)
-        spin(MsgViewTracker.seconds + 0.6)
+        spin(MsgViewTracker.arrivalSeconds + MsgViewTracker.seconds + 0.6)
         XCTAssertNotNil(rig.place.content)
         XCTAssertEqual(events(rig, "inapp_view").count, 1, "however often it is drawn again, a showing is one view")
         XCTAssertEqual(rig.presenter.ledger.viewCount(id), 1, "and one view towards the limits")
@@ -195,7 +195,7 @@ final class PresenterTests: XCTestCase {
         rig.presenter.register(slot)
         wait(5, "the card in the new screen", until: { place.content != nil })
         wait(3, "the second showing's view", until: { self.events(rig, "inapp_view").count == 2 })
-        spin(MsgViewTracker.seconds + 0.4)
+        spin(MsgViewTracker.arrivalSeconds + MsgViewTracker.seconds + 0.4)
         XCTAssertEqual(events(rig, "inapp_view").count, 2)
         XCTAssertEqual(rig.presenter.ledger.viewCount(id), 2)
     }
@@ -218,9 +218,9 @@ final class PresenterTests: XCTestCase {
         wait(3, "the second slide's view", until: { slideViews() == ["s0", "s1"] })
         // Back to the first slide and on to the second again: both were counted in this showing
         try carousel().go(to: 0, animated: false)
-        spin(MsgViewTracker.seconds + 0.4)
+        spin(MsgViewTracker.arrivalSeconds + MsgViewTracker.seconds + 0.4)
         try carousel().go(to: 1, animated: false)
-        spin(MsgViewTracker.seconds + 0.4)
+        spin(MsgViewTracker.arrivalSeconds + MsgViewTracker.seconds + 0.4)
         XCTAssertEqual(slideViews(), ["s0", "s1"])
 
         // The whole carousel drawn again (another language): still the same showing, slides included
@@ -228,7 +228,7 @@ final class PresenterTests: XCTestCase {
         rig.presenter.languageOverride = "pcm"
         rig.presenter.languageChanged()
         wait(3, "the carousel drawn again", until: { rig.place.content is MsgCarouselView && rig.place.content !== before })
-        spin(MsgViewTracker.seconds + 0.4)
+        spin(MsgViewTracker.arrivalSeconds + MsgViewTracker.seconds + 0.4)
         XCTAssertEqual(slideViews(), ["s0", "s1"], "the slide it comes back on was counted already")
         try carousel().go(to: 2, animated: false)
         wait(3, "the third slide's view", until: { slideViews() == ["s0", "s1", "s2"] })
@@ -248,21 +248,151 @@ final class PresenterTests: XCTestCase {
         try carousel().go(to: 1, animated: false)
         wait(3, "the second message's view", until: { viewed() == [a, b] })
         try carousel().go(to: 0, animated: false)
-        spin(MsgViewTracker.seconds + 0.4)
+        spin(MsgViewTracker.arrivalSeconds + MsgViewTracker.seconds + 0.4)
         try carousel().go(to: 1, animated: false)
-        spin(MsgViewTracker.seconds + 0.4)
+        spin(MsgViewTracker.arrivalSeconds + MsgViewTracker.seconds + 0.4)
         XCTAssertEqual(viewed(), [a, b], "swiping back to a message isn't another view of it")
         // Put together again (another language): the same showing of the place's carousel
         let before = try carousel()
         rig.presenter.languageOverride = "pcm"
         rig.presenter.languageChanged()
         wait(3, "the carousel drawn again", until: { rig.place.content is MsgCarouselView && rig.place.content !== before })
-        spin(MsgViewTracker.seconds + 0.4)
+        spin(MsgViewTracker.arrivalSeconds + MsgViewTracker.seconds + 0.4)
         try carousel().go(to: 1, animated: false)
-        spin(MsgViewTracker.seconds + 0.4)
+        spin(MsgViewTracker.arrivalSeconds + MsgViewTracker.seconds + 0.4)
         XCTAssertEqual(viewed(), [a, b])
         XCTAssertEqual(rig.presenter.ledger.viewCount(a), 1)
         XCTAssertEqual(rig.presenter.ledger.viewCount(b), 1)
+    }
+
+    // MARK: What counts as a view
+
+    private func viewed(_ rig: Rig) -> [String] { events(rig, "inapp_view").compactMap { $0["message_id"] as? String } }
+
+    private let roomy: [String: Any] = ["settings": ["limits": ["per_day": 10, "per_week": 10, "overlays_per_session": 5], "default_language": "en"]]
+
+    func testAViewNeedsAFullSecondOnScreenAfterTheMessageHasArrived() throws {
+        let id = TestIds.make("iam_", "C")
+        let rig = rig([TestManifest.card()])
+        wait(5, "the card", until: { rig.place.content != nil })
+        let shown = DispatchTime.now().uptimeNanoseconds
+        // Taken off the screen well before its second is up: no view, however long it is away
+        spin(MsgViewTracker.arrivalSeconds + 0.5)
+        rig.place.removeFromSuperview()
+        spin(MsgViewTracker.seconds + 0.3)
+        XCTAssertEqual(viewed(rig), [], "half a second on screen is not a view")
+        // Back on screen: the second starts again from nothing
+        rig.stage.root.view.addSubview(rig.place)
+        let back = DispatchTime.now().uptimeNanoseconds
+        wait(4, "the view", until: { self.viewed(rig) == [id] })
+        let now = DispatchTime.now().uptimeNanoseconds
+        XCTAssertGreaterThanOrEqual(Double(now - back) / 1e9, MsgViewTracker.seconds - 0.02, "a full second by the clock since it came back")
+        XCTAssertGreaterThanOrEqual(Double(now - shown) / 1e9, MsgViewTracker.arrivalSeconds + MsgViewTracker.seconds - 0.02)
+        XCTAssertEqual(events(rig, "inapp_view").first?["visible_ms"] as? Int, 1_000)
+    }
+
+    func testAMessageIsNotCountedBeforeItHasArrivedAndBeenSeenForASecond() throws {
+        let rig = rig([TestManifest.card()])
+        wait(5, "the card", until: { rig.place.content != nil })
+        let shown = DispatchTime.now().uptimeNanoseconds
+        wait(4, "the view", until: { !self.viewed(rig).isEmpty })
+        let took = Double(DispatchTime.now().uptimeNanoseconds - shown) / 1e9
+        XCTAssertGreaterThanOrEqual(took, MsgViewTracker.arrivalSeconds + MsgViewTracker.seconds - 0.03,
+                                    "the place opens first; the second is counted from when the message has arrived")
+    }
+
+    func testABannerThatIsNotOnScreenIsNeverCounted() throws {
+        let rig = rig([TestManifest.card()], start: false)
+        rig.place.frame.origin.y = 3_000   // far below the window: a long screen that hasn't been scrolled to it
+        rig.presenter.start()
+        rig.presenter.register(rig.slot)
+        wait(5, "the card", until: { rig.place.content != nil })
+        spin(MsgViewTracker.arrivalSeconds + MsgViewTracker.seconds + 0.5)
+        XCTAssertEqual(viewed(rig), [])
+        XCTAssertEqual(rig.presenter.ledger.viewCount(TestIds.make("iam_", "C")), 0)
+    }
+
+    func testABannerUnderAPopUpIsNotCountedWhileThePopUpIsUpAndEachIsCountedFromItsOwnView() throws {
+        let card = TestIds.make("iam_", "C"), sheet = TestIds.make("iam_", "O")
+        let rig = rig([TestManifest.card(), TestManifest.overlay(format: "full_screen")], extra: roomy)
+        rig.presenter.setScreen("home")
+        wait(5, "the banner", until: { rig.place.content != nil })
+        wait(5, "the full-screen message over it", until: { rig.presenter.isOverlayShowing })
+        XCTAssertEqual(viewed(rig), [], "the test needs both up before either is counted")
+        // The pop-up is counted from its own view. The banner is under it, and isn't, however long
+        wait(4, "the pop-up's view", until: { self.viewed(rig) == [sheet] })
+        spin(MsgViewTracker.arrivalSeconds + MsgViewTracker.seconds + 0.5)
+        XCTAssertEqual(viewed(rig), [sheet], "a banner the person can't see is not a view")
+        // The pop-up closes: the banner is seen now, and counted after its own full second
+        let host = try XCTUnwrap(rig.stage.runtime.overlayHost(near: rig.place))
+        host.dismiss(.closeButton, animated: false)
+        let closed = DispatchTime.now().uptimeNanoseconds
+        wait(4, "the banner's view", until: { self.viewed(rig) == [sheet, card] })
+        XCTAssertGreaterThanOrEqual(Double(DispatchTime.now().uptimeNanoseconds - closed) / 1e9, MsgViewTracker.seconds - 0.02)
+        XCTAssertEqual(rig.presenter.ledger.viewCount(card), 1)
+        XCTAssertEqual(rig.presenter.ledger.viewCount(sheet), 1)
+    }
+
+    func testClosingAPopUpEarlyCountsNothingForItAndTheBannerIsStillCounted() throws {
+        let card = TestIds.make("iam_", "C"), sheet = TestIds.make("iam_", "O")
+        let rig = rig([TestManifest.card(), TestManifest.overlay(format: "dialog")], extra: roomy)
+        rig.presenter.setScreen("home")
+        wait(5, "the banner", until: { rig.place.content != nil })
+        wait(5, "the dialog over it", until: { rig.presenter.isOverlayShowing })
+        XCTAssertEqual(viewed(rig), [], "the test needs both up before either is counted")
+        // Closed before its second is up: no view of the dialog, and the banner's own count goes on
+        let host = try XCTUnwrap(rig.stage.runtime.overlayHost(near: rig.place))
+        host.dismiss(.closeButton, animated: false)
+        wait(4, "the banner's view", until: { self.viewed(rig) == [card] })
+        spin(MsgViewTracker.arrivalSeconds + MsgViewTracker.seconds + 0.4)
+        XCTAssertEqual(viewed(rig), [card])
+        XCTAssertEqual(rig.presenter.ledger.viewCount(sheet), 0)
+        XCTAssertEqual(events(rig, "inapp_dismiss").count, 1)
+    }
+
+    func testAMessageOfARotatingPlaceSwipedPastInUnderASecondIsNotCounted() throws {
+        let a = TestIds.make("iam_", "A"), b = TestIds.make("iam_", "B"), c = TestIds.make("iam_", "D")
+        var settings = roomy["settings"] as? [String: Any] ?? [:]
+        settings["rotating_places"] = ["home_top"]
+        let rig = rig([TestManifest.card(a, extra: ["priority": "high"]), TestManifest.card(b), TestManifest.card(c, extra: ["priority": "low"])],
+                      extra: ["settings": settings])
+        wait(5, "the carousel", until: { (rig.place.content as? MsgCarouselView)?.pageCount == 3 })
+        let carousel = try XCTUnwrap(rig.place.content as? MsgCarouselView)
+        carousel.scrollViewWillBeginDragging(carousel.scroll)   // the person's finger is on it: it doesn't move by itself
+        XCTAssertFalse(carousel.isAutoSwipeScheduled)
+        wait(4, "the first message's view", until: { self.viewed(rig) == [a] })
+        // On to the second message and, half a second later, on to the third
+        carousel.go(to: 1, animated: false)
+        spin(0.5)
+        carousel.go(to: 2, animated: false)
+        wait(4, "the third message's view", until: { self.viewed(rig).contains(c) })
+        spin(MsgViewTracker.seconds + 0.4)
+        XCTAssertEqual(viewed(rig), [a, c], "the message swiped past was in front for half a second: that is not a view")
+        XCTAssertEqual(rig.presenter.ledger.viewCount(b), 0)
+        // Seen for a second after all, it is counted then
+        carousel.go(to: 1, animated: false)
+        wait(4, "the second message's view", until: { self.viewed(rig) == [a, c, b] })
+    }
+
+    func testASlideSwipedPastInUnderASecondIsNotReported() throws {
+        let slides: [[String: Any]] = (0..<3).map { index in
+            ["id": "s\(index)", "design_mode": "custom", "root": ["id": "r\(index)", "type": "container", "style": ["padding": 12, "background": "#FFFFFF"],
+                                                                   "children": [["id": "h\(index)", "type": "heading", "text": "t_title"]]]]
+        }
+        let message = TestManifest.card(TestIds.make("iam_", "K"), format: "inline_carousel",
+                                        content: ["schema_version": 1, "slides": slides, "carousel": ["movement": "swipe", "indicator": "dots"]])
+        let rig = rig([message], extra: roomy)
+        wait(5, "the carousel", until: { rig.place.content is MsgCarouselView })
+        let carousel = try XCTUnwrap(rig.place.content as? MsgCarouselView)
+        func slideViews() -> [String] { events(rig, "inapp_slide_view").compactMap { $0["slide_id"] as? String } }
+        wait(4, "the first slide's view", until: { slideViews() == ["s0"] })
+        carousel.go(to: 1, animated: false)
+        spin(0.5)
+        carousel.go(to: 2, animated: false)
+        wait(4, "the third slide's view", until: { slideViews().contains("s2") })
+        spin(MsgViewTracker.seconds + 0.4)
+        XCTAssertEqual(slideViews(), ["s0", "s2"])
+        XCTAssertEqual(events(rig, "inapp_view").count, 1)
     }
 
     func testAPopUpDrawnAgainInAnotherLanguageIsStillOneView() throws {
@@ -282,7 +412,7 @@ final class PresenterTests: XCTestCase {
         rig.presenter.languageOverride = "en"
         rig.presenter.languageChanged()
         wait(3, "English again", until: { host.controller?.surface != nil && host.controller?.surface !== second })
-        spin(MsgViewTracker.seconds + 0.5)
+        spin(MsgViewTracker.arrivalSeconds + MsgViewTracker.seconds + 0.5)
         XCTAssertEqual(events(rig, "inapp_view").count, 1)
         XCTAssertEqual(rig.presenter.ledger.viewCount(id), 1)
         host.dismiss(.closeButton, animated: false)

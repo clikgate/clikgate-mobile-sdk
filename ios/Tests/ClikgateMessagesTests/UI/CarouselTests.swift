@@ -264,11 +264,40 @@ final class CarouselTests: XCTestCase {
         XCTAssertFalse(place.isEmpty)
         MsgFault.arm(.componentMake, .error(nil))
         carousel.go(to: 3, animated: false)   // slides 2, 3 and 4 have to be built now
-        XCTAssertTrue(place.isEmpty, "the place collapses")
+        // At once the carousel shows nothing and stops moving
+        XCTAssertTrue(carousel.isHidden)
         XCTAssertEqual(carousel.livePageCount, 0)
         XCTAssertFalse(carousel.isAutoSwipeScheduled)
         XCTAssertEqual(stage.reports.reasons, [.faultInjected])
+        // The place collapses on the next turn of the main thread, never inside the call that failed
+        XCTAssertFalse(place.isEmpty)
+        wait(2, "the place to collapse") { place.isEmpty }
         MsgFault.disarmAll()
+    }
+
+    func testASlideThatFailsInsideALayoutPassIsTakenOutAfterThePass() throws {
+        let stage = Stage(self)
+        let prepared = try XCTUnwrap(stage.prepare(self, stage.carouselContent(slides: 4), format: "inline_carousel", width: 358))
+        let place = MsgPlaceView(frame: CGRect(x: 16, y: 100, width: 358, height: 0))
+        stage.root.view.addSubview(place)
+        XCTAssertTrue(stage.runtime.show(prepared, in: place, animated: false))   // the first slide is built
+        let carousel = try XCTUnwrap(place.content as? MsgCarouselView)
+        var heights: [CGFloat] = []
+        place.onHeightChange = { height, _ in heights.append(height) }
+        // The screen's layout pass gives the carousel its width; the next slide is built inside that pass, and fails
+        MsgFault.arm(.componentMake, .error(nil))
+        place.frame.size.height = place.currentHeight
+        place.layoutIfNeeded()
+        MsgFault.disarmAll()
+        XCTAssertEqual(stage.reports.reasons, [.faultInjected])
+        XCTAssertTrue(carousel.isHidden, "nothing of it is seen any more")
+        // The pass is over, and nothing was taken out of the screen or resized inside it
+        XCTAssertTrue(place.content === carousel)
+        XCTAssertTrue(carousel.superview === place)
+        XCTAssertEqual(heights, [])
+        wait(2, "the place to collapse after the pass") { place.isEmpty }
+        XCTAssertEqual(heights, [0])
+        XCTAssertNil(carousel.superview)
     }
 
     func testACarouselLetsGoOfEverythingWhenItsPlaceIsCleared() throws {

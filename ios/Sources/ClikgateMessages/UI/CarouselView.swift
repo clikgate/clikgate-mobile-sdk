@@ -26,7 +26,9 @@ final class MsgCarouselView: UIView, UIScrollViewDelegate {
     private(set) var currentPage = 0
     /// Called when another slide becomes the current one.
     var onPageChange: ((Int) -> Void)?
-    /// Called once when a slide couldn't be built: the owner hides the carousel.
+    /// Called once when a slide couldn't be built: the owner takes the carousel out. Called on the turn of the
+    /// main thread after the failure (which may have been inside a layout pass or a scroll); the carousel hides
+    /// itself at once.
     var onFailure: ((MsgSkipReason) -> Void)?
 
     let scroll = UIScrollView()
@@ -158,7 +160,8 @@ final class MsgCarouselView: UIView, UIScrollViewDelegate {
         stopTimer()
         pages.values.forEach { $0.removeFromSuperview() }
         pages.removeAll()
-        onFailure?(.renderFailed)
+        isHidden = true
+        MsgMain.async { [weak self] in self?.onFailure?(.renderFailed) }
     }
 
     /// Builds the first slide now, before the carousel is shown anywhere: a carousel whose slides can't be built

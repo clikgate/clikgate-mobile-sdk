@@ -133,6 +133,11 @@ final class PlaceTests: XCTestCase {
         XCTAssertEqual(screen.place.content?.bounds.width ?? 0, 700, accuracy: 0.01)
         XCTAssertEqual(screen.place.currentHeight, before * 700 / (stage.window.bounds.width - 32), accuracy: 1)
         XCTAssertEqual(screen.place.frame.height, screen.place.currentHeight, accuracy: 0.05)
+        // The new width is told once, after the layout pass: whatever the answer does to the place (another
+        // message, none) never happens inside the screen's own layout
+        XCTAssertEqual(widths, [])
+        wait(2, "the width to be told") { widths == [700] }
+        spin(0.05)
         XCTAssertEqual(widths, [700])
     }
 

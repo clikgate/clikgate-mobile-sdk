@@ -44,7 +44,9 @@ final class MsgPlaceView: UIView {
     private(set) var currentHeight: CGFloat = 0
     /// The message (a surface or a carousel) showing now.
     private(set) var content: UIView?
-    /// The width to lay messages out for, whenever it becomes known or changes. Called at most once per layout.
+    /// The width to lay messages out for, whenever it becomes known or changes. Called at most once per layout,
+    /// on the turn of the main thread after it: whatever the answer does to the place (another message, none)
+    /// happens outside the screen's own layout pass.
     var onWidthChange: ((CGFloat) -> Void)?
     /// The new height and whether to animate to it. When this is nil the place animates its own superview.
     var onHeightChange: ((CGFloat, Bool) -> Void)?
@@ -148,7 +150,7 @@ final class MsgPlaceView: UIView {
         let width = layoutWidth
         if width > 1, abs(width - reportedWidth) > 0.5 {
             reportedWidth = width
-            onWidthChange?(width)
+            MsgMain.async { [weak self] in self?.onWidthChange?(width) }
         }
     }
 

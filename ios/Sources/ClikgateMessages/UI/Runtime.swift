@@ -49,8 +49,11 @@ final class MsgRuntime {
             }
         }
         self.ambient.onForeground = { [weak self] in self?.services.gate.refresh() }
+        // On a later turn of the main thread, never inside the call that closed the gate: that call may be a view's
+        // own layout pass (a third failure there opens the breaker), and views aren't taken out of a pass that
+        // is still walking them. Nothing new is drawn meanwhile: every way to the screen asks the gate first
         services.gate.onDrawingChange { [weak self] mayDraw in
-            if !mayDraw { MsgMain.run { [weak self] in self?.hideAll() } }
+            if !mayDraw { MsgMain.async { [weak self] in self?.hideAll() } }
         }
     }
 
@@ -190,6 +193,7 @@ final class MsgRuntime {
         var existing: MsgOverlayHost?
         for host in hosts {
             guard let scene = host.scene else {
+                host.dismiss(.hostGone, animated: false)   // whoever showed a pop-up there hears that it is gone
                 host.tearDown()
                 continue
             }
@@ -244,7 +248,8 @@ final class MsgRuntime {
     // MARK: Taking everything down
 
     /// Hides every message now: places collapse, overlays close without animation. Called when the gate closes
-    /// (switched off in the app, paused or stopped remotely, the breaker opened).
+    /// (switched off in the app, paused or stopped remotely, the breaker opened), on the turn of the main thread
+    /// after the one that closed it.
     func hideAll() {
         for place in places.allObjects { place.clear(animated: false) }
         for host in hosts { host.dismiss(.hostGone, animated: false) }

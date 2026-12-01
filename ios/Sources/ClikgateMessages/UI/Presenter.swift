@@ -191,7 +191,8 @@ final class MsgPresenter {
         wasActive = runtime.ambient.appIsActive
         runtime.ambient.listen(self) { [weak self] in self?.ambientChanged() }
         services.gate.onDrawingChange { [weak self] mayDraw in
-            MsgMain.run { [weak self] in
+            // A turn later, with the runtime's own hiding: never inside the call (a layout pass, maybe) that closed the gate
+            MsgMain.async { [weak self] in
                 if mayDraw { self?.refreshAll() } else { self?.drawingStopped() }
             }
         }

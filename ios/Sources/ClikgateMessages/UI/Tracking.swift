@@ -30,15 +30,22 @@ final class MsgShowing {
 
 /// Counts a view the way billing defines it: on screen for at least one second with at least half of it
 /// visible, once per showing (``MsgShowing``). A carousel counts one view per showing, however many slides are
-/// seen, and each slide's own view (a second on screen) is reported separately, once.
+/// seen, and each slide's own view (a second as the slide in front) is reported separately, once.
+///
+/// The second is a full second by the clock, and it never starts early: not while the message is still arriving
+/// (a place opening, a pop-up sliding in), and not for a message in the app's screen while one of the module's
+/// own pop-ups is up over it. It starts again from nothing whenever the message stops being half visible.
 ///
 /// No timer runs while the message is off screen: the tracker is told when its view enters or leaves a window,
-/// when an enclosing scroll view moves and when the app becomes active or not, and only then starts or stops its
-/// one-second wait.
+/// when an enclosing scroll view moves, when a pop-up opens or closes and when the app becomes active or not, and
+/// only then starts or stops its one-second wait.
 @MainActor
 final class MsgViewTracker {
     static let seconds = 1.0
     static let share: CGFloat = 0.5
+    /// How long a message takes to arrive (a place opens over a quarter of a second, a pop-up slides in). Nothing
+    /// is looked at, and so nothing counted, before that.
+    static let arrivalSeconds = MsgPlaceView.animationSeconds + 0.1
 
     private weak var view: UIView?
     private let ambient: MsgAmbient
@@ -63,14 +70,18 @@ final class MsgViewTracker {
         self.ambient = ambient
         self.showing = showing
         view.addSubview(probe)
-        watcher = MsgVisibilityWatcher(view: probe) { [weak self] in self?.check() }
         probe.onWindowChange = { [weak self] in self?.watcher?.windowChanged() }
         ambient.listen(self) { [weak self] in self?.check() }
-        watcher?.windowChanged()
-        // A place takes its height in the next layout pass and an overlay slides in: look again once both settled
-        for delay in [0.05, MsgPlaceView.animationSeconds + 0.1, 0.45] {
-            MsgMain.after(delay) { [weak self] in self?.check() }
-        }
+        MsgMain.after(Self.arrivalSeconds) { [weak self] in self?.start() }
+    }
+
+    /// The message has arrived: watch what can hide it (its window, the scroll views around it) and look for the
+    /// first time.
+    private func start() {
+        guard watcher == nil, probe.superview != nil else { return }   // stopped meanwhile
+        let made = MsgVisibilityWatcher(view: probe) { [weak self] in self?.check() }
+        watcher = made
+        made.windowChanged()
     }
 
     /// The carousel moved to `page`.
@@ -87,12 +98,16 @@ final class MsgViewTracker {
         timer = nil
         slideTimer = nil
         watcher?.stop()
+        watcher = nil
         ambient.stopListening(self)
         probe.removeFromSuperview()
     }
 
+    /// How much of the message is seen now: nothing before it has arrived, in an app that isn't active, or (for a
+    /// message in the app's own screen) under one of the module's pop-ups.
     var visibleShare: CGFloat {
-        guard let view = view, ambient.appIsActive else { return 0 }
+        guard let view = view, watcher != nil, ambient.appIsActive else { return 0 }
+        if ambient.overlayIsOpen, !(view.window is MsgOverlayWindow) { return 0 }
         return MsgVisibility.fraction(of: view)
     }
 

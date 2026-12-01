@@ -115,7 +115,7 @@ final class MsgOverlayHost {
     private(set) var window: MsgOverlayWindow?
     private(set) var controller: MsgOverlayController?
     private var request: MsgOverlayRequest?
-    private var animator: UIViewPropertyAnimator?
+    private(set) var animator: UIViewPropertyAnimator?
     private var sceneToken: NSObjectProtocol?
     private var pendingWidth: CGFloat?
 
@@ -185,10 +185,9 @@ final class MsgOverlayHost {
         let moves = animated && !ambient.reduceMotion
         controller.fadeOnly = !moves
         controller.setShown(false)
-        run(duration: moves ? 0.32 : (animated ? 0.15 : 0), spring: moves, fadeOnly: !moves) {
-            controller.setShown(true)
-        } completion: { [weak self] in
-            guard let self = self, self.phase == .presenting else { return }
+        run(duration: moves ? 0.32 : (animated ? 0.15 : 0), spring: moves, fadeOnly: !moves, { controller.setShown(true) }) { [weak self] in
+            guard let self = self, self.phase == .presenting, self.controller === controller else { return }
+            controller.setShown(true)   // where it belongs, whatever became of the animation
             self.phase = .presented
             UIAccessibility.post(notification: .screenChanged, argument: controller.card)
         }
@@ -206,8 +205,10 @@ final class MsgOverlayHost {
         animator?.stopAnimation(true)
         animator = nil
         phase = .dismissing
-        let finish: () -> Void = { [weak self] in
-            guard let self = self, self.phase == .dismissing else { return }
+        // A pop-up that is leaving takes no more touches: the app underneath is never held by it
+        window?.isUserInteractionEnabled = false
+        let finish: @MainActor @Sendable () -> Void = { [weak self] in
+            guard let self = self, self.phase == .dismissing, self.controller === controller else { return }
             let done = self.request?.onDismiss
             self.tearDown()
             done?(cause)
@@ -239,7 +240,11 @@ final class MsgOverlayHost {
         if wasOpen { UIAccessibility.post(notification: .screenChanged, argument: nil) }
     }
 
-    private func run(duration: Double, spring: Bool, fadeOnly: Bool, _ animations: @escaping () -> Void, completion: @escaping () -> Void) {
+    /// Animates, then calls `completion`. Nothing depends on the animation ending: an animation that is cancelled
+    /// (the app left the front, something stopped it) never says so, so `completion` is also called a moment after
+    /// the time the animation takes. It checks for itself that it still applies, and so may be called twice.
+    private func run(duration: Double, spring: Bool, fadeOnly: Bool, _ animations: @escaping () -> Void,
+                     completion: @escaping @MainActor @Sendable () -> Void) {
         guard duration > 0 else {
             animations()
             return completion()
@@ -254,6 +259,7 @@ final class MsgOverlayHost {
         }
         animator = made
         made.startAnimation()
+        MsgMain.after(duration + 0.1, completion)
     }
 
     // MARK: Size, keyboard, content
@@ -269,8 +275,11 @@ final class MsgOverlayHost {
             return
         }
         guard pendingWidth.map({ abs($0 - wanted) > 0.5 }) ?? true else { return }   // already asked for this width
-        guard let relayout = request.relayout else { return dismiss(.failure, animated: false) }
         pendingWidth = wanted
+        guard let relayout = request.relayout else {
+            // This is the pop-up's own layout pass: it is taken down after the pass, never inside it
+            return MsgMain.async { [weak self] in self?.dismiss(.failure, animated: false) }
+        }
         relayout(wanted) { [weak self] replacement in
             guard let self = self, self.pendingWidth == wanted, self.phase == .presenting || self.phase == .presented else { return }
             self.pendingWidth = nil
