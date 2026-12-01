@@ -1,0 +1,407 @@
+/**
+ * The bridge, checked as text: the codegen specs, the Kotlin and the Objective-C++ / Swift code
+ * and the package's settings must name the same module, methods, views, props, events and
+ * versions. A name that drifts on one side is a call that silently does nothing on a phone.
+ */
+import { readFileSync, readdirSync } from 'fs';
+import { join } from 'path';
+
+import { ACTION_EVENT } from '../internal/native';
+import { BRIDGE, BRIDGE_OLDEST, VERSION } from '../version';
+
+const ROOT = join(__dirname, '..', '..');
+const read = (...parts: string[]) => readFileSync(join(ROOT, ...parts), 'utf8');
+const KOTLIN_DIR = join(
+  'android',
+  'src',
+  'main',
+  'java',
+  'com',
+  'clikgate',
+  'reactnative',
+  'messages'
+);
+const kotlin = (name: string) => read(KOTLIN_DIR, name);
+const pkg = JSON.parse(read('package.json'));
+
+const moduleSpec = read('src', 'specs', 'NativeClikgateMessages.ts');
+const placeSpec = read('src', 'specs', 'ClikgatePlaceViewNativeComponent.ts');
+const hostSpec = read(
+  'src',
+  'specs',
+  'ClikgateOverlayHostViewNativeComponent.ts'
+);
+const kotlinModule = kotlin('ClikgateMessagesModule.kt');
+const objcModule = read('ios', 'RNClikgateMessages.mm');
+const swift = read('ios', 'ClikgateMessagesRN.swift');
+
+interface Method {
+  name: string;
+  params: string[];
+  promise: boolean;
+}
+
+/** The methods of the TurboModule spec, as written in the TypeScript interface. */
+function specMethods(): Method[] {
+  const body = moduleSpec.slice(
+    moduleSpec.indexOf('export interface Spec'),
+    moduleSpec.indexOf('\n}\n', moduleSpec.indexOf('export interface Spec'))
+  );
+  const methods: Method[] = [];
+  for (const m of body.matchAll(/^\s{2}(\w+)\(([^)]*)\):\s*([^;]+);/gm)) {
+    methods.push({
+      name: m[1]!,
+      params: m[2]!
+        .split(',')
+        .map((p) => p.trim().split(':')[0]!.trim())
+        .filter((p) => p.length > 0),
+      promise: m[3]!.startsWith('Promise<'),
+    });
+  }
+  return methods;
+}
+
+const METHODS = specMethods();
+
+describe('the native module', () => {
+  it('the spec lists the methods this test knows', () => {
+    expect(METHODS.map((m) => m.name)).toEqual([
+      'info',
+      'configure',
+      'setLanguage',
+      'setScreen',
+      'setEnabled',
+      'registerActions',
+      'registerPaths',
+      'actionFailed',
+      'placeFailed',
+      'pair',
+      'checkSetup',
+      'clearCache',
+      'setDebugLog',
+      'addListener',
+      'removeListeners',
+    ]);
+  });
+
+  it('has one name everywhere', () => {
+    const name = /TurboModuleRegistry\.get<Spec>\('(\w+)'\)/.exec(
+      moduleSpec
+    )![1]!;
+    expect(name).toBe('ClikgateMessages');
+    expect(kotlinModule).toContain(`const val NAME = "${name}"`);
+    expect(objcModule).toContain(`RCT_EXPORT_MODULE(${name})`);
+    expect(Object.keys(pkg.codegenConfig.ios.modulesProvider)).toEqual([name]);
+    const objcClass = pkg.codegenConfig.ios.modulesProvider[name];
+    expect(objcModule).toContain(`@implementation ${objcClass}`);
+    expect(read('ios', `${objcClass}.h`)).toContain(
+      `@interface ${objcClass} : RCTEventEmitter <Native${name}Spec>`
+    );
+    expect(kotlinModule).toContain(`: Native${name}Spec(reactContext)`);
+    expect(read('ios', `${objcClass}.h`)).toContain(
+      `#import <${pkg.codegenConfig.name}/${pkg.codegenConfig.name}.h>`
+    );
+  });
+
+  it.each(METHODS.map((m) => [m.name, m] as const))(
+    'Kotlin implements %s as the spec says',
+    (_name, method) => {
+      const count = method.params.length + (method.promise ? 1 : 0);
+      const found = new RegExp(`override fun ${method.name}\\(([^)]*)\\)`).exec(
+        kotlinModule
+      );
+      expect(found).not.toBeNull();
+      const params = found![1]!.split(',').filter((p) => p.trim().length > 0);
+      expect(params).toHaveLength(count);
+      if (method.promise) expect(params.at(-1)).toMatch(/:\s*Promise$/);
+    }
+  );
+
+  it.each(
+    METHODS.filter(
+      (m) => !['addListener', 'removeListeners'].includes(m.name)
+    ).map((m) => [m.name, m] as const)
+  )('Objective-C++ implements %s as the spec says', (_name, method) => {
+    const parts = method.params.map((p, i) =>
+      i === 0 ? `${method.name}:\\([^)]+\\)\\w+` : `\\s+${p}:\\([^)]+\\)\\w+`
+    );
+    let selector = method.params.length === 0 ? method.name : parts.join('');
+    if (method.promise) {
+      selector +=
+        method.params.length === 0
+          ? ':\\(RCTPromiseResolveBlock\\)resolve\\s+reject:\\(RCTPromiseRejectBlock\\)reject'
+          : '\\s+resolve:\\(RCTPromiseResolveBlock\\)resolve\\s+reject:\\(RCTPromiseRejectBlock\\)reject';
+    }
+    expect(objcModule).toMatch(
+      new RegExp(`^- \\([^)]+\\)${selector}\\s*$`, 'm')
+    );
+  });
+
+  it('every call into the add-on from Objective-C++ goes through the Swift class, on the main thread', () => {
+    const calls =
+      objcModule.match(/\[\[ClikgateMessagesRN shared\] \w+/g) ?? [];
+    expect(calls.length).toBeGreaterThanOrEqual(12);
+    for (const call of calls) {
+      const selector = call.split(' ').pop()!;
+      expect(swift).toMatch(new RegExp(`@objc public func ${selector}\\(`));
+    }
+    // Each of them sits inside an onMain block; info answers without touching anything
+    const outside = objcModule
+      .split('\n')
+      .filter(
+        (line) =>
+          line.includes('ClikgateMessagesRN shared') && !/^\s{4,}/.test(line)
+      );
+    expect(outside).toEqual([]);
+    expect(objcModule.match(/onMain\(\^\{/g)!.length).toBeGreaterThanOrEqual(
+      12
+    );
+  });
+
+  it('Kotlin never lets an exception out of a call', () => {
+    const bodies = kotlinModule.split(/\n {2}override fun /).slice(1);
+    for (const body of bodies) {
+      const name = body.slice(0, body.indexOf('('));
+      if (['getName', 'info', 'addListener', 'removeListeners'].includes(name))
+        continue;
+      const end =
+        body.indexOf('\n  }\n') === -1
+          ? body.indexOf('\n')
+          : body.indexOf('\n  }\n');
+      const text = body.slice(0, Math.max(end, body.indexOf('\n')));
+      expect([name, /quietly \{|try \{|ActionHub\.detach/.test(text)]).toEqual([
+        name,
+        true,
+      ]);
+    }
+  });
+
+  it('says the same bridge number and version as the JavaScript', () => {
+    expect(BRIDGE_OLDEST).toBeLessThanOrEqual(BRIDGE);
+    expect(kotlinModule).toContain(`const val BRIDGE = ${BRIDGE}\n`);
+    expect(objcModule).toContain(`static const NSInteger kBridge = ${BRIDGE};`);
+    expect(kotlinModule).toContain(`const val VERSION = "${VERSION}"`);
+    expect(objcModule).toContain(
+      `static NSString *const kVersion = @"${VERSION}";`
+    );
+    for (const key of ['"bridge"', '"version"', '"platform"']) {
+      expect(kotlinModule).toContain(`(${key}`);
+      expect(objcModule).toContain(`@${key}`);
+    }
+  });
+
+  it('sends custom actions under one event name, with a key and values', () => {
+    expect(ACTION_EVENT).toBe('ClikgateMessagesAction');
+    expect(kotlinModule).toContain(
+      `const val EVENT_ACTION = "${ACTION_EVENT}"`
+    );
+    expect(objcModule).toContain(`kActionEvent = @"${ACTION_EVENT}"`);
+    expect(kotlinModule).toMatch(/putString\("key", key\)/);
+    expect(kotlinModule).toMatch(/putMap\("values", given\)/);
+    expect(objcModule).toMatch(/@"key" : key, @"values" : values/);
+  });
+
+  it('answers configure with ok and reason on both platforms', () => {
+    for (const source of [kotlinModule, swift]) {
+      expect(source).toContain('"ok"');
+      expect(source).toContain('"reason"');
+      expect(source).toContain('"no_signing_keys"');
+    }
+    for (const key of [
+      'signingKeys',
+      'languages',
+      'language',
+      'actions',
+      'paths',
+      'screen',
+      'enabled',
+      'debugLog',
+    ]) {
+      expect(kotlinModule).toContain(`"${key}"`);
+      expect(swift).toContain(`args["${key}"]`);
+    }
+  });
+});
+
+describe('the native views', () => {
+  const views = [
+    {
+      spec: placeSpec,
+      kotlinFile: 'ClikgatePlaceViewManager.kt',
+      objc: 'RNClikgatePlaceView',
+    },
+    {
+      spec: hostSpec,
+      kotlinFile: 'ClikgateOverlayHostViewManager.kt',
+      objc: 'RNClikgateOverlayHostView',
+    },
+  ];
+
+  it.each(views.map((v) => [v.objc, v] as const))(
+    '%s has one name everywhere',
+    (_objc, view) => {
+      const name = /codegenNativeComponent<NativeProps>\(\s*'(\w+)'\s*\)/.exec(
+        view.spec
+      )![1]!;
+      const manager = kotlin(view.kotlinFile);
+      expect(manager).toContain(`const val NAME = "${name}"`);
+      expect(manager).toContain(`${name}ManagerInterface<`);
+      expect(manager).toContain(`${name}ManagerDelegate(this)`);
+      expect(pkg.codegenConfig.ios.componentProvider[name]).toBe(view.objc);
+      const mm = read('ios', `${view.objc}.mm`);
+      expect(mm).toContain(`@implementation ${view.objc}`);
+      expect(mm).toContain(
+        `concreteComponentDescriptorProvider<${name}ComponentDescriptor>()`
+      );
+      expect(mm).toContain(`std::make_shared<const ${name}Props>()`);
+      expect(mm).toContain(`Class<RCTComponentViewProtocol> ${name}Cls(void)`);
+      expect(mm).toContain(`return ${view.objc}.class;`);
+      expect(mm).toContain(
+        `<react/renderer/components/${pkg.codegenConfig.name}/ComponentDescriptors.h>`
+      );
+      expect(kotlin('ClikgateMessagesPackage.kt')).toContain(
+        `${view.kotlinFile.replace('.kt', '')}()`
+      );
+    }
+  );
+
+  it('the place view takes the same props on both platforms', () => {
+    const declared = placeSpec.slice(
+      placeSpec.indexOf('export interface NativeProps'),
+      placeSpec.indexOf(
+        '\n}\n',
+        placeSpec.indexOf('export interface NativeProps')
+      )
+    );
+    const props = [
+      ...declared.matchAll(/^\s{2}(\w+)\??: (?:string|boolean)/gm),
+    ].map((m) => m[1]!);
+    expect(props).toEqual(['placeKey', 'screenName']);
+    const manager = kotlin('ClikgatePlaceViewManager.kt');
+    const mm = read('ios', 'RNClikgatePlaceView.mm');
+    for (const prop of props) {
+      expect(manager).toContain(`@ReactProp(name = "${prop}")`);
+      expect(manager).toMatch(
+        new RegExp(
+          `override fun set${prop[0]!.toUpperCase()}${prop.slice(1)}\\(`
+        )
+      );
+      expect(mm).toContain(`next.${prop}`);
+    }
+  });
+
+  it('the place view sends its height under one event name, with the same two fields', () => {
+    expect(placeSpec).toMatch(
+      /onPlaceHeight\?: DirectEventHandler<PlaceHeightEvent>/
+    );
+    expect(placeSpec).toMatch(/height: Double;/);
+    expect(placeSpec).toMatch(/animated: boolean;/);
+    const view = kotlin('RNClikgatePlaceView.kt');
+    expect(view).toContain('const val NAME = "topPlaceHeight"');
+    expect(view).toContain('putDouble("height", height)');
+    expect(view).toContain('putBoolean("animated", animated)');
+    expect(kotlin('ClikgatePlaceViewManager.kt')).toContain(
+      'mapOf(PlaceHeightEvent.NAME to mapOf("registrationName" to "onPlaceHeight"))'
+    );
+    const mm = read('ios', 'RNClikgatePlaceView.mm');
+    expect(mm).toContain(
+      'ClikgatePlaceViewEventEmitter::OnPlaceHeight event{};'
+    );
+    expect(mm).toContain('event.height =');
+    expect(mm).toContain('event.animated =');
+    expect(mm).toContain('.onPlaceHeight(event);');
+  });
+
+  it('a place is never recycled into another one on iOS', () => {
+    const mm = read('ios', 'RNClikgatePlaceView.mm');
+    expect(mm).toMatch(/\+ \(BOOL\)shouldBeRecycled\s*\{\s*return NO;\s*\}/);
+    expect(mm).toMatch(
+      /- \(void\)prepareForRecycle\s*\{\s*\[super prepareForRecycle\];\s*\[_container clear\];/
+    );
+  });
+});
+
+describe('what the native code may use', () => {
+  const kotlinFiles = readdirSync(join(ROOT, KOTLIN_DIR)).filter((f) =>
+    f.endsWith('.kt')
+  );
+  const iosFiles = readdirSync(join(ROOT, 'ios'));
+
+  it('Kotlin: the add-on, React Native and the platform, nothing else', () => {
+    expect(kotlinFiles.length).toBeGreaterThanOrEqual(7);
+    for (const file of kotlinFiles) {
+      const imports = [...kotlin(file).matchAll(/^import (\S+)/gm)].map(
+        (m) => m[1]!
+      );
+      for (const name of imports) {
+        expect([
+          file,
+          name,
+          /^(com\.clikgate\.messages\.|com\.facebook\.react\.|android\.|java\.)/.test(
+            name
+          ),
+        ]).toEqual([file, name, true]);
+      }
+    }
+  });
+
+  it('Swift: the add-on, Foundation and UIKit, nothing else', () => {
+    const imports = [...swift.matchAll(/^import (\S+)/gm)]
+      .map((m) => m[1]!)
+      .sort();
+    expect(imports).toEqual(['ClikgateMessages', 'Foundation', 'UIKit']);
+  });
+
+  it('no thread, network call, file, timer, web view or reflection of its own; nothing is written to a log', () => {
+    const forbidden =
+      /\bThread\(|Executors\.|HttpURLConnection|OkHttp|URLSession|java\.io\.File|FileManager|Timer\b|Handler\(|DispatchQueue\.global|sleep\(|WebView|WKWebView|Class\.forName|NSClassFromString|performSelector|NSLog\(|print\(|Log\.[dweiv]\(|os_log/;
+    for (const file of kotlinFiles) {
+      const hits = kotlin(file)
+        .split('\n')
+        .filter((line) => forbidden.test(line));
+      expect([file, hits]).toEqual([file, []]);
+    }
+    for (const file of iosFiles.filter((f) => /\.(mm|swift|h)$/.test(f))) {
+      const hits = read('ios', file)
+        .split('\n')
+        .filter((line) => forbidden.test(line));
+      expect([file, hits]).toEqual([file, []]);
+    }
+  });
+
+  it('the Clikgate SDK itself is never called: everything goes through the add-on', () => {
+    for (const file of kotlinFiles)
+      expect(kotlin(file)).not.toMatch(
+        /com\.clikgate\.(?!messages\.|reactnative\.messages)/
+      );
+    expect(swift).not.toMatch(/import Clikgate\b|@_spi/);
+  });
+});
+
+describe('the native packages this bridge is built on', () => {
+  it('Gradle and CocoaPods ask for the same release line of the add-on', () => {
+    const gradle = read('android', 'build.gradle');
+    const version =
+      /findProperty\("clikgate\.engageVersion"\) \?: "(\d+)\.(\d+)\.(\d+)"/.exec(
+        gradle
+      )!;
+    expect(gradle).toContain(
+      'implementation "com.clikgate:clikgate-engage:${clikgateEngageVersion}"'
+    );
+    const podspec = read('clikgate-react-native-engage.podspec');
+    expect(podspec).toContain(
+      `s.dependency "ClikgateEngage", "~> ${version[1]}.${version[2]}.${version[3]}"`
+    );
+    expect(podspec).toContain('s.version      = package["version"]');
+  });
+
+  it('the Android package name is this package’s own, apart from the Clikgate SDK’s', () => {
+    expect(pkg.codegenConfig.android.javaPackageName).toBe(
+      'com.clikgate.reactnative.messages'
+    );
+    expect(read('android', 'build.gradle')).toContain(
+      'namespace "com.clikgate.reactnative.messages"'
+    );
+    expect(pkg.codegenConfig.name).toBe('RNClikgateMessagesSpec');
+  });
+});

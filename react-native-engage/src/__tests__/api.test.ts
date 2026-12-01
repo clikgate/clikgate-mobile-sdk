@@ -1,0 +1,510 @@
+/**
+ * The calls an app makes: what reaches the native add-on, exactly, and what never does.
+ */
+import { readFileSync } from 'fs';
+import { join } from 'path';
+
+import { KEYS, createNative, launch, launchConfigured } from './harness';
+
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
+const VECTORS = JSON.parse(
+  readFileSync(
+    join(__dirname, '..', '..', '..', 'shared', 'signing', 'keys.json'),
+    'utf8'
+  )
+) as {
+  keys: Array<{ name: string; secret_parts: string[]; public: string }>;
+  invalid_public: Array<{ name: string; text_parts: string[]; error: string }>;
+  invalid_secret: Array<{ name: string; text_parts: string[]; error: string }>;
+};
+
+function sentKeys(native: { configure: jest.Mock }): string[] {
+  return (native.configure.mock.calls.at(-1)![0] as { signingKeys: string[] })
+    .signingKeys;
+}
+
+describe('configure', () => {
+  it('hands the native add-on the keys, the languages, the actions, the paths and who is calling', async () => {
+    const app = launch();
+    const { ClikgateMessages } = app.api;
+    const started = await ClikgateMessages.configure({
+      signingKeys: [...KEYS, 'cgpk_test_xyz'],
+      languages: ['en-NG', 'pcm', 'yo'],
+      language: 'pcm',
+      actions: { open_kyc: () => {}, show_offer: () => {} },
+      paths: ['/wallet/fund', '/product/:id'],
+    });
+    expect(started).toBe(true);
+    expect(app.native!.configure).toHaveBeenCalledTimes(1);
+    expect(app.native!.configure.mock.calls[0]![0]).toEqual({
+      signingKeys: [...KEYS, 'cgpk_test_xyz'],
+      languages: ['en-NG', 'pcm', 'yo'],
+      language: 'pcm',
+      actions: ['open_kyc', 'show_offer'],
+      paths: ['/wallet/fund', '/product/:id'],
+      screen: null,
+      enabled: true,
+      debugLog: false,
+      wrapper: { name: 'react-native', version: '1.0.0', requiresSdk: '2.1.8' },
+    });
+    expect(ClikgateMessages.status()).toEqual({ on: true, reason: null });
+  });
+
+  it('never rejects and never throws, whatever it is given', async () => {
+    for (const odd of [
+      undefined,
+      null,
+      42,
+      'cgpk_live_x',
+      [],
+      { signingKeys: 'cgpk_live_x' },
+      { signingKeys: [null, 7, {}, [], '', '   '] },
+      {
+        signingKeys: KEYS,
+        languages: 'en',
+        language: 7,
+        actions: 'x',
+        paths: {},
+      },
+      {
+        signingKeys: KEYS,
+        actions: { 'Not A Key': () => {}, 'ok_key': 'not a function' },
+      },
+    ]) {
+      const app = launch();
+      await expect(
+        app.api.ClikgateMessages.configure(odd as never)
+      ).resolves.toEqual(expect.any(Boolean));
+      jest.restoreAllMocks();
+    }
+  });
+
+  it('with no public key: the native add-on is told so, messages stay off, one line says why', async () => {
+    for (const config of [
+      {},
+      { signingKeys: [] },
+      { signingKeys: ['  ', 5] },
+    ]) {
+      const app = launch();
+      await expect(
+        app.api.ClikgateMessages.configure(config as never)
+      ).resolves.toBe(false);
+      expect(sentKeys(app.native!)).toEqual([]);
+      expect(app.api.ClikgateMessages.status()).toEqual({
+        on: false,
+        reason: 'no_signing_keys',
+      });
+      expect(app.lines()).toEqual([
+        '[Clikgate Engage] Clikgate Engage: configure was given no public signing key (cgpk_…). In-app messages are off.',
+      ]);
+      jest.restoreAllMocks();
+    }
+  });
+
+  it('keeps each key once, trims white space around it and passes at most 16', async () => {
+    const app = launch();
+    const many = Array.from({ length: 30 }, (_, i) => `cgpk_live_key${i}`);
+    await app.api.ClikgateMessages.configure({
+      signingKeys: ['  cgpk_live_a \n', 'cgpk_live_a', 'cgpk_live_b', ...many],
+    });
+    const sent = sentKeys(app.native!);
+    expect(sent).toHaveLength(16);
+    expect(sent.slice(0, 3)).toEqual([
+      'cgpk_live_a',
+      'cgpk_live_b',
+      'cgpk_live_key0',
+    ]);
+  });
+
+  it('when the native add-on does not start: off, one line, never an exception', async () => {
+    const answers: Array<() => unknown> = [
+      () => Promise.resolve({ ok: false, reason: 'incompatible' }),
+      () => Promise.resolve({ ok: false }),
+      () => Promise.resolve(null),
+      () => Promise.resolve('yes'),
+      () => Promise.resolve({ ok: 'true' }),
+      () => Promise.reject(new Error('native failed')),
+      () => {
+        throw new Error('native threw');
+      },
+    ];
+    for (const answer of answers) {
+      const native = createNative({ configure: jest.fn(answer) });
+      const app = launch({ native });
+      await expect(
+        app.api.ClikgateMessages.configure({ signingKeys: KEYS })
+      ).resolves.toBe(false);
+      expect(app.api.ClikgateMessages.status()).toEqual({
+        on: false,
+        reason: 'native_refused',
+      });
+      expect(
+        app.lines().filter((line) => line.includes("didn't start"))
+      ).toHaveLength(1);
+      jest.restoreAllMocks();
+    }
+  });
+
+  it('called again (a fast refresh, a second mount), it simply says the same again', async () => {
+    const app = await launchConfigured();
+    await app.api.ClikgateMessages.configure({ signingKeys: KEYS });
+    await app.api.ClikgateMessages.configure({ signingKeys: KEYS });
+    expect(app.native!.configure).toHaveBeenCalledTimes(3);
+    expect(app.native!.info).toHaveBeenCalledTimes(1);
+    expect(app.actionListeners()).toBe(1);
+    expect(app.api.ClikgateMessages.status().on).toBe(true);
+  });
+});
+
+describe('signing keys: only public keys ever reach the native add-on', () => {
+  it('every public key of the shared vectors crosses exactly as it was written', async () => {
+    const app = launch();
+    const keys = VECTORS.keys.map((key) => key.public);
+    expect(keys.length).toBeGreaterThanOrEqual(9);
+    await app.api.ClikgateMessages.configure({ signingKeys: keys });
+    expect(sentKeys(app.native!)).toEqual(keys);
+    expect(app.lines()).toEqual([]);
+  });
+
+  it('a text that is not a valid public key still crosses unchanged: the native add-on is the one that reads keys', async () => {
+    const texts = VECTORS.invalid_public
+      .filter((item) => item.name !== 'a_secret_key')
+      .map((item) => item.text_parts.join(''));
+    expect(texts.length).toBeGreaterThanOrEqual(7);
+    const app = launch();
+    await app.api.ClikgateMessages.configure({ signingKeys: texts });
+    expect(sentKeys(app.native!)).toEqual(texts);
+  });
+
+  it('no secret key of the shared vectors crosses, in any spelling, and the line never shows it', async () => {
+    const secrets = [
+      ...VECTORS.keys.map((key) => key.secret_parts.join('')),
+      ...VECTORS.invalid_public
+        .filter((item) => item.name === 'a_secret_key')
+        .map((item) => item.text_parts.join('')),
+      ...VECTORS.invalid_secret
+        .map((item) => item.text_parts.join(''))
+        .filter((text) => /cgsk_/i.test(text)),
+    ];
+    expect(secrets.length).toBeGreaterThanOrEqual(20);
+    for (const secret of secrets) {
+      for (const spelling of [
+        secret,
+        ` ${secret}\n`,
+        secret.toUpperCase(),
+        `key=${secret}`,
+      ]) {
+        const app = launch();
+        await expect(
+          app.api.ClikgateMessages.configure({
+            signingKeys: [spelling, ...KEYS],
+          })
+        ).resolves.toBe(true);
+        expect(sentKeys(app.native!)).toEqual(KEYS);
+        const everything = JSON.stringify(app.native!.configure.mock.calls);
+        expect(everything.toLowerCase()).not.toContain('cgsk_');
+        const lines = app.lines();
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toContain(
+          'a secret signing key (cgsk_…) was given to configure and left out'
+        );
+        expect(lines[0]).not.toContain(secret.slice(10, 30));
+        jest.restoreAllMocks();
+      }
+    }
+  });
+
+  it('only secret keys: nothing crosses and messages stay off', async () => {
+    const app = launch();
+    const secret = VECTORS.keys[0]!.secret_parts.join('');
+    await expect(
+      app.api.ClikgateMessages.configure({ signingKeys: [secret] })
+    ).resolves.toBe(false);
+    expect(sentKeys(app.native!)).toEqual([]);
+    expect(app.api.ClikgateMessages.status().reason).toBe('no_signing_keys');
+  });
+});
+
+describe('what the app says before configure is not lost', () => {
+  it('the screen, the language, the paths, the debug log, the actions and the off switch go with the start', async () => {
+    const app = launch();
+    const { ClikgateMessages } = app.api;
+    ClikgateMessages.setScreen('home');
+    ClikgateMessages.setLanguage('yo');
+    ClikgateMessages.registerPaths(['/offers']);
+    ClikgateMessages.setDebugLogEnabled(true);
+    ClikgateMessages.registerAction('open_kyc', () => {});
+    ClikgateMessages.setEnabled(false);
+    // Nothing reached the native module, and nothing was looked at, before the start
+    for (const fn of Object.values(app.native!)) {
+      expect((fn as jest.Mock).mock.calls).toEqual([]);
+    }
+    await ClikgateMessages.configure({ signingKeys: KEYS, paths: ['/wallet'] });
+    expect(app.native!.configure.mock.calls[0]![0]).toMatchObject({
+      screen: 'home',
+      language: 'yo',
+      paths: ['/offers', '/wallet'],
+      debugLog: true,
+      actions: ['open_kyc'],
+      enabled: false,
+    });
+    expect(ClikgateMessages.status()).toEqual({
+      on: false,
+      reason: 'disabled',
+    });
+  });
+
+  it('what is said while the native add-on is starting reaches it right after', async () => {
+    let answer!: (value: object) => void;
+    const native = createNative({
+      configure: jest.fn(
+        () => new Promise<object>((resolve) => (answer = resolve))
+      ),
+    });
+    const app = launch({ native });
+    const { ClikgateMessages } = app.api;
+    const starting = ClikgateMessages.configure({ signingKeys: KEYS });
+    await Promise.resolve();
+    ClikgateMessages.setScreen('wallet');
+    ClikgateMessages.setLanguage('ha');
+    ClikgateMessages.setEnabled(false);
+    ClikgateMessages.setDebugLogEnabled(true);
+    ClikgateMessages.registerAction('open_kyc', () => {});
+    ClikgateMessages.registerPaths(['/late']);
+    expect(native.setScreen).not.toHaveBeenCalled();
+    answer({ ok: true });
+    await starting;
+    expect(native.setScreen).toHaveBeenCalledWith('wallet');
+    expect(native.setLanguage).toHaveBeenCalledWith('ha');
+    expect(native.setEnabled).toHaveBeenCalledWith(false);
+    expect(native.setDebugLog).toHaveBeenCalledWith(true);
+    expect(native.registerActions).toHaveBeenCalledWith(['open_kyc']);
+    expect(native.registerPaths).toHaveBeenCalledWith(['/late']);
+  });
+});
+
+describe('after configure', () => {
+  it('setLanguage passes a language code on, and nothing that is not one', async () => {
+    const app = await launchConfigured();
+    const { ClikgateMessages } = app.api;
+    for (const code of ['en', 'en-NG', 'pcm', 'yo', 'zh-Hant-TW']) {
+      ClikgateMessages.setLanguage(code);
+      expect(app.native!.setLanguage).toHaveBeenLastCalledWith(code);
+    }
+    const calls = app.native!.setLanguage.mock.calls.length;
+    for (const bad of [
+      '',
+      'e',
+      'english!',
+      'en_NG',
+      ' en',
+      'en-',
+      null,
+      7,
+      {},
+    ]) {
+      ClikgateMessages.setLanguage(bad as never);
+    }
+    expect(app.native!.setLanguage).toHaveBeenCalledTimes(calls);
+  });
+
+  it('setScreen passes a trimmed name of 1 to 100 characters on', async () => {
+    const app = await launchConfigured();
+    const { ClikgateMessages } = app.api;
+    ClikgateMessages.setScreen('  wallet ');
+    expect(app.native!.setScreen).toHaveBeenLastCalledWith('wallet');
+    for (const bad of ['', '   ', 'x'.repeat(101), null, 5, {}]) {
+      ClikgateMessages.setScreen(bad as never);
+    }
+    expect(app.native!.setScreen).toHaveBeenCalledTimes(1);
+  });
+
+  it('registerPaths passes each new path once', async () => {
+    const app = await launchConfigured();
+    const { ClikgateMessages } = app.api;
+    ClikgateMessages.registerPaths([
+      '/wallet',
+      '/wallet',
+      '//evil.example',
+      'wallet',
+      '/x'.repeat(101),
+    ]);
+    expect(app.native!.registerPaths).toHaveBeenLastCalledWith(['/wallet']);
+    ClikgateMessages.registerPaths(['/wallet']);
+    expect(app.native!.registerPaths).toHaveBeenCalledTimes(1);
+    ClikgateMessages.registerPaths('nope' as never);
+    expect(app.native!.registerPaths).toHaveBeenCalledTimes(1);
+  });
+
+  it('the test tools reach the native add-on', async () => {
+    const app = await launchConfigured();
+    const { ClikgateMessages } = app.api;
+    ClikgateMessages.clearCache();
+    ClikgateMessages.setDebugLogEnabled(true);
+    ClikgateMessages.setDebugLogEnabled('yes' as never);
+    expect(app.native!.clearCache).toHaveBeenCalledTimes(1);
+    expect(app.native!.setDebugLog.mock.calls).toEqual([[true], [false]]);
+    await expect(ClikgateMessages.checkSetup()).resolves.toEqual([
+      { name: 'sdk_version', passed: true },
+    ]);
+  });
+
+  it('checkSetup answers a list whatever the native add-on answers', async () => {
+    const answers: Array<[() => unknown, unknown]> = [
+      [() => Promise.resolve({ steps: [] }), []],
+      [
+        () =>
+          Promise.resolve({
+            steps: [
+              { name: 'theme', passed: true },
+              { name: 'places', passed: 'yes' },
+              { name: 7, passed: true },
+              null,
+            ],
+          }),
+        [
+          { name: 'theme', passed: true },
+          { name: 'places', passed: false },
+        ],
+      ],
+      [() => Promise.resolve(null), []],
+      [() => Promise.resolve({ steps: 'all good' }), []],
+      [() => Promise.reject(new Error('no')), []],
+      [
+        () => {
+          throw new Error('no');
+        },
+        [],
+      ],
+    ];
+    for (const [answer, expected] of answers) {
+      const app = await launchConfigured({
+        native: createNative({ checkSetup: jest.fn(answer) }),
+      });
+      await expect(app.api.ClikgateMessages.checkSetup()).resolves.toEqual(
+        expected
+      );
+      jest.restoreAllMocks();
+    }
+  });
+});
+
+describe('pairing with the dashboard', () => {
+  it('passes the code or the text of the QR code on, in any kind of build, and answers a boolean', async () => {
+    const app = await launchConfigured();
+    const { ClikgateMessages } = app.api;
+    await expect(ClikgateMessages.pair('  ABC123 ')).resolves.toBe(true);
+    expect(app.native!.pair).toHaveBeenLastCalledWith('ABC123');
+    await ClikgateMessages.pair('clikgate-pair:ABC123');
+    expect(app.native!.pair).toHaveBeenLastCalledWith('clikgate-pair:ABC123');
+    await ClikgateMessages.pair('https://app.example/p?c=clikgate-pair:ABC123');
+    expect(app.native!.pair).toHaveBeenLastCalledWith(
+      'https://app.example/p?c=clikgate-pair:ABC123'
+    );
+  });
+
+  it('never rejects: a refusal, a failure or nonsense is false', async () => {
+    const answers: Array<() => unknown> = [
+      () => Promise.resolve(false),
+      () => Promise.resolve('true'),
+      () => Promise.resolve(null),
+      () => Promise.reject(new Error('offline')),
+      () => {
+        throw new Error('gone');
+      },
+    ];
+    for (const answer of answers) {
+      const app = await launchConfigured({
+        native: createNative({ pair: jest.fn(answer) }),
+      });
+      await expect(app.api.ClikgateMessages.pair('ABC123')).resolves.toBe(
+        false
+      );
+      jest.restoreAllMocks();
+    }
+    const app = await launchConfigured();
+    for (const bad of ['', '   ', 'x'.repeat(2049), null, 7, {}]) {
+      await expect(app.api.ClikgateMessages.pair(bad as never)).resolves.toBe(
+        false
+      );
+    }
+    expect(app.native!.pair).not.toHaveBeenCalled();
+  });
+});
+
+describe('the app’s own off switch', () => {
+  it('off: the native add-on is told at once; on again: told again', async () => {
+    const app = await launchConfigured();
+    const { ClikgateMessages } = app.api;
+    expect(ClikgateMessages.isEnabled()).toBe(true);
+    ClikgateMessages.setEnabled(false);
+    expect(app.native!.setEnabled).toHaveBeenLastCalledWith(false);
+    expect(ClikgateMessages.isEnabled()).toBe(false);
+    expect(ClikgateMessages.status()).toEqual({
+      on: false,
+      reason: 'disabled',
+    });
+    // Pairing and the setup check wait for messages to be on; telling the add-on things doesn't
+    await expect(ClikgateMessages.pair('ABC123')).resolves.toBe(false);
+    ClikgateMessages.setScreen('wallet');
+    expect(app.native!.setScreen).toHaveBeenLastCalledWith('wallet');
+    ClikgateMessages.setEnabled(true);
+    expect(app.native!.setEnabled).toHaveBeenLastCalledWith(true);
+    expect(ClikgateMessages.status()).toEqual({ on: true, reason: null });
+  });
+
+  it('holds for one run of the app: the next start says on again unless the app says off again', async () => {
+    const first = await launchConfigured();
+    first.api.ClikgateMessages.setEnabled(false);
+    jest.restoreAllMocks();
+    const second = await launchConfigured();
+    expect(second.native!.configure.mock.calls[0]![0]).toMatchObject({
+      enabled: true,
+    });
+    expect(second.api.ClikgateMessages.status().on).toBe(true);
+  });
+
+  it('anything but false is on', async () => {
+    const app = await launchConfigured();
+    app.api.ClikgateMessages.setEnabled(undefined as never);
+    expect(app.api.ClikgateMessages.isEnabled()).toBe(true);
+    app.api.ClikgateMessages.setEnabled(0 as never);
+    expect(app.api.ClikgateMessages.isEnabled()).toBe(true);
+  });
+});
+
+describe('a native module that fails', () => {
+  it('no call the app makes can throw', async () => {
+    const boom = () => {
+      throw new Error('native threw');
+    };
+    const native = createNative({
+      setLanguage: jest.fn(boom),
+      setScreen: jest.fn(boom),
+      setEnabled: jest.fn(boom),
+      registerActions: jest.fn(boom),
+      registerPaths: jest.fn(boom),
+      clearCache: jest.fn(boom),
+      setDebugLog: jest.fn(boom),
+    });
+    const app = await launchConfigured({ native });
+    const { ClikgateMessages } = app.api;
+    expect(() => {
+      ClikgateMessages.setLanguage('yo');
+      ClikgateMessages.setScreen('wallet');
+      ClikgateMessages.registerAction('open_kyc', () => {});
+      ClikgateMessages.registerPaths(['/wallet']);
+      ClikgateMessages.clearCache();
+      ClikgateMessages.setDebugLogEnabled(true);
+      ClikgateMessages.setEnabled(false);
+    }).not.toThrow();
+    // Three failures of the package's own steps: its places are off until the app starts again
+    expect(ClikgateMessages.status()).toEqual({
+      on: false,
+      reason: 'circuit_open',
+    });
+  });
+});

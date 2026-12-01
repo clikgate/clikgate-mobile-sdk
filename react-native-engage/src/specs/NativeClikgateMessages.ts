@@ -1,0 +1,45 @@
+import type { TurboModule } from 'react-native';
+import { TurboModuleRegistry } from 'react-native';
+import type { UnsafeObject } from './codegenTypes';
+
+/**
+ * Codegen spec of the native module `ClikgateMessages`: the calls from JavaScript into the native
+ * Clikgate Engage add-ons. Nothing here draws, checks or fetches a message; the native add-ons do.
+ *
+ * Calls return nothing or resolve; they never reject for something the app did. Custom actions a
+ * message's button asks for arrive as `ClikgateMessagesAction` events (`NativeEventEmitter`),
+ * hence `addListener` / `removeListeners`.
+ */
+export interface Spec extends TurboModule {
+  /** What this build's native side is: `{bridge, version, platform}`. Answered at once, no work. */
+  info(): UnsafeObject;
+
+  /** Starts in-app messages with `{signingKeys, languages, language, actions, paths, wrapper}`. Resolves `{ok, reason}`. */
+  configure(args: UnsafeObject): Promise<UnsafeObject>;
+  setLanguage(code: string): void;
+  setScreen(name: string): void;
+  setEnabled(enabled: boolean): void;
+
+  /** The keys of the custom actions JavaScript has handlers for. */
+  registerActions(keys: Array<string>): void;
+  registerPaths(paths: Array<string>): void;
+  /** A custom action's handler was missing or threw. */
+  actionFailed(key: string): void;
+  /** The JavaScript around a place failed: what the place shows is taken down. */
+  placeFailed(placeKey: string, reason: string): void;
+
+  /** Pairs this phone with the dashboard, with the code or the text of its QR code. */
+  pair(text: string): Promise<boolean>;
+  /** Resolves `{steps: [{name, passed}]}`. */
+  checkSetup(): Promise<UnsafeObject>;
+  clearCache(): void;
+  setDebugLog(enabled: boolean): void;
+
+  addListener(eventName: string): void;
+  removeListeners(count: number): void;
+}
+
+/** `null` when the native module isn't in this build (web, tests, Expo Go, an app not rebuilt). */
+export default TurboModuleRegistry == null
+  ? null
+  : TurboModuleRegistry.get<Spec>('ClikgateMessages');

@@ -1,0 +1,200 @@
+{
+  "description": "Revocation notices (SPEC.md, \"Revocation\"). An app that trusts `signing_keys` takes in `notice`: `revoked_key_id` is the key it now refuses for good, or null when the notice has no effect and is ignored.",
+  "notices": [
+    {
+      "name": "good",
+      "signing_keys": [
+        "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+        "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+        "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+      ],
+      "notice": {
+        "signed": "{\"issued_at\":1796083160,\"org\":\"org_01JE0000000000000000000000\",\"revoked_kid\":\"njqwrd5z7c3fhqdz\",\"type\":\"revocation\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "OizyPyIln2r8yehHf2kt1Wp6P0AmWMEICCoJWP54JwRzTXcJMR8cyv5lrNXidR2W1BXjd8Y1Kk8xADytlOJTBQ"
+          }
+        ]
+      },
+      "revoked_key_id": "njqwrd5z7c3fhqdz"
+    },
+    {
+      "name": "signed_by_the_main_key_itself",
+      "signing_keys": [
+        "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+        "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+        "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+      ],
+      "notice": {
+        "signed": "{\"issued_at\":1796083160,\"org\":\"org_01JE0000000000000000000000\",\"revoked_kid\":\"njqwrd5z7c3fhqdz\",\"type\":\"revocation\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "Doqb1Q_MHlZ8pEgweNBJC_-HDXJsdsOf2v4JVmvd5Jrw-_HOwTcF0vvn8YyMg9mJvyMQlJzfc0j3PKSVnnjcAg"
+          }
+        ]
+      },
+      "revoked_key_id": null
+    },
+    {
+      "name": "signed_by_the_test_key",
+      "signing_keys": [
+        "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+        "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+        "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+      ],
+      "notice": {
+        "signed": "{\"issued_at\":1796083160,\"org\":\"org_01JE0000000000000000000000\",\"revoked_kid\":\"njqwrd5z7c3fhqdz\",\"type\":\"revocation\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "2hiyfhg5v3ttnvud",
+            "sig": "9N3biS4xf5d7jHoD6UjGyzl3Ko48hSH6rvlQo_5ILTPDaFGdfMl4bNF9QIUWbAz2tBN8h98_J84TlwLO6bPnAg"
+          }
+        ]
+      },
+      "revoked_key_id": null
+    },
+    {
+      "name": "signed_by_a_strangers_backup_key",
+      "signing_keys": [
+        "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+        "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+        "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+      ],
+      "notice": {
+        "signed": "{\"issued_at\":1796083160,\"org\":\"org_01JE0000000000000000000000\",\"revoked_kid\":\"njqwrd5z7c3fhqdz\",\"type\":\"revocation\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "lpqnqdebtktnwymb",
+            "sig": "HV1h_xSa7_OVK3adVgXnksbt3_3Lzk9KQw8lFY-UhstXZNmYVcpl3GFxt1cpyIku7eTl65S3F5eUNJ6NEcjGCw"
+          }
+        ]
+      },
+      "revoked_key_id": null
+    },
+    {
+      "name": "names_the_backup_key",
+      "signing_keys": [
+        "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+        "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+        "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+      ],
+      "notice": {
+        "signed": "{\"issued_at\":1796083160,\"org\":\"org_01JE0000000000000000000000\",\"revoked_kid\":\"j4ifijqjvixs2b3h\",\"type\":\"revocation\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "xWCEcqFxG0ssNMoheyoWZE7Br_BrOQrRU6Tx_C65fl-bKZnrx6Nzl5TmAQFdyB2tC7dDm5Km8zQPnRXaES-bAg"
+          }
+        ]
+      },
+      "revoked_key_id": null
+    },
+    {
+      "name": "names_a_key_the_app_does_not_have",
+      "signing_keys": [
+        "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+        "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+        "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+      ],
+      "notice": {
+        "signed": "{\"issued_at\":1796083160,\"org\":\"org_01JE0000000000000000000000\",\"revoked_kid\":\"epdmwjx3hpqulzil\",\"type\":\"revocation\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "Xen2RUWyiHUcZ90xdN5qrmkeeomrXJX9giskMFOeV-eDE8QWSLl0q6Cb3QaSIf89xk5MgMYHp5sUrOfqTLUTDw"
+          }
+        ]
+      },
+      "revoked_key_id": null
+    },
+    {
+      "name": "names_the_test_key",
+      "signing_keys": [
+        "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+        "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+        "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+      ],
+      "notice": {
+        "signed": "{\"issued_at\":1796083160,\"org\":\"org_01JE0000000000000000000000\",\"revoked_kid\":\"2hiyfhg5v3ttnvud\",\"type\":\"revocation\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "dlFxuoingFc_1SKthKqr5FTIj_T86kDxXwPPAIpeHSXNzVPVXwY0Mr4k1e4cw3C4LtG_Z_84GoWVe0O9uQcuAw"
+          }
+        ]
+      },
+      "revoked_key_id": null
+    },
+    {
+      "name": "notice_changed",
+      "signing_keys": [
+        "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+        "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+        "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+      ],
+      "notice": {
+        "signed": "{\"issued_at\":1796083260,\"org\":\"org_01JE0000000000000000000000\",\"revoked_kid\":\"njqwrd5z7c3fhqdz\",\"type\":\"revocation\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "OizyPyIln2r8yehHf2kt1Wp6P0AmWMEICCoJWP54JwRzTXcJMR8cyv5lrNXidR2W1BXjd8Y1Kk8xADytlOJTBQ"
+          }
+        ]
+      },
+      "revoked_key_id": null
+    },
+    {
+      "name": "signed_for_another_purpose",
+      "signing_keys": [
+        "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+        "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+        "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+      ],
+      "notice": {
+        "signed": "{\"issued_at\":1796083160,\"org\":\"org_01JE0000000000000000000000\",\"revoked_kid\":\"njqwrd5z7c3fhqdz\",\"type\":\"revocation\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "fcLF-0XUtMMlw4wjJmShywyUUA5cWMzfWmtvMDfdvNcnkhjB1vXSWduvmQGSdKNuljyiILxvVuY9GwSf7MpiDw"
+          }
+        ]
+      },
+      "revoked_key_id": null
+    },
+    {
+      "name": "app_without_a_backup_key",
+      "signing_keys": [
+        "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq"
+      ],
+      "notice": {
+        "signed": "{\"issued_at\":1796083160,\"org\":\"org_01JE0000000000000000000000\",\"revoked_kid\":\"njqwrd5z7c3fhqdz\",\"type\":\"revocation\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "OizyPyIln2r8yehHf2kt1Wp6P0AmWMEICCoJWP54JwRzTXcJMR8cyv5lrNXidR2W1BXjd8Y1Kk8xADytlOJTBQ"
+          }
+        ]
+      },
+      "revoked_key_id": null
+    },
+    {
+      "name": "p256",
+      "signing_keys": [
+        "cgpk_live_alg6ayxx2imka7n6y6lz3tmd6o2g2v3kj2rcruus22lk7k26osmrmjxwzbel5hmadhxsohgpx46jrncdumfh35nxkdwls5irlwm32tv7zvmz4ei",
+        "cgpk_backup_aktiy3yrshcgdn6kjtzis6ouwrm3ychdj4zoshm4ioww4rnnxp5h5yzrm2vbnar5rzrxz7zrb4wy45ms3br35bogbzv3opuk7w77hdljuzdvs4y"
+      ],
+      "notice": {
+        "signed": "{\"issued_at\":1796083160,\"org\":\"org_01JE0000000000000000000000\",\"revoked_kid\":\"7lonzgln7ohtzive\",\"type\":\"revocation\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "66imqd6jtkqlgpd6",
+            "sig": "SQAu1vAjE_Jhjqk4nOAAq4k6i82iTV_t8HVHB47DAxV92WN2Z8XUUNGL44RvW0qklWyCjTBxVjvZ1fA33Sw8Yw"
+          }
+        ]
+      },
+      "revoked_key_id": "7lonzgln7ohtzive"
+    }
+  ]
+}

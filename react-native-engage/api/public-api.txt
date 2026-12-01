@@ -1,0 +1,23 @@
+export ClikgateMessages
+export ClikgateOverlayHost
+export ClikgatePlace
+export VERSION
+ClikgateMessages.checkSetup
+ClikgateMessages.clearCache
+ClikgateMessages.configure
+ClikgateMessages.isEnabled
+ClikgateMessages.pair
+ClikgateMessages.registerAction
+ClikgateMessages.registerPaths
+ClikgateMessages.setDebugLogEnabled
+ClikgateMessages.setEnabled
+ClikgateMessages.setLanguage
+ClikgateMessages.setScreen
+ClikgateMessages.status
+ClikgateMessages.version
+type ClikgateActionHandler
+type ClikgateMessagesConfig
+type ClikgateMessagesOffReason
+type ClikgateMessagesStatus
+type ClikgatePlaceProps
+type ClikgateSetupStep
