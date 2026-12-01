@@ -183,14 +183,28 @@ describe('signing keys: only public keys ever reach the native add-on', () => {
     expect(app.lines()).toEqual([]);
   });
 
-  it('a text that is not a valid public key still crosses unchanged: the native add-on is the one that reads keys', async () => {
+  it('a text that is not a valid public key still crosses: the native add-on is the one that reads keys', async () => {
     const texts = VECTORS.invalid_public
       .filter((item) => item.name !== 'a_secret_key')
       .map((item) => item.text_parts.join(''));
     expect(texts.length).toBeGreaterThanOrEqual(7);
     const app = launch();
     await app.api.ClikgateMessages.configure({ signingKeys: texts });
-    expect(sentKeys(app.native!)).toEqual(texts);
+    // Nothing is judged or rewritten here. White space around a key is cut off, as the native
+    // add-ons do when they are given their keys; every other character crosses as it was written
+    expect(sentKeys(app.native!)).toEqual(texts.map((text) => text.trim()));
+    const withLineBreak = VECTORS.invalid_public.find(
+      (item) => item.name === 'line_break_at_the_end'
+    );
+    if (withLineBreak !== undefined) {
+      const text = withLineBreak.text_parts.join('');
+      expect(text).not.toBe(text.trim());
+      expect(sentKeys(app.native!)).toContain(text.trim());
+      expect(sentKeys(app.native!)).not.toContain(text);
+    }
+    for (const text of texts.filter((t) => t === t.trim())) {
+      expect(sentKeys(app.native!)).toContain(text);
+    }
   });
 
   it('no secret key of the shared vectors crosses, in any spelling, and the line never shows it', async () => {
