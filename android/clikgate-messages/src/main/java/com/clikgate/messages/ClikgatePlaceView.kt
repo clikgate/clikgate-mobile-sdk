@@ -28,8 +28,9 @@ import com.clikgate.messages.internal.safety.GuardSite
  * no gap and no placeholder. When a message is ready (its content and every image already on the phone), the
  * place opens to the message's height in one short animation, or at once when the phone has animations off.
  *
- * Give the place the width the message should have and leave its height to it. Nothing a message does can
- * break the screen it sits in: if a message can't be drawn, the place simply stays empty.
+ * Give the place the width the message should have and leave its height to it. Every call into the message
+ * runs inside a guard with a time limit: a message that fails or runs too long is taken out, and the place
+ * stays empty.
  */
 public class ClikgatePlaceView @JvmOverloads constructor(
     context: Context,

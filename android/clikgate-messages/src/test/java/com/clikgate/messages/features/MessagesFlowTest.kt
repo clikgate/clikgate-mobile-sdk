@@ -97,6 +97,8 @@ internal class MessagesFlowTest : FeatureTest() {
         backend.publish(entry(id(1), "inline_card", card, "home_top"), entry(id(2), "inline_card", card, "elsewhere"))
         refetch()
         await { backend.manifestCalls.get() >= 2 }
+        // The answer taken (its ETag kept) before the next call: the server counts a call before it answers it
+        quiesce()
         refetch()
         await { backend.notModified.get() >= 1 }
         settle(300)
@@ -436,5 +438,25 @@ internal class MessagesFlowTest : FeatureTest() {
         settle(300)
         assertEquals(1, events("inapp_view").size)
         assertEquals(1, backend.events.map { it.getString("event_id") }.toSet().size)
+    }
+
+    @Test
+    fun theAppsLanguagesAreReadOffTheMainThreadAndItsLocaleConfigOnceALaunch() {
+        val reads = java.util.concurrent.CopyOnWriteArrayList<Boolean>()
+        Messages.localeConfig = { reads.add(MessageThreads.isMain()); listOf("en", "fr") }
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        start()
+        awaitMessage()
+        // The person leaves the screen and comes back, three times
+        repeat(3) {
+            controller.pause()
+            settle(50)
+            controller.resume()
+            settle(100)
+        }
+        quiesce()
+        assertEquals("read once, on the module's own thread", listOf(false), reads.toList())
+        await(timeoutMs = 15_000, what = "the report") { backend.reports.isNotEmpty() }
+        assertEquals(listOf("en", "fr"), (0 until backend.reports.last().getJSONArray("languages").length()).map { backend.reports.last().getJSONArray("languages").getString(it) })
     }
 }

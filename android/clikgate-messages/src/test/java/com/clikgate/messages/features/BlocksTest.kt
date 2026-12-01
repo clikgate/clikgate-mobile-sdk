@@ -1,8 +1,14 @@
 package com.clikgate.messages.features
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Typeface
 import android.view.View
 import androidx.core.view.ViewCompat
+import com.clikgate.messages.internal.blocks.BlockView
 import com.clikgate.messages.internal.blocks.Blocks
 import com.clikgate.messages.internal.blocks.Fonts
 import com.clikgate.messages.internal.blocks.Gauge
@@ -54,6 +60,32 @@ internal class BlocksTest : MessageTest() {
     fun close() {
         result?.session?.close()
         Fonts.faces = null
+        BlockView.sdk = android.os.Build.VERSION.SDK_INT
+    }
+
+    /**
+     * Draws as a hardware canvas before Android 9 does: shapes without their shadow layer (only text keeps it).
+     * The rest is an ordinary canvas over a bitmap, so what was drawn can be read back.
+     */
+    private class OldHardwareCanvas(bitmap: Bitmap) : Canvas(bitmap) {
+        override fun isHardwareAccelerated(): Boolean = true
+
+        override fun drawPath(path: Path, paint: Paint) {
+            super.drawPath(path, Paint(paint).also { it.clearShadowLayer() })
+        }
+    }
+
+    /** The box [id] drawn alone into a bitmap with [margin] pixels around it, on [canvas]. */
+    private fun drawn(r: PreviewResult, id: String, margin: Int, canvas: (Bitmap) -> Canvas): Pair<Bitmap, View> {
+        val surface = r.frames[0].second
+        surface.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        surface.layout(0, 0, surface.measuredWidth, surface.measuredHeight)
+        val v = surface.viewOf(id)!!
+        val bitmap = Bitmap.createBitmap(v.width + 2 * margin, v.height + 2 * margin, Bitmap.Config.ARGB_8888)
+        val c = canvas(bitmap)
+        c.translate(margin.toFloat(), margin.toFloat())
+        v.draw(c)
+        return bitmap to v
     }
 
     private fun render(
@@ -236,5 +268,53 @@ internal class BlocksTest : MessageTest() {
         val r = render(message(root))
         near(2f, box(r, "root").style.shadowSpread, "the spread")
         near(0f, box(r, "h").style.shadowSpread, "no shadow, no spread")
+    }
+
+    @Test
+    fun aShadowIsDrawnOnPhonesWhoseHardwareCanvasLeavesShadowsOfShapesOut() {
+        val shadow = obj("y" to 8, "blur" to 16, "color" to "#000000CC")
+        val root = container("root", container("box", heading(), style = obj("background" to "#FFFFFF", "corner_radius" to 8, "shadow" to shadow)), style = obj("padding" to 24))
+        val margin = 60
+        // A phone from Android 9 on: the platform draws the shadow layer
+        val (modern, view) = drawn(render(message(root)), "box", margin) { Canvas(it) }
+        result?.session?.close()
+        // Android 8 with hardware drawing
+        BlockView.sdk = 26
+        val (old, _) = drawn(render(message(root)), "box", margin) { OldHardwareCanvas(it) }
+        // Just below the box, where the shadow falls (8 units down: 16 pixels)
+        val x = margin + view.width / 2
+        val y = margin + view.height + 10
+        val expected = Color.alpha(modern.getPixel(x, y))
+        val got = Color.alpha(old.getPixel(x, y))
+        assertTrue("there is a shadow on a newer phone: $expected", expected > 40)
+        assertTrue("and on an older one, about as dark: $got against $expected", Math.abs(got - expected) <= expected / 4 + 8)
+        // Above the box the shadow is lighter (it falls downwards), and inside the box nothing of it shows
+        assertTrue(Color.alpha(old.getPixel(x, margin - 6)) < got)
+        assertEquals(Color.WHITE, old.getPixel(x, margin + view.height / 2))
+    }
+
+    @Test
+    fun theWordsAroundAMessageAreInTheAppsLanguageForYorubaHausaIgboAndPidgin() {
+        for (lang in listOf("yo", "ha", "ig", "pcm")) {
+            val config = android.content.res.Configuration(app.resources.configuration)
+            config.setLocale(java.util.Locale.forLanguageTag(lang))
+            val c = app.createConfigurationContext(config)
+            val close = c.getString(com.clikgate.messages.R.string.clikgate_msg_close)
+            val slide = c.getString(com.clikgate.messages.R.string.clikgate_msg_slide, 2, 4)
+            assertFalse("$lang: $close", close == "Close")
+            assertFalse("$lang: $slide", slide == "Slide 2 of 4")
+            assertTrue("$lang: $slide", slide.contains("2") && slide.contains("4"))
+        }
+    }
+
+    @Test
+    fun aSpreadShadowShowsAroundTheBoxNotTheBoxsOwnColour() {
+        val shadow = obj("blur" to 0, "spread" to 6, "color" to "#FF0000")
+        val root = container("root", container("box", heading(), style = obj("background" to "#FFFFFF", "shadow" to shadow)), style = obj("padding" to 24))
+        val (bitmap, view) = drawn(render(message(root)), "box", 40) { Canvas(it) }
+        // 6 units of spread are 12 pixels all round: the ring is the shadow's colour
+        assertEquals(Color.RED, bitmap.getPixel(40 + view.width / 2, 40 + view.height + 6))
+        assertEquals(Color.RED, bitmap.getPixel(40 - 6, 40 + view.height / 2))
+        assertEquals(Color.WHITE, bitmap.getPixel(40 + view.width / 2, 40 + view.height / 2))
     }
 }

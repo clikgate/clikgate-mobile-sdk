@@ -38,7 +38,8 @@ public fun interface ClikgatePairingListener {
  * in named places ([ClikgatePlaceView]) and over the screen.
  *
  * Until your organisation publishes its first message, this does nothing at all: no network call, no download,
- * no drawing. Nothing it does can crash or freeze your app: a message that can't be shown safely isn't shown.
+ * no drawing. Messages are prepared off the main thread, every call into a message runs inside a guard with a
+ * time limit, and a message that fails or runs too long is taken down and reported instead of being shown.
  */
 public object ClikgateMessages {
 
@@ -94,7 +95,7 @@ public object ClikgateMessages {
         Guard.run(GuardSite.CALLBACK, null, Unit) {
             Messages.languagesOverride = languages?.filter { Languages.normalize(it) != null }
             if (language != null) Messages.languageOverride = language
-            if (MessagesRuntime.active) Messages.onMain { Messages.readLanguages() }
+            if (MessagesRuntime.active) MessageThreads.onState { Messages.readLanguages() }
         }
     }
 
@@ -107,14 +108,17 @@ public object ClikgateMessages {
         Guard.run(GuardSite.CALLBACK, null, Unit) {
             if (Languages.normalize(code) == null) return@run
             Messages.languageOverride = code
-            if (MessagesRuntime.active) Messages.onMain { Messages.readLanguages() }
+            if (MessagesRuntime.active) MessageThreads.onState { Messages.readLanguages() }
         }
     }
 
     /**
      * The screen the person is on, by the name your team sees in the dashboard (for example `wallet`). Pop-up
      * messages can show when a screen opens or after some seconds on it, and never on quiet screens (by default any
-     * screen whose name has `login`, `pin`, `otp`, `password` or `payment` in it). Call it when a screen appears.
+     * screen whose name has `login`, `pin`, `otp`, `password` or `payment` in it). Call it in the screen's
+     * `onCreate` or before `super.onResume()` (with Compose, `ClikgateScreen`), so the name is known before a
+     * message can show; a name is remembered for its activity, so returning to it needs no new call. Once your
+     * app names screens, no pop-up message covers a screen it never named (another library's screen, say).
      */
     @JvmStatic
     public fun setScreen(name: String) {
@@ -126,7 +130,10 @@ public object ClikgateMessages {
 
     /**
      * Registers a custom action (for example `open_kyc`: lowercase letters, digits and `_`) that buttons can run.
-     * Your team picks it in the editor; [handler] runs on the main thread with the values the message gives.
+     * Your team picks it in the editor; [handler] runs on the main thread, just after the tap, with the values the
+     * message gives. Register your actions once, in `Application.onCreate`: a handler is kept for the life of the
+     * process, so it shouldn't hold on to a screen. If it throws, the message stays and the tap is reported as
+     * failed.
      */
     @JvmStatic
     public fun registerAction(key: String, handler: ClikgateActionHandler) {
@@ -136,7 +143,12 @@ public object ClikgateMessages {
         }
     }
 
-    /** Pages your app opens by path (for example `/wallet/fund`), suggested to your team in the editor. */
+    /**
+     * Pages your app opens by path (for example `/wallet/fund` or `/product/:id`; a last segment `*` stands for
+     * the rest of a path), suggested to your team in the editor. Once you register any, a button whose page matches none of them opens its fallback instead of
+     * reaching your deep link listener (this app version doesn't know that page). Register none and every page
+     * goes to your listener.
+     */
     @JvmStatic
     public fun registerPaths(paths: List<String>) {
         Guard.run(GuardSite.CALLBACK, null, Unit) {

@@ -1,7 +1,13 @@
 package com.clikgate.messages.features
 
+import android.app.Activity
 import android.view.KeyEvent
+import android.widget.FrameLayout
 import com.clikgate.messages.ClikgateMessages
+import com.clikgate.messages.internal.safety.FaultHook
+import com.clikgate.messages.internal.safety.Guard
+import com.clikgate.messages.internal.safety.GuardSite
+import com.clikgate.messages.internal.safety.MessageThreads
 import com.clikgate.messages.internal.host.OverlayFrameView
 import com.clikgate.messages.internal.manifest.Messages
 import com.clikgate.messages.internal.runtime.MessagesRuntime
@@ -29,6 +35,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -123,6 +130,105 @@ internal class OverlayFlowTest : FeatureTest() {
         ClikgateMessages.setScreen("home")
         awaitOverlay()
         assertEquals(id(1), shownId())
+    }
+
+    /** Holds every preparation of a message on its work thread until [release] is called. */
+    private val held = java.util.concurrent.CountDownLatch(1)
+    private val preparing = java.util.concurrent.atomic.AtomicInteger()
+
+    private fun holdPreparations() {
+        Guard.faults = FaultHook { site ->
+            if (site == GuardSite.PLAN && !MessageThreads.isMain()) {
+                preparing.incrementAndGet()
+                held.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            }
+        }
+    }
+
+    private fun release() {
+        Guard.faults = null
+        held.countDown()
+    }
+
+    @Test
+    fun anAppOpenMessageOnItsWayIsGivenUpWhenTheScreenIsNamedQuietAfterItResumed() {
+        backend.publish(entry(id(1), "bottom_sheet", dialog, null, "trigger" to obj("type" to "app_open")))
+        holdPreparations()
+        // The app names its screen only after super.onResume(): the app-open message is already on its way
+        start()
+        await(what = "the message being prepared") { preparing.get() > 0 }
+        ClikgateMessages.setScreen("LoginScreen")
+        release()
+        settle(1_000)
+        assertNull("nothing covers the login screen", frame())
+        assertFalse(MessagesRuntime.overlayShowing)
+        // The moment is kept: the next screen that isn't quiet gets the message
+        ClikgateMessages.setScreen("home")
+        awaitOverlay()
+        assertEquals(id(1), shownId())
+    }
+
+    @Test
+    fun aMessageOnItsWayIsGivenUpWhenTheAppMovesToAQuietScreen() {
+        backend.publish(entry(id(1), "dialog", dialog, null, "trigger" to obj("type" to "screen_view", "screen" to "offers")))
+        backend.manifest.getJSONObject("settings").put("limits", obj("overlays_per_session" to 5))
+        start()
+        await(what = "the manifest") { backend.manifestCalls.get() >= 1 }
+        settle(300)
+        holdPreparations()
+        ClikgateMessages.setScreen("offers")
+        await(what = "the message being prepared") { preparing.get() > 0 }
+        ClikgateMessages.setScreen("PinEntry")
+        release()
+        settle(1_000)
+        assertNull("nothing covers the PIN screen", frame())
+        assertFalse(MessagesRuntime.overlayShowing)
+    }
+
+    @Test
+    fun aScreenTheAppNeverNamedGetsNoPopUpOnceTheAppNamesItsScreens() {
+        backend.publish(
+            entry(id(1), "dialog", dialog, null, "trigger" to obj("type" to "seconds_on_screen", "screen" to "home", "seconds" to 1)),
+        )
+        backend.manifest.getJSONObject("settings").put("limits", obj("overlays_per_session" to 5))
+        ClikgateMessages.setScreen("home")
+        start()
+        await(what = "the manifest") { backend.manifestCalls.get() >= 1 }
+        settle(200)
+        ClikgateMessages.setScreen("home")
+        // Another library's screen opens over it (a payment form): the app never names it
+        val other = Robolectric.buildActivity(Activity::class.java)
+        other.get().setContentView(FrameLayout(other.get()))
+        controller.pause()
+        other.setup()
+        other.windowFocusChanged(true)
+        settle(2_000)
+        val c = other.get().findViewById<android.view.ViewGroup>(android.R.id.content)
+        assertTrue("no pop-up over a screen the app never named", (0 until c.childCount).none { c.getChildAt(it) is OverlayFrameView })
+        assertFalse(MessagesRuntime.overlayShowing)
+        other.pause().stop().destroy()
+    }
+
+    @Test
+    fun anAppOpenMessageThatFailsToPrepareLeavesTheMomentForTheNextOne() {
+        backend.publish(
+            entry(id(1), "dialog", dialog, null, "trigger" to obj("type" to "app_open"), "priority" to "high"),
+            entry(id(2), "bottom_sheet", dialog, null, "trigger" to obj("type" to "app_open")),
+        )
+        // The first message's preparation breaks (once)
+        val broken = java.util.concurrent.atomic.AtomicBoolean(false)
+        Guard.faults = FaultHook { site ->
+            if (site == GuardSite.PLAN && !MessageThreads.isMain() && broken.compareAndSet(false, true)) throw IllegalStateException("broken")
+        }
+        start()
+        await(what = "the broken preparation") { broken.get() }
+        settle(800)
+        Guard.faults = null
+        assertNull(frame())
+        // The next moment brings up the other app-open message: the first one never came up, so the moment wasn't used
+        ClikgateMessages.setScreen("wallet")
+        awaitOverlay()
+        assertEquals(id(2), shownId())
     }
 
     @Test

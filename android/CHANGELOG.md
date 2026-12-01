@@ -16,8 +16,17 @@
 - Nothing runs until your organisation publishes its first message (no network calls, downloads or drawing), and
   `ClikgateMessages.setEnabled(false)` switches it off.
 - A button that opens a page of your app by path hands it to the listener you gave `Clikgate.onDeepLink`, as a
-  tapped Clikgate link would: no new code in the app. Web buttons open a browser tab inside the app (Custom Tabs) or
-  the browser.
+  tapped Clikgate link would: no new code in the app. Once the app lists its paths with `registerPaths` (exact,
+  `:name`, `{name}` and a last `*`), a path it doesn't list opens the button's fallback. Web buttons open a browser
+  tab inside the app (Custom Tabs) or the browser. A referral invite without a programme shares the default
+  programme's link. A tap that opens nothing is reported as failed.
+- Custom action handlers run just after the tap, outside the message: a handler that throws or takes long leaves
+  the message up and is reported as a failed tap.
+- Pop-up messages never cover a quiet screen, also when the screen is named while the message is being prepared,
+  and, once the app names its screens, never a screen it didn't name. Name screens in `onCreate` (or before
+  `super.onResume()`).
+- Screen reader words around messages ("Close", "Slide 2 of 4") in Yoruba, Hausa, Igbo and Nigerian Pidgin, as
+  well as English and French.
 - Every font weight is drawn with your font's own file of that weight; a weight your font doesn't have uses the
   nearest one it has, by the rule the dashboard's previews follow.
 - Test keys: `ClikgateMessages.pair(code, listener)` (or `pairFromClipboard` and `showPairingScreen` in debuggable

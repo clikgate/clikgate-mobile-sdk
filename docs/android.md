@@ -585,11 +585,13 @@ launches). Deep links, attribution, goals and referrals are never affected.
    `_`, starting with a letter.
 
 3. **Screens.** Report each screen by name, so pop-up messages can show "on screen X" or after some seconds on it,
-   and never on quiet screens (login, PIN, OTP, password, payment and any screen your organisation lists):
+   and never on quiet screens (login, PIN, OTP, password, payment and any screen your organisation lists). Name the
+   screen in `onCreate`, or in `onResume` before `super.onResume()`, so the name is known before a message can
+   show; the SDK remembers it for that activity, so coming back to the screen needs no new call:
 
    ```kotlin
-   override fun onResume() {
-       super.onResume()
+   override fun onCreate(savedInstanceState: Bundle?) {
+       super.onCreate(savedInstanceState)
        ClikgateMessages.setScreen("wallet")
    }
 
@@ -597,19 +599,33 @@ launches). Deep links, attribution, goals and referrals are never affected.
    ClikgateScreen("wallet")
    ```
 
+   A pop-up message that is still being prepared when the person reaches a quiet screen waits for the next screen
+   that isn't. Once your app names its screens, no pop-up message covers a screen it never named (a payment
+   library's screen, a lock screen).
+
 4. **Buttons that open a page in your app.** A button can name a path such as `/wallet/fund?amount=5000`. It reaches
    the listener you already gave `Clikgate.onDeepLink`, exactly as a tapped Clikgate link does (its `matchType` is
    `in_app_message`), so your existing deep link routing opens it with no new code. Set that listener before
    messages show: without one, the button opens its fallback (if your team gave it one) or does nothing. Links on your
-   own scheme or your Clikgate domains open your app's own activity for them; a message can never open another app.
-   Optionally list the paths your app opens, for the editor's path picker:
-   `ClikgateMessages.registerPaths(listOf("/wallet/fund", "/offers"))`.
+   own scheme or your Clikgate domains open your app's own activity for them. Optionally list the paths your app
+   opens, for the editor's path picker:
+   `ClikgateMessages.registerPaths(listOf("/wallet/fund", "/product/:id", "/help/*"))`. A `:name` or `{name}`
+   segment stands for any one segment, and a last `*` for the rest of the path. Once you list any paths, a button
+   whose path matches none of them opens its fallback instead (this version of your app doesn't have that page);
+   list none and every path goes to your listener. "Check my setup" fails the paths step for a button whose path
+   isn't listed and that has no fallback.
 
    A button that opens a web page (`https` only) shows it in a browser tab inside your app (Custom Tabs), or in the
-   phone's browser when the message says so. Nothing to set up.
+   phone's browser when the message says so. It always goes to a browser, even when another app on the phone owns
+   the address (a link to a store opens the store's web page). If the phone's browser doesn't declare itself as one,
+   the page is opened as an ordinary web link. A Clikgate link's web address opens like any web page; "Allowed web
+   addresses" applies to web buttons, not to your own Clikgate links. Nothing to set up.
 
 5. **Custom actions** (optional): `ClikgateMessages.registerAction("open_kyc") { values -> showKyc(values) }`. The keys
-   you register are listed in the editor.
+   you register are listed in the editor. Register them once, in `Application.onCreate`: a handler is kept for the
+   life of the process, so it shouldn't hold on to a screen (look up the screen in front when it runs). The handler
+   runs on the main thread just after the tap; if it throws, the message stays and the tap is reported as failed in
+   the dashboard.
 
 6. **Check my setup.** In a debug build with your test SDK key, run it once and see the result in the dashboard:
 
@@ -674,8 +690,10 @@ minutes while it is in front, and when the network comes back; pausing a message
 ### Safety, accessibility and privacy
 
 - All message work runs off the main thread except building the views, which is done in short slices between
-  frames. An error in a message hides that message and is reported as a skipped render, never a crash; repeated
-  failures switch messages off until the next launch.
+  frames. Every call into a message runs inside a guard with a time limit: an error in a message, or a call that
+  holds a frame, takes that message down and is reported as a skipped render, and repeated failures switch
+  messages off until the next launch. Nothing in a message is timed while nobody can see it: no countdown ticks
+  and no view is measured while the app is in the background.
 - TalkBack reads messages in order; headings are marked as headings, images read their description (an image
   with no description in the language shown is passed by), buttons have
   labels and touch areas of at least 44 pixels, and focus moves into pop-up messages and back on close. Text follows

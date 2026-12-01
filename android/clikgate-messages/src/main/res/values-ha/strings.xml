@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clikgate_msg_close">Rufe</string>
+    <string name="clikgate_msg_slide">Shafi %1$d cikin %2$d</string>
+    <string name="clikgate_msg_preview">Samfoti</string>
+</resources>

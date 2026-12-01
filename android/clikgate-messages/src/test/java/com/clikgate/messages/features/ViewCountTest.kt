@@ -12,6 +12,10 @@ import com.clikgate.messages.internal.carousel.CarouselView
 import com.clikgate.messages.internal.host.OverlayFrameView
 import com.clikgate.messages.internal.manifest.Messages
 import com.clikgate.messages.internal.runtime.MessagesRuntime
+import com.clikgate.messages.internal.safety.FaultHook
+import com.clikgate.messages.internal.safety.Guard
+import com.clikgate.messages.internal.safety.GuardSite
+import com.clikgate.messages.testkit.Layouts.block
 import com.clikgate.messages.testkit.Backend.Companion.entry
 import com.clikgate.messages.testkit.Backend.Companion.id
 import com.clikgate.messages.testkit.FeatureTest
@@ -258,5 +262,56 @@ internal class ViewCountTest : FeatureTest() {
             assertTrue("$path has the SDK version", "clikgate-sdk-version" in names)
             assertTrue("$path has the installation id", "clikgate-installation-id" in names)
         }
+    }
+
+    /** Counts the module's timer steps (each is one guarded call) from now on. */
+    private fun countTimers(): java.util.concurrent.atomic.AtomicInteger {
+        val n = java.util.concurrent.atomic.AtomicInteger()
+        Guard.faults = FaultHook { if (it == GuardSite.TIMER) n.incrementAndGet() }
+        return n
+    }
+
+    @Test
+    fun nothingLooksForAViewWhileTheAppIsInTheBackgroundAndTheCountGoesOnWhenItIsBack() {
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        start()
+        awaitMessage()
+        // Away before a second on screen
+        controller.pause().stop()
+        // The watcher's next look finds the app away, and from then on it waits
+        watch(500)
+        val looks = countTimers()
+        watch(3_000)
+        assertEquals("no looking four times a second in the background", 0, looks.get())
+        assertTrue(views(id(1)).isEmpty())
+        Guard.faults = null
+        controller.start().resume()
+        controller.windowFocusChanged(true)
+        watch(1_500)
+        await(what = "the view, once the app is back") { views(id(1)).size == 1 }
+    }
+
+    @Test
+    fun aCountdownDoesntTickWhileItsWindowIsntVisible() {
+        val withCountdown = message(container("root", heading(), block("countdown", "cd", "to" to "2099-01-01T00:00:00Z", "label" to "body")))
+        backend.publish(entry(id(1), "inline_card", withCountdown, "home_top"))
+        start()
+        awaitMessage()
+        // Counted first, so the only timer left is the countdown's
+        watch(1_500)
+        await(what = "the view") { views(id(1)).size == 1 }
+        val ticks = countTimers()
+        watch(2_500)
+        assertTrue("it ticks while visible", ticks.get() >= 2)
+        // The screen is covered by another, or the app went to the background
+        place.rootView.dispatchWindowVisibilityChanged(View.GONE)
+        settle(50)
+        ticks.set(0)
+        watch(3_000)
+        assertEquals("no tick nobody can see", 0, ticks.get())
+        place.rootView.dispatchWindowVisibilityChanged(View.VISIBLE)
+        watch(2_500)
+        assertTrue("it ticks again", ticks.get() >= 2)
+        Guard.faults = null
     }
 }

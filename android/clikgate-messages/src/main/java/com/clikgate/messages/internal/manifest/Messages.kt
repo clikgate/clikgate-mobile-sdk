@@ -14,6 +14,7 @@ import android.os.Build
 import android.view.View
 import com.clikgate.Clikgate
 import com.clikgate.messages.internal.actions.ActionLauncher
+import com.clikgate.messages.internal.actions.AppPaths
 import com.clikgate.messages.internal.actions.TapListener
 import com.clikgate.messages.internal.assets.AssetNeed
 import com.clikgate.messages.internal.assets.AssetsOf
@@ -95,6 +96,21 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     @JvmField var clock: () -> Long = System::currentTimeMillis
     /** The clock that only runs forward, whatever the phone's date is set to (replaced in tests). */
     @Volatile @JvmField var uptime: () -> Long = android.os.SystemClock::elapsedRealtime
+    /** The languages the app declares in its locale config, read once a launch (replaced in tests). */
+    @Volatile @JvmField var localeConfig: (Context) -> List<String> = Languages::appLanguages
+
+    // ------------------------------------------------------------------------------- the screen in front (main thread)
+    /** The name the app last gave each of its screens (activities), held weakly. */
+    private val named = java.util.WeakHashMap<Activity, String>()
+    /** The screen that is resumed now, if any. */
+    private var resumedNow: WeakReference<Activity>? = null
+    /** A name given while no screen was resumed (in `onCreate`, before `super.onResume()`): the next screen's. */
+    private var nameWaiting: String? = null
+    /** The app names its screens, and the one in front is one it never named (a payment SDK's, a lock screen). */
+    @Volatile private var frontUnnamed = false
+    @Volatile private var everNamed = false
+    /** Watchers of showings not counted yet, waiting for the app to come back to the front. */
+    private val parked = ArrayList<Runnable>()
 
     // ------------------------------------------------------------------------------- state thread
     @Volatile private var installed = false
@@ -140,6 +156,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     @Volatile private var lastSwitchMs = -1L
     private var switchAt = 0L
     private val owns = HashMap<String, Boolean>()
+    private var declared: List<String>? = null
+    private var resyncAt = 0L
 
     // ------------------------------------------------------------------------------- wiring
 
@@ -163,6 +181,13 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         Safety.setReporter(this)
         runtime.tracker.addListener(this)
         installed = true
+        // The screen in front before the module listened: whatever name it was given is its own
+        onMain {
+            val front = runtime.tracker.current ?: return@onMain
+            resumedNow = WeakReference(front)
+            (nameWaiting ?: screen)?.let { named[front] = it }
+            nameWaiting = null
+        }
     }
 
     fun active(mode: ActiveMode) {
@@ -173,8 +198,13 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         refreshDebug()
         if (folder != dir) {
             dir = folder
+            // The folders of an SDK key or mode used before: their manifests, limits and events are of no use now
+            folder.parentFile?.listFiles()?.forEach { f ->
+                val old = f.name.startsWith(ActivationGate.MODE_LIVE + "-") || f.name.startsWith(ActivationGate.MODE_TEST + "-")
+                if (old && f.isDirectory && f != folder) f.deleteRecursively()
+            }
             store = StateStore(File(folder, "state.json"))
-            ledger = Ledger(read(File(folder, "ledger.json"))?.let { JSONObject(it) })
+            ledger = Ledger(readJson(File(folder, "ledger.json")))
             events.use(File(folder, "events.json"))
             manifest = null
             etag = null
@@ -188,8 +218,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         loadTheme()
         openPending = true
         if (openedAt == 0L) openedAt = uptime()
+        readLanguages()
         onMain {
-            readLanguages()
             MessagesRuntime.core.context { ctx ->
                 if (ctx == null) return@context
                 val production = KeyRing.isProduction(ctx.apiBaseUrl)
@@ -288,7 +318,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         headers["Clikgate-App-Language"] = appLanguage
         headers["Clikgate-Phone-Language"] = phoneLanguage
         val list = appLanguages.ifEmpty { listOf(appLanguage) }
-        headers["Clikgate-App-Languages"] = list.take(100).joinToString(",")
+        headers["Clikgate-App-Languages"] = list.take(MAX_LANGUAGES).joinToString(",")
         if (manifest != null) etag?.let { headers["If-None-Match"] = it }
         val path = "manifest" + (appVersion?.let { "?app_version=" + Uri.encode(it.take(50)) } ?: "")
         MessageThreads.onNetwork({ MessageThreads.onState { scheduleRefresh(RETRY_MS) } }) {
@@ -353,8 +383,12 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
 
     private fun loadStored() {
         val d = dir ?: return
-        val body = File(d, "manifest.body").takeIf { it.isFile }?.readBytes() ?: return
-        val meta = read(File(d, "manifest.meta"))?.let { JSONObject(it) } ?: return
+        val meta = readJson(File(d, "manifest.meta")) ?: return
+        val body = try {
+            File(d, "manifest.body").takeIf { it.isFile && it.length() in 1 until MAX_MANIFEST }?.readBytes()
+        } catch (_: Throwable) {
+            null
+        } ?: return
         // Read back from the phone's disk: verified again, like an answer from the network
         if (!ManifestSeal.verify(body, meta.optString("sig"), keys ?: return)) return
         val m = parse(body) ?: return
@@ -445,12 +479,17 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         return out
     }
 
-    /** True when this app itself opens [uri] (an intent limited to its own package resolves). Any thread. */
-    private fun ownsUri(uri: String): Boolean {
+    /**
+     * True when this app itself opens [uri]: an intent limited to its own package resolves, as `startActivity`
+     * resolves it (only activities that take implicit intents). Any thread.
+     */
+    internal fun ownsUri(uri: String): Boolean {
         synchronized(owns) { owns[uri] }?.let { return it }
         val app = app ?: return false
         val yes = try {
-            app.packageManager.queryIntentActivities(Intent(Intent.ACTION_VIEW, Uri.parse(uri)).setPackage(app.packageName), 0).isNotEmpty()
+            app.packageManager.queryIntentActivities(
+                Intent(Intent.ACTION_VIEW, Uri.parse(uri)).setPackage(app.packageName), android.content.pm.PackageManager.MATCH_DEFAULT_ONLY,
+            ).isNotEmpty()
         } catch (_: Throwable) {
             false
         }
@@ -536,9 +575,17 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             val need = e.needs[overrides?.optString(asset)?.ifEmpty { null } ?: asset] ?: e.needs[asset]
             if (need != null && MessagesRuntime.assets.ready(listOf(need))) {
                 images[asset] = ImageSource(MessagesRuntime.assetStore.file(need.sha256), need.sha256, need.width, need.height)
-            } else if (!carousel) {
-                no(e, "image still downloading")
-                return null
+            } else {
+                // Stored once but gone or damaged now (the system cleared the cache): asked for again at once, not
+                // at the next change of the manifest
+                if (need != null && !MessagesRuntime.assets.downloading(need.sha256) && clock() - resyncAt > RESYNC_MS) {
+                    resyncAt = clock()
+                    syncAssets()
+                }
+                if (!carousel) {
+                    no(e, "image still downloading")
+                    return null
+                }
             }
         }
         synchronized(shownLanguage) { shownLanguage[e.id] = chosen }
@@ -582,7 +629,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         if (!MessagesRuntime.mayShow) return
         val now = clock()
         val scr = screen
-        if (m.quiet(scr)) {
+        if (!mayCover()) {
             MsgLog.d("quiet screen: no pop-up message")
             return
         }
@@ -601,6 +648,20 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     }
 
     /**
+     * May a pop-up message cover the screen in front now? Not a quiet one, and not one the app never named while
+     * it names its others. Any thread; asked again on the main thread just before a message's views go up.
+     */
+    private fun mayCover(): Boolean = !frontUnnamed && manifest?.quiet(screen) != true
+
+    /** A pop-up message came up: the moment that brought it is used (a message that never came up keeps it). */
+    private fun used(id: String) {
+        goalsDue.remove(id)
+        val e = manifest?.entry(id) ?: return
+        if (e.triggerType == "link_open") arrivalIds = arrivalIds - id
+        if (e.triggerType == null || e.triggerType == "app_open") openPending = false
+    }
+
+    /**
      * Shows [e] over the screen in front (main thread). [force]: a preview, "Show now" or a follow-on (tried again
      * while the message it replaces leaves). [follow]: it counts no limit.
      */
@@ -609,15 +670,11 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             Guard.mainDo(GuardSite.PRESENT, null) {
                 val host = MessagesRuntime.overlay
                 if (host.canShow()) {
-                    val request = OverlayRequest(e.ref, e.format) { w -> input(e, w) }
-                    if (host.show(request)) {
-                        MessageThreads.onState {
-                            if (follow) followOns.add(e.id)
-                            goalsDue.remove(e.id)
-                            if (e.triggerType == "link_open") arrivalIds = arrivalIds - e.id
-                            if (e.triggerType == null || e.triggerType == "app_open") openPending = false
-                        }
-                    }
+                    // What a moment brought up is asked again at the last moment: the screen may have changed to a
+                    // quiet one while it was being prepared. A preview, "Show now" and a follow-on are asked for
+                    val allowed: () -> Boolean = if (force) ({ true }) else ::mayCover
+                    val request = OverlayRequest(e.ref, e.format, allowed) { w -> input(e, w) }
+                    if (host.show(request) && follow) MessageThreads.onState { followOns.add(e.id) }
                 } else if (force && tries < SHOW_TRIES) {
                     // The message it replaces is still leaving
                     MessageThreads.postMain({ show(e, true, follow, tries + 1) }, 100L)
@@ -656,6 +713,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     /** The screen the person is on now. Any thread. */
     fun screenShown(name: String) {
         screen = name
+        everNamed = true
+        onMain { nameFront(name) }
         val fresh = screens.size < 500 && screens.add(name)
         // Nothing starts while the module is off: the screen is only remembered
         if (!MessagesRuntime.active) return
@@ -677,17 +736,46 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
 
     private fun goalWatched(m: Manifest): Boolean = m.entries.any { it.triggerType == "goal_reached" }
 
+    /**
+     * Main thread: [name] belongs to the screen that is resumed now, or, when none is (the app names its screen in
+     * `onCreate` or before `super.onResume()`), to the next one that resumes. A pop-up message on its way to a
+     * quiet screen is given up; the moment that brought it stays, so it shows on the next screen that isn't.
+     */
+    private fun nameFront(name: String) {
+        val front = resumedNow?.get()
+        if (front != null) {
+            named[front] = name
+            frontUnnamed = false
+        } else {
+            nameWaiting = name
+        }
+        if (!mayCover() && MessagesRuntime.overlayShowing) MessagesRuntime.overlay.cancelPending()
+    }
+
     override fun onResumed(activity: Activity) {
+        resumedNow = WeakReference(activity)
+        nameWaiting?.let { named[activity] = it }
+        nameWaiting = null
+        // Back on a screen the app named before (it may name it only once, in onCreate): that name again
+        val name = named[activity]
+        if (name != null) screen = name
+        frontUnnamed = name == null && everNamed
+        wakeWatchers()
         MessageThreads.onState {
             if (!MessagesRuntime.active) return@onState
-            onMain { readLanguages() }
+            readLanguages(activity)
             considerOverlays(MOMENT_RESUME, null)
         }
+    }
+
+    override fun onPaused(activity: Activity) {
+        if (resumedNow?.get() === activity) resumedNow = null
     }
 
     override fun onForeground(foreground: Boolean) {
         val now = clock()
         val up = uptime()
+        if (foreground) wakeWatchers()
         MessageThreads.onState {
             if (!foreground) {
                 backgroundAt = now
@@ -774,16 +862,19 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
 
     // ------------------------------------------------------------------------------- languages and theme
 
-    /** Main thread: the app's language now, its languages and the phone's. */
-    fun readLanguages() {
+    /**
+     * State thread: the app's language now, its languages and the phone's, as [given] (the screen in front) sees
+     * them. The languages the app declares in its locale config don't change while it runs: read once a launch.
+     */
+    fun readLanguages(given: Context? = null) {
         val app = app ?: return
-        val context: Context = MessagesRuntime.tracker.current ?: app
+        val context: Context = given ?: MessagesRuntime.tracker.current ?: app
         val lang = Languages.normalize(languageOverride) ?: Languages.appLanguage(context) ?: "en"
-        appLanguages = languagesOverride?.mapNotNull { Languages.normalize(it) } ?: Languages.appLanguages(context)
+        appLanguages = languagesOverride?.mapNotNull { Languages.normalize(it) } ?: declared ?: localeConfig(context).also { declared = it }
         phoneLanguage = Languages.phoneLanguage() ?: lang
         if (lang != appLanguage) {
             appLanguage = lang
-            MessageThreads.onState { languageChanged() }
+            languageChanged()
         }
     }
 
@@ -849,6 +940,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             }
             // A pop-up that comes back on a rebuilt screen (a rotation) is the same showing
             if (overlay && once(overlaysCounted, showId) && ref.messageId !in followOns) ledger.overlays++
+            if (overlay) used(ref.messageId)
             ledger.markShown(ref.messageId)
         }
         watching[showId] = WeakReference(view)
@@ -911,6 +1003,13 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         private fun step() {
             // The showing's views as they are now (it may have been drawn again since)
             val v = watching[showId]?.get() ?: return
+            // Nobody can see it (the app is in the background, its screen is covered by another): no looking four
+            // times a second until the app or the screen is back
+            if (!MessagesRuntime.tracker.foreground || (v.isAttachedToWindow && v.windowVisibility != View.VISIBLE)) {
+                since = 0L
+                if (parked.size < COUNTED_KEPT) parked.add(this)
+                return
+            }
             val front = (v as? SlideHost)?.inFront(ref.messageId, slide) ?: true
             if (!whole && !front) return
             val r = android.graphics.Rect()
@@ -931,6 +1030,14 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             }
             MessageThreads.postMain(this, STEP_MS)
         }
+    }
+
+    /** The app or a screen came back to the front: the watchers that waited for it look again. Main thread. */
+    private fun wakeWatchers() {
+        if (parked.isEmpty()) return
+        val waiting = ArrayList(parked)
+        parked.clear()
+        for (w in waiting) MessageThreads.postMain(w, STEP_MS)
     }
 
     private fun counted(ref: MessageRef, showId: Long, slide: String?, percent: Int, visibleMs: Long) {
@@ -988,7 +1095,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         }
         val o = JSONObject().put("package", "full").put("theme", th).put("places", pl).put("screens", JSONArray(screens.toList()))
             .put("custom_actions", JSONArray(actions.keys.toList())).put("paths", JSONArray(paths.toList()))
-            .put("languages", JSONArray(appLanguages.ifEmpty { listOf(appLanguage) })).put("language", appLanguage)
+            .put("languages", JSONArray(appLanguages.ifEmpty { listOf(appLanguage) }.take(MAX_LANGUAGES))).put("language", appLanguage)
         appVersion?.let { o.put("app_version", it.take(50)) }
         val hash = o.toString().hashCode().toString()
         if (check == null && store?.string("report") == hash) return
@@ -1017,7 +1124,10 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             for (e in m.entries) {
                 for (a in actionsOf(e.content, ArrayList())) {
                     try {
-                        SafeAction.vet(a, policy)
+                        val safe = SafeAction.vet(a, policy)
+                        // A page this app version doesn't list among its paths opens the button's fallback: one
+                        // without a fallback would do nothing
+                        if (safe.kind == SafeAction.Kind.APP_PATH && safe.fallback == null && !knowsPath(safe.target ?: "")) paths = false
                     } catch (_: Refused) {
                         if (a.optString("type") == "custom" && a.optString("key") !in keys) custom = false else paths = false
                     }
@@ -1078,21 +1188,40 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
 
     override fun custom(key: String): ((Map<String, String>) -> Unit)? = actions[key]
 
+    /** True when [path] is one the app registered (or it registered none: then every path goes to its listener). */
+    override fun knowsPath(path: String): Boolean = paths.isEmpty() || AppPaths.known(path, paths)
+
     private fun saveLedger() {
         write(File(dir ?: return, "ledger.json"), ledger.json().toString().toByteArray())
     }
 
-    private fun read(f: File): String? = try {
-        if (f.isFile && f.length() < MAX_MANIFEST) f.readText() else null
-    } catch (_: Throwable) {
-        null
+    /**
+     * A stored JSON object, or null when there is none. A file that is empty or damaged (a sudden power-off can
+     * leave one) is deleted, and the module goes on as if it had never been written.
+     */
+    private fun readJson(f: File): JSONObject? {
+        val text = try {
+            if (f.isFile && f.length() < MAX_MANIFEST) f.readText() else null
+        } catch (_: Throwable) {
+            null
+        } ?: return null
+        return try {
+            JSONObject(text)
+        } catch (_: Throwable) {
+            f.delete()
+            null
+        }
     }
 
+    /** Writes [f] whole or not at all: a temporary file, synced to the disk, then renamed into place. */
     private fun write(f: File, bytes: ByteArray) {
         try {
             f.parentFile?.mkdirs()
             val tmp = File(f.path + ".tmp")
-            tmp.writeBytes(bytes)
+            java.io.FileOutputStream(tmp).use { out ->
+                out.write(bytes)
+                out.fd.sync()
+            }
             if (!tmp.renameTo(f)) {
                 f.delete()
                 tmp.renameTo(f)
@@ -1151,6 +1280,15 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         synchronized(owns) { owns.clear() }
         watching.clear()
         mains.clear()
+        parked.clear()
+        named.clear()
+        resumedNow = null
+        nameWaiting = null
+        frontUnnamed = false
+        everNamed = false
+        declared = null
+        resyncAt = 0
+        localeConfig = Languages::appLanguages
         clickId = { Clikgate.attributionMetadata()["cg_click_id"] }
         clock = System::currentTimeMillis
         Fonts.faces = null
@@ -1158,8 +1296,13 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     }
 
     private const val MSG = "/v1/sdk/inapp/"
-    private const val MAX_MANIFEST = 4 * 1024 * 1024
+    /** The largest manifest taken (200 messages fit in far less). */
+    private const val MAX_MANIFEST = 1024 * 1024
     private const val MAX_MESSAGES = 200
+    /** The most languages the server takes in a header or a report. */
+    private const val MAX_LANGUAGES = 100
+    /** At most this often, a missing image of a message about to show makes the images be checked again. */
+    private const val RESYNC_MS = 60_000L
     private const val DEFAULT_REFRESH_MS = 300_000L
     private const val RETRY_MS = 60_000L
     private const val HOUR_MS = 3_600_000L

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clikgate_msg_close">Mechie</string>
+    <string name="clikgate_msg_slide">Ihe ngosi %1$d n\'ime %2$d</string>
+    <string name="clikgate_msg_preview">Nlele</string>
+</resources>
