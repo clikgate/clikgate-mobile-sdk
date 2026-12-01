@@ -232,7 +232,8 @@ signs instead, with no app release.
 - The backup key comes from `CLIKGATE_SIGNING_BACKUP_KEY` (a secret key or a key vault reference), the settings
   file, or `--backup-key <key vault reference>`. Secret keys are never taken on the command line.
 - The main key is named by the settings file's `public_keys`, `CLIKGATE_SIGNING_KEY`, or `--key-id <key ID or
-  cgpk_live_…>` when it is lost. The organisation comes from `--org` or the settings file.
+  cgpk_live_…>` when it is lost. The organisation comes from `--org`, the settings file, or else Clikgate's answer for the API key
+  (`GET /v1/signing/whoami`).
 - It shows what will happen and that it can't be undone, and sends only after the key ID is typed. Outside a
   terminal it refuses. `--print-only` makes and prints the notice without an API key and sends nothing.
 - Afterwards it prints the notice and what to change on the servers: the backup key in the main key's place, and

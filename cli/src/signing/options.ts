@@ -179,7 +179,7 @@ revoke --key live
   backup key in ${SIGNING_SETTINGS_FILE}, or --backup-key <key vault reference>. Sends the notice with your
   live server API key (CLIKGATE_API_KEY, or --api-key). Asks you to type the key ID first.
   --key-id <key ID|cgpk_live_…>   the main key, when it isn't in the settings file or CLIKGATE_SIGNING_KEY
-  --org <org_…>        when the settings file has no "organization"
+  --org <org_…>        the organisation (default: "organization" in the settings file, else the API key's own)
   --print-only         make and print the notice, send nothing
   --profile <name> / --subscription <id>   the AWS profile or Azure subscription that can use the backup key
 

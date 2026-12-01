@@ -412,6 +412,25 @@ describe('signing revoke --key live', () => {
     expect(r.text).not.toContain(LIVE_API_KEY);
   });
 
+  it('without --org or a settings file, takes the organisation from the API key', async () => {
+    const api = clikgateApi((url) =>
+      url.endsWith('/whoami') ? { status: 200, body: { organization_id: ORG, mode: 'live' } } : { status: 201, body: { revoked_kid: kid(LIVE), messages_signed_again: 0 } }
+    );
+    const r = await run(['signing', 'revoke', '--key', 'live', '--cwd', tmp()], { ui: new ScriptedUI([[/Type the key ID/, kid(LIVE)]]), env, fetch: api.fetch });
+    expect(r.code, r.text).toBe(0);
+    expect(api.sent.map((c) => c.url)).toEqual(['https://api.clikgate.com/v1/signing/whoami', 'https://api.clikgate.com/v1/signing/revocations']);
+    expect(api.sent[0].auth).toBe(`Bearer ${LIVE_API_KEY}`);
+    expect(JSON.parse((api.sent[1].body as { signed: string }).signed).org).toBe(ORG);
+    expect(r.text).toContain(`Organisation ${ORG} (from the API key).`);
+  });
+
+  it('--org wins over the API key, which is then not asked', async () => {
+    const api = accepted();
+    const r = await run(['signing', 'revoke', '--key', 'live', '--org', ORG, '--cwd', tmp()], { ui: new ScriptedUI([[/Type the key ID/, kid(LIVE)]]), env, fetch: api.fetch });
+    expect(r.code, r.text).toBe(0);
+    expect(api.sent.map((c) => c.url)).toEqual(['https://api.clikgate.com/v1/signing/revocations']);
+  });
+
   it('sends nothing unless the key ID is typed, and never outside a terminal', async () => {
     const api = accepted();
     let r = await run(['signing', 'revoke', '--key', 'live', '--org', ORG, '--cwd', tmp()], { ui: new ScriptedUI([[/Type the key ID/, 'yes']]), env, fetch: api.fetch });

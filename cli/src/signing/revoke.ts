@@ -42,10 +42,24 @@ export async function signingRevoke(opts: Options, deps: Deps): Promise<number> 
   const runner = deps.runner ?? systemRunner;
   const loading: KeyLoading = { runner, fetch: deps.coreFetch, env, login: { awsProfile: s.profile, azureSubscription: s.subscription } };
   const settings = settingsOrNothing(opts, env);
-  const api = s.printOnly ? undefined : serverApiKey(opts, env, 'live', 'Revoking');
+  // --print-only sends nothing, but an API key in the environment still finds the organisation
+  const api = s.printOnly ? (env[API_KEY_ENV]?.trim() || opts.apiKey ? serverApiKey(opts, env, 'live', 'Revoking') : undefined) : serverApiKey(opts, env, 'live', 'Revoking');
+  const client = api ? new ApiClient({ baseUrl: opts.apiUrl ?? DEFAULT_API_URL, fetch: deps.fetch, sleep: deps.sleep, token: api.key }) : undefined;
 
-  // The organisation, signed into the notice
+  // The organisation, signed into the notice: given, in the settings file, or the API key's own
   let org = s.org ?? settings?.rules.organization ?? undefined;
+  if (!org && client) {
+    try {
+      const me = await client.get<{ organization_id?: string; mode?: string }>('/v1/signing/whoami');
+      if (me.mode && me.mode !== 'live') fail(`${api!.from} belongs to ${me.mode} mode; revoking needs a live server API key.`);
+      org = me.organization_id;
+      if (org) ui.out(`Organisation ${org} (from the API key).`);
+    } catch (e) {
+      if (e instanceof Exit) throw e;
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) fail(`Clikgate refused ${api!.from} (${e.code}). Use your live server API key (the one your server SDK uses).`);
+      ui.debug(`whoami: ${(e as Error).message}`);
+    }
+  }
   if (!org && ui.interactive) org = (await ui.ask('Your organisation ID (org_…, in the dashboard):')).trim();
   if (!org || !/^[A-Za-z0-9_-]{1,64}$/.test(org)) fail(`Give your organisation ID with --org org_… (or "organization" in ${SIGNING_SETTINGS_FILE}).`);
 
@@ -118,11 +132,10 @@ export async function signingRevoke(opts: Options, deps: Deps): Promise<number> 
     return EXIT.CANCELLED;
   }
 
-  const client = new ApiClient({ baseUrl: opts.apiUrl ?? DEFAULT_API_URL, fetch: deps.fetch, sleep: deps.sleep, token: api!.key });
   ui.out(`Sending the notice with the API key ${maskApiKey(api!.key)} (${api!.from})…`);
   let answer: { revoked_kid?: string; messages_signed_again?: number };
   try {
-    answer = await client.post('/v1/signing/revocations', notice);
+    answer = await client!.post('/v1/signing/revocations', notice);
   } catch (e) {
     if (e instanceof ApiError && e.status < 500) {
       return fail(`Clikgate refused the notice (${e.code}): ${e.message}${e.status === 401 || e.status === 403 ? ' Use your live server API key (the one your server SDK uses).' : ''}`);
