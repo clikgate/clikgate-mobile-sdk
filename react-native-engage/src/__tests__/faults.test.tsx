@@ -321,23 +321,45 @@ describe('a native module that is broken', () => {
   });
 });
 
-describe('native views that are broken', () => {
+describe('a native place view or an overlay call that is broken', () => {
   const Throwing = () => {
     throw new InjectedFault('injected');
   };
+  // The overlay host has no view: what can be broken for it is its one call into the native
+  // module (each way of breaking that call alone is in the list above)
+  const throwingOverlays = () =>
+    createNative({
+      attachOverlays: jest.fn(() => {
+        throw new InjectedFault('injected');
+      }),
+    });
+  const withoutOverlays = (instead?: unknown) => {
+    const native = createNative() as Record<string, unknown>;
+    if (instead === undefined) delete native.attachOverlays;
+    else native.attachOverlays = instead;
+    return native as unknown as FakeNative;
+  };
 
   it.each([
-    ['the place view throws when drawn', { placeView: Throwing }],
-    ['the overlay host view throws when drawn', { hostView: Throwing }],
-    ['both throw', { placeView: Throwing, hostView: Throwing }],
-    ['the place view is missing', { placeView: null }],
-    ['the overlay host view is missing', { hostView: null }],
-    ['the views are not components at all', { placeView: 42, hostView: {} }],
+    ['the place view throws when drawn', () => ({ placeView: Throwing })],
+    ['the overlay call throws', () => ({ native: throwingOverlays() })],
+    ['both throw', () => ({ placeView: Throwing, native: throwingOverlays() })],
+    ['the place view is missing', () => ({ placeView: null })],
+    [
+      'the overlay call is missing (native code from before it existed)',
+      () => ({ native: withoutOverlays() }),
+    ],
+    [
+      'the view is not a component and the call is not a function at all',
+      () => ({ placeView: 42, native: withoutOverlays({}) }),
+    ],
   ])(
     '%s: the screen is whole and the next start is healthy',
     async (_name, options) => {
       jest.spyOn(console, 'error').mockImplementation(() => {});
-      await live(launch(options));
+      const life = await live(launch(options()));
+      // Whatever was broken stayed inside this package
+      expect(typeof life.app.api.ClikgateMessages.status().on).toBe('boolean');
       jest.restoreAllMocks();
       await healthy();
     }

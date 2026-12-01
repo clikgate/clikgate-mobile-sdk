@@ -1,12 +1,12 @@
 /**
  * Stress: the things an app does thousands of times in a session. After each loop nothing is left
  * behind (no listener, no native view, no running move), nothing failed, and nothing was said.
+ * The overlay host has no view: what is counted for it is what it tells the native add-on.
  */
 import type { ReactTestRenderer } from 'react-test-renderer';
 
 import {
   type App,
-  HOST_VIEW,
   KEYS,
   PLACE_VIEW,
   heightEvent,
@@ -48,7 +48,8 @@ it('300 mounts and unmounts of a screen with two places and the overlay host', a
       );
     });
     expect(count(tree, PLACE_VIEW)).toBe(2);
-    expect(count(tree, HOST_VIEW)).toBe(1);
+    // The host told the add-on once for this mount, and never more
+    expect(app.native!.attachOverlays).toHaveBeenCalledTimes(i + 1);
     const view = tree.root.findAll((n) => (n.type as unknown) === PLACE_VIEW)[
       i % 2
     ]!;
@@ -196,11 +197,16 @@ it('switching in-app messages off and on 300 times with places on screen', async
       )
     );
   });
+  expect(app.native!.attachOverlays).toHaveBeenCalledTimes(1);
   for (let i = 0; i < 300; i++) {
     renderer.act(() => app.api.ClikgateMessages.setEnabled(false));
-    expect(count(tree, PLACE_VIEW) + count(tree, HOST_VIEW)).toBe(0);
+    expect(count(tree, PLACE_VIEW)).toBe(0);
+    // Off: the host says nothing
+    expect(app.native!.attachOverlays).toHaveBeenCalledTimes(i + 1);
     renderer.act(() => app.api.ClikgateMessages.setEnabled(true));
-    expect(count(tree, PLACE_VIEW) + count(tree, HOST_VIEW)).toBe(2);
+    expect(count(tree, PLACE_VIEW)).toBe(1);
+    // On again: the place is back, and the host tells the add-on once more
+    expect(app.native!.attachOverlays).toHaveBeenCalledTimes(i + 2);
   }
   renderer.act(() => tree.unmount());
   nothingLeft(app);

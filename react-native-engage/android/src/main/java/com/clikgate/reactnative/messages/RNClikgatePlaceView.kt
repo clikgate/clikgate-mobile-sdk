@@ -143,6 +143,9 @@ internal class RNClikgatePlaceView(private val reactContext: ThemedReactContext)
   }
 
   /** Tells JavaScript the height the place needs, once per change. */
+  // The call that takes the view's tag is the one every supported React Native version has (the
+  // one without it came later, and deprecated this one)
+  @Suppress("DEPRECATION")
   private fun tell(heightPx: Int, animated: Boolean) {
     if (heightPx == told) return
     told = heightPx

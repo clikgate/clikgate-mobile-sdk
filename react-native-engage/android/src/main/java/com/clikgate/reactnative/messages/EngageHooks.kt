@@ -43,12 +43,31 @@ internal object EngageHooks {
 
   /**
    * The add-on follows the app's screens from the moment it starts. A React Native app starts it from
-   * JavaScript, after its first screen is already in front; a place view inside that screen is how the add-on
-   * learns of it. The view has no name, no size and shows nothing.
+   * JavaScript, after its first screen is already in front; a place view that comes into that screen's window
+   * is how the add-on learns of it. The view has no name and no size, shows nothing, and is taken out again as
+   * soon as it has been in the window: nothing stays in the app's screen.
    */
-  fun noticeScreen(host: ViewGroup, activity: Activity): ClikgatePlaceView {
+  fun noticeScreen(activity: Activity) {
+    val content = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
     val beacon = ClikgatePlaceView(activity)
-    host.addView(beacon, ViewGroup.LayoutParams(0, 0))
-    return beacon
+    content.addView(beacon, ViewGroup.LayoutParams(0, 0))
+    if (beacon.isAttachedToWindow) {
+      content.removeView(beacon)
+      return
+    }
+    // The screen's window isn't up yet: the view goes just after it has come into it
+    beacon.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+      override fun onViewAttachedToWindow(view: View) {
+        view.post {
+          try {
+            (view.parent as? ViewGroup)?.removeView(view)
+          } catch (t: Throwable) {
+            // Nothing to do
+          }
+        }
+      }
+
+      override fun onViewDetachedFromWindow(view: View) = Unit
+    })
   }
 }

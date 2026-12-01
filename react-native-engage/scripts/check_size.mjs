@@ -4,22 +4,32 @@
 // The add-on's own size (its JavaScript plus the native glue; the native Clikgate Engage add-ons it
 // is built on have budgets of their own) may be at most 150 KB in an app. This script measures:
 //
-//   - the JavaScript as an app's release bundle gets it: every source file compiled and minified;
-//   - the native glue, when the release build's files are given:
-//       --android-classes <file>   the glue's classes after the app's shrinker (a .dex or .jar)
-//       --ios-objects <file>       the glue's compiled code for arm64 (a .a or .o)
-//     Without them the glue is not measured here, and the script says so (it never counts
-//     an unmeasured part as fitting);
+//   - the JavaScript as an app's release build has it: every source file compiled and minified,
+//     and the same files as Hermes bytecode, which is what a release build with Hermes ships. The
+//     bytecode is the larger of the two, and the one counted in the total (the minified size is,
+//     where the Hermes compiler isn't installed);
+//   - the native glue, when its measured parts are given, each as a file or as a number of bytes:
+//       --android-classes <file|bytes>  the glue's classes after the app's shrinker (a .dex)
+//       --android-native <file|bytes>   what the glue's generated C++ adds to the app's own
+//                                       native library for one ABI
+//                                       (both from scripts/measure_glue_android.py)
+//       --ios-native <file|bytes>       the glue and its generated code in the app's binary for
+//                                       arm64 (scripts/measure_glue_ios.py)
+//     A platform is measured when all of its parts are given. Without them the glue is not
+//     measured here, and the script says so (it never counts an unmeasured part as fitting);
 //   - startup: how long importing the package takes (nothing may run at import), in a plain
 //     JavaScript engine with a stand-in for react-native.
 //
-// It fails when the JavaScript passes its own share (40 KB), when the measured total passes
-// 150 KB, or when importing the package takes more than 5 ms.
+// It fails when the minified JavaScript passes its own share (40 KB), when a measured total
+// passes 150 KB, when only some of a platform's parts are given, or when importing the package
+// takes more than 5 ms.
 //
-// Usage: node scripts/check_size.mjs [--android-classes FILE] [--ios-objects FILE] [--json]
+// Usage: node scripts/check_size.mjs [--android-classes N --android-native N] [--ios-native N] [--json]
 import { transformSync } from '@babel/core';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
@@ -62,6 +72,46 @@ async function compile() {
     modules.set(file, small.code);
   }
   return modules;
+}
+
+/**
+ * The same files as Hermes bytecode, in bytes: each file a function, as in an app's bundle, less
+ * what an empty bundle takes. Null where the Hermes compiler isn't installed or doesn't run.
+ */
+function bytecode(modules) {
+  const folder = { darwin: 'osx-bin', linux: 'linux64-bin', win32: 'win64-bin' }[process.platform];
+  const places = [
+    () => path.join(path.dirname(require.resolve('hermes-compiler/package.json')), 'hermesc'),
+    () => path.join(path.dirname(require.resolve('react-native/package.json')), 'sdks', 'hermesc'),
+  ];
+  let hermesc = null;
+  for (const place of places) {
+    try {
+      const file = path.join(place(), folder ?? '', process.platform === 'win32' ? 'hermesc.exe' : 'hermesc');
+      if (folder !== undefined && fs.existsSync(file)) {
+        hermesc = file;
+        break;
+      }
+    } catch {
+      // Not installed in this form
+    }
+  }
+  if (hermesc === null) return null;
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'clikgate-engage-size-'));
+  try {
+    const compiled = (name, program) => {
+      const input = path.join(work, `${name}.js`);
+      fs.writeFileSync(input, program);
+      execFileSync(hermesc, ['-O', '-emit-binary', '-out', `${input}.hbc`, input], { stdio: 'ignore' });
+      return fs.statSync(`${input}.hbc`).size;
+    };
+    const files = [...modules.values()].map((code) => `__m.push(function(exports,require,module){${code}\n});`);
+    return compiled('addon', `var __m=[];\n${files.join('\n')}\n`) - compiled('empty', 'var __m=[];\n');
+  } catch {
+    return null;
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+  }
 }
 
 /** Imports the package in a fresh JavaScript context with a stand-in for react-native. */
@@ -110,6 +160,9 @@ function importOnce(modules) {
 const modules = await compile();
 const js = [...modules.values()].reduce((sum, code) => sum + Buffer.byteLength(code), 0);
 const gzip = zlib.gzipSync([...modules.values()].join('\n')).length;
+const hermes = bytecode(modules);
+/** The JavaScript as it counts in an app: the bytecode where it could be measured. */
+const inApp = hermes === null ? js : Math.max(js, hermes);
 
 const runs = Array.from({ length: 25 }, () => importOnce(modules));
 const times = runs.map((r) => r.ms).sort((a, b) => a - b);
@@ -117,16 +170,34 @@ const best = times[0];
 const median = times[Math.floor(times.length / 2)];
 const first = runs[0];
 
-const parts = { android: option('--android-classes'), ios: option('--ios-objects') };
-const sizes = Object.fromEntries(
-  Object.entries(parts).map(([name, file]) => [name, file ? fs.statSync(file).size : null])
-);
-
 const problems = [];
+/** A part given as a file (its size) or as a number of bytes; null when it wasn't given. */
+function given(name) {
+  const value = option(name);
+  if (value === null) return null;
+  if (/^\d+$/.test(value)) return Number(value);
+  if (fs.existsSync(value)) return fs.statSync(value).size;
+  problems.push(`${name}: ${value} is neither a file nor a number of bytes`);
+  return null;
+}
+const parts = {
+  android: { '--android-classes': given('--android-classes'), '--android-native': given('--android-native') },
+  ios: { '--ios-native': given('--ios-native') },
+};
+// A platform's glue is measured when every part of it was given
+const sizes = {};
+for (const [name, values] of Object.entries(parts)) {
+  const got = Object.values(values).filter((value) => value !== null);
+  sizes[name] = got.length === Object.keys(values).length ? got.reduce((sum, value) => sum + value, 0) : null;
+  if (got.length > 0 && sizes[name] === null) {
+    problems.push(`${name}: only some of its parts were given (${Object.keys(values).join(', ')}): not measured`);
+  }
+}
+
 if (js > LIMIT_JS) problems.push(`the JavaScript is ${(js / KB).toFixed(1)} KB: more than its share of ${LIMIT_JS / KB} KB`);
 for (const [name, size] of Object.entries(sizes)) {
-  if (size !== null && js + size > LIMIT_TOTAL) {
-    problems.push(`${name}: JavaScript + native glue is ${((js + size) / KB).toFixed(1)} KB: more than ${LIMIT_TOTAL / KB} KB`);
+  if (size !== null && inApp + size > LIMIT_TOTAL) {
+    problems.push(`${name}: JavaScript + native glue is ${((inApp + size) / KB).toFixed(1)} KB: more than ${LIMIT_TOTAL / KB} KB`);
   }
 }
 if (best > LIMIT_IMPORT_MS) problems.push(`importing the package takes ${best.toFixed(2)} ms: more than ${LIMIT_IMPORT_MS} ms`);
@@ -140,6 +211,7 @@ if (touched.length > 0) problems.push(`importing the package touches react-nativ
 const report = {
   javascript_bytes: js,
   javascript_gzip_bytes: gzip,
+  javascript_hermes_bytes: hermes,
   javascript_files: modules.size,
   android_glue_bytes: sizes.android,
   ios_glue_bytes: sizes.ios,
@@ -154,12 +226,16 @@ if (args.includes('--json')) {
 } else {
   const line = (label, value) => process.stdout.write(`${label.padEnd(44)} ${value}\n`);
   line('JavaScript, compiled and minified', `${(js / KB).toFixed(1)} KB of ${LIMIT_JS / KB} (${(gzip / KB).toFixed(1)} KB gzipped, ${modules.size} files)`);
+  line(
+    'JavaScript, as Hermes bytecode',
+    hermes === null ? 'not measured here (no Hermes compiler): the minified size counts' : `${(hermes / KB).toFixed(1)} KB (what counts in an app)`
+  );
   for (const [name, size] of Object.entries(sizes)) {
     line(
       `Native glue, ${name}`,
       size === null
-        ? 'not measured here (give the release build\'s file)'
-        : `${(size / KB).toFixed(1)} KB; with the JavaScript ${((js + size) / KB).toFixed(1)} KB of ${LIMIT_TOTAL / KB}`
+        ? 'not measured here (give its measured parts)'
+        : `${(size / KB).toFixed(1)} KB; with the JavaScript ${((inApp + size) / KB).toFixed(1)} KB of ${LIMIT_TOTAL / KB}`
     );
   }
   line('Importing the package', `${best.toFixed(2)} ms at best, ${median.toFixed(2)} ms median (limit ${LIMIT_IMPORT_MS} ms; ${first.loaded} files run)`);

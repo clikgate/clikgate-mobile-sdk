@@ -69,6 +69,21 @@ class ClikgateMessagesModule(reactContext: ReactApplicationContext) : NativeClik
 
   override fun setEnabled(enabled: Boolean) = quietly { ClikgateMessages.setEnabled(enabled) }
 
+  /**
+   * JavaScript's overlay host is in the app's tree: messages may show over the app. The add-on is told, and
+   * learns which screen is in front. It then puts bottom sheets, dialogs and full-screen messages over that
+   * screen with views of its own, and takes them away again; nothing of React Native's is touched.
+   */
+  override fun attachOverlays() = quietly {
+    UiThreadUtil.runOnUiThread {
+      quietly {
+        val activity = reactApplicationContext.currentActivity
+        ClikgateMessages.attach(activity ?: reactApplicationContext)
+        if (activity != null) EngageHooks.noticeScreen(activity)
+      }
+    }
+  }
+
   override fun registerActions(keys: ReadableArray) = quietly {
     ActionHub.attach(this)
     ActionHub.register(strings(keys))

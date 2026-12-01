@@ -1,0 +1,14 @@
+pluginManagement { includeBuild("../node_modules/@react-native/gradle-plugin") }
+plugins { id("com.facebook.react.settings") }
+extensions.configure(com.facebook.react.ReactSettingsExtension){ ex -> ex.autolinkLibrariesFromCommand() }
+rootProject.name = 'ClikgateEngageExample'
+include ':app'
+includeBuild('../node_modules/@react-native/gradle-plugin')
+
+// The native code this example is built with (gradle.properties sets clikgate.useMavenLocal=true):
+// the Clikgate SDK (com.clikgate:clikgate-android) and the Clikgate Engage add-on
+// (com.clikgate:clikgate-engage) from Maven local, published from this repository's sources with
+//
+//   ../../../android/gradlew -p ../../../android :clikgate:publishToMavenLocal :clikgate-messages:publishToMavenLocal
+//
+// Without that property both come from Maven Central (published releases).

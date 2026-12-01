@@ -28,6 +28,13 @@ export default defineConfig([
     rules: { '@typescript-eslint/no-require-imports': 'off' },
   },
   {
-    ignores: ['node_modules/', 'lib/', 'plugin/build/'],
+    ignores: [
+      'node_modules/',
+      'lib/',
+      'plugin/build/',
+      'example/node_modules/',
+      'example/ios/',
+      'example/android/',
+    ],
   },
 ]);

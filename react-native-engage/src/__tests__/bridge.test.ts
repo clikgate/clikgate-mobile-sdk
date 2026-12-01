@@ -26,11 +26,6 @@ const pkg = JSON.parse(read('package.json'));
 
 const moduleSpec = read('src', 'specs', 'NativeClikgateMessages.ts');
 const placeSpec = read('src', 'specs', 'ClikgatePlaceViewNativeComponent.ts');
-const hostSpec = read(
-  'src',
-  'specs',
-  'ClikgateOverlayHostViewNativeComponent.ts'
-);
 const kotlinModule = kotlin('ClikgateMessagesModule.kt');
 const objcModule = read('ios', 'RNClikgateMessages.mm');
 const swift = read('ios', 'ClikgateMessagesRN.swift');
@@ -72,6 +67,7 @@ describe('the native module', () => {
       'setLanguage',
       'setScreen',
       'setEnabled',
+      'attachOverlays',
       'registerActions',
       'registerPaths',
       'actionFailed',
@@ -225,17 +221,81 @@ describe('the native module', () => {
   });
 });
 
-describe('the native views', () => {
+describe('the overlay host', () => {
+  it('has no native view: one call of the module, on the main thread, into the add-on', () => {
+    expect(moduleSpec).toMatch(/^\s{2}attachOverlays\(\): void;$/m);
+    const kotlinCall = kotlinModule.slice(
+      kotlinModule.indexOf('override fun attachOverlays()'),
+      kotlinModule.indexOf('override fun registerActions(')
+    );
+    expect(kotlinCall).toMatch(
+      /^override fun attachOverlays\(\) = quietly \{\s+UiThreadUtil\.runOnUiThread \{\s+quietly \{/
+    );
+    expect(kotlinCall).toContain(
+      'ClikgateMessages.attach(activity ?: reactApplicationContext)'
+    );
+    expect(kotlinCall).toContain(
+      'if (activity != null) EngageHooks.noticeScreen(activity)'
+    );
+    expect(objcModule).toMatch(
+      /- \(void\)attachOverlays\s*\{\s*onMain\(\^\{\s*\[\[ClikgateMessagesRN shared\] attachOverlays\];\s*\}\);\s*\}/
+    );
+    expect(swift).toMatch(
+      /@objc public func attachOverlays\(\) \{\s+ClikgateMessages\.attach\(\)\s+\}/
+    );
+  });
+
+  it('the view that lets the Android add-on notice the screen in front is taken out again at once', () => {
+    const hooks = kotlin('EngageHooks.kt');
+    const notice = hooks.slice(
+      hooks.indexOf('fun noticeScreen(activity: Activity)')
+    );
+    expect(notice).toContain('findViewById<ViewGroup>(android.R.id.content)');
+    expect(notice).toContain(
+      'content.addView(beacon, ViewGroup.LayoutParams(0, 0))'
+    );
+    // In the window already: out again in the same turn. Not yet: out just after it has been in it
+    expect(notice).toMatch(
+      /if \(beacon\.isAttachedToWindow\) \{\s+content\.removeView\(beacon\)\s+return\s+\}/
+    );
+    expect(notice).toMatch(
+      /override fun onViewAttachedToWindow\(view: View\) \{\s+view\.post \{\s+try \{\s+\(view\.parent as\? ViewGroup\)\?\.removeView\(view\)/
+    );
+  });
+
+  it('nothing else of it exists: no spec, no view manager, no component view', () => {
+    expect(readdirSync(join(ROOT, 'src', 'specs')).sort()).toEqual([
+      'ClikgatePlaceViewNativeComponent.ts',
+      'NativeClikgateMessages.ts',
+      'codegenTypes.ts',
+    ]);
+    expect(Object.keys(pkg.codegenConfig.ios.componentProvider)).toEqual([
+      'ClikgatePlaceView',
+    ]);
+    expect(kotlin('ClikgateMessagesPackage.kt')).toContain(
+      'listOf(ClikgatePlaceViewManager())'
+    );
+    const native = [
+      ...readdirSync(join(ROOT, KOTLIN_DIR)),
+      ...readdirSync(join(ROOT, 'ios')),
+    ];
+    expect(native.filter((file) => /overlay|host/i.test(file))).toEqual([]);
+    expect(
+      native.filter((file) => /ViewManager|View\.(mm|h)$/.test(file)).sort()
+    ).toEqual([
+      'ClikgatePlaceViewManager.kt',
+      'RNClikgatePlaceView.h',
+      'RNClikgatePlaceView.mm',
+    ]);
+  });
+});
+
+describe('the native view of a place', () => {
   const views = [
     {
       spec: placeSpec,
       kotlinFile: 'ClikgatePlaceViewManager.kt',
       objc: 'RNClikgatePlaceView',
-    },
-    {
-      spec: hostSpec,
-      kotlinFile: 'ClikgateOverlayHostViewManager.kt',
-      objc: 'RNClikgateOverlayHostView',
     },
   ];
 
@@ -392,7 +452,6 @@ describe('a preview ID is the native add-on’s own', () => {
     const sources: Array<[string, string]> = [
       ['module spec', moduleSpec],
       ['place spec', placeSpec],
-      ['host spec', hostSpec],
       ...readdirSync(join(ROOT, KOTLIN_DIR))
         .filter((f) => f.endsWith('.kt'))
         .map((f): [string, string] => [f, kotlin(f)]),

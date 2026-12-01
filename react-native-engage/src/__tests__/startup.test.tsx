@@ -12,7 +12,7 @@ afterEach(() => {
 
 function counted() {
   jest.resetModules();
-  const loads = { module: 0, place: 0, host: 0, sdk: 0 };
+  const loads = { module: 0, place: 0, sdk: 0 };
   const native = createNative();
   (globalThis as { nativeFabricUIManager?: unknown }).nativeFabricUIManager =
     {};
@@ -23,10 +23,6 @@ function counted() {
   jest.doMock('../specs/ClikgatePlaceViewNativeComponent', () => {
     loads.place++;
     return { __esModule: true, default: 'ClikgatePlaceView' };
-  });
-  jest.doMock('../specs/ClikgateOverlayHostViewNativeComponent', () => {
-    loads.host++;
-    return { __esModule: true, default: 'ClikgateOverlayHostView' };
   });
   jest.doMock(
     '@clikgate/react-native',
@@ -53,7 +49,7 @@ it('importing the package loads no native module, no native view and no Clikgate
   const started = process.hrtime.bigint();
   const api = require('../index');
   const took = Number(process.hrtime.bigint() - started) / 1e6;
-  expect(loads).toEqual({ module: 0, place: 0, host: 0, sdk: 0 });
+  expect(loads).toEqual({ module: 0, place: 0, sdk: 0 });
   for (const fn of Object.values(native)) {
     expect((fn as jest.Mock).mock.calls).toEqual([]);
   }
@@ -89,9 +85,15 @@ it('components on screen before configure load nothing either', () => {
     );
   });
   expect(tree!.toJSON()).toBeNull();
-  expect(loads).toEqual({ module: 0, place: 0, host: 0, sdk: 0 });
-  expect(native.info).not.toHaveBeenCalled();
+  expect(loads).toEqual({ module: 0, place: 0, sdk: 0 });
+  // Not one call into the native module, the overlay host's included
+  for (const [name, fn] of Object.entries(native)) {
+    expect([name, (fn as jest.Mock).mock.calls]).toEqual([name, []]);
+  }
   renderer.act(() => tree.unmount());
+  for (const [name, fn] of Object.entries(native)) {
+    expect([name, (fn as jest.Mock).mock.calls]).toEqual([name, []]);
+  }
 });
 
 it('configure is what wakes it: one look at the build, one call to the native add-on, one listener', async () => {
@@ -103,10 +105,12 @@ it('configure is what wakes it: one look at the build, one call to the native ad
   });
   const took = Number(process.hrtime.bigint() - started) / 1e6;
   await answer;
-  expect(loads).toEqual({ module: 1, place: 0, host: 0, sdk: 1 });
+  expect(loads).toEqual({ module: 1, place: 0, sdk: 1 });
   expect(native.info).toHaveBeenCalledTimes(1);
   expect(native.configure).toHaveBeenCalledTimes(1);
   expect(native.addListener).toHaveBeenCalledTimes(1);
+  // No overlay host is on screen: the add-on isn't told that messages may show over the app
+  expect(native.attachOverlays).not.toHaveBeenCalled();
   process.stdout.write(
     `startup: configure returned to the app after ${took.toFixed(2)} ms\n`
   );

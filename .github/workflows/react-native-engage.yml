@@ -1,9 +1,9 @@
 name: React Native Engage package
 
 # @clikgate/react-native-engage: in-app messages for React Native, a bridge over the native Clikgate Engage
-# add-ons. The example builds on Android and iOS are added here when the Clikgate Engage add-ons can be resolved
-# by a build (published to Maven local / the pod from this repository's sources, as react-native.yml does for the
-# Clikgate SDK). No release job yet.
+# add-ons. The example app (react-native-engage/example) is built on Android and iOS against the native Clikgate
+# SDK and the Clikgate Engage add-on from this repository's sources, as react-native.yml does for the Clikgate
+# SDK. No release job yet.
 
 on:
   push:
@@ -11,12 +11,16 @@ on:
     paths:
       - "react-native-engage/**"
       - "react-native/**"
+      - "android/**"
+      - "ios/**"
       - "shared/signing/**"
       - ".github/workflows/react-native-engage.yml"
   pull_request:
     paths:
       - "react-native-engage/**"
       - "react-native/**"
+      - "android/**"
+      - "ios/**"
       - "shared/signing/**"
       - ".github/workflows/react-native-engage.yml"
 
@@ -43,14 +47,21 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
-          cache-dependency-path: react-native-engage/package-lock.json
-      - name: Install
-        run: npm ci
+          cache-dependency-path: |
+            react-native-engage/package-lock.json
+            react-native-engage/example/package-lock.json
+      # --ignore-scripts: the Clikgate SDK is linked from this checkout (file:../react-native), and npm would run
+      # that package's own build during the install, before its tools are installed. Nothing here needs install
+      # scripts; this package is built in its own step below.
+      - name: Install (package + example)
+        run: |
+          npm ci --ignore-scripts
+          npm ci --prefix example
       - name: Typecheck
         run: npm run typecheck
       - name: Lint
         run: npm run lint
-      - name: Unit tests (API, guard, places, theme, bridge text checks, Expo plugin)
+      - name: Unit tests (API, guard, places, overlay host, theme, bridge text checks, Expo plugin)
         run: npm test -- --ci
       - name: Size and startup
         run: npm run check:size
@@ -63,6 +74,90 @@ jobs:
       # Nothing internal or left over from debugging ships in the package
       - name: Scan the package
         run: python3 ../scripts/scan_release_packages.py --npm .
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            react-native-engage/package-lock.json
+            react-native-engage/example/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          # The default list includes the obsolete 'tools' package, which cmdline-tools 16+ no longer has.
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install
+        working-directory: react-native-engage
+        run: |
+          npm ci --ignore-scripts
+          npm ci --prefix example
+      # The example resolves com.clikgate:clikgate-android and com.clikgate:clikgate-engage from ~/.m2
+      # (clikgate.useMavenLocal=true), so both are built from this commit's sources first.
+      - name: Publish the native SDK and the Clikgate Engage add-on to Maven local
+        working-directory: android
+        run: ./gradlew :clikgate:publishToMavenLocal :clikgate-messages:publishToMavenLocal
+      # Compiles the Kotlin glue against React Native's generated interfaces and the add-on (arm64: the ABI
+      # the size is measured for)
+      - name: Build example APK
+        working-directory: react-native-engage/example/android
+        run: ./gradlew assembleDebug -PreactNativeArchitectures=arm64-v8a
+      # The package's own size in an app, at most 150 KB: its JavaScript and what its glue adds on Android
+      - name: Size with the Android glue
+        working-directory: react-native-engage
+        run: |
+          python3 scripts/measure_glue_android.py --json > "$RUNNER_TEMP/glue.json"
+          cat "$RUNNER_TEMP/glue.json"
+          part() { python3 -c "import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])" "$RUNNER_TEMP/glue.json" "$1"; }
+          node scripts/check_size.mjs --android-classes "$(part classes_bytes)" --android-native "$(part native_bytes)"
+
+  ios:
+    # RELEASE_WITHOUT_MACOS=true skips this job when GitHub has no macOS runners; the example is then built on a
+    # Mac (react-native-engage/example: npm run pods, npm run build:ios). Unset it again afterwards.
+    if: vars.RELEASE_WITHOUT_MACOS != 'true'
+    runs-on: macos-15 # has Xcode 26.x (selected below); macos-26 runners got no capacity in Nov 2026
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode 26
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)" && xcodebuild -version
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            react-native-engage/package-lock.json
+            react-native-engage/example/package-lock.json
+      - name: Install
+        working-directory: react-native-engage
+        run: |
+          npm ci --ignore-scripts
+          npm ci --prefix example
+      - name: Pod install (the Clikgate and ClikgateEngage pods from ../../../ios)
+        working-directory: react-native-engage/example/ios
+        env:
+          LANG: en_US.UTF-8
+        run: pod install
+      # Compiles the Objective-C++ and Swift glue against React Native's headers, the generated spec and the add-on
+      - name: Build example for the iOS simulator
+        working-directory: react-native-engage/example/ios
+        run: |
+          set -o pipefail
+          xcodebuild -workspace ClikgateEngageExample.xcworkspace -scheme ClikgateEngageExample \
+            -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/xcodebuild.log" 2>&1 || {
+            # The compiler errors, which the last lines of the log don't show.
+            grep -E "error:" -A4 "$RUNNER_TEMP/xcodebuild.log" | head -150; tail -20 "$RUNNER_TEMP/xcodebuild.log"; exit 1; }
+          tail -50 "$RUNNER_TEMP/xcodebuild.log"
 
   ios-glue:
     # RELEASE_WITHOUT_MACOS=true skips this job when GitHub has no macOS runners; the check is then run on a Mac

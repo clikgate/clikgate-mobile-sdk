@@ -141,7 +141,7 @@ public final class ClikgateMessagesRN: NSObject {
         ClikgateMessages.isDebugLogEnabled = enabled
     }
 
-    /// The overlay host came into the app's window: messages may show over the app from now on.
+    /// JavaScript's overlay host is in the app's tree: messages may show over the app from now on.
     @objc public func attachOverlays() {
         ClikgateMessages.attach()
     }

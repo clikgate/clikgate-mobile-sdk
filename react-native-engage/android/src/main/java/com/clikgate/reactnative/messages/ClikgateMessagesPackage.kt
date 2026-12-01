@@ -8,9 +8,9 @@ import com.facebook.react.module.model.ReactModuleInfoProvider
 import com.facebook.react.uimanager.ViewManager
 
 /**
- * Autolinked package of Clikgate Engage for React Native: the `ClikgateMessages` TurboModule and the two native
- * views (`ClikgatePlaceView`, `ClikgateOverlayHostView`). Nothing is created at startup: the module is made when
- * JavaScript first asks for it, a view when it is first drawn.
+ * Autolinked package of Clikgate Engage for React Native: the `ClikgateMessages` TurboModule and the native
+ * view of a place (`ClikgatePlaceView`). Nothing is created at startup: the module is made when JavaScript
+ * first asks for it, the view when a place is first drawn.
  */
 class ClikgateMessagesPackage : BaseReactPackage() {
   override fun getModule(name: String, reactContext: ReactApplicationContext): NativeModule? =
@@ -32,5 +32,5 @@ class ClikgateMessagesPackage : BaseReactPackage() {
   }
 
   override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> =
-    listOf(ClikgatePlaceViewManager(), ClikgateOverlayHostViewManager())
+    listOf(ClikgatePlaceViewManager())
 }

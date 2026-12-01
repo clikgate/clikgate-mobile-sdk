@@ -119,6 +119,16 @@ RCT_EXPORT_MODULE(ClikgateMessages)
   });
 }
 
+/// JavaScript's overlay host is in the app's tree: messages may show over the app. The add-on puts
+/// bottom sheets, dialogs and full-screen messages in a window of its own above the app's, and
+/// takes them away again; nothing of React Native's is touched.
+- (void)attachOverlays
+{
+  onMain(^{
+    [[ClikgateMessagesRN shared] attachOverlays];
+  });
+}
+
 - (void)registerActions:(NSArray *)keys
 {
   onMain(^{

@@ -1,6 +1,9 @@
 {
   "compilerOptions": {
     "rootDir": ".",
+    "paths": {
+      "@clikgate/react-native-engage": ["./src/index"]
+    },
     "allowUnreachableCode": false,
     "allowUnusedLabels": false,
     "customConditions": ["clikgate-react-native-engage-source", "react-native-strict-api"],
@@ -24,6 +27,6 @@
     "types": ["jest", "node"],
     "verbatimModuleSyntax": true
   },
-  "include": ["src"],
-  "exclude": ["node_modules", "lib", "plugin"]
+  "include": ["src", "example/src", "example/index.js"],
+  "exclude": ["node_modules", "lib", "plugin", "example/node_modules"]
 }

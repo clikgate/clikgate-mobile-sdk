@@ -467,3 +467,55 @@ Messages are on but one doesn't show:
 `ClikgateMessages.setDebugLogEnabled(true)` explains in the device log why each message did or didn't show, with
 internal IDs only. The native add-ons keep it to test builds. `ClikgateMessages.clearCache()` deletes the stored
 messages and images and fetches them again, to try the first download.
+
+## 17. Example app
+
+`react-native-engage/example` (bare React Native 0.86.3): a home screen and a wallet screen with three places
+(`home_top`, `home_bottom`, `wallet_banner`), the overlay host, a custom action (`open_wallet`), the language and
+off switches, pairing with a code from the dashboard and "Check my setup". Both packages are linked from this
+repository (`example/react-native.config.js`), and Metro resolves them from their sources
+(`example/metro.config.js`).
+
+```sh
+cd react-native-engage && npm ci --ignore-scripts && cd example && npm ci
+CLIKGATE_SDK_KEY=cg_sdk_... CLIKGATE_SIGNING_KEYS=cgpk_test_...,cgpk_live_... \
+CLIKGATE_API_BASE_URL=http://10.0.2.2:8000 \
+npx react-native start --reset-cache
+
+# Android (publishes the native SDK and the Clikgate Engage add-on to ~/.m2 first)
+(cd ../../android && ./gradlew :clikgate:publishToMavenLocal :clikgate-messages:publishToMavenLocal)
+cd android && ./gradlew installDebug
+
+# iOS (the Clikgate and ClikgateEngage pods come from ../../../ios)
+npm run pods && npx react-native run-ios
+```
+
+Without `CLIKGATE_SIGNING_KEYS` in-app messages stay off, and the home screen says `no_signing_keys`.
+
+## 18. Development
+
+```sh
+cd react-native-engage
+npm ci --ignore-scripts   # the Clikgate SDK is linked from ../react-native; its own build isn't needed here
+npm test                  # Jest: the API, the guard, places, the overlay host, the bridge as text, the Expo plugin
+npm run typecheck
+npm run lint
+npm run check:size        # JavaScript size (minified, and as Hermes bytecode) and what importing the package costs
+npm run build             # lib/ (bob) + plugin/build
+```
+
+The package's own size in an app may be at most 150 KB: its JavaScript plus its native glue (the native add-ons
+have budgets of their own). The glue is measured from the example app's builds:
+
+```sh
+# Android: after ./gradlew assembleDebug -PreactNativeArchitectures=arm64-v8a in example/android
+scripts/measure_glue_android.py
+# iOS: after a Release build for a device with the linker's map (the command is at the top of the script)
+scripts/measure_glue_ios.py example/ios/build/linkmap.txt
+# Then, with the numbers they print:
+node scripts/check_size.mjs --android-classes <bytes> --android-native <bytes> --ios-native <bytes>
+```
+
+After an intended change of the public API: `UPDATE_API_SNAPSHOT=1 npx jest publicApi`. After a change of the
+native code or the specs, `scripts/check_ios_glue.sh` type-checks the Swift without a build, and
+`npm run clean` removes build output an older build left behind (autolinking reads the package's `lib/` too).

@@ -1,6 +1,6 @@
-// Android side of @clikgate/react-native-engage: a TurboModule and two Fabric views over the native
-// Clikgate Engage add-on (com.clikgate:clikgate-engage), which checks, lays out and draws every
-// in-app message. Nothing here draws.
+// Android side of @clikgate/react-native-engage: a TurboModule and the Fabric view of a place over
+// the native Clikgate Engage add-on (com.clikgate:clikgate-engage), which checks, lays out and
+// draws every in-app message. Nothing here draws.
 //
 // The add-on:
 //  - Releases: resolved from Maven Central at the version below. It brings the Clikgate SDK

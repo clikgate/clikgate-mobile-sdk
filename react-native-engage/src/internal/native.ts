@@ -82,6 +82,7 @@ type Told =
   | 'setLanguage'
   | 'setScreen'
   | 'setEnabled'
+  | 'attachOverlays'
   | 'registerActions'
   | 'registerPaths'
   | 'actionFailed'

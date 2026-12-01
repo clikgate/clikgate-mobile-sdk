@@ -21,6 +21,8 @@ export interface Spec extends TurboModule {
   setLanguage(code: string): void;
   setScreen(name: string): void;
   setEnabled(enabled: boolean): void;
+  /** The app's overlay host is mounted: messages may show over the app from now on. */
+  attachOverlays(): void;
 
   /** The keys of the custom actions JavaScript has handlers for. */
   registerActions(keys: Array<string>): void;

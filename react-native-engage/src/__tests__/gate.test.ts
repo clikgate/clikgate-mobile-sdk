@@ -45,7 +45,9 @@ describe('before the app asks for in-app messages', () => {
     });
     expect(tree.toJSON()).toBeNull();
     expect(app.native!.info).not.toHaveBeenCalled();
+    expect(app.native!.attachOverlays).not.toHaveBeenCalled();
     renderer.act(() => tree.unmount());
+    expect(app.native!.attachOverlays).not.toHaveBeenCalled();
   });
 });
 
@@ -217,6 +219,9 @@ describe('a build in which they cannot run', () => {
     expect(shown).toContain('below');
     expect(shown).not.toContain('ClikgatePlaceView');
     expect(shown).not.toContain('ClikgateOverlayHostView');
+    // The overlay host says nothing to a build that can't run in-app messages
+    expect(app.native!.attachOverlays).not.toHaveBeenCalled();
     renderer.act(() => tree.unmount());
+    expect(app.native!.attachOverlays).not.toHaveBeenCalled();
   });
 });

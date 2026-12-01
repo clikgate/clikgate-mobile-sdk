@@ -1,6 +1,6 @@
 /**
- * One run of an app, for tests: a fake native module, fake native views, the Clikgate SDK the app
- * has, and this package loaded fresh (its state is what an app has just after it started).
+ * One run of an app, for tests: a fake native module, a fake native place view, the Clikgate SDK
+ * the app has, and this package loaded fresh (its state is what an app has just after it started).
  */
 import type * as ReactNamespace from 'react';
 import type * as RendererNamespace from 'react-test-renderer';
@@ -24,6 +24,7 @@ export function createNative(overrides: Record<string, unknown> = {}) {
     setLanguage: jest.fn((_code: string) => {}),
     setScreen: jest.fn((_name: string) => {}),
     setEnabled: jest.fn((_enabled: boolean) => {}),
+    attachOverlays: jest.fn(() => {}),
     registerActions: jest.fn((_keys: string[]) => {}),
     registerPaths: jest.fn((_paths: string[]) => {}),
     actionFailed: jest.fn((_key: string) => {}),
@@ -53,7 +54,6 @@ export interface LaunchOptions {
   newArchitecture?: boolean;
   /** The native place view; a function component here stands for one that can't be had. */
   placeView?: unknown;
-  hostView?: unknown;
 }
 
 export interface App {
@@ -73,7 +73,6 @@ export interface App {
 }
 
 export const PLACE_VIEW = 'ClikgatePlaceView';
-export const HOST_VIEW = 'ClikgateOverlayHostView';
 export const KEYS = [
   'cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq',
 ];
@@ -95,10 +94,6 @@ export function launch(options: LaunchOptions = {}): App {
   jest.doMock('../specs/ClikgatePlaceViewNativeComponent', () => ({
     __esModule: true,
     default: options.placeView === undefined ? PLACE_VIEW : options.placeView,
-  }));
-  jest.doMock('../specs/ClikgateOverlayHostViewNativeComponent', () => ({
-    __esModule: true,
-    default: options.hostView === undefined ? HOST_VIEW : options.hostView,
   }));
   if (options.sdkInstalled === false) {
     jest.doMock(

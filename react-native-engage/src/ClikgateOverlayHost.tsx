@@ -1,44 +1,22 @@
 import * as React from 'react';
-import type { ViewStyle } from 'react-native';
 
 import { Boundary } from './internal/Boundary';
 import { gateState, subscribeToGate } from './internal/gate';
 import { guard } from './internal/guard';
-import type { NativeProps } from './specs/ClikgateOverlayHostViewNativeComponent';
+import { tell } from './internal/native';
 
-declare const require: (name: string) => unknown;
-
-type NativeHost = React.ComponentType<NativeProps>;
-let nativeHost: NativeHost | null | undefined;
-
-function loadNativeHost(): NativeHost | null {
-  if (nativeHost === undefined) {
-    nativeHost = guard('host.render', null, () => {
-      const spec =
-        require('./specs/ClikgateOverlayHostViewNativeComponent') as {
-          default?: NativeHost;
-        } | null;
-      return spec?.default ?? null;
-    });
-  }
-  return nativeHost;
-}
-
-/** Out of the layout and without a size: it is in the window, and that is all it is for. */
-const NOWHERE: ViewStyle = {
-  position: 'absolute',
-  left: 0,
-  top: 0,
-  width: 0,
-  height: 0,
-};
-
-function Host(): React.ReactElement | null {
-  const gate = React.useSyncExternalStore(subscribeToGate, gateState);
-  if (!gate.on) return null;
-  const Native = loadNativeHost();
-  if (Native === null) return null;
-  return <Native style={NOWHERE} pointerEvents="none" />;
+/**
+ * Draws nothing and holds nothing: there is no view behind it. While it is in the app's tree and
+ * in-app messages are on, the native add-on is told that messages may show over the app: when
+ * that becomes true, and again each time it becomes true again (messages were switched off and
+ * on, or the host was taken out and put back).
+ */
+function Host(): null {
+  const on = React.useSyncExternalStore(subscribeToGate, gateState).on;
+  React.useEffect(() => {
+    if (on) tell('attachOverlays');
+  }, [on]);
+  return null;
 }
 
 /**
@@ -62,9 +40,4 @@ export function ClikgateOverlayHost(): React.ReactElement | null {
       <Host />
     </Boundary>
   ));
-}
-
-/** Tests only: looks for the native view again. */
-export function resetHostForTests(): void {
-  nativeHost = undefined;
 }

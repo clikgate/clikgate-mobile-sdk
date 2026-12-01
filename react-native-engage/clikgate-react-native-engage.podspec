@@ -2,10 +2,10 @@ require "json"
 
 package = JSON.parse(File.read(File.join(__dir__, "package.json")))
 
-# iOS side of @clikgate/react-native-engage: a TurboModule and two Fabric views over the native
-# Clikgate Engage add-on (pod `ClikgateEngage`, module `ClikgateMessages`), which checks, lays out
-# and draws every in-app message. Nothing here draws. The add-on brings the Clikgate SDK (pod
-# `Clikgate`) at a version it works with; CocoaPods refuses to install a pair that doesn't fit.
+# iOS side of @clikgate/react-native-engage: a TurboModule and the Fabric view of a place over the
+# native Clikgate Engage add-on (pod `ClikgateEngage`, module `ClikgateMessages`), which checks,
+# lays out and draws every in-app message. Nothing here draws. The add-on brings the Clikgate SDK
+# (pod `Clikgate`) at a version it works with; CocoaPods refuses to install a pair that doesn't fit.
 Pod::Spec.new do |s|
   s.name         = "clikgate-react-native-engage"
   s.module_name  = "ClikgateReactNativeEngage"
