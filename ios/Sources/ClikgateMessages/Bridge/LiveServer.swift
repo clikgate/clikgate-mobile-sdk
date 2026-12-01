@@ -62,7 +62,7 @@ final class MsgLiveServer: NSObject, MsgServer, URLSessionDelegate, @unchecked S
 }
 
 /// What the message module reads from the core SDK besides its requests: the latest link that opened the app, and
-/// handing a link on the organisation's own domain to the core's deep link handling.
+/// the share sheet of the person's own referral link.
 enum MsgLiveCore {
     static func mode(sdkKey: String) -> String {
         let digest = MsgDigest.sha256Hex(sdkKey.data(using: .utf8) ?? Data())
@@ -72,13 +72,6 @@ enum MsgLiveCore {
     /// The click id of the latest Clikgate link that opened the app (else the install's own link).
     static func latestClickId() -> String? {
         Clikgate.shared.attributionMetadata()["cg_click_id"].flatMap { $0.isEmpty ? nil : $0 }
-    }
-
-    /// Hands a link to the core's deep link handling (the app's `onDeepLink` handler gets it). False when it isn't
-    /// a Clikgate link.
-    @MainActor
-    static func handleLink(_ url: URL) -> Bool {
-        Clikgate.shared.handle(url: url)
     }
 
     /// The person's own referral link in the share sheet. False when it couldn't be shared.

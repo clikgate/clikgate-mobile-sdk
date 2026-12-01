@@ -22,17 +22,11 @@ extension MsgPresenter {
             let size = view.bounds.size
             guard size.width >= 1, size.height >= 1 else { return self.askPreview(entry, view, prepared, language: language, tries: tries + 1) }
             let env = prepared.env
-            var model = [CChar](repeating: 0, count: 64), length = 64
-            #if targetEnvironment(simulator)
-            let machine = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? ""
-            #else
-            let machine = sysctlbyname("hw.machine", &model, &length, nil, 0) == 0 ? String(cString: model) : ""
-            #endif
             // What the phone is and how the message looks on it, written out here: every value has a narrow shape (the
             // signed id, 64 hexadecimal characters, the system's model and version names, numbers, a word, a language
             // code of the API's pattern)
             var parts = ["{\"message_id\":\"", entry.id, "\",\"fingerprint\":\"", fingerprint, "\",\"framework\":\"ios\",\"device\":{\"model\":\"",
-                         MsgPattern.matches(machine, 1, 80, upper: true, extra: ",_") ? machine : "iPhone", "\",\"os_version\":\"",
+                         MsgPairCode.model(), "\",\"os_version\":\"",
                          UIDevice.current.systemVersion.cut(40), "\",\"screen_width\":", String(Int(min(max(window.bounds.width.rounded(), 200), 3_000))),
                          ",\"appearance\":\"", env.isDark ? "dark" : "light", "\",\"text_scale\":", String(min(max(env.textScale, 0.5), 4))]
             if let language = language, language.range(of: "^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$", options: .regularExpression) != nil {

@@ -93,8 +93,6 @@ extension MsgActionSpec {
 struct MsgActionPolicy: Sendable {
     /// The app's own URL schemes, lowercased.
     var appSchemes: [String] = []
-    /// The organisation's own link domains, lowercased.
-    var linkHosts: [String] = []
     /// When set, web buttons may only open these domains and their subdomains.
     var allowedWebDomains: [String]?
     /// The custom action keys the app registered; nil while that isn't known.
@@ -158,11 +156,11 @@ final class MsgSafeAction: @unchecked Sendable {
 ///
 /// The API checks actions when a message is saved and again when it's published. The phone checks them a third
 /// time, on its own: when a manifest is read (a message with an action that fails is never shown) and again at
-/// the moment of the tap. Accepted: app paths, links on the app's own schemes, `https` links on the organisation's
-/// own domains, `https` web pages, Clikgate links by id, follow-on messages, the referral share sheet, custom
-/// actions the app registered, and close. Everything else is refused: other schemes (`javascript:`, `data:`,
-/// `file:`, `http:`, other apps), raw IP addresses in any spelling, addresses with a user name or password, and
-/// placeholders outside the fixed list.
+/// the moment of the tap. Accepted: pages of the app (an app path, the same page written as an `https` address,
+/// or a link on one of the app's own schemes), `https` web pages, Clikgate links by id, follow-on messages, the
+/// referral share sheet, custom actions the app registered, and close. Everything else is refused: other schemes
+/// (`javascript:`, `data:`, `file:`, `http:`, other apps), raw IP addresses in any spelling, addresses with a
+/// user name or password, and placeholders outside the fixed list.
 enum MsgActionSafety {
     static let placeholderWords = "first_name_of_referrer campaign_name partner_display_name reward_amount goal_progress"
     static var placeholders: [String] { placeholderWords.components(separatedBy: " ") }
@@ -238,41 +236,57 @@ enum MsgActionSafety {
 
     // MARK: App pages
 
-    /// A deep link: an app path, a link on the app's own scheme, or `https` on one of the organisation's domains.
+    /// A deep link names a page of the app, in one of three forms told apart by how it starts: an app path
+    /// (`/wallet/fund?amount=5000`); an app link in its web form (`https://app.example.com/wallet/fund`), which is
+    /// the page that the path and the parameters after its host name; or a link on one of the app's own schemes.
+    ///
+    /// The phone opens the page by itself. It holds no list of hosts for this: the host of a web form is compared
+    /// with nothing, no link is resolved, no browser is opened and nobody is asked where an address leads. Which
+    /// hosts a deep link may have was the organisation's signer's to decide, when it signed; the phone opens
+    /// exactly what was signed. The address is read as it is signed, with its placeholders in place; a value is
+    /// then filled in percent-encoded, as one piece, which can't change what the address is.
     private static func appTarget(_ raw: String, policy: MsgActionPolicy, values: [String: String]?) throws -> MsgSafeAction.Target {
         let unsafe = MsgSkipReason.actionUnsafe
-        guard !raw.isEmpty, raw.utf8.count <= maxLength, placeholdersAreKnown(raw) else { throw unsafe }
-        let filled = try fill(raw, values: values, encode: true)
-        if raw.hasPrefix("/") {
-            guard isAppPath(raw), isAppPath(filled) else { throw unsafe }
-            return MsgSafeAction.Target(.appPath, filled)
-        }
-        guard let parts = components(filled), let scheme = parts.scheme?.lowercased(), parts.user == nil, parts.password == nil,
-              let url = parts.url else { throw unsafe }
-        if scheme == "https" {
-            guard let host = parts.host?.lowercased(), isDomainName(host), hostAllowed(host, policy.linkHosts) else { throw unsafe }
-        } else if !policy.appSchemes.has(scheme) {
-            throw unsafe
-        }
+        var page = raw
+        // An app link in its web form: what follows its host is the app path (`/` when nothing follows, and
+        // before parameters that stand alone). One whose host isn't a host stays as it is, and is no page
+        if raw.hasPrefix("https://") { page = raw.replacingOccurrences(of: webForm, with: "/", options: .regularExpression) }
+        guard raw.utf8.count <= maxLength, placeholdersAreKnown(raw), readsAsPage(page) else { throw unsafe }
+        let filled = try fill(page, values: values, encode: true)
+        if page.hasPrefix("/") { return MsgSafeAction.Target(.appPath, filled) }
+        // A link on a scheme: one that this app registered itself, and none of those that lead out of an app
+        // whoever registered them. It is opened inside this app and nowhere else
+        let scheme = page.components(separatedBy: ":")[0]
+        guard policy.appSchemes.has(scheme), !MsgWords.has(scheme, in: MsgValueTables.unsafeSchemes), let url = URL(string: filled) else { throw unsafe }
         return MsgSafeAction.Target(.appURL, url: url)
     }
 
-    /// `/wallet/fund?amount=5000`: starts with one `/`, no spaces, only URL characters (and `{}` for placeholders).
-    static func isAppPath(_ path: String) -> Bool {
-        let bytes = Array(path.utf8)
-        guard bytes.first == UInt8(ascii: "/"), bytes.count <= maxLength, !path.hasPrefix("//") else { return false }
-        var inQuery = false
-        for c in bytes.dropFirst() {
-            if c == UInt8(ascii: "?") {
-                if !inQuery { inQuery = true }
-                continue
-            }
-            guard MsgPattern.isAlphanumeric(c) || pathPunctuation.utf8.contains(c) else { return false }
-        }
-        return true
+    /// `https://`, a host and where the host ends. A host is lowercase labels of letters, digits and inner
+    /// hyphens joined by dots: at least two, the last one starting with a letter, 253 characters at most. So no
+    /// IP address, no single word, no capital letter, no user name and no port.
+    private static let webForm = #"\Ahttps://(?=[a-z0-9.-]{1,253}(?:[/?]|\z))(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?(?:/|(?=\?)|\z)"#
+
+    /// A page of the app as an address names it, in this order: no parameter name twice; `/`, or a scheme (a
+    /// letter and up to 31 of `a-z 0-9 + . -`) and `://` with something after it that isn't parameters; segments
+    /// of `A-Z a-z 0-9 . _ ~ -` with `/` between them, none empty, none `.` or `..`; then, after `?`, parameters
+    /// joined by `&`: a name of 1 to 100 of the same characters and, after `=`, a value of those and `+`, escapes
+    /// and placeholders. An escape is `%` and two hex digits, and never stands for `&`, `=`, `#`, `?`, `/` or `%`
+    /// (an app that decodes a value before it splits the address must not find a second parameter in it), nor
+    /// for a control character.
+    private static let page = #"\A(?!.*[?&]([^=&]+)(?:=[^&]*)?&(?:[^&]*&)*\1(?:[=&]|\z))(?:/|[a-z][a-z0-9+.-]{0,31}://(?=[^?]))"#
+        + #"(?:(?!\.\.?(?:[/?]|\z))[A-Za-z0-9._~-]+(?:/(?=[^/?])|(?=\?|\z)))*"#
+        + #"(?:\?(?:[A-Za-z0-9._~-]{1,100}(?:=(?:[A-Za-z0-9._~+-]|%(?!2[356Ff]|3[DdFf]|[01]|7[Ff])[0-9A-Fa-f]{2}|\{[a-z_]{1,40}\})*)?(?:&(?!\z)|\z))+)?\z"#
+
+    /// True when `text` names a page of the app: an app path (it starts with `/`), or a link on a scheme. With
+    /// its escapes decoded it is valid UTF-8.
+    private static func readsAsPage(_ text: String) -> Bool {
+        text.range(of: page, options: .regularExpression) != nil && text.removingPercentEncoding != nil
     }
 
-    private static let pathPunctuation = "-._~!$&'()*+,;=:@/%{}"
+    /// `/wallet/fund?amount=5000`: an app path, as ``page`` reads one.
+    static func isAppPath(_ path: String) -> Bool {
+        path.hasPrefix("/") && readsAsPage(path)
+    }
 
     // MARK: Web pages
 
@@ -417,27 +431,217 @@ enum MsgActionSafety {
         return out
     }
 
-    /// True when `value` has the shape of the placeholder `name` (a character is a code point, a space is U+0020, a
-    /// digit is 0 to 9):
-    /// - `first_name_of_referrer`: 1 to 40 characters, each a letter, a mark on a letter, a space, `-`, `'` or `’`,
-    ///   at least one of them a letter;
-    /// - `campaign_name`, `partner_display_name`: 1 to 60 characters, each a letter, a mark, a digit, a space or
-    ///   one of `- ' ’ . , & ( ) / + ! % #`; at least one letter or digit, fewer than seven digits, no `www.` in
-    ///   any letter case, and no `.` with two letters straight after it (how every web address ends; initials and
-    ///   numbers, "G.U.O. Motors" and "2.5%", aren't that);
-    /// - `reward_amount`: 1 to 24 characters, each a digit, `.`, `,`, a space, a no-break space, a letter or a
-    ///   currency sign; at least one digit, at most four letters and currency signs, no `.` with two letters
-    ///   straight after it.
+    /// True when `value` has the shape of the placeholder `name`. The shapes are the same on every platform and
+    /// are decided by the shared tables alone (``MsgValueTables``), never by the phone's own idea of a letter:
     ///
-    /// So a value can't carry a line break, an `@`, a `:`, a web address or a phone number into a signed text.
-    /// Each shape is one pattern; its first part settles the length and the characters, so a long value is turned
-    /// away at once, before the parts that look through the whole of it.
+    /// - **A name** (`first_name_of_referrer`, `campaign_name`, `partner_display_name`): a few words of letters of
+    ///   one script, each letter with at most a few marks, single spaces between the words, a little punctuation,
+    ///   few digits or none. It can't end like a web address, and it can't hold a word nobody should be asked for
+    ///   (a PIN, a one-time password, a card number), however that word is spelled: in capitals, with look-alike
+    ///   letters or digits, with marks, spaced out or run together with another word.
+    /// - **An amount** (`reward_amount`): one number with a currency before it, after it or both. No leading zero,
+    ///   at most nine digits before the decimal mark, thousands in threes when it is grouped, at most two digits
+    ///   after the mark. Letters only as a currency. Seven or more digits are an amount only next to a currency
+    ///   or with commas between the thousands: a bare run of digits, or groups set apart by spaces or dots, is how
+    ///   a phone number is written.
+    ///
+    /// So a value can't carry a sentence, a line break, an address, a phone number or a request for a secret into
+    /// a signed text. `goal_progress` is made on the phone, and no other name is ever filled in. A long value is
+    /// turned away as soon as it is too long, before anything looks through the whole of it.
     static func fits(_ name: String, _ value: String) -> Bool {
-        guard let which = MsgWords.index(of: name, in: placeholderWords), which < 4 else { return false }
-        var shape = #"(?i)\A(?=[\p{L}\p{M}0-9 '’.,&()/+!%#-]{1,60}\z)(?=.*[\p{L}0-9])(?!.*www\.)(?!.*\.\p{L}{2})(?!(?:.*[0-9]){7})"#
-        if which == 0 { shape = #"\A(?=[\p{L}\p{M} '’-]{1,40}\z).*\p{L}"# }
-        if which == 3 { shape = #"\A(?=[\p{L}\p{Sc}0-9., \u00A0\u202F]{1,24}\z)(?=.*[0-9])(?!.*\.\p{L}{2})(?!(?:.*[\p{L}\p{Sc}]){5})"# }
-        return value.range(of: shape, options: .regularExpression) != nil
+        if name == "reward_amount" { return isAmount(value) }
+        guard let shape = MsgWords.index(of: name, in: MsgValueTables.names) else { return false }
+        return isName(value, shape)
+    }
+
+    /// A name: letters of one script with their marks, spaces between words, and the punctuation its kind allows
+    /// (`shape`: which name).
+    private static func isName(_ value: String, _ shape: Int) -> Bool {
+        let limits = MsgValueTables.limits, signs = MsgValueTables.punctuation, markTable = MsgValueTables.marks, many = MsgValueTables.many
+        guard shape * 3 + 2 < limits.count else { return false }
+        var script: UInt32 = 0xFF, letters = 0, digits = 0, words = 1, marks = 0, count = 0
+        // What came before: 0 nothing, 1 a letter, 2 a mark, 3 a digit, 4 a space, 5 punctuation
+        var previous = 0
+        // The last four characters as an address would have them (marks left out, a letter as the first letter
+        // it reads as), for the shapes of an address
+        var window: UInt32 = 0
+        // For the secret words: the value's words as they read, `|` before each (a word also ends where its case
+        // changes)
+        var read = "", fresh = true
+        // The capitals the word ends with (ASCII letters only): how many, and the last one's reading, held back
+        // until what follows it is known
+        var capitals = 0, held: UInt8 = 0, wasSmall = false
+        for scalar in value.unicodeScalars {
+            let c = scalar.value
+            count += 1
+            if count > Int(limits[shape * 3]) { return false }
+            // As an address would have the character: itself, or nothing an address is written with
+            var kind = 1, plain = c < 128 ? UInt8(truncatingIfNeeded: c) : 0
+            // Punctuation of this kind of name: the table's entries after `shape` zeros, up to the next
+            var zeros = 0
+            for sign in signs {
+                if sign == 0 { zeros += 1 } else if zeros == shape, sign == c { kind = 5 }
+            }
+            if c == 32 {
+                if previous == 0 || previous == 4 { return false }
+                words += 1
+                kind = 4
+            } else if c >= 48, c <= 57 {
+                digits += 1
+                kind = 3
+            } else if kind == 1 {
+                // Not a space, a digit or punctuation: a mark on the letter before it, or a letter
+                var at = 0
+                while at + 2 < markTable.count {
+                    if c >= markTable[at], c <= markTable[at + 1], markTable[at + 2] == 0xFF || markTable[at + 2] == script { kind = 2 }
+                    at += 3
+                }
+                if kind == 2 {
+                    // A mark stands on a letter, and a letter carries only a few
+                    marks += 1
+                    if previous != 1 && previous != 2 || marks > MsgValueTables.maxMarks { return false }
+                    previous = 2
+                    continue
+                }
+                // Every letter of a value is of one script: a look-alike from another script has no place in it
+                let found = letter(c)
+                guard found.script != 0xFF, script == 0xFF || found.script == script else { return false }
+                script = found.script
+                letters += 1
+                marks = 0
+                let isCapital = c >= 65 && c <= 90, isSmall = c >= 97 && c <= 122
+                if isCapital, wasSmall {
+                    // A capital after a small letter starts a word: "EnterPIN" is "enter", "pin"
+                    fresh = true
+                } else if isSmall, capitals >= 2 {
+                    // After a run of capitals, the last one may end that word or start the next, so it stands
+                    // alone: "PINcode" is "pi", "n", "code" (neighbours are also read together)
+                    fresh = true
+                    put(held, &read, &fresh)
+                    held = 0
+                    fresh = true
+                }
+                if held != 0 { put(held, &read, &fresh) }
+                // What the letter is read as: itself, nothing Latin (`.`), or two letters
+                var first = found.code, second: UInt8 = 0
+                let pair = (Int(first) - 65) * 2
+                if first < 97, first != 46, pair >= 0, pair + 1 < many.count {
+                    first = many[pair]
+                    second = many[pair + 1]
+                }
+                plain = first == 46 ? 120 : first
+                held = isCapital ? look(first) : 0
+                if !isCapital {
+                    put(look(first), &read, &fresh)
+                    if second != 0 { put(look(second), &read, &fresh) }
+                }
+                capitals = isCapital ? capitals + 1 : 0
+                wasSmall = isSmall
+            }
+            if kind != 1 {
+                // A space, a digit or punctuation: the capitals' run is over
+                if held != 0 { put(held, &read, &fresh) }
+                held = 0
+                capitals = 0
+                wasSmall = false
+                if kind == 3 { put(look(plain), &read, &fresh) } else { fresh = true }
+            }
+            previous = kind
+            // How a web address is written: "www."; a "." with two letters straight after it; a "." between a
+            // letter and two characters that read as letters ("help.c0m", "help.1o")
+            window = window << 8 | UInt32(plain)
+            let one = UInt8(truncatingIfNeeded: window >> 8)
+            if window == 0x7777_772E { return false }
+            if window >> 16 & 0xFF == 46 {
+                if isLetter(one, orDigit: false), isLetter(plain, orDigit: false) { return false }
+                if isLetter(UInt8(truncatingIfNeeded: window >> 24), orDigit: false), isLetter(one, orDigit: true), isLetter(plain, orDigit: true) { return false }
+            }
+        }
+        if held != 0 { put(held, &read, &fresh) }
+        return previous != 4 && letters >= 1 && digits <= Int(limits[shape * 3 + 2]) && words <= Int(limits[shape * 3 + 1]) && !hasSecret(read)
+    }
+
+    /// One more letter of the words as they read, with `|` before the first of a word.
+    @inline(never)
+    private static func put(_ byte: UInt8, _ read: inout String, _ fresh: inout Bool) {
+        if fresh { read.unicodeScalars.append("|") }
+        read.unicodeScalars.append(Unicode.Scalar(byte))
+        fresh = false
+    }
+
+    /// `byte` is a letter `a` to `z` (or, with `orDigit`, one of the digits that read as letters: `0 1 3 4 5 7`).
+    private static func isLetter(_ byte: UInt8, orDigit: Bool) -> Bool {
+        (byte >= 97 && byte <= 122) || (orDigit && byte >= 48 && byte <= 55 && byte != 50 && byte != 54)
+    }
+
+    /// The script of the letter `c` (0xFF when `c` isn't a letter a value may hold) and the byte it is read by
+    /// (``MsgValueTables/read``).
+    static func letter(_ c: UInt32) -> (script: UInt32, code: UInt8) {
+        let table = MsgValueTables.letters, read = MsgValueTables.read, odd = MsgValueTables.odd
+        var at = 0
+        while at + 1 < table.count, c >= table[at] {
+            let range = table[at + 1], place = Int(range >> 19) + Int(c - table[at])
+            if c - table[at] <= range & 0x7FFF {
+                var code: UInt8 = 46
+                // (The readings are written as runs: how many letters, then what they read as)
+                var left = range >> 19 != 0x7FF ? place : -1, run = 0
+                while run + 1 < read.count, left >= 0 {
+                    if left < Int(read[run]) { code = read[run + 1] }
+                    left -= Int(read[run])
+                    run += 2
+                }
+                var pair = 0
+                while pair + 1 < odd.count {
+                    if odd[pair] == c { code = UInt8(truncatingIfNeeded: odd[pair + 1]) }
+                    pair += 2
+                }
+                return (range >> 15 & 15, code)
+            }
+            at += 2
+        }
+        return (0xFF, 46)
+    }
+
+    /// `c` as it reads: a look-alike (`0`, `1`, `l`) is the letter it looks like.
+    private static func look(_ c: UInt8) -> UInt8 {
+        let pairs = MsgValueTables.looks
+        var at = 0
+        while at + 1 < pairs.count {
+            if pairs[at] == c { return pairs[at + 1] }
+            at += 2
+        }
+        return c
+    }
+
+    /// True when the words of a value as they read (`read`, `|` before each) hold one of the built-in secret
+    /// words: as a word of its own (also with `s` or `es` after it), joined with the word after it, spelled out
+    /// letter by letter, or as the words of a secret of several words.
+    @inline(never)
+    private static func hasSecret(_ read: String) -> Bool {
+        let words = read + "|"
+        // After the words themselves (up to the `#`): every word joined with the next, between the words again;
+        // and the words with every run of single letters joined
+        let all = words + "#"
+            + words.replacingOccurrences(of: #"\|(?=([^|]+)\|([^|]+)\|)"#, with: "|$1$2|", options: .regularExpression)
+            + words.replacingOccurrences(of: #"(?<=\|[^|])\|(?=[^|]\|)"#, with: "", options: .regularExpression)
+        return all.range(of: filled(MsgValueTables.secret, MsgValueTables.wordEnd), options: .regularExpression) != nil
+    }
+
+    /// An amount: a number, with a currency before it, after it or both (see ``fits(_:_:)``). One pattern, in this
+    /// order: 1 to 24 characters, each a digit, an ASCII letter, a separator or a currency sign; not seven or more
+    /// digits with no currency, bare or grouped by spaces or dots (a phone number); then, with A to Z read as a to
+    /// z: before the number a sign or a currency word and at most one space, or a prefix letter straight before
+    /// the digits ("N5,000"); the number, with no leading zero, at most nine digits, and thousands in threes
+    /// behind one separator when it is grouped; a decimal mark that isn't that separator and one or two digits;
+    /// and after it at most one space and a currency.
+    private static func isAmount(_ value: String) -> Bool {
+        value.range(of: filled(MsgValueTables.amount, MsgValueTables.money), options: .regularExpression) != nil
+    }
+
+    /// A pattern of the tables with `part` in each place it leaves open (`~`).
+    @inline(never)
+    private static func filled(_ pattern: String, _ part: String) -> String {
+        pattern.replacingOccurrences(of: "~", with: part)
     }
 }
 

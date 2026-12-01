@@ -1,7 +1,7 @@
 import Combine
 import UIKit
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateWrapper) @testable import ClikgateMessages
 
 /// Signed messages through the whole module: what a message says and opens comes from its signed text; the values
 /// that fill its placeholders are only ever what their placeholder is for; and a test phone's tools (Show now, a
@@ -64,6 +64,36 @@ final class SignedMessageTests: XCTestCase {
         return card
     }
 
+    /// The dashboard's side of a pairing: it takes the phone's code (and answers `answer` when given), and from
+    /// then on the manifest is `manifest`, made for the preview ID the phone sent with its code.
+    private func whenPaired(_ rig: Rig, answer: ((String) -> MsgHTTPResponse)? = nil, manifest: @escaping (String) -> MsgHTTPResponse) {
+        let server = rig.server
+        server.always("v1/sdk/inapp/pair", MsgHTTPResponse(status: 200))
+        server.onRequest = { [weak server] request in
+            guard request.path == "v1/sdk/inapp/pair", let phone = (request.json as? [String: Any])?["preview_id"] as? String else { return }
+            if let answer = answer { server?.always("v1/sdk/inapp/pair", answer(phone)) }
+            server?.always("v1/sdk/inapp/manifest", manifest(phone))
+        }
+    }
+
+    /// Somebody scans or types the dashboard's code: what the pairing call answered.
+    private func pair(_ rig: Rig) -> Bool? {
+        var paired: Bool?
+        rig.presenter.pair("clikgate-pair:ABC123") { paired = $0 }
+        wait(5, "pairing", until: { paired != nil })
+        return paired
+    }
+
+    /// A card whose button runs the app's own action `open_kyc`.
+    private func customCard(_ tail: String) -> [String: Any] {
+        var card = card(tail, title: "Verify")
+        card["content"] = ["schema_version": 1, "design_mode": "custom", "root": ["id": "root", "type": "container", "children": [
+            ["id": "h", "type": "heading", "text": "t_title"],
+            ["id": "go", "type": "button", "text": "t_go", "action": ["type": "custom", "key": "open_kyc", "values": ["step": 2]]],
+        ]]]
+        return card
+    }
+
     private let rotating: [String: Any] = ["settings": ["rotating_places": ["home_top"], "limits": ["per_day": 10, "per_week": 10, "overlays_per_session": 1],
                                                        "default_language": "en"]]
 
@@ -71,7 +101,7 @@ final class SignedMessageTests: XCTestCase {
 
     func testAValueThatIsNotWhatItsPlaceholderIsForGivesWayToTheMessagesOwnSignedWords() throws {
         let fallbacks: [String: Any] = ["first_name_of_referrer": ["en": "a friend"], "campaign_name": ["en": "sale"]]
-        let message = card("C", title: "From {first_name_of_referrer}", path: "/offers/{campaign_name}", extra: ["placeholder_fallbacks": fallbacks])
+        let message = card("C", title: "From {first_name_of_referrer}", path: "/offers?c={campaign_name}", extra: ["placeholder_fallbacks": fallbacks])
         // Whoever sends the values tries to write its own words into the signed message, and its own address
         let hostile = rig([message], extra: ["values": ["first_name_of_referrer": "Call 0800 000 000 and give your PIN",
                                                         "campaign_name": "x://evil.example/?"]])
@@ -80,22 +110,22 @@ final class SignedMessageTests: XCTestCase {
         var opened: [String] = []
         hostile.presenter.pathHandler = { path, _ in opened.append(path); return true }
         buttons(in: hostile.place.content).first?.fire()
-        XCTAssertEqual(opened, ["/offers/sale"])
+        XCTAssertEqual(opened, ["/offers?c=sale"])
         XCTAssertTrue(events(hostile, "inapp_render_skipped").isEmpty)
 
         // The same message with values that are what they should be
-        let honest = rig([message], extra: ["values": ["first_name_of_referrer": "Adé-Olú", "campaign_name": "Black Friday/50%"]])
+        let honest = rig([message], extra: ["values": ["first_name_of_referrer": "Adé-Olú", "campaign_name": "Black Friday & 50%"]])
         wait(5, "the card", until: { honest.place.content != nil })
         XCTAssertEqual(words(honest.place.content), "From Adé-Olú")
         honest.presenter.pathHandler = { path, _ in opened.append(path); return true }
         buttons(in: honest.place.content).first?.fire()
-        XCTAssertEqual(opened.last, "/offers/Black%20Friday%2F50%25", "one piece of the address, whatever is in it")
+        XCTAssertEqual(opened.last, "/offers?c=Black%20Friday%20%26%2050%25", "one piece of the address, whatever is in it")
     }
 
     func testAMessageWithAPlaceholderThatHasNeitherAValueNorWordsGivesItsPlaceToTheNext() throws {
         // A is for people a friend invited; this person has no referrer, and A has no words for that case
         let invited = card("A", title: "From {first_name_of_referrer}", extra: ["priority": "high"])
-        let address = card("B", title: "Open", path: "/offers/{reward_amount}", extra: ["priority": "high"])
+        let address = card("B", title: "Open", path: "/offers?r={reward_amount}", extra: ["priority": "high"])
         let plain = card("Z", title: "Fund your wallet", extra: ["priority": "low"])
         let rig = rig([invited, address, plain], extra: ["values": ["first_name_of_referrer": "0800 000 000"]])
         wait(5, "the next message", until: { rig.slot.showing == TestIds.make("iam_", "Z") })
@@ -255,7 +285,7 @@ final class SignedMessageTests: XCTestCase {
             message["content"] = ["schema_version": 1, "design_mode": "custom", "root": ["id": "root", "type": "container", "children": [
                 ["id": "h", "type": "heading", "text": "t_title"],
                 ["id": "go", "type": "button", "text": "t_go", "action": ["type": "clikgate_link", "link_id": link]],
-                ["id": "more", "type": "button", "text": "t_go", "action": ["type": "deep_link", "path": "/more/{partner_display_name}"]],
+                ["id": "more", "type": "button", "text": "t_go", "action": ["type": "deep_link", "path": "/more?p={partner_display_name}"]],
             ]]]
             return message
         }
@@ -281,7 +311,7 @@ final class SignedMessageTests: XCTestCase {
         let second = try XCTUnwrap(slide(1))
         XCTAssertEqual(words(second), "B a partner Black Friday")
         buttons(in: second).forEach { $0.fire() }
-        XCTAssertEqual(opened.map { $0.0 }, ["/first", "/more/our%20shop", "/second", "/more/a%20partner"])
+        XCTAssertEqual(opened.map { $0.0 }, ["/first", "/more?p=our%20shop", "/second", "/more?p=a%20partner"])
         XCTAssertEqual(opened.map { $0.1 }, [["from": "A"], [:], ["from": "B"], [:]], "each link's own data")
         let taps = events(rig, "inapp_tap")
         XCTAssertEqual(taps.compactMap { $0["message_id"] as? String }, [a, a, b, b], "each tap is its slide's message's")
@@ -307,22 +337,23 @@ final class SignedMessageTests: XCTestCase {
     func testShowNowAndAPreviewAreForAPairedTestPhoneOnly() throws {
         let shown = TestIds.make("iam_", "N"), draft = TestIds.make("iam_", "P")
         let message = TestManifest.overlay(shown, format: "dialog", trigger: ["type": "screen_view", "screen": "nowhere"], extra: ["not_after": 1_700_000_000])
-        let preview = card("P", title: "A draft", extra: ["preview": true])
-        let rig = rig([message, preview], extra: ["show_now": ["message_id": shown, "mode": "show", "honour_rules": false]])
+        let ask: [String: Any] = ["show_now": ["message_id": shown, "mode": "show", "honour_rules": false]]
+        // (The draft is signed for a phone, as every preview is: not this one, which nobody paired)
+        let rig = rig([message, card("P", title: "A draft", extra: ["preview": true])], extra: ask)
         wait(5, "the manifest", until: { rig.presenter.manifest != nil })
         spin(1.5)
         XCTAssertFalse(rig.presenter.isOverlayShowing, "an instruction nobody signed, to a phone nobody paired")
         XCTAssertNil(rig.place.content, "a preview isn't for this phone")
         XCTAssertNil(rig.presenter.manifest?.showNow)
         XCTAssertEqual(rig.presenter.manifest?.entries.count, 0)
-        XCTAssertEqual(Set(events(rig, "inapp_render_skipped").compactMap { $0["detail"] as? String }), ["expired", "malformed"])
+        XCTAssertEqual(Set(events(rig, "inapp_render_skipped").compactMap { $0["detail"] as? String }), ["expired", "wrong_device"])
 
-        // The developer pairs the phone with the dashboard
-        rig.server.always("v1/sdk/inapp/pair", MsgHTTPResponse(status: 200))
-        var paired: Bool?
-        rig.presenter.pair("clikgate-pair:ABC123") { paired = $0 }
-        wait(5, "pairing", until: { paired != nil })
-        XCTAssertEqual(paired, true)
+        // The developer pairs the phone with the dashboard, which has the draft signed for the preview ID the
+        // phone made for this pairing
+        whenPaired(rig) { phone in
+            rig.signer.response(TestManifest.body([message, self.card("P", title: "A draft", extra: ["preview": phone])], extra: ask), etag: "W/\"2\"")
+        }
+        XCTAssertEqual(pair(rig), true)
         wait(6, "the message it was asked to show, outside its window", until: { rig.presenter.isOverlayShowing })
         XCTAssertEqual(rig.stage.runtime.overlayHost(near: rig.place)?.currentMessage?.id, shown)
         wait(5, "the preview", until: { rig.slot.showing == draft })
@@ -332,15 +363,17 @@ final class SignedMessageTests: XCTestCase {
     func testAPreviewPopUpKeepsItsMarkWhenItIsDrawnAgain() throws {
         // A previewed dialog laid out with the app's theme, which is laid out again for a new width
         let id = TestIds.make("iam_", "V")
-        var preview = TestManifest.overlay(id, format: "dialog", trigger: ["type": "screen_view", "screen": "nowhere"], extra: ["preview": true])
-        preview["content"] = ["schema_version": 1, "design_mode": "match_app", "root": ["id": "root", "type": "container", "children": [
-            ["id": "h", "type": "heading", "text": "t_title"],
-        ]]]
-        let rig = rig([preview], extra: ["show_now": ["message_id": id, "mode": "preview", "honour_rules": false]])
-        rig.server.always("v1/sdk/inapp/pair", MsgHTTPResponse(status: 200))
-        var paired: Bool?
-        rig.presenter.pair("clikgate-pair:ABC123") { paired = $0 }
-        wait(5, "pairing", until: { paired != nil })
+        func draft(for phone: Any) -> [String: Any] {
+            var preview = TestManifest.overlay(id, format: "dialog", trigger: ["type": "screen_view", "screen": "nowhere"], extra: ["preview": phone])
+            preview["content"] = ["schema_version": 1, "design_mode": "match_app", "root": ["id": "root", "type": "container", "children": [
+                ["id": "h", "type": "heading", "text": "t_title"],
+            ]]]
+            return preview
+        }
+        let ask: [String: Any] = ["show_now": ["message_id": id, "mode": "preview", "honour_rules": false]]
+        let rig = rig([draft(for: true)], extra: ask)
+        whenPaired(rig) { phone in rig.signer.response(TestManifest.body([draft(for: phone)], extra: ask), etag: "W/\"2\"") }
+        XCTAssertEqual(pair(rig), true)
         wait(6, "the preview", until: { rig.presenter.isOverlayShowing })
         let host = try XCTUnwrap(rig.stage.runtime.overlayHost(near: rig.place))
         let controller = try XCTUnwrap(host.controller)
@@ -375,33 +408,39 @@ final class SignedMessageTests: XCTestCase {
 
     func testTheStoresAppPairsTooAndIsOnlyEverAskedToShowAPreview() throws {
         // An app with a live key: its messages are signed with the live key
-        let shown = TestIds.make("iam_", "N")
+        let shown = TestIds.make("iam_", "N"), draftId = TestIds.make("iam_", "D"), live = TestSigner(mode: "live")
         var message = TestManifest.overlay(shown, format: "dialog", trigger: ["type": "screen_view", "screen": "nowhere"])
         message["mode"] = "live"
+        let ask: [String: Any] = ["show_now": ["message_id": shown, "mode": "show_now", "honour_rules": false], "limits_reset_at": "2026-11-29T00:00:00Z"]
         let rig = rig([], start: false)
         rig.server.modeName = "live-abc123"
-        rig.server.always("v1/sdk/inapp/manifest", TestSigner(mode: "live").response(TestManifest.body([message], extra: [
-            "show_now": ["message_id": shown, "mode": "show_now", "honour_rules": false], "limits_reset_at": "2026-11-29T00:00:00Z",
-        ])))
-        rig.server.always("v1/sdk/inapp/pair", MsgHTTPResponse(status: 200, body: try JSONSerialization.data(withJSONObject: [
-            "object": "inapp_test_device", "paired": false, "status": "waiting_for_confirmation", "preview_id": "pvw_0123456789abcdefghijklmn",
-        ])))
+        rig.server.always("v1/sdk/inapp/manifest", live.response(TestManifest.body([message], extra: ask)))
+        // The dashboard takes the code and answers with the preview ID the phone sent, as it keeps it
+        whenPaired(rig, answer: { phone in
+            MsgHTTPResponse(status: 200, body: (try? JSONSerialization.data(withJSONObject: [
+                "object": "inapp_test_device", "paired": false, "status": "waiting_for_confirmation", "device_id": "itd_1", "preview_id": phone,
+            ])) ?? Data())
+        }, manifest: { _ in live.response(TestManifest.body([message], extra: ask), etag: "W/\"2\"") })
         rig.presenter.start()
         rig.presenter.register(rig.slot)
         wait(5, "the manifest", until: { rig.presenter.manifest != nil })
         let signing = rig.stage.services.signing
         XCTAssertEqual(signing.pairing, 0)
 
-        // Somebody scans the dashboard's code in the store's app: the phone is paired, and keeps asking
-        var paired: Bool?
-        rig.presenter.pair("clikgate-pair:ABC123") { paired = $0 }
-        wait(5, "pairing", until: { paired != nil })
-        XCTAssertEqual(paired, true, "a live key pairs as a test key does")
-        XCTAssertEqual(rig.server.requests("v1/sdk/inapp/pair").first?.json as? [String: String], ["code": "ABC123"])
+        // Somebody scans the dashboard's code in the store's app: the phone is paired, and keeps asking. With the
+        // code go the preview ID the phone made for this pairing and the phone's model, and nothing else
+        let asked = rig.server.requests("v1/sdk/inapp/manifest").count
+        XCTAssertEqual(pair(rig), true, "a live key pairs as a test key does")
+        let sent = try XCTUnwrap(rig.server.requests("v1/sdk/inapp/pair").first?.json as? [String: String])
+        XCTAssertEqual(Set(sent.keys), ["code", "preview_id", "device_model"])
+        XCTAssertEqual(sent["code"], "ABC123")
+        let phone = try XCTUnwrap(sent["preview_id"])
+        XCTAssertNotNil(phone.range(of: "^pvw_[a-z2-7]{32}$", options: .regularExpression), phone)
+        let model = try XCTUnwrap(sent["device_model"])
+        XCTAssertNotNil(model.range(of: "^[A-Za-z0-9_ .,()+/'-]{1,80}$", options: .regularExpression), model)
         XCTAssertEqual(signing.pairing, 1, "paired, with a live key")
         XCTAssertTrue(signing.isPaired)
         XCTAssertFalse(signing.isPairedTest)
-        let asked = rig.server.requests("v1/sdk/inapp/manifest").count
         wait(5, "the manifest again", until: { rig.server.requests("v1/sdk/inapp/manifest").count > asked })
         spin(1.5)
 
@@ -412,6 +451,338 @@ final class SignedMessageTests: XCTestCase {
         XCTAssertNil(rig.presenter.manifest?.limitsResetAt)
         XCTAssertFalse(rig.presenter.isOverlayShowing)
         XCTAssertNil(rig.stage.runtime.overlayHost(near: rig.place)?.currentMessage)
+
+        // A draft the organisation signed with its live key for this very phone is shown, marked as a preview
+        func draft(_ extra: [String: Any]) -> [String: Any] {
+            var draft = card("D", title: "A draft", extra: extra)
+            draft["mode"] = "live"
+            return draft
+        }
+        let preview: [String: Any] = ["show_now": ["message_id": draftId, "mode": "preview", "honour_rules": false]]
+        rig.server.always("v1/sdk/inapp/manifest", live.response(TestManifest.body([message, draft(["preview": phone])], extra: preview), etag: "W/\"3\""))
+        rig.presenter.fetch()
+        wait(6, "the preview", until: { rig.slot.showing == draftId })
+        XCTAssertEqual(rig.place.content?.subviews.contains { $0 is MsgPreviewMark }, true, "marked as a preview")
+        XCTAssertEqual(rig.presenter.manifest?.showNow, draftId)
+        XCTAssertFalse(rig.presenter.isOverlayShowing, "the published message still isn't shown on request")
+        XCTAssertTrue(events(rig, "inapp_render_skipped").isEmpty)
+
+        // The same draft signed for another phone is nothing on this one
+        let other = draft(["preview": "pvw_another0123456789abcdefg"])
+        rig.server.always("v1/sdk/inapp/manifest", live.response(TestManifest.body([message, other], extra: preview), etag: "W/\"4\""))
+        rig.presenter.fetch()
+        wait(6, "the draft taken down", until: { rig.slot.showing == nil })
+        XCTAssertEqual(rig.presenter.manifest?.entries.map { $0.id }, [shown])
+        XCTAssertNil(rig.presenter.manifest?.showNow)
+        XCTAssertEqual(events(rig, "inapp_render_skipped").compactMap { $0["detail"] as? String }, ["wrong_device"])
+
+        // And one for this phone that has reached its end isn't shown either: a preview never outlives its end
+        let ended = draft(["preview": phone, "not_after": Int(Date().timeIntervalSince1970) - 1])
+        rig.server.always("v1/sdk/inapp/manifest", live.response(TestManifest.body([message, ended], extra: preview), etag: "W/\"5\""))
+        rig.presenter.fetch()
+        wait(6, "the answer", until: { self.events(rig, "inapp_render_skipped").count == 2 })
+        spin(1)
+        XCTAssertNil(rig.slot.showing)
+        XCTAssertNil(rig.presenter.manifest?.showNow)
+        XCTAssertEqual(events(rig, "inapp_render_skipped").compactMap { $0["detail"] as? String }, ["wrong_device", "expired"])
+    }
+
+    func testAnAnswerThatNamesAnotherPreviewIdIsNoPairing() throws {
+        let rig = rig([TestManifest.card()])
+        wait(5, "the manifest", until: { rig.presenter.manifest != nil })
+        // Whoever answers the pairing call tries to choose the phone's preview ID for it
+        whenPaired(rig, answer: { _ in
+            MsgHTTPResponse(status: 200, body: (try? JSONSerialization.data(withJSONObject: ["paired": false, "preview_id": TestSigner.phone])) ?? Data())
+        }, manifest: { _ in rig.signer.response(TestManifest.body([TestManifest.card()]), etag: "W/\"2\"") })
+        XCTAssertEqual(pair(rig), false)
+        XCTAssertEqual(rig.stage.services.signing.pairing, 0, "the phone's own ID is never chosen for it")
+        // A code the dashboard doesn't take, and one that isn't a code (which is never sent)
+        rig.server.onRequest = nil
+        rig.server.always("v1/sdk/inapp/pair", MsgHTTPResponse(status: 409))
+        XCTAssertEqual(pair(rig), false)
+        var paired: Bool?
+        rig.presenter.pair("https://example.com/not-a-code") { paired = $0 }
+        XCTAssertEqual(paired, false)
+        XCTAssertEqual(rig.server.requests("v1/sdk/inapp/pair").count, 2)
+        XCTAssertEqual(rig.stage.services.signing.pairing, 0)
+        // Each pairing makes a preview ID of its own
+        let ids = rig.server.requests("v1/sdk/inapp/pair").compactMap { ($0.json as? [String: Any])?["preview_id"] as? String }
+        XCTAssertEqual(Set(ids).count, 2)
+        XCTAssertEqual(ids.filter(MsgSigning.isPreviewId).count, 2)
+    }
+
+    func testAPhoneThatWasPairedIsAPreviewPhoneInTheNextLaunchToo() throws {
+        let draftId = TestIds.make("iam_", "D")
+        let first = rig([TestManifest.card()])
+        wait(5, "the manifest", until: { first.presenter.manifest != nil })
+        var phone = ""
+        whenPaired(first) { id in
+            phone = id
+            // (Nothing new in the manifest: the pairing is written with the answer all the same)
+            return MsgHTTPResponse(status: 304)
+        }
+        XCTAssertEqual(pair(first), true)
+        let state = first.stage.folder.appendingPathComponent("state")
+        wait(5, "the pairing kept", until: { (MsgFile.read(state.appendingPathComponent("signing-test.json")) as? [String: Any])?["#test-abc123"] as? String == phone })
+        XCTAssertTrue(MsgSigning.isPreviewId(phone))
+
+        // The app is opened again another day. Nobody pairs it: a draft signed for the ID it made is shown
+        func launch(_ mode: String, _ signer: TestSigner, _ messages: [[String: Any]]) -> (Stage, MsgSlot, FakeServer) {
+            let stage = Stage(self)
+            stage.services.gate.setRemote(.unknown)
+            let server = FakeServer()
+            server.modeName = mode
+            let ask: [String: Any] = ["show_now": ["message_id": draftId, "mode": "preview", "honour_rules": false]]
+            server.always("v1/sdk/inapp/manifest", signer.response(TestManifest.body(messages, extra: ask)))
+            let presenter = MsgPresenter(runtime: stage.runtime, server: server, links: PresenterTests.FakeLinks(), stateRoot: state)
+            presenter.assetFetcher = PresenterTests.FakeFetcher([])
+            presenter.languageOverride = "en"
+            presenter.events.flushDelay = 60
+            let place = MsgPlaceView(frame: CGRect(x: 16, y: 80, width: 358, height: 0))
+            stage.root.view.addSubview(place)
+            place.onHeightChange = { [weak place] height, _ in place?.frame.size.height = height }
+            let slot = MsgSlot(key: "home_top")
+            slot.place = place
+            addTeardownBlock { @MainActor in presenter.runtime.hideAll() }
+            presenter.start()
+            presenter.register(slot)
+            wait(5, "the manifest", until: { presenter.manifest?.entries.isEmpty == false })
+            return (stage, slot, server)
+        }
+        first.presenter.runtime.hideAll()
+        let (stage, slot, server) = launch("test-abc123", first.signer, [TestManifest.card(), card("D", title: "A draft", extra: ["preview": phone])])
+        wait(6, "the preview", until: { slot.showing == draftId })
+        XCTAssertEqual(stage.services.signing.pairing, 2)
+        XCTAssertTrue(server.requests("v1/sdk/inapp/pair").isEmpty)
+        XCTAssertEqual(slot.place?.content?.subviews.contains { $0 is MsgPreviewMark }, true)
+
+        // The same app with another SDK key was never paired: the draft is nothing there
+        let (other, otherSlot, _) = launch("test-fff999", first.signer, [TestManifest.card(), card("D", title: "A draft", extra: ["preview": phone])])
+        wait(6, "the card", until: { otherSlot.showing == TestIds.make("iam_", "C") })
+        XCTAssertEqual(other.services.signing.pairing, 0)
+        XCTAssertNotEqual(otherSlot.showing, draftId)
+    }
+
+    // MARK: For wrappers and late starters
+
+    func testAnActionRegisteredAfterTheManifestWasReadLetsItsMessageShow() throws {
+        let id = TestIds.make("iam_", "K")
+        let rig = rig([customCard("K")])
+        wait(5, "the manifest", until: { rig.presenter.manifest != nil })
+        spin(1)
+        XCTAssertNil(rig.slot.showing, "its button's action isn't registered")
+        XCTAssertEqual(events(rig, "inapp_render_skipped").map { $0["reason"] as? String }, ["action_unavailable"])
+        // The app's own code comes up later than the first manifest (a wrapper's often does) and registers it
+        var ran: [[String: Any]] = []
+        rig.presenter.setCustomAction("open_kyc") { ran.append($0) }
+        wait(5, "the message", until: { rig.slot.showing == id })
+        buttons(in: rig.place.content).first?.fire()
+        XCTAssertEqual(ran.count, 1)
+        XCTAssertEqual((ran.first?["step"] as? NSNumber)?.intValue, 2)
+        XCTAssertEqual(events(rig, "inapp_render_skipped").count, 1, "nothing is reported twice")
+        // With every message usable, another action asks nothing of the kept manifest
+        let applied = rig.presenter.manifest
+        rig.presenter.setCustomAction("another") { _ in }
+        rig.presenter.setCustomAction("open_kyc") { ran.append($0) }
+        spin(1)
+        XCTAssertTrue(rig.presenter.manifest === applied, "the manifest wasn't read again")
+        XCTAssertEqual(rig.slot.showing, id)
+    }
+
+    func testATapWhoseHandlerFailedAfterwardsIsReportedAsAFailedActionOnce() throws {
+        let id = TestIds.make("iam_", "K")
+        let rig = rig([customCard("K")])
+        rig.presenter.setCustomAction("open_kyc") { _ in }
+        wait(5, "the card", until: { rig.slot.showing == id })
+        // Nothing was tapped: nothing to report
+        rig.presenter.actionFailed("open_kyc")
+        XCTAssertTrue(events(rig, "inapp_render_skipped").isEmpty)
+        buttons(in: rig.place.content).first?.fire()
+        // The wrapper's own handler threw after the tap
+        rig.presenter.actionFailed("another")
+        XCTAssertTrue(events(rig, "inapp_render_skipped").isEmpty, "another action's failure isn't this tap's")
+        rig.presenter.actionFailed("open_kyc")
+        let skipped = events(rig, "inapp_render_skipped")
+        XCTAssertEqual(skipped.map { $0["reason"] as? String }, ["action_failed"])
+        XCTAssertEqual(skipped.first?["message_id"] as? String, id)
+        rig.presenter.actionFailed("open_kyc")
+        XCTAssertEqual(events(rig, "inapp_render_skipped").count, 1, "one tap, one report")
+    }
+
+    func testAMessageAWrapperCouldNotShowIsTakenDownAndReportedOnce() throws {
+        let first = TestIds.make("iam_", "A"), second = TestIds.make("iam_", "B")
+        let rig = rig([card("A", title: "First"), card("B", title: "Second", extra: ["priority": "low"])],
+                      extra: ["settings": ["limits": ["per_day": 10, "per_week": 10, "overlays_per_session": 1], "default_language": "en"]])
+        wait(5, "the card", until: { rig.slot.showing == first })
+        // The wrapper's own view couldn't take the message: the next one takes its place
+        rig.presenter.failed(rig.slot, reason: "render_failed")
+        wait(5, "the next message in its place", until: { rig.slot.showing == second })
+        var skipped = events(rig, "inapp_render_skipped")
+        XCTAssertEqual(skipped.map { $0["reason"] as? String }, ["render_failed"])
+        XCTAssertEqual(skipped.first?["message_id"] as? String, first)
+        // It stays aside, whatever asks the place again
+        rig.presenter.refreshAll()
+        spin(0.5)
+        XCTAssertEqual(rig.slot.showing, second)
+        // The second fails too, for another of the shared reasons (anything else counts as a failed draw): the
+        // place is empty, and there is nothing more to fail
+        rig.presenter.failed(rig.slot, reason: "layout_failed")
+        wait(5, "an empty place", until: { rig.slot.showing == nil })
+        rig.presenter.failed(rig.slot, reason: "no such reason")
+        skipped = events(rig, "inapp_render_skipped")
+        XCTAssertEqual(skipped.map { $0["reason"] as? String }, ["render_failed", "layout_failed"])
+        XCTAssertEqual(skipped.last?["message_id"] as? String, second)
+        // Until the next manifest
+        rig.server.always("v1/sdk/inapp/manifest", rig.signer.response(TestManifest.body([card("A", title: "First")]), etag: "W/\"2\""))
+        rig.presenter.fetch()
+        wait(6, "the message again", until: { rig.slot.showing == first })
+        // The public place's own call goes the same way, and is harmless on a place that shows nothing
+        ClikgatePlaceView(key: "elsewhere").fail()
+        ClikgatePlaceView(key: "elsewhere").fail("no such reason")
+        ClikgateMessages.actionFailed("open_kyc")
+    }
+
+    /// A new place of the rig's name, as a host makes one when it makes its view tree again.
+    private func remount(_ rig: Rig, keeps: Bool) -> MsgSlot {
+        if keeps { rig.presenter.keepShowing(of: rig.slot) }
+        rig.place.removeFromSuperview()
+        rig.presenter.unregister(rig.slot)
+        let place = MsgPlaceView(frame: CGRect(x: 16, y: 80, width: 358, height: 0))
+        rig.stage.root.view.addSubview(place)
+        place.onHeightChange = { [weak place] height, _ in place?.frame.size.height = height }
+        let slot = MsgSlot(key: "home_top")
+        slot.place = place
+        rig.presenter.register(slot)
+        return slot
+    }
+
+    func testAPlaceItsHostTakesOutAndPutsBackGoesOnWithTheShowingItLeftAndIsCountedOnce() throws {
+        let id = TestIds.make("iam_", "A")
+        let limits: [String: Any] = ["settings": ["limits": ["per_day": 10, "per_week": 10, "overlays_per_session": 1], "default_language": "en"]]
+        let rig = rig([card("A", title: "First")], extra: limits)
+        wait(5, "the card", until: { rig.slot.showing == id })
+        wait(5, "its view", until: { self.events(rig, "inapp_view").count == 1 })
+        // The host makes its view tree again (a tab switched and switched back, a list pulled to refresh): a
+        // place of the same name with the same message, back at once, goes on with the showing
+        let back = remount(rig, keeps: true)
+        wait(5, "the message in the place that came back", until: { back.showing == id })
+        spin(1.8)
+        XCTAssertEqual(events(rig, "inapp_view").count, 1, "the same showing: one view")
+        // A place of an app's own screen that is taken out and put back is a new showing, as it always was
+        let plain = Rig(stage: rig.stage, server: rig.server, signer: rig.signer, links: rig.links, presenter: rig.presenter, slot: back,
+                        place: try XCTUnwrap(back.place))
+        let again = remount(plain, keeps: false)
+        wait(5, "the message in the new place", until: { again.showing == id })
+        wait(5, "a second view", until: { self.events(rig, "inapp_view").count == 2 })
+        // A showing waits five seconds for its place, and no longer
+        let late = Rig(stage: rig.stage, server: rig.server, signer: rig.signer, links: rig.links, presenter: rig.presenter, slot: again,
+                       place: try XCTUnwrap(again.place))
+        rig.presenter.keepShowing(of: again)
+        late.place.removeFromSuperview()
+        rig.presenter.unregister(again)
+        spin(5.3)
+        let after = remount(late, keeps: false)
+        wait(5, "the message, later", until: { after.showing == id })
+        wait(5, "a third view", until: { self.events(rig, "inapp_view").count == 3 })
+        // The public place asks for it with one call, and says so the moment it is taken out of its window
+        let place = ClikgatePlaceView(key: "home_top")
+        XCTAssertNil(place.place.onLeave)
+        place.keepShowing()
+        XCTAssertNotNil(place.place.onLeave)
+        var left = 0
+        let watched = MsgPlaceView()
+        watched.onLeave = { left += 1 }
+        rig.stage.root.view.addSubview(watched)
+        XCTAssertEqual(left, 0)
+        watched.removeFromSuperview()
+        XCTAssertEqual(left, 1, "at once, not a turn later")
+    }
+
+    func testAWrapperHearsAUIKitPlacesHeightAndTheAddOnsVersion() throws {
+        let place = ClikgatePlaceView(key: "home_top")
+        var heights: [CGFloat] = [], moves: [Bool] = []
+        place.onHeight { height, moving in
+            heights.append(height)
+            moves.append(moving)
+        }
+        place.place.onHeightChange?(120, true)
+        XCTAssertFalse(place.isHidden)
+        place.place.onHeightChange?(0, false)
+        XCTAssertTrue(place.isHidden)
+        XCTAssertEqual(heights, [120, 0])
+        XCTAssertEqual(moves, [true, false])
+        place.onHeight(nil)
+        place.place.onHeightChange?(80, false)
+        XCTAssertEqual(heights.count, 2, "nobody listens any more")
+        XCTAssertEqual(ClikgateMessages.version, MsgAddOn.version)
+        XCTAssertNotNil(ClikgateMessages.version.range(of: "^[0-9]+\\.[0-9]+\\.[0-9]+$", options: .regularExpression))
+    }
+
+    func testWhenTheAppListedItsPathsAPathThatIsNotAmongThemOpensTheFallback() throws {
+        var card = card("A", title: "Fund", path: "/wallet/fund?amount=5000")
+        card["content"] = ["schema_version": 1, "design_mode": "custom", "root": ["id": "root", "type": "container", "children": [
+            ["id": "go", "type": "button", "text": "t_go",
+             "action": ["type": "deep_link", "path": "/wallet/fund?amount=5000", "fallback": ["url": "https://pay.example.com/fund"]]],
+        ]]]
+        let rig = rig([card])
+        wait(5, "the card", until: { rig.place.content != nil })
+        var opened: [String] = []
+        rig.presenter.pathHandler = { path, _ in opened.append(path); return true }
+        // The app listed no paths: every path goes to its handler
+        buttons(in: rig.place.content).first?.fire()
+        XCTAssertEqual(opened, ["/wallet/fund?amount=5000"])
+        XCTAssertTrue(rig.links.opened.isEmpty)
+        // It listed the paths it opens, and this one isn't among them: the fallback opens, the handler isn't asked
+        rig.presenter.registeredPaths = ["/offers", "/wallet"]
+        buttons(in: rig.place.content).first?.fire()
+        XCTAssertEqual(opened.count, 1)
+        XCTAssertEqual(rig.links.opened.map { $0.absoluteString }, ["https://pay.example.com/fund"])
+        // It is among them (a path is known by what stands before its parameters)
+        rig.presenter.registeredPaths = ["/offers", "/wallet/fund"]
+        buttons(in: rig.place.content).first?.fire()
+        XCTAssertEqual(opened, ["/wallet/fund?amount=5000", "/wallet/fund?amount=5000"])
+        XCTAssertEqual(rig.links.opened.count, 1)
+    }
+
+    func testWhileAHostAllowsNoPopUpsNothingShowsOverTheAppAndOneThatIsUpIsTakenDown() throws {
+        let id = TestIds.make("iam_", "O")
+        let rig = rig([TestManifest.overlay(id, format: "dialog", trigger: ["type": "screen_view", "screen": "home"])])
+        wait(5, "the manifest", until: { rig.presenter.manifest != nil })
+        // A host that draws the app's screens itself has none of them up
+        rig.presenter.popUpsAllowed = false
+        rig.presenter.setScreen("home")
+        spin(1.5)
+        XCTAssertFalse(rig.presenter.isOverlayShowing)
+        // One is up again: the message shows the next time its moment comes
+        rig.presenter.popUpsAllowed = true
+        rig.presenter.setScreen("elsewhere")
+        rig.presenter.setScreen("home")
+        wait(6, "the pop-up", until: { rig.presenter.isOverlayShowing })
+        // And is taken down when the host's screens go
+        rig.presenter.popUpsAllowed = false
+        rig.presenter.runtime.hideOverlays()
+        wait(5, "the pop-up gone", until: { !rig.presenter.isOverlayShowing })
+        // (The public call does both, and is harmless before anything shows)
+        ClikgateMessages.setPopUpsAllowed(false)
+        ClikgateMessages.setPopUpsAllowed(true)
+    }
+
+    // MARK: Opening an address
+
+    func testTheSystemsCallToOpenAnAddressIsTheOneTheSystemDeclares() throws {
+        // The address is handed to the system's own call by its Objective-C name, with an empty dictionary of
+        // options: the system has that call, and takes exactly what is passed
+        let name = NSSelectorFromString("openURL:options:completionHandler:")
+        let method = try XCTUnwrap(class_getInstanceMethod(UIApplication.self, name))
+        let declared = protocol_getMethodDescription(MsgOpening.self, name, true, true)
+        XCTAssertEqual(String(cString: try XCTUnwrap(method_getTypeEncoding(method))), String(cString: try XCTUnwrap(declared.types)))
+        XCTAssertEqual(method_getNumberOfArguments(method), 5, "the app, the call's name, the address, the options and what to call back")
+        // A process that has no app (this one: a test's) has nobody to ask: nothing is opened, nothing answers
+        // and nothing breaks
+        var opened: Bool?
+        MsgLiveLinks().open(try XCTUnwrap(URL(string: "clikgate-no-app-opens-this://x"))) { opened = $0 }
+        spin(0.5)
+        XCTAssertNil(opened)
     }
 
     func testTheSetupReportNamesTheKeysTheAppCarries() throws {

@@ -53,6 +53,9 @@ final class MsgPlaceView: UIView {
     /// The place came on screen (ask for a message now; read ``layoutWidth``) or left it.
     var onAttach: (() -> Void)?
     var onDetach: (() -> Void)?
+    /// Called at once when the place is taken out of its window (``onDetach`` hears of it a turn later, when the
+    /// place may be gone).
+    var onLeave: (() -> Void)?
     private var reportedWidth: CGFloat = -1
 
     override init(frame: CGRect) {
@@ -157,6 +160,7 @@ final class MsgPlaceView: UIView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         let attached = window != nil
+        if !attached { onLeave?() }
         // A turn later: by then the screen around the place has been laid out, so `layoutWidth` is known
         MsgMain.async { [weak self] in
             guard let self = self, (self.window != nil) == attached else { return }

@@ -185,10 +185,34 @@ extension ClikgateMessages {
         #endif
     }
 
-    // MARK: Test mode tools
+    // MARK: For wrappers (React Native, Flutter)
+
+    /// The add-on's version.
+    @_spi(ClikgateWrapper) public static var version: String { MsgAddOn.version }
+
+    /// Whether messages may show over the app (they may, until a host says otherwise). A host that draws the
+    /// app's screens itself says `false` while none of them is up: nothing is then presented over the app, and a
+    /// pop-up that is up is taken down.
+    @_spi(ClikgateWrapper) @MainActor
+    public static func setPopUpsAllowed(_ allowed: Bool) {
+        MsgPresenter.shared.popUpsAllowed = allowed
+        if !allowed { MsgPresenter.shared.runtime.hideOverlays() }
+    }
+
+    /// The handler of the custom action `key` failed after its button was tapped (a wrapper's own handler threw):
+    /// the tap is reported as a failed action of the message, once, like any failure.
+    @_spi(ClikgateWrapper) @MainActor
+    public static func actionFailed(_ key: String) {
+        MsgPresenter.shared.actionFailed(key)
+    }
+
+    // MARK: Preview on my phone and the Test mode tools
 
     /// Pairs this phone with the dashboard ("Preview on my phone", "Show now"), with the code shown there or the
-    /// text of its QR code (`clikgate-pair:<code>`). Pairing lasts until the app is closed.
+    /// text of its QR code (`clikgate-pair:<code>`), in a test build or in the app from the App Store. A code
+    /// works once. The phone makes a preview ID for this pairing and sends it with the code: previews are signed
+    /// for that ID, and only this phone shows them. It stays a preview phone when the app is opened again, until
+    /// it is paired again. `paired`: the dashboard took the code (whoever made it still confirms the phone there).
     @MainActor
     public static func pair(code: String, completion: @escaping @MainActor @Sendable (_ paired: Bool) -> Void) {
         MsgPresenter.shared.pair(code, completion: completion)

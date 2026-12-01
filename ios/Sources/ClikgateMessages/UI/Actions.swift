@@ -50,13 +50,16 @@ final class MsgActionRunner: MsgActionPerforming {
         var url = target.url
         switch target.kind {
         case .appPath:
+            // When the app listed the paths it opens, a path that isn't among them is one it doesn't know
+            let known = presenter.registeredPaths
+            if !known.isEmpty, !known.has(text.replacingOccurrences(of: "\\?.*", with: "", options: .regularExpression)) { return next() }
             if let handler = presenter.pathHandler {
                 if !handler(text, target.data) { next() }
                 return
             }
             url = Self.schemeURL(path: text, data: target.data, schemes: presenter.runtime.actionPolicy.appSchemes)
         case .appURL:
-            if let link = url, link.scheme?.lowercased() == "https", presenter.links.handleLink(link) { return }
+            break
         case .web:
             if let page = url, target.inApp, presenter.links.browse(page) { return }
         case .referralInvite:
@@ -65,6 +68,7 @@ final class MsgActionRunner: MsgActionPerforming {
             }
         case .custom:
             guard let handler = presenter.customAction(text) else { return MsgDebugLog.note(message.id, "custom action \(text) isn't registered") }
+            presenter.lastCustom = (text, message)
             return handler(target.values)
         case .message, .close:
             return
@@ -100,16 +104,27 @@ enum MsgRuntimeSchemes {
     }
 }
 
+/// The system's call that opens an address, as it is declared for Objective-C: with no options to pass, there is
+/// nothing to turn into the options' own type on the way.
+@objc protocol MsgOpening {
+    @objc(openURL:options:completionHandler:)
+    func open(_ url: URL, options: NSDictionary, completion: @escaping (Bool) -> Void)
+}
+
 /// The live link source: the core SDK and the system.
 @MainActor
 final class MsgLiveLinks: MsgLinkSource {
     func latestClickId() -> String? { MsgLiveCore.latestClickId() }
-    func handleLink(_ url: URL) -> Bool { MsgLiveCore.handleLink(url) }
     func shareReferral(programId: String?, completion: @escaping @MainActor (Bool) -> Void) {
         MsgLiveCore.shareReferral(programId: programId, completion: completion)
     }
     func open(_ url: URL, completion: @escaping @MainActor (Bool) -> Void) {
-        UIApplication.shared.open(url, options: [:]) { opened in MsgMain.run { completion(opened) } }
+        // (A process that has no app, a unit test's, has nobody to ask: nothing is opened, and nothing answers)
+        let app = UIApplication.shared
+        guard unsafeBitCast(app, to: Int.self) != 0 else { return }
+        unsafeBitCast(app, to: MsgOpening.self).open(url, options: NSDictionary()) { opened in
+            MsgMain.run { completion(opened) }
+        }
     }
 
     /// The system's in-app browser, shown from whatever the app has in front. It runs outside the app's process:

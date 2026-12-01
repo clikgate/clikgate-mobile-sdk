@@ -150,7 +150,6 @@ final class MsgManifestSettings: @unchecked Sendable {
     var textScaleCap = 1.3
     var rotatingPlaces: [String] = []
     var defaultLanguage: String?
-    var linkHosts: [String] = []
     var allowedWebDomains: [String]?
 }
 
@@ -188,7 +187,7 @@ final class MsgManifest: @unchecked Sendable {
     func policy(schemes: [String], customKeys: [String]) -> MsgActionPolicy {
         var ids: [String] = []
         for entry in entries { ids.append(entry.id) }
-        return MsgActionPolicy(appSchemes: schemes, linkHosts: settings.linkHosts, allowedWebDomains: settings.allowedWebDomains,
+        return MsgActionPolicy(appSchemes: schemes, allowedWebDomains: settings.allowedWebDomains,
                                customKeys: customKeys, messageIds: ids)
     }
 
@@ -213,9 +212,10 @@ final class MsgManifest: @unchecked Sendable {
         manifest.values = MsgActionSafety.accepted(object.at("values"))
         // What the dashboard asks of a phone it is paired with, and of no other. With a test key: to show any
         // message of the manifest now, and to start its limits again. With a live key (the store's app): only to
-        // show a preview, which the organisation signed for that very phone (below)
+        // show a preview, which the organisation signed for that very phone (below). It asks for now: what a
+        // manifest this phone kept asked for is over
         let show = r.object(object, "show_now"), pairing = signing.pairing
-        if pairing > 0, let id = r.string(show, "message_id") {
+        if pairing > 0, !stored, let id = r.string(show, "message_id") {
             manifest.showNow = id
             manifest.showNowHonoursRules = r.bool(show, "honour_rules") == true
         }
@@ -265,7 +265,6 @@ final class MsgManifest: @unchecked Sendable {
         out.rotatingPlaces = texts(json?.at("rotating_places"))
         out.defaultLanguage = r.string(json, "default_language")
         let policy = r.object(json, "action_policy")
-        out.linkHosts = texts(policy?.at("link_hosts"), lower: true)
         if let domains = r.list(policy, "allowed_web_domains") { out.allowedWebDomains = texts(domains, lower: true) }
         return out
     }
@@ -339,7 +338,8 @@ final class MsgManifest: @unchecked Sendable {
         entry.pidginFallsBackToEnglish = r.bool(message, "pcm_falls_back_to_english") == true
         entry.followOnOnly = r.bool(listed, "follow_on_only") == true
         if let fingerprint = r.string(listed, "fingerprint"), MsgPattern.isSha256(fingerprint) { entry.fingerprint = fingerprint }
-        entry.isPreview = r.bool(signed, "preview") == true
+        // A preview is the message that names the one phone it is for (a published message says `false`)
+        entry.isPreview = r.object(signed, "preview") != nil
         if let start = r.number(signed, "not_before") { entry.notBefore = Date(timeIntervalSince1970: start) }
         if let end = r.number(signed, "not_after") { entry.notAfter = Date(timeIntervalSince1970: end) }
         return entry

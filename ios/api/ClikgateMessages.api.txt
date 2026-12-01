@@ -824,3 +824,9 @@ ClikgateSetupStep.passed: let passed: Bool
 ClikgateSetupStep: struct ClikgateSetupStep
 SwiftUICore View.clikgateMessages(): @MainActor func clikgateMessages() -> some View
 SwiftUICore View.clikgateScreen(_:): @MainActor func clikgateScreen(_ name: String) -> some View
+[spi] ClikgateMessages.actionFailed(_:): @MainActor static func actionFailed(_ key: String)
+[spi] ClikgateMessages.setPopUpsAllowed(_:): @MainActor static func setPopUpsAllowed(_ allowed: Bool)
+[spi] ClikgateMessages.version: static var version: String { get }
+[spi] ClikgatePlaceView.fail(_:): @MainActor func fail(_ reason: String = "render_failed")
+[spi] ClikgatePlaceView.keepShowing(): @MainActor func keepShowing()
+[spi] ClikgatePlaceView.onHeight(_:): @MainActor func onHeight(_ listener: ((CGFloat, Bool) -> Void)?)

@@ -13,6 +13,7 @@ public final class ClikgatePlaceView: UIView {
     let place = MsgPlaceView()
     let slot: MsgSlot
     private let screen: String?
+    private var heightListener: ((CGFloat, Bool) -> Void)?
 
     /// `key`: lowercase letters, digits and `_`, starting with a letter. `screen`: the screen it sits on, for the
     /// dashboard's list of places.
@@ -52,6 +53,7 @@ public final class ClikgatePlaceView: UIView {
     private func heightChanged(_ height: CGFloat, _ moves: Bool) {
         isHidden = height <= 0
         invalidateIntrinsicContentSize()
+        heightListener?(height, moves)
         guard moves else { return superview?.setNeedsLayout() ?? () }
         UIView.animate(withDuration: MsgPlaceView.animationSeconds, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
             self.superview?.layoutIfNeeded()
@@ -66,6 +68,27 @@ public final class ClikgatePlaceView: UIView {
         super.layoutSubviews()
         slot.guessWidth = availableWidth
         place.frame = CGRect(x: 0, y: 0, width: bounds.width, height: place.currentHeight)
+    }
+
+    /// For a wrapper that lays the place out itself (React Native, Flutter): `listener` is called each time the
+    /// place's height changes (0: it has nothing to show), with whether the place animates to it.
+    @_spi(ClikgateWrapper) public func onHeight(_ listener: ((_ height: CGFloat, _ moving: Bool) -> Void)?) {
+        heightListener = listener
+    }
+
+    /// For a wrapper whose own code around the place failed: what the place shows is taken down and reported as
+    /// not shown, once, for `reason` (one of the shared reasons, such as `render_failed`; a failed draw for
+    /// anything else), like any failure of a message. The place then shows what else it may.
+    @_spi(ClikgateWrapper) public func fail(_ reason: String = "render_failed") {
+        MsgPresenter.shared.failed(slot, reason: reason)
+    }
+
+    /// For a wrapper that takes the place out of its screen and puts it back as it pleases (its view tree is made
+    /// again, a tab is switched, a list is pulled to refresh): a place with the same name and the same messages
+    /// that is back within five seconds goes on with the showing this one left, so a view is counted once and
+    /// the limits are used once. Call it on each place the wrapper makes.
+    @_spi(ClikgateWrapper) public func keepShowing() {
+        place.onLeave = { [slot] in MsgPresenter.shared.keepShowing(of: slot) }
     }
 }
 

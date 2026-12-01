@@ -74,6 +74,15 @@ final class MsgManifestLoader: @unchecked Sendable {
         lock.unlock()
     }
 
+    /// Reads the kept manifest once more and hands it on (the app registered an action that a message was
+    /// waiting for). Work queue.
+    func reread() {
+        lock.lock()
+        let kept = file
+        lock.unlock()
+        if let kept = kept { restore(from: kept) }
+    }
+
     /// Forgets the kept manifest (Clear cache in Test mode). Work queue.
     func forget() {
         lock.lock()
@@ -117,6 +126,8 @@ final class MsgManifestLoader: @unchecked Sendable {
         lastCheck = now()
         switch response.status {
         case 304:
+            // Nothing new to read. What the signing check noted since the last manifest (a pairing) is written
+            _ = signing.save()
             MsgDebugLog.note(nil, "manifest: no change")
         case 200:
             guard read(response.body, stored: false) else { return }

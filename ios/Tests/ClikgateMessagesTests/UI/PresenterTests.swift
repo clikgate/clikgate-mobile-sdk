@@ -10,10 +10,8 @@ final class PresenterTests: XCTestCase {
     final class FakeLinks: MsgLinkSource {
         var click: String?
         var opened: [URL] = []
-        var handed: [URL] = []
         var shared = 0
         func latestClickId() -> String? { click }
-        func handleLink(_ url: URL) -> Bool { handed.append(url); return true }
         func shareReferral(programId: String?, completion: @escaping @MainActor (Bool) -> Void) { shared += 1; completion(true) }
         func open(_ url: URL, completion: @escaping @MainActor (Bool) -> Void) { opened.append(url); completion(true) }
         /// False: nothing in front to show the in-app browser from (the phone's browser opens the page instead).
@@ -422,7 +420,7 @@ final class PresenterTests: XCTestCase {
         var card = TestManifest.card()
         card["content"] = ["schema_version": 1, "design_mode": "custom", "root": ["id": "root", "type": "container", "children": [
             ["id": "go", "type": "button", "text": "t_go",
-             "action": ["type": "deep_link", "path": "/offers/{campaign_name}", "fallback": ["url": "https://pay.example.com/offers"]]],
+             "action": ["type": "deep_link", "path": "/offers?c={campaign_name}", "fallback": ["url": "https://pay.example.com/offers"]]],
         ]]]
         let rig = rig([card])
         wait(5, "the card", until: { rig.place.content != nil })

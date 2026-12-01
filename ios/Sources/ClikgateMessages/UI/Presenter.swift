@@ -10,12 +10,11 @@ final class MsgSharedList: @unchecked Sendable {
     }
 }
 
-/// Where the module learns about links that opened the app, and hands links and shares to the core SDK. The live
-/// one reads `Clikgate.shared`; tests use a fake.
+/// Where the module learns about links that opened the app, hands shares to the core SDK and addresses to the
+/// system. The live one reads `Clikgate.shared`; tests use a fake.
 @MainActor
 protocol MsgLinkSource: AnyObject {
     func latestClickId() -> String?
-    func handleLink(_ url: URL) -> Bool
     func shareReferral(programId: String?, completion: @escaping @MainActor (Bool) -> Void)
     func open(_ url: URL, completion: @escaping @MainActor (Bool) -> Void)
     /// Shows a web page in the in-app browser, over the app. False when there is nowhere to show it.
@@ -46,6 +45,10 @@ final class MsgSlot {
     /// What was counted since the message showing now appeared here (kept through every redraw of it).
     fileprivate var counted: MsgShowing?
     fileprivate var choice: MsgLanguages.Choice?
+    /// For a place whose host puts places back as it pleases: the showing it left when it was taken out of its
+    /// screen, and when that was (seconds of the reference date).
+    fileprivate var left: MsgShowing?
+    fileprivate var leftAt = 0.0
     /// The messages of a rotating place's carousel now, in order.
     fileprivate var members = ""
 
@@ -105,6 +108,16 @@ final class MsgPresenter {
     private(set) var screen: String?
     private(set) var started = false
     private var booted = false
+    /// The custom action a button ran last, and the message it belongs to (see ``actionFailed(_:)``).
+    var lastCustom: (key: String, message: MsgRef)?
+    /// The places a host took out of its screen and may put back (see ``keepShowing(of:)``), each with the
+    /// showing it left.
+    private var leftSlots = ContiguousArray<MsgSlot>()
+    /// False while a host that draws the app's screens itself has none of them up: nothing shows over the app.
+    var popUpsAllowed = true
+    private var lastLeft = 0.0
+    /// The phone was paired with the dashboard in this launch: its previews are looked for more often.
+    private var pairedNow = false
     private final class WeakSlot {
         weak var slot: MsgSlot?
         init(_ slot: MsgSlot) { self.slot = slot }
@@ -227,9 +240,9 @@ final class MsgPresenter {
             let state = root.appendingPathComponent(mode ?? "unknown", isDirectory: true)
             // The revoked keys and newest versions belong to the mode (Live or Test), whatever the SDK key: one
             // file each, beside the folders of the keys, that nothing here ever deletes. Read here, off the main
-            // thread, before anything asks about a message
+            // thread, before anything asks about a message. The phone's pairing for this SDK key is in it too
             let test = mode?.hasPrefix("test") == true
-            signing.use(file: root.appendingPathComponent(test ? "signing-test.json" : "signing-live.json"), test: test)
+            signing.use(file: root.appendingPathComponent(test ? "signing-test.json" : "signing-live.json"), test: test, key: mode ?? "")
             MsgMain.run { [weak self] in
                 guard let self = self else { return }
                 self.mode = mode
@@ -272,8 +285,8 @@ final class MsgPresenter {
     private func keepRefreshing() {
         guard let manifest = manifest else { return }
         let facts = self.facts
-        // A phone the dashboard is paired with asks every 30 seconds while messages may show
-        let seconds = services.gate.mayDraw && services.signing.isPaired ? 30 : manifest.refreshSeconds
+        // A phone that was paired with the dashboard in this launch asks every 30 seconds while messages may show
+        let seconds = services.gate.mayDraw && pairedNow ? 30 : manifest.refreshSeconds
         loader.keepRefreshing(every: seconds) { facts }
     }
 
@@ -484,14 +497,15 @@ final class MsgPresenter {
         }
         guard usable.has(entry.id) else { return no("an action isn't allowed") }
         guard choice(entry) != nil else { return no("language not translated") }
-        guard !unfilled.has(entry.id) else { return no("a placeholder has no value and no fallback") }
+        guard !unfilled.has(entry.id) else { return no("set aside: a placeholder has no value and no fallback, or a wrapper couldn't show it") }
         let now = Date()
-        // Outside the time it was signed for a message is never shown, by the phone's own clock; only the one a
-        // paired test phone was asked to show may be
+        // Outside the time it was signed for a message is never shown, by the phone's own clock: not before its
+        // start, and not at or after its end. A preview never outlives its end. (Only the published Test message
+        // a paired test phone was asked to show isn't held to its time: the signing check handed it on without.)
         var outside = false
         if let start = entry.notBefore, now < start { outside = true }
         if let end = entry.notAfter, now >= end { outside = true }
-        if outside, !entry.isPreview, manifest.showNow != entry.id { return no("outside the time it was signed for") }
+        if outside { return no("outside the time it was signed for") }
         if !ignoreRules {
             guard MsgRules.scheduleAllows(entry.schedule, now: now) else { return no("schedule not started or over") }
             guard MsgRules.conditionsAllow(entry.conditions, appVersion: appVersion, appLanguage: appLanguage,
@@ -609,8 +623,19 @@ final class MsgPresenter {
             MsgPreviewMark().pin(to: content)
             askPreview(entry, content, prepared, language: slot.choice?.key)
         }
-        // The same message drawn again where it was (a new width, another language) is still the same showing
-        let showing = slot.counted?.id == entry.id ? slot.counted : nil
+        // The same message drawn again where it was (a new width, another language) is still the same showing.
+        // So is the one a place of this name left, with these messages, less than five seconds ago, when its
+        // host takes places out and puts them back as it pleases
+        // (a message, and a rotating place's carousel, belongs to one place's name)
+        var showing = slot.counted?.id == entry.id ? slot.counted : nil
+        if showing == nil {
+            let now = Date().timeIntervalSinceReferenceDate
+            for other in leftSlots where other.leftAt + 5 >= now && other.left?.id == entry.id && other.members == slot.members {
+                // (Taken up once: the next place of that name starts a showing of its own)
+                showing = other.left
+                other.leftAt = 0
+            }
+        }
         let counted = showing ?? MsgShowing(id: entry.id)
         slot.counted = counted
         let tracker = track(content, entry: entry, choice: slot.choice, overlay: false, showing: counted)
@@ -787,6 +812,48 @@ final class MsgPresenter {
         keys.append(key)
         customHandlers.append(handler)
         customKeys.value = keys
+        // A message was set aside when the manifest was read because a button's action wasn't there (a wrapper's
+        // own code often comes up later than the first manifest): the kept manifest is read again, and every
+        // message is checked with the actions there are now
+        if let manifest = manifest, usable.count < manifest.entries.count {
+            services.queue.async { [loader] in loader.reread() }
+        }
+    }
+
+    /// The app's handler of the custom action `key` failed after its button was tapped (a wrapper runs handlers
+    /// in its own time and hears of it later): reported as a failed action of the message whose button ran that
+    /// action last, once, like any failure.
+    func actionFailed(_ key: String) {
+        guard let last = lastCustom, last.key == key else { return }
+        lastCustom = nil
+        services.guardian.failed(.actionFailed, message: last.message, site: .actionRun)
+    }
+
+    /// A wrapper's own code around the place of `slot` failed: the message is reported once as not shown, for
+    /// `reason` (one of the shared reasons; a failed draw for anything else), like any failure, and set aside
+    /// until the next manifest. The place shows what else it may.
+    func failed(_ slot: MsgSlot, reason: String) {
+        guard let id = slot.entryId, let entry = manifest?.entry(id) else { return }
+        let why = MsgWords.index(of: reason, in: MsgSkipReason.codes).flatMap(MsgSkipReason.init) ?? .renderFailed
+        services.guardian.failed(why, message: entry.ref, site: .surfaceBuild)
+        unfilled.append(id)
+        refreshAll()
+    }
+
+    /// The host of the place of `slot` takes it out of its screen and puts it back as it pleases (a wrapper's
+    /// view tree made again, a tab switched, a list pulled to refresh). The place has just left: the showing it
+    /// leaves waits five seconds for a place of the same name with the same messages, which goes on with it
+    /// (``show(_:entry:in:)``), so a view is counted once and the limits are used once.
+    func keepShowing(of slot: MsgSlot) {
+        let now = Date().timeIntervalSinceReferenceDate
+        // Places leave one after the other: when the last one left more than five seconds ago, none still waits.
+        // And at most sixteen wait: a host that takes out more than that at once starts the list again
+        if leftSlots.count > 15 || lastLeft + 5 < now { leftSlots = ContiguousArray() }
+        guard let showing = slot.counted else { return }
+        lastLeft = now
+        slot.left = showing
+        slot.leftAt = now
+        leftSlots.append(slot)
     }
 
     // MARK: Overlays
@@ -829,7 +896,7 @@ final class MsgPresenter {
 
     /// Presents an overlay message. `ignoreRules`: Preview, "Show now" and follow-ons.
     func present(_ entry: MsgEntry, ignoreRules: Bool, followingOn: Bool = false) {
-        guard overlay == nil, !overlayBusy, let style = MsgOverlayStyle(entry.format) else { return }
+        guard overlay == nil, !overlayBusy, popUpsAllowed, let style = MsgOverlayStyle(entry.format) else { return }
         guard let layout = eligible(entry, overlay: true, ignoreRules: ignoreRules || followingOn) else { return }
         let anchor = overlayAnchor()
         guard let host = runtime.overlayHost(near: anchor), host.canPresent else {
@@ -1173,18 +1240,23 @@ final class MsgPresenter {
 
     // MARK: Test tools
 
-    /// Pairs this phone with the dashboard: a test build, or the store's app. The answer may give the phone its
-    /// preview ID (what a preview signed for one phone alone names that phone by); the signing check keeps it.
+    /// Pairs this phone with the dashboard: a test build, or the store's app. With the code go the phone's model
+    /// (the dashboard shows it to whoever confirms the phone) and a preview ID made here for this pairing:
+    /// previews are signed for it, and the signing check shows this phone no other.
     func pair(_ text: String, completion: @escaping @MainActor @Sendable (Bool) -> Void) {
         start()
         guard let code = MsgPairCode.parse(text) else { return completion(false) }
-        server.post("v1/sdk/inapp/pair", json: ["code": code]) { response in
-            let id = MsgFile.object(response?.body ?? Data())?.at("preview_id") as? String
+        let id = MsgPairCode.newPreviewId()
+        server.post("v1/sdk/inapp/pair", json: ["code": code, "preview_id": id, "device_model": MsgPairCode.model()]) { response in
+            // Taken, unless the answer names another preview ID: the phone's own is never chosen for it
+            let named = MsgFile.object(response?.body ?? Data())?.at("preview_id") as? String
+            let paired = response?.isSuccess == true && named ?? id == id
             MsgMain.run { [weak self] in
-                let paired = response?.isSuccess == true
                 if paired, let self = self {
-                    self.services.signing.setPaired(true, id: id ?? "")
+                    // Kept with the next answer to the manifest call (asked for below)
+                    self.services.signing.setPaired(true, id: id)
                     self.services.gate.setPaired(true)
+                    self.pairedNow = true
                     self.wake()
                     self.fetch()
                     self.keepRefreshing()

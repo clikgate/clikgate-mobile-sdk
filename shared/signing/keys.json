@@ -179,6 +179,22 @@
       "error": "not_a_key"
     },
     {
+      "name": "line_break_at_the_end",
+      "text_parts": [
+        "cgsk_live_ag2ndpignmkcju2yidnfbqohwdu3e4oa2cb2welej4ju3kv6kwyrd5wfz2na\n"
+      ],
+      "error": "not_a_key"
+    },
+    {
+      "name": "unused_bits_set",
+      "text_parts": [
+        "cgsk_",
+        "live_",
+        "ag2ndpignmkcju2yidnfbqohwdu3e4oa2cb2welej4ju3kv6kwyrd5wfz2nb"
+      ],
+      "error": "invalid_encoding"
+    },
+    {
       "name": "a_public_key",
       "text_parts": [
         "cgpk_",
@@ -339,6 +355,22 @@
         "cgpk_",
         "live_",
         "alg6ayxx2imka7n6y6lz3tmd6o2g2v3kj2rcruus22lk7k26osmrmjxwzbel5hmadhxsohgpx46jrncdumfh35nxkdwls5irlwm32tv7zvmz4e"
+      ],
+      "error": "invalid_encoding"
+    },
+    {
+      "name": "line_break_at_the_end",
+      "text_parts": [
+        "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq\n"
+      ],
+      "error": "not_a_key"
+    },
+    {
+      "name": "unused_bits_set",
+      "text_parts": [
+        "cgpk_",
+        "live_",
+        "agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipr"
       ],
       "error": "invalid_encoding"
     }

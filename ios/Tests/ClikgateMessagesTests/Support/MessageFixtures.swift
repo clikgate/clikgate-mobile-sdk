@@ -23,6 +23,9 @@ final class FakeServer: MsgServer, @unchecked Sendable {
     /// Seconds an answer to a path takes to arrive (none: at once).
     var delays: [String: Double] = [:]
     private(set) var reportedErrors: [String] = []
+    /// The other side's doing: called with each request before it is answered, so that what a request changes
+    /// there (a phone that pairs gets its drafts signed for the preview ID it sent) is in the answers that follow.
+    var onRequest: ((Request) -> Void)?
 
     /// Answers the next request to `path` (in order); when none is queued, the fixed answer, else nil (offline).
     func queue(_ path: String, _ response: MsgHTTPResponse?) {
@@ -42,9 +45,11 @@ final class FakeServer: MsgServer, @unchecked Sendable {
 
     func send(_ path: String, method: String, query: [String: String], headers: [String: String], body: Data?,
               completion: @escaping @Sendable (MsgHTTPResponse?) -> Void) {
+        let request = Request(path: path, method: method, query: query, headers: headers,
+                              json: body.flatMap { try? JSONSerialization.jsonObject(with: $0) }, body: body)
+        onRequest?(request)
         lock.lock()
-        log.append(Request(path: path, method: method, query: query, headers: headers,
-                           json: body.flatMap { try? JSONSerialization.jsonObject(with: $0) }, body: body))
+        log.append(request)
         var answer: MsgHTTPResponse?
         if var list = answers[path], !list.isEmpty {
             answer = list.removeFirst()
@@ -146,6 +151,10 @@ enum TestBase32 {
 /// into what a manifest carries: the signed text, its signatures, and beside them what Clikgate decides at delivery.
 struct TestSigner {
     static let organization = "org_01JE0000000000000000000000"
+    /// The preview ID of the phone the tests' previews are signed for: what a paired phone made for itself.
+    static let phone = "pvw_0123456789abcdefghijklmn"
+    /// When a test's preview ends unless the test says (a preview always has an end): far ahead of every clock.
+    static let previewEnd = 4_000_000_000
     /// What the checks in tests take the app to be.
     static let bundleId = "com.payease.app"
 
@@ -162,12 +171,13 @@ struct TestSigner {
     /// The public keys an app of this organisation carries.
     var keys: [String] { [live.text, backup.text, test.text] }
 
-    /// The check as an app with these keys runs it, for this signer's mode. `file`: where it keeps what it remembers.
+    /// The check as an app with these keys runs it, for this signer's mode. `file`: where it keeps what it
+    /// remembers. `paired`: the phone is paired with the dashboard, with the tests' preview ID (``phone``).
     func signing(file: URL? = nil, paired: Bool = false) -> MsgSigning {
         let signing = MsgSigning(identifier: Self.bundleId)
         signing.setKeys(keys)
         signing.use(file: file ?? FileManager.default.temporaryDirectory.appendingPathComponent("cg-signing-\(UUID().uuidString).json"), test: mode == "test")
-        signing.setPaired(paired)
+        if paired { signing.setPaired(true, id: Self.phone) }
         return signing
     }
 
@@ -180,8 +190,15 @@ struct TestSigner {
     private static let deliveryKeys = ["priority", "limits", "device_conditions", "follow_on_only", "starts_later", "goal_reached_at", "fingerprint"]
 
     /// The document the organisation signs for `message` (a test's flat message). `not_after` and `apps` are taken
-    /// from the message when it has them.
+    /// from the message when it has them. A test writes a preview as `"preview": true` (for the tests' phone) or
+    /// as the preview ID of the phone it is for: the document names that one phone, and ends (a preview always
+    /// has an end) at ``previewEnd`` unless the test gives it one.
     func document(_ message: [String: Any]) -> [String: Any] {
+        var preview: Any = message["preview"] ?? false
+        var end: Any = message["not_after"] ?? NSNull()
+        if let phone = preview as? String { preview = ["device": phone] }
+        if preview as? Bool == true { preview = ["device": Self.phone] }
+        if preview is [String: Any], end is NSNull { end = Self.previewEnd }
         var inner: [String: Any] = [:]
         for key in Self.signedKeys { inner[key] = message[key] ?? NSNull() }
         if inner["links"] is NSNull { inner["links"] = [String: Any]() }
@@ -199,7 +216,7 @@ struct TestSigner {
         return [
             "v": 1, "type": "inapp_message", "org": Self.organization, "mode": message["mode"] ?? mode, "apps": message["apps"] ?? "all",
             "message_id": message["id"] ?? NSNull(), "version": message["version"] ?? NSNull(), "variant": message["variant"] ?? NSNull(),
-            "preview": message["preview"] ?? false, "not_before": message["not_before"] ?? NSNull(), "not_after": message["not_after"] ?? NSNull(),
+            "preview": preview, "not_before": message["not_before"] ?? NSNull(), "not_after": end,
             "message": inner,
         ]
     }

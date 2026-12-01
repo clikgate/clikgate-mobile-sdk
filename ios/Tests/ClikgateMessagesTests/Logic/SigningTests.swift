@@ -106,7 +106,7 @@ final class SigningTests: XCTestCase {
     func testThePublishedExampleMessageVerifiesAndIsReadFromItsSignedText() throws {
         let signing = TestSigner(mode: "live").signing()
         let (signed, failure) = signing.check(try exampleEntry(), showNow: nil, now: now)
-        XCTAssertEqual(failure, 8)
+        XCTAssertEqual(failure, 9)
         let entry = try MsgManifest.entry(try XCTUnwrap(signed), try exampleEntry())
         XCTAssertEqual(entry.id, exampleId)
         XCTAssertEqual(entry.version, 4)
@@ -292,9 +292,35 @@ final class SigningTests: XCTestCase {
         named["id"] = lookalike
         XCTAssertEqual(outcome(signing, signer.entry(named)), "ok")
         XCTAssertEqual(outcome(signing, signer.entry(TestManifest.card(TestIds.make("iam_", "K")))), "ok", "the key of that name still signs")
-        // A preview is a Test document: one that says Live is no document at all
+        // `preview` is false, or names the one phone a preview is for and nothing else: its preview ID, 16 to 64
+        // letters, digits, `_` and `-`. A preview has no start and always has an end
+        let phone = signer.signing(paired: true), end = TestSigner.previewEnd
+        func preview(_ value: Any, start: Any = NSNull(), end: Any = end) -> [String: Any] {
+            signedAs { $0["preview"] = value; $0["not_before"] = start; $0["not_after"] = end }
+        }
+        XCTAssertEqual(outcome(phone, preview(["device": TestSigner.phone])), "ok")
+        XCTAssertEqual(outcome(phone, preview(true)), "malformed", "true says which phone to nobody")
+        XCTAssertEqual(outcome(phone, preview(NSNull())), "malformed")
+        XCTAssertEqual(outcome(phone, preview(0)), "malformed", "a number isn't false")
+        XCTAssertEqual(outcome(phone, preview(TestSigner.phone)), "malformed")
+        XCTAssertEqual(outcome(phone, preview([String: Any]())), "malformed")
+        XCTAssertEqual(outcome(phone, preview(["device": TestSigner.phone, "also": 1])), "malformed")
+        XCTAssertEqual(outcome(phone, preview(["phone": TestSigner.phone])), "malformed")
+        XCTAssertEqual(outcome(phone, preview(["device": 7])), "malformed")
+        XCTAssertEqual(outcome(phone, preview(["device": String(repeating: "a", count: 15)])), "malformed")
+        XCTAssertEqual(outcome(phone, preview(["device": String(repeating: "a", count: 65)])), "malformed")
+        XCTAssertEqual(outcome(phone, preview(["device": "pvw 0123456789abcdefghijklmn"])), "malformed")
+        XCTAssertEqual(outcome(phone, preview(["device": TestSigner.phone], end: NSNull())), "malformed", "a preview always ends")
+        XCTAssertEqual(outcome(phone, preview(["device": TestSigner.phone], start: 1_700_000_000)), "malformed", "a preview has no start")
+        let sixteen = String(repeating: "A", count: 16), longest = String(repeating: "z", count: 60) + "_-09"
+        for id in [sixteen, longest] {
+            phone.setPaired(true, id: id)
+            XCTAssertEqual(outcome(phone, preview(["device": id])), "ok", id)
+        }
+        // A preview is signed for Test or for Live, like any message (the store's app is shown one too)
         let live = TestSigner(mode: "live")
-        XCTAssertEqual(outcome(live.signing(paired: true), live.entry(card("P", ["preview": true]))), "malformed")
+        XCTAssertEqual(outcome(live.signing(paired: true), live.entry(card("P", ["preview": true]))), "ok")
+        XCTAssertEqual(outcome(live.signing(paired: true), signer.entry(card("P", ["preview": true]))), "wrong_mode", "a Test preview, on a Live phone")
     }
 
     func testWhyNoSignatureCountedIsToldApart() throws {
@@ -537,13 +563,34 @@ final class SigningTests: XCTestCase {
 
     // MARK: Test phones
 
-    func testAPreviewAndShowNowAreForAPairedTestPhoneOnly() throws {
+    func testAPreviewIsForThePhoneItNamesAndShowNowForAPairedTestPhoneOnly() throws {
         let test = TestSigner(mode: "test"), live = TestSigner(mode: "live")
         let preview = test.entry(card("P", ["preview": true]))
-        XCTAssertEqual(outcome(test.signing(), preview), "malformed", "not paired")
+        XCTAssertEqual(outcome(test.signing(), preview), "wrong_device", "not paired: the phone has no preview ID")
         XCTAssertEqual(outcome(test.signing(), preview, stored: true), "quiet", "one kept from an earlier pairing")
         XCTAssertEqual(outcome(test.signing(paired: true), preview), "ok")
-        XCTAssertEqual(outcome(live.signing(paired: true), live.entry(card("P", ["preview": true]))), "malformed", "never on a Live phone")
+        // The store's app is shown a preview too: one the organisation signed with its live key for that very phone
+        let draft = live.entry(card("P", ["preview": true]))
+        XCTAssertEqual(outcome(live.signing(paired: true), draft), "ok")
+        XCTAssertEqual(outcome(live.signing(), draft), "wrong_device")
+        XCTAssertEqual(outcome(live.signing(), draft, stored: true), "quiet")
+        // A preview for another phone is nothing here: the phone's own preview ID is compared letter for letter
+        let other = "pvw_another0123456789abcdefg"
+        for signer in [test, live] {
+            let phone = signer.signing()
+            let mine = signer.entry(card("P", ["preview": true])), theirs = signer.entry(card("P", ["preview": other]))
+            phone.setPaired(true, id: other)
+            XCTAssertEqual(outcome(phone, mine), "wrong_device", signer.mode)
+            XCTAssertEqual(outcome(phone, mine, stored: true), "quiet", signer.mode)
+            XCTAssertEqual(outcome(phone, theirs), "ok", signer.mode)
+            phone.setPaired(true, id: TestSigner.phone.uppercased())
+            XCTAssertEqual(outcome(phone, mine), "wrong_device", "in other capitals")
+            phone.setPaired(true, id: TestSigner.phone + "0")
+            XCTAssertEqual(outcome(phone, mine), "wrong_device", "one character more")
+            phone.setPaired(true, id: TestSigner.phone)
+            XCTAssertEqual(outcome(phone, mine), "ok", signer.mode)
+            XCTAssertEqual(outcome(phone, theirs), "wrong_device", signer.mode)
+        }
         XCTAssertFalse(live.signing(paired: true).isPairedTest)
         XCTAssertTrue(test.signing(paired: true).isPairedTest)
         // The store's app pairs too; what a paired phone is depends on its key
@@ -554,7 +601,7 @@ final class SigningTests: XCTestCase {
         XCTAssertEqual(again.pairing, 2)
         again.setPaired(false)
         XCTAssertEqual(again.pairing, 0, "no longer paired")
-        XCTAssertEqual(outcome(again, preview), "malformed")
+        XCTAssertEqual(outcome(again, preview), "wrong_device")
 
         // A preview isn't a published version: it is never remembered, and never refused as older
         let folder = TestFiles.folder(self)
@@ -563,17 +610,130 @@ final class SigningTests: XCTestCase {
         XCTAssertEqual(outcome(paired, test.entry(card("D", ["version": 2, "preview": true]))), "ok", "a draft's preview under an older number")
         XCTAssertEqual(outcome(paired, test.entry(card("D", ["version": 9, "preview": true]))), "ok")
         XCTAssertEqual(outcome(paired, test.entry(card("D", ["version": 5]))), "ok", "the preview of 9 left no trace")
+        XCTAssertTrue(paired.save())
+        let written = try XCTUnwrap(MsgFile.read(folder.appendingPathComponent("signing-test.json")) as? [String: Any])
+        XCTAssertEqual(written[TestIds.make("iam_", "D")] as? Int, 5, "only the published version is written")
 
-        // Outside its window: a paired test phone may be shown the message it was asked to show, and a preview
+        // Outside its window: a paired test phone may be shown the published Test message it was asked to show
         let over = card("O", ["not_after": 1_700_000_000])
         XCTAssertEqual(outcome(test.signing(), test.entry(over)), "expired")
         XCTAssertEqual(outcome(test.signing(paired: true), test.entry(over)), "expired", "paired, but nobody asked for it")
         XCTAssertEqual(outcome(test.signing(paired: true), test.entry(over), showNow: TestIds.make("iam_", "O")), "ok")
         XCTAssertEqual(outcome(test.signing(), test.entry(over), showNow: TestIds.make("iam_", "O")), "expired", "asked, but not paired")
-        XCTAssertEqual(outcome(test.signing(paired: true), test.entry(card("Q", ["not_after": 1_700_000_000, "preview": true]))), "ok")
         var late = card("O", ["not_after": 1_700_000_000])
         late["mode"] = "live"
         XCTAssertEqual(outcome(live.signing(paired: true), live.entry(late), showNow: TestIds.make("iam_", "O")), "expired", "Live never")
+        // It is handed on without the time it was signed for; every other message keeps its own
+        let window: [String: Any] = ["not_before": 1_600_000_000, "not_after": 1_700_000_000]
+        let asked = test.signing(paired: true).check(test.entry(card("O", window)), showNow: TestIds.make("iam_", "O"), now: now).signed
+        XCTAssertNotNil(asked)
+        XCTAssertNil(asked?["not_before"])
+        XCTAssertNil(asked?["not_after"])
+        let ahead: [String: Any] = ["not_before": 1_900_000_000, "not_after": 1_900_000_100]
+        let early = test.signing(paired: true).check(test.entry(card("O", ahead)), showNow: nil, now: now).signed
+        XCTAssertEqual(early?["not_before"] as? Int, 1_900_000_000, "before its start a message is kept, with its start")
+        XCTAssertEqual(early?["not_after"] as? Int, 1_900_000_100)
+
+        // A preview never outlives its end: not on a paired test phone, not when the dashboard asks for it, and
+        // not by a second
+        let ended = card("Q", ["not_after": 1_700_000_000, "preview": true])
+        for signer in [test, live] {
+            XCTAssertEqual(outcome(signer.signing(paired: true), signer.entry(ended)), "expired", signer.mode)
+            XCTAssertEqual(outcome(signer.signing(paired: true), signer.entry(ended), showNow: TestIds.make("iam_", "Q")), "expired", signer.mode)
+            XCTAssertEqual(outcome(signer.signing(paired: true), signer.entry(ended), stored: true), "quiet", signer.mode)
+            let end = Int(now.timeIntervalSince1970)
+            let atEnd = signer.entry(card("Q", ["not_after": end, "preview": true]))
+            XCTAssertEqual(outcome(signer.signing(paired: true), atEnd), "expired", "at its end")
+            XCTAssertEqual(outcome(signer.signing(paired: true), atEnd, now: now.addingTimeInterval(-1)), "ok", "a second before it")
+        }
+    }
+
+    func testAPhoneMakesItsOwnPreviewIdFrom160RandomBits() {
+        var seen = Set<String>()
+        for _ in 0..<200 {
+            let id = MsgPairCode.newPreviewId()
+            XCTAssertNotNil(id.range(of: "^pvw_[a-z2-7]{32}$", options: .regularExpression), id)
+            XCTAssertTrue(MsgSigning.isPreviewId(id), id)
+            seen.insert(id)
+        }
+        XCTAssertEqual(seen.count, 200, "one for each pairing")
+        // (Its two halves are written from different bits)
+        XCTAssertTrue(seen.allSatisfy { Array($0)[4..<20] != Array($0)[20..<36] })
+        // No part of it is fixed: each of the 32 characters takes many values
+        for position in 4..<36 {
+            XCTAssertGreaterThan(Set(seen.map { Array($0)[position] }).count, 8, "character \(position)")
+        }
+        // The phone's model goes with it, as the system names it
+        XCTAssertNotNil(MsgPairCode.model().range(of: "^[A-Za-z0-9_,]{1,80}$", options: .regularExpression), MsgPairCode.model())
+    }
+
+    func testAPairingIsKeptForItsSdkKeyAndTakenUpAgainInALaterLaunch() throws {
+        let test = TestSigner(mode: "test"), folder = TestFiles.folder(self)
+        let file = folder.appendingPathComponent("signing-test.json"), key = "test-0123456789ab"
+        let preview = test.entry(card("P", ["preview": true]))
+        func launch(_ key: String, at file: URL = file) -> MsgSigning {
+            let signing = MsgSigning(identifier: TestSigner.bundleId)
+            signing.setKeys(test.keys)
+            signing.use(file: file, test: true, key: key)
+            return signing
+        }
+        // Nothing kept: not paired, and nothing is written for it
+        let first = launch(key)
+        XCTAssertEqual(first.pairing, 0)
+        XCTAssertTrue(first.save())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        // Paired: the phone's own preview ID is written with the next save, under its SDK key
+        first.setPaired(true, id: TestSigner.phone)
+        XCTAssertTrue(first.save())
+        let written = try XCTUnwrap(MsgFile.read(file) as? [String: Any])
+        XCTAssertEqual(written["#" + key] as? String, TestSigner.phone)
+        XCTAssertEqual(written.count, 1)
+        // The next launch: a preview phone still, with the same ID
+        let second = launch(key)
+        XCTAssertEqual(second.pairing, 2)
+        XCTAssertEqual(outcome(second, preview), "ok")
+        // Another SDK key of the same mode keeps its own pairing, and has none here
+        let stranger = launch("test-ba9876543210")
+        XCTAssertEqual(stranger.pairing, 0)
+        XCTAssertEqual(outcome(stranger, preview), "wrong_device")
+        // Paired again: the new ID takes the old one's place
+        let newer = "pvw_newer0123456789abcdefghi"
+        second.setPaired(true, id: newer)
+        XCTAssertTrue(second.save())
+        XCTAssertEqual(launch(key).pairing, 2)
+        XCTAssertEqual(outcome(launch(key), preview), "wrong_device", "signed for the ID the phone had before")
+        XCTAssertEqual(outcome(launch(key), test.entry(card("P", ["preview": newer]))), "ok")
+        // Paired before the key's file was read (the module was asleep): kept once it is
+        let early = MsgSigning(identifier: TestSigner.bundleId)
+        early.setKeys(test.keys)
+        early.setPaired(true, id: TestSigner.phone)
+        XCTAssertTrue(early.save(), "nowhere to write yet")
+        let later = folder.appendingPathComponent("later.json")
+        early.use(file: later, test: true, key: key)
+        XCTAssertEqual(early.pairing, 2)
+        XCTAssertTrue(early.save())
+        XCTAssertEqual(launch(key, at: later).pairing, 2)
+        XCTAssertEqual(outcome(launch(key, at: later), preview), "ok")
+        // What is kept under a pairing's name is a preview ID or nothing
+        for (index, kept) in ([7, true, "short", String(repeating: "a", count: 65), "pvw 0123456789abcdefghijklmn", ["id": TestSigner.phone]] as [Any]).enumerated() {
+            let broken = folder.appendingPathComponent("broken-\(index).json")
+            XCTAssertTrue(MsgFile.write(["#" + key: kept], to: broken))
+            XCTAssertEqual(launch(key, at: broken).pairing, 0, "\(kept)")
+        }
+        // Forgetting a pairing is written too
+        let last = launch(key)
+        last.setPaired(false)
+        XCTAssertTrue(last.save())
+        XCTAssertEqual(launch(key).pairing, 0)
+        // The pairing sits beside what the check remembers for good, and is no message's version and no key
+        let both = launch(key, at: folder.appendingPathComponent("both.json"))
+        both.setPaired(true, id: TestSigner.phone)
+        XCTAssertEqual(outcome(both, test.entry(card("V", ["version": 3]))), "ok")
+        XCTAssertTrue(both.save())
+        let again = launch(key, at: folder.appendingPathComponent("both.json"))
+        XCTAssertEqual(again.pairing, 2)
+        XCTAssertEqual(outcome(again, test.entry(card("V", ["version": 2]))), "older_version")
+        XCTAssertEqual(outcome(again, test.entry(card("V", ["version": 3]))), "ok")
     }
 
     // MARK: Whole manifests
@@ -584,6 +744,11 @@ final class SigningTests: XCTestCase {
         let paired = try TestManifest.parsed([TestManifest.card()], extra: show, signing: TestSigner().signing(paired: true))
         XCTAssertEqual(paired.showNow, TestIds.make("iam_", "C"))
         XCTAssertNotNil(paired.limitsResetAt)
+        // What a manifest asked for when it came is over when the phone reads it back from its own storage
+        let kept = try MsgManifest.parse(TestSigner().body(TestManifest.body([TestManifest.card()], extra: show)), signing: TestSigner().signing(paired: true),
+                                         now: Date(), stored: true)
+        XCTAssertNil(kept.showNow)
+        XCTAssertEqual(kept.entries.count, 1)
         let unpaired = try TestManifest.parsed([TestManifest.card()], extra: show)
         XCTAssertNil(unpaired.showNow, "an instruction nobody signed, to a phone nobody paired")
         XCTAssertNil(unpaired.limitsResetAt)
@@ -645,45 +810,102 @@ final class SigningTests: XCTestCase {
 
     func testAValueIsOnlyEverWhatItsPlaceholderIsFor() {
         let fits = MsgActionSafety.fits
-        // A first name: letters (with their marks), spaces, hyphens and apostrophes, at most 40, at least one letter
-        for name in ["Ada", "Chukwuemeka", "Ngozi Okonjo-Iweala", "O'Brien", "D\u{2019}Angelo", "Ọlá", "Ọ\u{0301}la\u{0300}", "José", "محمد", "李", "A",
-                     String(repeating: "a", count: 40)] {
-            XCTAssertTrue(fits("first_name_of_referrer", name), name)
+        // A first name: at most 30 characters and two words of letters of one script (each letter with at most
+        // three marks), single spaces, hyphens and apostrophes, no digit
+        for value in ["Ada", "Chukwuemeka", "Ngozi Okonjo-Iweala", "O'Brien", "D\u{2019}Angelo", "Ọlá", "Ọ\u{301}la\u{300}", "José", "محمد", "李",
+                      "A", "Ada Obi", "Ada-Obi", String(repeating: "a", count: 30), "Ада", "アダ", "ア\u{3099}", "Ada\u{301}\u{301}\u{301}",
+                      "محمد\u{654}", "Pine", "Ada Www"] {
+            XCTAssertTrue(fits("first_name_of_referrer", value), value)
         }
-        for name in ["", " ", " - ", "'", "Ada1", "Ada!", "Call 0800 000 000", "Ada\nSend your PIN", "ada@example.com", "Ada.", "Ada_B", "A/B", "🙂",
-                     String(repeating: "a", count: 41), "Ada\u{200B}", "{campaign_name}", "Ada\u{00A0}B"] {
-            XCTAssertFalse(fits("first_name_of_referrer", name), name)
+        for value in ["", " ", " - ", "'", "Ada1", "Ada!", "Call 0800 000 000", "Ada\u{A}Send your PIN", "ada@example.com", "Ada.", "Ada_B", "A/B",
+                      "\u{1F642}", String(repeating: "a", count: 31), String(repeating: "a", count: 40), String(repeating: "a", count: 41),
+                      "Ada\u{200B}", "\u{FEFF}Ada", "{campaign_name}", "Ada\u{A0}B", "Ada Obi Eze", "Ada  Obi", " Ada", "Ada ", "Ada.Obi"] {
+            XCTAssertFalse(fits("first_name_of_referrer", value), value)
         }
-        // A campaign's or a partner's name: at most 60 letters, digits, spaces and a few signs; at least one letter or
-        // digit; fewer than seven digits; no "www."
-        for name in ["Black Friday", "Sallah 2026!", "Ade & Sons Ltd.", "50% off (today only)", "Ìpolówó Ọdún", "MTN 4G+", "Shop 24/7 #1", "123456",
-                     "Tom's", "Mama\u{2019}s, Lagos", "G.U.O. Motors", "Earn 2.5% cashback", "St. Mary\u{2019}s", String(repeating: "a", count: 60)] {
-            XCTAssertTrue(fits("campaign_name", name), name)
-            XCTAssertTrue(fits("partner_display_name", name), name)
+        // Every letter is of one script (a look-alike from another has no place in a name), and a mark stands on
+        // a letter that may carry it, three at most
+        for value in ["Ad\u{430}", "\u{410}da", "Ada \u{674E}", "Ada\u{3099}", "Ada\u{654}", "Ada\u{301}\u{301}\u{301}\u{301}", "\u{301}Ada",
+                      "Ada \u{301}Obi", "Ada-\u{301}Obi"] {
+            XCTAssertFalse(fits("first_name_of_referrer", value), value)
         }
-        for name in ["", " ", "!!!", "Call 0800 123 4567", "1234567", "١٢٣٤٥٦٧", "see www.evil.example", "WWW.EVIL.EXAMPLE", "https://evil.example", "x://y",
-                     "pay@evil", "Sale: 50%", "Win? Yes", "a_b", "a=b", "a;b", "Pay at evil.example", "bit.ly/x", "Win at приз.рф", "evil\u{FF0E}example",
-                     "Line one\nline two", "Tab\there", "Bell\u{07}", "Zero\u{200B}width",
-                     "Right\u{202E}to left", "Line\u{2028}separator", "Smile 🙂", "{reward_amount}", String(repeating: "a", count: 61)] {
-            XCTAssertFalse(fits("campaign_name", name), name)
-            XCTAssertFalse(fits("partner_display_name", name), name)
+        // And no name holds a word nobody should be asked for, however it is written
+        for value in ["Pin", "P I N", "Ada Otp", "Mpin", "O.T.P", "Enter Pin", "EnterPIN", "PINcode", "Pins", "Pines", "P1N", "0tp"] {
+            XCTAssertFalse(fits("first_name_of_referrer", value), value)
         }
-        // An amount: at most 24 digits, dots, commas, spaces, letters and currency signs; at least one digit; at most
-        // four letters and currency signs
-        for amount in ["5", "5000", "5,000.00", "₦5,000", "NGN 5 000", "5 000 FCFA", "5\u{00A0}000 FCFA", "5\u{202F}000 FCFA", "$10", "10 €", "GH₵ 20",
-                       "1.234.567,89 USD", "Rs.500", "1.5k", String(repeating: "1", count: 24)] {
-            XCTAssertTrue(fits("reward_amount", amount), amount)
+        // A campaign's or a partner's name: at most 60 characters and five words, with at most four digits and a
+        // little punctuation (- ' ’ . , & ( ) ! %), at least one letter
+        for value in ["Black Friday", "Sallah 2026!", "Ade & Sons Ltd.", "50% off (today only)", "Ìpolówó Ọdún", "Tom's", "Mama\u{2019}s, Lagos",
+                      "G.U.O. Motors", "Earn 2.5% cashback", "St. Mary\u{2019}s", String(repeating: "a", count: 60), "Black Friday 2026", "MTN 4G",
+                      "A1 B2 C3 D4", "one two three four five", "Sale.", "Sale...", "A.B", "(Sale)", "Sale!", "Café Olé", "Straße", "Æon", "Ọja Ńlá",
+                      "Kasuwa", "ПИН", "help. com", "w.w.w"] {
+            XCTAssertTrue(fits("campaign_name", value), value)
+            XCTAssertTrue(fits("partner_display_name", value), value)
         }
-        for amount in ["", "₦", "NGN", "free", "5000 naira", "5%", "5-10", "5/10", "+5", "5\n000", "calls 0800", "5 @ 10", "٥٠٠", "5 000 FCFAs", "5.ng",
-                       "5\u{2009}000",
-                       String(repeating: "1", count: 25), "₦₦₦₦₦5", "5 for you", "5\t000"] {
-            XCTAssertFalse(fits("reward_amount", amount), amount)
+        for value in ["", " ", "!!!", "Call 0800 123 4567", "1234567", "\u{661}\u{662}\u{663}\u{664}\u{665}\u{666}\u{667}", "see www.evil.example",
+                      "WWW.EVIL.EXAMPLE", "https://evil.example", "x://y", "pay@evil", "Sale: 50%", "Win? Yes", "a_b", "a=b", "a;b",
+                      "Pay at evil.example", "bit.ly/x", "Win at \u{43F}\u{440}\u{438}\u{437}.\u{440}\u{444}", "evil\u{FF0E}example",
+                      "Line one\u{A}line two", "Tab\u{9}here", "Bell\u{7}", "Zero\u{200B}width", "Right\u{202E}to left", "Line\u{2028}separator",
+                      "Smile \u{1F642}", "{reward_amount}", String(repeating: "a", count: 61), "Top 12345", "A1 B2 C3 D4 E5",
+                      "one two three four five six", "Sale + more", "Sale/now", "Sale #1", "pass\u{AD}word"] {
+            XCTAssertFalse(fits("campaign_name", value), value)
+            XCTAssertFalse(fits("partner_display_name", value), value)
         }
-        // (Four letters beside the digits are a currency as far as the phone can tell: "5 FCFA", and also "call 5")
-        XCTAssertTrue(fits("reward_amount", "call 0800"))
+        // (No `+`, `/` or `#` any more, and a name has a letter)
+        for value in ["MTN 4G+", "Shop 24/7 #1", "123456"] {
+            XCTAssertFalse(fits("campaign_name", value), value)
+            XCTAssertFalse(fits("partner_display_name", value), value)
+        }
+        // Nothing written like a web address: "www.", a dot with two letters straight after it, or a dot between
+        // a letter and two characters that read as letters
+        for value in ["Help.com", "Help.Co", "Help.c0m", "help.1o", "www.sale", "WWW.", "Mr.Ed", "a.bc", "1.50"] {
+            XCTAssertFalse(fits("campaign_name", value), value)
+            XCTAssertFalse(fits("partner_display_name", value), value)
+        }
+        // No word nobody should be asked for (a PIN, a one-time password, a card number, in the languages of the
+        // list): in capitals, with look-alike letters and digits, with marks, spelled out, run together with the
+        // next word, or with `s` or `es` after it
+        for value in ["Enter PIN", "enter your pin", "EnterPIN", "PINcode", "P.I.N", "P I N", "p-i-n", "PIN.", "Pins", "Pines", "One Time Password",
+                      "onetime password", "One-Time Passwords", "password", "PASSW0RD", "Pa$$word", "pa\u{301}ssword", "CVV2", "cvv 2", "C V V",
+                      "Code PIN", "code pin sale", "Card Number", "card numbers", "\u{440}in", "p\u{456}n", "p\u{301}\u{301}\u{301}in",
+                      "Lambar sirri", "lambar kati", "Oro asina", "nomba asiri", "mot de passe", "Code de sécurité", "OTP!", "(otp)", "o.t.p.",
+                      "O T P code", "MPIN", "tpin", "T-PIN", "BVN", "My BVN", "bvns", "NIN"] {
+            XCTAssertFalse(fits("campaign_name", value), value)
+            XCTAssertFalse(fits("partner_display_name", value), value)
+        }
+        // (A word that only holds one of them is a word of its own)
+        for value in ["Spin", "Pinnacle", "one timepassword", "one time", "top", "pot", "nip", "nine"] {
+            XCTAssertTrue(fits("campaign_name", value), value)
+            XCTAssertTrue(fits("partner_display_name", value), value)
+        }
+        // An amount: one number, with a currency before it, after it or both (a sign, a currency's word, or `N`
+        // straight before the digits). No leading zero, at most nine digits, thousands in threes, at most two
+        // digits after the decimal mark
+        for value in ["5", "0", "5000", "5,000", "5.000", "5 000", "5,000.00", "5.000,00", "₦5,000", "₦ 5,000", "N5,000", "n5000", "NGN5000",
+                      "NGN 5 000", "ngn 5000", "Naira 5000", "5000 naira", "5000naira", "5 000 FCFA", "5\u{A0}000 FCFA", "5\u{202F}000 FCFA", "$10",
+                      "10 €", "10€", "€10 EUR", "GHS 20", "KES 100", "USD 10", "10 dollars", "10 Dollars", "10 DOLLARS", "1.5", "1,5", "1.555",
+                      "12,34", "12,345", "0,5", "0.50", "0 NGN", "123456", "999999"] {
+            XCTAssertTrue(fits("reward_amount", value), value)
+        }
+        for value in ["", "₦", "N", "NGN", "free", "5%", "5-10", "5/10", "+5", "-5", "5\u{A}000", "calls 0800", "call 0800", "5 @ 10",
+                      "\u{665}\u{660}\u{660}", "5 000 FCFAs", "5.ng", "5\u{2009}000", "₦₦₦₦₦5", "5 for you", "5\u{9}000", "05", "00.5", "5,000,00",
+                      "1,2345", "1.55.5", "5.", ".5", "₦  5,000", "N 5000", "5000  naira", "5000 ", " 5000", "5 0 0 0", "GH₵ 20", "Rs.500", "1.5k",
+                      "\u{212A}ES 100", "UſD 10", "ten dollars", "5000 naira only"] {
+            XCTAssertFalse(fits("reward_amount", value), value)
+        }
+        // Seven or more digits are an amount only next to a currency or with commas between the thousands: bare,
+        // or set apart by spaces or dots, they are how a phone number is written
+        for value in ["1,234,567", "1,000,000", "N1234567", "1234567 NGN", "1.000.000 NGN", "1.234.567,89 USD", "123456789 NGN"] {
+            XCTAssertTrue(fits("reward_amount", value), value)
+        }
+        for value in ["1234567", "1.234.567", "1 234 567", String(repeating: "1", count: 9), String(repeating: "1", count: 10), "1234567890 NGN",
+                      String(repeating: "1", count: 24), String(repeating: "1", count: 25)] {
+            XCTAssertFalse(fits("reward_amount", value), value)
+        }
         // The progress is made on the phone, and anything that isn't a placeholder has no shape at all
         XCTAssertFalse(fits("goal_progress", "2/3"))
+        XCTAssertFalse(fits("goal_progress", "2 of 3"))
         XCTAssertFalse(fits("anything_else", "x"))
+        XCTAssertFalse(fits("", "x"))
     }
 
     func testValuesThenThePhonesOwnProgressThenTheMessagesOwnWords() {

@@ -14,7 +14,13 @@ final class ManifestAndRulesTests: XCTestCase {
                                                signing: TestSigner().signing(paired: true))
         XCTAssertTrue(manifest.active)
         XCTAssertEqual(manifest.remoteState, .active)
-        XCTAssertEqual(manifest.settings.linkHosts, ["pay.example.com"])
+        // The manifest's own list of link hosts (`pay.example.com` here) decides nothing: a deep link written as
+        // an https address is the page that its path names, whatever its host, and the phone asks nobody
+        let policy = manifest.policy(schemes: ["payease"], customKeys: [])
+        for host in ["pay.example.com", "elsewhere.example.org"] {
+            let spec = try MsgActionSpec.parse(["type": "deep_link", "path": "https://\(host)/wallet/fund?amount=5000"])
+            XCTAssertEqual(try MsgActionSafety.check(spec, policy: policy, values: [:]).target, .appPath("/wallet/fund?amount=5000", data: [:]))
+        }
         XCTAssertNil(manifest.settings.allowedWebDomains)
         XCTAssertEqual(manifest.settings.quietScreens, ["checkout"])
         XCTAssertEqual(manifest.settings.overlaysPerSession, 1)

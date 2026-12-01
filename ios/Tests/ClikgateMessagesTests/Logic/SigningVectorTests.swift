@@ -53,7 +53,8 @@ final class SigningVectorTests: XCTestCase {
         guard FileManager.default.fileExists(atPath: file.path) else { return ([], [:]) }
         let kept = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
         var revoked: [String] = [], versions: [String: Int] = [:]
-        for (name, value) in kept {
+        // (`#` alone is where the phone's pairing is kept, for the app of a vector, which has no SDK key)
+        for (name, value) in kept where name != "#" {
             if name.hasPrefix("#") { revoked.append(String(name.dropFirst())) } else { versions[name] = (value as? NSNumber)?.intValue }
         }
         return (revoked.sorted(), versions)
@@ -90,7 +91,7 @@ final class SigningVectorTests: XCTestCase {
             XCTAssertNil(MsgSigningKey(secret), name)
         }
         let broken = try list(vectors, "invalid_public")
-        XCTAssertGreaterThanOrEqual(broken.count, 8)
+        XCTAssertGreaterThanOrEqual(broken.count, 10)
         for item in broken {
             XCTAssertNil(MsgSigningKey(try XCTUnwrap(item["text_parts"] as? [String]).joined()), item["name"] as? String ?? "?")
         }
@@ -144,7 +145,7 @@ final class SigningVectorTests: XCTestCase {
         }
         // And the cases that say which verify and which don't
         let cases = try list(vectors, "verify")
-        XCTAssertGreaterThanOrEqual(cases.count, 15)
+        XCTAssertGreaterThanOrEqual(cases.count, 17)
         for item in cases {
             let name = item["name"] as? String ?? "?"
             let key = try XCTUnwrap(MsgSigningKey(try XCTUnwrap(item["public_key"] as? String)), name)
@@ -157,29 +158,43 @@ final class SigningVectorTests: XCTestCase {
 
     func testEveryMessageOfTheVectorsIsAcceptedOrDroppedAsTheySay() throws {
         let cases = try list(try vectors("verification"), "cases")
-        XCTAssertGreaterThanOrEqual(cases.count, 39)
+        XCTAssertGreaterThanOrEqual(cases.count, 64)
         let folder = TestFiles.folder(self)
+        var previews = 0, shown = 0
         for (index, item) in cases.enumerated() {
             let name = item["name"] as? String ?? "?"
             let file = folder.appendingPathComponent("case-\(index).json")
             let signing = try app(try XCTUnwrap(item["app"] as? [String: Any]), state: item["state"] as? [String: Any], file: file)
-            let paired = item["paired"] as? Bool == true
-            signing.setPaired(paired)
-            let got = outcome(signing, try XCTUnwrap(item["entry"] as? [String: Any]), now: try XCTUnwrap((item["now"] as? NSNumber)?.doubleValue),
-                              asked: paired)
+            // `paired`: a paired test phone was asked to show this very message. `preview_id`: the phone's own
+            // preview ID, when it has one (a phone that is paired has one; the vectors give each alone)
+            let asked = item["paired"] as? Bool == true, phone = item["preview_id"] as? String
+            if asked || phone != nil { signing.setPaired(true, id: phone ?? "") }
+            if phone != nil { previews += 1 }
+            let entry = try XCTUnwrap(item["entry"] as? [String: Any]), now = try XCTUnwrap((item["now"] as? NSNumber)?.doubleValue)
+            let (signed, failure) = signing.check(entry, showNow: asked ? entry["id"] as? String : nil, now: Date(timeIntervalSince1970: now))
             let want = expected(try XCTUnwrap(item["result"] as? [String: Any]))
-            XCTAssertEqual(got.0, want.0, name)
-            XCTAssertEqual(got.1, want.1, name)
+            XCTAssertEqual(signed != nil ? "ok" : MsgWords.word(failure, in: MsgSigning.details), want.0, name)
+            XCTAssertEqual(signed != nil ? signing.lastKeyId : nil, want.1, name)
+            // Whether it may be on the screen at that moment: checked, and inside the time the check handed on
+            // with it (a message is never shown before its start or at or after its end, by the phone's clock;
+            // the one a paired test phone was asked to show is handed on without either)
+            var mayShow = signed != nil
+            if let start = (signed?["not_before"] as? NSNumber)?.doubleValue, now < start { mayShow = false }
+            if let end = (signed?["not_after"] as? NSNumber)?.doubleValue, now >= end { mayShow = false }
+            XCTAssertEqual(mayShow, item["may_show"] as? Bool, name)
+            if mayShow { shown += 1 }
             let after = try remembered(signing, file), meant = try XCTUnwrap(item["state_after"] as? [String: Any])
             XCTAssertEqual(after.revoked, (meant["revoked_key_ids"] as? [String] ?? []).sorted(), name)
             XCTAssertEqual(after.versions, (meant["versions"] as? [String: Int]) ?? [:], name)
         }
+        XCTAssertGreaterThanOrEqual(previews, 11, "the cases of a phone with a preview ID")
+        XCTAssertGreaterThanOrEqual(shown, 21)
     }
 
     func testTheManifestsOfTheVectorsInOrderKeepingWhatIsRemembered() throws {
         let vectors = try vectors("verification")
         let manifests = try list(vectors, "manifests")
-        XCTAssertGreaterThanOrEqual(manifests.count, 5)
+        XCTAssertGreaterThanOrEqual(manifests.count, 6)
         // One app through all of them: the first three vector keys, Live, Android, com.payease.app
         let keys = try list(try self.vectors("keys"), "keys").prefix(3).compactMap { $0["public"] as? String }
         let file = TestFiles.folder(self).appendingPathComponent("signing-live.json")
@@ -208,11 +223,161 @@ final class SigningVectorTests: XCTestCase {
 
     func testEveryValueOfTheVectorsIsAcceptedOrNotAsTheySay() throws {
         let values = try list(try vectors("verification"), "placeholder_values")
-        XCTAssertGreaterThanOrEqual(values.count, 34)
+        XCTAssertGreaterThanOrEqual(values.count, 184)
         for item in values {
             let name = try XCTUnwrap(item["name"] as? String), value = try XCTUnwrap(item["value"] as? String)
             XCTAssertEqual(MsgActionSafety.fits(name, value), item["accepted"] as? Bool, "\(name): \(value)")
             XCTAssertEqual(MsgActionSafety.accepted([name: value])[name] != nil, item["accepted"] as? Bool, "\(name): \(value)")
+        }
+    }
+
+    /// What a deep link opens (`deep_links`): a page of the app by its path, a link on the app's own scheme, or
+    /// nothing. The same as an action's `path` and as its fallback.
+    func testEveryDeepLinkOfTheVectorsOpensWhatTheySay() throws {
+        let links = try list(try vectors("verification"), "deep_links")
+        XCTAssertGreaterThanOrEqual(links.count, 43)
+        var pages = 0, own = 0, nothing = 0
+        for item in links {
+            let path = try XCTUnwrap(item["path"] as? String), open = item["open"] as? [String: Any]
+            let policy = MsgActionPolicy(appSchemes: try XCTUnwrap(item["app_schemes"] as? [String]))
+            var expected: TestActionTarget?
+            // (Before anybody's values are known, `0` stands in each placeholder's place)
+            let written = (open?["path"] as? String ?? open?["address"] as? String ?? "")
+                .replacingOccurrences(of: "\\{[a-z_]+\\}", with: "0", options: .regularExpression)
+            switch open?["kind"] as? String {
+            case "page":
+                expected = .appPath(written, data: [:])
+                pages += 1
+            case "app_link":
+                expected = .appURL(try XCTUnwrap(URL(string: written), path))
+                own += 1
+            default:
+                XCTAssertTrue(item["open"] is NSNull, path)
+                nothing += 1
+            }
+            let first = try? MsgActionSafety.check(try MsgActionSpec.parse(["type": "deep_link", "path": path]), policy: policy, values: nil)
+            XCTAssertEqual(first.map { TestActionTarget($0.target) }, expected, path)
+            let second = try? MsgActionSafety.check(try MsgActionSpec.parse(["type": "deep_link", "path": "/home", "fallback": ["path": path]]), policy: policy,
+                                                    values: nil)
+            XCTAssertEqual(second?.fallback.map(TestActionTarget.init), expected, "\(path) as a fallback")
+            XCTAssertEqual(second == nil, expected == nil, path)
+        }
+        XCTAssertGreaterThanOrEqual(pages, 11)
+        XCTAssertGreaterThanOrEqual(own, 2)
+        XCTAssertGreaterThanOrEqual(nothing, 29)
+    }
+
+    // MARK: data.json
+
+    /// The module's tables for values (``MsgValueTables``, written by `ios/scripts/make_value_tables.py`) hold
+    /// what `data.json` holds, entry by entry: the letters and their scripts and readings, the marks, the limits
+    /// of each name, the look-alikes, the secret words and the currencies.
+    func testTheValueTablesAreTheSharedTablesEntryByEntry() throws {
+        let data = try vectors("data")
+        XCTAssertEqual(MsgValueTables.unicode, data["unicode_version"] as? String)
+        XCTAssertEqual(MsgValueTables.version, data["table_version"] as? Int)
+        XCTAssertEqual(MsgValueTables.maxMarks, data["value_max_marks"] as? Int)
+        // Every letter: its script and what it is read as
+        let scripts = try list(data, "value_letters")
+        XCTAssertEqual(MsgValueTables.scripts, scripts.compactMap { $0["script"] as? String }.joined(separator: " "))
+        var marks: [UInt32] = []
+        for pair in try XCTUnwrap(data["value_marks"] as? [[Int]]) { marks += [UInt32(pair[0]), UInt32(pair[1]), 0xFF] }
+        var letters = 0, read = 0, inRange = Set<UInt32>()
+        func reading(_ code: UInt8) -> String {
+            if code >= 97 || code == 46 { return String(UnicodeScalar(code)) }
+            let many = MsgValueTables.many, at = Int(code - 65) * 2
+            guard at + 1 < many.count else { return "?" }
+            return String(UnicodeScalar(many[at])) + String(UnicodeScalar(many[at + 1]))
+        }
+        for (number, script) in scripts.enumerated() {
+            for pair in script["marks"] as? [[Int]] ?? [] { marks += [UInt32(pair[0]), UInt32(pair[1]), UInt32(number)] }
+            for range in try list(script, "ranges") {
+                let from = try XCTUnwrap(range["from"] as? Int), to = try XCTUnwrap(range["to"] as? Int), bases = range["bases"] as? [String]
+                XCTAssertTrue(bases == nil || bases?.count == to - from + 1)
+                for point in from...to {
+                    let found = MsgActionSafety.letter(UInt32(point))
+                    let base = bases?[point - from] ?? "."
+                    if Int(found.script) != number || reading(found.code) != base {
+                        XCTFail("U+\(String(point, radix: 16)) of \(script["script"] ?? "?"): script \(found.script), read as \(reading(found.code)), not \(base)")
+                    }
+                    inRange.insert(UInt32(point))
+                    letters += 1
+                    if base != "." { read += 1 }
+                }
+            }
+        }
+        XCTAssertGreaterThanOrEqual(letters, 40_000)
+        XCTAssertGreaterThanOrEqual(read, 850)
+        XCTAssertGreaterThanOrEqual(scripts.count, 15)
+        // And nothing else is a letter
+        var others = 0
+        for point in UInt32(0)...0x2_FFFF where !inRange.contains(point) {
+            if MsgActionSafety.letter(point).script != 0xFF { others += 1 }
+        }
+        XCTAssertEqual(others, 0)
+        XCTAssertEqual(MsgValueTables.marks, marks)
+        // Each name's limits and punctuation
+        let shapes = try XCTUnwrap(data["value_shapes"] as? [String: [String: Any]])
+        let names = MsgValueTables.names.components(separatedBy: " ")
+        XCTAssertEqual(names.sorted(), shapes.keys.sorted())
+        var limits: [UInt8] = [], signs: [UInt32] = []
+        for name in names {
+            let shape = try XCTUnwrap(shapes[name])
+            for key in ["max_characters", "max_words", "max_digits"] { limits.append(UInt8(try XCTUnwrap(shape[key] as? Int))) }
+            for sign in try XCTUnwrap(shape["punctuation"] as? [String]) { signs += sign.unicodeScalars.map { $0.value } }
+            signs.append(0)
+        }
+        XCTAssertEqual(MsgValueTables.limits, limits)
+        XCTAssertEqual(MsgValueTables.punctuation, signs)
+        // The look-alikes
+        var looks: [String: String] = [:]
+        for index in stride(from: 0, to: MsgValueTables.looks.count - 1, by: 2) {
+            looks[String(UnicodeScalar(MsgValueTables.looks[index]))] = String(UnicodeScalar(MsgValueTables.looks[index + 1]))
+        }
+        XCTAssertEqual(looks, data["skeleton"] as? [String: String])
+        // The currencies: each sign and each word names one, before the number and after it
+        let currencySigns = try XCTUnwrap(data["currency_signs"] as? [String]), currencyWords = try XCTUnwrap(data["currency_words"] as? [String])
+        XCTAssertGreaterThanOrEqual(currencySigns.count, 9)
+        XCTAssertGreaterThanOrEqual(currencyWords.count, 55)
+        for currency in currencySigns + currencyWords + currencyWords.map({ $0.uppercased() }) {
+            XCTAssertTrue(MsgActionSafety.fits("reward_amount", currency + " 5,000"), currency)
+            XCTAssertTrue(MsgActionSafety.fits("reward_amount", "5,000 " + currency), currency)
+            XCTAssertTrue(MsgActionSafety.fits("reward_amount", currency + " 1234567"), currency)
+            XCTAssertFalse(MsgActionSafety.fits("reward_amount", "5,000 " + currency + "q"), currency)
+            XCTAssertFalse(MsgActionSafety.fits("reward_amount", currency), currency)
+        }
+        for prefix in try XCTUnwrap(data["currency_prefixes"] as? [String]) {
+            XCTAssertTrue(MsgActionSafety.fits("reward_amount", prefix + "5,000"), prefix)
+            XCTAssertTrue(MsgActionSafety.fits("reward_amount", prefix.uppercased() + "1234567"), prefix)
+            XCTAssertFalse(MsgActionSafety.fits("reward_amount", prefix + " 5,000"), "a prefix stands straight before the digits")
+            XCTAssertFalse(MsgActionSafety.fits("reward_amount", "5,000" + prefix), prefix)
+        }
+        // The schemes no link is opened on
+        XCTAssertEqual(MsgValueTables.unsafeSchemes.components(separatedBy: " "), data["unsafe_schemes"] as? [String])
+        XCTAssertGreaterThanOrEqual(MsgValueTables.unsafeSchemes.components(separatedBy: " ").count, 45)
+        // The secret words: each is found as it is listed, in capitals, with `s` or `es` after it, with a word
+        // before and after it, and (a secret of one word) spelled out or split in two
+        let secrets = try XCTUnwrap(data["value_secret_words"] as? [String])
+        XCTAssertGreaterThanOrEqual(secrets.count, 68)
+        for secret in secrets {
+            let words = secret.components(separatedBy: " ")
+            var forms: [String] = [secret, secret.uppercased(), secret.capitalized, "\(secret)s", "\(secret)es", "my \(secret)", "\(secret) now", "(\(secret))"]
+            forms.append(words.map { "\($0)s" }.joined(separator: " "))
+            if words.count == 1 {
+                let spelled: [String] = secret.map { String($0) }
+                forms.append(spelled.joined(separator: " "))
+                forms.append(spelled.joined(separator: "."))
+                forms.append("\(secret.prefix(1)) \(secret.dropFirst())")
+                forms.append("\(secret.dropLast()) \(secret.suffix(1))")
+            }
+            for form in forms where form.count <= 60 && form.components(separatedBy: " ").count <= 5 {
+                XCTAssertFalse(MsgActionSafety.fits("campaign_name", form), form)
+            }
+            // (Not the words' letters alone: with another letter after it, or before it, a word is another word.
+            // What is left may still hold a secret of one word: "one time password" without its "one")
+            XCTAssertTrue(MsgActionSafety.fits("campaign_name", "\(secret)q"), secret)
+            let rest = words.dropFirst().contains { secrets.contains($0) }
+            XCTAssertEqual(MsgActionSafety.fits("campaign_name", "q\(secret)"), !rest, secret)
         }
     }
 
@@ -240,16 +405,26 @@ final class SigningVectorTests: XCTestCase {
         }
 
         let good = try list(vectors, "messages")
-        XCTAssertGreaterThanOrEqual(good.count, 7)
+        XCTAssertGreaterThanOrEqual(good.count, 8)
+        var previews = 0
         for item in good {
             let name = item["name"] as? String ?? "?", text = try XCTUnwrap(item["text"] as? String)
             XCTAssertEqual(MsgDigest.sha256Hex(Data(text.utf8)), item["sha256"] as? String, name)
             let document = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any], name)
             let mode = try XCTUnwrap(document["mode"] as? String, name), first = (document["apps"] as? [[String: Any]])?.first
-            // An app the document is for, at a moment inside its window; a preview is for a paired test phone
+            // An app the document is for, at a moment inside its window; a preview is for the phone it names
             let (signing, _) = try app(mode: mode, platform: first?["platform"] as? String ?? "android",
                                        identifier: first?["identifier"] as? String ?? "com.payease.app")
-            signing.setPaired(document["preview"] as? Bool == true)
+            let device = (document["preview"] as? [String: Any])?["device"] as? String
+            if let device = device {
+                previews += 1
+                let before = signing.check(entry(for: text, by: mode == "test" ? signer.test : signer.live), showNow: nil, now: Date(timeIntervalSince1970: 1_796_083_260))
+                XCTAssertNil(before.signed, name)
+                XCTAssertEqual(MsgWords.word(before.failure, in: MsgSigning.details), "wrong_device", "\(name), on a phone that isn't paired")
+                signing.setPaired(true, id: device)
+            } else {
+                XCTAssertEqual(document["preview"] as? Bool, false, name)
+            }
             let now = ((document["not_after"] as? NSNumber)?.doubleValue).map { $0 - 1 } ?? 1_796_083_260
             let (signed, failure) = signing.check(entry(for: text, by: mode == "test" ? signer.test : signer.live), showNow: nil,
                                                   now: Date(timeIntervalSince1970: now))
@@ -257,9 +432,10 @@ final class SigningVectorTests: XCTestCase {
             XCTAssertEqual(signed?["version"] as? NSNumber, document["version"] as? NSNumber, name)
             XCTAssertEqual(signed?["variant"] as? String, document["variant"] as? String, name)
         }
+        XCTAssertGreaterThanOrEqual(previews, 2, "a Test preview and a Live one")
 
         let bad = try list(vectors, "invalid_messages")
-        XCTAssertGreaterThanOrEqual(bad.count, 32)
+        XCTAssertGreaterThanOrEqual(bad.count, 41)
         var refused = 0
         for item in bad {
             // The app checks the bytes it was given, whatever their form: a text that only isn't written the
@@ -267,16 +443,18 @@ final class SigningVectorTests: XCTestCase {
             if (item["problem"] as? [String: Any])?["code"] as? String == "not_canonical" { continue }
             let name = item["name"] as? String ?? "?", text = try XCTUnwrap(item["text"] as? String)
             // Signed with the organisation's own key all the same: it is the shape that is wrong
+            let named = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any]
             for (mode, key) in [("live", signer.live), ("test", signer.test)] {
                 let (signing, _) = try app(mode: mode)
-                signing.setPaired(true)
+                // (Paired, with the very preview ID the text names when it names one: it is still no document)
+                signing.setPaired(true, id: (named?["preview"] as? [String: Any])?["device"] as? String ?? "")
                 let (signed, failure) = signing.check(entry(for: text, by: key), showNow: nil, now: Date(timeIntervalSince1970: 1_796_083_260))
                 XCTAssertNil(signed, "\(name) in a \(mode) app")
                 XCTAssertEqual(MsgWords.word(failure, in: MsgSigning.details), "malformed", "\(name) in a \(mode) app")
             }
             refused += 1
         }
-        XCTAssertGreaterThanOrEqual(refused, 30)
+        XCTAssertGreaterThanOrEqual(refused, 39)
 
         // A revocation notice, the same: only a text in the exact shape of one revokes
         let notices = try list(vectors, "revocations")
@@ -295,7 +473,7 @@ final class SigningVectorTests: XCTestCase {
 
     func testEveryNoticeOfTheVectorsRevokesOrIsIgnoredAsTheySay() throws {
         let notices = try list(try vectors("revocations"), "notices")
-        XCTAssertGreaterThanOrEqual(notices.count, 11)
+        XCTAssertGreaterThanOrEqual(notices.count, 17)
         let folder = TestFiles.folder(self)
         for (index, item) in notices.enumerated() {
             let name = item["name"] as? String ?? "?"

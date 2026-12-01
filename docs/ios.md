@@ -724,9 +724,20 @@ Info.plist. Deep links, attribution, goals and referrals are never affected.
    ```
 
    Without a handler, the SDK opens `<your app's URL scheme>://<path>` through the system, as a tap on a link would,
-   so apps that route their own scheme in `application(_:open:options:)` or `onOpenURL` need nothing more. Links on
-   your Clikgate domains go through `Clikgate.shared.onDeepLink` as usual. Optionally list the paths your app opens
-   for the editor's path picker: `ClikgateMessages.registerPaths(["/wallet/fund", "/offers"])`.
+   so apps that route their own scheme in `application(_:open:options:)` or `onOpenURL` need nothing more.
+   Optionally list the paths your app opens: `ClikgateMessages.registerPaths(["/wallet/fund", "/offers"])`. The
+   editor's path picker suggests them, and from then on a button whose path isn't in the list (compared without its
+   `?name=value` parameters) opens its fallback, without your handler being asked. With no list, every path goes
+   to your handler.
+
+   A page can be written in three ways, and your app is handed the same thing each time: a path
+   (`/wallet/fund?amount=5000`); the page's `https` address (`https://app.example.com/wallet/fund?amount=5000`), which
+   is opened as the path and parameters after its host, here `/wallet/fund?amount=5000`; or a link on your app's own
+   URL scheme (`yourapp://wallet/fund`), which the system opens in your app. The SDK opens the page itself: it keeps
+   no list of hosts for this, compares the host of an `https` address with nothing, resolves no link, opens no
+   browser and asks nobody where an address leads. Your organisation's signing service decided which addresses it
+   signs. A path is segments of letters, digits and `. _ ~ -` with `/` between them, then optional
+   `?name=value&…` parameters; a value from a placeholder only ever fills a parameter.
 
    A button that opens a web page (`https` only) shows it in the system's in-app browser over your app, or in the
    phone's browser when the message says so. Nothing to set up.
@@ -773,16 +784,29 @@ asks for the list of messages when the app opens and every 5 minutes in the fore
 phones within 5 minutes, and needs no signature. A pop-up message is never shown on a quiet screen, also when the
 person moved to one in the moment the message took to get ready.
 
-### Test mode tools (test SDK keys)
+### Preview on my phone, and the Test mode tools
 
-- **Preview on my phone / Show now:** pair the phone with the code the dashboard shows (or its QR code's text,
-  `clikgate-pair:<code>`) from your own debug menu or scanner. The SDK never asks for the camera. Pairing lasts until
-  the app is closed. Previews and "Show now" are signed with your test key like every Test message, and only a
-  paired phone accepts them: an app that isn't paired ignores both.
+- **Preview on my phone** works in a test build and in your app from the App Store. Pair the phone with the code
+  the dashboard shows (or its QR code's text, `clikgate-pair:<code>`) from your own debug menu, scanner or a link
+  your app opens; the SDK never asks for the camera. A code works once, for ten minutes, and whoever made it
+  confirms the phone in the dashboard before anything is sent to it.
 
   ```swift
   ClikgateMessages.pair(code: scannedText) { paired in }
   ```
+
+  With the code the phone sends its model and a **preview ID** that it makes itself for this pairing, from the
+  system's secure random source. Clikgate learns that ID and never chooses it. The phone keeps it with what it
+  remembers about your keys (below), so it is still a preview phone when the app is opened again, until it is
+  paired again; the dashboard lists your preview phones and lets one go when you remove it there.
+
+  A preview of a draft is signed by your organisation for one phone, by that phone's preview ID: with your test key
+  in a test build, and in the store's app with your live key and for at most 30 minutes. Only the phone it names
+  shows it, at once and marked "Preview", never at or after its signed end, and it is never counted. On every other
+  phone, and on a phone that isn't paired, it is nothing.
+- **Show now** (test SDK keys only): the dashboard asks a paired test phone to show any Test message at once, also
+  outside the time it was signed for, and can start that phone's limits again. With a live key neither is ever
+  done: the store's app is only ever shown a preview on request.
 
 - **Debug log** (debug builds of the SDK only): `ClikgateMessages.isDebugLogEnabled = true` explains in the Xcode
   console why each message did or didn't show, with internal ids only.
@@ -794,8 +818,9 @@ person moved to one in the moment the message took to get ready.
 - **Only what your organisation signed is shown.** For each message the phone checks, in this order: a signature
   by one of the app's keys that isn't revoked and fits the SDK key's mode; that the signed text is a message for
   this mode and for this app (by its bundle identifier, or for every app of the organisation); that it is the
-  message, version and variant the list names; that its signed end hasn't passed; and that it isn't older than a
-  version this phone has already seen. Everything a message says, shows and opens comes from its signed text: its
+  message, version and variant the list names; when it is a preview, that it names this very phone; that its
+  signed end hasn't passed; and that it isn't older than a version this phone has already seen. A message is
+  never shown before its signed start either. Everything a message says, shows and opens comes from its signed text: its
   layout, words, images (by checksum), buttons, the destinations of its Clikgate links, its place, trigger and
   schedule. What isn't signed can only show a message less: who receives it, in which order, how often, and
   whether it is paused. A message that fails the check is left out and reported as a skipped render
@@ -803,13 +828,18 @@ person moved to one in the moment the message took to get ready.
 - **Revoking a key.** A revocation notice counts only when it was signed with your backup key and names your live
   key. The phone then refuses that key for good, also for messages it already holds. The revoked keys and the
   newest version seen of each message are kept in the app's Application Support folder, per mode, and nothing the
-  SDK does deletes them.
+  SDK does deletes them. (A paired phone's preview ID is kept in the same place.)
 - **Values that fill placeholders** (`{first_name_of_referrer}`, `{campaign_name}`, `{partner_display_name}`,
   `{reward_amount}`) are per person, so they can't be part of the signed text. The phone accepts a value only in
-  the narrow shape of its placeholder (a first name is letters; a campaign's or a partner's name has no address and
-  fewer than seven digits; an amount is digits with a currency), and otherwise uses the words the message itself
-  carries for that case. A message with a placeholder that has neither is not shown to that person. In an
-  address a value is always percent-encoded as one piece. `{goal_progress}` is never sent: the phone counts it
+  the narrow shape of its placeholder, and otherwise uses the words the message itself carries for that case. A
+  name is a few words of letters of one script (a first name at most 30 characters and two words; a campaign's or
+  a partner's name at most 60 characters, five words and four digits, with a little punctuation); it can't end like
+  a web address, and it can't hold a word nobody should be asked for (a PIN, a one-time password, a card number),
+  however that word is spelled. An amount is one number with a currency before it, after it or both; seven or more
+  digits are an amount only next to a currency or with commas between the thousands. The same fixed tables decide
+  this in every Clikgate SDK, so a value gets the same answer on every phone. A message with a placeholder that has
+  neither a value nor words is not shown to that person. In an address a value is always percent-encoded as one
+  piece, and only ever fills a parameter. `{goal_progress}` is never sent: the phone counts it
   ("2 of 3", in the language shown) from the goals of the message's progress bar, or else the message's other
   goals, and the goals this person has reached. A message that names no goal shows its own words for it.
 - All message work runs off the main thread except drawing; an error in a message hides that message and is

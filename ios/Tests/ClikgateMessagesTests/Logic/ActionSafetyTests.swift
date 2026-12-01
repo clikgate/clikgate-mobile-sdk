@@ -8,7 +8,7 @@ final class ActionSafetyTests: XCTestCase {
     private let program = TestIds.make("rpg_", "P")
 
     private var policy: MsgActionPolicy {
-        var policy = MsgActionPolicy(appSchemes: ["payease"], linkHosts: ["go.payease.ng"])
+        var policy = MsgActionPolicy(appSchemes: ["payease"])
         policy.messageIds = [follow]
         policy.customKeys = ["open_kyc"]
         return policy
@@ -53,11 +53,24 @@ final class ActionSafetyTests: XCTestCase {
         XCTAssertEqual(web.fallback, .web(URL(string: "https://payease.ng/kyc")!, inApp: true))
     }
 
-    func testTheAppsOwnSchemeAndTheOrganisationsOwnDomains() throws {
+    func testTheAppsOwnSchemeAndAnAppLinkInItsWebForm() throws {
         XCTAssertEqual(try check(["type": "deep_link", "path": "payease://wallet/fund"]).target, .appURL(URL(string: "payease://wallet/fund")!))
-        XCTAssertEqual(try check(["type": "deep_link", "path": "PAYEASE://wallet"]).target, .appURL(URL(string: "PAYEASE://wallet")!))
-        XCTAssertEqual(try check(["type": "deep_link", "path": "https://go.payease.ng/x"]).target, .appURL(URL(string: "https://go.payease.ng/x")!))
-        XCTAssertEqual(try check(["type": "deep_link", "path": "https://eu.go.payease.ng/x"]).target, .appURL(URL(string: "https://eu.go.payease.ng/x")!))
+        XCTAssertEqual(try check(["type": "deep_link", "path": "payease://wallet/fund?amount=5000"]).target,
+                       .appURL(URL(string: "payease://wallet/fund?amount=5000")!))
+        // A scheme is written in small letters, as the app registered it
+        XCTAssertEqual(refused(["type": "deep_link", "path": "PAYEASE://wallet"]), .actionUnsafe)
+        // An app link in its web form is the page that its path and parameters name: the phone opens that page
+        // itself, whatever the host, and asks nobody where the address leads
+        XCTAssertEqual(try check(["type": "deep_link", "path": "https://go.payease.ng/x"]).target, .appPath("/x", data: [:]))
+        XCTAssertEqual(try check(["type": "deep_link", "path": "https://eu.go.payease.ng/x"]).target, .appPath("/x", data: [:]))
+        XCTAssertEqual(try check(["type": "deep_link", "path": "https://go.payease.ng/wallet/fund?amount=5000&src=msg"]).target,
+                       .appPath("/wallet/fund?amount=5000&src=msg", data: [:]))
+        XCTAssertEqual(try check(["type": "deep_link", "path": "https://go.payease.ng"]).target, .appPath("/", data: [:]))
+        XCTAssertEqual(try check(["type": "deep_link", "path": "https://go.payease.ng/"]).target, .appPath("/", data: [:]))
+        XCTAssertEqual(try check(["type": "deep_link", "path": "https://go.payease.ng?ref=bf"]).target, .appPath("/?ref=bf", data: [:]))
+        // The same as a fallback
+        let action = try check(["type": "deep_link", "path": "payease://kyc", "fallback": ["path": "https://go.payease.ng/home"]])
+        XCTAssertEqual(action.fallback, .appPath("/home", data: [:]))
     }
 
     func testWebPages() throws {
@@ -98,21 +111,31 @@ final class ActionSafetyTests: XCTestCase {
 
     func testPlaceholdersAreFilledEncodedAndCheckedAgain() throws {
         let values = ["campaign_name": "Black Friday/../x?y=1&z", "partner_display_name": "Ade & Sons"]
-        let path = try check(["type": "deep_link", "path": "/offers/{campaign_name}?from={partner_display_name}"], values: values)
-        XCTAssertEqual(path.target, .appPath("/offers/Black%20Friday%2F..%2Fx%3Fy%3D1%26z?from=Ade%20%26%20Sons", data: [:]))
+        let path = try check(["type": "deep_link", "path": "/offers?c={campaign_name}&from={partner_display_name}"], values: values)
+        XCTAssertEqual(path.target, .appPath("/offers?c=Black%20Friday%2F..%2Fx%3Fy%3D1%26z&from=Ade%20%26%20Sons", data: [:]))
+        // The same page written as an https address and as a link on the app's scheme
+        let form = try check(["type": "deep_link", "path": "https://go.payease.ng/offers?c={campaign_name}"], values: values)
+        XCTAssertEqual(form.target, .appPath("/offers?c=Black%20Friday%2F..%2Fx%3Fy%3D1%26z", data: [:]))
+        let own = try check(["type": "deep_link", "path": "payease://offers?c={campaign_name}"], values: values)
+        XCTAssertEqual(own.target, .appURL(URL(string: "payease://offers?c=Black%20Friday%2F..%2Fx%3Fy%3D1%26z")!))
+        // A value fills a parameter and nothing else: a page isn't named by a value
+        XCTAssertEqual(refused(["type": "deep_link", "path": "/offers/{campaign_name}"]), .actionUnsafe)
+        XCTAssertEqual(refused(["type": "deep_link", "path": "/offers?{campaign_name}=1"]), .actionUnsafe)
+        XCTAssertEqual(refused(["type": "deep_link", "path": "{campaign_name}://offers"]), .actionUnsafe)
+        XCTAssertEqual(refused(["type": "deep_link", "path": "https://{campaign_name}.payease.ng/offers"]), .actionUnsafe)
         let web = try check(["type": "web", "url": "https://example.com/?c={campaign_name}"], values: ["campaign_name": "a b#c"])
         XCTAssertEqual(web.target, .web(URL(string: "https://example.com/?c=a%20b%23c")!, inApp: true))
         // A value can't smuggle in a host
         let host = try check(["type": "web", "url": "https://example.com/{campaign_name}"], values: ["campaign_name": "@evil.example/"])
         XCTAssertEqual(host.target, .web(URL(string: "https://example.com/%40evil.example%2F")!, inApp: true))
         // A placeholder without a value: the action can't be made (a message with one isn't shown)
-        XCTAssertThrowsError(try check(["type": "deep_link", "path": "/a/{reward_amount}"])) { XCTAssertTrue($0 is MsgNoValue) }
+        XCTAssertThrowsError(try check(["type": "deep_link", "path": "/a?r={reward_amount}"])) { XCTAssertTrue($0 is MsgNoValue) }
         XCTAssertThrowsError(try check(["type": "web", "url": "https://example.com/?c={campaign_name}"], values: ["campaign_name": ""])) {
             XCTAssertTrue($0 is MsgNoValue)
         }
         XCTAssertThrowsError(try check(["type": "custom", "key": "open_kyc", "values": ["who": "{campaign_name}"]])) { XCTAssertTrue($0 is MsgNoValue) }
         // Before anybody's values are known (a manifest's messages are looked at), a stand-in fills each
-        XCTAssertEqual(try check(["type": "deep_link", "path": "/a/{reward_amount}"], values: nil).target, .appPath("/a/0", data: [:]))
+        XCTAssertEqual(try check(["type": "deep_link", "path": "/a?r={reward_amount}"], values: nil).target, .appPath("/a?r=0", data: [:]))
         // A custom action's values are one piece each too
         XCTAssertEqual(try check(["type": "custom", "key": "open_kyc", "values": ["who": "{campaign_name}"]], values: ["campaign_name": "A/B"]).target,
                        .custom(key: "open_kyc", values: ["who": .string("A%2FB")]))
@@ -164,18 +187,51 @@ final class ActionSafetyTests: XCTestCase {
         }
     }
 
-    func testDeepLinksOutsideTheAppAndItsDomainsAreRefused() {
-        XCTAssertEqual(refused(["type": "deep_link", "path": "https://example.com/x"]), .actionUnsafe)
-        XCTAssertEqual(refused(["type": "deep_link", "path": "https://go.payease.ng.evil.example/x"]), .actionUnsafe)
-        XCTAssertEqual(refused(["type": "deep_link", "path": "https://evilgo.payease.ng/x"]), .actionUnsafe)
+    func testADeepLinkOpensThePageItsAddressNamesAndNothingElse() throws {
+        // No list of hosts decides which https deep link is opened: the host is compared with nothing, and the
+        // page is the one the path names. (The organisation's signer decided which addresses it signs.)
+        for address in ["https://example.com/x", "https://go.payease.ng.evil.example/x", "https://evilgo.payease.ng/x", "https://go.payease.ng/x"] {
+            XCTAssertEqual(try check(["type": "deep_link", "path": address], MsgActionPolicy(appSchemes: ["payease"])).target, .appPath("/x", data: [:]))
+            XCTAssertEqual(try check(["type": "deep_link", "path": address], MsgActionPolicy()).target, .appPath("/x", data: [:]))
+        }
+        // What isn't a host, or names no page, opens nothing
+        for address in ["https://192.168.1.10/x", "https://[::1]/x", "https://localhost/x", "https://Example.com/x", "https://user@example.com/x",
+                        "https://example.com:8443/x", "https://example.com\\x", "https://example.com/x#top", "https://example.com#top",
+                        "https://example.com/x/", "https://example.com//evil.example", "https://example.com/a/../b", "https://example.com/a%20b",
+                        "https://example.com/x?to=a%26b", "https://example.com/x?a=1&a=2", "https://example.com/x?", "https://example.com/x?a=1&",
+                        "https://example.com./x", "https://-a.example.com/x", "https://example.c0m1.9/x", "HTTPS://example.com/x", "http://example.com/x",
+                        "https:/example.com/x", "https:example.com/x", "https://", "https:///x", "https://example.com/x y", "https://example.com/é"] {
+            XCTAssertEqual(refused(["type": "deep_link", "path": address]), .actionUnsafe, address)
+        }
         XCTAssertEqual(refused(["type": "deep_link", "path": "//evil.example/x"]), .actionUnsafe)
         XCTAssertEqual(refused(["type": "deep_link", "path": "/a b"]), .actionUnsafe)
         XCTAssertEqual(refused(["type": "deep_link", "path": "/a\"b"]), .actionUnsafe)
         XCTAssertEqual(refused(["type": "deep_link", "path": "/" + String(repeating: "a", count: 2_001)]), .actionUnsafe)
         XCTAssertEqual(refused(["type": "deep_link"]), .actionUnsafe)
         XCTAssertEqual(refused(["type": "deep_link", "path": "/a", "fallback": ["path": "/b", "url": "https://example.com"]]), .actionUnsafe)
-        // Until the manifest lists the organisation's domains, https deep links are refused
-        XCTAssertEqual(refused(["type": "deep_link", "path": "https://go.payease.ng/x"], MsgActionPolicy(appSchemes: ["payease"])), .actionUnsafe)
+        // An app path: segments of letters, digits and `. _ ~ -`, none empty, none `.` or `..`; parameters by
+        // name, each once; no fragment
+        for path in ["/", "/a", "/a/b-c/d_e/f.g/h~i", "/a?x=1", "/a?x", "/a?x=", "/a?x=1&y=2", "/?x=1", "/a?x=a+b", "/a?x=%20%C3%A9", "/a?x={campaign_name}",
+                     "/..a", "/a..", "/...", "/" + String(repeating: "a", count: 1_999)] {
+            XCTAssertTrue(MsgActionSafety.isAppPath(path), path)
+        }
+        for path in ["", "a", "//", "//a", "/a/", "/a//b", "/.", "/..", "/a/./b", "/a/../b", "/a#b", "/a?x=1#b", "/a b", "/a\\b", "/a?", "/a?&", "/a?x=1&", "/a?=1",
+                     "/a?x=1&x=2", "/a?x=1&y=2&x", "/a?x=a&b=c&x=d", "/a?x=a/b", "/a?x=a:b", "/a?x=%26", "/a?x=%3D", "/a?x=%3d", "/a?x=%23", "/a?x=%3F",
+                     "/a?x=%2F", "/a?x=%2f", "/a?x=%25", "/a?x=%00", "/a?x=%1F", "/a?x=%7F", "/a?x=%7f", "/a?x=%GG", "/a?x=%2", "/a?x=%FF", "/a?x=%C3",
+                     "/a?x=1?y=2", "/a%20b", "/a;b", "/a=b", "/a&b", "/a/{campaign_name}", "/a?x={Campaign}", "/a?x={}", "payease://a", "/é",
+                     "/a?" + String(repeating: "n", count: 101) + "=1"] {
+            XCTAssertFalse(MsgActionSafety.isAppPath(path), path)
+        }
+        XCTAssertTrue(MsgActionSafety.isAppPath("/a?" + String(repeating: "n", count: 100) + "=1"))
+        // A link on a scheme: the scheme is one this app registered itself and none of those that lead out of an
+        // app, whoever registered them; something follows it, and reads as an app path
+        let schemes = MsgActionPolicy(appSchemes: ["payease", "payease-dev", "tel", "intent", "whatsapp", "https", "http", "mailto", "fb"])
+        XCTAssertEqual(try check(["type": "deep_link", "path": "payease-dev://home"], schemes).target, .appURL(URL(string: "payease-dev://home")!))
+        for address in ["tel://08031234567", "intent://scan", "whatsapp://send?text=hi", "https://a/b", "http://example.com/x", "mailto://a", "fb://profile",
+                        "otherapp://wallet", "payease://", "payease:///wallet", "payease://?x=1", "payease:wallet", "payease:/wallet", "payease://wallet#top",
+                        "payease://wallet//fund", "payease://wallet/", "Payease://wallet", "1payease://wallet", "javascript:alert(1)", "://wallet"] {
+            XCTAssertEqual(refused(["type": "deep_link", "path": address], schemes), .actionUnsafe, address)
+        }
     }
 
     func testPlaceholdersOutsideTheFixedListAreRefused() {

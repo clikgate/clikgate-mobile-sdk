@@ -25,9 +25,16 @@ final class PhonePreviewTests: XCTestCase {
         let stage = Stage(self)
         stage.services.gate.setRemote(.unknown)
         let server = FakeServer(), signer = TestSigner()
-        let card = TestManifest.card(previewId, extra: ["preview": preview, "fingerprint": fingerprint])
+        // Until the phone pairs, the draft is signed for another phone; from then on for the preview ID it sent
+        let id = previewId, mark = fingerprint
+        let card = TestManifest.card(id, extra: ["preview": preview, "fingerprint": mark])
         server.always("v1/sdk/inapp/manifest", signer.response(TestManifest.body([card])))
         server.always("v1/sdk/inapp/pair", MsgHTTPResponse(status: 200))
+        server.onRequest = { [weak server] request in
+            guard request.path == "v1/sdk/inapp/pair", let phone = (request.json as? [String: Any])?["preview_id"] as? String else { return }
+            let draft = TestManifest.card(id, extra: ["preview": preview ? phone as Any : false, "fingerprint": mark])
+            server?.always("v1/sdk/inapp/manifest", signer.response(TestManifest.body([draft]), etag: "W/\"2\""))
+        }
         server.always(path, answer)
         let presenter = MsgPresenter(runtime: stage.runtime, server: server, links: PresenterTests.FakeLinks(),
                                      stateRoot: stage.folder.appendingPathComponent("state"))

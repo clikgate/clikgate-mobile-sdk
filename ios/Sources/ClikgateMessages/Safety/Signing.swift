@@ -57,15 +57,17 @@ final class MsgSigningKey: @unchecked Sendable {
 ///
 /// There is no key of Clikgate's to trust, and nothing beside the signed text can change a message. What is checked,
 /// in this order: the signature (by a key of this app that isn't revoked and fits the key mode); that the signed
-/// text is a message for this mode and this app, the one its entry names, and not past its end; and that it isn't
-/// an older version than one this phone has seen. A revocation notice counts only when one of the app's backup keys
-/// signed it, and the key it names is then refused for good.
+/// text is a message for this mode and this app, the one its entry names; when it is a preview, that it names this
+/// very phone; that it isn't past its end; and that it isn't an older version than one this phone has seen. A
+/// revocation notice counts only when one of the app's backup keys signed it, and the key it names is then refused
+/// for good.
 ///
 /// What is kept: the revoked keys (never cleared) and the newest version seen of each message, in a file of the
-/// key mode outside the cache the system may empty. Nothing the module does deletes it.
+/// key mode outside the cache the system may empty. Nothing the module does deletes it. The phone's pairing with
+/// the dashboard is kept in the same file, for the SDK key it was made with.
 final class MsgSigning: @unchecked Sendable {
     /// Why a signature didn't hold, in the order of the numbers ``check(_:showNow:now:stored:notice:)`` answers with.
-    static let details = "malformed unknown_key key_revoked wrong_mode bad_signature wrong_app expired older_version"
+    static let details = "malformed unknown_key key_revoked wrong_mode bad_signature wrong_app expired older_version wrong_device"
     static let maxKeys = 8
     static let maxBytes = 1_048_576
     /// The newest version of at least this many messages is remembered before the oldest message's is let go.
@@ -82,11 +84,15 @@ final class MsgSigning: @unchecked Sendable {
     private let isAndroid: Bool
     private var keys = ContiguousArray<MsgSigningKey>()
     private var isTest = false
-    /// The phone's preview ID once the dashboard is paired with it (empty when the pairing gave none): nil until then.
+    /// The phone's own preview ID while the dashboard is paired with it (the phone made it itself when it was
+    /// paired: Clikgate learns it and never chooses it); nil while it isn't.
     private var previewId: String?
+    /// What the preview ID is kept under in the mode's file: `#` and the SDK key's mode and fingerprint, so a
+    /// pairing is only ever its own key's (no key's id and no message's id is that).
+    private var pairKey = "#"
     private var file: URL?
-    /// What is remembered for good, as it is written: `true` under `#` and the id of each revoked key, and the
-    /// newest version seen under each message's id.
+    /// What is remembered for good, as it is written: `true` under `#` and the id of each revoked key, the
+    /// newest version seen under each message's id, and the phone's preview ID while it is paired.
     private var kept: [String: Any] = [:]
     private var changed = false
     /// How many signatures by keys of the app didn't hold since the last manifest was finished (``save()``).
@@ -135,24 +141,44 @@ final class MsgSigning: @unchecked Sendable {
         return ids
     }
 
-    /// The key mode, and where this mode's revoked keys and newest versions are kept. Off the main thread.
-    func use(file: URL, test: Bool) {
+    /// The key mode and where this mode's revoked keys and newest versions are kept, with the phone's pairing
+    /// for this SDK key (`key`: the mode and a fingerprint of the SDK key): a phone that was paired in an earlier
+    /// launch is a preview phone still, with the preview ID it made then. Off the main thread.
+    func use(file: URL, test: Bool, key: String = "") {
         let saved = MsgFile.read(file) as? [String: Any]
         lock.lock()
         self.file = file
         isTest = test
         kept = saved ?? [:]
         changed = false
+        pairKey = "#" + key
+        let id = kept[pairKey] as? String
+        if previewId != nil {
+            // Paired before the file was read: kept in it from now on
+            keepPairing()
+        } else if Self.isPreviewId(id) {
+            previewId = id
+        }
         lock.unlock()
     }
 
-    /// The dashboard was paired with this phone, a test build or the store's app (`id`: the preview ID the pairing
-    /// gave the phone, when it gave one). Only a paired phone is shown a preview, sends its picture of one, or is
-    /// asked to show a message now. Pairing lasts until the app is closed.
+    /// The dashboard was paired with this phone, a test build or the store's app (`id`: the phone's own preview
+    /// ID, made on the phone for this pairing). Only a paired phone is shown a preview (one signed for its ID),
+    /// sends its picture of one, or is asked to show a message now. The phone stays a preview phone, with this
+    /// ID, until it is paired again: the pairing is written with the next ``save()``. (The dashboard lists its
+    /// preview phones and lets one go when it is removed there or not used for a long time; nothing is signed
+    /// for a phone it let go.)
     func setPaired(_ value: Bool, id: String = "") {
         lock.lock()
         previewId = value ? id : nil
+        keepPairing()
         lock.unlock()
+    }
+
+    /// Notes the pairing for the mode's file. With the lock held.
+    private func keepPairing() {
+        kept[pairKey] = previewId
+        changed = true
     }
 
     /// What this phone is to the dashboard. 0: not paired. 1: paired, with a live key (the store's app). 2: paired,
@@ -172,10 +198,12 @@ final class MsgSigning: @unchecked Sendable {
     // MARK: The check
 
     /// Checks one message of a manifest (`entry`: what the manifest lists it as, with its signed text and its
-    /// signatures). Answers the signed text, read: everything about the message comes from it. Or nil, and why: a
-    /// number in ``details``, or -1 for a message to let go without a word (one whose end passed while it was kept).
-    /// `showNow`: the message a paired test phone was told to show now (it may be outside its window). `stored`:
-    /// the manifest is one this phone kept, read back.
+    /// signatures). Answers the signed text, read: everything about the message comes from it, and it is shown
+    /// only from its `not_before` and before its `not_after`. One message is handed on without the two: the
+    /// published Test message that `showNow` names, on a paired test phone, which may be shown outside the time
+    /// it was signed for (nothing else ever is, and a preview never). Or nil, and why: a number in ``details``,
+    /// or -1 for a message to let go without a word (one whose end passed while it was kept, a preview kept from
+    /// an earlier pairing). `stored`: the manifest is one this phone kept, read back.
     ///
     /// `notice`: `entry` is a revocation notice of a manifest, taken in before its messages are read. A notice
     /// counts only when one of the app's backup keys signed it and it names one of the app's main keys: that key is
@@ -216,13 +244,13 @@ final class MsgSigning: @unchecked Sendable {
             // signature doesn't hold; a revoked key was named; else only keys of the other mode were
             code = named == 0 ? 1 : (tried > 0 ? 4 : (gone > 0 ? 2 : 3))
         }
-        guard let object = found else { return (nil, code) }
+        guard var object = found else { return (nil, code) }
 
         // 2. What was signed, read: exactly a message's twelve keys (a notice's five), each of its kind
         let r = MsgReader()
         r.only(object, notice ? "issued_at org revoked_kid type v" : "apps message message_id mode not_after not_before org preview type v variant version")
         let id = r.string(object, notice ? "revoked_kid" : "message_id") ?? "", version = r.number(object, "version") ?? 0
-        let variant = r.string(object, "variant"), preview = r.bool(object, "preview"), mode = r.string(object, "mode")
+        let variant = r.string(object, "variant"), mode = r.string(object, "mode")
         let end = r.number(object, "not_after"), start = r.number(object, notice ? "issued_at" : "not_before")
         code = 0
         // Times are whole seconds, the start before the end
@@ -246,34 +274,49 @@ final class MsgSigning: @unchecked Sendable {
             if app?.count != 3 || !Self.isId(r.string(app, "id")) || !MsgPattern.matches(name, 1, 255, upper: true, extra: "._-") { r.fail(.invalidLayout) }
             if (platform == 1) == isAndroid, name == identifier { mine = true }
         }
-        guard version >= 1, version <= 2_147_483_647, version == version.rounded(),
-              variant == nil || MsgPattern.matches(variant ?? "", 1, 20, extra: "_"), let preview = preview,
-              mode == "test" || (mode == "live" && !preview), (start ?? -1) < (end ?? Self.lastSecond + 1),
+        // `preview` is false, or names the one phone a preview is for (its preview ID: 16 to 64 letters, digits,
+        // `_` and `-`) and nothing else. A preview has no start and always has an end
+        let phone = listed.object(object, "preview"), device = listed.string(phone, "device")
+        let preview = device != nil
+        var shaped = false
+        if let flag = object.at("preview") as? NSNumber { shaped = MsgJSON.isBool(flag) && !flag.boolValue }
+        if phone?.count == 1, Self.isPreviewId(device), start == nil, end != nil { shaped = true }
+        guard shaped, version >= 1, version <= 2_147_483_647, version == version.rounded(),
+              variant == nil || MsgPattern.matches(variant ?? "", 1, 20, extra: "_"),
+              mode == "test" || mode == "live", (start ?? -1) < (end ?? Self.lastSecond + 1),
               object.at("apps") as? String == "all" || (1...50).contains(apps?.count ?? 0),
               (r.int(r.object(object, "message"), "schema_version") ?? 0) >= 1, !r.isBroken else { return (nil, code) }
-        let paired = isTest && previewId != nil, known = (kept[id] as? NSNumber)?.doubleValue ?? 0
+        let known = (kept[id] as? NSNumber)?.doubleValue ?? 0
+        // The one message that may be shown outside its window: a published Test message that a paired test phone
+        // was asked to show now. A preview never is, and with a live key nothing is
+        let asked = isTest && previewId != nil && !preview && id == showNow
         if mode != (isTest ? "test" : "live") {
             code = 3
         } else if !mine {
             code = 5
         } else if id != r.string(entry, "id") || version != r.number(entry, "version") || variant != r.string(entry, "variant") || r.isBroken {
             // The signed text is the message its entry names
-        } else if preview, !paired {
-            // A preview only ever reaches a phone the dashboard is paired with (one kept from an earlier pairing is
-            // let go quietly). With a test key that is any paired phone. With a live key it is the one phone the
-            // preview was signed for (`previewId`), within its time: the format has no such document yet (a live
-            // document can't be a preview, above), and this is where that rule joins `paired`
-            if stored { code = -1 }
-        } else if let end = end, now.timeIntervalSince1970 >= end, !(paired && (preview || id == showNow)) {
-            // Past its signed end a message is never shown. Only a paired test phone may be shown one outside its window
+        } else if preview, device != previewId {
+            // A preview is for one phone: the one whose own preview ID it names, letter for letter. On any other
+            // phone, and on a phone that isn't paired, it is nothing (one kept from an earlier pairing is let go
+            // quietly)
+            code = stored ? -1 : 8
+        } else if let end = end, now.timeIntervalSince1970 >= end, !asked {
+            // At and after its signed end a message is never shown, and a preview never outlives its end
             code = stored ? -1 : 6
         } else if !preview, version < known {
             // No going back: an older version than one this phone has seen is refused
             code = 7
         } else {
-            code = 8
+            code = 9
+            if asked {
+                // Not held to the time it was signed for: handed on without it
+                object["not_before"] = nil
+                object["not_after"] = nil
+            }
             if !preview, version > known {
-                // A newer one is remembered (and written, see ``save()``) before the message can go any further
+                // A newer one is remembered (and written, see ``save()``) before the message can go any further.
+                // A preview is neither compared with what is remembered nor remembered itself
                 if kept.count >= Self.maxVersions + Self.maxKeys {
                     var oldest = "{"   // after every message id
                     for (other, _) in kept where !other.hasPrefix("#") && other < oldest { oldest = other }
@@ -283,7 +326,7 @@ final class MsgSigning: @unchecked Sendable {
                 changed = true
             }
         }
-        return (code == 8 ? object : nil, code)
+        return (code == 9 ? object : nil, code)
     }
 
     /// No time, or a whole second a document can name.
@@ -292,12 +335,17 @@ final class MsgSigning: @unchecked Sendable {
         return time == time.rounded() && time >= 0 && time <= lastSecond
     }
 
+    /// A preview ID: 16 to 64 letters, digits, `_` and `-`.
+    static func isPreviewId(_ text: String?) -> Bool {
+        MsgPattern.matches(text ?? "", 16, 64, upper: true, extra: "_-")
+    }
+
     /// An id as documents write them: 1 to 64 letters, digits, `_` and `-`.
     private static func isId(_ text: String?) -> Bool {
         MsgPattern.matches(text ?? "", 1, 64, upper: true, extra: "_-")
     }
 
-    /// A manifest has been read. Writes the revoked keys and the newest versions when either changed: true when
+    /// A manifest has been read. Writes the revoked keys, the newest versions and the pairing when any changed: true when
     /// everything noted so far is on the disk. Work queue, before the messages of the manifest that changed them
     /// go any further, so a version that was shown is always a version that is remembered. (The count of
     /// signatures that didn't hold starts again for the next manifest.)

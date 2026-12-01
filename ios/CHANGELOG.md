@@ -16,7 +16,21 @@
   from the app's localizations; `configure(languages:language:)` and `setLanguage(_:)` override them.
 - Nothing runs until the organisation publishes its first message (no network calls, downloads or drawing), and
   `ClikgateMessages.setEnabled(false)` or `ClikgateInAppMessagesEnabled = NO` in Info.plist switch it off.
-- Test keys: `ClikgateMessages.pair(code:completion:)`, `clearCache()`, and `isDebugLogEnabled` (debug builds).
+- **Preview on my phone** in a test build and in the app from the App Store: `ClikgateMessages.pair(code:completion:)`
+  pairs the phone with the dashboard. The phone makes its own preview ID for each pairing, sends it with the code
+  and its model, and keeps it, so it stays a preview phone when the app is opened again. A preview is signed by
+  the organisation for one phone (test key in a test build; live key and at most 30 minutes in the store's app):
+  only that phone shows it, never at or after its end, and it is never counted. "Show now" and starting the limits
+  again are for a paired test phone only. Also `clearCache()` and `isDebugLogEnabled` (debug builds).
+- A button's page is opened by the path of its signed address: `/wallet/fund`, the same page written as an `https`
+  address (opened as the path after its host), or a link on the app's own URL scheme. The SDK keeps no list of hosts
+  for this, resolves no link and asks nobody where an address leads. When the app listed its paths
+  (`registerPaths`), a path that isn't among them opens the button's fallback.
+- Values that fill placeholders are accepted by fixed tables that every Clikgate SDK shares (letters of one script,
+  no web address, no word like PIN or password however it is spelled, amounts with a currency), so a value gets
+  the same answer on every phone.
+- An action registered after the first list of messages was read (`registerAction`) lets the messages that were
+  waiting for it show.
 - Every font weight is drawn with the app font's own file of that weight (a variable font is set to it); a weight
   the font doesn't have uses the nearest one it has, by the rule the dashboard's previews follow. Web buttons open
   the system's in-app browser, or the phone's browser when the message says so.

@@ -292,6 +292,11 @@ final class MsgRuntime {
     /// after the one that closed it.
     func hideAll() {
         for place in places.allObjects { place.clear(animated: false) }
+        hideOverlays()
+    }
+
+    /// Takes down whatever shows over the app.
+    func hideOverlays() {
         for host in hosts { host.dismiss(.hostGone, animated: false) }
     }
 
