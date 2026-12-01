@@ -77,6 +77,16 @@ final class BridgeTests: XCTestCase {
         XCTAssertEqual(MsgAddOn.wrapper.value.last, "ios", "a framework Clikgate doesn't know draws with the iOS add-on")
     }
 
+    func testMessageCallsAreHeldToTheSizeAndTimeLimitsWhileTheyArrive() {
+        // The same loader as the images (its limits are tested with the images and the calls' answers): 4 MB, a
+        // minute for a whole call, no redirect
+        let server = MsgLiveServer()
+        XCTAssertEqual(MsgLiveServer.maxBody, 4 * 1024 * 1024)
+        XCTAssertEqual(server.liveSession().configuration.timeoutIntervalForResource, 60)
+        XCTAssertEqual(server.liveSession().configuration.timeoutIntervalForRequest, 20)
+        XCTAssertTrue(server.liveSession().delegate === server)
+    }
+
     // MARK: The add-on and the Clikgate SDK
 
     func testTheAddOnNamesItselfTheSDKAndTheRangeThePodspecHoldsAppsTo() {

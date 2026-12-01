@@ -9,17 +9,13 @@ import ClikgateEngage
 
 /// The message endpoints through the core SDK's request context: its SDK key, installation id and API host.
 /// Nothing is sent before `Clikgate.configure`, after an opt-out, or while the core may not call the server; then
-/// every call answers nil. Answers are capped in size and never follow a redirect.
-final class MsgLiveServer: NSObject, MsgServer, URLSessionDelegate, @unchecked Sendable {
+/// every call answers nil. Answers are capped in size and time while they arrive, as images are, and never follow
+/// a redirect.
+final class MsgLiveServer: MsgURLSessionAssetFetcher, MsgServer, @unchecked Sendable {
     static let maxBody = 4 * 1024 * 1024
     private let host = MsgLiveCoreHost()
-    private lazy var session: URLSession = {
-        let config = URLSessionConfiguration.ephemeral
-        config.httpCookieStorage = nil
-        config.urlCache = nil
-        config.timeoutIntervalForRequest = 20
-        return URLSession(configuration: config, delegate: self, delegateQueue: nil)
-    }()
+
+    init() { super.init { _, done in done(nil) } }
 
     func send(_ path: String, method: String, query: [String: String], headers: [String: String], body: Data?,
               completion: @escaping @Sendable (MsgHTTPResponse?) -> Void) {
@@ -36,18 +32,8 @@ final class MsgLiveServer: NSObject, MsgServer, URLSessionDelegate, @unchecked S
             }
             for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
             request.httpBody = body
-            session.dataTask(with: request) { data, response, _ in
-                guard let http = response as? HTTPURLResponse, let data = data, data.count <= Self.maxBody else { return completion(nil) }
-                completion(MsgHTTPResponse(status: http.statusCode, etag: http.value(forHTTPHeaderField: "etag"), body: data))
-            }.resume()
+            load(request, limit: Self.maxBody, completion: completion)
         }
-    }
-
-    /// A redirect is never followed. (The session asks its delegate for this call by name; see the image fetcher.)
-    @objc(URLSession:task:willPerformHTTPRedirection:newRequest:completionHandler:)
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        completionHandler(nil)
     }
 
     func report(serverError code: String) { host.report(serverError: code) }

@@ -1,30 +1,34 @@
 import Foundation
 
-/// Downloads image files over HTTPS from the SDK API host only.
+/// Downloads image files over HTTPS from the SDK API host only; and, for the message calls (``load(_:limit:completion:)``),
+/// any answer of the SDK API.
 ///
-/// Safety limits, applied while the bytes arrive (never after buffering a whole body): the status must be 200,
-/// the declared and the received length may not pass the file's size, redirects are refused, and nothing is
-/// cached or stored by the URL loading system (the image store keeps the file, by checksum).
+/// Safety limits, applied while the bytes arrive (never after buffering a whole body): the declared and the
+/// received length may not pass the limit (an image's size, the calls' 4 MB), a call takes a minute at most however
+/// slowly its bytes come, redirects are refused, and nothing is cached or stored by the URL loading system (the
+/// image store keeps the file, by checksum). An image's status must be 200 and its length exactly its size.
 ///
 /// The session is given this object as its delegate and asks it, by name, whether it answers to each call about a
 /// task or its data. Only the session's own delegate protocol is named here: naming the task and data protocols
 /// would put the whole list of their calls into the SDK for the four that are used.
-final class MsgURLSessionAssetFetcher: NSObject, MsgAssetFetching, URLSessionDelegate, @unchecked Sendable {
+class MsgURLSessionAssetFetcher: NSObject, MsgAssetFetching, URLSessionDelegate, @unchecked Sendable {
     /// Builds the request for a file (the API base, `/v1/sdk/inapp/assets/<checksum>`, the SDK headers), or
     /// answers nil when the SDK may not call the server right now.
     typealias RequestMaker = @Sendable (MsgAssetRef, @escaping @Sendable (URLRequest?) -> Void) -> Void
 
-    /// One download on its way, by its task's number.
+    /// One download on its way, by its task's number. `image`: only a 200 with exactly `limit` bytes is whole.
     private final class Pending {
         let task: Int
-        let ref: MsgAssetRef
+        let limit: Int
+        let image: Bool
         var data = Data()
         var refused = false
-        let completion: @Sendable (Data?) -> Void
+        let completion: @Sendable (MsgHTTPResponse?) -> Void
 
-        init(_ task: Int, _ ref: MsgAssetRef, _ completion: @escaping @Sendable (Data?) -> Void) {
+        init(_ task: Int, _ limit: Int, _ image: Bool, _ completion: @escaping @Sendable (MsgHTTPResponse?) -> Void) {
             self.task = task
-            self.ref = ref
+            self.limit = limit
+            self.image = image
             self.completion = completion
         }
     }
@@ -45,7 +49,7 @@ final class MsgURLSessionAssetFetcher: NSObject, MsgAssetFetching, URLSessionDel
     /// The path of an image on the SDK API, by checksum.
     static func path(_ ref: MsgAssetRef) -> String { "v1/sdk/inapp/assets/\(ref.sha256)" }
 
-    private func liveSession() -> URLSession {
+    func liveSession() -> URLSession {
         lock.lock(); defer { lock.unlock() }
         if let session = session { return session }
         let configuration = URLSessionConfiguration.ephemeral
@@ -69,12 +73,18 @@ final class MsgURLSessionAssetFetcher: NSObject, MsgAssetFetching, URLSessionDel
             }
             request.httpMethod = "GET"
             request.setValue("image/webp, image/png", forHTTPHeaderField: "Accept")
-            let task = self.liveSession().dataTask(with: request)
-            self.lock.lock()
-            self.pending.append(Pending(task.taskIdentifier, ref, completion))
-            self.lock.unlock()
-            task.resume()
+            self.load(request, limit: ref.bytes, image: true) { completion($0?.body) }
         }
+    }
+
+    /// Sends `request` and answers with whatever the server said, or nil when no whole answer of at most `limit`
+    /// bytes came.
+    func load(_ request: URLRequest, limit: Int, image: Bool = false, completion: @escaping @Sendable (MsgHTTPResponse?) -> Void) {
+        let task = liveSession().dataTask(with: request)
+        lock.lock()
+        pending.append(Pending(task.taskIdentifier, limit, image, completion))
+        lock.unlock()
+        task.resume()
     }
 
     // MARK: What the session calls (by these names)
@@ -92,7 +102,7 @@ final class MsgURLSessionAssetFetcher: NSObject, MsgAssetFetching, URLSessionDel
         var allowed = false
         if let item = itemLocked(dataTask) {
             // A length that isn't declared is -1: the bytes are counted as they arrive
-            allowed = (response as? HTTPURLResponse)?.statusCode == 200 && response.expectedContentLength <= Int64(item.ref.bytes)
+            allowed = (!item.image || (response as? HTTPURLResponse)?.statusCode == 200) && response.expectedContentLength <= Int64(item.limit)
             item.refused = !allowed
         }
         lock.unlock()
@@ -105,7 +115,7 @@ final class MsgURLSessionAssetFetcher: NSObject, MsgAssetFetching, URLSessionDel
         var over = false
         if let item = itemLocked(dataTask) {
             item.data.append(data)
-            over = item.data.count > item.ref.bytes
+            over = item.data.count > item.limit
             if over {
                 item.refused = true
                 item.data = Data()
@@ -121,8 +131,10 @@ final class MsgURLSessionAssetFetcher: NSObject, MsgAssetFetching, URLSessionDel
         let item = itemLocked(task, remove: true)
         lock.unlock()
         guard let item = item else { return }
-        let whole = error == nil && !item.refused && item.data.count == item.ref.bytes
-        item.completion(whole ? item.data : nil)
+        guard error == nil, !item.refused, !item.image || item.data.count == item.limit, let http = task.response as? HTTPURLResponse else {
+            return item.completion(nil)
+        }
+        item.completion(MsgHTTPResponse(status: http.statusCode, etag: http.value(forHTTPHeaderField: "etag"), body: item.data))
     }
 
     /// The download `task` belongs to. With `remove`, it is taken off the list as well.
