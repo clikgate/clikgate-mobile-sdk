@@ -273,64 +273,67 @@ private final class Walker {
 
     // MARK: Styles
 
+    /// A style. A key that isn't a style of this design mode (or isn't a field of a border, a shadow, a position, a
+    /// gradient or a colour stop) is `unknown_style`; a known key with a value it can't have is `invalid_layout`.
     private func style(_ json: [String: Any], custom: Bool, layeredParent: Bool) -> MsgRawStyle {
         let style = MsgRawStyle()
-        let unknown = Self.unknown
+        let unknown = Self.unknown, wrong = MsgSkipReason.invalidLayout
         // The font is always the app's own; no font key exists, so any is refused with the other unknown keys
         r.only(json, custom ? Self.customStyleKeys : Self.matchStyleKeys, else: unknown)
-        style.align = r.pick(json, "align", "start center end", else: unknown)
-        style.textAlign = r.pick(json, "text_align", "start center end", else: unknown)
+        style.align = r.pick(json, "align", "start center end", else: wrong)
+        style.textAlign = r.pick(json, "text_align", "start center end", else: wrong)
         style.size = oneOf(json, "size", "small medium large")
         style.emphasis = oneOf(json, "emphasis", "low normal high")
         style.corner = oneOf(json, "corner", "square rounded pill")
         if let name = r.string(json, "color") { style.color = color(name, custom) }
         if r.value(json, "background") != nil { style.background = background(json, custom) }
-        style.fontSize = r.number(json, "font_size", 8, 96, else: unknown)
+        style.fontSize = r.number(json, "font_size", 8, 96, else: wrong)
         if let weight = r.int(json, "font_weight") {
-            if weight % 100 != 0 || weight < 100 || weight > 900 { r.fail(unknown) }
+            if weight % 100 != 0 || weight < 100 || weight > 900 { r.fail(wrong) }
             style.fontWeight = weight
         }
-        style.lineHeight = r.number(json, "line_height", 0.8, 3, else: unknown)
-        style.letterSpacing = r.number(json, "letter_spacing", -5, 20, else: unknown)
-        style.spacing = r.number(json, "spacing", 0, 200, else: unknown)
-        style.cornerRadius = r.number(json, "corner_radius", 0, 200, else: unknown)
-        style.opacity = r.number(json, "opacity", 0, 1, else: unknown)
-        style.width = r.number(json, "width", 0, 2_000, else: unknown)
-        style.height = r.number(json, "height", 0, 2_000, else: unknown)
+        style.lineHeight = r.number(json, "line_height", 0.8, 3, else: wrong)
+        style.letterSpacing = r.number(json, "letter_spacing", -5, 20, else: wrong)
+        style.spacing = r.number(json, "spacing", 0, 200, else: wrong)
+        style.cornerRadius = r.number(json, "corner_radius", 0, 200, else: wrong)
+        style.opacity = r.number(json, "opacity", 0, 1, else: wrong)
+        style.width = r.number(json, "width", 0, 2_000, else: wrong)
+        style.height = r.number(json, "height", 0, 2_000, else: wrong)
         if r.value(json, "padding") != nil { style.padding = padding(json["padding"]) }
         if let border = r.object(json, "border") {
             r.only(border, "width color", else: unknown)
-            style.borderWidth = r.number(border, "width", 0, 20, else: unknown) ?? 1
+            style.borderWidth = r.number(border, "width", 0, 20, else: wrong) ?? 1
             style.borderColor = exact(r.string(border, "color"))
         }
         if let shadow = r.object(json, "shadow") {
             r.only(shadow, "x y blur spread color", else: unknown)
-            style.shadow = MsgShadow(x: r.number(shadow, "x", -50, 50, else: unknown) ?? 0, y: r.number(shadow, "y", -50, 50, else: unknown) ?? 0,
-                                     blur: r.number(shadow, "blur", 0, 100, else: unknown) ?? 0,
-                                     spread: r.number(shadow, "spread", -50, 50, else: unknown) ?? 0,
+            style.shadow = MsgShadow(x: r.number(shadow, "x", -50, 50, else: wrong) ?? 0, y: r.number(shadow, "y", -50, 50, else: wrong) ?? 0,
+                                     blur: r.number(shadow, "blur", 0, 100, else: wrong) ?? 0,
+                                     spread: r.number(shadow, "spread", -50, 50, else: wrong) ?? 0,
                                      color: r.value(shadow, "color") == nil ? nil : exact(r.string(shadow, "color")))
         }
         if let position = r.object(json, "position") {
-            if !layeredParent { r.fail(unknown) }
+            if !layeredParent { r.fail(wrong) }
             r.only(position, "x y w h z", else: unknown)
-            style.position = MsgPosition(x: r.number(position, "x", 0, MsgLimits.designWidth, else: unknown) ?? 0,
-                                         y: r.number(position, "y", 0, 4_000, else: unknown) ?? 0,
-                                         w: r.number(position, "w", 1, MsgLimits.designWidth, else: unknown),
-                                         h: r.number(position, "h", 1, 4_000, else: unknown),
-                                         z: Int(r.number(position, "z", 0, 30, else: unknown) ?? 0))
+            let z = r.int(position, "z") ?? 0
+            if z < 0 || z > 30 { r.fail(wrong) }
+            style.position = MsgPosition(x: r.number(position, "x", 0, MsgLimits.designWidth, else: wrong) ?? 0,
+                                         y: r.number(position, "y", 0, 4_000, else: wrong) ?? 0,
+                                         w: r.number(position, "w", 1, MsgLimits.designWidth, else: wrong),
+                                         h: r.number(position, "h", 1, 4_000, else: wrong), z: z)
         }
         return style
     }
 
     private func oneOf(_ json: [String: Any], _ key: String, _ words: String) -> String? {
         guard let name = r.string(json, key) else { return nil }
-        if !MsgWords.has(name, in: words) { r.fail(Self.unknown) }
+        if !MsgWords.has(name, in: words) { r.fail(.invalidLayout) }
         return name
     }
 
     private func exact(_ hex: String?) -> MsgColor? {
         guard let hex = hex, let color = MsgColor(hex: hex) else {
-            r.fail(Self.unknown)
+            r.fail(.invalidLayout)
             return nil
         }
         return color
@@ -339,41 +342,43 @@ private final class Walker {
     /// Match my app: one of the theme tokens. Custom design and image banners: `#RRGGBB` or `#RRGGBBAA`.
     private func color(_ name: String, _ custom: Bool) -> MsgColorValue? {
         if custom { return exact(name).map { .exact($0) } }
-        if !MsgWords.has(name, in: MsgLayout.colorTokenWords) { r.fail(Self.unknown) }
+        if !MsgWords.has(name, in: MsgLayout.colorTokenWords) { r.fail(.invalidLayout) }
         return .token(name)
     }
 
     private func background(_ json: [String: Any], _ custom: Bool) -> MsgFillValue? {
         if let name = json["background"] as? String { return color(name, custom).map { .color($0) } }
+        let unknown = Self.unknown, wrong = MsgSkipReason.invalidLayout
+        // Gradients and image fills are for Custom design
         guard let fill = r.object(json, "background"), custom else {
-            r.fail(Self.unknown)
+            r.fail(wrong)
             return nil
         }
-        let unknown = Self.unknown
-        r.only(fill, "gradient image", else: unknown)
         if let gradient = r.object(fill, "gradient") {
+            r.only(fill, "gradient", else: unknown)
             r.only(gradient, "angle stops", else: unknown)
             let stops = r.list(gradient, "stops") ?? []
-            if stops.count < 2 || stops.count > 5 { r.fail(unknown) }
+            if stops.count < 2 || stops.count > 5 { r.fail(wrong) }
             // As CSS draws it: top to bottom when no angle is given, stops without a place spread evenly, in order
-            let angle = r.number(gradient, "angle", 0, 360, else: unknown) ?? 180
+            let angle = r.number(gradient, "angle", 0, 360, else: wrong) ?? 180
             var out = MsgGradient(angle: angle == 360 ? 0 : angle, stops: [])
             for (index, raw) in stops.enumerated() {
                 guard !r.isBroken, let stop = raw as? [String: Any] else {
-                    r.fail(.invalidLayout)
+                    r.fail(wrong)
                     break
                 }
                 r.only(stop, "color at", else: unknown)
                 guard let color = exact(r.string(stop, "color")) else { break }
-                let at = r.number(stop, "at", 0, 1, else: unknown) ?? Double(index) / Double(stops.count - 1)
+                let at = r.number(stop, "at", 0, 1, else: wrong) ?? Double(index) / Double(stops.count - 1)
                 var place = out.stops.count
                 while place > 0, out.stops[place - 1].at > at { place -= 1 }
                 out.stops.insert(.init(color: color, at: at), at: place)
             }
             return .gradient(out)
         }
+        r.only(fill, "image", else: unknown)
         guard let asset = r.string(fill, "image"), MsgPattern.isId(asset, prefix: "ias_") else {
-            r.fail(unknown)
+            r.fail(wrong)
             return nil
         }
         Self.add(asset, to: &layout.assetIds)
@@ -391,7 +396,7 @@ private final class Walker {
             }
         }
         guard values.count == raw.count, values.count != 3, let first = values.first else {
-            r.fail(Self.unknown)
+            r.fail(.invalidLayout)
             return nil
         }
         let second = values.count > 1 ? values[1] : first

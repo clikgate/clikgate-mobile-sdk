@@ -84,8 +84,8 @@ final class LayoutParserTests: XCTestCase {
         XCTAssertEqual(try MsgLayoutParser.parse(shadow(6), format: "dialog").root?.style.shadow?.spread, 6)
         XCTAssertEqual(try MsgLayoutParser.parse(shadow(-50), format: "dialog").root?.style.shadow?.spread, -50)
         XCTAssertEqual(try MsgLayoutParser.parse(shadow(50), format: "dialog").root?.style.shadow?.spread, 50)
-        XCTAssertEqual(reason(shadow(50.5)), .unknownStyle)
-        XCTAssertEqual(reason(shadow(-51)), .unknownStyle)
+        XCTAssertEqual(reason(shadow(50.5)), .invalidLayout, "a value a known style can't have")
+        XCTAssertEqual(reason(shadow(-51)), .invalidLayout)
         XCTAssertEqual(reason(shadow("wide")), .invalidLayout)
         XCTAssertEqual(reason(content([button], rootStyle: ["shadow": ["blur": 4, "inset": true]])), .unknownStyle, "a closed object")
         XCTAssertEqual(reason(content([button], mode: "match_app", rootStyle: ["shadow": ["spread": 2]])), .unknownStyle, "Custom design only")
@@ -187,9 +187,25 @@ final class LayoutParserTests: XCTestCase {
         XCTAssertEqual(reason(content([block("t", "text", ["text": "t_a", "html": "<b>x</b>"])])), .unknownField)
         XCTAssertEqual(reason(content([block("t", "text", ["text": "t_a", "style": ["blink": true]])])), .unknownStyle)
         XCTAssertEqual(reason(content([block("t", "text", ["text": "t_a", "style": ["font_family": "Comic Sans"]])])), .unknownStyle)
-        XCTAssertEqual(reason(content([block("t", "text", ["text": "t_a", "style": ["font_weight": 450]])])), .unknownStyle)
-        XCTAssertEqual(reason(content([block("t", "text", ["text": "t_a", "style": ["color": "red"]])])), .unknownStyle)
-        XCTAssertEqual(reason(content([block("t", "text", ["text": "t_a", "style": ["font_size": 500]])])), .unknownStyle)
+        // Only a key that isn't a style is "unknown"; a style with a value it can't have is an invalid layout
+        XCTAssertEqual(reason(content([block("t", "text", ["text": "t_a", "style": ["font_weight": 450]])])), .invalidLayout)
+        XCTAssertEqual(reason(content([block("t", "text", ["text": "t_a", "style": ["color": "red"]])])), .invalidLayout)
+        XCTAssertEqual(reason(content([block("t", "text", ["text": "t_a", "style": ["font_size": 500]])])), .invalidLayout)
+        XCTAssertEqual(reason(content([block("t", "text", ["text": "t_a", "style": ["align": "middle"]])])), .invalidLayout)
+        XCTAssertEqual(reason(content([block("t", "text", ["text": "t_a", "style": ["size": "huge"]])])), .invalidLayout)
+        XCTAssertEqual(reason(content([button], rootStyle: ["padding": [1, 2, 3]])), .invalidLayout)
+        XCTAssertEqual(reason(content([button], rootStyle: ["border": ["width": 2]])), .invalidLayout, "a border has a colour")
+        XCTAssertEqual(reason(content([button], rootStyle: ["border": ["width": 2, "color": "#000000", "style": "dashed"]])), .unknownStyle)
+        XCTAssertEqual(reason(content([button], rootStyle: ["background": ["gradient": ["angle": 400, "stops": [["color": "#FF0000"], ["color": "#00FF00"]]]]])),
+                       .invalidLayout)
+        XCTAssertEqual(reason(content([button], rootStyle: ["background": ["gradient": ["stops": [["color": "#FF0000"]]]]])), .invalidLayout)
+        XCTAssertEqual(reason(content([button], rootStyle: ["background": ["gradient": ["stops": [["color": "#FF0000"], ["color": "#00FF00", "to": 1]]]]])),
+                       .unknownStyle)
+        XCTAssertEqual(reason(content([button], rootStyle: ["background": ["gradient": ["stops": [["color": "#FF0000"], ["color": "#00FF00"]]], "image": image]])),
+                       .unknownStyle, "a fill is a gradient or an image")
+        XCTAssertEqual(reason(content([button], rootStyle: ["background": ["image": "not-an-image-id"]])), .invalidLayout)
+        XCTAssertEqual(reason(content([button], rootStyle: ["background": ["pattern": "dots"]])), .unknownStyle)
+        XCTAssertEqual(reason(content([button], rootStyle: ["background": [:] as [String: Any]])), .invalidLayout)
         XCTAssertEqual(reason(content([block("i", "icon", ["name": "skull"])])), .unknownIcon)
         XCTAssertEqual(reason(content([block("b", "button", ["text": "t_go", "action": ["type": "run_code"]])])), .unknownAction)
         XCTAssertEqual(reason(content([button], extra: ["carousel": [:]])), .unknownField)
@@ -207,8 +223,10 @@ final class LayoutParserTests: XCTestCase {
 
     func testMatchMyAppOnlyTakesThemeStyles() {
         XCTAssertEqual(reason(content([block("t", "text", ["text": "t_a", "style": ["font_size": 20]])], mode: "match_app")), .unknownStyle)
-        XCTAssertEqual(reason(content([block("t", "text", ["text": "t_a", "style": ["color": "#FF0000"]])], mode: "match_app")), .unknownStyle)
-        XCTAssertEqual(reason(content([button], mode: "match_app", rootStyle: ["background": ["gradient": ["stops": []]]])), .unknownStyle)
+        XCTAssertEqual(reason(content([block("t", "text", ["text": "t_a", "style": ["color": "#FF0000"]])], mode: "match_app")), .invalidLayout,
+                       "a colour there is one of the theme's")
+        XCTAssertEqual(reason(content([button], mode: "match_app", rootStyle: ["background": ["gradient": ["stops": []]]])), .invalidLayout,
+                       "gradients and image fills are for Custom design")
         XCTAssertEqual(reason(content([button], mode: "match_app", direction: "layered")), .invalidLayout)
         XCTAssertEqual(reason(content([button], mode: "match_app", extra: ["dark": ["mode": "custom"]])), .invalidLayout)
         XCTAssertNoThrow(try MsgLayoutParser.parse(content([block("t", "text", ["text": "t_a", "style": ["color": "accent", "size": "large", "emphasis": "high"]])],
@@ -217,10 +235,14 @@ final class LayoutParserTests: XCTestCase {
 
     func testPositionsBelongToLayeredContainers() {
         let placed = block("t", "text", ["text": "t_a", "style": ["position": ["x": 10, "y": 10, "w": 100, "h": 20, "z": 2]]])
-        XCTAssertEqual(reason(content([placed])), .unknownStyle)
+        XCTAssertEqual(reason(content([placed])), .invalidLayout)
         XCTAssertNoThrow(try MsgLayoutParser.parse(content([placed], direction: "layered"), format: "dialog"))
         let outside = block("t", "text", ["text": "t_a", "style": ["position": ["x": 400]]])
-        XCTAssertEqual(reason(content([outside], direction: "layered")), .unknownStyle)
+        XCTAssertEqual(reason(content([outside], direction: "layered")), .invalidLayout)
+        let between = block("t", "text", ["text": "t_a", "style": ["position": ["x": 10, "z": 2.5]]])
+        XCTAssertEqual(reason(content([between], direction: "layered")), .invalidLayout, "layers are whole numbers")
+        let extra = block("t", "text", ["text": "t_a", "style": ["position": ["x": 10, "rotate": 45]]])
+        XCTAssertEqual(reason(content([extra], direction: "layered")), .unknownStyle)
     }
 
     func testImageBannersHoldTheImageAndButtonsOnly() {
