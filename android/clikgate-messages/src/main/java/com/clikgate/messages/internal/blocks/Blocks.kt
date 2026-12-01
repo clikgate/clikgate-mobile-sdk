@@ -58,6 +58,9 @@ internal object Blocks : BlockComponent {
 
     private fun or(value: Float, other: Float): Float = if (value.isNaN()) other else value
 
+    /** L35 to L37: an image's, icon's or divider's own `width` or `height` of 0 counts as not set. */
+    private fun nonZero(value: Float, other: Float): Float = if (value.isNaN() || value == 0f) other else value
+
     private fun words(text: String, width: Float, size: Float, weight: Int, lh: Float, spacing: Float, ctx: MeasureContext): Words {
         val meter = Fonts.Meter(weight, size, spacing)
         val laid = TextBreaker.breakLines(text, width, ctx.deadline) { meter.width(it) }
@@ -133,15 +136,15 @@ internal object Blocks : BlockComponent {
                 val src = ctx.images[block.assetId]
                 var aspect = block.aspect
                 if (aspect.isNaN() || aspect <= 0f) aspect = if (src != null && src.height > 0f) src.width / src.height else 16f / 9f
-                return Measured(width, or(fixedH, or(style.height, width / aspect)))
+                return Measured(width, or(fixedH, nonZero(style.height, width / aspect)))
             }
             BlockKind.ICON -> {
-                val w = or(fixedW, minOf(or(style.width, style.iconSize), maxW))
-                return Measured(w, or(fixedH, or(style.height, style.iconSize)))
+                val w = or(fixedW, minOf(nonZero(style.width, style.iconSize), maxW))
+                return Measured(w, or(fixedH, nonZero(style.height, style.iconSize)))
             }
             BlockKind.DIVIDER -> {
-                if (space.parent == Direction.HORIZONTAL) return Measured(or(style.width, 1f), 0f)
-                return Measured(or(fixedW, own(style, maxW)), or(fixedH, or(style.height, 1f)))
+                if (space.parent == Direction.HORIZONTAL) return Measured(nonZero(style.width, 1f), 0f)
+                return Measured(or(fixedW, own(style, maxW)), or(fixedH, nonZero(style.height, 1f)))
             }
             BlockKind.SPACER -> {
                 val size = SPACERS[block.size.coerceIn(0, 2)]
@@ -233,12 +236,17 @@ internal object Blocks : BlockComponent {
 
     private val SHRINK = FloatArray(15) { (99 - it) / 100f }
 
-    /** Where text of [placed] lines up across its box: the block's own alignment, else its container's. */
-    fun textAlign(placed: PlacedBlock, rtl: Boolean): Align {
-        val a = placed.style.textAlign ?: Align.START
-        if (!rtl || a == Align.CENTER) return a
-        return if (a == Align.START) Align.END else Align.START
+    /** L18: the alignment of [placed]: its own, else its container's (see [Styles]); L62: mirrored for right-to-left. */
+    fun textAlign(placed: PlacedBlock, rtl: Boolean): Align = side(placed.style.textAlign ?: Align.START, rtl)
+
+    /** Where the lines of [placed] are drawn across its box: a badge's or a button's centred unless it sets its own. */
+    fun lineAlign(placed: PlacedBlock, rtl: Boolean): Align {
+        val kind = placed.block.kind
+        if (kind != BlockKind.BADGE && kind != BlockKind.BUTTON) return textAlign(placed, rtl)
+        return side(placed.block.style.textAlign ?: Align.CENTER, rtl)
     }
+
+    private fun side(a: Align, rtl: Boolean): Align = if (!rtl || a == Align.CENTER) a else if (a == Align.START) Align.END else Align.START
 
     /** The image fill's bitmap key. */
     fun backgroundKey(id: String): String = id + MessagePipeline.BACKGROUND

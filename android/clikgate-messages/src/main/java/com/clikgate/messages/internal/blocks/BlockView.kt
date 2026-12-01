@@ -162,7 +162,7 @@ internal class BlockView(context: Context, @JvmField val placed: PlacedBlock, pr
         val p = Fonts.paint(words.weight, words.size * unit, words.size, spacing)
         p.color = color
         val lineW = p.measureText(text)
-        val start = x + when (Blocks.textAlign(placed, ctx.env.rtl)) {
+        val start = x + when (Blocks.lineAlign(placed, ctx.env.rtl)) {
             Align.CENTER -> (width - lineW) / 2f
             Align.END -> width - lineW
             Align.START -> 0f

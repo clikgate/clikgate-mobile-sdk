@@ -58,9 +58,10 @@ internal class Styles(private val theme: () -> AppTheme) : StyleResolver {
     override fun resolve(block: Block, mode: DesignMode, root: Boolean, env: RenderEnvironment): ResolvedStyle {
         val s = if (mode == DesignMode.MATCH_APP) match(block, root, env.dark) else custom(block)
         val raw = block.style
-        val label = block.kind == BlockKind.BUTTON || block.kind == BlockKind.BADGE
         val parent = synchronized(parents) { parents[block] }
-        s.textAlign = raw.textAlign ?: if (label) Align.CENTER else raw.align ?: parent ?: Align.START
+        // L18: its own text_align, its own align, its container's align, else start (labels too: where a label's
+        // lines are drawn is Blocks.lineAlign)
+        s.textAlign = raw.textAlign ?: raw.align ?: parent ?: Align.START
         if (block.kind == BlockKind.CONTAINER) {
             val a = s.align
             synchronized(parents) { for (c in block.children) if (a == null) parents.remove(c) else parents[c] = a }
