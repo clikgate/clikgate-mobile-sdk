@@ -258,6 +258,50 @@ final class CarouselTests: XCTestCase {
         XCTAssertEqual(performer.blocks, ["s0"])
     }
 
+    func testScreenReadersHaveTheCarouselAsOneAdjustableElementWhateverItsIndicator() throws {
+        for indicator in ["none", "dots", "counter"] {
+            let stage = Stage(self)
+            let (carousel, _, _) = try carousel(stage, slides: 3, settings: ["indicator": indicator])
+            // The dots or the counter, where there are any, are only a picture
+            var visible: MsgCarouselIndicator?
+            if indicator != "none" {
+                let made = MsgCarouselIndicator(style: indicator == "dots" ? .dots : .counter, carousel: carousel, active: MsgDesignFrameStyles.ink,
+                                                inactive: MsgDesignFrameStyles.faint)
+                carousel.setFooter(made, height: MsgCarouselIndicator.height)
+                carousel.frame.size.height = carousel.totalHeight
+                carousel.layoutIfNeeded()
+                visible = made
+            }
+            XCTAssertEqual(visible?.isAccessibilityElement, indicator == "none" ? nil : false, indicator)
+            let element = try XCTUnwrap(carousel.adjuster, indicator)
+            XCTAssertTrue(element.isAccessibilityElement, indicator)
+            XCTAssertTrue(element.accessibilityTraits.contains(.adjustable), indicator)
+            XCTAssertEqual(element.accessibilityLabel, "Slide 1 of 3", indicator)
+            // As large as the carousel, under its slides: a touch on a slide still finds the slide's own elements
+            let frame = element.convert(element.bounds, to: carousel)
+            XCTAssertEqual(frame.minX, 0, accuracy: 0.01, indicator)
+            XCTAssertEqual(frame.minY, 0, accuracy: 0.01, indicator)
+            XCTAssertEqual(frame.width, carousel.bounds.width, accuracy: 0.01, indicator)
+            XCTAssertEqual(frame.height, carousel.bounds.height, accuracy: 0.01, indicator)
+            XCTAssertTrue(carousel.subviews.first === element, indicator)
+            // Swiping up and down moves without touching the slides, and says where it is
+            element.accessibilityIncrement()
+            XCTAssertEqual(carousel.currentPage, 1, indicator)
+            XCTAssertEqual(element.accessibilityLabel, "Slide 2 of 3", indicator)
+            element.accessibilityIncrement()
+            element.accessibilityIncrement()
+            XCTAssertEqual(carousel.currentPage, 2, "no further than the last slide")
+            element.accessibilityDecrement()
+            XCTAssertEqual(carousel.currentPage, 1, indicator)
+            // A swipe of the slides themselves is heard too
+            carousel.go(to: 0, animated: false)
+            XCTAssertEqual(element.accessibilityLabel, "Slide 1 of 3", indicator)
+            // It draws nothing, and what it holds is a picture of a point, not one of the whole carousel
+            XCTAssertNotNil(element.window, indicator)
+            XCTAssertEqual(element.layer.bounds.size, CGSize(width: 1, height: 1), indicator)
+        }
+    }
+
     func testASlideThatCannotBeBuiltHidesTheWholeCarousel() throws {
         let stage = Stage(self)
         let (carousel, place, _) = try carousel(stage, slides: 5)

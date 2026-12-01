@@ -127,9 +127,16 @@ final class MsgSurfaceView: UIView {
     private var blockViews = ContiguousArray<UIView>()
     private let screenScale: CGFloat
     private(set) var scale: CGFloat
-    /// A tap on the whole message (inline banner, card or slide), when the layout allows one.
+    /// A tap on the whole message (inline banner, card or slide), when the layout allows one. Screen readers and
+    /// Switch Control are told: what the message says becomes a button too, and activating it taps the message there
+    /// (never on one of its own buttons, which keep their own action).
     var onSurfaceTap: (() -> Void)? {
-        didSet { tapRecognizer.isEnabled = onSurfaceTap != nil }
+        didSet {
+            tapRecognizer.isEnabled = onSurfaceTap != nil
+            if onSurfaceTap != nil {
+                for view in blockViews { view.accessibilityTraits.insert(.button) }
+            }
+        }
     }
     private lazy var tapRecognizer: UITapGestureRecognizer = {
         let tap = UITapGestureRecognizer(target: self, action: #selector(surfaceTapped))

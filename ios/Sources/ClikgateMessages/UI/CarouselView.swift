@@ -13,9 +13,11 @@ import UIKit
 /// - **Guarded.** Building a slide runs inside the guard. If one fails, the whole carousel is hidden and reported;
 ///   the app keeps running.
 ///
+/// **Screen readers.** The carousel is one adjustable element ("Slide 2 of 4"), then its slides: swiping up or down
+/// moves to the next or previous slide and says which is in front, whatever indicator is drawn (none too).
+///
 /// **Extension points.** `onPageChange` (slide view events, the dots), `go(to:animated:)`, `currentPage` and
-/// `pageCount` (next and previous for screen readers), and `setFooter(_:height:)` for the dots or the counter
-/// under the slides.
+/// `pageCount`, and `setFooter(_:height:)` for the dots or the counter under the slides.
 ///
 /// The carousel is its scroll view's delegate. UIKit asks a delegate, by name, whether it answers to each call, and
 /// the carousel answers to five; it is handed over with the scroll view's own setter and doesn't name the delegate
@@ -55,6 +57,8 @@ final class MsgCarouselView: UIView {
     private let clock: MsgClock
     private lazy var watcher = MsgVisibilityWatcher(view: self) { [weak self] in self?.refreshAutoSwipe() }
     private var laidOutWidth: CGFloat = -1
+    /// The carousel as screen readers know it: an indicator that draws nothing, under the slides.
+    private(set) var adjuster: MsgCarouselIndicator?
     private var footer: UIView?
     private var footerHeight: CGFloat = 0
 
@@ -97,6 +101,10 @@ final class MsgCarouselView: UIView {
         scroll.decelerationRate = .fast
         scroll.isScrollEnabled = self.pageCount > 1
         addSubview(scroll)
+        let element = MsgCarouselIndicator(style: .none, carousel: self, active: MsgDesignFrameStyles.ink, inactive: MsgDesignFrameStyles.ink)
+        element.bounds.size = CGSize(width: 1, height: 1)
+        insertSubview(element, at: 0)
+        adjuster = element
         ambient.listen(self) { [weak self] in self?.refreshAutoSwipe() }
     }
 
@@ -121,6 +129,10 @@ final class MsgCarouselView: UIView {
         laidOutWidth = bounds.width
         scroll.delegate = nil   // moving the content while laying out is not a swipe
         scroll.frame = CGRect(x: 0, y: 0, width: bounds.width, height: slideHeight)
+        // As large as the carousel for screen readers, and one point across for drawing (it draws nothing, and
+        // holds no picture the size of the carousel)
+        adjuster?.transform = CGAffineTransform(scaleX: bounds.width, y: bounds.height)
+        adjuster?.center = CGPoint(x: bounds.midX, y: bounds.midY)
         footer?.frame = CGRect(x: 0, y: slideHeight, width: bounds.width, height: footerHeight)
         let extra = settings.slideSize == .peek && pageCount > 1 ? bounds.width - stride : 0
         scroll.contentSize = CGSize(width: stride * CGFloat(pageCount) + extra, height: slideHeight)
@@ -223,6 +235,7 @@ final class MsgCarouselView: UIView {
         guard page != currentPage else { return }
         currentPage = page
         updatePages()
+        adjuster?.update(page: page)
         onPageChange?(page)
     }
 

@@ -1,8 +1,10 @@
 import UIKit
 
 /// The carousel's indicator under its slides: dots with the current one stretched into a pill (the default),
-/// plain dots, or a "2 / 4" counter. For screen readers it is one adjustable element ("Slide 2 of 4"): swiping up
-/// or down moves to the next or previous slide, so nobody has to swipe the slides themselves.
+/// plain dots, or a "2 / 4" counter, which are only a picture. For screen readers every carousel has one of style
+/// `none` under its slides, as large as the carousel, that draws nothing: one adjustable element ("Slide 2 of 4"),
+/// whatever indicator is drawn. Swiping up or down moves to the next or previous slide, so nobody has to swipe the
+/// slides themselves.
 @MainActor
 final class MsgCarouselIndicator: UIView {
     static let height: CGFloat = 24
@@ -25,7 +27,7 @@ final class MsgCarouselIndicator: UIView {
         isOpaque = false
         backgroundColor = .clear
         contentMode = .redraw
-        isAccessibilityElement = true
+        isAccessibilityElement = style == .none
         accessibilityTraits = .adjustable
         if style == .counter {
             let label = UILabel(frame: bounds)
@@ -80,7 +82,7 @@ final class MsgCarouselIndicator: UIView {
     }
 
     override func draw(_ rect: CGRect) {
-        guard count > 1, style != .counter, let context = UIGraphicsGetCurrentContext() else { return }
+        guard count > 1, style == .pill || style == .dots, let context = UIGraphicsGetCurrentContext() else { return }
         let marks = marksFrame
         var x = marks.minX
         for index in 0..<count {

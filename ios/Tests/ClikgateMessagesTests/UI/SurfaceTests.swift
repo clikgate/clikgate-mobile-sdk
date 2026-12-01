@@ -130,6 +130,45 @@ final class SurfaceTests: XCTestCase {
         XCTAssertTrue(others.allSatisfy { !$0.isUserInteractionEnabled })
     }
 
+    func testAMessageThatCanBeTappedAsAWholeSaysSoToScreenReaders() throws {
+        let stage = Stage(self)
+        var content = stage.cardContent()
+        content["tap_action"] = ["type": "deep_link", "path": "/offers"]
+        let prepared = try XCTUnwrap(stage.prepare(self, content, width: 328))
+        let place = MsgPlaceView(frame: CGRect(x: 16, y: 100, width: 328, height: 0))
+        stage.root.view.addSubview(place)
+        XCTAssertTrue(stage.runtime.show(prepared, in: place, animated: false))
+        let surface = try XCTUnwrap(place.content as? MsgSurfaceView)
+        XCTAssertNotNil(surface.onSurfaceTap)
+        var said: [MsgBoxView] = []
+        func elements(_ view: UIView) {
+            if let box = view as? MsgBoxView, box.isAccessibilityElement { said.append(box) }
+            view.subviews.forEach(elements)
+        }
+        elements(surface)
+        XCTAssertGreaterThan(said.count, 3, "its picture, its texts and its buttons")
+        for box in said {
+            // Every one is a button: what the message says opens it, its buttons do what they say
+            XCTAssertTrue(box.accessibilityTraits.contains(.button), box.box.id)
+            guard box.box.kind != .button else { continue }
+            // A screen reader activates it with a tap where it is, which lands on the message and not on a button
+            let point = surface.convert(CGPoint(x: box.bounds.midX, y: box.bounds.midY), from: box)
+            let hit = try XCTUnwrap(surface.hitTest(point, with: nil), box.box.id)
+            XCTAssertTrue(hit.isDescendant(of: surface), box.box.id)
+            XCTAssertNotEqual((hit as? MsgBoxView)?.box.kind, .button, box.box.id)
+        }
+        XCTAssertTrue(surface.gestureRecognizers?.contains { $0 is UITapGestureRecognizer && $0.isEnabled } == true)
+
+        // A message without a tap of its own: its texts are only texts
+        let plain = try XCTUnwrap(stage.runtime.makeSurface(try XCTUnwrap(stage.prepare(self, stage.cardContent(), width: 328))))
+        said = []
+        elements(plain)
+        for box in said where box.box.kind != .button {
+            XCTAssertFalse(box.accessibilityTraits.contains(.button), box.box.id)
+        }
+        XCTAssertGreaterThan(said.count, 3)
+    }
+
     func testAnActionThatFailsTheCheckAtTheTapIsNeverRun() throws {
         final class Performer: MsgActionPerforming {
             var count = 0
