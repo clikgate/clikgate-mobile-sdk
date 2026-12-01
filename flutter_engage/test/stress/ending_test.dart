@@ -4,9 +4,11 @@ import 'package:clikgate_engage/clikgate_engage.dart';
 import 'package:clikgate_engage/src/host/overlay.dart';
 import 'package:clikgate_engage/src/layout/model.dart' show BlockKind;
 import 'package:clikgate_engage/src/layout/plan.dart';
+import 'package:clikgate_engage/src/runtime/extensions.dart';
 import 'package:clikgate_engage/src/safety/clock.dart';
 import 'package:clikgate_engage/src/safety/guard.dart';
 import 'package:clikgate_engage/src/safety/reasons.dart';
+import 'package:clikgate_engage/src/trust/actions.dart';
 import 'package:clikgate_engage/src/view/guarded.dart';
 import 'package:clikgate_engage/src/view/painters.dart';
 import 'package:clikgate_engage/src/view/surface.dart';
@@ -171,14 +173,76 @@ void main() {
     await kit.settle();
   });
 
-  messageTest('a handler the app sets after the add-on\'s is kept and still called', (tester, kit) async {
+  messageTest('an app or a crash reporter that wraps the error handler after the first message is passed through once',
+      (tester, kit) async {
+    kit.source.places['home_top'] = one(requestOf('iam_fine'));
+    await tester.pumpWidget(kit.app(const [ClikgatePlace('home_top')]));
+    await kit.settle();
+    // The usual way: keep the handler that is there (the add-on's) and call it after one's own
+    final reported = <Object>[];
+    final original = FlutterError.onError;
+    FlutterError.onError = (details) {
+      reported.add(details.exception);
+      original?.call(details);
+    };
+    final builder = ErrorWidget.builder;
+    var built = 0;
+    ErrorWidget.builder = (details) {
+      built++;
+      return builder(details);
+    };
+    // More messages are drawn: the add-on's net is never put around the app's wrapper again
+    for (final id in ['iam_other', 'iam_third']) {
+      kit.source.places['home_top'] = one(requestOf(id));
+      kit.runtime.invalidate();
+      await kit.settle();
+    }
+    expect(FlutterError.onError, isNot(original), reason: 'the app\'s wrapper is still the handler');
+    // An ordinary error of the app's own: reported to the app once, and on to the handler under it once
+    FlutterError.reportError(FlutterErrorDetails(exception: 'the app\'s', silent: true));
+    expect(reported, ['the app\'s']);
+    final box = ErrorWidget.builder(FlutterErrorDetails(exception: 'a broken widget of the app\'s', silent: true));
+    expect(box, isA<Widget>());
+    expect(built, 1);
+    // What the test framework's own handler heard at the end of the chain is put aside, and everything is put
+    // back in the order it was put in
+    tester.takeException();
+    FlutterError.onError = original;
+    ErrorWidget.builder = builder;
+    ErrorNet.remove();
+  });
+
+  messageTest('an error of the app\'s own that a tap on a message sets off reaches the app\'s handlers', (tester, kit) async {
+    // The app's own handler is there before the first message: the add-on's net goes around it
+    final reported = <Object>[];
+    final before = FlutterError.onError;
+    FlutterError.onError = (details) => reported.add(details.exception);
+    kit.source.places['home_top'] = one(requestOf('iam_card'));
+    await tester.pumpWidget(kit.app(const [ClikgatePlace('home_top')]));
+    await kit.settle();
+    // The app's own code, run by the tap: one of its listeners throws, which the framework reports by itself
+    final state = ValueNotifier<int>(0)..addListener(() => throw StateError('a bug in the app'));
+    addTearDown(state.dispose);
+    kit.runtime.actions = _Does(() => state.value++);
+    await tester.tap(find.bySemanticsLabel('Got it'));
+    await tester.pump();
+    ErrorNet.remove();
+    FlutterError.onError = before;
+    expect(reported.single, isStateError, reason: 'the app\'s crash reporter hears of its own bug');
+    expect(find.byType(MessageSurface), findsOneWidget, reason: 'and the message is none the worse for it');
+    expect(kit.reports, isEmpty);
+    await kit.settle();
+  });
+
+  messageTest('a handler the app sets in place of the add-on\'s is the app\'s: it is called, and never wrapped again',
+      (tester, kit) async {
     kit.source.places['home_top'] = one(requestOf('iam_fine'));
     await tester.pumpWidget(kit.app(const [ClikgatePlace('home_top')]));
     await kit.settle();
     final heard = <Object>[];
     final before = FlutterError.onError;
     FlutterError.onError = (details) => heard.add(details.exception);
-    // Another message is drawn: the add-on puts its net around the handler that is there now
+    // Another message is drawn: the handler stays the app's
     kit.source.places['home_top'] = one(requestOf('iam_other'));
     kit.runtime.invalidate();
     await kit.settle();
@@ -207,5 +271,18 @@ class _ReportingDrawing extends BlockDrawing {
   void paint(Canvas canvas, Size size) {
     onPaint();
     FlutterError.reportError(FlutterErrorDetails(exception: StateError('caught by the framework')));
+  }
+}
+
+/// A performer that runs the app's own code at a tap.
+class _Does implements ActionPerformer {
+  _Does(this.what);
+
+  final void Function() what;
+
+  @override
+  bool perform(SafeAction action, Map<String, String> values, ActionSource source) {
+    what();
+    return false;
   }
 }

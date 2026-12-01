@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:clikgate_engage/clikgate_engage.dart';
 import 'package:clikgate_engage/src/host/overlay.dart';
+import 'package:clikgate_engage/src/runtime/extensions.dart';
+import 'package:clikgate_engage/src/trust/actions.dart';
 import 'package:clikgate_engage/src/safety/guard.dart';
 import 'package:clikgate_engage/src/view/surface.dart';
 import 'package:flutter/material.dart';
@@ -290,6 +292,99 @@ void main() {
     expect(kit.runtime.overlay.canShow(), isTrue);
   });
 
+  group('the add-on\'s own question', () {
+    Question pairing(List<bool> answers) =>
+        Question('Preview drafts on this phone?', 'Example will show draft messages on this phone.', 'Pair', 'Not now', answers.add);
+
+    messageTest('is asked over the app, answered once by its buttons, and read out with its words', (tester, kit) async {
+      await tester.pumpWidget(kit.app(const [Text('the app')]));
+      final answers = <bool>[];
+      expect(kit.runtime.overlay.ask(pairing(answers)), isTrue);
+      await tester.pump();
+      expect(kit.runtime.overlay.covering.value, isTrue);
+      expect(spoken(tester), containsAll(<String>['Preview drafts on this phone?', 'Pair', 'Not now']));
+      expect(spoken(tester), isNot(contains('the app')), reason: 'the app under it is not read out');
+      // A touch beside it answers nothing and reaches nothing
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pump();
+      expect(answers, isEmpty);
+      await tester.tap(find.text('Pair'));
+      await tester.pump();
+      expect(answers, [true]);
+      expect(kit.runtime.overlay.asked.value, isNull);
+      expect(kit.runtime.overlay.covering.value, isFalse);
+      expect(find.text('Pair'), findsNothing);
+      // No is an answer too, and so is Back
+      expect(kit.runtime.overlay.ask(pairing(answers)), isTrue);
+      await tester.pump();
+      await tester.tap(find.text('Not now'));
+      await tester.pump();
+      expect(kit.runtime.overlay.ask(pairing(answers)), isTrue);
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(answers, [true, false, false]);
+      expect(find.text('home'), findsNothing);
+      expect(find.text('the app'), findsOneWidget, reason: 'Back answered the question; the app\'s page stayed');
+      await tester.pump();
+      expectNothingEscaped(tester);
+    });
+
+    messageTest('is not asked without a host, over a pop-up, twice at once or in the background; one that is up goes with its host',
+        (tester, kit) async {
+      final answers = <bool>[];
+      expect(kit.runtime.overlay.ask(pairing(answers)), isFalse, reason: 'no host widget');
+      await tester.pumpWidget(kit.app(const [Text('the app')]));
+      kit.runtime.overlay.show(pop('iam_pop', 'dialog'));
+      await kit.settle();
+      expect(kit.runtime.overlay.ask(pairing(answers)), isFalse, reason: 'a pop-up is up');
+      kit.runtime.overlay.dismiss('close');
+      await kit.settle(const Duration(milliseconds: 600));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      expect(kit.runtime.overlay.ask(pairing(answers)), isFalse, reason: 'the app is away');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(kit.runtime.overlay.ask(pairing(answers)), isTrue);
+      expect(kit.runtime.overlay.ask(pairing(answers)), isFalse, reason: 'one at a time');
+      // No pop-up message comes up over it
+      expect(kit.runtime.overlay.canShow(), isFalse);
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(answers, [false], reason: 'it went unanswered: that is a no');
+      expectNothingEscaped(tester);
+    });
+  });
+
+  messageTest('a message whose preparation never ends is given up after its time, and the next pop-up can come',
+      (tester, kit) async {
+    final assets = await storedPicture(kit);
+    await tester.pumpWidget(kit.app(const [Text('the app')]));
+    // The disk hangs: the picture never comes back
+    kit.files.stuck = Completer<void>().future;
+    final closed = <String>[];
+    final withPicture = RenderRequest(
+      ref: const MessageRef('iam_stuck', 1),
+      message: requestOf('x', format: 'dialog', layout: pictureLayout()).message,
+      texts: const {...cardTexts, 't_alt': 'A picture'},
+      policy: const ActionPolicy(),
+      assets: assets,
+    );
+    expect(kit.runtime.overlay.show(OverlayRequest(withPicture, onClosed: closed.add)), isTrue);
+    await tester.pump(const Duration(seconds: 1));
+    expect(kit.runtime.overlay.canShow(), isFalse, reason: 'it is still being got ready');
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pump();
+    expect(reasonsFor(kit, 'iam_stuck'), ['prepare_timeout']);
+    expect(kit.runtime.overlay.canShow(), isTrue, reason: 'nothing waits behind a message that never arrived');
+    kit.files.stuck = null;
+    expect(kit.runtime.overlay.show(pop('iam_next', 'dialog')), isTrue);
+    await kit.settle();
+    expect(find.byType(MessageSurface), findsOneWidget);
+    kit.runtime.overlay.dismiss('close');
+    await kit.settle(const Duration(milliseconds: 600));
+  });
+
   messageTest('no pop-up comes while the keyboard is up, and one on its way is given up when it comes up meanwhile',
       (tester, kit) async {
     await tester.pumpWidget(kit.app(const [Text('the app')]));
@@ -375,7 +470,10 @@ void main() {
     await kit.settle();
     await kit.settle();
     expect(tester.getSize(find.byType(MessageSurface)).width, 360);
-    expect(kit.heard.events, ['shown iam_pop #1', 'redrawn iam_pop #1', 'redrawn iam_pop #1']);
+    // (It has been up for over a second by now, so it was also counted as seen: once, for the one showing)
+    expect(kit.heard.events.where((event) => !event.startsWith('viewed')),
+        ['shown iam_pop #1', 'redrawn iam_pop #1', 'redrawn iam_pop #1']);
+    expect(kit.heard.of('viewed'), hasLength(1));
     expect(Safety.live.length, 1);
     kit.runtime.overlay.dismiss('close');
     await kit.settle();
@@ -394,7 +492,7 @@ void main() {
     )));
     await kit.settle();
     expect(kit.runtime.overlay.up!.fits, isFalse);
-    final scroller = tester.getRect(find.byType(SingleChildScrollView));
+    final scroller = tester.getRect(find.ancestor(of: find.byType(MessageSurface), matching: find.byType(ListView)));
     expect(scroller.height, lessThanOrEqualTo(600));
     expect(tester.getSize(find.byType(MessageSurface)).height, greaterThan(600));
     kit.runtime.overlay.dismiss('close');

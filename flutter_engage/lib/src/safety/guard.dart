@@ -124,9 +124,18 @@ abstract final class Guard {
   /// A tap was carried out somewhere inside the outermost call that is running, or [untimed] was called there.
   static bool _acting = false;
 
-  /// True while a guarded call is running: an error the framework reports by itself at such a moment (it
-  /// catches what a child's layout or paint throws) belongs to message code. See the scope widget.
+  /// True while a guarded call is running.
   static bool get inside => _depth > 0;
+
+  /// How many passes of the framework over a message's own part of the tree are running (a build, a layout, a
+  /// paint, a hit test).
+  static int _passes = 0;
+
+  /// True inside such a pass: an error the framework reports by itself at that moment (it catches what a
+  /// child's layout or paint throws) belongs to message code. Not true while the app's own code runs inside
+  /// another kind of guarded call (a tap's action, a callback): what the framework reports then is the app's,
+  /// and goes to the app's handlers.
+  static bool get inPass => _passes > 0;
 
   /// Runs [block]. Anything it throws ends [session] (or counts as a failure with no message) and [fallback] is
   /// returned. Also times the outermost call: one that holds the isolate for [MainBudget.hardMicros] or more
@@ -135,6 +144,8 @@ abstract final class Guard {
   static T run<T>(GuardSite site, MessageSession? session, T fallback, T Function() block) {
     final outer = _depth++ == 0;
     if (outer) _start = MsgClock.micros();
+    final pass = site == GuardSite.build || site == GuardSite.paint;
+    if (pass) _passes++;
     try {
       Faults.at(site);
       final result = block();
@@ -145,6 +156,8 @@ abstract final class Guard {
       if (outer) _acting = false;
       failed(site, session, error);
       return fallback;
+    } finally {
+      if (pass) _passes--;
     }
   }
 
@@ -177,9 +190,11 @@ abstract final class Guard {
     if (outer) _start = MsgClock.micros();
     final before = _fault;
     _fault = false;
+    _passes++;
     try {
       return body();
     } finally {
+      _passes--;
       final fault = _fault;
       _fault = before;
       if (fault) {
@@ -272,6 +287,32 @@ abstract final class Guard {
     } catch (_) {
       // Reporting a failure must never become one
     }
+  }
+}
+
+/// A time limit counted on the add-on's own clock, which stands still while the app is away: [late] is called
+/// once [limit] has passed on that clock and not before. A timer by itself runs on while the app is suspended
+/// and would fire the moment the app comes back, for work that never had its time.
+class Limit {
+  Limit(Duration limit, this._late) : _deadline = Deadline(limit) {
+    _wait(limit);
+  }
+
+  final void Function() _late;
+  final Deadline _deadline;
+  Timer? _timer;
+
+  void _wait(Duration time) {
+    _timer = Guard.always(() {
+      final left = _deadline.left;
+      if (left > 0) return _wait(Duration(microseconds: left + 1000));
+      _late();
+    }, time);
+  }
+
+  void cancel() {
+    _timer?.cancel();
+    _timer = null;
   }
 }
 
@@ -426,6 +467,7 @@ abstract final class Safety {
     onMemoryPressure = null;
     onTripped = null;
     Guard._depth = 0;
+    Guard._passes = 0;
     Guard._acting = false;
     Guard._fault = false;
   }

@@ -91,7 +91,7 @@ class MessagePipeline {
   /// Prepares [request] for [session]. Completes with null when the session ended on the way (it failed, was
   /// closed, or there is nothing to show now: a carousel whose slides are all hidden).
   Future<Prepared?> prepare(MessageSession session, RenderRequest request, Surroundings around) {
-    final late = Guard.later(() => session.fail(SkipReason.prepareTimeout, expected: true), Deadline.prepare);
+    final late = Limit(Deadline.prepare, () => session.fail(SkipReason.prepareTimeout, expected: true));
     return Guard.async<Prepared?>(GuardSite.plan, session, () => _prepare(session, request, around)).then((prepared) {
       late.cancel();
       // A result that comes after its session ended is dropped: what it holds went back with the session
@@ -143,7 +143,9 @@ class MessagePipeline {
     final lowMemory = gate.current?.facts.lowMemory ?? false;
     for (final frame in message.frames) {
       for (final block in frame.blocks) {
-        for (final id in [block.assetId, block.style.backgroundImage]) {
+        final other = request.images[block.id];
+        for (final own in [block.assetId, block.style.backgroundImage]) {
+          final id = own == null ? null : other ?? own;
           if (id == null || needs.containsKey(id)) continue;
           Faults.at(GuardSite.asset);
           final need = AssetNeed.from(request.assets, id, around.devicePixelRatio, lowMemory: lowMemory);
@@ -180,6 +182,7 @@ class MessagePipeline {
       theme: request.theme,
       meter: meter,
       leaveOut: leaveOut,
+      swaps: request.images,
     );
     MessagePlan? plan;
     var left = Deadline.plan.inMicroseconds;

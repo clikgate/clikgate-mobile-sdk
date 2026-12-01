@@ -19,9 +19,14 @@ class MemoryFiles extends MsgFiles {
   int reads = 0;
   int writes = 0;
 
+  /// While set, nothing that is read comes back (a disk that hangs).
+  Future<void>? stuck;
+
   @override
   Future<Uint8List?> read(String path, int max) async {
     reads++;
+    final wait = stuck;
+    if (wait != null) await wait;
     final bytes = files[path];
     return bytes == null || bytes.length > max ? null : Uint8List.fromList(bytes);
   }

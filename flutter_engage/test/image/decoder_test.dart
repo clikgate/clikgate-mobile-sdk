@@ -168,6 +168,21 @@ void main() {
       expect((second.width, second.height), (512, 512));
     });
 
+    test('on a phone with little memory a picture over 2,048 by 2,048 pixels is never decoded', () async {
+      memory = ImageMemory(lowMemory: true);
+      images = MessageImages(session, memory);
+      // The same file, saying in its head that it is 2,049 pixels wide (nothing of it is decoded to find out)
+      final bytes = Uint8List.fromList(fixture('large.png'));
+      ByteData.sublistView(bytes).setUint32(16, 2049);
+      await expectLater(
+          images.load(box(100, 100), bytes), throwsA(isA<Refused>().having((r) => r.reason, 'reason', SkipReason.imageTooLarge)));
+      expect(memory.used, 0);
+      // Where memory isn't short the same file goes on to the decoder (which then refuses a head that lies)
+      final roomy = MessageImages(session, ImageMemory());
+      await expectLater(roomy.load(box(100, 100), bytes),
+          throwsA(isA<Refused>().having((r) => r.reason, 'reason', isNot(SkipReason.imageTooLarge))));
+    });
+
     test('when even a quarter doesn\'t fit, the message isn\'t shown', () async {
       // Other messages hold all but 100 KB of the memory
       expect(memory.put('others', Object(), 32 * mb - 100 * 1024, () {}), isTrue);

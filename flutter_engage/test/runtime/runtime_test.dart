@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:clikgate_engage/clikgate_engage.dart';
@@ -15,6 +16,8 @@ import 'package:clikgate_engage/src/safety/guard.dart';
 import 'package:clikgate_engage/src/safety/reasons.dart';
 import 'package:clikgate_engage/src/trust/actions.dart';
 import 'package:clikgate_engage/src/view/surface.dart';
+import 'package:clikgate_engage/src/assets/gate.dart';
+import 'package:clikgate_engage/src/assets/transport.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -300,6 +303,139 @@ void main() {
       final ids = [for (final event in kit.heard.of('shown')) event.split('#')[1]];
       expect(ids, ['1', '2', '3']);
       expect(ids.toSet().length, 3);
+    });
+  });
+
+  group('taps', () {
+    messageTest('a second tap while the first is being carried out does nothing; the next one after it counts',
+        (tester, kit) async {
+      final opening = Completer<void>();
+      kit.performer
+        ..closes = false
+        ..busy = opening.future;
+      kit.source.places['home_top'] = one(requestOf('iam_card'));
+      await tester.pumpWidget(kit.app(const [ClikgatePlace('home_top')]));
+      await kit.settle();
+      await tester.tap(find.bySemanticsLabel('Got it'));
+      await tester.tap(find.bySemanticsLabel('Got it'));
+      await tester.pump();
+      await tester.tap(find.bySemanticsLabel('Got it'));
+      expect(kit.performer.done, ['close'], reason: 'two pages are never opened for one press');
+      opening.complete();
+      await tester.pump();
+      kit.performer.busy = null;
+      await tester.tap(find.bySemanticsLabel('Got it'));
+      await tester.pump();
+      expect(kit.performer.done, ['close', 'close']);
+      expect(kit.heard.of('tapped'), hasLength(2));
+      // An action that never answers doesn't hold the message for ever
+      kit.performer.busy = Completer<void>().future;
+      await tester.tap(find.bySemanticsLabel('Got it'));
+      await tester.pump(const Duration(seconds: 4));
+      kit.performer.busy = null;
+      await tester.tap(find.bySemanticsLabel('Got it'));
+      await tester.pump();
+      expect(kit.performer.done, hasLength(4));
+      expectNothingEscaped(tester);
+    });
+
+    messageTest('a tap on a message whose time has ended does nothing, and the message is told to go', (tester, kit) async {
+      kit.source.places['home_top'] = one(requestOf('iam_card'));
+      await tester.pumpWidget(kit.app(const [ClikgatePlace('home_top')]));
+      await kit.settle();
+      var over = false;
+      var told = 0;
+      kit.runtime
+        ..live = ((ref) => !over)
+        ..ended = () => told++;
+      await tester.tap(find.bySemanticsLabel('Got it'));
+      await tester.pump();
+      expect(kit.performer.done, ['close']);
+      over = true;
+      await tester.tap(find.bySemanticsLabel('Got it'));
+      await tester.pump();
+      expect(kit.performer.done, ['close'], reason: 'nothing is opened by a message that should be gone');
+      expect(kit.heard.of('tapped'), hasLength(1));
+      expect(told, 1);
+      // Whoever answers that question may fail: the tap then does nothing
+      kit.runtime.live = (ref) => throw StateError('broken');
+      await tester.tap(find.bySemanticsLabel('Got it'));
+      await tester.pump();
+      expect(kit.performer.done, ['close']);
+      expectNothingEscaped(tester);
+    });
+  });
+
+  group('the crash note', () {
+    messageTest('is taken off when the app leaves the front, so a launch the system ends later is held against nobody',
+        (tester, kit) async {
+      kit.source.places['home_top'] = one(requestOf('iam_card'));
+      await tester.pumpWidget(kit.app(const [ClikgatePlace('home_top')]));
+      // Got ready and on the screen, within the moment the note still stands
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 1));
+      }
+      String state() => utf8.decode(kit.files.files['/durable/clikgate_messages/state.json'] ?? const []);
+      expect(state(), contains('iam_card'));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      expect(state(), isNot(contains('"drawing"')));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await kit.settle();
+    });
+  });
+
+  group('images that differ by language', () {
+    messageTest('a block shows the image its language has for it, checked and stored like any other', (tester, kit) async {
+      // Two pictures of the same message, both stored: the block's own and the one another language has for it
+      final own = await storedPicture(kit);
+      final yoruba = File('test/image/fixtures/picture.jpg').readAsBytesSync();
+      final other = <String, Object?>{
+        'ias_01JFIXTUREYORUBA000000000': {
+          'width': 120,
+          'height': 120,
+          'variants': {
+            '1x': {'sha256': shaOf(yoruba), 'bytes': yoruba.length, 'content_type': 'image/jpeg', 'width': 120, 'height': 120},
+          },
+        },
+      };
+      final assets = {...own, ...other};
+      final first = File('test/image/fixtures/picture.png').readAsBytesSync();
+      kit.transport.answer = (request) => HttpAnswer(200, request.address.path.endsWith(shaOf(yoruba)) ? yoruba : first);
+      await kit.runtime.assets!.sync([
+        AssetsOf([
+          for (final id in assets.keys) AssetNeed.from(assets, id, 3)!,
+        ], liveNow: true),
+      ]);
+      await kit.runtime.assets!.settled;
+      RenderRequest card({Map<String, String> images = const {}}) => RenderRequest(
+            ref: const MessageRef('iam_pic', 1),
+            message: requestOf('x', layout: pictureLayout()).message,
+            texts: const {...cardTexts, 't_alt': 'A picture'},
+            policy: const ActionPolicy(),
+            assets: assets,
+            images: images,
+          );
+      kit.source.places['home_top'] = one(card());
+      await tester.pumpWidget(kit.app(const [ClikgatePlace('home_top')]));
+      await settleReal(tester, kit);
+      expect(find.byType(MessageSurface), findsOneWidget);
+      expect(kit.runtime.memory!.count, 1);
+      final before = kit.runtime.memory!.used;
+      // Another language, another picture for the same block: drawn again in place, with that file
+      kit.source.places['home_top'] = one(card(images: {'pic': other.keys.first}));
+      kit.runtime.invalidate();
+      await settleReal(tester, kit);
+      expect(kit.heard.of('redrawn'), hasLength(1));
+      expect(kit.runtime.memory!.count, 1, reason: 'the first picture was given back');
+      expect(kit.runtime.memory!.used, isNot(0));
+      expect(before, isNot(0));
+      // A language's picture that isn't one of the message's own signed assets keeps the message away
+      kit.source.places['home_top'] = one(card(images: {'pic': 'ias_01JNOTSIGNED0000000000000'}));
+      kit.runtime.invalidate();
+      await settleReal(tester, kit);
+      expect(find.byType(MessageSurface), findsNothing);
+      expect(reasonsFor(kit, 'iam_pic'), ['asset_missing']);
     });
   });
 

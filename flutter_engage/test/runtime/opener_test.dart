@@ -135,10 +135,34 @@ void main() {
   });
 
   group('the other addresses', () {
-    test('a link on the app\'s own scheme is handed to the app and nowhere else', () async {
-      expect(await opener.open(vet(page('example://offers/summer')), const {}), isTrue);
-      expect(host.opened, ['app example://offers/summer']);
+    test('a link on the app\'s own scheme is opened inside the app, as the page it names, and never through the system',
+        () async {
+      expect(await opener.open(vet(page('example://offers/summer?c=1')), const {}), isTrue);
+      expect(paths, ['/offers/summer?c=1']);
+      expect(host.opened, isEmpty, reason: 'another app that claims the scheme could take what the system is handed');
+      // It is a page like any other: with paths registered, one the app doesn't know opens the fallback
+      opener.paths = ['/home'];
+      paths.clear();
+      expect(await opener.open(vet(page('example://offers/summer', fallback: {'url': 'https://shop.example.com/'})), const {}),
+          isTrue);
       expect(paths, isEmpty);
+      expect(host.opened, ['inApp https://shop.example.com/']);
+      // And without a handler nothing of it ever leaves the app
+      opener.onPath = null;
+      host.opened.clear();
+      expect(await opener.open(vet(page('example://offers/summer')), const {}), isFalse);
+      expect(host.opened, isEmpty);
+    });
+
+    test('when the app\'s own handler throws, the fallback opens and the error goes on to whoever asked', () async {
+      opener.onPath = (_, __) => throw StateError('the app\'s own');
+      final action = vet(page('/home', fallback: {'url': 'https://shop.example.com/'}));
+      await expectLater(opener.open(action, const {}), throwsStateError);
+      expect(host.opened, ['inApp https://shop.example.com/']);
+      // Without a fallback the error goes on just the same
+      host.opened.clear();
+      await expectLater(opener.open(vet(page('/home')), const {}), throwsStateError);
+      expect(host.opened, isEmpty);
     });
 
     test('a web page opens in the in-app browser or the phone\'s browser, as its button says', () async {
@@ -149,8 +173,13 @@ void main() {
 
     test('when the phone opens nothing, the fallback is tried, and then nothing is', () async {
       host.opens = false;
+      expect(
+          await opener.open(
+              vet({'type': 'web', 'url': 'https://shop.example.com/a'}), const {}),
+          isFalse);
+      opener.onPath = (_, __) => false;
       expect(await opener.open(vet(page('example://offers', fallback: {'url': 'https://shop.example.com/'})), const {}), isFalse);
-      expect(host.opened, ['app example://offers', 'inApp https://shop.example.com/']);
+      expect(host.opened, ['inApp https://shop.example.com/a', 'inApp https://shop.example.com/']);
     });
 
     test('a value with a control character opens nothing, and the fallback takes its place', () async {

@@ -27,7 +27,12 @@ class RenderRequest {
     this.goalsDone = const {},
     this.textScaleCap = RenderEnvironment.maxTextScale,
     this.look = '',
+    this.images = const {},
   });
+
+  /// Block id to asset id, for the images that differ in the language shown (signed with the message, like
+  /// every other image): such a block shows that image in place of its own.
+  final Map<String, String> images;
 
   final MessageRef ref;
 

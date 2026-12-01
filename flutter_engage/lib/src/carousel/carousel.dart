@@ -67,6 +67,12 @@ class CarouselState extends State<MessageCarousel> with GuardedState<MessageCaro
   final List<ViewWatch> _watches = [];
   final List<ScrollPosition> _scrolls = [];
   Timer? _timer;
+
+  /// Looks again by itself while the carousel is hidden by something that won't say when it shows it again.
+  Timer? _idle;
+
+  /// The page of the app's the carousel sits on; null when it sits on none.
+  ModalRoute<dynamic>? _route;
   bool _touching = false;
   int _released = -1;
 
@@ -106,6 +112,24 @@ class CarouselState extends State<MessageCarousel> with GuardedState<MessageCaro
     WidgetsBinding.instance.addPostFrameCallback((_) => look());
   }
 
+  /// True when [old] showed the very same slides the same way.
+  bool _same(MessageCarousel old) {
+    final was = old.pages;
+    final now = widget.pages;
+    if (was.length != now.length || old.showId != widget.showId || old.rotating != widget.rotating) return false;
+    for (var i = 0; i < now.length; i++) {
+      if (!identical(was[i].prepared, now[i].prepared) || was[i].frame != now[i].frame) return false;
+    }
+    final a = old.settings;
+    final b = widget.settings;
+    return identical(a, b) ||
+        (a.peek == b.peek &&
+            a.autoSwipe == b.autoSwipe &&
+            a.intervalSeconds == b.intervalSeconds &&
+            a.loop == b.loop &&
+            a.indicator == b.indicator);
+  }
+
   PageController _controller(int page) => PageController(
         initialPage: _loops ? _count * _spread + page : page,
         viewportFraction: _placeWidth > 0 ? (_slideWidth / _placeWidth).clamp(0.1, 1.0) : 1,
@@ -114,7 +138,10 @@ class CarouselState extends State<MessageCarousel> with GuardedState<MessageCaro
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    safely(_hook);
+    safely(() {
+      _route = ModalRoute.of(context);
+      _hook();
+    });
     // Its page may have come back to the front, or gone behind another
     WidgetsBinding.instance.addPostFrameCallback((_) => look());
   }
@@ -122,6 +149,9 @@ class CarouselState extends State<MessageCarousel> with GuardedState<MessageCaro
   @override
   void didUpdateWidget(MessageCarousel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // Built again with what it already shows (its parent was rebuilt): nothing starts again, and no slide's
+    // second on screen is lost
+    if (_same(oldWidget)) return;
     // Drawn again (another width, language or theme): it stays on its slide
     safely(() {
       final page = front < _count ? front : 0;
@@ -139,6 +169,7 @@ class CarouselState extends State<MessageCarousel> with GuardedState<MessageCaro
     // What the carousel holds is given back whatever else goes wrong
     Guard.release(() {
       _timer?.cancel();
+      _idle?.cancel();
       widget.runtime.ambient.unlisten(look);
       widget.runtime.overlay.covering.removeListener(look);
       for (final position in _scrolls) {
@@ -198,18 +229,26 @@ class CarouselState extends State<MessageCarousel> with GuardedState<MessageCaro
         _fraction,
         slideId: widget.rotating ? null : page.slideId ?? '$i',
         inFront: () => front == i,
+        hidden: _hidden,
       ));
     }
   }
 
-  double _fraction() => mounted && TickerMode.of(context) ? visibleFraction(context.findRenderObject() as RenderBox?) : 0;
+  bool get _onItsPage => mounted && TickerMode.of(context) && (_route?.isCurrent ?? true);
+
+  double _fraction() => _onItsPage ? visibleFraction(context.findRenderObject() as RenderBox?) : 0;
+
+  /// It lies where the screen is on the page in front, and can't be seen: in a tab that isn't shown, a panel
+  /// that is closed.
+  bool _hidden() => _onItsPage && withinScreen(context.findRenderObject() as RenderBox?);
 
   void _told(int index) {
     final page = widget.pages[index];
     widget.runtime.tell((listener) => listener.onSlide(page.prepared.session.ref, widget.showId, page.slideId, index));
   }
 
-  bool get _mayMove =>
+  /// Everything that lets the carousel move by itself, but for whether it can be seen.
+  bool get _free =>
       mounted &&
       widget.settings.autoSwipe &&
       _count > 1 &&
@@ -218,8 +257,9 @@ class CarouselState extends State<MessageCarousel> with GuardedState<MessageCaro
       !widget.runtime.overlay.covering.value &&
       !Ambient.stillness &&
       !Ambient.screenReader &&
-      (_loops || front < _count - 1) &&
-      _fraction() >= 0.5;
+      (_loops || front < _count - 1);
+
+  bool get _mayMove => _free && _fraction() >= 0.5;
 
   /// Something that decides whether the carousel may move, or what can be seen of it, may have changed.
   void look() {
@@ -228,9 +268,14 @@ class CarouselState extends State<MessageCarousel> with GuardedState<MessageCaro
       for (final watch in _watches) {
         watch.look();
       }
+      _idle?.cancel();
+      _idle = null;
       if (!_mayMove) {
         _timer?.cancel();
         _timer = null;
+        // Hidden where nothing says when it is shown again: it looks again by itself, slowly, and moves on from
+        // there once it can be seen
+        if (_free && _hidden()) _idle = Guard.later(look, const Duration(milliseconds: 500));
       } else if (_timer == null) {
         var wait = widget.settings.intervalSeconds * 1000 * 1000;
         if (_released >= 0) {

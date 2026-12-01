@@ -102,8 +102,23 @@ class MessagesRuntime implements GateListener {
   /// Follows the app's navigator (given to it as an observer): a pop-up asks the page on top to pass Back on.
   final RouteWatch routes = RouteWatch();
 
-  /// The add-on's own few words, for screen readers and the preview mark. English until they are replaced.
-  final Map<String, String> words = {'close': 'Close', 'preview': 'Preview', 'message': 'Message'};
+  /// The add-on's own few words, for screen readers, the preview mark and the question it asks before a phone
+  /// is paired. English until they are replaced.
+  final Map<String, String> words = {
+    'close': 'Close',
+    'preview': 'Preview',
+    'message': 'Message',
+    'carousel': 'Carousel',
+    'slide_of': 'Slide {n} of {m}',
+  };
+
+  /// Asked at a tap: false when the message may no longer be on the screen (its time has ended). Its action is
+  /// then not carried out, and [ended] is told so the message goes.
+  bool Function(MessageRef ref)? live;
+  void Function()? ended;
+
+  /// The showings whose tap is being carried out: a second tap waits its turn and does nothing.
+  final Set<int> _acting = {};
 
   /// What is on the screen now, by showing; and the showings and slides already counted as a view.
   final Map<int, ShownHandle> showings = {};
@@ -140,6 +155,9 @@ class MessagesRuntime implements GateListener {
       _attached = true;
       MsgLog.out = host.log;
       Safety.onTripped = gate.tripped;
+      // Nothing is being drawn once the app has left the front: no crash note stays for a launch that the
+      // system ends later for its own reasons
+      ambient.onAway = () => gate.sentinel?.disarmAll();
       ambient.start(() {
         gate.evaluate();
         assets?.retry();
@@ -170,9 +188,14 @@ class MessagesRuntime implements GateListener {
   /// Where a message is about to be drawn, as [context] says: the phone's pixel density, text size and light
   /// or dark, for a message that gets [width].
   Surroundings around(BuildContext context, double width) {
-    final media = MediaQuery.maybeOf(context);
-    final dark = appearance == 0 ? media?.platformBrightness == Brightness.dark : appearance == 2;
-    return Surroundings(width, media?.devicePixelRatio ?? 1, media?.textScaler.scale(100) == null ? 1 : media!.textScaler.scale(100) / 100, dark);
+    // Only what a drawing depends on: whoever asks is told when one of these changes, and not for every other
+    // change of the screen (the keyboard coming up)
+    final dark = appearance == 0
+        ? MediaQuery.maybePlatformBrightnessOf(context) == Brightness.dark
+        : appearance == 2;
+    final scaler = MediaQuery.maybeTextScalerOf(context);
+    return Surroundings(
+        width, MediaQuery.maybeDevicePixelRatioOf(context) ?? 1, scaler == null ? 1 : scaler.scale(100) / 100, dark);
   }
 
   /// A showing kept for a place that is about to come back (its screen is rebuilt, its list row scrolled away
@@ -197,6 +220,21 @@ class MessagesRuntime implements GateListener {
     final frame = prepared.frames[frameIndex];
     final action = blockId == null ? frame.tap : frame.actions[blockId];
     if (action == null) return;
+    // A message whose time has ended does nothing more: it goes
+    final alive = live;
+    if (alive != null && !Guard.run(GuardSite.callback, null, false, () => alive(session.ref))) {
+      final gone = ended;
+      if (gone != null) Guard.call(GuardSite.callback, null, gone);
+      return;
+    }
+    // One tap at a time for each showing: a second one while the first is being carried out does nothing
+    if (!_acting.add(showId)) return;
+    final release = Guard.later(() => _acting.remove(showId), const Duration(seconds: 3));
+    void done() {
+      release.cancel();
+      _acting.remove(showId);
+    }
+
     PlacedBlock? block;
     for (final placed in frame.plan.blocks) {
       if (placed.block.id == blockId) block = placed;
@@ -206,8 +244,11 @@ class MessagesRuntime implements GateListener {
       tell((listener) => listener.onTapped(action, source));
       // What a tap sets off is the app's own code: an error in it is reported and never takes the message down
       runZonedGuarded(() async {
-        if (await performer.perform(action, prepared.request.values, source) && session.alive) close();
+        final closes = await performer.perform(action, prepared.request.values, source);
+        done();
+        if (closes && session.alive) close();
       }, (error, _) {
+        done();
         MsgLog.failure(GuardSite.action.name, SkipReason.actionFailed.code, error);
         Safety.note(session.ref, SkipReason.actionFailed);
       });

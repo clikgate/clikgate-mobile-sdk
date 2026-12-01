@@ -48,6 +48,9 @@ class PlaceState extends State<MessagePlace>
   String _keys = '';
   int _showId = 0;
   ViewWatch? _watch;
+
+  /// The page of the app's the place sits on; null when it sits on none.
+  ModalRoute<dynamic>? _route;
   int _generation = 0;
   bool _asking = false;
   bool _again = false;
@@ -63,7 +66,15 @@ class PlaceState extends State<MessagePlace>
   void initState() {
     super.initState();
     // Made here, not when first used: a place that stayed empty must not make it while it is taken apart
-    _open = AnimationController(vsync: this, duration: const Duration(milliseconds: 200));
+    _open = AnimationController(vsync: this, duration: const Duration(milliseconds: 200))
+      // The second on screen starts once the place is open (while it opens, most of the message is still cut
+      // off): looked at when the frame that shows it open has been laid out
+      ..addStatusListener((status) {
+        if (status != AnimationStatus.completed) return;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _look();
+        });
+      });
     runtime.places.add(this);
     runtime.ambient.listen(_look);
     runtime.overlay.covering.addListener(_look);
@@ -73,6 +84,9 @@ class PlaceState extends State<MessagePlace>
   void didChangeDependencies() {
     super.didChangeDependencies();
     safely(() {
+      // Told again whenever that page comes to the front or another covers it (a dialog or a sheet of the app's
+      // own too): a place counts only while its page is the one in front
+      _route = ModalRoute.of(context);
       for (final position in _scrolls) {
         position.removeListener(_scrolled);
       }
@@ -179,7 +193,8 @@ class PlaceState extends State<MessagePlace>
   /// Everything that decides how a request is drawn, as one text: the message and its version, what its source
   /// names ([RenderRequest.look]), and what the request itself shows (words, direction, goals).
   static String _lookOf(RenderRequest request) => '${request.ref.key}|${request.look}|${request.rtl}|'
-      '${Object.hashAll(request.texts.keys)}|${Object.hashAll(request.texts.values)}|${Object.hashAll(request.goalsDone)}';
+      '${Object.hashAll(request.texts.keys)}|${Object.hashAll(request.texts.values)}|${Object.hashAll(request.goalsDone)}|'
+      '${Object.hashAll(request.images.keys)}|${Object.hashAll(request.images.values)}';
 
   void _show(List<Prepared> ready, CarouselSettings? rotation, String signature) {
     ErrorNet.install();
@@ -224,7 +239,9 @@ class PlaceState extends State<MessagePlace>
       runtime.showings[_showId] = ShownHandle(_boundary, () => settled, _fits, () => _items);
       // A carousel message is one view however many slides are seen; the messages of a rotating place are
       // each counted by the carousel, while their slide is in front
-      _watch = ready.length == 1 ? ViewWatch(runtime, ready.first.session.ref, _showId, _fraction) : null;
+      _watch = ready.length == 1
+          ? ViewWatch(runtime, ready.first.session.ref, _showId, _fraction, hidden: _hidden)
+          : null;
     }
     // The second on screen starts once the message has arrived
     Guard.later(_look, const Duration(milliseconds: 280));
@@ -293,8 +310,17 @@ class PlaceState extends State<MessagePlace>
 
   bool _lookAfterFrame = false;
 
-  double _fraction() =>
-      mounted && TickerMode.of(context) ? visibleFraction(_boundary.currentContext?.findRenderObject() as RenderBox?) : 0;
+  double _fraction() => mounted && TickerMode.of(context) && (_route?.isCurrent ?? true)
+      ? visibleFraction(_boundary.currentContext?.findRenderObject() as RenderBox?)
+      : 0;
+
+  /// It lies where the screen is on the page in front, and can't be seen: in a tab that isn't shown, a panel
+  /// that is closed.
+  bool _hidden() =>
+      mounted &&
+      TickerMode.of(context) &&
+      (_route?.isCurrent ?? true) &&
+      withinScreen(_boundary.currentContext?.findRenderObject() as RenderBox?);
 
   /// The place holds all of its message: the app gave it the height.
   bool _fits() {
@@ -324,7 +350,7 @@ class PlaceState extends State<MessagePlace>
           return SizeTransition(
             sizeFactor: _open,
             axisAlignment: -1,
-            child: RepaintBoundary(
+            child: SeenBoundary(
               key: _boundary,
               child: MessageBody(
                 runtime: runtime,

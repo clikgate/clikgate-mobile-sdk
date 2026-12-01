@@ -69,6 +69,20 @@ class PreviewNote {
   final void Function() onAction;
 }
 
+/// A question the add-on itself asks the person, over the app: one or two lines and two answers. It is not a
+/// message: nothing of it comes from Clikgate or from a manifest. The words are given by whoever asks.
+class Question {
+  const Question(this.title, this.text, this.yes, this.no, this.onAnswer);
+
+  final String title;
+  final String text;
+  final String yes;
+  final String no;
+
+  /// Told once: true for yes; false for no, for Back, and when the question goes away unanswered.
+  final void Function(bool yes) onAnswer;
+}
+
 /// A pop-up that is up.
 class Showing {
   Showing(this.asked, this.prepared, this.showId);
@@ -110,6 +124,10 @@ class OverlayHost {
   OverlayHost(this.runtime);
 
   final MessagesRuntime runtime;
+
+  /// A pop-up that was up while the app was away is looked at again when the app is back. Listened to only
+  /// while one is up.
+  void _relook() => up?.watch?.look();
   MessagesHostState? _state;
   MessageSession? _pending;
   Timer? _noteTimer;
@@ -120,6 +138,9 @@ class OverlayHost {
   /// The pop-up that is up, and the note that is up.
   final CalmNotifier<Showing?> shown = CalmNotifier<Showing?>(null);
   final CalmNotifier<PreviewNote?> noted = CalmNotifier<PreviewNote?>(null);
+
+  /// The question that is up.
+  final CalmNotifier<Question?> asked = CalmNotifier<Question?>(null);
 
   /// True while a pop-up is on the screen: messages in places count no time on screen under it, and carousels
   /// stand still.
@@ -139,6 +160,7 @@ class OverlayHost {
     return state != null &&
         state.mounted &&
         up == null &&
+        asked.value == null &&
         _pending == null &&
         runtime.gate.mayShow &&
         !Safety.tripped &&
@@ -158,6 +180,10 @@ class OverlayHost {
         if (!canShow()) return false;
         final around = runtime.around(state.context, widthOf(asked.shape, state.screen!.width));
         final session = _pending = MessageSession(asked.request.ref);
+        // However it ends (also by a time limit, with its preparation still on its way), nothing waits behind it
+        session.hold(() {
+          if (_pending == session) _pending = null;
+        });
         runtime.pipeline.prepare(session, asked.request, around).then((prepared) {
           // Whatever happens next, this message is no longer on its way
           final mine = _pending == session;
@@ -182,6 +208,7 @@ class OverlayHost {
     if (state == null ||
         !state.mounted ||
         up != null ||
+        this.asked.value != null ||
         !runtime.gate.mayShow ||
         !runtime.ambient.inFront ||
         state.keyboardUp ||
@@ -196,6 +223,9 @@ class OverlayHost {
     prepared.session.onHide = () => _gone(showing);
     shown.value = showing;
     covering.value = true;
+    runtime.ambient
+      ..unlisten(_relook)
+      ..listen(_relook);
     hideNote();
     _arm();
     runtime.pipeline.shown(prepared.session);
@@ -207,8 +237,12 @@ class OverlayHost {
     Guard.later(watch.look, enter + const Duration(milliseconds: 80));
   }
 
-  /// How much of the pop-up's message can be seen.
-  double _fraction(Showing showing) => visibleFraction(showing.boundary.currentContext?.findRenderObject() as RenderBox?);
+  /// How much of the pop-up's message can be seen. One taller than its room fills the room and scrolls inside
+  /// it: it is seen when any of it is.
+  double _fraction(Showing showing) {
+    final seen = visibleFraction(showing.boundary.currentContext?.findRenderObject() as RenderBox?);
+    return showing.fits || seen <= 0 ? seen : 1;
+  }
 
   /// Gives up a message that is being got ready (the app moved to a quiet screen): nothing was shown, nothing
   /// is reported, and the caller keeps its reason to show it later. A message that is up is left alone.
@@ -253,6 +287,7 @@ class OverlayHost {
     if (up != showing) return;
     shown.value = null;
     covering.value = false;
+    runtime.ambient.unlisten(_relook);
     showing.closer?.cancel();
     showing.watch?.stop();
     runtime.showings.remove(showing.showId);
@@ -294,11 +329,40 @@ class OverlayHost {
         });
       });
 
-  /// The phone's Back. True when a pop-up took it.
+  /// The phone's Back. True when a pop-up or a question took it.
   bool back() {
+    if (asked.value != null) {
+      answer(false);
+      return true;
+    }
     if (up == null) return false;
     dismiss('back');
     return true;
+  }
+
+  /// Asks the person [question]. False when it can't be asked now: no host widget, a pop-up or another
+  /// question is up, or the app isn't in front.
+  bool ask(Question question) => Guard.run(GuardSite.present, null, false, () {
+        final state = _state;
+        if (state == null || !state.mounted || up != null || asked.value != null || !runtime.ambient.inFront) {
+          return false;
+        }
+        asked.value = question;
+        covering.value = true;
+        _arm();
+        return true;
+      });
+
+  /// The question that is up was answered, or goes away.
+  void answer(bool yes) {
+    final question = asked.value;
+    if (question == null) return;
+    asked.value = null;
+    if (up == null) {
+      covering.value = false;
+      Guard.release(_disarm);
+    }
+    Guard.call(GuardSite.callback, null, () => question.onAnswer(yes));
   }
 
   /// Shows the note for a message made for a place, for a while, on a paired preview phone.
@@ -335,7 +399,7 @@ class OverlayHost {
     _rearming = true;
     Guard.always(() {
       _rearming = false;
-      if (up == null) return;
+      if (up == null && asked.value == null) return;
       _disarm();
       _arm();
     });
@@ -363,6 +427,7 @@ class OverlayHost {
     if (_state != state) return;
     _state = null;
     cancelPending();
+    answer(false);
     final showing = up;
     // Its screen is gone: it goes with it, on the next turn (this is called while the tree is taken apart)
     if (showing != null) Guard.always(() => finish(showing));
@@ -414,6 +479,13 @@ class MessagesHostState extends State<MessagesHost> with WidgetsBindingObserver,
       builder: (_) => ValueListenableBuilder<PreviewNote?>(
         valueListenable: runtime.overlay.noted,
         builder: (_, note, __) => note == null ? const SizedBox.shrink() : _Note(host: runtime.overlay, note: note),
+      ),
+    ),
+    OverlayEntry(
+      builder: (_) => ValueListenableBuilder<Question?>(
+        valueListenable: runtime.overlay.asked,
+        builder: (_, question, __) =>
+            question == null ? const SizedBox.shrink() : _Ask(host: runtime.overlay, question: question),
       ),
     ),
   ];
@@ -513,8 +585,9 @@ class _FrameState extends State<_Frame> with SingleTickerProviderStateMixin, Gua
     _scope.dispose();
     Guard.release(() {
       final before = _before;
-      // Focus goes back where it was, when that is still on the screen
-      if (before != null && before.context != null) before.requestFocus();
+      // Focus goes back where it was, when that is still on the screen: to the scope it was in, which hands it
+      // to the same field without opening a keyboard that was closed
+      if (before != null && before.context != null) (before.enclosingScope ?? before).requestFocus();
     });
     super.dispose();
   }
@@ -559,7 +632,7 @@ class _FrameState extends State<_Frame> with SingleTickerProviderStateMixin, Gua
         final style = root.plan.blocks.isEmpty ? null : root.plan.blocks.first.style;
         final colour = style != null && style.plainBackground ? Color(style.background) : null;
 
-        Widget message = RepaintBoundary(
+        Widget message = SeenBoundary(
           key: showing.boundary,
           child: MessageBody(runtime: runtime, items: [prepared], showId: showing.showId, close: () => host.dismiss('action')),
         );
@@ -567,7 +640,11 @@ class _FrameState extends State<_Frame> with SingleTickerProviderStateMixin, Gua
         message = SizedBox(width: width, child: FittedBox(fit: BoxFit.fitWidth, alignment: Alignment.topCenter, child: message));
         if (!showing.fits) {
           // Taller than its room: it scrolls inside it and paints nothing outside it
-          message = SizedBox(width: width, height: room, child: SingleChildScrollView(clipBehavior: Clip.hardEdge, child: message));
+          message = SizedBox(
+            width: width,
+            height: room,
+            child: ListView(padding: EdgeInsets.zero, primary: false, children: [message]),
+          );
         }
         // A touch on the message itself is the message's: it never counts as a tap outside it
         message = Listener(behavior: HitTestBehavior.opaque, child: message);
@@ -775,6 +852,89 @@ class _Note extends StatelessWidget {
                 ),
               ),
             ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+
+/// The add-on's own question, in the middle of the screen over a dimmed app. It takes every touch, so nothing
+/// behind it is reached; a touch beside it answers nothing.
+class _Ask extends StatelessWidget {
+  const _Ask({required this.host, required this.question});
+
+  final OverlayHost host;
+  final Question question;
+
+  @override
+  Widget build(BuildContext context) {
+    const words = TextStyle(color: Color(0xFF111827), fontSize: 14, height: 1.35);
+    Widget button(String label, bool yes) {
+      void tap() => Guard.call(GuardSite.touch, null, () => host.answer(yes));
+      return Semantics(
+        container: true,
+        button: true,
+        onTap: tap,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: tap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 64, minHeight: 44),
+            child: Center(
+              widthFactor: 1,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                child: Text(label,
+                    textScaler: TextScaler.noScaling,
+                    style: words.copyWith(
+                        fontWeight: FontWeight.w700, color: yes ? const Color(0xFF2563EB) : const Color(0xFF6B7280))),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Semantics(
+      scopesRoute: true,
+      namesRoute: true,
+      explicitChildNodes: true,
+      label: question.title,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        child: ColoredBox(
+          color: const Color(0x73000000),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 320),
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: DecoratedBox(
+                  decoration:
+                      const BoxDecoration(color: Color(0xFFFFFFFF), borderRadius: BorderRadius.all(Radius.circular(14))),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 20, 12, 8),
+                    child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(question.title,
+                          textScaler: TextScaler.noScaling,
+                          style: words.copyWith(fontSize: 16, fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 8),
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: Text(question.text, textScaler: TextScaler.noScaling, style: words),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                        button(question.no, false),
+                        button(question.yes, true),
+                      ]),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
       ),

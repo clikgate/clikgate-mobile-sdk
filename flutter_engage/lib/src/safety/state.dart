@@ -137,6 +137,12 @@ class CrashSentinel {
     if (notes.remove(ref.key) != null) store.put(_notes, notes.isEmpty ? null : notes);
   }
 
+  /// The app left the front: nothing is being drawn any more, so no note stays behind for a launch the system
+  /// ends later for reasons of its own.
+  void disarmAll() {
+    if (store.map(_notes).isNotEmpty) store.put(_notes, null);
+  }
+
   /// "Clear cache": nothing is held against any message or this phone any more.
   void forgive() {
     store.put(_blocked, null);

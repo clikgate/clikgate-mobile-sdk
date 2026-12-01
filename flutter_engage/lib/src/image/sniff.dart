@@ -19,6 +19,10 @@ class ImageHead {
   static const int maxSide = 4096;
   static const int maxPixels = 8000000;
 
+  /// On a phone with little memory: some kinds of file are decoded whole before they are made smaller, so a
+  /// picture gets about half the pixels there (2,048 by 2,048).
+  static const int maxPixelsLowMemory = 2048 * 2048;
+
   /// True when a picture of [width] by [height] pixels is larger than a message image may be.
   static bool tooLarge(int width, int height) => width > maxSide || height > maxSide || width * height > maxPixels;
 

@@ -4,15 +4,38 @@ import 'reasons.dart';
 abstract final class MsgClock {
   static final Stopwatch _running = Stopwatch()..start();
 
-  /// Microseconds on a clock that only moves forward (not the date: setting the phone's date doesn't move it).
-  /// Limits, waits and time on screen are counted on this one.
+  /// Microseconds on a clock that only moves forward (not the date: setting the phone's date doesn't move it),
+  /// and that stands still while the app is not in front ([freeze], [thaw]). Limits, waits and time on screen
+  /// are counted on this one, so the time an app spent suspended is never held against a message: a step the
+  /// system froze in the middle of doesn't come back as one that took too long.
   static int Function() micros = _monotonic;
+
+  /// The clock under [micros]; tests replace it to move time.
+  static int Function() raw = _stopwatch;
+
+  /// When the clock was stopped ([raw] time); -1 while it runs. And the time it has stood still in all.
+  static int _frozenAt = -1;
+  static int _stood = 0;
+
+  /// The app left the front: the clock stops.
+  static void freeze() {
+    if (_frozenAt < 0) _frozenAt = raw();
+  }
+
+  /// The app is in front again: the clock runs on from where it stopped.
+  static void thaw() {
+    if (_frozenAt < 0) return;
+    _stood += raw() - _frozenAt;
+    _frozenAt = -1;
+  }
+
+  static int _stopwatch() => _running.elapsedMicroseconds;
 
   /// Milliseconds since 1970 by the phone's date. Only for what is a date: a message's signed window, a
   /// schedule, the age of a stored file.
   static int Function() wallMs = _wall;
 
-  static int _monotonic() => _running.elapsedMicroseconds;
+  static int _monotonic() => (_frozenAt < 0 ? raw() : _frozenAt) - _stood;
 
   static int _wall() => DateTime.now().millisecondsSinceEpoch;
 
@@ -20,6 +43,9 @@ abstract final class MsgClock {
   static void reset() {
     micros = _monotonic;
     wallMs = _wall;
+    raw = _stopwatch;
+    _frozenAt = -1;
+    _stood = 0;
   }
 }
 

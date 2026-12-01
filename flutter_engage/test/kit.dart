@@ -93,12 +93,16 @@ class FakePerformer implements ActionPerformer {
   bool closes = true;
   Object? throws;
 
+  /// While set, a tap isn't finished until this completes (the app's page takes its time to open).
+  Future<void>? busy;
+
   @override
   FutureOr<bool> perform(SafeAction action, Map<String, String> values, ActionSource source) {
     done.add('${action.kind.name} ${action.target ?? ''}'.trim());
     final error = throws;
     if (error != null) throw error;
-    return closes;
+    final wait = busy;
+    return wait == null ? closes : wait.then((_) => closes);
   }
 }
 
@@ -162,12 +166,20 @@ class Kit {
         home: Scaffold(body: ListView(children: children)),
       );
 
-  /// Lets everything that is on its way arrive: work that waits, the place opening, the second on screen.
+  /// Lets everything that is on its way arrive: work that waits, the place opening, the second on screen. As on
+  /// a phone, frames are drawn while something opens (the first quarter of a second), then the rest of [time]
+  /// passes.
   Future<void> settle([Duration time = const Duration(milliseconds: 400)]) async {
     for (var i = 0; i < 8; i++) {
       await tester.pump(const Duration(milliseconds: 1));
     }
-    await tester.pump(time);
+    var left = time;
+    const frame = Duration(milliseconds: 16);
+    for (var i = 0; i < 15 && left >= frame; i++) {
+      await tester.pump(frame);
+      left -= frame;
+    }
+    await tester.pump(left);
     await tester.pump();
   }
 }

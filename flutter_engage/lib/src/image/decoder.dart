@@ -59,6 +59,11 @@ class MessageImages {
       throw const Refused(SkipReason.invalidLayout);
     }
     final head = ImageHead.read(bytes);
+    // Some kinds of file are decoded whole before they are made smaller: on a phone with little memory a
+    // picture gets half the pixels it may have elsewhere
+    if (_memory.lowMemory && head.width * head.height > ImageHead.maxPixelsLowMemory) {
+      throw const Refused(SkipReason.imageTooLarge);
+    }
     var shrink = _memory.tight ? 2 : 1;
     for (;;) {
       final (width, height) = targetSize(head.width, head.height, need.width, need.height, need.cover, shrink);
@@ -108,7 +113,7 @@ class MessageImages {
   Future<ui.Image> _decode(Uint8List bytes, ImageHead head, int width, int height) {
     Faults.at(GuardSite.decode);
     final done = Completer<ui.Image>();
-    final timer = Timer(limit, () {
+    final timer = Limit(limit, () {
       if (!done.isCompleted) done.completeError(const Refused(SkipReason.prepareTimeout));
     });
     _run(bytes, head, width, height).then((image) {

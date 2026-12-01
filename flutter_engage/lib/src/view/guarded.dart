@@ -37,37 +37,41 @@ class GuardedPainter extends CustomPainter {
 ///
 /// The framework catches what a widget's build or a render object's layout or paint throws, reports it to
 /// `FlutterError.onError` and, for a build, puts `ErrorWidget.builder`'s widget in its place. An error it
-/// catches while it is inside a message's own part of the tree ([Guard.inside]) is the message's: it is kept
+/// catches while it is inside a message's own part of the tree ([Guard.inPass]) is the message's: it is kept
 /// from the app's handlers (and its crash reporter), an empty box stands where the widget would have been, and
-/// the message comes down. Every other error goes on to the handlers that were there before, untouched.
+/// the message comes down. Every other error goes on to the handlers that were there before, untouched: also
+/// one from the app's own code that a tap on a message set off.
 ///
-/// Put in place each time a message is about to be drawn (around whatever handler is there at that moment, so
-/// one the app set later is kept and still called), and never taken out again: taking it out later could
-/// remove a handler the app set in the meantime.
+/// Put in place once, the first time a message is about to be drawn, around the handlers that are there then,
+/// and never again. An app or a crash reporter that wraps the handler afterwards keeps the add-on's inside its
+/// own chain, where it is passed through exactly once. One that replaces the handler takes the add-on's out;
+/// that only gives up this second net, because a message's own code is guarded where it runs.
 abstract final class ErrorNet {
   static FlutterExceptionHandler? _before;
   static ErrorWidgetBuilder? _builderBefore;
+  static bool _installed = false;
 
   static void install() {
-    if (FlutterError.onError != _onError) {
-      _before = FlutterError.onError;
-      FlutterError.onError = _onError;
-    }
-    if (ErrorWidget.builder != _build) {
-      _builderBefore = ErrorWidget.builder;
-      ErrorWidget.builder = _build;
-    }
+    if (_installed) return;
+    _installed = true;
+    _before = FlutterError.onError;
+    FlutterError.onError = _onError;
+    _builderBefore = ErrorWidget.builder;
+    ErrorWidget.builder = _build;
   }
 
-  /// Tests only: the hooks as they were, where they are still this one's.
+  /// Tests only: the hooks as they were, where they are still this one's, and as if never put in.
   static void remove() {
     if (FlutterError.onError == _onError) FlutterError.onError = _before;
     final builder = _builderBefore;
     if (ErrorWidget.builder == _build && builder != null) ErrorWidget.builder = builder;
+    _installed = false;
+    _before = null;
+    _builderBefore = null;
   }
 
   static void _onError(FlutterErrorDetails details) {
-    if (Guard.inside) {
+    if (Guard.inPass) {
       Guard.frameworkFault();
       return;
     }
@@ -76,7 +80,7 @@ abstract final class ErrorNet {
 
   static Widget _build(FlutterErrorDetails details) {
     final before = _builderBefore;
-    return Guard.inside || before == null ? const SizedBox.shrink() : before(details);
+    return Guard.inPass || before == null ? const SizedBox.shrink() : before(details);
   }
 }
 
@@ -133,19 +137,49 @@ class _RenderScope extends RenderProxyBox {
       session.alive && Guard.scoped(GuardSite.touch, session, () => super.hitTest(result, position: position));
 }
 
+/// A layer of its own around a message (a picture can be taken of it alone) that also knows whether the
+/// framework put it into the picture of the screen it made last.
+///
+/// Many parents lay a hidden child out at full size and simply leave it out when they paint: a set of tabs kept
+/// alive, an invisible child kept for its state, an offstage one, a page under another. The box's rectangle
+/// can't tell, and not all of them say so when asked. What they all have in common is that the child's layer
+/// is not in the picture: that is what this reads.
+class SeenBoundary extends SingleChildRenderObjectWidget {
+  const SeenBoundary({super.key, super.child});
+
+  @override
+  RenderSeenBoundary createRenderObject(BuildContext context) => RenderSeenBoundary();
+}
+
+class RenderSeenBoundary extends RenderRepaintBoundary {
+  /// True when the last picture of the screen holds this box.
+  bool get inScene => layer?.attached ?? false;
+}
+
 /// A value widgets listen to, which never tells them in the middle of a frame. The value itself changes at
 /// once; while the framework is building, laying out or painting, the listeners hear of it when that frame is
 /// done, so a message that ends inside a frame never changes the tree under the framework's hands.
 class CalmNotifier<T> extends ValueNotifier<T> {
   CalmNotifier(super.value);
 
+  bool _gone = false;
+
   @override
   void notifyListeners() {
     if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
-      SchedulerBinding.instance.addPostFrameCallback((_) => super.notifyListeners());
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        // It may have been let go while the frame ended
+        if (!_gone) super.notifyListeners();
+      });
       return;
     }
     super.notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _gone = true;
+    super.dispose();
   }
 
   /// Tells the listeners that what the value holds has changed inside (the same message, drawn again).

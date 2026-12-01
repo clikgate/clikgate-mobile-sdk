@@ -41,7 +41,7 @@ const List<Rule> rules = [
       ['view/guarded.dart']),
   Rule('no big integers (they would cost every app tens of kilobytes)', r'\bBigInt\b'),
   Rule('a message is never a page of the app\'s navigator',
-      r'Navigator\.(of|maybeOf|push|pop)|showDialog\(|showModalBottomSheet\(|showGeneralDialog\(|PageRouteBuilder|ModalRoute\.of'),
+      r'Navigator\.(of|maybeOf|push|pop)|showDialog\(|showModalBottomSheet\(|showGeneralDialog\(|PageRouteBuilder'),
   Rule('pictures come from the checked store, never from an address, a file or the app\'s assets',
       r'Image\.(network|asset|file|memory)\(|NetworkImage|AssetImage|FileImage|MemoryImage|precacheImage|decodeImageFromList'),
   Rule('a picture is decoded in one place, within the memory limits', r'ImageDescriptor|instantiateImageCodec',

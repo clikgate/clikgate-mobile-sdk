@@ -12,6 +12,9 @@ class Ambient with WidgetsBindingObserver {
 
   final List<void Function()> _listeners = [];
   void Function()? _onFront;
+
+  /// Told each time the app leaves the front.
+  void Function()? onAway;
   bool _started = false;
 
   /// Starts observing. [onFront] is called each time the app comes back to the front.
@@ -23,6 +26,7 @@ class Ambient with WidgetsBindingObserver {
     binding.addObserver(this);
     final state = binding.lifecycleState;
     inFront = state == null || state == AppLifecycleState.resumed;
+    if (!inFront) MsgClock.freeze();
   }
 
   void stop() {
@@ -57,7 +61,14 @@ class Ambient with WidgetsBindingObserver {
       final front = state == AppLifecycleState.resumed;
       if (front == inFront) return;
       inFront = front;
-      if (front) _onFront?.call();
+      // The add-on's clock stands still while the app is away: that time is never held against a message
+      if (front) {
+        MsgClock.thaw();
+        _onFront?.call();
+      } else {
+        MsgClock.freeze();
+        onAway?.call();
+      }
       changed();
     });
   }

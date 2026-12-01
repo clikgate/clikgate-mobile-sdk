@@ -65,7 +65,7 @@ abstract final class LayoutEngine {
         continue;
       }
       final root = env.dark ? frame.darkRoot ?? frame.root : frame.root;
-      if (!_ready(root, input.images)) {
+      if (!_ready(root, input)) {
         // A slide whose picture isn't on the phone yet is left out; a single message waits whole
         if (!carousel) throw const Refused(SkipReason.assetMissing);
         waiting = true;
@@ -96,12 +96,13 @@ abstract final class LayoutEngine {
   static bool _usable(double textScale) => textScale >= 0.5 && textScale <= 4;
 
   /// Every picture [block] and the blocks inside it draw is on the phone.
-  static bool _ready(Block block, Map<String, ImageSize> images) {
-    final asset = block.assetId;
-    final fill = block.style.backgroundImage;
+  static bool _ready(Block block, RenderInput input) {
+    final asset = input.pictureOf(block);
+    final fill = input.fillOf(block);
+    final images = input.images;
     if ((asset != null && !images.containsKey(asset)) || (fill != null && !images.containsKey(fill))) return false;
     for (final child in block.children) {
-      if (!_ready(child, images)) return false;
+      if (!_ready(child, input)) return false;
     }
     return true;
   }
@@ -259,7 +260,7 @@ final class _Pass {
           // Its own shape, else the file's, else 16 to 9
           var aspect = block.aspect;
           if (!(aspect > 0)) {
-            final size = input.images[block.assetId];
+            final size = input.images[input.pictureOf(block)];
             aspect = size != null && size.width > 0 && size.height > 0 ? size.width / size.height : 16 / 9;
           }
           out = PlacedBlock(block, style, width, !fixedH.isNaN ? fixedH : _given(style.height, width / aspect));
@@ -453,7 +454,8 @@ final class _Pass {
     // An Image banner slide shorter than the tallest slide is centred in the carousel's height
     _flatten(top, 0, mode == DesignMode.imageBanner ? (frameHeight - top.h) / 2 : 0, 0, 1, null, blocks);
     return FramePlan(index, frame.slideId, mode, root.id, frameWidth, frameHeight, scale, blocks, frame.tapAction,
-        frame.background, frame.banner);
+        frame.background, frame.banner,
+        swaps: input.swaps);
   }
 
   /// Puts [item] and everything inside it on the frame's list, in painting order, at its place on the frame.

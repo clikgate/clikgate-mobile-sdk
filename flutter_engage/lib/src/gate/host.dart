@@ -10,6 +10,7 @@ class HostFacts {
     this.lowMemory = false,
     this.model = '',
     this.system = '',
+    this.name = '',
   });
 
   /// `android` or `ios`.
@@ -32,13 +33,14 @@ class HostFacts {
   /// The phone's model and system version, for the details that go with a preview's picture.
   final String model;
   final String system;
+
+  /// The app's own name as the phone shows it, for the question asked before the phone is paired.
+  final String name;
 }
 
-/// How an address is opened.
+/// How a web page is opened. (A page of the app, or a link on the app's own scheme, never goes through the
+/// system: it is handed to the app's own handler, inside the app.)
 enum OpenHow {
-  /// A link on a scheme the app itself registered: handed to the app, and to nothing else on the phone.
-  app,
-
   /// An `https` page in the in-app browser.
   inApp,
 
@@ -61,8 +63,13 @@ abstract class HostPlatform {
   /// True when a link on [scheme] is the app's own (the app itself handles it).
   Future<bool> ownsScheme(String scheme);
 
-  /// Opens [address], which has passed the action check, in the way [how] says. True when something opened it.
+  /// Opens the `https` page [address], which has passed the action check, in the way [how] says. True when
+  /// something opened it.
   Future<bool> open(OpenHow how, String address);
+
+  /// How far east of UTC the time zone [zone] (`Africa/Lagos`) is at [atMs] (milliseconds since 1970), in
+  /// seconds; null when the phone doesn't know the zone.
+  Future<int?> zoneOffset(String zone, int atMs);
 
   /// Writes [line] to the phone's own log (the one line that says why the add-on didn't start, or paused).
   Future<void> log(String line);
@@ -103,6 +110,7 @@ class ChannelHost implements HostPlatform {
       lowMemory: map['lowMemory'] == true,
       model: model is String ? model : '',
       system: system is String ? system : '',
+      name: map['name'] is String ? map['name'] as String : '',
     );
   }
 
@@ -117,7 +125,14 @@ class ChannelHost implements HostPlatform {
 
   @override
   Future<bool> open(OpenHow how, String address) async =>
-      await _ask<bool>('open', <String, Object?>{'how': how.index, 'address': address}) ?? false;
+      await _ask<bool>('open', <String, Object?>{'how': how == OpenHow.inApp ? 1 : 2, 'address': address})
+          // An answer that never comes (the phone was busy presenting something else) is "not opened"
+          .timeout(const Duration(seconds: 5), onTimeout: () => false) ??
+      false;
+
+  @override
+  Future<int?> zoneOffset(String zone, int atMs) =>
+      _ask<int>('zoneOffset', <String, Object?>{'zone': zone, 'at': atMs});
 
   @override
   Future<void> log(String line) => _ask<void>('log', line);

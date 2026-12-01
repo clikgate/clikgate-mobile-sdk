@@ -17,12 +17,14 @@ import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.util.TimeZone
 
 /**
  * The Android side of clikgate_engage: the few things only native code can tell the add-on or do for it. What
- * the app is to the phone (its package name, its folders, how much memory and space there is, which network it
- * is on), and opening an address that the add-on's own check has already passed. No message logic lives here:
- * everything else is Dart.
+ * the app is to the phone (its package name, its name, its folders, how much memory and space there is, which
+ * network it is on, how far a time zone is from UTC), and opening a web page that the add-on's own check has
+ * already passed. A page of the app, or a link on the app's own scheme, never comes here: it is handed to the
+ * app's own handler in Dart, inside the app. No message logic lives here: everything else is Dart.
  */
 class ClikgateEngagePlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware {
     private var context: Context? = null
@@ -69,6 +71,7 @@ class ClikgateEngagePlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
                 "network" -> result.success(network(app))
                 "ownsScheme" -> result.success(owns(app, call.arguments as? String))
                 "open" -> result.success(open(app, call.argument<Int>("how") ?: -1, call.argument<String>("address")))
+                "zoneOffset" -> result.success(zoneOffset(call.argument<String>("zone"), call.argument<Number>("at")))
                 "log" -> {
                     // The one line that says why the add-on didn't start or paused itself; never anything of a message
                     Log.w(TAG, (call.arguments as? String ?: "").take(300))
@@ -94,7 +97,18 @@ class ClikgateEngagePlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
             "lowMemory" to (manager == null || manager.isLowRamDevice || manager.memoryClass <= 128),
             "model" to (Build.MANUFACTURER + " " + Build.MODEL).trim(),
             "system" to (Build.VERSION.RELEASE ?: ""),
+            // The app's own name, for the question asked before this phone is paired as a preview phone
+            "name" to app.applicationInfo.loadLabel(app.packageManager).toString(),
         )
+    }
+
+    /** Seconds east of UTC in the time zone [zone] at [at] (milliseconds since 1970); null for a zone the phone doesn't know. */
+    private fun zoneOffset(zone: String?, at: Number?): Int? {
+        if (zone == null || at == null) return null
+        val found = TimeZone.getTimeZone(zone)
+        // An unknown name comes back as GMT under another name
+        if (found.id != zone) return null
+        return found.getOffset(at.toLong()) / 1000
     }
 
     /** 0: no network. 1: a metered one (mobile data). 2: one that isn't (Wi-Fi). */
@@ -128,20 +142,14 @@ class ClikgateEngagePlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
     }
 
     /**
-     * Opens [address], which the add-on's action check has passed. [how] 0: a link on the app's own scheme, handed
-     * to this app and to nothing else on the phone. 1: an https page in a browser tab inside the app. 2: an https
-     * page in the phone's browser. Anything else opens nothing.
+     * Opens the web page [address], which the add-on's action check has passed. [how] 1: in a browser tab inside
+     * the app. 2: in the phone's browser. Only `https`; anything else opens nothing.
      */
     private fun open(app: Context, how: Int, address: String?): Boolean {
         val uri = Uri.parse(address ?: return false)
-        val scheme = uri.scheme?.lowercase() ?: return false
+        if (uri.scheme?.lowercase() != "https" || (how != 1 && how != 2)) return false
         val from: Context = activity ?: app
-        return when (how) {
-            0 -> scheme != "http" && scheme != "https" && SCHEME.matches(scheme) &&
-                start(from, Intent(Intent.ACTION_VIEW, uri).setPackage(app.packageName))
-            1, 2 -> scheme == "https" && (start(from, web(uri, how == 1, true)) || start(from, web(uri, how == 1, false)))
-            else -> false
-        }
+        return start(from, web(uri, how == 1, true)) || start(from, web(uri, how == 1, false))
     }
 
     /**

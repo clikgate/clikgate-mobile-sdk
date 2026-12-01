@@ -156,13 +156,19 @@ void main() {
       expect(reports, isEmpty);
     });
 
-    test('a link on the app\'s scheme and a web page go to the phone, the way the button says', () async {
+    test('a link on the app\'s scheme stays inside the app, as the page it names; a web page goes to the phone, '
+        'the way the button says', () async {
+      final got = <String>[];
+      actions.onOpenPath = (path, data) {
+        got.add(path);
+        return true;
+      };
       await actions.perform(vet(page('example://wallet/fund')), const {}, inPlace());
       await actions.perform(
           vet({'type': 'web', 'url': 'https://example.com/a', 'open_in': 'browser'}), const {}, inPlace());
       await actions.perform(vet({'type': 'web', 'url': 'https://example.com/b'}), const {}, inPlace());
-      expect(
-          host.opened, ['app example://wallet/fund', 'browser https://example.com/a', 'inApp https://example.com/b']);
+      expect(got, ['/wallet/fund'], reason: 'handed to the app\'s own handler, never to the system');
+      expect(host.opened, ['browser https://example.com/a', 'inApp https://example.com/b']);
       expect(reports, isEmpty);
     });
 

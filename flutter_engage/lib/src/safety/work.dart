@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:isolate';
 
 import 'clock.dart';
+import 'guard.dart';
 import 'reasons.dart';
 
 /// Work in the background isolate ended without an answer (it threw, or the isolate couldn't be started).
@@ -29,7 +30,7 @@ abstract final class Work {
     final done = Completer<R>();
     final port = RawReceivePort();
     Isolate? isolate;
-    Timer? timer;
+    Limit? timer;
     void finish(void Function() complete) {
       if (done.isCompleted) return;
       timer?.cancel();
@@ -45,7 +46,7 @@ abstract final class Work {
             done.completeError(const WorkFailed());
           }
         });
-    timer = Timer(limit, () {
+    timer = Limit(limit, () {
       isolate?.kill(priority: Isolate.immediate);
       finish(() => done.completeError(const BudgetExceeded()));
     });

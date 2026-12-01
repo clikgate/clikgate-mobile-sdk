@@ -43,6 +43,8 @@ void main() {
     await kit.settle();
     expect(walk(tester), ['Welcome tap', 'Welcome', 'A short line of text.', 'Got it button tap']);
     readerTap(tester, 'Welcome');
+    // One tap at a time: the next one counts once the first has been carried out
+    await tester.pump();
     readerTap(tester, 'Got it');
     await kit.settle();
     expect(kit.performer.done, ['appPath /frame', 'close']);

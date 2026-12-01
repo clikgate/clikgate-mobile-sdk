@@ -81,6 +81,12 @@ class FakeHost implements HostPlatform {
     return opens;
   }
 
+  /// Seconds east of UTC by zone; a zone that isn't here isn't known to the phone.
+  final Map<String, int> zones = {'Africa/Lagos': 3600, 'UTC': 0};
+
+  @override
+  Future<int?> zoneOffset(String zone, int atMs) async => zones[zone];
+
   final List<String> logged = [];
 
   @override

@@ -144,7 +144,11 @@ final class ImageNeed {
 /// measuring anything again. [blocks] are in painting order.
 final class FramePlan {
   const FramePlan(this.index, this.slideId, this.mode, this.rootId, this.widthUnits, this.heightUnits, this.scale,
-      this.blocks, this.tapAction, this.background, this.banner);
+      this.blocks, this.tapAction, this.background, this.banner,
+      {this.swaps = const {}});
+
+  /// Block id to asset id, for the images that differ in the language shown.
+  final Map<String, String> swaps;
 
   final int index;
   final String? slideId;
@@ -179,8 +183,9 @@ final class FramePlan {
     final out = <ImageNeed>[];
     final px = scale * devicePixelRatio;
     for (final placed in blocks) {
-      final asset = placed.block.assetId;
-      final fill = placed.style.backgroundImage;
+      final other = swaps[placed.block.id];
+      final asset = placed.block.assetId == null ? null : other ?? placed.block.assetId;
+      final fill = placed.style.backgroundImage == null ? null : other ?? placed.style.backgroundImage;
       final w = (placed.w * px).ceil();
       final h = (placed.h * px).ceil();
       if (asset != null) out.add(ImageNeed(placed.block.id, asset, w, h, placed.block.cover));
@@ -280,7 +285,16 @@ final class RenderInput {
     this.images = const {},
     this.theme,
     this.leaveOut = const [],
+    this.swaps = const {},
   });
+
+  /// Block id to asset id, for the images that differ in the language shown: such a block shows that image in
+  /// place of its own.
+  final Map<String, String> swaps;
+
+  /// The picture [block] shows, and the image its box is filled with: its own, or this language's.
+  String? pictureOf(Block block) => block.assetId == null ? null : swaps[block.id] ?? block.assetId;
+  String? fillOf(Block block) => block.style.backgroundImage == null ? null : swaps[block.id] ?? block.style.backgroundImage;
 
   /// The layout, already read and checked.
   final ParsedMessage message;
