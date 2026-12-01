@@ -168,9 +168,18 @@ internal class CoreIntegrationTest : MessageTest() {
         configureCore()
         await { paths.contains("/v1/sdk/config") }
         val received = CopyOnWriteArrayList<ClikgateDeepLink>()
-        Clikgate.onDeepLink { received.add(it) }
-        val before = paths.size
+        CoreBridge.resetForTests()
         assertTrue(CoreBridge.available())
+        assertTrue("whether the app listens can be told from this core", CoreBridge.listenerKnown())
+        // The app gave the core no listener yet: the page can't reach it, so the button's fallback opens instead,
+        // and nothing is left waiting to jump out when a listener arrives later
+        assertFalse(CoreBridge.hasListener())
+        assertFalse(CoreBridge.deliver("/too/early", emptyMap()))
+        Clikgate.onDeepLink { received.add(it) }
+        settle(200)
+        assertTrue("nothing was kept for later", received.isEmpty())
+        assertTrue(CoreBridge.hasListener())
+        val before = paths.size
         assertTrue(CoreBridge.deliver("/wallet/fund", mapOf("amount" to "5000")))
         await(what = "the deep link") { received.isNotEmpty() }
         val link = received.single()

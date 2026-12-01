@@ -69,6 +69,34 @@ internal class OverlayFlowTest : FeatureTest() {
     }
 
     @Test
+    fun aPopUpThatComesBackAfterARotationOrIsDrawnAgainIsStillOneView() {
+        val translations = obj("en" to JSONObject(Layouts.TEXTS), "fr" to JSONObject(Layouts.TEXTS).put("heading", "Rechargez votre portefeuille"))
+        backend.publish(entry(id(1), "dialog", dialog, null, "trigger" to obj("type" to "app_open"), "translations" to translations))
+        start()
+        awaitOverlay()
+        repeat(6) { pass(250); Thread.sleep(5) }
+        await(what = "the view event") { events("inapp_view").isNotEmpty() }
+        // The system rebuilds the screen for the new orientation: the message comes back on the new one
+        controller.recreate()
+        awaitOverlay("the pop-up on the rebuilt screen")
+        assertEquals(id(1), shownId())
+        repeat(8) { pass(250); Thread.sleep(5) }
+        settle(300)
+        assertEquals("the same showing: one view", 1, eventsMade("inapp_view").size)
+        // The app switches language: the pop-up is drawn again in place, in the new words
+        val before = frame()
+        ClikgateMessages.setLanguage("fr")
+        await(timeoutMs = 5_000, what = "the French pop-up") { frame().let { it != null && it !== before } }
+        idle()
+        assertEquals(id(1), shownId())
+        assertEquals(1, Safety.liveSessions().count { it.ref.placeKey == null })
+        repeat(8) { pass(250); Thread.sleep(5) }
+        settle(300)
+        assertEquals("drawn again, not seen again", 1, eventsMade("inapp_view").size)
+        assertEquals("and never dismissed", 0, eventsMade("inapp_dismiss").size)
+    }
+
+    @Test
     fun onlyOnePopUpMessageShowsInASession() {
         backend.publish(
             entry(id(1), "dialog", dialog, null, "trigger" to obj("type" to "app_open"), "priority" to "high"),

@@ -169,7 +169,7 @@ internal class BlockView(context: Context, @JvmField val placed: PlacedBlock, pr
             paint.setShadowLayer(maxOf(0.01f, (sigma - 0.5f) / 0.57735f), s.shadowX * unit, s.shadowY * unit, s.shadowColor)
             // Only outside the box, as CSS draws it: a box without a fill shows what is under it. The spread grows
             // (or shrinks) the shape on every side, and its corners with it, before the blur
-            val grow = Styles.spread(s) * unit
+            val grow = s.shadowSpread * unit
             val shape = if (grow == 0f) path else Path().also {
                 val r = maxOf(0f, radius + grow)
                 it.addRoundRect(RectF(-grow, -grow, w + grow, h + grow), r, r, Path.Direction.CW)

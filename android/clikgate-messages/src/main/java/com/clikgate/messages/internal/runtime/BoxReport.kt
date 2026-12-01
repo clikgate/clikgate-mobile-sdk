@@ -48,7 +48,7 @@ internal class ReportedBox(
             o.put(
                 "shadow",
                 JSONObject().put("color", hex(s.shadowColor)).put("x", round(s.shadowX * scale)).put("y", round(s.shadowY * scale))
-                    .put("blur", round(s.shadowBlur * scale)).put("spread", 0),
+                    .put("blur", round(s.shadowBlur * scale)).put("spread", round(s.shadowSpread * scale)),
             )
         }
         if (s.borderWidth > 0f && s.borderColor != 0) {

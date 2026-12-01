@@ -17,7 +17,6 @@ import com.clikgate.messages.internal.host.OverlayFrameView
 import com.clikgate.messages.internal.image.ImageMemory
 import com.clikgate.messages.internal.layout.BlockComponents
 import com.clikgate.messages.internal.layout.CarouselSettings
-import com.clikgate.messages.internal.layout.FramePlan
 import com.clikgate.messages.internal.layout.ImageSource
 import com.clikgate.messages.internal.layout.IsoTime
 import com.clikgate.messages.internal.layout.LayoutEngine
@@ -32,7 +31,6 @@ import com.clikgate.messages.internal.runtime.PreviewResult
 import com.clikgate.messages.internal.runtime.Prepared
 import com.clikgate.messages.internal.runtime.ReportedBox
 import com.clikgate.messages.internal.theme.AppTheme
-import com.clikgate.messages.internal.theme.RenderExtras
 import com.clikgate.messages.internal.theme.Styles
 import com.clikgate.messages.internal.view.GuardedGroup
 import com.clikgate.messages.internal.view.Mounter
@@ -63,8 +61,6 @@ public object ClikgatePreview {
         job.optJSONObject("values")?.let { v -> for (k in v.keys()) values[k] = v.optString(k) }
         val texts = HashMap<String, String>()
         job.optJSONObject("texts")?.let { t -> for (k in t.keys()) texts[k] = Languages.fill(t.optString(k), values, null) }
-        // An image's description isn't drawn: one the job doesn't give is empty, as on a phone
-        altIds(layout, texts)
         val images = HashMap<String, ImageSource>()
         job.optJSONObject("images")?.let { all ->
             for (id in all.keys()) {
@@ -87,24 +83,13 @@ public object ClikgatePreview {
         val goals = HashSet(Manifest.strings(job.optJSONArray("progress_done")))
         val env = RenderEnvironment(
             avail, d, scale, scale, case.optString("direction") == "rtl", case.optString("appearance") == "dark",
-            IsoTime.parse(job.optString("clock")) ?: 0L, RenderExtras.of(layout, goals),
-            0,
+            IsoTime.parse(job.optString("clock")) ?: 0L, goals,
         )
         val components = BlockComponents()
         Blocks.registerInto(components)
         val input = RenderInput(format, layout, texts, images, policy(layout), env)
         val result = PreviewRenderer.render(context, input, LayoutEngine(components, Styles { theme }), Mounter(components), ImageMemory(256L shl 20, false))
         return PreviewScene(context, format, input, result, w, h, safeTop, safeBottom, d)
-    }
-
-    private fun altIds(o: Any?, texts: HashMap<String, String>) {
-        when (o) {
-            is JSONObject -> {
-                if (o.optString("type") == "image") (o.opt("alt") as? String)?.let { if (it !in texts) texts[it] = "" }
-                for (k in o.keys()) altIds(o.opt(k), texts)
-            }
-            is JSONArray -> for (i in 0 until o.length()) altIds(o.opt(i), texts)
-        }
     }
 
     private fun argb(o: JSONObject?): Map<String, Int> {
@@ -195,9 +180,8 @@ public class PreviewScene internal constructor(
             val overlay = OverlayFrameView(context, format, result.plan!!.dismiss)
             overlay.session = result.session
             overlay.setInsets(0, safeTop, 0, safeBottom)
-            val fill = frame.blocks.firstOrNull()?.style?.let { s -> if (s.gradientStops == null && s.backgroundImage == null) s.background else 0 } ?: 0
-            overlay.setContent(surface, frame.widthPx, frame.heightPx, fill)
-            Chrome.decorate(overlay, Prepared(result.session, input, result.plan!!, emptyMap()), {})
+            overlay.setContent(surface, frame.widthPx, frame.heightPx, OverlayFrameView.fillOf(frame))
+            Chrome.decorate(overlay, Prepared(result.session, input, result.plan, emptyMap()), {})
             stage.put(overlay, Rect(0, 0, widthPx, heightPx))
             return stage
         }
@@ -228,6 +212,7 @@ public class PreviewScene internal constructor(
     }
 
     /** Draws frame [index] to a PNG of the phone's size (inline formats on a clear background). */
+    @Suppress("UNUSED_PARAMETER") // the harness names the frame it draws
     public fun png(index: Int, view: View, file: File) {
         val bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
         view.draw(Canvas(bitmap))
@@ -240,7 +225,7 @@ public class PreviewScene internal constructor(
         val (plan, surface) = result.frames[index]
         val boxes = JSONArray()
         val reported = BoxReport.of(plan, surface, root, density)
-        for ((i, box) in reported.withIndex()) boxes.put(spread(box.json(), plan, i))
+        for (box in reported) boxes.put(box.json())
         val chrome = ArrayList<ReportedBox>()
         for (id in BoxReport.chromeOf(format)) {
             val v = if (id == "\$peek") null else root.findViewWithTag<View>(id)
@@ -263,13 +248,6 @@ public class PreviewScene internal constructor(
         }
         for (c in chrome) boxes.put(c.json())
         return JSONObject().put("index", index).put("slide_id", plan.slideId ?: JSONObject.NULL).put("root_id", plan.rootId).put("boxes", boxes)
-    }
-
-    private fun spread(o: JSONObject, plan: FramePlan, i: Int): JSONObject {
-        val shadow = o.optJSONObject("shadow") ?: return o
-        val s = plan.blocks.getOrNull(i)?.style ?: return o
-        shadow.put("spread", Math.round(Styles.spread(s) * plan.pxPerUnit / density * 1000.0) / 1000.0)
-        return o
     }
 
     public fun close() {

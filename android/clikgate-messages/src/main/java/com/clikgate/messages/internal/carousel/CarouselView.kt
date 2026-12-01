@@ -76,6 +76,9 @@ internal class CarouselView(context: Context, private val mounter: Mounter) : Gu
     var onPage: ((Int) -> Unit)? = null
 
     val count: Int get() = slides.size
+
+    /** The slide in front (0 is the first). */
+    val current: Int get() = page
     val currentIndex: Int get() = page
     /** True while the auto-swipe timer is scheduled. */
     val autoSwiping: Boolean get() = ticking
@@ -158,6 +161,18 @@ internal class CarouselView(context: Context, private val mounter: Mounter) : Gu
     fun next() = show(if (page + 1 < slides.size) page + 1 else if (settings.loop) 0 else page)
 
     fun previous() = show(if (page > 0) page - 1 else if (settings.loop) slides.size - 1 else page)
+
+    /**
+     * Puts slide [index] in front at once, without moving there and without reporting it as a slide moved to: for
+     * a carousel drawn again that goes back to where it was.
+     */
+    fun jumpTo(index: Int) {
+        if (index !in 0 until slides.size || index == page) return
+        pager.scrollToPosition(index)
+        page = index
+        indicator?.onPage(index, slides.size)
+        evaluate()
+    }
 
     /** Brings slide [index] to the front. */
     fun show(index: Int) {

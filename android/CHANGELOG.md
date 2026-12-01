@@ -20,8 +20,8 @@
   the browser.
 - Every font weight is drawn with your font's own file of that weight; a weight your font doesn't have uses the
   nearest one it has, by the rule the dashboard's previews follow.
-- Test keys: `ClikgateMessages.pair(code, listener)` (or `pairFromClipboard` in debuggable builds), `clearCache()`
-  and `isDebugLogEnabled` (debuggable builds).
+- Test keys: `ClikgateMessages.pair(code, listener)` (or `pairFromClipboard` and `showPairingScreen` in debuggable
+  builds), `clearCache()` and `isDebugLogEnabled` (debuggable builds).
 - Jetpack Compose: `ClikgatePlace`, `ClikgateScreen` and `ClikgateMaterialTheme` in `com.clikgate.messages.compose`,
   for apps that already use Compose 1.6 or later. The SDK is compiled against Compose but never adds it to an app.
 - No new permissions, no web views, no third-party image libraries; one new library, `androidx.recyclerview` 1.3.2

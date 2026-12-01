@@ -65,16 +65,36 @@ internal class ImageTest : MessageTest() {
 
     @Test
     fun aVeryLargeImageNeverSitsInMemoryAtFullSize() {
-        // 4000 x 4000 would be 64 MB decoded; the box is 400 x 400
-        val source = Rig.image(app, 4000, 4000)
+        // The largest image a message may have: 4000 x 2000 (8 megapixels) would be 32 MB decoded; the box is
+        // 800 x 400
+        val source = Rig.image(app, 4000, 2000)
         val memory = ImageMemory(64 * mb, lowMemoryPhone = true)
         val before = Runtime.getRuntime().let { it.totalMemory() - it.freeMemory() }
-        val bitmap = MessageImages(session(), memory).load(source.file, source.sha256, 400, 400, true, null)
-        assertTrue(bitmap.width <= 400 && bitmap.height <= 400)
-        assertTrue(memory.usedBytes <= 400L * 400 * 4)
+        val bitmap = MessageImages(session(), memory).load(source.file, source.sha256, 800, 400, true, null)
+        assertTrue(bitmap.width <= 800 && bitmap.height <= 400)
+        assertTrue(memory.usedBytes <= 800L * 400 * 4)
         assertTrue(memory.usedBytes <= memory.messageLimit)
         val after = Runtime.getRuntime().let { it.totalMemory() - it.freeMemory() }
-        assertTrue("decoding never needed the full image", after - before < 40 * mb)
+        assertTrue("decoding never needed the full image", after - before < 20 * mb)
+    }
+
+    @Test
+    fun anImageOverFourThousandPixelsASideOrEightMegapixelsIsNeverDecoded() {
+        fun refusal(w: Int, h: Int, name: String): SkipReason? = try {
+            val source = Rig.image(app, w, h, name = name)
+            MessageImages(session(), ImageMemory(256 * mb, false)).load(source.file, source.sha256, 100, 100, true, null)
+            null
+        } catch (e: Refused) {
+            e.reason
+        }
+        assertEquals("one more row than 8 megapixels", SkipReason.IMAGE_TOO_LARGE, refusal(4000, 2001, "area"))
+        assertEquals("a side over 4,096", SkipReason.IMAGE_TOO_LARGE, refusal(4097, 16, "wide"))
+        assertEquals(SkipReason.IMAGE_TOO_LARGE, refusal(16, 4097, "tall"))
+        assertEquals("the widest allowed", null, refusal(4096, 16, "edge"))
+        assertTrue(ImageDecoder.tooLarge(4097, 1))
+        assertTrue(ImageDecoder.tooLarge(3000, 3000))
+        assertFalse(ImageDecoder.tooLarge(4096, 1953))
+        assertFalse(ImageDecoder.tooLarge(2828, 2828))
     }
 
     @Test

@@ -57,7 +57,6 @@ internal class Styles(private val theme: () -> AppTheme) : StyleResolver {
 
     override fun resolve(block: Block, mode: DesignMode, root: Boolean, env: RenderEnvironment): ResolvedStyle {
         val s = if (mode == DesignMode.MATCH_APP) match(block, root, env.dark) else custom(block)
-        if (s.shadowColor != 0) (env.goalsDone as? RenderExtras)?.spreads?.get(block.id)?.let { spread -> synchronized(SPREADS) { SPREADS[s] = spread } }
         val raw = block.style
         val label = block.kind == BlockKind.BUTTON || block.kind == BlockKind.BADGE
         val parent = synchronized(parents) { parents[block] }
@@ -158,6 +157,7 @@ internal class Styles(private val theme: () -> AppTheme) : StyleResolver {
             s.shadowX = h.x
             s.shadowY = h.y
             s.shadowBlur = h.blur
+            s.shadowSpread = h.spread
             s.shadowColor = h.color?.argb ?: 0x40000000
         }
         s.align = raw.align
@@ -253,39 +253,9 @@ internal class Styles(private val theme: () -> AppTheme) : StyleResolver {
     }
 
     companion object {
-        private val SPREADS = WeakHashMap<ResolvedStyle, Float>()
-
-        /** A shadow's spread (design units; 0 for none): the shape grows by it on every side before the blur. */
-        fun spread(style: ResolvedStyle): Float = synchronized(SPREADS) { SPREADS[style] } ?: 0f
-
         private const val INK = 0xFF1A1A1A.toInt()
         private const val FAINT = 0xFFE0E0E0.toInt()
         private const val WHITE = -1
         private val ICONS = floatArrayOf(16f, 24f, 32f)
-    }
-}
-
-/**
- * What a render needs beyond the layout engine's environment, carried in place of its set of goals reached (it is
- * that set too): each block's shadow spread, by block id, read from the layout.
- */
-internal class RenderExtras(goals: Set<String>, @JvmField val spreads: Map<String, Float>) : Set<String> by goals {
-    companion object {
-        /** The goals reached, and the spread of every shadow in [content] (any frame, light or dark). */
-        fun of(content: org.json.JSONObject, goals: Set<String>): RenderExtras {
-            val out = HashMap<String, Float>()
-            fun walk(o: Any?) {
-                when (o) {
-                    is org.json.JSONObject -> {
-                        val spread = o.optJSONObject("style")?.optJSONObject("shadow")?.opt("spread")
-                        if (spread is Number && o.opt("id") is String) out[o.getString("id")] = spread.toFloat().coerceIn(-50f, 50f)
-                        for (k in o.keys()) walk(o.opt(k))
-                    }
-                    is org.json.JSONArray -> for (i in 0 until o.length()) walk(o.opt(i))
-                }
-            }
-            walk(content)
-            return RenderExtras(goals, out)
-        }
     }
 }

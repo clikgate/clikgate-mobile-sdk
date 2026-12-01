@@ -51,6 +51,9 @@ internal class EventQueue(private val http: () -> MessageHttp, private val onlin
     }
 
     /** Forgets everything waiting (the SDK key or its mode changed). */
+    /** Tests only: the events still waiting to be sent. State thread. */
+    fun waitingForTests(): List<JSONObject> = ArrayList(pending)
+
     fun clear() {
         pending.clear()
         sending = false

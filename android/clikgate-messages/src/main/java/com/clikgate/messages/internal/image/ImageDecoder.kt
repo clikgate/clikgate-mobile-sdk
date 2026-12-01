@@ -17,8 +17,13 @@ import kotlin.math.min
  * size when the view is smaller, never larger than the file. Runs on a work thread.
  */
 internal object ImageDecoder {
-    /** Files larger than this in either direction aren't decoded at all. */
-    const val MAX_SOURCE_PIXELS = 4_096
+    /** An image file is at most this many pixels a side, and this many in all: a larger one isn't decoded at all. */
+    const val MAX_SOURCE_SIDE = 4_096
+    const val MAX_SOURCE_AREA = 8_000_000L
+
+    /** True when a picture of [width] x [height] pixels is larger than a message image may be. */
+    fun tooLarge(width: Int, height: Int): Boolean =
+        width > MAX_SOURCE_SIDE || height > MAX_SOURCE_SIDE || width.toLong() * height > MAX_SOURCE_AREA
 
     /**
      * The size of the image in [file], without decoding it. Throws [Refused] when it isn't an image, isn't a PNG,
@@ -33,7 +38,7 @@ internal object ImageDecoder {
         if (type != null && type != "image/png" && type != "image/jpeg" && type != "image/webp") {
             throw Refused(SkipReason.IMAGE_FORMAT_UNSUPPORTED)
         }
-        if (o.outWidth > MAX_SOURCE_PIXELS || o.outHeight > MAX_SOURCE_PIXELS) throw Refused(SkipReason.IMAGE_TOO_LARGE)
+        if (tooLarge(o.outWidth, o.outHeight)) throw Refused(SkipReason.IMAGE_TOO_LARGE)
         return intArrayOf(o.outWidth, o.outHeight)
     }
 

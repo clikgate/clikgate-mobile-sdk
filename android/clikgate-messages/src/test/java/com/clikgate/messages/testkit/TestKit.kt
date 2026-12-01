@@ -129,6 +129,7 @@ internal abstract class MessageTest {
         File(app.cacheDir, "clikgate_messages").deleteRecursively()
         Guard.faults = null
         Guard.depth = 0
+        MessageThreads.caught = { if (!expectEscapes) escaped.add(it) }
         MainBudget.reset()
         MainBudget.enforce = true
         MsgLog.debug = false
@@ -150,6 +151,22 @@ internal abstract class MessageTest {
             advance(1)
         }
         idle()
+    }
+
+    /**
+     * What tasks on the main thread threw that nothing but the module's last net caught. The net keeps an app
+     * alive; in a test it is a failure, unless the test is about the net ([expectEscapes]).
+     */
+    private val escaped = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+    protected var expectEscapes = false
+
+    @After
+    fun nothingEscaped() {
+        MessageThreads.caught = null
+        if (escaped.isNotEmpty()) {
+            val first = escaped[0]
+            fail("a task on the main thread threw and only the last net caught it: $first\n" + first.stackTrace.take(12).joinToString("\n"))
+        }
     }
 
     @After
@@ -271,6 +288,7 @@ internal object TestStyles : StyleResolver {
             s.shadowX = shadow.x
             s.shadowY = shadow.y
             s.shadowBlur = shadow.blur
+            s.shadowSpread = shadow.spread
             s.shadowColor = shadow.color?.argb ?: 0x40000000
         }
         if (block.kind == BlockKind.ICON) s.iconSize = floatArrayOf(16f, 24f, 32f)[if (raw.size in 0..2) raw.size else 1]
@@ -528,8 +546,8 @@ internal object Layouts {
 /** Everything a test needs to plan and draw messages. */
 internal object Rig {
     fun env(widthPx: Int = 720, density: Float = 2f, rtl: Boolean = false, dark: Boolean = false, clock: Long = 1_700_000_000_000L,
-            goals: Set<String> = emptySet(), minHeight: Int = 0, textScale: Float = 1f): RenderEnvironment =
-        RenderEnvironment(widthPx, density, textScale, textScale, rtl, dark, clock, goals, minHeight)
+            goals: Set<String> = emptySet(), textScale: Float = 1f): RenderEnvironment =
+        RenderEnvironment(widthPx, density, textScale, textScale, rtl, dark, clock, goals)
 
     fun input(
         content: JSONObject,
@@ -573,13 +591,16 @@ internal class FakeSource : com.clikgate.messages.internal.runtime.MessageSource
         images: Map<String, ImageSource> = emptyMap(),
         density: Float = 2f,
         texts: Map<String, String> = Layouts.TEXTS,
+        look: String = "",
+        dark: Boolean = false,
     ) {
         answer = { place, width ->
             com.clikgate.messages.internal.runtime.PlaceContent(
                 listOf(
                     com.clikgate.messages.internal.runtime.RenderRequest(
                         com.clikgate.messages.internal.safety.MessageRef(id, version, placeKey = place),
-                        Rig.input(content, format, texts, images, env = Rig.env(widthPx = width, density = density)),
+                        Rig.input(content, format, texts, images, env = Rig.env(widthPx = width, density = density, dark = dark)),
+                        look,
                     ),
                 ),
             )

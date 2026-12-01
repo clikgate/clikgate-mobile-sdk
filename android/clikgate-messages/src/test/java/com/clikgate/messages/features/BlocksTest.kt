@@ -233,9 +233,8 @@ internal class BlocksTest : MessageTest() {
     @Test
     fun aShadowsSpreadIsReadFromTheLayoutAndKeptWithItsStyle() {
         val root = container("root", heading(), style = obj("background" to "#FFFFFF", "shadow" to obj("y" to 4, "blur" to 12, "spread" to 2, "color" to "#00000040")))
-        val content = message(root)
-        val r = render(content, env = Rig.env(goals = com.clikgate.messages.internal.theme.RenderExtras.of(content, emptySet())))
-        near(2f, Styles.spread(box(r, "root").style), "the spread")
-        near(0f, Styles.spread(box(r, "h").style), "no shadow, no spread")
+        val r = render(message(root))
+        near(2f, box(r, "root").style.shadowSpread, "the spread")
+        near(0f, box(r, "h").style.shadowSpread, "no shadow, no spread")
     }
 }

@@ -33,10 +33,10 @@ internal class OverlayRequest(
     @JvmField val ref: MessageRef,
     @JvmField val format: MessageFormat,
     /**
-     * State thread: everything the layout engine needs for a message [widthPx] wide and at least [minHeightPx]
-     * tall (0 unless full-screen), or null to give up. Called again after a rotation.
+     * State thread: everything the layout engine needs for a message [widthPx] wide, as things are now (the
+     * language, the theme), or null to give up. Called again after a rotation, a resize and [OverlayHost.redraw].
      */
-    @JvmField val build: (widthPx: Int, minHeightPx: Int) -> RenderInput?,
+    @JvmField val build: (widthPx: Int) -> RenderInput?,
 )
 
 /**
@@ -47,8 +47,9 @@ internal class OverlayRequest(
  *   token to go stale and nothing to leak when the screen closes).
  * - **Back:** the back button and the back gesture close the message, in every format, before the app sees them.
  * - **Keyboard:** no message opens while the keyboard is up; if it comes up later the message stays above it.
- * - **Rotation, split screen, resizing:** the message is planned again for the new width and swapped in; when the
- *   screen itself is rebuilt, the message comes back on the new one. It counts as the same showing.
+ * - **Rotation, split screen, resizing, a new language or theme ([redraw]):** the message is planned again and
+ *   swapped in; when the screen itself is rebuilt, the message comes back on the new one. It counts as the same
+ *   showing. A message that can't be drawn again closes.
  * - **Screen closed, app in the background:** the message goes with its screen; work still running for it is
  *   dropped. The host holds screens only weakly.
  * - **Screen readers:** while a message is up, the screen underneath is hidden from the screen reader, and focus
@@ -68,12 +69,15 @@ internal class OverlayHost(
         val session: MessageSession,
         val activity: WeakReference<Activity>,
         val frameWidth: Int,
-        val frameHeight: Int,
     ) {
         var frame: OverlayFrameView? = null
         var leaving = false
         var reason = REASON_GONE
         var back: Any? = null
+        /** The drawing this one is to take the place of (a redraw, a new width), until it has. */
+        var replacing: Showing? = null
+        /** How the message looked when this drawing was planned ([RenderInput.look]). */
+        @Volatile var look: String? = null
         var hidden: ArrayList<Pair<WeakReference<View>, Int>>? = null
         var focus: WeakReference<View>? = null
     }
@@ -118,6 +122,26 @@ internal class OverlayHost(
         return present(activity, request, nextId++, null)
     }
 
+    /**
+     * Draws the message that is up again as its request builds it now (another language, another theme): the new
+     * drawing takes the old one's place without anything closing, as the same showing. If the request gives up or
+     * the new drawing can't be made, the message closes: what is up is what the message is now, or nothing.
+     * False when no message is up, it is leaving, or another drawing of it is already on its way.
+     */
+    fun redraw(): Boolean = redraw(always = true)
+
+    /**
+     * [always] false: only when the message would look different now (the screen went dark, the text size
+     * changed) is it drawn again; a drawing that would come out the same stays as it is.
+     */
+    private fun redraw(always: Boolean): Boolean {
+        val s = current ?: return false
+        if (s.leaving || preparing != null) return false
+        val activity = s.activity.get() ?: return false
+        if (!usable(activity)) return false
+        return present(activity, s.request, s.showId, s, always)
+    }
+
     /** Closes the message that is up ([reason] goes to the events). */
     fun dismiss(reason: String) {
         val s = current ?: return
@@ -139,7 +163,7 @@ internal class OverlayHost(
         return ViewCompat.getRootWindowInsets(root)?.isVisible(WindowInsetsCompat.Type.ime()) == true
     }
 
-    private fun present(activity: Activity, request: OverlayRequest, showId: Long, replace: Showing?): Boolean {
+    private fun present(activity: Activity, request: OverlayRequest, showId: Long, replace: Showing?, always: Boolean = true): Boolean {
         val content = content(activity)
         if (content == null) {
             // A screen without the usual content frame can't hold a pop-up
@@ -153,16 +177,27 @@ internal class OverlayHost(
         val box = insetsOf(content)
         val density = activity.resources.displayMetrics.density
         val width = OverlayFrameView.availableWidth(request.format, w - box[0] - box[2], density)
-        val minHeight = if (request.format == MessageFormat.FULL_SCREEN) maxOf(0, h - box[1] - box[3]) else 0
         val session = MessageSession(request.ref)
-        val s = Showing(request, showId, session, WeakReference(activity), w, h)
+        val s = Showing(request, showId, session, WeakReference(activity), w)
+        s.replacing = replace
         session.onHide = Runnable { remove(s) }
         preparing = s
         changed()
         // If this is lost, the session ends and the host is free again (never stuck waiting for a message)
         MessageThreads.onState({ session.close() }) {
-            val input = Guard.run(GuardSite.CALLBACK, session, null) { request.build(width, minHeight) }
-            if (input == null) session.close() else pipeline.prepare(session, input) { attach(s, it, replace) }
+            val input = Guard.run(GuardSite.CALLBACK, session, null) { request.build(width) }
+            if (input == null) return@onState session.close()
+            val look = input.look()
+            if (!always && replace != null && replace.look == look && replace.frameWidth == s.frameWidth) {
+                // Drawn again it would come out the same: the drawing that is up stays
+                MessageThreads.onMain {
+                    s.replacing = null
+                    session.close()
+                }
+                return@onState
+            }
+            s.look = look
+            pipeline.prepare(session, input) { attach(s, it, replace) }
         }
         return true
     }
@@ -216,12 +251,14 @@ internal class OverlayHost(
             frame.session = s.session
             val box = insetsOf(content)
             frame.setInsets(box[0], box[1], box[2], box[3])
-            val root = plan.blocks.firstOrNull()?.style
-            val fill = if (root != null && root.gradientStops == null && root.backgroundImage == null) root.background else 0
-            frame.setContent(surface, plan.widthPx, plan.heightPx, fill)
+            frame.setContent(surface, plan.widthPx, plan.heightPx, OverlayFrameView.fillOf(plan))
             chrome?.decorate(frame, prepared) { dismiss(REASON_CLOSE) }
             frame.onDismissRequest = { reason -> dismiss(reason) }
-            frame.onResized = { w, h -> resized(s, w, h) }
+            frame.onResized = { w, _ -> resized(s, w) }
+            // Light or dark, the text size, the language, on a screen that handles the change itself
+            frame.onConfigured = {
+                MessageThreads.postMain({ Guard.mainDo(GuardSite.PRESENT, s.session) { if (current === s) redraw(always = false) } })
+            }
             // Above everything else in the screen's content, whatever its elevation
             frame.elevation = TOP_ELEVATION_DP * activity.resources.displayMetrics.density
             ViewCompat.setOnApplyWindowInsetsListener(frame) { _, insets ->
@@ -240,7 +277,8 @@ internal class OverlayHost(
             }
             current = s
             if (preparing === s) preparing = null
-            // The old drawing (before a rotation) goes only now that the new one is in
+            // The old drawing goes only now that the new one is in
+            s.replacing = null
             if (replace != null) {
                 replace.reason = REASON_REDRAW
                 replace.session.close()
@@ -248,7 +286,7 @@ internal class OverlayHost(
             frame.enter(replace == null)
             pipeline.shown(s.session)
             changed()
-            if (replace == null) listener?.onShown(s.request.ref, s.showId, frame)
+            if (replace == null) listener?.onShown(s.request.ref, s.showId, frame) else listener?.onRedrawn(s.request.ref, s.showId, frame)
         }
     }
 
@@ -281,6 +319,14 @@ internal class OverlayHost(
         if (preparing === s) preparing = null
         changed()
         if (wasShown && s.reason != REASON_REDRAW) listener?.onHidden(s.request.ref, s.showId, s.reason)
+        // A drawing that was to take another's place and never did (its request gave up, it couldn't be made): the
+        // message as it is now can't be shown, so the drawing that is still up closes too
+        val old = s.replacing
+        s.replacing = null
+        if (old != null && current === old && !old.leaving) {
+            old.reason = REASON_GONE
+            old.session.close()
+        }
     }
 
     // ------------------------------------------------------------------------------------------ focus and back
@@ -334,11 +380,11 @@ internal class OverlayHost(
     // ------------------------------------------------------------------------------------------ the screen moves
 
     /** The frame changed size on a screen that stayed (rotation the app handles itself, split screen). */
-    private fun resized(s: Showing, w: Int, h: Int) {
+    private fun resized(s: Showing, w: Int) {
         if (current !== s || s.leaving || preparing != null) return
         val activity = s.activity.get() ?: return
-        val fullScreen = s.request.format == MessageFormat.FULL_SCREEN
-        if (w == s.frameWidth && (!fullScreen || h == s.frameHeight)) return
+        // Only a new width needs a new plan: the frame itself follows a new height
+        if (w == s.frameWidth) return
         // After this layout pass, so the content's new size is in
         MessageThreads.postMain({
             if (current === s && !s.leaving && preparing == null && usable(activity)) {

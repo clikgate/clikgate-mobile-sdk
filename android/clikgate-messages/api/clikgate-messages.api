@@ -57,6 +57,7 @@ public final class com/clikgate/messages/ClikgateMessages {
 	public static final fun setLanguage (Ljava/lang/String;)V
 	public static final fun setScreen (Ljava/lang/String;)V
 	public static final fun setTheme (Lcom/clikgate/messages/ClikgateMessageTheme;)V
+	public static final fun showPairingScreen (Landroid/app/Activity;Lcom/clikgate/messages/ClikgatePairingListener;)Z
 }
 
 public abstract interface class com/clikgate/messages/ClikgatePairingListener {

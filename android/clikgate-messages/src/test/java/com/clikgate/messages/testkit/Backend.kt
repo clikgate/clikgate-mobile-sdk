@@ -33,6 +33,7 @@ internal class Backend : AutoCloseable {
     @Volatile var eventsStatus = 200
     @Volatile var online = true
     val manifestCalls = AtomicInteger()
+    val keyCalls = AtomicInteger()
     val notModified = AtomicInteger()
     val events = CopyOnWriteArrayList<JSONObject>()
     val reports = CopyOnWriteArrayList<JSONObject>()
@@ -68,9 +69,10 @@ internal class Backend : AutoCloseable {
                     MockResponse().setBody(Buffer().write(bytes)).setHeader("ETag", tag).setHeader("Clikgate-Signature", header(signed))
                 }
             }
-            path.startsWith("/v1/sdk/inapp/keys") -> MockResponse().setBody(
-                JSONObject().put("keys", JSONObject().put(KID, publicKey)).put("current", KID).toString(),
-            )
+            path.startsWith("/v1/sdk/inapp/keys") -> {
+                keyCalls.incrementAndGet()
+                MockResponse().setBody(JSONObject().put("keys", JSONObject().put(KID, publicKey)).put("current", KID).toString())
+            }
             path.startsWith("/v1/sdk/inapp/assets/") -> {
                 assetCalls.incrementAndGet()
                 assets[path.substringAfterLast('/')]?.let { MockResponse().setBody(Buffer().write(it)) } ?: MockResponse().setResponseCode(404)

@@ -234,10 +234,15 @@ internal class LayoutEngineTest {
     }
 
     @Test
-    fun aFullScreenMessageFillsItsScreenAndADarkDesignIsUsedInTheDark() {
-        val full = plan(Layouts.card(), MessageFormat.FULL_SCREEN, env = Rig.env(minHeight = 1600)).frames[0]
-        assertEquals(800f, full.box("root").h, 0.001f)
-        assertEquals(1600, full.heightPx)
+    fun aFullScreenMessageKeepsTheHeightOfItsDesignAndADarkDesignIsUsedInTheDark() {
+        // Every format has the height its design gives it (as the preview service draws it): the screen around a
+        // full-screen message is the frame's to fill, the message itself isn't stretched
+        val card = plan(Layouts.card()).frames[0]
+        val full = plan(Layouts.card(), MessageFormat.FULL_SCREEN).frames[0]
+        assertEquals(card.box("root").h, full.box("root").h, 0f)
+        assertEquals(card.heightPx, full.heightPx)
+        assertTrue("far less than a screen", full.box("root").h < 300f)
+        for (id in listOf("h", "b", "btn")) assertBox(card.box(id).let { listOf(it.x, it.y, it.w, it.h) }, full.box(id))
         val design = message(container("root", text())).put("dark", obj("mode" to "custom", "root" to container("night", heading())))
         assertEquals("root", plan(design).frames[0].rootId)
         assertEquals("night", plan(design, env = Rig.env(dark = true)).frames[0].rootId)
@@ -347,6 +352,19 @@ internal class LayoutEngineTest {
     @Test
     fun aMessageNeedsItsTextsItsImagesAndAComponentForEveryBlock() {
         assertEquals(SkipReason.TEXT_MISSING, refused(Layouts.card(), texts = mapOf("heading" to "x", "body" to "y")))
+        // An image's description isn't drawn: without one in this language the message is shown all the same
+        // (a screen reader passes the image by), as on the other platforms and in previews
+        val pictured = message(container("root", heading(), image()))
+        val picture = mapOf(Layouts.ASSET to image(200f, 100f))
+        assertEquals(1, plan(pictured, texts = mapOf("heading" to "x"), images = picture).frames.size)
+        assertEquals(1, plan(pictured, texts = mapOf("heading" to "x", "alt" to "A wallet"), images = picture).frames.size)
+        // ...but its words still count towards the most a message may say
+        try {
+            plan(pictured, texts = mapOf("heading" to "x", "alt" to "y".repeat(2001)), images = picture)
+            fail("too many words")
+        } catch (e: Refused) {
+            assertEquals(SkipReason.LIMIT_EXCEEDED, e.reason)
+        }
         assertEquals(SkipReason.ASSET_MISSING, refused(message(container("root", image()))))
         val fill = message(container("root", text(), style = obj("background" to obj("image" to Layouts.ASSET))))
         assertEquals(SkipReason.ASSET_MISSING, refused(fill))
@@ -369,6 +387,26 @@ internal class LayoutEngineTest {
         }
         TestHooks.forcedHeight = null
         assertEquals(SkipReason.LAYOUT_FAILED, refused(Layouts.card(), env = Rig.env(widthPx = 0)))
+    }
+
+    @Test
+    fun twoInputsLookTheSameUnlessSomethingDrawnDiffers() {
+        fun look(texts: Map<String, String> = Layouts.TEXTS, env: RenderEnvironment = Rig.env(), images: Map<String, ImageSource> = emptyMap()) =
+            Rig.input(Layouts.card(), MessageFormat.INLINE_CARD, texts, images, env = env).look()
+        val base = look()
+        assertEquals(base, look())
+        assertEquals("the clock isn't a look: a countdown moves by itself", base, look(env = Rig.env(clock = 5L)))
+        assertEquals("nor is the width", base, look(env = Rig.env(widthPx = 540)))
+        val different = listOf(
+            look(texts = Layouts.TEXTS + ("heading" to "Rechargez votre portefeuille")),
+            look(env = Rig.env(dark = true)),
+            look(env = Rig.env(rtl = true)),
+            look(env = Rig.env(textScale = 1.15f)),
+            look(env = Rig.env(goals = setOf("kyc_completed"))),
+            look(images = mapOf(Layouts.ASSET to ImageSource(File("a"), "a".repeat(64), 10f, 10f))),
+            look(images = mapOf(Layouts.ASSET to ImageSource(File("b"), "b".repeat(64), 10f, 10f))),
+        )
+        assertEquals("each of them is its own look", different.size + 1, (different + base).toSet().size)
     }
 
     @Test

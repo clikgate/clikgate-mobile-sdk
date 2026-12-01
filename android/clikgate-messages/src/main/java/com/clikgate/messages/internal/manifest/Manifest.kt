@@ -34,6 +34,12 @@ internal class Entry(@JvmField val json: JSONObject, @JvmField val ref: MessageR
     @JvmField val followOnOnly: Boolean = json.optBoolean("follow_on_only")
     @JvmField val arrival: Boolean = json.optBoolean("arrival_trigger") || triggerType == "link_open"
 
+    /**
+     * Changes when anything the entry is drawn from does: its layout, its words, its pictures. (A draft previewed
+     * again keeps its id and version.)
+     */
+    @JvmField val stamp: Int = DRAWN.fold(17) { h, key -> 31 * h + (json.opt(key)?.toString()?.hashCode() ?: 0) }
+
     /** The layout, read once (strictly) when the manifest was accepted. */
     @JvmField var parsed: ParsedMessage? = null
 
@@ -44,6 +50,10 @@ internal class Entry(@JvmField val json: JSONObject, @JvmField val ref: MessageR
     val preview: Boolean get() = ref.preview
 
     companion object {
+        private val DRAWN = arrayOf(
+            "format", "content", "translations", "image_overrides", "assets", "placeholder_fallbacks", "default_language", "language_fallback",
+        )
+
         fun text(o: JSONObject, key: String): String? = if (o.isNull(key)) null else (o.opt(key) as? String)?.takeIf { it.isNotEmpty() }
 
         fun time(o: JSONObject, key: String): Long = text(o, key)?.let { IsoTime.parse(it) } ?: 0L

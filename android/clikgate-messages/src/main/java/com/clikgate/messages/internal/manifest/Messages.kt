@@ -16,7 +16,6 @@ import com.clikgate.Clikgate
 import com.clikgate.messages.internal.actions.ActionLauncher
 import com.clikgate.messages.internal.actions.TapListener
 import com.clikgate.messages.internal.assets.AssetNeed
-import com.clikgate.messages.internal.assets.AssetStore
 import com.clikgate.messages.internal.assets.AssetsOf
 import com.clikgate.messages.internal.blocks.Blocks
 import com.clikgate.messages.internal.blocks.Chrome
@@ -59,7 +58,6 @@ import com.clikgate.messages.internal.safety.SkipReason
 import com.clikgate.messages.internal.safety.SkipReporter
 import com.clikgate.messages.internal.safety.StateStore
 import com.clikgate.messages.internal.theme.AppTheme
-import com.clikgate.messages.internal.theme.RenderExtras
 import com.clikgate.messages.internal.theme.Styles
 import java.io.File
 import java.lang.ref.WeakReference
@@ -127,7 +125,10 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     private var showNowDone: String? = null
     private var screenSince = 0L
     private var epoch = 0
-    private val served = HashMap<String, String>()
+    private var themeLoaded: String? = null
+    /** What has been counted in each showing (a view of a message, of a slide), so nothing counts twice. */
+    private val countedOnce = LinkedHashSet<String>()
+    private val overlaysCounted = LinkedHashSet<Long>()
     private val shownLanguage = HashMap<String, Pair<String, Boolean>>()
     private var reportScheduled = false
     @Volatile private var lastSwitchMs = -1L
@@ -291,13 +292,16 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
 
     private fun received(status: Int, body: ByteArray?, tag: String?, signature: String?) {
         scheduleRefresh(manifest?.refreshMs ?: DEFAULT_REFRESH_MS)
-        if (status == 304 || status != 200 || body == null) return
         val ring = keys ?: return
+        // Nothing new: the manifest this phone holds (and checked) still stands
+        if (status == 304) return refreshKeys(ring)
+        if (status != 200 || body == null) return
         if (!ManifestSeal.verify(body, signature, ring)) {
-            // A development server's new key: its key list, at most once an hour
+            // A key this phone doesn't know (a development server's): the key list, at most once an hour
             val now = clock()
             if (now - keysAt > HOUR_MS && ManifestSeal.keyId(signature) != null) {
                 keysAt = now
+                ring.checked(now)
                 MessageThreads.onNetwork {
                     val k = MessagesRuntime.http.call("GET", MSG + "keys", null, emptyMap(), 64 * 1024)
                     if (k != null && k.status == 200) MessageThreads.onState { if (ring.learn(k.body, k.signature)) received(status, body, tag, signature) }
@@ -305,12 +309,27 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             }
             return MsgLog.d("manifest refused: its signature doesn't verify")
         }
+        refreshKeys(ring)
         val m = parse(body) ?: return
         MessagesRuntime.gate.manifestSays(m.active, m.reason)
         etag = tag
         write(File(dir ?: return, "manifest.body"), body)
         write(File(dir ?: return, "manifest.meta"), JSONObject().put("etag", tag ?: "").put("sig", signature ?: "").toString().toByteArray())
         if (m.active) accept(m)
+    }
+
+    /**
+     * Once a day, while manifests verify: the server's signed key list. A key it announces as the next one is
+     * trusted from then on, so a change of signing key reaches this phone without a new version of the app.
+     */
+    private fun refreshKeys(ring: KeyRing) {
+        val now = clock()
+        if (!ring.due(now)) return
+        ring.checked(now)
+        MessageThreads.onNetwork {
+            val k = MessagesRuntime.http.call("GET", MSG + "keys", null, emptyMap(), 64 * 1024)
+            if (k != null && k.status == 200) MessageThreads.onState { ring.learn(k.body, k.signature) }
+        }
     }
 
     private fun loadStored() {
@@ -388,7 +407,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         for (i in 0 until (assets?.length() ?: 0)) {
             val a = assets!!.optJSONObject(i) ?: continue
             val need = AssetNeed.from(a, density, low) ?: continue
-            if (need.pixelWidth.toLong() * need.pixelHeight > MAX_IMAGE_PIXELS) return SkipReason.IMAGE_TOO_LARGE
+            if (need.tooLarge) return SkipReason.IMAGE_TOO_LARGE
             needs[need.assetId] = need
         }
         e.needs = needs
@@ -420,19 +439,12 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         return yes
     }
 
-    /** Hands every live and coming message's images to the asset gate; files no message uses are deleted. */
+    /** Hands every live and coming message's images to the asset gate (which deletes the files no message uses). */
     private fun syncAssets() {
         val m = manifest ?: return
         if (!MessagesRuntime.mayShow) return
         val list = m.entries.map { AssetsOf(it.needs.values.toList(), !it.startsLater, Entry.time(it.schedule, "starts_at"), it.ref) }
         MessagesRuntime.assets.sync(list)
-        val wanted = list.flatMapTo(HashSet()) { a -> a.needs.map { it.sha256 } }
-        val store = MessagesRuntime.assetStore
-        MessageThreads.onWork {
-            synchronized(store) {
-                store.file("x").parentFile?.listFiles()?.forEach { f -> if (AssetStore.isSha(f.name) && f.name !in wanted) f.delete() }
-            }
-        }
     }
 
     // ------------------------------------------------------------------------------- what a place shows
@@ -450,24 +462,15 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             val candidates = m.entries.filter { e -> !e.overlay && e.place == placeKey && !e.followOnOnly && eligible(e, m, now, false) }
             chosen.addAll(pick(candidates, if (placeKey in m.rotating) ROTATING else 1))
         }
-        if (chosen.isEmpty()) {
-            served.remove(placeKey)
-            return null
-        }
+        if (chosen.isEmpty()) return null
+        // The same messages in another language, theme or appearance, or a draft changed under its version, are
+        // drawn again where they are
         val requests = ArrayList<RenderRequest>()
         for (e in chosen) {
             val ref = if (e.ref.placeKey == placeKey) e.ref else MessageRef(e.id, e.ref.version, e.ref.variant, placeKey, e.preview)
-            input(e, availableWidthPx, 0)?.let { requests.add(RenderRequest(ref, it)) }
+            input(e, availableWidthPx)?.let { requests.add(RenderRequest(ref, it, "$epoch:$appLanguage:${e.stamp}")) }
         }
         if (requests.isEmpty()) return null
-        // The same messages in another language, theme or appearance: the place empties for a moment and is
-        // drawn again (it keeps a message that hasn't changed as it is)
-        val look = requests.joinToString("|") { it.ref.key } + "#" + epoch + appLanguage + requests[0].input.env.dark
-        val before = served.put(placeKey, look)
-        if (before != null && before != look && before.substringBefore('#') == look.substringBefore('#')) {
-            MessageThreads.onStateLater(REDRAW_MS) { MessagesRuntime.invalidate() }
-            return null
-        }
         val rotation = if (requests.size > 1) CarouselSettings(false, true, 5, true, "pill", true) else null
         return PlaceContent(requests, rotation)
     }
@@ -491,12 +494,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         return true
     }
 
-    /**
-     * Everything the layout engine needs to draw [e] [widthPx] wide, or null when it can't show now. State thread.
-     * A full-screen message keeps its designed height (the screen around it takes its colour), as in previews.
-     */
-    @Suppress("UNUSED_PARAMETER")
-    fun input(e: Entry, widthPx: Int, minHeightPx: Int): RenderInput? {
+    /** Everything the layout engine needs to draw [e] [widthPx] wide, or null when it can't show now. State thread. */
+    fun input(e: Entry, widthPx: Int): RenderInput? {
         val m = manifest ?: return null
         val app = app ?: return null
         val parsed = e.parsed ?: return null
@@ -527,7 +526,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         val context: Context = MessagesRuntime.tracker.current ?: app
         val scale = RenderEnvironment.textScale(context, m.textScaleCap)
         val env = RenderEnvironment(
-            widthPx, context.resources.displayMetrics.density, scale, scale, Languages.rtl(lang), dark(context), clock(), RenderExtras.of(e.content, m.goalsDone), 0,
+            widthPx, context.resources.displayMetrics.density, scale, scale, Languages.rtl(lang), dark(context), clock(), m.goalsDone,
         )
         return RenderInput(e.format, e.content, texts, images, policy, env)
     }
@@ -586,15 +585,15 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     }
 
     /**
-     * Shows [e] over the screen in front (main thread). [force]: a preview, "Show now", a follow-on or a redraw
-     * (tried again while the message it replaces leaves). [follow]: it counts no limit.
+     * Shows [e] over the screen in front (main thread). [force]: a preview, "Show now" or a follow-on (tried again
+     * while the message it replaces leaves). [follow]: it counts no limit.
      */
     private fun show(e: Entry, force: Boolean, follow: Boolean, tries: Int = 0) {
         MessageThreads.onMain {
             Guard.mainDo(GuardSite.PRESENT, null) {
                 val host = MessagesRuntime.overlay
                 if (host.canShow()) {
-                    val request = OverlayRequest(e.ref, e.format) { w, h -> input(e, w, h) }
+                    val request = OverlayRequest(e.ref, e.format) { w -> input(e, w) }
                     if (host.show(request)) {
                         MessageThreads.onState {
                             if (follow) followOns.add(e.id)
@@ -753,25 +752,23 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         epoch++
         scheduleReport()
         if (manifest == null) return
-        MessagesRuntime.invalidate()
-        onMain {
-            if (!MessagesRuntime.overlayShowing) return@onMain
-            val ref = Safety.liveSessions().firstOrNull { it.ref.placeKey == null }?.ref ?: return@onMain
-            MessagesRuntime.overlay.dismiss(REDRAW)
-            MessageThreads.onState {
-                val e = manifest?.entry(ref.messageId) ?: return@onState
-                redrawing.add(e.id)
-                show(e, true, false)
-            }
-        }
+        redraw()
     }
 
-    private val redrawing = HashSet<String>()
+    /** Everything on screen is drawn again as things are now: each place where it is, a pop-up in its place. */
+    private fun redraw() {
+        MessagesRuntime.invalidate()
+        onMain { if (MessagesRuntime.overlayShowing) MessagesRuntime.overlay.redraw() }
+    }
 
     /** The theme changed (or was first set): its fonts are loaded and every message drawn with it. State thread. */
     fun loadTheme() {
         val app = app ?: return
         val t = themeSetup
+        // The same theme given again (an app sets it on every screen) changes nothing: nothing is drawn again
+        val given = t?.let { "${it.colors.toSortedMap()}|${it.darkColors.toSortedMap()}|${it.corner}|${it.mode}|${it.font}|${it.fontWeights.toSortedMap()}|${it.fontName}" } ?: ""
+        if (given == themeLoaded) return
+        themeLoaded = given
         if (t != null) {
             theme.set(t.colors, t.darkColors)
             theme.corner = t.corner
@@ -779,7 +776,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         }
         Fonts.faces = t?.faces(app)
         epoch++
-        MessagesRuntime.invalidate()
+        redraw()
     }
 
     // ------------------------------------------------------------------------------- events
@@ -809,13 +806,24 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
                 lastSwitchMs = clock() - switchAt
                 switchAt = 0
             }
-            if (overlay && ref.messageId !in redrawing && ref.messageId !in followOns) ledger.overlays++
+            // A pop-up that comes back on a rebuilt screen (a rotation) is the same showing
+            if (overlay && once(overlaysCounted, showId) && ref.messageId !in followOns) ledger.overlays++
             ledger.markShown(ref.messageId)
         }
-        val v = WeakReference(view)
-        watching[showId] = v
+        watching[showId] = WeakReference(view)
         mains[showId] = ref.messageId
-        Watch(ref, showId, v, null).run()
+        Watch(ref, showId, null).run()
+    }
+
+    /** The same showing, drawn again (a new language or theme, a new width): whoever watches it looks at the new views. */
+    override fun onRedrawn(ref: MessageRef, showId: Long, view: View) {
+        if (watching.containsKey(showId)) watching[showId] = WeakReference(view)
+    }
+
+    private fun <T> once(set: LinkedHashSet<T>, item: T): Boolean {
+        if (!set.add(item)) return false
+        if (set.size > COUNTED_KEPT) set.remove(set.first())
+        return true
     }
 
     override fun onHidden(ref: MessageRef, showId: Long, reason: String) {
@@ -827,9 +835,12 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     }
 
     override fun onSlide(ref: MessageRef, showId: Long, slideId: String?, index: Int) {
-        val shown = watching[showId] ?: return
+        if (!watching.containsKey(showId)) return
+        val main = mains[showId] == ref.messageId
+        // The first message of a rotating place is already watched since it was shown
+        if (main && slideId == null) return
         // A place rotating several messages counts a view of each message whose slide is seen
-        Watch(ref, showId, shown, if (mains[showId] == ref.messageId) slideId else null).run()
+        Watch(ref, showId, if (main) slideId else null).run()
     }
 
     private val watching = ConcurrentHashMap<Long, WeakReference<View>>()
@@ -839,7 +850,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
      * A view counts once the message (or a slide) has been on screen for 1 second with at least half of it
      * visible. It checks four times a second while it waits, and stops when the message goes. Main thread.
      */
-    private class Watch(val ref: MessageRef, val showId: Long, val view: WeakReference<View>, val slide: String?) : Runnable {
+    private class Watch(val ref: MessageRef, val showId: Long, val slide: String?) : Runnable {
         var visibleMs = 0L
         var percent = 0
 
@@ -848,31 +859,29 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         }
 
         private fun step() {
-            if (!watching.containsKey(showId)) return
-            val v = view.get() ?: return
+            // The showing's views as they are now (it may have been drawn again since)
+            val v = watching[showId]?.get() ?: return
             val r = android.graphics.Rect()
             val area = v.width.toLong() * v.height
             percent = if (area > 0 && v.isShown && v.getGlobalVisibleRect(r)) (r.width().toLong() * r.height() * 100 / area).toInt() else 0
             visibleMs = if (percent >= 50 && v.hasWindowFocus() && MessagesRuntime.tracker.foreground) visibleMs + STEP_MS else 0
             if (visibleMs >= VIEW_MS) {
                 val p = percent
-                MessageThreads.onState { counted(ref, slide, p) }
+                MessageThreads.onState { counted(ref, showId, slide, p) }
             } else {
                 MessageThreads.postMain(this, STEP_MS)
             }
         }
     }
 
-    private fun counted(ref: MessageRef, slide: String?, percent: Int) {
+    private fun counted(ref: MessageRef, showId: Long, slide: String?, percent: Int) {
         val fields = JSONObject().put("visible_ms", VIEW_MS).put("visible_percent", percent.coerceIn(0, 100))
         val id = ref.messageId
+        // Once per showing: coming back to a slide, a rotation or a redraw is not another view
+        if (!once(countedOnce, "$showId:$id:${slide ?: ""}")) return
         if (slide != null) {
             fields.put("slide_id", slide)
             return events.add("inapp_slide_view", ref, fields)
-        }
-        if (id in redrawing) {
-            redrawing.remove(id)
-            return
         }
         synchronized(shownLanguage) { shownLanguage[id] }?.let { (lang, fallback) ->
             fields.put("language", lang)
@@ -941,7 +950,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         out["overlay_host"] = attachCalled
         out["places"] = places.isNotEmpty()
         out["screens"] = screens.isNotEmpty()
-        var paths = CoreBridge.available()
+        var paths = CoreBridge.available() && CoreBridge.hasListener()
         var custom = true
         var coverage = true
         if (m != null) {
@@ -1038,6 +1047,9 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         MessageThreads.onMain { Guard.mainDo(GuardSite.CALLBACK, null, block) }
     }
 
+    /** Tests only: the events that haven't been sent yet. State thread. */
+    fun waitingEventsForTests(): List<JSONObject> = events.waitingForTests()
+
     /** Tests only. */
     fun resetForTests() {
         installed = false
@@ -1050,9 +1062,10 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         events.clear()
         overrides.clear()
         followOns.clear()
-        redrawing.clear()
+        countedOnce.clear()
+        overlaysCounted.clear()
+        themeLoaded = null
         goalsDue.clear()
-        served.clear()
         arrivalIds = emptySet()
         arrivalUntil = 0
         showNowDone = null
@@ -1087,19 +1100,17 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     private const val MSG = "/v1/sdk/inapp/"
     private const val MAX_MANIFEST = 4 * 1024 * 1024
     private const val MAX_MESSAGES = 200
-    private const val MAX_IMAGE_PIXELS = 8_000_000L
     private const val DEFAULT_REFRESH_MS = 300_000L
     private const val RETRY_MS = 60_000L
     private const val HOUR_MS = 3_600_000L
     private const val SESSION_GAP_MS = 30 * 60_000L
     private const val ROTATING = 5
-    private const val REDRAW_MS = 250L
+    private const val COUNTED_KEPT = 500
     private const val SHOW_TRIES = 30
     private const val REPORT_DELAY_MS = 5_000L
     private const val ARRIVAL_WAIT_MS = 1_500L
     private const val STEP_MS = 250L
     private const val VIEW_MS = 1_000L
-    const val REDRAW = "redraw"
     private val ARRIVAL_CHECKS = longArrayOf(500L, 1_500L, 3_000L, 6_000L, 12_000L)
     private val ID = Regex("^iam_[0-9A-Za-z]{26}$")
 

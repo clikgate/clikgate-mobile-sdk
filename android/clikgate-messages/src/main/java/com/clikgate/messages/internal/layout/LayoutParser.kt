@@ -50,6 +50,13 @@ internal object LayoutParser {
     )
 
     private const val DEFAULT_GRADIENT_ANGLE = 180f
+    private val BORDER = setOf("width", "color")
+    private val SHADOW = setOf("x", "y", "blur", "spread", "color")
+    private val POSITION = setOf("x", "y", "w", "h", "z")
+    private val GRADIENT_FILL = setOf("gradient")
+    private val IMAGE_FILL = setOf("image")
+    private val GRADIENT = setOf("angle", "stops")
+    private val STOP = setOf("color", "at")
 
     private fun bad(): Nothing = throw Refused(SkipReason.INVALID_LAYOUT)
     /** A field this SDK doesn't know (a newer layout): nothing of the message is drawn. */
@@ -304,21 +311,22 @@ internal object LayoutParser {
                 "height" -> s.height = number(v, 0.0, 2000.0)
                 "padding" -> s.padding = padding(v)
                 "border" -> {
-                    val b = inert(v)
+                    val b = part(v, BORDER)
                     s.border = Border(if (b.has("width")) number(b.opt("width"), 0.0, 20.0) else 1f, color(b.opt("color"), true))
                 }
                 "shadow" -> {
-                    val h = inert(v)
+                    val h = part(v, SHADOW)
                     s.shadow = Shadow(
                         if (h.has("x")) number(h.opt("x"), -50.0, 50.0) else 0f,
                         if (h.has("y")) number(h.opt("y"), -50.0, 50.0) else 0f,
                         if (h.has("blur")) number(h.opt("blur"), 0.0, 100.0) else 0f,
                         if (h.has("color") && !h.isNull("color")) color(h.opt("color"), true) else null,
+                        if (h.has("spread")) number(h.opt("spread"), -50.0, 50.0) else 0f,
                     )
                 }
                 "position" -> {
                     if (!layered) bad()
-                    val p = inert(v)
+                    val p = part(v, POSITION)
                     s.position = Position(
                         if (p.has("x")) number(p.opt("x"), 0.0, 360.0) else 0f,
                         if (p.has("y")) number(p.opt("y"), 0.0, 4000.0) else 0f,
@@ -355,15 +363,15 @@ internal object LayoutParser {
     private fun fill(v: Any?, exact: Boolean): Fill {
         if (v !is JSONObject) return Fill(color(v, exact), 0f, null, null)
         if (!exact) bad()
-        inert(v)
         if (v.has("gradient")) {
-            val g = inert(v.opt("gradient"))
+            part(v, GRADIENT_FILL)
+            val g = part(v.opt("gradient"), GRADIENT)
             val stops = g.opt("stops") as? JSONArray ?: bad()
             val count = stops.length()
             if (count !in 2..5) bad()
             // A stop without a place is spread evenly between the first and the last, as CSS does
             val list = (0 until count).map { i ->
-                val stop = inert(stops.opt(i))
+                val stop = part(stops.opt(i), STOP)
                 GradientStop(hex(stop.opt("color")) ?: bad(), if (stop.has("at")) number(stop.opt("at"), 0.0, 1.0) else i / (count - 1f))
             }.sortedBy { it.at }
             // The CSS angle: 0 upwards, 90 to the right; top to bottom when the design sets none
@@ -371,6 +379,7 @@ internal object LayoutParser {
             return Fill(null, angle, list, null)
         }
         if (v.has("image")) {
+            part(v, IMAGE_FILL)
             return Fill(null, 0f, null, assetId(v.opt("image")))
         }
         bad()
@@ -384,12 +393,13 @@ internal object LayoutParser {
     }
 
     /**
-     * An object inside a style (a border, a shadow, a position, a gradient). Only its known values are ever read,
-     * so other fields do nothing; but an action may not sit there, even unread.
+     * An object inside a style (a border, a shadow, a position, a gradient, a colour stop): it has the fields in
+     * [allowed] and no others, so nothing (least of all an action) can sit there unread.
      */
-    private fun inert(v: Any?): JSONObject {
+    private fun part(v: Any?, allowed: Set<String>): JSONObject {
         val o = v as? JSONObject ?: bad()
-        if (o.has("action") || o.has("tap_action")) bad()
+        val names = o.keys()
+        while (names.hasNext()) if (names.next() !in allowed) throw Refused(SkipReason.UNKNOWN_STYLE)
         return o
     }
 

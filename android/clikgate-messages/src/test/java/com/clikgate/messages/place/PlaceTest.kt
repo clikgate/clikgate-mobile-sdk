@@ -193,6 +193,88 @@ internal class PlaceTest : MessageTest() {
     }
 
     @Test
+    fun theSameMessageWithANewLookIsDrawnAgainWhereItIsAsTheSameShowing() {
+        val events = CopyOnWriteArrayList<String>()
+        active().show(padded)
+        MessagesRuntime.display = object : DisplayListener {
+            override fun onShown(ref: MessageRef, showId: Long, view: View) { events.add("shown:$showId") }
+            override fun onHidden(ref: MessageRef, showId: Long, reason: String) { events.add("hidden:$showId:$reason") }
+            override fun onRedrawn(ref: MessageRef, showId: Long, view: View) { events.add("redrawn:$showId:" + (view === place.getChildAt(0))) }
+        }
+        animations(false)
+        screen()
+        await { place.childCount == 1 }
+        idle()
+        val height = place.height
+        // Whatever happens next, the place never closes or loses its height between two drawings
+        val heights = CopyOnWriteArrayList<Int>()
+        place.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ -> heights.add(bottom - top) }
+        var gone = false
+        place.viewTreeObserver.addOnPreDrawListener {
+            if (place.visibility != View.VISIBLE || place.childCount != 1) gone = true
+            true
+        }
+        fun redrawn(what: String) {
+            val before = place.getChildAt(0)
+            MessagesRuntime.invalidate()
+            await(what = what) { place.childCount == 1 && place.getChildAt(0) !== before }
+            idle()
+            assertNull("the old drawing is gone", before.parent)
+            assertEquals(1, Safety.liveSessions().size)
+        }
+        // The same message in another language
+        val french = Layouts.TEXTS + ("heading" to "Rechargez votre portefeuille")
+        source.show(padded, texts = french)
+        redrawn("the French words")
+        // ...in the dark
+        source.show(padded, texts = french, dark = true)
+        redrawn("the dark version")
+        // ...and with something the request itself can't show (the app's theme), named by the source
+        source.show(padded, texts = french, dark = true, look = "theme 2")
+        redrawn("the new theme")
+        val shows = events.first().substringAfter("shown:")
+        assertEquals(listOf("shown:$shows", "redrawn:$shows:true", "redrawn:$shows:true", "redrawn:$shows:true"), events.toList())
+        assertEquals("the same height all along", height, place.height)
+        assertTrue("never a height in between: $heights", heights.all { it == height })
+        assertFalse("never closed or empty in a frame", gone)
+        // Asked again with nothing changed, nothing is drawn again
+        val same = place.getChildAt(0)
+        MessagesRuntime.invalidate()
+        settle()
+        assertTrue(place.getChildAt(0) === same)
+        assertEquals(4, events.size)
+        // Another message is another showing
+        source.show(message(container("root", text())), id = "iam_01ARZ3NDEKTSV4RRFFQ69G5FAZ")
+        MessagesRuntime.invalidate()
+        await { place.childCount == 1 && place.getChildAt(0) !== same }
+        idle()
+        assertEquals("hidden:$shows:gone", events[4])
+        assertTrue(events[5].startsWith("shown:") && events[5] != "shown:$shows")
+    }
+
+    @Test
+    fun aNewWidthDrawsTheMessageAgainAsTheSameShowing() {
+        val events = CopyOnWriteArrayList<String>()
+        active().show(padded)
+        MessagesRuntime.display = object : DisplayListener {
+            override fun onShown(ref: MessageRef, showId: Long, view: View) { events.add("shown") }
+            override fun onHidden(ref: MessageRef, showId: Long, reason: String) { events.add("hidden") }
+            override fun onRedrawn(ref: MessageRef, showId: Long, view: View) { events.add("redrawn") }
+        }
+        animations(false)
+        screen()
+        await { place.childCount == 1 }
+        val first = place.getChildAt(0)
+        // Split screen: the place is half as wide
+        column.layoutParams = column.layoutParams.apply { width = 360 }
+        column.requestLayout()
+        await(what = "the message at the new width") { place.childCount == 1 && place.getChildAt(0) !== first }
+        idle()
+        assertEquals(360, place.getChildAt(0).width)
+        assertEquals("one showing, seen once", listOf("shown", "redrawn"), events.toList())
+    }
+
+    @Test
     fun aMessageThatCannotBeDrawnLeavesThePlaceEmptyAndIsReported() {
         val reports = CopyOnWriteArrayList<Pair<String, SkipReason>>()
         Safety.setReporter(SkipReporter { ref, reason -> reports.add(ref.messageId to reason) })
@@ -356,5 +438,40 @@ internal class PlaceTest : MessageTest() {
         }
         MessagesRuntime.invalidate()
         await { place.childCount == 1 && place.getChildAt(0) is MessageSurfaceView }
+    }
+
+    @Test
+    fun theSlideInFrontIsReportedFromTheFirstOneAndACarouselDrawnAgainStaysOnItsSlide() {
+        val events = CopyOnWriteArrayList<String>()
+        active().show(Layouts.carousel(3), format = MessageFormat.INLINE_CAROUSEL)
+        MessagesRuntime.display = object : DisplayListener {
+            override fun onShown(ref: MessageRef, showId: Long, view: View) { events.add("shown") }
+            override fun onHidden(ref: MessageRef, showId: Long, reason: String) { events.add("hidden") }
+            override fun onRedrawn(ref: MessageRef, showId: Long, view: View) { events.add("redrawn") }
+            override fun onSlide(ref: MessageRef, showId: Long, slideId: String?, index: Int) { events.add("slide:$slideId:$index") }
+        }
+        animations(false)
+        screen()
+        await { place.childCount == 1 }
+        idle()
+        // The first slide is seen as soon as the carousel is up: it is a slide like the others
+        assertEquals(listOf("shown", "slide:s0:0"), events.toList())
+        val carousel = place.getChildAt(0) as CarouselView
+        carousel.next()
+        idle()
+        assertEquals(1, carousel.current)
+        assertEquals(listOf("shown", "slide:s0:0", "slide:s1:1"), events.toList())
+        // The same carousel in another language: drawn again on the slide it was on, and nothing is seen twice
+        source.show(Layouts.carousel(3), format = MessageFormat.INLINE_CAROUSEL, texts = Layouts.TEXTS + ("heading" to "Autre"))
+        MessagesRuntime.invalidate()
+        await(what = "the carousel again") { place.childCount == 1 && place.getChildAt(0) !== carousel }
+        idle()
+        val again = place.getChildAt(0) as CarouselView
+        assertEquals(3, again.count)
+        assertEquals("still on the second slide", 1, again.current)
+        assertEquals(listOf("shown", "slide:s0:0", "slide:s1:1", "redrawn"), events.toList())
+        again.next()
+        idle()
+        assertEquals("slide:s2:2", events.last())
     }
 }

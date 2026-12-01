@@ -211,6 +211,57 @@ internal class Ed25519Test {
     }
 
     @Test
+    fun aKeyAnnouncedAsTheNextOneIsTrustedBeforeItSignsAndAnOlderListNeverBringsAKeyBack() {
+        val current = Signer()
+        val next = Signer()
+        val retired = Signer()
+        val file = File(folder.root, "state.json")
+        val ring = KeyRing(production = true, store = StateStore(file), pinned = mapOf("im1" to current.publicText))
+        fun list(made: String, vararg keys: Pair<String, Signer>): ByteArray {
+            val all = keys.joinToString(",") { "\"${it.first}\":\"${it.second.publicText}\"" }
+            return """{"object":"inapp_signing_keys","keys":{$all},"current":"${keys[0].first}","generated_at":"$made"}""".toByteArray()
+        }
+        val manifest = """{"schema_version":1,"active":true,"messages":[]}""".toByteArray()
+        // Weeks before the rotation, the list (signed by the key in use) announces the next key
+        assertFalse(ManifestSeal.verify(manifest, next.header("im2", manifest), ring))
+        val announced = list("2026-12-01T10:00:00Z", "im1" to current, "im2" to next)
+        assertTrue(ring.learn(announced, current.header("im1", announced)))
+        assertTrue("trusted before it signs anything", ManifestSeal.verify(manifest, next.header("im2", manifest), ring))
+        // A list made before that one (it still names a key since retired) changes nothing, however well it is signed
+        val older = list("2026-11-01T10:00:00Z", "im1" to current, "im0" to retired)
+        assertFalse(ring.learn(older, current.header("im1", older)))
+        assertFalse(ManifestSeal.verify(manifest, retired.header("im0", manifest), ring))
+        assertTrue(ManifestSeal.verify(manifest, next.header("im2", manifest), ring))
+        // After the switch the list is signed by the new key, which this phone knows by now; also after a restart
+        val restarted = KeyRing(production = true, store = StateStore(file), pinned = mapOf("im1" to current.publicText))
+        val switched = list("2026-12-31T10:00:00Z", "im2" to next, "im1" to current)
+        assertTrue(restarted.learn(switched, next.header("im2", switched)))
+        assertTrue("the same list again is as good", restarted.learn(switched, next.header("im2", switched)))
+        assertFalse("and the one before it is too old now", restarted.learn(announced, current.header("im1", announced)))
+        // A phone that never saw the announcement can't take the new key from a list only the new key signed
+        val asleep = KeyRing(production = true, store = StateStore(File(folder.root, "other.json")), pinned = mapOf("im1" to current.publicText))
+        assertFalse(asleep.learn(switched, next.header("im2", switched)))
+        assertFalse(ManifestSeal.verify(manifest, next.header("im2", manifest), asleep))
+    }
+
+    @Test
+    fun theKeyListIsAskedForOnceADay() {
+        val file = File(folder.root, "state.json")
+        val ring = KeyRing(production = true, store = StateStore(file), pinned = mapOf("im1" to Signer().publicText))
+        val now = 1_800_000_000_000L
+        assertTrue("never asked yet", ring.due(now))
+        ring.checked(now)
+        assertFalse(ring.due(now + 1))
+        assertFalse(ring.due(now + KeyRing.REFRESH_MS - 1))
+        assertTrue(ring.due(now + KeyRing.REFRESH_MS))
+        assertEquals(24 * 60 * 60 * 1000L, KeyRing.REFRESH_MS)
+        // Remembered across launches, so a launch isn't a reason to ask
+        assertFalse(KeyRing(production = true, store = StateStore(file), pinned = emptyMap()).due(now + 60_000))
+        // A clock set back doesn't stop it for ever
+        assertTrue(ring.due(now - 60_000))
+    }
+
+    @Test
     fun onlyClikgatesOwnApiAddressIsProduction() {
         assertTrue(KeyRing.isProduction("https://sdk.clikgate.com"))
         assertTrue(KeyRing.isProduction("https://sdk.clikgate.com/"))

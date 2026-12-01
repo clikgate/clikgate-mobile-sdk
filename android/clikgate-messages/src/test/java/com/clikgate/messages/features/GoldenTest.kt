@@ -195,7 +195,7 @@ internal class GoldenTest : MessageTest() {
         frame.session = r.session
         frame.setContent(surface, plan.widthPx, plan.heightPx, 0)
         val input = Rig.input(Layouts.card("match_app"), MessageFormat.BOTTOM_SHEET)
-        Chrome.decorate(frame, Prepared(r.session, input, r.plan!!, emptyMap()), {})
+        Chrome.decorate(frame, Prepared(r.session, input, r.plan, emptyMap()), {})
         check("bottom_sheet", picture(frame, 720, 1600, 0))
     }
 

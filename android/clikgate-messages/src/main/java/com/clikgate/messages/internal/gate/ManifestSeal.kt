@@ -1,5 +1,6 @@
 package com.clikgate.messages.internal.gate
 
+import com.clikgate.messages.internal.layout.IsoTime
 import com.clikgate.messages.internal.safety.StateStore
 import org.json.JSONObject
 
@@ -24,7 +25,10 @@ internal object ManifestKeys {
  *
  * - **Clikgate's production API:** the pinned keys. A `/v1/sdk/inapp/keys` answer adds keys there only when the
  *   answer itself carries a `Clikgate-Signature` made with a key already trusted; an unsigned answer adds nothing,
- *   so a key nobody pinned is never trusted because the network said so.
+ *   so a key nobody pinned is never trusted because the network said so. That is how a key rotation reaches
+ *   phones without a new SDK: the next key is listed, signed by the key in use, weeks before it signs anything.
+ *   The list is asked for once a day while the module is on ([due]), so a phone knows the next key in time.
+ * - A list older than the one already held is ignored, so an old answer can never bring a retired key back.
  * - **Any other API address** (a development server set in `ClikgateOptions.apiBaseUrl`): the keys that server
  *   lists (`keys`: key id to key). Pins don't apply to it, and what was learned from it is never used for
  *   Clikgate's production API.
@@ -58,17 +62,34 @@ internal class KeyRing(
     }
 
     /**
+     * True when the key list should be asked for again: once in [REFRESH_MS], so a key announced as the next one
+     * is trusted before it starts signing. [checked] notes that it was asked. State thread.
+     */
+    fun due(now: Long): Boolean {
+        val last = store.long(K_KEYS_CHECKED)
+        return last <= 0L || now - last >= REFRESH_MS || last > now
+    }
+
+    fun checked(now: Long) {
+        store.put(K_KEYS_CHECKED, now)
+    }
+
+    /**
      * A `/v1/sdk/inapp/keys` answer. On production it is used only when [signature] (its `Clikgate-Signature`
-     * header) verifies with a key already trusted. Returns true when its keys are now trusted.
+     * header) verifies with a key already trusted. A list made before the one already held (`generated_at`) is
+     * ignored. Returns true when its keys are now trusted.
      */
     @Synchronized
     fun learn(body: ByteArray, signature: String?): Boolean {
         if (production && !ManifestSeal.verify(body, signature, this)) return false
-        val keys = try {
-            JSONObject(String(body, Charsets.UTF_8)).optJSONObject("keys") ?: return false
+        val answer = try {
+            JSONObject(String(body, Charsets.UTF_8))
         } catch (_: Throwable) {
             return false
         }
+        val keys = answer.optJSONObject("keys") ?: return false
+        val made = IsoTime.parse(answer.optString("generated_at")) ?: 0L
+        if (made < store.long(slot + AT)) return false
         if (keys.length() > MAX_KEYS) return false
         val fresh = HashMap<String, ByteArray>()
         val saved = JSONObject()
@@ -86,6 +107,7 @@ internal class KeyRing(
         extra.clear()
         extra.putAll(fresh)
         store.put(slot, saved)
+        if (made > 0L) store.put(slot + AT, made)
         return true
     }
 
@@ -94,6 +116,11 @@ internal class KeyRing(
     companion object {
         const val K_KEYS = "keys"
         const val K_SIGNED_KEYS = "keys_signed"
+        const val K_KEYS_CHECKED = "keys_checked"
+        private const val AT = "_at"
+
+        /** How often the key list is asked for while the module is on. */
+        const val REFRESH_MS = 24 * 60 * 60 * 1000L
         private const val MAX_KEYS = 8
 
         /** True when [apiBaseUrl] is Clikgate's production API (where the pinned keys apply). */

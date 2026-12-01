@@ -1,9 +1,11 @@
 package com.clikgate.messages
 
+import android.app.Activity
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import com.clikgate.messages.internal.gate.Pairing
+import com.clikgate.messages.internal.gate.PairingEntry
 import com.clikgate.messages.internal.manifest.Languages
 import com.clikgate.messages.internal.manifest.Messages
 import com.clikgate.messages.internal.runtime.MessagesRuntime
@@ -188,6 +190,18 @@ public object ClikgateMessages {
             pair(text, listener)
         }
     }
+
+    /**
+     * Shows a small screen to type or paste the dashboard's pairing code into, over [activity]. Debuggable builds
+     * only: in any other build nothing is shown and this answers false. [listener] hears whether the phone was
+     * paired (false too when the screen is closed). Call it from a debug menu of your app, on the main thread.
+     */
+    @JvmStatic
+    public fun showPairingScreen(activity: Activity, listener: ClikgatePairingListener): Boolean =
+        Guard.run(GuardSite.CALLBACK, null, false) {
+            if (!MessagesRuntime.attached || !MessageThreads.isMain()) return@run false
+            PairingEntry.show(activity, MessagesRuntime.http, MessagesRuntime.gate) { ok -> listener.onPaired(ok) }
+        }
 
     /** Deletes the stored images and messages and fetches them again, to try the first download (a test tool). */
     @JvmStatic

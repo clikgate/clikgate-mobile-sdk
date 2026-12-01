@@ -192,7 +192,8 @@ internal class ActivationGateTest : MessageTest() {
 
         // The pause ends: within one manifest check messages may show again
         MessageThreads.onState { g.manifestSays(true, null) }
-        await { g.mayShow }
+        await(what = "the end of the pause to be told") { events.contains("resumed") }
+        assertTrue(g.mayShow)
         assertEquals(listOf("on", "paused", "resumed"), events.toList())
 
         // Clikgate's stop is the same to the phone

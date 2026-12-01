@@ -20,7 +20,21 @@ internal class RenderInput(
     @JvmField val images: Map<String, ImageSource>,
     @JvmField val policy: ActionPolicy,
     @JvmField val env: RenderEnvironment,
-)
+) {
+    /**
+     * What decides how this is drawn besides the layout itself: its words, its pictures, the direction, light or
+     * dark, the text size and the goals reached. Two inputs of one message with the same look are drawn the same.
+     * (The clock isn't part of it: a countdown moves by itself. Nor is the width.)
+     */
+    fun look(): String {
+        var h = texts.hashCode()
+        for ((id, image) in images) h = 31 * h + (id.hashCode() xor image.sha256.hashCode())
+        h = 31 * h + env.textScaleFixed.hashCode()
+        h = 31 * h + env.textScaleMatch.hashCode()
+        h = 31 * h + env.goalsDone.hashCode()
+        return Integer.toHexString(h) + (if (env.rtl) "r" else "l") + (if (env.dark) "d" else "w")
+    }
+}
 
 /**
  * The layout engine: from a layout description to every block's exact box, off the main thread and within a time
@@ -116,13 +130,16 @@ internal class LayoutEngine(private val components: BlockComponents, private val
 
     private fun checkTexts(root: Block, texts: Map<String, String>) {
         var total = 0
+        fun count(words: String) {
+            total += words.length
+            if (total > MAX_TEXT_FILLED) throw Refused(SkipReason.LIMIT_EXCEEDED)
+        }
         fun visit(block: Block) {
-            for (id in arrayOf(block.textId, block.altId, block.labelId)) {
-                if (id == null) continue
-                val words = texts[id] ?: throw Refused(SkipReason.TEXT_MISSING)
-                total += words.length
-                if (total > MAX_TEXT_FILLED) throw Refused(SkipReason.LIMIT_EXCEEDED)
-            }
+            // What is drawn must have its words in the language chosen
+            block.textId?.let { count(texts[it] ?: throw Refused(SkipReason.TEXT_MISSING)) }
+            block.labelId?.let { count(texts[it] ?: throw Refused(SkipReason.TEXT_MISSING)) }
+            // An image's description isn't drawn: without one the image is shown and a screen reader passes it by
+            block.altId?.let { id -> texts[id]?.let { count(it) } }
             for (child in block.children) visit(child)
         }
         visit(root)
@@ -152,8 +169,9 @@ internal class LayoutEngine(private val components: BlockComponents, private val
 
         fun lay(deadline: Deadline) {
             if (!(frameWidth > 0f) || frameWidth > MAX_UNITS) throw Refused(SkipReason.LAYOUT_FAILED)
-            val least = if (env.minHeightPx > 0) env.minHeightPx / env.pxPerUnit(mode) else Float.NaN
-            top = lay(root, frameWidth, Direction.VERTICAL, Float.NaN, least, true)
+            // Every format keeps the height its design gives it: a full-screen message isn't stretched to the
+            // screen (what is left of the screen takes the message's colour, in the frame around it)
+            top = lay(root, frameWidth, Direction.VERTICAL, Float.NaN, Float.NaN, true)
             deadline.check()
             if (!(top.h >= 0f) || top.h > Limits.MAX_FRAME_HEIGHT || !(top.w > 0f)) throw Refused(SkipReason.LIMIT_EXCEEDED)
         }

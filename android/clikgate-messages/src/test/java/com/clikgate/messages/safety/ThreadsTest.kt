@@ -1,6 +1,8 @@
 package com.clikgate.messages.safety
 
+import com.clikgate.messages.internal.safety.Guard
 import com.clikgate.messages.internal.safety.GuardSite
+import com.clikgate.messages.internal.safety.MainBudget
 import com.clikgate.messages.internal.safety.MessageRef
 import com.clikgate.messages.internal.safety.MessageSession
 import com.clikgate.messages.internal.safety.MessageThreads
@@ -8,16 +10,17 @@ import com.clikgate.messages.internal.safety.Safety
 import com.clikgate.messages.internal.safety.SkipReason
 import com.clikgate.messages.internal.safety.SkipReporter
 import com.clikgate.messages.testkit.MessageTest
+import com.clikgate.messages.testkit.spin
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(RobolectricTestRunner::class)
 internal class ThreadsTest : MessageTest() {
@@ -47,6 +50,64 @@ internal class ThreadsTest : MessageTest() {
         assertTrue(workThread.get().startsWith("clikgate-msg-work"))
         assertTrue(thenOnMain)
         assertTrue(s.alive)
+    }
+
+    @Test
+    fun whateverATaskOnTheMainThreadThrowsEndsInTheModuleNotInTheApp() {
+        expectEscapes = true
+        var ran = 0
+        // Put there for later, put there with a delay, run at once: nothing any of them throws gets out
+        MessageThreads.postMain({
+            ran++
+            throw IllegalStateException("posted")
+        })
+        MessageThreads.postMain({
+            ran++
+            throw StackOverflowError()
+        }, 50)
+        MessageThreads.onMain {
+            ran++
+            throw IllegalArgumentException("at once")
+        }
+        idle()
+        advance(60)
+        assertEquals(3, ran)
+        // Each counts as a failure of the module: after three, nothing more is drawn in this launch
+        assertTrue(Safety.tripped)
+        assertFalse(Safety.mayShow(MessageRef("iam_any", 1)))
+        // The thread itself is fine: later tasks run, and a task can still be taken back
+        var after = false
+        MessageThreads.postMain({ after = true })
+        var late = false
+        val task = Runnable { late = true }
+        MessageThreads.postMain(task, 100)
+        MessageThreads.cancelMain(task)
+        advance(200)
+        assertTrue(after)
+        assertFalse(late)
+    }
+
+    @Test
+    fun aTaskOnTheMainThreadIsTimedEvenWhenItGuardsNothingItself() {
+        MainBudget.reset()
+        // A task that does its work bare: its time is the module's time all the same
+        MessageThreads.postMain({ spin(12) })
+        idle()
+        assertTrue("counted: ${MainBudget.totalNanos}", MainBudget.totalNanos >= 12_000_000)
+        assertEquals(GuardSite.CALLBACK, MainBudget.worstSite)
+        // A task that guards its own work isn't counted twice
+        MainBudget.reset()
+        MessageThreads.postMain({ Guard.mainDo(GuardSite.MOUNT, null) { spin(10) } })
+        idle()
+        assertTrue("once: ${MainBudget.totalNanos}", MainBudget.totalNanos in 10_000_000..19_000_000)
+        assertEquals(GuardSite.MOUNT, MainBudget.worstSite)
+        // Bare work that holds the main thread as long as no guarded call may is a failure of the module, like one
+        assertFalse(Safety.tripped)
+        repeat(Safety.BREAKER_FAILURES) {
+            MessageThreads.postMain({ spin(MainBudget.HARD_MS + 10) })
+            idle()
+        }
+        assertTrue("three of them and nothing more is drawn in this launch", Safety.tripped)
     }
 
     @Test

@@ -16,8 +16,12 @@ import com.clikgate.messages.internal.safety.MessageSession
  * inside the guard, on the thread each method names.
  */
 
-/** One message to draw: which one, and everything the layout engine needs. */
-internal class RenderRequest(@JvmField val ref: MessageRef, @JvmField val input: RenderInput)
+/**
+ * One message to draw: which one, and everything the layout engine needs. [look] names whatever else decides how
+ * the same message is drawn and isn't in [input] (the app's theme): when it changes, or the words, the pictures,
+ * the direction, light or dark or the text size in [input] change, a place draws the message again where it is.
+ */
+internal class RenderRequest(@JvmField val ref: MessageRef, @JvmField val input: RenderInput, @JvmField val look: String = "")
 
 /** What a place shows: one message, or several as a carousel ("Show eligible messages as a carousel"). */
 internal class PlaceContent(
@@ -74,8 +78,19 @@ internal interface CarouselIndicator {
 
 /** Hears what happens to messages on screen (views, time on screen, dismissals, slides), to report events. */
 internal interface DisplayListener {
-    /** A message's views were attached. [showId] stays the same when it is redrawn after a rotation. */
+    /**
+     * A message's views were attached. [showId] names this showing. A pop-up that comes back on a screen rebuilt
+     * after a rotation is reported hidden and then shown again with the same [showId]: one showing, not two.
+     */
     fun onShown(ref: MessageRef, showId: Long, view: View) {}
     fun onHidden(ref: MessageRef, showId: Long, reason: String) {}
+
+    /**
+     * A message that is up was drawn again as it is now (another language or theme, light or dark, a new width):
+     * the same showing, in new views. Nothing was hidden and nothing new is shown.
+     */
+    fun onRedrawn(ref: MessageRef, showId: Long, view: View) {}
+
+    /** The slide of a carousel that is in front: the first one when the carousel is shown, then each one moved to. */
     fun onSlide(ref: MessageRef, showId: Long, slideId: String?, index: Int) {}
 }

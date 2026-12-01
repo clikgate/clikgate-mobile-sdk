@@ -164,8 +164,16 @@ val checkMessageSafetyRules by tasks.registering {
             // Views a message is built from are the guarded ones
             Triple(
                 "a platform view that isn't guarded",
-                Regex("""(?<![A-Za-z0-9_.])(TextView|ImageView|Button|EditText|ScrollView|HorizontalScrollView|LinearLayout|FrameLayout|RelativeLayout|RecyclerView|ViewPager|ViewPager2|ComposeView)\("""),
+                Regex("""(?<![A-Za-z0-9_.])(TextView|ImageView|Button|ScrollView|HorizontalScrollView|LinearLayout|FrameLayout|RelativeLayout|RecyclerView|ViewPager|ViewPager2|ComposeView)\("""),
                 setOf("GuardedViews.kt", "CarouselView.kt"),
+            ),
+            // Messages never take typing and never open a window of their own. The one exception is the developer's
+            // pairing screen, which exists in debuggable builds only
+            Triple("a text field", Regex("""(?<![A-Za-z0-9_.])EditText\("""), setOf("GuardedViews.kt", "PairingEntry.kt")),
+            Triple(
+                "a window or dialog of its own",
+                Regex("""\bAlertDialog\b|\bDialog\(|\bPopupWindow\b|\bDialogFragment\b|TYPE_APPLICATION_OVERLAY|\bToast\b"""),
+                setOf("PairingEntry.kt"),
             ),
         )
         val problems = ArrayList<String>()
@@ -198,9 +206,10 @@ val checkManifestKeysPinned by tasks.registering {
     inputs.file(source)
     doLast {
         val text = source.asFile.readText()
-        val list = Regex("""val PINNED: Map<String, String> = mapOf\(([^)]*)\)""").find(text)
-        check(list != null) { "ManifestKeys.PINNED not found in ${source.asFile.name}" }
-        val keys = Regex(""""([^"]{1,40})"\s+to\s+"([A-Za-z0-9_-]{43})"""").findAll(list!!.groupValues[1]).toList()
+        val list = checkNotNull(Regex("""val PINNED: Map<String, String> = mapOf\(([^)]*)\)""").find(text)) {
+            "ManifestKeys.PINNED not found in ${source.asFile.name}"
+        }
+        val keys = Regex(""""([^"]{1,40})"\s+to\s+"([A-Za-z0-9_-]{43})"""").findAll(list.groupValues[1]).toList()
         check(keys.isNotEmpty()) {
             "No manifest signing key is pinned. Add Clikgate's production key id and public key to ManifestKeys.PINNED before releasing."
         }

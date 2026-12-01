@@ -69,7 +69,17 @@ internal class Fill(
 
 internal class Border(@JvmField val width: Float, @JvmField val color: ColorValue?)
 
-internal class Shadow(@JvmField val x: Float, @JvmField val y: Float, @JvmField val blur: Float, @JvmField val color: ColorValue?)
+/**
+ * A shadow as written. [spread] grows (or, below zero, shrinks) the shadow's shape on every side before the blur,
+ * as a CSS box shadow does.
+ */
+internal class Shadow(
+    @JvmField val x: Float,
+    @JvmField val y: Float,
+    @JvmField val blur: Float,
+    @JvmField val color: ColorValue?,
+    @JvmField val spread: Float = 0f,
+)
 
 /** A block's place inside a layered container, in design units from the container's top-left. */
 internal class Position(

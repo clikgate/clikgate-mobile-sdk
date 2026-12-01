@@ -7,6 +7,7 @@ import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import com.clikgate.messages.internal.layout.Dismiss
+import com.clikgate.messages.internal.layout.FramePlan
 import com.clikgate.messages.internal.layout.MessageFormat
 import com.clikgate.messages.internal.view.GuardedGroup
 import com.clikgate.messages.internal.view.MessageScrollView
@@ -21,7 +22,8 @@ import kotlin.math.abs
  * - **Bottom sheet:** at the bottom, as wide as the message, at most [SHEET_MAX_HEIGHT] of the height; swipe it
  *   down to close (when the message allows it).
  * - **Dialog:** centred, with a margin all round.
- * - **Full-screen:** fills the frame.
+ * - **Full-screen:** the message at the top, at the height its design gives it; the rest of the frame takes the
+ *   message's own colour (a message without one colour of its own gets the dimmed screen around it, like a sheet).
  *
  * A message taller than its room scrolls. Touches never reach the screen underneath. A tap outside the message
  * closes it when the message allows.
@@ -59,7 +61,7 @@ internal class OverlayFrameView(
     private var velocity: VelocityTracker? = null
 
     init {
-        scrim.setBackgroundColor(if (format == MessageFormat.FULL_SCREEN) 0 else SCRIM)
+        scrim.setBackgroundColor(SCRIM)
         addView(scrim)
         addView(fill)
         // The frame takes the back key and keeps touches off the screen underneath
@@ -77,8 +79,9 @@ internal class OverlayFrameView(
     }
 
     /**
-     * The message: [content] is [widthPx] x [heightPx]. [fillColor] (0 for none) paints the strip between a
-     * bottom sheet and the screen's edge, and the bars' areas of a full-screen message, in the message's own colour.
+     * The message: [content] is [widthPx] x [heightPx]. [fillColor] (0 for none, see [fillOf]) paints the strip
+     * between a bottom sheet and the screen's edge, and the whole frame behind a full-screen message, in the
+     * message's own colour.
      */
     fun setContent(content: View, widthPx: Int, heightPx: Int, fillColor: Int) {
         panel?.let { removeView(it) }
@@ -95,6 +98,8 @@ internal class OverlayFrameView(
         panel = holder
         fill.setBackgroundColor(fillColor)
         fill.visibility = if (fillColor != 0 && format != MessageFormat.DIALOG) View.VISIBLE else View.GONE
+        // A full-screen message in its own colour covers the screen itself: nothing is dimmed behind it
+        scrim.setBackgroundColor(if (format == MessageFormat.FULL_SCREEN && fillColor != 0) 0 else SCRIM)
         addView(holder, 2)
         requestLayout()
     }
@@ -170,6 +175,17 @@ internal class OverlayFrameView(
     /** Told when the frame's size changed (rotation, split screen, the keyboard). */
     @JvmField
     var onResized: ((Int, Int) -> Unit)? = null
+
+    /** Told when the screen changed without being rebuilt (light or dark, the text size, the language). */
+    @JvmField
+    var onConfigured: (() -> Unit)? = null
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        com.clikgate.messages.internal.safety.Guard.mainDo(
+            com.clikgate.messages.internal.safety.GuardSite.VIEW_STATE, session,
+        ) { onConfigured?.invoke() }
+    }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
@@ -318,6 +334,15 @@ internal class OverlayFrameView(
         private const val SETTLE_MS = 160L
         private const val SWIPE_CLOSE_SHARE = 0.33f
         private const val FLING_DP_PER_SECOND = 800f
+
+        /**
+         * The colour a frame continues [plan]'s message in beyond its box: the root's own colour when it has
+         * exactly one. A gradient or a picture can't be continued, and no background is none: 0.
+         */
+        fun fillOf(plan: FramePlan): Int {
+            val root = plan.blocks.firstOrNull()?.style ?: return 0
+            return if (root.gradientStops == null && root.backgroundImage == null) root.background else 0
+        }
 
         /** The width a message of [format] gets on a frame [frameWidthPx] wide with [density] pixels per dp. */
         fun availableWidth(format: MessageFormat, frameWidthPx: Int, density: Float): Int = when (format) {

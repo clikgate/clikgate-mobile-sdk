@@ -134,13 +134,12 @@ internal class AssetStore(
     }
 
     /**
-     * Housekeeping, once after the manifest changes: leftovers of interrupted downloads and files that don't
-     * belong go; files no live or coming message has used for [UNUSED_GRACE_MS] go; and the store is brought back
+     * Housekeeping, each time the manifest's messages change: leftovers of interrupted downloads and files that
+     * don't belong go; files no live or coming message uses any more go at once; and the store is brought back
      * under [CAP_BYTES].
      */
     @Synchronized
     fun sweep() {
-        val now = clock()
         if (!swept) {
             swept = true
             try {
@@ -153,7 +152,7 @@ internal class AssetStore(
             if (!isSha(name) || f.length() > MAX_FILE_BYTES) {
                 f.delete()
                 verified.remove(name)
-            } else if (name !in wanted && now - f.lastModified() > UNUSED_GRACE_MS) {
+            } else if (name !in wanted) {
                 discard(name)
             }
         }
@@ -224,7 +223,6 @@ internal class AssetStore(
         const val LOW_STORAGE_BYTES = 50L * 1024 * 1024
         /** No stored image may be larger than this (the dashboard compresses every image to 300 KB or less). */
         const val MAX_FILE_BYTES = 512L * 1024
-        const val UNUSED_GRACE_MS = 24 * 60 * 60 * 1000L
         private const val TOUCH_EVERY_MS = 60 * 60 * 1000L
         private const val TMP = "tmp"
         const val DIR_NAME = "clikgate_messages/assets"

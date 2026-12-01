@@ -19,6 +19,7 @@ import java.io.InputStream
 import java.util.Random
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -158,7 +159,7 @@ internal class AssetGateTest : MessageTest() {
     }
 
     @Test
-    fun housekeepingRemovesLeftoversAndImagesNoMessageHasUsedForADay() {
+    fun housekeepingRemovesLeftoversAndTheImagesNoMessageUsesAnyMore() {
         val (used, usedBytes) = image(10_000, 1)
         val (unused, unusedBytes) = image(10_000, 2)
         store.ingest(used, usedBytes.size.toLong(), ByteArrayInputStream(usedBytes))
@@ -175,12 +176,39 @@ internal class AssetGateTest : MessageTest() {
         fresh.sweep()
         assertFalse(File(dir, "tmp/half.part").exists())
         assertFalse(File(dir, "not-an-image.txt").exists())
-        assertTrue("a message paused for a moment doesn't lose its image", store.file(unused).exists())
-        now += AssetStore.UNUSED_GRACE_MS + 60_000
-        store.file(used).setLastModified(now)
-        fresh.sweep()
+        // An image no live or coming message uses any more goes at once, when the manifest is processed
         assertFalse(store.file(unused).exists())
         assertTrue(store.file(used).exists())
+        assertEquals(usedBytes.size.toLong(), fresh.usedBytes())
+        // An image a coming message will use stays, live or not
+        val (coming, comingBytes) = image(10_000, 3)
+        fresh.ingest(coming, comingBytes.size.toLong(), ByteArrayInputStream(comingBytes))
+        fresh.setInUse(setOf(used), setOf(used, coming))
+        fresh.sweep()
+        assertTrue(store.file(coming).exists())
+        // The manifest no longer has either message
+        fresh.setInUse(emptySet(), emptySet())
+        fresh.sweep()
+        assertFalse(store.file(used).exists())
+        assertFalse(store.file(coming).exists())
+        assertEquals(0L, fresh.usedBytes())
+    }
+
+    @Test
+    fun whenAManifestDropsAMessageItsImagesGoWithIt() {
+        val g = gate()
+        val (keep, keepBytes) = image(15_000, 11)
+        val (drop, dropBytes) = image(15_000, 12)
+        val kept = need(keep, keepBytes.size)
+        val dropped = need(drop, dropBytes.size)
+        sync(g, AssetsOf(listOf(kept), true, 0), AssetsOf(listOf(dropped), true, 0))
+        await { g.ready(listOf(kept)) && g.ready(listOf(dropped)) }
+        // The next manifest has only the first message
+        sync(g, AssetsOf(listOf(kept), true, 0))
+        await(what = "the dropped message's image to go") { !store.file(drop).exists() }
+        assertTrue(store.file(keep).exists())
+        assertTrue(g.ready(listOf(kept)))
+        assertEquals("nothing was downloaded again", 2, fetched.size)
     }
 
     // ------------------------------------------------------------------------------------------ the gate
@@ -399,7 +427,20 @@ internal class AssetGateTest : MessageTest() {
         val only3 = obj("asset_id" to "ias_a", "variants" to obj("3x" to variant(3)))
         assertEquals("3".repeat(64), AssetNeed.from(only3, 1f, false)!!.sha256)
         assertNull(AssetNeed.from(obj("asset_id" to "ias_a", "variants" to obj("1x" to obj("sha256" to "../x", "bytes" to 5, "width" to 1, "height" to 1))), 1f, false))
-        assertNull(AssetNeed.from(obj("asset_id" to "ias_a", "variants" to obj("1x" to obj("sha256" to "1".repeat(64), "bytes" to 900_000, "width" to 1, "height" to 1))), 1f, false))
+        // A file larger than a message image may be (its bytes, a side, its pixels in all) is passed over for the
+        // next size; when every size is too large it is returned as such, so its message can say why it isn't shown
+        fun sized(bytes: Int, w: Int, h: Int, n: Int = 1) = obj("sha256" to "$n".repeat(64), "bytes" to bytes, "width" to w, "height" to h)
+        fun one(v: JSONObject) = AssetNeed.from(obj("asset_id" to "ias_a", "variants" to obj("1x" to v)), 1f, false)!!
+        assertFalse(one(sized(512 * 1024, 4096, 1953)).tooLarge)
+        assertTrue("over 512 KB", one(sized(512 * 1024 + 1, 100, 100)).tooLarge)
+        assertTrue("over 4,096 pixels a side", one(sized(1000, 4097, 10)).tooLarge)
+        assertTrue(one(sized(1000, 10, 4097)).tooLarge)
+        assertTrue("over 8 megapixels", one(sized(1000, 4000, 2001)).tooLarge)
+        assertFalse("8 megapixels exactly", one(sized(1000, 4000, 2000)).tooLarge)
+        val big3 = obj("asset_id" to "ias_a", "variants" to obj("2x" to sized(1000, 2000, 1000, 2), "3x" to sized(1000, 6000, 3000, 3)))
+        val smaller = AssetNeed.from(big3, 3f, false)!!
+        assertEquals("the next size down is used", "2".repeat(64), smaller.sha256)
+        assertFalse(smaller.tooLarge)
         assertNull(AssetNeed.from(obj("asset_id" to "ias_a"), 1f, false))
         assertNotNull(Deadline(10))
     }

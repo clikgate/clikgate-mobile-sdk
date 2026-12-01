@@ -148,7 +148,7 @@ internal class BoxReportTest : MessageTest() {
                     "card", text(),
                     style = obj(
                         "background" to "#FFFFFF80", "opacity" to 0.5, "corner_radius" to 200,
-                        "shadow" to obj("x" to 0, "y" to 4, "blur" to 8, "color" to "#00000040"),
+                        "shadow" to obj("x" to 0, "y" to 4, "blur" to 8, "spread" to 2, "color" to "#00000040"),
                     ),
                 ),
                 style = obj(
@@ -174,7 +174,10 @@ internal class BoxReportTest : MessageTest() {
         assertEquals("its own opacity, not multiplied by its container's", 0.5, card.getDouble("opacity"), 0.0)
         val shadow = card.getJSONObject("shadow")
         assertEquals("#00000040", shadow.getString("color"))
-        assertEquals(listOf(0.0, 4.0, 8.0, 0.0), listOf(shadow.getDouble("x"), shadow.getDouble("y"), shadow.getDouble("blur"), shadow.getDouble("spread")))
+        assertEquals(listOf(0.0, 4.0, 8.0, 2.0), listOf(shadow.getDouble("x"), shadow.getDouble("y"), shadow.getDouble("blur"), shadow.getDouble("spread")))
+        // Drawn at three quarters of its size, the shadow is reported at three quarters too
+        val small = boxes(draw(content, env = Rig.env(widthPx = 540))).getValue("card").getJSONObject("shadow")
+        assertEquals(listOf(0.0, 3.0, 6.0, 1.5), listOf(small.getDouble("x"), small.getDouble("y"), small.getDouble("blur"), small.getDouble("spread")))
         // A corner is never rounder than half the box
         assertEquals(card.getDouble("h") / 2, card.getDouble("corner_radius"), 0.001)
     }

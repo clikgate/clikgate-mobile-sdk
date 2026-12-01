@@ -28,6 +28,8 @@ internal class ResolvedStyle {
     @JvmField var shadowX = 0f
     @JvmField var shadowY = 0f
     @JvmField var shadowBlur = 0f
+    /** The shadow's shape grows by this on every side before the blur (below zero: shrinks), as in CSS. */
+    @JvmField var shadowSpread = 0f
     @JvmField var shadowColor = 0
     @JvmField var opacity = 1f
     /** NaN: not set. */
@@ -62,8 +64,6 @@ internal class RenderEnvironment(
     @JvmField val clockMs: Long,
     /** The goals this person has reached (progress blocks, slides hidden when a goal is reached). */
     @JvmField val goalsDone: Set<String>,
-    /** The least height of the message, in pixels (a full-screen message fills its screen); 0 for none. */
-    @JvmField val minHeightPx: Int = 0,
 ) {
     /** Design units across the frame: 360 for Custom design and Image banners, the width in dp for "Match my app". */
     fun frameWidth(mode: DesignMode): Float =
@@ -94,7 +94,7 @@ internal class RenderEnvironment(
 
     /** The same environment for a message [widthPx] wide. */
     fun withWidth(widthPx: Int): RenderEnvironment = RenderEnvironment(
-        widthPx, density, textScaleFixed, textScaleMatch, rtl, dark, clockMs, goalsDone, minHeightPx,
+        widthPx, density, textScaleFixed, textScaleMatch, rtl, dark, clockMs, goalsDone,
     )
 }
 

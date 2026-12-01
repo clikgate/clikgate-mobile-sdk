@@ -1,5 +1,6 @@
 package com.clikgate.messages.internal.assets
 
+import com.clikgate.messages.internal.image.ImageDecoder
 import com.clikgate.messages.internal.safety.Deadline
 import com.clikgate.messages.internal.safety.MessageRef
 import com.clikgate.messages.internal.safety.MessageThreads
@@ -21,11 +22,18 @@ internal class AssetNeed(
     @JvmField val width: Float,
     @JvmField val height: Float,
 ) {
+    /**
+     * True when the file is larger than a message image may be (its bytes, a side or its pixels in all). Such a
+     * file is never downloaded; its message isn't shown, and says why ([SkipReason.IMAGE_TOO_LARGE]).
+     */
+    val tooLarge: Boolean get() = bytes > AssetStore.MAX_FILE_BYTES || ImageDecoder.tooLarge(pixelWidth, pixelHeight)
+
     companion object {
         /**
          * The file this phone downloads for one entry of a message's `assets`: the smallest of `1x`, `2x`, `3x`
-         * that is at least the screen's density (a phone with little memory never takes `3x`). Null when the
-         * entry has no usable file.
+         * that is at least the screen's density (a phone with little memory never takes `3x`); a file that is
+         * [tooLarge] is passed over for the next size, and returned only when every size is. Null when the entry
+         * has no usable file at all.
          */
         fun from(entry: JSONObject, density: Float, lowMemory: Boolean): AssetNeed? {
             val id = entry.optString("asset_id")
@@ -40,23 +48,23 @@ internal class AssetNeed(
                 2 -> intArrayOf(2, 3, 1)
                 else -> intArrayOf(3, 2, 1)
             }
+            var over: AssetNeed? = null
             for (d in order) {
                 val v = variants.optJSONObject("${d}x") ?: continue
                 val sha = v.optString("sha256")
                 val bytes = v.optLong("bytes", 0)
                 val w = v.optInt("width", 0)
                 val h = v.optInt("height", 0)
-                if (id.isEmpty() || !AssetStore.isSha(sha) || bytes <= 0 || bytes > AssetStore.MAX_FILE_BYTES) continue
-                if (w !in 1..MAX_PIXELS || h !in 1..MAX_PIXELS) continue
+                if (id.isEmpty() || !AssetStore.isSha(sha) || bytes <= 0 || w <= 0 || h <= 0) continue
                 val unitsW = entry.optDouble("width", w.toDouble() / d).toFloat()
                 val unitsH = entry.optDouble("height", h.toDouble() / d).toFloat()
                 if (!(unitsW > 0f) || !(unitsH > 0f)) continue
-                return AssetNeed(id, sha, bytes, w, h, unitsW, unitsH)
+                val need = AssetNeed(id, sha, bytes, w, h, unitsW, unitsH)
+                if (!need.tooLarge) return need
+                if (over == null) over = need
             }
-            return null
+            return over
         }
-
-        private const val MAX_PIXELS = 4_096
     }
 }
 
@@ -123,6 +131,11 @@ internal class AssetGate(
         val next = LinkedHashMap<String, Want>()
         for (m in messages) {
             for (n in m.needs) {
+                if (n.tooLarge) {
+                    // Never downloaded: the message that needs it waits for ever, and says why
+                    m.ref?.let { Safety.note(it, SkipReason.IMAGE_TOO_LARGE) }
+                    continue
+                }
                 all.add(n.sha256)
                 if (m.liveNow) live.add(n.sha256)
                 val known = next[n.sha256]

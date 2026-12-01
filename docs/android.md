@@ -599,9 +599,11 @@ launches). Deep links, attribution, goals and referrals are never affected.
 
 4. **Buttons that open a page in your app.** A button can name a path such as `/wallet/fund?amount=5000`. It reaches
    the listener you already gave `Clikgate.onDeepLink`, exactly as a tapped Clikgate link does (its `matchType` is
-   `in_app_message`), so your existing deep link routing opens it with no new code. Links on your own scheme or your
-   Clikgate domains open your app's own activity for them; a message can never open another app. Optionally list the
-   paths your app opens, for the editor's path picker: `ClikgateMessages.registerPaths(listOf("/wallet/fund", "/offers"))`.
+   `in_app_message`), so your existing deep link routing opens it with no new code. Set that listener before
+   messages show: without one, the button opens its fallback (if your team gave it one) or does nothing. Links on your
+   own scheme or your Clikgate domains open your app's own activity for them; a message can never open another app.
+   Optionally list the paths your app opens, for the editor's path picker:
+   `ClikgateMessages.registerPaths(listOf("/wallet/fund", "/offers"))`.
 
    A button that opens a web page (`https` only) shows it in a browser tab inside your app (Custom Tabs), or in the
    phone's browser when the message says so. Nothing to set up.
@@ -652,11 +654,14 @@ minutes while it is in front, and when the network comes back; pausing a message
 
 - **Preview on my phone / Show now:** pair the phone with the code the dashboard shows, or the text of its QR code
   (`clikgate-pair:<code>`), from your own debug menu. The SDK never asks for the camera; in a debuggable build,
-  `pairFromClipboard` reads the code you copied after scanning the QR code with the camera app.
+  `pairFromClipboard` reads the code you copied after scanning the QR code with the camera app, and
+  `showPairingScreen` shows a small screen to type or paste the code into (in any other build it shows nothing and
+  returns false).
 
   ```kotlin
   ClikgateMessages.pair(code) { paired -> }
   ClikgateMessages.pairFromClipboard(context) { paired -> }
+  ClikgateMessages.showPairingScreen(activity) { paired -> }
   ```
 
 - **Debug log** (debuggable builds with a test key): `ClikgateMessages.isDebugLogEnabled = true` explains in Logcat
@@ -669,7 +674,8 @@ minutes while it is in front, and when the network comes back; pausing a message
 - All message work runs off the main thread except building the views, which is done in short slices between
   frames. An error in a message hides that message and is reported as a skipped render, never a crash; repeated
   failures switch messages off until the next launch.
-- TalkBack reads messages in order; headings are marked as headings, images read their description, buttons have
+- TalkBack reads messages in order; headings are marked as headings, images read their description (an image
+  with no description in the language shown is passed by), buttons have
   labels and touch areas of at least 44 pixels, and focus moves into pop-up messages and back on close. Text follows
   the phone's font size (Custom designs up to your organisation's cap of 1.15× to 1.3×). Carousels don't move by
   themselves with animations off or TalkBack on, announce "Slide 2 of 4", and their indicator moves between slides

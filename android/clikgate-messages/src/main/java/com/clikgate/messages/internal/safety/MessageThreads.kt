@@ -2,6 +2,7 @@ package com.clikgate.messages.internal.safety
 
 import android.os.Handler
 import android.os.Looper
+import android.os.Message
 import android.os.Process
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.Future
@@ -30,7 +31,39 @@ internal object MessageThreads {
     private const val IDLE_SECONDS = 20L
     private const val WORK_QUEUE = 64
 
-    private val mainHandler = Handler(Looper.getMainLooper())
+    /**
+     * Every task the module puts on the main thread runs through here, so that nothing built on top can forget:
+     * whatever it throws ends here, counted as a failure of the module, and never reaches the app; and the time it
+     * spends outside any guarded call of its own counts as the module's time on the main thread, against the same
+     * limit as one guarded call.
+     */
+    private val mainHandler = object : Handler(Looper.getMainLooper()) {
+        override fun dispatchMessage(msg: Message) = contained { super.dispatchMessage(msg) }
+    }
+
+    private inline fun contained(task: () -> Unit) {
+        // Inside a guarded call already (a task run at once): that call's own timing covers it
+        val top = Guard.depth == 0
+        val guarded = MainBudget.totalNanos
+        val start = if (top) WorkClock.nanos() else 0L
+        try {
+            task()
+        } catch (t: Throwable) {
+            Guard.failed(GuardSite.CALLBACK, null, t)
+            caught?.invoke(t)
+        }
+        if (!top) return
+        // What the task did outside its own guarded calls (those have counted themselves)
+        val own = WorkClock.nanos() - start - (MainBudget.totalNanos - guarded)
+        if (own <= 0L) return
+        MainBudget.record(GuardSite.CALLBACK, own, own)
+        if (MainBudget.enforce && own >= MainBudget.HARD_MS * 1_000_000L) Guard.failed(GuardSite.CALLBACK, null, SlowCall())
+    }
+
+    /** Test hook: told what the net caught (a test fails on it). Null outside tests. */
+    @Volatile
+    @JvmField
+    var caught: ((Throwable) -> Unit)? = null
     private val created = AtomicInteger()
     private val lock = Any()
     private var stateExecutor: ScheduledThreadPoolExecutor? = null
@@ -42,11 +75,12 @@ internal object MessageThreads {
 
     fun isMain(): Boolean = Looper.myLooper() === Looper.getMainLooper()
 
-    /** Runs [task] now when already on the main thread, else posts it. */
+    /** Runs [task] now when already on the main thread, else posts it. Whatever it throws ends here. */
     fun onMain(task: Runnable) {
-        if (isMain()) task.run() else mainHandler.post(task)
+        if (isMain()) contained { task.run() } else mainHandler.post(task)
     }
 
+    /** Runs [task] on the main thread after this turn (or [delayMs] later). Whatever it throws ends here. */
     fun postMain(task: Runnable, delayMs: Long = 0) {
         if (delayMs <= 0) mainHandler.post(task) else mainHandler.postDelayed(task, delayMs)
     }

@@ -94,8 +94,8 @@ internal class StressTest : MessageTest() {
     private fun frame(activity: Activity): OverlayFrameView? =
         content(activity).let { c -> (0 until c.childCount).map { c.getChildAt(it) }.filterIsInstance<OverlayFrameView>().lastOrNull() }
 
-    private fun sheet(id: String = Layouts.MESSAGE_ID) = OverlayRequest(MessageRef(id, 1), MessageFormat.BOTTOM_SHEET) { width, minHeight ->
-        Rig.input(card, MessageFormat.BOTTOM_SHEET, images = mapOf(Layouts.ASSET to picture), env = Rig.env(widthPx = width, minHeight = minHeight))
+    private fun sheet(id: String = Layouts.MESSAGE_ID) = OverlayRequest(MessageRef(id, 1), MessageFormat.BOTTOM_SHEET) { width ->
+        Rig.input(card, MessageFormat.BOTTOM_SHEET, images = mapOf(Layouts.ASSET to picture), env = Rig.env(widthPx = width))
     }
 
     private fun draw(activity: Activity) {
@@ -284,8 +284,8 @@ internal class StressTest : MessageTest() {
         await(what = "the card in the place ($seen)") { place.childCount == 1 }
         draw(activity)
         for (format in listOf(MessageFormat.BOTTOM_SHEET, MessageFormat.DIALOG, MessageFormat.FULL_SCREEN)) {
-            val request = OverlayRequest(MessageRef(Layouts.MESSAGE_ID, 1), format) { width, minHeight ->
-                Rig.input(card, format, images = mapOf(Layouts.ASSET to picture), env = Rig.env(widthPx = width, minHeight = minHeight))
+            val request = OverlayRequest(MessageRef(Layouts.MESSAGE_ID, 1), format) { width ->
+                Rig.input(card, format, images = mapOf(Layouts.ASSET to picture), env = Rig.env(widthPx = width))
             }
             assertTrue(MessagesRuntime.overlay.show(request))
             await(what = "$format to come up ($seen, sessions ${Safety.liveSessions().size}, showing ${MessagesRuntime.overlay.showing})") { frame(activity) != null }

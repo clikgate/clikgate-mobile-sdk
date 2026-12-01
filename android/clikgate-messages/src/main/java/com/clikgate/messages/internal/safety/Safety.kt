@@ -11,7 +11,8 @@ internal fun interface SkipReporter {
  * What the guard does after a failure, for the whole module:
  * - reports each (message, version, reason) once per launch, and at most [MAX_REPORTS] in a launch;
  * - keeps a failed message version off the screen for the rest of the launch (for [MEMORY_PAUSE_MS] when it only
- *   ran short of memory or the phone was too busy to get it ready);
+ *   ran short of memory, the phone was too busy to get it ready, or one of its images was gone from the store;
+ *   not at all for a previewed draft that was refused, which may be put right under the same version);
  * - opens the circuit breaker after [BREAKER_FAILURES] unexpected failures within [BREAKER_WINDOW_MS]: nothing
  *   more is drawn until the next launch;
  * - on out-of-memory and low-memory signals, takes everything down and gives all image memory back.
@@ -88,9 +89,13 @@ internal object Safety {
         var trip = false
         synchronized(lock) {
             if (ref != null) {
+                // What passes by itself: memory, a busy phone, an image that has to be fetched again
                 val passing = reason == SkipReason.MEMORY_LOW || reason == SkipReason.OUT_OF_MEMORY ||
-                    reason == SkipReason.PREPARE_TIMEOUT
-                if (blocked[ref.key] != FOR_THIS_LAUNCH) {
+                    reason == SkipReason.PREPARE_TIMEOUT || reason == SkipReason.ASSET_MISSING
+                // A draft being previewed keeps its version while it is worked on: what was wrong with it a
+                // moment ago may be put right in the next manifest, so a refusal doesn't keep it away
+                val draft = ref.preview && expected
+                if (!draft && blocked[ref.key] != FOR_THIS_LAUNCH) {
                     blocked[ref.key] = if (passing) clock() + MEMORY_PAUSE_MS else FOR_THIS_LAUNCH
                 }
                 if (firstReport(ref, reason)) {

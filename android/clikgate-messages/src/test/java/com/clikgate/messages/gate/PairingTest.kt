@@ -1,13 +1,25 @@
 package com.clikgate.messages.gate
 
+import android.app.Activity
+import android.content.DialogInterface
+import android.content.pm.ApplicationInfo
+import android.view.ViewGroup
+import android.widget.EditText
+import com.clikgate.messages.ClikgateMessages
+import com.clikgate.messages.ClikgatePairingListener
 import com.clikgate.messages.internal.assets.AssetStore
 import com.clikgate.messages.internal.assets.HttpAssetFetcher
 import com.clikgate.messages.internal.assets.MessageHttp
 import com.clikgate.messages.internal.gate.ActivationGate
 import com.clikgate.messages.internal.gate.Pairing
+import com.clikgate.messages.internal.gate.PairingEntry
 import com.clikgate.messages.internal.safety.StateStore
 import com.clikgate.messages.testkit.FakeCore
 import com.clikgate.messages.testkit.MessageTest
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
@@ -18,11 +30,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
-import java.io.ByteArrayInputStream
-import java.io.File
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicReference
+import org.robolectric.shadows.ShadowAlertDialog
 
 @RunWith(RobolectricTestRunner::class)
 internal class PairingTest : MessageTest() {
@@ -65,6 +75,87 @@ internal class PairingTest : MessageTest() {
         assertEquals("cg_sdk_test_0123456789", request.getHeader("Clikgate-SDK-Key"))
         await(what = "the module to wake") { gate.isActive }
         assertTrue(gate.current!!.pairedOnly)
+    }
+
+    /** A debuggable build of the app, with a screen in front. */
+    private fun screen(debuggable: Boolean): Activity {
+        val flags = app.applicationInfo.flags
+        app.applicationInfo.flags = if (debuggable) flags or ApplicationInfo.FLAG_DEBUGGABLE else flags and ApplicationInfo.FLAG_DEBUGGABLE.inv()
+        return Robolectric.buildActivity(Activity::class.java).setup().get()
+    }
+
+    @Test
+    fun thePairingScreenTakesACodeAndPairsInADebuggableBuild() {
+        server.enqueue(MockResponse().setBody("""{"object":"inapp_test_device","paired":true,"device_id":"idv_1"}"""))
+        val core = core("cg_sdk_test_0123456789")
+        val gate = gate(core)
+        val activity = screen(debuggable = true)
+        val result = AtomicReference<Boolean>()
+        assertTrue(PairingEntry.show(activity, MessageHttp(core), gate) { result.set(it) })
+        idle()
+        val dialog = ShadowAlertDialog.getLatestAlertDialog()
+        assertTrue(dialog.isShowing)
+        // One text field: the code as typed, or the whole text of the QR code
+        val field = dialog.findViewById<ViewGroup>(android.R.id.content).let { root -> find(root) }!!
+        field.setText("clikgate-pair:ab12cd")
+        dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+        await(what = "the pairing answer") { result.get() != null }
+        assertTrue(result.get())
+        assertEquals("""{"code":"AB12CD"}""", server.takeRequest(5, TimeUnit.SECONDS)!!.body.readUtf8())
+        await(what = "the module to wake") { gate.isActive }
+        assertEquals("what can be typed is short", PairingEntry.MAX_LENGTH, 64)
+    }
+
+    private fun find(group: ViewGroup): EditText? {
+        for (i in 0 until group.childCount) {
+            val child = group.getChildAt(i)
+            if (child is EditText) return child
+            if (child is ViewGroup) find(child)?.let { return it }
+        }
+        return null
+    }
+
+    @Test
+    fun thePairingScreenNeverAppearsInABuildThatIsNotDebuggable() {
+        val core = core("cg_sdk_test_0123456789")
+        val activity = screen(debuggable = false)
+        val before = ShadowAlertDialog.getLatestAlertDialog()
+        var answered = false
+        assertFalse(PairingEntry.show(activity, MessageHttp(core), gate(core)) { answered = true })
+        idle()
+        assertTrue("no dialog", ShadowAlertDialog.getLatestAlertDialog() === before)
+        assertFalse(answered)
+        assertEquals("nothing was sent", 0, server.requestCount)
+        // Nor through the public call, nor before the module is attached
+        assertFalse(ClikgateMessages.showPairingScreen(activity, ClikgatePairingListener { answered = true }))
+        assertFalse(answered)
+    }
+
+    @Test
+    fun aPairingScreenThatIsClosedOrGivenNoCodeAnswersNoAndSendsNothing() {
+        val core = core("cg_sdk_test_0123456789")
+        val activity = screen(debuggable = true)
+        val answers = ArrayList<Boolean>()
+        assertTrue(PairingEntry.show(activity, MessageHttp(core), gate(core)) { answers.add(it) })
+        idle()
+        val cancelled = ShadowAlertDialog.getLatestAlertDialog()
+        cancelled.getButton(DialogInterface.BUTTON_NEGATIVE).performClick()
+        idle()
+        assertEquals(listOf(false), answers)
+        // Something that isn't a code
+        assertTrue(PairingEntry.show(activity, MessageHttp(core), gate(core)) { answers.add(it) })
+        idle()
+        val wrong = ShadowAlertDialog.getLatestAlertDialog()
+        find(wrong.findViewById(android.R.id.content))!!.setText("not a code!")
+        wrong.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+        idle()
+        assertEquals(listOf(false, false), answers)
+        settle()
+        assertEquals("nothing was sent", 0, server.requestCount)
+        // A screen that is closing gets no dialog
+        activity.finish()
+        assertFalse(PairingEntry.show(activity, MessageHttp(core), gate(core)) { answers.add(it) })
+        assertEquals(2, answers.size)
     }
 
     @Test

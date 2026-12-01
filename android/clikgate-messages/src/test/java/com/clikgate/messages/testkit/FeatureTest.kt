@@ -102,6 +102,18 @@ internal abstract class FeatureTest : MessageTest() {
 
     protected fun events(type: String): List<JSONObject> = backend.events.filter { it.optString("type") == type }
 
+    /**
+     * Every event of [type] the module has made so far: those the server has, and those still waiting on the
+     * phone (events are sent a moment after they happen). For checking that something was NOT counted.
+     */
+    protected fun eventsMade(type: String): List<JSONObject> {
+        val waiting = java.util.concurrent.atomic.AtomicReference<List<JSONObject>>()
+        com.clikgate.messages.internal.safety.MessageThreads.onState { waiting.set(Messages.waitingEventsForTests()) }
+        await(what = "the waiting events") { waiting.get() != null }
+        val seen = HashSet<String>()
+        return (backend.events + waiting.get()).filter { it.optString("type") == type && seen.add(it.optString("event_id")) }
+    }
+
     /** Lets [ms] pass on the module's own clock and on the main thread's. */
     protected fun pass(ms: Long) {
         now += ms

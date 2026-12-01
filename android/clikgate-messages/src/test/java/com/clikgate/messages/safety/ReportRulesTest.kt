@@ -73,6 +73,41 @@ internal class ReportRulesTest : MessageTest() {
     }
 
     @Test
+    fun aMessageWhoseImageWasGoneFromTheStoreIsTriedAgainLater() {
+        reporting()
+        var now = 1_800_000_000_000L
+        Safety.clock = { now }
+        val ref = MessageRef("iam_img", 1)
+        // The phone cleared its cache, or a new manifest took the file: the image is fetched again
+        Safety.refuse(ref, SkipReason.ASSET_MISSING)
+        assertFalse(Safety.mayShow(ref))
+        now += Safety.MEMORY_PAUSE_MS + 1
+        assertTrue("by then its image is back", Safety.mayShow(ref))
+        assertEquals(listOf("iam_img:1" to SkipReason.ASSET_MISSING), reports)
+        // What is wrong with the message itself stays wrong for the launch
+        Safety.refuse(ref, SkipReason.INVALID_LAYOUT)
+        now += Safety.MEMORY_PAUSE_MS * 10
+        assertFalse(Safety.mayShow(ref))
+    }
+
+    @Test
+    fun aRefusedDraftBeingPreviewedMayBePutRightUnderTheSameVersion() {
+        reporting()
+        // A draft keeps its version while its author works on it: what was wrong a moment ago may be right now
+        val draft = MessageRef("iam_draft", 4, preview = true)
+        Safety.refuse(draft, SkipReason.INVALID_LAYOUT)
+        assertTrue("the next manifest may bring it right", Safety.mayShow(draft))
+        assertEquals(listOf("iam_draft:4" to SkipReason.INVALID_LAYOUT), reports)
+        // The same message, published, stays away for the launch
+        val published = MessageRef("iam_live", 4)
+        Safety.refuse(published, SkipReason.INVALID_LAYOUT)
+        assertFalse(Safety.mayShow(published))
+        // And a draft that breaks the renderer (not a refusal) is kept away like any other
+        Safety.onFailure(draft, SkipReason.RENDER_FAILED, expected = false)
+        assertFalse(Safety.mayShow(draft))
+    }
+
+    @Test
     fun aLaunchSendsAtMostFortyReports() {
         reporting()
         for (i in 0 until 60) Safety.refuse(MessageRef("iam_$i", 1), SkipReason.INVALID_LAYOUT)
@@ -123,8 +158,8 @@ internal class ReportRulesTest : MessageTest() {
         val host = MessagesRuntime.overlay
         Robolectric.buildActivity(BareActivity::class.java).setup()
         idle()
-        val request = OverlayRequest(MessageRef("iam_pop", 1), MessageFormat.DIALOG) { w, h ->
-            Rig.input(Layouts.card(), MessageFormat.DIALOG, env = Rig.env(widthPx = w, minHeight = h))
+        val request = OverlayRequest(MessageRef("iam_pop", 1), MessageFormat.DIALOG) { w ->
+            Rig.input(Layouts.card(), MessageFormat.DIALOG, env = Rig.env(widthPx = w))
         }
         assertFalse(host.show(request))
         assertFalse(host.show(request))

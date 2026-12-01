@@ -150,10 +150,11 @@ internal class LayoutParserTest {
         assertEquals(SkipReason.UNKNOWN_FIELD, refused(with(image().put("action", action))))
         assertEquals(SkipReason.UNKNOWN_FIELD, refused(message(container("root", text()).put("action", action))))
         assertEquals(SkipReason.UNKNOWN_FIELD, refused(with(text().put("tap_action", action))))
-        // Not even unread, inside a style
-        assertEquals(SkipReason.INVALID_LAYOUT, refused(styled(obj("border" to obj("width" to 1, "color" to "#000000", "action" to action)))))
-        assertEquals(SkipReason.INVALID_LAYOUT, refused(styled(obj("shadow" to obj("blur" to 4, "tap_action" to action)))))
-        assertEquals(SkipReason.INVALID_LAYOUT, refused(styled(obj("background" to obj("gradient" to obj("stops" to arr(), "action" to action))))))
+        // Nor inside a style: a border, a shadow, a position, a gradient and a colour stop have their own fields
+        // and no others
+        assertEquals(SkipReason.UNKNOWN_STYLE, refused(styled(obj("border" to obj("width" to 1, "color" to "#000000", "action" to action)))))
+        assertEquals(SkipReason.UNKNOWN_STYLE, refused(styled(obj("shadow" to obj("blur" to 4, "tap_action" to action)))))
+        assertEquals(SkipReason.UNKNOWN_STYLE, refused(styled(obj("background" to obj("gradient" to obj("stops" to arr(), "action" to action))))))
         // A button without an action, or with something that isn't one
         assertEquals(SkipReason.INVALID_LAYOUT, refused(with(block("button", "b", "text" to "button"))))
         assertEquals(SkipReason.INVALID_LAYOUT, refused(with(block("button", "b", "text" to "button", "action" to "close"))))
@@ -222,6 +223,43 @@ internal class LayoutParserTest {
         assertEquals(2, fill.gradientStops!!.size)
         assertEquals(90f, fill.gradientAngle, 0f)
         assertEquals(Layouts.ASSET, parse(styled(obj("background" to obj("image" to Layouts.ASSET)))).frames[0].root.children[0].style.background!!.imageAssetId)
+    }
+
+    @Test
+    fun theObjectsInsideAStyleAreClosed() {
+        val black = obj("color" to "#000000")
+        val white = obj("color" to "#FFFFFF")
+        // Everything a border, a shadow and a gradient may hold
+        assertNotNull(parse(styled(obj("border" to obj("width" to 2, "color" to "#000000")))))
+        assertNotNull(parse(styled(obj("shadow" to obj("x" to 1, "y" to 2, "blur" to 3, "spread" to 4, "color" to "#00000040")))))
+        assertNotNull(parse(styled(obj("background" to obj("gradient" to obj("angle" to 90, "stops" to arr(black, white.put("at", 1))))))))
+        assertNotNull(parse(styled(obj("background" to obj("image" to Layouts.ASSET)))))
+        // One field more, anywhere, and the message isn't drawn
+        val closed = listOf(
+            obj("border" to obj("width" to 1, "color" to "#000000", "style" to "dashed")),
+            obj("shadow" to obj("blur" to 4, "inset" to true)),
+            obj("background" to obj("gradient" to obj("stops" to arr(obj("color" to "#000000"), obj("color" to "#FFFFFF")), "type" to "radial"))),
+            obj("background" to obj("gradient" to obj("stops" to arr(obj("color" to "#000000", "hint" to 1), obj("color" to "#FFFFFF"))))),
+            obj("background" to obj("gradient" to obj("stops" to arr(obj("color" to "#000000"), obj("color" to "#FFFFFF"))), "repeat" to true)),
+            obj("background" to obj("image" to Layouts.ASSET, "fit" to "cover")),
+            obj("background" to obj("image" to Layouts.ASSET, "gradient" to obj("stops" to arr(obj("color" to "#000000"), obj("color" to "#FFFFFF"))))),
+        )
+        for (style in closed) assertEquals(style.toString(), SkipReason.UNKNOWN_STYLE, refused(styled(style)))
+        val layered = container("root", container("layers", text().put("style", obj("position" to obj("x" to 1, "y" to 2, "rotate" to 3))), direction = "layered"))
+        assertEquals(SkipReason.UNKNOWN_STYLE, refused(message(layered)))
+    }
+
+    @Test
+    fun aShadowMaySpread() {
+        fun shadow(o: JSONObject) = parse(styled(obj("shadow" to o))).frames[0].root.children[0].style.shadow!!
+        assertEquals("none unless the design says so", 0f, shadow(obj("y" to 4, "blur" to 12)).spread, 0f)
+        assertEquals(2f, shadow(obj("y" to 4, "blur" to 12, "spread" to 2)).spread, 0f)
+        assertEquals("a shadow may shrink too", -3.5f, shadow(obj("blur" to 12, "spread" to -3.5)).spread, 0f)
+        assertEquals(50f, shadow(obj("spread" to 50)).spread, 0f)
+        assertEquals(-50f, shadow(obj("spread" to -50)).spread, 0f)
+        for (bad in listOf(obj("spread" to 51), obj("spread" to -50.5), obj("spread" to "2"), obj("spread" to true))) {
+            assertEquals(bad.toString(), SkipReason.INVALID_LAYOUT, refused(styled(obj("shadow" to bad))))
+        }
     }
 
     @Test

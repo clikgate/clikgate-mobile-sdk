@@ -112,11 +112,16 @@ internal class FaultInjectionTest : MessageTest() {
 
     // ------------------------------------------------------------------------------------------ the flows
 
-    /** An inline card with an image: comes up, is drawn, its button is tapped. */
+    /** An inline card with an image: comes up, is drawn, is drawn again in other words, its button is tapped. */
     private fun inlineFlow() {
         source.show(card, images = mapOf(Layouts.ASSET to picture))
         place.placeKey = "home_top"
         controller.setup()
+        quiesce()
+        draw()
+        // The app switches language: the same message is drawn again where it is
+        source.show(card, images = mapOf(Layouts.ASSET to picture), texts = Layouts.TEXTS + ("heading" to "Rechargez votre portefeuille"))
+        MessagesRuntime.invalidate()
         quiesce()
         draw()
         (place.getChildAt(0) as? MessageSurfaceView)?.viewOf("btn")?.performClick()
@@ -124,13 +129,16 @@ internal class FaultInjectionTest : MessageTest() {
         draw()
     }
 
-    /** A bottom sheet: comes up, is drawn, is dragged a little, and is closed with the back button. */
+    /** A bottom sheet: comes up, is drawn, is drawn again, is dragged a little, and is closed with the back button. */
     private fun sheetFlow() {
         controller.setup()
         idle()
-        MessagesRuntime.overlay.show(OverlayRequest(MessageRef(Layouts.MESSAGE_ID, 1), MessageFormat.BOTTOM_SHEET) { width, minHeight ->
-            Rig.input(card, MessageFormat.BOTTOM_SHEET, images = mapOf(Layouts.ASSET to picture), env = Rig.env(widthPx = width, minHeight = minHeight))
+        MessagesRuntime.overlay.show(OverlayRequest(MessageRef(Layouts.MESSAGE_ID, 1), MessageFormat.BOTTOM_SHEET) { width ->
+            Rig.input(card, MessageFormat.BOTTOM_SHEET, images = mapOf(Layouts.ASSET to picture), env = Rig.env(widthPx = width))
         })
+        quiesce()
+        draw()
+        MessagesRuntime.overlay.redraw()
         quiesce()
         draw()
         overlayFrame()?.let { frame ->
@@ -145,7 +153,7 @@ internal class FaultInjectionTest : MessageTest() {
         draw()
     }
 
-    /** A carousel: comes up, is drawn, moves to the next slide by itself and by hand. */
+    /** A carousel: comes up, is drawn, moves to the next slide by itself and by hand, and is drawn again there. */
     private fun carouselFlow() {
         source.show(Layouts.carousel(4, "interval_seconds" to 3), format = MessageFormat.INLINE_CAROUSEL)
         place.placeKey = "home_top"
@@ -162,6 +170,10 @@ internal class FaultInjectionTest : MessageTest() {
         }
         draw()
         quiesce()
+        source.show(Layouts.carousel(4, "interval_seconds" to 3), format = MessageFormat.INLINE_CAROUSEL, texts = Layouts.TEXTS + ("heading" to "Autre"))
+        MessagesRuntime.invalidate()
+        quiesce()
+        draw()
     }
 
     // ------------------------------------------------------------------------------------------ the checks

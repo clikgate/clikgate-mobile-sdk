@@ -1,13 +1,14 @@
 package com.clikgate.messages.features
 
 import android.view.View
+import com.clikgate.messages.ClikgateMessageTheme
 import com.clikgate.messages.ClikgateMessages
 import com.clikgate.messages.internal.blocks.BlockView
 import com.clikgate.messages.internal.carousel.CarouselView
 import com.clikgate.messages.internal.manifest.Messages
 import com.clikgate.messages.internal.runtime.MessagesRuntime
-import com.clikgate.messages.internal.safety.MessageThreads
 import com.clikgate.messages.internal.safety.MessageRef
+import com.clikgate.messages.internal.safety.MessageThreads
 import com.clikgate.messages.internal.safety.Safety
 import com.clikgate.messages.internal.safety.SkipReason
 import com.clikgate.messages.testkit.Backend.Companion.entry
@@ -83,6 +84,35 @@ internal class MessagesFlowTest : FeatureTest() {
         assertTrue(first.containsKey("clikgate-phone-language"))
         refetch()
         await(what = "a 304") { backend.notModified.get() == 1 }
+    }
+
+    @Test
+    fun theSigningKeyListIsAskedForOnceADayWhateverTheManifestDoes() {
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        start()
+        awaitMessage()
+        // This server's key was new to the phone: its list was asked for, once
+        assertEquals(1, backend.keyCalls.get())
+        // Manifests that change and manifests that don't, the same day: the list isn't asked for again
+        backend.publish(entry(id(1), "inline_card", card, "home_top"), entry(id(2), "inline_card", card, "elsewhere"))
+        refetch()
+        await { backend.manifestCalls.get() >= 2 }
+        refetch()
+        await { backend.notModified.get() >= 1 }
+        settle(300)
+        assertEquals(1, backend.keyCalls.get())
+        // A day later it is, even though the manifest hasn't changed: a key announced as the next one is known in
+        // time, without waiting for a new message
+        now += 24 * 60 * 60 * 1000L + 60_000L
+        val unchanged = backend.notModified.get()
+        refetch()
+        await(what = "the day's key list") { backend.keyCalls.get() == 2 }
+        assertTrue(backend.notModified.get() > unchanged)
+        refetch()
+        await { backend.notModified.get() > unchanged + 1 }
+        settle(300)
+        assertEquals("once a day", 2, backend.keyCalls.get())
+        assertEquals(1, place.childCount)
     }
 
     @Test
@@ -168,6 +198,55 @@ internal class MessagesFlowTest : FeatureTest() {
     }
 
     @Test
+    fun everySlideOfACarouselIsSeenOnceTheFirstIncluded() {
+        backend.publish(entry(id(1), "inline_carousel", Layouts.carousel(3, "movement" to "swipe"), "home_top"))
+        start()
+        val carousel = awaitMessage() as CarouselView
+        // The carousel and its first slide, on screen for a second
+        repeat(6) { pass(250); Thread.sleep(5) }
+        await(what = "the first slide's view") { events("inapp_slide_view").isNotEmpty() && events("inapp_view").isNotEmpty() }
+        assertEquals(listOf("s0"), events("inapp_slide_view").map { it.getString("slide_id") })
+        assertEquals(1, events("inapp_view").size)
+        // The next slide, then back to the first: the first isn't seen a second time
+        carousel.next()
+        idle()
+        repeat(6) { pass(250); Thread.sleep(5) }
+        await(what = "the second slide's view") { events("inapp_slide_view").size == 2 }
+        carousel.previous()
+        idle()
+        repeat(8) { pass(250); Thread.sleep(5) }
+        settle(300)
+        assertEquals(listOf("s0", "s1"), eventsMade("inapp_slide_view").map { it.getString("slide_id") })
+        assertEquals("still one view of the message", 1, eventsMade("inapp_view").size)
+    }
+
+    @Test
+    fun aDraftChangedUnderItsVersionIsDrawnAgainWhenItIsPreviewedAgain() {
+        val draft = entry(id(7), "inline_card", card, "home_top", "preview" to true)
+        backend.publish(draft, extra = obj("show_now" to obj("message_id" to id(7), "mode" to "preview", "honour_rules" to false)))
+        start(sdkKey = "cg_sdk_test_0123456789")
+        awaitMessage()
+        assertEquals("Fund your wallet", surface().viewOf("h")!!.contentDescription)
+        // Its author changes the words; the draft keeps its id and its version
+        val edited = entry(id(7), "inline_card", card, "home_top", "preview" to true,
+            "translations" to obj("en" to JSONObject(Layouts.TEXTS).put("heading", "Top up in a minute")))
+        backend.publish(edited, extra = obj("show_now" to obj("message_id" to id(7), "mode" to "preview", "honour_rules" to false)))
+        refetch()
+        await(timeoutMs = 5_000, what = "the edited draft") {
+            place.childCount == 1 && (place.getChildAt(0) as? com.clikgate.messages.internal.view.MessageSurfaceView)?.viewOf("h")?.contentDescription == "Top up in a minute"
+        }
+        // A draft that was broken for a moment comes back once it is put right, in the same launch
+        val broken = entry(id(7), "inline_card", JSONObject(card.toString()).put("surprise", true), "home_top", "preview" to true)
+        backend.publish(broken, extra = obj("show_now" to obj("message_id" to id(7), "mode" to "preview", "honour_rules" to false)))
+        refetch()
+        await(what = "the broken draft to leave") { place.childCount == 0 }
+        backend.publish(draft, extra = obj("show_now" to obj("message_id" to id(7), "mode" to "preview", "honour_rules" to false)))
+        refetch()
+        awaitMessage("the draft put right")
+        assertEquals("Fund your wallet", surface().viewOf("h")!!.contentDescription)
+    }
+
+    @Test
     fun theDailyLimitKeepsASecondMessageAwayAfterTheFirstWasSeen() {
         val a = entry(id(1), "inline_card", card, "home_top", "limits" to obj("per_day" to 1, "per_week" to 3))
         backend.publish(a)
@@ -225,12 +304,42 @@ internal class MessagesFlowTest : FeatureTest() {
         start()
         awaitMessage()
         assertEquals("Fund your wallet", surface().viewOf("h")!!.contentDescription)
+        // Seen for a second: one view
+        repeat(6) { pass(250); Thread.sleep(5) }
+        await(what = "the view event") { events("inapp_view").isNotEmpty() }
+        // From here on the place must never close or stand empty in a frame: the message is swapped where it is
+        val height = place.height
+        var collapsed = false
+        place.viewTreeObserver.addOnPreDrawListener {
+            if (place.visibility != View.VISIBLE || place.childCount != 1 || place.height != height) collapsed = true
+            true
+        }
         val at = System.nanoTime()
         ClikgateMessages.setLanguage("fr")
         await(timeoutMs = 3_000, what = "the French version") {
             place.childCount == 1 && (place.getChildAt(0) as? com.clikgate.messages.internal.view.MessageSurfaceView)?.viewOf("h")?.contentDescription == "Rechargez votre portefeuille"
         }
         assertTrue("redrawn in ${(System.nanoTime() - at) / 1_000_000} ms", (System.nanoTime() - at) / 1_000_000 < 1_000)
+        idle()
+        assertFalse("the place never closed on the way", collapsed)
+        // The same showing in other words: watched for another second, it is still one view
+        repeat(8) { pass(250); Thread.sleep(5) }
+        settle(300)
+        assertEquals("one showing, one view", 1, eventsMade("inapp_view").size)
+        // A new theme redraws it in place too
+        val before = place.getChildAt(0)
+        ClikgateMessages.setTheme(ClikgateMessageTheme(cornerRadius = 20f))
+        await(timeoutMs = 3_000, what = "the message in the new theme") { place.childCount == 1 && place.getChildAt(0) !== before }
+        idle()
+        assertFalse(collapsed)
+        // The same theme given again (an app sets it on every screen) changes nothing: nothing is drawn again
+        val themed = place.getChildAt(0)
+        ClikgateMessages.setTheme(ClikgateMessageTheme(cornerRadius = 20f))
+        settle(400)
+        assertTrue(place.getChildAt(0) === themed)
+        repeat(6) { pass(250); Thread.sleep(5) }
+        settle(200)
+        assertEquals(1, eventsMade("inapp_view").size)
     }
 
     @Test

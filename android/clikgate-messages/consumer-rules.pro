@@ -8,6 +8,8 @@
 }
 -keepclassmembers class com.clikgate.internal.Dispatcher {
     public void dispatch(java.lang.Object);
+    # Whether the app gave Clikgate.onDeepLink a listener: without one a button's fallback opens instead
+    *** listener;
 }
 
 # The Compose layer (com.clikgate.messages.compose) is compiled against Compose but never brings it: an app without

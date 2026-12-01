@@ -105,7 +105,8 @@ internal object Languages {
     /**
      * The words of one language version, placeholders filled. A text that uses one of the app's own translation
      * keys takes the app's words when the key resolves ([own]), else the typed text. Texts with no words are left
-     * out (the layout engine then refuses the message with `text_missing`).
+     * out: the layout engine then refuses the message with `text_missing`, except for an image's description (the
+     * image is drawn and screen readers pass it by).
      */
     fun texts(parsed: ParsedMessage, words: JSONObject?, values: Map<String, String>, fallbacks: JSONObject?, own: (String) -> String?): Map<String, String> {
         val out = HashMap<String, String>()
@@ -117,8 +118,6 @@ internal object Languages {
                 val mine = key?.let(own)?.takeIf { it.isNotEmpty() }
                 val typed = words?.opt(id) as? String
                 if (mine != null) out[id] = mine else if (typed != null) out[id] = fill(typed, values, fallbacks)
-                // An image without a description in this language is still drawn (screen readers get no words)
-                else if (id == b.altId) out[id] = ""
             }
             for (c in b.children) walk(c)
         }
