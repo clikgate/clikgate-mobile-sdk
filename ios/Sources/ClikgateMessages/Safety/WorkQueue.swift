@@ -52,13 +52,15 @@ final class MsgWorkQueue: @unchecked Sendable {
         let once = MsgOnce(completion)
         let guardian = self.guardian
         let clock = self.clock
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + stuckAfter) {
-            guard let done = once.take() else { return }   // the work came back in time
-            guardian.failed(timeoutReason, message: message, site: site)
-            guardian.breaker.trip(timeoutReason)
-            MsgMain.async { done(nil) }
-        }
+        let stuckAfter = self.stuckAfter
         queue.async {
+            // From when the work starts: the time it waited behind other work isn't its own
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + stuckAfter) {
+                guard let done = once.take() else { return }   // the work came back in time
+                guardian.failed(timeoutReason, message: message, site: site)
+                guardian.breaker.trip(timeoutReason)
+                MsgMain.async { done(nil) }
+            }
             let deadline = MsgDeadline(milliseconds: limitMilliseconds, reason: timeoutReason, clock: clock)
             let value = guardian.run(site, message) { try work(deadline) }
             guard let done = once.take() else { return }   // given up on: the result is late, drop it
