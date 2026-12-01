@@ -5,9 +5,15 @@ import 'text.dart';
 /// Text as it is drawn: its lines as broken, in design units.
 final class PlacedText {
   const PlacedText(this.lines, this.widths, this.fontSize, this.fontWeight, this.lineHeight, this.letterSpacing,
-      this.shrink, this.overflowed);
+      this.shrink, this.overflowed,
+      [this.fromRight]);
 
   final List<String> lines;
+
+  /// For each line, whether its paragraph is set from the right: a paragraph is set from its own first strong
+  /// character, whatever the direction of the message, the app or the phone. Null: every line follows the
+  /// frame's direction.
+  final List<bool>? fromRight;
 
   /// Each line's width.
   final List<double> widths;

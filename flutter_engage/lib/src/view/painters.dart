@@ -32,23 +32,30 @@ class DrawContext {
 
   ui.TextDirection get direction => env.rtl ? ui.TextDirection.rtl : ui.TextDirection.ltr;
 
-  /// One line of a placed text, laid out and ready to paint. Sizes are in the frame's design units: the frame
-  /// as a whole is scaled to the screen, so text is never scaled by the phone's setting a second time.
-  TextPainter line(String words, PlacedText text, int color) => TextPainter(
-        text: TextSpan(
-          text: words,
-          style: TextStyle(
-            color: Color(color),
-            fontFamily: fontFamily,
-            fontSize: text.fontSize,
-            fontWeight: FontWeight.values[(text.fontWeight ~/ 100 - 1).clamp(0, 8)],
-            letterSpacing: text.letterSpacing,
-          ),
-        ),
-        textDirection: direction,
-        textScaler: TextScaler.noScaling,
-        maxLines: 1,
-      )..layout();
+  /// The lines of a placed text, each laid out and ready to paint, in order. Sizes are in the frame's design
+  /// units: the frame as a whole is scaled to the screen, so text is never scaled by the phone's setting a
+  /// second time. Each line is set in its own paragraph's direction ([PlacedText.fromRight]).
+  List<TextPainter> lines(PlacedText text, int color) => [
+        for (var i = 0; i < text.lines.length; i++)
+          TextPainter(
+            text: TextSpan(
+              text: text.lines[i],
+              style: TextStyle(
+                color: Color(color),
+                fontFamily: fontFamily,
+                fontSize: text.fontSize,
+                fontWeight: FontWeight.values[(text.fontWeight ~/ 100 - 1).clamp(0, 8)],
+                letterSpacing: text.letterSpacing,
+              ),
+            ),
+            textDirection: switch (text.fromRight) {
+              final sides? when i < sides.length => sides[i] ? ui.TextDirection.rtl : ui.TextDirection.ltr,
+              _ => direction,
+            },
+            textScaler: TextScaler.noScaling,
+            maxLines: 1,
+          )..layout(),
+      ];
 }
 
 /// The drawing of one placed block, made once while the message is got ready. It only draws: the layout engine
@@ -112,9 +119,9 @@ class PlainDrawing extends BlockDrawing {
     fill = ctx.image(placed, fill: true);
     picture = ctx.image(placed);
     final text = placed.text;
-    if (text != null) lines = [for (final line in text.lines) ctx.line(line, text, style.color)];
+    if (text != null) lines = ctx.lines(text, style.color);
     final caption = placed.caption;
-    if (caption != null) captionLines = [for (final line in caption.lines) ctx.line(line, caption, style.color)];
+    if (caption != null) captionLines = ctx.lines(caption, style.color);
     final id = block.kind == layout.BlockKind.image ? block.altId : block.textId ?? block.labelId;
     final words = id == null ? null : ctx.texts[id];
     if (words != null && words.isNotEmpty) _label = words;
