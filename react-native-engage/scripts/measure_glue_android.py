@@ -6,9 +6,9 @@ Two parts are measured, from the example app's build (react-native-engage/exampl
 
   classes  the glue's Kotlin classes and the Java interfaces React Native generates for it, after
            the shrinker an app's release build runs (R8, with the rules React Native ships and a
-           reference to the package class as an app's generated package list has it). Without R8
-           on this machine they are only converted for release (d8), and the result says so: that
-           number is an upper limit.
+           reference to the package class as an app's generated package list has it). Where R8
+           isn't installed or doesn't run they are only converted for release (d8), and the
+           result says so: that number is an upper limit.
   native   what the C++ React Native generates for the module and the place's view adds to the
            app's own native library (libappmodules.so) for one ABI: that library built as a
            release build builds it (-O2, unused sections dropped, stripped), with the add-on and
@@ -87,11 +87,12 @@ def measure_classes(work, commands):
     r8 = os.path.join(sdk, 'cmdline-tools', 'latest', 'bin', 'r8')
     # React Native's own classes and the rules it gives every app, from the library the build used
     react = None
-    for flag in shlex.split(commands[0]['command']):
-        found = re.match(r'^(.*/react-android-[^/]+)/prefab/', flag)
+    for entry in commands:
+        found = re.search(r'(\S*/react-android-[^/\s]+)/prefab/', entry['command'])
         if found:
             react = found.group(1)
             break
+    shrunk = False
     if os.path.exists(r8) and react and os.path.exists(os.path.join(react, 'proguard.txt')):
         rules = os.path.join(work, 'app.pro')
         with open(rules, 'w') as f:
@@ -104,7 +105,9 @@ def measure_classes(work, commands):
         classes = os.path.join(react, 'jars', 'classes.jar')
         if os.path.exists(classes):
             command += ['--classpath', classes]
-        run(command + [jar], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        done = subprocess.run(command + [jar], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        shrunk = done.returncode == 0 and os.path.exists(os.path.join(out, 'classes.dex'))
+    if shrunk:
         how = 'after R8'
     else:
         d8 = newest(os.path.join(sdk, 'build-tools', '*', 'd8'))
@@ -112,7 +115,7 @@ def measure_classes(work, commands):
             fail('neither r8 (cmdline-tools) nor d8 (build-tools) is in the SDK')
         run([d8, '--release', '--min-api', '24', '--lib', platform, '--output', out, jar],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        how = 'not shrunk (no R8 here): an upper limit'
+        how = 'not shrunk (R8 did not run here): an upper limit'
     return os.path.getsize(os.path.join(out, 'classes.dex')), how
 
 

@@ -16,3 +16,6 @@ Clikgate Engage for React Native starts at 3.0.0. Versions 2.x under this packag
   `<ClikgateScreen name />` to report a screen from inside it.
 - Expo config plugin `"plugins": ["@clikgate/react-native-engage"]`: no options, changes no file, warns when the New
   Architecture is off.
+- Size in an app (this package's own JavaScript and native glue; the native add-ons are measured by themselves):
+  Android arm64 128.4 KB, iOS arm64 112.0 KB; limit 150 KB. Of that the JavaScript is 42.8 KB as Hermes bytecode
+  (29.0 KB minified).
