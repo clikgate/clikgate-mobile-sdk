@@ -85,6 +85,9 @@ final class AnswerLimitTests: XCTestCase {
 
     func testABodyThatNeverEndsIsCancelledOnceItPassesTheLimit() {
         XCTAssertNil(load(loader(EndlessProtocol.self), limit: 64 * 1_024, timeout: 20))
+        // (The answer comes as soon as the call is given up; the loading system stops the sender a moment later)
+        let deadline = Date().addingTimeInterval(5)
+        while !EndlessProtocol.stopped.value, Date() < deadline { Thread.sleep(forTimeInterval: 0.02) }
         XCTAssertTrue(EndlessProtocol.stopped.value, "the call was cancelled, not read to its end")
         XCTAssertLessThan(EndlessProtocol.sent.value, 10_000_000)
     }

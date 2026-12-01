@@ -112,6 +112,8 @@ final class MsgPresenter {
     private(set) var screen: String?
     private(set) var started = false
     private var booted = false
+    /// What this SDK key kept was looked at for a pairing while nothing was published (once).
+    private var probed = false
     /// The custom action a button ran last, and the message it belongs to (see ``actionFailed(_:)``).
     var lastCustom: (key: String, message: MsgRef)?
     /// The places a host took out of its screen and may put back (see ``keepShowing(of:)``), each with the
@@ -120,7 +122,8 @@ final class MsgPresenter {
     /// False while a host that draws the app's screens itself has none of them up: nothing shows over the app.
     var popUpsAllowed = true
     private var lastLeft = 0.0
-    /// The phone was paired with the dashboard in this launch: its previews are looked for more often.
+    /// The phone is paired with the dashboard (in this launch or an earlier one): its previews are looked for
+    /// more often.
     private var pairedNow = false
     private final class WeakSlot {
         weak var slot: MsgSlot?
@@ -237,8 +240,13 @@ final class MsgPresenter {
         guard started else { return }
         services.gate.refresh()
         services.startIfActive()
-        guard !booted, services.gate.mayUseNetwork else { return }
-        booted = true
+        // Once the module may work: what this key mode kept is read, and the manifest asked for. Before that, once:
+        // nothing is published for this app, but the phone may be a preview phone from an earlier launch, so what
+        // its SDK key kept is looked at (off the main thread), and a paired phone wakes for its previews
+        let open = services.gate.mayUseNetwork
+        guard !booted, open || !probed else { return }
+        probed = true
+        booted = open
         let queue = services.queue, root = stateRoot, signing = services.signing
         server.mode { [weak self] mode in
             let state = root.appendingPathComponent(mode ?? "unknown", isDirectory: true)
@@ -249,6 +257,15 @@ final class MsgPresenter {
             signing.use(file: root.appendingPathComponent(test ? "signing-test.json" : "signing-live.json"), test: test, key: mode ?? "")
             MsgMain.run { [weak self] in
                 guard let self = self else { return }
+                // Paired in an earlier launch: a preview phone still, which looks for its previews as often
+                if signing.isPaired {
+                    self.services.gate.setPaired(true)
+                    self.pairedNow = true
+                }
+                // (Only looked: awake now if the phone is paired, and asleep as before if not. A key that isn't
+                // known yet is looked for again)
+                if mode == nil { self.probed = false }
+                guard open else { return self.wake() }
                 self.mode = mode
                 self.ledger = MsgLedger(file: state.appendingPathComponent("ledger.json"))
                 let ledger = self.ledger, events = self.events, loader = self.loader
@@ -289,7 +306,7 @@ final class MsgPresenter {
     private func keepRefreshing() {
         guard let manifest = manifest else { return }
         let facts = self.facts
-        // A phone that was paired with the dashboard in this launch asks every 30 seconds while messages may show
+        // A phone that is paired with the dashboard asks every 30 seconds while messages may show
         let seconds = services.gate.mayDraw && pairedNow ? 30 : manifest.refreshSeconds
         loader.keepRefreshing(every: seconds) { facts }
     }
@@ -310,6 +327,8 @@ final class MsgPresenter {
             }
             backgroundAt = nil
             wake()
+            // (No wait runs while the app is away: what ended meanwhile leaves now)
+            endsReached()
             fetch()
             keepRefreshing()
             watchArrivals()
@@ -393,6 +412,7 @@ final class MsgPresenter {
         MsgDebugLog.note(nil, "manifest: \(manifest.active ? "active" : "inactive (\(manifest.reason ?? "-"))"), \(manifest.entries.count) messages")
         keepRefreshing()
         syncAssets()
+        forced.removeAll()
         if let show = manifest.showNow, let entry = manifest.entry(show) {
             if entry.format.isInline, let key = entry.placeKey { forced[key] = entry.id } else { present(entry, ignoreRules: !manifest.showNowHonoursRules) }
         }
@@ -498,7 +518,9 @@ final class MsgPresenter {
 
     /// The layout to show for `entry` now (a carousel keeps only its slides that may show), or nil with the
     /// reason for the debug log. `ignoreRules`: Preview and "Show now" (schedule, audience and limits don't apply).
-    func eligible(_ entry: MsgEntry, overlay: Bool, ignoreRules: Bool = false) -> MsgLayout? {
+    /// `showing`: the message is on screen in the place that asks. Its limits ("at most N times", "stop after a
+    /// tap") were looked at when that showing started, and don't take it away while it is being read.
+    func eligible(_ entry: MsgEntry, overlay: Bool, ignoreRules: Bool = false, showing: Bool = false) -> MsgLayout? {
         guard let manifest = manifest, manifest.active else { return nil }
         func no(_ why: String) -> MsgLayout? {
             MsgDebugLog.note(entry.id, "not shown: \(why)")
@@ -519,7 +541,7 @@ final class MsgPresenter {
             guard MsgRules.scheduleAllows(entry.schedule, now: now) else { return no("schedule not started or over") }
             guard MsgRules.conditionsAllow(entry.conditions, appVersion: appVersion, appLanguage: appLanguage,
                                            phoneLanguage: MsgLanguages.phoneLanguage()) else { return no("not in audience") }
-            if !entry.followOnOnly, let why = ledger.block(entry, settings: manifest.settings, now: now, overlay: overlay) { return no(why) }
+            if !entry.followOnOnly, !showing, let why = ledger.block(entry, settings: manifest.settings, now: now, overlay: overlay) { return no(why) }
         }
         let ready = readyAssets[entry.id] ?? []
         guard let layout = MsgRules.slides(of: entry.layout, now: now, goalsDone: manifest.goalsDone, ready: ready) else {
@@ -579,7 +601,8 @@ final class MsgPresenter {
         } else {
             var candidates = MsgEntries()
             for entry in manifest.entries where entry.format.isInline && entry.placeKey == slot.key && !entry.followOnOnly
-                && !closedInline.has(entry.id) && eligible(entry, overlay: false) != nil {
+                && !closedInline.has(entry.id)
+                && eligible(entry, overlay: false, showing: slot.entryId == entry.id || MsgWords.has(entry.id, in: slot.members)) != nil {
                 candidates.append(entry)
             }
             if candidates.count > 1, manifest.settings.rotatingPlaces.has(slot.key), let rotation = rotation(slot.key, candidates) {
@@ -589,7 +612,7 @@ final class MsgPresenter {
             } else if let entry = MsgRules.pick(candidates, shown: ledger.viewCount) {
                 // Asked again for the one picked (its slides as they are now), rather than kept for every candidate
                 found = entry
-                layout = eligible(entry, overlay: false)
+                layout = eligible(entry, overlay: false, showing: slot.entryId == entry.id)
             }
         }
         guard let entry = found, let layout = layout else { return clear(slot) }
@@ -673,7 +696,34 @@ final class MsgPresenter {
             }
         }
         slot.tracker = tracker
+        // (A showing that goes on was waited for when it started)
+        if showing == nil {
+            leaveAtEnd(entry)
+            if let rotation = rotation { for member in rotation.members { leaveAtEnd(member) } }
+        }
         finishedSwitch()
+    }
+
+    /// A message leaves the screen at its end: a showing that starts waits for the message's signed end and for
+    /// its schedule's end, whichever comes first, and then every place is asked again (``endsReached()``).
+    private func leaveAtEnd(_ entry: MsgEntry) {
+        var wait = entry.notAfter?.timeIntervalSinceNow ?? .infinity
+        if let other = entry.schedule.endsAt?.timeIntervalSinceNow, other < wait { wait = other }
+        if wait < .infinity { MsgMain.after(max(0, wait) + 0.05) { [weak self] in self?.endsReached() } }
+    }
+
+    /// An end may have passed (a wait is over, or the app is back in front, where no wait runs): every place is
+    /// asked again, and a pop-up that is past its signed end is closed.
+    func endsReached() {
+        refreshAll()
+        if let shown = overlay, (shown.entry.notAfter?.timeIntervalSinceNow ?? 1) <= 0 { shown.host.dismiss(.hostGone) }
+    }
+
+    /// True when the message `id` is past its signed end: a tap on it does nothing, and it is taken down.
+    func isOver(_ id: String) -> Bool {
+        guard (manifest?.entry(id)?.notAfter?.timeIntervalSinceNow ?? 1) <= 0 else { return false }
+        endsReached()
+        return true
     }
 
     /// A carousel's slide was seen for a second: in a rotating place, a view of the slide's message; else a slide
@@ -949,6 +999,7 @@ final class MsgPresenter {
                 tracker = self.track(card, entry: entry, choice: choice, overlay: true, counts: !followingOn, showing: MsgShowing(id: entry.id))
             }
             self.overlay = (entry, host, tracker, choice)
+            self.leaveAtEnd(entry)
             self.finishedSwitch()
         }
     }

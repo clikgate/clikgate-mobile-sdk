@@ -372,6 +372,9 @@ final class MsgSigning: @unchecked Sendable {
         lock.unlock()
         guard let target = target else { return true }
         guard MsgFile.write(body, to: target) else { return false }
+        // The file stays on this phone: it holds the phone's own preview ID, and a copy of it restored on another
+        // phone would make one signed preview be for two phones
+        try? (target as NSURL).setResourceValue(true, forKey: .isExcludedFromBackupKey)
         lock.lock()
         changed = false
         lock.unlock()
@@ -394,7 +397,7 @@ final class MsgSigning: @unchecked Sendable {
         for c in text.utf8 {
             // a to z are 0 to 25, 2 to 7 are 26 to 31
             let value = Int(c) - (c >= 97 ? 97 : 24)
-            guard c <= 122, value >= 0, c >= 97 || value >= 26 else { return nil }
+            guard c <= 122, value >= 0, value < 32, c >= 97 || value >= 26 else { return nil }
             buffer = buffer << 5 | value
             bits += 5
             if bits >= 8 {

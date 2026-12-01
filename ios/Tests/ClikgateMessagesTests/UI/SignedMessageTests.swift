@@ -332,6 +332,134 @@ final class SignedMessageTests: XCTestCase {
         wait(4, "the other message in its place", until: { rig.slot.showing == TestIds.make("iam_", "Z") })
     }
 
+    func testAMessageLeavesTheScreenAtItsSignedEndWithoutAnybodyAsking() throws {
+        let end = Int(Date().timeIntervalSince1970) + 3
+        let first = TestIds.make("iam_", "E"), second = TestIds.make("iam_", "Z")
+        let rig = rig([card("E", title: "Ends soon", extra: ["not_after": end]), card("Z", title: "Stays", extra: ["priority": "low"])],
+                      extra: ["settings": ["limits": ["per_day": 10, "per_week": 10, "overlays_per_session": 1], "default_language": "en"]])
+        wait(5, "the card", until: { rig.slot.showing == first })
+        // Nothing refreshes the place and no manifest comes: the message leaves at its end by itself
+        wait(6, "the other message in its place", until: { rig.slot.showing == second })
+        XCTAssertGreaterThanOrEqual(Date().timeIntervalSince1970, Double(end))
+    }
+
+    func testAPopUpIsClosedAtItsSignedEndAndAButtonOfAnEndedMessageDoesNothing() throws {
+        let end = Int(Date().timeIntervalSince1970) + 3
+        let id = TestIds.make("iam_", "O")
+        let rig = rig([TestManifest.overlay(id, format: "dialog", trigger: ["type": "screen_view", "screen": "home"], extra: ["not_after": end])])
+        wait(5, "the manifest", until: { rig.presenter.manifest != nil })
+        rig.presenter.setScreen("home")
+        wait(4, "the pop-up", until: { rig.presenter.isOverlayShowing })
+        wait(6, "the pop-up closed at its end", until: { !rig.presenter.isOverlayShowing })
+        XCTAssertGreaterThanOrEqual(Date().timeIntervalSince1970, Double(end))
+        // A tap that still reaches a message past its end runs nothing
+        var opened: [String] = []
+        rig.presenter.pathHandler = { path, _ in opened.append(path); return true }
+        let message = try XCTUnwrap(rig.presenter.manifest?.entry(id)?.ref)
+        let action = try MsgActionSafety.check(try MsgActionSpec.parse(["type": "deep_link", "path": "/wallet/fund"]), policy: MsgActionPolicy(), values: [:])
+        rig.presenter.runtime.performer?.perform(action, message: message, blockId: "go")
+        XCTAssertTrue(opened.isEmpty)
+        XCTAssertTrue(events(rig, "inapp_tap").isEmpty)
+    }
+
+    func testAMessageThatEndedWhileTheAppWasAwayLeavesWhenTheAppComesBack() throws {
+        let end = Int(Date().timeIntervalSince1970) + 2
+        let first = TestIds.make("iam_", "E")
+        let rig = rig([card("E", title: "Ends soon", extra: ["not_after": end])])
+        wait(5, "the card", until: { rig.slot.showing == first })
+        // The app goes away before the end (no wait runs there) and comes back after it, with no new manifest
+        NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
+        rig.server.always("v1/sdk/inapp/manifest", MsgHTTPResponse(status: 304))
+        Thread.sleep(forTimeInterval: max(0, Double(end) - Date().timeIntervalSince1970 + 0.2))
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        wait(3, "the place empty", until: { rig.slot.showing == nil })
+    }
+
+    func testAMessageBeingReadIsNotTakenAwayWhenItsOwnViewReachesItsLimit() throws {
+        let id = TestIds.make("iam_", "A")
+        let once = card("A", title: "Only once", extra: ["limits": ["max_per_person": 1]])
+        let rig = rig([once])
+        wait(5, "the card", until: { rig.slot.showing == id })
+        wait(5, "its view", until: { self.events(rig, "inapp_view").count == 1 })
+        // Its view is counted: "at most once" is reached. Whatever asks the place again leaves it where it is
+        rig.presenter.refreshAll()
+        rig.server.always("v1/sdk/inapp/manifest", rig.signer.response(TestManifest.body([once]), etag: "W/\"2\""))
+        rig.presenter.fetch()
+        spin(1.5)
+        XCTAssertEqual(rig.slot.showing, id, "still being read")
+        // The limit is for the next showing: a place that comes new doesn't show it again
+        rig.place.removeFromSuperview()
+        rig.presenter.unregister(rig.slot)
+        let place = MsgPlaceView(frame: CGRect(x: 16, y: 80, width: 358, height: 0))
+        rig.stage.root.view.addSubview(place)
+        let slot = MsgSlot(key: "home_top")
+        slot.place = place
+        rig.presenter.register(slot)
+        spin(1.5)
+        XCTAssertNil(slot.showing)
+        XCTAssertEqual(events(rig, "inapp_view").count, 1)
+    }
+
+    func testAMessageThatIsCoveredCountsNoView() throws {
+        let id = TestIds.make("iam_", "A")
+        let rig = rig([card("A", title: "First")], start: false)
+        // Something of the app's lies over the place before the message comes (a cover, a sheet's view)
+        let cover = UIView(frame: rig.stage.root.view.bounds)
+        cover.backgroundColor = .white
+        rig.presenter.start()
+        rig.presenter.register(rig.slot)
+        rig.stage.root.view.addSubview(cover)
+        wait(5, "the card", until: { rig.slot.showing == id })
+        rig.stage.root.view.bringSubviewToFront(cover)
+        spin(2)
+        XCTAssertTrue(events(rig, "inapp_view").isEmpty, "in the window, but under a cover")
+        XCTAssertTrue(MsgVisibility.isCovered(try XCTUnwrap(rig.place.content)))
+        // The cover goes: the message is seen for its second, and counted
+        cover.removeFromSuperview()
+        XCTAssertFalse(MsgVisibility.isCovered(try XCTUnwrap(rig.place.content)))
+        wait(5, "the view", until: { self.events(rig, "inapp_view").count == 1 })
+        // A small thing over one corner doesn't cover it
+        let badge = UIView(frame: CGRect(x: rig.place.frame.maxX - 30, y: rig.place.frame.minY, width: 30, height: 20))
+        rig.stage.root.view.addSubview(badge)
+        XCTAssertFalse(MsgVisibility.isCovered(try XCTUnwrap(rig.place.content)))
+        // Another window of the app above the message's (an app lock) does
+        let lock = UIWindow(frame: rig.stage.window.frame)
+        lock.windowScene = rig.stage.window.windowScene
+        lock.windowLevel = .alert
+        lock.rootViewController = UIViewController()
+        lock.isHidden = false
+        addTeardownBlock { @MainActor in lock.isHidden = true }
+        if rig.stage.window.windowScene != nil { XCTAssertTrue(MsgVisibility.isCovered(try XCTUnwrap(rig.place.content))) }
+    }
+
+    func testAPhoneThatWasPairedWakesForItsPreviewsWhenNothingIsPublished() throws {
+        // An app with nothing published: the add-on is asleep
+        let stage = Stage(self)
+        stage.host.set(MsgGate.featureKey, false)
+        stage.services.gate.setRemote(.unknown)
+        let state = stage.folder.appendingPathComponent("state")
+        func launch() -> (MsgPresenter, FakeServer) {
+            let server = FakeServer(), signer = TestSigner()
+            server.always("v1/sdk/inapp/manifest", signer.response(TestManifest.body([])))
+            let presenter = MsgPresenter(runtime: stage.runtime, server: server, links: PresenterTests.FakeLinks(), stateRoot: state)
+            presenter.assetFetcher = PresenterTests.FakeFetcher([])
+            presenter.start()
+            return (presenter, server)
+        }
+        let (asleep, quiet) = launch()
+        spin(1)
+        XCTAssertTrue(quiet.requests("v1/sdk/inapp/manifest").isEmpty, "never paired: nothing is asked for")
+        XCTAssertEqual(stage.services.signing.pairing, 0)
+        _ = asleep
+        // The same app on a phone that was paired in an earlier launch (what its SDK key kept says so)
+        try FileManager.default.createDirectory(at: state, withIntermediateDirectories: true)
+        XCTAssertTrue(MsgFile.write(["#test-abc123": TestSigner.phone, "#test-abc123+": Date().timeIntervalSince1970 + 86_400], to: state.appendingPathComponent("signing-test.json")))
+        let (awake, asked) = launch()
+        wait(5, "the manifest asked for", until: { !asked.requests("v1/sdk/inapp/manifest").isEmpty })
+        XCTAssertEqual(stage.services.signing.pairing, 2)
+        _ = awake
+    }
+
     // MARK: A paired test phone
 
     func testShowNowAndAPreviewAreForAPairedTestPhoneOnly() throws {

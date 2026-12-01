@@ -416,7 +416,7 @@ final class PresenterTests: XCTestCase {
         host.dismiss(.closeButton, animated: false)
     }
 
-    func testWithoutAPathHandlerTheAppsSchemeOpensThePathAndAnUnknownPathOpensTheFallback() throws {
+    func testAPageOpensInsideTheAppByItsHandlerAndOtherwiseTheFallbackOpens() throws {
         var card = TestManifest.card()
         card["content"] = ["schema_version": 1, "design_mode": "custom", "root": ["id": "root", "type": "container", "children": [
             ["id": "go", "type": "button", "text": "t_go",
@@ -424,12 +424,42 @@ final class PresenterTests: XCTestCase {
         ]]]
         let rig = rig([card])
         wait(5, "the card", until: { rig.place.content != nil })
+        // Without a handler nothing in the app takes the page. The system is never asked to open it on the
+        // app's scheme (another app may have registered the same one): the fallback opens
+        XCTAssertNil(rig.presenter.pathHandler)
+        buttons(in: rig.place.content).first?.fire()
+        XCTAssertEqual(rig.links.opened.map { $0.absoluteString }, ["https://pay.example.com/offers"], "no handler: the fallback")
+        // A handler that doesn't know the path: the fallback too
         rig.presenter.pathHandler = { _, _ in false }
         buttons(in: rig.place.content).first?.fire()
-        XCTAssertEqual(rig.links.opened.map { $0.absoluteString }, ["https://pay.example.com/offers"], "the app didn't know the path")
-        let scheme = MsgActionRunner.schemeURL(path: "/offers/Black%20Friday?x=1", data: ["amount": "5000"], schemes: ["payease"])
-        XCTAssertEqual(scheme?.absoluteString, "payease://offers/Black%20Friday?x=1&amount=5000")
-        XCTAssertNil(MsgRuntimeSchemes.preferred([]))
+        XCTAssertEqual(rig.links.opened.map { $0.absoluteString }, ["https://pay.example.com/offers", "https://pay.example.com/offers"])
+        // A handler that takes it: the page, by its path, and nothing else is opened
+        var taken: [String] = []
+        rig.presenter.pathHandler = { path, _ in taken.append(path); return true }
+        buttons(in: rig.place.content).first?.fire()
+        XCTAssertEqual(taken, ["/offers?c=Black%20Friday"])
+        XCTAssertEqual(rig.links.opened.count, 2)
+    }
+
+    func testALinkOnTheAppsOwnSchemeIsHandedToTheAppAsItsPathAndNeverToTheSystem() throws {
+        let rig = rig([TestManifest.card()])
+        wait(5, "the card", until: { rig.place.content != nil })
+        let message = try XCTUnwrap(rig.presenter.manifest?.entries.first?.ref)
+        // A button of an app that registered the scheme `payease` (the check of the action, as at a tap)
+        let spec = try MsgActionSpec.parse(["type": "deep_link", "path": "payease://wallet/fund?amount=5000"])
+        let action = try MsgActionSafety.check(spec, policy: MsgActionPolicy(appSchemes: ["payease"]), values: [:])
+        // No handler and no fallback: nothing opens, and the system isn't asked
+        rig.presenter.runtime.performer?.perform(action, message: message, blockId: "go")
+        XCTAssertTrue(rig.links.opened.isEmpty)
+        var taken: [String] = []
+        rig.presenter.pathHandler = { path, _ in taken.append(path); return true }
+        rig.presenter.runtime.performer?.perform(action, message: message, blockId: "go")
+        XCTAssertEqual(taken, ["/wallet/fund?amount=5000"], "the page the link names, as the path it is read as")
+        XCTAssertTrue(rig.links.opened.isEmpty)
+        // And when the app listed its paths, the link's page is held to the list like any path
+        rig.presenter.registeredPaths = ["/offers"]
+        rig.presenter.runtime.performer?.perform(action, message: message, blockId: "go")
+        XCTAssertEqual(taken.count, 1)
     }
 
     func testAWebButtonOpensTheInAppBrowserOrThePhonesBrowserAsItSays() throws {

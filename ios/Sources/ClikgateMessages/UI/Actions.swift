@@ -20,7 +20,8 @@ final class MsgActionRunner: MsgActionPerforming {
     weak var presenter: MsgPresenter?
 
     func perform(_ action: MsgSafeAction, message: MsgRef, blockId: String?) {
-        guard let presenter = presenter else { return }
+        // (A message that is past its signed end is taken down, and its buttons do nothing)
+        guard let presenter = presenter, !presenter.isOver(message.id) else { return }
         presenter.tapped(message, blockId: blockId, action: action)
         MsgDebugLog.note(message.id, "tap: \(action.type)")
         switch action.target.kind {
@@ -47,19 +48,19 @@ final class MsgActionRunner: MsgActionPerforming {
             self?.open(fallback, fallback: nil, message: message)
         }
         let text = target.text ?? ""
-        var url = target.url
+        let url = target.url
         switch target.kind {
-        case .appPath:
-            // When the app listed the paths it opens, a path that isn't among them is one it doesn't know
+        case .appPath, .appURL:
+            // A page of the app opens inside this app and nowhere else. The system is never asked to open it:
+            // another app may have registered the same scheme. The app's own handler takes the page by its path
+            // (a link on the app's scheme is that path too); without a handler the fallback opens
+            var path = text
+            if let link = url { path = link.absoluteString.replacingOccurrences(of: "^[^:]*:/", with: "", options: .regularExpression) }
+            // (When the app listed the paths it opens, a path that isn't among them is one it doesn't know)
             let known = presenter.registeredPaths
-            if !known.isEmpty, !known.has(text.replacingOccurrences(of: "\\?.*", with: "", options: .regularExpression)) { return next() }
-            if let handler = presenter.pathHandler {
-                if !handler(text, target.data) { next() }
-                return
-            }
-            url = Self.schemeURL(path: text, data: target.data, schemes: presenter.runtime.actionPolicy.appSchemes)
-        case .appURL:
-            break
+            if !known.isEmpty, !known.has(path.replacingOccurrences(of: "\\?.*", with: "", options: .regularExpression)) { return next() }
+            if presenter.pathHandler?(path, target.data) != true { next() }
+            return
         case .web:
             if let page = url, target.inApp, presenter.links.browse(page) { return }
         case .referralInvite:
@@ -76,31 +77,6 @@ final class MsgActionRunner: MsgActionPerforming {
         // A page of the app by its scheme, a full link, or a web page: the system opens it
         guard let url = url else { return next() }
         presenter.links.open(url) { opened in if !opened { next() } }
-    }
-
-    /// `<scheme>://wallet/fund?amount=5000` for `/wallet/fund?amount=5000` (the app's first scheme), with the
-    /// link's values added as query items.
-    static func schemeURL(path: String, data: [String: String], schemes: [String]) -> URL? {
-        guard let scheme = MsgRuntimeSchemes.preferred(schemes), var parts = URLComponents(string: scheme + ":/" + path) else { return nil }
-        if !data.isEmpty {
-            var items = parts.queryItems ?? []
-            var names: [String] = []
-            for (name, _) in data { names.append(name) }
-            for name in MsgOrder.ascending(names) { items.append(URLQueryItem(name: name, value: data[name])) }
-            parts.queryItems = items
-        }
-        return parts.url
-    }
-}
-
-enum MsgRuntimeSchemes {
-    /// The app's own scheme for its pages: the first of `schemes` (the app's, in Info.plist order) that isn't a
-    /// system or sign-in scheme.
-    static func preferred(_ schemes: [String]) -> String? {
-        for scheme in schemes where !scheme.hasPrefix("fb") && !scheme.hasPrefix("com.googleusercontent") && !scheme.hasPrefix("http") {
-            return scheme
-        }
-        return nil
     }
 }
 

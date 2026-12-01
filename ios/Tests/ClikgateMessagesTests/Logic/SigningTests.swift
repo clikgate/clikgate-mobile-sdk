@@ -701,6 +701,16 @@ final class SigningTests: XCTestCase {
         XCTAssertEqual(until(), made + 92 * day, accuracy: 1)
     }
 
+    func testAKeysTextIsReadFromTheLettersAndDigitsOfBase32AndNoOthers() {
+        for good in "abcdefghijklmnopqrstuvwxyz234567" {
+            XCTAssertEqual(MsgSigning.base32("aaaaaaa" + String(good))?.count, 5, String(good))
+        }
+        for bad in "0189:;<=>?@ABCXYZ[\\]^_`{|}~ -+/" {
+            XCTAssertNil(MsgSigning.base32("aaaaaaa" + String(bad)), String(bad))
+        }
+        XCTAssertNil(MsgSigning.base32("aaaaaaa\u{E9}"))
+    }
+
     func testAPhoneMakesItsOwnPreviewIdFrom160RandomBits() {
         var seen = Set<String>()
         for _ in 0..<200 {
@@ -741,6 +751,8 @@ final class SigningTests: XCTestCase {
         let written = try XCTUnwrap(MsgFile.read(file) as? [String: Any])
         XCTAssertEqual(written["#" + key] as? String, TestSigner.phone)
         XCTAssertEqual(Set(written.keys), ["#" + key, "#" + key + "+"], "the preview ID, and until when the pairing lasts")
+        // The file stays on this phone: restored on another one, its preview ID would name two phones
+        XCTAssertEqual(try file.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
         // The next launch: a preview phone still, with the same ID
         let second = launch(key)
         XCTAssertEqual(second.pairing, 2)

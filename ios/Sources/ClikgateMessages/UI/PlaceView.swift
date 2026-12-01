@@ -6,21 +6,48 @@ enum MsgVisibility {
     /// The share of `view`'s area that is inside its window and inside every ancestor that clips (scroll views
     /// included). Zero when the view, an ancestor or the window is hidden or transparent, or it isn't in a window.
     static func fraction(of view: UIView) -> CGFloat {
-        guard let window = view.window, !window.isHidden, !view.isHidden, view.alpha > 0.01 else { return 0 }
-        let whole = view.convert(view.bounds, to: nil)
+        let whole = view.convert(view.bounds, to: nil), visible = shown(of: view)
         let area = whole.width * whole.height
-        guard area.isFinite, area > 0 else { return 0 }
-        var visible = whole.intersection(window.bounds)
+        guard area.isFinite, area > 0, !visible.isNull else { return 0 }
+        return min(1, max(0, visible.width * visible.height / area))
+    }
+
+    /// The part of `view` that is inside its window and every ancestor that clips, in the window's coordinates;
+    /// null when there is none.
+    private static func shown(of view: UIView) -> CGRect {
+        guard let window = view.window, !window.isHidden, !view.isHidden, view.alpha > 0.01 else { return .null }
+        var visible = view.convert(view.bounds, to: nil).intersection(window.bounds)
         var ancestor = view.superview
         while let current = ancestor, !visible.isNull {
-            if current.isHidden || current.alpha <= 0.01 { return 0 }
+            if current.isHidden || current.alpha <= 0.01 { return .null }
             if current.clipsToBounds || current is UIScrollView {
                 visible = visible.intersection(current.convert(current.bounds, to: nil))
             }
             ancestor = current.superview
         }
-        guard !visible.isNull else { return 0 }
-        return min(1, max(0, visible.width * visible.height / area))
+        return visible
+    }
+
+    /// True when something of the app's is in front of `view`, as far as the system lets that be seen: at two
+    /// of three points down the middle of what `fraction(of:)` counts, a touch would land on something that
+    /// isn't the message (a sheet over its screen, a cover in its window), or in a window of the scene that is
+    /// above its own (an app-lock window). A cover that takes no touches isn't found.
+    static func isCovered(_ view: UIView) -> Bool {
+        let visible = shown(of: view)
+        guard let window = view.window, !visible.isNull else { return true }
+        var seen = 0
+        for step in 1...3 where window.hitTest(CGPoint(x: visible.midX, y: visible.minY + visible.height * CGFloat(step) / 4), with: nil)?
+            .isDescendant(of: view) == true {
+            seen += 1
+        }
+        guard seen > 1, let scene = window.windowScene else { return seen < 2 }
+        // (The windows of a scene lie over each other, back to front)
+        var above = false
+        for other in scene.windows {
+            if above, !other.isHidden, !(other is MsgOverlayWindow), other.hitTest(CGPoint(x: visible.midX, y: visible.midY), with: nil) != nil { return true }
+            if other === window { above = true }
+        }
+        return false
     }
 }
 

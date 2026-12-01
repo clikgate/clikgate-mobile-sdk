@@ -55,7 +55,7 @@ extension MsgPresenter {
         let entries = manifest?.entries ?? []
         let specs = entries.flatMap { $0.layout.actions }
         let paths = specs.filter { $0.type == "deep_link" }.compactMap { $0.path }
-        let canOpenPaths = pathHandler != nil || MsgRuntimeSchemes.preferred(runtime.actionPolicy.appSchemes) != nil
+        let canOpenPaths = pathHandler != nil
         steps.append(("paths", canOpenPaths && paths.allSatisfy { !$0.hasPrefix("/") || MsgActionSafety.isAppPath($0) }))
         var registered = true
         for spec in specs where spec.type == "custom" {

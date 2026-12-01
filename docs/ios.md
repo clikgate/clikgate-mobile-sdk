@@ -723,8 +723,9 @@ Info.plist. Deep links, attribution, goals and referrals are never affected.
    ClikgateMessages.onOpenPath { path, data in router.open(path, data) }
    ```
 
-   Without a handler, the SDK opens `<your app's URL scheme>://<path>` through the system, as a tap on a link would,
-   so apps that route their own scheme in `application(_:open:options:)` or `onOpenURL` need nothing more.
+   The handler is how a page opens: the SDK hands it the path inside your app, and never asks the system to open a
+   link on your app's scheme, because another app on the phone may have registered the same scheme. Without a
+   handler, a button that names a page opens its fallback.
    Optionally list the paths your app opens: `ClikgateMessages.registerPaths(["/wallet/fund", "/offers"])`. The
    editor's path picker suggests them, and from then on a button whose path isn't in the list (compared without its
    `?name=value` parameters) opens its fallback, without your handler being asked. With no list, every path goes
@@ -733,7 +734,7 @@ Info.plist. Deep links, attribution, goals and referrals are never affected.
    A page can be written in three ways, and your app is handed the same thing each time: a path
    (`/wallet/fund?amount=5000`); the page's `https` address (`https://app.example.com/wallet/fund?amount=5000`), which
    is opened as the path and parameters after its host, here `/wallet/fund?amount=5000`; or a link on your app's own
-   URL scheme (`yourapp://wallet/fund`), which the system opens in your app. The SDK opens the page itself: it keeps
+   URL scheme (`yourapp://wallet/fund`), which reaches your handler as the path it names, `/wallet/fund`. The SDK opens the page itself: it keeps
    no list of hosts for this, compares the host of an `https` address with nothing, resolves no link, opens no
    browser and asks nobody where an address leads. Your organisation's signing service decided which addresses it
    signs. A path is segments of letters, digits and `. _ ~ -` with `/` between them, then optional

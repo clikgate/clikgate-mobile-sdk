@@ -114,6 +114,10 @@ final class MsgViewTracker {
         return MsgVisibility.fraction(of: view)
     }
 
+    /// Something of the app's is in front of the message (``MsgVisibility/isCovered(_:)``): it isn't seen.
+    private var isCovered: Bool { view.map(MsgVisibility.isCovered) ?? true }
+    private var startedCovered = false
+
     /// Something changed: start or stop the one-second waits.
     func check() {
         let visible = visibleShare >= Self.share
@@ -124,7 +128,13 @@ final class MsgViewTracker {
             slideTimer = nil
             return
         }
-        if !showing.has(""), timer == nil { timer = wait { [weak self] in self?.fire() } }
+        // (Whether something covers the message is looked at when a second starts and when it is up, not at
+        // every step of a scroll. A second that started or ended under a cover counts nothing, and the next one
+        // starts: nothing tells when a cover goes)
+        if !showing.has(""), timer == nil {
+            startedCovered = isCovered
+            timer = wait { [weak self] in self?.fire() }
+        }
         if onSlideView != nil, !showing.has(slideKey(page)), slideTimer == nil {
             let current = page
             slideTimer = wait { [weak self] in self?.fireSlide(current) }
@@ -141,13 +151,15 @@ final class MsgViewTracker {
     func fire() {
         timer = nil
         let share = visibleShare
-        guard share >= Self.share, showing.take("") else { return }
+        guard share >= Self.share else { return }
+        guard !startedCovered, !isCovered else { return check() }
+        guard showing.take("") else { return }
         onView?(Int((share * 100).rounded()))
     }
 
     func fireSlide(_ index: Int) {
         slideTimer = nil
-        guard index == page, visibleShare >= Self.share, showing.take(slideKey(index)) else { return check() }
+        guard index == page, visibleShare >= Self.share, !isCovered, showing.take(slideKey(index)) else { return check() }
         onSlideView?(index)
     }
 
