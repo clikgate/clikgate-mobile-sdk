@@ -34,8 +34,9 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
 - **Words filled in for one person are used only in a narrow shape** (a campaign's or a partner's name, a
   referrer's first name, a reward amount): a few words of letters of one script, or one number with a currency.
   A value written like a web address, a phone number or a word nobody should be asked for (a PIN, a one-time
-  password), however it is spelled, isn't used: the words your organisation signed for that case are shown. The
-  rule is the same on every platform.
+  password), however it is spelled, isn't used: the words your organisation signed for that case are shown. A
+  campaign's or a partner's name holds at most two digits, or one year, and no word that tells the reader to do
+  something or how to reach somebody ("send", "call", "WhatsApp"). The rule is the same on every platform.
 - A button that opens a page of your app by path hands it to the listener you gave `Clikgate.onDeepLink`, as a
   tapped Clikgate link would: no new code in the app. A page named by your app's link in its web form
   (`https://app.example.com/wallet/fund`) opens the same way, by the path of that address: the phone asks nobody

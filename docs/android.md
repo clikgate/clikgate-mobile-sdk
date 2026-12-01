@@ -778,10 +778,14 @@ minutes while it is in front, and when the network comes back; pausing a message
 - **Words filled in for one person** (a campaign's or a partner's name, a referrer's first name, a reward amount)
   come with delivery and aren't signed, so the app uses one only in a narrow shape, the same on every platform:
   - a name is a few words (two for a first name, five for a campaign or a partner) of letters of one script,
-    with at most three marks on a letter, single spaces, a little punctuation, and no digits in a first name
-    (four at most in the others). It can't be written like a web address, and it can't hold a word nobody
-    should be asked for (a PIN, a one-time password, a card number), however it is spelled: in capitals, with
-    look-alike letters or digits, with marks, spaced out or run together;
+    with at most three marks on a letter, single spaces and a little punctuation. A first name holds no digit;
+    a campaign's or a partner's name holds at most two, or one year and no other digit ("Sale 2026"), because
+    a short code is a number to text or to dial. A full stop only ends one letter or a usual short form ("J.",
+    "Ltd.") or stands inside a number. A name can't be written like a web address, and it can't hold a word
+    nobody should be asked for (a PIN, a one-time password, a card number), however it is spelled: in
+    capitals, with look-alike letters, digits or signs ("P!N"), with marks, spaced out or run together. A
+    campaign's or a partner's name can't tell the reader to do something or how to reach somebody either
+    ("send", "call", "WhatsApp");
   - an amount is one number with a currency before it, after it or both: no leading zero, at most nine digits
     before the decimal mark, thousands in threes when it is grouped, at most two digits after the mark.
 

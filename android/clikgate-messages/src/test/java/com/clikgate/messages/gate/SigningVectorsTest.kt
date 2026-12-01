@@ -179,7 +179,7 @@ internal class SigningVectorsTest {
     fun everyMessageCheckGivesItsResultAndLeavesWhatThePhoneRemembersAsItShould() {
         val v = vectors("verification")
         val cases = objects(v.getJSONArray("cases"))
-        assertTrue("the cases", cases.size >= 64)
+        assertTrue("the cases", cases.size >= 66)
         var previews = 0
         var notYet = 0
         for ((n, c) in cases.withIndex()) {
@@ -262,7 +262,7 @@ internal class SigningVectorsTest {
     fun aValueSentAtDeliveryIsUsedOnlyInTheShapeItsPlaceholderAllows() {
         // Such values aren't signed: a campaign's name or a referrer's first name comes with the delivery
         val values = objects(vectors("verification").getJSONArray("placeholder_values"))
-        assertTrue("the values", values.size >= 184)
+        assertTrue("the values", values.size >= 226)
         for (v in values) {
             val name = v.getString("name")
             val value = v.getString("value")

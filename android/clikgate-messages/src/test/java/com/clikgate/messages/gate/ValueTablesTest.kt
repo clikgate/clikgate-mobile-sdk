@@ -95,21 +95,38 @@ internal class ValueTablesTest {
         assertEquals(strings(data.getJSONArray("currency_prefixes")), ValueTables.CURRENCY_PREFIXES.trim().split(' '))
         for (list in listOf(ValueTables.CURRENCY_WORDS, ValueTables.CURRENCY_PREFIXES)) assertTrue(list.startsWith(" ") && list.endsWith(" "))
 
+        // What reads as a letter: one letter, two ("w" is the two "v" it is drawn as) or none at all (")")
         val looks = data.getJSONObject("skeleton")
         assertEquals(looks.length(), ValueTables.LOOKS.length)
-        assertEquals(ValueTables.LOOKS.length, ValueTables.LOOKS_AS.length)
-        for ((i, c) in ValueTables.LOOKS.withIndex()) assertEquals("$c", looks.getString(c.toString()), ValueTables.LOOKS_AS[i].toString())
+        assertEquals(ValueTables.LOOKS.length, ValueTables.LOOKS_AS.size)
+        for ((i, c) in ValueTables.LOOKS.withIndex()) assertEquals("$c", looks.getString(c.toString()), ValueTables.LOOKS_AS[i])
+        assertEquals(strings(data.getJSONArray("inner_signs")).joinToString(""), ValueTables.INNER_SIGNS)
+
+        // The words a name of several words may not hold, the short forms a full stop may follow, and the years
+        assertEquals(
+            strings(data.getJSONArray("value_request_words")) + strings(data.getJSONArray("value_contact_words")),
+            ValueTables.PHRASE_WORDS.split('|'),
+        )
+        assertEquals(strings(data.getJSONArray("value_abbreviations")), ValueTables.ABBREVIATIONS.trim().split(' '))
+        assertTrue(ValueTables.ABBREVIATIONS.startsWith(" ") && ValueTables.ABBREVIATIONS.endsWith(" "))
+        assertEquals(data.getJSONArray("value_years").getInt(0), ValueTables.YEAR_FROM)
+        assertEquals(data.getJSONArray("value_years").getInt(1), ValueTables.YEAR_TO)
+        assertEquals(2, data.getJSONArray("value_years").length())
 
         val shapes = data.getJSONObject("value_shapes")
         assertEquals(shapes.keys().asSequence().toList(), ValueTables.NAMES.toList())
+        val step = ValueTables.LIMIT_STEP
         for ((i, name) in ValueTables.NAMES.withIndex()) {
             val shape = shapes.getJSONObject(name)
-            assertEquals(name, shape.getInt("max_characters"), ValueTables.LIMITS[i * 3])
-            assertEquals(name, shape.getInt("max_words"), ValueTables.LIMITS[i * 3 + 1])
-            assertEquals(name, shape.getInt("max_digits"), ValueTables.LIMITS[i * 3 + 2])
+            assertEquals(name, shape.getInt("max_characters"), ValueTables.LIMITS[i * step])
+            assertEquals(name, shape.getInt("max_words"), ValueTables.LIMITS[i * step + 1])
+            assertEquals(name, shape.getInt("max_digits"), ValueTables.LIMITS[i * step + 2])
+            assertEquals(name, if (shape.getBoolean("year")) 1 else 0, ValueTables.LIMITS[i * step + 3])
+            assertEquals(name, if (shape.getBoolean("phrase")) 1 else 0, ValueTables.LIMITS[i * step + 4])
             assertEquals(name, strings(shape.getJSONArray("punctuation")).joinToString(""), ValueTables.PUNCTUATION[i])
+            assertEquals("$name: nothing else decides a shape", setOf("max_characters", "max_words", "max_digits", "year", "phrase", "punctuation"), shape.keys().asSequence().toSet())
         }
-        assertEquals(ValueTables.NAMES.size * 3, ValueTables.LIMITS.size)
+        assertEquals(ValueTables.NAMES.size * step, ValueTables.LIMITS.size)
         assertEquals(ValueTables.NAMES.size, ValueTables.PUNCTUATION.size)
     }
 

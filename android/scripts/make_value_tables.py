@@ -120,14 +120,28 @@ def build() -> str:
     names = list(shapes)
     limits: list[int] = []
     for name in names:
-        limits += [shapes[name]["max_characters"], shapes[name]["max_words"], shapes[name]["max_digits"]]
+        shape = shapes[name]
+        if not (isinstance(shape["year"], bool) and isinstance(shape["phrase"], bool)):
+            sys.exit(f"error: {name}: year and phrase are true or false")
+        limits += [shape["max_characters"], shape["max_words"], shape["max_digits"], int(shape["year"]), int(shape["phrase"])]
     signs = ["".join(shapes[name]["punctuation"]) for name in names]
-    for word in data["value_secret_words"] + data["currency_words"] + data["currency_prefixes"]:
+    # One word each: a name is searched for them word by word
+    single = data["value_request_words"] + data["value_contact_words"] + data["value_abbreviations"]
+    for word in data["value_secret_words"] + data["currency_words"] + data["currency_prefixes"] + single:
         if not word or any(not ("a" <= ch <= "z" or ch.isdigit() or ch == " ") for ch in word):
             sys.exit(f"error: a word list entry in a form this script does not write: {word!r}")
+    for word in single:
+        if " " in word:
+            sys.exit(f"error: an entry of several words where one word is expected: {word!r}")
     skeleton = data["skeleton"]
-    if any(len(k) != 1 or len(v) != 1 for k, v in skeleton.items()):
-        sys.exit("error: a look-alike that is not one character")
+    if any(len(k) != 1 or any(not "a" <= ch <= "z" for ch in v) for k, v in skeleton.items()):
+        sys.exit("error: a look-alike that is not one character, or is not read as letters")
+    inner = data["inner_signs"]
+    if any(len(sign) != 1 or ord(sign) > 0x7E for sign in inner):
+        sys.exit("error: an inner sign that is not one ASCII character")
+    years = data["value_years"]
+    if len(years) != 2 or not all(isinstance(year, int) and 0 <= year <= 9999 for year in years) or years[0] > years[1]:
+        sys.exit("error: value_years is not a first and a last year")
     for scheme in data["unsafe_schemes"]:
         if not re.fullmatch(r"[a-z][a-z0-9+.-]{0,31}", scheme):
             sys.exit(f"error: a scheme in a form this script does not write: {scheme!r}")
@@ -136,10 +150,10 @@ def build() -> str:
 
 /**
  * The fixed tables for values filled in on the phone: which letters a value may hold and of which script, the
- * marks a letter may carry, how a letter is read when a value is searched for secret words, those words, the
- * currencies an amount may name, and each value's limits. The same tables decide on every platform, so a value
- * gets the same answer everywhere, whatever a phone's own Unicode tables say. Last, the link schemes that no
- * button may open.
+ * marks a letter may carry, how a letter is read when a value is searched for words it may not hold, those words,
+ * the currencies an amount may name, and each value's limits. The same tables decide on every platform, so a
+ * value gets the same answer everywhere, whatever a phone's own Unicode tables say. Last, the link schemes that
+ * no button may open.
  *
  * Written by `android/scripts/make_value_tables.py` from `shared/signing/data.json` (Unicode
  * {data["unicode_version"]}, table version {data["table_version"]}). Never changed by hand: run the script again.
@@ -192,13 +206,35 @@ internal object ValueTables {{
 
     const val ODD_READ = {text("".join(ch for _, ch in odd))}
 
-    /** What reads as a letter: each character of [LOOKS] is read as the one at the same place in [LOOKS_AS]. */
+    /**
+     * What reads as a letter: each character of [LOOKS] is read as the letters at the same place in [LOOKS_AS]
+     * (one, two, or none at all).
+     */
     const val LOOKS = {text("".join(skeleton))}
-    const val LOOKS_AS = {text("".join(skeleton.values()))}
+
+    @JvmField
+    val LOOKS_AS: Array<String> = arrayOf({", ".join(text(v) for v in skeleton.values())})
+
+    /** The signs that are read as the letter they are drawn as when they stand between two letters or digits. */
+    const val INNER_SIGNS = {text("".join(inner))}
+
+    /** The short forms a full stop may stand after: a space before and after each. */
+    const val ABBREVIATIONS = {text(" " + " ".join(data["value_abbreviations"]) + " ")}
+
+    /** A name's one number may be a year from [YEAR_FROM] to [YEAR_TO], where its kind allows a year. */
+    const val YEAR_FROM = {years[0]}
+    const val YEAR_TO = {years[1]}
 
     /** The built-in secret words as a phone compares them, `|` between entries; an entry of several words has spaces. */
     const val SECRETS: String =
         {long_text("|".join(data["value_secret_words"]))}
+
+    /**
+     * What a name of several words may not hold, as a phone compares them, `|` between entries: the words that ask
+     * the reader to do something, then the words for reaching somebody.
+     */
+    const val PHRASE_WORDS: String =
+        {long_text("|".join(data["value_request_words"] + data["value_contact_words"]))}
 
     /** The signs and the words an amount may name its currency by, and the letters that may stand straight before its digits. */
     const val CURRENCY_SIGNS = {text("".join(data["currency_signs"]))}
@@ -206,9 +242,16 @@ internal object ValueTables {{
         {long_text(" " + " ".join(data["currency_words"]) + " ")}
     const val CURRENCY_PREFIXES = {text(" " + " ".join(data["currency_prefixes"]) + " ")}
 
-    /** The values that are words, and for each: the most characters, words and digits, and the punctuation it may hold. */
+    /**
+     * The values that are words, and for each, five numbers of [LIMITS]: the most characters, words and digits,
+     * whether its one number may be a year instead (1 or 0) and whether it is a phrase, which may hold none of
+     * [PHRASE_WORDS] (1 or 0). Then the punctuation it may hold.
+     */
     @JvmField
     val NAMES: Array<String> = arrayOf({", ".join(text(name) for name in names)})
+
+    /** How many numbers of [LIMITS] each value has. */
+    const val LIMIT_STEP = 5
 
     @JvmField
     val LIMITS: IntArray = intArrayOf({", ".join(str(n) for n in limits)})
