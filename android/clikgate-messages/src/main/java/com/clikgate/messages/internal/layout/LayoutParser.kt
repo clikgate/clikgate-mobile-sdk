@@ -305,33 +305,33 @@ internal object LayoutParser {
                 "line_height" -> s.lineHeight = number(v, 0.8, 3.0)
                 "letter_spacing" -> s.letterSpacing = number(v, -5.0, 20.0)
                 "spacing" -> s.spacing = number(v, 0.0, 200.0)
-                "corner_radius" -> s.cornerRadius = number(v, 0.0, 200.0)
-                "opacity" -> s.opacity = number(v, 0.0, 1.0)
+                "corner_radius" -> s.cornerRadius = number(v, 0.0, 200.0).toFloat()
+                "opacity" -> s.opacity = number(v, 0.0, 1.0).toFloat()
                 "width" -> s.width = number(v, 0.0, 2000.0)
                 "height" -> s.height = number(v, 0.0, 2000.0)
                 "padding" -> s.padding = padding(v)
                 "border" -> {
                     val b = part(v, BORDER)
-                    s.border = Border(if (b.has("width")) number(b.opt("width"), 0.0, 20.0) else 1f, color(b.opt("color"), true))
+                    s.border = Border(if (b.has("width")) number(b.opt("width"), 0.0, 20.0).toFloat() else 1f, color(b.opt("color"), true))
                 }
                 "shadow" -> {
                     val h = part(v, SHADOW)
                     s.shadow = Shadow(
-                        if (h.has("x")) number(h.opt("x"), -50.0, 50.0) else 0f,
-                        if (h.has("y")) number(h.opt("y"), -50.0, 50.0) else 0f,
-                        if (h.has("blur")) number(h.opt("blur"), 0.0, 100.0) else 0f,
+                        if (h.has("x")) number(h.opt("x"), -50.0, 50.0).toFloat() else 0f,
+                        if (h.has("y")) number(h.opt("y"), -50.0, 50.0).toFloat() else 0f,
+                        if (h.has("blur")) number(h.opt("blur"), 0.0, 100.0).toFloat() else 0f,
                         if (h.has("color") && !h.isNull("color")) color(h.opt("color"), true) else null,
-                        if (h.has("spread")) number(h.opt("spread"), -50.0, 50.0) else 0f,
+                        if (h.has("spread")) number(h.opt("spread"), -50.0, 50.0).toFloat() else 0f,
                     )
                 }
                 "position" -> {
                     if (!layered) bad()
                     val p = part(v, POSITION)
                     s.position = Position(
-                        if (p.has("x")) number(p.opt("x"), 0.0, 360.0) else 0f,
-                        if (p.has("y")) number(p.opt("y"), 0.0, 4000.0) else 0f,
-                        if (p.has("w")) number(p.opt("w"), 1.0, 360.0) else Float.NaN,
-                        if (p.has("h")) number(p.opt("h"), 1.0, 4000.0) else Float.NaN,
+                        if (p.has("x")) number(p.opt("x"), 0.0, 360.0) else 0.0,
+                        if (p.has("y")) number(p.opt("y"), 0.0, 4000.0) else 0.0,
+                        if (p.has("w")) number(p.opt("w"), 1.0, 360.0) else Double.NaN,
+                        if (p.has("h")) number(p.opt("h"), 1.0, 4000.0) else Double.NaN,
                         if (p.has("z")) (p.opt("z") as? Int)?.takeIf { it in 0..30 } ?: bad() else 0,
                     )
                 }
@@ -340,19 +340,20 @@ internal object LayoutParser {
         return s
     }
 
-    private fun padding(v: Any?): FloatArray {
+    /** L13: one, two or four numbers in CSS order (top, right, bottom, left). */
+    private fun padding(v: Any?): DoubleArray {
         if (v is JSONArray) {
             val n = v.length()
-            val a = FloatArray(n) { number(v.opt(it), 0.0, 200.0) }
+            val a = DoubleArray(n) { number(v.opt(it), 0.0, 200.0) }
             return when (n) {
-                1 -> floatArrayOf(a[0], a[0], a[0], a[0])
-                2 -> floatArrayOf(a[0], a[1], a[0], a[1])
+                1 -> doubleArrayOf(a[0], a[0], a[0], a[0])
+                2 -> doubleArrayOf(a[0], a[1], a[0], a[1])
                 4 -> a
                 else -> bad()
             }
         }
         val p = number(v, 0.0, 200.0)
-        return floatArrayOf(p, p, p, p)
+        return doubleArrayOf(p, p, p, p)
     }
 
     private fun color(v: Any?, exact: Boolean): ColorValue {
@@ -372,10 +373,10 @@ internal object LayoutParser {
             // A stop without a place is spread evenly between the first and the last, as CSS does
             val list = (0 until count).map { i ->
                 val stop = part(stops.opt(i), STOP)
-                GradientStop(hex(stop.opt("color")) ?: bad(), if (stop.has("at")) number(stop.opt("at"), 0.0, 1.0) else i / (count - 1f))
+                GradientStop(hex(stop.opt("color")) ?: bad(), if (stop.has("at")) number(stop.opt("at"), 0.0, 1.0).toFloat() else i / (count - 1f))
             }.sortedBy { it.at }
             // The CSS angle: 0 upwards, 90 to the right; top to bottom when the design sets none
-            val angle = if (g.has("angle")) number(g.opt("angle"), 0.0, 360.0) % 360f else DEFAULT_GRADIENT_ANGLE
+            val angle = if (g.has("angle")) number(g.opt("angle"), 0.0, 360.0).toFloat() % 360f else DEFAULT_GRADIENT_ANGLE
             return Fill(null, angle, list, null)
         }
         if (v.has("image")) {
@@ -418,11 +419,11 @@ internal object LayoutParser {
         return if (i >= 0) Align.values()[i] else bad()
     }
 
-    /** A real number in [low]..[high]: not a string, not a boolean, not NaN. */
-    private fun number(v: Any?, low: Double, high: Double): Float {
+    /** A real number in [low]..[high]: not a string, not a boolean, not NaN. As written (L64: layout is in doubles). */
+    private fun number(v: Any?, low: Double, high: Double): Double {
         val d = (v as? Number)?.toDouble() ?: bad()
         if (d.isNaN() || d < low || d > high) bad()
-        return d.toFloat()
+        return d
     }
 
     private fun id(v: Any?): String = (v as? String)?.takeIf { s ->

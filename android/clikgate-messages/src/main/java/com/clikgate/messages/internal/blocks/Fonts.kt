@@ -53,16 +53,17 @@ internal object Fonts {
      * Measures text in design units: the line's advance at [size] units plus the letter spacing once for every
      * letter (combining marks don't count), as the reference renderer does.
      */
-    class Meter(weight: Int, private val size: Float, private val spacing: Float) {
+    class Meter(weight: Int, private val size: Double, private val spacing: Double) {
         private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).also {
             it.typeface = face(weight)
             it.textSize = MEASURE
         }
 
-        fun width(text: String): Float {
-            if (text.isEmpty()) return 0f
+        /** L51: the whole line's advance at [size] plus the letter spacing after every letter, as a double (L64). */
+        fun width(text: String): Double {
+            if (text.isEmpty()) return 0.0
             var w = p.measureText(text) * size / MEASURE
-            if (spacing != 0f) w += spacing * letters(text)
+            if (spacing != 0.0) w += spacing * letters(text)
             return w
         }
     }

@@ -69,22 +69,23 @@ internal class Styles(private val theme: () -> AppTheme) : StyleResolver {
         return s
     }
 
+    /** L11: Custom design defaults; L12: button variants; L13: the design's own values over them. */
     private fun custom(block: Block): ResolvedStyle {
         val s = ResolvedStyle()
         val raw = block.style
         when (block.kind) {
-            BlockKind.HEADING -> text(s, 22f, 700, 1.25f, INK)
-            BlockKind.TEXT -> text(s, 15f, 400, 1.4f, INK)
+            BlockKind.HEADING -> text(s, 22.0, 700, 1.25, INK)
+            BlockKind.TEXT -> text(s, 15.0, 400, 1.4, INK)
             BlockKind.BADGE -> {
-                text(s, 12f, 600, 1.25f, INK)
+                text(s, 12.0, 600, 1.25, INK)
                 s.background = 0xFFF0F0F0.toInt()
-                pad(s, 4f, 8f)
+                pad(s, 4.0, 8.0)
                 s.pill = true
             }
             BlockKind.BUTTON -> {
-                text(s, 15f, 600, 1.25f, 0)
-                pad(s, 12f, 20f)
-                s.minHeight = 44f
+                text(s, 15.0, 600, 1.25, 0)
+                pad(s, 12.0, 20.0)
+                s.minHeight = 44.0
                 s.cornerRadius = 12f
                 when (block.variant) {
                     0 -> {
@@ -98,7 +99,7 @@ internal class Styles(private val theme: () -> AppTheme) : StyleResolver {
                     }
                     else -> {
                         s.color = INK
-                        pad(s, 12f, 8f)
+                        pad(s, 12.0, 8.0)
                     }
                 }
             }
@@ -107,7 +108,7 @@ internal class Styles(private val theme: () -> AppTheme) : StyleResolver {
                 if (raw.size >= 0) s.iconSize = ICONS[raw.size]
             }
             BlockKind.DIVIDER -> s.background = FAINT
-            BlockKind.COUNTDOWN -> text(s, 28f, 700, 1.2f, INK)
+            BlockKind.COUNTDOWN -> text(s, 28.0, 700, 1.2, INK)
             BlockKind.PROGRESS_BAR -> {
                 s.color = INK
                 s.track = FAINT
@@ -166,6 +167,7 @@ internal class Styles(private val theme: () -> AppTheme) : StyleResolver {
         return s
     }
 
+    /** L14: Match my app: sizes from small, medium and large, colours from the app's theme. */
     private fun match(block: Block, root: Boolean, dark: Boolean): ResolvedStyle {
         val t = theme()
         val s = ResolvedStyle()
@@ -184,9 +186,9 @@ internal class Styles(private val theme: () -> AppTheme) : StyleResolver {
         }
         when (block.kind) {
             BlockKind.CONTAINER -> {
-                s.spacing = floatArrayOf(6f, 8f, 12f)[size]
+                s.spacing = doubleArrayOf(6.0, 8.0, 12.0)[size]
                 if (root) {
-                    val p = floatArrayOf(12f, 16f, 20f)[size]
+                    val p = doubleArrayOf(12.0, 16.0, 20.0)[size]
                     s.padTop = p
                     s.padRight = p
                     s.padBottom = p
@@ -196,21 +198,21 @@ internal class Styles(private val theme: () -> AppTheme) : StyleResolver {
             }
             BlockKind.HEADING, BlockKind.TEXT -> {
                 val heading = block.kind == BlockKind.HEADING
-                s.fontSize = (if (heading) floatArrayOf(17f, 20f, 24f) else floatArrayOf(13f, 15f, 17f))[size]
+                s.fontSize = (if (heading) doubleArrayOf(17.0, 20.0, 24.0) else doubleArrayOf(13.0, 15.0, 17.0))[size]
                 s.fontWeight = (if (emphasis == 2) 700 else if (heading) 600 else 400) - (if (emphasis == 0) 100 else 0)
-                s.lineHeight = if (heading) 1.25f else 1.4f
+                s.lineHeight = if (heading) 1.25 else 1.4
                 s.color = c(token ?: if (emphasis == 0) "muted" else "text")
             }
             BlockKind.BADGE -> {
-                text(s, floatArrayOf(11f, 12f, 13f)[size], 600, 1.25f, c(token ?: "on_primary"))
-                pad(s, 4f, 8f)
+                text(s, doubleArrayOf(11.0, 12.0, 13.0)[size], 600, 1.25, c(token ?: "on_primary"))
+                pad(s, 4.0, 8.0)
                 s.pill = true
                 s.background = fill("accent")
             }
             BlockKind.BUTTON -> {
-                text(s, floatArrayOf(13f, 15f, 17f)[size], 600, 1.25f, 0)
-                s.minHeight = floatArrayOf(36f, 44f, 52f)[size]
-                pad(s, 8f, if (block.variant == 2) 8f else 20f)
+                text(s, doubleArrayOf(13.0, 15.0, 17.0)[size], 600, 1.25, 0)
+                s.minHeight = doubleArrayOf(36.0, 44.0, 52.0)[size]
+                pad(s, 8.0, if (block.variant == 2) 8.0 else 20.0)
                 when (block.variant) {
                     0 -> {
                         s.background = fill("primary")
@@ -229,7 +231,7 @@ internal class Styles(private val theme: () -> AppTheme) : StyleResolver {
                 s.color = c(token ?: "accent")
             }
             BlockKind.DIVIDER -> s.background = c("muted")
-            BlockKind.COUNTDOWN -> text(s, 28f, 700, 1.2f, c(token ?: "text"))
+            BlockKind.COUNTDOWN -> text(s, 28.0, 700, 1.2, c(token ?: "text"))
             BlockKind.PROGRESS_BAR -> {
                 s.color = c(token ?: "primary")
                 s.track = c("muted")
@@ -239,14 +241,14 @@ internal class Styles(private val theme: () -> AppTheme) : StyleResolver {
         return s
     }
 
-    private fun text(s: ResolvedStyle, size: Float, weight: Int, lh: Float, color: Int) {
+    private fun text(s: ResolvedStyle, size: Double, weight: Int, lh: Double, color: Int) {
         s.fontSize = size
         s.fontWeight = weight
         s.lineHeight = lh
         s.color = color
     }
 
-    private fun pad(s: ResolvedStyle, v: Float, h: Float) {
+    private fun pad(s: ResolvedStyle, v: Double, h: Double) {
         s.padTop = v
         s.padBottom = v
         s.padLeft = h
@@ -257,6 +259,6 @@ internal class Styles(private val theme: () -> AppTheme) : StyleResolver {
         private const val INK = 0xFF1A1A1A.toInt()
         private const val FAINT = 0xFFE0E0E0.toInt()
         private const val WHITE = -1
-        private val ICONS = floatArrayOf(16f, 24f, 32f)
+        private val ICONS = doubleArrayOf(16.0, 24.0, 32.0)
     }
 }

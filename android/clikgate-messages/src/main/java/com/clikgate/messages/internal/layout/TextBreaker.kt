@@ -3,11 +3,11 @@ package com.clikgate.messages.internal.layout
 import com.clikgate.messages.internal.safety.Deadline
 
 /** A text broken into lines for a width: the lines as drawn, and each line's width. */
-internal class TextLines(@JvmField val lines: List<String>, @JvmField val widths: FloatArray) {
+internal class TextLines(@JvmField val lines: List<String>, @JvmField val widths: DoubleArray) {
     /** The widest line's width (0 for no lines). */
-    val widest: Float
+    val widest: Double
         get() {
-            var w = 0f
+            var w = 0.0
             for (x in widths) if (x > w) w = x
             return w
         }
@@ -23,17 +23,19 @@ internal class TextLines(@JvmField val lines: List<String>, @JvmField val widths
  * - Widths are measured on the whole line, so the spacing the font puts between two letters counts.
  */
 internal object TextBreaker {
-    private const val EPSILON = 0.01f
+    /** L52, L53: the only tolerance of a fit. */
+    private const val EPSILON = 0.01
 
     /**
      * Breaks [text] at [width]. [measure] gives a line's width in the same unit as [width]: the line's own
      * advance at the block's font size, plus the letter spacing once for every letter. An empty text has no lines.
      * Work thread; [deadline] is checked between words.
      */
-    fun breakLines(text: String, width: Float, deadline: Deadline?, measure: (String) -> Float): TextLines {
+    fun breakLines(text: String, width: Double, deadline: Deadline?, measure: (String) -> Double): TextLines {
         val lines = ArrayList<String>()
-        if (isBlank(text)) return TextLines(lines, FloatArray(0))
-        val limit = (if (width.isNaN() || width < 1f) 1f else width) + EPSILON
+        if (isBlank(text)) return TextLines(lines, DoubleArray(0))
+        // L52: the width is at least 1
+        val limit = (if (width.isNaN() || width < 1.0) 1.0 else width) + EPSILON
         var start = 0
         while (start <= text.length) {
             var end = text.indexOf('\n', start)
@@ -41,13 +43,13 @@ internal object TextBreaker {
             paragraph(text, start, end, limit, deadline, measure, lines)
             start = end + 1
         }
-        val widths = FloatArray(lines.size)
-        for (i in lines.indices) widths[i] = if (lines[i].isEmpty()) 0f else measure(lines[i])
+        val widths = DoubleArray(lines.size)
+        for (i in lines.indices) widths[i] = if (lines[i].isEmpty()) 0.0 else measure(lines[i])
         return TextLines(lines, widths)
     }
 
     private fun paragraph(
-        text: String, from: Int, to: Int, limit: Float, deadline: Deadline?, measure: (String) -> Float, out: MutableList<String>,
+        text: String, from: Int, to: Int, limit: Double, deadline: Deadline?, measure: (String) -> Double, out: MutableList<String>,
     ) {
         val line = StringBuilder()
         var i = from

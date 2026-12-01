@@ -36,12 +36,12 @@ internal class LayoutRulesTest : MessageTest() {
         val components = BlockComponents()
         Blocks.registerInto(components)
         val sources = images.mapValues { (_, size) -> ImageSource(File("unused"), "0".repeat(64), size.first, size.second) }
-        val env = RenderEnvironment(360, 1f, 1f, 1f, false, false, 1_767_225_600_000L, emptySet())
+        val env = RenderEnvironment(360, 1f, 1.0, 1.0, false, false, 1_767_225_600_000L, emptySet())
         return LayoutEngine(components, Styles { AppTheme() })
             .plan(RenderInput(MessageFormat.INLINE_CARD, content, texts, sources, ActionPolicy(), env), Deadline(10_000))
     }
 
-    private fun box(plan: MessagePlan, id: String): List<Float> = plan.frames[0].blocks.first { it.block.id == id }.let { listOf(it.x, it.y, it.w, it.h) }
+    private fun box(plan: MessagePlan, id: String): List<Double> = plan.frames[0].blocks.first { it.block.id == id }.let { listOf(it.x, it.y, it.w, it.h) }
 
     @Test
     fun aWidthOrHeightOfZeroOnAnImageAnIconOrADividerCountsAsNotSet() {
@@ -54,14 +54,14 @@ internal class LayoutRulesTest : MessageTest() {
         )
         val plan = plan(message(root), mapOf("t" to "Hello", "alt" to "A picture"), mapOf("ias_01JFIXTUREWIDE000000000000" to (1080f to 540f)))
         // L35: an image's height of 0 is its aspect's height
-        assertEquals(listOf(0f, 0f, 200f, 100f), box(plan, "img"))
+        assertEquals(listOf(0.0, 0.0, 200.0, 100.0), box(plan, "img"))
         // L36: an icon's width and height of 0 are its size
-        assertEquals(listOf(0f, 100f, 24f, 24f), box(plan, "ic"))
+        assertEquals(listOf(0.0, 100.0, 24.0, 24.0), box(plan, "ic"))
         // L37: a divider's height of 0 is 1, and its width of 0 in a row is 1
-        assertEquals(listOf(0f, 124f, 360f, 1f), box(plan, "line"))
-        assertEquals(listOf(0f, 125f, 1f, 21f), box(plan, "bar"))
-        assertEquals(listOf(1f, 125f, 359f, 21f), box(plan, "t"))
-        assertEquals(146f, plan.frames[0].heightUnits, 0.002f)
+        assertEquals(listOf(0.0, 124.0, 360.0, 1.0), box(plan, "line"))
+        assertEquals(listOf(0.0, 125.0, 1.0, 21.0), box(plan, "bar"))
+        assertEquals(listOf(1.0, 125.0, 359.0, 21.0), box(plan, "t"))
+        assertEquals(146.0, plan.frames[0].heightUnits, 0.002)
     }
 
     @Test

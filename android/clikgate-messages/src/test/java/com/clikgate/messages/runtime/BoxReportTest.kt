@@ -263,21 +263,21 @@ internal class BoxReportTest : MessageTest() {
 
     @Test
     fun textGrowsWithThePhonesSettingEvenlyAndOnlyUpToTheCap() {
-        assertEquals(1f, RenderEnvironment.textScale(1f, 1.15f), 0f)
-        assertEquals(1.15f, RenderEnvironment.textScale(1.3f, 1.15f), 0f)
-        assertEquals(1.1f, RenderEnvironment.textScale(1.1f, 1.15f), 0f)
-        assertEquals(1.3f, RenderEnvironment.textScale(2f, 1.3f), 0f)
-        assertEquals("smaller text stays smaller", 0.85f, RenderEnvironment.textScale(0.85f, 1.15f), 0f)
-        assertEquals("no cap is ever above 1.3", 1.3f, RenderEnvironment.textScale(2f, 5f), 0f)
-        assertEquals(1f, RenderEnvironment.textScale(1.5f, 0.5f), 0f)
-        assertEquals(1f, RenderEnvironment.textScale(Float.NaN, 1.15f), 0f)
-        assertEquals(1f, RenderEnvironment.textScale(1.2f, Float.NaN), 0f)
-        assertEquals(1f, RenderEnvironment.textScale(0f, 1.15f), 0f)
+        assertEquals(1.0, RenderEnvironment.textScale(1f, 1.15f), 0.0)
+        assertEquals(1.15, RenderEnvironment.textScale(1.3f, 1.15f), 0.0)
+        assertEquals(1.1, RenderEnvironment.textScale(1.1f, 1.15f), 0.0)
+        assertEquals(1.3, RenderEnvironment.textScale(2f, 1.3f), 0.0)
+        assertEquals("smaller text stays smaller", 0.85, RenderEnvironment.textScale(0.85f, 1.15f), 0.0)
+        assertEquals("no cap is ever above 1.3", 1.3, RenderEnvironment.textScale(2f, 5f), 0.0)
+        assertEquals(1.0, RenderEnvironment.textScale(1.5f, 0.5f), 0.0)
+        assertEquals(1.0, RenderEnvironment.textScale(Float.NaN, 1.15f), 0.0)
+        assertEquals(1.0, RenderEnvironment.textScale(1.2f, Float.NaN), 0.0)
+        assertEquals(1.0, RenderEnvironment.textScale(0f, 1.15f), 0.0)
 
         // On a phone set to very large text
         RuntimeEnvironment.setFontScale(1.5f)
-        assertEquals(1.15f, RenderEnvironment.textScale(app, 1.15f), 0f)
-        assertEquals(1.3f, RenderEnvironment.textScale(app, 1.3f), 0f)
+        assertEquals(1.15, RenderEnvironment.textScale(app, 1.15f), 0.0)
+        assertEquals(1.3, RenderEnvironment.textScale(app, 1.3f), 0.0)
         // The planned size is the size on screen: the system doesn't scale message text a second time
         val view = MessageTextView(app)
         view.textSize = 20f

@@ -40,6 +40,10 @@ internal class LayoutConformanceTest : MessageTest() {
     /** One planned frame, for the comparison and for the real-font check. */
     internal class Laid(val plan: MessagePlan?, val refused: String?)
 
+    /** The largest difference from the suite of any x, y, w, h, font size or frame height (L65 allows 0.002). */
+    private var largest = 0.0
+    private var largestAt = ""
+
     @Test
     fun everyBoxOfEveryDesignIsWhereTheReferenceEnginePutsIt() {
         val cases = suite()
@@ -74,6 +78,7 @@ internal class LayoutConformanceTest : MessageTest() {
                     if (frame.slideId != slide) differences.add("$at: slide ${frame.slideId}, the suite has $slide")
                     if (frame.mode.wire != wantFrame.getString("mode")) differences.add("$at: mode ${frame.mode.wire}, the suite has ${wantFrame.getString("mode")}")
                     if (!near(frame.widthUnits, 360.0)) differences.add("$at: width ${frame.widthUnits}, the suite has 360")
+                    note(frame.heightUnits, wantFrame.getDouble("height"), "$at height")
                     if (!near(frame.heightUnits, wantFrame.getDouble("height"))) {
                         differences.add("$at: height ${frame.heightUnits}, the suite has ${wantFrame.getDouble("height")}")
                     }
@@ -85,13 +90,14 @@ internal class LayoutConformanceTest : MessageTest() {
                         val box = boxes.getJSONArray(b)
                         val got = frame.blocks.getOrNull(b)
                         compared++
-                        val wrong = if (got == null) listOf("missing") else compare(got, box, plan.env.rtl, plan.env.textScale(frame.mode))
+                        val wrong = if (got == null) listOf("missing") else compare(got, box, plan.env.rtl, plan.env.textScale(frame.mode), "$at box ${box.getString(0)}")
                         if (wrong.isEmpty()) matched++ else differences.add("$at box ${box.getString(0)}: ${wrong.joinToString("; ")}")
                     }
                 }
             }
         }
         println("LAYOUT CONFORMANCE: $matched of $compared boxes match ($expected in the suite, $variants variants)")
+        println("LAYOUT CONFORMANCE: largest difference ${String.format(java.util.Locale.ROOT, "%.3e", largest)} ($largestAt)")
         for (d in differences) println("DIFF $d")
         assertTrue("the suite has $variants variants: at least 112 expected", variants >= 112)
         assertTrue("the suite has $expected boxes: at least 712 expected", expected >= 712)
@@ -101,11 +107,20 @@ internal class LayoutConformanceTest : MessageTest() {
     }
 
     /** Every field of the suite's box [want] that [got] doesn't have (empty when they are the same). */
-    private fun compare(got: PlacedBlock, want: JSONArray, rtl: Boolean, scale: Float): List<String> {
+    private fun note(value: Double, expected: Double, at: String) {
+        val d = Math.abs(value - expected)
+        if (d > largest) {
+            largest = d
+            largestAt = at
+        }
+    }
+
+    private fun compare(got: PlacedBlock, want: JSONArray, rtl: Boolean, scale: Double, at: String): List<String> {
         val out = ArrayList<String>()
-        fun number(field: String, value: Float, index: Int, within: Double = 0.002) {
+        fun number(field: String, value: Double, index: Int, within: Double = 0.002) {
             val expected = want.getDouble(index)
-            if (!near(value, expected, within)) out.add("$field ${round(value)} (suite ${round(expected.toFloat())})")
+            if (within == 0.002) note(value, expected, "$at $field")
+            if (!near(value, expected, within)) out.add("$field ${round(value)} (suite ${round(expected)})")
         }
         fun same(field: String, value: Any?, expected: Any?) {
             if (value != expected) out.add("$field $value (suite $expected)")
@@ -117,7 +132,7 @@ internal class LayoutConformanceTest : MessageTest() {
         number("w", got.w, 4)
         number("h", got.h, 5)
         same("z", got.z, want.getInt(6))
-        number("opacity", got.opacity, 7, 0.0002)
+        number("opacity", got.opacity.toDouble(), 7, 0.0002)
         val kind = got.block.kind
         val words = got.payload as? Words
         val gauge = got.payload as? Gauge
@@ -127,7 +142,7 @@ internal class LayoutConformanceTest : MessageTest() {
             if (size == null) out.add("font size none (suite ${want.getDouble(9)})") else number("font size", size, 9)
         }
         same("text align", Blocks.textAlign(got, rtl).name.lowercase(), want.getString(10))
-        val shrink = if (words != null && got.style.fontSize > 0f && scale > 0f) words.size / (got.style.fontSize * scale) else 1f
+        val shrink = if (words != null && got.style.fontSize > 0.0 && scale > 0.0) words.size / (got.style.fontSize * scale) else 1.0
         number("shrink", shrink, 11, 0.0001)
         same("digits", if (kind == BlockKind.COUNTDOWN) gauge?.digits?.lines?.singleOrNull() else null, if (want.isNull(12)) null else want.getString(12))
         same("caption", gauge?.caption?.lines, strings(want, 13))
@@ -162,7 +177,7 @@ internal class LayoutConformanceTest : MessageTest() {
             // The reference lays every slide out 360 wide: a "peek" carousel's slides are that wide in a wider place
             val peek = layout.optJSONObject("carousel")?.optString("slide_size") == "peek"
             val width = if (peek) 360 + Math.round(LayoutEngine.PEEK_DP + LayoutEngine.SLIDE_GAP_DP) else 360
-            val scale = variant.getDouble("text_scale").toFloat()
+            val scale = variant.getDouble("text_scale")
             val goals = HashSet<String>()
             case.getJSONArray("goals_done").let { for (i in 0 until it.length()) goals.add(it.getString(i)) }
             val env = RenderEnvironment(
@@ -192,8 +207,8 @@ internal class LayoutConformanceTest : MessageTest() {
             return (0 until list.length()).map { list.getString(it) }
         }
 
-        fun near(value: Float, expected: Double, within: Double = 0.002): Boolean = Math.abs(value - expected) <= within
+        fun near(value: Double, expected: Double, within: Double = 0.002): Boolean = Math.abs(value - expected) <= within
 
-        fun round(value: Float): String = String.format(java.util.Locale.ROOT, "%.4f", value)
+        fun round(value: Double): String = String.format(java.util.Locale.ROOT, "%.4f", value)
     }
 }

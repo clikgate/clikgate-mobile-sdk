@@ -2,14 +2,17 @@ package com.clikgate.messages.internal.layout
 
 import com.clikgate.messages.internal.gate.SafeAction
 
-/** One block, placed: its box on the design frame (already mirrored for right-to-left) and in pixels. */
+/**
+ * One block, placed: its box on the design frame (already mirrored for right-to-left), in design units as doubles
+ * (L60, L64), and in whole pixels for its view (each edge rounded from its own position, never from a neighbour's).
+ */
 internal class PlacedBlock(
     @JvmField val block: Block,
     @JvmField val style: ResolvedStyle,
-    @JvmField val x: Float,
-    @JvmField val y: Float,
-    @JvmField val w: Float,
-    @JvmField val h: Float,
+    @JvmField val x: Double,
+    @JvmField val y: Double,
+    @JvmField val w: Double,
+    @JvmField val h: Double,
     @JvmField val z: Int,
     @JvmField val depth: Int,
     /** The block's own opacity times its containers'. */
@@ -34,9 +37,9 @@ internal class FramePlan(
     @JvmField val slideId: String?,
     @JvmField val mode: DesignMode,
     @JvmField val rootId: String,
-    @JvmField val widthUnits: Float,
-    @JvmField val heightUnits: Float,
-    @JvmField val pxPerUnit: Float,
+    @JvmField val widthUnits: Double,
+    @JvmField val heightUnits: Double,
+    @JvmField val pxPerUnit: Double,
     @JvmField val widthPx: Int,
     @JvmField val heightPx: Int,
     @JvmField val blocks: List<PlacedBlock>,

@@ -106,19 +106,19 @@ internal class RealFontLayoutTest : MessageTest() {
                             val words = placed.payload as? Words ?: continue
                             texts++
                             val text = placed.text
-                            if (text == null || Math.abs(text.fontSize - words.size) > 0.05f) problems.add("$at: font size ${text?.fontSize}, drawn at ${words.size}")
+                            if (text == null || Math.abs(text.fontSize - words.size) > 0.05) problems.add("$at: font size ${text?.fontSize}, drawn at ${words.size}")
                             // L74: no text cut off. Each line as it is drawn (the drawing paint at the drawn size) fits
                             // its box within 1 unit, and all the lines fit its height
                             val s = placed.style
-                            val paint = Fonts.paint(words.weight, words.size * unit, words.size, s.letterSpacing)
+                            val paint = Fonts.paint(words.weight, (words.size * unit).toFloat(), words.size.toFloat(), s.letterSpacing.toFloat())
                             val inner = placed.w - s.padLeft - s.padRight
                             for (line in words.lines) {
                                 lines++
                                 val width = paint.measureText(line) / unit
-                                if (width > inner + 1f) problems.add("$at: the line \"$line\" is ${fmt(width)} wide in ${fmt(inner)}")
+                                if (width > inner + 1.0) problems.add("$at: the line \"$line\" is ${fmt(width)} wide in ${fmt(inner)}")
                             }
                             val tall = words.lines.size * words.lineH + s.padTop + s.padBottom
-                            if (tall > placed.h + 1f) problems.add("$at: ${words.lines.size} lines need ${fmt(tall)} in ${fmt(placed.h)}")
+                            if (tall > placed.h + 1.0) problems.add("$at: ${words.lines.size} lines need ${fmt(tall)} in ${fmt(placed.h)}")
                         }
                     }
                 }
@@ -155,8 +155,8 @@ internal class RealFontLayoutTest : MessageTest() {
                         compared++
                         val there = other.blocks[b]
                         val same = (placed.payload as? Words)?.lines == (there.payload as? Words)?.lines &&
-                            Math.abs(placed.x - there.x) < 0.002f && Math.abs(placed.y - there.y) < 0.002f &&
-                            Math.abs(placed.w - there.w) < 0.002f && Math.abs(placed.h - there.h) < 0.002f
+                            Math.abs(placed.x - there.x) < 0.002 && Math.abs(placed.y - there.y) < 0.002 &&
+                            Math.abs(placed.w - there.w) < 0.002 && Math.abs(placed.h - there.h) < 0.002
                         if (!same) problems.add("${LayoutConformanceTest.label(case.getString("name"), variant)} frame $f box ${placed.block.id}")
                     }
                 }
@@ -174,7 +174,7 @@ internal class RealFontLayoutTest : MessageTest() {
     }
 
     private fun input(case: JSONObject, variant: JSONObject, format: MessageFormat, widthPx: Int, density: Float): RenderInput {
-        val scale = variant.getDouble("text_scale").toFloat()
+        val scale = variant.getDouble("text_scale")
         val goals = HashSet<String>()
         case.getJSONArray("goals_done").let { for (i in 0 until it.length()) goals.add(it.getString(i)) }
         val env = RenderEnvironment(
@@ -209,9 +209,9 @@ internal class RealFontLayoutTest : MessageTest() {
         return surface
     }
 
-    private fun edge(problems: MutableList<String>, at: String, which: String, drawn: Float, planned: Float) {
-        if (Math.abs(drawn - planned) > 1f) problems.add("$at: $which edge drawn at ${fmt(drawn)}, laid out at ${fmt(planned)}")
+    private fun edge(problems: MutableList<String>, at: String, which: String, drawn: Double, planned: Double) {
+        if (Math.abs(drawn - planned) > 1.0) problems.add("$at: $which edge drawn at ${fmt(drawn)}, laid out at ${fmt(planned)}")
     }
 
-    private fun fmt(value: Float): String = String.format(java.util.Locale.ROOT, "%.3f", value)
+    private fun fmt(value: Double): String = String.format(java.util.Locale.ROOT, "%.3f", value)
 }

@@ -78,11 +78,11 @@ internal class LayoutEngineTest {
     }
 
     private fun FramePlan.box(id: String): PlacedBlock = blocks.first { it.block.id == id }
-    private fun PlacedBlock.units(): List<Float> = listOf(x, y, w, h)
+    private fun PlacedBlock.units(): List<Double> = listOf(x, y, w, h)
     private fun PlacedBlock.pixels(): List<Int> = listOf(left, top, right, bottom)
 
-    private fun assertBox(expected: List<Float>, actual: PlacedBlock) {
-        for (i in 0 until 4) assertEquals("${actual.block.id}[$i] of ${actual.units()}", expected[i], actual.units()[i], 0.001f)
+    private fun assertBox(expected: List<Number>, actual: PlacedBlock) {
+        for (i in 0 until 4) assertEquals("${actual.block.id}[$i] of ${actual.units()}", expected[i].toDouble(), actual.units()[i], 0.001)
     }
 
     private fun image(aspectW: Float, aspectH: Float) = ImageSource(File("unused"), "a".repeat(64), aspectW, aspectH)
@@ -115,14 +115,14 @@ internal class LayoutEngineTest {
         val large = plan(card, env = Rig.env(widthPx = 1080, density = 3f)).frames[0]
         // The same boxes on the frame, whatever the screen
         for (id in listOf("root", "h", "b", "btn")) assertBox(small.box(id).units(), large.box(id))
-        assertEquals(3f, large.pxPerUnit, 0f)
+        assertEquals(3.0, large.pxPerUnit, 0.0)
         assertEquals(listOf(48, 48, 1032, 131), large.box("h").pixels())
         assertEquals(1080, large.widthPx)
         // "Match my app" isn't scaled: it is laid out at the width itself (411.43 dp on this phone)
         val match = plan(message(container("root", heading(), text()), "match_app"), env = Rig.env(widthPx = 1080, density = 2.625f)).frames[0]
-        assertEquals(411.4286f, match.widthUnits, 0.001f)
-        assertEquals(2.625f, match.pxPerUnit, 0f)
-        assertEquals(411.4286f - 32f, match.box("h").w, 0.001f)
+        assertEquals(411.4286, match.widthUnits, 0.001)
+        assertEquals(2.625, match.pxPerUnit, 0.0)
+        assertEquals(411.4286 - 32.0, match.box("h").w, 0.001)
         assertEquals(1080, match.widthPx)
     }
 
@@ -132,7 +132,7 @@ internal class LayoutEngineTest {
         val frame = plan(card, env = Rig.env(textScale = 1.3f)).frames[0]
         assertBox(listOf(16f, 16f, 328f, 27.5f * 1.3f), frame.box("h"))
         assertBox(listOf(16f, 16f + 27.5f * 1.3f + 8f, 328f, 21f * 1.3f), frame.box("b"))
-        assertEquals(22f * 1.3f, frame.box("h").text!!.fontSize, 0.001f)
+        assertEquals(22.0 * 1.3, frame.box("h").text!!.fontSize, 0.001)
     }
 
     @Test
@@ -158,8 +158,8 @@ internal class LayoutEngineTest {
             direction = "horizontal",
         )
         val frame = plan(message(container("root", row)), texts = mapOf("long" to long)).frames[0]
-        assertEquals(listOf(0f, 120f, 240f), listOf("a", "b2", "c").map { frame.box(it).x })
-        assertTrue(listOf("a", "b2", "c").all { frame.box(it).w == 120f })
+        assertEquals(listOf(0.0, 120.0, 240.0), listOf("a", "b2", "c").map { frame.box(it).x })
+        assertTrue(listOf("a", "b2", "c").all { frame.box(it).w == 120.0 })
     }
 
     @Test
@@ -168,7 +168,7 @@ internal class LayoutEngineTest {
         val frame = plan(message(container("root", row, block("divider", "line"), block("spacer", "gap")))).frames[0]
         assertBox(listOf(175.5f, 0f, 1f, 21f), frame.box("dv"))
         assertBox(listOf(176.5f, 0f, 8f, 21f), frame.box("sp"))
-        assertEquals(175.5f, frame.box("t1").w, 0.001f)
+        assertEquals(175.5, frame.box("t1").w, 0.001)
         // In a vertical container a divider is one unit high and a spacer 16
         assertBox(listOf(0f, 21f, 360f, 1f), frame.box("line"))
         assertBox(listOf(0f, 22f, 360f, 16f), frame.box("gap"))
@@ -206,12 +206,12 @@ internal class LayoutEngineTest {
             style = obj("align" to "center"),
         )
         val frame = plan(message(root)).frames[0]
-        assertEquals(260f, frame.box("b1").x, 0.001f)
-        assertEquals(130f, frame.box("narrow").x, 0.001f)
-        assertEquals(100f, frame.box("narrow").w, 0.001f)
+        assertEquals(260.0, frame.box("b1").x, 0.001)
+        assertEquals(130.0, frame.box("narrow").x, 0.001)
+        assertEquals(100.0, frame.box("narrow").w, 0.001)
         assertEquals(0.5f, frame.box("narrow").opacity, 0f)
         // A height is a minimum, and opacity multiplies down the tree
-        assertEquals(200f, frame.box("tall").h, 0.001f)
+        assertEquals(200.0, frame.box("tall").h, 0.001)
         assertEquals(0.5f, frame.box("t").opacity, 0f)
     }
 
@@ -230,7 +230,7 @@ internal class LayoutEngineTest {
         val frame = plan(message(container("root", image())), images = images).frames[0]
         assertBox(listOf(0f, 0f, 360f, 180f), frame.box("img"))
         val shaped = plan(message(container("root", image().put("aspect", 3))), images = images).frames[0]
-        assertEquals(120f, shaped.box("img").h, 0.001f)
+        assertEquals(120.0, shaped.box("img").h, 0.001)
     }
 
     @Test
@@ -239,7 +239,7 @@ internal class LayoutEngineTest {
         // full-screen message is the frame's to fill, the message itself isn't stretched
         val card = plan(Layouts.card()).frames[0]
         val full = plan(Layouts.card(), MessageFormat.FULL_SCREEN).frames[0]
-        assertEquals(card.box("root").h, full.box("root").h, 0f)
+        assertEquals(card.box("root").h, full.box("root").h, 0.0)
         assertEquals(card.heightPx, full.heightPx)
         assertTrue("far less than a screen", full.box("root").h < 300f)
         for (id in listOf("h", "b", "btn")) assertBox(card.box(id).let { listOf(it.x, it.y, it.w, it.h) }, full.box(id))
@@ -253,7 +253,7 @@ internal class LayoutEngineTest {
         val past = block("countdown", "cd", "to" to "2020-01-01T00:00:00Z")
         val frame = plan(message(container("root", text(), past, heading(), style = obj("spacing" to 8)))).frames[0]
         assertNull(frame.blocks.firstOrNull { it.block.id == "cd" })
-        assertEquals(29f, frame.box("h").y, 0.001f)
+        assertEquals(29.0, frame.box("h").y, 0.001)
         val shown = plan(message(container("root", text(), past.put("on_end", "show_zero")))).frames[0]
         assertNotNull(shown.box("cd"))
     }
@@ -274,10 +274,10 @@ internal class LayoutEngineTest {
         // The image is 12 times as wide as it is high: 30 units on the frame
         val plan = plan(content, MessageFormat.INLINE_CAROUSEL, images = mapOf(Layouts.ASSET to image(120f, 10f)))
         assertEquals(4, plan.frames.size)
-        assertTrue(plan.frames.all { it.heightUnits == 69.5f && it.heightPx == 139 })
+        assertTrue(plan.frames.all { it.heightUnits == 69.5 && it.heightPx == 139 })
         assertEquals(139, plan.heightPx)
         assertEquals(listOf("a", "b", "c", "d"), plan.frames.map { it.slideId })
-        assertEquals(0f, plan.frames[1].box("h1").y, 0f)
+        assertEquals(0.0, plan.frames[1].box("h1").y, 0.0)
         assertBox(listOf(0f, 19.75f, 360f, 30f), plan.frames[3].box("img"))
         assertNotNull(plan.carousel)
     }
@@ -287,7 +287,7 @@ internal class LayoutEngineTest {
         val plan = plan(Layouts.carousel(3, "slide_size" to "peek"), MessageFormat.INLINE_CAROUSEL)
         // 32 dp of the next slide and an 8 dp gap, at two pixels per dp
         assertEquals(640, plan.frames[0].widthPx)
-        assertEquals(640f / 360f, plan.frames[0].pxPerUnit, 0.0001f)
+        assertEquals(640.0 / 360.0, plan.frames[0].pxPerUnit, 0.0001)
         assertEquals(720, plan.env.availableWidthPx)
         assertEquals(720, LayoutEngine.slideWidth(720, false, 2f))
     }
@@ -381,7 +381,7 @@ internal class LayoutEngineTest {
         val towers = message(container("root", container("a", text("t1"), style = tall), container("b2", text("t2"), style = tall), container("c", text("t3"), style = tall)))
         assertEquals(SkipReason.LIMIT_EXCEEDED, refused(towers))
         // A component that answers nonsense can't get nonsense onto the screen
-        for (nonsense in listOf(Float.NaN, Float.POSITIVE_INFINITY, -5f, 1e9f)) {
+        for (nonsense in listOf(Double.NaN, Double.POSITIVE_INFINITY, -5.0, 1e9)) {
             TestHooks.forcedHeight = nonsense
             assertEquals("$nonsense", SkipReason.LAYOUT_FAILED, refused(Layouts.card()))
         }

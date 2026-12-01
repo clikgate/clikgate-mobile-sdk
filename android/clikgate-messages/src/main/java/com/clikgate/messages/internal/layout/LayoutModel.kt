@@ -81,20 +81,21 @@ internal class Shadow(
     @JvmField val spread: Float = 0f,
 )
 
-/** A block's place inside a layered container, in design units from the container's top-left. */
+/** A block's place inside a layered container, in design units from the container's top-left (L26). */
 internal class Position(
-    @JvmField val x: Float,
-    @JvmField val y: Float,
+    @JvmField val x: Double,
+    @JvmField val y: Double,
     /** NaN: the container's width. */
-    @JvmField val w: Float,
+    @JvmField val w: Double,
     /** NaN: as tall as the block needs. */
-    @JvmField val h: Float,
+    @JvmField val h: Double,
     @JvmField val z: Int,
 )
 
 /**
  * A block's style exactly as the layout wrote it, every value already checked against its allowed range.
- * A missing value is null (NaN for numbers).
+ * A missing value is null (NaN for numbers). What lays a block out is a double (L64); what is only drawn (corners,
+ * borders, shadows, opacity) is a float.
  */
 internal class RawStyle {
     @JvmField var align: Align? = null
@@ -106,20 +107,20 @@ internal class RawStyle {
     @JvmField var corner: Int = -1
     @JvmField var color: ColorValue? = null
     @JvmField var background: Fill? = null
-    @JvmField var fontSize: Float = Float.NaN
+    @JvmField var fontSize: Double = Double.NaN
     @JvmField var fontWeight: Int = 0
-    @JvmField var lineHeight: Float = Float.NaN
-    @JvmField var letterSpacing: Float = Float.NaN
+    @JvmField var lineHeight: Double = Double.NaN
+    @JvmField var letterSpacing: Double = Double.NaN
     /** top, right, bottom, left. */
-    @JvmField var padding: FloatArray? = null
-    @JvmField var spacing: Float = Float.NaN
+    @JvmField var padding: DoubleArray? = null
+    @JvmField var spacing: Double = Double.NaN
     @JvmField var cornerRadius: Float = Float.NaN
     @JvmField var border: Border? = null
     @JvmField var shadow: Shadow? = null
     @JvmField var position: Position? = null
     @JvmField var opacity: Float = Float.NaN
-    @JvmField var width: Float = Float.NaN
-    @JvmField var height: Float = Float.NaN
+    @JvmField var width: Double = Double.NaN
+    @JvmField var height: Double = Double.NaN
 
     companion object {
         @JvmField
@@ -147,7 +148,7 @@ internal class Block(
     /** The text id of the image's description for screen readers. */
     @JvmField var altId: String? = null
     @JvmField var cover: Boolean = true
-    @JvmField var aspect: Float = Float.NaN
+    @JvmField var aspect: Double = Double.NaN
 
     // button
     /** primary, secondary, text (0, 1, 2). */
@@ -227,8 +228,9 @@ internal object Limits {
     const val MAX_TEXT_CHARACTERS = 1000
     const val MIN_SLIDES = 2
     const val MAX_SLIDES = 8
-    const val FRAME_WIDTH = 360f
+    /** L1: the design frame's width. */
+    const val FRAME_WIDTH = 360.0
     /** A message taller than this many design units isn't drawn. */
-    const val MAX_FRAME_HEIGHT = 4000f
+    const val MAX_FRAME_HEIGHT = 4000.0
     const val MAX_ID_LENGTH = 40
 }

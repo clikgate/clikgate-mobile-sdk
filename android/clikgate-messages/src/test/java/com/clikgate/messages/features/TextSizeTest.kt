@@ -68,14 +68,14 @@ internal class TextSizeTest : FeatureTest() {
 
     private fun drawn(f: OverlayFrameView): MessageSurfaceView = find(f, MessageSurfaceView::class.java)!!
 
-    private fun scale(s: MessageSurfaceView): Float = s.ctx!!.env.textScale(s.frame.mode)
+    private fun scale(s: MessageSurfaceView): Double = s.ctx!!.env.textScale(s.frame.mode)
 
     private fun dark(s: MessageSurfaceView): Boolean = s.ctx!!.env.dark
 
     private fun root(s: MessageSurfaceView): PlacedBlock = s.frame.blocks.first { it.block.id == s.frame.rootId }
 
     /** How much a text block was grown: its size as drawn over its style's size. */
-    private fun grown(b: PlacedBlock): Float = b.text!!.fontSize / b.style.fontSize
+    private fun grown(b: PlacedBlock): Double = b.text!!.fontSize / b.style.fontSize
 
     /** Lets [ms] pass a quarter of a second at a time, as frames and timers would see it. */
     private fun watch(ms: Long) {
@@ -126,19 +126,19 @@ internal class TextSizeTest : FeatureTest() {
 
     @Test
     fun customDesignTextStopsAtTheOrganisationsCapWhileMatchMyAppFollowsThePhoneUpToTwice() {
-        assertEquals(1.3f, RenderEnvironment.textScale(2f, 1.3f), 0f)
-        assertEquals(1.15f, RenderEnvironment.textScale(2f, 1.15f), 0f)
-        assertEquals("Match my app has no organisation's cap", 1.6f, RenderEnvironment.matchTextScale(1.6f), 0f)
-        assertEquals("the largest text size Android offers", 2f, RenderEnvironment.matchTextScale(2f), 0f)
-        assertEquals("never more than that", 2f, RenderEnvironment.matchTextScale(3.5f), 0f)
-        assertEquals("smaller text stays smaller", 0.85f, RenderEnvironment.matchTextScale(0.85f), 0f)
-        assertEquals(1f, RenderEnvironment.matchTextScale(Float.NaN), 0f)
-        assertEquals(1f, RenderEnvironment.matchTextScale(0f), 0f)
-        assertEquals("a setting below anything Android offers is drawn at half", 0.5f, RenderEnvironment.matchTextScale(0.1f), 0f)
-        assertEquals(0.5f, RenderEnvironment.textScale(0.1f, 1.3f), 0f)
+        assertEquals(1.3, RenderEnvironment.textScale(2f, 1.3f), 0.0)
+        assertEquals(1.15, RenderEnvironment.textScale(2f, 1.15f), 0.0)
+        assertEquals("Match my app has no organisation's cap", 1.6, RenderEnvironment.matchTextScale(1.6f), 0.0)
+        assertEquals("the largest text size Android offers", 2.0, RenderEnvironment.matchTextScale(2f), 0.0)
+        assertEquals("never more than that", 2.0, RenderEnvironment.matchTextScale(3.5f), 0.0)
+        assertEquals("smaller text stays smaller", 0.85, RenderEnvironment.matchTextScale(0.85f), 0.0)
+        assertEquals(1.0, RenderEnvironment.matchTextScale(Float.NaN), 0.0)
+        assertEquals(1.0, RenderEnvironment.matchTextScale(0f), 0.0)
+        assertEquals("a setting below anything Android offers is drawn at half", 0.5, RenderEnvironment.matchTextScale(0.1f), 0.0)
+        assertEquals(0.5, RenderEnvironment.textScale(0.1f, 1.3f), 0.0)
         RuntimeEnvironment.setFontScale(2f)
-        assertEquals(2f, RenderEnvironment.matchTextScale(app), 0f)
-        assertEquals(1.3f, RenderEnvironment.textScale(app, 1.3f), 0f)
+        assertEquals(2.0, RenderEnvironment.matchTextScale(app), 0.0)
+        assertEquals(1.3, RenderEnvironment.textScale(app, 1.3f), 0.0)
     }
 
     @Test
@@ -147,8 +147,8 @@ internal class TextSizeTest : FeatureTest() {
         backend.publish(entry(id(1), "inline_card", custom, "home_top"))
         start()
         awaitMessage()
-        assertEquals(1.3f, scale(surface()), 0.001f)
-        assertEquals(1.3f, grown(surface().frame.blocks.first { it.block.id == "h" }), 0.01f)
+        assertEquals(1.3, scale(surface()), 0.001)
+        assertEquals(1.3, grown(surface().frame.blocks.first { it.block.id == "h" }), 0.01)
     }
 
     /** Needs "Match my app" to be given its own text scale when a message is prepared. */
@@ -158,9 +158,9 @@ internal class TextSizeTest : FeatureTest() {
         backend.publish(entry(id(1), "inline_card", match, "home_top"))
         start()
         awaitMessage()
-        assertEquals("not held to the organisation's cap", 2f, scale(surface()), 0.001f)
+        assertEquals("not held to the organisation's cap", 2.0, scale(surface()), 0.001)
         val heading = surface().frame.blocks.first { it.block.id == "h" }
-        assertEquals(2f, grown(heading), 0.01f)
+        assertEquals(2.0, grown(heading), 0.01)
         assertFalse("nothing is cut off", surface().frame.blocks.any { it.text?.truncated == true })
         assertTrue("and the card grew to hold it", surface().frame.heightPx > 0)
     }
@@ -181,8 +181,8 @@ internal class TextSizeTest : FeatureTest() {
         val second = carousel.slideAt(1)!!.frame
         assertEquals(DesignMode.CUSTOM, first.mode)
         assertEquals(DesignMode.MATCH_APP, second.mode)
-        assertEquals("the Custom design slide stops at the cap", 1.3f, grown(first.blocks.first { it.block.id == "h0" }), 0.01f)
-        assertEquals("the Match my app slide follows the phone", 2f, grown(second.blocks.first { it.block.id == "h1" }), 0.01f)
+        assertEquals("the Custom design slide stops at the cap", 1.3, grown(first.blocks.first { it.block.id == "h0" }), 0.01)
+        assertEquals("the Match my app slide follows the phone", 2.0, grown(second.blocks.first { it.block.id == "h1" }), 0.01)
     }
 
     @Test
@@ -191,13 +191,13 @@ internal class TextSizeTest : FeatureTest() {
         start()
         awaitMessage()
         val first = surface()
-        assertEquals(1f, scale(first), 0.001f)
+        assertEquals(1.0, scale(first), 0.001)
         watch(1_500)
         assertEquals(1, views(id(1)).size)
         changeOnTheSameScreen { it.fontScale = 1.2f }
         await(what = "the larger drawing") { place.childCount == 1 && surface() !== first }
-        assertEquals(1.2f, scale(surface()), 0.001f)
-        assertEquals(1.2f, grown(surface().frame.blocks.first { it.block.id == "h" }), 0.01f)
+        assertEquals(1.2, scale(surface()), 0.001)
+        assertEquals(1.2, grown(surface().frame.blocks.first { it.block.id == "h" }), 0.01)
         assertTrue("the place grew with its text", surface().frame.heightPx > first.frame.heightPx)
         watch(1_500)
         assertEquals("drawn again, not seen again", 1, views(id(1)).size)
@@ -230,7 +230,7 @@ internal class TextSizeTest : FeatureTest() {
         val larger = changeAndRebuild { RuntimeEnvironment.setFontScale(1.2f) }
         assertEquals("the rebuilt screen has the new text size", 1.2f, larger.resources.configuration.fontScale, 0f)
         awaitMessage("the message on the rebuilt screen")
-        assertEquals(1.2f, scale(surface()), 0.001f)
+        assertEquals(1.2, scale(surface()), 0.001)
         watch(1_500)
         val dark = changeAndRebuild { RuntimeEnvironment.setQualifiers("+night") }
         assertEquals(Configuration.UI_MODE_NIGHT_YES, dark.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK)
@@ -265,19 +265,19 @@ internal class TextSizeTest : FeatureTest() {
         backend.publish(entry(id(2), "dialog", match, null, "trigger" to obj("type" to "app_open")))
         start()
         val first = awaitOverlay()
-        assertEquals(1f, scale(drawn(first)), 0.001f)
+        assertEquals(1.0, scale(drawn(first)), 0.001)
         watch(1_500)
         assertEquals(1, views(id(2)).size)
         changeOnTheSameScreen { it.fontScale = 1.2f }
         await(what = "the larger pop-up") { frame().let { it != null && it !== first } }
         idle()
         val larger = frame()!!
-        assertEquals(1.2f, scale(drawn(larger)), 0.001f)
+        assertEquals(1.2, scale(drawn(larger)), 0.001)
         changeOnTheSameScreen { night(it) }
         await(what = "the dark pop-up") { frame().let { it != null && it !== larger } }
         idle()
         assertTrue(dark(drawn(frame()!!)))
-        assertEquals(1.2f, scale(drawn(frame()!!)), 0.001f)
+        assertEquals(1.2, scale(drawn(frame()!!)), 0.001)
         watch(1_500)
         assertEquals("drawn again, not seen again", 1, views(id(2)).size)
         assertEquals("and never dismissed", 0, eventsMade("inapp_dismiss").size)
@@ -310,7 +310,7 @@ internal class TextSizeTest : FeatureTest() {
         start()
         val f = awaitOverlay()
         val s = drawn(f)
-        assertEquals(2f, scale(s), 0.001f)
+        assertEquals(2.0, scale(s), 0.001)
         assertFalse("nothing is cut off", s.frame.blocks.any { it.text?.truncated == true })
         assertFalse("taller than its room", f.fits)
         val scroller = find(f, MessageScrollView::class.java)

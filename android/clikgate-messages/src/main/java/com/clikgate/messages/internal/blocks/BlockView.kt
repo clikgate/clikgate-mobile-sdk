@@ -31,7 +31,11 @@ import com.clikgate.messages.internal.view.MessageShapeView
  */
 internal class BlockView(context: Context, @JvmField val placed: PlacedBlock, private val ctx: MountContext) : MessageShapeView(context) {
     private val kind = placed.block.kind
-    private val unit = ctx.frame.pxPerUnit
+    /** Pixels per design unit. Drawing is in float pixels; [px] brings a laid-out length (a double, L64) to them. */
+    private val units = ctx.frame.pxPerUnit
+    private val unit = units.toFloat()
+
+    private fun px(length: Double): Float = (length * units).toFloat()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val rect = RectF()
     private val path = Path()
@@ -104,11 +108,11 @@ internal class BlockView(context: Context, @JvmField val placed: PlacedBlock, pr
             BlockKind.HEADING, BlockKind.TEXT, BlockKind.BADGE, BlockKind.BUTTON -> {
                 val words = placed.payload as? Words ?: return
                 val label = kind == BlockKind.BADGE || kind == BlockKind.BUTTON
-                val inner = w - (s.padLeft + s.padRight) * unit
-                var y = if (label) (h - words.lines.size * words.lineH * unit) / 2f else s.padTop * unit
+                val inner = w - px(s.padLeft + s.padRight)
+                var y = if (label) (h - px(words.lines.size * words.lineH)) / 2f else px(s.padTop)
                 for (i in words.lines.indices) {
-                    line(canvas, words, i, s.padLeft * unit, y, inner, color, s.letterSpacing)
-                    y += words.lineH * unit
+                    line(canvas, words, i, px(s.padLeft), y, inner, color, s.letterSpacing)
+                    y += px(words.lineH)
                 }
             }
             BlockKind.IMAGE -> ctx.bitmaps[placed.block.id]?.let { picture(canvas, it, w, h, placed.block.cover) }
@@ -116,17 +120,17 @@ internal class BlockView(context: Context, @JvmField val placed: PlacedBlock, pr
             BlockKind.COUNTDOWN -> {
                 val g = placed.payload as? Gauge ?: return
                 var y = captionLines(canvas, g, w, color)
-                if (g.caption != null) y += Blocks.COUNTDOWN_GAP * unit
+                if (g.caption != null) y += px(Blocks.COUNTDOWN_GAP)
                 val digits = g.digits ?: return
                 val now = if (startedAt == 0L) ctx.env.clockMs else ctx.env.clockMs + (System.currentTimeMillis() - startedAt)
                 val text = Words(listOf(Blocks.countdown(placed.block.toMs, now)), digits.widths, digits.size, digits.weight, digits.lineH)
-                line(canvas, text, 0, 0f, y, w, color, 0f)
+                line(canvas, text, 0, 0f, y, w, color, 0.0)
             }
             BlockKind.PROGRESS_BAR -> {
                 val g = placed.payload as? Gauge ?: return
                 var y = captionLines(canvas, g, w, color)
-                if (g.caption != null) y += Blocks.PROGRESS_GAP * unit
-                val bar = Blocks.PROGRESS_BAR * unit
+                if (g.caption != null) y += px(Blocks.PROGRESS_GAP)
+                val bar = px(Blocks.PROGRESS_BAR)
                 paint.shader = null
                 paint.style = Paint.Style.FILL
                 paint.color = if (s.track != 0) s.track else FAINT
@@ -149,17 +153,17 @@ internal class BlockView(context: Context, @JvmField val placed: PlacedBlock, pr
         val cap = g.caption ?: return 0f
         var y = 0f
         for (i in cap.lines.indices) {
-            line(canvas, cap, i, 0f, y, w, color, 0f)
-            y += cap.lineH * unit
+            line(canvas, cap, i, 0f, y, w, color, 0.0)
+            y += px(cap.lineH)
         }
         return y
     }
 
     /** Line [i] of [words] in the area starting at [x], [y] (pixels), [width] wide, on its baseline. */
-    private fun line(canvas: Canvas, words: Words, i: Int, x: Float, y: Float, width: Float, color: Int, spacing: Float) {
+    private fun line(canvas: Canvas, words: Words, i: Int, x: Float, y: Float, width: Float, color: Int, spacing: Double) {
         val text = words.lines[i]
         if (text.isEmpty()) return
-        val p = Fonts.paint(words.weight, words.size * unit, words.size, spacing)
+        val p = Fonts.paint(words.weight, px(words.size), words.size.toFloat(), spacing.toFloat())
         p.color = color
         val lineW = p.measureText(text)
         val start = x + when (Blocks.lineAlign(placed, ctx.env.rtl)) {
@@ -168,7 +172,7 @@ internal class BlockView(context: Context, @JvmField val placed: PlacedBlock, pr
             Align.START -> 0f
         }
         val fm = p.fontMetrics
-        val baseline = y + (words.lineH * unit - (fm.descent - fm.ascent)) / 2f - fm.ascent
+        val baseline = y + (px(words.lineH) - (fm.descent - fm.ascent)) / 2f - fm.ascent
         canvas.drawText(text, start, baseline, p)
     }
 

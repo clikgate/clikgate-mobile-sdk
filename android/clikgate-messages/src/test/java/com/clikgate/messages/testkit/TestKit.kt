@@ -274,25 +274,25 @@ internal object TestStyles : StyleResolver {
         val raw = block.style
         val s = ResolvedStyle()
         when (block.kind) {
-            BlockKind.HEADING -> { s.fontSize = 22f; s.fontWeight = 700; s.lineHeight = 1.25f; s.color = INK }
-            BlockKind.TEXT -> { s.fontSize = 15f; s.fontWeight = 400; s.lineHeight = 1.4f; s.color = INK }
+            BlockKind.HEADING -> { s.fontSize = 22.0; s.fontWeight = 700; s.lineHeight = 1.25; s.color = INK }
+            BlockKind.TEXT -> { s.fontSize = 15.0; s.fontWeight = 400; s.lineHeight = 1.4; s.color = INK }
             BlockKind.BADGE -> {
-                s.fontSize = 12f; s.fontWeight = 600; s.lineHeight = 1.25f; s.color = INK
+                s.fontSize = 12.0; s.fontWeight = 600; s.lineHeight = 1.25; s.color = INK
                 s.background = 0xFFF0F0F0.toInt(); s.pill = true
-                s.padTop = 4f; s.padRight = 8f; s.padBottom = 4f; s.padLeft = 8f
+                s.padTop = 4.0; s.padRight = 8.0; s.padBottom = 4.0; s.padLeft = 8.0
             }
             BlockKind.BUTTON -> {
-                s.fontSize = 15f; s.fontWeight = 600; s.lineHeight = 1.25f; s.minHeight = 44f; s.cornerRadius = 12f
-                s.padTop = 12f; s.padRight = 20f; s.padBottom = 12f; s.padLeft = 20f
+                s.fontSize = 15.0; s.fontWeight = 600; s.lineHeight = 1.25; s.minHeight = 44.0; s.cornerRadius = 12f
+                s.padTop = 12.0; s.padRight = 20.0; s.padBottom = 12.0; s.padLeft = 20.0
                 s.background = INK; s.color = Color.WHITE
             }
-            BlockKind.COUNTDOWN -> { s.fontSize = 28f; s.fontWeight = 700; s.lineHeight = 1.2f; s.color = INK }
+            BlockKind.COUNTDOWN -> { s.fontSize = 28.0; s.fontWeight = 700; s.lineHeight = 1.2; s.color = INK }
             BlockKind.DIVIDER -> s.background = 0xFFE0E0E0.toInt()
             else -> Unit
         }
         if (mode == DesignMode.MATCH_APP && block.kind == BlockKind.CONTAINER) {
-            s.spacing = 8f
-            if (root) { s.padTop = 16f; s.padRight = 16f; s.padBottom = 16f; s.padLeft = 16f; s.background = Color.WHITE }
+            s.spacing = 8.0
+            if (root) { s.padTop = 16.0; s.padRight = 16.0; s.padBottom = 16.0; s.padLeft = 16.0; s.background = Color.WHITE }
         }
         raw.padding?.let { s.padTop = it[0]; s.padRight = it[1]; s.padBottom = it[2]; s.padLeft = it[3] }
         if (!raw.spacing.isNaN()) s.spacing = raw.spacing
@@ -321,7 +321,7 @@ internal object TestStyles : StyleResolver {
             s.shadowSpread = shadow.spread
             s.shadowColor = shadow.color?.argb ?: 0x40000000
         }
-        if (block.kind == BlockKind.ICON) s.iconSize = floatArrayOf(16f, 24f, 32f)[if (raw.size in 0..2) raw.size else 1]
+        if (block.kind == BlockKind.ICON) s.iconSize = doubleArrayOf(16.0, 24.0, 32.0)[if (raw.size in 0..2) raw.size else 1]
         return s
     }
 
@@ -337,7 +337,7 @@ internal object TestHooks {
     /** Measuring a block sleeps this long (to test the time limit off the main thread). */
     @Volatile var slowMeasureMs = 0L
     /** A leaf block measures as this (NaN, a huge number), to test the engine's own checks. */
-    @Volatile var forcedHeight: Float? = null
+    @Volatile var forcedHeight: Double? = null
     val created = AtomicInteger()
     val measuredOnMain = AtomicInteger()
 
@@ -367,12 +367,12 @@ internal fun spin(ms: Long) {
 internal object TestComponents {
     private fun pause(ms: Long) = spin(ms)
 
-    private fun own(style: ResolvedStyle, space: Space): Float =
+    private fun own(style: ResolvedStyle, space: Space): Double =
         if (!space.fixedWidth.isNaN()) space.fixedWidth else if (style.width.isNaN()) space.maxWidth else minOf(style.width, space.maxWidth)
 
-    private fun lines(text: String, width: Float, size: Float): List<String> {
+    private fun lines(text: String, width: Double, size: Double): List<String> {
         if (text.isBlank()) return emptyList()
-        val per = maxOf(1, (width / (size * 0.5f)).toInt())
+        val per = maxOf(1, (width / (size * 0.5)).toInt())
         val out = ArrayList<String>()
         var line = ""
         for (word in text.split(' ')) {
@@ -388,7 +388,7 @@ internal object TestComponents {
         return out
     }
 
-    private fun measured(w: Float, h: Float, payload: Any? = null, text: TextInfo? = null): Measured {
+    private fun measured(w: Double, h: Double, payload: Any? = null, text: TextInfo? = null): Measured {
         if (Looper.myLooper() === Looper.getMainLooper()) TestHooks.measuredOnMain.incrementAndGet()
         pause(TestHooks.slowMeasureMs)
         return Measured(w, TestHooks.forcedHeight ?: h, payload, text)
@@ -398,9 +398,9 @@ internal object TestComponents {
         override fun measure(block: Block, style: ResolvedStyle, space: Space, ctx: MeasureContext): Measured {
             val width = own(style, space)
             val size = style.fontSize * ctx.textScale
-            val broken = lines(ctx.texts[block.textId] ?: "", maxOf(0f, width - style.padLeft - style.padRight), size)
-            val h = maxOf(broken.size * size * style.lineHeight + style.padTop + style.padBottom, if (space.fixedHeight.isNaN()) 0f else space.fixedHeight)
-            return measured(width, h, broken, TextInfo(broken.size, broken.maxOfOrNull { it.length * size * 0.5f } ?: 0f, size, style.fontWeight, false))
+            val broken = lines(ctx.texts[block.textId] ?: "", maxOf(0.0, width - style.padLeft - style.padRight), size)
+            val h = maxOf(broken.size * size * style.lineHeight + style.padTop + style.padBottom, if (space.fixedHeight.isNaN()) 0.0 else space.fixedHeight)
+            return measured(width, h, broken, TextInfo(broken.size, broken.maxOfOrNull { it.length * size * 0.5 } ?: 0.0, size, style.fontWeight, false))
         }
 
         override fun createView(context: Context, placed: PlacedBlock, ctx: MountContext): View {
@@ -418,10 +418,10 @@ internal object TestComponents {
         override fun measure(block: Block, style: ResolvedStyle, space: Space, ctx: MeasureContext): Measured {
             val size = style.fontSize * ctx.textScale
             val words = ctx.texts[block.textId] ?: ""
-            val natural = words.length * size * 0.5f + style.padLeft + style.padRight
-            val given = if (!space.fixedWidth.isNaN()) space.fixedWidth else if (!style.width.isNaN()) minOf(style.width, space.maxWidth) else Float.NaN
+            val natural = words.length * size * 0.5 + style.padLeft + style.padRight
+            val given = if (!space.fixedWidth.isNaN()) space.fixedWidth else if (!style.width.isNaN()) minOf(style.width, space.maxWidth) else Double.NaN
             val width = if (!given.isNaN()) given else minOf(space.maxWidth, natural)
-            val h = maxOf(size * style.lineHeight + style.padTop + style.padBottom, style.minHeight, if (space.fixedHeight.isNaN()) 0f else space.fixedHeight)
+            val h = maxOf(size * style.lineHeight + style.padTop + style.padBottom, style.minHeight, if (space.fixedHeight.isNaN()) 0.0 else space.fixedHeight)
             return measured(width, h, null, TextInfo(1, natural, size, style.fontWeight, false))
         }
 
@@ -441,7 +441,7 @@ internal object TestComponents {
         override fun measure(block: Block, style: ResolvedStyle, space: Space, ctx: MeasureContext): Measured {
             val width = own(style, space)
             val source = ctx.images[block.assetId]
-            val aspect = if (!block.aspect.isNaN()) block.aspect else if (source != null && source.height > 0) source.width / source.height else 16f / 9f
+            val aspect = if (!block.aspect.isNaN()) block.aspect else if (source != null && source.height > 0) (source.width / source.height).toDouble() else 16.0 / 9.0
             val h = if (!space.fixedHeight.isNaN()) space.fixedHeight else if (!style.height.isNaN()) style.height else width / aspect
             return measured(width, h)
         }
@@ -457,7 +457,7 @@ internal object TestComponents {
         }
     }
 
-    private fun box(size: (Block, ResolvedStyle, Space) -> Pair<Float, Float>) = object : BlockComponent {
+    private fun box(size: (Block, ResolvedStyle, Space) -> Pair<Double, Double>) = object : BlockComponent {
         override fun measure(block: Block, style: ResolvedStyle, space: Space, ctx: MeasureContext): Measured {
             val (w, h) = size(block, style, space)
             return measured(w, h)
@@ -475,14 +475,14 @@ internal object TestComponents {
 
     val icon = box { _, style, _ -> style.iconSize to style.iconSize }
     val divider = box { _, style, space ->
-        if (space.parent == Direction.HORIZONTAL) (if (style.width.isNaN()) 1f else style.width) to 0f
-        else own(style, space) to (if (style.height.isNaN()) 1f else style.height)
+        if (space.parent == Direction.HORIZONTAL) (if (style.width.isNaN()) 1.0 else style.width) to 0.0
+        else own(style, space) to (if (style.height.isNaN()) 1.0 else style.height)
     }
     val spacer = box { block, _, space ->
-        val size = floatArrayOf(8f, 16f, 24f)[block.size]
-        if (space.parent == Direction.HORIZONTAL) size to 0f else space.maxWidth to size
+        val size = doubleArrayOf(8.0, 16.0, 24.0)[block.size]
+        if (space.parent == Direction.HORIZONTAL) size to 0.0 else space.maxWidth to size
     }
-    val progress = box { _, style, space -> own(style, space) to 8f }
+    val progress = box { _, style, space -> own(style, space) to 8.0 }
 
     val countdown = object : BlockComponent {
         override fun visible(block: Block, ctx: MeasureContext): Boolean = !(block.hideAtEnd && block.toMs <= ctx.env.clockMs)
@@ -496,7 +496,7 @@ internal object TestComponents {
 
     /** A container draws only its decoration. */
     val container = object : BlockComponent {
-        override fun measure(block: Block, style: ResolvedStyle, space: Space, ctx: MeasureContext): Measured = Measured(0f, 0f)
+        override fun measure(block: Block, style: ResolvedStyle, space: Space, ctx: MeasureContext): Measured = Measured(0.0, 0.0)
 
         override fun createView(context: Context, placed: PlacedBlock, ctx: MountContext): View? {
             if (placed.style.background == 0) return null
@@ -577,7 +577,7 @@ internal object Layouts {
 internal object Rig {
     fun env(widthPx: Int = 720, density: Float = 2f, rtl: Boolean = false, dark: Boolean = false, clock: Long = 1_700_000_000_000L,
             goals: Set<String> = emptySet(), textScale: Float = 1f): RenderEnvironment =
-        RenderEnvironment(widthPx, density, textScale, textScale, rtl, dark, clock, goals)
+        RenderEnvironment(widthPx, density, RenderEnvironment.decimal(textScale), RenderEnvironment.decimal(textScale), rtl, dark, clock, goals)
 
     fun input(
         content: JSONObject,

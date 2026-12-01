@@ -196,7 +196,7 @@ internal class LayoutParserTest {
         assertEquals(SkipReason.INVALID_LAYOUT, refused(layered(obj("z" to 31))))
         assertEquals(SkipReason.INVALID_LAYOUT, refused(layered(obj("w" to 0))))
         val position = parse(layered(obj("x" to 10, "y" to 20, "w" to 100, "h" to 50, "z" to 2))).frames[0].root.children[0].style.position!!
-        assertEquals(listOf(10f, 20f, 100f, 50f), listOf(position.x, position.y, position.w, position.h))
+        assertEquals(listOf(10.0, 20.0, 100.0, 50.0), listOf(position.x, position.y, position.w, position.h))
         assertEquals(2, position.z)
     }
 
@@ -211,9 +211,9 @@ internal class LayoutParserTest {
         val s = parse(styled(style)).frames[0].root.children[0].style
         assertEquals(0x80112233.toInt(), s.color!!.argb)
         assertEquals(0xFFAABBCC.toInt(), s.background!!.color!!.argb)
-        assertEquals(18.5f, s.fontSize, 0f)
+        assertEquals(18.5, s.fontSize, 0.0)
         assertEquals(600, s.fontWeight)
-        assertEquals(listOf(4f, 8f, 4f, 8f), s.padding!!.toList())
+        assertEquals(listOf(4.0, 8.0, 4.0, 8.0), s.padding!!.toList())
         assertEquals(Align.CENTER, s.align)
         assertEquals(Align.END, s.textAlign)
         assertEquals(2f, s.border!!.width, 0f)

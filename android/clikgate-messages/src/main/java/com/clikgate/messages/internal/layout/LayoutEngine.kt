@@ -112,7 +112,7 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
             work.lay(deadline)
             laid.add(work)
         }
-        val tallest = laid.maxOfOrNull { it.top.h } ?: 0f
+        val tallest = laid.maxOfOrNull { it.top.h } ?: 0.0
         val frames = ArrayList<FramePlan>(laid.size)
         for ((i, work) in laid.withIndex()) frames.add(work.finish(i, if (carousel) tallest else work.top.h).also { it.slidesWaiting = waiting })
         return MessagePlan(parsed.format, frames, parsed.dismiss, parsed.carousel, input.env)
@@ -147,14 +147,14 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
         visit(root)
     }
 
-    private class Laid(@JvmField val block: Block, @JvmField val style: ResolvedStyle, @JvmField var w: Float, @JvmField var h: Float) {
+    private class Laid(@JvmField val block: Block, @JvmField val style: ResolvedStyle, @JvmField var w: Double, @JvmField var h: Double) {
         @JvmField var children: ArrayList<Child>? = null
         @JvmField var payload: Any? = null
         @JvmField var text: TextInfo? = null
         @JvmField var z = 0
     }
 
-    private class Child(@JvmField val laid: Laid, @JvmField val dx: Float, @JvmField val dy: Float)
+    private class Child(@JvmField val laid: Laid, @JvmField val dx: Double, @JvmField val dy: Double)
 
     /** The layout of one frame. */
     private inner class FrameWork(
@@ -170,12 +170,12 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
         private val frameWidth = env.frameWidth(mode)
 
         fun lay(deadline: Deadline) {
-            if (!(frameWidth > 0f) || frameWidth > MAX_UNITS) throw Refused(SkipReason.LAYOUT_FAILED)
+            if (!(frameWidth > 0.0) || frameWidth > MAX_UNITS) throw Refused(SkipReason.LAYOUT_FAILED)
             // Every format keeps the height its design gives it: a full-screen message isn't stretched to the
             // screen (what is left of the screen takes the message's colour, in the frame around it)
-            top = lay(root, frameWidth, Direction.VERTICAL, Float.NaN, Float.NaN, true)
+            top = lay(root, frameWidth, Direction.VERTICAL, Double.NaN, Double.NaN, true)
             deadline.check()
-            if (!(top.h >= 0f) || top.h > Limits.MAX_FRAME_HEIGHT || !(top.w > 0f)) throw Refused(SkipReason.LIMIT_EXCEEDED)
+            if (!(top.h >= 0.0) || top.h > Limits.MAX_FRAME_HEIGHT || !(top.w > 0.0)) throw Refused(SkipReason.LIMIT_EXCEEDED)
         }
 
         private fun styleOf(block: Block, root: Boolean): ResolvedStyle {
@@ -183,14 +183,14 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
             return styles.resolve(block, mode, root, env)
         }
 
-        private fun lay(block: Block, maxW: Float, parent: Direction, fixedW: Float, fixedH: Float, root: Boolean): Laid {
+        private fun lay(block: Block, maxW: Double, parent: Direction, fixedW: Double, fixedH: Double, root: Boolean): Laid {
             ctx.deadline.check()
             val style = styleOf(block, root)
             if (block.kind == BlockKind.CONTAINER) return container(block, style, maxW, fixedW, fixedH)
             val component = components.of(block.kind) ?: throw Refused(SkipReason.UNKNOWN_BLOCK)
             Guard.at(GuardSite.MEASURE)
             val m = component.measure(block, style, Space(maxW, fixedW, fixedH, parent), ctx)
-            if (!(m.width >= 0f) || !(m.height >= 0f) || m.width > MAX_UNITS || m.height > MAX_UNITS) {
+            if (!(m.width >= 0.0) || !(m.height >= 0.0) || m.width > MAX_UNITS || m.height > MAX_UNITS) {
                 throw Refused(SkipReason.LAYOUT_FAILED)
             }
             val out = Laid(block, style, m.width, m.height)
@@ -199,7 +199,8 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
             return out
         }
 
-        private fun ownWidth(style: ResolvedStyle, maxW: Float): Float =
+        /** L30: a `width` (never more than the space), else the whole space. */
+        private fun ownWidth(style: ResolvedStyle, maxW: Double): Double =
             if (style.width.isNaN()) maxW else minOf(style.width, maxW)
 
         private fun visible(block: Block): Boolean {
@@ -208,18 +209,19 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
             return component.visible(block, ctx)
         }
 
-        private fun container(block: Block, style: ResolvedStyle, maxW: Float, fixedW: Float, fixedH: Float): Laid {
+        /** L21: a container's width, its children and its height (a minimum: content never overflows). */
+        private fun container(block: Block, style: ResolvedStyle, maxW: Double, fixedW: Double, fixedH: Double): Laid {
             val width = if (fixedW.isNaN()) ownWidth(style, maxW) else fixedW
-            val inner = maxOf(0f, width - style.padLeft - style.padRight)
+            val inner = maxOf(0.0, width - style.padLeft - style.padRight)
             val kids = block.children.filter { visible(it) }
-            val least = maxOf(if (style.height.isNaN()) 0f else style.height, if (fixedH.isNaN()) 0f else fixedH)
-            val out = Laid(block, style, width, 0f)
+            val least = maxOf(if (style.height.isNaN()) 0.0 else style.height, if (fixedH.isNaN()) 0.0 else fixedH)
+            val out = Laid(block, style, width, 0.0)
             val placed = ArrayList<Child>(kids.size)
             out.children = placed
             when (block.direction) {
                 Direction.LAYERED -> out.h = maxOf(layers(kids, width, placed), least)
                 Direction.HORIZONTAL -> {
-                    val content = row(kids, style, inner, maxOf(0f, least - style.padTop - style.padBottom), placed)
+                    val content = row(kids, style, inner, maxOf(0.0, least - style.padTop - style.padBottom), placed)
                     out.h = maxOf(content + style.padTop + style.padBottom, least)
                 }
                 Direction.VERTICAL -> out.h = maxOf(column(kids, style, inner, placed) + style.padTop + style.padBottom, least)
@@ -227,49 +229,51 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
             return out
         }
 
-        private fun column(kids: List<Block>, style: ResolvedStyle, inner: Float, placed: ArrayList<Child>): Float {
+        /** L22: a vertical container's children, one under the other. */
+        private fun column(kids: List<Block>, style: ResolvedStyle, inner: Double, placed: ArrayList<Child>): Double {
             var y = style.padTop
             for ((i, kid) in kids.withIndex()) {
-                val item = lay(kid, inner, Direction.VERTICAL, Float.NaN, Float.NaN, false)
+                val item = lay(kid, inner, Direction.VERTICAL, Double.NaN, Double.NaN, false)
                 val align = item.style.align ?: style.align ?: Align.START
                 placed.add(Child(item, style.padLeft + offset(align, inner, item.w), y))
-                y += item.h + if (i < kids.size - 1) style.spacing else 0f
+                y += item.h + if (i < kids.size - 1) style.spacing else 0.0
             }
             return y - style.padTop
         }
 
-        /** In a row, text, images, containers, countdowns and progress share the space; the rest keep their width. */
+        /** L23: in a row, text, images, containers, countdowns and progress share the space; the rest keep their width. */
         private fun flexible(block: Block, style: ResolvedStyle): Boolean = block.kind.flexible && style.width.isNaN()
 
-        private fun row(kids: List<Block>, style: ResolvedStyle, inner: Float, leastInnerH: Float, placed: ArrayList<Child>): Float {
+        /** L24: sharing a row's width; L25: its height and where each child sits across it. */
+        private fun row(kids: List<Block>, style: ResolvedStyle, inner: Double, leastInnerH: Double, placed: ArrayList<Child>): Double {
             val count = kids.size
             val gaps = style.spacing * maxOf(0, count - 1)
             val items = arrayOfNulls<Laid>(count)
             val flex = BooleanArray(count) { flexible(kids[it], styleOf(kids[it], false)) }
             var fixedCount = 0
-            var used = 0f
+            var used = 0.0
             for (i in 0 until count) {
                 if (flex[i]) continue
                 fixedCount++
-                val item = lay(kids[i], inner, Direction.HORIZONTAL, Float.NaN, Float.NaN, false)
+                val item = lay(kids[i], inner, Direction.HORIZONTAL, Double.NaN, Double.NaN, false)
                 items[i] = item
                 used += item.w
             }
             if (fixedCount > 0 && used + gaps > inner + EPSILON) {
                 // The fixed children don't fit: each gets an equal share at most
-                val cap = maxOf(0f, (inner - gaps) / fixedCount)
-                used = 0f
+                val cap = maxOf(0.0, (inner - gaps) / fixedCount)
+                used = 0.0
                 for (i in 0 until count) {
                     if (flex[i]) continue
-                    val item = lay(kids[i], cap, Direction.HORIZONTAL, Float.NaN, Float.NaN, false)
+                    val item = lay(kids[i], cap, Direction.HORIZONTAL, Double.NaN, Double.NaN, false)
                     items[i] = item
                     used += item.w
                 }
             }
             val flexCount = count - fixedCount
-            val share = if (flexCount > 0) maxOf(0f, inner - gaps - used) / flexCount else 0f
-            for (i in 0 until count) if (flex[i]) items[i] = lay(kids[i], share, Direction.HORIZONTAL, share, Float.NaN, false)
-            var content = 0f
+            val share = if (flexCount > 0) maxOf(0.0, inner - gaps - used) / flexCount else 0.0
+            for (i in 0 until count) if (flex[i]) items[i] = lay(kids[i], share, Direction.HORIZONTAL, share, Double.NaN, false)
+            var content = 0.0
             for (item in items) {
                 val kind = item!!.block.kind
                 if (kind != BlockKind.DIVIDER && kind != BlockKind.SPACER) content = maxOf(content, item.h)
@@ -287,19 +291,20 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
                     style.padTop + offset(item.style.align ?: style.align ?: Align.CENTER, innerH, item.h)
                 }
                 placed.add(Child(item, x, dy))
-                x += item.w + if (i < count - 1) style.spacing else 0f
+                x += item.w + if (i < count - 1) style.spacing else 0.0
             }
             return innerH
         }
 
-        private fun layers(kids: List<Block>, width: Float, placed: ArrayList<Child>): Float {
-            var lowest = 0f
+        /** L26: a layered container's children at their positions (its padding and spacing don't count). */
+        private fun layers(kids: List<Block>, width: Double, placed: ArrayList<Child>): Double {
+            var lowest = 0.0
             for (kid in kids) {
                 val p = if (mode == DesignMode.MATCH_APP) null else styleOf(kid, false).position
-                val x = p?.x ?: 0f
-                val y = p?.y ?: 0f
+                val x = p?.x ?: 0.0
+                val y = p?.y ?: 0.0
                 val w = if (p == null || p.w.isNaN()) width else p.w
-                val h = p?.h ?: Float.NaN
+                val h = p?.h ?: Double.NaN
                 val item = lay(kid, w, Direction.LAYERED, w, h, false)
                 item.z = p?.z ?: 0
                 placed.add(Child(item, x, y))
@@ -308,35 +313,43 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
             return lowest
         }
 
-        private fun offset(align: Align, space: Float, size: Float): Float = when (align) {
-            Align.CENTER -> (space - size) / 2f
+        /** L22, L25: where a box of [size] sits in [space] for an alignment. */
+        private fun offset(align: Align, space: Double, size: Double): Double = when (align) {
+            Align.CENTER -> (space - size) / 2.0
             Align.END -> space - size
-            Align.START -> 0f
+            Align.START -> 0.0
         }
 
         /** The frame's boxes in painting order, mirrored for right-to-left, in units and in pixels. */
-        fun finish(index: Int, frameHeight: Float): FramePlan {
+        fun finish(index: Int, frameHeight: Double): FramePlan {
             val scale = env.pxPerUnit(mode)
             val out = ArrayList<PlacedBlock>()
-            // An Image banner slide shorter than the tallest slide is centred in the carousel's height
-            val startY = if (mode == DesignMode.IMAGE_BANNER) (frameHeight - top.h) / 2f else 0f
-            flatten(top, 0f, startY, 0, 1f, scale, out)
+            // L63: an Image banner slide shorter than the tallest slide is centred in the carousel's height
+            val startY = if (mode == DesignMode.IMAGE_BANNER) (frameHeight - top.h) / 2.0 else 0.0
+            flatten(top, 0.0, startY, 0, 1f, scale, out)
             return FramePlan(
                 index, frame.slideId, mode, root.id, frameWidth, frameHeight, scale,
-                Math.round(frameWidth * scale), Math.round(frameHeight * scale),
+                px(frameWidth * scale), px(frameHeight * scale),
                 out, actions, tap, frame.background, frame.banner,
             )
         }
 
-        private fun flatten(item: Laid, x: Float, y: Float, depth: Int, opacity: Float, scale: Float, out: ArrayList<PlacedBlock>) {
+        /**
+         * L64: design units become device pixels only here, for the views: each edge is rounded from its own
+         * position on the frame, so no rounding is carried from a box to the next.
+         */
+        private fun px(value: Double): Int = Math.round(value).toInt()
+
+        private fun flatten(item: Laid, x: Double, y: Double, depth: Int, opacity: Float, scale: Double, out: ArrayList<PlacedBlock>) {
             if (out.size > Limits.MAX_BLOCKS) throw Refused(SkipReason.LIMIT_EXCEEDED)
             val alpha = opacity * item.style.opacity
+            // L62: mirrored on the frame for right-to-left
             val boxX = if (env.rtl) frameWidth - x - item.w else x
             out.add(
                 PlacedBlock(
                     item.block, item.style, boxX, y, item.w, item.h, item.z, depth, alpha, item.payload, item.text,
-                    Math.round(boxX * scale), Math.round(y * scale),
-                    Math.round((boxX + item.w) * scale), Math.round((y + item.h) * scale),
+                    px(boxX * scale), px(y * scale),
+                    px((boxX + item.w) * scale), px((y + item.h) * scale),
                 ),
             )
             val children = item.children ?: return
@@ -357,12 +370,13 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
         /** The widest a message may be asked to be, and the limits of the other things a caller passes in. */
         const val MAX_WIDTH_PX = 16_384
         const val MAX_DENSITY = 10f
-        const val MIN_TEXT_SCALE = 0.5f
-        const val MAX_TEXT_SCALE = 4f
+        const val MIN_TEXT_SCALE = 0.5
+        const val MAX_TEXT_SCALE = 4.0
 
-        const val EPSILON = 0.01f
+        /** L24: the only tolerance of a row's fit. */
+        const val EPSILON = 0.01
         /** No box may be wider or taller than this many design units. */
-        const val MAX_UNITS = 10_000f
+        const val MAX_UNITS = 10_000.0
         /** The most text one frame may hold once the placeholders are filled in. */
         const val MAX_TEXT_FILLED = 2 * Limits.MAX_TEXT_CHARACTERS
     }

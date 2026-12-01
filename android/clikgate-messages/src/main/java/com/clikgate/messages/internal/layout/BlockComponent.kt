@@ -10,13 +10,14 @@ import com.clikgate.messages.internal.safety.MessageSession
 /**
  * A block's style with every value decided (design units; colours as ARGB, 0 = none). The design modes fill it
  * in: "Match my app" from the app's theme, "Custom design" and "Image banner" from the exact values in the layout.
+ * What lays the block out is a double (L64); what is only drawn (corners, borders, shadows, opacity) is a float.
  */
 internal class ResolvedStyle {
-    @JvmField var padTop = 0f
-    @JvmField var padRight = 0f
-    @JvmField var padBottom = 0f
-    @JvmField var padLeft = 0f
-    @JvmField var spacing = 0f
+    @JvmField var padTop = 0.0
+    @JvmField var padRight = 0.0
+    @JvmField var padBottom = 0.0
+    @JvmField var padLeft = 0.0
+    @JvmField var spacing = 0.0
     @JvmField var background = 0
     @JvmField var gradientAngle = 0f
     @JvmField var gradientStops: List<GradientStop>? = null
@@ -33,18 +34,18 @@ internal class ResolvedStyle {
     @JvmField var shadowColor = 0
     @JvmField var opacity = 1f
     /** NaN: not set. */
-    @JvmField var width = Float.NaN
-    @JvmField var height = Float.NaN
+    @JvmField var width = Double.NaN
+    @JvmField var height = Double.NaN
     @JvmField var align: Align? = null
     @JvmField var textAlign: Align? = null
     @JvmField var color = 0
-    @JvmField var fontSize = 15f
+    @JvmField var fontSize = 15.0
     @JvmField var fontWeight = 400
-    @JvmField var lineHeight = 1.4f
-    @JvmField var letterSpacing = 0f
+    @JvmField var lineHeight = 1.4
+    @JvmField var letterSpacing = 0.0
     @JvmField var position: Position? = null
-    @JvmField var minHeight = 0f
-    @JvmField var iconSize = 24f
+    @JvmField var minHeight = 0.0
+    @JvmField var iconSize = 24.0
     @JvmField var track = 0
 }
 
@@ -55,9 +56,9 @@ internal class RenderEnvironment(
     /** Pixels per dp. */
     @JvmField val density: Float,
     /** How much text grows with the phone's text size, for Custom design and Image banners ([textScale]). */
-    @JvmField val textScaleFixed: Float,
+    @JvmField val textScaleFixed: Double,
     /** The same for "Match my app" ([matchTextScale]). */
-    @JvmField val textScaleMatch: Float,
+    @JvmField val textScaleMatch: Double,
     @JvmField val rtl: Boolean,
     @JvmField val dark: Boolean,
     /** "Now" for countdowns and slide dates (milliseconds since 1970). */
@@ -65,15 +66,19 @@ internal class RenderEnvironment(
     /** The goals this person has reached (progress blocks, slides hidden when a goal is reached). */
     @JvmField val goalsDone: Set<String>,
 ) {
-    /** Design units across the frame: 360 for Custom design and Image banners, the width in dp for "Match my app". */
-    fun frameWidth(mode: DesignMode): Float =
-        if (mode.fixedFrame) Limits.FRAME_WIDTH else availableWidthPx / density
+    /** Pixels per dp as the decimal the phone gives (2.625, not the float nearest to it). */
+    private val dp = decimal(density)
 
-    /** Pixels per design unit: the whole frame is scaled evenly to the width it gets. */
-    fun pxPerUnit(mode: DesignMode): Float =
-        if (mode.fixedFrame) availableWidthPx / Limits.FRAME_WIDTH else density
+    /** Design units across the frame: 360 for Custom design and Image banners (L1), the width in dp for "Match my app". */
+    fun frameWidth(mode: DesignMode): Double =
+        if (mode.fixedFrame) Limits.FRAME_WIDTH else availableWidthPx / dp
 
-    fun textScale(mode: DesignMode): Float = if (mode.fixedFrame) textScaleFixed else textScaleMatch
+    /** L2: pixels per design unit: the whole frame is scaled evenly to the width it gets. */
+    fun pxPerUnit(mode: DesignMode): Double =
+        if (mode.fixedFrame) availableWidthPx / Limits.FRAME_WIDTH else dp
+
+    /** L15: what every font size of a frame in [mode] is multiplied by. */
+    fun textScale(mode: DesignMode): Double = if (mode.fixedFrame) textScaleFixed else textScaleMatch
 
     companion object {
         /**
@@ -82,30 +87,36 @@ internal class RenderEnvironment(
          * fixed frame keeps its design. Every font size is multiplied by it, evenly; padding, spacing and positions
          * are not.
          */
-        fun textScale(fontScale: Float, cap: Float): Float {
-            val limit = if (cap.isNaN() || cap < 1f) 1f else minOf(cap, MAX_TEXT_SCALE)
-            return if (fontScale.isNaN() || fontScale <= 0f) 1f else minOf(fontScale, limit).coerceAtLeast(MIN_TEXT_SCALE)
+        fun textScale(fontScale: Float, cap: Float): Double {
+            val limit = if (cap.isNaN() || cap < 1f) 1.0 else minOf(decimal(cap), MAX_TEXT_SCALE)
+            return if (fontScale.isNaN() || fontScale <= 0f) 1.0 else minOf(decimal(fontScale), limit).coerceAtLeast(MIN_TEXT_SCALE)
         }
 
         /** [textScale] for the screen [context] belongs to. */
-        fun textScale(context: Context, cap: Float): Float = textScale(fontScale(context), cap)
+        fun textScale(context: Context, cap: Float): Double = textScale(fontScale(context), cap)
 
         /**
          * How much "Match my app" text grows: as much as the app's own text, whatever the organisation's cap, up
          * to [MAX_MATCH_TEXT_SCALE] (the largest text size Android offers).
          */
-        fun matchTextScale(fontScale: Float): Float =
-            if (fontScale.isNaN() || fontScale <= 0f) 1f else fontScale.coerceIn(MIN_TEXT_SCALE, MAX_MATCH_TEXT_SCALE)
+        fun matchTextScale(fontScale: Float): Double =
+            if (fontScale.isNaN() || fontScale <= 0f) 1.0 else decimal(fontScale).coerceIn(MIN_TEXT_SCALE, MAX_MATCH_TEXT_SCALE)
 
         /** [matchTextScale] for the screen [context] belongs to. */
-        fun matchTextScale(context: Context): Float = matchTextScale(fontScale(context))
+        fun matchTextScale(context: Context): Double = matchTextScale(fontScale(context))
 
         /** The only place the phone's text size setting is read. */
         private fun fontScale(context: Context): Float = context.resources.configuration.fontScale
 
-        const val MAX_TEXT_SCALE = 1.3f
-        const val MAX_MATCH_TEXT_SCALE = 2f
-        const val MIN_TEXT_SCALE = 0.5f
+        /**
+         * A setting the system keeps as a float (1.3, 2.625) as the decimal it stands for, so that layout in doubles
+         * (L64) starts from 1.3 and not from 1.2999999523.
+         */
+        fun decimal(value: Float): Double = value.toString().toDouble()
+
+        const val MAX_TEXT_SCALE = 1.3
+        const val MAX_MATCH_TEXT_SCALE = 2.0
+        const val MIN_TEXT_SCALE = 0.5
     }
 
     /** The same environment for a message [widthPx] wide. */
@@ -152,11 +163,11 @@ internal interface StyleResolver {
 
 /** The space a block is measured in (design units). */
 internal class Space(
-    @JvmField val maxWidth: Float,
+    @JvmField val maxWidth: Double,
     /** The exact width the block must take, or NaN. */
-    @JvmField val fixedWidth: Float,
+    @JvmField val fixedWidth: Double,
     /** The exact height the block's box has (a minimum: content never overflows), or NaN. */
-    @JvmField val fixedHeight: Float,
+    @JvmField val fixedHeight: Double,
     /** The direction of the container the block sits in. */
     @JvmField val parent: Direction,
 )
@@ -168,21 +179,21 @@ internal class Space(
  */
 internal class TextInfo(
     @JvmField val lines: Int,
-    @JvmField val widestLine: Float,
-    @JvmField val fontSize: Float,
+    @JvmField val widestLine: Double,
+    @JvmField val fontSize: Double,
     @JvmField val fontWeight: Int,
     @JvmField val truncated: Boolean,
 )
 
 /** A block's size in design units, with whatever its view needs later ([payload]: a text layout, digits). */
 internal class Measured(
-    @JvmField val width: Float,
-    @JvmField val height: Float,
+    @JvmField val width: Double,
+    @JvmField val height: Double,
     @JvmField val payload: Any? = null,
     @JvmField val text: TextInfo? = null,
 )
 
-/** One image a frame shows: the stored file and its size in design units. */
+/** One image a frame shows: the stored file and its size (its pixels: only their ratio is used, L35). */
 internal class ImageSource(@JvmField val file: java.io.File, @JvmField val sha256: String, @JvmField val width: Float, @JvmField val height: Float)
 
 /** What measuring a block may use. Work thread. */
@@ -197,7 +208,7 @@ internal class MeasureContext(
     @JvmField val deadline: Deadline,
 ) {
     /** Text sizes are multiplied by this; padding, spacing and positions are not. */
-    val textScale: Float get() = env.textScale(mode)
+    val textScale: Double get() = env.textScale(mode)
 }
 
 /** What building a block's view may use. Main thread. */

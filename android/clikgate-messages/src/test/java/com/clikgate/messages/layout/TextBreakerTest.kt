@@ -13,13 +13,13 @@ import org.junit.Test
  * service's reference text breaker gives for the same texts, with a "font" of half an em per letter at size 10.
  */
 internal class TextBreakerTest {
-    private val halfEm = { line: String -> line.length * 5f }
+    private val halfEm = { line: String -> line.length * 5.0 }
 
     private fun check(text: String, width: Float, lines: List<String>, widths: List<Float>) {
-        val broken = TextBreaker.breakLines(text, width, null, halfEm)
+        val broken = TextBreaker.breakLines(text, width.toDouble(), null, halfEm)
         assertEquals("lines of \"$text\" at $width", lines, broken.lines)
-        assertEquals("widths of \"$text\" at $width", widths, broken.widths.toList())
-        assertEquals(widths.maxOrNull() ?: 0f, broken.widest, 0f)
+        assertEquals("widths of \"$text\" at $width", widths.map { it.toDouble() }, broken.widths.toList())
+        assertEquals((widths.maxOrNull() ?: 0f).toDouble(), broken.widest, 0.0)
     }
 
     @Test
@@ -54,7 +54,7 @@ internal class TextBreakerTest {
         check("ab", 0.2f, listOf("a", "b"), listOf(5f, 5f))
         // A letter made of two code units (an emoji) is never cut in half
         val emoji = "😀"
-        val wide = TextBreaker.breakLines(emoji + emoji + emoji, 10f, null) { it.codePointCount(0, it.length) * 10f }
+        val wide = TextBreaker.breakLines(emoji + emoji + emoji, 10.0, null) { it.codePointCount(0, it.length) * 10.0 }
         assertEquals(listOf(emoji, emoji, emoji), wide.lines)
     }
 
@@ -69,9 +69,9 @@ internal class TextBreakerTest {
     @Test
     fun breakingStopsWhenItsTimeIsUp() {
         val long = (0 until 400).joinToString(" ") { "word$it" }
-        assertTrue(TextBreaker.breakLines(long, 100f, Deadline(10_000), halfEm).lines.size > 50)
+        assertTrue(TextBreaker.breakLines(long, 100.0, Deadline(10_000), halfEm).lines.size > 50)
         try {
-            TextBreaker.breakLines(long, 100f, Deadline.clock(0).also { Thread.sleep(2) }, halfEm)
+            TextBreaker.breakLines(long, 100.0, Deadline.clock(0).also { Thread.sleep(2) }, halfEm)
             fail("should have run out of time")
         } catch (e: BudgetExceeded) {
         }

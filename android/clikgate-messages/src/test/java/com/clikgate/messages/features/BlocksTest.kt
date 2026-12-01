@@ -111,6 +111,10 @@ internal class BlocksTest : MessageTest() {
 
     private fun near(expected: Float, actual: Float, what: String) = assertEquals(what, expected.toDouble(), actual.toDouble(), 0.01)
 
+    private fun near(expected: Float, actual: Double, what: String) = assertEquals(what, expected.toDouble(), actual, 0.01)
+
+    private fun near(expected: Double, actual: Double, what: String) = assertEquals(what, expected, actual, 0.01)
+
     @Test
     fun aCustomCardFollowsTheDesignFrameDefaults() {
         val r = render(message(container("root", heading(), text(), button(), style = obj("padding" to 16, "spacing" to 8))))
@@ -128,8 +132,8 @@ internal class BlocksTest : MessageTest() {
         near(16f, btn.x, "and lines up at the start")
         near(16 + 27.5f + 8 + 21 + 8 + 44 + 16, frame(r).heightUnits, "the card's height")
         // Pixels: the frame is scaled evenly to 720 px
-        assertEquals(2f, frame(r).pxPerUnit)
-        assertEquals(Math.round(h.y * 2), h.top)
+        assertEquals(2.0, frame(r).pxPerUnit, 0.0)
+        assertEquals(Math.round(h.y * 2).toInt(), h.top)
     }
 
     @Test

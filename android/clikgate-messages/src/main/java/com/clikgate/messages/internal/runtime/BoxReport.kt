@@ -54,7 +54,7 @@ internal class ReportedBox(
         if (s.borderWidth > 0f && s.borderColor != 0) {
             o.put("border_color", hex(s.borderColor)).put("border_width", round(s.borderWidth * scale))
         }
-        val radius = if (s.pill) p.h / 2f else minOf(s.cornerRadius, p.w / 2f, p.h / 2f)
+        val radius = if (s.pill) p.h.toFloat() / 2f else minOf(s.cornerRadius, p.w.toFloat() / 2f, p.h.toFloat() / 2f)
         o.put("corner_radius", round(maxOf(0f, radius) * scale))
         // The block's own opacity, not multiplied by its containers'
         o.put("opacity", round(s.opacity))
@@ -63,9 +63,9 @@ internal class ReportedBox(
             o.put("text_color", hex(s.color))
         }
         if (text != null) {
-            o.put("font_size", round(text.fontSize * scale)).put("font_weight", text.fontWeight)
+            o.put("font_size", round((text.fontSize * scale).toFloat())).put("font_weight", text.fontWeight)
             if (p.block.kind != BlockKind.COUNTDOWN) {
-                o.put("lines", text.lines).put("text_width", round(text.widestLine * scale))
+                o.put("lines", text.lines).put("text_width", round((text.widestLine * scale).toFloat()))
                 if (text.truncated) o.put("truncated", true)
             }
         }
@@ -122,7 +122,7 @@ internal object BoxReport {
     fun of(frame: FramePlan, surface: View, root: View, density: Float): List<ReportedBox> {
         val out = ArrayList<ReportedBox>(frame.blocks.size)
         if (density <= 0f) return out
-        val scale = frame.pxPerUnit / density
+        val scale = (frame.pxPerUnit / density).toFloat()
         val r = RectF()
         for (p in frame.blocks) {
             r.set(p.left.toFloat(), p.top.toFloat(), p.right.toFloat(), p.bottom.toFloat())

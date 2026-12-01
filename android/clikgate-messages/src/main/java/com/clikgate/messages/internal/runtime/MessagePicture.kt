@@ -132,7 +132,7 @@ internal object MessagePictures {
         val first = contexts.firstOrNull { it != null }
         return MessagePicture(
             bitmap, fits(view, place), text, images,
-            first?.env?.dark == true, first?.env?.textScale(frames[0].mode) ?: 1f,
+            first?.env?.dark == true, first?.env?.textScale(frames[0].mode)?.toFloat() ?: 1f,
         )
     }
 
