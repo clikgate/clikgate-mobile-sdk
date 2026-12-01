@@ -46,8 +46,8 @@ internal class MessageHttp(private val core: CoreAccess) {
     }
 
     /**
-     * One call. [path] starts with `/v1/sdk/inapp/`. Null when no call may be made, the network failed or the
-     * answer was larger than [maxBytes].
+     * One call. [path] starts with `/v1/sdk/inapp/`. A [body] is sent as JSON unless [headers] name another
+     * `Content-Type`. Null when no call may be made, the network failed or the answer was larger than [maxBytes].
      */
     fun call(method: String, path: String, body: ByteArray?, headers: Map<String, String>, maxBytes: Int): Answer? {
         if (!path.startsWith(PREFIX)) return null
@@ -62,7 +62,10 @@ internal class MessageHttp(private val core: CoreAccess) {
             for ((k, v) in headers) conn.setRequestProperty(k, v)
             if (body != null) {
                 conn.doOutput = true
-                conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                // A body is JSON unless the caller says what it is (a form with a picture names its own boundary)
+                if (headers.keys.none { it.equals("Content-Type", ignoreCase = true) }) {
+                    conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                }
                 conn.setFixedLengthStreamingMode(body.size)
                 conn.outputStream.use { it.write(body) }
             }

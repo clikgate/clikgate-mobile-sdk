@@ -110,12 +110,22 @@ internal class Backend : AutoCloseable {
                 MockResponse().setBody((arrival ?: JSONObject().put("message_ids", JSONArray()).put("values", JSONObject())).toString())
             }
             path.startsWith("/v1/sdk/inapp/previews") -> {
-                val parts = parts(raw)
-                previews.add(Preview(JSONObject(String(parts.getValue("details"), Charsets.UTF_8)), parts.getValue("picture"), r.getHeader("Content-Type").orEmpty()))
-                if (previewStatus == 201) {
-                    MockResponse().setResponseCode(201).setBody("{\"object\":\"inapp_phone_preview\",\"id\":\"ipp_1\",\"passed\":true}")
+                // The form is read as the API reads it: by the boundary the call's own content type names. A call
+                // that says it is anything else has no form in it, whatever its body holds
+                val type = r.getHeader("Content-Type").orEmpty()
+                val parts = parts(raw, type)
+                val details = parts?.get("details")
+                val picture = parts?.get("picture")
+                if (details == null || picture == null) {
+                    unreadablePreviews.incrementAndGet()
+                    MockResponse().setResponseCode(422).setBody("{\"error\":{\"code\":\"validation_error\"}}")
                 } else {
-                    MockResponse().setResponseCode(previewStatus).setBody("{\"error\":{\"code\":\"preview_out_of_date\"}}")
+                    previews.add(Preview(JSONObject(String(details, Charsets.UTF_8)), picture, type))
+                    if (previewStatus == 201) {
+                        MockResponse().setResponseCode(201).setBody("{\"object\":\"inapp_phone_preview\",\"id\":\"ipp_1\",\"passed\":true}")
+                    } else {
+                        MockResponse().setResponseCode(previewStatus).setBody("{\"error\":{\"code\":\"preview_out_of_date\"}}")
+                    }
                 }
             }
             path.startsWith("/v1/sdk/inapp/pair") -> MockResponse().setBody("{\"paired\":true,\"device_id\":\"itd_1\"}")
@@ -130,11 +140,16 @@ internal class Backend : AutoCloseable {
 
     val previews = CopyOnWriteArrayList<Preview>()
     @Volatile var previewStatus = 201
+    /** Preview calls whose form the API couldn't read (answered 422). */
+    val unreadablePreviews = AtomicInteger()
 
-    /** The parts of a multipart form, by name (the boundary is read from the body's first line). */
-    private fun parts(bytes: ByteArray): Map<String, ByteArray> {
+    /** The parts of a multipart form, by name; null when the call's content type names no form that is in the body. */
+    private fun parts(bytes: ByteArray, contentType: String): Map<String, ByteArray>? {
+        if (!contentType.startsWith("multipart/form-data")) return null
+        val named = Regex("boundary=\"?([^\";]+)\"?").find(contentType)?.groupValues?.get(1) ?: return null
         val text = String(bytes, Charsets.ISO_8859_1)
-        val boundary = text.substringBefore("\r\n")
+        val boundary = "--$named"
+        if (!text.startsWith(boundary)) return null
         val out = HashMap<String, ByteArray>()
         for (chunk in text.split(boundary)) {
             if (chunk.isBlank() || chunk.startsWith("--")) continue

@@ -44,6 +44,9 @@ internal class PhonePreviewTest : FeatureTest() {
         previewed()
         await(15_000, "the phone preview") { backend.previews.isNotEmpty() }
         val sent = backend.previews.single()
+        // A form with a picture says so itself: the API reads the parts by the boundary this names
+        assertTrue(sent.contentType, sent.contentType.startsWith("multipart/form-data; boundary="))
+        assertEquals("every call was one the API could read", 0, backend.unreadablePreviews.get())
         val d = sent.details
         assertEquals(id(7), d.getString("message_id"))
         assertEquals(fingerprint, d.getString("fingerprint"))

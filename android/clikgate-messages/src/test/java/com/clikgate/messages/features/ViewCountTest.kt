@@ -262,6 +262,11 @@ internal class ViewCountTest : FeatureTest() {
             assertTrue("$path has the SDK key", "clikgate-sdk-key" in names)
             assertTrue("$path has the SDK version", "clikgate-sdk-version" in names)
             assertTrue("$path has the installation id", "clikgate-installation-id" in names)
+            // What a call sends is JSON, and says so (only a form with a picture says something else)
+            val what = path.substringBefore('?').substringAfter("/v1/sdk/inapp/").substringBefore('/')
+            if (what in setOf("events", "report", "arrival", "pair")) {
+                assertEquals("$path", "application/json; charset=utf-8", headers.entries.first { it.key.equals("content-type", ignoreCase = true) }.value)
+            }
         }
     }
 

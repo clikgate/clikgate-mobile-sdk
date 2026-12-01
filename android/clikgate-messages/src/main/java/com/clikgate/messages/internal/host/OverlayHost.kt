@@ -6,8 +6,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import com.clikgate.messages.internal.gate.SafeAction
 import com.clikgate.messages.internal.layout.MessageFormat
 import com.clikgate.messages.internal.layout.MountContext
@@ -195,7 +193,7 @@ internal class OverlayHost(
 
     private fun keyboardUp(activity: Activity): Boolean {
         val root = content(activity) ?: return false
-        return ViewCompat.getRootWindowInsets(root)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        return WindowEdges.read(root, IntArray(4))
     }
 
     private fun present(activity: Activity, request: OverlayRequest, showId: Long, replace: Showing?, always: Boolean = true): Boolean {
@@ -302,10 +300,14 @@ internal class OverlayHost(
             }
             // Above everything else in the screen's content, whatever its elevation
             frame.elevation = TOP_ELEVATION_DP * activity.resources.displayMetrics.density
-            ViewCompat.setOnApplyWindowInsetsListener(frame) { _, insets ->
+            val seen = IntArray(5)
+            frame.setOnApplyWindowInsetsListener { v, insets ->
                 Guard.mainDo(GuardSite.VIEW_STATE, s.session) {
                     val now = insetsOf(content)
                     frame.setInsets(now[0], now[1], now[2], now[3])
+                    // Before Android 11 the part of the window that can be seen is brought up to date just after
+                    // this call: for insets that are new it is asked once more, and that pass reads it as it is
+                    if (Build.VERSION.SDK_INT < 30 && WindowEdges.changed(insets, seen)) v.requestApplyInsets()
                 }
                 insets
             }
@@ -358,7 +360,7 @@ internal class OverlayHost(
             frame.onDetached = null
             try {
                 frame.stopMotion()
-                ViewCompat.setOnApplyWindowInsetsListener(frame, null)
+                frame.setOnApplyWindowInsetsListener(null)
             } catch (_: Throwable) {
             }
             // The one step that must never be skipped: a frame left behind would cover the screen
@@ -483,17 +485,15 @@ internal class OverlayHost(
     private fun insetsOf(content: View): IntArray {
         val out = IntArray(4)
         val root = content.rootView ?: return out
-        val insets = ViewCompat.getRootWindowInsets(content) ?: return out
-        val bars = insets.getInsets(
-            WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime(),
-        )
+        val bars = IntArray(4)
+        WindowEdges.read(content, bars)
         // The content may already sit inside the bars (a screen that isn't edge to edge): count only what overlaps
         val at = IntArray(2)
         content.getLocationInWindow(at)
-        out[0] = maxOf(0, bars.left - at[0])
-        out[1] = maxOf(0, bars.top - at[1])
-        out[2] = maxOf(0, bars.right - (root.width - at[0] - content.width))
-        out[3] = maxOf(0, bars.bottom - (root.height - at[1] - content.height))
+        out[0] = maxOf(0, bars[0] - at[0])
+        out[1] = maxOf(0, bars[1] - at[1])
+        out[2] = maxOf(0, bars[2] - (root.width - at[0] - content.width))
+        out[3] = maxOf(0, bars[3] - (root.height - at[1] - content.height))
         return out
     }
 
