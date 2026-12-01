@@ -440,6 +440,78 @@ describe('what the native code may use', () => {
   });
 });
 
+describe('links are opened by the native add-on, never here', () => {
+  // A button's link (an app page by its path, a web address) is checked and opened by the native
+  // add-on. Nothing in this package looks an address up, opens one or calls the network
+  const sourceFiles = (dir: string): string[] =>
+    readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap((entry) => {
+      if (entry.isDirectory()) {
+        return entry.name === '__tests__'
+          ? []
+          : sourceFiles(join(dir, entry.name));
+      }
+      return /\.tsx?$/.test(entry.name) ? [join(dir, entry.name)] : [];
+    });
+
+  it('the JavaScript has no Linking, no network call and no address in it', () => {
+    const files = sourceFiles('src');
+    expect(files.length).toBeGreaterThanOrEqual(18);
+    const forbidden =
+      /\bLinking\b|openURL|canOpenURL|openSettings|\bfetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon|EventSource|https?:\/\/|\bURL\b|URLSearchParams/;
+    for (const file of files) {
+      const hits = read(file)
+        .split('\n')
+        .filter((line) => forbidden.test(line));
+      expect([file, hits]).toEqual([file, []]);
+    }
+    // What it takes from React Native: the platform's name, the module and view registries, the
+    // event emitter and the animation of a place's height. Nothing that leaves the app
+    const taken = new Set<string>();
+    for (const file of files) {
+      for (const m of read(file).matchAll(
+        /import\s+(?:type\s+)?\{([^}]*)\}\s+from\s+'react-native'/g
+      )) {
+        for (const name of m[1]!.split(',')) {
+          const clean = name.trim().replace(/^type\s+/, '');
+          if (clean.length > 0) taken.add(clean);
+        }
+      }
+    }
+    expect([...taken].sort()).toEqual([
+      'Animated',
+      'Easing',
+      'HostComponent',
+      'NativeEventEmitter',
+      'NativeSyntheticEvent',
+      'Platform',
+      'StyleProp',
+      'TurboModule',
+      'TurboModuleRegistry',
+      'ViewProps',
+      'ViewStyle',
+      'codegenNativeComponent',
+    ]);
+  });
+
+  it('the native glue starts no screen, opens no address and names none', () => {
+    const forbidden =
+      /\bIntent\b|startActivity|PendingIntent|CustomTabs|Uri\.parse|openURL|canOpenURL|UIApplication|SFSafari|NSURL|\bURL\(|URLRequest|https?:\/\//;
+    const files: Array<[string, string]> = [
+      ...readdirSync(join(ROOT, KOTLIN_DIR))
+        .filter((f) => f.endsWith('.kt'))
+        .map((f): [string, string] => [f, kotlin(f)]),
+      ...readdirSync(join(ROOT, 'ios'))
+        .filter((f) => /\.(mm|swift|h)$/.test(f))
+        .map((f): [string, string] => [f, read('ios', f)]),
+    ];
+    expect(files.length).toBeGreaterThanOrEqual(13);
+    for (const [name, text] of files) {
+      const hits = text.split('\n').filter((line) => forbidden.test(line));
+      expect([name, hits]).toEqual([name, []]);
+    }
+  });
+});
+
 describe('a preview ID is the native add-on’s own', () => {
   it('no method, argument, prop, event field or text of the bridge names a preview or a phone', () => {
     // The add-on makes a phone's preview ID when it is paired and checks it against the signed
