@@ -176,7 +176,7 @@ struct MsgLayoutEngine: Sendable {
         if layout.format == .inlineCarousel {
             return try carousel(layout, env: env, deadline: deadline)
         }
-        guard let root = Self.root(layout.root, dark: layout.darkRoot, mode: layout.mode, isDark: env.isDark) else {
+        guard let root = layout.root.map({ Self.root($0, dark: layout.darkRoot, mode: layout.mode, isDark: env.isDark) }) else {
             throw MsgSkipReason.invalidLayout
         }
         let pass = Pass(engine: self, env: env, mode: layout.mode, shrinks: layout.shrinksText, deadline: deadline)
@@ -187,29 +187,24 @@ struct MsgLayoutEngine: Sendable {
 
     private func carousel(_ layout: MsgLayout, env: MsgLayoutEnvironment, deadline: MsgDeadline) throws -> MsgSurfaces {
         guard layout.slides.count <= MsgLimits.maxSlides else { throw MsgSkipReason.limitExceeded }
-        var surfaces = MsgSurfaces()
         var passes = ContiguousArray<Pass>()
-        var roots = ContiguousArray<MsgBlock>()
         // Every slide is as tall as the tallest (compared in points: slides may be on different frames)
         var tallest = 0.0
         for slide in layout.slides {
-            guard let root = Self.root(slide.root, dark: slide.darkRoot, mode: slide.mode, isDark: env.isDark) else {
-                throw MsgSkipReason.invalidLayout
-            }
             let pass = Pass(engine: self, env: env, mode: slide.mode, shrinks: slide.shrinks ?? layout.shrinksText, deadline: deadline)
             pass.prefix = slide.prefix
             // A message of a rotating place is refused on its own, and the others still show
             let alone = !slide.prefix.isEmpty
             if alone, Self.refusal(slide.root, env, slide.prefix) ?? Self.refusal(slide.darkRoot, env, slide.prefix) != nil { continue }
-            let surface = try pass.surface(root, slideId: slide.id, background: slide.background, fixedHeight: nil)
+            let surface = try pass.surface(Self.root(slide.root, dark: slide.darkRoot, mode: slide.mode, isDark: env.isDark), slideId: slide.id,
+                                           background: slide.background, fixedHeight: nil)
             if alone, Self.problem(surface) != nil { continue }
             tallest = max(tallest, surface.pointHeight)
-            surfaces.append(surface)
             passes.append(pass)
-            roots.append(root)
         }
-        for index in surfaces.indices {
-            var surface = surfaces[index]
+        var surfaces = MsgSurfaces()
+        for pass in passes {
+            guard var surface = pass.made else { continue }
             var height = tallest / surface.scale
             if abs(height - surface.height) <= 1e-9 {
                 // The same height, but for the noise of converting units
@@ -219,17 +214,17 @@ struct MsgLayoutEngine: Sendable {
                 for box in surface.boxes { box.y += offset }
             } else {
                 // The card fills the slide: its root takes the shared height, its content stays at the top
-                surface = try passes[index].surface(roots[index], slideId: surface.slideId, background: surface.background, fixedHeight: height)
-                surfaces[index] = surface
+                surface = try pass.surface(pass.root, slideId: surface.slideId, background: surface.background, fixedHeight: height)
             }
             surface.height = height
             try Self.check(surface)
+            surfaces.append(surface)
         }
         return surfaces
     }
 
     /// The dark design when the phone is in dark mode and the Custom design has one; else the design itself.
-    private static func root(_ root: MsgBlock?, dark: MsgBlock?, mode: MsgDesignMode, isDark: Bool) -> MsgBlock? {
+    private static func root(_ root: MsgBlock, dark: MsgBlock?, mode: MsgDesignMode, isDark: Bool) -> MsgBlock {
         if isDark, mode == .custom, let dark = dark { return dark }
         return root
     }
@@ -259,8 +254,7 @@ struct MsgLayoutEngine: Sendable {
         guard surface.height >= 0, surface.height <= MsgLimits.maxSurfaceHeight else { return .limitExceeded }
         for box in surface.boxes {
             guard (box.text?.count ?? 0) <= MsgLimits.maxLines, (box.caption?.text.count ?? 0) <= MsgLimits.maxLines,
-                  (box.x + box.y + box.w + box.h + box.opacity).isFinite, box.w >= 0, box.h >= 0,
-                  min(box.x, box.y) >= -360, max(box.x + box.w, box.y + box.h) <= 4_360 else { return .limitExceeded }
+                  (box.x + box.y + box.w + box.h).isFinite, min(box.x, box.y) >= -360, max(box.x + box.w, box.y + box.h) <= 4_360 else { return .limitExceeded }
         }
         return nil
     }
@@ -282,6 +276,9 @@ private final class Pass {
     let textScale: Double
     /// What stands before the surface's text ids in the words (a slide of a rotating place).
     var prefix = ""
+    /// The root last laid out, and its surface.
+    private(set) var root = MsgBlock(id: "", kind: .container)
+    private(set) var made: MsgSurfaceLayout?
 
     init(engine: MsgLayoutEngine, env: MsgLayoutEnvironment, mode: MsgDesignMode, shrinks: Bool, deadline: MsgDeadline) {
         self.engine = engine
@@ -311,9 +308,12 @@ private final class Pass {
                 }
             }
         }
-        return MsgSurfaceLayout(slideId: slideId, mode: mode, width: width, height: laid.h,
-                                scale: mode.usesDesignFrame ? min(available, MsgLimits.designMaxWidth) / width : 1, textScale: textScale,
-                                boxes: boxes, rootId: root.id, background: background)
+        self.root = root
+        let made = MsgSurfaceLayout(slideId: slideId, mode: mode, width: width, height: laid.h,
+                                    scale: mode.usesDesignFrame ? min(available, MsgLimits.designMaxWidth) / width : 1, textScale: textScale,
+                                    boxes: boxes, rootId: root.id, background: background)
+        self.made = made
+        return made
     }
 
     // MARK: Blocks

@@ -45,16 +45,8 @@ enum MsgLanguages {
 
     /// A script subtag decides when there is one (`ku-Arab`, `pa-Arab`), else the language.
     static func isRTL(_ code: String) -> Bool {
-        var word: String?
-        for part in code.lowercased().replacingOccurrences(of: "_", with: "-").components(separatedBy: "-") where !part.isEmpty {
-            if word == nil {
-                word = part
-            } else if MsgPattern.matches(part, 4, 4, digits: false) {
-                word = part
-                break
-            }
-        }
-        return MsgWords.has(word ?? "", in: rightToLeft)
+        let parts = (normalize(code) ?? code).lowercased().components(separatedBy: "-")
+        return MsgWords.has(parts.first { MsgPattern.matches($0, 4, 4, digits: false) } ?? parts[0], in: rightToLeft)
     }
 
     final class Choice: @unchecked Sendable {
