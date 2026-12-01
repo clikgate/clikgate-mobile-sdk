@@ -8,9 +8,9 @@ import ClikgateEngage
 #endif
 #endif
 
-/// The message endpoints through the core SDK's request context: its SDK key, installation id, API host and
-/// headers. Nothing is sent before `Clikgate.configure`, after an opt-out, or while the core may not call the
-/// server; then every call answers nil. Answers are capped in size and never follow a redirect.
+/// The message endpoints through the core SDK's request context: its SDK key, installation id and API host.
+/// Nothing is sent before `Clikgate.configure`, after an opt-out, or while the core may not call the server; then
+/// every call answers nil. Answers are capped in size and never follow a redirect.
 final class MsgLiveServer: NSObject, MsgServer, URLSessionTaskDelegate, @unchecked Sendable {
     static let maxBody = 4 * 1024 * 1024
     private let host = MsgLiveCoreHost()

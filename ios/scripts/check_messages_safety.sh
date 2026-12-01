@@ -12,7 +12,9 @@
 #   - image libraries or any import outside the system frameworks and the core SDK;
 #   - APIs that would need a new permission or a privacy-manifest reason the module doesn't declare
 #     (camera, photos, location, notifications, tracking, UserDefaults, file dates, boot time);
-#   - printing (the debug log goes through the module's logger).
+#   - printing (the debug log goes through the module's logger);
+#   - anything that names the person: a message call carries the SDK key, the SDK's version and the installation
+#     id, never the core's other headers (the signed-in customer's identity token is one of them).
 # And the other way round: nothing in the core SDK or its Engage features may know the message module exists.
 set -euo pipefail
 
@@ -48,7 +50,11 @@ RULES = [
     ("an API the privacy manifest doesn't declare", re.compile(
         r"\b(UserDefaults|creationDate|modificationDate|contentModificationDate|creationDateKey|contentModificationDateKey|systemUptime|mach_absolute_time|activeInputModes)\b")),
     ("printing", re.compile(r"(^|[^\w.])(print|debugPrint|dump|NSLog)\s*\(")),
+    ("what names the person (a message call carries the SDK key, the SDK's version and the installation id only)",
+     re.compile(r"\b(identityToken|customerUserId)\b|\bcontext\.headers\b|\$0\.headers\b")),
 ]
+# The same in a string: the header that carries the identity token
+IDENTITY_HEADER = re.compile(r"Identity-Token", re.IGNORECASE)
 SLEEP = re.compile(r"\bThread\.sleep\b|\busleep\(|\bsleep\(")
 
 def code_of(line: str) -> str:
@@ -85,6 +91,15 @@ for sample, caught in [
 ]:
     if bool(WAITING.search(code_of(sample))) != caught:
         sys.exit(f"error: the safety rule about waiting {'misses' if caught else 'wrongly flags'}: {sample}")
+PERSON = RULES[-1][1]
+for sample, caught in [
+    ("for (name, value) in context.headers { request.setValue(value, forHTTPHeaderField: name) }", True),
+    ("let token = context.identityToken", True), ("completion(context.map { $0.headers })", True), ("body[id] = context.customerUserId", True),
+    ("request.setValue(context.sdkKey, forHTTPHeaderField: name)", False), ("accept(response.body, header: response.headers[name])", False),
+    ("func send(_ path: String, headers: [String: String])", False), ("for (name, value) in headers { }", False),
+]:
+    if bool(PERSON.search(code_of(sample))) != caught:
+        sys.exit(f"error: the safety rule about what names the person {'misses' if caught else 'wrongly flags'}: {sample}")
 
 problems = []
 for path in sources:
@@ -102,6 +117,8 @@ for path in sources:
         code = code_of(line)
         if not code.strip():
             continue
+        if IDENTITY_HEADER.search(line.split("//")[0]):
+            problems.append(f"{rel}:{number}: the identity token's header (a message call never carries it): {raw.strip()[:110]}")
         imported = re.match(r"^\s*(?:@[_A-Za-z()]+\s+)*import\s+(?:(?:struct|class|enum|protocol|func|var|let|typealias)\s+)?([A-Za-z0-9_.]+)", code)
         if imported and imported.group(1) not in ALLOWED_IMPORTS:
             problems.append(f"{rel}:{number}: imports {imported.group(1)} (only system frameworks and the core SDK)")
