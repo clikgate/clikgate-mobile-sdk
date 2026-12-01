@@ -316,6 +316,8 @@ internal class OverlayFlowTest : FeatureTest() {
         Messages.clickId = { "clk_0123456789" }
         start()
         await(what = "the arrival call") { backend.arrivals.isNotEmpty() }
+        // The answer taken (its second counted from when it arrived): the server records the call before it answers
+        await(what = "the link's answer taken") { Messages.values()["campaign_name"] == "Black Friday" }
         // The second runs out before the page the link opened has settled
         up.addAndGet(1_200L)
         settle(2_500)
