@@ -137,6 +137,8 @@ class RenderJobs {
             }
         } finally {
             scene.close()
+            // What the renderer left for the main thread's next turn (a skipped message's images are given back there)
+            shadowOf(Looper.getMainLooper()).idle()
         }
         File(out, "result.json").writeText(result.toString())
     }

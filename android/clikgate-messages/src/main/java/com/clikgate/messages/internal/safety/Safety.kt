@@ -117,7 +117,8 @@ internal object Safety {
         if (report && s != null && ref != null) deliver(s, ref, reason)
         if (trip) {
             MsgLog.w("in-app messages paused until the next launch (repeated errors)")
-            hideAll()
+            // Not here: this runs inside the call that failed, which may be in the middle of a pass over the screen
+            MessageThreads.postMain({ hideAll() })
         }
     }
 
@@ -174,15 +175,22 @@ internal object Safety {
         lowMemory(report = true)
     }
 
-    /** The system says memory is critically low. */
+    /**
+     * The system says memory is critically low: every message comes down and the image memory is given back.
+     * [report] true while the app is in front (the person loses a message: it is reported, and kept away for
+     * [MEMORY_PAUSE_MS]); false in the background, where nothing was on show and nothing failed.
+     */
     fun lowMemory(report: Boolean) {
         for (s in liveSessions()) {
             if (report) s.fail(SkipReason.MEMORY_LOW, expected = true) else s.close()
         }
-        try {
-            onMemoryPressure?.run()
-        } catch (_: Throwable) {
-        }
+        // After the views are out (those of a failed message go on the main thread's next turn)
+        MessageThreads.postMain({
+            try {
+                onMemoryPressure?.run()
+            } catch (_: Throwable) {
+            }
+        })
     }
 
     fun resetForTests() {

@@ -19,7 +19,7 @@ internal interface ScreenListener {
     fun onDestroyed(activity: Activity) {}
     /** The app came to the front (its first screen started) or left it (its last screen stopped). */
     fun onForeground(foreground: Boolean) {}
-    /** The system says memory is short: [critical] means give everything back now. */
+    /** The system says memory is short: [critical] means give everything back now. Also sent in the background. */
     fun onMemory(critical: Boolean) {}
 }
 
@@ -71,49 +71,67 @@ internal class ActivityTracker : Application.ActivityLifecycleCallbacks, Compone
         for (l in listeners) Guard.mainDo(GuardSite.LIFECYCLE, null) { block(l) }
     }
 
+    // These are the app's own lifecycle calls: whatever goes wrong in here ends in the guard, never in the app
+
     override fun onActivityStarted(activity: Activity) {
-        if (isStarted(activity)) return
-        val wasInFront = foreground
-        started.add(WeakReference(activity))
-        if (!wasInFront) tell { it.onForeground(true) }
+        Guard.mainDo(GuardSite.LIFECYCLE, null) {
+            if (isStarted(activity)) return@mainDo
+            val wasInFront = foreground
+            started.add(WeakReference(activity))
+            if (!wasInFront) tell { it.onForeground(true) }
+        }
     }
 
     override fun onActivityResumed(activity: Activity) {
-        front = WeakReference(activity)
-        tell { it.onResumed(activity) }
+        Guard.mainDo(GuardSite.LIFECYCLE, null) {
+            front = WeakReference(activity)
+            tell { it.onResumed(activity) }
+        }
     }
 
-    override fun onActivityPaused(activity: Activity) = tell { it.onPaused(activity) }
+    override fun onActivityPaused(activity: Activity) {
+        Guard.mainDo(GuardSite.LIFECYCLE, null) { tell { it.onPaused(activity) } }
+    }
 
     override fun onActivityStopped(activity: Activity) {
-        val wasInFront = foreground
-        forget(activity)
-        if (wasInFront && !foreground) tell { it.onForeground(false) }
+        Guard.mainDo(GuardSite.LIFECYCLE, null) {
+            val wasInFront = foreground
+            forget(activity)
+            if (wasInFront && !foreground) tell { it.onForeground(false) }
+        }
     }
 
     override fun onActivityDestroyed(activity: Activity) {
-        if (front?.get() === activity) front = null
-        val wasInFront = foreground
-        forget(activity)
-        if (wasInFront && !foreground) tell { it.onForeground(false) }
-        tell { it.onDestroyed(activity) }
+        Guard.mainDo(GuardSite.LIFECYCLE, null) {
+            if (front?.get() === activity) front = null
+            val wasInFront = foreground
+            forget(activity)
+            if (wasInFront && !foreground) tell { it.onForeground(false) }
+            tell { it.onDestroyed(activity) }
+        }
     }
 
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
     override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
     override fun onConfigurationChanged(newConfig: Configuration) {}
 
+    // Both of these also arrive while the app is in the background (the system asks every process for memory):
+    // whoever listens looks at [foreground] to tell a message the person lost from memory simply given back
+
     @Deprecated("Deprecated in Java")
-    override fun onLowMemory() = tell { it.onMemory(true) }
+    override fun onLowMemory() {
+        Guard.mainDo(GuardSite.LIFECYCLE, null) { tell { it.onMemory(true) } }
+    }
 
     // The "running" levels are no longer sent by Android 14 and later; older versions still send them
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
-        // Only while the app is running in front: a trim in the background says nothing about this moment
-        if (level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL || level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE) {
-            tell { it.onMemory(true) }
-        } else if (level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
-            tell { it.onMemory(false) }
+        Guard.mainDo(GuardSite.LIFECYCLE, null) {
+            if (level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL || level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE) {
+                tell { it.onMemory(true) }
+            } else if (level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+                tell { it.onMemory(false) }
+            }
         }
     }
 

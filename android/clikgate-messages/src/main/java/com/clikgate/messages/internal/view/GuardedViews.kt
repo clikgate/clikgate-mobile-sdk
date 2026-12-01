@@ -3,6 +3,7 @@ package com.clikgate.messages.internal.view
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
+import android.os.Build
 import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.View
@@ -85,10 +86,11 @@ internal open class MessageImageView(context: Context) : ImageView(context) {
 
     override fun draw(canvas: Canvas) {
         if (session?.alive == false) return
-        val shown = drawable
-        if (shown is BitmapDrawable && shown.bitmap?.isRecycled != false) return
         val count = canvas.save()
-        Guard.mainDo(GuardSite.VIEW_DRAW, session) { super.draw(canvas) }
+        Guard.mainDo(GuardSite.VIEW_DRAW, session) {
+            val shown = drawable
+            if (!(shown is BitmapDrawable && shown.bitmap?.isRecycled != false)) super.draw(canvas)
+        }
         restore(canvas, count)
     }
 
@@ -111,6 +113,14 @@ internal open class MessageShapeView(context: Context) : View(context) {
     @JvmField
     var painter: ((Canvas, View) -> Unit)? = null
 
+    private var heading = false
+
+    /** Marks the view as a heading for screen readers (they let people move from one heading to the next). */
+    fun markHeading() {
+        heading = true
+        if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+    }
+
     override fun draw(canvas: Canvas) {
         if (session?.alive == false) return
         val count = canvas.save()
@@ -127,7 +137,18 @@ internal open class MessageShapeView(context: Context) : View(context) {
     override fun performClick(): Boolean = Guard.main(GuardSite.ACTION, session, false) { super.performClick() }
 
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
-        Guard.mainDo(GuardSite.VIEW_ACCESSIBILITY, session) { super.onInitializeAccessibilityNodeInfo(info) }
+        Guard.mainDo(GuardSite.VIEW_ACCESSIBILITY, session) {
+            super.onInitializeAccessibilityNodeInfo(info)
+            // Before Android 9 a node has no heading flag of its own: screen readers read it from this entry
+            if (heading && Build.VERSION.SDK_INT < 28) {
+                info.extras?.let { it.putInt(HEADING_KEY, it.getInt(HEADING_KEY, 0) or HEADING_BIT) }
+            }
+        }
+    }
+
+    private companion object {
+        const val HEADING_KEY = "androidx.view.accessibility.AccessibilityNodeInfoCompat.BOOLEAN_PROPERTY_KEY"
+        const val HEADING_BIT = 2
     }
 }
 

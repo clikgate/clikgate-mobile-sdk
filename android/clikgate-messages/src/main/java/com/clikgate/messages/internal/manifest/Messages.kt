@@ -47,6 +47,7 @@ import com.clikgate.messages.internal.runtime.MessageSource
 import com.clikgate.messages.internal.runtime.MessagesRuntime
 import com.clikgate.messages.internal.runtime.PlaceContent
 import com.clikgate.messages.internal.runtime.RenderRequest
+import com.clikgate.messages.internal.runtime.SlideHost
 import com.clikgate.messages.internal.safety.Guard
 import com.clikgate.messages.internal.safety.GuardSite
 import com.clikgate.messages.internal.safety.MessageRef
@@ -92,6 +93,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     /** The click that last opened the app, from the core (replaced in tests). */
     @Volatile @JvmField var clickId: () -> String? = { Clikgate.attributionMetadata()["cg_click_id"] }
     @JvmField var clock: () -> Long = System::currentTimeMillis
+    /** The clock that only runs forward, whatever the phone's date is set to (replaced in tests). */
+    @Volatile @JvmField var uptime: () -> Long = android.os.SystemClock::elapsedRealtime
 
     // ------------------------------------------------------------------------------- state thread
     @Volatile private var installed = false
@@ -119,7 +122,10 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     private val goalsDue = HashSet<String>()
     private var arrivalIds: Set<String> = emptySet()
     private var arrivalValues: Map<String, String> = emptyMap()
+    /** Until when a link's messages and values may show, on the clock that only runs forward ([uptime]); 0: none. */
     private var arrivalUntil = 0L
+    /** When the app last came to the front, on the same clock: a link that opened the app opened it then. */
+    private var openedAt = 0L
     private val overrides = HashMap<String, String>()
     private val followOns = HashSet<String>()
     private var showNowDone: String? = null
@@ -181,6 +187,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         }
         loadTheme()
         openPending = true
+        if (openedAt == 0L) openedAt = uptime()
         onMain {
             readLanguages()
             MessagesRuntime.core.context { ctx ->
@@ -301,10 +308,16 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             val now = clock()
             if (now - keysAt > HOUR_MS && ManifestSeal.keyId(signature) != null) {
                 keysAt = now
-                ring.checked(now)
                 MessageThreads.onNetwork {
                     val k = MessagesRuntime.http.call("GET", MSG + "keys", null, emptyMap(), 64 * 1024)
-                    if (k != null && k.status == 200) MessageThreads.onState { if (ring.learn(k.body, k.signature)) received(status, body, tag, signature) }
+                    if (k != null && k.status == 200) {
+                        MessageThreads.onState {
+                            if (ring.learn(k.body, k.signature)) {
+                                ring.checked(clock())
+                                received(status, body, tag, signature)
+                            }
+                        }
+                    }
                 }
             }
             return MsgLog.d("manifest refused: its signature doesn't verify")
@@ -324,11 +337,17 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
      */
     private fun refreshKeys(ring: KeyRing) {
         val now = clock()
-        if (!ring.due(now)) return
-        ring.checked(now)
+        // A call that failed is made again within the hour, not a day later: the day counts from an answer
+        if (!ring.due(now) || now - keysAt <= HOUR_MS) return
+        keysAt = now
         MessageThreads.onNetwork {
             val k = MessagesRuntime.http.call("GET", MSG + "keys", null, emptyMap(), 64 * 1024)
-            if (k != null && k.status == 200) MessageThreads.onState { ring.learn(k.body, k.signature) }
+            if (k != null && k.status == 200) {
+                MessageThreads.onState {
+                    ring.learn(k.body, k.signature)
+                    ring.checked(clock())
+                }
+            }
         }
     }
 
@@ -507,7 +526,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             return null
         }
         val lang = chosen.first
-        val values = if (e.id in arrivalIds && clock() < arrivalUntil) m.values + arrivalValues else m.values
+        val values = if (e.id in arrivalIds && arrivalLive()) m.values + arrivalValues else m.values
         val fallbacks = e.json.optJSONObject("placeholder_fallbacks")?.optJSONObject(lang)
         val texts = Languages.texts(parsed, e.translations.optJSONObject(lang), values, fallbacks) { key -> Languages.appString(app, key, appLanguage) }
         val overrides = e.json.optJSONObject("image_overrides")?.optJSONObject(lang)
@@ -567,10 +586,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             MsgLog.d("quiet screen: no pop-up message")
             return
         }
-        if (arrivalUntil in 1 until now) {
-            arrivalIds = emptySet()
-            arrivalUntil = 0
-        }
+        if (arrivalUntil > 0 && !arrivalLive()) clearArrival()
         val due = m.entries.filter { e ->
             e.overlay && !e.followOnOnly && (only == null || e.id == only) && when (e.triggerType) {
                 "screen_view" -> moment == MOMENT_SCREEN && Entry.text(e.trigger!!, "screen") == scr
@@ -671,17 +687,21 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
 
     override fun onForeground(foreground: Boolean) {
         val now = clock()
+        val up = uptime()
         MessageThreads.onState {
             if (!foreground) {
                 backgroundAt = now
                 refresh?.cancel(false)
                 return@onState
             }
+            openedAt = up
             if (!MessagesRuntime.active) return@onState
-            // Back after half an hour away: a new session, with its own pop-up message
+            // Back after half an hour away: a new session, with its own pop-up message. What a link brought
+            // belongs to the session it opened
             if (backgroundAt > 0 && now - backgroundAt > SESSION_GAP_MS) {
                 ledger.newSession()
                 openPending = true
+                clearArrival()
             }
             backgroundAt = 0
             if (now - lastFetch > 60_000L) fetch() else scheduleRefresh(manifest?.refreshMs ?: DEFAULT_REFRESH_MS)
@@ -706,13 +726,21 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         }
     }
 
+    /**
+     * A link opened the app (state thread): asked once for each click. The call says how long ago the app came
+     * to the front, counted on the clock that only runs forward, and the server answers with the link's
+     * messages only while that, and its own record of the click, are recent. A click from last week that this
+     * phone only now asks about (the first time the module wakes) gets nothing.
+     */
     private fun arrived(click: String) {
         if (!trusted || ledger.arrival == click || click.length !in 4..64) return
         ledger.arrival = click
         saveLedger()
-        val body = JSONObject().put("click_id", click).toString().toByteArray(Charsets.UTF_8)
+        val ago = ((uptime() - openedAt) / 1000L).coerceIn(0L, ARRIVAL_AGO_MOST)
+        val body = JSONObject().put("click_id", click).put("opened_seconds_ago", ago).toString().toByteArray(Charsets.UTF_8)
         MessageThreads.onNetwork {
             val a = MessagesRuntime.http.call("POST", MSG + "arrival", body, emptyMap(), 64 * 1024) ?: return@onNetwork
+            val answered = uptime()
             if (a.status != 200) return@onNetwork
             val o = try {
                 JSONObject(String(a.body, Charsets.UTF_8))
@@ -720,15 +748,28 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
                 return@onNetwork
             }
             MessageThreads.onState {
+                // How long the messages may still show, counted from the moment the answer arrived. Nothing left
+                // (the open was too long ago): nothing is shown and none of the link's values are used
+                val left = o.optLong("expires_in_seconds", ARRIVAL_SECONDS).coerceIn(0L, ARRIVAL_SECONDS)
+                if (left <= 0L) return@onState clearArrival()
                 arrivalIds = Manifest.strings(o.optJSONArray("message_ids")).toSet()
                 val v = HashMap<String, String>()
                 o.optJSONObject("values")?.let { j -> for (k in j.keys()) Manifest.scalar(j.opt(k))?.let { v[k] = it } }
                 arrivalValues = v
-                arrivalUntil = clock() + o.optLong("expires_in_seconds", 30).coerceIn(1, 30) * 1000L
+                arrivalUntil = answered + left * 1000L
                 // After the page the link opens has had a moment to load
-                MessageThreads.onStateLater(ARRIVAL_WAIT_MS) { considerOverlays(MOMENT_ARRIVAL, null) }
+                if (arrivalIds.isNotEmpty()) MessageThreads.onStateLater(ARRIVAL_WAIT_MS) { considerOverlays(MOMENT_ARRIVAL, null) }
             }
         }
+    }
+
+    /** True while what the last link brought may still show. */
+    private fun arrivalLive(): Boolean = arrivalUntil > 0 && uptime() < arrivalUntil
+
+    private fun clearArrival() {
+        arrivalIds = emptySet()
+        arrivalValues = emptyMap()
+        arrivalUntil = 0
     }
 
     // ------------------------------------------------------------------------------- languages and theme
@@ -812,7 +853,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         }
         watching[showId] = WeakReference(view)
         mains[showId] = ref.messageId
-        Watch(ref, showId, null).run()
+        Watch(ref, showId, null, whole = true).run()
     }
 
     /** The same showing, drawn again (a new language or theme, a new width): whoever watches it looks at the new views. */
@@ -839,20 +880,29 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         val main = mains[showId] == ref.messageId
         // The first message of a rotating place is already watched since it was shown
         if (main && slideId == null) return
-        // A place rotating several messages counts a view of each message whose slide is seen
-        Watch(ref, showId, if (main) slideId else null).run()
+        // A place rotating several messages counts a view of each message whose slide is seen. Either is watched
+        // from now until it leaves the front; when it comes back it is watched again, from the start
+        Watch(ref, showId, if (main) slideId else null, whole = false).run()
     }
 
     private val watching = ConcurrentHashMap<Long, WeakReference<View>>()
     private val mains = ConcurrentHashMap<Long, String>()
 
     /**
-     * A view counts once the message (or a slide) has been on screen for 1 second with at least half of it
-     * visible. It checks four times a second while it waits, and stops when the message goes. Main thread.
+     * Counts one view. A view is the message (or a slide) on screen for a full second without a break, at least
+     * half of it visible, in front of the person: the app in the foreground, its window in focus, no pop-up
+     * message of the module over a message in a place, and in a carousel the slide itself in front.
+     *
+     * It looks four times a second and measures by the clock: the second runs from the first look that found
+     * the message there to a later look at least 1,000 ms after it, and the event carries the time measured. A
+     * look that doesn't find it there starts the count again.
+     *
+     * [whole]: the showing itself, watched for as long as it is up. Otherwise a slide, or a message of a place
+     * that rotates several: watched from the moment it comes to the front until it leaves it. Main thread.
      */
-    private class Watch(val ref: MessageRef, val showId: Long, val slide: String?) : Runnable {
-        var visibleMs = 0L
-        var percent = 0
+    private class Watch(val ref: MessageRef, val showId: Long, val slide: String?, val whole: Boolean) : Runnable {
+        /** When the unbroken run of looks that found it on screen began (the main thread's clock); 0: not there at the last look. */
+        private var since = 0L
 
         override fun run() {
             Guard.mainDo(GuardSite.TIMER, null) { step() }
@@ -861,21 +911,30 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         private fun step() {
             // The showing's views as they are now (it may have been drawn again since)
             val v = watching[showId]?.get() ?: return
+            val front = (v as? SlideHost)?.inFront(ref.messageId, slide) ?: true
+            if (!whole && !front) return
             val r = android.graphics.Rect()
             val area = v.width.toLong() * v.height
-            percent = if (area > 0 && v.isShown && v.getGlobalVisibleRect(r)) (r.width().toLong() * r.height() * 100 / area).toInt() else 0
-            visibleMs = if (percent >= 50 && v.hasWindowFocus() && MessagesRuntime.tracker.foreground) visibleMs + STEP_MS else 0
-            if (visibleMs >= VIEW_MS) {
-                val p = percent
-                MessageThreads.onState { counted(ref, showId, slide, p) }
-            } else {
-                MessageThreads.postMain(this, STEP_MS)
+            val percent = if (area > 0 && v.isShown && v.getGlobalVisibleRect(r)) (r.width().toLong() * r.height() * 100 / area).toInt() else 0
+            // A message in a place is under any pop-up message that is up, whatever its own rectangle says
+            val covered = ref.placeKey != null && MessagesRuntime.overlayCovering
+            val there = front && percent >= 50 && !covered && v.hasWindowFocus() && MessagesRuntime.tracker.foreground
+            val now = android.os.SystemClock.uptimeMillis()
+            if (!there) {
+                since = 0L
+            } else if (since == 0L) {
+                since = now
+            } else if (now - since >= VIEW_MS) {
+                val ms = now - since
+                MessageThreads.onState { counted(ref, showId, slide, percent, ms) }
+                return
             }
+            MessageThreads.postMain(this, STEP_MS)
         }
     }
 
-    private fun counted(ref: MessageRef, showId: Long, slide: String?, percent: Int) {
-        val fields = JSONObject().put("visible_ms", VIEW_MS).put("visible_percent", percent.coerceIn(0, 100))
+    private fun counted(ref: MessageRef, showId: Long, slide: String?, percent: Int, visibleMs: Long) {
+        val fields = JSONObject().put("visible_ms", visibleMs.coerceIn(VIEW_MS, VIEW_MS_MOST)).put("visible_percent", percent.coerceIn(0, 100))
         val id = ref.messageId
         // Once per showing: coming back to a slide, a rotation or a redraw is not another view
         if (!once(countedOnce, "$showId:$id:${slide ?: ""}")) return
@@ -1014,7 +1073,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
 
     override fun values(): Map<String, String> {
         val m = manifest ?: return emptyMap()
-        return if (clock() < arrivalUntil) m.values + arrivalValues else m.values
+        return if (arrivalLive()) m.values + arrivalValues else m.values
     }
 
     override fun custom(key: String): ((Map<String, String>) -> Unit)? = actions[key]
@@ -1066,8 +1125,9 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         overlaysCounted.clear()
         themeLoaded = null
         goalsDue.clear()
-        arrivalIds = emptySet()
-        arrivalUntil = 0
+        clearArrival()
+        openedAt = 0
+        uptime = android.os.SystemClock::elapsedRealtime
         showNowDone = null
         refresh?.cancel(false)
         refresh = null
@@ -1111,6 +1171,10 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     private const val ARRIVAL_WAIT_MS = 1_500L
     private const val STEP_MS = 250L
     private const val VIEW_MS = 1_000L
+    private const val VIEW_MS_MOST = 60_000L
+    /** The longest a link's messages may show after the open, and the most the phone reports as "opened ago". */
+    private const val ARRIVAL_SECONDS = 30L
+    private const val ARRIVAL_AGO_MOST = 86_400L
     private val ARRIVAL_CHECKS = longArrayOf(500L, 1_500L, 3_000L, 6_000L, 12_000L)
     private val ID = Regex("^iam_[0-9A-Za-z]{26}$")
 

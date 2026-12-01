@@ -111,7 +111,7 @@ internal object MessagesRuntime {
         MessagePipeline(LayoutEngine(components, resolver), memory, gate)
     }
     private val overlayOnce = Once {
-        OverlayHost(tracker, pipeline, mounter).also { host ->
+        OverlayHost(tracker, pipeline, mounter, ::nextShowId).also { host ->
             host.chrome = overlayChrome
             host.actions = actions
             host.listener = display
@@ -146,8 +146,15 @@ internal object MessagesRuntime {
 
     val overlayShowing: Boolean get() = overlayOnce.made && overlay.showing
 
+    /** True while a pop-up message is on the screen, over whatever the places show. */
+    val overlayCovering: Boolean get() = overlayOnce.made && overlay.covering
+
     val attached: Boolean get() = app != null
 
+    /**
+     * The number of the next showing. Pop-ups and places draw from this one counter: whoever counts views keeps
+     * what it knows of a showing under its number, so no two showings of a launch may share one.
+     */
     fun nextShowId(): Long = showIds.getAndIncrement()
 
     private fun context(): Application = app ?: throw IllegalStateException()
@@ -206,14 +213,32 @@ internal object MessagesRuntime {
 
         override fun onForeground(foreground: Boolean) {
             surroundings()
-            if (foreground && active) MessageThreads.onState { assets.retry() }
+            if (!foreground || !active) return
+            // What was given back for memory while the app was away comes back where it was
+            if (emptied) {
+                emptied = false
+                invalidate()
+            }
+            MessageThreads.onState { assets.retry() }
         }
 
         override fun onMemory(critical: Boolean) {
             if (!active) return
-            if (critical) Safety.lowMemory(report = true) else memory.tightUntil = System.currentTimeMillis() + TIGHT_MS
+            if (!critical) {
+                memory.tightUntil = System.currentTimeMillis() + TIGHT_MS
+                return
+            }
+            // In front, the person loses a message they were looking at: that is reported. In the background the
+            // system asks every app for memory as a matter of course: the views and images are given back, but
+            // nothing failed, so nothing is reported and no message is kept away
+            val front = tracker.foreground
+            if (!front) emptied = true
+            Safety.lowMemory(report = front)
         }
     }
+
+    /** Messages were taken down for memory while the app was in the background: places fill again on return. */
+    @Volatile private var emptied = false
 
     private object Gate : GateListener {
         @Volatile @JvmField var wired = false
@@ -263,6 +288,9 @@ internal object MessagesRuntime {
         tracker.resetForTests(app)
         installed = false
         app = null
+        emptied = false
+        showIds.set(1)
+        PlaceController.resetForTests()
         for (once in arrayOf(stateOnce, memoryOnce, mounterOnce, pipelineOnce, overlayOnce, httpOnce, assetStoreOnce, assetsOnce)) once.reset()
     }
 

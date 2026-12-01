@@ -61,13 +61,17 @@ internal class BlockView(context: Context, @JvmField val placed: PlacedBlock, pr
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        if (kind == BlockKind.COUNTDOWN && startedAt == 0L) startedAt = System.currentTimeMillis()
-        schedule()
+        Guard.mainDo(GuardSite.VIEW_STATE, session) {
+            if (kind == BlockKind.COUNTDOWN && startedAt == 0L) startedAt = System.currentTimeMillis()
+            schedule()
+        }
     }
 
     override fun onDetachedFromWindow() {
-        if (ticking) MessageThreads.cancelMain(tick)
-        ticking = false
+        Guard.mainDo(GuardSite.VIEW_STATE, session) {
+            if (ticking) MessageThreads.cancelMain(tick)
+            ticking = false
+        }
         super.onDetachedFromWindow()
     }
 

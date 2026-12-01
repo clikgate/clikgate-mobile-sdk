@@ -117,6 +117,7 @@ internal class AssetGate(
     private val wants = LinkedHashMap<String, Want>()
     private var inFlight: String? = null
     private var waitScheduled = false
+    private var retryScheduled = false
 
     /** Told (state thread) each time an image has been stored: a waiting message may have become eligible. */
     @Volatile
@@ -186,8 +187,13 @@ internal class AssetGate(
         }
         var best: Want? = null
         var waiting = false
+        var soonest = Long.MAX_VALUE
         for (w in wants.values) {
-            if (w.gaveUp || now < w.nextTryAt) continue
+            if (w.gaveUp) continue
+            if (now < w.nextTryAt) {
+                soonest = minOf(soonest, w.nextTryAt)
+                continue
+            }
             val soon = w.liveNow || w.startsAtMs - now <= SOON_MS
             val big = w.need.bytes > WIFI_PREFERRED_BYTES
             val allowed = when {
@@ -208,6 +214,14 @@ internal class AssetGate(
                     waitScheduled = false
                     pump()
                 }
+            }
+            // A download that failed is asked for again when its time comes, not only when something else
+            // happens to wake the gate (a new manifest, the network back, the app back in front)
+            if (soonest != Long.MAX_VALUE && !retryScheduled) {
+                retryScheduled = MessageThreads.onStateLater(soonest - now + 1) {
+                    retryScheduled = false
+                    pump()
+                } != null
             }
             return
         }

@@ -174,6 +174,47 @@ internal class OverlayFlowTest : FeatureTest() {
         }.flatten().filterIsInstance<MessageSurfaceView>().first()
         assertEquals("Your Black Friday offer is waiting", surface.viewOf("h")!!.contentDescription)
         assertEquals(listOf("clk_0123456789"), backend.arrivals.toList())
+        // The call says how long ago the app came to the front, so the server can tell a fresh open from an old click
+        val ago = backend.arrivalBodies.single().getInt("opened_seconds_ago")
+        assertTrue("seconds since the app opened: $ago", ago in 0..30)
+    }
+
+    @Test
+    fun aLinkOpenedTooLongAgoBringsNothing() {
+        val welcome = message(container("root", heading("h", "welcome"), button()), "match_app")
+        val texts = JSONObject(Layouts.TEXTS).put("welcome", "Your {campaign_name} offer is waiting")
+        backend.publish(entry(id(1), "bottom_sheet", welcome, null, "trigger" to obj("type" to "link_open"), "arrival_trigger" to true,
+            "translations" to obj("en" to texts)))
+        // What the server answers when the click is old (the first time the module wakes on this phone, say)
+        backend.arrival = obj("message_ids" to Layouts.arr(), "values" to obj(), "expires_in_seconds" to 0)
+        Messages.clickId = { "clk_0123456789" }
+        start()
+        await(what = "the arrival call") { backend.arrivals.isNotEmpty() }
+        settle(2_500)
+        assertNull("no message for an old click", frame())
+        assertFalse(MessagesRuntime.overlayShowing)
+        // And the click isn't asked about a second time
+        assertEquals(1, backend.arrivals.size)
+    }
+
+    @Test
+    fun aLinksMessageIsNotShownOnceItsTimeHasRunOut() {
+        val welcome = message(container("root", heading("h", "welcome"), button()), "match_app")
+        val texts = JSONObject(Layouts.TEXTS).put("welcome", "Your {campaign_name} offer is waiting")
+        backend.publish(entry(id(1), "bottom_sheet", welcome, null, "trigger" to obj("type" to "link_open"), "arrival_trigger" to true,
+            "translations" to obj("en" to texts)))
+        // One second left when the answer arrives; the phone's date is no part of it (the clock that only runs forward)
+        backend.arrival = obj("message_ids" to Layouts.arr(id(1)), "values" to obj("campaign_name" to "Black Friday"), "expires_in_seconds" to 1)
+        val up = java.util.concurrent.atomic.AtomicLong(5_000_000L)
+        Messages.uptime = { up.get() }
+        Messages.clickId = { "clk_0123456789" }
+        start()
+        await(what = "the arrival call") { backend.arrivals.isNotEmpty() }
+        // The second runs out before the page the link opened has settled
+        up.addAndGet(1_200L)
+        settle(2_500)
+        assertNull("too late: the message stays away", frame())
+        assertFalse(MessagesRuntime.overlayShowing)
     }
 
     @Test

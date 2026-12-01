@@ -2,7 +2,6 @@ package com.clikgate.messages.internal.blocks
 
 import android.content.Context
 import android.view.View
-import androidx.core.view.ViewCompat
 import com.clikgate.messages.internal.layout.Align
 import com.clikgate.messages.internal.layout.Block
 import com.clikgate.messages.internal.layout.BlockComponent
@@ -202,7 +201,7 @@ internal object Blocks : BlockComponent {
         view.contentDescription = text
         when (block.kind) {
             BlockKind.ICON, BlockKind.DIVIDER, BlockKind.CONTAINER -> view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            BlockKind.HEADING -> ViewCompat.setAccessibilityHeading(view, true)
+            BlockKind.HEADING -> view.markHeading()
             else -> Unit
         }
         val action = if (block.kind == BlockKind.BUTTON) ctx.frame.actions[block.id] else if (root) ctx.frame.tapAction else null

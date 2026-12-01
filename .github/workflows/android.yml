@@ -44,8 +44,8 @@ jobs:
       - name: Build AARs, sample app and instrumented tests
         run: >-
           ./gradlew :clikgate:assembleRelease :clikgate-messages:assembleRelease :clikgate-messages:copySizeClasspath
-          :sample:assembleDebug :sample:assembleDebugAndroidTest
-      - name: Size budgets (core < 150 KB, Engage < 44 KB, message module <= 300 KB) and the message module's startup figures
+          :clikgate-messages:copyCoreSizeClasspath :sample:assembleDebug :sample:assembleDebugAndroidTest
+      - name: Size budgets (core < 150 KB, Engage < 44 KB, message module in an app with its libraries <= 300 KB) and the message module's startup figures
         run: ./scripts/check_size.sh --no-build | tee -a "$GITHUB_STEP_SUMMARY"
       - name: The core artifact is the same with and without the message module
         run: ./scripts/check_core_unchanged.sh | tee -a "$GITHUB_STEP_SUMMARY"

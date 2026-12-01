@@ -102,6 +102,53 @@ internal class PlaceTest : MessageTest() {
     }
 
     @Test
+    fun aPlaceFindsItsWidthWithoutEverBeingThere() {
+        val widths = java.util.concurrent.CopyOnWriteArrayList<Int>()
+        active().answer = { _, width ->
+            widths.add(width)
+            null
+        }
+        screen(key = null)
+        // Every layout of the footer while the place wakes up, asks what it shows and gets a message
+        val footerTops = ArrayList<Int>()
+        footer.addOnLayoutChangeListener { _, _, top, _, _, _, _, _, _ -> footerTops.add(top) }
+        val whenEmpty = ArrayList<Int>()
+        place.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ -> if (place.childCount == 0) whenEmpty.add(bottom - top) }
+        place.placeKey = "home_top"
+        await(what = "the place to ask what it shows") { source.calls.get() > 0 }
+        settle()
+        assertEquals(View.GONE, place.visibility)
+        assertTrue("an empty place never took part in a layout, so its margin never showed: $whenEmpty", whenEmpty.isEmpty())
+        assertTrue("what is below never moved: $footerTops", footerTops.all { it == 100 })
+        assertEquals("it asked with the width it will have: the screen's 720 pixels", 720, widths.last())
+        // With a message, it goes from gone straight to its height: never there with only its margin
+        animations(false)
+        source.show(padded)
+        MessagesRuntime.invalidate()
+        await(what = "the message") { place.childCount == 1 && place.height == 281 }
+        idle()
+        assertEquals(100 + 24 + 281, footer.top)
+        assertTrue("never the margin alone: $footerTops", footerTops.none { it == 124 })
+    }
+
+    @Test
+    fun aPlaceWhoseParentGivesItNoWidthIsGoneAgainAfterOnePass() {
+        active().show(padded)
+        controller = Robolectric.buildActivity(Activity::class.java)
+        val activity = controller.get()
+        // A row that scrolls sideways measures what is in it with no width at all
+        val sideways = android.widget.HorizontalScrollView(activity)
+        place = ClikgatePlaceView(activity)
+        place.placeKey = "home_top"
+        sideways.addView(place, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        activity.setContentView(sideways)
+        controller.setup()
+        quiesce()
+        assertEquals("not left there with no height for ever", View.GONE, place.visibility)
+        assertEquals(0, place.childCount)
+    }
+
+    @Test
     fun aMessageOpensThePlaceToItsFinalHeightInOneGo() {
         active().show(padded)
         animations(false)

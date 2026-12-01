@@ -31,6 +31,7 @@ internal class Backend : AutoCloseable {
     @Volatile var signatureBroken = false
     @Volatile var arrival: JSONObject? = null
     @Volatile var eventsStatus = 200
+    @Volatile var keysStatus = 200
     @Volatile var online = true
     val manifestCalls = AtomicInteger()
     val keyCalls = AtomicInteger()
@@ -39,6 +40,9 @@ internal class Backend : AutoCloseable {
     val reports = CopyOnWriteArrayList<JSONObject>()
     val arrivals = CopyOnWriteArrayList<String>()
     val headers = CopyOnWriteArrayList<Map<String, String>>()
+    /** Every call the phone made: its path and its headers. */
+    val calls = CopyOnWriteArrayList<Pair<String, Map<String, String>>>()
+    val arrivalBodies = CopyOnWriteArrayList<JSONObject>()
     val assets = ConcurrentHashMap<String, ByteArray>()
     val assetCalls = AtomicInteger()
 
@@ -55,6 +59,7 @@ internal class Backend : AutoCloseable {
         if (!online) return MockResponse().setResponseCode(503)
         val path = r.path ?: ""
         val body = r.body.readUtf8()
+        calls.add(path to r.headers.toMultimap().mapValues { it.value.joinToString(",") })
         return when {
             path.startsWith("/v1/sdk/inapp/manifest") -> {
                 manifestCalls.incrementAndGet()
@@ -71,6 +76,7 @@ internal class Backend : AutoCloseable {
             }
             path.startsWith("/v1/sdk/inapp/keys") -> {
                 keyCalls.incrementAndGet()
+                if (keysStatus != 200) return MockResponse().setResponseCode(keysStatus)
                 MockResponse().setBody(JSONObject().put("keys", JSONObject().put(KID, publicKey)).put("current", KID).toString())
             }
             path.startsWith("/v1/sdk/inapp/assets/") -> {
@@ -90,6 +96,7 @@ internal class Backend : AutoCloseable {
             }
             path.startsWith("/v1/sdk/inapp/arrival") -> {
                 arrivals.add(JSONObject(body).getString("click_id"))
+                arrivalBodies.add(JSONObject(body))
                 MockResponse().setBody((arrival ?: JSONObject().put("message_ids", JSONArray()).put("values", JSONObject())).toString())
             }
             path.startsWith("/v1/sdk/inapp/pair") -> MockResponse().setBody("{\"paired\":true,\"device_id\":\"itd_1\"}")

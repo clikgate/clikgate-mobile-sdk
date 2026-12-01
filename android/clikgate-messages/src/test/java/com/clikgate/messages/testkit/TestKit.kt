@@ -64,13 +64,17 @@ internal class FakeCore(
     val contextCalls = AtomicInteger()
     val offReports = AtomicInteger()
 
+    /** What the app gave `identifyUser`: the business's own customer, which the message module never sends. */
+    @Volatile var identityToken: String? = null
+    @Volatile var customerUserId: String? = null
+
     override fun featureOn(): Boolean = feature
 
     override fun context(callback: (ClikgateRequestContext?) -> Unit) {
         contextCalls.incrementAndGet()
         val key = sdkKey
         val ctx = if (key == null) null else ClikgateRequestContext(
-            "11111111-2222-3333-4444-555555555555", key, "production", apiBaseUrl, null, null, "android/test", null,
+            "11111111-2222-3333-4444-555555555555", key, "production", apiBaseUrl, identityToken, customerUserId, "android/test", null,
         )
         // Like the core: the answer comes on the main thread
         MessageThreads.onMain { callback(ctx) }

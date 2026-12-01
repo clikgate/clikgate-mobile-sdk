@@ -9,7 +9,6 @@ import android.view.ViewGroup
 import android.view.accessibility.AccessibilityManager
 import android.widget.FrameLayout
 import android.widget.ScrollView
-import androidx.recyclerview.widget.RecyclerView
 import com.clikgate.messages.internal.carousel.CarouselSlide
 import com.clikgate.messages.internal.carousel.CarouselView
 import com.clikgate.messages.internal.layout.CarouselSettings
@@ -86,7 +85,8 @@ internal class CarouselTest : MessageTest() {
         return view
     }
 
-    private fun pager(view: CarouselView): RecyclerView = (0 until view.childCount).map { view.getChildAt(it) }.filterIsInstance<RecyclerView>().single()
+    /** The row of slides inside the carousel (its first child; the indicator, when there is one, comes after it). */
+    private fun pager(view: CarouselView): ViewGroup = view.getChildAt(0) as ViewGroup
 
     private fun touch(view: View, action: Int, x: Float = 100f, y: Float = 20f) {
         val now = SystemClock.uptimeMillis()

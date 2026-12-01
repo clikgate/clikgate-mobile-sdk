@@ -24,6 +24,10 @@ import java.util.concurrent.atomic.AtomicReference
  * - **work**: at most two threads for slow work (checksums, decoding, measuring), each task with a time limit.
  * - **network**: one thread for the module's own calls and downloads, so a slow network never holds up drawing.
  *
+ * The state and network threads run at background priority. The work threads run just below the default: a
+ * message is short work with a time limit by the clock, and at background priority a busy phone can keep it
+ * waiting past that limit (the phones that most need a message to be ready on time are the slow ones).
+ *
  * No thread exists until the module has something to do, and idle threads end after [IDLE_SECONDS], so a module
  * that is switched off holds no thread at all.
  */
@@ -87,11 +91,11 @@ internal object MessageThreads {
 
     fun cancelMain(task: Runnable) = mainHandler.removeCallbacks(task)
 
-    private fun factory(name: String) = ThreadFactory { r ->
+    private fun factory(name: String, priority: Int = Process.THREAD_PRIORITY_BACKGROUND) = ThreadFactory { r ->
         val n = created.incrementAndGet()
         Thread({
             try {
-                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+                Process.setThreadPriority(priority)
             } catch (_: Throwable) {
             }
             r.run()
@@ -108,7 +112,8 @@ internal object MessageThreads {
 
     private fun work(): ThreadPoolExecutor = synchronized(lock) {
         workExecutor ?: ThreadPoolExecutor(
-            2, 2, IDLE_SECONDS, TimeUnit.SECONDS, ArrayBlockingQueue(WORK_QUEUE), factory("clikgate-msg-work"),
+            2, 2, IDLE_SECONDS, TimeUnit.SECONDS, ArrayBlockingQueue(WORK_QUEUE),
+            factory("clikgate-msg-work", Process.THREAD_PRIORITY_DEFAULT + Process.THREAD_PRIORITY_LESS_FAVORABLE),
         ).apply { allowCoreThreadTimeOut(true) }.also { workExecutor = it }
     }
 
@@ -163,7 +168,9 @@ internal object MessageThreads {
      *
      * [then] runs only if [session] is still alive, so a result that arrives after its screen is gone is dropped.
      * If [task] fails or doesn't finish within [timeoutMs] by the clock, the session ends
-     * ([SkipReason.PREPARE_TIMEOUT] for a timeout) and [then] never runs. Returns false when the work couldn't even be queued.
+     * ([SkipReason.PREPARE_TIMEOUT] for a timeout) and [then] never runs. A timeout is the phone being busy, not
+     * the module breaking: it is reported, the message is tried again later, and it doesn't count toward the
+     * breaker. Returns false when the work couldn't even be queued.
      */
     fun <T : Any> background(
         site: GuardSite,
@@ -177,7 +184,7 @@ internal object MessageThreads {
         val watchdog = onStateLater(timeoutMs) {
             if (settled.compareAndSet(false, true)) {
                 running.get()?.cancel(true)
-                session.fail(SkipReason.PREPARE_TIMEOUT)
+                session.fail(SkipReason.PREPARE_TIMEOUT, expected = true)
             }
         }
         try {

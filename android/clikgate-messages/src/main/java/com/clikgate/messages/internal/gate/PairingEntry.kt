@@ -52,8 +52,8 @@ internal object PairingEntry {
                         if (code == null) answer(false) else Pairing.pair(code, http, gate) { answer(it) }
                     }
                 }
-                .setNegativeButton(android.R.string.cancel) { _, _ -> answer(false) }
-                .setOnCancelListener { answer(false) }
+                .setNegativeButton(android.R.string.cancel) { _, _ -> Guard.mainDo(GuardSite.CALLBACK, null) { answer(false) } }
+                .setOnCancelListener { Guard.mainDo(GuardSite.CALLBACK, null) { answer(false) } }
                 .create()
             dialog.show()
             true

@@ -48,13 +48,28 @@ internal object PreviewRenderer {
         memory: ImageMemory,
         actions: ActionPerformer? = null,
     ): PreviewResult {
-        // Nothing waits for a frame here: a slow first call must not end the message
+        // Nothing waits for a frame here: a slow first call must not end the message. Only for this call: the
+        // limit is back for whatever the process draws next
+        val enforced = MainBudget.enforce
         MainBudget.enforce = false
+        try {
+            return draw(context, input, engine, mounter, memory, actions)
+        } finally {
+            MainBudget.enforce = enforced
+        }
+    }
+
+    private fun draw(
+        context: Context,
+        input: RenderInput,
+        engine: LayoutEngine,
+        mounter: Mounter,
+        memory: ImageMemory,
+        actions: ActionPerformer?,
+    ): PreviewResult {
         val session = MessageSession(MessageRef(PREVIEW_ID, 1, preview = true))
-        var reason: SkipReason? = null
-        session.onFailed = { reason = it }
         val plan = Guard.run(GuardSite.PLAN, session, null) { engine.plan(input, Deadline(PLAN_MS)) }
-        if (plan == null) return PreviewResult(null, emptyList(), reason ?: SkipReason.INTERNAL_ERROR, session)
+        if (plan == null) return PreviewResult(null, emptyList(), session.failure ?: SkipReason.INTERNAL_ERROR, session)
         val bitmaps = HashMap<String, Bitmap>()
         val decoded = Guard.runDo(GuardSite.DECODE, session) {
             val images = MessageImages(session, memory)
@@ -75,14 +90,14 @@ internal object PreviewRenderer {
                 }
             }
         }
-        if (!decoded) return PreviewResult(plan, emptyList(), reason ?: SkipReason.IMAGE_DECODE_FAILED, session)
+        if (!decoded) return PreviewResult(plan, emptyList(), session.failure ?: SkipReason.IMAGE_DECODE_FAILED, session)
         val frames = ArrayList<Pair<FramePlan, MessageSurfaceView>>()
         for (frame in plan.frames) {
             val ctx = MountContext(session, frame, input.env, input.texts, bitmaps) { action, block ->
                 actions?.perform(action, ActionSource(session, frame, block, context))
             }
             val surface = mounter.mountNow(context, frame, ctx)
-                ?: return PreviewResult(plan, emptyList(), reason ?: SkipReason.RENDER_FAILED, session)
+                ?: return PreviewResult(plan, emptyList(), session.failure ?: SkipReason.RENDER_FAILED, session)
             frames.add(frame to surface)
         }
         return PreviewResult(plan, frames, null, session)

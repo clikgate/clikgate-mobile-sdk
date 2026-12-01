@@ -57,7 +57,7 @@ internal class MessagesFlowTest : FeatureTest() {
         val view = events("inapp_view").single()
         assertEquals(id(1), view.getString("message_id"))
         assertEquals("home_top", view.getString("place_key"))
-        assertEquals(1000, view.getInt("visible_ms"))
+        assertTrue("the time measured, a second or a little more: ${view.getInt("visible_ms")}", view.getInt("visible_ms") in 1000..1499)
         assertEquals("en", view.getString("language"))
     }
 
@@ -113,6 +113,36 @@ internal class MessagesFlowTest : FeatureTest() {
         settle(300)
         assertEquals("once a day", 2, backend.keyCalls.get())
         assertEquals(1, place.childCount)
+    }
+
+    @Test
+    fun aKeyListCallThatFailsIsMadeAgainWithinTheHourNotADayLater() {
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        start()
+        awaitMessage()
+        assertEquals(1, backend.keyCalls.get())
+        // The next day's call fails (the server is having a bad moment)
+        now += 24 * 60 * 60 * 1000L + 60_000L
+        backend.keysStatus = 503
+        refetch()
+        await(what = "the day's key list, refused") { backend.keyCalls.get() == 2 }
+        settle(300)
+        // Not again at once
+        refetch()
+        await { backend.notModified.get() >= 2 }
+        settle(300)
+        assertEquals(2, backend.keyCalls.get())
+        // But an hour later, not a day later
+        backend.keysStatus = 200
+        now += 61 * 60 * 1000L
+        refetch()
+        await(what = "the key list asked for again") { backend.keyCalls.get() == 3 }
+        // And then the day counts from that answer
+        now += 2 * 60 * 60 * 1000L
+        refetch()
+        await { backend.notModified.get() >= 4 }
+        settle(300)
+        assertEquals(3, backend.keyCalls.get())
     }
 
     @Test

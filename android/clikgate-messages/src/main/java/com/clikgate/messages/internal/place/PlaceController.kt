@@ -2,12 +2,14 @@ package com.clikgate.messages.internal.place
 
 import android.animation.ValueAnimator
 import android.graphics.Rect
+import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import com.clikgate.messages.ClikgatePlaceView
 import com.clikgate.messages.internal.carousel.CarouselSlide
 import com.clikgate.messages.internal.carousel.CarouselView
 import com.clikgate.messages.internal.gate.SafeAction
+import com.clikgate.messages.internal.host.ActivityTracker
 import com.clikgate.messages.internal.host.Motion
 import com.clikgate.messages.internal.layout.CarouselSettings
 import com.clikgate.messages.internal.layout.FramePlan
@@ -27,14 +29,18 @@ import com.clikgate.messages.internal.safety.MessageThreads
  * What a place does, behind [ClikgatePlaceView].
  *
  * - **Empty means gone:** with nothing to show the place is `GONE`, so it takes no height and its margins take
- *   none either: no gap, no placeholder. (Only while it doesn't know its width yet, on an active module, is it
- *   there with zero height for a moment.)
+ *   none either: no gap, no placeholder. It learns its width without showing itself, from its parent's width and
+ *   its own margins. Only where that can't tell (a width of "wrap content", a weight) is it there with zero
+ *   height for one layout pass, to be measured.
  * - **No jumps:** a message is planned and its images decoded before the place changes at all, so the place goes
  *   straight to its final height, in one short animation (none with animations off). Nothing loads afterwards,
  *   so the height never changes again while the message is up; a carousel has the height of its tallest slide.
  * - **Gone screens:** every answer carries the request number it belongs to. An answer for an older request, or
  *   for a place that has left its window, is dropped and its session ended, so nothing is drawn into a screen
  *   that is gone and nothing is kept alive by it.
+ * - **One showing:** the same messages drawn again are the same showing, also when the screen itself was rebuilt
+ *   in between (a rotation, dark mode, a new text size: the place on the new screen goes on where the old one
+ *   stopped), and when the views were given back for memory while the app was in the background.
  *
  * Main thread only.
  */
@@ -74,6 +80,20 @@ internal class PlaceController(private val view: ClikgatePlaceView) {
     private var widthKnown = 0
     private var animator: ValueAnimator? = null
 
+    /** Visible with no height, for one layout pass, to learn the width. */
+    private var measuring = false
+    private var parentWait: View.OnLayoutChangeListener? = null
+
+    /** The messages and the showing that went while the app was in the background (given back for memory). */
+    private var held: Pair<String, Long>? = null
+
+    /**
+     * The session of the message in the place when it holds exactly one (one message's carousel included): the
+     * place's own measure, layout, draw and touch are that message's, so a failure or a slow call there is
+     * traced to it. Null when the place is empty or rotates several messages.
+     */
+    val session: MessageSession? get() = shown?.sessions?.singleOrNull()
+
     /** The height the place takes right now (it moves during the short animation). */
     var height: Int = 0
         private set
@@ -93,16 +113,78 @@ internal class PlaceController(private val view: ClikgatePlaceView) {
         MessagesRuntime.places.remove(this)
         request++
         endPending()
+        stopWaitingForParent()
+        val s = shown
+        val place = key
+        // The screen is being rebuilt (a rotation, dark mode, a new text size): the place with this name on the
+        // new screen goes on with the same showing
+        if (s != null && place != null && ActivityTracker.activityOf(view.context)?.isChangingConfigurations == true) {
+            keep("$place|${s.refs}", s.showId)
+        }
         take(null, animate = false)
+        held = null
+        measuring = false
     }
 
-    /** The place got a width (or a new one). */
+    /** The place was measured: [width] is what it got (0 when its parent gave it none). */
     fun measuredWidth(width: Int) {
-        if (width <= 0 || width == widthKnown) return
+        if (width <= 0) {
+            // A parent that gives no width can't hold a message: after this one pass the place is gone again
+            if (measuring) MessageThreads.postMain({ Guard.mainDo(GuardSite.PRESENT, null) { stopMeasuring() } })
+            return
+        }
+        if (width == widthKnown) return
         val first = widthKnown == 0
         widthKnown = width
         // After this layout pass
         if (attached && (first || shown != null)) MessageThreads.postMain({ if (attached) refresh() })
+    }
+
+    private fun stopMeasuring() {
+        if (!measuring) return
+        measuring = false
+        applyVisibility()
+    }
+
+    /**
+     * The width the place will get, worked out without showing it: a fixed width, or its parent's inner width
+     * less its own margins when it is as wide as its parent. [WIDTH_LATER] while the parent hasn't been laid out
+     * yet, 0 when only a real measure can tell.
+     */
+    private fun widthFromParent(): Int {
+        val params = view.layoutParams ?: return 0
+        val outer = when {
+            params.width > 0 -> params.width
+            params.width == ViewGroup.LayoutParams.MATCH_PARENT -> {
+                val parent = view.parent as? ViewGroup ?: return 0
+                if (!parent.isLaidOut || parent.width <= 0) return WIDTH_LATER
+                val margins = params as? ViewGroup.MarginLayoutParams
+                parent.width - parent.paddingLeft - parent.paddingRight - (margins?.leftMargin ?: 0) - (margins?.rightMargin ?: 0)
+            }
+            else -> return 0
+        }
+        return maxOf(0, outer - view.paddingLeft - view.paddingRight)
+    }
+
+    /** Asks again once the parent has been laid out (the place stays gone meanwhile). */
+    private fun waitForParent() {
+        if (parentWait != null) return
+        val parent = view.parent as? View ?: return
+        val listener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            Guard.mainDo(GuardSite.CALLBACK, null) {
+                stopWaitingForParent()
+                // After this layout pass
+                MessageThreads.postMain({ if (attached) refresh() })
+            }
+        }
+        parentWait = listener
+        parent.addOnLayoutChangeListener(listener)
+    }
+
+    private fun stopWaitingForParent() {
+        val listener = parentWait ?: return
+        parentWait = null
+        (view.parent as? View)?.removeOnLayoutChangeListener(listener)
     }
 
     /** The screen's shape changed while the place was gone: its width must be measured again. */
@@ -148,9 +230,19 @@ internal class PlaceController(private val view: ClikgatePlaceView) {
         val source = MessagesRuntime.source
         if (!attached || place == null || source == null || !MessagesRuntime.mayShow) return take(null, animate = shown != null)
         if (widthKnown <= 0) {
-            // Be there, with no height, long enough to learn the width
-            applyVisibility(measuring = true)
-            return
+            val width = widthFromParent()
+            if (width == WIDTH_LATER) return waitForParent()
+            if (width <= 0) {
+                // Only a measure can tell: be there, with no height, for one layout pass
+                measuring = true
+                applyVisibility()
+                return
+            }
+            widthKnown = width
+        }
+        if (measuring) {
+            measuring = false
+            applyVisibility()
         }
         val width = widthKnown
         // If the question can't be asked or the answer breaks, the place is simply empty (never left waiting)
@@ -210,8 +302,14 @@ internal class PlaceController(private val view: ClikgatePlaceView) {
             return take(null, animate = true)
         }
         val live = ready.map { it.session }
-        // The messages that are up, drawn again, are the same showing (looked at in the moment they are put in)
-        val showing = { shown?.takeIf { it.refs == refs }?.showId ?: MessagesRuntime.nextShowId() }
+        // The messages that are up, drawn again, are the same showing (looked at in the moment they are put in):
+        // also when they went for memory in the background, and when the screen was rebuilt around them
+        val showing = {
+            shown?.takeIf { it.refs == refs }?.showId
+                ?: held?.takeIf { it.first == refs }?.second
+                ?: this.key?.let { resume("$it|$refs") }
+                ?: MessagesRuntime.nextShowId()
+        }
         val slides = ArrayList<CarouselSlide>()
         for (p in ready) for (frame in p.plan.frames) slides.add(CarouselSlide(frame, mountContext(p, frame)))
         val first = ready[0]
@@ -241,8 +339,9 @@ internal class PlaceController(private val view: ClikgatePlaceView) {
         carousel.setSlides(slides, settings, slides[0].frame.widthPx, slideHeight, bar)
         carousel.underOverlay = MessagesRuntime.overlayShowing
         carousel.appInFront = MessagesRuntime.tracker.foreground
+        // Asked of the carousel itself: a slide taken out since (its message ended) moves the others up
         carousel.onPage = { index ->
-            slides.getOrNull(index)?.let { MessagesRuntime.display?.onSlide(it.ctx.session.ref, showId, it.frame.slideId, index) }
+            carousel.slideAt(index)?.let { MessagesRuntime.display?.onSlide(it.ctx.session.ref, showId, it.frame.slideId, index) }
         }
         if (live.size > 1) {
             // A rotating message that ends takes only its own slides out
@@ -261,7 +360,7 @@ internal class PlaceController(private val view: ClikgatePlaceView) {
         take(next, animate = true)
         // The slide in front when the carousel comes up is seen too
         if (shown === next && !redrawn) {
-            slides.getOrNull(carousel.current)?.let {
+            carousel.slideAt(carousel.current)?.let {
                 MessagesRuntime.display?.onSlide(it.ctx.session.ref, showId, it.frame.slideId, carousel.current)
             }
         }
@@ -316,6 +415,9 @@ internal class PlaceController(private val view: ClikgatePlaceView) {
         }
         pending = emptyList()
         shown = next
+        // Taken down while the app is away (its views and images given back for memory): the same messages coming
+        // back when the person returns are the showing they left, not a new one
+        held = if (next == null && old != null && !MessagesRuntime.tracker.foreground) old.refs to old.showId else null
         // The same showing drawn again (a new look, a new width) is neither hidden nor shown: only its views change
         val redrawn = old != null && next != null && old.showId == next.showId
         if (next != null) {
@@ -351,7 +453,8 @@ internal class PlaceController(private val view: ClikgatePlaceView) {
     private fun moveHeight(target: Int, animate: Boolean) {
         animator?.cancel()
         animator = null
-        if (!animate || target == height || !Motion.animationsOn(view.context) || !view.isLaidOut) {
+        // On a screen that hasn't been laid out yet (it is just opening) the place is simply at its height
+        if (!animate || target == height || !Motion.animationsOn(view.context) || !onALaidOutScreen()) {
             setHeight(target)
             applyVisibility()
             (shown?.content as? CarouselView)?.recheck()
@@ -362,18 +465,23 @@ internal class PlaceController(private val view: ClikgatePlaceView) {
         a.addUpdateListener { Guard.mainDo(GuardSite.ANIMATION, null) { setHeight(it.animatedValue as Int) } }
         a.addListener(object : android.animation.AnimatorListenerAdapter() {
             override fun onAnimationEnd(animation: android.animation.Animator) {
-                if (animator === a) {
-                    animator = null
-                    setHeight(target)
-                    applyVisibility()
-                    // Fully open now: a carousel that waited to be in view may start moving
-                    (shown?.content as? CarouselView)?.recheck()
+                Guard.mainDo(GuardSite.ANIMATION, null) {
+                    if (animator === a) {
+                        animator = null
+                        setHeight(target)
+                        applyVisibility()
+                        // Fully open now: a carousel that waited to be in view may start moving
+                        (shown?.content as? CarouselView)?.recheck()
+                    }
                 }
             }
         })
         animator = a
         a.start()
     }
+
+    /** True when the screen around the place has been laid out (the place itself may have been gone until now). */
+    private fun onALaidOutScreen(): Boolean = view.isLaidOut || (view.parent as? View)?.isLaidOut == true
 
     private fun setHeight(value: Int) {
         // While the place is lower than its message, the message is cut at the place's edge, so it never covers
@@ -386,7 +494,7 @@ internal class PlaceController(private val view: ClikgatePlaceView) {
         view.requestLayout()
     }
 
-    private fun applyVisibility(measuring: Boolean = false) {
+    private fun applyVisibility() {
         val there = shown != null || height > 0 || animator != null || measuring
         view.setVisibilityInternal(if (wanted == View.VISIBLE && !there) View.GONE else wanted)
     }
@@ -396,5 +504,27 @@ internal class PlaceController(private val view: ClikgatePlaceView) {
         const val MAX_ROTATING = 5
         private const val CLIP_REACH = 1 shl 20
         private const val MOVE_MS = 200L
+        private const val WIDTH_LATER = -1
+
+        /** How long a showing waits for the place on the rebuilt screen. */
+        private const val KEEP_MS = 5_000L
+        private const val KEPT_MOST = 16
+
+        /** Showings whose screen is being rebuilt: place and messages, to the showing and until when it waits. Main thread. */
+        private val kept = HashMap<String, LongArray>()
+
+        private fun keep(name: String, showId: Long) {
+            val now = SystemClock.uptimeMillis()
+            kept.values.removeAll { it[1] < now }
+            if (kept.size < KEPT_MOST) kept[name] = longArrayOf(showId, now + KEEP_MS)
+        }
+
+        private fun resume(name: String): Long? {
+            val entry = kept.remove(name) ?: return null
+            return if (SystemClock.uptimeMillis() <= entry[1]) entry[0] else null
+        }
+
+        /** Tests only. */
+        fun resetForTests() = kept.clear()
     }
 }

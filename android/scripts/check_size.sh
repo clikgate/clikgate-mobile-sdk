@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Size budgets: core Android < 150 KB, Engage Android < 44 KB (40 KB before share.link was added), and the in-app
-# message module (the difference between the full SDK and the core SDK) at most 300 KB.
+# message module (the difference between an app with the full SDK and the same app with the core SDK, the library
+# code the module pulls in included) at most 300 KB.
 #
 # Builds the release AARs (unminified, as published): the core SDK (clikgate-android-core, with the Engage features
 # under com.clikgate.engage) and the message module (the full SDK, clikgate-android, is the core plus that module).
@@ -12,9 +13,14 @@
 #            method ships; apps shrink with R8, so this is the app-size contribution). Kotlin
 #            @Metadata annotations are not kept: R8 drops them in apps unless kotlin.Metadata is
 #            kept explicitly (AGP's default rules don't), and they'd be ~1/3 of the Engage number.
-# The budget is enforced on the R8 number. For the message module the resources it ships are added to it. The
-# libraries a part is compiled against (the core for Engage and messages, AndroidX) are its classpath, never
-# counted: an app already has them or gets them once.
+# The budget is enforced on the R8 number. For the core and Engage, the libraries a part is compiled against are
+# its classpath and are not counted.
+#
+# The message module is measured as an app gets it: an app that has the full SDK, minus the same app with the core
+# SDK only. Both are shrunk by R8 together with every library they bring in (the SDK's public API kept, nothing
+# else in the app), so library code that only the message module reaches counts as the module's. The resources the
+# module ships are added. The module's own classes alone are printed too, for orientation; that figure leaves out
+# what the module uses of its libraries, so it is not the budget figure.
 #
 # It also prints the startup figures the message module's unit tests measured (StartupTest), when they have run.
 #
@@ -32,7 +38,8 @@ MESSAGES_BUDGET_KB=300
 AGP_BUILD_TOOLS=35.0.0 # AGP 8.9's default; update together with agp in gradle/libs.versions.toml
 
 if [ "${1:-}" != "--no-build" ]; then
-  ./gradlew :clikgate:assembleRelease :clikgate-messages:assembleRelease :clikgate-messages:copySizeClasspath -q --console=plain
+  ./gradlew :clikgate:assembleRelease :clikgate-messages:assembleRelease :clikgate-messages:copySizeClasspath \
+    :clikgate-messages:copyCoreSizeClasspath -q --console=plain
 fi
 
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
@@ -96,39 +103,78 @@ printf -- '-dontwarn **\n' > "$WORK/engage-rules.pro"
 measure core "$WORK/split/core.jar" com.clikgate "" clikgate/consumer-rules.pro
 measure engage "$WORK/split/engage.jar" com.clikgate.engage "$WORK/split/core.jar" "$WORK/engage-rules.pro"
 
-# The message module: its own classes, with the whole core SDK and the AndroidX jars it is compiled against as the
-# classpath. Its size is what the full SDK adds to an app that already has the core SDK.
+# The message module's own classes alone, with the core SDK and the libraries as the classpath (for orientation).
 MESSAGES_AAR=clikgate-messages/build/outputs/aar/clikgate-messages-release.aar
 [ -f "$MESSAGES_AAR" ] || { echo "$MESSAGES_AAR not found (build :clikgate-messages:assembleRelease)"; exit 2; }
 mkdir -p "$WORK/messages-aar"
 unzip -q -o "$MESSAGES_AAR" -d "$WORK/messages-aar"
 # (the classpath jars include the core SDK's own classes.jar: the module depends on the project)
 MESSAGES_CP=""
+FULL_JARS=()
 for jar in clikgate-messages/build/size-classpath/*.jar; do
-  [ -f "$jar" ] && MESSAGES_CP="${MESSAGES_CP:+$MESSAGES_CP:}$jar"
+  [ -f "$jar" ] && MESSAGES_CP="${MESSAGES_CP:+$MESSAGES_CP:}$jar" && FULL_JARS+=("$jar")
 done
 [ -n "$MESSAGES_CP" ] || { echo "clikgate-messages/build/size-classpath is empty (run :clikgate-messages:copySizeClasspath)"; exit 2; }
+CORE_JARS=()
+for jar in clikgate-messages/build/size-classpath-core/*.jar; do
+  [ -f "$jar" ] && CORE_JARS+=("$jar")
+done
+[ ${#CORE_JARS[@]} -gt 0 ] || { echo "clikgate-messages/build/size-classpath-core is empty (run :clikgate-messages:copyCoreSizeClasspath)"; exit 2; }
 measure messages "$WORK/messages-aar/classes.jar" com.clikgate.messages "$MESSAGES_CP" clikgate-messages/consumer-rules.pro
 messages_res=0
 if [ -d "$WORK/messages-aar/res" ]; then
   messages_res=$(find "$WORK/messages-aar/res" -type f -exec cat {} + | wc -c | tr -d ' ')
 fi
-messages_total=$(( $(cat "$WORK/messages.r8") + messages_res ))
 # For orientation only: the same classes with nothing removed (every class and member of the module kept, names
-# shortened). The real figure above can't pass this one, however much of the module an app ends up using.
+# shortened).
 printf -- '-keep,allowobfuscation class com.clikgate.messages.internal.** { *; }\n' > "$WORK/messages-all.pro"
 cat clikgate-messages/consumer-rules.pro >> "$WORK/messages-all.pro"
 measure messages-all "$WORK/messages-aar/classes.jar" com.clikgate.messages "$MESSAGES_CP" "$WORK/messages-all.pro" > /dev/null
-printf "messages, nothing removed (upper bound, not the budget figure): %s KB\n" "$(kb "$(cat "$WORK/messages-all.r8")")"
-# The Compose layer (com.clikgate.messages.compose) is used only by apps that already have Compose. Measured as its own
-# configuration: the whole public API of the module plus the Compose layer kept (Compose itself isn't counted).
-printf -- '-keep public class com.clikgate.messages.compose.* { public protected *; }\n' > "$WORK/messages-compose.pro"
-cat clikgate-messages/consumer-rules.pro >> "$WORK/messages-compose.pro"
-measure messages-compose "$WORK/messages-aar/classes.jar" com.clikgate.messages "$MESSAGES_CP" "$WORK/messages-compose.pro" > /dev/null
-compose_total=$(( $(cat "$WORK/messages-compose.r8") + messages_res ))
-printf "messages with the Compose layer in use: %s KB (apps that have Compose; budget %s KB)\n" "$(kb "$compose_total")" "$MESSAGES_BUDGET_KB"
-printf "messages R8 dex %s KB + resources %s KB = %s KB (the full SDK minus the core SDK; budget %s KB)\n" \
-  "$(kb "$(cat "$WORK/messages.r8")")" "$(kb "$messages_res")" "$(kb "$messages_total")" "$MESSAGES_BUDGET_KB"
+printf "messages alone, nothing removed (upper bound of the module's own classes): %s KB\n" "$(kb "$(cat "$WORK/messages-all.r8")")"
+
+# The budget figure. One app is shrunk whole: the given jars are all program code, the SDK's public API is kept.
+app() { # name rules jar...
+  local name="$1" rules="$2"
+  shift 2
+  local dir="$WORK/$name"
+  mkdir -p "$dir/out"
+  java -Xmx1500m -cp "$D8JAR" com.android.tools.r8.R8 --release --min-api 21 --dex --lib "$ANDROID_JAR" \
+    --pg-conf "$rules" --output "$dir/out" "$@" > "$dir/r8.log" 2>&1 \
+    || { echo "R8 failed for $name:"; grep -v '^Info\|^Proguard\|^  \|^}' "$dir/r8.log" | tail -20; exit 2; }
+  local total=0 f
+  for f in "$dir/out"/*.dex; do
+    total=$(( total + $(stat -f%z "$f" 2>/dev/null || stat -c%s "$f") ))
+  done
+  echo "$total" > "$WORK/$name.app"
+}
+{
+  printf -- '-keep public class com.clikgate.* { public protected *; }\n'
+  printf -- '-keep public class com.clikgate.engage.* { public protected *; }\n'
+  printf -- '-keepattributes Signature,InnerClasses,EnclosingMethod\n-dontwarn **\n-ignorewarnings\n'
+  cat clikgate/consumer-rules.pro
+} > "$WORK/app-core.pro"
+{
+  cat "$WORK/app-core.pro"
+  printf -- '\n-keep public class com.clikgate.messages.* { public protected *; }\n'
+  cat clikgate-messages/consumer-rules.pro
+} > "$WORK/app-full.pro"
+{
+  cat "$WORK/app-full.pro"
+  printf -- '\n-keep public class com.clikgate.messages.compose.* { public protected *; }\n'
+} > "$WORK/app-full-compose.pro"
+app app-core "$WORK/app-core.pro" "${CORE_JARS[@]}"
+app app-full "$WORK/app-full.pro" "${FULL_JARS[@]}" "$WORK/messages-aar/classes.jar"
+# The Compose layer (com.clikgate.messages.compose) is used only by apps that already have Compose: the same app with
+# that layer kept as well (Compose itself is the app's own, and not counted).
+app app-full-compose "$WORK/app-full-compose.pro" "${FULL_JARS[@]}" "$WORK/messages-aar/classes.jar"
+core_app=$(cat "$WORK/app-core.app")
+messages_total=$(( $(cat "$WORK/app-full.app") - core_app + messages_res ))
+compose_total=$(( $(cat "$WORK/app-full-compose.app") - core_app + messages_res ))
+libraries=$(( messages_total - messages_res - $(cat "$WORK/messages.r8") ))
+printf "an app with the core SDK and its libraries: %s KB; with the full SDK: %s KB\n" "$(kb "$core_app")" "$(kb "$(cat "$WORK/app-full.app")")"
+printf "messages in an app: %s KB = the module's own classes %s KB + what it uses of its libraries %s KB + resources %s KB (the full SDK minus the core SDK; budget %s KB)\n" \
+  "$(kb "$messages_total")" "$(kb "$(cat "$WORK/messages.r8")")" "$(kb "$libraries")" "$(kb "$messages_res")" "$MESSAGES_BUDGET_KB"
+printf "messages in an app with the Compose layer in use: %s KB (apps that have Compose; budget %s KB)\n" "$(kb "$compose_total")" "$MESSAGES_BUDGET_KB"
 
 STARTUP=clikgate-messages/build/reports/clikgate-messages-startup.txt
 if [ -f "$STARTUP" ]; then
@@ -141,7 +187,7 @@ core_kb=$(( $(cat "$WORK/core.r8") / 1024 ))
 engage_kb=$(( $(cat "$WORK/engage.r8") / 1024 ))
 [ "$core_kb" -lt "$CORE_BUDGET_KB" ] || { echo "FAIL: core R8 dex ${core_kb} KB >= ${CORE_BUDGET_KB} KB"; fail=1; }
 [ "$engage_kb" -lt "$ENGAGE_BUDGET_KB" ] || { echo "FAIL: engage R8 dex ${engage_kb} KB >= ${ENGAGE_BUDGET_KB} KB"; fail=1; }
-[ "$messages_total" -le $(( MESSAGES_BUDGET_KB * 1024 )) ] || { echo "FAIL: message module $(kb "$messages_total") KB > ${MESSAGES_BUDGET_KB} KB"; fail=1; }
-[ "$compose_total" -le $(( MESSAGES_BUDGET_KB * 1024 )) ] || { echo "FAIL: message module with its Compose layer $(kb "$compose_total") KB > ${MESSAGES_BUDGET_KB} KB"; fail=1; }
-[ $fail -eq 0 ] && echo "Size budgets OK (core < ${CORE_BUDGET_KB} KB, engage < ${ENGAGE_BUDGET_KB} KB, messages <= ${MESSAGES_BUDGET_KB} KB; R8 dex with public API kept)"
+[ "$messages_total" -le $(( MESSAGES_BUDGET_KB * 1024 )) ] || { echo "FAIL: message module in an app $(kb "$messages_total") KB > ${MESSAGES_BUDGET_KB} KB"; fail=1; }
+[ "$compose_total" -le $(( MESSAGES_BUDGET_KB * 1024 )) ] || { echo "FAIL: message module in an app with its Compose layer $(kb "$compose_total") KB > ${MESSAGES_BUDGET_KB} KB"; fail=1; }
+[ $fail -eq 0 ] && echo "Size budgets OK (core < ${CORE_BUDGET_KB} KB, engage < ${ENGAGE_BUDGET_KB} KB, messages in an app with its libraries <= ${MESSAGES_BUDGET_KB} KB; R8 dex with public API kept)"
 exit $fail

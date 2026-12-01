@@ -25,6 +25,11 @@ internal fun interface Releasable {
  *
  * It ends once, either by [close] (it left the screen normally) or by [fail] (something went wrong: it is hidden
  * and reported). Both take its views down and give back what it holds, on the main thread.
+ *
+ * A failure is found in the middle of something: a measure, a layout or a draw of the screen, a touch on its way
+ * down. The screen is walking its views at that moment, and a view taken out of it there can crash the walk. So a
+ * session that fails is dead at once (it draws nothing and takes no touch) but its views are taken out on the
+ * main thread's next turn, never inside the call that failed.
  */
 internal class MessageSession(@JvmField val ref: MessageRef) {
     private val state = AtomicInteger(LIVE)
@@ -35,13 +40,13 @@ internal class MessageSession(@JvmField val ref: MessageRef) {
     @JvmField
     var onHide: Runnable? = null
 
-    /** Told once when the session ends by [fail] (after it is hidden). */
-    @Volatile
-    @JvmField
-    var onFailed: ((SkipReason) -> Unit)? = null
-
     val alive: Boolean get() = state.get() == LIVE
     val failed: Boolean get() = state.get() == FAILED
+
+    /** Why the session failed, from the moment it did; null while it is alive and after [close]. */
+    @Volatile
+    @JvmField
+    var failure: SkipReason? = null
 
     init {
         Safety.register(this)
@@ -59,9 +64,12 @@ internal class MessageSession(@JvmField val ref: MessageRef) {
         return false
     }
 
-    /** The message left the screen (dismissed, replaced, its screen closed). */
+    /**
+     * The message left the screen (dismissed, replaced, its screen closed). Its views go at once when this is
+     * called on the main thread. Never call it from inside a pass over the screen; [fail] is for that.
+     */
     fun close() {
-        if (state.compareAndSet(LIVE, CLOSED)) teardown(null)
+        if (state.compareAndSet(LIVE, CLOSED)) MessageThreads.onMain(teardown())
     }
 
     /**
@@ -70,12 +78,14 @@ internal class MessageSession(@JvmField val ref: MessageRef) {
      */
     fun fail(reason: SkipReason, expected: Boolean = false) {
         if (!state.compareAndSet(LIVE, FAILED)) return
+        failure = reason
         Safety.onFailure(ref, reason, expected)
-        teardown(reason)
+        // On the main thread's next turn: whatever pass over the screen found the failure has finished by then
+        MessageThreads.postMain(teardown())
     }
 
-    private fun teardown(reason: SkipReason?) {
-        MessageThreads.onMain {
+    private fun teardown(): Runnable =
+        Runnable {
             try {
                 onHide?.run()
             } catch (_: Throwable) {
@@ -87,16 +97,8 @@ internal class MessageSession(@JvmField val ref: MessageRef) {
                 held.clear()
             }
             for (item in items) releaseQuietly(item)
-            if (reason != null) {
-                try {
-                    onFailed?.invoke(reason)
-                } catch (_: Throwable) {
-                }
-            }
-            onFailed = null
             Safety.unregister(this)
         }
-    }
 
     private fun releaseQuietly(item: Releasable) {
         try {

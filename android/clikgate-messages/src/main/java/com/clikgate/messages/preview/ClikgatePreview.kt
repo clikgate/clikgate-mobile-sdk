@@ -30,6 +30,7 @@ import com.clikgate.messages.internal.runtime.PreviewRenderer
 import com.clikgate.messages.internal.runtime.PreviewResult
 import com.clikgate.messages.internal.runtime.Prepared
 import com.clikgate.messages.internal.runtime.ReportedBox
+import com.clikgate.messages.internal.safety.MainBudget
 import com.clikgate.messages.internal.theme.AppTheme
 import com.clikgate.messages.internal.theme.Styles
 import com.clikgate.messages.internal.view.GuardedGroup
@@ -167,6 +168,14 @@ public class PreviewScene internal constructor(
 
     private val roots = HashMap<Int, Stage>()
 
+    // Nothing waits for a frame where a preview is drawn: from here until [close], a call that takes long (the
+    // first one in a process does) doesn't end the message. The limit is back when the scene is closed
+    private val enforced = MainBudget.enforce
+
+    init {
+        MainBudget.enforce = false
+    }
+
     /** The picture of frame [index]: the message where its format puts it, with its controls. */
     public fun root(index: Int): View = roots.getOrPut(index) { stage(index) }
 
@@ -253,6 +262,7 @@ public class PreviewScene internal constructor(
     public fun close() {
         result.session.close()
         Fonts.faces = null
+        MainBudget.enforce = enforced
     }
 
     /** Puts each view at its own box. */

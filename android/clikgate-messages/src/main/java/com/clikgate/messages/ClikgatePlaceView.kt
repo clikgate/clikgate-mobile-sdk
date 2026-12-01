@@ -107,8 +107,11 @@ public class ClikgatePlaceView @JvmOverloads constructor(
         Guard.mainDo(GuardSite.VIEW_STATE, null) { controller.configurationChanged() }
     }
 
+    // A place that holds one message measures, lays out, draws and takes touches for that message: its guard
+    // carries that message's session, so a failure or a call that holds a frame here ends that message, by name
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val ok = Guard.mainDo(GuardSite.VIEW_MEASURE, null) {
+        val ok = Guard.mainDo(GuardSite.VIEW_MEASURE, controller.session) {
             val content = controller.content
             // The width comes from the screen's layout; a place with no rule for it is as wide as its message
             val width = when (MeasureSpec.getMode(widthMeasureSpec)) {
@@ -132,7 +135,7 @@ public class ClikgatePlaceView @JvmOverloads constructor(
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        val ok = Guard.mainDo(GuardSite.VIEW_LAYOUT, null) {
+        val ok = Guard.mainDo(GuardSite.VIEW_LAYOUT, controller.session) {
             val content = controller.content ?: return@mainDo
             content.layout(paddingLeft, paddingTop, paddingLeft + content.measuredWidth, paddingTop + content.measuredHeight)
         }
@@ -141,7 +144,7 @@ public class ClikgatePlaceView @JvmOverloads constructor(
 
     override fun dispatchDraw(canvas: Canvas) {
         val count = canvas.save()
-        val ok = Guard.mainDo(GuardSite.VIEW_DRAW, null) { super.dispatchDraw(canvas) }
+        val ok = Guard.mainDo(GuardSite.VIEW_DRAW, controller.session) { super.dispatchDraw(canvas) }
         try {
             canvas.restoreToCount(count)
         } catch (_: Throwable) {
@@ -150,7 +153,7 @@ public class ClikgatePlaceView @JvmOverloads constructor(
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean =
-        Guard.main(GuardSite.VIEW_TOUCH, null, false) { super.dispatchTouchEvent(event) }
+        Guard.main(GuardSite.VIEW_TOUCH, controller.session, false) { super.dispatchTouchEvent(event) }
 
     override fun shouldDelayChildPressedState(): Boolean = false
 }

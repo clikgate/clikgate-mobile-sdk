@@ -653,10 +653,12 @@ minutes while it is in front, and when the network comes back; pausing a message
 ### Test mode tools (test SDK keys)
 
 - **Preview on my phone / Show now:** pair the phone with the code the dashboard shows, or the text of its QR code
-  (`clikgate-pair:<code>`), from your own debug menu. The SDK never asks for the camera; in a debuggable build,
-  `pairFromClipboard` reads the code you copied after scanning the QR code with the camera app, and
-  `showPairingScreen` shows a small screen to type or paste the code into (in any other build it shows nothing and
-  returns false).
+  (`clikgate-pair:<code>`), from your own debug menu. `pair` works with a test SDK key in any kind of build, so a QA
+  build can be paired too; with a live key it sends nothing. The SDK never asks for the camera; in a debuggable
+  build, `pairFromClipboard` reads the code you copied after scanning the QR code with the camera app, and
+  `showPairingScreen` shows a small screen to type or paste the code into. In any other build `pairFromClipboard`
+  doesn't read the clipboard and answers false, and `showPairingScreen` shows nothing and returns false. The
+  listener is called on the main thread.
 
   ```kotlin
   ClikgateMessages.pair(code) { paired -> }
@@ -678,11 +680,13 @@ minutes while it is in front, and when the network comes back; pausing a message
   with no description in the language shown is passed by), buttons have
   labels and touch areas of at least 44 pixels, and focus moves into pop-up messages and back on close. Text follows
   the phone's font size (Custom designs up to your organisation's cap of 1.15× to 1.3×). Carousels don't move by
-  themselves with animations off or TalkBack on, announce "Slide 2 of 4", and their indicator moves between slides
-  with TalkBack's scroll actions.
+  themselves with animations off or TalkBack on, announce "Slide 2 of 4", and are read as a pager: TalkBack's page
+  actions, and the indicator, move between slides.
 - The SDK sends message ids, event types, the language codes and the setup facts listed above. It never sends
-  screen content, message text or anything that identifies the person. Images are stored in the app's cache folder
-  (at most 10 MB); the SDK's own state is in the no-backup folder, never in backups.
+  screen content, message text or anything that identifies the person: in-app message calls carry the SDK key, the
+  SDK version and the installation id, and never the customer ID or identity token you give `identifyUser`. Images
+  are stored in the app's cache folder (at most 10 MB); the SDK's own state is in the no-backup folder, never in
+  backups.
 - No new permissions, no web views, no third-party image libraries; Compose is used only when your app has it.
 
 ## 7. Push token and uninstall tracking

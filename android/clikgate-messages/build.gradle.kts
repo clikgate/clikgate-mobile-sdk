@@ -80,7 +80,6 @@ dependencies {
     // The core SDK: apps that depend on the full SDK get every core API with it.
     api(project(":clikgate"))
     implementation(libs.androidx.core)
-    implementation(libs.recyclerview)
     // The Compose layer: used only by apps that already have Compose, never added to an app (checkNoForcedExtras)
     compileOnly(libs.compose.runtime)
     compileOnly(libs.compose.ui)
@@ -165,7 +164,7 @@ val checkMessageSafetyRules by tasks.registering {
             Triple(
                 "a platform view that isn't guarded",
                 Regex("""(?<![A-Za-z0-9_.])(TextView|ImageView|Button|ScrollView|HorizontalScrollView|LinearLayout|FrameLayout|RelativeLayout|RecyclerView|ViewPager|ViewPager2|ComposeView)\("""),
-                setOf("GuardedViews.kt", "CarouselView.kt"),
+                setOf("GuardedViews.kt"),
             ),
             // Messages never take typing and never open a window of their own. The one exception is the developer's
             // pairing screen, which exists in debuggable builds only
@@ -190,8 +189,88 @@ val checkMessageSafetyRules by tasks.registering {
                 }
             }
         }
-        check(problems.isEmpty()) { "Forbidden in the message module:\n" + problems.joinToString("\n") }
-        logger.lifecycle("checkMessageSafetyRules: OK (${sources.files.size} sources, ${rules.size} rules)")
+        // The system calls a view's and a listener's methods directly. Each of those runs message code inside the
+        // guard from its first statement: an error anywhere else in it would be the app's crash.
+        val guarded = Regex("""\bGuard\.(main|mainDo|run|runDo)\(|\bMessageThreads\.(onMain|postMain|onState|onWork|onNetwork)\b""")
+        // What may stand before the guard: the platform's own method, the canvas's save, "this message has ended"
+        val before = Regex("""^(return )?super\.\w+\(.*\)$|^val \w+ = canvas\.save\(\)$|^if \(session\?\.alive == false\) return( \w+)?$""")
+        val viewClass = Regex("""\)\s*:\s*([\w.]*(View|ViewGroup|GuardedGroup))\(.*\{\s*$|\bActivityLifecycleCallbacks\b.*\{\s*$""")
+        val entry = Regex("""^\s*(?:final )?override fun ((?:on|dispatch|perform|requestChild)[A-Z]\w*|draw|computeScroll)\(""")
+        val listener = Regex("""\b\w*(?:Listener|Callback)\s*(?:\([^()]*\))?\s*\{""")
+        val platformObject = Regex("""object\s*:\s*(?:android\.[\w.]+|AnimatorListenerAdapter|Animator\.\w+|ConnectivityManager\.\w+|ViewTreeObserver\.\w+|View\.\w+)\b""")
+        fun indentOf(line: String) = line.length - line.trimStart().length
+        fun statement(line: String) = line.trim().isNotEmpty() && !line.trim().startsWith("//") && !line.trim().startsWith("@")
+        // The statements of the function at [at], up to the first one that is guarded: each must be allowed there
+        fun unguarded(lines: List<String>, at: Int): Boolean {
+            val head = lines[at]
+            val depth = indentOf(head)
+            if (!head.trimEnd().endsWith("{")) {
+                // One line, or an expression on the next line: guarded, the platform's own, or nothing at all
+                val text = head.substringAfter(")", "") + " " + (lines.getOrNull(at + 1)?.takeIf { indentOf(it) > depth } ?: "")
+                return !(guarded.containsMatchIn(text) || text.contains("super.") || Regex("""\{\s*\}\s*$""").containsMatchIn(head))
+            }
+            var i = at + 1
+            while (i < lines.size && !(lines[i].trim() == "}" && indentOf(lines[i]) == depth)) {
+                val line = lines[i]
+                if (statement(line) && indentOf(line) == depth + 4) {
+                    if (guarded.containsMatchIn(line)) return false
+                    if (!before.matches(line.trim())) return true
+                }
+                i++
+            }
+            return false
+        }
+        val callbacks = ArrayList<String>()
+        var checked = 0
+        for (file in sources.files.filter { it.name.endsWith(".kt") }) {
+            val lines = file.readLines()
+            lines.forEachIndexed { i, line ->
+                val trimmed = line.trim()
+                if (trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("/*")) return@forEachIndexed
+                // A view class (or the module's follower of the app's screens): its own entry points
+                if (viewClass.containsMatchIn(line)) {
+                    val depth = indentOf(line)
+                    val group = line.contains("GuardedGroup(")
+                    val drawn = Regex("""Message\w+View\(""").containsMatchIn(line)
+                    var j = i + 1
+                    while (j < lines.size && !(lines[j].trim() == "}" && indentOf(lines[j]) == depth)) {
+                        val name = entry.find(lines[j])?.groupValues?.get(1)
+                        if (name != null && indentOf(lines[j]) == depth + 4) {
+                            // Reached only through a method the base class guards (the touch dispatch, the draw), or the module's own hook
+                            val inside = name == "onGuardFailure" || (group && (name == "onInterceptTouchEvent" || name == "onTouchEvent")) ||
+                                (drawn && name == "onDraw")
+                            if (!inside) checked++
+                            if (!inside && unguarded(lines, j)) callbacks += "${file.name}:${j + 1}: $name runs code outside the guard"
+                        }
+                        j++
+                    }
+                }
+                // A listener handed to the system: guarded from its first statement. (A click listener is called by
+                // the view's own performClick, which is guarded.)
+                val declares = Regex("""\b(interface|class|object)\b""").containsMatchIn(line)
+                if (listener.containsMatchIn(line) && !declares && !trimmed.startsWith(")") && !line.contains("setOnClickListener")) {
+                    checked++
+                    val rest = line.substring(listener.find(line)!!.range.last + 1)
+                    val first = if (rest.contains("}") || guarded.containsMatchIn(rest)) rest else lines.drop(i + 1).firstOrNull { statement(it) } ?: ""
+                    if (!guarded.containsMatchIn(first)) callbacks += "${file.name}:${i + 1}: a listener runs code outside the guard"
+                }
+                if (platformObject.containsMatchIn(line)) {
+                    val depth = indentOf(line)
+                    var j = i + 1
+                    while (j < lines.size && indentOf(lines[j]) > depth) {
+                        if (Regex("""^\s*override fun \w+\(""").containsMatchIn(lines[j])) {
+                            checked++
+                            if (unguarded(lines, j)) callbacks += "${file.name}:${j + 1}: a listener runs code outside the guard"
+                        }
+                        j++
+                    }
+                }
+            }
+        }
+        check(problems.isEmpty() && callbacks.isEmpty()) {
+            "Forbidden in the message module:\n" + (problems + callbacks).joinToString("\n")
+        }
+        logger.lifecycle("checkMessageSafetyRules: OK (${sources.files.size} sources, ${rules.size + 1} rules, $checked system callbacks guarded)")
     }
 }
 
@@ -218,8 +297,8 @@ val checkManifestKeysPinned by tasks.registering {
 }
 tasks.matching { it.name.contains("MavenCentral") }.configureEach { dependsOn(checkManifestKeysPinned) }
 
-// The jars this module is compiled against, for the size measurement (android/scripts/check_size.sh runs R8 on
-// this module's own classes with these as the library classpath).
+// The jars this module is compiled against and brings into an app, for the size measurement
+// (android/scripts/check_size.sh).
 val sizeClasspath by configurations.creating {
     isCanBeConsumed = false
     isCanBeResolved = true
@@ -233,11 +312,33 @@ val sizeClasspath by configurations.creating {
         attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage::class.java, Usage.JAVA_RUNTIME))
     }
 }
+// The same for the core SDK alone (its classes and every library it brings into an app), so that the measurement can
+// take one app from the other: what the full SDK adds is counted together with the library code it pulls in.
+val coreSizeClasspath by configurations.creating {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+    attributes {
+        attribute(Attribute.of("artifactType", String::class.java), "android-classes-jar")
+        attribute(
+            com.android.build.api.attributes.BuildTypeAttr.ATTRIBUTE,
+            objects.named(com.android.build.api.attributes.BuildTypeAttr::class.java, "release"),
+        )
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage::class.java, Usage.JAVA_RUNTIME))
+    }
+}
+dependencies { coreSizeClasspath(project(":clikgate")) }
 val copySizeClasspath by tasks.registering(Sync::class) {
     group = "verification"
     description = "Copies the release runtime jars next to the AAR, for the size measurement."
     from(sizeClasspath)
     into(layout.buildDirectory.dir("size-classpath"))
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}
+val copyCoreSizeClasspath by tasks.registering(Sync::class) {
+    group = "verification"
+    description = "Copies the core SDK's release runtime jars, for the size measurement."
+    from(coreSizeClasspath)
+    into(layout.buildDirectory.dir("size-classpath-core"))
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }
 

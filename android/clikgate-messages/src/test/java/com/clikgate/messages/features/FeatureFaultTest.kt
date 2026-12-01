@@ -130,6 +130,8 @@ internal class FeatureFaultTest : FeatureTest() {
 
     private fun assertWhole(what: String) {
         assertTrue("$what: an error escaped: ${escaped.firstOrNull()}", escaped.isEmpty())
+        // A message that failed inside a pass over the screen is dead at once and leaves on the main thread's next turn
+        idle()
         assertEquals("$what: the guard's nesting count", 0, Guard.depth)
         if (place.childCount == 0) {
             assertEquals("$what: an empty place is gone", View.GONE, place.visibility)

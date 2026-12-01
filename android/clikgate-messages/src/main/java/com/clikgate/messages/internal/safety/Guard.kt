@@ -28,6 +28,9 @@ internal object Guard {
     /** The main thread's running time when the outermost [main] call began. */
     private var runningStart = 0L
 
+    /** A tap was carried out somewhere inside the outermost [main] call that is running (main thread only). */
+    private var acting = false
+
     /**
      * Marks a step inside a block that is already guarded (the fault tests can break it there; the error is
      * caught by the guard around it).
@@ -49,7 +52,9 @@ internal object Guard {
 
     /**
      * Main thread. Also times the call: one that holds the main thread for [MainBudget.HARD_MS] or more takes its
-     * message down ([SkipReason.RENDER_TIMEOUT]) so it can't block a frame again.
+     * message down ([SkipReason.RENDER_TIMEOUT]) so it can't block a frame again. The one exception is a call
+     * that carried out a tap ([GuardSite.ACTION]): what a tap sets off is the app's own code (its handler, the
+     * screen it opens), which a message is not answerable for.
      */
     inline fun <T> main(site: GuardSite, session: MessageSession?, fallback: T, block: () -> T): T {
         val start = enter()
@@ -59,7 +64,7 @@ internal object Guard {
             exit(site, session, start)
             return result
         } catch (t: Throwable) {
-            abort(start)
+            abort(site, start)
             failed(site, session, t)
             return fallback
         }
@@ -89,15 +94,21 @@ internal object Guard {
     fun exit(site: GuardSite, session: MessageSession?, start: Long) {
         if (start == OFF_MAIN) return
         if (depth > 0) depth--
+        if (site == GuardSite.ACTION) acting = true
         if (start == NESTED) return
+        val tap = acting
+        acting = false
         val nanos = System.nanoTime() - start
         val running = if (WorkClock.running) WorkClock.nanos() - runningStart else nanos
+        // Counted either way, so that whoever times the task around this call takes it off its own time
         MainBudget.record(site, running, nanos)
-        if (MainBudget.enforce && MainBudget.tooSlow(nanos, running)) failed(site, session, SlowCall())
+        if (!tap && MainBudget.enforce && MainBudget.tooSlow(nanos, running)) failed(site, session, SlowCall())
     }
 
-    fun abort(start: Long) {
-        if (start != OFF_MAIN && depth > 0) depth--
+    fun abort(site: GuardSite, start: Long) {
+        if (start == OFF_MAIN) return
+        if (depth > 0) depth--
+        acting = depth > 0 && (acting || site == GuardSite.ACTION)
     }
 
     /** Ends [session] (or counts a failure with no message) for [error]. Never throws. */
@@ -112,7 +123,9 @@ internal object Guard {
                 else -> site.reason
             }
             MsgLog.failure(site.name, reason.code, error)
-            val expected = error is Refused
+            // A refusal is the module working as meant; an error in a tap is the app's (its handler threw, the
+            // screen couldn't be opened). Neither is the module breaking, so neither counts toward the breaker
+            val expected = error is Refused || site == GuardSite.ACTION
             if (session != null) session.fail(reason, expected) else Safety.onFailure(null, reason, expected)
             // After the message that ran out of memory has its own report: everything else comes down too
             if (error is OutOfMemoryError) Safety.onOutOfMemory()

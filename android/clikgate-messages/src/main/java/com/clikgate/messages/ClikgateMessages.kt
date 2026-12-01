@@ -166,29 +166,34 @@ public object ClikgateMessages {
 
     /**
      * Pairs this phone with the dashboard ("Preview on my phone", "Show now"), with the code the dashboard shows or
-     * the text of its QR code (`clikgate-pair:…`). Test SDK keys only: with a live key nothing is sent.
+     * the text of its QR code (`clikgate-pair:…`). It works with a test SDK key in any kind of build, so a QA
+     * build can be paired too; with a live key nothing is sent. [listener] hears the answer on the main thread.
      */
     @JvmStatic
     public fun pair(code: String, listener: ClikgatePairingListener) {
-        Guard.run(GuardSite.CALLBACK, null, Unit) {
-            val valid = Pairing.codeFrom(code) ?: return@run listener.onPaired(false)
-            Pairing.pair(valid, MessagesRuntime.http, MessagesRuntime.gate) { ok -> Guard.run(GuardSite.CALLBACK, null, Unit) { listener.onPaired(ok) } }
-        }
+        // Every answer, a refused code's too, comes on the main thread
+        val answer = { ok: Boolean -> Guard.run(GuardSite.CALLBACK, null, Unit) { listener.onPaired(ok) } }
+        val asked = Guard.runDo(GuardSite.CALLBACK, null) { Pairing.pair(code, MessagesRuntime.http, MessagesRuntime.gate, answer) }
+        if (!asked) MessageThreads.onMain { answer(false) }
     }
 
     /**
      * Pairs with the code on the clipboard: scan the dashboard's QR code with the camera, copy its text, then call
-     * this from a debug screen of your app. Debuggable builds only.
+     * this from a debug screen of your app. Debuggable builds only: in any other build the clipboard isn't read
+     * and the answer is false.
      */
     @JvmStatic
     public fun pairFromClipboard(context: Context, listener: ClikgatePairingListener) {
-        Guard.run(GuardSite.CALLBACK, null, Unit) {
+        val text = Guard.run(GuardSite.CALLBACK, null, null) {
+            // Asked first: a build that isn't debuggable never reads the clipboard (the system tells the person
+            // when an app does)
             val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+            if (!debuggable) return@run null
             val clip = (context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.primaryClip
-            val text = if (clip != null && clip.itemCount > 0) clip.getItemAt(0).text?.toString() else null
-            if (!debuggable || text == null) return@run listener.onPaired(false)
-            pair(text, listener)
+            if (clip != null && clip.itemCount > 0) clip.getItemAt(0).text?.toString() else null
         }
+        // No code to send (also when the build isn't debuggable) is answered like a refused one, on the main thread
+        pair(text ?: "", listener)
     }
 
     /**

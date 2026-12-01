@@ -33,6 +33,12 @@ internal class OverlayRequest(
     @JvmField val ref: MessageRef,
     @JvmField val format: MessageFormat,
     /**
+     * Main thread: may the message still come up? Asked at the last moment, just before its views are put on
+     * the screen, because getting a message ready takes from a few frames to seconds and the screen in front
+     * may have changed meanwhile (to one where no pop-up may show). False gives the message up, without a report.
+     */
+    @JvmField val allowed: () -> Boolean = { true },
+    /**
      * State thread: everything the layout engine needs for a message [widthPx] wide, as things are now (the
      * language, the theme), or null to give up. Called again after a rotation, a resize and [OverlayHost.redraw].
      */
@@ -51,7 +57,10 @@ internal class OverlayRequest(
  *   swapped in; when the screen itself is rebuilt, the message comes back on the new one. It counts as the same
  *   showing. A message that can't be drawn again closes.
  * - **Screen closed, app in the background:** the message goes with its screen; work still running for it is
- *   dropped. The host holds screens only weakly.
+ *   dropped. The host holds screens only weakly. If the app takes the message's views out of its screen itself
+ *   (it replaces its whole content), the message has ended too.
+ * - **Leaving:** a message that was told to close goes, whatever becomes of its animation: nothing waits for an
+ *   animation to end.
  * - **Screen readers:** while a message is up, the screen underneath is hidden from the screen reader, and focus
  *   returns to where it was when the message closes.
  *
@@ -61,6 +70,8 @@ internal class OverlayHost(
     private val tracker: ActivityTracker,
     private val pipeline: MessagePipeline,
     private val mounter: Mounter,
+    /** The number of the next showing, from the one counter that places use too. */
+    private val nextShowId: () -> Long,
 ) : ScreenListener {
 
     private class Showing(
@@ -92,7 +103,6 @@ internal class OverlayHost(
     private var preparing: Showing? = null
     private var waiting: Waiting? = null
     private var comeBack: Pair<OverlayRequest, Long>? = null
-    private var nextId = 1L
 
     @JvmField var chrome: OverlayChrome? = null
     @JvmField var actions: ActionPerformer? = null
@@ -100,6 +110,9 @@ internal class OverlayHost(
 
     /** True while a message is up or about to be (carousels stop moving by themselves under it). */
     val showing: Boolean get() = current != null || preparing != null || waiting != null
+
+    /** True while a message's views are on the screen (what the places show is under it). */
+    val covering: Boolean get() = current != null
 
     /** Told when [showing] changes. */
     @JvmField var onChanged: (() -> Unit)? = null
@@ -119,7 +132,26 @@ internal class OverlayHost(
     fun show(request: OverlayRequest): Boolean {
         if (!canShow()) return false
         val activity = tracker.current ?: return false
-        return present(activity, request, nextId++, null)
+        return present(activity, request, nextShowId(), null)
+    }
+
+    /**
+     * Gives up a message that is on its way but not on the screen yet: one being prepared, or one waiting for
+     * its screen to be laid out. Returns which message that was (so its trigger can be kept for later), or null
+     * when none was on its way. A message that is up stays, and so does a new drawing of it.
+     */
+    fun cancelPending(): MessageRef? {
+        var ref: MessageRef? = null
+        waiting?.let {
+            ref = it.request.ref
+            stopWaiting(it)
+        }
+        val p = preparing
+        if (p != null && p.replacing == null) {
+            ref = p.request.ref
+            p.session.close()
+        }
+        return ref
     }
 
     /**
@@ -148,8 +180,11 @@ internal class OverlayHost(
         if (s.leaving) return
         s.leaving = true
         s.reason = reason
-        val frame = s.frame
-        if (frame == null) s.session.close() else frame.leave(true) { s.session.close() }
+        val frame = s.frame ?: return s.session.close()
+        frame.leave(true) { s.session.close() }
+        // Whatever becomes of the animation (cut short by another one, never run because the screen stopped
+        // drawing), the message goes: a message that never left would take every touch on its screen for good
+        if (s.session.alive) MessageThreads.postMain({ s.session.close() }, OverlayFrameView.LEAVE_MS + LEAVE_MARGIN_MS)
     }
 
     private fun usable(activity: Activity): Boolean =
@@ -206,14 +241,16 @@ internal class OverlayHost(
         if (waiting != null) return false
         val wait = Waiting(request, showId, WeakReference(activity))
         val listener = View.OnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
-            if (right - left > 0 && bottom - top > 0 && waiting === wait) {
-                stopWaiting(wait)
-                // After this layout pass
-                MessageThreads.postMain({
-                    Guard.mainDo(GuardSite.PRESENT, null) {
-                        if (!showing && tracker.current === activity && usable(activity)) present(activity, request, showId, null)
-                    }
-                })
+            Guard.mainDo(GuardSite.CALLBACK, null) {
+                if (right - left > 0 && bottom - top > 0 && waiting === wait) {
+                    stopWaiting(wait)
+                    // After this layout pass
+                    MessageThreads.postMain({
+                        Guard.mainDo(GuardSite.PRESENT, null) {
+                            if (!showing && tracker.current === activity && usable(activity)) present(activity, request, showId, null)
+                        }
+                    })
+                }
             }
         }
         wait.content = WeakReference(content)
@@ -247,6 +284,10 @@ internal class OverlayHost(
         mounter.mount(activity, plan, ctx) { surface ->
             val content = content(activity)
             if (content == null || !usable(activity)) return@mount s.session.close()
+            // The last moment to say no (a drawing that takes the place of one that is up isn't a new arrival)
+            if (replace == null && !Guard.main(GuardSite.CALLBACK, s.session, false) { s.request.allowed() }) {
+                return@mount s.session.close()
+            }
             val frame = OverlayFrameView(activity, s.request.format, prepared.plan.dismiss)
             frame.session = s.session
             val box = insetsOf(content)
@@ -262,9 +303,21 @@ internal class OverlayHost(
             // Above everything else in the screen's content, whatever its elevation
             frame.elevation = TOP_ELEVATION_DP * activity.resources.displayMetrics.density
             ViewCompat.setOnApplyWindowInsetsListener(frame) { _, insets ->
-                val now = insetsOf(content)
-                frame.setInsets(now[0], now[1], now[2], now[3])
+                Guard.mainDo(GuardSite.VIEW_STATE, s.session) {
+                    val now = insetsOf(content)
+                    frame.setInsets(now[0], now[1], now[2], now[3])
+                }
                 insets
+            }
+            // The app took the frame out of its screen itself (it replaced its whole content): the message has
+            // ended. Not from inside the app's own removal: on the main thread's next turn
+            frame.onDetached = {
+                MessageThreads.postMain({
+                    if (s.frame === frame && s.session.alive) {
+                        s.reason = REASON_GONE
+                        s.session.close()
+                    }
+                })
             }
             // Known to the host before it is attached: whatever happens next, remove() finds it and takes it out
             s.frame = frame
@@ -301,6 +354,8 @@ internal class OverlayHost(
         val frame = s.frame
         s.frame = null
         if (frame != null) {
+            // The host itself takes it out now
+            frame.onDetached = null
             try {
                 frame.stopMotion()
                 ViewCompat.setOnApplyWindowInsetsListener(frame, null)
@@ -450,5 +505,6 @@ internal class OverlayHost(
         private const val REASON_REDRAW = "redraw"
         private const val TOP_ELEVATION_DP = 1000f
         private const val LAYOUT_WAIT_MS = 5_000L
+        private const val LEAVE_MARGIN_MS = 240L
     }
 }

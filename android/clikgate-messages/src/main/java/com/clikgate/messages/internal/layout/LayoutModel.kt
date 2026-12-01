@@ -230,7 +230,5 @@ internal object Limits {
     const val FRAME_WIDTH = 360f
     /** A message taller than this many design units isn't drawn. */
     const val MAX_FRAME_HEIGHT = 4000f
-    /** A layout description larger than this isn't even read. */
-    const val MAX_LAYOUT_CHARACTERS = 64 * 1024
     const val MAX_ID_LENGTH = 40
 }

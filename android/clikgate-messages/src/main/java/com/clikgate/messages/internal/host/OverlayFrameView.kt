@@ -1,5 +1,7 @@
 package com.clikgate.messages.internal.host
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.content.Context
 import android.graphics.Rect
 import android.view.MotionEvent
@@ -9,6 +11,8 @@ import android.view.ViewConfiguration
 import com.clikgate.messages.internal.layout.Dismiss
 import com.clikgate.messages.internal.layout.FramePlan
 import com.clikgate.messages.internal.layout.MessageFormat
+import com.clikgate.messages.internal.safety.Guard
+import com.clikgate.messages.internal.safety.GuardSite
 import com.clikgate.messages.internal.view.GuardedGroup
 import com.clikgate.messages.internal.view.MessageScrollView
 import com.clikgate.messages.internal.view.MessageShapeView
@@ -59,6 +63,9 @@ internal class OverlayFrameView(
     private var dragging = false
     private var downInside = false
     private var velocity: VelocityTracker? = null
+
+    /** On its way out ([leave] was called): it takes every touch and does nothing with it. */
+    private var leaving = false
 
     init {
         scrim.setBackgroundColor(SCRIM)
@@ -180,16 +187,25 @@ internal class OverlayFrameView(
     @JvmField
     var onConfigured: (() -> Unit)? = null
 
+    /** Told when the frame leaves its window (when the host takes it out, the host stops listening first). */
+    @JvmField
+    var onDetached: (() -> Unit)? = null
+
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
-        com.clikgate.messages.internal.safety.Guard.mainDo(
-            com.clikgate.messages.internal.safety.GuardSite.VIEW_STATE, session,
-        ) { onConfigured?.invoke() }
+        Guard.mainDo(GuardSite.VIEW_STATE, session) { onConfigured?.invoke() }
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        if (oldw != 0 && oldh != 0 && (w != oldw || h != oldh)) onResized?.invoke(w, h)
+        Guard.mainDo(GuardSite.VIEW_STATE, session) {
+            if (oldw != 0 && oldh != 0 && (w != oldw || h != oldh)) onResized?.invoke(w, h)
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        Guard.mainDo(GuardSite.VIEW_STATE, session) { onDetached?.invoke() }
+        super.onDetachedFromWindow()
     }
 
     // ------------------------------------------------------------------------------------------------ keys
@@ -198,20 +214,21 @@ internal class OverlayFrameView(
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         // A message that has ended takes no keys either
         if (session?.alive == false) return false
-        if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK) {
-            if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled) {
-                com.clikgate.messages.internal.safety.Guard.mainDo(
-                    com.clikgate.messages.internal.safety.GuardSite.VIEW_TOUCH, session,
-                ) { onDismissRequest?.invoke(REASON_BACK) }
+        return Guard.main(GuardSite.VIEW_TOUCH, session, false) {
+            if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK) {
+                if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled) onDismissRequest?.invoke(REASON_BACK)
+                true
+            } else {
+                super.dispatchKeyEvent(event)
             }
-            return true
         }
-        return super.dispatchKeyEvent(event)
     }
 
     // ------------------------------------------------------------------------------------------------ touch
 
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+        // A message that is leaving keeps touches off the screen underneath, and off itself
+        if (leaving) return true
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x
@@ -235,6 +252,7 @@ internal class OverlayFrameView(
     private fun canSwipe(): Boolean = dismiss.swipe && format == MessageFormat.BOTTOM_SHEET
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (leaving) return true
         val p = panel
         when (event.actionMasked) {
             MotionEvent.ACTION_MOVE -> if (dragging && p != null) {
@@ -299,8 +317,16 @@ internal class OverlayFrameView(
         }
     }
 
-    /** Takes the message out, then runs [done] (at once without animations). */
+    /**
+     * Takes the message out, then runs [done] (at once without animations). From here on the frame takes no
+     * gesture: a drag in progress is over, and the message leaves from where it is. [done] runs when the
+     * animation ends however it ends, cut short included; whoever calls this must still not depend on it (an
+     * animation on a screen that has stopped drawing never ends).
+     */
     fun leave(animated: Boolean, done: () -> Unit) {
+        if (leaving) return
+        leaving = true
+        endGesture()
         val p = panel
         if (p == null || !animated || !Motion.animationsOn(context)) return done()
         scrim.animate().alpha(0f).setDuration(LEAVE_MS).start()
@@ -311,7 +337,19 @@ internal class OverlayFrameView(
         } else {
             out.alpha(0f)
         }
-        out.withEndAction(done).start()
+        // A listener, not an end action: the platform drops an end action when its animation is cancelled
+        var ended = false
+        out.setListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+                Guard.mainDo(GuardSite.ANIMATION, session) {
+                    p.animate().setListener(null)
+                    if (!ended) {
+                        ended = true
+                        done()
+                    }
+                }
+            }
+        }).start()
     }
 
     /** Stops any motion (the frame is being removed). */
@@ -330,7 +368,7 @@ internal class OverlayFrameView(
         const val DIALOG_MAX_WIDTH_DP = 400f
         private const val SCRIM = 0x66000000
         private const val ENTER_MS = 220L
-        private const val LEAVE_MS = 160L
+        const val LEAVE_MS = 160L
         private const val SETTLE_MS = 160L
         private const val SWIPE_CLOSE_SHARE = 0.33f
         private const val FLING_DP_PER_SECOND = 800f

@@ -76,6 +76,18 @@ internal interface CarouselIndicator {
     fun onPage(index: Int, count: Int)
 }
 
+/**
+ * A view that shows several slides with one in front (a carousel). Whoever counts views asks it, so that a slide,
+ * or a message of a place that rotates several, is only counted while it is the one the person is looking at.
+ */
+internal interface SlideHost {
+    /**
+     * Main thread. True while the slide in front (at least half of it in view) belongs to the message
+     * [messageId] and, when [slideId] isn't null, is that slide.
+     */
+    fun inFront(messageId: String, slideId: String?): Boolean
+}
+
 /** Hears what happens to messages on screen (views, time on screen, dismissals, slides), to report events. */
 internal interface DisplayListener {
     /**

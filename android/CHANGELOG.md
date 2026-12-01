@@ -24,8 +24,10 @@
   builds), `clearCache()` and `isDebugLogEnabled` (debuggable builds).
 - Jetpack Compose: `ClikgatePlace`, `ClikgateScreen` and `ClikgateMaterialTheme` in `com.clikgate.messages.compose`,
   for apps that already use Compose 1.6 or later. The SDK is compiled against Compose but never adds it to an app.
-- No new permissions, no web views, no third-party image libraries; one new library, `androidx.recyclerview` 1.3.2
-  (carousels).
+- No new permissions, no web views, no third-party image libraries and no new library (carousels use the SDK's own
+  small pager, built from the platform's scroller and velocity tracker).
+- In-app message calls carry the SDK key, the SDK version and the installation id only: never the customer ID or
+  identity token given to `identifyUser`.
 
 ## 2.1.8: Default referral programme, "already referred"
 
