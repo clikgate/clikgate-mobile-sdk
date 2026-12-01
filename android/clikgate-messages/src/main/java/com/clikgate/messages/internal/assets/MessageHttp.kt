@@ -3,11 +3,13 @@ package com.clikgate.messages.internal.assets
 import com.clikgate.ClikgateRequestContext
 import com.clikgate.messages.internal.gate.CoreAccess
 import com.clikgate.messages.internal.safety.Deadline
+import com.clikgate.messages.internal.safety.MessageThreads
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
@@ -15,7 +17,9 @@ import java.util.concurrent.atomic.AtomicReference
  * The message module's only way to the network: `/v1/sdk/inapp/...` calls on Clikgate's SDK API. Every call first
  * asks the core whether calls may be made at all (opt-out, consent, a refused key), follows no redirect, has time
  * limits (for each step and for the call as a whole) and a size limit, and never throws. Nothing about a call is
- * logged.
+ * logged. An answer is read as it arrives and given up as soon as it is larger than the call allows (one that says
+ * beforehand that it is, at once), and a call still going when its time is up is cut off wherever it is, also while
+ * the server is still sending its headers.
  *
  * A call says which app and which installation it comes from (the SDK key, the SDK version, the installation
  * id) and nothing else. It never carries the identity token or the user id the app gave the core for its own
@@ -23,7 +27,11 @@ import java.util.concurrent.atomic.AtomicReference
  *
  * Network thread only: never call it on the main thread.
  */
-internal class MessageHttp(private val core: CoreAccess) {
+internal class MessageHttp(
+    private val core: CoreAccess,
+    private val callMs: Long = CALL_MS,
+    private val readMs: Int = READ_MS,
+) {
     class Answer(
         @JvmField val status: Int,
         @JvmField val body: ByteArray,
@@ -53,10 +61,12 @@ internal class MessageHttp(private val core: CoreAccess) {
         if (!path.startsWith(PREFIX)) return null
         val ctx = context() ?: return null
         // For the whole call: a server that answers a little at a time must not hold the one network thread
-        val deadline = Deadline.clock(CALL_MS)
+        val deadline = Deadline.clock(callMs)
         var conn: HttpURLConnection? = null
+        var cut: Future<*>? = null
         try {
             conn = open(ctx, path)
+            cut = cutOff(conn)
             conn.requestMethod = method
             conn.setRequestProperty("Accept", "application/json")
             for ((k, v) in headers) conn.setRequestProperty(k, v)
@@ -71,12 +81,14 @@ internal class MessageHttp(private val core: CoreAccess) {
             }
             val status = conn.responseCode
             deadline.check()
+            if (declared(conn) > maxBytes) return null
             val stream = if (status >= 400) conn.errorStream else conn.inputStream
             val bytes = stream?.use { read(it, maxBytes, deadline) } ?: ByteArray(0)
             return Answer(status, bytes, conn.getHeaderField("ETag"))
         } catch (_: Throwable) {
             return null
         } finally {
+            cut?.cancel(false)
             try {
                 conn?.disconnect()
             } catch (_: Throwable) {
@@ -89,14 +101,17 @@ internal class MessageHttp(private val core: CoreAccess) {
         if (!path.startsWith(PREFIX)) return null
         val ctx = context() ?: return null
         var conn: HttpURLConnection? = null
+        var cut: Future<*>? = null
         try {
             conn = open(ctx, path)
+            cut = cutOff(conn)
             conn.requestMethod = "GET"
             if (conn.responseCode != 200) return null
             return conn.inputStream.use(block)
         } catch (_: Throwable) {
             return null
         } finally {
+            cut?.cancel(false)
             try {
                 conn?.disconnect()
             } catch (_: Throwable) {
@@ -107,7 +122,7 @@ internal class MessageHttp(private val core: CoreAccess) {
     private fun open(ctx: ClikgateRequestContext, path: String): HttpURLConnection {
         val conn = URL(ctx.apiBaseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection
         conn.connectTimeout = CONNECT_MS
-        conn.readTimeout = READ_MS
+        conn.readTimeout = readMs
         conn.useCaches = false
         conn.instanceFollowRedirects = false
         // Named one by one, never copied from the core's own list: that list also carries the identity token of
@@ -118,6 +133,20 @@ internal class MessageHttp(private val core: CoreAccess) {
         conn.setRequestProperty(HEADER_INSTALLATION, ctx.installationId)
         return conn
     }
+
+    /**
+     * Ends [conn] when the call's time is up, from another thread: a server that sends its headers, or its body, a
+     * little at a time can't hold the network thread longer than that, whatever the time limit of each read.
+     */
+    private fun cutOff(conn: HttpURLConnection): Future<*>? = MessageThreads.onStateLater(callMs) {
+        try {
+            conn.disconnect()
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** The length the answer says it has, or -1 when it doesn't say. */
+    private fun declared(conn: HttpURLConnection): Long = conn.getHeaderField("Content-Length")?.trim()?.toLongOrNull() ?: -1L
 
     private fun read(input: InputStream, maxBytes: Int, deadline: Deadline): ByteArray {
         val out = ByteArrayOutputStream()

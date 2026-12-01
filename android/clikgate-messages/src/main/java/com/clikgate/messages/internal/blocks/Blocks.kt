@@ -200,25 +200,35 @@ internal object Blocks : BlockComponent {
             else -> Unit
         }
         val view = BlockView(context, placed, ctx)
-        val text = when (block.kind) {
-            BlockKind.IMAGE -> ctx.texts[block.altId]
-            BlockKind.HEADING, BlockKind.TEXT, BlockKind.BADGE, BlockKind.BUTTON -> ctx.texts[block.textId]
-            BlockKind.COUNTDOWN, BlockKind.PROGRESS_BAR -> block.labelId?.let { ctx.texts[it] }
-            else -> null
-        }
-        view.contentDescription = text
-        when (block.kind) {
-            BlockKind.ICON, BlockKind.DIVIDER, BlockKind.CONTAINER -> view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            BlockKind.HEADING -> view.markHeading()
-            else -> Unit
+        view.contentDescription = said(block, ctx)
+        // A message that opens with a tap anywhere on it is one control for a screen reader: its words are the
+        // label of the whole surface, read as a button. Its own buttons stay controls of their own
+        val tappable = ctx.frame.tapAction != null
+        when {
+            block.kind == BlockKind.ICON || block.kind == BlockKind.DIVIDER || block.kind == BlockKind.CONTAINER ||
+                (tappable && block.kind != BlockKind.BUTTON) -> view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            block.kind == BlockKind.HEADING -> view.markHeading()
         }
         val action = if (block.kind == BlockKind.BUTTON) ctx.frame.actions[block.id] else if (root) ctx.frame.tapAction else null
         if (action != null) {
             val source = if (block.kind == BlockKind.BUTTON) placed else null
             view.setOnClickListener { ctx.onAction(action, source) }
             view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            if (root && tappable) {
+                view.contentDescription = ctx.frame.blocks.mapNotNull { p ->
+                    said(p.block, ctx)?.trim()?.takeIf { it.isNotEmpty() && p.block.kind != BlockKind.BUTTON }
+                }.joinToString(", ").ifEmpty { null }
+            }
         }
         return view
+    }
+
+    /** What a screen reader reads for [block]: its words, an image's description, a countdown's or a bar's label. */
+    private fun said(block: Block, ctx: MountContext): String? = when (block.kind) {
+        BlockKind.IMAGE -> ctx.texts[block.altId]
+        BlockKind.HEADING, BlockKind.TEXT, BlockKind.BADGE, BlockKind.BUTTON -> ctx.texts[block.textId]
+        BlockKind.COUNTDOWN, BlockKind.PROGRESS_BAR -> block.labelId?.let { ctx.texts[it] }
+        else -> null
     }
 
     private val SHRINK = FloatArray(15) { (99 - it) / 100f }

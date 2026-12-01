@@ -695,9 +695,10 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         synchronized(shownLanguage) { shownLanguage[e.id] = chosen }
         synchronized(filled) { filled[e.id] = values }
         val context: Context = MessagesRuntime.tracker.current ?: app
-        val scale = RenderEnvironment.textScale(context, m.textScaleCap)
+        // Custom designs and Image banners grow up to the organisation's cap; "Match my app" as the app's own text
         val env = RenderEnvironment(
-            widthPx, context.resources.displayMetrics.density, scale, scale, Languages.rtl(lang), dark(context), clock(), m.goalsDone,
+            widthPx, context.resources.displayMetrics.density, RenderEnvironment.textScale(context, m.textScaleCap),
+            RenderEnvironment.matchTextScale(context), Languages.rtl(lang), dark(context), clock(), m.goalsDone,
         )
         return RenderInput(e.format, e.content, texts, images, e.policy, env)
     }

@@ -13,6 +13,7 @@ import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.animation.Interpolator
 import android.widget.OverScroller
+import com.clikgate.messages.R
 import com.clikgate.messages.internal.host.Motion
 import com.clikgate.messages.internal.layout.CarouselSettings
 import com.clikgate.messages.internal.layout.FramePlan
@@ -50,8 +51,9 @@ internal class CarouselSlide(@JvmField val frame: FramePlan, @JvmField val ctx: 
  *   these stops holding, the timer is removed (it doesn't keep ticking). After a touch it starts again
  *   [RESUME_AFTER_TOUCH_MS] later. The reduced-motion and screen reader rules can't be overridden by a message.
  * - **Screen readers:** the row says it is a pager with so many pages, offers "next page" and "previous page",
- *   tells when the page changed, and brings a slide to the front when focus moves into it. Slides that aren't in
- *   view aren't read.
+ *   tells when the page changed ("Slide 2 of 4": the indicator's words, or the row's own when it has none), and
+ *   brings a slide to the front when focus moves into it. Slides that aren't in view aren't read. All of this
+ *   holds whatever the indicator is, also with none.
  *
  * Slides are added to and taken out of the row only between passes over it (never from inside its own layout,
  * draw or touch), so a slide whose message ends while the row is moving simply goes.
@@ -194,6 +196,11 @@ internal class CarouselView(context: Context, private val mounter: Mounter) : Gu
         indicator?.onPage(index, slides.size)
         onPage?.invoke(index)
         pager.announce()
+        // The indicator says "Slide 2 of 4" itself; without one (set to "none"), the row says it
+        if (indicator == null && slides.size > 1) {
+            @Suppress("DEPRECATION")
+            pager.announceForAccessibility(context.getString(R.string.clikgate_msg_slide, index + 1, slides.size))
+        }
     }
 
     // ------------------------------------------------------------------------------------------ auto-swipe

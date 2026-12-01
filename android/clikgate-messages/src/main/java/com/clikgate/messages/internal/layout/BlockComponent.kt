@@ -54,9 +54,9 @@ internal class RenderEnvironment(
     @JvmField val availableWidthPx: Int,
     /** Pixels per dp. */
     @JvmField val density: Float,
-    /** How much text grows with the phone's text size, for Custom design (capped by the organisation). */
+    /** How much text grows with the phone's text size, for Custom design and Image banners ([textScale]). */
     @JvmField val textScaleFixed: Float,
-    /** The same for "Match my app". */
+    /** The same for "Match my app" ([matchTextScale]). */
     @JvmField val textScaleMatch: Float,
     @JvmField val rtl: Boolean,
     @JvmField val dark: Boolean,
@@ -77,19 +77,35 @@ internal class RenderEnvironment(
 
     companion object {
         /**
-         * How much message text grows on this phone: the phone's text size setting ([fontScale], from
-         * `Configuration.fontScale`), at most the organisation's [cap] (1.15 to 1.3). Every font size is multiplied
-         * by it, evenly, in every design mode; padding, spacing and positions are not.
+         * How much Custom design and Image banner text grows on this phone: the phone's text size setting
+         * ([fontScale], from `Configuration.fontScale`), at most the organisation's [cap] (1.15 to 1.3), so the
+         * fixed frame keeps its design. Every font size is multiplied by it, evenly; padding, spacing and positions
+         * are not.
          */
         fun textScale(fontScale: Float, cap: Float): Float {
             val limit = if (cap.isNaN() || cap < 1f) 1f else minOf(cap, MAX_TEXT_SCALE)
-            return if (fontScale.isNaN() || fontScale <= 0f) 1f else minOf(fontScale, limit)
+            return if (fontScale.isNaN() || fontScale <= 0f) 1f else minOf(fontScale, limit).coerceAtLeast(MIN_TEXT_SCALE)
         }
 
-        /** [textScale] for the screen [context] belongs to. The only place the phone's text size setting is read. */
-        fun textScale(context: Context, cap: Float): Float = textScale(context.resources.configuration.fontScale, cap)
+        /** [textScale] for the screen [context] belongs to. */
+        fun textScale(context: Context, cap: Float): Float = textScale(fontScale(context), cap)
+
+        /**
+         * How much "Match my app" text grows: as much as the app's own text, whatever the organisation's cap, up
+         * to [MAX_MATCH_TEXT_SCALE] (the largest text size Android offers).
+         */
+        fun matchTextScale(fontScale: Float): Float =
+            if (fontScale.isNaN() || fontScale <= 0f) 1f else fontScale.coerceIn(MIN_TEXT_SCALE, MAX_MATCH_TEXT_SCALE)
+
+        /** [matchTextScale] for the screen [context] belongs to. */
+        fun matchTextScale(context: Context): Float = matchTextScale(fontScale(context))
+
+        /** The only place the phone's text size setting is read. */
+        private fun fontScale(context: Context): Float = context.resources.configuration.fontScale
 
         const val MAX_TEXT_SCALE = 1.3f
+        const val MAX_MATCH_TEXT_SCALE = 2f
+        const val MIN_TEXT_SCALE = 0.5f
     }
 
     /** The same environment for a message [widthPx] wide. */

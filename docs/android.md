@@ -790,13 +790,26 @@ minutes while it is in front, and when the network comes back; pausing a message
   holds a frame, takes that message down and is reported as a skipped render, and repeated failures switch
   messages off until the next launch. Nothing in a message is timed while nobody can see it: no countdown ticks
   and no view is measured while the app is in the background.
+- Every call to Clikgate for messages, and every image download, has a time limit for the whole call (a minute)
+  and a size limit. An answer is read as it arrives and given up as soon as it is larger than allowed (one that
+  says beforehand that it is, at once), and a call still going when its time is up is ended, also while the server
+  is still sending its headers. A faulty proxy or server can't fill the app's memory or keep its messages waiting.
 - TalkBack reads messages in order; headings are marked as headings, images read their description (an image
   with no description in the language shown is passed by), buttons have
   labels and touch areas of at least 44 pixels, and focus moves into pop-up messages and back on close (a pop-up is
-  read part by part, never as one control). Text follows
-  the phone's font size (Custom designs up to your organisation's cap of 1.15× to 1.3×). Carousels don't move by
-  themselves with animations off or TalkBack on, announce "Slide 2 of 4", and are read as a pager: TalkBack's page
-  actions, and the indicator, move between slides.
+  read part by part, never as one control). A banner, card or slide that opens with a tap anywhere on it is read
+  as one button named by its words, and TalkBack can open it; the buttons on it stay buttons of their own.
+  Carousels don't move by themselves with animations off or TalkBack on, announce "Slide 2 of 4" (also with the
+  indicator set to none), and are read as a pager: TalkBack's page actions, and the indicator, move between
+  slides.
+- **Text size, light and dark.** "Match my app" text grows with the phone's text size as your app's own text does
+  (up to 2×, the largest size Android offers). Custom designs and Image banners keep their fixed design: their
+  text grows up to your organisation's cap of 1.15× to 1.3×. In a carousel each slide follows its own design. A
+  message that has grown taller than its room scrolls inside it. When the text size or light and dark mode change
+  while a message is up, it is drawn again as it should look now, in its place or over the screen, whether the
+  system rebuilds your screen or your screen handles the change itself (`android:configChanges`). It is the same
+  showing: no second view is counted and nothing is dismissed. A change that makes no difference to a message
+  doesn't draw it again.
 - The SDK sends message ids, event types, the language codes and the setup facts listed above, with the IDs of
   the signing keys built into the app (an ID names a public key; it is not a key), Clikgate Engage's version and
   the Clikgate SDK's. It never sends

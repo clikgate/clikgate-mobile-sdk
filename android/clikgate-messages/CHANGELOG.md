@@ -55,6 +55,17 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
   well as English and French. A pop-up is read part by part, never as one control, and a tap just above a
   carousel's indicator counts as a tap on it (a 44 dp tap area, with the carousel no higher).
 - A pop-up message taller than its room scrolls inside it and never paints over the screen around it.
+- **Text size, light and dark.** "Match my app" messages follow the phone's text size as the app's own text does
+  (up to 2×, the largest size Android offers); Custom designs and Image banners grow up to your organisation's cap
+  (1.15× to 1.3×), and each carousel slide follows its own design. A message that is up is drawn again when the
+  text size or light and dark mode change, whether the screen is rebuilt or handles the change itself
+  (`android:configChanges`), as the same showing: no second view is counted.
+- TalkBack: a banner, card or slide that opens with a tap anywhere on it is one button named by its words, which
+  TalkBack can open; the buttons on it stay buttons of their own. A carousel with its indicator set to "none"
+  still announces "Slide 2 of 4" and offers next and previous.
+- Every call for messages and every image download ends at its time limit wherever it is, also while a server is
+  still sending its headers, and an answer larger than allowed is given up as it arrives (at once when it says its
+  length beforehand).
 - Every font weight is drawn with your font's own file of that weight; a weight your font doesn't have uses the
   nearest one it has, by the rule the dashboard's previews follow.
 - **Preview on my phone, in a test build and in the app from the store.** `ClikgateMessages.pair(code, listener)`
