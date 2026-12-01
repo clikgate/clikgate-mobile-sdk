@@ -1,0 +1,346 @@
+{
+  "description": "Key text (SPEC.md, \"Keys\"). keys: from `secret_hex` (the Ed25519 seed or the P-256 scalar) come the public key bytes `public_hex`, the secret key text (join `secret_parts`), the public key text and the key ID. Every seed is SHA-256 of the ASCII text \"clikgate signing vectors: <name>\": these are not real keys. Secret key texts are stored in pieces so that secret scanners do not report vector data; join the pieces to get the text. invalid_secret and invalid_public: reading the text (join `text_parts`) fails with `error`.",
+  "secret_scanning_pattern": "cgsk_(live|backup|test)_[a-z2-7]{60}",
+  "keys": [
+    {
+      "name": "ed25519 live key 1",
+      "role": "live",
+      "algorithm": "ed25519",
+      "secret_hex": "b4d1bd066b1424d35840da50c1c7b0e9b271c0d083ab11644f134daabe55b111",
+      "public_hex": "a74e387289077d85dde2d284b66259627413e7ec36bad49f76ab298100a8cb7c",
+      "secret_parts": [
+        "cgsk_",
+        "live_",
+        "ag2ndpignmkcju2yidnfbqohwdu3e4oa2cb2welej4ju3kv6kwyrd5wfz2na"
+      ],
+      "public": "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+      "key_id": "njqwrd5z7c3fhqdz"
+    },
+    {
+      "name": "ed25519 backup key 1",
+      "role": "backup",
+      "algorithm": "ed25519",
+      "secret_hex": "559771fb76806e83e7c86030f6bad436a443ebfa7f36127b14ca43b887c2f168",
+      "public_hex": "ffc329a5c857b6b9a68d17841bfde7c75c2ecf5aae362f8a7854f35c7f03580f",
+      "secret_parts": [
+        "cgsk_",
+        "backup_",
+        "afkzo4p3o2ag5a7hzbqdb5v22q3kiq7l7j7tmet3ctfehoehylywqtasb2va"
+      ],
+      "public": "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+      "key_id": "j4ifijqjvixs2b3h"
+    },
+    {
+      "name": "ed25519 test key 1",
+      "role": "test",
+      "algorithm": "ed25519",
+      "secret_hex": "8b648efae66d85eb4a9cab1b34fb91d94aa9fb351d21c1a103851dc3b3daad48",
+      "public_hex": "b82cad1e74e23ecd7367f307df169a484ed00d46be0e3b618c516de221dbeb47",
+      "secret_parts": [
+        "cgsk_",
+        "test_",
+        "agfwjdx24zwyl22ktsvrwnh3shmuvkp3guosdqnbaocr3q5t3kwuqrgvy6la"
+      ],
+      "public": "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq",
+      "key_id": "2hiyfhg5v3ttnvud"
+    },
+    {
+      "name": "p256 live key 1",
+      "role": "live",
+      "algorithm": "p256",
+      "secret_hex": "012454b1876208ca79e1dc4df4c8ede75fb4b3c4919b687b000eb6e7c3f21505",
+      "public_hex": "cde062f7d218a07dbec7979dcd83f3b46d576a4ea228d292d696afab5e74991626f6c848be9d8019ef271ccfbf3c98b443a30a7df5b750ecb975115d99bd4ebf",
+      "secret_parts": [
+        "cgsk_",
+        "live_",
+        "aiasivfrq5rarstz4hoe35gi5xtv7nftysizw2d3aahlnz6d6ikql6ioarta"
+      ],
+      "public": "cgpk_live_alg6ayxx2imka7n6y6lz3tmd6o2g2v3kj2rcruus22lk7k26osmrmjxwzbel5hmadhxsohgpx46jrncdumfh35nxkdwls5irlwm32tv7zvmz4ei",
+      "key_id": "7lonzgln7ohtzive"
+    },
+    {
+      "name": "p256 backup key 1",
+      "role": "backup",
+      "algorithm": "p256",
+      "secret_hex": "f7a7abda4014658b95c60f89dd2df9eb576b6ed885f198e91c0678bfc961f729",
+      "public_hex": "a68c6f1191c461b7ca4cf28979d4b459bc08e34f32e91d9c43ad6e45adbbfa7ee33166aa16823d8e637cff310f2d8e7592d863be85c60e6bb73e8afdbff38d69",
+      "secret_parts": [
+        "cgsk_",
+        "backup_",
+        "al32pk62iakglc4vyyhytxjn7hvvo23o3cc7dghjdqdhrp6jmh3stxrp6ygq"
+      ],
+      "public": "cgpk_backup_aktiy3yrshcgdn6kjtzis6ouwrm3ychdj4zoshm4ioww4rnnxp5h5yzrm2vbnar5rzrxz7zrb4wy45ms3br35bogbzv3opuk7w77hdljuzdvs4y",
+      "key_id": "66imqd6jtkqlgpd6"
+    },
+    {
+      "name": "p256 test key 1",
+      "role": "test",
+      "algorithm": "p256",
+      "secret_hex": "ca708403c9252a58a334c4594483cf126b9bb050f948202598721dccf5a20cf7",
+      "public_hex": "685b38c06ad2a6c1f167a9337dea61a5f4641da5727c149b7822a9f6fb009c4de77094a32669ddc3ab33ea9b7cdbab0b3e5891947c2a5b5fd75a9f56096b3f11",
+      "secret_parts": [
+        "cgsk_",
+        "test_",
+        "alfhbbadzessuwfdgtcfsredz4jgxg5qkd4uqibftbzb3thvuigpo3hiez2a"
+      ],
+      "public": "cgpk_test_ajufwoganljknqprm6utg7pkmgs7iza5uvzhyfe3parkt5x3acoe3z3qssrsm2o5yovth2u3ptn2wcz6lcizi7bklnp5owu7kyewwpyr3mlzvca",
+      "key_id": "vsdzfifgvomztp5m"
+    },
+    {
+      "name": "ed25519 live key 2",
+      "role": "live",
+      "algorithm": "ed25519",
+      "secret_hex": "cd3318739d07cce658cca5bc9b467aea1385dffa959362c12dc42d5a78a65ba9",
+      "public_hex": "3da9a26d588fff863c0d30f8ebb83331bf5b5ca768c7054598e20528d47395e2",
+      "secret_parts": [
+        "cgsk_",
+        "live_",
+        "ahgtggdttud4zzsyzss3zg2gplvbhbo77kkzgywbfxcc2wtyuzn2t7xp7lvq"
+      ],
+      "public": "cgpk_live_ae62titnlch77br4buypr25ygmy36w24u5umobkftdrakkguook6ekskw3ca",
+      "key_id": "epdmwjx3hpqulzil"
+    },
+    {
+      "name": "ed25519 live key 9",
+      "role": "live",
+      "algorithm": "ed25519",
+      "secret_hex": "a4832b02cf397c8994eb761e6d6687812e9b645dbe638d6e5d1c4a3151aabdf3",
+      "public_hex": "3ee77b25de8ead2ac2d97c2a2584c0bc8707c17e8b6615f066b8126154b140c1",
+      "secret_parts": [
+        "cgsk_",
+        "live_",
+        "agsigkycz44xzcmu5n3b43lgq6as5g3elw7ghdloluoeumkrvk67hc36iamq"
+      ],
+      "public": "cgpk_live_ae7oo6zf32hk2kwc3f6cujmeyc6iob6bp2fwmfpqm24beykuwfamcrzkt7sa",
+      "key_id": "ts6m5oxvfqqlidri"
+    },
+    {
+      "name": "ed25519 backup key 9",
+      "role": "backup",
+      "algorithm": "ed25519",
+      "secret_hex": "817bef2ce10cb35ddda3a905c4daf8020ac7c33bf3c026bb882ba253b794aa04",
+      "public_hex": "265d9bfe3ffcc2621bca68532089949d8164e0e1c12f46a58354b85347561d8a",
+      "secret_parts": [
+        "cgsk_",
+        "backup_",
+        "agaxx3zm4eglgxo5uouqlrg27abavr6dhpz4ajv3rav2eu5xssvaj6hku3pq"
+      ],
+      "public": "cgpk_backup_aetf3g76h76meyq3zjufgiejssoyczha4has6rvfqnklqu2hkyoyv63t6baa",
+      "key_id": "lpqnqdebtktnwymb"
+    }
+  ],
+  "invalid_secret": [
+    {
+      "name": "empty",
+      "text_parts": [
+        ""
+      ],
+      "error": "not_a_key"
+    },
+    {
+      "name": "no_prefix",
+      "text_parts": [
+        "ag2ndpignmkcju2yidnfbqohwdu3e4oa2cb2welej4ju3kv6kwyrd5wfz2na"
+      ],
+      "error": "not_a_key"
+    },
+    {
+      "name": "unknown_role",
+      "text_parts": [
+        "cgsk_prod_ag2ndpignmkcju2yidnfbqohwdu3e4oa2cb2welej4ju3kv6kwyrd5wfz2na"
+      ],
+      "error": "not_a_key"
+    },
+    {
+      "name": "capital_letters",
+      "text_parts": [
+        "cgsk_",
+        "live_",
+        "AG2NDPIGNMKCJU2YIDNFBQOHWDU3E4OA2CB2WELEJ4JU3KV6KWYRD5WFZ2NA"
+      ],
+      "error": "not_a_key"
+    },
+    {
+      "name": "character_outside_base32",
+      "text_parts": [
+        "cgsk_",
+        "live_",
+        "ag2ndpignmkcju2yidnfbqohwdu3e4oa2cb2welej4ju3kv6kwyrd5wfz2n1"
+      ],
+      "error": "not_a_key"
+    },
+    {
+      "name": "space_at_the_end",
+      "text_parts": [
+        "cgsk_",
+        "live_",
+        "ag2ndpignmkcju2yidnfbqohwdu3e4oa2cb2welej4ju3kv6kwyrd5wfz2na "
+      ],
+      "error": "not_a_key"
+    },
+    {
+      "name": "a_public_key",
+      "text_parts": [
+        "cgpk_",
+        "live_",
+        "agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq"
+      ],
+      "error": "secret_key_expected"
+    },
+    {
+      "name": "cut_short",
+      "text_parts": [
+        "cgsk_",
+        "live_",
+        "ag2ndpignmkcju2yidnfbqohwdu3e4oa2cb2welej4ju3kv6kwyrd5wfz"
+      ],
+      "error": "invalid_encoding"
+    },
+    {
+      "name": "too_short_to_hold_a_key",
+      "text_parts": [
+        "cgsk_",
+        "live_",
+        "aaaa"
+      ],
+      "error": "invalid_encoding"
+    },
+    {
+      "name": "one_character_changed",
+      "text_parts": [
+        "cgsk_",
+        "live_",
+        "ag2ndpignmkcju2yidnfaqohwdu3e4oa2cb2welej4ju3kv6kwyrd5wfz2na"
+      ],
+      "error": "invalid_checksum"
+    },
+    {
+      "name": "two_characters_swapped",
+      "text_parts": [
+        "cgsk_",
+        "live_",
+        "ag2ndpignmkcju2yidnfqbohwdu3e4oa2cb2welej4ju3kv6kwyrd5wfz2na"
+      ],
+      "error": "invalid_checksum"
+    },
+    {
+      "name": "test_relabelled_as_live",
+      "text_parts": [
+        "cgsk_",
+        "live_",
+        "agfwjdx24zwyl22ktsvrwnh3shmuvkp3guosdqnbaocr3q5t3kwuqrgvy6la"
+      ],
+      "error": "invalid_checksum"
+    },
+    {
+      "name": "unknown_algorithm",
+      "text_parts": [
+        "cgsk_",
+        "live_",
+        "bg2ndpignmkcju2yidnfbqohwdu3e4oa2cb2welej4ju3kv6kwyrclevmipq"
+      ],
+      "error": "unknown_algorithm"
+    },
+    {
+      "name": "wrong_length",
+      "text_parts": [
+        "cgsk_",
+        "live_",
+        "ag2ndpignmkcju2yidnfbqohwdu3e4oa2cb2welej4ju3kv6kwyw5wdpj4"
+      ],
+      "error": "invalid_length"
+    },
+    {
+      "name": "p256_scalar_zero",
+      "text_parts": [
+        "cgsk_",
+        "live_",
+        "aiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa6oqcapa"
+      ],
+      "error": "invalid_key"
+    },
+    {
+      "name": "p256_scalar_is_the_group_order",
+      "text_parts": [
+        "cgsk_",
+        "live_",
+        "al777777aaaaaah7777777777773zzx2vwtrphue6o44vqx4mmsvdak73aua"
+      ],
+      "error": "invalid_key"
+    }
+  ],
+  "invalid_public": [
+    {
+      "name": "a_secret_key",
+      "text_parts": [
+        "cgsk_",
+        "live_",
+        "ag2ndpignmkcju2yidnfbqohwdu3e4oa2cb2welej4ju3kv6kwyrd5wfz2na"
+      ],
+      "error": "public_key_expected"
+    },
+    {
+      "name": "one_character_changed",
+      "text_parts": [
+        "cgpk_",
+        "live_",
+        "agtu4odsredx3bo54ljiantclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq"
+      ],
+      "error": "invalid_checksum"
+    },
+    {
+      "name": "backup_relabelled_as_live",
+      "text_parts": [
+        "cgpk_",
+        "live_",
+        "ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq"
+      ],
+      "error": "invalid_checksum"
+    },
+    {
+      "name": "p256_point_not_on_the_curve",
+      "text_parts": [
+        "cgpk_",
+        "live_",
+        "alg6ayxx2imka7n6y6lz3tmd6o2g2v3kj2rcruus22lk7k26osmrmjxwzbel5hmadhxsohgpx46jrncdumfh35nxkdwls5irlwm32tv65ijkpoa"
+      ],
+      "error": "invalid_key"
+    },
+    {
+      "name": "p256_key_with_ed25519_length",
+      "text_parts": [
+        "cgpk_",
+        "live_",
+        "aktu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxzy5vgvya"
+      ],
+      "error": "invalid_length"
+    },
+    {
+      "name": "ed25519_key_with_p256_length",
+      "text_parts": [
+        "cgpk_",
+        "live_",
+        "ahg6ayxx2imka7n6y6lz3tmd6o2g2v3kj2rcruus22lk7k26osmrmjxwzbel5hmadhxsohgpx46jrncdumfh35nxkdwls5irlwm32tv7b6frcyi"
+      ],
+      "error": "invalid_length"
+    },
+    {
+      "name": "unknown_algorithm",
+      "text_parts": [
+        "cgpk_",
+        "test_",
+        "actu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxzhi5uiha"
+      ],
+      "error": "unknown_algorithm"
+    },
+    {
+      "name": "cut_short",
+      "text_parts": [
+        "cgpk_",
+        "live_",
+        "alg6ayxx2imka7n6y6lz3tmd6o2g2v3kj2rcruus22lk7k26osmrmjxwzbel5hmadhxsohgpx46jrncdumfh35nxkdwls5irlwm32tv7zvmz4e"
+      ],
+      "error": "invalid_encoding"
+    }
+  ]
+}
