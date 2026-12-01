@@ -90,7 +90,8 @@ enum MsgLanguages {
         return nil
     }
 
-    /// Every text block that may use one of the app's own translation keys: text id → key.
+    /// Every text id of a heading, text, badge or button: text id → the app's own translation key, or "" (a caption's
+    /// id isn't listed).
     static func translationKeys(_ layout: MsgLayout) -> [String: String] {
         var out: [String: String] = [:]
         keys(layout.root, into: &out)
@@ -104,7 +105,7 @@ enum MsgLanguages {
 
     private static func keys(_ block: MsgBlock?, into out: inout [String: String]) {
         guard let block = block else { return }
-        if let id = block.textId, let key = block.translationKey { out[id] = key }
+        if let id = block.textId { out[id] = block.translationKey ?? out[id] ?? "" }
         for child in block.children { keys(child, into: &out) }
     }
 
@@ -118,11 +119,12 @@ enum MsgLanguages {
         let keys = translationKeys(layout)
         var out: [String: String] = [:]
         for id in layout.textIds + layout.altTextIds {
-            if let key = keys[id], let language = language, let own = appString(key, language: language, bundle: bundle), !own.isEmpty {
+            if let key = keys[id], !key.isEmpty, let language = language, let own = appString(key, language: language, bundle: bundle), !own.isEmpty {
                 out[id] = own
             } else if let typed = words[id] {
                 out[id] = values == nil ? typed : try MsgActionSafety.fill(typed, values: values, encode: false)
-            } else if layout.textIds.has(id) {
+            } else if keys[id] != nil {
+                // A heading, text, badge or button without words isn't shown; a caption without words is empty
                 throw MsgSkipReason.textMissing
             }
         }

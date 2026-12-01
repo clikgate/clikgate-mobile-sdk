@@ -78,34 +78,62 @@ enum MsgTextBreaker {
         return String(out)
     }
 
+    /// An invisible direction mark (U+200E, U+200F, U+2066 to U+2069; a placeholder's value is drawn between U+2068
+    /// and U+2069): no width, no letter, no cut point.
+    static func isDirection(_ value: UInt32) -> Bool { value == 0x200E || value == 0x200F || (value >= 0x2066 && value <= 0x2069) }
+
     /// `text` in pieces, in order: its clusters, the pieces a long word may be broken between (a letter with its
-    /// marks, joined emoji, a flag); or (`words`) its runs of break spaces and runs of letters.
+    /// marks, joined emoji, a flag; a direction mark joins the cluster it touches: an isolate opener the one after it,
+    /// the others the one before it, else the other side); or (`words`) its runs of break spaces and runs of letters.
     @inline(never)
     static func pieces(_ text: String, words: Bool = false) -> [String] {
         var out: [String] = []
-        var current = String.UnicodeScalarView()
+        var current = String.UnicodeScalarView(), waiting = String.UnicodeScalarView()
         var run = 0, last: UInt32 = 0
         for scalar in text.unicodeScalars {
             let value = scalar.value
+            if !words, isDirection(value) {
+                if value >= 0x2066 && value <= 0x2068 || current.isEmpty { waiting.append(scalar) } else { current.append(scalar) }
+                last = current.isEmpty ? last : value
+                continue
+            }
             let regional = value >= 0x1F1E6 && value <= 0x1F1FF
-            let joins = words ? isBreak(value) == isBreak(last) : last == 0x200D || value == 0x200D || isMark(value) || (regional && run % 2 == 1)
+            let joins = words ? isBreak(value) == isBreak(last)
+                : waiting.isEmpty && (last == 0x200D || value == 0x200D || isMark(value) || (regional && run % 2 == 1))
             if !joins, !current.isEmpty {
                 out.append(String(current))
                 current = String.UnicodeScalarView()
+            }
+            if !joins || current.isEmpty {
+                current.append(contentsOf: waiting)
+                waiting = String.UnicodeScalarView()
             }
             current.append(scalar)
             run = regional ? run + 1 : 0
             last = value
         }
+        current.append(contentsOf: waiting)
         if !current.isEmpty { out.append(String(current)) }
         return out
     }
 
-    /// The letters that get letter spacing: one per cluster.
-    static func letters(_ text: String) -> Int { pieces(text).count }
+    /// The letters that get letter spacing: one per cluster that isn't only direction marks.
+    static func letters(_ text: String) -> Int {
+        var count = 0
+        for piece in pieces(text) where !isBlank(piece, 2) { count += 1 }
+        return count
+    }
 
-    /// Nothing but break spaces and line breaks.
-    static func isBlank(_ text: String) -> Bool { !text.unicodeScalars.contains { $0 != "\n" && !isBreak($0.value) } }
+    /// Nothing but break spaces, line breaks and direction marks (no lines); with `kind` 1 nothing but break spaces, 2
+    /// nothing but direction marks.
+    @inline(never)
+    static func isBlank(_ text: String, _ kind: Int = 0) -> Bool {
+        for scalar in text.unicodeScalars {
+            let value = scalar.value
+            if !(kind == 1 ? isBreak(value) : kind == 2 ? isDirection(value) : value == 10 || isBreak(value) || isDirection(value)) { return false }
+        }
+        return true
+    }
 
     /// The code points of `text`.
     @inline(never)
@@ -126,7 +154,7 @@ enum MsgTextBreaker {
             var line = "", gap = ""
             for token in pieces(paragraph, words: true) {
                 try deadline.check()
-                if isBlank(token) {
+                if isBlank(token, 1) {
                     if !line.isEmpty { gap = token }
                     continue
                 }

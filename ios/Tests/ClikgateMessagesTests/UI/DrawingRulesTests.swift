@@ -78,6 +78,26 @@ final class DrawingRulesTests: XCTestCase {
         }
     }
 
+    func testALineWithDirectionMarksIsDrawnAsWithout() throws {
+        let stage = Stage(self)
+        func columns(_ words: String) throws -> [Int] {
+            let label: [String: Any] = ["id": "b", "type": "badge", "text": "t_x", "style": ["width": 300, "letter_spacing": 2, "color": "#000000",
+                                                                                         "background": "#FFFFFF"]]
+            let request = try stage.request(content([label]), format: "inline_card", width: 360)
+            request.env.texts["t_x"] = words
+            let prepared = try stage.services.preparer.prepare(request, deadline: .none)
+            let view = try XCTUnwrap(stage.runtime.makeSurface(prepared))
+            let box = try XCTUnwrap(prepared.surfaces.first?.boxes.first { $0.id == "b" })
+            XCTAssertEqual(box.text?.lines, [words])
+            return ink(view.bitmap(scale: 2), CGRect(x: box.x, y: box.y, width: box.w, height: box.h), rows: false)
+        }
+        // Centred: the same pixels with the marks at either end as without them
+        let plain = try columns("Ada")
+        XCTAssertFalse(plain.isEmpty)
+        XCTAssertEqual(try columns("\u{2068}Ada\u{2069}"), plain)
+        XCTAssertEqual(try columns("\u{200E}Ada\u{200F}"), plain)
+    }
+
     func testCountdownDigitsAreOneLineScaledDownToFitInFixedWidthFigures() throws {
         let stage = Stage(self)
         let countdown: [String: Any] = ["id": "c", "type": "countdown", "to": "2099-01-01T00:00:00Z", "style": ["width": 60, "font_size": 40]]

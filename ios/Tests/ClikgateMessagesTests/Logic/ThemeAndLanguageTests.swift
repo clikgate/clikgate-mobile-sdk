@@ -141,6 +141,7 @@ final class ThemeAndLanguageTests: XCTestCase {
                 ["id": "h", "type": "heading", "text": "t_title", "translation_key": "wallet.fund_now"],
                 ["id": "b", "type": "text", "text": "t_body"],
                 ["id": "i", "type": "image", "asset_id": TestIds.make("ias_"), "alt": "t_alt"],
+                ["id": "p", "type": "progress", "goal_keys": ["kyc"], "label": "t_caption"],
             ]],
         ], format: "inline_card")
         // The app's own string files: a bundle with one language folder
@@ -154,6 +155,7 @@ final class ThemeAndLanguageTests: XCTestCase {
         XCTAssertEqual(own["t_title"], "Fund am now")
         XCTAssertEqual(own["t_body"], "In Sallah")
         XCTAssertNil(own["t_alt"], "a missing description isn't a reason by itself")
+        XCTAssertNil(own["t_caption"], "nor a caption without words: it is an empty caption")
         let typed = try MsgLanguages.texts(for: layout, words: ["t_title": "Fund", "t_body": "x"], values: [:], language: "yo", bundle: bundle)
         XCTAssertEqual(typed["t_title"], "Fund")
         XCTAssertThrowsError(try MsgLanguages.texts(for: layout, words: ["t_title": "Fund"], values: [:], language: nil)) {

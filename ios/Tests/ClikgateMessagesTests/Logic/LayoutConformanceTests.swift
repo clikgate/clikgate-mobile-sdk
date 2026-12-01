@@ -9,7 +9,7 @@ import XCTest
 /// of its tables; its limits at their edges; and the rotating places.
 final class LayoutConformanceTests: XCTestCase {
     private let engine = MsgLayoutEngine(measurer: HalfEmMeasurer(), styles: ReferenceStyles())
-    private static let sha256 = "47c20057ebd918d6dd3d5425187435f43cb0d0998fc7d79a974717dc2970be55"
+    private static let sha256 = "7978be5f209f6d215065e2d74c8fa8e852515c954b10b9368c31b1fdbc027d84"
 
     private func suite() throws -> [String: Any] {
         try XCTUnwrap(TestFiles.json("layout_conformance.json") as? [String: Any])
@@ -155,12 +155,12 @@ final class LayoutConformanceTests: XCTestCase {
                         tolerance: tolerance, label: label, tally: tally)
             }
         }
-        // The suite's own numbers: 41 layouts at their widths in 230 cases, 2 rotation cases, 2,079 boxes
-        XCTAssertEqual(tally.cases, 41)
-        XCTAssertEqual(tally.variants, 230)
+        // The suite's own numbers: 42 layouts at their widths in 235 cases, 2 rotation cases, 2,114 boxes
+        XCTAssertEqual(tally.cases, 42)
+        XCTAssertEqual(tally.variants, 235)
         XCTAssertEqual(tally.rotations, 2)
-        XCTAssertEqual(tally.frames, 316)
-        XCTAssertEqual(tally.boxes, 2_079)
+        XCTAssertEqual(tally.frames, 321)
+        XCTAssertEqual(tally.boxes, 2_114)
         XCTAssertLessThanOrEqual(tally.largest, number(tolerance["box"]))
         print("conformance: \(tally.cases) layouts, \(tally.variants) cases, \(tally.rotations) rotations, \(tally.frames) frames, "
               + "\(tally.boxes) boxes; largest difference \(tally.largest) at \(tally.largestAt)")
@@ -195,10 +195,10 @@ final class LayoutConformanceTests: XCTestCase {
 
     // MARK: Refused layouts and limits
 
-    /// Where the suite's reason is decided on this phone: the parser refuses every invalid layout; the engine refuses a
-    /// picture without pixels and the shared limits.
+    /// Where the suite's reason is decided on this phone: the parser refuses every invalid layout; the engine refuses
+    /// missing words, a picture without pixels and the shared limits.
     private static let reasons: [String: MsgSkipReason] = [
-        "image_size": .invalidLayout, "text_too_long": .limitExceeded, "too_many_lines": .limitExceeded,
+        "text_missing": .textMissing, "image_size": .invalidLayout, "text_too_long": .limitExceeded, "too_many_lines": .limitExceeded,
         "frame_too_tall": .limitExceeded, "box_out_of_bounds": .limitExceeded,
     ]
 
@@ -240,7 +240,7 @@ final class LayoutConformanceTests: XCTestCase {
                 XCTAssertTrue(found.parsing, "\(name) is refused when it is read (\(found.reason.code))")
             }
         }
-        XCTAssertEqual(compared, 36)
+        XCTAssertEqual(compared, 37)
         // Right to left only: the same layout left to right is laid out
         let rtl = try XCTUnwrap(refused.first { $0["name"] as? String == "box_out_of_bounds_rtl" })
         XCTAssertNil(refusal(rtl, direction: "ltr")?.reason)

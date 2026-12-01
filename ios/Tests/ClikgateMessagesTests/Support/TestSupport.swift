@@ -6,10 +6,12 @@ import XCTest
 
 // Shared by the tests that run on a Mac (Logic) and the ones that need the simulator (UI). Nothing here uses UIKit.
 
-/// Every code point is half an em wide, as the reference renderer measures without a font (never below 0).
+/// Every code point is half an em wide (a direction mark has no width), as the reference renderer measures without a
+/// font (never below 0).
 struct HalfEmMeasurer: MsgTextMeasuring {
     func width(_ text: String, font: MsgFontSpec, letterSpacing: Double) -> Double {
-        max(0, Double(text.unicodeScalars.count) * font.size * 0.5 + letterSpacing * Double(MsgTextBreaker.letters(text)))
+        let shown = text.unicodeScalars.filter { !MsgTextBreaker.isDirection($0.value) }.count
+        return max(0, Double(shown) * font.size * 0.5 + letterSpacing * Double(MsgTextBreaker.letters(text)))
     }
 }
 

@@ -170,13 +170,22 @@ final class LayoutEngineTests: XCTestCase {
 
     // MARK: Limits and failures
 
-    func testATextIdWithoutWordsIsAnEmptyText() throws {
-        // The words of a text id it has none for are an empty text: no lines, its place and padding kept (the words a
-        // message is shown in are checked for every text before layout)
-        let layout = try layout([block("t", "text", ["text": "t_a", "style": ["padding": 4]])])
-        let surface = try XCTUnwrap(engine.layout(layout, env: env(), deadline: .none).first)
-        XCTAssertEqual(surface.boxes[1].text?.count, 0)
-        XCTAssertEqual(surface.boxes[1].h, 8)
+    func testAHeadingTextBadgeOrButtonWithoutWordsIsRefusedAndACaptionWithoutWordsIsEmpty() throws {
+        let countdown = block("c", "countdown", ["to": "2099-01-01T00:00:00Z", "label": "t_caption"])
+        for kind in ["heading", "text", "badge", "button"] {
+            var words = block("w", kind, ["text": "t_a", "style": ["padding": 4]])
+            if kind == "button" { words["action"] = ["type": "close"] }
+            let layout = try layout([words, countdown])
+            XCTAssertEqual(thrown { _ = try engine.layout(layout, env: env(), deadline: .none) }, .textMissing, kind)
+            // Words that are an empty string are an empty text: no lines, its place and padding kept
+            let surface = try XCTUnwrap(engine.layout(layout, env: env(texts: ["t_a": ""]), deadline: .none).first)
+            XCTAssertEqual(surface.boxes[1].text?.count, 0, kind)
+            XCTAssertEqual(surface.boxes[2].caption?.text.count, 0, "a caption without words is empty")
+        }
+        // In a root that isn't shown too: the dark design in light mode
+        let dark = try layout([block("a", "text", ["text": "t_a"])], extra: ["dark": ["mode": "custom", "root":
+            block("droot", "container", ["children": [block("db", "text", ["text": "t_b"])]])]])
+        XCTAssertEqual(thrown { _ = try engine.layout(dark, env: env(texts: ["t_a": "Hi"]), deadline: .none) }, .textMissing)
     }
 
     func testMoreThan2000CharactersInABlockAreRefused() throws {
@@ -366,6 +375,15 @@ final class LayoutEngineTests: XCTestCase {
         XCTAssertEqual(MsgTextBreaker.letters(scotland), 1)
         // Cleaning: line separators start a line, a tab is a space, other control characters go
         XCTAssertEqual(MsgTextBreaker.clean("a\r\nb\rc\u{2028}d\u{2029}e\u{85}f\tg\u{7}h\u{0}\u{9F}i"), "a\nb\nc\nd\ne\nf gh" + "i")
+        // Direction marks (a placeholder's value is drawn between U+2068 and U+2069): no width, no letter, no cut point;
+        // openers join the cluster after them, the others the one before
+        XCTAssertEqual(MsgTextBreaker.pieces("a\u{2068}bc\u{2069}d"), ["a", "\u{2068}b", "c\u{2069}", "d"])
+        XCTAssertEqual(MsgTextBreaker.pieces("\u{200E}ab\u{200F}"), ["\u{200E}a", "b\u{200F}"])
+        XCTAssertEqual(MsgTextBreaker.pieces("x\u{200D}\u{2069}y"), ["x\u{200D}\u{2069}", "y"], "a closer after a joiner ends the joining")
+        XCTAssertEqual(MsgTextBreaker.pieces("\u{2068}\u{2069}"), ["\u{2068}\u{2069}"])
+        XCTAssertEqual(MsgTextBreaker.letters("\u{2066}x\u{2069} \u{2068}\u{2069}"), 2)
+        XCTAssertEqual(try lines("\u{2068}\u{2069}\n\u{200E}", 100), [], "marks only is blank")
+        XCTAssertEqual(try lines("ab \u{2068}cd\u{2069}", 40), ["ab", "\u{2068}cd\u{2069}"])
         // A label's natural width is its widest paragraph without break spaces at either end
         XCTAssertEqual(try MsgTextBreaker.lines("  NEW  \nLonger line ", width: .infinity, deadline: .none, measure: measure).widths, [30, 110])
     }
@@ -389,6 +407,10 @@ final class LayoutEngineTests: XCTestCase {
         XCTAssertEqual(measurer.width("Hello", font: MsgFontSpec(family: nil, weight: 400, size: 32), letterSpacing: 0), short * 2, accuracy: short * 0.4)
         XCTAssertEqual(measurer.width("Hello", font: regular, letterSpacing: 2), short + 10, accuracy: 1e-6)
         XCTAssertEqual(measurer.width("", font: regular, letterSpacing: 5), 0)
+        // Direction marks around a value measure nothing, letter spacing included
+        XCTAssertEqual(measurer.width("\u{2068}Hello\u{2069}", font: regular, letterSpacing: 2), measurer.width("Hello", font: regular, letterSpacing: 2),
+                       accuracy: 1e-9)
+        XCTAssertEqual(measurer.width("\u{200E}\u{2066}\u{2069}\u{200F}", font: regular, letterSpacing: 2), 0, accuracy: 1e-9)
         // Yoruba, Hausa and Igbo letters, and right-to-left text, measure without trouble
         for text in ["Ẹ kú àbọ̀ sí àpò owó rẹ", "Ƙara kuɗi a walat ɗinka", "Tinye ego n'akpa gị ọhụrụ", "مرحبا بك في المحفظة", "你好，欢迎回来"] {
             XCTAssertGreaterThan(measurer.width(text, font: regular, letterSpacing: 0), 30, text)

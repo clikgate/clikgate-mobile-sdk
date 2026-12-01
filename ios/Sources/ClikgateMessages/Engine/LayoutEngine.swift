@@ -229,15 +229,17 @@ struct MsgLayoutEngine: Sendable {
         return root
     }
 
-    /// The words of a text id as they are laid out: filled already, then cleaned. An unknown id is an empty text.
+    /// The words of a text id as they are laid out: filled already, then cleaned. An unknown id (a caption's) is empty.
     static func words(_ id: String?, _ env: MsgLayoutEnvironment, _ prefix: String) -> String {
         MsgTextBreaker.clean(id.flatMap { env.texts[prefix + $0] } ?? "")
     }
 
-    /// Why a tree is refused before layout: a picture without pixels, a text or caption of more than 2,000
-    /// characters. Nil when it isn't.
+    /// Why a tree is refused before layout: a heading, text, badge or button whose text id has no words (a caption
+    /// without words is empty), a picture without pixels, a text or caption of more than 2,000 characters. Nil when it
+    /// isn't.
     private static func refusal(_ block: MsgBlock?, _ env: MsgLayoutEnvironment, _ prefix: String) -> MsgSkipReason? {
         guard let block = block else { return nil }
+        if let id = block.textId, env.texts[prefix + id] == nil { return .textMissing }
         if let size = block.assetId.flatMap({ env.imageSizes[$0] }), size.width <= 0 || size.height <= 0 { return .invalidLayout }
         if max(MsgTextBreaker.length(words(block.textId, env, prefix)), MsgTextBreaker.length(words(block.labelId, env, prefix))) > MsgLimits.maxBlockText {
             return .limitExceeded
