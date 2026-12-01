@@ -352,20 +352,51 @@ nothing is found, messages use the phone's own font.
 
 ## 9. Previews and pairing
 
-To see a message on your own phone ("Preview on my phone" in the dashboard), pair the phone. Pass the code the
-dashboard shows, or the whole text of its QR code if your app can scan one:
+To see a message on your own phone ("Preview on my phone" in the dashboard), pair the phone. Pairing works in
+test builds and in the app from the store: what a paired phone may show is decided by the native add-on from each
+message's signature, and a preview shows only on the phone that was paired, for a limited time. Previews of every
+format need the overlay host (section 3).
+
+### With the QR code: nothing to write
+
+When your organisation has a link domain, the dashboard's QR code is a Clikgate link on it. Scanning it with the
+phone's camera opens your app like any of your Clikgate links, and the Clikgate SDK takes it as it takes every
+link your app hands it (the iOS and Android setup in [react-native.md](react-native.md); your
+`Clikgate.onDeepLink` listener gets it too, with the path `/`). The phone then asks the person holding it: "Pair
+this phone to preview drafts?", with your app's name and what pairing does. Only "Pair" pairs the phone. Nothing
+is sent before that answer, "Not now" changes nothing, and one scan is asked about once. It works before your
+first message is published too, and any other link causes nothing.
+
+Your JavaScript has nothing to do for this, and isn't told how it ended: whoever made the QR code confirms the
+phone in the dashboard. For a person who opted out of tracking, and where consent is required and not given yet,
+the Clikgate SDK doesn't name the link that opened the app: pair with a code there.
+
+### With a code
 
 ```ts
 const paired = await ClikgateMessages.pair(code);
 ```
 
-It resolves `true` when the phone was paired, never rejects, and always answers (`false` when the native add-on
-doesn't within thirty seconds, and at once while in-app messages are off). Pairing works in test builds and in
-the app from the store: what a paired phone may show is decided by the native add-on from each message's
-signature, and a preview shows only on the phone that was paired, for a limited time. Previews of every format
-need the overlay host (section 3).
+Pass the code the dashboard shows (or the text `clikgate-pair:<code>` that its QR code holds where your
+organisation has no link domain). A code works once, for ten minutes. `pair` resolves `true` when the phone was
+paired, never rejects, and always answers: `false` when the native add-on doesn't within thirty seconds, and at
+once while in-app messages are off, so a code is never spent on a phone that couldn't show a preview.
 
-A simple way in: a hidden field in your app's debug or settings menu where you type the code.
+A phone is paired only by the person holding it. Take the code on a screen of yours where that person types or
+scans it (a hidden field in your app's debug or settings menu will do), and have that screen name your app and
+say that the phone will show drafts. Don't pair with a code that reached the app any other way, such as a push
+or a link that opened it.
+
+### Unpairing
+
+```ts
+ClikgateMessages.unpair();
+```
+
+It ends the phone's time as a preview phone at once: the phone forgets its pairing, a preview on screen is taken
+off, and Clikgate is told, so the dashboard lists the phone no more (the phone is unpaired also when Clikgate
+can't be reached). It answers nothing and never throws; before `configure` has answered it does nothing. Offer it
+on the same screen that pairs. To preview again, pair the phone again.
 
 ## 10. Check my setup
 
@@ -524,6 +555,7 @@ Messages are on but one doesn't show:
 | A message with a button never shows | Its custom action is registered before `configure` (section 6). |
 | Wrong language | `setLanguage` is called when your app's language changes (section 7). |
 | An empty gap around a place | The parent uses `gap`: give the place margins instead (section 4). |
+| Scanning the dashboard's QR code doesn't ask to pair | Your app hands Clikgate links to the Clikgate SDK (the iOS and Android setup in [react-native.md](react-native.md)). For a person who opted out of tracking, pair with a code (section 9). |
 
 `ClikgateMessages.setDebugLogEnabled(true)` explains in the device log why each message did or didn't show, with
 internal IDs only. The native add-ons keep it to test builds. `ClikgateMessages.clearCache()` deletes the stored

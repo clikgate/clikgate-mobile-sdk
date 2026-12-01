@@ -385,9 +385,13 @@ export const ClikgateMessages = {
 
   /**
    * Pairs this phone with the dashboard ("Preview on my phone", "Show now"), with the code the
-   * dashboard shows or the text of its QR code. It works in test builds and in the app from the
-   * store; what a paired phone may show is decided by the native add-on from each message's
-   * signature. Resolves whether the phone was paired; it never rejects.
+   * dashboard shows (or the text `clikgate-pair:<code>` its QR code holds where your organisation
+   * has no link domain). Scanning the QR code of an organisation with a link domain needs no
+   * call: it is a Clikgate link, and the native add-on asks the person on the phone before it
+   * pairs. Give `pair` only a code the person holding the phone typed or scanned on a screen of
+   * yours. It works in test builds and in the app from the store; what a paired phone may show
+   * is decided by the native add-on from each message's signature. Resolves whether the phone
+   * was paired; it never rejects.
    */
   pair(code: string): Promise<boolean> {
     return guardAsync('api.pair', false, async () => {
@@ -396,6 +400,18 @@ export const ClikgateMessages = {
       if (text.length === 0 || text.length > LONGEST_PAIRING_TEXT) return false;
       if (!gateState().on) return false;
       return nativePair(text);
+    });
+  },
+
+  /**
+   * Ends this phone's time as a preview phone: it forgets its pairing, a preview on screen is
+   * taken off, and Clikgate is told, so the dashboard lists the phone no more. The phone is
+   * unpaired at once, also when Clikgate can't be reached. It answers nothing and never throws;
+   * before `configure` has answered it does nothing. To preview again, pair the phone again.
+   */
+  unpair(): void {
+    guard('api.unpair', undefined, () => {
+      if (nativeStarted()) tell('unpair');
     });
   },
 

@@ -197,6 +197,13 @@ RCT_EXPORT_MODULE(ClikgateMessages)
   });
 }
 
+- (void)unpair
+{
+  onMain(^{
+    [[ClikgateMessagesRN shared] unpair];
+  });
+}
+
 - (void)checkSetup:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
 {
   onMain(^{

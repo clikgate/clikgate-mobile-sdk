@@ -16,6 +16,7 @@ ClikgateMessages.setLanguage
 ClikgateMessages.setScreen
 ClikgateMessages.setTheme
 ClikgateMessages.status
+ClikgateMessages.unpair
 ClikgateMessages.version
 type ClikgateActionHandler
 type ClikgateMessageColors

@@ -74,6 +74,7 @@ describe('the native module', () => {
       'actionFailed',
       'placeFailed',
       'pair',
+      'unpair',
       'checkSetup',
       'clearCache',
       'setDebugLog',
@@ -933,6 +934,27 @@ describe('a preview ID is the native add-on’s own', () => {
     );
     expect(swift).toMatch(/ClikgateMessages\.pair\(code: text\) \{ paired in/);
     expect(objcModule).toMatch(/resolve\(@\(paired\)\);/);
+  });
+
+  it('unpairing crosses the bridge with nothing in and nothing out', () => {
+    expect(moduleSpec).toMatch(/^\s{2}unpair\(\): void;$/m);
+    // Android: straight to the add-on's own call
+    expect(kotlinModule).toContain(
+      'override fun unpair() = quietly { ClikgateMessages.unpair() }'
+    );
+    // iOS: on the main thread, into the Swift class, which has one place for the add-on's call
+    expect(objcModule).toMatch(
+      /- \(void\)unpair\s*\{\s*onMain\(\^\{\s*\[\[ClikgateMessagesRN shared\] unpair\];\s*\}\);\s*\}/
+    );
+    expect(swift).toMatch(
+      /@objc public func unpair\(\) \{\s+EngageHooks\.unpair\(\)\s+\}/
+    );
+    expect(swift.match(/EngageHooks\.unpair\(\)/g)).toHaveLength(1);
+    // A pairing that came by a link is the add-on's own to make, after it asked the person: this
+    // package has no call for it, and its JavaScript sees no link
+    for (const text of [moduleSpec, kotlinModule, objcModule, swift]) {
+      expect(text).not.toMatch(/pairFromLink|pair\(link|pairLink/);
+    }
   });
 });
 

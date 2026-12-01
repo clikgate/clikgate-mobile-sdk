@@ -31,6 +31,7 @@ export function createNative(overrides: Record<string, unknown> = {}) {
     actionFailed: jest.fn((_key: string) => {}),
     placeFailed: jest.fn((_placeKey: string, _reason: string) => {}),
     pair: jest.fn((_text: string): Promise<boolean> => Promise.resolve(true)),
+    unpair: jest.fn(() => {}),
     checkSetup: jest.fn((): Promise<object> =>
       Promise.resolve({ steps: [{ name: 'sdk_version', passed: true }] })
     ),

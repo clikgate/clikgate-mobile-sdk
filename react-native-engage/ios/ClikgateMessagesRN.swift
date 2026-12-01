@@ -182,6 +182,11 @@ public final class ClikgateMessagesRN: NSObject {
         }
     }
 
+    /// Ends this phone's time as a preview phone.
+    @objc public func unpair() {
+        EngageHooks.unpair()
+    }
+
     /// Answers `{steps: [{name, passed}]}`.
     @objc public func checkSetup(_ completion: @escaping (NSDictionary) -> Void) {
         ClikgateMessages.checkSetup { steps in
@@ -239,6 +244,10 @@ enum EngageHooks {
     static func keepShowing(_ place: ClikgatePlaceView) {
         place.keepShowing()
     }
+
+    /// Ends this phone's time as a preview phone. (The add-on has no call for it yet: until it
+    /// has, nothing is done here.)
+    static func unpair() {}
 
     /// A React Native app keeps the screens beneath the one in front in its window, where they are
     /// still drawn. A place the app named a screen for counts a view only while the app is on that

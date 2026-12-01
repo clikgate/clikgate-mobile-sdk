@@ -137,6 +137,9 @@ class ClikgateMessagesModule(reactContext: ReactApplicationContext) : NativeClik
     }
   }
 
+  /** Ends this phone's time as a preview phone. The add-on answers nothing, and does it at once. */
+  override fun unpair() = quietly { ClikgateMessages.unpair() }
+
   override fun checkSetup(promise: Promise) {
     val answered = AtomicBoolean(false)
     try {

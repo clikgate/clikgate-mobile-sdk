@@ -15,6 +15,7 @@ export const GUARD_SITES = [
   'api.registerAction',
   'api.registerPaths',
   'api.pair',
+  'api.unpair',
   'api.checkSetup',
   'api.clearCache',
   'api.debugLog',

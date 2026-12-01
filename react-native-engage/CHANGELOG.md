@@ -10,19 +10,22 @@ Clikgate Engage for React Native starts at 3.0.0. Versions 2.x under this packag
   for Android and iOS. An add-on to `@clikgate/react-native` 2.1.8 or later; React Native 0.76+ with the New
   Architecture, Expo SDK 52+ with a development build or prebuild.
 - `ClikgateMessages`: `configure` (public signing keys, languages, custom actions, app pages, theme), `setLanguage`,
-  `setScreen`, `setTheme`, `setEnabled`, `isEnabled`, `registerAction`, `registerPaths`, `pair`, `checkSetup`,
-  `clearCache` (Test mode only), `setDebugLogEnabled`, `status()` with a reason code while messages are off, and
-  `version` (also exported as `VERSION`).
+  `setScreen`, `setTheme`, `setEnabled`, `isEnabled`, `registerAction`, `registerPaths`, `pair`, `unpair`,
+  `checkSetup`, `clearCache` (Test mode only), `setDebugLogEnabled`, `status()` with a reason code while messages
+  are off, and `version` (also exported as `VERSION`).
 - Components: `<ClikgatePlace name />` for inline messages (with `screen`, a view is counted only while the app is
   on that screen), `<ClikgateOverlayHost />` for messages over the app (no pop-up shows without it), and
   `<ClikgateScreen name />` to report a screen from inside it.
 - A button's page of the app reaches `Clikgate.onDeepLink` on Android and iOS. Registered paths are the editor's
   suggestions and the list the phone checks.
+- Pairing a phone for previews with the dashboard's QR code needs no code in your app: the QR code is a Clikgate
+  link, and the phone asks the person holding it before it pairs. `pair(code)` pairs with a code, `unpair()` ends
+  a phone's time as a preview phone.
 - The public signing keys of the first `configure` that brings any hold for as long as the app runs.
 - Your font on Android is found among the font files a React Native app keeps in `assets/fonts`, by the family's
   name and a weight, or by the files you name in the theme's `fontFiles`; a font resource in `res/font` works too.
 - Expo config plugin `"plugins": ["@clikgate/react-native-engage"]`: no options, changes no file, warns when the New
   Architecture is off.
 - Size in an app (this package's own JavaScript and native glue; the native add-ons are measured by themselves):
-  Android arm64 128.1 KB, iOS arm64 124.4 KB; limit 150 KB. Of that the JavaScript is 50.5 KB as Hermes bytecode
-  (34.0 KB minified).
+  Android arm64 128.8 KB, iOS arm64 125.0 KB; limit 150 KB. Of that the JavaScript is 50.7 KB as Hermes bytecode
+  (34.1 KB minified).

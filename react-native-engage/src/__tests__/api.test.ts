@@ -799,6 +799,74 @@ describe('pairing with the dashboard', () => {
   });
 });
 
+describe('ending a phone’s time as a preview phone', () => {
+  it('unpair tells the native add-on, takes nothing, answers nothing and never throws', async () => {
+    const app = await launchConfigured();
+    const { ClikgateMessages } = app.api;
+    expect(ClikgateMessages.unpair()).toBeUndefined();
+    expect(app.native!.unpair).toHaveBeenCalledTimes(1);
+    expect(app.native!.unpair).toHaveBeenLastCalledWith();
+    // Whatever it is called with: nothing of it crosses the bridge
+    expect(
+      (ClikgateMessages.unpair as (...args: unknown[]) => unknown)(
+        'preview-id',
+        { phone: 'another' }
+      )
+    ).toBeUndefined();
+    expect(app.native!.unpair).toHaveBeenLastCalledWith();
+    expect(app.native!.unpair).toHaveBeenCalledTimes(2);
+    expect(app.guard.failureCount()).toBe(0);
+    expect(app.lines()).toEqual([]);
+  });
+
+  it('works while the app has switched in-app messages off: a phone can always stop being a preview phone', async () => {
+    const app = await launchConfigured();
+    const { ClikgateMessages } = app.api;
+    ClikgateMessages.setEnabled(false);
+    expect(ClikgateMessages.status().on).toBe(false);
+    ClikgateMessages.unpair();
+    expect(app.native!.unpair).toHaveBeenCalledTimes(1);
+  });
+
+  it('before configure has answered, and where in-app messages can’t run, it does nothing', async () => {
+    const before = launch();
+    before.api.ClikgateMessages.unpair();
+    expect(before.native!.unpair).not.toHaveBeenCalled();
+    expect(before.native!.info).not.toHaveBeenCalled();
+    jest.restoreAllMocks();
+    for (const options of [
+      { native: null },
+      { platform: 'web' },
+      { newArchitecture: false },
+    ]) {
+      const app = launch(options);
+      await app.api.ClikgateMessages.configure({ signingKeys: KEYS });
+      expect(app.api.ClikgateMessages.unpair()).toBeUndefined();
+      if (app.native !== null) {
+        expect(app.native.unpair).not.toHaveBeenCalled();
+      }
+      jest.restoreAllMocks();
+    }
+  });
+
+  it('a native add-on that fails at it changes nothing for the app', async () => {
+    for (const broken of [
+      () => {
+        throw new Error('gone');
+      },
+      () => Promise.reject(new Error('offline')),
+    ]) {
+      const app = await launchConfigured({
+        native: createNative({ unpair: jest.fn(broken) }),
+      });
+      expect(app.api.ClikgateMessages.unpair()).toBeUndefined();
+      await app.settle();
+      expect(app.api.ClikgateMessages.status().on).toBe(true);
+      jest.restoreAllMocks();
+    }
+  });
+});
+
 describe('a native add-on that never answers', () => {
   afterEach(() => {
     jest.useRealTimers();

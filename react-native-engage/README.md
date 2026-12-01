@@ -155,11 +155,14 @@ section has the rules.
 
 ## Previews on your phone
 
-To see a message on your own phone ("Preview on my phone" in the dashboard), pair the phone with the code the
-dashboard shows, or the whole text of its QR code:
+To see a message on your own phone ("Preview on my phone" in the dashboard), scan the dashboard's QR code with the
+phone's camera. It is one of your Clikgate links: it opens your app, and the phone asks the person holding it
+before it pairs. There is nothing to write for it. Where that isn't possible, pair with the code the dashboard
+shows:
 
 ```ts
 const paired = await ClikgateMessages.pair(code); // true or false; it never rejects
+ClikgateMessages.unpair(); // ends this phone's time as a preview phone
 ```
 
 ## The off switch

@@ -141,6 +141,10 @@ async function live(app: App, before?: (app: App) => void): Promise<Life> {
     expect(typeof (await ClikgateMessages.pair('ABC123'))).toBe('boolean');
     expect(Array.isArray(await ClikgateMessages.checkSetup())).toBe(true);
   });
+  // The phone's time as a preview phone ends
+  renderer.act(() => {
+    expect(ClikgateMessages.unpair()).toBeUndefined();
+  });
   expect(typeof ClikgateMessages.status().on).toBe('boolean');
   expect(typeof ClikgateMessages.isEnabled()).toBe('boolean');
   screenIsWhole(tree);

@@ -40,6 +40,8 @@ export interface Spec extends TurboModule {
 
   /** Pairs this phone with the dashboard, with the code or the text of its QR code. */
   pair(text: string): Promise<boolean>;
+  /** Ends this phone's time as a preview phone. */
+  unpair(): void;
   /** Resolves `{steps: [{name, passed}]}`. */
   checkSetup(): Promise<UnsafeObject>;
   /** A tool for Test mode: JavaScript calls it only while the app's Clikgate SDK key is a test key. */

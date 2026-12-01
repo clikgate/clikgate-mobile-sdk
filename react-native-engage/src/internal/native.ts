@@ -117,6 +117,7 @@ type Told =
   | 'registerActions'
   | 'registerPaths'
   | 'actionFailed'
+  | 'unpair'
   | 'clearCache'
   | 'setDebugLog';
 
