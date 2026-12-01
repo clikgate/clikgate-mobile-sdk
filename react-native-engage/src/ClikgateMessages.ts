@@ -169,7 +169,7 @@ function refusal(reason: string | null): OffReason {
     return 'no_signing_keys';
   }
   say(
-    "Clikgate Engage: the native add-on didn't start (the device log says why). In-app messages are off."
+    "Clikgate Engage: the native add-on didn't start. In-app messages are off."
   );
   return 'native_refused';
 }

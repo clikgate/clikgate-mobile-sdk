@@ -19,6 +19,7 @@ on:
       - "android/**"
       - "ios/**"
       - "shared/signing/**"
+      - "scripts/scan_release_packages.py"
       - ".github/workflows/react-native-engage.yml"
   pull_request:
     paths:
@@ -27,6 +28,7 @@ on:
       - "android/**"
       - "ios/**"
       - "shared/signing/**"
+      - "scripts/scan_release_packages.py"
       - ".github/workflows/react-native-engage.yml"
 
 concurrency:
@@ -148,8 +150,9 @@ jobs:
 
   ios:
     # RELEASE_WITHOUT_MACOS=true skips this job when GitHub has no macOS runners; the example is then built, and
-    # the package's size on iOS measured, on a Mac (react-native-engage/example: npm run pods, npm run build:ios;
-    # docs/react-native-engage.md, Development). Unset it again afterwards.
+    # the package's size on iOS measured, on a Mac (react-native-engage/example: npm run pods, then npm run
+    # build:ios for the simulator build; the release build for a device and the measuring as
+    # docs/react-native-engage.md, Development, says). Unset it again afterwards.
     if: vars.RELEASE_WITHOUT_MACOS != 'true'
     runs-on: macos-15 # has Xcode 26.x (selected below); macos-26 runners got no capacity in Nov 2026
     timeout-minutes: 60

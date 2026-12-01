@@ -127,6 +127,24 @@ describe('the theme on both platforms', () => {
     for (const m of swiftTokens) expect(m[1]).toBe(m[2]);
   });
 
+  it('light and dark colours reach each add-on in the form it takes them', () => {
+    // Android: two maps, one for each appearance, as they were given
+    expect(kotlin).toMatch(/colors = colors\(args, "colors"\),/);
+    expect(kotlin).toMatch(/darkColors = colors\(args, "darkColors"\),/);
+    // iOS: one colour for each token, whose light and dark versions the add-on reads. A colour
+    // given for dark only is not passed on: alone it would be taken for the light colour, and
+    // the message would be drawn in its dark colours on a light screen
+    expect(swift).toMatch(
+      /dynamic\(light: rgba\(light\[token\]\), dark: rgba\(dark\[token\]\)\)/
+    );
+    expect(swift).toMatch(
+      /static func dynamic\(light: UIColor\?, dark: UIColor\?\) -> UIColor\? \{\s+guard let light = light else \{ return nil \}\s+guard let dark = dark else \{ return light \}\s+return UIColor \{ traits in traits\.userInterfaceStyle == \.dark \? dark : light \}\s+\}/
+    );
+    // No other way from a colour of the theme to the add-on
+    expect(swift.match(/UIColor \{/g)).toHaveLength(1);
+    expect(swift.match(/return dark\b/g)).toBeNull();
+  });
+
   it('both read the same appearances, and system otherwise', () => {
     expect(standIn).toMatch(/case light, dark, system\n/);
     expect(kotlin).toMatch(/"light" -> ClikgateMessageTheme\.LIGHT/);

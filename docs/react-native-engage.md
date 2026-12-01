@@ -72,8 +72,8 @@ await ClikgateMessages.configure({
 | `paths` | Pages your app opens by path: suggested to your team in the editor, and the list the phone checks (section 6). |
 | `theme` | Your colours, corner radius and font (section 8). |
 
-`configure` resolves `true` when in-app messages may run in this build, and `false` when they can't
-(`status()` says why). It never rejects.
+The options are typed as `ClikgateMessagesConfig`. `configure` resolves `true` when in-app messages may run in
+this build, and `false` when they can't (`status()` says why). It never rejects.
 
 Until your organisation publishes its first message, the native add-on then does nothing at all: no network call,
 no download, no drawing.
@@ -90,8 +90,8 @@ message changed on the way, or made by anyone without your secret key, isn't sho
   says so without showing it. So is any other text that doesn't have the form of a public key.
 - Without a public key in-app messages stay off (`no_signing_keys`).
 - **The first keys hold for as long as the app runs.** The keys of the first `configure` that brings any can't be
-  changed by a later call, from your code or anyone else's: the later call is told that the first ones were kept,
-  and the log says so once. New keys reach your users with a new version of your app.
+  changed by a later call, from your code or anyone else's: a later call with other keys, or with none, runs with
+  the first ones, and the log says so once. New keys reach your users with a new version of your app.
 
 ## 3. The overlay host
 
@@ -114,8 +114,9 @@ export function App() {
 
 It has no children, takes no space and no touches, and draws nothing itself. While it is mounted, the native
 add-on knows that your own screens are up and messages may show over them. It draws each message above your app
-with native views and takes it away again; nothing of your app is changed. A React Native `Modal` stays above
-messages.
+with native views and takes it away again; nothing of your app is changed. On Android a React Native `Modal` is a
+window of its own and stays above messages. On iOS messages show in a window above your app's, so above a `Modal`
+too.
 
 **No pop-up shows without it.** Leave the host out and your app gets inline messages in places only. Mount it only
 where pop-ups are welcome (after sign-in, outside a checkout) and they stay away everywhere else: when the host
@@ -137,15 +138,19 @@ import { ClikgatePlace } from '@clikgate/react-native-engage';
 
 - **Name.** Lowercase letters, digits and `_`, starting with a letter, at most 60 characters (`home_top`,
   `wallet_after_balance`). Your team picks the place by this name in the dashboard. Anything else shows nothing.
-- **Screen.** Pass `screen="wallet"` when the screen can be covered by another while it stays mounted (a stack
-  that keeps its screens, an overlay, a sheet). A view of the place's message is then counted only while your app
-  says it is on that screen (section 5), because nobody sees a place under another screen, and the dashboard lists
-  the place under that screen. Report the screen again when the person comes back to it. Without `screen` the
-  place counts wherever it is mounted, and the dashboard lists it under the screen your app was on when the place
-  first appeared.
+- **Screen.** Pass `screen="wallet"`, with the name your app gives `setScreen`, when the screen can be covered by
+  another while it stays mounted (a stack that keeps its screens, an overlay, a sheet). A view of the place's
+  message is then counted only while your app says it is on that screen (section 5), because nobody sees a place
+  under another screen, and the dashboard lists the place under that screen. Report the screen again when the
+  person comes back to it. Without `screen` the place counts wherever it is mounted, and the dashboard lists it
+  under the screen your app was on when the place first appeared.
 - **Empty means nothing.** While there is no message for this person the place takes no height, and its margins
   above and below take none either. When a message is ready (its content and every image already on the phone) the
   place opens to the message's height in one short move, or at once when the phone has animations off.
+- **Test ID.** `testID` goes on the place's view, for your UI tests. While in-app messages are off the place
+  renders nothing, so it isn't there.
+
+The props are typed as `ClikgatePlaceProps`.
 
 ### Style rules
 
@@ -201,7 +206,7 @@ If your route names aren't the names your team should see, map them first (for e
 ### From inside a screen
 
 `<ClikgateScreen name="…" />` calls `ClikgateMessages.setScreen(name)` when it mounts and whenever `name` changes.
-It renders nothing and changes nothing around it:
+It renders nothing and changes nothing around it. Its props (`name` only) are typed as `ClikgateScreenProps`:
 
 ```tsx
 import { ClikgateScreen } from '@clikgate/react-native-engage';
@@ -239,7 +244,8 @@ changed.
 ## 6. Custom actions and app pages
 
 **Custom actions** are buttons that run your own code (for example `open_kyc`). Your team picks the action in the
-editor; your handler runs just after the tap, with the values the message gives, as text:
+editor; your handler runs just after the tap, with the values the message gives, as text. Its type is
+`ClikgateActionHandler`: `(values: Readonly<Record<string, string>>) => void | Promise<void>`.
 
 ```ts
 ClikgateMessages.registerAction('open_kyc', (values) => {
@@ -252,6 +258,9 @@ ClikgateMessages.registerAction('open_kyc', (values) => {
   action the app hasn't registered isn't shown. An action registered later is known at once, but a message already
   read without it stays hidden until the messages are read again.
 - A handler given again for the same key takes the place of the earlier one.
+- The native add-on keeps every action key it was given until the app starts again. After a reload in
+  development that registers fewer actions, a message whose button names a dropped action still shows, and a tap
+  on that button is reported as failed.
 - If your handler throws or its promise rejects, the message stays where it is and the tap is reported as failed.
   In a development build you see your own error. It never counts against the package.
 
@@ -259,7 +268,8 @@ ClikgateMessages.registerAction('open_kyc', (values) => {
 `Clikgate.onDeepLink` listener as a link into your app does, on Android and on iOS, so the routing you have for
 links handles it: `link.path` is the page, `link.data` the values the button carries, and `link.matchType` is
 `in_app_message`. Your app needs no URL scheme for this. Call `Clikgate.configure` before
-`ClikgateMessages.configure`, so that the listener is there.
+`ClikgateMessages.configure`, so that the listener is there. On iOS, when nothing listens for links at the moment
+of the tap, the page isn't opened, and the log says so once.
 
 Tell the package which pages your app opens, with `configure` as `paths`, or later:
 
@@ -291,7 +301,8 @@ and no fallback.
 
 ## 8. Your brand
 
-Messages use your colours, corner radius and font when you give a theme, to `configure` or later to `setTheme`:
+Give a theme, to `configure` or later to `setTheme`. Messages your team sets to "Match my app" use its colours,
+corner radius and appearance; every message uses its font:
 
 ```ts
 import { type ClikgateMessageTheme } from '@clikgate/react-native-engage';
@@ -311,14 +322,25 @@ ClikgateMessages.setTheme(theme); // when it changes, for example when the perso
 
 | Field | Values |
 |---|---|
-| `colors`, `darkColors` | `primary`, `secondary`, `surface`, `text`, `accent`, `onPrimary`, `muted`, each `#RGB`, `#RRGGBB` or `#RRGGBBAA` (the last two digits are the opacity), any letter case. `darkColors` apply in dark appearance. |
+| `colors`, `darkColors` | `ClikgateMessageColors`: `primary`, `secondary`, `surface`, `text`, `accent`, `onPrimary`, `muted`, each `#RGB`, `#RRGGBB` or `#RRGGBBAA` (the last two digits are the opacity), any letter case. `darkColors` apply in dark appearance. Your `primary`, `secondary` and `accent` are used there too unless `darkColors` gives them; the other colours keep a neutral dark default. On iOS a colour in `darkColors` counts only when `colors` gives that token too. |
 | `cornerRadius` | Layout units for cards, sheets and buttons. Values below 0 or above 64 are taken as 0 or 64. |
 | `appearance` | `light`, `dark`, or `system` to follow the phone's setting. |
-| `fontFamily` | Your font, by the name you load it with: on Android the name of its file in `res/font` (for example `inter`), on iOS its family name (for example `Inter`). With Expo, a font your build includes. |
-| `fontWeights` | The weights of that font your app has: multiples of 100 from 100 to 900. |
+| `fontFamily` | Your font. On iOS its family name (for example `Inter`). On Android a font resource in `res/font`: the name is put in lower case, with `_` for anything but letters and digits, so `Inter` finds `res/font/inter.ttf` or `res/font/inter.xml`, and `Inter Display` finds `inter_display`. |
+| `fontWeights` | iOS: the weights of that font your app has, multiples of 100 from 100 to 900. Android doesn't read it: the weights come from the font resource (below). |
 
-Everything is optional; what you leave out comes from the dashboard. A value that isn't one of the above is left
-out, and the rest still apply. A font the phone can't find falls back to the phone's own font.
+Everything is optional. A colour you leave out keeps a neutral default, the one the dashboard's previews use. A
+value that isn't one of the above is left out, and the rest still apply. A font the phone can't find falls back to
+the phone's own font.
+
+**Fonts on Android.** The font is looked up in the app's `res/font` only. A font your app keeps only as a file in
+`assets/fonts` isn't found, and messages then use the phone's own font. To use it in messages, put the font in
+`android/app/src/main/res/font` as well, under a name of lower-case letters, digits and `_`:
+
+- one font file (`inter.ttf`) gives one weight;
+- for several weights, add a font family file (`res/font/inter.xml`) with one `<font>` entry for each weight's
+  file (`fontWeight`, `font`). Italic entries aren't used.
+
+With Expo, the font has to be in `res/font` of the Android project that prebuild makes.
 
 ## 9. Previews and pairing
 
@@ -330,10 +352,10 @@ const paired = await ClikgateMessages.pair(code);
 ```
 
 It resolves `true` when the phone was paired, never rejects, and always answers (`false` when the native add-on
-doesn't within thirty seconds). Pairing works in test builds and in the app from
-the store: what a paired phone may show is decided by the native add-on from each message's signature, and a
-preview shows only on the phone that was paired, for a limited time. Previews of every format need the overlay host
-(section 3).
+doesn't within thirty seconds, and at once while in-app messages are off). Pairing works in test builds and in
+the app from the store: what a paired phone may show is decided by the native add-on from each message's
+signature, and a preview shows only on the phone that was paired, for a limited time. Previews of every format
+need the overlay host (section 3).
 
 A simple way in: a hidden field in your app's debug or settings menu where you type the code.
 
@@ -344,8 +366,8 @@ const steps = await ClikgateMessages.checkSetup(); // [{ name, passed }]
 ```
 
 The call always answers: when the native add-on doesn't within fifteen seconds, the list has this package's own
-steps only. Each step has a name and whether it passed. The first steps are this package's own, in the order it
-checks them when you call `configure`:
+steps only. Each step (`ClikgateSetupStep`) has a name and whether it passed. The first steps are this package's
+own, in the order it checks them when you call `configure`:
 
 | Step | Passes when |
 |---|---|
@@ -353,14 +375,15 @@ checks them when you call `configure`:
 | `new_architecture` | The app runs React Native's New Architecture. |
 | `engage_native_code` | The native code of this package is in the build. |
 | `clikgate_sdk` | `@clikgate/react-native` is installed, 2.1.8 or later and below 3.0.0. |
-| `engage_bridge` | The native code in the build and this JavaScript are from the same release. |
+| `engage_bridge` | The native code in the build and this JavaScript can work together. |
 | `signing_keys` | `configure` was given a public signing key. |
 | `engage_started` | `configure` was called and the native add-on started. |
 | `enabled` | The app hasn't switched in-app messages off. |
 | `healthy` | The package hasn't switched in-app messages off after repeated failures. |
 
-Only what is known is listed: while in-app messages are off, the list ends with the step that failed, and steps
-that weren't checked yet are left out. Before `configure` only `engage_started` is listed, as failed.
+Only what `status()` proves is listed: while in-app messages are off, the list ends with the step that failed,
+and steps whose result it doesn't prove are left out. Before `configure` only `engage_started` is listed, as
+failed; after repeated failures, the five checks of the build and then `healthy`, as failed.
 
 While in-app messages run, the native add-on's steps follow: the theme, the places, the screens, every button's page
 and custom action in the messages this phone has, the languages and the font. With a test SDK key the result also
@@ -388,27 +411,31 @@ is wrong on the phone. A place then simply closes.
 const { on, reason } = ClikgateMessages.status();
 ```
 
-`on` is `true` while in-app messages run. While they are off, `reason` is one of:
+The answer is typed as `ClikgateMessagesStatus`. `on` is `true` while in-app messages run. While they are off,
+`reason` (`ClikgateMessagesOffReason`) is one of:
 
 | Reason | Meaning |
 |---|---|
 | `unsupported_platform` | Not Android or iOS (for example the web). |
 | `old_architecture` | The app runs React Native's old architecture. |
 | `not_linked` | The native code of this package isn't in the build. |
-| `sdk_missing` | `@clikgate/react-native` isn't installed. |
+| `sdk_missing` | `@clikgate/react-native` couldn't be loaded. A bare React Native app doesn't build without it, so this is seen in tests, and in apps whose bundler lets a missing package through. |
 | `sdk_too_old` | `@clikgate/react-native` is older than 2.1.8. |
 | `sdk_too_new` | `@clikgate/react-native` is 3.0.0 or later. |
-| `native_mismatch` | The native code in the app was built from another release of this package. |
+| `native_mismatch` | The native code in the app can't work with this JavaScript: it was built from a release of this package that this JavaScript can't talk to. |
 | `not_configured` | `configure` hasn't been called, or hasn't answered yet. |
 | `no_signing_keys` | `configure` was given no public signing key. |
 | `native_refused` | The native add-on didn't start. |
 | `disabled` | The app called `setEnabled(false)`. |
 | `circuit_open` | Three failures in ten minutes; off, in the native add-on too, until the app starts again. |
 
-The build is looked at once, the first time you call `configure`, in the order of the table, and the first check
-that fails is the reason. When a check of the build or of `configure` fails, the log gets one line (once) that says
-what is wrong. Lines start with `[Clikgate Engage]` and are written with `console.warn`,
-so they are in the device log of a release build too.
+The build is looked at once, the first time you call `configure`, in the order of the first seven rows, and the
+first check that fails is the reason. After those, `circuit_open` comes before the other reasons. When a check of
+the build or of `configure` fails, the log gets one line (once) that says what is wrong; on the web, none. Lines
+start with `[Clikgate Engage]` and are written with `console.warn`, so they are in the device log of a release
+build too.
+
+`ClikgateMessages.version` and the exported `VERSION` are this package's version, for example `3.0.0`.
 
 ## 13. Old architecture, Expo Go and the web
 
@@ -422,8 +449,8 @@ On these, in-app messages stay off and nothing else changes:
 In each case every call still works and does nothing, `configure` resolves `false`, and the components render
 nothing. You don't need to wrap them in a check of your own.
 
-A JavaScript update delivered over the air to an app built with an older release of this package is the same
-case: `native_mismatch`, one line, messages off until the app is built again.
+A JavaScript update delivered over the air is checked against the native code the app was built with. When they
+can't work together: `native_mismatch`, one line, messages off until the app is built again.
 
 ## 14. The Expo config plugin
 
@@ -459,7 +486,7 @@ case: `native_mismatch`, one line, messages off until the app is built again.
   own checks. Message code runs outside React Native's own layout pass, and a place opens only when its message is
   ready.
 - **Versions are checked at run time.** The package checks the Clikgate SDK's version and that its native code and
-  JavaScript are from the same release, and stays off with one line when they don't fit.
+  JavaScript can work together, and stays off with one line when they don't fit.
 
 ## 16. Troubleshooting
 
@@ -476,7 +503,7 @@ Start with `ClikgateMessages.status().reason`:
 | `native_mismatch` | Build the app again, so its native code and JavaScript come from the same release of this package. An over-the-air update can't change native code. |
 | `not_configured` | Call `ClikgateMessages.configure` at start, after `Clikgate.configure`, and wait for it. |
 | `no_signing_keys` | Pass your organisation's public keys (`cgpk_...`) as `signingKeys`. A secret key (`cgsk_...`) is left out. |
-| `native_refused` | Read the native add-on's own line in the device log (Android Logcat, the Xcode console). |
+| `native_refused` | The native side failed while it started. Look in the device log (Android Logcat, the Xcode console) for lines of the native add-on or of this package just before it, build the app again with the newest releases of both packages, and tell Clikgate if it stays. |
 | `disabled` | Your app called `setEnabled(false)`. Call `setEnabled(true)`, or take the call out. |
 | `circuit_open` | Read the log lines just before it: each names the step that failed. Messages come back at the next start. |
 
@@ -494,7 +521,8 @@ Messages are on but one doesn't show:
 internal IDs only. The native add-ons keep it to test builds. `ClikgateMessages.clearCache()` deletes the stored
 messages and images and fetches them again, to try the first download. It is a tool for Test mode: it works while
 your app's Clikgate SDK key is a test key (`cg_sdk_test_...`), and does nothing with a live key, so a call left
-in your code never costs your users a download.
+in your code never costs your users a download. Call it after `Clikgate.configure` and
+`ClikgateMessages.configure` have answered; before that it does nothing.
 
 ### Jest
 
@@ -512,25 +540,27 @@ transformIgnorePatterns: [
 
 `react-native-engage/example` (bare React Native 0.86.3): a home screen and a wallet screen with three places
 (`home_top`, `home_bottom`, `wallet_banner`), the overlay host, a custom action (`open_wallet`), the language and
-off switches, pairing with a code from the dashboard and "Check my setup". Both packages are linked from this
-repository (`example/react-native.config.js`), and Metro resolves them from their sources
+off switches, pairing with a code from the dashboard, "Check my setup" and "Clear cache". Both packages are
+linked from this repository (`example/react-native.config.js`), and Metro resolves them from their sources
 (`example/metro.config.js`).
 
 ```sh
 cd react-native-engage && npm ci --ignore-scripts && cd example && npm ci
 CLIKGATE_SDK_KEY=cg_sdk_... CLIKGATE_SIGNING_KEYS=cgpk_test_...,cgpk_live_... \
-CLIKGATE_API_BASE_URL=http://10.0.2.2:8000 \
 npx react-native start --reset-cache
 
 # Android (publishes the native SDK and the Clikgate Engage add-on to ~/.m2 first)
 (cd ../../android && ./gradlew :clikgate:publishToMavenLocal :clikgate-messages:publishToMavenLocal)
-cd android && ./gradlew installDebug
+(cd android && ./gradlew installDebug)
 
 # iOS (the Clikgate and ClikgateEngage pods come from ../../../ios)
 npm run pods && npx react-native run-ios
 ```
 
-Without `CLIKGATE_SIGNING_KEYS` in-app messages stay off, and the home screen says `no_signing_keys`.
+The example reads its keys when Metro bundles it: `CLIKGATE_SDK_KEY`, and `CLIKGATE_SIGNING_KEYS`, your
+organisation's public keys separated by commas. Without `CLIKGATE_SIGNING_KEYS` in-app messages stay off, and the
+home screen says `no_signing_keys`. `CLIKGATE_API_BASE_URL` is only for running against another address of the
+Clikgate API.
 
 ## 18. Development
 
@@ -550,15 +580,22 @@ The glue is measured from release builds of the example app, never from a debug 
 
 ```sh
 # Android: two release builds for arm64, shrunk by R8, with the package and without it (in example/android)
+OUT="$(mktemp -d)"
 ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a -Pclikgate.measure=true
-#   keep app/build/outputs/apk/release/app-release.apk and app/build/outputs/mapping/release/mapping.txt
-rm -rf build/generated/autolinking
+cp app/build/outputs/apk/release/app-release.apk "$OUT/with.apk"
+cp app/build/outputs/mapping/release/mapping.txt "$OUT/with.txt"
+rm -rf build/generated/autolinking   # the list of linked packages is kept from build to build
 CLIKGATE_MEASURE_WITHOUT=1 ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a -Pclikgate.measure=true
-#   keep the same two files of this build
-scripts/measure_glue_android.py --with with.apk --with-mapping with.txt --without without.apk --without-mapping without.txt
-# iOS: a Release build for a device with the linker's map (the command is at the top of the script)
+cp app/build/outputs/apk/release/app-release.apk "$OUT/without.apk"
+cp app/build/outputs/mapping/release/mapping.txt "$OUT/without.txt"
+../../scripts/measure_glue_android.py --with "$OUT/with.apk" --with-mapping "$OUT/with.txt" \
+  --without "$OUT/without.apk" --without-mapping "$OUT/without.txt"
+
+# iOS: a Release build for a device with the linker's map (the command is at the top of the script),
+# then, in react-native-engage:
 scripts/measure_glue_ios.py example/ios/build/linkmap.txt
-# Then, with the numbers they print:
+
+# Then, in react-native-engage, with the numbers they print:
 node scripts/check_size.mjs --android-classes <bytes> --android-native <bytes> --ios-native <bytes>
 ```
 

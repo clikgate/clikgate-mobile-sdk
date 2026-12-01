@@ -775,6 +775,46 @@ describe('what the native code may use', () => {
   });
 });
 
+describe('the Clikgate SDK is looked for where a bundler may find it missing', () => {
+  const files = (dir: string): string[] =>
+    readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap((entry) => {
+      if (entry.isDirectory()) {
+        return entry.name === '__tests__' ? [] : files(join(dir, entry.name));
+      }
+      return /\.tsx?$/.test(entry.name) ? [join(dir, entry.name)] : [];
+    });
+
+  it('every require of it is inside a try, so a bundler that lets a missing package through lets this package through, and the gate says sdk_missing', () => {
+    const found: string[] = [];
+    for (const file of files('src')) {
+      const text = read(file);
+      const call = /require\('@clikgate\/react-native'\)/g;
+      for (let hit = call.exec(text); hit !== null; hit = call.exec(text)) {
+        found.push(file);
+        // The nearest `try {` before the call, with its block still open at the call
+        const before = text.slice(0, hit.index);
+        const opened = before.lastIndexOf('try {');
+        expect([file, opened >= 0]).toEqual([file, true]);
+        let depth = 0;
+        let closed = false;
+        for (const char of before.slice(opened + 'try {'.length)) {
+          if (char === '{') depth++;
+          if (char === '}') depth--;
+          if (depth < 0) closed = true;
+        }
+        expect([file, closed]).toEqual([file, false]);
+      }
+    }
+    // The gate looks at its version; the tools for Test mode ask it for the kind of key
+    expect(found.sort()).toEqual(
+      [
+        join('src', 'internal', 'gate.ts'),
+        join('src', 'internal', 'mode.ts'),
+      ].sort()
+    );
+  });
+});
+
 describe('links are opened by the native add-on, never here', () => {
   // A button's link (an app page by its path, a web address) is checked and opened by the native
   // add-on. Nothing in this package looks an address up, opens one or calls the network

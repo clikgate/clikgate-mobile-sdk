@@ -73,6 +73,10 @@ dashboard:
 <ClikgatePlace name="home_top" style={{ marginHorizontal: 16, marginBottom: 12 }} />
 ```
 
+On a screen that can be covered by another while it stays mounted (a stack that keeps its screens), also give the
+place its screen, `screen="wallet"`: a view of its message then counts only while your app says it is on that
+screen, and the dashboard lists the place under it.
+
 **4. Report screens**, so pop-up messages can show when a screen opens. From your navigation container:
 
 ```tsx
@@ -96,7 +100,7 @@ A message whose button names an action your app hasn't registered isn't shown.
 A button can also open a page of your app by its path. It reaches your `Clikgate.onDeepLink` listener, on Android
 and on iOS. Pages you register (`paths` in `configure`, or `registerPaths`) are suggested to your team in the
 editor and are the list the phone checks: once you register any, a button whose page matches none of them opens
-its fallback instead.
+its fallback instead. Register none, and every page goes to your listener.
 
 ## Signing keys
 
@@ -119,11 +123,13 @@ Pass your app's languages to `configure`, and tell the package when the language
 i18n.on('languageChanged', (code) => ClikgateMessages.setLanguage(code));
 ```
 
-A message on screen is drawn again in the new language at once, or closes when it has no version in that language and no fallback.
+A message on screen is drawn again in the new language at once, or closes when it has no version in that language
+and no fallback.
 
 ## Your brand
 
-Messages use your colours, corner radius and font when you give a theme:
+Give a theme: messages your team sets to "Match my app" use its colours, corner radius and appearance, and every
+message uses its font:
 
 ```ts
 await ClikgateMessages.configure({
@@ -141,6 +147,10 @@ ClikgateMessages.setTheme(nextTheme); // later, for example when the person pick
 ```
 
 Colours are `#RGB`, `#RRGGBB` or `#RRGGBBAA`. A value that isn't usable is left out; the rest still apply.
+
+On Android the font is looked up in `res/font` only (`Inter` finds `res/font/inter.ttf` or `inter.xml`), and its
+weights come from that resource, not from `fontWeights`. A font kept only in `assets/fonts` isn't found, and
+messages then use the phone's own font. The guide's "Your brand" section says what to add.
 
 ## Previews on your phone
 
@@ -170,17 +180,18 @@ Deep links, attribution, goals and referrals are never affected.
 | `unsupported_platform` | Not Android or iOS (for example the web). |
 | `old_architecture` | The app runs React Native's old architecture. |
 | `not_linked` | The native code of this package isn't in the build (Expo Go, or not rebuilt after install). |
-| `sdk_missing` | `@clikgate/react-native` isn't installed. |
+| `sdk_missing` | `@clikgate/react-native` couldn't be loaded. A bare React Native app doesn't build without it, so this is seen in tests, and in apps whose bundler lets a missing package through. |
 | `sdk_too_old` | `@clikgate/react-native` is older than 2.1.8. |
 | `sdk_too_new` | `@clikgate/react-native` is 3.0.0 or later. |
-| `native_mismatch` | The native code in the app was built from another release of this package. |
+| `native_mismatch` | The native code in the app can't work with this JavaScript: rebuild the app. |
 | `not_configured` | `ClikgateMessages.configure` hasn't been called, or hasn't answered yet. |
 | `no_signing_keys` | `configure` was given no public signing key. |
-| `native_refused` | The native add-on didn't start; its own line in the device log says why. |
+| `native_refused` | The native add-on didn't start. |
 | `disabled` | The app called `setEnabled(false)`. |
 | `circuit_open` | Three failures in ten minutes; off, in the native add-on too, until the app starts again. |
 
-When a check of the build or of `configure` fails, the log also gets one line (once) that says what is wrong.
+When a check of the build or of `configure` fails, the log also gets one line (once) that says what is wrong;
+on the web, none. Lines start with `[Clikgate Engage]`.
 
 ## Places and your layout
 

@@ -7,7 +7,12 @@ import UIKit
 /// JavaScript sends a plain map: `colors` and `darkColors` (token to `#RRGGBB` or `#RRGGBBAA`),
 /// `cornerRadius` (0 to 64), `appearance` (`light`, `dark` or `system`), `fontFamily` and
 /// `fontWeights` (100 to 900, in hundreds). Every key may be missing; a value of the wrong type or
-/// form is left out, and nothing here throws. A token given in one mode only is used in both.
+/// form is left out, and nothing here throws.
+///
+/// The add-on takes one colour for each token and reads its light and its dark version. A token
+/// given for light only is one colour: the add-on uses a brand colour (primary, secondary, accent)
+/// given once in dark appearance too, and keeps its own dark colour for the others. A token given
+/// for dark only isn't passed on: alone it would be taken for the light colour.
 @MainActor
 enum ClikgateThemeRN {
     static func apply(_ args: [String: Any]) {
@@ -63,18 +68,12 @@ enum ClikgateThemeRN {
         return out.isEmpty ? nil : out.sorted()
     }
 
-    /// One colour for both modes. Built outside the main actor: UIKit resolves it on any thread.
+    /// One colour for both appearances; nil without a light colour (a dark colour alone would be
+    /// taken for the light one). Built outside the main actor: UIKit resolves it on any thread.
     private nonisolated static func dynamic(light: UIColor?, dark: UIColor?) -> UIColor? {
-        switch (light, dark) {
-        case let (light?, dark?):
-            return UIColor { traits in traits.userInterfaceStyle == .dark ? dark : light }
-        case let (light?, nil):
-            return light
-        case let (nil, dark?):
-            return dark
-        case (nil, nil):
-            return nil
-        }
+        guard let light = light else { return nil }
+        guard let dark = dark else { return light }
+        return UIColor { traits in traits.userInterfaceStyle == .dark ? dark : light }
     }
 
     /// `#RRGGBB` or `#RRGGBBAA` (alpha last; opaque when absent); nil for anything else.

@@ -13,7 +13,7 @@ export interface WrapperStep {
  * - `engage_native_code`: the native code of this package is in the build.
  * - `clikgate_sdk`: the Clikgate SDK (`@clikgate/react-native`) is installed, in a version this
  *   release works with.
- * - `engage_bridge`: the native code in the build and this JavaScript are from the same release.
+ * - `engage_bridge`: the native code in the build and this JavaScript can work together.
  * - `signing_keys`: `configure` was given a public signing key.
  * - `engage_started`: `configure` was called and the native add-on started.
  * - `enabled`: the app hasn't switched in-app messages off.

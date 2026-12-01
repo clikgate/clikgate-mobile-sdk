@@ -28,18 +28,21 @@ export function testMode(): Promise<boolean | null> {
 
 function ask(): Promise<boolean | null> {
   return guardAsync('native.call', null, async () => {
-    const sdk = require('@clikgate/react-native') as {
-      Clikgate?: {
-        getRequestContext?: (options: { wait: boolean }) => Promise<unknown>;
-      };
-    } | null;
-    const getContext = sdk?.Clikgate?.getRequestContext;
-    if (typeof getContext !== 'function') return null;
     let context: unknown;
     try {
+      // Inside the try, as the gate's own look at the Clikgate SDK is: a bundler that lets a
+      // missing package through must not stop at this line
+      const sdk = require('@clikgate/react-native') as {
+        Clikgate?: {
+          getRequestContext?: (options: { wait: boolean }) => Promise<unknown>;
+        };
+      } | null;
+      const getContext = sdk?.Clikgate?.getRequestContext;
+      if (typeof getContext !== 'function') return null;
       context = await getContext.call(sdk?.Clikgate, { wait: false });
     } catch {
-      // Not configured yet, switched off, or the person opted out: not a failure of this package
+      // Not there, not configured yet, switched off, or the person opted out: not a failure of
+      // this package
       return null;
     }
     const key =

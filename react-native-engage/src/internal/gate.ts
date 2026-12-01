@@ -14,10 +14,10 @@ declare const require: (name: string) => unknown;
  * - `old_architecture`: the app runs React Native's old architecture, which the Clikgate SDK doesn't support.
  * - `not_linked`: the native code of this package isn't in the build.
  * - `sdk_missing`, `sdk_too_old`, `sdk_too_new`: the Clikgate SDK (`@clikgate/react-native`) isn't one this release works with.
- * - `native_mismatch`: the native code in the app was built from another release of this package.
+ * - `native_mismatch`: the native code in the app and this JavaScript can't work together.
  * - `not_configured`: `ClikgateMessages.configure` hasn't been called (or hasn't answered) yet.
  * - `no_signing_keys`: `configure` was given no public signing key.
- * - `native_refused`: the native add-on didn't start (its own line in the device log says why).
+ * - `native_refused`: the native add-on didn't start.
  * - `disabled`: the app called `setEnabled(false)`.
  * - `circuit_open`: three failures in ten minutes; off, natively too, until the app starts again.
  */
