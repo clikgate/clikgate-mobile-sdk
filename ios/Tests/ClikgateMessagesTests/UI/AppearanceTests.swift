@@ -86,8 +86,9 @@ final class AppearanceTests: XCTestCase {
         XCTAssertGreaterThan(normal, 0)
         largeText(rig)
         wait(5, "drawn again at the new size", until: { rig.place.content != nil && rig.place.content !== first })
-        // As large as the phone's setting, past the organisation's cap (a Mac keeps its text size whatever the setting)
-        let scale = MsgRuntime.textScale(rig.place.traitCollection)
+        // As large as the phone's setting up to 2.0, past the organisation's cap (a Mac keeps its text size whatever the
+        // setting)
+        let scale = min(2, max(1, MsgRuntime.textScale(rig.place.traitCollection)))
         XCTAssertEqual(headingSize(rig.place.content), normal * scale, accuracy: 0.01)
         wait(4, "the view", until: { self.events(rig, "inapp_view").count == 1 })
         spin(MsgViewTracker.arrivalSeconds + MsgViewTracker.seconds + 0.5)
@@ -102,7 +103,7 @@ final class AppearanceTests: XCTestCase {
         let normal = headingSize(first)
         largeText(rig)
         wait(5, "drawn again at the new size", until: { rig.place.content != nil && rig.place.content !== first })
-        XCTAssertEqual(headingSize(rig.place.content), normal * min(1.3, MsgRuntime.textScale(rig.place.traitCollection)), accuracy: 0.01)
+        XCTAssertEqual(headingSize(rig.place.content), normal * min(1.3, max(1, MsgRuntime.textScale(rig.place.traitCollection))), accuracy: 0.01)
     }
 
     func testAMessageIsPreparedWithThePhonesWholeTextSizeAndTheCapForTheDesignFrame() throws {

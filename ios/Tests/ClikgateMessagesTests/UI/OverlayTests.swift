@@ -46,7 +46,8 @@ final class OverlayTests: XCTestCase {
         XCTAssertFalse(window.isKeyWindow, "the app keeps the key window, and with it its keyboard and first responder")
         XCTAssertEqual(controller.card.frame.maxY, bounds.maxY, accuracy: 0.5)
         XCTAssertEqual(controller.card.frame.midX, bounds.midX, accuracy: 0.5)
-        XCTAssertLessThanOrEqual(controller.card.frame.width, MsgOverlayMetrics.sheetMaxWidth + 0.5)
+        // As wide as the screen (a design frame wider than 480 points is centred in it)
+        XCTAssertEqual(controller.card.frame.width, bounds.width, accuracy: 0.5)
         XCTAssertEqual(controller.scrim.frame, bounds)
         XCTAssertNotNil(controller.handle, "a sheet that can be swiped away shows a handle")
         XCTAssertNotNil(controller.closeButton)
@@ -508,7 +509,9 @@ final class OverlayTests: XCTestCase {
         let root = try XCTUnwrap(boxes.first { $0.id == "root" })
         let card = try XCTUnwrap(host.controller).card
         let frame = card.convert(card.bounds, to: nil)
-        XCTAssertEqual(root.x, Double(frame.minX), accuracy: 0.5)
+        // The design frame is centred in the sheet, never wider than 480 points
+        XCTAssertLessThanOrEqual(root.w, 480.5)
+        XCTAssertEqual(root.x, Double(frame.minX) + (Double(frame.width) - root.w) / 2, accuracy: 0.5)
         XCTAssertEqual(root.y, Double(frame.minY), accuracy: 0.5)
         // The close button sits 8 points down and 12 in from the card's trailing edge
         XCTAssertEqual(close.x, Double(frame.maxX) - 12 - 32, accuracy: 0.5)

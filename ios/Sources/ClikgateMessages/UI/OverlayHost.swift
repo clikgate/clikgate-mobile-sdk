@@ -35,7 +35,6 @@ enum MsgDismissCause: Int, Sendable {
 enum MsgOverlayMetrics {
     static let dialogMargin: CGFloat = 24
     static let dialogMaxWidth: CGFloat = 400
-    static let sheetMaxWidth: CGFloat = 540
     static let sheetCorner: CGFloat = 16
     static let closeSize: CGFloat = 32
     static let closeTop: CGFloat = 8
@@ -43,13 +42,10 @@ enum MsgOverlayMetrics {
     static let handleSize = CGSize(width: 36, height: 5)
     static let minTouch: CGFloat = 44
 
-    /// The width a message of `style` gets in a container `containerWidth` wide.
+    /// The width a message of `style` gets in a container `containerWidth` wide: a dialog's, else the whole width (a
+    /// design frame wider than 480 points is centred in it).
     static func contentWidth(_ style: MsgOverlayStyle, containerWidth: CGFloat) -> CGFloat {
-        switch style {
-        case .sheet: return max(1, min(containerWidth, sheetMaxWidth))
-        case .dialog: return max(1, min(containerWidth - 2 * dialogMargin, dialogMaxWidth))
-        case .fullScreen: return max(1, containerWidth)
-        }
+        max(1, style == .dialog ? min(containerWidth - 2 * dialogMargin, dialogMaxWidth) : containerWidth)
     }
 }
 

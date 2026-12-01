@@ -55,6 +55,9 @@ struct MsgTextRun {
     /// `start` is the left edge (the engine has already mirrored right-to-left layouts).
     var align: MsgAlign
     var letterSpacing: CGFloat = 0
+    /// One line that is never wrapped or cut: drawn smaller, as a whole, when it is wider than `width` (countdown
+    /// digits).
+    var fits = false
 }
 
 /// A block's box: background (colour, gradient or image), corner radius, border, shadow, opacity, and any text
@@ -151,8 +154,10 @@ final class MsgBoxView: UIControl {
         setNeedsDisplay()
     }
 
-    /// A progress bar: a track and the filled part, `top` units down.
-    func setBar(top: CGFloat, height: CGFloat, track: CGColor, fill: CGColor, share: CGFloat) {
+    /// A progress bar: a track and the filled part, `top` units down, filled from the start side (the right, right to
+    /// left).
+    func setBar(top: CGFloat, height: CGFloat, track: CGColor, fill: CGColor, share: CGFloat, fromRight: Bool = false) {
+        barFromRight = fromRight
         barLayers.forEach { $0.removeFromSuperlayer() }
         let trackLayer = CALayer(), fillLayer = CALayer()
         trackLayer.backgroundColor = track
@@ -168,6 +173,7 @@ final class MsgBoxView: UIControl {
     }
 
     private var barGeometry: (top: CGFloat, height: CGFloat, share: CGFloat)?
+    private var barFromRight = false
 
     /// How many points one of this view's units is on screen (the surface's scale).
     private var pointsPerUnit: CGFloat = 1
@@ -207,8 +213,8 @@ final class MsgBoxView: UIControl {
         }
         if let bar = barGeometry, barLayers.count == 2 {
             barLayers[0].frame = CGRect(x: 0, y: bar.top, width: bounds.width, height: bar.height)
-            let filled = bar.share > 0 ? max(bar.height, bounds.width * bar.share) : 0
-            barLayers[1].frame = CGRect(x: 0, y: bar.top, width: min(bounds.width, filled), height: bar.height)
+            let filled = min(bounds.width, bar.share > 0 ? max(bar.height, bounds.width * bar.share) : 0)
+            barLayers[1].frame = CGRect(x: barFromRight ? bounds.width - filled : 0, y: bar.top, width: filled, height: bar.height)
         }
     }
 
@@ -224,6 +230,15 @@ final class MsgBoxView: UIControl {
                 CGPoint(x: (center.x + half.x) / size.width, y: (center.y + half.y) / size.height))
     }
 
+    /// The fixed-width figures of `font`, where it has them (digits that don't move as they change).
+    static func figures(_ font: CTFont) -> CTFont {
+        // Number spacing (6): monospaced (0)
+        CTFontCreateWithFontDescriptor(CTFontDescriptorCreateCopyWithFeature(CTFontCopyFontDescriptor(font), 6 as NSNumber, 0 as NSNumber),
+                                       CTFontGetSize(font), nil)
+    }
+
+    /// Each line by its run's alignment, the font's ascent plus descent centred in the line's height (nothing from the
+    /// font's own line gap).
     override func draw(_ rect: CGRect) {
         guard !runs.isEmpty, let context = UIGraphicsGetCurrentContext() else { return }
         context.saveGState()
@@ -241,16 +256,22 @@ final class MsgBoxView: UIControl {
                 guard let text = CFAttributedStringCreate(nil, line as CFString, attributes) else { continue }
                 let drawn = CTLineCreateWithAttributedString(text)
                 let width = CGFloat(CTLineGetTypographicBounds(drawn, nil, nil, nil))
+                // A line that must fit and doesn't is drawn smaller, about the middle of its line
+                let factor = run.fits && width > run.width && width > 0 ? run.width / width : 1
                 var x = run.left
                 switch run.align {
-                case .center: x += (run.width - width) / 2
-                case .end: x += run.width - width
+                case .center: x += (run.width - width * factor) / 2
+                case .end: x += run.width - width * factor
                 case .start: break
                 }
-                let baseline = top + (run.lineHeight - (ascent + descent)) / 2 + ascent
-                guard x.isFinite, baseline.isFinite else { continue }
-                context.textPosition = CGPoint(x: x, y: baseline)
+                let middle = top + run.lineHeight / 2
+                guard x.isFinite, middle.isFinite, factor.isFinite else { continue }
+                context.saveGState()
+                context.translateBy(x: x, y: middle)
+                context.scaleBy(x: factor, y: factor)
+                context.textPosition = CGPoint(x: 0, y: ascent - (ascent + descent) / 2)
                 CTLineDraw(drawn, context)
+                context.restoreGState()
             }
         }
         context.restoreGState()

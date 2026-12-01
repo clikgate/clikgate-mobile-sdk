@@ -875,8 +875,10 @@ person moved to one in the moment the message took to get ready.
 - All message work runs off the main thread except drawing; an error in a message hides that message and is
   reported as a skipped render, never a crash. Repeated failures switch messages off for the session.
 - Screen readers read messages in order; images read their description; buttons have labels and at least 44-point
-  touch areas; focus moves into pop-up messages and back on close. Text follows the Dynamic Type setting (custom
-  designs up to your organisation's cap of 1.15× to 1.3×). Carousels don't move by themselves with Reduce Motion,
+  touch areas; focus moves into pop-up messages and back on close. Text follows the Dynamic Type setting from 1×
+  (a smaller setting draws at 1×): Match my app up to 2×, custom designs up to your organisation's cap of 1.15× to
+  1.3×. A custom design is laid out on its 360-unit frame and scaled evenly to its space, never past 480 points (a
+  wider screen centres it); a pop-up taller than the screen scrolls, and is never cut or scaled down. Carousels don't move by themselves with Reduce Motion,
   VoiceOver or Switch Control on, and their indicator moves between slides with a swipe up or down.
 - The SDK sends message ids, event types, the language codes and the setup facts listed above. It never sends
   screen content, message text or anything that identifies the person: message calls carry your SDK key, the SDK

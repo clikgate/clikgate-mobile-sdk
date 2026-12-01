@@ -230,7 +230,8 @@ final class StressTests: XCTestCase {
         let stage = Stage(self)
         stage.storeImage(width: 2_000, height: 2_000)   // 16 MB decoded at full size
         stage.services.budget.noteLowMemory()            // the phone just warned: a quarter of the budget is left
-        let request = try stage.request(stage.cardContent(), format: "full_screen", width: 1_024)
+        // A Match my app message as wide as a large screen (a design frame stops at 480 points)
+        let request = try stage.request(stage.cardContent(mode: "match_app"), format: "full_screen", width: 1_024)
         let answered = expectation(description: "answered")
         var mutable = request
         mutable.screenScale = 3

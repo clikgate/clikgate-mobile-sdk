@@ -72,16 +72,25 @@ final class SurfaceTests: XCTestCase {
         stage.root.view.addSubview(surface)
         let before = surface.reportedBoxes(in: surface)
         XCTAssertTrue(surface.fits(width: 700))
+        surface.rescale(toWidth: 400)
+        XCTAssertEqual(surface.bounds.width, 400, accuracy: 0.01)
+        for (a, b) in zip(before, surface.reportedBoxes(in: surface)) {
+            XCTAssertEqual(b.x, a.x * 1.25, accuracy: 0.02, a.id)
+            XCTAssertEqual(b.y, a.y * 1.25, accuracy: 0.02, a.id)
+            XCTAssertEqual(b.w, a.w * 1.25, accuracy: 0.02, a.id)
+            XCTAssertEqual(b.h, a.h * 1.25, accuracy: 0.02, a.id)
+        }
+        // Never past 480 points: a wider surface centres the frame
         surface.rescale(toWidth: 640)
         let after = surface.reportedBoxes(in: surface)
         XCTAssertEqual(surface.bounds.width, 640, accuracy: 0.01)
         for (a, b) in zip(before, after) {
-            XCTAssertEqual(b.x, a.x * 2, accuracy: 0.02, a.id)
-            XCTAssertEqual(b.y, a.y * 2, accuracy: 0.02, a.id)
-            XCTAssertEqual(b.w, a.w * 2, accuracy: 0.02, a.id)
-            XCTAssertEqual(b.h, a.h * 2, accuracy: 0.02, a.id)
+            XCTAssertEqual(b.x, 80 + a.x * 1.5, accuracy: 0.02, a.id)
+            XCTAssertEqual(b.y, a.y * 1.5, accuracy: 0.02, a.id)
+            XCTAssertEqual(b.w, a.w * 1.5, accuracy: 0.02, a.id)
+            XCTAssertEqual(b.h, a.h * 1.5, accuracy: 0.02, a.id)
         }
-        XCTAssertEqual(surface.size(forWidth: 180).height, surface.bounds.height * 180 / 640, accuracy: 0.01)
+        XCTAssertEqual(surface.size(forWidth: 180).height, surface.bounds.height * 180 / 480, accuracy: 0.01)
         // Numbers that aren't a width change nothing
         surface.rescale(toWidth: .nan)
         surface.rescale(toWidth: -5)

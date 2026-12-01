@@ -43,6 +43,16 @@
   that came with delivery is drawn as a piece of its own, between U+2068 and U+2069.
 - An action registered after the first list of messages was read (`registerAction`) lets the messages that were
   waiting for it show.
+- Messages are laid out by the layout rules every Clikgate renderer and the dashboard's preview share, and the
+  renderer passes their whole shared conformance suite: text is cleaned the same way (line separators start a line,
+  a tab is a space, other control characters are dropped) and breaks only at the written list of break spaces, a
+  long word between whole letters with their marks, joined emoji and flags; the text size runs from 1× (Match my app
+  up to 2×, custom designs up to the organisation's cap); a custom design is never drawn wider than 480 points and
+  is centred on a wider screen; a sheet is as wide as the screen; labels are centred unless they set their own
+  alignment; a pop-up taller than the screen scrolls; countdown digits stay on one line in fixed-width figures,
+  drawn smaller when they don't fit; a progress bar fills from the start side. A message over the shared limits
+  is not shown: a frame over 4,000 units tall, a block of more than 200 lines or 2,000 characters, a box beyond
+  −360 to 4,360 units, a picture without pixels, and a layout the API refuses.
 - Every font weight is drawn with the app font's own file of that weight (a variable font is set to it); a weight
   the font doesn't have uses the nearest one it has, by the rule the dashboard's previews follow. Web buttons open
   the system's in-app browser, or the phone's browser when the message says so.

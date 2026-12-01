@@ -192,8 +192,10 @@ struct MsgCountdownComponent: MsgBlockComponent {
             top = CGFloat(caption.height + MsgDesignFrameStyles.countdownGap)
             words = caption.text.lines.joined(separator: " ")
         }
-        runs.append(MsgTextRun(lines: [""], font: context.font(for: box, size: size), color: color,
-                               lineHeight: CGFloat(size * box.style.lineHeight), left: 0, width: CGFloat(box.w), top: top, align: box.textAlign))
+        // The digits: one line, never wrapped or cut, in fixed-width figures
+        runs.append(MsgTextRun(lines: [""], font: MsgBoxView.figures(context.font(for: box, size: size)), color: color,
+                               lineHeight: CGFloat(size * box.style.lineHeight), left: 0, width: CGFloat(box.w), top: top, align: box.textAlign,
+                               fits: true))
         let ticker = MsgTicker(target: target, hides: box.block.hidesAtEnd, message: context.prepared.message, view: view, runs: runs, words: words)
         ticker.onEnd = onEnd
         ticker.tick(at: context.prepared.env.now)

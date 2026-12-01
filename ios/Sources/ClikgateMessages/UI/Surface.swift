@@ -88,23 +88,23 @@ struct MsgPlainComponent: MsgBlockComponent {
             top = CGFloat(caption.height)
         }
         if let text = box.text, let lineHeight = box.lineHeight {
-            let height = CGFloat(Double(text.count) * lineHeight)
-            let centred = box.kind.isLabel
+            // Text lines from the top padding; a label's lines centred in the height inside its padding
+            let lines = CGFloat(Double(text.count) * lineHeight)
+            let inner = CGFloat(box.h - pad.top - pad.bottom)
             runs.append(MsgTextRun(lines: text.lines, font: context.font(for: box), color: ink, lineHeight: CGFloat(lineHeight),
                                    left: CGFloat(pad.left), width: CGFloat(max(0, box.w - pad.left - pad.right)),
-                                   top: centred ? (CGFloat(box.h) - height) / 2 : CGFloat(pad.top),
-                                   align: centred ? (box.style.textAlign ?? .center) : box.textAlign,
+                                   top: CGFloat(pad.top) + (box.kind.isLabel ? (inner - lines) / 2 : 0), align: box.textAlign,
                                    letterSpacing: CGFloat(box.style.letterSpacing)))
         } else if box.kind == .countdown, let digits = box.digits, let size = box.fontSize {
             if box.caption != nil { top += CGFloat(MsgDesignFrameStyles.countdownGap) }
-            runs.append(MsgTextRun(lines: [digits], font: context.font(for: box, size: size), color: ink,
+            runs.append(MsgTextRun(lines: [digits], font: MsgBoxView.figures(context.font(for: box, size: size)), color: ink,
                                    lineHeight: CGFloat(size * box.style.lineHeight), left: 0, width: CGFloat(box.w), top: top,
-                                   align: box.textAlign))
+                                   align: box.textAlign, fits: true))
         } else if box.kind == .progress {
             if box.caption != nil { top += CGFloat(MsgDesignFrameStyles.progressGap) }
             let share = box.progressTotal > 0 ? CGFloat(box.progressDone) / CGFloat(box.progressTotal) : 0
             view.setBar(top: top, height: CGFloat(MsgDesignFrameStyles.progressBar),
-                        track: (box.style.track ?? MsgDesignFrameStyles.faint).cgColor, fill: ink, share: share)
+                        track: (box.style.track ?? MsgDesignFrameStyles.faint).cgColor, fill: ink, share: share, fromRight: context.prepared.env.isRTL)
         }
         if !runs.isEmpty { view.setRuns(runs) }
         if box.kind == .button { view.onTap = context.onTap }
@@ -115,7 +115,8 @@ struct MsgPlainComponent: MsgBlockComponent {
 /// One message (or one carousel slide) as views.
 ///
 /// The engine's boxes become a flat list of views in paint order inside one content view that is as large as the
-/// layout (360 units wide on the design frame). The content view is scaled evenly to the width the surface gets,
+/// layout (360 units wide on the design frame). Text is drawn at its size in layout units, and the content view is
+/// scaled evenly as one picture to the width the surface gets (never past 480 points: a wider surface centres it),
 /// so positions, proportions and line breaks are the same on every screen. There is no Auto Layout and nothing
 /// measures itself: every frame is a number the engine worked out off the main thread.
 @MainActor
@@ -155,7 +156,8 @@ final class MsgSurfaceView: UIView {
         message = prepared.message
         screenScale = CGFloat(prepared.screenScale)
         scale = CGFloat(surface.scale)
-        super.init(frame: CGRect(origin: .zero, size: MsgGeometry.clean(CGSize(width: surface.pointWidth, height: surface.pointHeight))))
+        // As wide as its space (a design frame narrower than that is centred in it)
+        super.init(frame: CGRect(origin: .zero, size: MsgGeometry.clean(CGSize(width: prepared.env.width, height: surface.pointHeight))))
         clipsToBounds = true
         if let color = surface.background { backgroundColor = UIColor(cgColor: color.cgColor) }
         content.bounds = try MsgGeometry.frame(x: 0, y: 0, w: surface.width, h: surface.height)
@@ -181,12 +183,11 @@ final class MsgSurfaceView: UIView {
 
     override var intrinsicContentSize: CGSize { bounds.size }
 
-    /// The size of the surface at `width` points. Design-frame surfaces scale; others keep the size they were
-    /// laid out for (a new width needs a new layout).
+    /// The size of the surface at `width` points. Design-frame surfaces scale (to at most 480 points wide, centred
+    /// in a wider space); others keep the size they were laid out for (a new width needs a new layout).
     func size(forWidth width: CGFloat) -> CGSize {
         guard surface.mode.usesDesignFrame, width.isFinite, width > 0 else { return bounds.size }
-        let factor = width / CGFloat(surface.width)
-        return CGSize(width: width, height: CGFloat(surface.height) * factor)
+        return CGSize(width: width, height: CGFloat(surface.height) * min(width, CGFloat(MsgLimits.designMaxWidth)) / CGFloat(surface.width))
     }
 
     /// True when the surface can take `width` without a new layout.
@@ -197,7 +198,7 @@ final class MsgSurfaceView: UIView {
     /// Scales a design-frame surface to a new width (rotation, split view): no layout, no decoding.
     func rescale(toWidth width: CGFloat) {
         guard surface.mode.usesDesignFrame, width.isFinite, width > 0 else { return }
-        scale = width / CGFloat(surface.width)
+        scale = min(width, CGFloat(MsgLimits.designMaxWidth)) / CGFloat(surface.width)
         bounds.size = size(forWidth: width)
         applyScale()
         invalidateIntrinsicContentSize()
