@@ -229,6 +229,85 @@ describe('configure', () => {
   });
 });
 
+describe('how often the phone checks for changes (checkIntervalSeconds)', () => {
+  function sentArgs(app: { native: { configure: jest.Mock } | null }) {
+    return app.native!.configure.mock.calls.at(-1)![0] as Record<
+      string,
+      unknown
+    >;
+  }
+
+  it.each(['android', 'ios'])(
+    'on %s, the value crosses exactly as the app gave it: the native add-on clamps it',
+    async (platform) => {
+      for (const given of [180, 120, 60, 900, 30, 1200, 0, -5, 90.5]) {
+        const app = launch({ platform });
+        const before = app.lines().length;
+        await app.api.ClikgateMessages.configure({
+          signingKeys: KEYS,
+          checkIntervalSeconds: given,
+        });
+        expect(sentArgs(app).checkIntervalSeconds).toBe(given);
+        expect(app.lines().slice(before)).toEqual([]);
+      }
+    }
+  );
+
+  it.each(['android', 'ios'])(
+    'on %s, left out when the app gives none: the native default (180 seconds) holds',
+    async (platform) => {
+      for (const config of [
+        { signingKeys: KEYS },
+        { signingKeys: KEYS, checkIntervalSeconds: undefined },
+        { signingKeys: KEYS, checkIntervalSeconds: null },
+      ]) {
+        const app = launch({ platform });
+        const before = app.lines().length;
+        await app.api.ClikgateMessages.configure(config as never);
+        expect('checkIntervalSeconds' in sentArgs(app)).toBe(false);
+        expect(app.lines().slice(before)).toEqual([]);
+      }
+    }
+  );
+
+  it.each(['android', 'ios'])(
+    'on %s, anything but a finite number is left out, with one line, and messages still start',
+    async (platform) => {
+      for (const given of ['120', NaN, Infinity, -Infinity, true, {}, [120]]) {
+        const app = launch({ platform });
+        const before = app.lines().length;
+        const started = await app.api.ClikgateMessages.configure({
+          signingKeys: KEYS,
+          checkIntervalSeconds: given as never,
+        });
+        expect(started).toBe(true);
+        expect('checkIntervalSeconds' in sentArgs(app)).toBe(false);
+        const said = app.lines().slice(before);
+        expect(said).toHaveLength(1);
+        expect(said[0]).toContain('checkIntervalSeconds');
+      }
+    }
+  );
+
+  it('a later configure passes its own value on; one without leaves the native setting as it is', async () => {
+    const app = launch();
+    const { ClikgateMessages } = app.api;
+    await ClikgateMessages.configure({
+      signingKeys: KEYS,
+      checkIntervalSeconds: 300,
+    });
+    await ClikgateMessages.configure({
+      signingKeys: KEYS,
+      checkIntervalSeconds: 120,
+    });
+    await ClikgateMessages.configure({ signingKeys: KEYS });
+    const calls = app.native!.configure.mock.calls.map(
+      (call) => (call[0] as Record<string, unknown>).checkIntervalSeconds
+    );
+    expect(calls).toEqual([300, 120, undefined]);
+  });
+});
+
 describe('signing keys: only public keys ever reach the native add-on', () => {
   it('every public key of the shared vectors crosses exactly as it was written', async () => {
     const app = launch();

@@ -54,6 +54,7 @@ public struct ClikgateSetupStep {
 extension ClikgateMessages {
     @MainActor public static func configure(signingKeys: [String]) {}
     @MainActor public static func configure(languages: [String]? = nil, language: String? = nil) {}
+    @MainActor public static func configure(checkInterval: TimeInterval) {}
     @MainActor public static func setLanguage(_ code: String) {}
     @MainActor public static func setScreen(_ name: String) {}
     @MainActor public static func attach() {}

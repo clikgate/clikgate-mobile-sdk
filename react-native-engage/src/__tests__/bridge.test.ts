@@ -227,6 +227,51 @@ describe('the native module', () => {
   });
 });
 
+describe('the check interval reaches both native add-ons', () => {
+  it('the spec names it among what configure takes', () => {
+    expect(moduleSpec).toContain('checkIntervalSeconds');
+  });
+
+  it("Kotlin reads it as a number and sets Engage's checkInterval in seconds, unclamped", () => {
+    expect(kotlinModule).toMatch(
+      /if \(isNumber\(args, "checkIntervalSeconds"\)\) \{\s+quietly \{ ClikgateMessages\.checkInterval = with\(kotlin\.time\.Duration\) \{ args\.getDouble\("checkIntervalSeconds"\)\.seconds \} \}/
+    );
+    expect(kotlinModule).toMatch(
+      /private fun isNumber\(args: ReadableMap, key: String\): Boolean = args\.hasKey\(key\) && args\.getType\(key\) == ReadableType\.Number/
+    );
+    // Set before the keys, which start the add-on
+    expect(kotlinModule.indexOf('ClikgateMessages.checkInterval')).toBeLessThan(
+      kotlinModule.indexOf('ClikgateMessages.setSigningKeys(keys)')
+    );
+    expect(kotlinModule).not.toMatch(/coerceIn|coerceAtLeast|coerceAtMost/);
+  });
+
+  it("Swift reads it as a number and sets Engage's checkInterval in seconds, unclamped", () => {
+    expect(swift).toMatch(
+      /if let seconds = \(args\["checkIntervalSeconds"\] as\? NSNumber\)\?\.doubleValue, seconds\.isFinite \{\s+ClikgateMessages\.configure\(checkInterval: seconds\)\s+\}/
+    );
+    expect(
+      swift.indexOf('ClikgateMessages.configure(checkInterval:')
+    ).toBeLessThan(
+      swift.indexOf('ClikgateMessages.configure(signingKeys: keys)')
+    );
+    expect(swift).not.toMatch(/min\(max\(|\.clamped\(/);
+    // The Objective-C++ module hands configure's whole dictionary to Swift
+    expect(objcModule).toContain('resolve([impl configure:args]);');
+  });
+
+  it("the iOS stand-in declares the add-on's setting as the glue uses it", () => {
+    const standIn = read(
+      'scripts',
+      'ios-addon-standin',
+      'ClikgateMessagesStandIn.swift'
+    );
+    expect(standIn).toMatch(
+      /@MainActor public static func configure\(checkInterval: TimeInterval\) \{\}/
+    );
+  });
+});
+
 describe('the overlay host', () => {
   it('has no native view: two calls of the module, on the main thread, into the add-on', () => {
     expect(moduleSpec).toMatch(/^\s{2}attachOverlays\(\): void;$/m);

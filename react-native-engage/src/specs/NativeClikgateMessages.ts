@@ -15,7 +15,8 @@ export interface Spec extends TurboModule {
   info(): UnsafeObject;
 
   /**
-   * Starts in-app messages with `{signingKeys, languages, language, theme, actions, paths, screen, enabled, debugLog, wrapper}`.
+   * Starts in-app messages with `{signingKeys, languages, language, theme, actions, paths, screen, enabled, debugLog, checkIntervalSeconds, wrapper}`
+   * (`checkIntervalSeconds` only when the app gave one; the native add-on clamps it to 60–900).
    * Resolves `{ok, reason, keysKept}`. The signing keys of the first call that brings any hold for
    * this run of the app: a later call can't change them (`keysKept`).
    */

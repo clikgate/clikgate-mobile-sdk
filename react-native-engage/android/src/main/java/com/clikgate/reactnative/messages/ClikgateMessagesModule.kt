@@ -103,6 +103,10 @@ class ClikgateMessagesModule(reactContext: ReactApplicationContext) : NativeClik
       if (isMap(args, "theme")) args.getMap("theme")?.let { ThemeBridge.apply(reactApplicationContext, it) }
       string(args, "screen")?.let { ClikgateMessages.setScreen(it) }
       if (isBoolean(args, "debugLog")) ClikgateMessages.isDebugLogEnabled = args.getBoolean("debugLog")
+      // How often the add-on asks whether anything changed, as the app gave it: Engage's checkInterval clamps it
+      if (isNumber(args, "checkIntervalSeconds")) {
+        quietly { ClikgateMessages.checkInterval = with(kotlin.time.Duration) { args.getDouble("checkIntervalSeconds").seconds } }
+      }
       // The app's own switch, as JavaScript has it in this run of the app (the add-on remembers the last one it
       // was given; a React Native app says it again at each start)
       ClikgateMessages.setEnabled(!isBoolean(args, "enabled") || args.getBoolean("enabled"))
@@ -233,6 +237,8 @@ class ClikgateMessagesModule(reactContext: ReactApplicationContext) : NativeClik
   private fun isList(args: ReadableMap, key: String): Boolean = args.hasKey(key) && args.getType(key) == ReadableType.Array
 
   private fun isBoolean(args: ReadableMap, key: String): Boolean = args.hasKey(key) && args.getType(key) == ReadableType.Boolean
+
+  private fun isNumber(args: ReadableMap, key: String): Boolean = args.hasKey(key) && args.getType(key) == ReadableType.Number
 
   private fun isMap(args: ReadableMap, key: String): Boolean = args.hasKey(key) && args.getType(key) == ReadableType.Map
 

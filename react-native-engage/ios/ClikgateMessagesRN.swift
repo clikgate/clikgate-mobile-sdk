@@ -105,6 +105,10 @@ public final class ClikgateMessagesRN: NSObject {
         if let debug = args["debugLog"] as? Bool {
             ClikgateMessages.isDebugLogEnabled = debug
         }
+        // How often the add-on asks whether anything changed, as the app gave it: Engage's checkInterval clamps it
+        if let seconds = (args["checkIntervalSeconds"] as? NSNumber)?.doubleValue, seconds.isFinite {
+            ClikgateMessages.configure(checkInterval: seconds)
+        }
         // The app's own switch, as JavaScript has it in this run of the app
         ClikgateMessages.setEnabled((args["enabled"] as? Bool) ?? true)
         ClikgateMessages.configure(signingKeys: keys)

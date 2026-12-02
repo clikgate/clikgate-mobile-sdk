@@ -55,6 +55,21 @@ export interface ClikgateMessagesConfig {
    * Register none and every page goes to your `Clikgate.onDeepLink` listener.
    */
   paths?: readonly string[];
+  /**
+   * How often, in seconds, the phone asks Clikgate whether anything changed while your app is in
+   * the foreground, so new messages, edits and pauses arrive without an app restart. It also asks
+   * when the app opens, when it returns to the foreground and when the network comes back.
+   *
+   * Default 180 (3 minutes); allowed 60 to 900. The native add-on clamps a value outside that
+   * range and writes one line to the debug log. Rules that always win over this setting: Clikgate
+   * can only make checks less frequent; Data Saver (Android), Low Data Mode (iOS) or a 2G
+   * connection use 600 seconds or this setting if it is longer; a check is skipped when the SDK
+   * already talked to Clikgate within the interval; there are never checks in the background; and
+   * at most 60 checks are made per hour.
+   *
+   * @default 180
+   */
+  checkIntervalSeconds?: number;
 }
 
 /** One step of "Check my setup", by name, and whether it passed. */
@@ -156,6 +171,20 @@ function appPaths(given: unknown, known: readonly string[]): string[] {
   return out;
 }
 
+/**
+ * The app's check interval, as it gave it: the native add-on clamps it. Left out (the add-on's
+ * default holds) when it isn't a finite number, with one line.
+ */
+function checkInterval(given: unknown): number | null {
+  if (given === undefined || given === null) return null;
+  if (typeof given === 'number' && Number.isFinite(given)) return given;
+  say(
+    "Clikgate Engage: checkIntervalSeconds isn't a number of seconds and was left out. " +
+      'The default, 180 seconds, applies.'
+  );
+  return null;
+}
+
 function languageCode(given: unknown): string | null {
   return typeof given === 'string' && LANGUAGE.test(given) ? given : null;
 }
@@ -199,6 +228,7 @@ export const ClikgateMessages = {
    *   languages: ['en-NG', 'pcm', 'yo'],
    *   language: i18n.language,
    *   actions: { open_kyc: () => navigation.navigate('Kyc') },
+   *   checkIntervalSeconds: 180,
    * });
    * ```
    *
@@ -232,6 +262,7 @@ export const ClikgateMessages = {
       };
       if (sent.language !== null) early.language = sent.language;
       early.theme = sent.theme;
+      const interval = checkInterval(given.checkIntervalSeconds);
       const answer = await nativeConfigure({
         signingKeys,
         languages: languageCodes(given.languages),
@@ -243,6 +274,8 @@ export const ClikgateMessages = {
         // The app's own switch as it is in this run of the app, on both platforms
         enabled: sent.enabled,
         debugLog: sent.debugLog,
+        // Passed as the app gave it, only when it gave one: the native add-on clamps it
+        ...(interval === null ? {} : { checkIntervalSeconds: interval }),
         wrapper: {
           name: 'react-native',
           version: VERSION,

@@ -153,6 +153,42 @@ On Android the font's files are found in your app's `assets/fonts` by the family
 otherwise, name them by weight: `fontFiles: { 400: 'Brand-Text', 700: 'Brand-Heavy' }`. The guide's "Your brand"
 section has the rules.
 
+## Updates without an app restart
+
+The phone asks Clikgate whether anything changed: when the app opens, when it returns to the foreground, when the
+network comes back, and every `checkIntervalSeconds` while the app is in the foreground. New messages, edits and
+pauses reach phones within about 4 minutes while the app is open (with the default), and at once when it is next
+opened. A message on screen in a place is updated where it is; an open pop-up is never changed under the person,
+and the new version shows from the next display.
+
+```ts
+await ClikgateMessages.configure({
+  signingKeys: [/* ... */],
+  checkIntervalSeconds: 120, // default 180; allowed 60 to 900
+});
+```
+
+- **Default 180 seconds (3 minutes). Allowed 60 to 900 seconds.** The native add-on clamps a value outside that
+  range to the nearest end and writes one line to the debug log (in debug builds). A value that isn't a number is
+  left out, with one line in the log, and the default applies.
+- "Check my setup" in the dashboard shows each app's interval once a phone has reported it.
+
+Rules that always win over your setting, to save your users' data and battery:
+
+- **Never in the background.** One check when the app returns to the foreground.
+- **Skipped when the SDK already talked to Clikgate** within the interval (for example while sending events).
+- **Data Saver (Android), Low Data Mode (iOS) or a 2G connection:** every 600 seconds (10 minutes), or your
+  setting if it is longer.
+- **Clikgate's remote switch** can only make checks less frequent: the longer of it and your setting is used.
+- **At most 60 checks per phone per hour,** whatever happens.
+- **Small:** a "nothing changed" answer is at most 0.5 KB; a typical user spends about 2 to 10 KB per hour of app
+  use on it. Messages are fetched only when something changed, after a random wait of 0 to 30 seconds, so many
+  phones don't fetch at the same moment.
+- **When a check fails** (no network, Clikgate can't be reached), nobody sees anything, stored messages keep
+  working, and the phone tries again after 1, 2, 4 and 8 minutes, then every 15 minutes, back to normal after the
+  next success. While Clikgate can't be reached a pause can't reach the phone: the message keeps showing until
+  then, or until its end date.
+
 ## Previews on your phone
 
 To see a message on your own phone ("Preview on my phone" in the dashboard), scan the dashboard's QR code with the

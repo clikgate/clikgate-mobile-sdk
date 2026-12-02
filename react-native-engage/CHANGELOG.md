@@ -23,6 +23,12 @@ Clikgate Engage for React Native starts at 3.0.0. Versions 2.x under this packag
   link, and the phone asks the person holding it before it pairs. `pair(code)` pairs with a code, `unpair()` ends
   a phone's time as a preview phone.
 - The public signing keys of the first `configure` that brings any hold for as long as the app runs.
+- Updates without an app restart: the phone checks whether anything changed when the app opens, returns to the
+  foreground or gets its network back, and every `checkIntervalSeconds` while it is in the foreground (a
+  `configure` option: default 180, allowed 60 to 900; the native add-ons clamp a value outside that range, with one
+  line in the debug log). Never in the background; skipped when the SDK talked to Clikgate within the interval; at
+  least 600 seconds under Data Saver (Android), Low Data Mode (iOS) or 2G; Clikgate can only make it less frequent;
+  at most 60 checks an hour. Messages are fetched only when something changed.
 - Your font on Android is found among the font files a React Native app keeps in `assets/fonts`, by the family's
   name and a weight, or by the files you name in the theme's `fontFiles`; a font resource in `res/font` works too.
 - Expo config plugin `"plugins": ["@clikgate/react-native-engage"]`: no options, changes no file, warns when the New
