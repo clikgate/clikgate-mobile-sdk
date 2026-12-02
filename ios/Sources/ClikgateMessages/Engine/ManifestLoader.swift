@@ -68,7 +68,8 @@ final class MsgManifestLoader: @unchecked Sendable {
         file = url
         lock.unlock()
         let saved = MsgFile.read(url) as? [String: Any]
-        guard let text = saved?.at("body") as? String, let body = Data(base64Encoded: text), read(body, stored: true) else { return }
+        // (While what the phone remembered is lost, the manifest is asked for again whole, not "if it changed")
+        guard let text = saved?.at("body") as? String, let body = Data(base64Encoded: text), read(body, stored: true), !signing.isDamaged else { return }
         lock.lock()
         etag = saved?.at("etag") as? String
         lock.unlock()

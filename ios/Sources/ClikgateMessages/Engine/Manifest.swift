@@ -200,6 +200,9 @@ final class MsgManifest: @unchecked Sendable {
               let object = MsgFile.object(data) else { throw MsgSkipReason.invalidLayout }
         let r = MsgReader(lenient: true)
         guard r.int(object, "schema_version") == MsgLimits.supportedSchemaVersion else { throw MsgSkipReason.schemaVersionUnsupported }
+        // A manifest lists at most 200 messages: one with more is refused whole, and the last one stays
+        let messages = r.list(object, "messages") ?? []
+        guard messages.count <= 200 else { throw MsgSkipReason.limitExceeded }
         let manifest = MsgManifest()
         manifest.active = r.bool(object, "active") == true
         manifest.reason = r.string(object, "reason")
@@ -224,13 +227,16 @@ final class MsgManifest: @unchecked Sendable {
         var reached = texts(object.at("goals_done"))
         for (key, _) in r.object(object, "goals_done") ?? [:] { reached.append(key) }
         for key in reached where MsgPattern.isTextId(key) { manifest.goalsDone.append(key) }
-        for raw in r.list(object, "messages") ?? [] where manifest.entries.count + manifest.skipped.count < 200 {
+        for raw in messages {
             let listed = raw as? [String: Any]
             let (signed, failure) = signing.check(listed, showNow: manifest.showNow, now: now, stored: stored)
             do {
                 try MsgFault.hit(.signature)
                 guard let signed = signed else { throw MsgSkipReason.signatureInvalid }
-                manifest.entries.append(try entry(signed, listed))
+                // One entry for an id (the API lists a message once, a preview in the place of its published
+                // message): a second one is left out, so that nothing found by its id can be the other one
+                let made = try entry(signed, listed)
+                if manifest.entry(made.id) == nil { manifest.entries.append(made) }
             } catch {
                 guard let listed = listed, failure >= 0 else { continue }
                 let ref = MsgRef(id: r.string(listed, "id") ?? "", version: r.int(listed, "version"), variant: r.string(listed, "variant"))

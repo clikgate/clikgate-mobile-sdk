@@ -892,7 +892,8 @@ final class SigningTests: XCTestCase {
             return TestManifest.card(TestIds.make("iam_", tail), extra: extra)
         }
         let messages = [preview("A", fingerprint), preview("B", fingerprint.uppercased()), preview("C", String(fingerprint.dropLast())),
-                        preview("D", fingerprint + "\n"), preview("E", 7), preview("F", nil), TestManifest.card(extra: ["fingerprint": NSNull()])]
+                        preview("D", fingerprint + "\n"), preview("E", 7), preview("F", nil),
+                        TestManifest.card(TestIds.make("iam_", "G"), extra: ["fingerprint": NSNull()])]
         let manifest = try TestManifest.parsed(messages, signing: TestSigner().signing(paired: true))
         XCTAssertEqual(manifest.entries.count, 7)
         XCTAssertEqual(manifest.entries.map { $0.fingerprint }, [fingerprint, nil, nil, nil, nil, nil, nil], "64 lowercase hexadecimal characters, or none")

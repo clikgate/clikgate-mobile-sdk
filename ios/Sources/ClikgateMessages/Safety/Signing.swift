@@ -99,6 +99,10 @@ final class MsgSigning: @unchecked Sendable {
     /// newest version seen under each message's id, and the phone's preview ID while it is paired.
     private var kept: [String: Any] = [:]
     private var changed = false
+    /// The mode's file is there but couldn't be read: what the phone remembered (the revoked keys, the newest
+    /// versions) is lost. 1: nothing this phone kept is shown; 2: a manifest from the network is being checked, and
+    /// once what it brought is written the phone remembers again.
+    private var damaged = 0
     /// How many signatures by keys of the app didn't hold since the last manifest was finished (``save()``).
     private var failures = 0
     /// The key whose signature the last check accepted (the shared test vectors name it).
@@ -151,11 +155,14 @@ final class MsgSigning: @unchecked Sendable {
     /// would last longer than a pairing can doesn't count: the phone's clock was set back). Off the main thread.
     func use(file: URL, test: Bool, key: String = "", now: Date = Date()) {
         let saved = MsgFile.read(file) as? [String: Any]
+        let lost = saved == nil && FileManager.default.fileExists(atPath: file.path)
         lock.lock()
         self.file = file
         isTest = test
         kept = saved ?? [:]
-        changed = false
+        // (A file that was lost is written again with the next manifest)
+        changed = lost
+        damaged = lost ? 1 : 0
         pairKey = "#" + key
         let id = kept[pairKey] as? String, until = (kept[pairKey + "+"] as? NSNumber)?.doubleValue ?? 0
         let left = until - now.timeIntervalSince1970
@@ -214,6 +221,13 @@ final class MsgSigning: @unchecked Sendable {
         return true
     }
 
+    /// True while what this phone remembered is lost (its file was damaged) and no manifest from the network has
+    /// been checked since: the manifest it kept is asked for again whole, and nothing of it is shown meanwhile.
+    var isDamaged: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return damaged != 0
+    }
+
     /// What this phone is to the dashboard. 0: not paired. 1: paired, with a live key (the store's app). 2: paired,
     /// with a test key.
     var pairing: Int {
@@ -245,6 +259,11 @@ final class MsgSigning: @unchecked Sendable {
     func check(_ entry: [String: Any]?, showNow: String?, now: Date, stored: Bool = false, notice: Bool = false)
         -> (signed: [String: Any]?, failure: Int) {
         lock.lock(); defer { lock.unlock() }
+        // What this phone remembered is lost: nothing it kept is shown (a revoked key or a newer version may be
+        // forgotten) until a manifest from the network has been checked and what it brought is written
+        if damaged != 0 {
+            if !stored { damaged = 2 } else if !notice { return (nil, -1) }
+        }
         // 1. One of its signatures (the first eight) is by a key of this app that isn't revoked, is of the right
         //    kind (a backup key for a notice; else a key of the phone's mode) and verifies
         var named = 0, gone = 0, tried = 0, seen = 0, code = 0
@@ -390,7 +409,9 @@ final class MsgSigning: @unchecked Sendable {
     func save() -> Bool {
         lock.lock()
         failures = 0
-        let body = kept, target = changed ? file : nil
+        // (While what the phone remembered is lost and no manifest from the network has been checked, nothing is
+        // written: a file that can be read again would be taken for all the phone ever remembered)
+        let body = kept, target = changed && damaged != 1 ? file : nil
         lock.unlock()
         guard let target = target else { return true }
         guard MsgFile.write(body, to: target) else { return false }
@@ -399,6 +420,7 @@ final class MsgSigning: @unchecked Sendable {
         try? (target as NSURL).setResourceValue(true, forKey: .isExcludedFromBackupKey)
         lock.lock()
         changed = false
+        if damaged == 2 { damaged = 0 }
         lock.unlock()
         return true
     }

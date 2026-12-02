@@ -231,6 +231,103 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         XCTAssertEqual(none.value.first?.skipped.first?.0.detail, "unknown_key")
     }
 
+    func testADamagedSigningFileShowsNothingThePhoneKeptUntilAFreshManifestWasChecked() throws {
+        let signer = TestSigner(), folder = TestFiles.folder(self)
+        let kept = folder.appendingPathComponent("signing-test.json"), stored = folder.appendingPathComponent("manifest.json")
+        // A phone that has a manifest and remembers its messages' versions
+        let p = parts()
+        let (loader, got) = loader(p, signing: signer.signing(file: kept))
+        loader.restore(from: stored)
+        p.server.queue("v1/sdk/inapp/manifest", signer.response(TestManifest.body([TestManifest.card(extra: ["version": 3])])))
+        loader.fetch(facts)
+        drain(p.queue)
+        XCTAssertEqual(got.value.last?.entries.count, 1)
+        XCTAssertNotNil(MsgFile.read(kept) as? [String: Any])
+
+        // The file that holds what it remembered is damaged (a revoked key or a newer version may be forgotten)
+        try Data("{\"iam_".utf8).write(to: kept)
+        let again = parts()
+        let damaged = signer.signing(file: kept)
+        XCTAssertTrue(damaged.isDamaged)
+        let (offline, shown) = self.loader(again, signing: damaged)
+        offline.restore(from: stored)
+        XCTAssertEqual(shown.value.last?.entries.count, 0, "nothing the phone kept is shown")
+        XCTAssertEqual(shown.value.last?.skipped.count, 0, "and nothing is reported for it")
+        XCTAssertNil(offline.currentETag, "the manifest is asked for whole again, not only if it changed")
+        XCTAssertTrue(damaged.isDamaged, "reading what the phone kept changes nothing")
+        // Still nothing when the kept manifest is read once more (an action was registered)
+        offline.reread()
+        XCTAssertEqual(shown.value.last?.entries.count, 0)
+        // What the phone notes meanwhile (the answer to a pairing link) is not written: a file that can be read
+        // would be all the phone ever remembered at the next launch, and what it kept would show
+        XCTAssertTrue(damaged.isOpen("clk_0000000000ABCDEFGHJKMNPQ", take: true))
+        XCTAssertTrue(damaged.save())
+        XCTAssertNil(MsgFile.read(kept), "still the damaged file")
+        let relaunched = signer.signing(file: kept)
+        XCTAssertTrue(relaunched.isDamaged)
+        let (stillOffline, nothing) = self.loader(parts(), signing: relaunched)
+        stillOffline.restore(from: stored)
+        XCTAssertEqual(nothing.value.last?.entries.count, 0)
+        // A manifest from the network is checked as on a new phone, and from then on the phone remembers again
+        again.server.queue("v1/sdk/inapp/manifest", signer.response(TestManifest.body([TestManifest.card(extra: ["version": 3])]), etag: "W/\"2\""))
+        offline.fetch(facts)
+        drain(again.queue)
+        XCTAssertNil(again.server.requests("v1/sdk/inapp/manifest").last?.headers["If-None-Match"])
+        XCTAssertEqual(shown.value.last?.entries.count, 1)
+        XCTAssertFalse(damaged.isDamaged)
+        XCTAssertEqual((MsgFile.read(kept) as? [String: Any])?[TestIds.make("iam_", "C")] as? Int, 3, "written again")
+        offline.reread()
+        XCTAssertEqual(shown.value.last?.entries.count, 1, "what it keeps now is shown offline again")
+        // The next launch is an ordinary one
+        let later = signer.signing(file: kept)
+        XCTAssertFalse(later.isDamaged)
+        let (next, seen) = self.loader(parts(), signing: later)
+        next.restore(from: stored)
+        XCTAssertEqual(seen.value.last?.entries.count, 1)
+        XCTAssertEqual(next.currentETag, "W/\"2\"")
+        // A phone without the file (a new install) is not a damaged one
+        XCTAssertFalse(signer.signing(file: folder.appendingPathComponent("none.json")).isDamaged)
+    }
+
+    func testAManifestThatListsAnIdTwiceKeepsTheFirstOnly() throws {
+        // (The API lists a message once: a preview stands in the place of its published message)
+        let signer = TestSigner(), id = TestIds.make("iam_", "A"), other = TestIds.make("iam_", "B")
+        let published = TestManifest.card(id), draft = TestManifest.card(id, extra: ["preview": true, "version": 2])
+        let manifest = try TestManifest.parsed([published, draft, TestManifest.card(other), published], signing: signer.signing(paired: true))
+        XCTAssertEqual(manifest.entries.map { $0.id }, [id, other])
+        XCTAssertEqual(manifest.entry(id)?.isPreview, false)
+        XCTAssertEqual(manifest.entry(id)?.version, 1)
+        XCTAssertTrue(manifest.skipped.isEmpty)
+        let reversed = try TestManifest.parsed([draft, published], signing: signer.signing(paired: true))
+        XCTAssertEqual(reversed.entries.count, 1)
+        XCTAssertEqual(reversed.entry(id)?.isPreview, true)
+        XCTAssertEqual(reversed.entry(id)?.version, 2)
+    }
+
+    func testAManifestWithMoreThanTwoHundredMessagesIsRefusedWhole() throws {
+        let signer = TestSigner()
+        func messages(_ count: Int) -> [[String: Any]] { (0..<count).map { TestManifest.card(TestIds.make("iam_", String(format: "%03d", $0))) } }
+        XCTAssertEqual(try TestManifest.parsed(messages(200)).entries.count, 200)
+        XCTAssertThrowsError(try TestManifest.parsed(messages(201))) { XCTAssertEqual($0 as? MsgSkipReason, .limitExceeded) }
+        // Whole: also its off switch and its settings, and whatever its messages are
+        XCTAssertThrowsError(try MsgManifest.parse(signer.body(TestManifest.body(messages(201), extra: ["active": false])), signing: signer.signing()))
+        XCTAssertThrowsError(try MsgManifest.parse(try JSONSerialization.data(withJSONObject: TestManifest.body((0..<201).map { ["id": "x\($0)"] })),
+                                                    signing: signer.signing()))
+        // And the last manifest stays: in use, and kept for the next launch
+        let p = parts(), folder = TestFiles.folder(self)
+        let (loader, got) = loader(p, signing: signer.signing(file: folder.appendingPathComponent("signing-test.json")))
+        loader.restore(from: folder.appendingPathComponent("manifest.json"))
+        p.server.queue("v1/sdk/inapp/manifest", signer.response(TestManifest.body(messages(2))))
+        p.server.queue("v1/sdk/inapp/manifest", signer.response(TestManifest.body(messages(201)), etag: "W/\"2\""))
+        loader.fetch(facts)
+        drain(p.queue)
+        loader.fetch(facts)
+        drain(p.queue)
+        XCTAssertEqual(got.value.count, 1)
+        XCTAssertEqual(got.value.last?.entries.count, 2)
+        XCTAssertEqual(loader.currentETag, "W/\"1\"")
+    }
+
     func testAKeptMessageWhoseEndPassedIsLetGoQuietlyAndOneThatArrivesPastItsEndIsReported() throws {
         let signer = TestSigner()
         let folder = TestFiles.folder(self)
