@@ -595,7 +595,8 @@ final class MsgPresenter {
         start()
         _ = live(except: slot)
         slotRefs.append(WeakSlot(slot))
-        if !placeKeys.has(slot.key) {
+        // (The places an app has, for the dashboard: 200 are reported, and no more are kept)
+        if placeKeys.count < 200, !placeKeys.has(slot.key) {
             placeKeys.append(slot.key)
             placeScreens.append(screen ?? self.screen ?? "")
             scheduleReport()
@@ -1106,14 +1107,19 @@ final class MsgPresenter {
         return Self.window(key: true)?.rootViewController?.view
     }
 
-    /// The app's key window (`key`), or its first window.
+    /// The app's key window (`key`), or its first window. With `front`: of the scenes in front, a window of the
+    /// app's own that shows a screen, the key one before any other.
     @inline(never)
-    static func window(key: Bool) -> UIWindow? {
-        for scene in UIApplication.shared.connectedScenes {
-            guard let scene = scene as? UIWindowScene else { continue }
-            for window in scene.windows where !key || window.isKeyWindow { return window }
+    static func window(key: Bool, front: Bool = false) -> UIWindow? {
+        var first: UIWindow?
+        for scene in UIApplication.shared.connectedScenes as NSSet {
+            guard let scene = scene as? UIWindowScene, !front || scene.activationState == .foregroundActive else { continue }
+            for window in scene.windows where !front || !(window is MsgOverlayWindow) && !window.isHidden && window.rootViewController != nil {
+                if !key || window.isKeyWindow { return window }
+                if first == nil { first = window }
+            }
         }
-        return nil
+        return front ? first : nil
     }
 
     // MARK: Counting

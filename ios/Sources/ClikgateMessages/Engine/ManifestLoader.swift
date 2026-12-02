@@ -42,7 +42,12 @@ final class MsgManifestLoader: @unchecked Sendable {
     private var file: URL?
     private var inFlight = false
     private var generation = 0
-    private(set) var lastCheck: Date?
+    private var checked: Date?
+    /// When Clikgate last answered the manifest call (written on the work queue, read on the main thread).
+    var lastCheck: Date? {
+        lock.lock(); defer { lock.unlock() }
+        return checked
+    }
     var onManifest: (@Sendable (MsgManifest) -> Void)?
 
     init(server: MsgServer, queue: MsgWorkQueue, gate: MsgGate, guardian: MsgGuard, signing: MsgSigning,
@@ -124,7 +129,9 @@ final class MsgManifestLoader: @unchecked Sendable {
 
     private func received(_ response: MsgHTTPResponse?) {
         guard let response = response else { return MsgDebugLog.note(nil, "manifest: offline, the last one stays") }
-        lastCheck = now()
+        lock.lock()
+        checked = now()
+        lock.unlock()
         switch response.status {
         case 304:
             // Nothing new to read. What the signing check noted since the last manifest (a pairing) is written

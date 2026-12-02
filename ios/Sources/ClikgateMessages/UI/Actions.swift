@@ -115,13 +115,7 @@ final class MsgLiveLinks: MsgLinkSource {
 
     /// The screen in front, for what the system shows over the app (its browser, a question).
     private static func top() -> UIViewController? {
-        var top: UIViewController?
-        for scene in UIApplication.shared.connectedScenes {
-            guard let scene = scene as? UIWindowScene, scene.activationState == .foregroundActive else { continue }
-            for window in scene.windows where !(window is MsgOverlayWindow) && !window.isHidden && window.rootViewController != nil {
-                if top == nil || window.isKeyWindow { top = window.rootViewController }
-            }
-        }
+        var top = MsgPresenter.window(key: true, front: true)?.rootViewController
         while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
         guard let from = top, from.view.window != nil, !from.isBeingPresented else { return nil }
         return from

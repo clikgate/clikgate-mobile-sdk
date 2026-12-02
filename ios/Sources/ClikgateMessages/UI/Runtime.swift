@@ -188,15 +188,8 @@ final class MsgRuntime {
 
     /// The overlay host of the scene `anchor` is in (nil: the scene in front).
     func overlayHost(near anchor: UIView? = nil) -> MsgOverlayHost? {
-        var found = anchor?.window?.windowScene
-        if found == nil {
-            for scene in UIApplication.shared.connectedScenes where scene.activationState == .foregroundActive {
-                if let front = scene as? UIWindowScene {
-                    found = front
-                    break
-                }
-            }
-        }
+        // (The scene in front is the one of the app's window in front)
+        let found = anchor?.window?.windowScene ?? MsgPresenter.window(key: true, front: true)?.windowScene
         // Hosts of scenes that no longer exist are let go
         var kept = ContiguousArray<MsgOverlayHost>()
         var existing: MsgOverlayHost?
@@ -308,7 +301,7 @@ final class MsgRuntime {
     /// (switched off in the app, paused or stopped remotely, the breaker opened), on the turn of the main thread
     /// after the one that closed it.
     func hideAll() {
-        for place in places.allObjects { place.clear(animated: false) }
+        for place in places.objectEnumerator() { (place as? MsgPlaceView)?.clear(animated: false) }
         hideOverlays()
     }
 

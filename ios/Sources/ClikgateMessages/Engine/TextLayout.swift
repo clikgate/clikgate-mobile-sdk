@@ -232,8 +232,14 @@ struct MsgFontFace {
 
     /// The face read from a font file, for callers that are told each weight's file.
     init?(file: URL, weight: Int, variation: [String: Double] = [:]) {
-        guard let found = CTFontManagerCreateFontDescriptorsFromURL(file as CFURL) as? [CTFontDescriptor], let first = found.first else { return nil }
-        self.init(weight: weight, descriptor: first, variation: variation)
+        guard let found = CTFontManagerCreateFontDescriptorsFromURL(file as CFURL), CFArrayGetCount(found) > 0 else { return nil }
+        self.init(weight: weight, descriptor: Self.descriptor(found, 0), variation: variation)
+    }
+
+    /// The descriptor at `index` of a list CoreText made (read from the list as it is: turning the list into a
+    /// Swift array brings a copy routine of its own).
+    static func descriptor(_ list: CFArray, _ index: Int) -> CTFontDescriptor {
+        Unmanaged<CTFontDescriptor>.fromOpaque(CFArrayGetValueAtIndex(list, index)).takeUnretainedValue()
     }
 
     init(weight: Int, descriptor: CTFontDescriptor, variation: [String: Double] = [:], weightAxis: ClosedRange<Double>? = nil) {
@@ -377,10 +383,11 @@ final class MsgFontBook: @unchecked Sendable {
     /// The faces of a family among the fonts the app registered: upright ones of normal width when there are any.
     private static func find(_ family: String) -> [MsgFontFace] {
         let wanted = CTFontDescriptorCreateWithAttributes(NSDictionary(object: family, forKey: kCTFontFamilyNameAttribute as NSString))
-        guard let found = CTFontDescriptorCreateMatchingFontDescriptors(wanted, nil) as? [CTFontDescriptor] else { return [] }
+        guard let found = CTFontDescriptorCreateMatchingFontDescriptors(wanted, nil) else { return [] }
         var faces: [MsgFontFace] = []
         var best = Int.max
-        for descriptor in found {
+        for index in 0..<CFArrayGetCount(found) {
+            let descriptor = MsgFontFace.descriptor(found, index)
             let font = CTFontCreateWithFontDescriptor(descriptor, 12, nil)
             guard (CTFontCopyFamilyName(font) as String).caseInsensitiveCompare(family) == .orderedSame else { continue }
             let traits = CTFontGetSymbolicTraits(font)

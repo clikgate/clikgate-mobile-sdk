@@ -70,7 +70,9 @@ final class MsgSigning: @unchecked Sendable {
     static let details = "malformed unknown_key key_revoked wrong_mode bad_signature wrong_app expired older_version wrong_device"
     static let maxKeys = 8
     static let maxBytes = 1_048_576
-    /// The newest version of at least this many messages is remembered before the oldest message's is let go.
+    /// The newest version of at least this many messages is remembered. Past that, the message with the lowest id
+    /// is let go for each new one: ids are made in the order of time, so that is the message that was made first
+    /// (not the one whose version was seen longest ago).
     static let maxVersions = 10_000
     /// How long a phone stays paired with the dashboard after it was paired or last took a preview: 90 days.
     static let pairingSeconds = 7_776_000.0

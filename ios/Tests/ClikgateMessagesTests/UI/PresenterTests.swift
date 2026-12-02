@@ -91,6 +91,27 @@ final class PresenterTests: XCTestCase {
         return ([view] + view.subviews.flatMap { [$0] + $0.subviews }).compactMap { $0 as? MsgBoxView }.filter { $0.box.kind == .button }
     }
 
+    func testThePlaceListIsAsLongAsWhatTheDashboardIsToldAndEveryPlaceStillShows() throws {
+        // An app that makes a place for each row of a long list
+        let rig = rig([TestManifest.card(place: "row_229")], start: false)
+        rig.presenter.start()
+        var rows: [MsgSlot] = []
+        for index in 0..<229 {
+            let row = MsgSlot(key: "row_\(index)")
+            rows.append(row)
+            rig.presenter.register(row)
+        }
+        XCTAssertEqual(rig.presenter.placeKeys.count, 200)
+        XCTAssertEqual(rig.presenter.placeKeys.last, "row_199")
+        // A place past the list is a place like any other
+        let last = MsgSlot(key: "row_229")
+        last.place = rig.place
+        rig.presenter.register(last)
+        wait(5, "the card in the last row", until: { rig.place.content != nil })
+        XCTAssertEqual(rig.presenter.placeKeys.count, 200)
+        _ = rows
+    }
+
     // MARK: Inline
 
     func testAnInlineCardFillsItsPlaceIsCountedAsAViewAndItsButtonOpensTheAppPath() throws {
