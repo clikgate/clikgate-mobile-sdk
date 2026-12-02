@@ -369,6 +369,31 @@ internal class StorePreviewTest : FeatureTest() {
     }
 
     @Test
+    fun whatTheDashboardAskedToShowNowIsNotShownAgainFromTheStoredManifestAtTheNextStart() {
+        fun popup(n: Int) = entry(id(n), "dialog", dialog, null, "trigger" to obj("type" to "screen_view", "screen" to "checkout"))
+        // A paired test phone is asked to show a published Test message now, and shows it
+        start(sdkKey = "cg_sdk_test_0123456789")
+        pairPhone()
+        backend.publish(popup(3), extra = asked(3, mode = "show_now"))
+        refetch()
+        await(15_000, "the pop-up the dashboard asked for") { frame() != null && MessagesRuntime.overlayShowing }
+        // The app is closed and started again with no network: the manifest it kept still says "show now"
+        closeApp()
+        backend.online = false
+        start(sdkKey = "cg_sdk_test_0123456789")
+        quiesce()
+        settle(500)
+        assertTrue("still a preview phone", MessagesRuntime.gate.isPaired)
+        assertNull("a request to show now is for the moment it was made, not for every start after it", frame())
+        assertFalse(MessagesRuntime.overlayShowing)
+        // Asked again in a manifest that comes fresh: obeyed
+        backend.online = true
+        backend.publish(popup(3), extra = asked(3, mode = "show_now", stamp = "2026-11-30T10:09:00Z"))
+        refetch()
+        await(15_000, "the pop-up, asked for afresh") { frame() != null && MessagesRuntime.overlayShowing }
+    }
+
+    @Test
     fun aPairedTestPhoneIsShownAPublishedTestMessageOnRequestAndAnUnpairedOneIsNot() {
         fun popup(n: Int) = entry(id(n), "dialog", dialog, null, "trigger" to obj("type" to "screen_view", "screen" to "checkout"))
         backend.publish(popup(3), extra = asked(3, mode = "show_now"))

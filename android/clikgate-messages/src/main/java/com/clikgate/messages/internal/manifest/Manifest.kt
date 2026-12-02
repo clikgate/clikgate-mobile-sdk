@@ -85,7 +85,8 @@ internal class Manifest(json: JSONObject) {
     /** Notices that revoke one of the organisation's main keys, each signed by its backup key. */
     @JvmField val revocations: JSONArray? = json.optJSONArray("revocations")
     @JvmField val values = HashMap<String, String>()
-    @JvmField val showNow: JSONObject? = json.optJSONObject("show_now")
+    /** What the dashboard asked a paired phone to show now. Only a manifest that came fresh carries it on. */
+    @JvmField var showNow: JSONObject? = json.optJSONObject("show_now")
     @JvmField val limitsResetAt: Long = Entry.time(json, "limits_reset_at")
     @JvmField val goalsDone = HashSet<String>()
     @JvmField val generatedAt: String = json.optString("generated_at")

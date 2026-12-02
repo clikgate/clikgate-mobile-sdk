@@ -439,6 +439,9 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         } ?: return
         val m = parse(body) ?: return
         etag = meta.optString("etag").ifEmpty { null }
+        // "Show now" was for the moment the dashboard asked. A manifest read back from the phone's storage asks
+        // for nothing: not a pop-up at this start, and no message outside its own time
+        m.showNow = null
         // Read back from the phone's own storage: the signature of bytes this phone checked before isn't worked out
         // again, but the key, the mode, the app, revocations and the end date are looked at every time
         if (m.active) accept(m, readJson(File(d, "manifest.checked")) ?: JSONObject())

@@ -105,6 +105,22 @@ internal abstract class FeatureTest : MessageTest() {
     /** [value] as a text holds it when it was filled in from outside the signed words: a piece of its own. */
     protected fun piece(value: String): String = "\u2068" + value + "\u2069"
 
+    /**
+     * The app is closed: the module is as at a new launch, with nothing but what it kept on the phone. [start]
+     * starts it again.
+     */
+    protected fun closeApp() {
+        quiesce()
+        closeScreen()
+        idle()
+        MessagesRuntime.resetForTests()
+        com.clikgate.messages.internal.safety.MessageThreads.resetForTests()
+        Messages.resetForTests()
+        Messages.wireForTests = true
+        Messages.clock = { now + (System.nanoTime() - started) / 1_000_000 }
+        MessagesRuntime.clock = { Messages.clock() }
+    }
+
     /** The question the add-on asks before a link pairs the phone, while it is on the screen. */
     protected fun pairingQuestion(): android.app.AlertDialog? =
         org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()?.takeIf { it.isShowing }
