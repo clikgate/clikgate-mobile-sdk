@@ -116,7 +116,9 @@ final class SignedMessageTests: XCTestCase {
         // The same message with values that are what they should be
         let honest = rig([message], extra: ["values": ["first_name_of_referrer": "Adé-Olú", "campaign_name": "Black Friday & 50%"]])
         wait(5, "the card", until: { honest.place.content != nil })
-        XCTAssertEqual(words(honest.place.content), "From Adé-Olú")
+        // (A value that came with delivery is drawn as a piece of its own, between U+2068 and U+2069; the message's
+        // own words, above, go in as they are)
+        XCTAssertEqual(words(honest.place.content), "From \u{2068}Adé-Olú\u{2069}")
         honest.presenter.pathHandler = { path, _ in opened.append(path); return true }
         buttons(in: honest.place.content).first?.fire()
         XCTAssertEqual(opened.last, "/offers?c=Black%20Friday%20%26%2050%25", "one piece of the address, whatever is in it")
@@ -162,7 +164,7 @@ final class SignedMessageTests: XCTestCase {
         let sent: [String: Any] = ["values": ["goal_progress": "9 of 9. Call 0800 000 000"], "goals_done": ["kyc_done", "funded", "another"]]
         let counted = rig([progressCard("A", block: true, fallback: true)], extra: sent)
         wait(5, "the card", until: { counted.place.content != nil })
-        XCTAssertEqual(words(counted.place.content), "You are at 2 of 3")
+        XCTAssertEqual(words(counted.place.content), "You are at \u{2068}2 of 3\u{2069}", "the phone's own count, as a piece of its own")
         // No progress block: the message's own signed words
         let worded = rig([progressCard("B", block: false, fallback: true)], extra: sent)
         wait(5, "the card", until: { worded.place.content != nil })
@@ -203,11 +205,12 @@ final class SignedMessageTests: XCTestCase {
             let entry = try XCTUnwrap(rig.presenter.manifest?.entry(TestIds.make("iam_", tail)), tail)
             return rig.presenter.values(entry, layout: entry.layout, language: language)["goal_progress"]
         }
-        XCTAssertEqual(try progress("S"), "1 of 1", "the goal that brings it up")
-        XCTAssertEqual(try progress("R"), "1 of 2", "the goals its slides leave at, each once")
-        XCTAssertEqual(try progress("T"), "2 of 4", "its progress block's goals, and no other")
-        XCTAssertEqual(try progress("T", "fr"), "2 sur 4")
-        XCTAssertEqual(try progress("T", "pcm"), "2 for 4")
+        // (The count is kept as it is filled in: a piece of its own, between U+2068 and U+2069)
+        XCTAssertEqual(try progress("S"), "\u{2068}1 of 1\u{2069}", "the goal that brings it up")
+        XCTAssertEqual(try progress("R"), "\u{2068}1 of 2\u{2069}", "the goals its slides leave at, each once")
+        XCTAssertEqual(try progress("T"), "\u{2068}2 of 4\u{2069}", "its progress block's goals, and no other")
+        XCTAssertEqual(try progress("T", "fr"), "\u{2068}2 sur 4\u{2069}")
+        XCTAssertEqual(try progress("T", "pcm"), "\u{2068}2 for 4\u{2069}")
         // A message that names no goal at all: its signed words, or nothing (never what was sent)
         let plain = try XCTUnwrap(TestManifest.parsed([TestManifest.card()]).entries.first)
         XCTAssertEqual(rig.presenter.values(plain, layout: plain.layout, language: "en")["goal_progress"], "")
@@ -230,7 +233,7 @@ final class SignedMessageTests: XCTestCase {
         rig.presenter.setScreen("welcome")
         wait(6, "the welcome", until: { rig.presenter.isOverlayShowing })
         let host = try XCTUnwrap(rig.stage.runtime.overlayHost(near: rig.place))
-        XCTAssertEqual(words(host.controller?.surface), "Welcome from Ade Stores")
+        XCTAssertEqual(words(host.controller?.surface), "Welcome from \u{2068}Ade Stores\u{2069}", "the link's value, as a piece of its own")
         XCTAssertEqual(rig.presenter.arrivalValues, ["partner_display_name": "Ade Stores"], "only what has its placeholder's shape is kept")
     }
 
@@ -306,10 +309,11 @@ final class SignedMessageTests: XCTestCase {
             return carousel.scroll.subviews.compactMap { $0 as? MsgSurfaceView }.first { $0.surface.slideId == "m\(index)_slide" }
         }
         let first = try XCTUnwrap(slide(0))
-        XCTAssertEqual(words(first), "A our shop Black Friday", "its own words where the person has no value, the person's value where it fits")
+        XCTAssertEqual(words(first), "A our shop \u{2068}Black Friday\u{2069}",
+                       "its own words where the person has no value (as they are), the person's value where it fits (as a piece of its own)")
         buttons(in: first).forEach { $0.fire() }
         let second = try XCTUnwrap(slide(1))
-        XCTAssertEqual(words(second), "B a partner Black Friday")
+        XCTAssertEqual(words(second), "B a partner \u{2068}Black Friday\u{2069}")
         buttons(in: second).forEach { $0.fire() }
         XCTAssertEqual(opened.map { $0.0 }, ["/first", "/more?p=our%20shop", "/second", "/more?p=a%20partner"])
         XCTAssertEqual(opened.map { $0.1 }, [["from": "A"], [:], ["from": "B"], [:]], "each link's own data")
