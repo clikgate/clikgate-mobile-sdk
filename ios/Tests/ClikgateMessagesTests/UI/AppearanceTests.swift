@@ -164,23 +164,29 @@ final class AppearanceTests: XCTestCase {
             let colour = rig.presenter.theme.color(token, isDark: dark)
             return [Int(colour.red) * alpha / 255, Int(colour.green) * alpha / 255, Int(colour.blue) * alpha / 255, alpha]
         }
-        func close(_ found: [Int], _ wanted: [Int], _ what: String, line: UInt = #line) {
-            for index in 0..<4 { XCTAssertEqual(Double(found[index]), Double(wanted[index]), accuracy: 6, "\(what): \(found) for \(wanted)", line: line) }
+        /// The colour found is the theme's `token` for `dark` and not its colour for the other appearance: told apart
+        /// by which of the two it is nearer to, because a display's colour matching moves every colour a little.
+        func check(_ found: [Int], _ token: String, dark: Bool, alpha: Int = 255, _ what: String, line: UInt = #line) {
+            func distance(_ other: [Int]) -> Int { (0..<3).reduce(0) { $0 + abs(found[$1] - other[$1]) } }
+            let own = distance(expected(token, dark: dark, alpha: alpha)), other = distance(expected(token, dark: !dark, alpha: alpha))
+            XCTAssertLessThan(own, other, "\(what): \(found)", line: line)
+            XCTAssertLessThan(own, 60, "\(what): \(found) for \(expected(token, dark: dark, alpha: alpha))", line: line)
+            XCTAssertEqual(Double(found[3]), Double(alpha), accuracy: 6, "\(what): how see-through it is", line: line)
         }
         XCTAssertNotEqual(expected("primary", dark: false), expected("primary", dark: true), "the theme has a colour for each")
         let light = try dots()
-        close(light.current, expected("primary", dark: false), "the current slide's dot")
-        close(light.other, expected("muted", dark: false, alpha: 110), "another slide's dot")
+        check(light.current, "primary", dark: false, "the current slide's dot")
+        check(light.other, "muted", dark: false, alpha: 110, "another slide's dot")
         // Dark mode: the carousel is drawn again, its dots in the theme's dark colours
         rig.screen.overrideUserInterfaceStyle = .dark
         wait(5, "drawn again", until: { (try? dots().view).map { $0 !== light.view } == true })
         let dark = try dots()
-        close(dark.current, expected("primary", dark: true), "the current slide's dot in dark mode")
-        close(dark.other, expected("muted", dark: true, alpha: 110), "another slide's dot in dark mode")
+        check(dark.current, "primary", dark: true, "the current slide's dot in dark mode")
+        check(dark.other, "muted", dark: true, alpha: 110, "another slide's dot in dark mode")
         // And back
         rig.screen.overrideUserInterfaceStyle = .light
         wait(5, "drawn again", until: { (try? dots().view).map { $0 !== dark.view } == true })
-        close(try dots().current, expected("primary", dark: false), "the current slide's dot in light mode again")
+        check(try dots().current, "primary", dark: false, "the current slide's dot in light mode again")
     }
 
     func testAPopUpKeepsTheAppsOwnLightOrDarkWhenItIsDrawnAgain() throws {
