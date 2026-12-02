@@ -12,4 +12,10 @@
     <string name="clikgate_msg_pair_no" translatable="false">Not now</string>
     <!-- {goal_progress} in a message: the goals reached of the message's goals, for example "2 of 3". -->
     <string name="clikgate_msg_goal_progress">%1$s of %2$s</string>
+    <!-- What a screen reader hears for a countdown, after its label: the time left, for example "2 hours, 13 minutes
+         left". %1$s is the time. -->
+    <string name="clikgate_msg_time_left">%1$s left</string>
+    <!-- The units of that time, each for one and for more, separated by |: day, hour, minute, second; # is the
+         number. Left empty in a language without them here: the time is then said as 2:13:44. -->
+    <string name="clikgate_msg_time_units"># day|# days|# hour|# hours|# minute|# minutes|# second|# seconds</string>
 </resources>

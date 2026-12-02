@@ -3,6 +3,7 @@ package com.clikgate.messages.internal.blocks
 import android.content.Context
 import android.graphics.Bitmap
 import android.view.View
+import com.clikgate.messages.R
 import com.clikgate.messages.internal.layout.Align
 import com.clikgate.messages.internal.layout.Block
 import com.clikgate.messages.internal.layout.BlockComponent
@@ -246,12 +247,10 @@ internal object Blocks : BlockComponent {
         if (action != null) {
             val source = if (block.kind == BlockKind.BUTTON) placed else null
             view.setOnClickListener { ctx.onAction(action, source) }
+            // A keyboard or a switch reaches it on every Android version (before 8, a clickable view isn't focusable)
+            view.isFocusable = true
             view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-            if (root && tappable) {
-                view.contentDescription = ctx.frame.blocks.mapNotNull { p ->
-                    said(p.block, ctx)?.trim()?.takeIf { it.isNotEmpty() && p.block.kind != BlockKind.BUTTON }
-                }.joinToString(", ").ifEmpty { null }
-            }
+            if (root && tappable) view.contentDescription = whole(ctx, context, null)
         }
         return view
     }
@@ -262,6 +261,58 @@ internal object Blocks : BlockComponent {
         BlockKind.HEADING, BlockKind.TEXT, BlockKind.BADGE, BlockKind.BUTTON -> ctx.texts[block.textId]
         BlockKind.COUNTDOWN, BlockKind.PROGRESS_BAR -> block.labelId?.let { ctx.texts[it] }
         else -> null
+    }
+
+    /**
+     * What a screen reader hears for [placed] at [nowMs]: its words, and for a countdown the time left, for a
+     * progress bar the goals reached ("2 of 5"). Worked out when it is read, never announced by itself.
+     */
+    fun spoken(placed: PlacedBlock, ctx: MountContext, context: Context, nowMs: Long): String? {
+        val said = said(placed.block, ctx)?.trim()
+        val more = when (placed.block.kind) {
+            BlockKind.COUNTDOWN -> timeLeft(context, placed.block.toMs - nowMs)
+            BlockKind.PROGRESS_BAR -> (placed.payload as? Gauge)?.let {
+                context.getString(R.string.clikgate_msg_goal_progress, it.done.toString(), it.total.toString())
+            }
+            else -> null
+        } ?: return said
+        return if (said.isNullOrEmpty()) more else "$said, $more"
+    }
+
+    /**
+     * A message that opens with a tap anywhere on it: everything it says but its buttons, as one label. With
+     * [nowMs], as a screen reader hears it then (a countdown's time left, a bar's value). Without, its words
+     * alone: the label the view itself keeps, with no time in it that would go stale.
+     */
+    fun whole(ctx: MountContext, context: Context, nowMs: Long?): String? = ctx.frame.blocks.mapNotNull { p ->
+        (if (nowMs == null) said(p.block, ctx)?.trim() else spoken(p, ctx, context, nowMs))
+            ?.takeIf { it.isNotEmpty() && p.block.kind != BlockKind.BUTTON }
+    }.joinToString(", ").ifEmpty { null }
+
+    private val TIME_UNITS = longArrayOf(86_400, 3_600, 60, 1)
+
+    /**
+     * [leftMs] to go, as a screen reader hears it in the add-on's language: "2 hours, 13 minutes, 44 seconds left",
+     * or "2:13:44" where the language has no unit words in the add-on's strings (and when nothing is left).
+     */
+    fun timeLeft(context: Context, leftMs: Long): String {
+        var s = maxOf(0L, leftMs / 1000)
+        val res = context.resources
+        // One, then more, of each unit: day, hour, minute, second; "#" is the number
+        val units = res.getString(R.string.clikgate_msg_time_units).split('|')
+        val words = StringBuilder()
+        if (units.size < 8 || s == 0L) {
+            words.append(s / 3_600).append(':').append(two(s / 60 % 60)).append(':').append(two(s % 60))
+        } else {
+            for (i in 0 until 4) {
+                val n = s / TIME_UNITS[i]
+                s %= TIME_UNITS[i]
+                if (n == 0L) continue
+                if (words.isNotEmpty()) words.append(", ")
+                words.append(units[i * 2 + if (n == 1L) 0 else 1].replace("#", n.toString()))
+            }
+        }
+        return res.getString(R.string.clikgate_msg_time_left, words)
     }
 
     /** L32, L34: the shrink steps, 0.99 down to 0.85. */

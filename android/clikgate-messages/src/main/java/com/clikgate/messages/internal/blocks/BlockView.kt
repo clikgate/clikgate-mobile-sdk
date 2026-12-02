@@ -13,6 +13,7 @@ import android.graphics.Region
 import android.os.Build
 import android.graphics.Shader
 import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
 import com.clikgate.messages.internal.layout.Align
 import com.clikgate.messages.internal.layout.BlockKind
 import com.clikgate.messages.internal.layout.MountContext
@@ -47,13 +48,16 @@ internal class BlockView(context: Context, @JvmField val placed: PlacedBlock, pr
      * clock.
      */
     private var startedAt = 0L
+
+    /** The time on the message's clock now. */
+    private fun now(): Long = if (startedAt == 0L) ctx.env.clockMs else ctx.env.clockMs + (MessagesRuntime.clock() - startedAt)
     private val tick = Runnable {
         ticking = false
         Guard.mainDo(GuardSite.TIMER, session) {
             invalidate()
             // L40: a countdown that hides at its end goes, with its gap: the message is laid out again, once
             val end = ctx.onCountdownEnd
-            if (end != null && placed.block.hideAtEnd && ctx.env.clockMs + (MessagesRuntime.clock() - startedAt) >= placed.block.toMs) {
+            if (end != null && placed.block.hideAtEnd && now() >= placed.block.toMs) {
                 ctx.onCountdownEnd = null
                 end.run()
             } else {
@@ -75,10 +79,29 @@ internal class BlockView(context: Context, @JvmField val placed: PlacedBlock, pr
         else -> "android.widget.TextView"
     }
 
+    // A screen reader hears a countdown's time left and a progress bar's value as they are when it reads them
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        Guard.mainDo(GuardSite.VIEW_ACCESSIBILITY, session) {
+            if (kind == BlockKind.COUNTDOWN || kind == BlockKind.PROGRESS_BAR) {
+                info.contentDescription = Blocks.spoken(placed, ctx, context, now())
+                (placed.payload as? Gauge)?.let {
+                    if (kind == BlockKind.PROGRESS_BAR) {
+                        info.rangeInfo = AccessibilityNodeInfo.RangeInfo.obtain(
+                            AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_INT, 0f, it.total.toFloat(), it.done.toFloat(),
+                        )
+                    }
+                }
+            } else if (placed.block.id == ctx.frame.rootId && ctx.frame.tapAction != null) {
+                info.contentDescription = Blocks.whole(ctx, context, now())
+            }
+        }
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         Guard.mainDo(GuardSite.VIEW_STATE, session) {
-            if (kind == BlockKind.COUNTDOWN && startedAt == 0L) startedAt = MessagesRuntime.clock()
+            if (startedAt == 0L) startedAt = MessagesRuntime.clock()
             schedule()
         }
     }
@@ -96,6 +119,8 @@ internal class BlockView(context: Context, @JvmField val placed: PlacedBlock, pr
 
     private fun schedule() {
         if (kind != BlockKind.COUNTDOWN || ticking || !isAttachedToWindow || windowVisibility != View.VISIBLE || session?.alive == false) return
+        // A countdown that shows zero at its end has nothing more to count once it is there
+        if (!placed.block.hideAtEnd && now() >= placed.block.toMs) return
         ticking = true
         MessageThreads.postMain(tick, 1000L)
     }
@@ -134,8 +159,7 @@ internal class BlockView(context: Context, @JvmField val placed: PlacedBlock, pr
                 var y = captionLines(canvas, g, w, color)
                 if (g.caption != null) y += px(Blocks.COUNTDOWN_GAP)
                 val digits = g.digits ?: return
-                val now = if (startedAt == 0L) ctx.env.clockMs else ctx.env.clockMs + (MessagesRuntime.clock() - startedAt)
-                val text = Words(listOf(Blocks.countdown(placed.block.toMs, now)), digits.widths, digits.size, digits.weight, digits.lineH)
+                val text = Words(listOf(Blocks.countdown(placed.block.toMs, now())), digits.widths, digits.size, digits.weight, digits.lineH)
                 line(canvas, text, 0, 0f, y, w, color, 0.0, 0, digits = true)
             }
             BlockKind.PROGRESS_BAR -> {
