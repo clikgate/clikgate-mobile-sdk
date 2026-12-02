@@ -47,9 +47,9 @@ internal class CarouselSlide(@JvmField val frame: FramePlan, @JvmField val ctx: 
  * - **Height:** every slide has the height of the tallest, so the place never changes size while swiping.
  * - **Auto-swipe:** one timer, and only while all of this holds: the carousel is attached, its window is visible
  *   and has focus, at least half of it is on screen, the app is in the foreground, no pop-up message is open,
- *   nobody is touching it, and the phone has animations on and no screen reader exploring by touch. When any of
- *   these stops holding, the timer is removed (it doesn't keep ticking). After a touch it starts again
- *   [RESUME_AFTER_TOUCH_MS] later. The reduced-motion and screen reader rules can't be overridden by a message.
+ *   nobody is touching it, no keyboard's or switch's focus is inside it, and the phone has animations on and no
+ *   accessibility service (a screen reader, Switch Access, Voice Access) in use. When any of these stops holding,
+ *   the timer is removed (it doesn't keep ticking). After a touch it starts again [RESUME_AFTER_TOUCH_MS] later. The reduced-motion and screen reader rules can't be overridden by a message.
  * - **Screen readers:** the row says it is a pager with so many pages, offers "next page" and "previous page",
  *   tells when the page changed ("Slide 2 of 4": the indicator's words, or the row's own when it has none), and
  *   brings a slide to the front when focus moves into it. Slides that aren't in view aren't read. All of this
@@ -103,15 +103,21 @@ internal class CarouselView(context: Context, private val mounter: Mounter) : Gu
     /** True while the auto-swipe timer is scheduled. */
     val autoSwiping: Boolean get() = ticking
 
+    /** The slides were planned dark (the phone's or the app's dark appearance): what is drawn around them follows. */
+    val dark: Boolean get() = slides.firstOrNull()?.ctx?.env?.dark == true
+
     private val tick = Runnable {
         ticking = false
         Guard.mainDo(GuardSite.TIMER, session) { advance() }
     }
     private val onScroll = ViewTreeObserver.OnScrollChangedListener { Guard.mainDo(GuardSite.VIEW_STATE, session) { evaluate() } }
+    // Focus that comes into it or leaves it, also for a view elsewhere on the screen (no call reaches the carousel then)
+    private val onFocus = ViewTreeObserver.OnGlobalFocusChangeListener { _, _ -> Guard.mainDo(GuardSite.VIEW_STATE, session) { evaluate() } }
     // After any layout of the screen the carousel may have come into view (its place has just opened) or left it
     private val onLaidOut = ViewTreeObserver.OnGlobalLayoutListener { Guard.mainDo(GuardSite.VIEW_STATE, session) { evaluate() } }
-    private val onTouchExploration =
-        AccessibilityManager.TouchExplorationStateChangeListener { Guard.mainDo(GuardSite.VIEW_STATE, session) { evaluate() } }
+    // An accessibility service (a screen reader, a switch, voice control) turned on or off while it is up
+    private val onAccessibility =
+        AccessibilityManager.AccessibilityStateChangeListener { Guard.mainDo(GuardSite.VIEW_STATE, session) { evaluate() } }
 
     init {
         addView(pager)
@@ -209,6 +215,8 @@ internal class CarouselView(context: Context, private val mounter: Mounter) : Gu
         if (session?.alive == false) return false
         if (!settings.autoSwipe || slides.size < 2 || touching || underOverlay || !appInFront) return false
         if (!isAttachedToWindow || windowVisibility != View.VISIBLE || !isShown || !hasWindowFocus()) return false
+        // Never while a keyboard's or a switch's focus is inside it: the control it is on would move away
+        if (hasFocus()) return false
         if (!Motion.autoMoveAllowed(context)) return false
         if (!settings.loop && page >= slides.size - 1) return false
         // At least half of it on screen
@@ -269,7 +277,8 @@ internal class CarouselView(context: Context, private val mounter: Mounter) : Gu
         Guard.mainDo(GuardSite.VIEW_STATE, session) {
             viewTreeObserver.addOnScrollChangedListener(onScroll)
             viewTreeObserver.addOnGlobalLayoutListener(onLaidOut)
-            accessibility()?.addTouchExplorationStateChangeListener(onTouchExploration)
+            viewTreeObserver.addOnGlobalFocusChangeListener(onFocus)
+            accessibility()?.addAccessibilityStateChangeListener(onAccessibility)
             pager.resume()
             evaluate()
         }
@@ -281,7 +290,8 @@ internal class CarouselView(context: Context, private val mounter: Mounter) : Gu
             pager.rest()
             viewTreeObserver.removeOnScrollChangedListener(onScroll)
             viewTreeObserver.removeOnGlobalLayoutListener(onLaidOut)
-            accessibility()?.removeTouchExplorationStateChangeListener(onTouchExploration)
+            viewTreeObserver.removeOnGlobalFocusChangeListener(onFocus)
+            accessibility()?.removeAccessibilityStateChangeListener(onAccessibility)
         }
         super.onDetachedFromWindow()
     }
@@ -522,6 +532,13 @@ internal class CarouselView(context: Context, private val mounter: Mounter) : Gu
                 arrived(to)
                 return
             }
+            if (!Motion.animationsOn(context)) {
+                // Animations off: the row is at rest on the slide at once, without moving there
+                gliding = false
+                moveTo(to * pitch)
+                arrived(to)
+                return
+            }
             target = to
             gliding = true
             scroller.startScroll(scroll, 0, dx, 0, duration(dx, speed))
@@ -656,6 +673,13 @@ internal class CarouselView(context: Context, private val mounter: Mounter) : Gu
             val dx = event.getX(i) - downX
             val dy = event.getY(i) - downY
             if (abs(dx) > slop && abs(dx) * 0.5f > abs(dy)) {
+                // Before the first slide or past the last of a carousel that doesn't loop, the drag is the screen's
+                // (a pager or a drawer of the app around it)
+                val later = (dx < 0) != rtl
+                if (!settings.loop && (if (later) scroll >= last else scroll <= 0)) {
+                    gaveUp = true
+                    return
+                }
                 // The row starts from where the finger is now, not with a jump of the slop
                 lastX = downX + if (dx > 0) slop else -slop
                 startDrag()

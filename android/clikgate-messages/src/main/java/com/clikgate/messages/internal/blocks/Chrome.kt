@@ -9,6 +9,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import com.clikgate.messages.R
+import com.clikgate.messages.internal.carousel.CarouselView
 import com.clikgate.messages.internal.host.OverlayFrameView
 import com.clikgate.messages.internal.layout.CarouselSettings
 import com.clikgate.messages.internal.layout.MessageFormat
@@ -208,8 +209,10 @@ internal object Chrome : OverlayChrome, CarouselChrome {
         override fun onDraw(canvas: Canvas) {
             if (count < 2) return
             val cy = height / 2f
-            val dark = 0xFF1A1A1A.toInt()
-            val light = 0x591A1A1A
+            // Near-black on a light screen, near-white on a dark one: the appearance the slides were planned with
+            val ink = if ((parent as? CarouselView)?.dark == true) 0xF2F2F2 else 0x1A1A1A
+            val dark = ink or 0xFF000000.toInt()
+            val light = ink or 0x59000000
             if (settings.indicator == "counter") {
                 val p = Fonts.paint(Fonts.picked(600), 12f * d, 12f, 0f)
                 p.color = dark

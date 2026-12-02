@@ -19,14 +19,13 @@ internal object Motion {
         true
     }
 
-    /** True when a screen reader is exploring the screen by touch (TalkBack). */
-    fun screenReaderOn(context: Context): Boolean = try {
-        val manager = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
-        manager != null && manager.isEnabled && manager.isTouchExplorationEnabled
+    /** True when any accessibility service is on: a screen reader, Switch Access, Voice Access and the like. */
+    fun assistanceOn(context: Context): Boolean = try {
+        (context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager)?.isEnabled == true
     } catch (_: Throwable) {
         false
     }
 
-    /** Carousels move by themselves only when animations are on and no screen reader is in use. */
-    fun autoMoveAllowed(context: Context): Boolean = animationsOn(context) && !screenReaderOn(context)
+    /** Carousels move by themselves only when animations are on and no accessibility service is in use. */
+    fun autoMoveAllowed(context: Context): Boolean = animationsOn(context) && !assistanceOn(context)
 }
