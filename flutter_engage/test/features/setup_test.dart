@@ -5,7 +5,6 @@ import 'package:clikgate_engage/src/assets/http.dart';
 import 'package:clikgate_engage/src/features/contracts.dart';
 import 'package:clikgate_engage/src/features/setup.dart';
 import 'package:clikgate_engage/src/layout/parser.dart';
-import 'package:clikgate_engage/src/public/setup.dart';
 import 'package:clikgate_engage/src/safety/guard.dart';
 import 'package:clikgate_engage/src/trust/actions.dart';
 import 'package:clikgate_engage/src/trust/keys.dart';

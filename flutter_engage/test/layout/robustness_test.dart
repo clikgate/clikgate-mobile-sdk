@@ -15,7 +15,8 @@ import 'support.dart';
 /// Whatever a layout holds, reading and planning it end in one of two ways: a plan whose every number can be
 /// drawn, or a refusal with a reason. Never any other error, however the layout is damaged.
 void main() {
-  final cases = (fixture('layout_conformance.json') as List<Object?>).cast<Map<String, Object?>>();
+  final cases = ((fixture('layout_conformance.json') as Map<String, Object?>)['cases'] as List<Object?>)
+      .cast<Map<String, Object?>>();
 
   Object? deep(int levels) {
     Object? node = 'leaf';
@@ -170,7 +171,8 @@ void main() {
     expect(planned, greaterThan(200));
     for (final reason in [
       'invalid_layout', 'unknown_field', 'unknown_style', 'unknown_block', 'unknown_icon', 'limit_exceeded', //
-      'text_missing', 'asset_missing', 'schema_version_unsupported', 'layout_failed',
+      'text_missing', 'asset_missing', 'schema_version_unsupported', 'image_size', 'text_too_long', 'frame_too_tall',
+      'box_out_of_bounds',
     ]) {
       expect(outcomes[reason] ?? 0, greaterThan(0), reason: '$reason never seen: $outcomes');
     }

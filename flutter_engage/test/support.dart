@@ -41,6 +41,27 @@ class TestCore implements CoreAccess {
 
   @override
   void reportOff() => reportedOff++;
+
+  /// The link that brought the person last, as the SDK names it.
+  Map<String, String> link = {};
+  int linkAsked = 0;
+
+  @override
+  Future<Map<String, String>> attribution() async {
+    linkAsked++;
+    return link;
+  }
+
+  /// The programmes the share sheet was asked for (null: the default one), when a test gives [invite] to the
+  /// add-on as the app's way to the referral share sheet.
+  final List<String?> invited = [];
+  bool shares = true;
+
+  Future<bool> invite(String? programId) async {
+    invited.add(programId);
+    if (!shares) throw StateError('nothing to share');
+    return true;
+  }
 }
 
 /// The phone as the add-on's native side describes it.

@@ -128,9 +128,6 @@ class AssetGate {
   static const List<int> retryMinutes = [1, 5, 30, 60];
   static const int _minute = 60 * 1000 * 1000;
 
-  /// In a release build the lines for the debug log aren't even put together.
-  static const bool _release = bool.fromEnvironment('dart.vm.product');
-
   /// Every image of the last [sync], and the ones among them that aren't on the phone yet.
   Map<String, _Want> _known = {};
   final Map<String, _Want> _wants = {};
@@ -305,7 +302,7 @@ class AssetGate {
     final sha = want.need.sha256;
     if (result == Ingest.stored) {
       if (identical(_wants[sha], want)) _wants.remove(sha);
-      if (!_release) MsgLog.d('image stored (${sha.substring(0, 8)})');
+      if (MsgLog.on) MsgLog.d('image stored (${sha.substring(0, 8)})');
       final told = onStored;
       if (told != null) Guard.call(GuardSite.callback, null, told);
       return;
@@ -320,7 +317,7 @@ class AssetGate {
     if (result == Ingest.corrupt) _tell(want, SkipReason.assetCorrupt);
     final tries = want.attempts++;
     want.nextTryAt = MsgClock.micros() + retryMinutes[tries < 3 ? tries : 3] * _minute;
-    if (!_release) MsgLog.d('image not stored (${sha.substring(0, 8)}): ${result?.name ?? 'no_answer'}');
+    if (MsgLog.on) MsgLog.d('image not stored (${sha.substring(0, 8)}): ${result?.name ?? 'no_answer'}');
   }
 
   void _tell(_Want want, SkipReason reason) {

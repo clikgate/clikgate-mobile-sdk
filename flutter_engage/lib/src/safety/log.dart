@@ -5,6 +5,10 @@ import 'dart:developer' as developer;
 abstract final class MsgLog {
   static const bool _release = bool.fromEnvironment('dart.vm.product');
 
+  /// False in a release build. A debug line is written as `if (MsgLog.on) MsgLog.d(...)`, so that in a release
+  /// build neither the call nor the words of the line are in the app at all.
+  static const bool on = !_release;
+
   /// Tests read what was logged here; null otherwise.
   static void Function(String line)? sink;
 

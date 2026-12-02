@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 
 import '../host/ambient.dart';
@@ -48,6 +50,11 @@ class PlaceState extends State<MessagePlace>
   String _keys = '';
   int _showId = 0;
   ViewWatch? _watch;
+
+  /// Waits for the moment what is drawn changes by the clock (a countdown that leaves at its end, a slide that
+  /// starts or ends); [_ticks] counts those moments, so the same messages are drawn again after one.
+  Timer? _change;
+  int _ticks = 0;
 
   /// The page of the app's the place sits on; null when it sits on none.
   ModalRoute<dynamic>? _route;
@@ -117,6 +124,7 @@ class PlaceState extends State<MessagePlace>
     // What the place holds is given back whatever else goes wrong
     Guard.release(() {
       runtime.places.remove(this);
+      _change?.cancel();
       runtime.ambient.unlisten(_look);
       runtime.overlay.covering.removeListener(_look);
       for (final position in _scrolls) {
@@ -168,21 +176,30 @@ class PlaceState extends State<MessagePlace>
     if (!mounted || generation != _generation) return;
     if (content == null || content.requests.isEmpty) return _empty('gone');
     final around = runtime.around(context, _width);
-    final signature = '${[for (final request in content.requests) _lookOf(request)].join(';')}|${around.stamp}';
+    final signature =
+        '${[for (final request in content.requests) _lookOf(request)].join(';')}|${around.stamp}|$_ticks';
     if (signature == _drawn) return;
     final ready = <Prepared>[];
-    for (final request in content.requests) {
+    if (content.requests.length > 1) {
+      // The messages a place rotates are got ready together: they share the tallest one's height
+      final sessions = [for (final request in content.requests) MessageSession(request.ref)];
+      _pending.addAll(sessions);
+      final prepared = await runtime.pipeline.prepareSeveral(sessions, content.requests, around);
+      sessions.forEach(_pending.remove);
+      if (!mounted || generation != _generation) {
+        for (final session in sessions) {
+          session.close();
+        }
+        return;
+      }
+      ready.addAll(prepared);
+    } else {
+      final request = content.requests.single;
       final session = MessageSession(request.ref);
       _pending.add(session);
       final prepared = await runtime.pipeline.prepare(session, request, around);
       _pending.remove(session);
-      if (!mounted || generation != _generation) {
-        session.close();
-        for (final other in ready) {
-          other.session.close();
-        }
-        return;
-      }
+      if (!mounted || generation != _generation) return session.close();
       if (prepared != null) ready.add(prepared);
     }
     // It can't be drawn (again): the place empties
@@ -243,8 +260,29 @@ class PlaceState extends State<MessagePlace>
           ? ViewWatch(runtime, ready.first.session.ref, _showId, _fraction, hidden: _hidden)
           : null;
     }
+    _waitForChange();
     // The second on screen starts once the message has arrived
     Guard.later(_look, const Duration(milliseconds: 280));
+  }
+
+  /// What is drawn may change by the clock alone: at that moment the place asks again and draws it as it is
+  /// then (the same showing).
+  void _waitForChange() {
+    _change?.cancel();
+    _change = null;
+    var next = 0;
+    for (final item in _items) {
+      final at = item.plan.changesAtMs;
+      if (at > 0 && (next == 0 || at < next)) next = at;
+    }
+    if (next == 0) return;
+    final wait = (next - MsgClock.wallMs()).clamp(0, 3600 * 1000) + 20;
+    _change = Guard.later(() {
+      _change = null;
+      if (!mounted) return;
+      _ticks++;
+      refresh();
+    }, Duration(milliseconds: wait));
   }
 
   /// One of the messages on show ended by itself (it failed): it is taken out, and the place closes when
@@ -270,6 +308,8 @@ class PlaceState extends State<MessagePlace>
   void _closed() {
     _keys = '';
     _drawn = '';
+    _change?.cancel();
+    _change = null;
     _open.value = 0;
     _watch?.stop();
     _watch = null;
@@ -338,7 +378,7 @@ class PlaceState extends State<MessagePlace>
             // A parent that gives it no width (a row without a size for it): it can't know how wide to be
             if (!_warned) {
               _warned = true;
-              MsgLog.d('place ${widget.placeKey}: no width to draw in');
+              if (MsgLog.on) MsgLog.d('place ${widget.placeKey}: no width to draw in');
             }
             return const SizedBox.shrink();
           }
@@ -350,15 +390,20 @@ class PlaceState extends State<MessagePlace>
           return SizeTransition(
             sizeFactor: _open,
             axisAlignment: -1,
-            child: SeenBoundary(
-              key: _boundary,
-              child: MessageBody(
-                runtime: runtime,
-                items: _items,
-                rotation: _rotation,
-                showId: _showId,
-                // A message in a place stays after an action; only its own Close removes it
-                close: () {},
+            // A design frame is never wider than its widest: in a wider place it sits in the middle
+            child: Align(
+              alignment: Alignment.topCenter,
+              heightFactor: 1,
+              child: SeenBoundary(
+                key: _boundary,
+                child: MessageBody(
+                  runtime: runtime,
+                  items: _items,
+                  rotation: _rotation,
+                  showId: _showId,
+                  // A message in a place stays after an action; only its own Close removes it
+                  close: () {},
+                ),
               ),
             ),
           );

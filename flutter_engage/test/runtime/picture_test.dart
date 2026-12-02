@@ -58,9 +58,10 @@ void main() {
     expect(picture.imagesLoaded, isTrue);
     expect(picture.dark, isFalse);
     expect(picture.width, 720);
-    final (width, height, colours) = await read(tester, picture.png, const [Offset(2, 2), Offset(700, 2)]);
+    final (width, height, colours) = await read(tester, picture.png, const [Offset(2, 2), Offset(470, 2)]);
+    // A design frame is never drawn wider than 480, however wide its place is: the picture is the frame alone.
     // The test screen has three pixels to a logical one
-    expect(width, 720 * 3);
+    expect(width, 480 * 3);
     expect(height, greaterThan(100));
     expect(colours, everyElement(0xFFFFFFFF), reason: 'the card\'s own white, not the red page behind it');
   });

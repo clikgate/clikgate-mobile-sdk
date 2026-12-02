@@ -413,7 +413,8 @@ void main() {
     test('the readme and the changelog name the same version', () {
       expect(File('README.md').readAsStringSync(), contains('clikgate_engage: ^${Compatibility.engage}'));
       expect(File('README.md').readAsStringSync(), contains('Clikgate Engage ${Compatibility.engage} needs Clikgate SDK ${Compatibility.sdkMin}'));
-      expect(File('CHANGELOG.md').readAsStringSync(), contains('\n## ${Compatibility.engage} '));
+      // Headed as the Clikgate SDK's own changelog heads a version: the number, a colon, what it brings
+      expect(File('CHANGELOG.md').readAsStringSync(), contains('\n## ${Compatibility.engage}: '));
       // Above the earlier package of the same name on pub.dev, whose last version was 2.0.0
       expect(Compatibility.before('2.0.0', Compatibility.engage), isTrue);
     });

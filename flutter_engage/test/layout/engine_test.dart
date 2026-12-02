@@ -138,7 +138,7 @@ void main() {
       final three = layout(box('root', [
         for (final id in ['a', 'b', 'c']) box(id, [_text('t$id')], style: {'height': 1500}),
       ]));
-      expect(refusal(() => planOf(three, texts: {'t': 'x'})), SkipReason.layoutFailed);
+      expect(refusal(() => planOf(three, texts: {'t': 'x'})), SkipReason.frameTooTall);
     });
   });
 
@@ -281,11 +281,15 @@ void main() {
       expect(refusal(() => planOf(layout(box('root', [_text('p')])))), missing);
       expect(refusal(() => planOf(layout(box('root', [b('g', 'badge', {'text': 'gone'})])))), missing);
       expect(refusal(() => planOf(layout(box('root', [b('go', 'button', {'text': 'gone', 'action': closes})])))), missing);
-      expect(
-        refusal(() => planOf(layout(box('root', [b('c', 'countdown', {'to': '2030-01-01T00:00:00Z', 'label': 'gone'})])))),
-        missing,
-      );
-      expect(refusal(() => planOf(layout(box('root', [b('p', 'progress', {'goal_keys': ['a'], 'label': 'gone'})])))), missing);
+      // A caption whose text has no words is an empty caption that still takes its gap
+      final captions = planOf(layout(box('root', [
+        b('c', 'countdown', {'to': '2030-01-01T00:00:00Z', 'label': 'gone'}),
+        b('p', 'progress', {'goal_keys': ['a'], 'label': 'gone'}),
+      ]))).frames.single;
+      expect(placed(captions, 'c').caption!.lines, isEmpty);
+      expect(placed(captions, 'c').h, near(4 + 28 * 1.2));
+      expect(placed(captions, 'p').caption!.lines, isEmpty);
+      expect(placed(captions, 'p').h, near(6 + 8));
       // Words that are there but empty are words
       expect(refusal(() => planOf(layout(box('root', [_text('p')])), texts: {'t': ''})), isNull);
       final frame = planOf(
@@ -295,28 +299,41 @@ void main() {
       expect(placed(frame, 'pic').h, 180);
     });
 
-    test('a frame holds only so much text', () {
+    test('a block holds only so much text', () {
+      // 2,000 code points a block, counted once it is filled in and cleaned
       Map<String, Object?> content() => layout(box('root', [_text('a', text: 'one'), _text('b', text: 'two')]));
-      expect(refusal(() => planOf(content(), texts: {'one': 'a' * 1000, 'two': 'b' * 1000})), isNull);
-      expect(refusal(() => planOf(content(), texts: {'one': 'a' * 1000, 'two': 'b' * 1001})), SkipReason.limitExceeded);
-      // A description counts with the rest
+      expect(refusal(() => planOf(content(), texts: {'one': 'a' * 2000, 'two': 'b' * 2000})), isNull);
+      expect(refusal(() => planOf(content(), texts: {'one': 'a' * 1000, 'two': 'b' * 2001})), SkipReason.textTooLong);
+      expect(refusal(() => planOf(content(), texts: {'one': '😀' * 2000, 'two': ''})), isNull, reason: 'code points');
+      expect(refusal(() => planOf(content(), texts: {'one': '😀' * 2001, 'two': ''})), SkipReason.textTooLong);
+      expect(refusal(() => planOf(content(), texts: {'one': '${'a' * 2000}\u0000\u0007', 'two': ''})), isNull,
+          reason: 'what cleaning drops');
+      // A caption too
+      final captioned = layout(box('root', [b('c', 'countdown', {'to': '2030-01-01T00:00:00Z', 'label': 'one'})]));
+      expect(refusal(() => planOf(captioned, texts: {'one': 'a' * 2001})), SkipReason.textTooLong);
+      // A description isn't laid out
       final pictured = layout(box('root', [_text('a', text: 'one'), b('pic', 'image', {'asset_id': _wide, 'alt': 'alt'})]));
-      expect(refusal(() => planOf(pictured, texts: {'one': 'a' * 1500, 'alt': 'b' * 501}, images: _images)), SkipReason.limitExceeded);
-      // Each slide has its own budget
-      final slides = _carousel([_slide('s1', 'one'), _slide('s2', 'two')]);
-      expect(
-        refusal(() => planOf(slides, format: 'inline_carousel', texts: {'one': 'a' * 1800, 'two': 'b' * 1800})),
-        isNull,
-      );
+      expect(refusal(() => planOf(pictured, texts: {'one': 'a', 'alt': 'b' * 2001}, images: _images)), isNull);
+      // Every slide counts, shown or not: one bad slide refuses the whole carousel
+      final slides = _carousel([
+        _slide('s1', 'one'),
+        _slide('s2', 'two', more: {'starts_at': '2030-01-01T00:00:00Z'}),
+      ]);
+      expect(refusal(() => planOf(slides, format: 'inline_carousel', texts: {'one': 'a', 'two': 'b' * 2000})), isNull);
+      expect(refusal(() => planOf(slides, format: 'inline_carousel', texts: {'one': 'a', 'two': 'b' * 2001})),
+          SkipReason.textTooLong);
     });
 
     test('a measure that isn\'t a real width stops the layout', () {
       final content = layout(box('root', [_text('a')]));
-      for (final value in [double.nan, double.infinity, -1.0]) {
+      for (final value in [double.nan, double.infinity]) {
         expect(refusal(() => planOf(content, texts: {'t': 'x'}, meter: _FixedMeter(value))), SkipReason.layoutFailed,
             reason: '$value');
       }
       expect(refusal(() => planOf(content, texts: {'t': 'x'}, meter: _FixedMeter(0))), isNull);
+      // A measure is never below zero
+      final negative = planOf(content, texts: {'t': 'x'}, meter: _FixedMeter(-1)).frames.single;
+      expect(placed(negative, 'a').text!.widths, [0]);
     });
   });
 
@@ -343,8 +360,8 @@ void main() {
       expect([placed(ltr, 'p').textAlign, placed(rtl, 'p').textAlign], [Align.start, Align.end]);
       expect([placed(ltr, 'mid').textAlign, placed(rtl, 'mid').textAlign], [Align.center, Align.center]);
       expect([placed(ltr, 'far').textAlign, placed(rtl, 'far').textAlign], [Align.end, Align.start]);
-      // Text without a side of its own follows its container's
-      expect([placed(ltr, 'in').textAlign, placed(rtl, 'in').textAlign], [Align.end, Align.start]);
+      // In a row, align places a block up and down and never sets the side its text lines up on
+      expect([placed(ltr, 'in').textAlign, placed(rtl, 'in').textAlign], [Align.start, Align.end]);
     });
 
     test('layers: each child at its place, painted by z in the layout\'s order, the container as tall as its lowest child', () {
@@ -353,13 +370,13 @@ void main() {
         _text('plain'),
         _text('also', style: {'position': {'x': 5, 'y': 5, 'w': 50, 'h': 300, 'z': 2}}),
         _text('low', style: {'position': {'x': 0, 'y': 0, 'z': 1}}),
-      ], direction: 'layered', style: {'padding': 40}));
+      ], direction: 'layered'));
       final frame = planOf(content, texts: {'t': 'x'}).frames.single;
       expect([for (final block in frame.blocks) block.block.id], ['root', 'plain', 'low', 'top', 'also']);
       expect([for (final block in frame.blocks) block.z], [0, 0, 1, 2, 2]);
       final top = placed(frame, 'top');
       expect([top.x, top.y, top.w, top.h], [20, 100, 100, near(21)]);
-      // Without a place of its own: the container's corner and width, whatever its padding
+      // Without a place of its own: the container's corner and width
       final plain = placed(frame, 'plain');
       expect([plain.x, plain.y, plain.w], [0, 0, 360]);
       expect(placed(frame, 'low').w, 360);
@@ -422,10 +439,15 @@ void main() {
       expect(placed(frame, 'own').h, 90);
       expect(placed(frame, 'file').h, 360);
       expect([placed(frame, 'sized').w, placed(frame, 'sized').h], [100, 30]);
-      // A file that says nothing usable about its size
+      // A picture with a side of 0 is refused; one whose size isn't known is 16 to 9
+      expect(
+        refusal(() => planOf(layout(box('root', [b('pic', 'image', {'asset_id': _wide, 'alt': 'alt'})])),
+            images: const {_wide: ImageSize(0, 0)})),
+        SkipReason.imageSize,
+      );
       final odd = planOf(
         layout(box('root', [b('pic', 'image', {'asset_id': _wide, 'alt': 'alt'})])),
-        images: const {_wide: ImageSize(0, 0)},
+        images: const {_wide: ImageSize.unknown()},
       ).frames.single;
       expect(placed(odd, 'pic').h, near(360 * 9 / 16));
     });
@@ -522,7 +544,10 @@ void main() {
       expect([for (final frame in plan.frames) frame.index], [0, 1]);
       expect(plan.frames[0].heightUnits, near(4 * 21));
       expect(plan.frames[1].heightUnits, near(4 * 21));
-      expect(placed(plan.frames[0], 's1_root').h, near(21), reason: 'its own content keeps its height');
+      // A slide's root takes the shared height; its content stays at the top
+      expect(placed(plan.frames[0], 's1_root').h, near(84));
+      expect(placed(plan.frames[0], 's1_text').y, 0);
+      expect(placed(plan.frames[0], 's1_text').h, near(21), reason: 'its own content keeps its height');
       expect(plan.height, near(84));
       expect(plan.slidesWaiting, isFalse);
     });
@@ -930,7 +955,7 @@ void main() {
       final go = placed(ltr, 'go');
       expect(go.h, 44);
       expect(go.textTop, near((44 - 15 * 1.25) / 2));
-      expect([go.textAlign, go.lineAlign], [Align.end, Align.center]);
+      expect([go.textAlign, go.lineAlign], [Align.center, Align.center]);
       expect(placed(rtl, 'go').lineAlign, Align.center);
       expect([placed(ltr, 'left').lineAlign, placed(rtl, 'left').lineAlign], [Align.start, Align.end]);
       // A countdown's digits and a progress bar come under the caption and its gap
@@ -947,9 +972,18 @@ void main() {
       expect(RenderEnvironment.textScale(2, 1.3), 1.3);
       expect(RenderEnvironment.textScale(2, 1.15), 1.15);
       expect(RenderEnvironment.textScale(2, 5), 1.3, reason: 'never more than 1.3');
-      expect(RenderEnvironment.textScale(0.85, 1.3), 0.85);
-      expect(RenderEnvironment.textScale(2, 0.5), 1, reason: 'a cap below 1 is no growth');
-      expect(RenderEnvironment.textScale(2, double.nan), 1);
+      expect(RenderEnvironment.textScale(0.85, 1.3), 1, reason: 'a setting below 1.0 lays out at 1.0');
+      expect(RenderEnvironment.textScale(2, 0.5), 1.15, reason: 'the cap is kept from 1.15 to 1.3');
+      expect(RenderEnvironment.textScale(2, double.nan), 1.3, reason: 'a cap that isn\'t a number is the most');
+      // "Match my app" follows the setting from 1.0 to 2.0, whatever the organisation's cap
+      expect(RenderEnvironment.matchTextScale(1.3), 1.3);
+      expect(RenderEnvironment.matchTextScale(1.8), 1.8);
+      expect(RenderEnvironment.matchTextScale(3), 2);
+      expect(RenderEnvironment.matchTextScale(0.85), 1);
+      expect(RenderEnvironment.matchTextScale(double.nan), 1);
+      expect(RenderEnvironment.textScaleFor(DesignMode.matchApp, 1.8, 1.15), 1.8);
+      expect(RenderEnvironment.textScaleFor(DesignMode.custom, 1.8, 1.15), 1.15);
+      expect(RenderEnvironment.textScaleFor(DesignMode.imageBanner, 1.8, 1.3), 1.3);
       expect(RenderEnvironment.textScale(0, 1.3), 1);
       expect(RenderEnvironment.textScale(double.nan, 1.3), 1);
     });

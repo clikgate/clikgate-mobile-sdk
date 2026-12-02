@@ -77,6 +77,9 @@ final class ResolvedStyle {
   Align? align;
   Align? textAlign;
 
+  /// A row's: where its children go when they leave space over.
+  Justify justify = Justify.start;
+
   /// Text, an icon, a countdown's digits and the filled part of a progress bar.
   int color = 0;
   double fontSize = 15;
@@ -220,6 +223,7 @@ abstract final class Styles {
     }
     s.align = raw.align;
     s.textAlign = raw.textAlign;
+    s.justify = raw.justify;
     return s;
   }
 
@@ -237,6 +241,7 @@ abstract final class Styles {
     s.cornerRadius = corner == 1 ? themeRadius : 0;
     s.pill = corner == 2;
     s.align = raw.align;
+    s.justify = raw.justify;
     switch (kind) {
       case BlockKind.container:
         s.spacing = _spacing[step];

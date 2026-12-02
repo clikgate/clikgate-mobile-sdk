@@ -38,6 +38,12 @@ class SetupFeature implements SetupPart {
   final Map<String, Object?> Function() facts;
   final Iterable<Entry> Function()? messages;
 
+  /// The one line an app with referrals adds, said in the phone's log when "Check my setup" finds a message
+  /// with a referral invite button and no way to carry it out.
+  static const String referralLine = "a message has a referral invite button: add "
+      "ClikgateMessages.onReferralInvite(shareReferralLink) with "
+      "import 'package:clikgate_engage/referral_invite.dart' (it isn't shown in this app until then)";
+
   /// How long after a change the report goes: the changes of one start of the app go together.
   static const Duration pace = Duration(seconds: 5);
 
@@ -97,12 +103,14 @@ class SetupFeature implements SetupPart {
     final paths = _strings(f['paths'], 500, _path);
     var opens = runtime.opener.onPath != null;
     var registered = true;
+    var invites = false;
     for (final entry in messages?.call() ?? const <Entry>[]) {
       for (final frame in entry.parsed.frames) {
         for (final action in [frame.tapAction, for (final block in frame.blocks) block.action]) {
           if (action == null) continue;
           final type = action['type'];
           if (type == 'custom' && !custom.contains(action['key'])) registered = false;
+          if (type == 'referral_invite') invites = true;
           // A page this version of the app doesn't list opens the button's fallback: without one it opens nothing
           final link = type == 'clikgate_link' ? (entry.policy.links ?? const {})[action['link_id']] : null;
           final deep = link is Map<Object?, Object?> && link['web_url'] == null ? link['deep_link'] : null;
@@ -129,8 +137,11 @@ class SetupFeature implements SetupPart {
       'signing_keys': _trusted().any((key) => key.fits(mode.mode)),
       'languages': _strings(f['languages'], 100, _language.hasMatch, sorted: false).isNotEmpty,
       if (locale != null) 'language_switch': _same(locale.toLanguageTag(), f['language']),
+      // Only when a message on this phone has a referral invite button: the app gave the way to the share sheet
+      if (invites) 'referral_invite': f['referral_invite'] == true,
     };
-    MsgLog.d('setup check: ${[for (final step in steps.entries) if (!step.value) step.key].join(',')} failed');
+    if (steps['referral_invite'] == false) MsgLog.w(referralLine);
+    if (MsgLog.on) MsgLog.d('setup check: ${[for (final step in steps.entries) if (!step.value) step.key].join(',')} failed');
     unawaited(_send(steps));
     return steps;
   }
@@ -182,7 +193,7 @@ class SetupFeature implements SetupPart {
           _sending = null;
           if (taken) _sent = digest;
         }
-        MsgLog.d('setup report ${taken ? 'sent' : 'not sent'}');
+        if (MsgLog.on) MsgLog.d('setup report ${taken ? 'sent' : 'not sent'}');
       });
 
   /// The public keys built into the app, read once for each list the app gave.

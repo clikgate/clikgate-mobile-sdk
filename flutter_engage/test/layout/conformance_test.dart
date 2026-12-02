@@ -1,112 +1,310 @@
+import 'dart:io';
+
+import 'package:clikgate_engage/src/features/texts.dart';
 import 'package:clikgate_engage/src/layout/engine.dart';
 import 'package:clikgate_engage/src/layout/model.dart';
 import 'package:clikgate_engage/src/layout/parser.dart';
 import 'package:clikgate_engage/src/layout/plan.dart';
+import 'package:clikgate_engage/src/layout/text.dart';
 import 'package:clikgate_engage/src/safety/clock.dart';
+import 'package:clikgate_engage/src/safety/reasons.dart';
+import 'package:clikgate_engage/src/trust/hash.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support.dart';
 
-/// The engine against the reference renderer every platform is checked with: the same layouts, the same text
-/// measure (half an em a character), every box compared. `fixtures/layout_conformance.json` holds the reference's
-/// answers for its own fixtures and a few harder layouts, at normal and large text, left-to-right and
-/// right-to-left, light and dark. A mismatch is this engine's mistake, never the file's.
+/// The engine against the shared conformance suite every platform passes: the same layouts, the same text
+/// measure (half an em a code point), every frame and every box compared, every layout that must be refused
+/// refused with its reason, the rotating places, and every row of the tables. `fixtures/layout_conformance.json`
+/// is the suite exactly as published (its SHA-256 is checked below, so a later suite is a swap of the file and of
+/// that one line). A mismatch is this engine's mistake, never the file's.
 void main() {
-  final cases = (fixture('layout_conformance.json') as List<Object?>).cast<Map<String, Object?>>();
+  const fileHash = '7978be5f209f6d215065e2d74c8fa8e852515c954b10b9368c31b1fdbc027d84';
+  final suite = fixture('layout_conformance.json') as Map<String, Object?>;
+  final cases = (suite['cases'] as List<Object?>).cast<Map<String, Object?>>();
+  final rotations = (suite['rotations'] as List<Object?>).cast<Map<String, Object?>>();
+  final refused = (suite['refused'] as List<Object?>).cast<Map<String, Object?>>();
+  final tables = suite['tables'] as Map<String, Object?>;
+  final tolerance = (suite['tolerance'] as Map<String, Object?>).cast<String, num>();
+  final within = tolerance['box']!.toDouble();
 
-  test('the file holds the 14 layouts in their 8 variants', () {
-    expect(cases.length, 14);
-    for (final item in cases) {
-      expect((item['variants'] as List<Object?>).length, 8, reason: '${item['name']}');
-    }
+  test('the file is the published suite, byte for byte, for this engine version', () {
+    final bytes = File('test/layout/fixtures/layout_conformance.json').readAsBytesSync();
+    final hex = Sha256.of(bytes).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    expect(hex, fileHash);
+    expect(suite['engine'], '1.3.0');
+    expect(suite['measure'], 'half_em');
+    expect(cases.length, 42);
+    expect(cases.fold<int>(0, (sum, item) => sum + (item['variants'] as List<Object?>).length), 235);
+    expect(rotations.length, 2);
+    expect(refused.length, 37);
+  });
+
+  test('the shared limits are the engine\'s', () {
+    final limits = suite['limits'] as Map<String, Object?>;
+    expect(limits['frame_height'], Limits.maxFrameHeight);
+    expect(limits['lines_per_block'], Limits.maxLines);
+    expect(limits['text_per_block'], Limits.maxBlockText);
+    expect(limits['box_edges'], [Limits.boxMin, Limits.boxMax]);
+    expect(tolerance['epsilon'], TextBreaker.epsilon);
   });
 
   var compared = 0;
+
+  /// Compares one planned frame with the suite's.
+  void frameIs(FramePlan frame, Map<String, Object?> want, String label) {
+    expect(frame.slideId, want['slide_id'], reason: '$label slide');
+    expect(frame.mode.wire, want['mode'], reason: '$label mode');
+    expect(frame.widthUnits, near(want['width'] as num, within), reason: '$label width');
+    expect(frame.scale, near(want['scale'] as num, within), reason: '$label scale');
+    expect(frame.textScale, near(want['text_scale'] as num, within), reason: '$label text scale');
+    expect(frame.heightUnits, near(want['height'] as num, within), reason: '$label height');
+    final boxes = (want['boxes'] as List<Object?>).cast<List<Object?>>();
+    expect(frame.blocks.length, boxes.length, reason: '$label box count');
+    for (var i = 0; i < boxes.length; i++) {
+      compared++;
+      final got = frame.blocks[i];
+      final box = boxes[i];
+      final where = '$label box ${got.block.id}';
+      expect(got.block.id, box[0], reason: where);
+      expect(got.block.kind.wire, box[1], reason: where);
+      expect(got.x, near(box[2] as num, within), reason: '$where x');
+      expect(got.y, near(box[3] as num, within), reason: '$where y');
+      expect(got.w, near(box[4] as num, within), reason: '$where w');
+      expect(got.h, near(box[5] as num, within), reason: '$where h');
+      expect(got.z, box[6], reason: '$where z');
+      expect(got.opacity, near(box[7] as num, tolerance['opacity']!.toDouble()), reason: '$where opacity');
+      final kind = got.block.kind;
+      if (box[8] != null) {
+        expect(kind.isText || kind.isLabel, isTrue, reason: where);
+        expect(got.text!.lines, box[8], reason: '$where lines');
+      } else {
+        expect(kind.isText || kind.isLabel, isFalse, reason: '$where has no lines');
+      }
+      if (box[9] != null) {
+        expect(got.text!.fontSize, near(box[9] as num, within), reason: '$where font size');
+      } else {
+        expect(kind.isText || kind.isLabel || kind == BlockKind.countdown, isFalse, reason: '$where has no font size');
+      }
+      expect(got.textAlign.name, box[10], reason: '$where text align');
+      expect(got.text?.shrink ?? 1, near(box[11] as num, tolerance['shrink']!.toDouble()), reason: '$where shrink');
+      expect(kind == BlockKind.countdown ? got.text!.lines.single : null, box[12], reason: '$where digits');
+      expect(got.caption?.lines, box[13], reason: '$where caption');
+      expect(kind == BlockKind.progress ? got.done : null, box[14], reason: '$where done');
+      expect(kind == BlockKind.progress ? got.total : null, box[15], reason: '$where total');
+    }
+  }
+
   for (final item in cases) {
     final name = item['name'] as String;
-    test('every box of "$name" is where the reference renderer puts it', () {
-      final format = item['format'] as String;
-      final message = LayoutParser.parse(format, item['layout']);
-      final texts = (item['texts'] as Map<String, Object?>).cast<String, String>();
-      final clock = DateTime.parse(item['clock'] as String).millisecondsSinceEpoch;
-      final goals = (item['goals_done'] as List<Object?>).cast<String>().toSet();
-      final images = <String, ImageSize>{
-        for (final entry in (item['images'] as Map<String, Object?>).entries)
-          entry.key: ImageSize(((entry.value as List<Object?>)[0] as num).toInt(), ((entry.value as List<Object?>)[1] as num).toInt()),
-      };
-      // The reference lays every slide out 360 wide: a "peek" carousel's slides are that wide in a place 400 wide
-      final width = 360 + (message.carousel?.peek ?? false ? LayoutEngine.peek : 0.0);
+    final width = (item['frame_width'] as num).toDouble();
+    test('every frame and box of "$name" at $width is the reference\'s', () {
+      final message = LayoutParser.parse(item['format'] as String, item['layout']);
       for (final variant in (item['variants'] as List<Object?>).cast<Map<String, Object?>>()) {
-        final scale = (variant['text_scale'] as num).toDouble();
-        final rtl = variant['direction'] == 'rtl';
-        final dark = variant['appearance'] == 'dark';
-        final label = '$name scale $scale rtl $rtl dark $dark';
-        final plan = LayoutEngine.plan(
-          RenderInput(
-            message: message,
-            texts: texts,
-            images: images,
-            env: RenderEnvironment(
-              availableWidth: width,
-              textScaleFixed: scale,
-              textScaleMatch: scale,
-              rtl: rtl,
-              dark: dark,
-              clockMs: clock,
-              goalsDone: goals,
-            ),
-            meter: HalfEmMeter(),
-          ),
-          Deadline(const Duration(seconds: 30)),
-        );
+        final label = '$name $width ${variant['text_setting']}/${variant['text_cap']} ${variant['direction']} '
+            '${variant['appearance']}';
+        final plan = LayoutEngine.plan(_input(message, item, item, variant, width), Deadline(const Duration(seconds: 30)));
         final frames = (variant['frames'] as List<Object?>).cast<Map<String, Object?>>();
-        expect(plan.frames.length, frames.length, reason: label);
+        expect(plan.frames.length, frames.length, reason: '$label frame count');
         for (var f = 0; f < frames.length; f++) {
-          final frame = plan.frames[f];
-          final want = frames[f];
-          expect(frame.slideId, want['slide_id'], reason: label);
-          expect(frame.mode.wire, want['mode'], reason: label);
-          expect(frame.widthUnits, 360, reason: '$label width');
-          expect(frame.scale, 1, reason: '$label scale');
-          expect(frame.heightUnits, near(want['height'] as num), reason: '$label height');
-          final boxes = (want['boxes'] as List<Object?>).cast<List<Object?>>();
-          expect(frame.blocks.length, boxes.length, reason: '$label box count');
-          for (var i = 0; i < boxes.length; i++) {
-            compared++;
-            final got = frame.blocks[i];
-            final box = boxes[i];
-            final where = '$label box ${got.block.id}';
-            expect(got.block.id, box[0], reason: where);
-            expect(got.block.kind.wire, box[1], reason: where);
-            expect(got.x, near(box[2] as num), reason: '$where x');
-            expect(got.y, near(box[3] as num), reason: '$where y');
-            expect(got.w, near(box[4] as num), reason: '$where w');
-            expect(got.h, near(box[5] as num), reason: '$where h');
-            expect(got.z, box[6], reason: '$where z');
-            expect(got.opacity, near(box[7] as num, 0.0002), reason: '$where opacity');
-            final kind = got.block.kind;
-            if (box[8] != null) {
-              expect(kind.isText || kind.isLabel, isTrue, reason: where);
-              expect(got.text!.lines, box[8], reason: '$where lines');
-            } else {
-              expect(kind.isText || kind.isLabel, isFalse, reason: '$where has no lines');
-            }
-            if (box[9] != null) expect(got.text!.fontSize, near(box[9] as num), reason: '$where font size');
-            expect(got.textAlign.name, box[10], reason: '$where text align');
-            expect(got.text?.shrink ?? 1, near(box[11] as num, 0.0001), reason: '$where shrink');
-            expect(kind == BlockKind.countdown ? got.text!.lines.single : null, box[12], reason: '$where digits');
-            expect(got.caption?.lines, box[13], reason: '$where caption');
-            if (box[15] != null) {
-              expect(got.total, box[15], reason: where);
-              expect(got.done, box[14], reason: where);
-            }
-          }
+          frameIs(plan.frames[f], frames[f], label);
         }
       }
     });
   }
 
-  test('all 712 boxes were compared', () {
-    expect(compared, greaterThanOrEqualTo(712));
+  for (final item in rotations) {
+    final name = item['name'] as String;
+    final width = (item['frame_width'] as num).toDouble();
+    test('the rotating place "$name" at $width shares its height as the reference does', () {
+      final messages = (item['messages'] as List<Object?>).cast<Map<String, Object?>>();
+      for (final variant in (item['variants'] as List<Object?>).cast<Map<String, Object?>>()) {
+        final label = '$name $width ${variant['text_setting']} ${variant['direction']}';
+        final planned = LayoutEngine.planRotation([
+          for (final one in messages)
+            _input(LayoutParser.parse(one['format'] as String, one['layout']), one, item, variant, width),
+        ], Deadline(const Duration(seconds: 30)));
+        final frames = (variant['frames'] as List<Object?>).cast<Map<String, Object?>>();
+        expect(planned.refused, everyElement(isNull), reason: label);
+        expect(planned.plans.length, frames.length, reason: label);
+        for (var f = 0; f < frames.length; f++) {
+          final plan = planned.plans[f]!;
+          expect(plan.frames.length, 1, reason: label);
+          // A rotating place's messages are its slides m1, m2, ... in the order given; a message's own plan
+          // names no slide
+          final want = Map<String, Object?>.of(frames[f]);
+          expect(want['slide_id'], 'm${f + 1}', reason: label);
+          want['slide_id'] = null;
+          frameIs(plan.frames.single, want, label);
+        }
+      }
+    });
+  }
+
+  test('all 2,114 boxes were compared', () {
+    expect(compared, 2114);
   });
+
+  group('every layout the suite refuses is refused, with its reason', () {
+    // An invalid layout is refused by the parser, before anything is laid out, with this package's own word for
+    // what is wrong with it; every other reason is the suite's own
+    const invalid = {
+      SkipReason.invalidLayout,
+      SkipReason.limitExceeded,
+      SkipReason.schemaVersionUnsupported,
+      SkipReason.unknownBlock,
+      SkipReason.unknownField,
+      SkipReason.unknownStyle,
+      SkipReason.unknownIcon,
+    };
+    for (final item in refused) {
+      final name = item['name'] as String;
+      test(name, () {
+        final want = item['reason'] as String;
+        final width = (item['frame_width'] as num).toDouble();
+        final variant = {
+          'text_setting': item['text_setting'],
+          'text_cap': 1.3,
+          'direction': item['direction'],
+          'appearance': 'light',
+        };
+        final parsed = refusal(() => LayoutParser.parse(item['format'] as String, item['layout']));
+        if (want == 'invalid_layout') {
+          expect(parsed, isIn(invalid), reason: '$name ${item['detail']}');
+          return;
+        }
+        expect(parsed, isNull, reason: name);
+        final message = LayoutParser.parse(item['format'] as String, item['layout']);
+        final reason = refusal(
+            () => LayoutEngine.plan(_input(message, item, item, variant, width), Deadline(const Duration(seconds: 30))));
+        expect(reason?.code, want, reason: name);
+        if (name.endsWith('_rtl')) {
+          final ltr = {...variant, 'direction': 'ltr'};
+          expect(
+            refusal(() => LayoutEngine.plan(_input(message, item, item, ltr, width), Deadline(const Duration(seconds: 30)))),
+            isNull,
+            reason: 'fine left to right',
+          );
+        }
+      });
+    }
+  });
+
+  group('the tables', () {
+    test('directions', () {
+      final rows = (tables['directions'] as List<Object?>).cast<List<Object?>>();
+      expect(rows, isNotEmpty);
+      for (final row in rows) {
+        expect(Languages.rightToLeft(row[0] as String) ? 'rtl' : 'ltr', row[1], reason: '${row[0]}');
+      }
+    });
+
+    test('available widths', () {
+      final rows = (tables['available_widths'] as List<Object?>).cast<Map<String, Object?>>();
+      expect(rows, isNotEmpty);
+      for (final row in rows) {
+        final format = MessageFormat.of(row['format'])!;
+        final available = LayoutEngine.availableWidth(
+            format, (row['screen_width'] as num).toDouble(), (row['place_width_ratio'] as num?)?.toDouble());
+        expect(available, near(row['available_width'] as num, 1e-9), reason: '$row');
+        expect(LayoutEngine.designScale(available), near(row['design_scale'] as num, 5e-7), reason: '$row');
+      }
+    });
+
+    test('text scales', () {
+      final rows = (tables['text_scales'] as List<Object?>).cast<List<Object?>>();
+      expect(rows, isNotEmpty);
+      for (final row in rows) {
+        final mode = DesignMode.values[DesignMode.wires.indexOf(row[0] as String)];
+        // A setting of null is one that isn't a number
+        final setting = (row[1] as num?)?.toDouble() ?? double.nan;
+        expect(RenderEnvironment.textScaleFor(mode, setting, (row[2] as num).toDouble()), near(row[3] as num, 1e-9),
+            reason: '$row');
+      }
+    });
+
+    test('placeholders', () {
+      final table = tables['placeholders'] as Map<String, Object?>;
+      final values = (table['values'] as Map<String, Object?>).cast<String, String>();
+      final rows = (table['rows'] as List<Object?>).cast<List<Object?>>();
+      expect(rows, isNotEmpty);
+      for (final row in rows) {
+        expect(TextsFeature.fill(row[0] as String, (name) => values[name]), row[1], reason: '${row[0]}');
+      }
+    });
+
+    test('countdown digits and the stored date form', () {
+      final rows = (tables['countdown_digits'] as List<Object?>).cast<Map<String, Object?>>();
+      expect(rows, isNotEmpty);
+      final now = DateTime.utc(2026, 6, 1, 12).millisecondsSinceEpoch;
+      for (final row in rows) {
+        if (row.containsKey('stored_form')) {
+          final content = layout(box('root', [b('c', 'countdown', {'to': row['to']})]));
+          expect(parseRefusal(content) == null, row['stored_form'], reason: '${row['to']}');
+          continue;
+        }
+        final to = now + ((row['seconds_left'] as num) * 1000).round();
+        final shown = LayoutEngine.countdownShown(to, row['on_end'] == 'hide', now);
+        expect(shown, row['visible'], reason: '$row');
+        expect(shown ? LayoutEngine.countdownText(to, now) : null, row['digits'], reason: '$row');
+      }
+    });
+
+    test('limits, one on each side', () {
+      final rows = (tables['limits'] as List<Object?>).cast<Map<String, Object?>>();
+      expect(rows, isNotEmpty);
+      const variant = {'text_setting': 1.0, 'text_cap': 1.3, 'direction': 'ltr', 'appearance': 'light'};
+      for (final row in rows) {
+        final message = LayoutParser.parse('dialog', row['layout']);
+        final reason = refusal(
+            () => LayoutEngine.plan(_input(message, row, row, variant, 360), Deadline(const Duration(seconds: 30))));
+        expect(reason?.code, row['refused'], reason: '${row['name']}');
+      }
+    });
+  });
+}
+
+/// What a case gives the engine: [item]'s texts and pictures, [context]'s clock and goals, [variant]'s text
+/// setting, direction and appearance, at [width]. A peek carousel's place is its slide width and the peek.
+RenderInput _input(ParsedMessage message, Map<String, Object?> item, Map<String, Object?> context,
+    Map<String, Object?> variant, double width) {
+  final texts = (item['texts'] as Map<String, Object?>? ?? const {}).cast<String, String>();
+  // A picture the case gives no size for is one whose size isn't known
+  final images = <String, ImageSize>{
+    for (final asset in _assets(item['layout'])) asset: const ImageSize.unknown(),
+    for (final entry in (item['images'] as Map<String, Object?>? ?? const {}).entries)
+      entry.key: ImageSize(((entry.value as List<Object?>)[0] as num).toInt(), ((entry.value as List<Object?>)[1] as num).toInt()),
+  };
+  final clock = context['clock'] as String?;
+  final setting = (variant['text_setting'] as num?)?.toDouble() ?? double.nan;
+  final cap = (variant['text_cap'] as num).toDouble();
+  return RenderInput(
+    message: message,
+    texts: texts,
+    images: images,
+    env: RenderEnvironment(
+      availableWidth: width + (message.carousel?.peek ?? false ? LayoutEngine.peek : 0.0),
+      textScaleFixed: RenderEnvironment.textScale(setting, cap),
+      textScaleMatch: RenderEnvironment.matchTextScale(setting),
+      rtl: variant['direction'] == 'rtl',
+      dark: variant['appearance'] == 'dark',
+      clockMs: clock == null ? DateTime.utc(2026).millisecondsSinceEpoch : DateTime.parse(clock).millisecondsSinceEpoch,
+      goalsDone: (context['goals_done'] as List<Object?>? ?? const []).cast<String>().toSet(),
+    ),
+    meter: HalfEmMeter(),
+  );
+}
+
+/// Every picture a layout names.
+Iterable<String> _assets(Object? node) sync* {
+  if (node is Map<String, Object?>) {
+    for (final entry in node.entries) {
+      if ((entry.key == 'asset_id' || entry.key == 'image') && entry.value is String) yield entry.value as String;
+      yield* _assets(entry.value);
+    }
+  } else if (node is List<Object?>) {
+    for (final value in node) {
+      yield* _assets(value);
+    }
+  }
 }

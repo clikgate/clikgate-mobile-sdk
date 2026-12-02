@@ -39,4 +39,9 @@ abstract class CoreAccess {
 
   /// The server said messages are off: the SDK treats the feature as off until its next configuration.
   void reportOff();
+
+  /// What the SDK remembers of the Clikgate link that brought the person to the app last (`cg_click_id`,
+  /// `cg_link_id`): a read of what it already holds, no network call. Empty when no link did, or it can't be
+  /// asked.
+  Future<Map<String, String>> attribution();
 }

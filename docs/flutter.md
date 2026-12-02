@@ -353,8 +353,9 @@ feature: ...)` without a network call (also when the server answers with its
 
 ## 5d. Engage features (`package:clikgate_flutter/engage.dart`, apps without a backend)
 
-Nothing extra to install: the Engage features are in `clikgate_flutter` (since 2.1.0; there is no
-separate `clikgate_engage` package). Import them with
+Nothing extra to install: the Engage features are in `clikgate_flutter` (since 2.1.0; they were the earlier
+`clikgate_engage` 2.0.0 package). Today's `clikgate_engage` package, from 3.0.0, is something else: the add-on
+for in-app messages (§5f). Import the Engage features with
 `import 'package:clikgate_flutter/engage.dart';`. Apps that never import it don't ship it
 (tree-shaking).
 
@@ -510,9 +511,10 @@ weren't there: nothing crashes, and every `ClikgateMessages` call does nothing. 
 apps have Clikgate Engage, in which version, and whether their Clikgate SDK is new enough.
 
 **Nothing happens until you publish.** Until your organisation publishes its first message (separately for Test and
-Live keys), the add-on makes no network call, starts no isolate, downloads nothing and draws nothing. It learns
-that a message exists from the Clikgate SDK's own configuration. Deep links, attribution, goals and referrals are
-never affected by it.
+Live keys), the add-on makes no network call, starts no isolate, writes no file and draws nothing. While it waits
+it asks the Clikgate SDK one question (whether a message is published, answered from what the SDK already holds)
+and looks at which link opened the app, in case it is the dashboard's pairing QR code (step 7). Deep links,
+attribution, goals and referrals are never affected by it.
 
 **Only messages your organisation signed.** Before a message can be published, your organisation's own signing
 service signs it with a key only your organisation holds. The app shows a message only when that signature checks
@@ -559,8 +561,8 @@ off.
      the one font family your app registered in `pubspec.yaml` (icon fonts aside), else the phone's own font. List
      the weights your font really includes: only those are drawn, and a message that asks for another weight gets
      the nearest one. The font and its weights are reported to Clikgate, so the editor offers only weights your app
-     has. If the font isn't a Google font, upload its file once in the dashboard's theme page so previews use it (it
-     is never sent to phones). Call `ClikgateMessages.setTheme(theme)` when your theme changes while the app runs.
+     has. If the font isn't a Google font, upload its file once in the dashboard so previews use it (it is never
+     sent to phones). Call `ClikgateMessages.setTheme(theme)` when your theme changes while the app runs.
    - **Languages.** Messages follow your app's language, not the phone's. Give the same list of locales you give
      `MaterialApp.supportedLocales`, and the locale your app is in. When your app switches language itself, tell
      the add-on, and messages on screen are drawn again in the new language (or close when they have no version in
@@ -572,9 +574,10 @@ off.
 
      The version shown is the first that exists of: the exact code (`en-NG`), the base language (`en`), the
      message's own fallback, your organisation's default language. Nigerian Pidgin (`pcm`) never falls back to
-     English unless the message says so. A text can use one of your app's own translation keys
-     (`wallet.fund_now`): give the add-on a way to look a key up in your app's language, and the typed text is used
-     when it has none. Right-to-left languages mirror the message.
+     English unless the message says so. A heading, a text or a badge can use one of your app's own
+     translation keys (`wallet.fund_now`): give the add-on a way to look a key up in your app's language, and the
+     typed text is used when it has none. A button always shows the words written for it in the dashboard.
+     Right-to-left languages mirror the message.
 
      ```dart
      ClikgateMessages.setTranslations((key) => myStrings.lookup(key));   // null when there is no text for the key
@@ -625,7 +628,8 @@ off.
    library's page, for example).
 
 5. **Pages of your app.** A button can open a page of your app by its path, such as `/wallet/fund?amount=5000`.
-   The add-on hands the path to your handler, usually the same router call you use for `Clikgate.onDeepLink` (§3).
+   The add-on hands the path and the values that go with it to your handler, usually the same router call you use
+   for `Clikgate.onDeepLink` (§3).
    Return `false` when your app has no such page: the button's fallback opens instead (if your team gave it one).
    Without a handler, every such button opens its fallback:
 
@@ -642,8 +646,10 @@ off.
    matches none of them opens its fallback instead (this version of your app doesn't have that page); list none and
    every path goes to your handler.
 
-   A button can also open your app's link in its web form, a link on your app's own scheme, an `https` web page,
-   another message or the referral share sheet. Nothing to set up for those.
+   A link on your app's own scheme (`myapp://offers/summer?c=1`) goes to the same handler, as the path it names
+   (`/offers/summer?c=1`), and is never handed to the system, where another app that claims the same scheme could
+   take it. A button can also open your app's link in its web form, an `https` web page or another message.
+   Nothing more to set up for those. (The referral share sheet takes one line: see below.)
 
 6. **Custom actions** (optional). An action your app runs when a button names its key:
 
@@ -656,19 +662,53 @@ off.
    with the values the message gives; what it throws reaches your app's own error handlers, the tap is reported as
    failed in the dashboard, and the message stays.
 
-7. **A preview phone.** Your marketing team previews drafts on a phone paired with the dashboard, in a test build
-   or in the app from the store. The dashboard's QR code is a pairing link: open it on the phone and the app asks
-   there before it pairs. This needs nothing more than the deep link setup of §3 (the app passes Clikgate links to
-   the Clikgate SDK). Or give the app the code the dashboard shows, from wherever your app takes it:
+   **Referral invite buttons** (only if your app uses Clikgate referrals). A button can open the share sheet with
+   the person's own referral link, in the programme the button names or in your app's default programme. It uses
+   the referral features of the Clikgate SDK (§5d), so it is a library of its own and one line:
 
    ```dart
-   final taken = await ClikgateMessages.pair(code);   // true when Clikgate took the code
+   import 'package:clikgate_engage/referral_invite.dart';
+
+   ClikgateMessages.onReferralInvite(shareReferralLink);
    ```
 
-   A code works once and for ten minutes. Whoever made it then confirms the phone in the dashboard. The phone makes
-   a preview ID of its own for the pairing, and a preview is signed for that ID only, so no other phone shows it.
-   A preview carries the mark "Preview" and counts for nothing: no view, no tap, no limit. The phone stays a
-   preview phone for 90 days after it was last used.
+   An app without referrals leaves the line out and doesn't carry those features because of in-app messages. A
+   message with a referral invite button isn't shown in an app without the line; it is shown as soon as the line
+   is there. The person must be known to the SDK (`Clikgate.identifyUser`); when there is no link to share, the
+   tap is reported as failed and the message stays. You can give a handler of your own instead of
+   `shareReferralLink`: it gets the programme's ID (or null) and answers true when the sheet was shown.
+
+7. **A preview phone.** Your marketing team previews drafts on a phone paired with the dashboard, in a test build
+   or in the app from the store, also before anything is published. Two ways to pair one:
+
+   - **The QR code.** The dashboard's QR code is a Clikgate link: scanned on the phone, it opens your app like any
+     of your links. The add-on then asks on the phone, "Pair this phone to preview drafts?", with your app's name,
+     and pairs only when the person taps "Pair" ("Not now" pairs nothing, and that link isn't asked about again).
+     Your app needs no code for this, only the deep link setup of §3 (the app passes Clikgate links to the Clikgate
+     SDK) and the host widget of step 2, where the question is shown.
+   - **A code.** Your app takes the code the dashboard shows on a screen of its own and hands it over. If your
+     app scans the QR code itself, hand over the text it read (the pairing link, `https://…/_pair/<code>`): `pair`
+     takes the code out of it.
+
+     ```dart
+     final taken = await ClikgateMessages.pair(code);   // true when Clikgate took the code
+     ```
+
+   A code works once and for ten minutes. After either, whoever made the code confirms the phone in the dashboard,
+   and only then is a preview sent to it. The phone shows nothing after the answer (no "done" or "failed" line):
+   the dashboard shows whether the phone arrived. A phone can be paired only in an app that was given its signing
+   keys and hasn't switched messages off with `setEnabled(false)`.
+
+   The phone makes a preview ID of its own for the pairing, and a preview is signed for that ID only, so no other
+   phone shows it. A preview carries the mark "Preview" and counts for nothing: no view, no tap, no limit. The
+   phone stays a preview phone for 90 days after it was last used. To end it at once:
+
+   ```dart
+   await ClikgateMessages.unpair();   // previews leave the screen; the dashboard lists the phone no more
+   ```
+
+   The phone is unpaired at once, also when the call to Clikgate doesn't get through. To preview again, pair it
+   again.
 
 8. **Check my setup**, in a build with your test SDK key, after your app is on screen (the host widget and the
    observer are looked for in it):
@@ -678,8 +718,8 @@ off.
    final failed = [for (final step in steps) if (!step.passed) step.name];   // for example [navigator_observer]
    ```
 
-   The result also goes to Clikgate and is shown in the dashboard. In the app from the store (a live SDK key) it
-   checks nothing, sends nothing and answers an empty list. The steps:
+   Once the add-on is awake, the result also goes to Clikgate and is shown in the dashboard. In the app from the
+   store (a live SDK key) it checks nothing, sends nothing and answers an empty list. The steps:
 
    | Step | Passes when |
    |---|---|
@@ -693,10 +733,12 @@ off.
    | `custom_actions` | every custom action those buttons run is registered |
    | `signing_keys` | a signing key for this build's mode is built in (a test key in a test build) |
    | `languages` | you gave your app's languages |
-   | `language_switch` | messages are in the language your app is in now (after a switch, you called `setLanguage`) |
+   | `language_switch` | messages are in the language your app is in now (after a switch, you called `setLanguage`); listed when the host widget has a `Localizations` above it, as it has in `MaterialApp.builder` |
+   | `referral_invite` | listed only when a message on this phone has a referral invite button: you added `ClikgateMessages.onReferralInvite(shareReferralLink)`. When it fails, the phone's log names the line |
 
-   Before your organisation has published a Test message the add-on is still asleep: the steps are then
-   `sdk_version`, `activated` (false), `overlay_host` and `navigator_observer`. The dashboard compares the IDs of
+   Before your organisation has published a Test message (or while the add-on is switched off) it is still asleep:
+   the steps are then `sdk_version`, `activated` (false), `overlay_host` and `navigator_observer`, and nothing is
+   sent. The dashboard compares the IDs of
    the keys the app has with the keys your signing service signs with.
 
 ### When messages show
@@ -709,7 +751,8 @@ session) and the quiet screens. No pop-up appears while the keyboard is up or th
 
 ### When nothing shows
 
-Turn on the debug log first (debug builds only; in release builds it stays off and costs nothing):
+Turn on the debug log first. It works in a debug build with your test SDK key; in a release build it stays off and
+costs nothing:
 
 ```dart
 ClikgateMessages.isDebugLogEnabled = true;
@@ -732,7 +775,8 @@ did or didn't show, with internal ids and reason codes only. Then look for:
   a screen your organisation listed as quiet, or on a page without a name while your app names its others.
 - **An image still downloading.** A message appears only once every image it needs is on the phone and checked.
   The first time, that takes a moment; `ClikgateMessages.clearCache()` deletes the stored images and messages so
-  you can try the first download again. It never forgets a revoked key or the newest version seen of a message.
+  you can try the first download again (while the add-on sleeps it does nothing). It never forgets a revoked key or
+  the newest version seen of a message.
 - **No host widget or observer.** Without `ClikgateMessagesHost` no pop-up can show; without the observer Back
   doesn't close one. "Check my setup" names both.
 - **A limit.** A person who already saw a message as often as it allows doesn't see it again. On a paired preview
@@ -749,6 +793,8 @@ did or didn't show, with internal ids and reason codes only. Then look for:
 - **What happened to each message:** its id and version, the event (view, tap, dismissal, slide view, skipped
   render), the button and the kind of action, a reason code, the language code it was shown in, and how long and how
   much of it was on screen.
+- **Pairing a preview phone** sends the code (or the click of the pairing QR code), the phone's own preview ID and
+  the phone's model name (for the dashboard to show which phone asks); unpairing sends the preview ID.
 - **Every in-app call carries** the SDK key, the SDK's version and the installation ID, and never the customer ID
   or identity token you give `Clikgate.identifyUser`. Messages are chosen without knowing who the person is.
 - **Never sent:** what is on your screens, the words of a message, the values filled into it, addresses a button
@@ -759,17 +805,19 @@ did or didn't show, with internal ids and reason codes only. Then look for:
 
 ### Accessibility
 
-- Screen readers read a message in order: headings as headings, images by their description in the language
-  shown, and buttons by their names. A banner or card that opens with a tap anywhere on it is read as one button
-  named by its words.
+- Screen readers read a message in the layout's order: headings as headings, images by their description in the
+  language shown, and buttons by their names. A banner or card that opens with a tap anywhere on it offers that tap
+  on one node, named by its heading (or its picture's description), and its parts are still read one by one.
 - Focus moves into a pop-up message when it appears and back where it was when it closes. The app under a pop-up is
   not read out while the pop-up is up.
-- Buttons have touch areas of at least 44 logical pixels.
 - "Match my app" text grows with the phone's text size as your app's text does. Custom designs keep their fixed
   design; their text grows up to your organisation's cap (1.15× to 1.3×). A message taller than its room scrolls
   inside it.
-- Nothing moves by itself when animations are switched off or a screen reader is on: carousels stand still and
-  messages appear without motion.
+- A button takes touches in an area of at least 44 by 44 logical pixels, however small its design draws it. Its
+  drawn box and the layout don't change for it. The close button of a pop-up is 44 by 44.
+- Nothing moves by itself when animations are switched off or a screen reader is on: carousels stand still. With
+  animations switched off, pop-up messages appear and leave without motion. A carousel tells a screen reader which
+  slide it is on.
 
 ## 6. Push token and uninstall tracking
 

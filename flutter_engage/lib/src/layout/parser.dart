@@ -214,11 +214,11 @@ final class _Walk {
     if (!_ids.add(id)) _bad();
     if (mode == DesignMode.imageBanner && !_inImageBanner[type]) _bad();
     final kind = BlockKind.values[type];
-    final block = Block(id, kind, _style(node['style'], mode, layered));
+    final direction = kind == BlockKind.container ? _pick(node, 'direction', const ['vertical', 'horizontal', 'layered'], 0) : 0;
+    final block = Block(id, kind, _style(node['style'], mode, layered, kind, direction));
     switch (kind) {
       case BlockKind.container:
         if (depth > Limits.maxDepth) _tooMuch();
-        final direction = _pick(node, 'direction', const ['vertical', 'horizontal', 'layered'], 0);
         if (direction == 2 && mode == DesignMode.matchApp) _bad();
         block.direction = Direction.values[direction];
         final children = node['children'];
@@ -256,6 +256,8 @@ final class _Walk {
         final goals = node['goal_keys'];
         if (goals is! List<Object?> || goals.isEmpty || goals.length > 10) _bad();
         block.goalKeys = [for (final goal in goals) _id(goal, _textId)];
+        // Each goal is counted once
+        if (block.goalKeys.toSet().length != block.goalKeys.length) _bad();
         block.labelId = _idOrNone(node, 'label', _textId);
       case BlockKind.divider:
         break;
@@ -270,19 +272,67 @@ final class _Walk {
   static const List<String> _styles = [
     'align', 'text_align', 'size', 'emphasis', 'corner', //
     'font_size', 'line_height', 'letter_spacing', 'spacing', 'corner_radius', 'opacity', 'width', 'height', //
-    'color', 'background', 'font_weight', 'padding', 'border', 'shadow', 'position',
+    'color', 'background', 'font_weight', 'padding', 'border', 'shadow', 'position', 'justify',
   ];
 
-  /// The places in [_styles] of the styles "Match my app" has: align, size, emphasis, corner, color, background.
-  static const List<int> _matchStyles = [0, 2, 3, 4, 13, 14];
+  /// The styles "Match my app" has.
+  static const List<String> _matchStyles = ['align', 'size', 'emphasis', 'corner', 'color', 'background', 'justify'];
+
+  /// The styles each kind of block reads, in the order of the kinds: Custom design and Image banners first, then
+  /// "Match my app". A style a block doesn't read is refused, so nothing in a layout is ignored on the phone. A
+  /// container reads `justify` only when it is horizontal, and a layered one reads no `padding` or `spacing`.
+  static final List<int> _customReads = [
+    _mask([..._look, ..._box, 'padding', 'spacing', 'justify']),
+    _mask([..._look, ..._box, ..._text, 'padding']),
+    _mask([..._look, ..._box, ..._text, 'padding']),
+    _mask([..._look, ..._box]),
+    _mask([..._look, ..._box, ..._text, 'padding']),
+    _mask([..._look, ..._box, ..._text, 'padding']),
+    _mask([..._look, ..._box, 'color', 'size']),
+    _mask([..._look, ..._box]),
+    _mask(['position']),
+    _mask([..._look, 'align', 'width', 'position', ..._text]),
+    _mask([..._look, 'align', 'width', 'position', 'color']),
+  ];
+  static final List<int> _matchReads = [
+    _mask(['align', 'size', 'corner', 'background', 'justify']),
+    _mask(['align', 'size', 'emphasis', 'corner', 'color']),
+    _mask(['align', 'size', 'emphasis', 'corner', 'color']),
+    _mask(['align', 'corner']),
+    _mask(['align', 'size', 'corner', 'color', 'background']),
+    _mask(['align', 'size', 'corner', 'color', 'background']),
+    _mask(['align', 'size', 'corner', 'color']),
+    _mask(['align', 'corner']),
+    0,
+    _mask(['align', 'corner', 'color']),
+    _mask(['align', 'corner', 'color']),
+  ];
+  static const List<String> _look = ['background', 'corner', 'corner_radius', 'border', 'shadow', 'opacity'];
+  static const List<String> _box = ['align', 'width', 'height', 'position'];
+  static const List<String> _text = ['text_align', 'color', 'font_size', 'font_weight', 'line_height', 'letter_spacing'];
+
+  static int _mask(List<String> names) {
+    var mask = 0;
+    for (final name in names) {
+      mask |= 1 << _styles.indexOf(name);
+    }
+    return mask;
+  }
+
+  /// The font size a block's letter spacing is measured against when its style sets none, by kind.
+  static const List<double> _defaultFontSizes = [15, 22, 15, 15, 15, 12, 15, 15, 15, 28, 15];
+
+  /// Letters never overlap: a letter spacing below this share of the font size, negated, is refused.
+  static const double _tightest = 0.1;
   static const List<List<String>> _choiceWords = [
     _aligns, _aligns, _sizes, ['low', 'normal', 'high'], ['square', 'rounded', 'pill'], //
   ];
+  static const List<String> _justify = ['start', 'center', 'end', 'between'];
   static const List<String> _aligns = ['start', 'center', 'end'];
   static const List<String> _sizes = ['small', 'medium', 'large'];
 
   /// The least and the most each of the eight numbers may be.
-  static const List<double> _bounds = [8, 96, 0.8, 3, -5, 20, 0, 200, 0, 200, 0, 1, 0, 2000, 0, 2000];
+  static const List<double> _bounds = [8, 96, 0.8, 3, -5, 20, 0, 200, 0, 200, 0, 1, 1, 2000, 1, 2000];
 
   // The parts of a style that are objects: what each may hold (its numbers first), and for each number the
   // least, the most and what it is when it isn't written.
@@ -296,17 +346,29 @@ final class _Walk {
     1, Limits.frameWidth, double.nan, 1, Limits.maxFrameHeight, double.nan,
   ];
 
-  static RawStyle _style(Object? value, DesignMode mode, bool layered) {
+  /// The style of a block of [kind] in [mode]; [direction] is a container's (0 vertical, 1 horizontal, 2
+  /// layered), and [layered] says whether the block sits in a layered container.
+  static RawStyle _style(Object? value, DesignMode mode, bool layered, BlockKind kind, int direction) {
     if (value == null) return RawStyle.empty;
     final o = _map(value);
     final exact = mode != DesignMode.matchApp;
+    var reads = (exact ? _customReads : _matchReads)[kind.index];
+    if (kind == BlockKind.container) {
+      if (direction != 1) reads &= ~_mask(['justify']);
+      if (direction == 2) reads &= ~_mask(['padding', 'spacing']);
+    }
     final s = RawStyle();
     for (final key in o.keys) {
       final at = _styles.indexOf(key);
-      // A style this design mode doesn't have, and above all any font: a message always uses the app's own
-      if (at < 0 || (!exact && !_matchStyles.contains(at))) throw const Refused(SkipReason.unknownStyle);
+      // A style this design mode doesn't have, and above all any font: a message always uses the app's own.
+      // Then a style this block doesn't read
+      if (at < 0 || (!exact && !_matchStyles.contains(key)) || reads & (1 << at) == 0) {
+        throw const Refused(SkipReason.unknownStyle);
+      }
       final v = o[key];
-      if (at < 5) {
+      if (at == 20) {
+        s.choices[5] = _choice(v, _justify);
+      } else if (at < 5) {
         s.choices[at] = _choice(v, _choiceWords[at]);
       } else if (at < 13) {
         s.numbers[at - 5] = _number(v, _bounds[at * 2 - 10], _bounds[at * 2 - 9]);
@@ -317,8 +379,9 @@ final class _Walk {
           case 14:
             _fill(v, exact, s);
           case 15:
-            if (v is! int || v < 100 || v > 900 || v % 100 != 0) _bad();
-            s.fontWeight = v;
+            // A whole number by value: 700 and 700.0 are the same weight (a JSON reader can't tell them apart)
+            if (v is! num || v.isNaN || v < 100 || v > 900 || v % 100 != 0) _bad();
+            s.fontWeight = v.toInt();
           case 16:
             // One, two or four numbers, in CSS order, as top, right, bottom, left
             final list = v is List<Object?> ? v : [v];
@@ -336,11 +399,22 @@ final class _Walk {
             // A place of its own: only inside a layered container
             if (!layered) _bad();
             final z = _or(_part(v, s, RawStyle.position, _positionKeys, _positionBounds), 'z', 0);
-            if (z is! int || z < 0 || z > 30) _bad();
-            s.z = z;
+            // A whole number by value, like a font weight
+            if (z is! num || z.isNaN || z < 0 || z > 30 || z % 1 != 0) _bad();
+            s.z = z.toInt();
             s.positioned = true;
+            // A layer ends inside the frame: across within its 360 units, down within its height limit; one
+            // without a width starts inside it
+            final x = s.positionX;
+            if (s.positionW.isNaN ? x >= Limits.frameWidth : x + s.positionW > Limits.frameWidth) _bad();
+            if (!s.positionH.isNaN && s.positionY + s.positionH > Limits.maxFrameHeight) _bad();
         }
       }
+    }
+    final spacing = s.letterSpacing;
+    if (exact && !spacing.isNaN) {
+      final size = s.fontSize.isNaN ? _defaultFontSizes[kind.index] : s.fontSize;
+      if (spacing < -_tightest * size) _bad();
     }
     return s;
   }
@@ -479,19 +553,25 @@ int _hex(Object? v) {
   return text.length == 7 ? 0xFF000000 | value : ((value & 0xFF) << 24) | (value >> 8);
 }
 
-/// A date and time (`2026-12-25T09:00:00Z`, with an offset, with fractions of a second, or a date alone; without
-/// a zone it is UTC) as milliseconds since 1970. With [optional], nothing written is zero.
+/// A date and time in its one stored form, `2026-12-25T09:00:00Z` (UTC, to the second), as milliseconds since
+/// 1970. Any other form is refused: the API converts every date to this form when a message is saved. With
+/// [optional], nothing written is zero.
 @pragma('vm:never-inline')
 int _time(Object? v, bool optional) {
   if (v == null && optional) return 0;
-  final text = _id(
-    v,
-    r'^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])'
-    r'([T ]([01]\d|2[0-3]):[0-5]\d(:[0-5]\d([.,]\d{1,9})?)?([Zz]|[+-]([01]\d|2[0-3])(:?[0-5]\d)?)?)?$',
-  );
-  final moment = DateTime.tryParse(text);
-  if (moment == null) _bad();
-  if (moment.isUtc) return moment.millisecondsSinceEpoch;
-  return DateTime.utc(moment.year, moment.month, moment.day, moment.hour, moment.minute, moment.second, moment.millisecond)
-      .millisecondsSinceEpoch;
+  final text = _id(v, r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$');
+  int part(int from, int to) => int.parse(text.substring(from, to));
+  final year = part(0, 4);
+  final month = part(5, 7);
+  final day = part(8, 10);
+  final hour = part(11, 13);
+  final minute = part(14, 16);
+  final second = part(17, 19);
+  final moment = DateTime.utc(year, month, day, hour, minute, second);
+  // A day, an hour, a minute or a second that doesn't exist (`2026-02-30`, `24:00:00`) is not a date
+  if (year < 1 || moment.year != year || moment.month != month || moment.day != day || hour > 23 || minute > 59 ||
+      second > 59) {
+    _bad();
+  }
+  return moment.millisecondsSinceEpoch;
 }

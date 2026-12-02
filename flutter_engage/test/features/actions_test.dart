@@ -54,7 +54,7 @@ void main() {
       invited.add(program);
       return true;
     };
-    actions = ActionsFeature(runtime, invite: (program) => invite!(program));
+    actions = ActionsFeature(runtime)..invite = (program) => invite!(program);
     changes = 0;
     actions.onNew = () => changes++;
   });

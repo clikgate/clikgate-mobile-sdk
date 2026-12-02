@@ -1,4 +1,7 @@
-import 'dart:ui' show Locale, PlatformDispatcher;
+import 'dart:async';
+import 'dart:ui' show Locale;
+
+import 'package:flutter/widgets.dart' show WidgetsFlutterBinding;
 
 import '../layout/model.dart';
 import '../safety/clock.dart';
@@ -29,9 +32,6 @@ import 'contracts.dart';
 /// The words the add-on itself puts into a progress ("2 of 3"), by base language; English for every other.
 const Map<String, String> _of = {'fr': 'sur', 'ha': 'cikin', 'ig': "n'ime", 'yo': 'nínú', 'pcm': 'for'};
 
-/// The languages written from the right (by base language): a message in one of them is mirrored.
-const Set<String> _rightToLeft = {'ar', 'arc', 'dv', 'fa', 'he', 'ks', 'ku', 'ps', 'sd', 'ug', 'ur', 'yi'};
-
 const String _isolate = '\u2068';
 const String _isolateEnd = '\u2069';
 
@@ -50,7 +50,10 @@ class TextsFeature implements TextsPart {
   void Function()? _onChanged;
   String? Function(String key)? _resolve;
 
-  static List<Locale> _platform() => PlatformDispatcher.instance.locales;
+  /// The zone the app gave its texts from: what its code throws goes back there.
+  Zone _resolveZone = Zone.root;
+
+  static List<Locale> _platform() => WidgetsFlutterBinding.ensureInitialized().platformDispatcher.locales;
 
   @override
   List<String> get languages => List.unmodifiable(_languages);
@@ -76,7 +79,10 @@ class TextsFeature implements TextsPart {
   set onChanged(void Function()? listener) => _onChanged = listener;
 
   @override
-  set resolver(String? Function(String key)? resolve) => _resolve = resolve;
+  set resolver(String? Function(String key)? resolve) {
+    _resolve = resolve;
+    _resolveZone = Zone.current;
+  }
 
   @override
   void configure({List<Locale>? languages, Locale? language}) {
@@ -137,7 +143,7 @@ class TextsFeature implements TextsPart {
           pidginToEnglish: message['pcm_falls_back_to_english'] == true,
         );
         if (picked == null) {
-          MsgLog.d('${entry.id}: not shown: no version in a language this person gets');
+          if (MsgLog.on) MsgLog.d('${entry.id}: not shown: no version in a language this person gets');
           return null;
         }
         return _words(entry, picked.$1, picked.$2, values, goalsDone);
@@ -186,7 +192,7 @@ class TextsFeature implements TextsPart {
           if (id == null || texts.containsKey(id)) continue;
           // One of the app's own texts, only where the signed layout names its key; the typed text otherwise
           final key = id == block.textId ? block.translationKey : null;
-          final own = key == null || resolve == null ? null : _own(resolve, key);
+          final own = key == null || resolve == null ? null : _own(resolve, key, _resolveZone);
           if (own != null) {
             texts[id] = own;
             continue;
@@ -227,17 +233,19 @@ class TextsFeature implements TextsPart {
   }
 
   static TextChoice? _none(Entry entry) {
-    MsgLog.d('${entry.id}: not shown: a placeholder has neither a usable value nor a fallback');
+    if (MsgLog.on) MsgLog.d('${entry.id}: not shown: a placeholder has neither a usable value nor a fallback');
     return null;
   }
 
-  /// The app's own text for [key]; null when it has none. What the app's code throws is the app's: it only
-  /// means there is no text.
-  static String? _own(String? Function(String key) resolve, String key) {
+  /// The app's own text for [key]; null when it has none. What the app's code throws is the app's: here it
+  /// means there is no text (the message's own words are used), and the error is handed to the error handler
+  /// of the zone the app gave its texts from, never swallowed.
+  static String? _own(String? Function(String key) resolve, String key, Zone zone) {
     try {
       final text = resolve(key);
       return text != null && text.isNotEmpty ? text : null;
-    } catch (_) {
+    } catch (error, stack) {
+      zone.handleUncaughtError(error, stack);
       return null;
     }
   }
@@ -394,7 +402,7 @@ class TextsFeature implements TextsPart {
   static String base(String code) => code.replaceAll('_', '-').split('-').first.toLowerCase();
 
   /// True for a language written from the right.
-  static bool rtlLanguage(String code) => _rightToLeft.contains(base(code));
+  static bool rtlLanguage(String code) => Languages.rightToLeft(code);
 
   static String _tag(Locale locale) => locale.toLanguageTag();
 }

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import '../layout/engine.dart';
 import '../layout/model.dart' show MessageFormat;
 import '../place/body.dart';
 import '../runtime/extensions.dart';
@@ -72,15 +73,19 @@ class PreviewNote {
 /// A question the add-on itself asks the person, over the app: one or two lines and two answers. It is not a
 /// message: nothing of it comes from Clikgate or from a manifest. The words are given by whoever asks.
 class Question {
-  const Question(this.title, this.text, this.yes, this.no, this.onAnswer);
+  const Question(this.title, this.text, this.yes, this.no, this.onAnswer, {this.onGone});
 
   final String title;
   final String text;
   final String yes;
   final String no;
 
-  /// Told once: true for yes; false for no, for Back, and when the question goes away unanswered.
+  /// Told once: true for yes; false for no and for Back.
   final void Function(bool yes) onAnswer;
+
+  /// Told instead when the question went away without an answer (the host widget left the screen under it).
+  /// Without it, that counts as no.
+  final void Function()? onGone;
 }
 
 /// A pop-up that is up.
@@ -96,6 +101,9 @@ class Showing {
   String? reason;
   Timer? closer;
   ViewWatch? watch;
+
+  /// Waits for the moment what is drawn changes by the clock alone (a countdown that leaves at its end).
+  Timer? change;
 
   /// Around the message itself, for a picture of it.
   final GlobalKey boundary = GlobalKey();
@@ -232,9 +240,24 @@ class OverlayHost {
     runtime.showings[showing.showId] =
         ShownHandle(showing.boundary, () => !showing.leaving, () => showing.fits, () => [showing.prepared]);
     runtime.tell((listener) => listener.onShown(ref, showing.showId));
+    _waitForChange(showing);
     final watch = showing.watch = ViewWatch(runtime, ref, showing.showId, () => _fraction(showing), popup: true);
     // The second on screen starts once the message has arrived
     Guard.later(watch.look, enter + const Duration(milliseconds: 80));
+  }
+
+  /// What is drawn may change by the clock alone: at that moment the pop-up is drawn again as it is then (the
+  /// same showing).
+  void _waitForChange(Showing showing) {
+    showing.change?.cancel();
+    showing.change = null;
+    final at = showing.prepared.plan.changesAtMs;
+    if (at <= 0) return;
+    final wait = (at - MsgClock.wallMs()).clamp(0, 3600 * 1000) + 20;
+    showing.change = Guard.later(() {
+      showing.change = null;
+      if (up == showing && !showing.leaving) redraw();
+    }, Duration(milliseconds: wait));
   }
 
   /// How much of the pop-up's message can be seen. One taller than its room fills the room and scrolls inside
@@ -289,6 +312,7 @@ class OverlayHost {
     covering.value = false;
     runtime.ambient.unlisten(_relook);
     showing.closer?.cancel();
+    showing.change?.cancel();
     showing.watch?.stop();
     runtime.showings.remove(showing.showId);
     Guard.release(_disarm);
@@ -322,6 +346,7 @@ class OverlayHost {
             old.onHide = null;
             old.close();
             shown.poke();
+            _waitForChange(showing);
             runtime.pipeline.shown(prepared.session);
             runtime.tell((listener) => listener.onRedrawn(prepared.session.ref, showing.showId));
           });
@@ -353,8 +378,8 @@ class OverlayHost {
         return true;
       });
 
-  /// The question that is up was answered, or goes away.
-  void answer(bool yes) {
+  /// The question that is up was answered, or ([gone]) goes away without an answer.
+  void answer(bool yes, {bool gone = false}) {
     final question = asked.value;
     if (question == null) return;
     asked.value = null;
@@ -362,7 +387,8 @@ class OverlayHost {
       covering.value = false;
       Guard.release(_disarm);
     }
-    Guard.call(GuardSite.callback, null, () => question.onAnswer(yes));
+    final left = gone ? question.onGone : null;
+    Guard.call(GuardSite.callback, null, () => left != null ? left() : question.onAnswer(yes));
   }
 
   /// Shows the note for a message made for a place, for a while, on a paired preview phone.
@@ -421,25 +447,41 @@ class OverlayHost {
     });
   }
 
-  void _attach(MessagesHostState state) => _state = state;
+  /// Told when a host widget has had its first frame: a pop-up that waited for somewhere to go may come now.
+  void Function()? onHost;
+
+  void _attach(MessagesHostState state) {
+    _state = state;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final listener = onHost;
+      if (_state == state && listener != null) Guard.call(GuardSite.callback, null, listener);
+    });
+  }
 
   void _detach(MessagesHostState state) {
     if (_state != state) return;
     _state = null;
     cancelPending();
-    answer(false);
+    answer(false, gone: true);
     final showing = up;
     // Its screen is gone: it goes with it, on the next turn (this is called while the tree is taken apart)
     if (showing != null) Guard.always(() => finish(showing));
   }
 
-  /// The width a pop-up of [shape] is planned for on a screen [screenWidth] wide.
-  static double widthOf(Presentation shape, double screenWidth) => switch (shape) {
-        Presentation.sheet => math.min(screenWidth, 540),
-        Presentation.dialog => math.min(screenWidth - 48, 400),
-        Presentation.fullScreen => screenWidth,
-        Presentation.previewSheet => math.min(screenWidth - 32, 508),
-      };
+  /// The width a pop-up of [shape] is planned for on a screen [screenWidth] wide: a sheet and a full-screen
+  /// message get the screen's width, a dialog the screen less a margin and at most 400, and a message made for
+  /// a place (shown in a sheet on a preview phone) what a place gets when the app says nothing of its width.
+  static double widthOf(Presentation shape, double screenWidth) => math.max(
+      1,
+      LayoutEngine.availableWidth(
+        switch (shape) {
+          Presentation.sheet => MessageFormat.bottomSheet,
+          Presentation.dialog => MessageFormat.dialog,
+          Presentation.fullScreen => MessageFormat.fullScreen,
+          Presentation.previewSheet => MessageFormat.inlineCard,
+        },
+        screenWidth,
+      ));
 }
 
 /// The host widget: goes around the app once, near its root. Pop-up messages are drawn in it, over the app.
@@ -636,12 +678,17 @@ class _FrameState extends State<_Frame> with SingleTickerProviderStateMixin, Gua
           key: showing.boundary,
           child: MessageBody(runtime: runtime, items: [prepared], showId: showing.showId, close: () => host.dismiss('action')),
         );
-        // Drawn for another width for a moment (the new plan is on its way): scaled to the width it has now
-        message = SizedBox(width: width, child: FittedBox(fit: BoxFit.fitWidth, alignment: Alignment.topCenter, child: message));
+        // As wide as it was planned: a design frame is never wider than its widest, however wide the screen is
+        // (it sits in the middle then, never stretched); a carousel takes the width it was planned for. Drawn
+        // for another width for a moment (the new plan is on its way), it is scaled to the width it has now
+        final planned = prepared.around.width;
+        final own = prepared.frames.length == 1 ? math.min(planned, prepared.frames.first.plan.width) : planned;
+        final wide = planned > 0 ? own * width / planned : own;
+        message = SizedBox(width: wide, child: FittedBox(fit: BoxFit.fitWidth, alignment: Alignment.topCenter, child: message));
         if (!showing.fits) {
           // Taller than its room: it scrolls inside it and paints nothing outside it
           message = SizedBox(
-            width: width,
+            width: wide,
             height: room,
             child: ListView(padding: EdgeInsets.zero, primary: false, children: [message]),
           );
@@ -664,7 +711,7 @@ class _FrameState extends State<_Frame> with SingleTickerProviderStateMixin, Gua
           // What continues a sheet down to the edge of the screen, in the message's own colour
           panel = Column(mainAxisSize: MainAxisSize.min, children: [
             panel,
-            SizedBox(width: width, height: under, child: colour == null ? null : ColoredBox(color: colour)),
+            SizedBox(width: wide, height: under, child: colour == null ? null : ColoredBox(color: colour)),
           ]);
           if (plan.dismiss.swipe && showing.fits) {
             panel = GestureDetector(

@@ -9,19 +9,22 @@
 # on Android, App.framework on iOS). Each of the two files is then compressed (gzip -9, the compression a store
 # download carries), and the difference of the compressed files is the add-on's Dart code in a download. So
 # framework code that only the add-on brings into an app counts as the add-on's, and nothing an app of this kind
-# already has does. main_engage.dart also stands in for the parts of the add-on that are built on its core: it
-# calls everything the core offers them, so the measure covers what the finished add-on reaches.
+# already has does. main_engage.dart uses the add-on the way an app does, through its whole public API, so the
+# measure covers everything the add-on reaches. The referral invite is a library of its own that an app with
+# referrals asks for (package:clikgate_engage/referral_invite.dart); it uses the Clikgate SDK's referral
+# features, which such an app carries already, and is not in the measure.
 #
-# To that the add-on's small native side is added as it is, not compressed (one Kotlin class on Android, one
-# Swift class on iOS): each was compiled alone and its size is written down below, with the checksum of the two
-# files it was measured from. When either file changes this check fails until they are measured again:
-#   Android: kotlinc against android.jar and Flutter's embedding; the bytes of the class files (before an app's
-#            own shrinking, so an upper bound).
-#   iOS:     swiftc -O for arm64 against the iOS SDK and Flutter.xcframework; __TEXT plus __DATA of the object.
+# To that the add-on's small native side is added, compressed the same way (one Kotlin class on Android, one
+# Swift class on iOS): each was compiled alone and its sizes are written down below, with the checksum of the
+# two files they were measured from. When either file changes this check fails until they are measured again:
+#   Android: kotlinc against android.jar and Flutter's embedding; the class files, and gzip -9 of them (before
+#            an app's own shrinking, so an upper bound).
+#   iOS:     swiftc -O for arm64 against the iOS SDK and Flutter.xcframework; __TEXT plus __DATA of the object,
+#            and gzip -9 of the code and data in them.
 #
-# The limit is held against that compressed figure, on each platform measured. The same difference without
-# compression (what the app takes on the phone's disk) is printed with it and goes into the release notes, and
-# so do the instruction bytes of each of the add-on's libraries, to see where the size is.
+# The limit is held against that compressed figure, the whole of it compressed, on each platform measured. The
+# same difference without compression (what the app takes on the phone's disk) is printed with it and goes into
+# the release notes, and so do the instruction bytes of each of the add-on's libraries, to see where the size is.
 #
 # Usage: tool/check_size.sh [--ios] [--keep] [--from <folder>]
 #   --ios    also measure iOS arm64 (needs macOS with Xcode's command-line tools; the Dart code is the same)
@@ -33,11 +36,13 @@ set -euo pipefail
 
 LIMIT_KB=450
 AIM_KB=350
-# Measured 2026-12-01: Kotlin 2.2.0 against android-36 and Flutter 3.35.4's embedding (2 classes); Swift 6.2.4
-# -O for arm64 (__TEXT 26,291 + __DATA 6,016)
-NATIVE_ANDROID_BYTES=15441
-NATIVE_IOS_BYTES=32307
-NATIVE_SOURCES_SHA=cd5f1fa03b0bc954672dddd054350531a241daaaed6d24ed5dd57a2f9b6ff666
+# Measured 2026-12-02: Kotlin 2.2.0 against android-36 and Flutter 3.35.4's embedding (2 classes); Swift 6.2.4
+# -O for arm64 (__TEXT 26,631 + __DATA 6,016). Each as it is, and compressed (gzip -9)
+NATIVE_ANDROID_BYTES=16289
+NATIVE_ANDROID_PACKED_BYTES=7104
+NATIVE_IOS_BYTES=32647
+NATIVE_IOS_PACKED_BYTES=9432
+NATIVE_SOURCES_SHA=91e896636d6226570343ef6c5663aae7773c2e291987db3a54138fefd160f1f7
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
 FLUTTER="${FLUTTER:-$(command -v flutter || echo "$HOME/fvm/versions/3.35.4/bin/flutter")}"
@@ -90,13 +95,13 @@ ios() {
 }
 
 fail=0
-report() { # platform base-file full-file native-bytes
+report() { # platform base-file full-file native-bytes native-bytes-compressed
   local base full dart total packed_dart packed_total
   base=$(bytes "$2"); full=$(bytes "$3")
   dart=$((full - base)); total=$((dart + $4))
-  packed_dart=$(( $(packed "$3") - $(packed "$2") )); packed_total=$((packed_dart + $4))
+  packed_dart=$(( $(packed "$3") - $(packed "$2") )); packed_total=$((packed_dart + $5))
   printf "%s arm64, compressed as a download carries it: Dart code %s KB + native side %s KB = %s KB (limit %s KB, aim %s KB)\n" \
-    "$1" "$(kb "$packed_dart")" "$(kb "$4")" "$(kb "$packed_total")" "$LIMIT_KB" "$AIM_KB"
+    "$1" "$(kb "$packed_dart")" "$(kb "$5")" "$(kb "$packed_total")" "$LIMIT_KB" "$AIM_KB"
   printf "%s arm64, not compressed (on the phone's disk): the app alone %s KB, with Clikgate Engage %s KB: Dart code %s KB + native side %s KB = %s KB\n" \
     "$1" "$(kb "$base")" "$(kb "$full")" "$(kb "$dart")" "$(kb "$4")" "$(kb "$total")"
   if [ "$packed_total" -gt $((LIMIT_KB * 1024)) ]; then
@@ -116,13 +121,13 @@ if [ -z "$FROM" ]; then
   android base main_base.dart
   android engage main_engage.dart
 fi
-report Android "$work/android-base/arm64-v8a/app.so" "$work/android-engage/arm64-v8a/app.so" "$NATIVE_ANDROID_BYTES"
+report Android "$work/android-base/arm64-v8a/app.so" "$work/android-engage/arm64-v8a/app.so" "$NATIVE_ANDROID_BYTES" "$NATIVE_ANDROID_PACKED_BYTES"
 if [ $IOS = 1 ]; then
   if [ -z "$FROM" ]; then
     ios base main_base.dart
     ios engage main_engage.dart
   fi
-  report iOS "$work/ios-base/App" "$work/ios-engage/App" "$NATIVE_IOS_BYTES"
+  report iOS "$work/ios-base/App" "$work/ios-engage/App" "$NATIVE_IOS_BYTES" "$NATIVE_IOS_PACKED_BYTES"
 fi
 echo "--- the add-on's libraries (instruction bytes, Android arm64)"
 (cd "$here" && "$DART" tool/size/report.dart "$work/engage.sizes.json")

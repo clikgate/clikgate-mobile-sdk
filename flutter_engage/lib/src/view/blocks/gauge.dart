@@ -53,7 +53,8 @@ class _Gauge extends BoxDrawing {
     _digits = ctx.lines(
         PlacedText([digits], text.widths, text.fontSize, text.fontWeight, text.lineHeight, text.letterSpacing,
             text.shrink, text.overflowed, text.fromRight),
-        ink);
+        ink,
+        figures: true);
     _shown = digits;
     disposeLines(before);
     return true;
@@ -67,7 +68,19 @@ class _Gauge extends BoxDrawing {
     final top = placed.gaugeTop;
     final text = placed.text;
     if (placed.block.kind == layout.BlockKind.countdown) {
-      if (text != null) drawLines(canvas, _digits, text.lineHeight, top, 0, size.width, align);
+      if (text == null || _digits.isEmpty) return;
+      final line = _digits.first;
+      if (line.width <= size.width || line.width <= 0) {
+        drawLines(canvas, _digits, text.lineHeight, top, 0, size.width, align);
+        return;
+      }
+      // One line, never wrapped: wider than its box, it is drawn smaller to fit and never cut
+      final scale = size.width / line.width;
+      canvas.save();
+      canvas.translate(0, top + (text.lineHeight - line.height * scale) / 2);
+      canvas.scale(scale);
+      line.paint(canvas, Offset.zero);
+      canvas.restore();
       return;
     }
     const bar = PlacedBlock.progressBar;

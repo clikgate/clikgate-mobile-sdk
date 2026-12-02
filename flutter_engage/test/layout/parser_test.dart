@@ -27,6 +27,17 @@ RawStyle _styleOf(Map<String, Object?> style, {String mode = 'custom', bool laye
       layout(box('root', [_text('a', style)], direction: layered ? 'layered' : null), mode: mode),
     ).frames.single.root.children.single.style;
 
+/// A block that reads [key] (a style a text block doesn't read: a badge, a row, a container), with [style].
+Map<String, Object?> _reader(String key, Map<String, Object?> style) => switch (key) {
+      'background' => b('a', 'badge', {'text': 't', 'style': style}),
+      'justify' => box('a', [_text('x')], direction: 'horizontal', style: style),
+      _ => box('a', [_text('x')], style: style),
+    };
+
+/// The style of [_reader].
+RawStyle _readerStyle(String key, Map<String, Object?> style, {String mode = 'custom'}) =>
+    LayoutParser.parse('inline_card', _with(_reader(key, style), mode: mode)).frames.single.root.children.single.style;
+
 Map<String, Object?> _slide(String id, [Map<String, Object?> more = const {}]) => {
       'id': id,
       'design_mode': 'custom',
@@ -268,7 +279,8 @@ void main() {
       expect(countdown({'to': '2026-12-25T09:00:00Z', 'on_end': 'show_zero'}).hideAtEnd, isFalse);
       expect(countdown({'to': '2026-12-25T09:00:00Z', 'label': 'cap'}).labelId, 'cap');
       expect(countdown({'to': '2026-12-25T09:00:00Z', 'label': null}).labelId, isNull);
-      // Every way a moment is written means the same moment
+      // Only the one stored form is read (the API stores every date in it): any other way of writing a moment is
+      // refused
       for (final written in [
         '2026-12-25T09:00:00+00:00',
         '2026-12-25T10:00:00+01:00',
@@ -279,14 +291,17 @@ void main() {
         '2026-12-25T09:00:00z',
         '2026-12-25T09:00:00.000Z',
         '2026-12-25T09:00:00,000000Z',
-        // Without a zone it is UTC, wherever the phone is
         '2026-12-25T09:00:00',
         '2026-12-25T09:00',
+        '2026-12-25',
+        '2026-12-25T09:00:00.250Z',
+        '2026-02-30T00:00:00Z',
+        '2026-12-25T09:00:60Z',
+        '0000-12-25T09:00:00Z',
       ]) {
-        expect(countdown({'to': written}).toMs, utc, reason: written);
+        expect(parseRefusal(_with(b('a', 'countdown', {'to': written}))), invalid, reason: written);
       }
-      expect(countdown({'to': '2026-12-25'}).toMs, DateTime.utc(2026, 12, 25).millisecondsSinceEpoch);
-      expect(countdown({'to': '2026-12-25T09:00:00.250Z'}).toMs, utc + 250);
+      expect(countdown({'to': '2028-02-29T23:59:59Z'}).toMs, DateTime.utc(2028, 2, 29, 23, 59, 59).millisecondsSinceEpoch);
       for (final written in <Object?>[
         null,
         '',
@@ -422,28 +437,36 @@ void main() {
         'spacing': [0, 200],
         'corner_radius': [0, 200],
         'opacity': [0, 1],
-        'width': [0, 2000],
-        'height': [0, 2000],
+        'width': [1, 2000],
+        'height': [1, 2000],
       };
+      // Each on a block that reads it: spacing on a container, and the tightest letter spacing at a font size of
+      // 50 (letters never overlap: letter spacing is at least a tenth of the font size, negated)
+      Map<String, Object?> styled(String key, Object? value) => switch (key) {
+            'spacing' => _with(_reader(key, {key: value})),
+            'letter_spacing' => _styled({key: value, 'font_size': 50}),
+            _ => _styled({key: value}),
+          };
       for (final entry in bounds.entries) {
         final least = entry.value[0];
         final most = entry.value[1];
-        expect(parseRefusal(_styled({entry.key: least})), isNull, reason: '${entry.key} $least');
-        expect(parseRefusal(_styled({entry.key: most})), isNull, reason: '${entry.key} $most');
-        expect(parseRefusal(_styled({entry.key: least - 0.01})), invalid, reason: '${entry.key} below');
-        expect(parseRefusal(_styled({entry.key: most + 0.01})), invalid, reason: '${entry.key} above');
-        expect(parseRefusal(_styled({entry.key: '$least'})), invalid, reason: '${entry.key} as text');
-        expect(parseRefusal(_styled({entry.key: true})), invalid, reason: '${entry.key} as true');
-        expect(parseRefusal(_styled({entry.key: null})), invalid, reason: '${entry.key} as null');
-        expect(parseRefusal(_styled({entry.key: double.nan})), invalid, reason: '${entry.key} not a number');
-        expect(parseRefusal(_styled({entry.key: double.infinity})), invalid, reason: '${entry.key} without end');
+        expect(parseRefusal(styled(entry.key, least)), isNull, reason: '${entry.key} $least');
+        expect(parseRefusal(styled(entry.key, most)), isNull, reason: '${entry.key} $most');
+        expect(parseRefusal(styled(entry.key, least - 0.01)), invalid, reason: '${entry.key} below');
+        expect(parseRefusal(styled(entry.key, most + 0.01)), invalid, reason: '${entry.key} above');
+        expect(parseRefusal(styled(entry.key, '$least')), invalid, reason: '${entry.key} as text');
+        expect(parseRefusal(styled(entry.key, true)), invalid, reason: '${entry.key} as true');
+        expect(parseRefusal(styled(entry.key, null)), invalid, reason: '${entry.key} as null');
+        expect(parseRefusal(styled(entry.key, double.nan)), invalid, reason: '${entry.key} not a number');
+        expect(parseRefusal(styled(entry.key, double.infinity)), invalid, reason: '${entry.key} without end');
       }
       final style = _styleOf({
-        'font_size': 18, 'line_height': 1.5, 'letter_spacing': -0.5, 'spacing': 4, 'corner_radius': 9, 'opacity': 0.5, //
+        'font_size': 18, 'line_height': 1.5, 'letter_spacing': -0.5, 'corner_radius': 9, 'opacity': 0.5, //
         'width': 120, 'height': 40,
       });
-      expect([style.fontSize, style.lineHeight, style.letterSpacing, style.spacing, style.cornerRadius, style.opacity, style.width, style.height],
-          [18, 1.5, -0.5, 4, 9, 0.5, 120, 40]);
+      expect([style.fontSize, style.lineHeight, style.letterSpacing, style.cornerRadius, style.opacity, style.width, style.height],
+          [18, 1.5, -0.5, 9, 0.5, 120, 40]);
+      expect(_readerStyle('spacing', {'spacing': 4}).spacing, 4);
     });
 
     test('every choice is one of its words', () {
@@ -454,18 +477,31 @@ void main() {
         'emphasis': ['low', 'normal', 'high'],
         'corner': ['square', 'rounded', 'pill'],
       };
+      // Each in a design mode whose text blocks read it: size and emphasis are "Match my app"'s
+      String mode(String key) => key == 'size' || key == 'emphasis' ? 'match_app' : 'custom';
       for (final entry in words.entries) {
         for (final word in entry.value) {
-          expect(parseRefusal(_styled({entry.key: word})), isNull, reason: '${entry.key} $word');
+          expect(parseRefusal(_styled({entry.key: word}, mode: mode(entry.key))), isNull, reason: '${entry.key} $word');
         }
-        expect(parseRefusal(_styled({entry.key: 'justify'})), invalid, reason: entry.key);
-        expect(parseRefusal(_styled({entry.key: 1})), invalid, reason: entry.key);
-        expect(parseRefusal(_styled({entry.key: null})), invalid, reason: entry.key);
+        expect(parseRefusal(_styled({entry.key: 'justify'}, mode: mode(entry.key))), invalid, reason: entry.key);
+        expect(parseRefusal(_styled({entry.key: 1}, mode: mode(entry.key))), invalid, reason: entry.key);
+        expect(parseRefusal(_styled({entry.key: null}, mode: mode(entry.key))), invalid, reason: entry.key);
       }
-      final style = _styleOf({'align': 'end', 'text_align': 'center', 'size': 'large', 'emphasis': 'low', 'corner': 'pill'});
-      expect([style.align, style.textAlign, style.size, style.emphasis, style.corner], [Align.end, Align.center, 2, 0, 2]);
+      final style = _styleOf({'align': 'end', 'text_align': 'center', 'corner': 'pill'});
+      expect([style.align, style.textAlign, style.corner], [Align.end, Align.center, 2]);
+      final themed = _styleOf({'size': 'large', 'emphasis': 'low'}, mode: 'match_app');
+      expect([themed.size, themed.emphasis], [2, 0]);
+      // A row's justify, in both modes
+      for (final (index, word) in const ['start', 'center', 'end', 'between'].indexed) {
+        expect(_readerStyle('justify', {'justify': word}).justify, Justify.values[index]);
+        expect(_readerStyle('justify', {'justify': word}, mode: 'match_app').justify, Justify.values[index]);
+      }
+      for (final bad in <Object?>['middle', 1, null]) {
+        expect(parseRefusal(_with(_reader('justify', {'justify': bad}))), invalid, reason: '$bad');
+      }
       final none = _styleOf({});
-      expect([none.align, none.textAlign, none.size, none.emphasis, none.corner], [null, null, -1, -1, -1]);
+      expect([none.align, none.textAlign, none.size, none.emphasis, none.corner, none.justify],
+          [null, null, -1, -1, -1, Justify.start]);
       expect(none.fontSize.isNaN && none.width.isNaN && none.opacity.isNaN, isTrue);
     });
 
@@ -479,11 +515,14 @@ void main() {
     test('"Match my app" has six styles and no exact values', () {
       expect(
         parseRefusal(_styled(
-          {'align': 'center', 'size': 'small', 'emphasis': 'high', 'corner': 'pill', 'color': 'accent', 'background': 'surface'},
+          {'align': 'center', 'size': 'small', 'emphasis': 'high', 'corner': 'pill', 'color': 'accent'},
           mode: 'match_app',
         )),
         isNull,
       );
+      // A text block reads no fill: a badge does
+      expect(parseRefusal(_styled({'background': 'surface'}, mode: 'match_app')), unknownStyle);
+      expect(parseRefusal(_with(_reader('background', {'background': 'surface'}), mode: 'match_app')), isNull);
       for (final key in [
         'text_align', 'font_size', 'font_weight', 'line_height', 'letter_spacing', 'padding', 'spacing', 'corner_radius', //
         'border', 'shadow', 'position', 'opacity', 'width', 'height',
@@ -492,28 +531,30 @@ void main() {
       }
       // Its colours are the theme's, by name
       for (final (index, token) in ColorValue.tokens.indexed) {
-        final style = _styleOf({'color': token, 'background': token}, mode: 'match_app');
+        final style = _readerStyle('background', {'color': token, 'background': token}, mode: 'match_app');
         expect(ColorValue.tokenOf(style.color), index);
         expect(ColorValue.tokenOf(style.background), index);
       }
       expect(parseRefusal(_styled({'color': '#FF0000'}, mode: 'match_app')), invalid);
       expect(parseRefusal(_styled({'color': 'danger'}, mode: 'match_app')), invalid);
-      expect(parseRefusal(_styled({'background': '#FF0000'}, mode: 'match_app')), invalid);
+      expect(parseRefusal(_with(_reader('background', {'background': '#FF0000'}), mode: 'match_app')), invalid);
       // Gradients and image fills are for exact designs
       expect(
-        parseRefusal(_styled({
-          'background': {
-            'gradient': {
-              'stops': [
-                {'color': '#000000'},
-                {'color': '#FFFFFF'},
-              ],
-            },
-          },
-        }, mode: 'match_app')),
+        parseRefusal(_with(
+            _reader('background', {
+              'background': {
+                'gradient': {
+                  'stops': [
+                    {'color': '#000000'},
+                    {'color': '#FFFFFF'},
+                  ],
+                },
+              },
+            }),
+            mode: 'match_app')),
         invalid,
       );
-      expect(parseRefusal(_styled({'background': {'image': _asset}}, mode: 'match_app')), invalid);
+      expect(parseRefusal(_with(_reader('background', {'background': {'image': _asset}}), mode: 'match_app')), invalid);
     });
 
     test('exact colours are #RRGGBB or #RRGGBBAA', () {
@@ -535,6 +576,8 @@ void main() {
       for (final bad in <Object?>[0, 50, 450, 1000, '400', 400.5, null, true]) {
         expect(parseRefusal(_styled({'font_weight': bad})), invalid, reason: '$bad');
       }
+      // A whole number by value: a JSON reader can't tell 700 from 700.0
+      expect(_styleOf({'font_weight': 700.0}).fontWeight, 700);
     });
 
     test('padding is one, two or four numbers, in CSS order', () {
@@ -610,12 +653,18 @@ void main() {
       expect(_styleOf({}, layered: true).positioned, isFalse);
       Map<String, Object?> at(Map<String, Object?> position) => _with(_text('a', {'position': position}), direction: 'layered');
       expect(parseRefusal(_styled({'position': {'x': 0, 'y': 0}})), invalid, reason: 'not in a layered container');
+      // A layer ends inside the frame: one without a width starts inside it
       const bounds = <String, List<num>>{
-        'x': [0, 360],
+        'x': [0, 359],
         'y': [0, 4000],
         'w': [1, 360],
         'h': [1, 4000],
       };
+      expect(parseRefusal(at({'x': 360})), invalid);
+      expect(parseRefusal(at({'x': 300, 'w': 60})), isNull);
+      expect(parseRefusal(at({'x': 300, 'w': 61})), invalid);
+      expect(parseRefusal(at({'y': 3000, 'h': 1000})), isNull);
+      expect(parseRefusal(at({'y': 3000, 'h': 1001})), invalid);
       for (final entry in bounds.entries) {
         expect(parseRefusal(at({entry.key: entry.value[0]})), isNull, reason: entry.key);
         expect(parseRefusal(at({entry.key: entry.value[1]})), isNull, reason: entry.key);
@@ -623,6 +672,8 @@ void main() {
         expect(parseRefusal(at({entry.key: entry.value[1] + 1})), invalid, reason: entry.key);
       }
       expect(parseRefusal(at({'z': 30})), isNull);
+      // A whole number by value, as a JSON reader may give it
+      expect(_styleOf({'position': {'z': 2.0}}, layered: true).z, 2);
       for (final bad in <Object?>[31, -1, 1.5, '1', null]) {
         expect(parseRefusal(at({'z': bad})), invalid, reason: 'z $bad');
       }

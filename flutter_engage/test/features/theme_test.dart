@@ -4,15 +4,15 @@ import 'package:clikgate_engage/src/gate/host.dart';
 import 'package:clikgate_engage/src/layout/model.dart';
 import 'package:clikgate_engage/src/layout/parser.dart';
 import 'package:clikgate_engage/src/layout/styles.dart';
-import 'package:clikgate_engage/src/public/theme.dart';
 import 'package:clikgate_engage/src/runtime/extensions.dart';
 import 'package:clikgate_engage/src/runtime/runtime.dart';
 import 'package:clikgate_engage/src/safety/guard.dart';
 import 'package:clikgate_engage/src/trust/actions.dart';
-import 'package:clikgate_engage/src/view/painters.dart';
 import 'package:clikgate_engage/src/view/surface.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../plain_painter.dart';
 
 import '../kit.dart';
 import '../view/blocks_support.dart' show everyKind, everyText, custom;

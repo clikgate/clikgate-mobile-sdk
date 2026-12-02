@@ -72,6 +72,10 @@ enum Direction { vertical, horizontal, layered }
 
 enum Align { start, center, end }
 
+/// Where the children of a row go when they leave space over (and none of them shares the space): at the start, in
+/// the middle, at the end, or spread out with the space shared between the gaps.
+enum Justify { start, center, end, between }
+
 /// A colour as a layout writes it, in one number: an exact colour is its ARGB value (zero or more); a theme token
 /// ("Match my app") is [token] of its place in [ColorValue.tokens]; [none] is "not set".
 abstract final class ColorValue {
@@ -112,8 +116,8 @@ final class RawStyle {
   final Float64List numbers = Float64List(21)..fillRange(0, 21, double.nan);
 
   /// align, text_align (0 start, 1 center, 2 end), size (0 small, 1 medium, 2 large), emphasis (0 low, 1 normal,
-  /// 2 high), corner (0 square, 1 rounded, 2 pill).
-  final Int8List choices = Int8List(5)..fillRange(0, 5, -1);
+  /// 2 high), corner (0 square, 1 rounded, 2 pill), justify (0 start, 1 center, 2 end, 3 between).
+  final Int8List choices = Int8List(6)..fillRange(0, 6, -1);
 
   int color = ColorValue.none;
   int background = ColorValue.none;
@@ -152,7 +156,7 @@ final class RawStyle {
   double get positionX => numbers[position];
   double get positionY => numbers[position + 1];
 
-  /// NaN: the container's width.
+  /// NaN: from [positionX] to the container's right edge.
   double get positionW => numbers[position + 2];
 
   /// NaN: as tall as the block needs.
@@ -163,6 +167,7 @@ final class RawStyle {
   int get size => choices[2];
   int get emphasis => choices[3];
   int get corner => choices[4];
+  Justify get justify => choices[5] < 0 ? Justify.start : Justify.values[choices[5]];
 
   static Align? _align(int choice) => choice < 0 ? null : Align.values[choice];
 
@@ -306,7 +311,8 @@ final class ParsedMessage {
   final CarouselSettings? carousel;
 }
 
-/// The limits of a layout, the same as the dashboard and the API enforce.
+/// The limits of a layout, the same as the dashboard and the API enforce, and the size limits every renderer
+/// shares.
 abstract final class Limits {
   static const int schemaVersion = 1;
   static const int maxBlocks = 30;
@@ -316,15 +322,52 @@ abstract final class Limits {
   static const int maxImagesPerSlide = 1;
   static const int maxTextCharacters = 1000;
 
-  /// The most text one frame may hold once the values that fill its placeholders are in.
-  static const int maxTextFilled = 2 * maxTextCharacters;
+  /// The most code points one block's text (or caption) may hold once its placeholders are filled and it is
+  /// cleaned; more is refused (`text_too_long`).
+  static const int maxBlockText = 2000;
+
+  /// The same number under its earlier name.
+  static const int maxTextFilled = maxBlockText;
+
+  /// The most lines one block (or its caption) may break into; more is refused (`too_many_lines`).
+  static const int maxLines = 200;
   static const int minSlides = 2;
   static const int maxSlides = 8;
   static const double frameWidth = 360;
 
-  /// A message taller than this many design units isn't drawn.
+  /// A message taller than this many units of its frame isn't drawn (`frame_too_tall`).
   static const double maxFrameHeight = 4000;
 
-  /// No box is wider or taller than this, and no message is asked to be wider.
+  /// Every edge of every box lies within these, in units of its frame, or the message isn't drawn
+  /// (`box_out_of_bounds`).
+  static const double boxMin = -360;
+  static const double boxMax = 4360;
+
+  /// No message is asked to be wider than this.
   static const double maxUnits = 10000;
+}
+
+/// Which languages are written from the right.
+abstract final class Languages {
+  /// The base languages written from the right, when the code names no script.
+  static const List<String> rightToLeftLanguages = [
+    'ar', 'arc', 'ckb', 'dv', 'fa', 'he', 'ks', 'ku', 'nqo', 'ps', 'sd', 'syr', 'ug', 'ur', 'yi', //
+  ];
+
+  /// The scripts written from the right.
+  static const List<String> rightToLeftScripts = ['arab', 'hebr', 'thaa', 'syrc', 'nkoo', 'adlm', 'rohg'];
+
+  /// True when the language [code] (`ar`, `ar-EG`, `ku-Latn`, `pa_Arab`) is laid out from the right. A script
+  /// subtag (four letters after the language) decides when there is one; otherwise the base language does.
+  /// Case doesn't matter, and `_` is read as `-`. The platform's own idea of a language's direction is never used.
+  static bool rightToLeft(String code) {
+    final parts = [for (final part in code.replaceAll('_', '-').split('-')) if (part.isNotEmpty) part.toLowerCase()];
+    if (parts.isEmpty) return false;
+    for (final part in parts.skip(1)) {
+      if (part.length == 4 && _letters.hasMatch(part)) return rightToLeftScripts.contains(part);
+    }
+    return rightToLeftLanguages.contains(parts.first);
+  }
+
+  static final RegExp _letters = RegExp(r'^[a-z]{4}$');
 }

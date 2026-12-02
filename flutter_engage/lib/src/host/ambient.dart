@@ -15,6 +15,9 @@ class Ambient with WidgetsBindingObserver {
 
   /// Told each time the app leaves the front.
   void Function()? onAway;
+
+  /// Told when the phone's own languages change.
+  void Function()? onLocales;
   bool _started = false;
 
   /// Starts observing. [onFront] is called each time the app comes back to the front.
@@ -81,4 +84,10 @@ class Ambient with WidgetsBindingObserver {
 
   @override
   void didChangeAccessibilityFeatures() => changed();
+
+  @override
+  void didChangeLocales(List<Locale>? locales) {
+    final listener = onLocales;
+    if (listener != null) Guard.call(GuardSite.lifecycle, null, listener);
+  }
 }

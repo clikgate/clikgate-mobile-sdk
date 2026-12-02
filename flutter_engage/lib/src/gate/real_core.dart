@@ -42,4 +42,14 @@ class RealCore implements CoreAccess {
   void reportOff() {
     Clikgate.reportServerError('feature_disabled', feature: feature).catchError((Object _) {});
   }
+
+  @override
+  Future<Map<String, String>> attribution() async {
+    try {
+      return await Clikgate.attributionMetadata();
+    } catch (_) {
+      return const {};
+    }
+  }
+
 }

@@ -75,7 +75,7 @@ const Map<String, Map<String, Object>> vectorGroups = {
     'clikgate_link_hosts': 'whether a signer takes a host for one that serves links: a phone opens a link only from the list signed with its message',
   },
   'corpus': {
-    'values': 3307,
+    'values': 3308,
     'settings': 'the word lists the texts of the corpus are read with: a signer\'s',
     'texts': 'texts, with what a signer\'s rules find in each: a phone applies no rule to a text that is signed',
     'edges': 'one text at every edge of a signer\'s text rules',

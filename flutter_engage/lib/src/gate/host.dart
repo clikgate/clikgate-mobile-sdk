@@ -11,6 +11,7 @@ class HostFacts {
     this.model = '',
     this.system = '',
     this.name = '',
+    this.version = '',
   });
 
   /// `android` or `ios`.
@@ -36,6 +37,9 @@ class HostFacts {
 
   /// The app's own name as the phone shows it, for the question asked before the phone is paired.
   final String name;
+
+  /// The app's own version (`2.4.1`), for messages meant for some versions of the app only.
+  final String version;
 }
 
 /// How a web page is opened. (A page of the app, or a link on the app's own scheme, never goes through the
@@ -111,6 +115,7 @@ class ChannelHost implements HostPlatform {
       model: model is String ? model : '',
       system: system is String ? system : '',
       name: map['name'] is String ? map['name'] as String : '',
+      version: map['version'] is String ? map['version'] as String : '',
     );
   }
 

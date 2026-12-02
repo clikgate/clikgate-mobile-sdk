@@ -139,7 +139,7 @@ class Events implements EventsPart {
       // Too many: the oldest go first (the ones too old go at the next send)
       if (_waiting.length > kept) _waiting.removeRange(0, _waiting.length - kept);
       _dirty = true;
-      MsgLog.d('${event.ref.messageId}: ${event.type}');
+      if (MsgLog.on) MsgLog.d('${event.ref.messageId}: ${event.type}');
       unawaited(_save());
       if (_stopped || _path == null) return;
       if (_waiting.length >= batchSize && _failures == 0 && !_sending) {
@@ -241,7 +241,7 @@ class Events implements EventsPart {
       final status = answer?.status ?? 0;
       // Taken, or refused as it is: either way the server answered for these, and they never go again
       final done = (status >= 200 && status < 300) || status == 400 || status == 413 || status == 422;
-      MsgLog.d('events: ${ids.length} sent ($status)');
+      if (MsgLog.on) MsgLog.d('events: ${ids.length} sent ($status)');
       if (done) {
         _waiting.removeWhere((event) => ids.contains(event['event_id']));
         _failures = 0;

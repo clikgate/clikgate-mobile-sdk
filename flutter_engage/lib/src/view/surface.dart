@@ -11,6 +11,9 @@ import 'guarded.dart';
 /// here measures anything: the frame is a stack of fixed boxes in design units, scaled as a whole to the width
 /// it was planned for (a Custom design or an Image banner keeps its 360-unit frame on every screen).
 class MessageSurface extends StatelessWidget {
+  /// The least a touch area measures each way, in logical pixels.
+  static const double minTouch = 44;
+
   const MessageSurface({super.key, required this.prepared, required this.frame, required this.onTap, this.height});
 
   final Prepared prepared;
@@ -29,6 +32,11 @@ class MessageSurface extends StatelessWidget {
       final ready = prepared.frames[frame];
       final plan = ready.plan;
       final children = <Widget>[];
+      // A button smaller than a finger needs (44 logical pixels each way) is drawn as it is and takes touches
+      // in a larger area around it: under every block that is drawn, over a tap on the whole message
+      final areas = <Widget>[];
+      final least = plan.scale > 0 ? minTouch / plan.scale : minTouch;
+      var under = 0;
       // The layout's own order, which a screen reader follows whatever the boxes' places (blocks are listed in
       // painting order, where a layered container puts its children by how high they lie)
       final order = <String, int>{};
@@ -62,6 +70,17 @@ class MessageSurface extends StatelessWidget {
           final blockId = root ? null : placed.block.id;
           void tapped() => Guard.call(GuardSite.touch, session, () => onTap(blockId));
           leaf = GestureDetector(behavior: HitTestBehavior.opaque, onTap: tapped, child: leaf);
+          if (!root && (placed.w < least || placed.h < least)) {
+            final wide = placed.w < least ? (least - placed.w) / 2 : 0.0;
+            final tall = placed.h < least ? (least - placed.h) / 2 : 0.0;
+            areas.add(Positioned(
+              left: placed.x - wide,
+              top: placed.y - tall,
+              width: placed.w + 2 * wide,
+              height: placed.h + 2 * tall,
+              child: GestureDetector(behavior: HitTestBehavior.opaque, excludeFromSemantics: true, onTap: tapped),
+            ));
+          }
           // A node of its own for every block, so a screen reader reads the message part by part, in order. The
           // tap on the whole frame is offered by the frame's own node instead
           leaf = root
@@ -89,7 +108,9 @@ class MessageSurface extends StatelessWidget {
           leaf = ExcludeSemantics(child: leaf);
         }
         children.add(Positioned(left: placed.x, top: placed.y, width: placed.w, height: placed.h, child: leaf));
+        if (root) under = children.length;
       }
+      children.insertAll(under, areas);
       Widget body = SizedBox(
         width: plan.widthUnits,
         height: plan.heightUnits,

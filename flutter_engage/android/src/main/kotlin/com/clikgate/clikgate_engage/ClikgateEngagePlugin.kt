@@ -99,6 +99,8 @@ class ClikgateEngagePlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
             "system" to (Build.VERSION.RELEASE ?: ""),
             // The app's own name, for the question asked before this phone is paired as a preview phone
             "name" to app.applicationInfo.loadLabel(app.packageManager).toString(),
+            // The app's own version, for messages meant for some versions of the app only
+            "version" to (runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull() ?: ""),
         )
     }
 

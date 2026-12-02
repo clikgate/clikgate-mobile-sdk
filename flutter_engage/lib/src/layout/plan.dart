@@ -1,3 +1,4 @@
+import '../safety/reasons.dart';
 import 'model.dart';
 import 'styles.dart';
 import 'text.dart';
@@ -67,12 +68,12 @@ final class PlacedBlock {
   /// The block's own opacity times its containers'.
   double opacity = 1;
 
-  /// The side its text lines up on (already swapped for right-to-left): its own, else its own place in its
-  /// container, else its container's.
+  /// The side its text lines up on (already swapped for right-to-left), the first of: its own `text_align`; the
+  /// middle for a badge or a button; its own `align`, then its container's, unless that container is a row (in a
+  /// row `align` places a block up and down, never its text); the start.
   Align textAlign = Align.start;
 
-  /// Where its lines are drawn across the box, inside the padding: as [textAlign] says, except that a badge's or
-  /// a button's words sit in the middle unless its design says otherwise.
+  /// Where its lines are drawn across the box, inside the padding: the same as [textAlign].
   Align lineAlign = Align.start;
 
   /// Heading, text, badge, button: its lines. Countdown: one line, the digits (their width isn't measured:
@@ -145,7 +146,10 @@ final class ImageNeed {
 final class FramePlan {
   const FramePlan(this.index, this.slideId, this.mode, this.rootId, this.widthUnits, this.heightUnits, this.scale,
       this.blocks, this.tapAction, this.background, this.banner,
-      {this.swaps = const {}});
+      {this.swaps = const {}, this.textScale = 1});
+
+  /// How much this frame's font sizes grew with the phone's text size (its design mode's own amount).
+  final double textScale;
 
   /// Block id to asset id, for the images that differ in the language shown.
   final Map<String, String> swaps;
@@ -160,7 +164,8 @@ final class FramePlan {
   final double widthUnits;
   final double heightUnits;
 
-  /// Logical pixels per design unit: the whole frame is scaled evenly to the width it gets.
+  /// Logical pixels per design unit: the whole frame is scaled evenly to the width it gets, never past
+  /// `LayoutEngine.designMaxWidth` for a design frame (a wider space centres it). 1 for "Match my app".
   final double scale;
   final List<PlacedBlock> blocks;
 
@@ -197,7 +202,12 @@ final class FramePlan {
 
 /// A whole message, planned.
 final class MessagePlan {
-  const MessagePlan(this.format, this.frames, this.dismiss, this.carousel, this.env, this.slideWidth, this.slidesWaiting);
+  const MessagePlan(this.format, this.frames, this.dismiss, this.carousel, this.env, this.slideWidth, this.slidesWaiting,
+      {this.changesAtMs = 0});
+
+  /// The next moment (milliseconds since 1970) this plan stops being right and the message must be planned again:
+  /// a countdown that hides at its end ends, or a slide starts or ends. Zero: never.
+  final int changesAtMs;
 
   final MessageFormat format;
 
@@ -208,8 +218,9 @@ final class MessagePlan {
   final CarouselSettings? carousel;
   final RenderEnvironment env;
 
-  /// The width every frame is drawn at, in logical pixels: the width the message got, less the edge of the next
-  /// slide in a "peek" carousel.
+  /// The width each frame gets, in logical pixels: the width the message got, less the edge of the next slide in
+  /// a "peek" carousel. A design frame is drawn at most `LayoutEngine.designMaxWidth` wide, centred in it
+  /// ([FramePlan.width]).
   final double slideWidth;
 
   /// A slide was left out because one of its pictures isn't on the phone yet.
@@ -226,12 +237,30 @@ final class MessagePlan {
   }
 }
 
+/// The messages of a place that rotates them, planned together: those shown share one height.
+final class RotationPlan {
+  const RotationPlan(this.plans, this.refused);
+
+  /// For each message given (the first five), its plan; null where it was left out.
+  final List<MessagePlan?> plans;
+
+  /// For each message given (the first five), why it was left out; null where it is shown.
+  final List<Refused?> refused;
+}
+
 /// The size of a stored image file in pixels.
 final class ImageSize {
-  const ImageSize(this.width, this.height);
+  const ImageSize(this.width, this.height) : known = true;
+
+  /// A picture whose size isn't known (a preview of an image not measured yet): laid out 16 to 9.
+  const ImageSize.unknown()
+      : width = 0,
+        height = 0,
+        known = false;
 
   final int width;
   final int height;
+  final bool known;
 }
 
 /// Everything about where and how a message is drawn that isn't in its layout.
@@ -249,10 +278,10 @@ final class RenderEnvironment {
   /// The width the message gets, in logical pixels (a place's width, a dialog's, the screen's).
   final double availableWidth;
 
-  /// How much text grows with the phone's text size, for Custom design and Image banners (see [textScale]).
+  /// How much text grows with the phone's text size, for Custom design and Image banners ([textScale]).
   final double textScaleFixed;
 
-  /// The same for "Match my app".
+  /// The same for "Match my app" ([matchTextScale]).
   final double textScaleMatch;
   final bool rtl;
   final bool dark;
@@ -263,16 +292,31 @@ final class RenderEnvironment {
   /// The goals this person has reached (progress blocks, slides hidden when a goal is reached).
   final Set<String> goalsDone;
 
-  /// How much message text grows on this phone: the phone's text size setting ([systemScale]), at most the
-  /// organisation's [cap] and never more than [maxTextScale]. Every font size is multiplied by it, evenly;
-  /// padding, spacing and positions are not.
+  /// How much the text of Custom design and Image banners grows on this phone: the phone's text size setting
+  /// ([systemScale]) from 1.0 up to the organisation's [cap]. The cap is kept within [minTextScaleCap] and
+  /// [maxTextScale] (and is [maxTextScale] when it isn't a number); a setting below 1.0 is 1.0, and one that isn't
+  /// a number is 1.0. Every font size is multiplied by it, evenly; padding, spacing and positions are not.
   static double textScale(double systemScale, double cap) {
-    final limit = cap >= 1 ? (cap < maxTextScale ? cap : maxTextScale) : 1.0;
-    if (!(systemScale > 0)) return 1;
-    return systemScale < limit ? systemScale : limit;
+    final top = cap.isFinite ? (cap < minTextScaleCap ? minTextScaleCap : (cap > maxTextScale ? maxTextScale : cap)) : maxTextScale;
+    return _within(systemScale, top);
+  }
+
+  /// The same for "Match my app": the setting from 1.0 to [maxMatchTextScale]. The organisation's cap doesn't
+  /// apply: these messages grow with the app's own text.
+  static double matchTextScale(double systemScale) => _within(systemScale, maxMatchTextScale);
+
+  /// The text scale of a frame in [mode]: [textScale] or [matchTextScale].
+  static double textScaleFor(DesignMode mode, double systemScale, double cap) =>
+      mode.fixedFrame ? textScale(systemScale, cap) : matchTextScale(systemScale);
+
+  static double _within(double setting, double top) {
+    if (!setting.isFinite || setting < 1) return 1;
+    return setting < top ? setting : top;
   }
 
   static const double maxTextScale = 1.3;
+  static const double minTextScaleCap = 1.15;
+  static const double maxMatchTextScale = 2;
 }
 
 /// Everything needed to plan one message.

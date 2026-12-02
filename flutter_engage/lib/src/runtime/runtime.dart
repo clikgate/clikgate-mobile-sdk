@@ -110,7 +110,18 @@ class MessagesRuntime implements GateListener {
     'message': 'Message',
     'carousel': 'Carousel',
     'slide_of': 'Slide {n} of {m}',
+    'pair_title': 'Pair this phone to preview drafts?',
+    'pair_text': '{app} will show drafts of in-app messages on this phone when its team sends them here from '
+        'Clikgate. Nothing else changes. Pair only if you asked for this.',
+    'pair_yes': 'Pair',
+    'pair_no': 'Not now',
+    'preview_place': 'This message appears in the place {place}.',
+    'preview_show': 'Show',
   };
+
+  /// Told each time the app comes to the front (true) or leaves it (false), and once when the add-on starts
+  /// in an app that is in front; also while the add-on sleeps.
+  void Function(bool front)? frontChanged;
 
   /// Asked at a tap: false when the message may no longer be on the screen (its time has ended). Its action is
   /// then not carried out, and [ended] is told so the message goes.
@@ -157,18 +168,43 @@ class MessagesRuntime implements GateListener {
       Safety.onTripped = gate.tripped;
       // Nothing is being drawn once the app has left the front: no crash note stays for a launch that the
       // system ends later for its own reasons
-      ambient.onAway = () => gate.sentinel?.disarmAll();
+      ambient.onAway = () {
+        gate.sentinel?.disarmAll();
+        _front(false);
+      };
       ambient.start(() {
         gate.evaluate();
         assets?.retry();
         invalidate();
+        _front(true);
       });
       if (later) {
         Guard.later(gate.evaluate, const Duration(seconds: 2));
         Guard.later(gate.evaluate, const Duration(seconds: 10));
       }
+      if (ambient.inFront) _front(true);
     }
     gate.evaluate();
+  }
+
+  void _front(bool front) {
+    final listener = frontChanged;
+    if (listener != null) Guard.call(GuardSite.lifecycle, null, () => listener(front));
+  }
+
+  /// One call that is made whether the add-on is awake or asleep (pairing a phone before anything is published,
+  /// telling Clikgate that a phone was unpaired): over the way that is open when there is one, else over one of
+  /// its own that is closed after it. The Clikgate SDK's own gates hold as for every call: opted out, without
+  /// consent or with a refused key, nothing is sent. Null when no call was made or it didn't finish.
+  Future<HttpAnswer?> once(String method, String path, {List<int>? body, int maxBytes = 4096}) async {
+    final open = http;
+    if (open != null) return open.call(method, path, body: body, maxBytes: maxBytes);
+    final wire = _transport();
+    try {
+      return await MessageHttp(core, wire).call(method, path, body: body, maxBytes: maxBytes);
+    } finally {
+      if (wire is IoTransport) wire.close();
+    }
   }
 
   /// Tells the display listener, inside the guard: an error in the listener is counted and goes no further,
@@ -297,15 +333,11 @@ class MessagesRuntime implements GateListener {
   /// (the add-on's version, the SDK's, and the oldest SDK the add-on works with), so "Check my setup" can say
   /// what to update. Nothing else is sent, and nothing else of the add-on runs.
   void _tellSdkTooOld(String sdkVersion) {
-    final wire = _transport();
     final body = jsonEncode({
       'engage_version': Compatibility.engage,
       'clikgate_sdk_version': sdkVersion,
       'requires_clikgate_sdk': Compatibility.sdkMin,
     });
-    Guard.async(GuardSite.background, null, () async {
-      await MessageHttp(core, wire).call('POST', '${MessageHttp.prefix}report', body: utf8.encode(body), maxBytes: 4096);
-      if (wire is IoTransport) wire.close();
-    });
+    Guard.async(GuardSite.background, null, () => once('POST', '${MessageHttp.prefix}report', body: utf8.encode(body)));
   }
 }

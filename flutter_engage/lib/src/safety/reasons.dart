@@ -21,6 +21,21 @@ enum SkipReason {
   /// More blocks, nesting, buttons, images, slides or text than a message may have.
   limitExceeded('limit_exceeded'),
 
+  /// An image block's picture has a width or a height of 0 or less.
+  imageSize('image_size'),
+
+  /// A block's text or caption holds more than 2,000 code points once it is filled in and cleaned.
+  textTooLong('text_too_long'),
+
+  /// Laid out, a block's text or caption breaks into more than 200 lines.
+  tooManyLines('too_many_lines'),
+
+  /// Laid out, the message is taller than 4,000 units of its frame.
+  frameTooTall('frame_too_tall'),
+
+  /// Laid out, an edge of a box lies outside -360 to 4,360 units of its frame.
+  boxOutOfBounds('box_out_of_bounds'),
+
   /// A text has no words in the language chosen.
   textMissing('text_missing'),
 

@@ -9,39 +9,174 @@ import 'text.dart';
 /// The widgets then only draw at those boxes; they never measure a message, so a layout can't hold up a frame
 /// however it is written.
 ///
-/// The rules are the design-frame rules every platform's renderer follows:
+/// The rules are the published layout rules every platform's renderer follows:
 /// - a vertical container stacks its children with `spacing` between and `padding` around; a horizontal one gives
-///   buttons, badges, icons, spacers, dividers and anything with a `width` their own width and shares the rest
-///   equally among the others; a layered one puts each child at its `position` and is as tall as its lowest
-///   child;
-/// - text fills its width, breaks as [TextBreaker] says, and each line is exactly font size times line height
-///   tall; a badge or a button is as wide as its label plus padding, never wider than its space;
+///   buttons, badges, icons, spacers, dividers and anything with a `width` their own width (each an equal share
+///   at most when together they are too wide, the share of the narrow ones going once to the others) and shares
+///   the rest equally among the others, or places them by `justify` when none shares; a layered one puts each
+///   child at its `position` and is as tall as its lowest child;
+/// - text is cleaned ([cleanText]), fills its width, breaks as [TextBreaker] says, and each line is exactly font
+///   size times line height tall; a badge or a button is as wide as its widest line plus padding, never wider
+///   than its space;
 /// - text in a box of a fixed height that doesn't fit shrinks in steps of 1% down to 85% (when the layout says
 ///   so), then the box grows: text is never cut;
 /// - Custom design and Image banners are laid out on a frame 360 units wide and scaled evenly to the width the
-///   message gets, so positions, proportions and line breaks are the same on every screen; "Match my app" is
-///   laid out at the width itself;
-/// - font sizes grow with the phone's text size (within the cap); padding, spacing and positions don't;
-/// - a carousel's slides are all as tall as the tallest, and an Image banner slide is centred in that height;
+///   message gets (never past [designMaxWidth]), so positions, proportions and line breaks are the same on every
+///   screen; "Match my app" is laid out at the width itself;
+/// - font sizes grow with the phone's text size, each design mode by its own amount; padding, spacing and
+///   positions don't;
+/// - a carousel's slides (and the messages of a rotating place) are all as tall as the tallest: an Image banner
+///   slide is centred in that height, every other slide's root takes it;
 /// - right-to-left languages mirror every box; each paragraph of a text is set from its own first strong
 ///   character whatever the language ([Paragraphs]), which moves no box.
 ///
-/// Hard limits on top of the parser's: a block budget, a text budget, a time limit checked at every block and
-/// every word, and every number must be a real one within bounds. Anything else throws [Refused].
+/// A message is refused (nothing is shown, [Refused] with the reason) before layout for a picture with a side of
+/// 0 or less ([SkipReason.imageSize]) or a block's text longer than [Limits.maxBlockText] code points
+/// ([SkipReason.textTooLong]), in every root of the message whether it is shown or not; and after layout for a
+/// block of more than [Limits.maxLines] lines ([SkipReason.tooManyLines]), a frame taller than
+/// [Limits.maxFrameHeight] ([SkipReason.frameTooTall]) or a box edge outside [Limits.boxMin] to [Limits.boxMax]
+/// ([SkipReason.boxOutOfBounds]). A time limit is checked at every block and every word.
 abstract final class LayoutEngine {
-  /// What a "peek" carousel keeps of its place's width for the edge of the next slide and the gap before it, in
-  /// logical pixels.
+  /// What a "peek" carousel keeps of its place's width for the edge of the next slide (32) and the gap before it
+  /// (8), in logical pixels.
   static const double peek = 40;
+
+  /// A design frame is never drawn wider than this (logical pixels): on a wider space it is centred.
+  static const double designMaxWidth = 480;
+
+  /// The margin of an inline message on each side when its place reports no usable width, a dialog's margin on
+  /// each side, and a dialog's widest.
+  static const double inlineMargin = 16;
+  static const double dialogMargin = 24;
+  static const double dialogMaxWidth = 400;
+
+  /// The most messages a rotating place shows.
+  static const int maxRotation = 5;
 
   /// The width of one slide in a place [placeWidth] wide.
   static double slideWidth(double placeWidth, bool peeks) => peeks ? _max(1, placeWidth - peek) : placeWidth;
 
+  /// The width a message of [format] gets on a screen [screenWidth] wide, in logical pixels: an inline message
+  /// takes its place's width, which is [placeRatio] of the screen when the app reported one from 0.2 to 1.0 and
+  /// the screen less [inlineMargin] on each side otherwise; a dialog the screen less [dialogMargin] on each side,
+  /// at most [dialogMaxWidth]; a sheet and a full-screen message the screen. Rounded to 4 decimals.
+  static double availableWidth(MessageFormat format, double screenWidth, [double? placeRatio]) {
+    final double width;
+    if (!format.overlay) {
+      width = placeRatio != null && placeRatio >= 0.2 && placeRatio <= 1.0
+          ? screenWidth * placeRatio
+          : screenWidth - 2 * inlineMargin;
+    } else if (format == MessageFormat.dialog) {
+      width = _min(screenWidth - 2 * dialogMargin, dialogMaxWidth);
+    } else {
+      width = screenWidth;
+    }
+    return (width * 10000).roundToDouble() / 10000;
+  }
+
+  /// Logical pixels per unit of a design frame given [available] logical pixels: at most [designMaxWidth] / 360.
+  static double designScale(double available) => _min(available, designMaxWidth) / Limits.frameWidth;
+
   /// Plans [input]. Throws [Refused] (the message isn't shown, with the reason), [BudgetExceeded] when
   /// [deadline] runs out, or whatever the meter throws to give the frame back ([SliceEnd]): planning again then
   /// gives the same plan, because nothing is kept between calls. A carousel whose slides are all hidden for now
-  /// (dates, goals reached, pictures still downloading) gives a plan with no frames.
+  /// (dates, goals reached, pictures still downloading) gives a plan with no frames; with one slide left it is
+  /// one frame at its own height.
   static MessagePlan plan(RenderInput input, Deadline deadline) {
     Faults.at(GuardSite.plan);
+    final message = _Message(input, deadline)..lay();
+    if (message.carousel) _share(message.passes);
+    return message.finish();
+  }
+
+  /// Plans the messages of a place that rotates them (inline banners and cards, in the order shown; at most
+  /// [maxRotation], the rest are left out): each is planned on its own, with its own texts, mode and overflow
+  /// rule, and a message refused on its own is left out while the others still show. Those shown share the
+  /// tallest one's height, as the slides of a carousel do. Throws [Refused] only when the shared height breaks a
+  /// limit for all of them, and [BudgetExceeded] or [SliceEnd] as [plan] does.
+  static RotationPlan planRotation(List<RenderInput> inputs, Deadline deadline) {
+    Faults.at(GuardSite.plan);
+    final count = inputs.length < maxRotation ? inputs.length : maxRotation;
+    final plans = List<MessagePlan?>.filled(count, null);
+    final refused = List<Refused?>.filled(count, null);
+    final kept = <int, _Message>{};
+    for (var i = 0; i < count; i++) {
+      try {
+        final message = _Message(inputs[i], deadline)..lay();
+        if (message.carousel || message.passes.length != 1) throw const Refused(SkipReason.invalidLayout);
+        // Its own limits at its own height first, then laid out again to share the height
+        message.finish();
+        message.passes.single.relay(double.nan);
+        kept[i] = message;
+      } on Refused catch (reason) {
+        refused[i] = reason;
+      }
+    }
+    _share([for (final message in kept.values) message.passes.single]);
+    for (final entry in kept.entries) {
+      plans[entry.key] = entry.value.finish();
+    }
+    return RotationPlan(plans, refused);
+  }
+
+  /// The frames of [passes] share the tallest one's height, compared in logical pixels (frames of different modes
+  /// have different scales). An Image banner is centred in that height; every other root is laid out again with
+  /// it as a height its parent fixed. A difference below a billionth of a unit is the same height, so the noise
+  /// of converting between units never lays a frame out again.
+  static void _share(List<_Pass> passes) {
+    var tallest = 0.0;
+    for (final pass in passes) {
+      tallest = _max(tallest, pass.top.h * pass.scale);
+    }
+    for (final pass in passes) {
+      var shared = tallest / pass.scale;
+      final own = pass.top.h;
+      if ((shared - own).abs() <= 1e-9) {
+        shared = own;
+      } else if (pass.mode == DesignMode.imageBanner) {
+        pass.offset = (shared - own) / 2;
+      } else {
+        pass.relay(shared);
+      }
+      pass.frameHeight = shared;
+    }
+  }
+
+  /// `1d 02:03:04`: days, then hours, minutes and whole seconds left from [nowMs] to [toMs], rounded down (all
+  /// zero once it has ended).
+  static String countdownText(int toMs, int nowMs) {
+    var left = (toMs - nowMs) ~/ 1000;
+    if (left < 0) left = 0;
+    return '${left ~/ 86400}d ${_two(left % 86400 ~/ 3600)}:${_two(left % 3600 ~/ 60)}:${_two(left % 60)}';
+  }
+
+  /// Whether a countdown to [toMs] that hides at its end ([hideAtEnd]) still shows at [nowMs]: it goes at its
+  /// end, with no box and no gap.
+  static bool countdownShown(int toMs, bool hideAtEnd, int nowMs) => !(hideAtEnd && toMs <= nowMs);
+
+  @pragma('vm:never-inline')
+  static String _two(int n) => n < 10 ? '0$n' : '$n';
+}
+
+/// One message being planned: its checks, then one pass for the message or for each slide shown.
+final class _Message {
+  _Message(this.input, this.deadline)
+      : carousel = input.message.format == MessageFormat.inlineCarousel,
+        width = LayoutEngine.slideWidth(
+            input.env.availableWidth,
+            input.message.format == MessageFormat.inlineCarousel && (input.message.carousel?.peek ?? false));
+
+  final RenderInput input;
+  final Deadline deadline;
+  final bool carousel;
+  final double width;
+  final List<_Pass> passes = [];
+  bool waiting = false;
+
+  /// Text id to its words, cleaned for layout.
+  final Map<String, String> words = {};
+
+  void lay() {
     final env = input.env;
     final message = input.message;
     if (!(env.availableWidth >= 1 && env.availableWidth <= Limits.maxUnits) ||
@@ -49,12 +184,21 @@ abstract final class LayoutEngine {
         !_usable(env.textScaleMatch)) {
       throw const Refused(SkipReason.layoutFailed);
     }
-    final carousel = message.format == MessageFormat.inlineCarousel;
-    final width = slideWidth(env.availableWidth, carousel && (message.carousel?.peek ?? false));
-    final passes = <_Pass>[];
-    var waiting = false;
-    // Compared in logical pixels: slides may be on different frames
-    var tallest = 0.0;
+    // Every root of the message, shown or not (a dark design in light mode too, every slide), before anything is
+    // laid out: one bad slide refuses the whole carousel
+    for (final frame in message.frames) {
+      for (final block in frame.blocks) {
+        deadline.check();
+        if (block.kind == BlockKind.image) {
+          final size = input.images[input.pictureOf(block)];
+          if (size != null && size.known && !(size.width > 0 && size.height > 0)) {
+            throw const Refused(SkipReason.imageSize);
+          }
+        }
+        _clean(block.textId);
+        _clean(block.labelId);
+      }
+    }
     for (final frame in message.frames) {
       deadline.check();
       if (carousel &&
@@ -65,44 +209,71 @@ abstract final class LayoutEngine {
         continue;
       }
       final root = env.dark ? frame.darkRoot ?? frame.root : frame.root;
-      if (!_ready(root, input)) {
+      if (!_ready(root)) {
         // A slide whose picture isn't on the phone yet is left out; a single message waits whole
         if (!carousel) throw const Refused(SkipReason.assetMissing);
         waiting = true;
         continue;
       }
-      final pass = _Pass(input, frame, root, width, deadline)..lay();
-      tallest = _max(tallest, pass.top.h * pass.scale);
+      final pass = _Pass(this, frame, root, width)..lay();
       passes.add(pass);
     }
+  }
+
+  /// Cleans the words of text [id] once and checks their length (in code points, as every platform counts).
+  void _clean(String? id) {
+    if (id == null || words.containsKey(id)) return;
+    final raw = input.texts[id];
+    if (raw == null) return;
+    final clean = cleanText(raw);
+    if (clean.length > Limits.maxBlockText && clean.runes.length > Limits.maxBlockText) {
+      throw const Refused(SkipReason.textTooLong);
+    }
+    words[id] = clean;
+  }
+
+  MessagePlan finish() {
     final frames = <FramePlan>[];
     for (final pass in passes) {
-      frames.add(pass.finish(frames.length, carousel ? tallest / pass.scale : pass.top.h));
+      frames.add(pass.finish(frames.length));
     }
-    return MessagePlan(message.format, frames, message.dismiss, message.carousel, env, width, waiting);
+    return MessagePlan(input.message.format, frames, input.message.dismiss, input.message.carousel, input.env, width,
+        waiting,
+        changesAtMs: _changesAt());
   }
 
-  /// `1d 02:03:04`: days, then hours, minutes and seconds left from [nowMs] to [toMs] (all zero once it has
-  /// ended).
-  static String countdownText(int toMs, int nowMs) {
-    var left = (toMs - nowMs) ~/ 1000;
-    if (left < 0) left = 0;
-    return '${left ~/ 86400}d ${_two(left % 86400 ~/ 3600)}:${_two(left % 3600 ~/ 60)}:${_two(left % 60)}';
-  }
+  /// The next moment the plan changes: a countdown laid out that hides at its end, a slide's start or end.
+  int _changesAt() {
+    final now = input.env.clockMs;
+    var next = 0;
+    void at(int ms) {
+      if (ms > now && (next == 0 || ms < next)) next = ms;
+    }
 
-  @pragma('vm:never-inline')
-  static String _two(int n) => n < 10 ? '0$n' : '$n';
+    if (carousel) {
+      for (final frame in input.message.frames) {
+        at(frame.startsAtMs);
+        at(frame.endsAtMs);
+      }
+    }
+    for (final pass in passes) {
+      for (final block in pass.laidRoot) {
+        if (block.kind == BlockKind.countdown && block.hideAtEnd) at(block.toMs);
+      }
+    }
+    return next;
+  }
 
   static bool _usable(double textScale) => textScale >= 0.5 && textScale <= 4;
 
   /// Every picture [block] and the blocks inside it draw is on the phone.
-  static bool _ready(Block block, RenderInput input) {
+  bool _ready(Block block) {
     final asset = input.pictureOf(block);
     final fill = input.fillOf(block);
     final images = input.images;
     if ((asset != null && !images.containsKey(asset)) || (fill != null && !images.containsKey(fill))) return false;
     for (final child in block.children) {
-      if (!_ready(child, input)) return false;
+      if (!_ready(child)) return false;
     }
     return true;
   }
@@ -131,15 +302,23 @@ Align _side(Align align, bool rtl) => rtl && align != Align.center ? (align == A
 
 /// The layout of one frame.
 final class _Pass {
-  _Pass(this.input, this.frame, this.root, double width, this.deadline)
-      : mode = frame.mode,
+  _Pass(this.owner, this.frame, this.root, double width)
+      : input = owner.input,
+        deadline = owner.deadline,
+        mode = frame.mode,
         frameWidth = frame.mode.fixedFrame ? Limits.frameWidth : width,
-        scale = frame.mode.fixedFrame ? width / Limits.frameWidth : 1.0,
-        textScale = frame.mode.fixedFrame ? input.env.textScaleFixed : input.env.textScaleMatch,
-        theme = input.theme ?? _neutral;
+        scale = frame.mode.fixedFrame ? LayoutEngine.designScale(width) : 1.0,
+        textScale = frame.mode.fixedFrame
+            ? _clamp(owner.input.env.textScaleFixed, RenderEnvironment.maxTextScale)
+            : _clamp(owner.input.env.textScaleMatch, RenderEnvironment.maxMatchTextScale),
+        theme = owner.input.theme ?? _neutral;
 
   static final MessageTheme _neutral = MessageTheme();
 
+  /// [value] from 1 to [top].
+  static double _clamp(double value, double top) => value < 1 ? 1 : (value > top ? top : value);
+
+  final _Message owner;
   final RenderInput input;
   final ParsedFrame frame;
   final Block root;
@@ -154,48 +333,63 @@ final class _Pass {
   final double textScale;
   final MessageTheme theme;
   late PlacedBlock top;
-  int _characters = 0;
+
+  /// The frame's height in its own units, and how far down the root sits in it (an Image banner slide centred in
+  /// a carousel's height).
+  double frameHeight = 0;
+  double offset = 0;
 
   void lay() {
     _checkTexts(root);
-    top = _lay(root, frameWidth, Direction.vertical, double.nan, double.nan, true);
+    relay(double.nan);
+  }
+
+  /// Lays the root out (again), with [fixedH] as a height its parent fixed (NaN for none).
+  void relay(double fixedH) {
+    top = _lay(root, frameWidth, Direction.vertical, double.nan, fixedH, true);
+    frameHeight = top.h;
+    offset = 0;
     deadline.check();
+  }
+
+  /// Every block of the root laid out (a countdown that has ended and hides included: it changes nothing).
+  Iterable<Block> get laidRoot sync* {
+    final stack = [root];
+    while (stack.isNotEmpty) {
+      final block = stack.removeLast();
+      yield block;
+      stack.addAll(block.children);
+    }
   }
 
   // ------------------------------------------------------------------------------------------------ texts
 
-  /// What is drawn must have its words in the language chosen, and a frame holds only so much text.
+  /// What is drawn must have its words in the language chosen. A caption whose text has no words is an empty
+  /// caption (it still takes its gap); an image's description isn't drawn, so an image may go without one.
   void _checkTexts(Block block) {
-    _count(block.textId, true);
-    _count(block.labelId, true);
-    // An image's description isn't drawn: without one the image is shown and a screen reader passes it by
-    _count(block.altId, false);
+    if (block.textId != null && !input.texts.containsKey(block.textId)) throw const Refused(SkipReason.textMissing);
     for (final child in block.children) {
       _checkTexts(child);
     }
   }
 
-  void _count(String? id, bool needed) {
-    if (id == null) return;
-    final words = input.texts[id];
-    if (words == null) {
-      if (needed) throw const Refused(SkipReason.textMissing);
-      return;
-    }
-    _characters += words.length;
-    if (_characters > Limits.maxTextFilled) throw const Refused(SkipReason.limitExceeded);
-  }
+  /// The words of text [id], cleaned; empty for none.
+  String _words(String? id) => owner.words[id] ?? '';
 
-  /// The width of [text] on one line at [size]: its advance, plus [spacing] once for every letter.
+  /// The width of [text] on one line at [size]: its advance, plus [spacing] once for every cluster; never below
+  /// zero.
   double _measure(String text, double size, double spacing, int weight) {
     if (text.isEmpty) return 0;
     final width = input.meter.advance(text, weight) * size + (spacing == 0 ? 0 : spacing * letters(text));
-    if (!(width >= 0 && width < double.infinity)) throw const Refused(SkipReason.layoutFailed);
-    return width;
+    if (!width.isFinite) throw const Refused(SkipReason.layoutFailed);
+    return width > 0 ? width : 0;
   }
 
   TextLines _lines(String words, double width, double size, double spacing, int weight) =>
       TextBreaker.breakLines(words, width, deadline, (line) => _measure(line, size, spacing, weight));
+
+  double _natural(String words, double size, double spacing, int weight) =>
+      TextBreaker.naturalWidth(words, (line) => _measure(line, size, spacing, weight));
 
   int _weight(int wanted) => pickWeight(wanted, input.meter.weights);
 
@@ -219,7 +413,7 @@ final class _Pass {
       switch (kind) {
         case BlockKind.heading:
         case BlockKind.text:
-          final words = input.texts[block.textId] ?? '';
+          final words = _words(block.textId);
           final size = style.fontSize * textScale;
           final inner = _max(0, width - style.padLeft - style.padRight);
           final room = fixedH - style.padTop - style.padBottom;
@@ -236,56 +430,63 @@ final class _Pass {
           out = _textBox(block, style, width, laid, size * factor, weight, factor, fixedH, _set(fixedH));
         case BlockKind.badge:
         case BlockKind.button:
-          final words = input.texts[block.textId] ?? '';
+          final words = _words(block.textId);
           var size = style.fontSize * textScale;
           final weight = _weight(style.fontWeight);
           final given = !fixedW.isNaN ? fixedW : (style.width.isNaN ? double.nan : _min(style.width, maxW));
           final pad = style.padLeft + style.padRight;
           final room = _max(0, (given.isNaN ? maxW : given) - pad);
           var factor = 1.0;
-          var natural = _measure(words, size, style.letterSpacing, weight);
+          // As wide as its widest line, each without the break spaces at its ends
+          var natural = _natural(words, size, style.letterSpacing, weight);
           if (natural > room + _eps && input.message.shrinkText) {
             for (var percent = 99; percent >= 85; percent--) {
               factor = percent / 100;
-              if (_measure(words, size * factor, style.letterSpacing, weight) <= room + _eps) break;
+              if (_natural(words, size * factor, style.letterSpacing, weight) <= room + _eps) break;
             }
             size *= factor;
-            natural = _measure(words, size, style.letterSpacing, weight);
+            natural = _natural(words, size, style.letterSpacing, weight);
           }
           final laid = _lines(words, room, size, style.letterSpacing, weight);
           // As wide as its label, unless it is told a width or its label takes more than a line
           final own = !given.isNaN ? given : (laid.lines.length <= 1 ? _min(maxW, natural + pad) : maxW);
           out = _textBox(block, style, own, laid, size, weight, factor, fixedH, _max(style.minHeight, _set(fixedH)));
         case BlockKind.image:
-          // Its own shape, else the file's, else 16 to 9
+          // Its own shape, else the picture's (kept from 1:10 to 10:1), else 16 to 9
           var aspect = block.aspect;
           if (!(aspect > 0)) {
             final size = input.images[input.pictureOf(block)];
-            aspect = size != null && size.width > 0 && size.height > 0 ? size.width / size.height : 16 / 9;
+            aspect = size != null && size.known && size.width > 0 && size.height > 0
+                ? _min(_max(size.width / size.height, _aspectMin), _aspectMax)
+                : 16 / 9;
           }
           out = PlacedBlock(block, style, width, !fixedH.isNaN ? fixedH : _given(style.height, width / aspect));
         case BlockKind.icon:
           out = PlacedBlock(block, style, !fixedW.isNaN ? fixedW : _min(_given(style.width, style.iconSize), maxW),
               !fixedH.isNaN ? fixedH : _given(style.height, style.iconSize));
         case BlockKind.divider:
-          // In a row a divider stands upright and is stretched to the row's height
+          // In a row a divider stands upright, within its space, and is stretched to the row's height
           out = across
-              ? PlacedBlock(block, style, _given(style.width, 1), 0)
+              ? PlacedBlock(block, style, _min(_given(style.width, 1), maxW), 0)
               : PlacedBlock(block, style, width, !fixedH.isNaN ? fixedH : _given(style.height, 1));
         case BlockKind.spacer:
           final size = Styles.spacers[block.size];
           out = across
-              ? PlacedBlock(block, style, size, 0)
+              ? PlacedBlock(block, style, _min(size, maxW), 0)
               : PlacedBlock(block, style, !fixedW.isNaN ? fixedW : maxW, !fixedH.isNaN ? fixedH : size);
         default:
           out = _gauge(block, style, width, _set(fixedH));
       }
     }
-    if (!(out.w >= 0 && out.w <= Limits.maxUnits && out.h >= 0 && out.h <= Limits.maxUnits)) {
+    // Every size is a real number and never below zero; how large it may be is checked once it is placed
+    if (!(out.w >= 0 && out.w < double.infinity && out.h >= 0 && out.h < double.infinity)) {
       throw const Refused(SkipReason.layoutFailed);
     }
     return out;
   }
+
+  static const double _aspectMin = 0.1;
+  static const double _aspectMax = 10;
 
   /// A box of text: its lines, each exactly font size times line height tall, inside the padding. [fixedH] is
   /// the height its design gave the box (NaN for none); the box is at least [least] tall.
@@ -307,7 +508,7 @@ final class _Pass {
     if (label != null) {
       final size = _captionSize * textScale;
       final weight = _weight(400);
-      final laid = _lines(input.texts[label] ?? '', width, size, 0, weight);
+      final laid = _lines(_words(label), width, size, 0, weight);
       out.caption = PlacedText(laid.lines, laid.widths, size, weight, size * _captionLine, 0, 1, false, laid.fromRight);
       height = laid.lines.length * size * _captionLine + (countdown ? PlacedBlock.countdownGap : PlacedBlock.progressGap);
     }
@@ -339,7 +540,7 @@ final class _Pass {
     final kids = [
       for (final child in block.children)
         // A countdown that has ended and hides at its end takes no space
-        if (!(child.kind == BlockKind.countdown && child.hideAtEnd && child.toMs <= clock)) child,
+        if (child.kind != BlockKind.countdown || LayoutEngine.countdownShown(child.toMs, child.hideAtEnd, clock)) child,
     ];
     final least = _max(_set(style.height), _set(fixedH));
     final rows = style.padTop + style.padBottom;
@@ -350,11 +551,12 @@ final class _Pass {
       case Direction.layered:
         var lowest = 0.0;
         for (final kid in kids) {
-          // A child without a place of its own fills the container from its corner. (Places belong to the
-          // design frame; "Match my app" has none)
+          // A child without a place of its own fills the container from its corner; one with a place but no
+          // width reaches the container's right edge. (Places belong to the design frame; "Match my app" has
+          // none)
           final at = kid.style;
           final own = at.positioned && mode != DesignMode.matchApp;
-          final w = own && !at.positionW.isNaN ? at.positionW : width;
+          final w = !own ? width : (!at.positionW.isNaN ? at.positionW : _max(0, width - at.positionX));
           final item = _lay(kid, w, Direction.layered, w, own ? at.positionH : double.nan, false);
           if (own) {
             item.x = at.positionX;
@@ -393,30 +595,51 @@ final class _Pass {
             kind == BlockKind.progress);
   }
 
-  /// A row: the children that keep their own width first, then the others share what is left equally. Returns
-  /// the height inside the padding.
+  /// A row. The children that keep their own width are laid out first with the whole width as their space; when
+  /// together they are too wide, each gets an equal share at most, and what the narrower ones leave of their
+  /// share goes once, equally, to the others. The children that share then split what is left equally. When none
+  /// shares and space is left over, `justify` places them. Returns the height inside the padding.
   double _row(List<Block> kids, ResolvedStyle style, double inner, double leastH, List<PlacedBlock> placed) {
     final count = kids.length;
     final gaps = style.spacing * (count > 1 ? count - 1 : 0);
     final items = List<PlacedBlock?>.filled(count, null);
     var fixed = 0;
     var used = 0.0;
-    var cap = inner;
-    for (var round = 0;; round++) {
-      fixed = 0;
-      used = 0;
-      for (var i = 0; i < count; i++) {
-        if (_shares(kids[i])) continue;
-        fixed++;
-        final item = _lay(kids[i], cap, Direction.horizontal, double.nan, double.nan, false);
-        items[i] = item;
-        used += item.w;
-      }
-      if (round > 0 || fixed == 0 || !(used + gaps > inner + _eps)) break;
-      // Too wide together: each gets an equal share at most
-      cap = _max(0, (inner - gaps) / fixed);
+    for (var i = 0; i < count; i++) {
+      if (_shares(kids[i])) continue;
+      fixed++;
+      used += (items[i] = _lay(kids[i], inner, Direction.horizontal, double.nan, double.nan, false)).w;
     }
-    final share = fixed == count ? 0.0 : _max(0, inner - gaps - used) / (count - fixed);
+    if (fixed > 0 && used + gaps > inner + _eps) {
+      // Too wide together: each gets an equal share at most
+      final cap = _max(0, (inner - gaps) / fixed);
+      final narrow = List<bool>.filled(count, false);
+      var narrowCount = 0;
+      var narrowWidth = 0.0;
+      for (var i = 0; i < count; i++) {
+        if (items[i] == null) continue;
+        final item = items[i] = _lay(kids[i], cap, Direction.horizontal, double.nan, double.nan, false);
+        if (item.w < cap - _eps) {
+          narrow[i] = true;
+          narrowCount++;
+          narrowWidth += item.w;
+        }
+      }
+      if (narrowCount > 0 && narrowCount < fixed) {
+        // What the narrow ones leave goes to the others, once
+        final cap2 = _max(0, (inner - gaps - narrowWidth) / (fixed - narrowCount));
+        for (var i = 0; i < count; i++) {
+          if (items[i] == null || narrow[i]) continue;
+          items[i] = _lay(kids[i], cap2, Direction.horizontal, double.nan, double.nan, false);
+        }
+      }
+      used = 0;
+      for (final item in items) {
+        if (item != null) used += item.w;
+      }
+    }
+    final flexible = count - fixed;
+    final share = flexible == 0 ? 0.0 : _max(0, inner - gaps - used) / flexible;
     var content = 0.0;
     for (var i = 0; i < count; i++) {
       final item = items[i] ??= _lay(kids[i], share, Direction.horizontal, share, double.nan, false);
@@ -424,9 +647,25 @@ final class _Pass {
       if (!_stretches(item)) content = _max(content, item.h);
     }
     final height = _max(content, leastH);
-    var x = style.padLeft;
+    // Justify: only when no child shares the space and some is left over
+    final slack = flexible == 0 ? inner - gaps - used : 0.0;
+    var start = 0.0;
+    var extra = 0.0;
+    if (slack > _eps) {
+      switch (style.justify) {
+        case Justify.center:
+          start = slack / 2;
+        case Justify.end:
+          start = slack;
+        case Justify.between:
+          if (count > 1) extra = slack / (count - 1);
+        case Justify.start:
+          break;
+      }
+    }
+    var x = style.padLeft + start;
     for (var i = 0; i < count; i++) {
-      final item = placed[i];
+      final item = placed[placed.length - count + i];
       item.x = x;
       item.y = style.padTop;
       if (_stretches(item)) {
@@ -434,7 +673,7 @@ final class _Pass {
       } else {
         item.y += _offset(item.style.align ?? style.align ?? Align.center, height, item.h);
       }
-      x += item.w + (i < count - 1 ? style.spacing : 0);
+      x += item.w + (i < count - 1 ? style.spacing + extra : 0);
     }
     return height;
   }
@@ -445,33 +684,44 @@ final class _Pass {
 
   // ------------------------------------------------------------------------------------------------ placing
 
-  /// The frame's boxes in painting order, mirrored for right-to-left.
-  FramePlan finish(int index, double frameHeight) {
-    if (!(frameHeight >= 0 && frameHeight <= Limits.maxFrameHeight && top.w > 0 && scale > 0)) {
-      throw const Refused(SkipReason.layoutFailed);
-    }
+  /// The frame's boxes in painting order, mirrored for right-to-left, at [frameHeight] (a carousel's shared
+  /// height, else the root's), with every size limit checked: the frame's height first, then each box in order,
+  /// its lines and then its edges.
+  FramePlan finish(int index) {
+    if (!(frameHeight <= Limits.maxFrameHeight)) throw const Refused(SkipReason.frameTooTall);
+    if (!(frameHeight >= 0 && top.w > 0 && scale > 0)) throw const Refused(SkipReason.layoutFailed);
     final blocks = <PlacedBlock>[];
-    // An Image banner slide shorter than the tallest slide is centred in the carousel's height
-    _flatten(top, 0, mode == DesignMode.imageBanner ? (frameHeight - top.h) / 2 : 0, 0, 1, null, blocks);
+    _flatten(top, 0, offset, 0, 1, null, false, blocks);
     return FramePlan(index, frame.slideId, mode, root.id, frameWidth, frameHeight, scale, blocks, frame.tapAction,
         frame.background, frame.banner,
-        swaps: input.swaps);
+        swaps: input.swaps, textScale: textScale);
   }
 
   /// Puts [item] and everything inside it on the frame's list, in painting order, at its place on the frame.
-  /// [x] and [y] are its corner before any mirroring.
-  void _flatten(PlacedBlock item, double x, double y, int depth, double opacity, Align? parentAlign, List<PlacedBlock> out) {
+  /// [x] and [y] are its corner before any mirroring. [parentAlign] is its container's `align`, and [inRow] says
+  /// whether that container is a row.
+  void _flatten(PlacedBlock item, double x, double y, int depth, double opacity, Align? parentAlign, bool inRow,
+      List<PlacedBlock> out) {
     if (out.length >= Limits.maxBlocks) throw const Refused(SkipReason.limitExceeded);
     final style = item.style;
     final rtl = input.env.rtl;
     item.x = rtl ? frameWidth - x - item.w : x;
     item.y = y;
     // The last line of defence before a widget ever sees these numbers
-    if (!(item.x.abs() <= Limits.maxUnits && y.abs() <= Limits.maxUnits)) throw const Refused(SkipReason.layoutFailed);
+    final lines = item.text?.lines.length ?? 0;
+    final captionLines = item.caption?.lines.length ?? 0;
+    if (lines > Limits.maxLines || captionLines > Limits.maxLines) throw const Refused(SkipReason.tooManyLines);
+    if (!_inside(item.x) || !_inside(item.y) || !_inside(item.x + item.w) || !_inside(item.y + item.h)) {
+      throw const Refused(SkipReason.boxOutOfBounds);
+    }
     item.depth = depth;
     item.opacity = opacity * style.opacity;
-    item.textAlign = _side(style.textAlign ?? style.align ?? parentAlign ?? Align.start, rtl);
-    item.lineAlign = item.block.kind.isLabel ? _side(style.textAlign ?? Align.center, rtl) : item.textAlign;
+    // In a row `align` places a block up and down, never its text
+    final side = style.textAlign ??
+        (item.block.kind.isLabel ? Align.center : null) ??
+        (inRow ? null : style.align ?? parentAlign) ??
+        Align.start;
+    item.textAlign = item.lineAlign = _side(side, rtl);
     out.add(item);
     final children = item.children;
     if (children == null) return;
@@ -488,9 +738,12 @@ final class _Pass {
         children[at] = moved;
       }
     }
+    final row = item.block.direction == Direction.horizontal;
     for (final child in children) {
       // (Until it is put on the list a child's x and y are its place inside this block)
-      _flatten(child, x + child.x, y + child.y, depth + 1, item.opacity, style.align, out);
+      _flatten(child, x + child.x, y + child.y, depth + 1, item.opacity, style.align, row, out);
     }
   }
+
+  static bool _inside(double edge) => edge >= Limits.boxMin && edge <= Limits.boxMax;
 }

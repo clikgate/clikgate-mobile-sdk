@@ -5,7 +5,7 @@ import 'dart:typed_data';
 import 'package:clikgate_engage/clikgate_engage.dart';
 import 'package:clikgate_engage/src/assets/gate.dart';
 import 'package:clikgate_engage/src/assets/http.dart';
-import 'package:clikgate_engage/src/layout/model.dart' show CarouselSettings;
+import 'package:clikgate_engage/src/layout/model.dart' show BlockKind, CarouselSettings;
 import 'package:clikgate_engage/src/layout/parser.dart';
 import 'package:clikgate_engage/src/layout/plan.dart';
 import 'package:clikgate_engage/src/runtime/extensions.dart';
@@ -19,6 +19,7 @@ import 'package:clikgate_engage/src/view/painters.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'plain_painter.dart';
 import 'support.dart';
 
 export 'support.dart';
@@ -140,6 +141,10 @@ class Kit {
       ..source = kit.source
       ..display = kit.heard
       ..actions = kit.performer;
+    // The core's tests draw with a plain painter of their own (the add-on's finished painters come with its theme)
+    for (final kind in BlockKind.values) {
+      runtime.painters.register(kind, const PlainPainter());
+    }
     Safety.setReporter((ref, reason, detail) => kit.reports.add('${ref.messageId}:${reason.code}'));
     addTearDown(() {
       runtime.ambient.stop();

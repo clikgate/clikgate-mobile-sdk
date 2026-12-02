@@ -383,8 +383,10 @@ abstract final class Safety {
           reason == SkipReason.outOfMemory ||
           reason == SkipReason.prepareTimeout ||
           reason == SkipReason.assetMissing;
-      // A draft being previewed keeps its version while it is worked on: a refusal doesn't keep it away
-      if (!(ref.preview && expected) && _blocked[ref.key] != _thisLaunch) {
+      // A draft being previewed keeps its version while it is worked on: a refusal doesn't keep it away. Nor
+      // does a button this app can't open yet (an action it registers later): the message is looked at again
+      final later = reason == SkipReason.actionUnavailable;
+      if (!(ref.preview && expected) && !later && _blocked[ref.key] != _thisLaunch) {
         _blocked[ref.key] = passing ? MsgClock.micros() + pauseMs * 1000 : _thisLaunch;
       }
       _report(ref, reason, detail);

@@ -36,6 +36,7 @@ class ActionPolicy {
     this.customKeys = const [],
     this.messageIds,
     this.links,
+    this.canInvite = true,
   });
 
   /// The link schemes this app itself registered, lowercase, as the phone knows them from the app's own bundle.
@@ -54,6 +55,10 @@ class ActionPolicy {
   /// The message's own `links`, signed with it: where each Clikgate link a button opens leads. A link is opened
   /// from here and from nowhere else.
   final Map<Object?, Object?>? links;
+
+  /// The app can open the referral share sheet (it gave the add-on the way to). False: a referral invite
+  /// button can't be carried out in this app yet, like a custom action it hasn't registered.
+  final bool canInvite;
 }
 
 /// A button's action after the safety check, and the only form an action is ever carried out in: it can only be
@@ -181,6 +186,7 @@ class SafeAction {
         kind = ActionKind.referralInvite;
         final program = action['program_id'];
         if (program != null) target = _named(program);
+        if (!policy.canInvite) _refuse(SkipReason.actionUnavailable);
       case 'custom':
         kind = ActionKind.custom;
         final key = action['key'];

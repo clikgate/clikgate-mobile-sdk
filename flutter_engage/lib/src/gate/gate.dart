@@ -161,6 +161,14 @@ class ActivationGate {
   static const String _key = 'key';
   static const String _paired = 'paired_until';
   static const String _preview = 'preview_id';
+  static const String _pairClick = 'pair_click';
+
+  /// A pairing that is in use is renewed at most this often.
+  static const int renewMs = 24 * 60 * 60 * 1000;
+
+  /// The folder name (`live-<fingerprint>`) of the SDK key and mode the add-on ran with before the one it runs
+  /// with now, when they changed in this launch: what is kept there is of no use any more.
+  String? dropped;
 
   ActiveMode? get current => _active;
   bool get isActive => _active != null;
@@ -172,6 +180,9 @@ class ActivationGate {
   /// True on a phone paired with the dashboard as a preview phone: only there are previews of drafts shown and
   /// pictures of them taken.
   bool get isPaired => _pairedUntil > MsgClock.wallMs();
+
+  /// When the pairing runs out, in milliseconds since 1970; 0 on a phone that isn't paired.
+  int get pairedUntil => _pairedUntil;
   bool get enabledInCode => _codeSwitch ?? _remembered;
 
   /// This phone's own preview ID, once it was paired; null when it never was. A preview is signed for one phone
@@ -333,13 +344,15 @@ class ActivationGate {
       // (message state, a pairing) starts again. The first time there is nothing to drop.
       final changed = store[_mode] != null;
       if (changed) {
+        final before = store[_key];
+        if (before is String && RegExp(r'^[0-9a-f]{16}$').hasMatch(before)) dropped = '${store[_mode]}-$before';
         store.keepOnly(const [_enabled, CrashSentinel.safeUntilKey, 'last_strike']);
         _pairedUntil = 0;
       }
       store.put(_mode, mode);
       store.put(_key, fingerprint);
       if (changed) {
-        for (final listener in _listeners) {
+        for (final listener in List.of(_listeners)) {
           listener.onModeChanged();
         }
       }
@@ -349,8 +362,10 @@ class ActivationGate {
     if (!enabledInCode || Safety.tripped) return;
     if (pairedOnly && !isPaired) return;
     final now = _active = ActiveMode(mode, fingerprint, pairedOnly, _facts!);
-    MsgLog.d('in-app messages on ($mode)');
-    for (final listener in _listeners) {
+    if (MsgLog.on) MsgLog.d('in-app messages on ($mode)');
+    // Whoever starts listening while it is told (the parts built on the core, the first time the add-on wakes)
+    // takes this waking from what the gate holds
+    for (final listener in List.of(_listeners)) {
       listener.onActive(now);
     }
   }
@@ -361,10 +376,10 @@ class ActivationGate {
     _active = null;
     _paused = false;
     Safety.hideAll();
-    for (final listener in _listeners) {
+    for (final listener in List.of(_listeners)) {
       listener.onDormant(reason);
     }
-    MsgLog.d('in-app messages off (${reason.name})');
+    if (MsgLog.on) MsgLog.d('in-app messages off (${reason.name})');
   }
 
   /// The circuit breaker opened: nothing more in this launch.
@@ -382,10 +397,10 @@ class ActivationGate {
     if (_paused == pause) return;
     _paused = pause;
     if (pause) Safety.hideAll();
-    for (final listener in _listeners) {
+    for (final listener in List.of(_listeners)) {
       listener.onPaused(pause);
     }
-    MsgLog.d(pause ? 'in-app messages paused' : 'in-app messages no longer paused');
+    if (MsgLog.on) MsgLog.d(pause ? 'in-app messages paused' : 'in-app messages no longer paused');
   }
 
   /// The manifest answered that messages aren't available to this organisation (its plan, the rollout switch,
@@ -411,7 +426,7 @@ class ActivationGate {
     if (!await _open()) return null;
     final store = state!;
     final kept = store[_preview];
-    if (kept is String && RegExp(r'^[0-9a-f]{32}$').hasMatch(kept)) return kept;
+    if (kept is String && _previewForm.hasMatch(kept)) return kept;
     final random = Random.secure();
     final id = Bytes.hex([for (var i = 0; i < 16; i++) random.nextInt(256)]);
     return await store.put(_preview, id) ? id : null;
@@ -435,6 +450,44 @@ class ActivationGate {
     final now = _active;
     if (now != null && now.pairedOnly) _sleep(OffReason.notPublished);
   }
+
+  /// The person unpairs this phone: its pairing and its preview ID are forgotten, in memory and in what the
+  /// phone keeps. Completes with the preview ID it had (so Clikgate can be told), or null on a phone that had
+  /// none.
+  Future<String?> unpair() async {
+    if (!await _open()) return null;
+    final had = state![_preview];
+    unpaired();
+    return had is String && _previewForm.hasMatch(had) ? had : null;
+  }
+
+  /// A preview signed for this phone has just passed its check: the phone is in use as a preview phone, so its
+  /// pairing lasts [pairingMs] from now (written at most once a day).
+  void previewTaken() {
+    final now = MsgClock.wallMs();
+    if (!isPaired || _pairedUntil - now > pairingMs - renewMs) return;
+    _pairedUntil = now + pairingMs;
+    state?.put(_paired, _pairedUntil);
+  }
+
+  /// True when this phone could become a preview phone: the app was given signing keys, didn't switch messages
+  /// off in its code, runs with a Clikgate SDK the add-on works with, and the add-on's own folder can be
+  /// reached. Reads the add-on's saved state when there is one, and makes none.
+  Future<bool> canPair() async {
+    if (_refused || !hasKeys() || !await _open()) return false;
+    return enabledInCode && Compatibility.problem(core.sdkVersion) == null;
+  }
+
+  /// True when the person was already asked about the click [clickId] of a pairing link, in this launch or an
+  /// earlier one.
+  Future<bool> pairClickKnown(String clickId) async => await _open() && state![_pairClick] == clickId;
+
+  /// The click [clickId] of a pairing link has had its answer: it isn't asked about again.
+  Future<void> pairClickAnswered(String clickId) async {
+    if (await _open()) await state!.put(_pairClick, clickId);
+  }
+
+  static final RegExp _previewForm = RegExp(r'^[0-9a-f]{32}$');
 
   /// The first 16 hexadecimal characters of the key's SHA-256: enough to tell keys apart, useless to recover one.
   static String fingerprintOf(String sdkKey) => Bytes.hex(Sha256.of(utf8.encode(sdkKey))).substring(0, 16);

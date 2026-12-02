@@ -73,8 +73,10 @@ void main() {
       expect(RegExp(r'^[a-z][a-z0-9_]{1,39}$').hasMatch(reason.code), isTrue, reason: reason.code);
       expect(codes.add(reason.code), isTrue, reason: reason.code);
     }
-    // The list every platform shares
-    expect(codes.length, 30);
+    // The list every platform shares, with the five names a layout that breaks a shared limit is refused under
+    expect(codes.length, 35);
     expect(codes, containsAll(<String>['signature_invalid', 'circuit_open', 'previous_crash', 'prepare_timeout']));
+    expect(codes,
+        containsAll(<String>['image_size', 'text_too_long', 'too_many_lines', 'frame_too_tall', 'box_out_of_bounds']));
   });
 }

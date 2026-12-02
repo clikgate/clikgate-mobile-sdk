@@ -123,6 +123,7 @@ class Catalog {
         raw = json['messages'],
         showNow = Entry.map(json['show_now']),
         limitsResetAtMs = Entry.time(json['limits_reset_at']),
+        generatedAt = Entry.text(json['generated_at']) ?? '',
         values = Entry.map(json['values']) ?? const {},
         goalsDone = {
           if (json['goals_done'] case final Map<Object?, Object?> goals)
@@ -146,6 +147,9 @@ class Catalog {
   /// What the dashboard asked this phone to show now. It means something on a paired preview phone only.
   final Map<Object?, Object?>? showNow;
   final int limitsResetAtMs;
+
+  /// When the server made this manifest, as it wrote it: tells one manifest from the next.
+  final String generatedAt;
 
   /// The values for this person as they came, not yet looked at: each is used only in the shape its
   /// placeholder allows.

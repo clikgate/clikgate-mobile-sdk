@@ -73,6 +73,17 @@ class Prepared {
   }
 }
 
+/// What was found for a message before it is planned: what the layout engine gets, the stored images by
+/// asset id, and every checked action by slide.
+class _Ready {
+  _Ready(this.input, this.needs, this.actions, this.taps);
+
+  final RenderInput input;
+  final Map<String, AssetNeed> needs;
+  final Map<String?, Map<String, SafeAction>> actions;
+  final Map<String?, SafeAction> taps;
+}
+
 /// Everything that happens to a message before the screen sees it, within a time limit: every action is
 /// checked, the images are looked up in the store, the frame is planned (in slices, because text can only be
 /// measured on the screen's isolate), every picture is decoded at the size it will be shown within the memory
@@ -92,14 +103,79 @@ class MessagePipeline {
   /// closed, or there is nothing to show now: a carousel whose slides are all hidden).
   Future<Prepared?> prepare(MessageSession session, RenderRequest request, Surroundings around) {
     final late = Limit(Deadline.prepare, () => session.fail(SkipReason.prepareTimeout, expected: true));
-    return Guard.async<Prepared?>(GuardSite.plan, session, () => _prepare(session, request, around)).then((prepared) {
+    return Guard.async<Prepared?>(GuardSite.plan, session, () async {
+      final ready = await _before(session, request, around);
+      if (ready == null) return null;
+      final plan = await _sliced<MessagePlan>(session, () => session.alive, (deadline) => LayoutEngine.plan(ready.input, deadline));
+      if (plan == null) return null;
+      return _after(session, request, around, ready, plan);
+    }).then((prepared) {
       late.cancel();
       // A result that comes after its session ended is dropped: what it holds went back with the session
       return session.alive ? prepared : null;
     });
   }
 
-  Future<Prepared?> _prepare(MessageSession session, RenderRequest request, Surroundings around) async {
+  /// Prepares the messages a place rotates, together: each is checked and planned on its own, one that can't
+  /// be drawn is left out with its own reason while the others show, and those shown share the tallest one's
+  /// height. [sessions] and [requests] go by position; at most [LayoutEngine.maxRotation] are shown and the rest
+  /// are closed. What comes back are the ones ready to show, in order; every other session has ended.
+  Future<List<Prepared>> prepareSeveral(List<MessageSession> sessions, List<RenderRequest> requests, Surroundings around) async {
+    final late = Limit(Deadline.prepare, () {
+      for (final session in sessions) {
+        session.fail(SkipReason.prepareTimeout, expected: true);
+      }
+    });
+    final out = <Prepared>[];
+    final ready = <int, _Ready>{};
+    for (var i = 0; i < sessions.length; i++) {
+      final session = sessions[i];
+      if (i >= LayoutEngine.maxRotation) {
+        session.close();
+        continue;
+      }
+      final checked = await Guard.async<_Ready?>(GuardSite.plan, session, () => _before(session, requests[i], around));
+      if (checked != null && session.alive) ready[i] = checked;
+    }
+    final order = ready.keys.toList();
+    bool alive() => order.any((i) => sessions[i].alive);
+    if (order.isNotEmpty) {
+      RotationPlan? rotation;
+      try {
+        rotation = await _sliced<RotationPlan>(
+            null, alive, (deadline) => LayoutEngine.planRotation([for (final i in order) ready[i]!.input], deadline));
+      } catch (error) {
+        // Together they break a limit, or ran out of time: none of them shows
+        for (final i in order) {
+          Guard.failed(GuardSite.plan, sessions[i], error);
+        }
+      }
+      for (var n = 0; rotation != null && n < order.length; n++) {
+        final i = order[n];
+        final session = sessions[i];
+        final plan = rotation.plans[n];
+        final refused = rotation.refused[n];
+        if (plan == null) {
+          Guard.failed(GuardSite.plan, session, refused ?? const Refused(SkipReason.layoutFailed));
+          continue;
+        }
+        final prepared =
+            await Guard.async<Prepared?>(GuardSite.plan, session, () => _after(session, requests[i], around, ready[i]!, plan));
+        if (prepared != null && session.alive) out.add(prepared);
+      }
+    }
+    late.cancel();
+    // Whatever happened on the way (a step that was skipped, a plan that never came): a session that isn't
+    // among the ones ready to show has ended, so nothing of it is held
+    for (final session in sessions) {
+      if (session.alive && !out.any((prepared) => identical(prepared.session, session))) session.close();
+    }
+    return out;
+  }
+
+  /// Everything before the plan: the gates, every action, and the images that are stored. Null when the session
+  /// ended (there is nothing to show now).
+  Future<_Ready?> _before(MessageSession session, RenderRequest request, Surroundings around) async {
     final ref = session.ref;
     final gate = runtime.gate;
     if (!Safety.mayShow(ref) || !gate.mayShow) {
@@ -109,9 +185,7 @@ class MessagePipeline {
     }
     if (gate.sentinel?.isBlocked(ref) ?? false) throw const Refused(SkipReason.previousCrash);
     final assets = runtime.assets;
-    final store = runtime.store;
-    final memory = runtime.memory;
-    if (assets == null || store == null || memory == null) throw const Refused(SkipReason.internalError);
+    if (assets == null || runtime.store == null || runtime.memory == null) throw const Refused(SkipReason.internalError);
     final message = request.message;
     final single = message.frames.length == 1 && message.carousel == null;
 
@@ -164,53 +238,75 @@ class MessagePipeline {
     }
     if (!session.alive) return null;
 
-    // The plan, in slices
-    final meter = runtime.meter;
     final input = RenderInput(
       message: message,
       texts: request.texts,
       images: sizes,
       env: RenderEnvironment(
         availableWidth: around.width,
+        // A design frame grows with the phone's text size up to the organisation's cap; "Match my app" as the
+        // app's own text does
         textScaleFixed: RenderEnvironment.textScale(around.textScale, request.textScaleCap),
-        textScaleMatch: RenderEnvironment.textScale(around.textScale, request.textScaleCap),
+        textScaleMatch: RenderEnvironment.matchTextScale(around.textScale),
         rtl: request.rtl,
         dark: around.dark,
         clockMs: MsgClock.wallMs(),
         goalsDone: request.goalsDone,
       ),
       theme: request.theme,
-      meter: meter,
+      meter: runtime.meter,
       leaveOut: leaveOut,
       swaps: request.images,
     );
-    MessagePlan? plan;
+    return _Ready(input, needs, actions, taps);
+  }
+
+  /// Plans in slices, because text can only be measured on the screen's isolate: [run] is called again after
+  /// each slice until it gives its plan (what was measured is remembered). Null when whoever it is for ended on
+  /// the way; throws what [run] throws, and [BudgetExceeded] when the planning time is used up.
+  Future<T?> _sliced<T extends Object>(MessageSession? session, bool Function() alive, T Function(Deadline deadline) run) async {
+    final meter = runtime.meter;
     var left = Deadline.plan.inMicroseconds;
-    for (var pass = 0; plan == null; pass++) {
+    for (var pass = 0;; pass++) {
       if (pass >= maxPasses || left <= 0) throw const BudgetExceeded();
       final start = MsgClock.micros();
       meter.beginSlice();
+      Object? failure;
       final sliced = Guard.run<Object?>(GuardSite.plan, session, null, () {
         try {
-          return LayoutEngine.plan(input, Deadline(Duration(microseconds: left)));
+          return run(Deadline(Duration(microseconds: left)));
         } on SliceEnd {
           return const SliceEnd();
+        } catch (error) {
+          // For several messages at once there is no one session to end: whoever asked hears of it
+          if (session != null) rethrow;
+          failure = error;
+          return null;
         }
       });
       left -= MsgClock.micros() - start;
-      if (sliced is MessagePlan) {
-        plan = sliced;
-      } else if (sliced == null || !session.alive) {
-        return null;
-      } else {
-        await _turn();
-        if (!session.alive) return null;
-      }
+      final thrown = failure;
+      if (thrown != null) throw thrown;
+      if (sliced is T) return sliced;
+      if (sliced == null || !alive()) return null;
+      await _turn();
+      if (!alive()) return null;
     }
+  }
+
+  /// Everything after the plan: every picture decoded at the size it is shown, every drawing made, and the note
+  /// that the message is being drawn.
+  Future<Prepared?> _after(
+      MessageSession session, RenderRequest request, Surroundings around, _Ready ready, MessagePlan plan) async {
+    final store = runtime.store;
+    final memory = runtime.memory;
+    if (store == null || memory == null) throw const Refused(SkipReason.internalError);
     if (plan.frames.isEmpty) {
       session.close();
       return null;
     }
+    final meter = runtime.meter;
+    final needs = ready.needs;
 
     // The pictures, decoded at the size they are shown
     final images = MessageImages(session, memory);
@@ -249,14 +345,14 @@ class MessagePipeline {
         if (drawing != null) session.hold(drawing.dispose);
         drawings.add(drawing);
       }
-      frames.add(PreparedFrame(frame, actions[frame.slideId] ?? const {}, taps[frame.slideId], drawings));
+      frames.add(PreparedFrame(frame, ready.actions[frame.slideId] ?? const {}, ready.taps[frame.slideId], drawings));
     }
 
     // Noted as "being drawn" until it has been on screen for a moment, or has left
-    final sentinel = gate.sentinel;
+    final sentinel = runtime.gate.sentinel;
     if (sentinel != null) {
-      if (!await sentinel.arm(ref)) throw const Refused(SkipReason.internalError);
-      session.hold(() => sentinel.disarm(ref));
+      if (!await sentinel.arm(session.ref)) throw const Refused(SkipReason.internalError);
+      session.hold(() => sentinel.disarm(session.ref));
     }
     return Prepared(session, request, around, plan, frames, loaded);
   }

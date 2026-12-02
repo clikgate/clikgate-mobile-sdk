@@ -23,7 +23,8 @@ class HalfEmMeter implements TextMeter {
   @override
   double advance(String text, int weight) {
     asked.add('$weight:$text');
-    return text.runes.length * 0.5;
+    // Half an em a character; a mark that only says which way text runs has no width
+    return text.runes.where((point) => !Clusters.isDirection(point)).length * 0.5;
   }
 }
 

@@ -346,8 +346,9 @@ class CarouselState extends State<MessageCarousel> with GuardedState<MessageCaro
             itemBuilder: (context, page) => Guard.run<Widget>(GuardSite.build, null, const SizedBox.shrink(), () {
               final index = page % _count;
               final item = widget.pages[index];
+              // A design frame is never wider than its widest: in a wider slide it sits in the middle
               return Align(
-                alignment: Alignment.topLeft,
+                alignment: Alignment.topCenter,
                 child: MessageSurface(
                   prepared: item.prepared,
                   frame: item.frame,

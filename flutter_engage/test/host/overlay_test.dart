@@ -30,8 +30,11 @@ void main() {
       // The app underneath is not read out while the message is up; the message is, part by part and in order
       expect(spoken(tester), isNot(contains('the app')));
       expect(spoken(tester), containsAllInOrder(<String>['Welcome', 'A short line of text.', 'Got it']));
+      // A dialog gets the screen less its margins, 400 at most; a sheet and a full-screen message get the
+      // screen's width, and a design frame is drawn 480 wide at most, in the middle
       final size = tester.getSize(find.byType(MessageSurface));
-      expect(size.width, format == 'dialog' ? 400 : (format == 'bottom_sheet' ? 540 : 800));
+      expect(size.width, format == 'dialog' ? 400 : 480);
+      expect(tester.getCenter(find.byType(MessageSurface)).dx, 400);
 
       await tester.tap(find.bySemanticsLabel('Close'));
       await kit.settle();
@@ -565,12 +568,18 @@ void main() {
   });
 
   test('the widths pop-ups are planned for', () {
+    // A sheet and a full-screen message get the screen's width (a design frame is drawn 480 wide at most, in
+    // the middle of it); a dialog the screen less 24 on each side, 400 at most; a message made for a place,
+    // shown in a sheet on a preview phone, what a place gets: the screen less 16 on each side
     expect(OverlayHost.widthOf(Presentation.sheet, 360), 360);
-    expect(OverlayHost.widthOf(Presentation.sheet, 1024), 540);
+    expect(OverlayHost.widthOf(Presentation.sheet, 1024), 1024);
     expect(OverlayHost.widthOf(Presentation.dialog, 360), 312);
     expect(OverlayHost.widthOf(Presentation.dialog, 1024), 400);
     expect(OverlayHost.widthOf(Presentation.fullScreen, 1024), 1024);
     expect(OverlayHost.widthOf(Presentation.previewSheet, 360), 328);
+    expect(OverlayHost.widthOf(Presentation.previewSheet, 1024), 992);
+    // Never nothing, however small the screen
+    expect(OverlayHost.widthOf(Presentation.dialog, 10), 1);
     expect(SystemChannels.navigation.name, 'flutter/navigation');
   });
 }

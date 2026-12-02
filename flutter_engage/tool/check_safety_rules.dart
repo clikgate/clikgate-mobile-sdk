@@ -18,7 +18,8 @@ class Rule {
 
 const List<Rule> rules = [
   Rule('only Flutter itself and the Clikgate SDK are imported', r'''^\s*(import|export)\s+'package:(?!flutter/|clikgate_flutter/)'''),
-  Rule('the Clikgate SDK is reached in one place', r'package:clikgate_flutter/', ['gate/real_core.dart']),
+  Rule('the Clikgate SDK is reached in one place (and its referral features in a library an app asks for)',
+      r'package:clikgate_flutter/', ['gate/real_core.dart', 'public/referral_invite.dart']),
   Rule('no Material or Cupertino library (the add-on brings neither into an app)', r'package:flutter/(material|cupertino)\.dart'),
   Rule('no code is loaded or run, no web view, no native memory',
       r'dart:mirrors|dart:ffi|dart:html|dart:js|Isolate\.spawnUri|Function\.apply|WebView|noSuchMethod'),

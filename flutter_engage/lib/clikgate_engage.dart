@@ -3,3 +3,5 @@
 library;
 
 export 'src/public/messages.dart' show ClikgateMessages, ClikgateMessagesHost, ClikgatePlace;
+export 'src/public/setup.dart' show ClikgateSetupStep;
+export 'src/public/theme.dart' show ClikgateAppearance, ClikgateMessageColors, ClikgateMessageTheme;

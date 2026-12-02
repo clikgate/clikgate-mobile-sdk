@@ -292,7 +292,11 @@ void main() {
     await kit.settle();
     final surfaces = tester.widgetList(find.descendant(of: find.byType(MessageCarousel).first, matching: find.byType(MessageSurface)));
     expect(surfaces.length, greaterThanOrEqualTo(2), reason: 'the next slide is already there at the edge');
-    expect(tester.getSize(find.descendant(of: find.byType(MessageCarousel).first, matching: find.byType(MessageSurface)).first).width, 760);
+    // A slide is the place less the edge of the next one and the gap before it (760 of 800 here); its design
+    // frame is drawn 480 wide at most, in the middle of the slide
+    final first = find.descendant(of: find.byType(MessageCarousel).first, matching: find.byType(MessageSurface)).first;
+    expect(tester.getSize(first).width, 480);
+    expect(tester.getCenter(first).dx, 380);
     // In a right-to-left language the next slide comes from the left
     await tester.drag(find.byType(MessageCarousel).last, const Offset(500, 0), warnIfMissed: false);
     await frames(tester);

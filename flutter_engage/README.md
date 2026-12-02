@@ -42,6 +42,7 @@ has each of them in more depth.
 ```dart
 import 'package:clikgate_engage/clikgate_engage.dart';
 import 'package:clikgate_flutter/clikgate_flutter.dart';
+import 'package:flutter/material.dart';
 
 await Clikgate.configure(sdkKey: 'cg_sdk_...');
 
@@ -93,9 +94,11 @@ observer. Name any other screen yourself when it appears:
 ClikgateMessages.setScreen('wallet');
 ```
 
-**6. Pages of your app.** A button can open a page of your app by its path (`/wallet/fund?amount=5000`). Hand
-it to your router, usually with the same call you use for `Clikgate.onDeepLink`; return `false` when your app
-has no such page, and the button's fallback opens instead:
+**6. Pages of your app.** A button can open a page of your app by its path (`/wallet/fund?amount=5000`). Your
+handler gets the path and the values that go with it; hand them to your router, usually with the same call you use
+for `Clikgate.onDeepLink`. Return `false` when your app has no such page, and the button's fallback opens instead.
+A link on your app's own scheme (`myapp://offers/summer`) comes to the same handler as the path it names
+(`/offers/summer`) and is never handed to the system:
 
 ```dart
 ClikgateMessages.onOpenPath((path, data) {
@@ -103,7 +106,8 @@ ClikgateMessages.onOpenPath((path, data) {
   return true;
 });
 
-// Optional: the paths your app opens, offered in the editor's path picker
+// Optional: the paths your app opens, offered in the editor's path picker. Once you list any, a button whose
+// page matches none of them opens its fallback instead
 ClikgateMessages.registerPaths(['/wallet/fund', '/product/:id', '/help/*']);
 ```
 
@@ -113,16 +117,42 @@ ClikgateMessages.registerPaths(['/wallet/fund', '/product/:id', '/help/*']);
 ClikgateMessages.registerAction('open_kyc', (values) => kycFlow.start(values));
 ```
 
-**8. A preview phone.** Your marketing team previews drafts on a phone paired with the dashboard. Open the
-dashboard's pairing link on the phone (scan its QR code) and the app asks there before it pairs. Or hand the
-app the pairing code:
+**Referral invite buttons** (only if your app uses Clikgate referrals). A button can open the share sheet with
+the person's own referral link. That uses the Clikgate SDK's referral features, so it is a library of its own and
+one line, and an app without referrals doesn't carry those features because of in-app messages:
 
 ```dart
-final taken = await ClikgateMessages.pair('K7P2QX');
+import 'package:clikgate_engage/referral_invite.dart';
+
+ClikgateMessages.onReferralInvite(shareReferralLink);
 ```
 
-**9. Check my setup**, in a build with your test SDK key, after your app is on screen. The result is also shown
-in the dashboard:
+Without the line, a message with such a button isn't shown in your app, and "Check my setup" names the line.
+
+**8. A preview phone.** Your marketing team previews drafts on a phone paired with the dashboard, in a test
+build or in the app from the store. Two ways to pair one:
+
+- **The QR code.** The dashboard's QR code is a Clikgate link: scanned on the phone, it opens your app like any of
+  your links. The add-on then asks on the phone, "Pair this phone to preview drafts?", with your app's name, and
+  pairs only when the person taps "Pair". Your app needs no code for this, only what it already does to pass its
+  links to the Clikgate SDK (and the host widget of step 3, where the question is shown).
+- **A code.** Your app takes the code the dashboard shows on a screen of its own and hands it over. If your app
+  scans the QR code itself, hand over the text it read (the pairing link): `pair` takes the code out of it.
+
+  ```dart
+  final taken = await ClikgateMessages.pair('K7P2QX');   // true when Clikgate took the code
+  ```
+
+After either, whoever made the code confirms the phone in the dashboard. The phone shows nothing after the
+answer: the dashboard shows whether the phone arrived. To end it:
+
+```dart
+await ClikgateMessages.unpair();
+```
+
+**9. Check my setup**, in a build with your test SDK key, after your app is on screen. Once the add-on is awake
+(your organisation has published a Test message), the result is also shown in the dashboard. With a live SDK key
+the list is empty:
 
 ```dart
 final steps = await ClikgateMessages.checkSetup();
@@ -130,12 +160,24 @@ final failed = [for (final step in steps) if (!step.passed) step.name];   // for
 ```
 
 `ClikgateMessages.setEnabled(false)` takes every message down at once and keeps them off until you set it to
-`true` again. It is remembered across launches.
+`true` again. It is remembered across launches. While it is off, the phone can't be paired either.
+
+**When nothing shows**, turn on the debug log. It works in a debug build with your test SDK key (never in a
+release build) and says why each message did or didn't show, with internal ids and reason codes only:
+
+```dart
+ClikgateMessages.isDebugLogEnabled = true;
+```
+
+`ClikgateMessages.clearCache()` deletes the stored images and messages, for testing the first download again.
+It does nothing while the add-on sleeps.
 
 ## What you can rely on
 
-- **Nothing happens until your organisation publishes its first message.** No network call, no download, no
-  isolate, no drawing. The add-on learns that a message exists from the Clikgate SDK's own configuration.
+- **Nothing happens until your organisation publishes its first message.** No network call, no file, no
+  isolate, nothing drawn. While it waits, the add-on asks the Clikgate SDK one question (whether a message is
+  published, answered from what the SDK already holds) and looks at which link opened the app, in case it is the
+  dashboard's pairing QR code.
 - **Only messages your organisation signed are shown.** The app checks each message's signature against the keys
   you built in (Ed25519 or ECDSA P-256), and that the message is for this app, its mode (Live or Test) and its
   time. It checks every image against its signed checksum, never goes back to an older version of a message, and
@@ -152,15 +194,20 @@ final failed = [for (final step in steps) if (!step.passed) step.name];   // for
 - **Small.** Everything is Dart on top of Flutter itself, with no image, crypto, HTTP or storage package, and a
   few lines of native code for what only the phone knows (the app's own name and folders, free space, the kind of
   network, opening an address). See [Size](#size).
-- **Accessible.** Screen readers read a message in order, buttons have names, focus moves into a pop-up and back
-  out, nothing moves by itself when animations are switched off or a screen reader is on.
+- **Accessible.** Screen readers read a message in order, buttons have names and take touches in an area of at
+  least 44 by 44 logical pixels however small they are drawn, focus moves into a pop-up and back out, text grows
+  with the phone's text size, and nothing moves by itself when animations are switched off or a screen reader is
+  on.
 
 ## Size
 
-The add-on adds at most **450 KB to an app's compressed download**, and the build fails above that. It is
-measured as an app gets it: an app with the Clikgate SDK and the add-on, minus the same app with the Clikgate SDK
-alone, both built for release for arm64 and compressed the way a store download is, on Android and on iOS
-(`tool/check_size.sh`). Code from Flutter that only the add-on brings into an app counts as the add-on's.
+The add-on adds at most **450 KB to an app's compressed download**, on Android and on iOS, and its size check
+(`tool/check_size.sh`) fails above that. It is measured as an app gets it: an app with the Clikgate SDK and the
+add-on, minus the same app with the Clikgate SDK alone, both built for release for arm64 and compressed the way a
+store download is. Code from Flutter that only the add-on brings into an app counts as the add-on's, and the
+add-on's small native side is counted too, compressed the same way. The optional referral invite
+(`package:clikgate_engage/referral_invite.dart`) uses the Clikgate SDK's referral features, which an app with
+referrals carries already; it is not in the measure.
 
 On the phone's disk nothing is compressed, so the same difference is larger there. Each release's notes give both
 figures for both platforms.

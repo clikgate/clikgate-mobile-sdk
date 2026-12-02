@@ -44,6 +44,18 @@ class SigningState {
 
   String encode() => jsonEncode(entries);
 
+  /// True when [text] is a stored state as [encode] writes it. A text that isn't one (a file cut off half way)
+  /// is no state at all, and whoever reads it must not go on as if nothing had ever been stored: what this
+  /// phone kept is then not used until a manifest from the network, with its notices, has been checked anew.
+  static bool readable(String text) {
+    try {
+      final saved = jsonDecode(text);
+      return saved is Map<Object?, Object?> && saved.values.every((value) => value is int && value >= 0);
+    } catch (_) {
+      return false;
+    }
+  }
+
   bool isRevoked(Object? keyId) => entries.containsKey('#$keyId');
 
   /// The key [keyId] is revoked from now on, for good.

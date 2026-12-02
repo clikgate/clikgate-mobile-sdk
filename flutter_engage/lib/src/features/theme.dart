@@ -87,7 +87,7 @@ class ThemeFeature implements ThemePart {
         // No manifest (an app without fonts of its own may have none), or one that can't be read: no fonts
       }
       _families = found;
-      MsgLog.d('theme: ${found.length} font families registered');
+      if (MsgLog.on) MsgLog.d('theme: ${found.length} font families registered');
       _settle();
     });
   }

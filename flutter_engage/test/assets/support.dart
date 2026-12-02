@@ -86,6 +86,9 @@ class FakeCore implements CoreAccess {
 
   @override
   void reportOff() {}
+
+  @override
+  Future<Map<String, String>> attribution() async => const {};
 }
 
 /// One request as it would have gone out.

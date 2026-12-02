@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show Locale;
 
 import 'package:clikgate_engage/src/features/contracts.dart';
@@ -470,8 +471,13 @@ void main() {
       expect(pickFor(texts, entry)?.texts['t_title'], 'Fund your wallet');
       texts.resolver = (key) => '';
       expect(pickFor(texts, entry)?.texts['t_title'], 'Fund your wallet');
-      texts.resolver = (key) => throw StateError('the app');
+      // What the app's own code throws is the app's: the typed text is used, and the error goes to the error
+      // handler of the zone the app gave its texts from (it is never swallowed)
+      final reached = <Object>[];
+      runZonedGuarded(() => texts.resolver = (key) => throw StateError('the app'), (error, _) => reached.add(error));
       expect(pickFor(texts, entry)?.texts['t_title'], 'Fund your wallet');
+      expect(reached, isNotEmpty);
+      expect(reached, everyElement(isStateError));
       texts.resolver = null;
       expect(pickFor(texts, entry)?.texts['t_title'], 'Fund your wallet');
     });

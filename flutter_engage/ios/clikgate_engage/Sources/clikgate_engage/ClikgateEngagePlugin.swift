@@ -85,6 +85,8 @@ public final class ClikgateEngagePlugin: NSObject, FlutterPlugin {
             "system": UIDevice.current.systemVersion,
             // For the question asked before this phone is paired as a preview phone
             "name": name,
+            // The app's own version, for messages meant for some versions of the app only
+            "version": (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "",
         ]
     }
 

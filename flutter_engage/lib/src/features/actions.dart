@@ -14,7 +14,8 @@ import 'contracts.dart';
 /// - **A page of the app, a link on the app's own scheme, a web page:** through the runtime's opener and nowhere
 ///   else. The opener hands a path to the app's own handler, and opens the button's fallback when nothing took it.
 /// - **Another message:** handed to whoever shows it ([onFollowOn]).
-/// - **The referral invite:** asked of [invite].
+/// - **The referral invite:** asked of [invite], which the app gives when it uses referrals. Without it a
+///   message with such a button isn't shown.
 /// - **A custom action:** the app's handler, in a turn of its own just after the tap, with the action's values.
 /// - **Close:** nothing more.
 ///
@@ -22,7 +23,7 @@ import 'contracts.dart';
 /// handler was registered from), the tap is reported as `action_failed`, and the message stays. A tap that opens
 /// nothing, nor its fallback, is reported the same way. A pop-up closes after a tap; a message in a place stays.
 class ActionsFeature implements ActionsPart {
-  ActionsFeature(this.runtime, {this.invite});
+  ActionsFeature(this.runtime);
 
   static const int maxKeys = 200;
   static const int maxPaths = 500;
@@ -30,9 +31,17 @@ class ActionsFeature implements ActionsPart {
 
   final MessagesRuntime runtime;
 
+  Future<bool> Function(String? programId)? _invite;
+
   /// Opens the referral share sheet with this person's link in the programme named (null: the app's default
-  /// one). True when it opened.
-  final Future<bool> Function(String? programId)? invite;
+  /// one). True when it opened. Null until the app gives it.
+  Future<bool> Function(String? programId)? get invite => _invite;
+
+  set invite(Future<bool> Function(String? programId)? handler) => Guard.call(GuardSite.callback, null, () {
+        final had = _invite != null;
+        _invite = handler;
+        if (had != (handler != null)) _changed();
+      });
 
   final Map<String, (Zone, FutureOr<void> Function(Map<String, String>))> _handlers = {};
   final List<String> _paths = [];
@@ -160,7 +169,7 @@ class ActionsFeature implements ActionsPart {
   }
 
   static void _failed(MessageRef ref, String why) {
-    MsgLog.d('${ref.messageId}: tap $why (${SkipReason.actionFailed.code})');
+    if (MsgLog.on) MsgLog.d('${ref.messageId}: tap $why (${SkipReason.actionFailed.code})');
     Safety.note(ref, SkipReason.actionFailed);
   }
 }
