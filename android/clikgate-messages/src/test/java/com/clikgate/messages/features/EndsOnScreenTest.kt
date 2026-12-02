@@ -175,6 +175,36 @@ internal class EndsOnScreenTest : FeatureTest() {
     }
 
     @Test
+    fun aPopUpLeavesWhenTheNextManifestNoLongerListsItsMessage() {
+        backend.publish(entry(id(3), "dialog", dialog, null, "trigger" to obj("type" to "app_open")))
+        start()
+        awaitPopUp()
+        // The team stopped the message: the next manifest lists another one, and not this
+        backend.publish(entry(id(1), "inline_card", card, "home_top"), extra = obj("generated_at" to "2026-11-30T10:05:00Z"))
+        refetch()
+        await(15_000, "the pop-up to leave with its message") { frame() == null && !MessagesRuntime.overlayShowing }
+        awaitMessage("the message that is published now")
+        settle(300)
+        assertTrue("the person closed nothing", eventsMade("inapp_dismiss").isEmpty())
+        assertTrue("it was stopped, it didn't fail: ${skipped()}", skipped().isEmpty())
+    }
+
+    @Test
+    fun aPopUpLeavesWhenTheKeyThatSignedItIsRevoked() {
+        // Signed with the organisation's main key alone
+        backend.signers = listOf(com.clikgate.messages.testkit.TestKeys.LIVE)
+        backend.publish(entry(id(3), "dialog", dialog, null, "trigger" to obj("type" to "app_open")))
+        start()
+        awaitPopUp()
+        // The key is exposed and revoked: the words it signed don't stay in front of anybody
+        backend.revoke(com.clikgate.messages.testkit.TestKeys.LIVE)
+        refetch()
+        await(15_000, "the pop-up to leave when its key is revoked") { frame() == null && !MessagesRuntime.overlayShowing }
+        settle(300)
+        assertTrue("the person closed nothing", eventsMade("inapp_dismiss").isEmpty())
+    }
+
+    @Test
     fun aTapOnAMessageWhoseTimeIsOverOpensNothingCountsForNothingAndTakesItOff() {
         signedToEndIn(10 * 60_000L)
         backend.publish(entry(id(1), "inline_card", card, "home_top"))

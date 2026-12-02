@@ -532,10 +532,12 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         saveLedger()
         syncAssets()
         showNow(m)
-        MessagesRuntime.invalidate()
+        // What is on screen is looked at against the manifest that just came. A pop-up whose message is no longer
+        // in it (the team stopped it, or the key that signed it was revoked) leaves; the places ask again; the
+        // clock is watched anew
+        checkClock(force = true)
         considerOverlays(MOMENT_MANIFEST, null)
         scheduleReport()
-        watchClock(now)
     }
 
     // ------------------------------------------------------------------------------- starts and ends by the clock
