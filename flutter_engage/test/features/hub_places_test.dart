@@ -194,7 +194,9 @@ void main() {
       await kit.end();
     });
 
-    testWidgets('a preview signed for this paired phone', (tester) async {
+    // Changed with updates without an app restart: a preview listed for this phone is now shown in its place while
+    // it is listed (the lead's rule), so it is no longer "never in a place"; what it was shown for is checked here
+    testWidgets('a preview signed for this paired phone only while it is listed for it', (tester) async {
       final kit = await launched(tester, (kit) {});
       expect(await kit.pairAnswering('K7P2QX'), isTrue);
       await kit.settle();
@@ -204,6 +206,13 @@ void main() {
       await kit.refresh();
       await kit.settle(const Duration(seconds: 2));
       expect(kit.features.manifest.catalog?.entry(messageId(1)), isNotNull, reason: 'the preview was accepted');
+      expect(await picked(kit, 'home_top'), [messageId(1)]);
+      expect(find.descendant(of: find.byType(ClikgatePlace), matching: find.byType(MessageSurface)), findsOneWidget);
+      expect(kit.server.eventsOf('inapp_view'), isEmpty, reason: 'a preview is never counted');
+      (kit.server.manifest['messages'] as List<Object?>).clear();
+      kit.server.revise();
+      await kit.refresh();
+      await kit.settle(const Duration(seconds: 2));
       expect(await picked(kit, 'home_top'), isEmpty);
       expect(find.descendant(of: find.byType(ClikgatePlace), matching: find.byType(MessageSurface)), findsNothing);
       await kit.end();

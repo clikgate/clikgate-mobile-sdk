@@ -45,6 +45,9 @@ class PlaceState extends State<MessagePlace>
 
   /// What is drawn, and what it was drawn for.
   List<Prepared> _items = const [];
+
+  /// What was withdrawn while it was on show, fading out.
+  List<Prepared> _leaving = const [];
   CarouselSettings? _rotation;
   String _drawn = '';
   String _keys = '';
@@ -299,29 +302,46 @@ class PlaceState extends State<MessagePlace>
   }
 
   void _empty(String reason) {
-    if (_items.isEmpty) return;
-    _hide(_items, reason);
-    update(() => _items = const []);
-    _closed();
+    final items = _items;
+    if (items.isEmpty) return;
+    // A message withdrawn while it is on show fades out, unless animations are off or something went wrong; one
+    // whose time ended goes at once
+    final fade = reason == 'gone' &&
+        _open.isCompleted &&
+        !Ambient.stillness &&
+        runtime.gate.mayShow &&
+        !Safety.tripped &&
+        items.every((item) => runtime.withdrawn.contains(item.session.ref.messageId));
+    _hide(items, reason, release: !fade);
+    update(() {
+      _items = const [];
+      if (fade) _leaving = items;
+    });
+    _closed(fade: fade);
+    if (!fade) return;
+    _open.reverse().whenCompleteOrCancel(() {
+      _release(items);
+      if (mounted && _leaving == items) update(() => _leaving = const []);
+    });
   }
 
-  void _closed() {
+  void _closed({bool fade = false}) {
     _keys = '';
     _drawn = '';
     _change?.cancel();
     _change = null;
-    _open.value = 0;
+    if (!fade) _open.value = 0;
     _watch?.stop();
     _watch = null;
     runtime.showings.remove(_showId);
   }
 
-  void _hide(List<Prepared> items, String reason) {
+  void _hide(List<Prepared> items, String reason, {bool release = true}) {
     final showId = _showId;
     for (final item in items) {
       runtime.tell((listener) => listener.onHidden(item.session.ref, showId, reason));
     }
-    _release(items);
+    if (release) _release(items);
     _watch?.stop();
     _watch = null;
     runtime.showings.remove(_showId);
@@ -386,8 +406,9 @@ class PlaceState extends State<MessagePlace>
             _width = width;
             _soon(refresh);
           }
-          if (_items.isEmpty) return const SizedBox.shrink();
-          return SizeTransition(
+          final leaving = _items.isEmpty;
+          if (leaving && _leaving.isEmpty) return const SizedBox.shrink();
+          final shown = SizeTransition(
             sizeFactor: _open,
             axisAlignment: -1,
             // A design frame is never wider than its widest: in a wider place it sits in the middle
@@ -398,7 +419,7 @@ class PlaceState extends State<MessagePlace>
                 key: _boundary,
                 child: MessageBody(
                   runtime: runtime,
-                  items: _items,
+                  items: leaving ? _leaving : _items,
                   rotation: _rotation,
                   showId: _showId,
                   // A message in a place stays after an action; only its own Close removes it
@@ -407,6 +428,7 @@ class PlaceState extends State<MessagePlace>
               ),
             ),
           );
+          return leaving ? IgnorePointer(child: FadeTransition(opacity: _open, child: shown)) : shown;
         }),
       );
 }

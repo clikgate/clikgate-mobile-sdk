@@ -248,7 +248,8 @@ void main() {
       await kit.settle();
       await pair(kit);
       final id = kit.runtime.gate.previewId;
-      preview(kit, tester, 2, format: 'inline_card', showNow: false);
+      // A preview pop-up that isn't shown now: the place keeps message 1, whose view is an event
+      preview(kit, tester, 2, showNow: false);
       await kit.refresh();
       await kit.settle(const Duration(seconds: 40));
       // Events, the report and the arrival were all answered
@@ -554,49 +555,32 @@ void main() {
   });
 
   group('the manifest is asked for', () {
-    testWidgets('every few seconds for ten minutes at most after pairing, then every thirty seconds', (tester) async {
+    // These replace the fixed refresh (a paired phone every few seconds, then every thirty; the manifest's
+    // refresh_seconds otherwise): the manifest now comes when the version changes or the preview channel says
+    testWidgets('by a paired phone only when the version changes or the preview channel says so', (tester) async {
       final kit = await started(tester, published: false);
       final before = kit.server.calls('manifest').length;
-      await kit.settle(const Duration(seconds: 60));
-      final firstMinute = kit.server.calls('manifest').length - before;
-      expect(firstMinute, inInclusiveRange(10, 13));
-      await tester.pump(const Duration(minutes: 9, seconds: 30));
-      final watched = kit.server.calls('manifest').length;
-      await kit.settle(const Duration(minutes: 3));
-      expect(kit.server.calls('manifest').length - watched, inInclusiveRange(5, 7), reason: 'every thirty seconds');
+      await kit.settle(const Duration(minutes: 40));
+      expect(kit.server.calls('manifest').length, before, reason: 'nothing changed');
+      expect(kit.server.calls('wait'), isNotEmpty);
+      kit.server.revise();
+      await kit.settle(const Duration(minutes: 4));
+      expect(kit.server.calls('manifest').length, before + 1, reason: 'the version changed');
       await kit.end();
     });
 
-    testWidgets('every thirty seconds for half an hour after pairing or a preview, then at the usual pace',
-        (tester) async {
-      final kit = await started(tester, published: false);
-      await tester.pump(const Duration(minutes: 31));
-      final calm = kit.server.calls('manifest').length;
-      await kit.settle(const Duration(minutes: 10));
-      expect(kit.server.calls('manifest').length - calm, inInclusiveRange(1, 3), reason: 'every five minutes');
-      preview(kit, tester, 1, format: 'inline_card', showNow: false);
-      await kit.refresh();
-      final arrived = kit.server.calls('manifest').length;
-      await kit.settle(const Duration(minutes: 3));
-      expect(kit.server.calls('manifest').length - arrived, inInclusiveRange(5, 7), reason: 'a preview arrived');
-      await tester.pump(const Duration(minutes: 30));
-      final again = kit.server.calls('manifest').length;
-      await kit.settle(const Duration(minutes: 10));
-      expect(kit.server.calls('manifest').length - again, inInclusiveRange(1, 3));
-      await kit.end();
-    });
-
-    for (final (seconds, every) in [(10, 60), (300, 300), (7200, 3600)]) {
-      testWidgets('at refresh_seconds $seconds, every $every seconds, by an unpaired phone', (tester) async {
+    for (final seconds in [10, 300, 7200]) {
+      testWidgets('at refresh_seconds $seconds, by an unpaired phone, only when the version changes', (tester) async {
         final kit = HubKit.make(tester);
         kit.server.manifest['refresh_seconds'] = seconds;
         await kit.launch();
         await tester.pumpWidget(kit.app(page));
         await kit.settle();
         expect(kit.server.calls('manifest'), hasLength(1));
-        await tester.pump(Duration(seconds: every - 2));
+        await kit.settle(const Duration(hours: 2));
         expect(kit.server.calls('manifest'), hasLength(1));
-        await kit.settle(const Duration(seconds: 3));
+        kit.server.revise();
+        await kit.settle(const Duration(minutes: 4));
         expect(kit.server.calls('manifest'), hasLength(2));
         await kit.end();
       });

@@ -235,17 +235,6 @@ class ManifestClient {
 
   /// The most languages the server takes in a header.
   static const int maxLanguages = 100;
-  static const int retryMs = 60 * 1000;
-  static const int defaultRefreshMs = 300 * 1000;
-
-  /// After a pairing: how long the first preview is watched for, and how often.
-  static const int previewWatchMs = 10 * 60 * 1000;
-  static const int previewStepMs = 5 * 1000;
-
-  /// How often a preview phone asks for its manifest while the app is in front, for [pairedPaceMs] after it was
-  /// paired or a preview last arrived; after that, at the manifest's usual pace.
-  static const int pairedStepMs = 30 * 1000;
-  static const int pairedPaceMs = 30 * 60 * 1000;
   static const int _maxSchemes = 50;
   static const String bodyFile = 'manifest.json';
   static const String metaFile = 'manifest.meta';
@@ -259,6 +248,10 @@ class ManifestClient {
   /// When the manifest was last asked for, in milliseconds since 1970.
   int lastFetchMs = 0;
 
+  /// The last time it was asked for, the server answered (the manifest, or "nothing new"). When it was asked for
+  /// is up to the version check: there is no timer here.
+  bool ok = false;
+
   ActiveMode? _mode;
   ManifestRead? _read;
   String? _etag;
@@ -266,9 +259,6 @@ class ManifestClient {
   /// The signing state as it is on the disk; null when there is none.
   String? _state;
   int _generation = 0;
-  int _previewWatchUntil = 0;
-  int _pairedPaceUntil = 0;
-  Timer? _timer;
   Future<void> _queue = Future<void>.value();
   final Map<String, bool> _owns = {};
 
@@ -291,6 +281,7 @@ class ManifestClient {
     _read = null;
     _etag = null;
     _state = null;
+    ok = false;
     return _serial(() async {
       final files = runtime.files;
       final folder = mode.modeFolder;
@@ -318,8 +309,6 @@ class ManifestClient {
   void stop() {
     _generation++;
     _mode = null;
-    _timer?.cancel();
-    _timer = null;
   }
 
   /// "Clear cache": the stored manifest goes, and the messages are asked for anew.
@@ -340,21 +329,8 @@ class ManifestClient {
     await files.remove('$folder/$checkedFile');
   }
 
-  /// This phone was just paired: its first preview comes once the phone has been confirmed in the dashboard and
-  /// the draft signed for it, which takes from a few seconds to a few minutes. Until it is there, and for
-  /// [previewWatchMs] at most, the manifest is asked for every few seconds while the app is in front.
-  void paired() {
-    final now = MsgClock.wallMs();
-    _previewWatchUntil = now + previewWatchMs;
-    _pairedPaceUntil = now + pairedPaceMs;
-    if (_mode != null) _arm(previewStepMs);
-  }
-
-  /// This phone is no preview phone any more: the previews it held are dropped, and the manifest is asked for
-  /// at its usual pace.
+  /// This phone is no preview phone any more: the previews it held are dropped.
   void unpaired() {
-    _previewWatchUntil = 0;
-    _pairedPaceUntil = 0;
     final held = catalog;
     final read = _read;
     if (held == null || read == null || !held.entries.any((entry) => entry.preview)) return;
@@ -364,47 +340,6 @@ class ManifestClient {
     ]);
     catalog = next;
     onCatalog(next, fresh: false);
-  }
-
-  /// How long until the manifest is asked for again. A preview phone asks every few seconds while it waits for
-  /// its first preview after a pairing, and more often for a while after it was paired or a preview arrived (the
-  /// next one is sent from the dashboard and should be there in moments); then at the usual pace.
-  int pace() {
-    final usual = catalog?.refreshMs ?? defaultRefreshMs;
-    if (!runtime.gate.isPaired) return usual;
-    final now = MsgClock.wallMs();
-    if (now < _previewWatchUntil) return previewStepMs;
-    if (now >= _pairedPaceUntil) return usual;
-    return usual < pairedStepMs ? usual : pairedStepMs;
-  }
-
-  /// The app came to the front: asked again when the last time is a minute ago or more, else at its pace.
-  void resume() {
-    if (_mode == null) return;
-    if (MsgClock.wallMs() - lastFetchMs > retryMs) {
-      unawaited(fetch());
-    } else {
-      _arm(pace());
-    }
-  }
-
-  /// The app left the front: nothing is asked for until it is back.
-  void pause() {
-    _timer?.cancel();
-    _timer = null;
-  }
-
-  void _arm(int delayMs) {
-    _timer?.cancel();
-    _timer = Guard.later(() {
-      _timer = null;
-      // Not while the app is away: it asks again when it is back in front
-      if (runtime.ambient.inFront) {
-        unawaited(fetch());
-      } else {
-        lastFetchMs = 0;
-      }
-    }, Duration(milliseconds: delayMs));
   }
 
   /// Asks for the manifest. Each message in the answer is checked before anything of it is used.
@@ -433,7 +368,7 @@ class ManifestClient {
           maxBytes: maxBytes,
         );
         if (mode != _mode) return;
-        _arm(answer == null ? retryMs : pace());
+        ok = answer != null && (answer.status == 200 || answer.status == 304);
         // Whatever the server said (nothing new, or nothing at all): the clock may have ended something
         _answered();
         // Nothing new: the manifest this phone holds still stands (its messages were checked when it came)
@@ -449,7 +384,6 @@ class ManifestClient {
         await files.writeText('$folder/$metaFile', jsonEncode({'etag': answer.etag ?? ''}));
         if (mode != _mode) return;
         if (!read.active || await _accept(mode, read, fresh: true)) _etag = answer.etag;
-        _arm(pace());
       });
 
   void _answered() {
@@ -535,11 +469,7 @@ class ManifestClient {
     catalog = next;
     _read = read;
     // A preview signed for this phone arrived: it is in use as a preview phone, and what it waited for is here
-    if (fresh && read.previews > 0) {
-      runtime.gate.previewTaken();
-      _previewWatchUntil = 0;
-      _pairedPaceUntil = MsgClock.wallMs() + pairedPaceMs;
-    }
+    if (fresh && read.previews > 0) runtime.gate.previewTaken();
     onCatalog(next, fresh: fresh);
     return true;
   }

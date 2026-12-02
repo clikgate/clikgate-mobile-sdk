@@ -39,14 +39,21 @@ abstract final class ClikgateMessages {
   /// [theme] is your app's look for "Match my app" messages (see [setTheme]). [languages] are the languages
   /// your app is translated into and [language] the one it is in now (see [setLanguage]); leave them out and
   /// the phone's language is used.
+  ///
+  /// [checkInterval] is how often, while the app is in front, the add-on asks Clikgate whether anything changed
+  /// (a tiny call; the messages themselves are fetched only when something did): from 60 seconds to 15 minutes,
+  /// 3 minutes when left out. Values outside are clamped, with one line in the debug log. Clikgate may lengthen
+  /// it for every phone; it is never shorter than what you set.
   static void configure({
     required List<String> signingKeys,
     ClikgateMessageTheme? theme,
     List<Locale>? languages,
     Locale? language,
+    Duration checkInterval = const Duration(minutes: 3),
   }) =>
       _do(() {
         final features = _features;
+        features.versions.configure(checkInterval);
         if (theme != null) features.theme.setTheme(theme);
         features.texts.configure(languages: languages, language: language);
         _runtime.attach(signingKeys);

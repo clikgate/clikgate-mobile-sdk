@@ -25,6 +25,7 @@ import 'screens.dart';
 import 'setup.dart';
 import 'texts.dart';
 import 'theme.dart';
+import 'version.dart';
 
 /// A moment that may bring up a bottom sheet, a dialog or a full-screen message.
 enum _Moment { open, manifest, screen, seconds, arrival, resume }
@@ -75,6 +76,7 @@ class Features extends DisplayListener implements MessageSource, GateListener {
     onCatalog: _catalogChanged,
     onAnswer: _checkClock,
   );
+  late final VersionCheck versions = VersionCheck(runtime, manifest);
   late final SetupFeature setup =
       SetupFeature(runtime, facts: _facts, messages: () => manifest.catalog?.entries ?? const <Entry>[]);
   late final PhonePreviews previews = PhonePreviews(runtime, refetch: () => unawaited(manifest.fetch()));
@@ -124,6 +126,7 @@ class Features extends DisplayListener implements MessageSource, GateListener {
   final Map<String, String> _overrides = {};
   final Set<String> _followOns = {};
   String? _showNowDone;
+  Set<String> _listed = const {};
   int _screenSince = 0;
 
   /// The next moment by the phone's date at which what may show changes; 0: none known.
@@ -199,7 +202,10 @@ class Features extends DisplayListener implements MessageSource, GateListener {
       _ready = true;
       await manifest.open(mode);
       if (generation != _generation) return;
-      unawaited(manifest.fetch());
+      // The manifest at once, then the first version check
+      unawaited(manifest.fetch().then((_) {
+        if (generation == _generation) Guard.call(GuardSite.background, null, versions.start);
+      }));
       unawaited(events.flush());
       _consider(_Moment.open);
       setup.changed();
@@ -211,6 +217,7 @@ class Features extends DisplayListener implements MessageSource, GateListener {
     _generation++;
     _ready = false;
     manifest.stop();
+    versions.stop();
     events.stop();
     unawaited(ledger.save());
     _momentTimer?.cancel();
@@ -249,7 +256,7 @@ class Features extends DisplayListener implements MessageSource, GateListener {
     final now = MsgClock.wallMs();
     if (!front) {
       _awayAt = now;
-      manifest.pause();
+      versions.stop();
       _momentTimer?.cancel();
       _momentTimer = null;
       if (runtime.gate.isActive) unawaited(events.flush());
@@ -269,7 +276,7 @@ class Features extends DisplayListener implements MessageSource, GateListener {
       _clearArrival();
     }
     _awayAt = 0;
-    manifest.resume();
+    versions.front();
     unawaited(events.flush());
     _consider(_Moment.resume);
     setup.changed();
@@ -297,11 +304,14 @@ class Features extends DisplayListener implements MessageSource, GateListener {
     _overrides.removeWhere((_, id) => catalog.entry(id) == null);
     _syncAssets(catalog);
     _zones(catalog, now);
+    final ids = {for (final entry in catalog.entries) entry.id};
+    if (fresh) runtime.withdrawn = _listed.difference(ids);
+    _listed = ids;
     // What the dashboard asked this phone to show now is for the moment it was asked: a manifest read back
     // from the phone's own storage at a later launch asks for nothing
     if (fresh) _showNow(catalog);
     runtime.invalidate();
-    _popUpAgain(catalog);
+    _popUpAgain(catalog, fresh && catalog.showNow?['message_id'] == _popUpId);
     _consider(_Moment.manifest);
     setup.changed();
     _watchClock(now);
@@ -324,7 +334,7 @@ class Features extends DisplayListener implements MessageSource, GateListener {
 
   /// This phone was just paired: it watches for its first preview.
   void _paired() {
-    if (_started) manifest.paired();
+    if (_started) versions.preview();
   }
 
   /// This phone was unpaired: a preview that is on screen is taken off now, and a message shown only because
@@ -488,7 +498,9 @@ class Features extends DisplayListener implements MessageSource, GateListener {
     if (catalog == null || !_ready || !runtime.gate.mayShow) return null;
     final now = MsgClock.wallMs();
     final chosen = <Entry>[];
-    final forced = catalog.entry(_overrides[placeKey] ?? '');
+    // What the dashboard asked for here, else a preview for this place, which is shown while it is listed
+    final forced = catalog.entry(_overrides[placeKey] ?? '') ??
+        catalog.entries.where((entry) => entry.preview && !entry.overlay && entry.place == placeKey).firstOrNull;
     if (forced != null) {
       chosen.add(forced);
     } else {
@@ -688,14 +700,17 @@ class Features extends DisplayListener implements MessageSource, GateListener {
     }));
   }
 
-  /// The pop-up that is up, after the messages changed: one that left the manifest or whose time is over goes;
-  /// one whose signed text changed (a draft edited under its version) is drawn again in its place.
-  void _popUpAgain(Catalog catalog) {
+  /// The pop-up that is up, after the messages changed: one that left the manifest, was revoked or whose time is
+  /// over goes. A new version of it is never put in under the person: it shows from the next display, unless
+  /// the dashboard sent it to this phone again just now ([sentAgain]). The same version is drawn again in its
+  /// place when its look changed (theme, language).
+  void _popUpAgain(Catalog catalog, [bool sentAgain = false]) {
     final up = runtime.overlay.up;
     final id = _popUpId;
     if (up == null || id == null || up.leaving) return;
     final entry = catalog.entry(id);
     if (entry == null || !_mayStay(id, MsgClock.wallMs())) return runtime.overlay.dismiss('gone');
+    if (!sentAgain && !(_popUpStamp?.endsWith(entry.stamp) ?? false)) return;
     unawaited(Guard.async(GuardSite.present, null, () async {
       final request = await _request(entry, catalog);
       if (runtime.overlay.up != up) return;
@@ -719,6 +734,8 @@ class Features extends DisplayListener implements MessageSource, GateListener {
     final key = '${entry.id}${catalog.generatedAt}';
     if (_showNowDone == key) return;
     _showNowDone = key;
+    // Up already: it is drawn again in its place
+    if (_popUpId == entry.id && !(runtime.overlay.up?.leaving ?? true)) return;
     final now = MsgClock.wallMs();
     final honour = asked['honour_rules'] == true && asked['mode'] != 'preview';
     if (honour &&

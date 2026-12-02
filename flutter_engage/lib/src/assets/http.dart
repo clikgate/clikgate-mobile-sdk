@@ -2,6 +2,8 @@ import 'dart:typed_data';
 
 import '../gate/compatibility.dart';
 import '../gate/core.dart';
+import '../safety/clock.dart';
+import '../safety/guard.dart';
 import 'transport.dart';
 
 export 'transport.dart';
@@ -17,11 +19,14 @@ export 'transport.dart';
 /// person is. The headers are written out one by one here, and of a caller's own headers only the few named in
 /// [_passes] go through, so nothing built on top can add one by mistake.
 class MessageHttp {
-  MessageHttp(this._core, this._transport, {bool Function()? allowed}) : _allowed = allowed;
+  MessageHttp(this._core, this._transport, {bool Function()? allowed, CallLog? log})
+      : _allowed = allowed,
+        _log = log ?? CallLog();
 
   final CoreAccess _core;
   final MessageTransport _transport;
   final bool Function()? _allowed;
+  final CallLog _log;
 
   static const String prefix = '/v1/sdk/inapp/';
 
@@ -32,6 +37,7 @@ class MessageHttp {
     'Clikgate-App-Language',
     'Clikgate-App-Languages',
     'Clikgate-Phone-Language',
+    'X-Clikgate-Check-Interval',
   ];
 
   static final RegExp _path = RegExp(r'^/v1/sdk/inapp/[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$');
@@ -100,8 +106,49 @@ class MessageHttp {
     for (final value in out.values) {
       if (!_value.hasMatch(value)) return null;
     }
+    if (!_log.take(path)) return null;
     final answer = await _transport.send(method, address, out, body, maxBytes);
+    _log.answered(path, answer);
     if (answer == null || (answer.status >= 300 && answer.status < 400 && answer.status != 304)) return null;
     return answer;
+  }
+}
+
+/// What the add-on's calls did in this launch, whichever part made them: when one last succeeded, whether
+/// Clikgate could be reached, and the recent calls of the paths with an hourly cap. The caps are kept here, where
+/// every call is made, so no fault anywhere else can loop past them: 60 version checks and 240 preview waits in
+/// any hour.
+class CallLog {
+  /// When a call last succeeded, on [MsgClock.raw].
+  int okAt = -(1 << 52);
+  bool _down = false;
+
+  /// Told when a call succeeds after one couldn't be made (the network is back).
+  void Function()? onBack;
+  final Map<String, List<int>> _recent = {};
+
+  /// False when [path] is at its cap for the last hour; else the call is counted.
+  bool take(String path) {
+    final most = path.endsWith('/version') ? 60 : (path.endsWith('/preview/wait') ? 240 : 0);
+    if (most == 0) return true;
+    final now = MsgClock.raw();
+    final recent = _recent.putIfAbsent(path, () => [])..removeWhere((at) => now - at >= 3600000000);
+    if (recent.length >= most) return false;
+    recent.add(now);
+    return true;
+  }
+
+  /// A preview wait that succeeds says nothing of the version, so it doesn't make a version check skip.
+  void answered(String path, HttpAnswer? answer) {
+    if (answer == null) {
+      _down = true;
+      return;
+    }
+    final status = answer.status;
+    if (status != 304 && (status < 200 || status >= 300)) return;
+    if (!path.endsWith('/wait')) okAt = MsgClock.raw();
+    final back = onBack;
+    if (_down && back != null) Guard.later(back);
+    _down = false;
   }
 }

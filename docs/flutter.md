@@ -546,6 +546,7 @@ off.
      ),
      languages: AppLocalizations.supportedLocales,
      language: const Locale('en', 'NG'),
+     checkInterval: const Duration(minutes: 3),
    );
    ```
 
@@ -751,6 +752,29 @@ organisation sets to rotate shows several as a carousel). Pop-up messages show w
 after some seconds on a screen, after a goal is reached, or after the app was opened from a Clikgate link. Your
 organisation sets the limits (by default one message a day and three a week per person, and one pop-up per
 session) and the quiet screens. No pop-up appears while the keyboard is up or the app is in the background.
+
+### How changes reach the phone
+
+How messages reach the phone without an app restart: while the app is in front, the add-on asks Clikgate a tiny
+"has anything changed?" question (well under 0.5 KB) every `checkInterval`, and fetches your messages only when
+the answer changed, after a random wait of up to 30 seconds. It also asks once when the app opens (the messages
+come at once then too), once when the app comes back to the front after the interval, and once when Clikgate can
+be reached again. A publish, edit or pause reaches an open app within about 4 minutes with the default interval.
+
+- `checkInterval`: 60 seconds to 15 minutes, 3 minutes when left out. A value outside is clamped, with one line in
+  the debug log. Clikgate may lengthen it for every phone; it is never shorter than what you set. "Check my setup"
+  shows the interval each app uses.
+- A check is skipped when the add-on talked to Clikgate within the interval anyway (sending events, for example).
+- Never in the background: the timers stop when the app leaves the front.
+- At most 60 checks an hour, whatever happens. A failed check shows nothing and changes nothing on screen: the
+  messages the phone holds keep working, and it tries again after 1, 2, 4, 8, then every 15 minutes.
+- Data Saver, Low Data Mode and 2G slow the check to every 10 minutes on Android and iOS. Flutter can't see those
+  settings without a further plugin, so in Flutter they are not known and don't slow it.
+- A place on screen updates where it is (a withdrawn message fades out, at once with animations off). A pop-up the
+  person has open is never changed under them: the new version shows from the next display. A message that is
+  withdrawn or whose key is revoked still closes.
+- A preview phone keeps a live connection to Clikgate only while the dashboard's "Preview on my phone" or "Show
+  now" panel is open, so previews arrive at once; other phones never do.
 
 ### When nothing shows
 

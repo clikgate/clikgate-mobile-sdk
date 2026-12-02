@@ -117,7 +117,6 @@ class Catalog {
   Catalog(Map<Object?, Object?> json, {this.entries = const []})
       : active = json['active'] == true,
         reason = Entry.text(json['reason']),
-        refreshMs = (_int(json['refresh_seconds'], 300)).clamp(60, 3600) * 1000,
         settings = Entry.map(json['settings']) ?? const {},
         revocations = json['revocations'],
         raw = json['messages'],
@@ -136,8 +135,6 @@ class Catalog {
   final bool active;
   final String? reason;
 
-  /// How long until the manifest is asked for again.
-  final int refreshMs;
   final Map<Object?, Object?> settings;
   final Object? revocations;
 

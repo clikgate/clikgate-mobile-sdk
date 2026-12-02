@@ -31,13 +31,23 @@ abstract final class MsgClock {
 
   static int _stopwatch() => _running.elapsedMicroseconds;
 
-  /// Milliseconds since 1970 by the phone's date. Only for what is a date: a message's signed window, a
-  /// schedule, the age of a stored file.
+  /// Milliseconds since 1970: Clikgate's time once it has answered ([serverTime]), the phone's date until then.
+  /// Only for what is a date: a message's signed window, a schedule, the age of a stored file.
   static int Function() wallMs = _wall;
 
   static int _monotonic() => (_frozenAt < 0 ? raw() : _frozenAt) - _stood;
 
-  static int _wall() => DateTime.now().millisecondsSinceEpoch;
+  /// Clikgate's time from its last answer, and [raw] then: dates are counted on from it on the clock that only
+  /// moves forward, never from the phone's date once Clikgate has said what time it is.
+  static int _serverMs = 0;
+  static int _serverRaw = 0;
+
+  static void serverTime(int ms) {
+    _serverMs = ms;
+    _serverRaw = raw();
+  }
+
+  static int _wall() => _serverMs > 0 ? _serverMs + (raw() - _serverRaw) ~/ 1000 : DateTime.now().millisecondsSinceEpoch;
 
   /// Tests only: both clocks as at launch.
   static void reset() {
@@ -46,6 +56,7 @@ abstract final class MsgClock {
     raw = _stopwatch;
     _frozenAt = -1;
     _stood = 0;
+    _serverMs = 0;
   }
 }
 

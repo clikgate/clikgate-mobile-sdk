@@ -87,6 +87,9 @@ class MessagesRuntime implements GateListener {
   // Made when the gate opens
   MessageTransport? transport;
   MessageHttp? http;
+
+  /// What the calls of this launch did (the hourly caps, the last success), whichever way they went.
+  final CallLog calls = CallLog();
   AssetStore? store;
   AssetGate? assets;
   ImageMemory? memory;
@@ -137,6 +140,10 @@ class MessagesRuntime implements GateListener {
   final Set<String> counted = {};
 
   final List<PlaceHandle> places = [];
+
+  /// The messages the last manifest from the network no longer lists (withdrawn): one of them on show in a place
+  /// fades out, where one whose time ended simply goes.
+  Set<String> withdrawn = const {};
   bool _attached = false;
   bool _installed = false;
   bool _dropStore = false;
@@ -202,7 +209,7 @@ class MessagesRuntime implements GateListener {
     if (open != null) return open.call(method, path, body: body, maxBytes: maxBytes);
     final wire = _transport();
     try {
-      return await MessageHttp(core, wire).call(method, path, body: body, maxBytes: maxBytes);
+      return await MessageHttp(core, wire, log: calls).call(method, path, body: body, maxBytes: maxBytes);
     } finally {
       if (wire is IoTransport) wire.close();
     }
@@ -295,13 +302,13 @@ class MessagesRuntime implements GateListener {
   @override
   void onActive(ActiveMode mode) {
     final wire = transport = _transport();
-    final calls = http = MessageHttp(core, wire, allowed: () => gate.isActive);
+    final made = http = MessageHttp(core, wire, allowed: () => gate.isActive, log: calls);
     final kept = store = AssetStore(files, AssetStore.folderIn(mode.facts.cache), host.freeBytes);
     if (_dropStore) {
       _dropStore = false;
       kept.clear();
     }
-    assets = AssetGate(kept, calls.asset, host.network, mayDownload: () => gate.mayShow)..onStored = invalidate;
+    assets = AssetGate(kept, made.asset, host.network, mayDownload: () => gate.mayShow)..onStored = invalidate;
     memory = ImageMemory(lowMemory: mode.facts.lowMemory);
     if (!_installed) {
       _installed = true;

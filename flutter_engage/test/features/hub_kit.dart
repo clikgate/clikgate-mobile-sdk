@@ -63,6 +63,12 @@ class Server {
   };
   int revision = 1;
 
+  /// Clikgate's remote switch, as the version answer carries it.
+  int? minInterval;
+
+  /// Clikgate's time, as the version answer carries it; null leaves it out.
+  String? serverTime;
+
   /// False: no call gets an answer (the phone is offline).
   bool online = true;
 
@@ -111,10 +117,15 @@ class Server {
           if (event['type'] == type) [event['message_id'], for (final key in also) event[key]].join(' '),
       ];
 
+  /// When each call was made, in milliseconds on the add-on's clock that runs on in the background, by the last
+  /// part of its path; calls that got no answer too.
+  final Map<String, List<int>> at = {};
+
   HttpAnswer? _answer(Sent request) {
-    if (!online) return null;
     final path = request.address.path;
     final name = path.substring(path.lastIndexOf('/') + 1);
+    at.putIfAbsent(name, () => []).add(MsgClock.raw() ~/ 1000);
+    if (!online) return null;
     final route = routes[path.contains('/assets/') ? 'assets' : name];
     if (route != null) return route(request);
     if (path.contains('/assets/')) {
@@ -126,6 +137,9 @@ class Server {
         final etag = '"m$revision"';
         if (request.headers['If-None-Match'] == etag) return HttpAnswer(304, Uint8List(0), etag);
         return HttpAnswer(200, json(manifest).body, etag);
+      case 'version':
+        // One value that changes whenever the manifest does ([revise])
+        return json({'version': 'v$revision', 'min_interval_seconds': minInterval, 'server_time': serverTime});
       case 'events':
         final sent = bodyOf(request)['events'] as List<Object?>;
         return json({'object': 'inapp_events', 'accepted': sent.length, 'duplicates': 0, 'dropped': 0});
@@ -252,6 +266,7 @@ class HubKit {
     ErrorNet.remove();
     // Both clocks follow the test's own time
     MsgClock.micros = () => tester.binding.clock.now().microsecondsSinceEpoch;
+    MsgClock.raw = MsgClock.micros;
     MsgClock.wallMs = () => tester.binding.clock.now().millisecondsSinceEpoch;
     core.on = published;
     runtime = MessagesRuntime(core: core, host: host, files: files, transport: () => server.transport);
