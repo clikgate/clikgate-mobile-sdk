@@ -323,6 +323,43 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         }
     }
 
+    func testAfterASaveThatFailedTheManifestThePhoneKeptIsDeletedAndTheNextLaunchShowsNothingOld() throws {
+        // The store's app, with a manifest kept and its messages' versions remembered
+        let signer = TestSigner(mode: "live"), folder = TestFiles.folder(self)
+        let memory = folder.appendingPathComponent("memory"), kept = memory.appendingPathComponent("signing-live.json")
+        let stored = folder.appendingPathComponent("manifest.json")
+        let p = parts()
+        let (loader, got) = loader(p, signing: signer.signing(file: kept))
+        loader.restore(from: stored)
+        let card = TestManifest.card()
+        p.server.queue("v1/sdk/inapp/manifest", signer.response(TestManifest.body([card])))
+        loader.fetch(facts)
+        drain(p.queue)
+        XCTAssertEqual(got.value.last?.entries.count, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: stored.path))
+        XCTAssertNotNil(MsgFile.read(kept))
+        // The disk is full from now on: nothing can be written where the check keeps what it remembers (deleting a
+        // file needs no room)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: memory.path)
+        addTeardownBlock { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: memory.path) }
+        // The organisation revokes its key. The manifest that says so is used without its messages, as before, and
+        // the one the phone kept, whose messages that key signed, is deleted
+        p.server.queue("v1/sdk/inapp/manifest",
+                       signer.response(TestManifest.body([card], extra: ["revocations": [signer.notice(revoking: signer.live)]]), etag: "W/\"2\""))
+        loader.fetch(facts)
+        drain(p.queue)
+        XCTAssertEqual(got.value.count, 2)
+        XCTAssertEqual(got.value.last?.entries.count, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: stored.path), "the kept manifest is gone")
+        XCTAssertNil(loader.currentETag, "and the manifest is asked for whole next time")
+        // The next launch doesn't remember the revocation (it could not be written), and has nothing old to show
+        let later = signer.signing(file: kept)
+        XCTAssertFalse(later.isDamaged)
+        let (next, shown) = self.loader(parts(), signing: later)
+        next.restore(from: stored)
+        XCTAssertTrue(shown.value.isEmpty, "nothing is handed on from the disk")
+    }
+
     func testAManifestThatListsAnIdTwiceKeepsTheFirstOnly() throws {
         // (The API lists a message once: a preview stands in the place of its published message)
         let signer = TestSigner(), id = TestIds.make("iam_", "A"), other = TestIds.make("iam_", "B")

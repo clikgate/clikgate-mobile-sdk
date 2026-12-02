@@ -154,14 +154,19 @@ final class MsgManifestLoader: @unchecked Sendable {
 
     /// Reads a manifest and hands it on. False when it can't be read (the last one stays), or when what the check
     /// must remember (a revoked key, the newest version of a message) couldn't be written: its off switches and
-    /// settings are used then, its messages are not, and it isn't kept.
+    /// settings are used then, its messages are not, and it isn't kept. The manifest that was kept before is
+    /// deleted then (which needs no room on the disk): the next launch, which will not remember either, shows
+    /// nothing old, and asks for the manifest whole.
     private func read(_ body: Data, stored: Bool) -> Bool {
         guard let manifest = try? MsgManifest.parse(body, signing: signing, now: now(), stored: stored) else {
             MsgDebugLog.note(nil, "manifest dropped: it can't be read; the last one stays")
             return false
         }
         let written = signing.save()
-        if !written { manifest.entries = MsgEntries() }
+        if !written {
+            manifest.entries = MsgEntries()
+            forget()
+        }
         for (ref, reason) in manifest.skipped { guardian.failed(reason, message: ref, site: .parse) }
         gate.setRemote(manifest.remoteState)
         onManifest?(manifest)
