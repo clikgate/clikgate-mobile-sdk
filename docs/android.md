@@ -712,10 +712,37 @@ first, then the one shown least; a place your organisation sets to rotate shows 
 messages show on app open, on a screen, after some seconds on a screen, after a goal is reached, or after the app is
 opened from a Clikgate link (also on the first open after install, once the deferred deep link is matched), at most
 one per session by default. Your organisation sets the limits (by default one message a day and three a week per
-person) and quiet screens in Settings › In-app messages. The SDK checks for changes when the app opens, every 5
-minutes while it is in front, and when the network comes back; pausing a message reaches phones within 5 minutes.
-A pop-up that is on screen when the phone learns that its message was paused or stopped is taken off then; nothing
-is counted as dismissed.
+person) and quiet screens in Settings › In-app messages.
+
+**Updates without an app restart.** While your app is in front, the add-on asks Clikgate a tiny question, "has
+anything changed?", and fetches the messages only when the answer changed (after a random wait of up to 30
+seconds, so that phones don't all ask at the same moment). It asks when the app opens (and then fetches the
+messages at once), when it comes back to the front, when the network comes back, and every 180 seconds while it is
+in front. A new message, an edit or a pause reaches the phone within about 4 minutes while the app is open, and at
+once when it is next opened.
+
+```kotlin
+ClikgateMessages.checkInterval = 120.seconds   // import kotlin.time.Duration.Companion.seconds
+```
+
+- **Default and range.** 180 seconds unless you set it; from 60 to 900 seconds. A value outside is brought into
+  that range, and the debug log says so in one line. "Check my setup" in the dashboard shows the interval each app
+  uses.
+- **Saving data.** A "nothing changed" answer is under half a kilobyte. A check is skipped when the add-on talked to
+  Clikgate within the interval (for example to send views), though never twice in a row. In Data Saver (on a
+  mobile network) or on a 2G connection the add-on checks every 10 minutes, or at your interval if that is longer.
+  Clikgate can ask every phone to check less often, never more often. There are never more than 60 checks an hour.
+- **Never in the background.** Nothing is checked or fetched while the app is in the background; one check comes
+  when it is back in front.
+- **When Clikgate can't be reached**, nothing is shown to the person and the messages stored on the phone keep
+  working; the add-on tries again after 1, 2, 4 and 8 minutes, then every 15 minutes, and goes back to its interval
+  after the next answer. A pause can't reach phones while Clikgate can't be reached: the message keeps showing until
+  then, or until the end it was signed for. Times of day (a schedule's start and end) are Clikgate's when the
+  phone's own clock is more than a minute off.
+- **What changes on screen.** A place on the screen the person is looking at updates where it is: a new message
+  appears, a changed one is replaced, a paused one leaves (at once with animations off). A pop-up that is open is
+  never changed under the person: a new version shows from its next display. A pop-up whose message was paused,
+  stopped or revoked is taken off when the phone learns of it; nothing is counted as dismissed.
 
 ### Preview and test tools
 
@@ -771,9 +798,10 @@ is counted as dismissed.
   - **Before your first Live message.** A paired phone stays a preview phone from one launch to the next, in a
     test build and in the app from the store, also while nothing is published: at each launch the pairing the
     phone saved is looked up once, off the main thread. No call is made for it, and a phone that was never paired
-    has nothing to look up. While a phone is paired, the app asks for its messages every 30 seconds while it is
-    in front (every few seconds in the first ten minutes after pairing), so a preview arrives without restarting
-    the app.
+    has nothing to look up. While a phone is paired and the app is in front, it waits for the dashboard's word
+    while "Preview on my phone" or "Show now" is open there, so a preview arrives at once without restarting the
+    app; with neither open it asks every few minutes. A preview stays in its place for as long as it lasts; a
+    preview pop-up opens when the dashboard sends it, not again after it was closed.
   - **Unpairing.** `ClikgateMessages.unpair()` ends the phone's time as a preview phone at once: it forgets its
     preview ID, a preview that is on screen is taken off, and Clikgate is told so the dashboard lists the phone no
     more (the phone is unpaired also when that call doesn't get through). Call it from the same screen for your

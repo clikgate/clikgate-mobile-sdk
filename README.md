@@ -33,7 +33,10 @@ it; it has its own version and says which Clikgate SDK versions it works with. W
 it doesn't start, and says so in one line of the log. It stays off (no network calls, no downloads, nothing drawn)
 until the organisation publishes its first message. An app shows only messages signed with its organisation's own
 keys: on Android it gives their public keys with
-`ClikgateMessages.setSigningKeys(listOf("cgpk_live_…", "cgpk_backup_…", "cgpk_test_…"))`. Setup:
+`ClikgateMessages.setSigningKeys(listOf("cgpk_live_…", "cgpk_backup_…", "cgpk_test_…"))`. While the app is open
+it picks up new messages, edits and pauses without a restart: it asks Clikgate whether anything changed every 180
+seconds while in front (`ClikgateMessages.checkInterval`, from 60 to 900 seconds; every 10 minutes in Data Saver or
+on 2G, never in the background, at most 60 times an hour) and fetches the messages only when something did. Setup:
 [docs/android.md](docs/android.md) (section 6e).
 
 Clikgate Engage (the package for in-app messages) is not the same thing as the Engage features below, which are part
