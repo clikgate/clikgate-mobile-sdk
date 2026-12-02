@@ -162,6 +162,29 @@ internal class MessagesFlowTest : FeatureTest() {
     }
 
     @Test
+    fun aManifestWithMoreMessagesThanItMayHoldIsRefusedWholeAndNoPartOfItIsUsed() {
+        // Two hundred messages, the most a manifest may hold: taken (the first is the one for this screen's place)
+        val full = (1..200).map { entry(id(it), "inline_card", card, if (it == 1) "home_top" else "place_$it") }
+        backend.publish(*full.toTypedArray())
+        start()
+        awaitMessage()
+        assertTrue(Safety.liveSessions().any { it.ref.messageId == id(1) })
+        // One more than that: the whole manifest is refused. Its first messages aren't used either, and what the
+        // phone had stays as it was
+        val over = (1..201).map { entry(id(1000 + it), "inline_card", card, if (it == 1) "home_top" else "place_$it") }
+        backend.publish(*over.toTypedArray(), extra = obj("generated_at" to "2026-11-30T10:05:00Z"))
+        val calls = backend.manifestCalls.get()
+        refetch()
+        await(what = "the manifest call") { backend.manifestCalls.get() > calls }
+        quiesce()
+        settle(300)
+        assertTrue("no message of the refused manifest is used", Safety.liveSessions().none { it.ref.messageId == id(1001) })
+        assertTrue("what the phone had is still shown", Safety.liveSessions().any { it.ref.messageId == id(1) })
+        assertEquals(1, place.childCount)
+        assertTrue("no message failed: the manifest did", eventsMade("inapp_render_skipped").isEmpty())
+    }
+
+    @Test
     fun theMessagesOfARotatingPlaceShareTheHeightOfTheTallest() {
         val kit = com.clikgate.messages.testkit.Layouts
         val low = kit.message(kit.container("root", kit.heading(), style = obj("padding" to 16, "background" to "#FFFFFF")))

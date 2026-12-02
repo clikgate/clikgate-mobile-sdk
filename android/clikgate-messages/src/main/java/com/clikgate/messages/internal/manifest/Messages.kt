@@ -446,7 +446,9 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
 
     private fun parse(body: ByteArray): Manifest? = try {
         val o = JSONObject(String(body, Charsets.UTF_8))
-        if (o.optInt("schema_version") == 1) Manifest(o) else null
+        val m = if (o.optInt("schema_version") == 1) Manifest(o) else null
+        // More messages than a manifest may hold: it is refused whole. No part of it is used, and nothing is cut off
+        if (m != null && m.raw.length() > MAX_MESSAGES) null else m
     } catch (_: Throwable) {
         null
     }
@@ -477,7 +479,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         val customKeys: Set<String> = actions.keys
         val out = ArrayList<Entry>()
         val signedBy = JSONObject()
-        for (i in 0 until minOf(m.raw.length(), MAX_MESSAGES)) {
+        for (i in 0 until m.raw.length()) {
             val o = m.raw.optJSONObject(i) ?: continue
             val id = o.optString("id")
             if (!ID.matches(id)) continue
