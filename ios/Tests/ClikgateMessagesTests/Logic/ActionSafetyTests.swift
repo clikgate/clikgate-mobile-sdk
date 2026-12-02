@@ -77,8 +77,64 @@ final class ActionSafetyTests: XCTestCase {
         XCTAssertEqual(try check(["type": "web", "url": "https://example.com/a?b=1#c"]).target, .web(URL(string: "https://example.com/a?b=1#c")!, inApp: true))
         XCTAssertEqual(try check(["type": "web", "url": "https://example.com", "open_in": "browser", "add_utm": true]).target,
                        .web(URL(string: "https://example.com")!, inApp: false))
-        // Letters outside ASCII in the path are percent-encoded, not refused
-        XCTAssertEqual(try check(["type": "web", "url": "https://example.com/caf\u{E9}"]).target, .web(URL(string: "https://example.com/caf%C3%A9")!, inApp: true))
+        // An address is written in printable ASCII: a letter outside it comes percent-encoded, as the signer signs it
+        XCTAssertEqual(try check(["type": "web", "url": "https://example.com/caf%C3%A9"]).target, .web(URL(string: "https://example.com/caf%C3%A9")!, inApp: true))
+        XCTAssertEqual(refused(["type": "web", "url": "https://example.com/caf\u{E9}"]), .actionUnsafe)
+        // The narrow written form of a web address: a path, parameters and a fragment
+        for address in ["https://example.com", "https://example.com/", "https://example.com/a/b/", "https://example.com/a.b/c~d/e_f-g",
+                        "https://example.com/a!$&'()*+,;=:@b", "https://example.com/...", "https://example.com/.a/b.", "https://example.com/%41%7e",
+                        "https://example.com?a=1", "https://example.com/?a", "https://example.com/p?a=1&b=&c&d=x/y?z:@!$'()*+,;",
+                        "https://example.com/p?a=%20%26&b={campaign_name}x{reward_amount}", "https://example.com#", "https://example.com/#top",
+                        "https://example.com/p?a=1#frag-1.2_3~", "https://a.b.c.example.xn--p1ai/x", "https://1e100.net/", "https://127.0.0.1.example.com/"] {
+            XCTAssertNoThrow(try check(["type": "web", "url": address], values: nil), address)
+        }
+        for address in [
+            // The host: no port, no capital letter, no trailing dot, no placeholder, no user name
+            "https://example.com:8443/", "https://example.com:443", "https://Example.com/", "https://EXAMPLE.COM", "https://example.com./x",
+            "https://{campaign_name}.example.com/", "https://example.{campaign_name}/", "https://a@example.com/",
+            // The path: no empty segment but a last one, no `.` or `..`, no escape for `/`, a backslash, `.` or a control character,
+            // no placeholder, no character outside its list
+            "https://example.com//", "https://example.com/a//b", "https://example.com/.", "https://example.com/a/../b", "https://example.com/a/./b",
+            "https://example.com/a%2Fb", "https://example.com/a%2fb", "https://example.com/a%5Cb", "https://example.com/%2E%2E/x",
+            "https://example.com/a%00", "https://example.com/a%1F", "https://example.com/a%7F", "https://example.com/a%zz", "https://example.com/a%4",
+            "https://example.com/{campaign_name}", "https://example.com/a b", "https://example.com/a\"b", "https://example.com/a<b", "https://example.com/a[b]",
+            "https://example.com/a|b", "https://example.com/a^b", "https://example.com/a`b",
+            // The parameters: at least one, each name once and of its characters, nothing after a last `&`
+            "https://example.com/?", "https://example.com/?a=1&", "https://example.com/?&a=1", "https://example.com/?a=1&&b=2", "https://example.com/?a=1&a=2",
+            "https://example.com/?a&b&a", "https://example.com/?a=1&b=2&a", "https://example.com/?=1", "https://example.com/?a!=1", "https://example.com/?{campaign_name}=1",
+            "https://example.com/?a=%00", "https://example.com/?a=%7f", "https://example.com/?a=1 2", "https://example.com/?a=<", "https://example.com/?a={Name}",
+            "https://example.com/?a={}", "https://example.com/?a=%", "https://example.com/?" + String(repeating: "a", count: 101) + "=1",
+            // The fragment: a name's characters only, and only one `#`
+            "https://example.com/#a/b", "https://example.com/#a?b", "https://example.com/#a#b", "https://example.com/#{campaign_name}", "https://example.com/#a b",
+            // And an escape that isn't valid UTF-8 once it is decoded
+            "https://example.com/%FF", "https://example.com/?a=%C3",
+        ] {
+            XCTAssertEqual(refused(["type": "web", "url": address]), .actionUnsafe, address)
+        }
+        // A name may stand twice as a value, and a `?` in a value starts no parameters
+        XCTAssertNoThrow(try check(["type": "web", "url": "https://example.com/?a=b&b=a"]))
+        XCTAssertNoThrow(try check(["type": "web", "url": "https://example.com/?a=x?b&b=1"]))
+        XCTAssertNoThrow(try check(["type": "web", "url": "https://example.com/?ab=1&a=2&b=3"]))
+        // 2,000 characters at most
+        XCTAssertNoThrow(try check(["type": "web", "url": "https://example.com/" + String(repeating: "a", count: 1_980)]))
+        XCTAssertEqual(refused(["type": "web", "url": "https://example.com/" + String(repeating: "a", count: 1_981)]), .actionUnsafe)
+    }
+
+    /// The web addresses of the signing core's vectors (the server SDKs' `addresses.json`, beside the corpus that
+    /// `CLIKGATE_SIGNING_CORPUS` names): a phone reads an address exactly when the reference does.
+    func testEveryWebAddressOfTheVectorsIsReadOrNotAsTheySay() throws {
+        guard let corpus = ProcessInfo.processInfo.environment["CLIKGATE_SIGNING_CORPUS"], !corpus.isEmpty else { throw XCTSkip("no vectors named") }
+        let file = URL(fileURLWithPath: corpus).deletingLastPathComponent().appendingPathComponent("addresses.json")
+        let vectors = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        let cases = try XCTUnwrap(vectors["web"] as? [[String: Any]])
+        XCTAssertGreaterThanOrEqual(cases.count, 53)
+        for item in cases {
+            let address = try XCTUnwrap(item["address"] as? String)
+            let read = (try? MsgActionSafety.check(MsgActionSpec.parse(["type": "web", "url": address]), policy: policy, values: nil)) != nil
+            // (A phone fills only the five placeholders it knows: an address with any other isn't opened)
+            let wanted = item["read"] != nil && !(item["read"] is NSNull) && MsgActionSafety.placeholdersAreKnown(address)
+            XCTAssertEqual(read, wanted, "\(address): \(item["problem"] ?? "read")")
+        }
     }
 
     func testAllowedWebDomainsWhenTheOrganisationSetThem() throws {
@@ -125,9 +181,11 @@ final class ActionSafetyTests: XCTestCase {
         XCTAssertEqual(refused(["type": "deep_link", "path": "https://{campaign_name}.payease.ng/offers"]), .actionUnsafe)
         let web = try check(["type": "web", "url": "https://example.com/?c={campaign_name}"], values: ["campaign_name": "a b#c"])
         XCTAssertEqual(web.target, .web(URL(string: "https://example.com/?c=a%20b%23c")!, inApp: true))
-        // A value can't smuggle in a host
-        let host = try check(["type": "web", "url": "https://example.com/{campaign_name}"], values: ["campaign_name": "@evil.example/"])
-        XCTAssertEqual(host.target, .web(URL(string: "https://example.com/%40evil.example%2F")!, inApp: true))
+        // A value can't smuggle in a host: it only ever fills a parameter's value, as one piece
+        let host = try check(["type": "web", "url": "https://example.com/?next={campaign_name}"], values: ["campaign_name": "@evil.example/"])
+        XCTAssertEqual(host.target, .web(URL(string: "https://example.com/?next=%40evil.example%2F")!, inApp: true))
+        XCTAssertEqual(refused(["type": "web", "url": "https://example.com/{campaign_name}"]), .actionUnsafe)
+        XCTAssertEqual(refused(["type": "web", "url": "https://{campaign_name}.example.com/"]), .actionUnsafe)
         // A placeholder without a value: the action can't be made (a message with one isn't shown)
         XCTAssertThrowsError(try check(["type": "deep_link", "path": "/a?r={reward_amount}"])) { XCTAssertTrue($0 is MsgNoValue) }
         XCTAssertThrowsError(try check(["type": "web", "url": "https://example.com/?c={campaign_name}"], values: ["campaign_name": ""])) {
@@ -154,16 +212,14 @@ final class ActionSafetyTests: XCTestCase {
 
     func testRawIpAddressesInEverySpellingAreRefused() {
         for host in ["127.0.0.1", "10.0.0.2", "8.8.8.8", "[::1]", "[2001:db8::1]", "2130706433", "0x7f000001", "0x7f.1", "0177.0.0.1",
-                     "127.1", "1.2.3", "192.168.1.1.", "0", "1"] {
+                     "127.1", "1.2.3", "192.168.1.1.", "0", "1", "0x7f.0x0.0x0.0x1", "0X7F.1", "017700000001", "1.2.3.4.5", "example.0x1",
+                     "999.999.999.999", "::1", "[::ffff:127.0.0.1]"] {
             XCTAssertEqual(refused(["type": "web", "url": "https://\(host)/x"]), .actionUnsafe, host)
-            XCTAssertFalse(MsgActionSafety.isDomainName(host), host)
         }
-        for host in ["0x7f.0x0.0x0.0x1", "0X7F.1", "017700000001", "1.2.3.4.5", "example.0x1", "999.999.999.999", "::1", "[::ffff:127.0.0.1]"] {
-            XCTAssertFalse(MsgActionSafety.isDomainName(host), host)
+        // (A name may start with a digit; its last part may not)
+        for host in ["example.com", "1e100.net", "127.0.0.1.example.com"] {
+            XCTAssertNoThrow(try check(["type": "web", "url": "https://\(host)/x"]), host)
         }
-        XCTAssertTrue(MsgActionSafety.isDomainName("example.com"))
-        XCTAssertTrue(MsgActionSafety.isDomainName("1e100.net"), "a name may start with a digit; its last part may not")
-        XCTAssertTrue(MsgActionSafety.isDomainName("127.0.0.1.example.com"))
     }
 
     func testHostsThatAreNotPlainDomainNamesAreRefused() {
@@ -173,17 +229,21 @@ final class ActionSafetyTests: XCTestCase {
                         "https:example.com", "https://"] {
             XCTAssertEqual(refused(["type": "web", "url": address]), .actionUnsafe, address)
         }
-        XCTAssertTrue(MsgActionSafety.isDomainName("xn--80ak6aa92e.com"))
-        XCTAssertTrue(MsgActionSafety.isDomainName("Example.COM."))
-        XCTAssertTrue(MsgActionSafety.isDomainName("a.b.c.d.example.xn--p1ai"))
+        func isHost(_ host: String) -> Bool { (try? check(["type": "web", "url": "https://\(host)/x"])) != nil }
+        XCTAssertTrue(isHost("xn--80ak6aa92e.com"))
+        XCTAssertTrue(isHost("a.b.c.d.example.xn--p1ai"))
+        // Written in small letters, with no dot after it
+        XCTAssertFalse(isHost("Example.COM."))
+        XCTAssertFalse(isHost("Example.com"))
+        XCTAssertFalse(isHost("example.com."))
         let label = String(repeating: "a", count: 63)
-        XCTAssertTrue(MsgActionSafety.isDomainName(label + ".com"))
-        XCTAssertFalse(MsgActionSafety.isDomainName(label + "a.com"), "64 characters in one part")
-        XCTAssertTrue(MsgActionSafety.isDomainName([label, label, label, String(repeating: "a", count: 57), "com"].joined(separator: ".")), "253 in all")
-        XCTAssertFalse(MsgActionSafety.isDomainName([label, label, label, String(repeating: "a", count: 58), "com"].joined(separator: ".")), "254")
+        XCTAssertTrue(isHost(label + ".com"))
+        XCTAssertFalse(isHost(label + "a.com"), "64 characters in one part")
+        XCTAssertTrue(isHost([label, label, label, String(repeating: "a", count: 57), "com"].joined(separator: ".")), "253 in all")
+        XCTAssertFalse(isHost([label, label, label, String(repeating: "a", count: 58), "com"].joined(separator: ".")), "254")
         for host in ["", ".", "com", "example.", ".example.com", "example..com", "-a.example.com", "a-.example.com", "example.-com", "example.com-",
                      "exa_mple.com", "example.com.\n", "example.com\n", "exam ple.com", "example.c@m", "example.com..", "a.b\u{0}c.com"] {
-            XCTAssertFalse(MsgActionSafety.isDomainName(host), host)
+            XCTAssertFalse(isHost(host), host)
         }
     }
 

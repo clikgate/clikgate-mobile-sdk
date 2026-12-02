@@ -261,10 +261,24 @@ enum MsgActionSafety {
         return MsgSafeAction.Target(.appURL, url: url)
     }
 
-    /// `https://`, a host and where the host ends. A host is lowercase labels of letters, digits and inner
-    /// hyphens joined by dots: at least two, the last one starting with a letter, 253 characters at most. So no
-    /// IP address, no single word, no capital letter, no user name and no port.
-    private static let webForm = #"\Ahttps://(?=[a-z0-9.-]{1,253}(?:[/?]|\z))(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?(?:/|(?=\?)|\z)"#
+    /// `https://` and a host: lowercase labels of letters, digits and inner hyphens joined by dots, at least two,
+    /// the last one starting with a letter, 253 characters at most. So no IP address, no single word, no capital
+    /// letter, no trailing dot, no user name and no port.
+    private static let host = #"\Ahttps://(?=[a-z0-9.-]{1,253}(?:[/?#]|\z))(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?"#
+
+    /// An app link in its web form, up to where its host ends.
+    private static let webForm = host + #"(?:/|(?=\?)|\z)"#
+
+    /// What may follow the host of a web address, in this order: no parameter name twice; a path of segments with
+    /// `/` between them, none `.` or `..`, none empty but a last one, each of `A-Z a-z 0-9 . _ ~ - ! $ & ' ( ) * + ,
+    /// ; = : @` and escapes that don't stand for `/`, a backslash or `.`; after `?`, parameters joined by `&`, at
+    /// least one: a name of 1 to 100 of `A-Z a-z 0-9 . _ ~ -` and, after `=`, a value of those and `! $ ' ( ) * +
+    /// , ; : @ / ?`, escapes and placeholders; after `#`, a fragment of a name's characters. An escape is `%` and
+    /// two hex digits, and never stands for a control character.
+    private static let webRest = #"(?![^?#]*\?(?:[^&#]*&)*([^=&#]+)(?:=[^&#]*)?&(?:[^&#]*&)*\1(?:[=&#]|\z))"#
+        + #"(?:/(?:(?!\.\.?(?:[/?#]|\z))(?:[A-Za-z0-9._~!$&'()*+,;=:@-]|%(?![01]|7[Ff]|2[EeFf]|5[Cc])[0-9A-Fa-f]{2})+(?:/|(?=[?#]|\z)))*)?"#
+        + #"(?:\?(?:[A-Za-z0-9._~-]{1,100}(?:=(?:[A-Za-z0-9._~!$'()*+,;:@/?-]|%(?![01]|7[Ff])[0-9A-Fa-f]{2}|\{[a-z_]{1,40}\})*)?(?:&(?=[^#])|(?=#|\z)))+)?"#
+        + #"(?:#[A-Za-z0-9._~-]*)?\z"#
 
     /// A page of the app as an address names it, in this order: no parameter name twice; `/`, or a scheme (a
     /// letter and up to 31 of `a-z 0-9 + . -`) and `://` with something after it that isn't parameters; segments
@@ -290,50 +304,22 @@ enum MsgActionSafety {
 
     // MARK: Web pages
 
-    /// An `https` address with a domain name: no other scheme, no raw IP address, no user name or password, and
-    /// inside the organisation's allowed web domains (`allowed`) when it set any.
+    /// A web address: `https://`, a host (``host``), then a path, parameters and a fragment in their narrow written
+    /// forms (``webRest``), in printable ASCII, and inside the organisation's allowed web domains (`allowed`) when
+    /// it set any. The address is read as it is signed, with its placeholders in place (a placeholder only ever
+    /// stands in a parameter's value); a value is then filled in percent-encoded, as one piece, which can't change
+    /// what the address is.
     private static func web(_ raw: String, _ allowed: [String]?, _ values: [String: String]?) throws -> MsgSafeAction.Target {
         let unsafe = MsgSkipReason.actionUnsafe
-        guard !raw.isEmpty, raw.utf8.count <= maxLength, placeholdersAreKnown(raw) else { throw unsafe }
-        let filled = try fill(raw, values: values, encode: true)
-        guard let parts = components(filled), parts.scheme?.lowercased() == "https",
-              let host = parts.host?.lowercased(), isDomainName(host), parts.user == nil, parts.password == nil,
-              let url = parts.url else { throw unsafe }
-        if let allowed = allowed, !hostAllowed(host, allowed) { throw unsafe }
+        guard raw.utf8.count <= maxLength, placeholdersAreKnown(raw), raw.range(of: host + webRest, options: .regularExpression) != nil,
+              raw.removingPercentEncoding != nil, let url = URL(string: try fill(raw, values: values, encode: true)) else { throw unsafe }
+        if let allowed = allowed, !hostAllowed(url.host ?? "", allowed) { throw unsafe }
         return MsgSafeAction.Target(.web, url: url)
     }
 
-    /// Strict parsing: the address must survive being taken apart and put together again, with nothing a browser
-    /// might read differently (spaces, control characters, backslashes).
-    private static func components(_ text: String) -> URLComponents? {
-        var plain = ""
-        for scalar in text.unicodeScalars {
-            if scalar.value <= 0x20 || scalar.value == 0x7F || scalar == "\\" { return nil }
-            if scalar.value > 0x7E {
-                // Letters outside ASCII are percent-encoded (a host written that way then fails the name check)
-                plain += String(scalar).addingPercentEncoding(withAllowedCharacters: unreserved) ?? ""
-            } else {
-                plain.unicodeScalars.append(scalar)
-            }
-        }
-        guard let parts = URLComponents(string: plain), parts.url != nil else { return nil }
-        return parts
-    }
-
     static func hostAllowed(_ host: String, _ domains: [String]) -> Bool {
-        var name = host
-        if name.hasSuffix(".") { name.removeLast() }
-        for domain in domains where name == domain || name.hasSuffix("." + domain) { return true }
+        for domain in domains where host == domain || host.hasSuffix("." + domain) { return true }
         return false
-    }
-
-    /// A real domain name: at least two labels of letters, digits and hyphens (none starting or ending with a
-    /// hyphen, none longer than 63, 253 characters in all), the last one starting with a letter, as every top-level
-    /// domain does. That leaves out every spelling of a raw IP address (dotted, IPv6, a single number, octal or
-    /// hexadecimal parts: each ends in a part that starts with a digit) and single-label hosts.
-    static func isDomainName(_ host: String) -> Bool {
-        host.lowercased().range(of: #"\A(?=.{1,253}\.?\z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?\.?\z"#,
-                                options: .regularExpression) != nil
     }
 
     // MARK: Placeholders
