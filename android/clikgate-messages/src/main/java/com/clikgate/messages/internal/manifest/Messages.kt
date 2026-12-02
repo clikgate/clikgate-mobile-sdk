@@ -104,7 +104,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     @Volatile @JvmField var wireForTests = false
     /** The click that last opened the app, from the core (replaced in tests). */
     @Volatile @JvmField var clickId: () -> String? = { Clikgate.attributionMetadata()["cg_click_id"] }
-    @JvmField var clock: () -> Long = System::currentTimeMillis
+    /** The time now: Clikgate's, carried on by the clock that only runs forward, when the phone's own is off (replaced in tests). */
+    @JvmField var clock: () -> Long = Updates::now
     /** The clock that only runs forward, whatever the phone's date is set to (replaced in tests). */
     @Volatile @JvmField var uptime: () -> Long = android.os.SystemClock::elapsedRealtime
     /** The languages the app declares in its locale config, read once a launch (replaced in tests). */
@@ -139,10 +140,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     private var ledger = Ledger(null)
     private val events = EventQueue({ MessagesRuntime.http }, { MessagesRuntime.active && trusted }, { clock() })
     private val theme = AppTheme()
-    private var refresh: ScheduledFuture<*>? = null
     private var lastFetch = 0L
-    /** Until when a phone that was just paired asks for its manifest every few seconds ([paired]); 0: its usual pace. */
-    private var previewWatchUntil = 0L
     /** The placeholder values each message on show was filled with (its own, checked ones), for its buttons. */
     private val filled = HashMap<String, Map<String, String>>()
     @Volatile private var appLanguage = "en"
@@ -288,7 +286,11 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         if (!trusted) return MsgLog.d("no signing key for this mode: nothing is fetched")
         if (manifest == null) loadStored()
         watchNetwork()
+        // The app's open: one version check, then the manifest at once (a person's own audiences change too)
+        Updates.start(app ?: return)
         fetch()
+        // A preview phone waits for the dashboard's word once its manifest is in
+        Updates.waitLoop()
         events.flush()
         considerOverlays(MOMENT_OPEN, null)
         checkArrival()
@@ -296,8 +298,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     }
 
     fun dormant() {
-        refresh?.cancel(false)
-        refresh = null
+        Updates.stop()
         momentTimer?.cancel(false)
         momentTimer = null
         val cb = network ?: return
@@ -310,7 +311,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
 
     private var network: ConnectivityManager.NetworkCallback? = null
 
-    /** Back online: the manifest is asked again, waiting images and events go on. */
+    /** Back online: one version check, waiting images and events go on. */
     // The network state permission comes with the core SDK's manifest; without it nothing is registered
     @android.annotation.SuppressLint("MissingPermission")
     private fun watchNetwork() {
@@ -319,7 +320,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             override fun onAvailable(n: Network) {
                 MessageThreads.onState {
                     if (!MessagesRuntime.active) return@onState
-                    if (clock() - lastFetch > 60_000L) fetch()
+                    Updates.reconnected()
                     if (MessagesRuntime.mayShow) MessagesRuntime.assets.retry()
                     events.flush()
                 }
@@ -351,48 +352,26 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
 
     /**
      * The phone was just paired with the dashboard (state thread). Its first preview comes once the phone has been
-     * confirmed there and the draft has been signed for it, which takes from a few seconds to a few minutes. Until
-     * it is there, and for [PREVIEW_WATCH_MS] at most, the manifest is asked for every few seconds while the app
-     * is in front, so that nobody has to close and open the app to see it.
+     * confirmed there and the draft has been signed for it: while the dashboard's preview panel is open, the phone
+     * hears of it at once ([Updates.waitLoop]).
      */
     fun paired() {
-        previewWatchUntil = clock() + PREVIEW_WATCH_MS
-        if (MessagesRuntime.active && trusted && store != null) scheduleRefresh(PREVIEW_STEP_MS)
+        if (MessagesRuntime.active && trusted && store != null) Updates.waitLoop()
     }
 
     /**
-     * The person unpaired this phone (state thread): a preview that is on screen is taken off now, a message shown
-     * only because the dashboard asked this phone to goes by its own rules again, and the manifest is asked for
-     * at its usual pace.
+     * The person unpaired this phone (state thread): a preview that is on screen is taken off now, and a message
+     * shown only because the dashboard asked this phone to goes by its own rules again.
      */
     fun unpaired() {
-        previewWatchUntil = 0
         checkClock(force = true)
-    }
-
-    /**
-     * How long until the manifest is asked for again. A preview phone asks more often for as long as it is one,
-     * in every launch (a preview is sent to it from the dashboard and should be there in moments), and every few
-     * seconds while it waits for its first preview after a pairing.
-     */
-    private fun pace(): Long {
-        val usual = manifest?.refreshMs ?: DEFAULT_REFRESH_MS
-        if (!MessagesRuntime.gate.isPaired) return usual
-        return if (clock() < previewWatchUntil) PREVIEW_STEP_MS else minOf(usual, PAIRED_STEP_MS)
-    }
-
-    private fun scheduleRefresh(delayMs: Long) {
-        refresh?.cancel(false)
-        refresh = MessageThreads.onStateLater(delayMs) {
-            refresh = null
-            if (MessagesRuntime.tracker.foreground) fetch() else lastFetch = 0
-        }
     }
 
     /** Asks for the manifest (state thread). Each message in the answer is checked before anything of it is used. */
     fun fetch() {
         if (!MessagesRuntime.active || !trusted) return
         lastFetch = clock()
+        Updates.fetching = true
         val headers = HashMap<String, String>()
         headers["Clikgate-App-Language"] = appLanguage
         headers["Clikgate-Phone-Language"] = phoneLanguage
@@ -409,22 +388,23 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             headers["Clikgate-Engage-Wrapper-Requires-SDK"] = w[2]
         }
         val path = "manifest" + (appVersion?.let { "?app_version=" + Uri.encode(it.take(50)) } ?: "")
-        MessageThreads.onNetwork({ MessageThreads.onState { scheduleRefresh(RETRY_MS) } }) {
+        MessageThreads.onNetwork({ MessageThreads.onState { Updates.fetched(false, null) } }) {
+            // The version this manifest is at least as new as
+            val asked = Updates.latest
             val answer = MessagesRuntime.http.call("GET", MSG + path, null, headers, MAX_MANIFEST)
-            MessageThreads.onState { received(answer?.status ?: 0, answer?.body, answer?.etag) }
+            MessageThreads.onState { received(answer?.status ?: 0, answer?.body, answer?.etag, asked) }
         }
     }
 
-    private fun received(status: Int, body: ByteArray?, tag: String?) {
-        scheduleRefresh(pace())
+    private fun received(status: Int, body: ByteArray?, tag: String?, asked: String?) {
+        // The manifest itself carries no signature and is trusted for nothing a message says or does: it may stop
+        // messages (which can't harm anyone), and it lists the messages, each with the organisation's signature
+        val m = if (status == 200 && body != null) parse(body) else null
+        Updates.fetched(status == 304 || m != null, asked)
         // Whatever the server said (nothing new, or nothing at all): the clock may have ended something meanwhile
         checkClock()
         // Nothing new: the manifest this phone holds still stands (its messages were checked when it came)
-        if (status == 304) return
-        if (status != 200 || body == null) return
-        // The manifest itself carries no signature and is trusted for nothing a message says or does: it may stop
-        // messages (which can't harm anyone), and it lists the messages, each with the organisation's signature
-        val m = parse(body) ?: return
+        if (m == null || body == null) return
         MessagesRuntime.gate.manifestSays(m.active, m.reason)
         etag = tag
         write(File(dir ?: return, "manifest.body"), body)
@@ -527,16 +507,14 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             m.entries = emptyList()
             manifest = m
             etag = null
+            // And it is asked for again at the next version check, though nothing new was published
+            Updates.forget()
             checkClock(force = true)
             return
         }
         // A preview signed for this phone arrived: it is in use as a preview phone, and what it waited for is here
         if (previews > 0 && checked == null) {
             MessagesRuntime.gate.previewTaken()
-            if (previewWatchUntil > 0) {
-                previewWatchUntil = 0
-                scheduleRefresh(pace())
-            }
         }
         dir?.let { write(File(it, "manifest.checked"), signedBy.toString().toByteArray()) }
         m.entries = out
@@ -750,6 +728,9 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         MessagesRuntime.assets.sync(list)
     }
 
+    /** True while an image of a message this phone holds is still being downloaded. */
+    fun downloading(): Boolean = manifest?.entries?.any { e -> e.needs.values.any { MessagesRuntime.assets.downloading(it.sha256) } } == true
+
     // ------------------------------------------------------------------------------- what a place shows
 
     override fun forPlace(placeKey: String, availableWidthPx: Int): PlaceContent? = forPlace(placeKey, availableWidthPx, null, emptySet())
@@ -766,7 +747,10 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         if (m == null || !MessagesRuntime.mayShow) return null
         val now = clock()
         val chosen = ArrayList<Entry>()
+        // What the dashboard asked this phone to show here, else a preview listed for this place on a preview phone
+        // (listed for as long as it lasts; "Show now" comes with its first delivery only)
         val forced = overrides[placeKey]?.let { m.entry(it) }
+            ?: m.entries.firstOrNull { it.preview && !it.overlay && it.place == placeKey && MessagesRuntime.gate.isPaired }
         if (forced != null) {
             chosen.add(forced)
         } else {
@@ -1174,7 +1158,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         MessageThreads.onState {
             if (!foreground) {
                 backgroundAt = now
-                refresh?.cancel(false)
+                Updates.foreground(false)
                 momentTimer?.cancel(false)
                 momentTimer = null
                 return@onState
@@ -1191,7 +1175,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
                 clearArrival()
             }
             backgroundAt = 0
-            if (now - lastFetch > 60_000L) fetch() else scheduleRefresh(pace())
+            Updates.foreground(true)
             events.flush()
             checkArrival()
         }
@@ -1587,7 +1571,9 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         val body = o.toString().toByteArray(Charsets.UTF_8)
         MessageThreads.onNetwork {
             val a = MessagesRuntime.http.call("POST", MSG + "report", body, emptyMap(), 16 * 1024)
-            if (a != null && a.status in 200..299 && check == null) MessageThreads.onState { store?.put("report", hash) }
+            if (a == null || a.status !in 200..299) return@onNetwork
+            Updates.ok()
+            if (check == null) MessageThreads.onState { store?.put("report", hash) }
         }
     }
 
@@ -1752,9 +1738,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         popUpForced = false
         forcedShow = false
         popUpEntry = null
-        previewWatchUntil = 0
-        refresh?.cancel(false)
-        refresh = null
+        Updates.resetForTests()
         lastFetch = 0
         backgroundAt = 0
         reportScheduled = false
@@ -1786,7 +1770,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         resyncAt = 0
         localeConfig = Languages::appLanguages
         clickId = { Clikgate.attributionMetadata()["cg_click_id"] }
-        clock = System::currentTimeMillis
+        clock = Updates::now
         Fonts.faces = null
         fontFiles = emptyMap()
         fontFilesName = null
@@ -1804,13 +1788,6 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     private const val MAX_LANGUAGES = 100
     /** At most this often, a missing image of a message about to show makes the images be checked again. */
     private const val RESYNC_MS = 60_000L
-    private const val DEFAULT_REFRESH_MS = 300_000L
-    /** After a pairing: how long the first preview is watched for, and how often. */
-    private const val PREVIEW_WATCH_MS = 10 * 60_000L
-    private const val PREVIEW_STEP_MS = 5_000L
-    /** How often a preview phone asks for its manifest while the app is in front. */
-    private const val PAIRED_STEP_MS = 30_000L
-    private const val RETRY_MS = 60_000L
     /** A timer for the next start or end never waits longer than this before it looks again (the phone's clock may be set). */
     private const val MOMENT_WAIT_MOST_MS = 60 * 60_000L
     private const val MOMENT_SLACK_MS = 20L

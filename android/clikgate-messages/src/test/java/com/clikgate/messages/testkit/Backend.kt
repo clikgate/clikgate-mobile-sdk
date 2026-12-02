@@ -58,6 +58,46 @@ internal class Backend : AutoCloseable {
     val assets = ConcurrentHashMap<String, ByteArray>()
     val assetCalls = AtomicInteger()
 
+    // ------------------------------------------------------------------ "has anything changed?" and preview waits
+    /** Clikgate's remote switch, in seconds (null: none), and the time the server says it is. */
+    @Volatile var minInterval: Int? = null
+    @Volatile var serverTime = "2026-05-28T20:26:40Z"
+    /** What a version check is answered with when it isn't 200 (a fault of the server). */
+    @Volatile var versionStatus = 200
+    val versionCalls = AtomicInteger()
+    /** Each version check as it came (its request line and headers), and the answer it was given. */
+    val versionRequests = CopyOnWriteArrayList<RecordedRequest>()
+    @Volatile var lastVersionAnswer: MockResponse? = null
+    /** The dashboard's preview panel is open for the paired phone (its heartbeat is recent). */
+    @Volatile var previewSession = false
+    /** How long a preview wait is held while nothing comes (the server holds it up to 25 seconds; tests less). */
+    @Volatile var holdMs = 1_500L
+    @Volatile var retryAfter = 180
+    val waitCalls = AtomicInteger()
+    val waitBodies = CopyOnWriteArrayList<JSONObject>()
+    /** What each mode's manifest held when it was last given to the phone: a wait is pending when that changed. */
+    private val served = ConcurrentHashMap<String, String>()
+
+    /**
+     * The version of [mode] now, as the API keeps it: it changes with a publish, an edit, a pause, Pause all, the
+     * staff switch and a revocation, and never with a preview, "Show now", a reset of a phone's limits, the
+     * settings or the values for a person (those reach a phone at its next open, or a paired phone at once).
+     */
+    fun version(mode: String): String {
+        val w = wire(mode)
+        for (k in listOf("show_now", "limits_reset_at", "settings", "generated_at", "values", "goals_done")) w.remove(k)
+        val all = w.optJSONArray("messages") ?: JSONArray()
+        val kept = JSONArray()
+        for (i in 0 until all.length()) all.getJSONObject(i).takeIf { !it.optBoolean("preview") }?.let { kept.put(it) }
+        w.put("messages", kept)
+        return sha(w.toString().toByteArray()).take(16)
+    }
+
+    /** Everything a paired phone in [mode] would get now: a preview wait answers `pending` when it changed. */
+    private fun forPhone(mode: String): String = sha(wire(mode).toString().toByteArray()).take(16)
+
+    private fun modeOf(r: RecordedRequest): String = if (r.getHeader("Clikgate-SDK-Key").orEmpty().startsWith("cg_sdk_test_")) "test" else "live"
+
     init {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = answer(request)
@@ -77,6 +117,36 @@ internal class Backend : AutoCloseable {
         val body = String(raw, Charsets.UTF_8)
         calls.add(path to r.headers.toMultimap().mapValues { it.value.joinToString(",") })
         return when {
+            path.startsWith("/v1/sdk/inapp/version") -> {
+                versionCalls.incrementAndGet()
+                versionRequests.add(r)
+                val answer = if (versionStatus != 200) {
+                    MockResponse().setResponseCode(versionStatus)
+                } else {
+                    // As the API answers: the version, the remote switch and its time, with as few headers as it can
+                    val v = version(modeOf(r))
+                    val text = JSONObject().put("version", v).put("min_interval_seconds", minInterval ?: JSONObject.NULL).put("server_time", serverTime).toString()
+                    MockResponse().setHeader("Content-Type", "application/json").setHeader("Cache-Control", "max-age=30")
+                        .setHeader("ETag", "\"$v\"").setHeader("Date", "Wed, 02 Dec 2026 20:30:00 GMT").setBody(text)
+                }
+                lastVersionAnswer = answer
+                answer
+            }
+            path.startsWith("/v1/sdk/inapp/preview/wait") -> {
+                waitCalls.incrementAndGet()
+                waitBodies.add(JSONObject(body))
+                if (!previewSession) {
+                    MockResponse().setBody("{\"session_open\":false,\"retry_after_seconds\":$retryAfter}")
+                } else {
+                    // Held until something for this phone changes, or for [holdMs]
+                    val mode = modeOf(r)
+                    val until = System.nanoTime() + holdMs * 1_000_000L
+                    // Held until something for this phone (a preview, "Show now", a reset) is waiting, or for [holdMs]
+                    while (forPhone(mode) == served[mode] && previewSession && System.nanoTime() < until) Thread.sleep(50)
+                    val pending = served[mode] != null && forPhone(mode) != served[mode]
+                    MockResponse().setBody("{\"session_open\":true,\"pending\":$pending}")
+                }
+            }
             path.startsWith("/v1/sdk/inapp/manifest") -> {
                 manifestCalls.incrementAndGet()
                 headers.add(r.headers.toMultimap().mapValues { it.value.joinToString(",") })
@@ -84,6 +154,7 @@ internal class Backend : AutoCloseable {
                 // Live or Test is the SDK key's, as on the real API
                 val mode = if (r.getHeader("Clikgate-SDK-Key").orEmpty().startsWith("cg_sdk_test_")) "test" else "live"
                 val bytes = wire(mode).toString().toByteArray()
+                served[mode] = sha(bytes).take(16)
                 val tag = "W/\"" + sha(bytes).take(16) + "\""
                 if (r.getHeader("If-None-Match") == tag) {
                     notModified.incrementAndGet()

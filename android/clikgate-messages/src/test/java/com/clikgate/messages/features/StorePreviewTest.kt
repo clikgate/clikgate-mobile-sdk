@@ -136,14 +136,17 @@ internal class StorePreviewTest : FeatureTest() {
     @Test
     fun aPhoneThatWasJustPairedFindsItsFirstPreviewByItselfWithinSeconds() {
         // The code was scanned and the app is open in front. Nothing is published, nothing is waiting for this phone
+        backend.retryAfter = 15
         start()
         pairPhone()
         quiesce()
         assertEquals(0, place.childCount)
-        // In the dashboard the phone is confirmed and the draft is signed for it: nobody touches the phone
+        // In the dashboard the phone is confirmed, the preview panel is open and the draft is signed for it: nobody
+        // touches the phone. It hears of it at its next look at the panel (the server says when: 15 seconds here)
+        backend.previewSession = true
         backend.publish(draft(), extra = asked(7))
         val before = backend.manifestCalls.get()
-        await(12_000, "the preview, without the app being opened again") { place.childCount == 1 }
+        await(20_000, "the preview, without the app being opened again") { place.childCount == 1 }
         assertTrue(Safety.liveSessions().single().ref.preview)
         assertTrue("it was asked for again", backend.manifestCalls.get() > before)
         // Once its preview is there the phone is back to its usual pace

@@ -30,7 +30,7 @@ internal object MessageFeatures {
 
     /**
      * The organisation paused all messages or Clikgate stopped them ([paused] true), or that ended. While paused,
-     * keep asking for the manifest at its usual pace and show nothing; messages on screen are already coming down.
+     * keep checking for changes at the usual pace and show nothing; messages on screen are already coming down.
      */
     fun onPaused(paused: Boolean) {
         Messages.paused(paused)

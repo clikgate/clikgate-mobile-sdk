@@ -56,12 +56,14 @@ public final class com/clikgate/messages/ClikgateMessages {
 	public static final fun configure (Ljava/util/List;)V
 	public static final fun configure (Ljava/util/List;Ljava/lang/String;)V
 	public static synthetic fun configure$default (Ljava/util/List;Ljava/lang/String;ILjava/lang/Object;)V
+	public static final fun getCheckInterval-UwyO8pc ()J
 	public static final fun isDebugLogEnabled ()Z
 	public static final fun isEnabled ()Z
 	public static final fun pair (Ljava/lang/String;Lcom/clikgate/messages/ClikgatePairingListener;)V
 	public static final fun pairFromClipboard (Landroid/content/Context;Lcom/clikgate/messages/ClikgatePairingListener;)V
 	public static final fun registerAction (Ljava/lang/String;Lcom/clikgate/messages/ClikgateActionHandler;)V
 	public static final fun registerPaths (Ljava/util/List;)V
+	public static final fun setCheckInterval-LRDsOJo (J)V
 	public static final fun setDebugLogEnabled (Z)V
 	public static final fun setEnabled (Z)V
 	public static final fun setLanguage (Ljava/lang/String;)V

@@ -17,6 +17,14 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
   (293.4 KB when its Compose layer is used); the build holds it to 300 KB. In an app made with React Native or
   Flutter, where the hooks for those packages are kept as well, it is 292.9 KB. A build that R8 shrinks doesn't
   carry the lines of the debug log.
+- **Updates without an app restart.** While the app is in front, the add-on asks Clikgate whether anything changed
+  (an answer under half a kilobyte) and fetches the messages only when it did, after a random wait of up to 30
+  seconds: at the app's open, on its return to the front, when the network comes back, and every 180 seconds.
+  `ClikgateMessages.checkInterval` sets the interval, from 60 to 900 seconds. A check is skipped after other
+  Clikgate traffic within the interval (never twice in a row); Data Saver and 2G check every 10 minutes (or at the
+  app's interval, if longer); Clikgate can only lengthen it; never more than 60 checks an hour; nothing in the
+  background; failures wait 1, 2, 4, 8, then 15 minutes and show nothing. The fixed refresh of the messages every
+  5 minutes (every 30 seconds on a paired phone) is gone.
 - **In-app messages**: messages your marketing team creates in
   Clikgate and your app draws with its own views, in its own font and colours, light and dark. Inline banners, cards
   and carousels in named places (`ClikgatePlaceView` with `app:clikgatePlace="home_top"`, or `ClikgatePlace("home_top")`
@@ -135,8 +143,8 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
   A preview of a draft is signed by your organisation for that one phone (in the app from the store with your
   live key, for 30 minutes): no other phone shows it, and it counts for nothing (no view, no tap, no limit). A
   phone that isn't paired obeys no request to show a message. A paired phone is a preview phone again at the next
-  launch, also in the app from the store with nothing published yet, and asks for its messages every 30 seconds
-  while the app is in front.
+  launch, also in the app from the store with nothing published yet, and while the app is in front it waits for
+  the dashboard's word whenever "Preview on my phone" or "Show now" is open there.
 - **Pairing with the dashboard's QR code needs no code in the app.** The QR code is a Clikgate link on your link
   domain: the Clikgate SDK takes it like any of your links, and the phone asks the person holding it before
   anything is paired ("Pair this phone to preview drafts?", with your app's name and what pairing does). Only

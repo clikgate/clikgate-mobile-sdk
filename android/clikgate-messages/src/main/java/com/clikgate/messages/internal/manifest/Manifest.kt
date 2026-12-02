@@ -84,7 +84,6 @@ internal class Entry(
 internal class Manifest(json: JSONObject) {
     @JvmField val active: Boolean = json.optBoolean("active")
     @JvmField val reason: String? = Entry.text(json, "reason")
-    @JvmField val refreshMs: Long = json.optLong("refresh_seconds", 300L).coerceIn(60L, 3600L) * 1000L
     @JvmField val settings: JSONObject = json.optJSONObject("settings") ?: JSONObject()
     /** Notices that revoke one of the organisation's main keys, each signed by its backup key. */
     @JvmField val revocations: JSONArray? = json.optJSONArray("revocations")

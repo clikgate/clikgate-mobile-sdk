@@ -112,6 +112,7 @@ internal class EventQueue(private val http: () -> MessageHttp, private val onlin
         MsgLog.d("events: ${ids.size} sent ($status)")
         // Taken, or refused for good (a 4xx other than "too many" and "timeout"): either way, never again
         val done = status in 200..299 || (status in 400..499 && status != 408 && status != 429)
+        if (status in 200..299) com.clikgate.messages.internal.manifest.Updates.ok()
         if (done) {
             pending.removeAll { it.optString("event_id") in ids }
             failures = 0

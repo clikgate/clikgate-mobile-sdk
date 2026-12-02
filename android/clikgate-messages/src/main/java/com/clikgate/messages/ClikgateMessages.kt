@@ -10,12 +10,15 @@ import com.clikgate.messages.internal.gate.PairingEntry
 import com.clikgate.messages.internal.manifest.Languages
 import com.clikgate.messages.internal.gate.OffReason
 import com.clikgate.messages.internal.manifest.Messages
+import com.clikgate.messages.internal.manifest.Updates
 import com.clikgate.messages.internal.runtime.MessagesRuntime
 import com.clikgate.messages.internal.safety.Guard
 import com.clikgate.messages.internal.safety.GuardSite
 import com.clikgate.messages.internal.safety.MessageThreads
 import com.clikgate.messages.internal.safety.MsgLog
 import com.clikgate.messages.internal.safety.Safety
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import org.json.JSONObject
 
 /** Runs a custom action a message's button names (for example `open_kyc`), with the values the message gives. */
@@ -97,6 +100,21 @@ public object ClikgateMessages {
     @JvmStatic
     public val isEnabled: Boolean
         get() = MessagesRuntime.gate.enabledInCode
+
+    /**
+     * How often, while your app is in front, it asks Clikgate whether anything changed (a new message, an edit, a
+     * pause): `checkInterval = 120.seconds`. 180 seconds unless you set it; from 60 to 900 seconds, and a value
+     * outside that is brought into it (the debug log says so in one line). Only when the answer changed are the
+     * messages fetched. Clikgate can make every phone check less often, never more often; in Data Saver or on a 2G
+     * connection it checks every 10 minutes (or at your interval, if that is longer). Nothing is checked while the
+     * app is in the background. Set it before or after [attach].
+     */
+    @JvmStatic
+    public var checkInterval: Duration
+        get() = Updates.appSeconds.seconds
+        set(value) {
+            Guard.run(GuardSite.CALLBACK, null, Unit) { Updates.ask(value.inWholeSeconds) }
+        }
 
     /**
      * Your app's look for "Match my app" messages, and its font for every message. Call it at start (before or
