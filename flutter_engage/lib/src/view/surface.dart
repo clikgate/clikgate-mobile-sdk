@@ -1,20 +1,32 @@
-import 'package:flutter/semantics.dart' show OrdinalSortKey;
+import 'package:flutter/semantics.dart' show OrdinalSortKey, SemanticsSortKey;
+import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 
 import '../layout/model.dart' show Block;
 import '../runtime/pipeline.dart';
+import '../runtime/runtime.dart';
 import '../safety/clock.dart';
 import '../safety/guard.dart';
 import 'guarded.dart';
+import 'painters.dart' show BlockDrawing;
 
 /// One frame of a prepared message on the screen: every block's drawing at the box the plan gave it. Nothing
 /// here measures anything: the frame is a stack of fixed boxes in design units, scaled as a whole to the width
 /// it was planned for (a Custom design or an Image banner keeps its 360-unit frame on every screen).
+/// The keys that tap a button that has keyboard focus.
+final Set<LogicalKeyboardKey> _activates = {
+  LogicalKeyboardKey.enter,
+  LogicalKeyboardKey.numpadEnter,
+  LogicalKeyboardKey.space,
+  LogicalKeyboardKey.select,
+};
+
 class MessageSurface extends StatelessWidget {
   /// The least a touch area measures each way, in logical pixels.
   static const double minTouch = 44;
 
-  const MessageSurface({super.key, required this.prepared, required this.frame, required this.onTap, this.height});
+  const MessageSurface(
+      {super.key, required this.prepared, required this.frame, required this.onTap, this.height, this.onFocus});
 
   final Prepared prepared;
   final int frame;
@@ -24,6 +36,10 @@ class MessageSurface extends StatelessWidget {
 
   /// The height the frame takes on screen (a carousel gives every slide the tallest one's); null: its own.
   final double? height;
+
+  /// Told when a screen reader's focus comes to one of the message's buttons (true) and leaves it (false): a
+  /// carousel stands still meanwhile.
+  final void Function(bool focused)? onFocus;
 
   @override
   Widget build(BuildContext context) {
@@ -51,6 +67,18 @@ class MessageSurface extends StatelessWidget {
       String? picture;
       var headingAt = order.length;
       var pictureAt = order.length;
+      int? headingBlock;
+      int? pictureBlock;
+      for (var i = 0; i < plan.blocks.length; i++) {
+        final placed = plan.blocks[i];
+        final label = ready.drawings[i]?.label;
+        if (label == null) continue;
+        final at = order[placed.block.id] ?? i;
+        if (ready.drawings[i]!.heading && at < headingAt) (heading, headingAt, headingBlock) = (label, at, i);
+        if (placed.block.assetId != null && at < pictureAt) (picture, pictureAt, pictureBlock) = (label, at, i);
+      }
+      // The block that names a frame tapped as a whole is read once, as the frame's own name
+      final namer = ready.tap == null ? null : (heading != null ? headingBlock : pictureBlock);
       for (var i = 0; i < plan.blocks.length; i++) {
         final placed = plan.blocks[i];
         final drawing = ready.drawings[i];
@@ -64,8 +92,6 @@ class MessageSurface extends StatelessWidget {
         final label = drawing?.label;
         final at = order[placed.block.id] ?? i;
         final key = OrdinalSortKey(at.toDouble());
-        if (label != null && drawing!.heading && at < headingAt) (heading, headingAt) = (label, at);
-        if (label != null && placed.block.assetId != null && at < pictureAt) (picture, pictureAt) = (label, at);
         if (action != null) {
           final blockId = root ? null : placed.block.id;
           void tapped() => Guard.call(GuardSite.touch, session, () => onTap(blockId));
@@ -82,7 +108,9 @@ class MessageSurface extends StatelessWidget {
             ));
           }
           // A node of its own for every block, so a screen reader reads the message part by part, in order. The
-          // tap on the whole frame is offered by the frame's own node instead
+          // tap on the whole frame is offered by the frame's own node instead. A button is reached with a
+          // keyboard (or a switch working as one) too, and Enter or Space taps it
+          final focus = onFocus;
           leaf = root
               ? ExcludeSemantics(child: leaf)
               : Semantics(
@@ -90,11 +118,26 @@ class MessageSurface extends StatelessWidget {
                   button: true,
                   label: label,
                   onTap: tapped,
+                  onDidGainAccessibilityFocus: focus == null ? null : () => focus(true),
+                  onDidLoseAccessibilityFocus: focus == null ? null : () => focus(false),
                   sortKey: key,
                   excludeSemantics: true,
-                  child: leaf,
+                  child: Focus(
+                    includeSemantics: false,
+                    onKeyEvent: (_, event) {
+                      if (event is! KeyDownEvent || !_activates.contains(event.logicalKey)) {
+                        return KeyEventResult.ignored;
+                      }
+                      tapped();
+                      return KeyEventResult.handled;
+                    },
+                    child: leaf,
+                  ),
                 );
-        } else if (label != null) {
+        } else if (drawing?.untilMs != null) {
+          // A countdown says its label and the time left, as it is when the screen reader reaches it
+          leaf = _CountdownSemantics(drawing: drawing!, label: label, sortKey: key, child: leaf);
+        } else if (label != null && i != namer) {
           leaf = Semantics(
             container: true,
             label: label,
@@ -133,10 +176,12 @@ class MessageSurface extends StatelessWidget {
       final tap = ready.tap;
       if (tap != null) {
         // The whole message can be tapped: one node around the frame offers the tap, named by its heading or its
-        // picture's description, and holds the blocks' own nodes, read in order
+        // picture's description (whose own node is left out, so it is read once), and holds the blocks' own
+        // nodes, read in order
         body = Semantics(
           container: true,
           explicitChildNodes: true,
+          button: true,
           label: heading ?? picture,
           onTap: () => Guard.call(GuardSite.touch, session, () => onTap(null)),
           child: body,
@@ -144,5 +189,41 @@ class MessageSurface extends StatelessWidget {
       }
       return GuardScope(session: session, child: body);
     });
+  }
+}
+
+/// The node of a countdown: its label, and the time left as its value, brought up to date with each tick (not a
+/// live region: nothing is announced by itself).
+class _CountdownSemantics extends StatelessWidget {
+  const _CountdownSemantics({required this.drawing, required this.label, required this.sortKey, required this.child});
+
+  final BlockDrawing drawing;
+  final String? label;
+  final SemanticsSortKey sortKey;
+  final Widget child;
+
+  /// The time left until [untilMs] at [nowMs], in [words] (`time_left`, with `{d}`, `{h}`, `{m}` and `{s}`).
+  static String timeLeft(int untilMs, int nowMs, Map<String, String> words) {
+    var left = (untilMs - nowMs) ~/ 1000;
+    if (left < 0) left = 0;
+    return (words['time_left'] ?? '{d} days, {h} hours, {m} minutes and {s} seconds left')
+        .replaceAll('{d}', '${left ~/ 86400}')
+        .replaceAll('{h}', '${left % 86400 ~/ 3600}')
+        .replaceAll('{m}', '${left % 3600 ~/ 60}')
+        .replaceAll('{s}', '${left % 60}');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ticks = drawing.repaint;
+    Widget node(BuildContext _, Widget? __) => Semantics(
+          container: true,
+          label: label,
+          value: timeLeft(drawing.untilMs ?? 0, MsgClock.wallMs(), MessagesRuntime.instance.words),
+          sortKey: sortKey,
+          excludeSemantics: true,
+          child: child,
+        );
+    return ticks == null ? node(context, null) : ListenableBuilder(listenable: ticks, builder: node);
   }
 }

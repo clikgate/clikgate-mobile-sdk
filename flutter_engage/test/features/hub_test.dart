@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:clikgate_engage/clikgate_engage.dart';
 import 'package:clikgate_engage/src/gate/gate.dart';
 import 'package:clikgate_engage/src/view/surface.dart';
@@ -214,6 +216,30 @@ void main() {
       });
     }
 
+    testWidgets('while nothing is published, each return to the front only asks the SDK five times which link opened the app',
+        (tester) async {
+      final kit = await opened(tester, {'cg_click_id': 'clk_01JE0000000000000000000ABC', 'cg_link_id': 'lnk_01JE0000000000000000000ABC'});
+      await kit.settle(const Duration(seconds: 30));
+      final reads = kit.files.reads;
+      final asked = kit.core.linkAsked;
+      for (var i = 0; i < 2; i++) {
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        await kit.settle();
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await kit.settle(const Duration(seconds: 30));
+      }
+      expect(kit.core.linkAsked - asked, 2 * 5);
+      expect(kit.server.transport.sent, isEmpty, reason: 'no network call');
+      expect(kit.files.reads, reads, reason: 'no file read');
+      expect(kit.files.writes, 0, reason: 'no file written');
+      expect(kit.runtime.overlay.asked.value, isNull);
+      // The README says so
+      final readme = File('README.md').readAsStringSync().replaceAll(RegExp(r'\s+'), ' ');
+      expect(readme, contains('each time the app comes to the front, asks it up to five times'));
+      expect(readme, contains('Those looks are reads of what the SDK holds in memory: no network call, no file, nothing drawn.'));
+      await kit.end();
+    });
+
     testWidgets('a phone that opted out is asked nothing', (tester) async {
       final kit = HubKit.make(tester);
       kit.core.refuses = true;
@@ -315,7 +341,7 @@ void main() {
     testWidgets('a code is sent with the phone\'s own preview ID; unpairing forgets it and tells Clikgate', (tester) async {
       final kit = await HubKit.start(tester, published: false);
       await tester.pumpWidget(kit.app(const [Text('the app')]));
-      expect(await ClikgateMessages.pair('clikgate-pair:k7p2qx'), isTrue);
+      expect(await kit.pairAnswering('clikgate-pair:k7p2qx'), isTrue);
       await kit.settle();
       final sent = Server.bodyOf(kit.server.calls('pair').single);
       expect(sent['code'], 'K7P2QX');
@@ -337,15 +363,43 @@ void main() {
       await kit.end();
     });
 
+    testWidgets('a code asks the person on the phone first; "Not now", or no way to ask, sends nothing', (tester) async {
+      final kit = await HubKit.start(tester, published: false);
+      // No host widget on the screen yet: nobody can be asked, so nothing is sent
+      expect(await ClikgateMessages.pair('K7P2QX'), isFalse);
+      expect(kit.server.transport.sent, isEmpty);
+      await tester.pumpWidget(kit.app(const [Text('the app')]));
+      final taken = ClikgateMessages.pair('K7P2QX');
+      await kit.settle();
+      final question = kit.runtime.overlay.asked.value;
+      expect(question, isNotNull);
+      expect(question!.title, 'Pair this phone to preview drafts?');
+      expect(kit.server.transport.sent, isEmpty, reason: 'nothing is sent before the answer');
+      kit.runtime.overlay.answer(false);
+      expect(await taken, isFalse);
+      await kit.settle();
+      expect(kit.server.calls('pair'), isEmpty);
+      expect(kit.runtime.gate.isPaired, isFalse);
+      // The question going with its screen is no "Pair" either
+      final gone = ClikgateMessages.pair('K7P2QX');
+      await kit.settle();
+      expect(kit.runtime.overlay.asked.value, isNotNull);
+      await tester.pumpWidget(const SizedBox());
+      await kit.settle();
+      expect(await gone, isFalse);
+      expect(kit.server.calls('pair'), isEmpty);
+      await kit.end();
+    });
+
     testWidgets('a text that is no code, a refused code, and an answer naming another preview ID pair nothing', (tester) async {
       final kit = await HubKit.start(tester, published: false);
       await tester.pumpWidget(kit.app(const [Text('the app')]));
       expect(await ClikgateMessages.pair('not a code!'), isFalse);
       expect(kit.server.transport.sent, isEmpty);
       kit.server.routes['pair'] = (_) => Server.json({'error': 'not_found'}, 404);
-      expect(await ClikgateMessages.pair('K7P2QX'), isFalse);
+      expect(await kit.pairAnswering('K7P2QX'), isFalse);
       kit.server.routes['pair'] = (_) => Server.json({'paired': false, 'preview_id': 'ffffffffffffffffffffffffffffffff'});
-      expect(await ClikgateMessages.pair('K7P2QX'), isFalse);
+      expect(await kit.pairAnswering('K7P2QX'), isFalse);
       expect(kit.runtime.gate.isPaired, isFalse);
       expect(kit.runtime.gate.isActive, isFalse);
       await kit.end();

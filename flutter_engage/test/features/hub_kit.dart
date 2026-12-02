@@ -228,6 +228,17 @@ class HubKit {
     return kit;
   }
 
+  /// `ClikgateMessages.pair(code)` with the person answering the add-on's question on the phone: "Pair" when
+  /// [yes]. Fails the test when no question was asked.
+  Future<bool> pairAnswering(String code, {bool yes = true}) async {
+    final taken = ClikgateMessages.pair(code);
+    await settle();
+    expect(runtime.overlay.asked.value, isNotNull, reason: 'the phone asks before it pairs');
+    runtime.overlay.answer(yes);
+    await settle();
+    return taken;
+  }
+
   /// Asks for the manifest now (the server's has changed) and lets it arrive.
   Future<void> refresh() async {
     await features.manifest.fetch();

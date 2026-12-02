@@ -259,6 +259,27 @@ void main() {
     });
   });
 
+  group('clearCache() and suspected crashes', () {
+    for (final (mode, forgiven) in [('test', true), ('live', false)]) {
+      testWidgets('with a $mode key ${forgiven ? 'forgets them' : 'keeps them'}', (tester) async {
+        final kit = HubKit.make(tester);
+        await launchAs(kit, tester, mode);
+        await tester.pumpWidget(kit.app(page));
+        await kit.settle();
+        expect(kit.runtime.gate.current?.mode, mode);
+        const suspect = MessageRef('iam_01JE0000000000000000000009', 1);
+        final sentinel = kit.runtime.gate.sentinel!;
+        await sentinel.arm(suspect);
+        sentinel.recover();
+        expect(sentinel.isBlocked(suspect), isTrue);
+        ClikgateMessages.clearCache();
+        await kit.settle(const Duration(seconds: 1));
+        expect(sentinel.isBlocked(suspect), !forgiven);
+        await kit.end();
+      });
+    }
+  });
+
   group('isDebugLogEnabled', () {
     testWidgets('is kept as the app sets it, and logs only in a test build', (tester) async {
       final kit = HubKit.make(tester);

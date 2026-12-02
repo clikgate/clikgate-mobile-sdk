@@ -863,6 +863,7 @@ class _Note extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pad = MediaQuery.maybeOf(context)?.padding ?? EdgeInsets.zero;
+    final scaler = ownTextScaler(context);
     const style = TextStyle(color: Color(0xFFFFFFFF), fontSize: 13, height: 1.3);
     void act() => Guard.call(GuardSite.touch, null, () {
           host.hideNote();
@@ -877,7 +878,7 @@ class _Note extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Flexible(child: Text(note.text, style: style, textScaler: TextScaler.noScaling)),
+              Flexible(child: Text(note.text, style: style, textScaler: scaler)),
               Semantics(
                 container: true,
                 button: true,
@@ -892,7 +893,7 @@ class _Note extends StatelessWidget {
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 10),
                         child: Text(note.action,
-                            style: style.copyWith(fontWeight: FontWeight.w700), textScaler: TextScaler.noScaling),
+                            style: style.copyWith(fontWeight: FontWeight.w700), textScaler: scaler),
                       ),
                     ),
                   ),
@@ -907,6 +908,13 @@ class _Note extends StatelessWidget {
 }
 
 
+/// The largest text size the add-on's own words (the question, the preview note) take from the phone's setting.
+const double ownTextScaleCap = 2.0;
+
+/// The phone's text size for the add-on's own words, up to [ownTextScaleCap].
+TextScaler ownTextScaler(BuildContext context) =>
+    (MediaQuery.maybeTextScalerOf(context) ?? TextScaler.noScaling).clamp(maxScaleFactor: ownTextScaleCap);
+
 /// The add-on's own question, in the middle of the screen over a dimmed app. It takes every touch, so nothing
 /// behind it is reached; a touch beside it answers nothing.
 class _Ask extends StatelessWidget {
@@ -918,6 +926,7 @@ class _Ask extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const words = TextStyle(color: Color(0xFF111827), fontSize: 14, height: 1.35);
+    final scaler = ownTextScaler(context);
     Widget button(String label, bool yes) {
       void tap() => Guard.call(GuardSite.touch, null, () => host.answer(yes));
       return Semantics(
@@ -934,7 +943,7 @@ class _Ask extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 14),
                 child: Text(label,
-                    textScaler: TextScaler.noScaling,
+                    textScaler: scaler,
                     style: words.copyWith(
                         fontWeight: FontWeight.w700, color: yes ? const Color(0xFF2563EB) : const Color(0xFF6B7280))),
               ),
@@ -953,31 +962,37 @@ class _Ask extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         child: ColoredBox(
           color: const Color(0x73000000),
+          // Taller than the screen with large text: it scrolls
           child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 320),
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: DecoratedBox(
-                  decoration:
-                      const BoxDecoration(color: Color(0xFFFFFFFF), borderRadius: BorderRadius.all(Radius.circular(14))),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 20, 12, 8),
-                    child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(question.title,
-                          textScaler: TextScaler.noScaling,
-                          style: words.copyWith(fontSize: 16, fontWeight: FontWeight.w700)),
-                      const SizedBox(height: 8),
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: Text(question.text, textScaler: TextScaler.noScaling, style: words),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                        button(question.no, false),
-                        button(question.yes, true),
+            child: SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 320),
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: DecoratedBox(
+                    decoration:
+                        const BoxDecoration(color: Color(0xFFFFFFFF), borderRadius: BorderRadius.all(Radius.circular(14))),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 20, 12, 8),
+                      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(question.title,
+                            textScaler: scaler,
+                            style: words.copyWith(fontSize: 16, fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 8),
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: Text(question.text, textScaler: scaler, style: words),
+                        ),
+                        const SizedBox(height: 8),
+                        Align(
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: Wrap(alignment: WrapAlignment.end, children: [
+                            button(question.no, false),
+                            button(question.yes, true),
+                          ]),
+                        ),
                       ]),
-                    ]),
+                    ),
                   ),
                 ),
               ),

@@ -32,8 +32,8 @@ class CarouselPage {
 ///
 /// One timer moves the slides, and only while every one of these holds: the carousel moves by itself, it has
 /// more than one slide, at least half of it is on screen, its page is the one in front, the app is in front, no
-/// pop-up is open, animations aren't switched off, no screen reader is on, and nobody is touching it (it starts
-/// again five seconds after a touch). When any of them stops holding the timer is cancelled, not left to run.
+/// pop-up is open, animations aren't switched off, no screen reader is on, no keyboard, switch or screen reader
+/// focus is inside it, and nobody is touching it (it starts again five seconds after a touch). When any of them stops holding the timer is cancelled, not left to run.
 class MessageCarousel extends StatefulWidget {
   const MessageCarousel({
     super.key,
@@ -75,6 +75,10 @@ class CarouselState extends State<MessageCarousel> with GuardedState<MessageCaro
   ModalRoute<dynamic>? _route;
   bool _touching = false;
   int _released = -1;
+
+  /// Keyboard (or switch) focus is inside the carousel; a screen reader's focus is on one of its parts.
+  bool _focusInside = false;
+  int _readerFocus = 0;
 
   static const int _afterTouchSeconds = 5;
   static const int _spread = 1000;
@@ -253,6 +257,8 @@ class CarouselState extends State<MessageCarousel> with GuardedState<MessageCaro
       widget.settings.autoSwipe &&
       _count > 1 &&
       !_touching &&
+      !_focusInside &&
+      _readerFocus <= 0 &&
       widget.runtime.ambient.inFront &&
       !widget.runtime.overlay.covering.value &&
       !Ambient.stillness &&
@@ -323,6 +329,20 @@ class CarouselState extends State<MessageCarousel> with GuardedState<MessageCaro
         look();
       });
 
+  /// Focus came inside the carousel or left it: it stands still while it is there, and the timer starts anew
+  /// once it has gone.
+  void _focused(bool keyboard, bool inside) => Guard.call(GuardSite.state, null, () {
+        if (keyboard) {
+          _focusInside = inside;
+        } else {
+          // One part gains it before the one it came from has lost it
+          _readerFocus = math.max(0, _readerFocus + (inside ? 1 : -1));
+        }
+        _timer?.cancel();
+        _timer = null;
+        look();
+      });
+
   void _touch(bool down) => Guard.call(GuardSite.touch, null, () {
         _touching = down;
         if (!down) _released = MsgClock.micros();
@@ -353,6 +373,7 @@ class CarouselState extends State<MessageCarousel> with GuardedState<MessageCaro
                   prepared: item.prepared,
                   frame: item.frame,
                   height: height,
+                  onFocus: (inside) => _focused(false, inside),
                   onTap: (blockId) =>
                       widget.runtime.act(item.prepared, item.frame, blockId, widget.showId, widget.close),
                 ),
@@ -366,13 +387,25 @@ class CarouselState extends State<MessageCarousel> with GuardedState<MessageCaro
           onPointerCancel: (_) => _touch(false),
           child: pager,
         );
+        // Keyboard or switch focus on one of the slides' buttons
+        pager = Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          includeSemantics: false,
+          onFocusChange: (inside) => _focused(true, inside),
+          child: pager,
+        );
         if (_hasIndicator) {
           pager = Column(mainAxisSize: MainAxisSize.min, children: [
             pager,
             SizedBox(
               width: _placeWidth,
               height: MessageCarousel.indicatorHeight,
-              child: _Position(this, CustomPaint(painter: _Indicator(_front, _count, widget.settings.indicator, rtl)),
+              child: _Position(
+                  this,
+                  CustomPaint(
+                      painter: _Indicator(
+                          _front, _count, widget.settings.indicator, rtl, widget.pages.first.prepared.around.dark)),
                   dots: true),
             ),
           ]);
@@ -474,7 +507,11 @@ class _PositionState extends State<_Position> with GuardedState<_Position> {
 
 /// The dots under the slides: the one for the slide in front stretched into a pill, or plain, or "2 / 4".
 class _Indicator extends CustomPainter {
-  _Indicator(this.front, this.count, this.kind, this.rtl) : super(repaint: front);
+  _Indicator(this.front, this.count, this.kind, this.rtl, this.dark) : super(repaint: front);
+
+  /// The indicator's colour on a light screen and on a dark one (it sits on the app's own background).
+  static const int lightInk = 0xFF6B7280;
+  static const int darkInk = 0xFFD1D5DB;
 
   final ValueNotifier<int> front;
   final int count;
@@ -483,12 +520,17 @@ class _Indicator extends CustomPainter {
   final int kind;
   final bool rtl;
 
+  /// The message was planned for dark mode.
+  final bool dark;
+
+  int get _ink => dark ? darkInk : lightInk;
+
   @override
   void paint(Canvas canvas, Size size) => Guard.call(GuardSite.paint, null, () {
         final at = front.value;
         if (kind == 2) {
           final text = TextPainter(
-            text: TextSpan(text: '${at + 1} / $count', style: const TextStyle(color: Color(0xFF6B7280), fontSize: 12)),
+            text: TextSpan(text: '${at + 1} / $count', style: TextStyle(color: Color(_ink), fontSize: 12)),
             textDirection: TextDirection.ltr,
             textScaler: TextScaler.noScaling,
           )..layout();
@@ -507,12 +549,13 @@ class _Indicator extends CustomPainter {
           final width = index == at ? long : dot;
           canvas.drawRRect(
             RRect.fromRectAndRadius(Rect.fromLTWH(x, y, width, dot), const Radius.circular(dot / 2)),
-            Paint()..color = Color(index == at ? 0xFF6B7280 : 0x556B7280),
+            Paint()..color = Color(index == at ? _ink : (_ink & 0x00FFFFFF) | 0x66000000),
           );
           x += width + gap;
         }
       });
 
   @override
-  bool shouldRepaint(_Indicator oldDelegate) => oldDelegate.count != count || oldDelegate.kind != kind;
+  bool shouldRepaint(_Indicator oldDelegate) =>
+      oldDelegate.count != count || oldDelegate.kind != kind || oldDelegate.dark != dark;
 }

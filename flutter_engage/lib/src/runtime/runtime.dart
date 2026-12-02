@@ -110,6 +110,7 @@ class MessagesRuntime implements GateListener {
     'message': 'Message',
     'carousel': 'Carousel',
     'slide_of': 'Slide {n} of {m}',
+    'time_left': '{d} days, {h} hours, {m} minutes and {s} seconds left',
     'pair_title': 'Pair this phone to preview drafts?',
     'pair_text': '{app} will show drafts of in-app messages on this phone when its team sends them here from '
         'Clikgate. Nothing else changes. Pair only if you asked for this.',

@@ -62,10 +62,12 @@ Clikgate Engage is the add-on for in-app messages: `clikgate_engage`, next to th
   one of two ways. The dashboard's QR code is a Clikgate link that opens the app like any of its links; the add-on
   then asks on the phone ("Pair this phone to preview drafts?", with the app's name) and pairs only on "Pair". The
   app needs no code for it. Or the app hands a code over with `pair(code)` from a screen of its own (the text of
-  the QR code, when the app scanned it itself, works too). Whoever made
+  the QR code, when the app scanned it itself, works too); the add-on asks the same question first and sends the
+  code only on "Pair". Whoever made
   the code then confirms the phone in the dashboard; the phone itself shows nothing after the answer. `unpair()`
   ends it. A preview is signed for that one phone, carries the mark "Preview" and is never counted.
-- **For testing.** `clearCache()` deletes the stored images and messages, and the debug log (`isDebugLogEnabled`,
+- **For testing.** `clearCache()` deletes the stored images and messages (and, with a test SDK key only, forgets
+  suspected crashes), and the debug log (`isDebugLogEnabled`,
   in a debug build with a test SDK key) says why each message did or didn't show, with internal ids only.
 - **What the app reports, and "Check my setup".** A few seconds after something changes, and only when it differs
   from what was sent last, the app tells Clikgate its theme, places and the screens they were seen on, screens,
@@ -74,9 +76,13 @@ Clikgate Engage is the add-on for in-app messages: `clikgate_engage`, next to th
   (the Clikgate SDK's version, theme, host widget, navigator observer, places, screens, paths, custom actions,
   signing keys, languages and the language in use) and, once the add-on is awake, shows the result in the dashboard
   too; in the app from the store it checks and sends nothing and returns an empty list. Never screen content, message text or anything about the person.
-- **Accessible.** Screen readers read a message in order and buttons have names, a button takes touches in at
-  least 44 by 44 logical pixels however small it is drawn, focus moves into a pop-up and back out, text grows with
-  the phone's text size, and nothing moves by itself when animations are switched off or a screen reader is on.
+- **Accessible.** Screen readers read a message in order and buttons have names; a message tapped as a whole is
+  one button that says its heading once; a countdown says the time left. A button takes touches in at least 44 by
+  44 logical pixels however small it is drawn, and a keyboard (or a switch working as one) reaches it, Enter or
+  Space taps it. Focus moves into a pop-up and back out, text grows with the phone's text size (the add-on's own
+  question and note too, up to twice their size), and nothing moves by itself when animations are switched off, a
+  screen reader is on, or keyboard, switch or screen reader focus is inside a carousel. The carousel's indicator is
+  light on a dark screen.
 - **Size.** This release adds 404.2 KB to an Android app's compressed download and 430.3 KB to an iOS app's, against
   a limit of 450 KB (`tool/check_size.sh`: an app with the add-on minus the same app without, arm64, the Dart code
   and the small native side each compressed as a store download is). On the phone's disk, where nothing is

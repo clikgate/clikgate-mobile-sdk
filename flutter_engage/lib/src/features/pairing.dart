@@ -122,15 +122,46 @@ class Pairing {
     }
   }
 
-  /// `ClikgateMessages.pair`: sends [code] (as the dashboard shows it, or the text of its QR code, which is
-  /// the pairing link) with this phone's preview ID. True when Clikgate took the code: the phone is a preview phone from then on. Never
-  /// throws.
+  /// `ClikgateMessages.pair`: asks the person on the phone first, on the add-on's own sheet that names the app
+  /// and says what pairing does (as for the dashboard's link), and only on "Pair" sends [code] (as the
+  /// dashboard shows it, or the text of its QR code, which is the pairing link) with this phone's preview ID.
+  /// True when Clikgate took the code: the phone is a preview phone from then on. False for a text with no code,
+  /// "Not now", a question that couldn't be asked (no host widget, a pop-up is up, the app is away) or went with
+  /// its screen, and a refused code. Never throws.
   Future<bool> pair(String code) async =>
       await Guard.async(GuardSite.background, null, () async {
         final valid = codeFrom(code);
-        return valid != null && await _send(_pair, {'code': valid}) == true;
+        if (valid == null || !await runtime.gate.canPair()) return false;
+        final facts = await runtime.host.facts();
+        if (facts == null) return false;
+        if (!await _confirm(facts.name.trim().isEmpty ? facts.identifier : facts.name.trim())) return false;
+        return await _send(_pair, {'code': valid}) == true;
       }) ??
       false;
+
+  /// The add-on's own question for [app]; completes with the person's answer, false when it can't be asked.
+  Future<bool> _confirm(String app) {
+    final answer = Completer<bool>();
+    void said(bool yes) {
+      if (!answer.isCompleted) answer.complete(yes);
+    }
+
+    if (!runtime.overlay.ask(_question(app, said, () => said(false)))) return Future<bool>.value(false);
+    return answer.future;
+  }
+
+  Question _question(String app, void Function(bool yes) onAnswer, void Function() onGone) {
+    final words = runtime.words;
+    final name = app.length > _maxName ? app.substring(0, _maxName) : app;
+    return Question(
+      words['pair_title'] ?? '',
+      (words['pair_text'] ?? '').replaceAll('{app}', name),
+      words['pair_yes'] ?? '',
+      words['pair_no'] ?? '',
+      onAnswer,
+      onGone: onGone,
+    );
+  }
 
   /// `ClikgateMessages.unpair`: this phone forgets its preview ID and its pairing at once, previews leave the
   /// screen, and Clikgate is told so the dashboard lists the phone no more. The phone is unpaired whether or
@@ -206,20 +237,11 @@ class Pairing {
 
   void _ask(String clickId, String linkId, String app) {
     if (clickId == _dealt) return;
-    final words = runtime.words;
-    final name = app.length > _maxName ? app.substring(0, _maxName) : app;
-    final question = Question(
-      words['pair_title'] ?? '',
-      (words['pair_text'] ?? '').replaceAll('{app}', name),
-      words['pair_yes'] ?? '',
-      words['pair_no'] ?? '',
-      (yes) => _answered(clickId, linkId, yes),
-      // The question went with its screen: asked again on the next look
-      onGone: () {
-        _dealt = null;
-        if (runtime.ambient.inFront) appInFront();
-      },
-    );
+    // The question went with its screen: asked again on the next look
+    final question = _question(app, (yes) => _answered(clickId, linkId, yes), () {
+      _dealt = null;
+      if (runtime.ambient.inFront) appInFront();
+    });
     // Nobody to ask while no host widget is on the screen, or a message is up: the click is looked at again
     if (runtime.overlay.ask(question)) _dealt = clickId;
   }

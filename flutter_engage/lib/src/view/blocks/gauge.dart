@@ -41,6 +41,9 @@ class _Gauge extends BoxDrawing {
   @override
   Listenable? get repaint => _ticks;
 
+  @override
+  int? get untilMs => placed.block.kind == layout.BlockKind.countdown && placed.text != null ? placed.block.toMs : null;
+
   /// Milliseconds until the countdown's target, by the phone's date.
   int get _left => placed.block.toMs - MsgClock.wallMs();
 

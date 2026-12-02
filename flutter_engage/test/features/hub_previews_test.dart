@@ -8,6 +8,7 @@ import 'package:clikgate_engage/src/safety/clock.dart';
 import 'package:clikgate_engage/src/view/guarded.dart';
 import 'package:clikgate_engage/src/view/surface.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'hub_kit.dart';
@@ -52,7 +53,7 @@ void main() {
   }
 
   Future<void> pair(HubKit kit) async {
-    expect(await ClikgateMessages.pair('K7P2QX'), isTrue);
+    expect(await kit.pairAnswering('K7P2QX'), isTrue);
     await kit.settle();
     expect(kit.runtime.gate.isPaired, isTrue);
   }
@@ -126,6 +127,26 @@ void main() {
       await kit.settle(const Duration(seconds: 1));
       expect(upNow(kit), messageId(1));
       expect(kit.runtime.overlay.up!.asked.shape, Presentation.previewSheet);
+      await kit.end();
+    });
+
+    testWidgets('the note grows with the phone\'s text size, up to twice its own', (tester) async {
+      double scaleOf(String text) => tester.renderObject<RenderParagraph>(find.text(text)).textScaler.scale(10) / 10;
+      final kit = await started(tester);
+      preview(kit, tester, 1, format: 'inline_card');
+      await kit.refresh();
+      await kit.settle(const Duration(seconds: 1));
+      final note = kit.runtime.overlay.noted.value!;
+      expect(scaleOf(note.text), 1);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pump();
+      expect(scaleOf(note.text), 1.5);
+      expect(scaleOf(note.action), 1.5);
+      tester.platformDispatcher.textScaleFactorTestValue = 4;
+      await tester.pump();
+      expect(scaleOf(note.text), 2);
+      expect(tester.takeException(), isNull);
       await kit.end();
     });
 
@@ -241,7 +262,7 @@ void main() {
     testWidgets('a code is sent and an answer naming another preview ID pairs nothing', (tester) async {
       final kit = await started(tester, paired: false);
       kit.server.routes['pair'] = (_) => Server.json({'paired': true, 'preview_id': 'ffffffffffffffffffffffffffffffff'});
-      expect(await ClikgateMessages.pair('K7P2QX'), isFalse);
+      expect(await kit.pairAnswering('K7P2QX'), isFalse);
       expect(kit.runtime.gate.isPaired, isFalse);
       // The pairing itself: an accepted code
       kit.server.routes.remove('pair');
@@ -385,6 +406,51 @@ void main() {
     });
   });
 
+  group('"Show now" read back from storage', () {
+    testWidgets('lifts no signed time: a message past its end stays off on a paired test phone that is offline',
+        (tester) async {
+      final kit = HubKit.make(tester);
+      kit.server.publish(
+        messageDoc(2, format: 'dialog', mode: 'test', trigger: {'type': 'screen_view', 'screen': 'never_shown'}),
+        signers: [kit.server.test],
+      );
+      await launchAs(kit, tester, 'test');
+      await tester.pumpWidget(kit.app(page));
+      await kit.settle();
+      await pair(kit);
+      kit.server.publish(
+        messageDoc(1,
+            format: 'dialog',
+            mode: 'test',
+            notAfter: nowSeconds(tester) + 3600,
+            trigger: {'type': 'screen_view', 'screen': 'later'}),
+        signers: [kit.server.test],
+      );
+      kit.server.manifest['show_now'] = {'message_id': messageId(1), 'mode': 'message'};
+      kit.server.revise();
+      await kit.refresh();
+      await kit.settle(const Duration(seconds: 1));
+      expect(upNow(kit), messageId(1), reason: 'shown by force from the manifest that just came');
+      kit.runtime.overlay.dismiss('close');
+      await kit.settle(const Duration(seconds: 1));
+      await kit.end();
+
+      // Two hours later, offline: the stored manifest still says "Show now", but the signed end has passed
+      kit.server.online = false;
+      await tester.pump(const Duration(hours: 2));
+      await launchAs(kit, tester, 'test');
+      await tester.pumpWidget(kit.app(page));
+      await kit.settle();
+      expect(kit.runtime.gate.isPaired, isTrue);
+      expect(kit.features.manifest.catalog?.showNow, isNull);
+      expect(kit.features.manifest.catalog?.entry(messageId(1)), isNull, reason: 'its signature check says expired');
+      await screen(kit, 'later');
+      await kit.settle(const Duration(seconds: 1));
+      expect(upNow(kit), isNull);
+      await kit.end();
+    });
+  });
+
   group('a preview\'s picture', () {
     testWidgets('is sent once per look, with what it is and the PNG', (tester) async {
       final kit = await started(tester);
@@ -498,6 +564,25 @@ void main() {
       final watched = kit.server.calls('manifest').length;
       await kit.settle(const Duration(minutes: 3));
       expect(kit.server.calls('manifest').length - watched, inInclusiveRange(5, 7), reason: 'every thirty seconds');
+      await kit.end();
+    });
+
+    testWidgets('every thirty seconds for half an hour after pairing or a preview, then at the usual pace',
+        (tester) async {
+      final kit = await started(tester, published: false);
+      await tester.pump(const Duration(minutes: 31));
+      final calm = kit.server.calls('manifest').length;
+      await kit.settle(const Duration(minutes: 10));
+      expect(kit.server.calls('manifest').length - calm, inInclusiveRange(1, 3), reason: 'every five minutes');
+      preview(kit, tester, 1, format: 'inline_card', showNow: false);
+      await kit.refresh();
+      final arrived = kit.server.calls('manifest').length;
+      await kit.settle(const Duration(minutes: 3));
+      expect(kit.server.calls('manifest').length - arrived, inInclusiveRange(5, 7), reason: 'a preview arrived');
+      await tester.pump(const Duration(minutes: 30));
+      final again = kit.server.calls('manifest').length;
+      await kit.settle(const Duration(minutes: 10));
+      expect(kit.server.calls('manifest').length - again, inInclusiveRange(1, 3));
       await kit.end();
     });
 

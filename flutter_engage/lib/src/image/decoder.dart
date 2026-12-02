@@ -19,6 +19,10 @@ import 'sniff.dart';
 ///
 /// If the pictures don't fit, they are decoded at half, then a quarter of the size; if they still don't fit,
 /// the message isn't shown (`memory_low`).
+///
+/// Some kinds of file take more memory while they are decoded than the picture they make (a PNG is decoded
+/// whole, then made smaller): that memory is counted in the add-on's while the decode runs, so nothing else is
+/// decoded into it, and only one such decode runs at a time.
 class MessageImages {
   MessageImages(this._session, this._memory);
 
@@ -34,6 +38,29 @@ class MessageImages {
 
   /// How long one decode may take. Changed only by tests.
   static Duration limit = Deadline.decode;
+
+  /// Decodes that take more memory while they run than the picture they make wait for each other: at most one
+  /// at a time in the whole add-on.
+  static Future<void> _whole = Future<void>.value();
+
+  /// The memory the engine takes while it decodes a [head] picture to [width] by [height]: a PNG is decoded
+  /// whole and made smaller after; a JPEG is decoded at an eighth, a quarter or half of its size when that
+  /// still covers the target, then made smaller; a WebP is decoded at the size asked for.
+  static int decodingBytes(ImageHead head, int width, int height) {
+    switch (head.kind) {
+      case 0:
+        return head.width * head.height * 4;
+      case 1:
+        for (final step in const [8, 4, 2]) {
+          final w = (head.width + step - 1) ~/ step;
+          final h = (head.height + step - 1) ~/ step;
+          if (w >= width && h >= height) return w * h * 4;
+        }
+        return head.width * head.height * 4;
+      default:
+        return width * height * 4;
+    }
+  }
 
   /// The size to decode a [srcW] by [srcH] picture at so it fills ([cover]) or fits a [boxW] by [boxH] box,
   /// divided by [shrink] (1, 2 or 4: used when memory is short). Never larger than the file's own.
@@ -74,7 +101,7 @@ class MessageImages {
       final shared = _memory.acquire(key);
       if (shared != null) return _keep(key, shared as ui.Image);
       if (_bytes + estimate <= _memory.messageLimit && _memory.fits(estimate)) {
-        final image = await _decode(bytes, head, width, height);
+        final image = await _decodeCounted(bytes, head, width, height, estimate);
         final size = image.width * image.height * (image.colorSpace == ui.ColorSpace.extendedSRGB ? 8 : 4);
         if (!_session.alive) {
           // Its message left while it was being decoded
@@ -107,6 +134,24 @@ class MessageImages {
     });
     if (!kept) throw const Refused(SkipReason.internalError);
     return mine;
+  }
+
+  /// Decodes; one that takes more memory while it runs than the picture it makes counts that memory in the
+  /// add-on's while it runs, and waits for any other such decode to end first.
+  Future<ui.Image> _decodeCounted(Uint8List bytes, ImageHead head, int width, int height, int estimate) async {
+    final extra = decodingBytes(head, width, height) - estimate;
+    if (extra <= 0) return _decode(bytes, head, width, height);
+    final before = _whole;
+    final turn = Completer<void>();
+    _whole = turn.future;
+    await before;
+    _memory.startWork(extra);
+    try {
+      return await _decode(bytes, head, width, height);
+    } finally {
+      _memory.doneWork(extra);
+      turn.complete();
+    }
   }
 
   /// Decodes with a time limit. A picture that arrives after the limit is disposed at once.

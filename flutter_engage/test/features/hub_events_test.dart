@@ -323,7 +323,7 @@ void main() {
 
     testWidgets('a preview\'s events say they are a preview\'s', (tester) async {
       final kit = await launched(tester, (kit) {}, children: const [Text('the app')]);
-      expect(await ClikgateMessages.pair('K7P2QX'), isTrue);
+      expect(await kit.pairAnswering('K7P2QX'), isTrue);
       await kit.settle();
       final device = kit.runtime.gate.previewId!;
       // A pop-up preview, signed for this phone

@@ -74,6 +74,10 @@ abstract class BlockDrawing {
   /// The block is a heading for screen readers.
   bool get heading => false;
 
+  /// A countdown: the moment it counts down to, in milliseconds since 1970, so a screen reader can say the time
+  /// left beside the label. Null for every other block.
+  int? get untilMs => null;
+
   /// Gives back what the drawing holds.
   void dispose() {}
 }

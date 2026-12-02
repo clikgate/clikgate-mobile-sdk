@@ -466,6 +466,69 @@ void main() {
     });
   });
 
+  group('the file is written', () {
+    late HandTimers saves;
+    late Events paced;
+
+    setUp(() async {
+      server.answer = (_) => null;
+      saves = HandTimers();
+      paced = Events(files, server.send, later: timers.later, saveLater: saves.later);
+      await paced.open(folder);
+    });
+
+    test('at most once every few seconds while events come one by one, holding each of them', () async {
+      final before = files.writes;
+      paced.add(view(1));
+      await settle();
+      expect(files.writes, before + 1, reason: 'the first one is written at once');
+      for (var i = 2; i <= 50; i++) {
+        clock.advance(const Duration(milliseconds: 50));
+        paced.add(view(i));
+        await settle();
+      }
+      expect(files.writes, before + 1, reason: 'the rest wait for the next write');
+      expect(saves.next, lessThanOrEqualTo(Events.saveGap));
+      await saves.fire();
+      expect(files.writes, before + 2);
+      expect(saved(), hasLength(50));
+      // A few seconds later, the next one is written at once again
+      clock.advance(Events.saveGap);
+      paced.add(view(51));
+      await settle();
+      expect(files.writes, before + 3);
+      expect(saved(), hasLength(51));
+    });
+
+    test('at once when the app leaves the front (a flush) and when the add-on stops', () async {
+      paced.add(view(1));
+      await settle();
+      paced.add(view(2));
+      await settle();
+      expect(saved(), hasLength(1));
+      await paced.flush();
+      await settle();
+      expect(saved(), hasLength(2));
+      paced.add(view(3));
+      await settle();
+      expect(saved(), hasLength(2));
+      paced.stop();
+      await settle();
+      expect(saved(), hasLength(3));
+    });
+
+    test('what a later write was set for still reaches the file after a restart', () async {
+      paced.add(view(1));
+      await settle();
+      paced.add(view(2));
+      await settle();
+      await saves.fire();
+      final again = Events(files, server.send, later: timers.later);
+      await again.open(folder);
+      expect(again.waiting.map((e) => e['message_id']), [messageId(1), messageId(2)]);
+    });
+  });
+
   group('stop', () {
     test('keeps what is waiting and sends nothing more until opened again', () async {
       events.add(view(1));

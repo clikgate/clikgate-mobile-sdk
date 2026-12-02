@@ -328,7 +328,7 @@ void main() {
       final kit = HubKit.make(tester);
       setOrgLimits(kit, {'overlays_per_session': 1});
       await open(kit);
-      expect(await ClikgateMessages.pair('K7P2QX'), isTrue);
+      expect(await kit.pairAnswering('K7P2QX'), isTrue);
       await kit.settle();
       final device = kit.runtime.gate.previewId!;
       kit.server.publish(card(1, format: 'dialog', preview: {'device': device}, notAfter: t0 + 3600),
@@ -374,7 +374,7 @@ void main() {
       await close(kit);
       await open(kit, keys: keys);
       expect(find.byType(MessageSurface), findsNothing, reason: 'seen and tapped');
-      expect(await ClikgateMessages.pair('K7P2QX'), isTrue);
+      expect(await kit.pairAnswering('K7P2QX'), isTrue);
       await kit.settle();
       // Reset from the dashboard a moment ago
       kit.server.manifest['limits_reset_at'] =

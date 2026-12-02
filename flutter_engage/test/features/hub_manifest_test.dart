@@ -268,6 +268,41 @@ void main() {
       await kit.end();
     });
 
+    Future<HubKit> popUp(WidgetTester tester) async {
+      final kit = HubKit.make(tester);
+      kit.server.publish(messageDoc(1, format: 'dialog'));
+      kit.server.publish(messageDoc(2, place: 'home_top'));
+      await kit.launch();
+      await tester.pumpWidget(kit.app(const [ClikgatePlace('home_top'), Text('the app')]));
+      await kit.settle(const Duration(seconds: 2));
+      expect(kit.runtime.overlay.up?.session.ref.messageId, messageId(1));
+      return kit;
+    }
+
+    testWidgets('a pop-up on screen closes when a new manifest withdraws its message', (tester) async {
+      final kit = await popUp(tester);
+      kit.server.messages.removeWhere((entry) => entry['id'] == messageId(1));
+      kit.server.revise();
+      await kit.refresh();
+      await kit.settle(const Duration(seconds: 1));
+      expect(kit.runtime.overlay.up, isNull);
+      expect(find.byType(MessageSurface), findsOneWidget, reason: 'the message in its place stays');
+      expectNothingEscaped(tester);
+      await kit.end();
+    });
+
+    testWidgets('a pop-up on screen closes when a revocation hits the key that signed it', (tester) async {
+      final kit = await popUp(tester);
+      kit.server.manifest['revocations'] = [notice(kit.server.backup, kit.server.live)];
+      kit.server.revise();
+      await kit.refresh();
+      await kit.settle(const Duration(seconds: 1));
+      expect(kit.runtime.overlay.up, isNull);
+      expect(find.byType(MessageSurface), findsNothing);
+      expectNothingEscaped(tester);
+      await kit.end();
+    });
+
     testWidgets('a notice signed by anything but a backup key revokes nothing', (tester) async {
       final kit = HubKit.make(tester);
       kit.server.publish(messageDoc(1));

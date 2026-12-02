@@ -998,13 +998,14 @@ class Features extends DisplayListener implements MessageSource, GateListener {
         'referral_invite': actions.invite != null,
       };
 
-  /// "Clear cache": the stored images and manifest go and suspected crashes are forgotten, as at the first
-  /// download.
+  /// "Clear cache": the stored images and manifest go. With a test SDK key, suspected crashes are forgotten too,
+  /// as at the first download; in a store build they are kept, so an app can't switch the crash protection off.
   void clearCache() {
     if (!_started || !runtime.gate.isActive) return;
+    final test = runtime.gate.current?.mode == 'test';
     unawaited(Guard.async(GuardSite.background, null, () async {
       await runtime.store?.clear();
-      runtime.gate.sentinel?.forgive();
+      if (test) runtime.gate.sentinel?.forgive();
       runtime.invalidate();
       await manifest.clear();
     }));

@@ -275,7 +275,18 @@ class ActivationGate {
     final now = MsgClock.wallMs();
     // A date far ahead is a phone whose date was set back, not a pairing
     _pairedUntil = until > now && until - now <= pairingMs ? until : 0;
+    _forgetRunOut();
     return true;
+  }
+
+  /// A pairing that has run out (or a date that can't be one) is no pairing: the preview ID goes with it, and
+  /// a new pairing makes a new one. A phone waiting for its first confirmation keeps its ID.
+  void _forgetRunOut() {
+    final store = state;
+    if (store == null || store[_paired] == null || isPaired) return;
+    _pairedUntil = 0;
+    store.put(_paired, null);
+    store.put(_preview, null);
   }
 
   Future<void> _wake(bool pairedOnly) async {
@@ -425,6 +436,7 @@ class ActivationGate {
   Future<String?> pairing() async {
     if (!await _open()) return null;
     final store = state!;
+    _forgetRunOut();
     final kept = store[_preview];
     if (kept is String && _previewForm.hasMatch(kept)) return kept;
     final random = Random.secure();

@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:clikgate_engage/src/image/decoder.dart';
 import 'package:clikgate_engage/src/image/memory.dart';
+import 'package:clikgate_engage/src/image/sniff.dart';
 import 'package:clikgate_engage/src/layout/plan.dart';
 import 'package:clikgate_engage/src/safety/clock.dart';
 import 'package:clikgate_engage/src/safety/guard.dart';
@@ -181,6 +183,33 @@ void main() {
       final roomy = MessageImages(session, ImageMemory());
       await expectLater(roomy.load(box(100, 100), bytes),
           throwsA(isA<Refused>().having((r) => r.reason, 'reason', isNot(SkipReason.imageTooLarge))));
+    });
+
+    test('a large PNG drawn small counts its whole decode while it runs, and such decodes run one at a time', () async {
+      // A PNG is decoded whole (2048 by 2048: 16 MB) before it is made 100 by 100
+      const extra = 2048 * 2048 * 4 - 100 * 100 * 4;
+      expect(MessageImages.decodingBytes(const ImageHead(0, 2048, 2048), 100, 100), 2048 * 2048 * 4);
+      // A JPEG at the eighth that still covers the box; a WebP at the size asked for
+      expect(MessageImages.decodingBytes(const ImageHead(1, 2048, 2048), 100, 100), 256 * 256 * 4);
+      expect(MessageImages.decodingBytes(const ImageHead(1, 2048, 2048), 1500, 1500), 2048 * 2048 * 4);
+      expect(MessageImages.decodingBytes(const ImageHead(2, 2048, 2048), 100, 100), 100 * 100 * 4);
+      final other = MessageImages(newSession('two'), memory);
+      var most = 0;
+      var room = true;
+      final watch = Timer.periodic(const Duration(microseconds: 200), (_) {
+        if (memory.working > most) most = memory.working;
+        if (memory.working > 0 && memory.fits(20 * mb)) room = false;
+      });
+      final both = await Future.wait([
+        images.load(box(100, 100), fixture('large.png'), sha256: shaOne),
+        other.load(box(100, 100, cover: false), fixture('large.png'), sha256: shaTwo),
+      ]);
+      watch.cancel();
+      expect(both.map((image) => (image.width, image.height)), [(100, 100), (100, 100)]);
+      expect(most, extra, reason: 'one whole decode at a time, counted while it runs');
+      expect(room, isTrue, reason: 'nothing else is decoded into the room it takes');
+      expect(memory.working, 0);
+      expect(memory.used, 2 * 100 * 100 * 4);
     });
 
     test('when even a quarter doesn\'t fit, the message isn\'t shown', () async {

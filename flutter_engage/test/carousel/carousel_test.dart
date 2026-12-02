@@ -8,6 +8,8 @@ import 'package:clikgate_engage/src/safety/guard.dart';
 import 'package:clikgate_engage/src/trust/actions.dart';
 import 'package:clikgate_engage/src/view/surface.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show SemanticsAction;
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../kit.dart';
@@ -172,6 +174,82 @@ void main() {
       await frames(tester);
       expect(front(tester), 2);
       await kit.settle();
+    });
+  }
+
+  group('it stands still while focus is inside it', () {
+    RenderRequest withButtons() {
+      final layout = carouselLayout(3);
+      for (final slide in (layout['slides']! as List<Object?>).cast<Map<String, Object?>>()) {
+        ((slide['root']! as Map<String, Object?>)['children']! as List<Object?>)
+            .add({'id': 'go', 'type': 'button', 'text': 't_go', 'action': {'type': 'deep_link', 'path': '/go'}});
+      }
+      return requestOf('iam_car',
+          format: 'inline_carousel',
+          layout: layout,
+          texts: {...carouselTexts(3), 't_go': 'Go'},
+          policy: const ActionPolicy(appSchemes: ['example']));
+    }
+
+    messageTest('keyboard or switch focus on a button: it never moves by itself; Enter taps the button', (tester, kit) async {
+      kit.performer.closes = false;
+      kit.source.places['home_top'] = one(withButtons());
+      await tester.pumpWidget(kit.app(const [ClikgatePlace('home_top')]));
+      await kit.settle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<MessageCarousel>(), isNotNull);
+      await tester.pump(const Duration(seconds: 30));
+      await frames(tester);
+      expect(front(tester), 0);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await kit.settle();
+      expect(kit.performer.done, ['appPath /go']);
+      // Focus leaves: it moves again after its interval
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 5100));
+      await frames(tester);
+      expect(front(tester), 1);
+      await kit.settle(const Duration(seconds: 6));
+    });
+
+    messageTest('a screen reader\'s focus on a button: it never moves by itself', (tester, kit) async {
+      kit.source.places['home_top'] = one(withButtons());
+      await tester.pumpWidget(kit.app(const [ClikgatePlace('home_top')]));
+      await kit.settle();
+      final go = find.semantics.byLabel('Go');
+      tester.semantics.performAction(go, SemanticsAction.didGainAccessibilityFocus);
+      await tester.pump(const Duration(seconds: 30));
+      await frames(tester);
+      expect(front(tester), 0);
+      tester.semantics.performAction(go, SemanticsAction.didLoseAccessibilityFocus);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 5100));
+      await frames(tester);
+      expect(front(tester), 1);
+      await kit.settle(const Duration(seconds: 6));
+    });
+  });
+
+  for (final (mode, brightness, ink) in [('light', Brightness.light, 0xFF6B7280), ('dark', Brightness.dark, 0xFFD1D5DB)]) {
+    messageTest('the indicator is drawn in the $mode colour on a $mode screen', (tester, kit) async {
+      tester.platformDispatcher.platformBrightnessTestValue = brightness;
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      kit.source.places['home_top'] = one(carousel('iam_car', 3));
+      await tester.pumpWidget(kit.app(const [ClikgatePlace('home_top')]));
+      await kit.settle();
+      final indicator = find.descendant(
+          of: find.byType(MessageCarousel),
+          matching: find.byWidgetPredicate((widget) => widget is CustomPaint && '${widget.painter.runtimeType}' == '_Indicator'));
+      expect(indicator, findsOneWidget);
+      expect(
+          tester.renderObject(indicator),
+          paints
+            ..rrect(color: Color(ink))
+            ..rrect(color: Color((ink & 0x00FFFFFF) | 0x66000000))
+            ..rrect(color: Color((ink & 0x00FFFFFF) | 0x66000000)));
+      await kit.settle(const Duration(seconds: 6));
     });
   }
 

@@ -19,6 +19,9 @@ typedef EventTimer = Timer Function(void Function() task, Duration delay);
 ///
 /// - Kept on the phone in one small file (per SDK key and mode) until the server answered for them, and sent in
 ///   batches of at most [batchSize]: when a batch is full, [firstWait] after an event, and on [flush].
+/// - The file is written at most once every [saveGap] while events come in (with up to 2,000 waiting, writing it
+///   for each one would be a few hundred KB each time), and at once on [flush] (the app leaves the front), on
+///   [stop] and after a batch was taken. A crash loses at most the events of the last few seconds.
 /// - Each event has an id of its own, made on the phone; the server stores each id once, so a batch sent again
 ///   after an answer that was lost counts nothing twice.
 /// - A batch that wasn't taken is tried again later, after a wait that grows with each failure up to
@@ -26,11 +29,14 @@ typedef EventTimer = Timer Function(void Function() task, Duration delay);
 /// - At most [kept] events wait, none older than [maxAgeMs]: past either, the oldest go first.
 /// - Only the fields the server's schema names ever leave the phone, each only in the shape it allows.
 class Events implements EventsPart {
-  Events(this._files, this._send, {EventTimer? later}) : _later = later ?? Guard.later;
+  Events(this._files, this._send, {EventTimer? later, EventTimer? saveLater})
+      : _later = later ?? Guard.later,
+        _saveLater = saveLater ?? Guard.later;
 
   final MsgFiles _files;
   final EventSender _send;
   final EventTimer _later;
+  final EventTimer _saveLater;
 
   static const String fileName = 'events.json';
   static const int batchSize = 100;
@@ -40,6 +46,9 @@ class Events implements EventsPart {
   static const Duration nextWait = Duration(milliseconds: 200);
   static const Duration leastWait = Duration(seconds: 5);
   static const Duration mostWait = Duration(minutes: 5);
+
+  /// The least time between two writes of the file while events come in.
+  static const Duration saveGap = Duration(seconds: 3);
   static const int _maxBytes = 4 << 20;
 
   static const Set<String> types = {
@@ -74,6 +83,10 @@ class Events implements EventsPart {
   bool _dirty = false;
   Future<void>? _writing;
 
+  /// When the file was last written, by [MsgClock.micros]; null before the first write.
+  int? _savedAt;
+  Timer? _saveTimer;
+
   /// The events still waiting, oldest first. Tests read this.
   List<Map<String, Object?>> get waiting => List.unmodifiable(_waiting);
 
@@ -85,7 +98,7 @@ class Events implements EventsPart {
       if (path == _path) return;
       if (_path != null) {
         // Another key or mode: what waited for the one before stays in its own file
-        await _save();
+        await _save(now: true);
         _waiting = [];
       }
       // Nothing is written while the file is read
@@ -110,7 +123,7 @@ class Events implements EventsPart {
       if (_waiting.length != saved.length) _dirty = true;
       _tidy();
     });
-    unawaited(_save());
+    unawaited(_save(now: true));
     if (_waiting.isNotEmpty && !_stopped) _arm(firstWait);
   }
 
@@ -219,6 +232,8 @@ class Events implements EventsPart {
 
   /// [due]: the wait before it is over. A flush the app asks for right after a failure waits [leastWait].
   Future<void> _flush(bool due) async {
+    // Asked for by the app's moments (it leaves the front, it is back) and a full batch: what waits is written now
+    if (!due) unawaited(_save(now: true));
     await Guard.async(GuardSite.background, null, () async {
       if (_stopped || _sending || _path == null) return;
       final now = MsgClock.micros();
@@ -246,7 +261,7 @@ class Events implements EventsPart {
         _waiting.removeWhere((event) => ids.contains(event['event_id']));
         _failures = 0;
         _dirty = true;
-        unawaited(_save());
+        unawaited(_save(now: true));
       } else {
         _failures++;
       }
@@ -269,14 +284,32 @@ class Events implements EventsPart {
       _stopped = true;
       _timer?.cancel();
       _timer = null;
-      unawaited(_save());
+      unawaited(_save(now: true));
     });
   }
 
-  /// Writes what waits, one write at a time, only when something changed.
-  Future<void> _save() {
+  /// Writes what waits, one write at a time, only when something changed. Unless [now], not sooner than [saveGap]
+  /// after the last write: a later write is set for then instead.
+  Future<void> _save({bool now = false}) {
+    final last = _savedAt;
+    if (!now && _writing == null && _dirty && _path != null && last != null) {
+      final since = MsgClock.micros() - last;
+      if (since >= 0 && since < saveGap.inMicroseconds) {
+        if (!(_saveTimer?.isActive ?? false)) {
+          _saveTimer = _saveLater(() {
+            _saveTimer = null;
+            unawaited(_save(now: true));
+          }, Duration(microseconds: saveGap.inMicroseconds - since));
+        }
+        return Future<void>.value();
+      }
+    }
     // Started only when there is something to write, so the loop waits at least once before it lets go
-    if (_writing == null && _dirty && _path != null) _writing = _drain();
+    if (_writing == null && _dirty && _path != null) {
+      _saveTimer?.cancel();
+      _saveTimer = null;
+      _writing = _drain();
+    }
     return _writing ?? Future<void>.value();
   }
 
@@ -286,6 +319,7 @@ class Events implements EventsPart {
       ok = await Guard.async(GuardSite.background, null, () async {
             final path = _path!;
             _dirty = false;
+            _savedAt = MsgClock.micros();
             final written = await _files.writeText(path, jsonEncode(_waiting));
             if (!written) _dirty = true;
             return written;

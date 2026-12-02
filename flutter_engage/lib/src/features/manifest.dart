@@ -129,8 +129,9 @@ ManifestRead? readManifest(ManifestJob job) {
     messages: messages,
     previewId: job.previewId,
     paired: job.paired,
-    // What the dashboard asked this phone to show now counts on a paired test phone only
-    asked: job.mode == 'test' && job.paired && asked is String ? [asked] : const [],
+    // What the dashboard asked this phone to show now counts on a paired test phone only, and only in a
+    // manifest that just came: one read back from storage keeps every message to its signed time
+    asked: job.known == null && job.mode == 'test' && job.paired && asked is String ? [asked] : const [],
     known: job.known,
   ));
   final read = ManifestRead({
@@ -241,8 +242,10 @@ class ManifestClient {
   static const int previewWatchMs = 10 * 60 * 1000;
   static const int previewStepMs = 5 * 1000;
 
-  /// How often a preview phone asks for its manifest while the app is in front.
+  /// How often a preview phone asks for its manifest while the app is in front, for [pairedPaceMs] after it was
+  /// paired or a preview last arrived; after that, at the manifest's usual pace.
   static const int pairedStepMs = 30 * 1000;
+  static const int pairedPaceMs = 30 * 60 * 1000;
   static const int _maxSchemes = 50;
   static const String bodyFile = 'manifest.json';
   static const String metaFile = 'manifest.meta';
@@ -264,6 +267,7 @@ class ManifestClient {
   String? _state;
   int _generation = 0;
   int _previewWatchUntil = 0;
+  int _pairedPaceUntil = 0;
   Timer? _timer;
   Future<void> _queue = Future<void>.value();
   final Map<String, bool> _owns = {};
@@ -340,7 +344,9 @@ class ManifestClient {
   /// the draft signed for it, which takes from a few seconds to a few minutes. Until it is there, and for
   /// [previewWatchMs] at most, the manifest is asked for every few seconds while the app is in front.
   void paired() {
-    _previewWatchUntil = MsgClock.wallMs() + previewWatchMs;
+    final now = MsgClock.wallMs();
+    _previewWatchUntil = now + previewWatchMs;
+    _pairedPaceUntil = now + pairedPaceMs;
     if (_mode != null) _arm(previewStepMs);
   }
 
@@ -348,6 +354,7 @@ class ManifestClient {
   /// at its usual pace.
   void unpaired() {
     _previewWatchUntil = 0;
+    _pairedPaceUntil = 0;
     final held = catalog;
     final read = _read;
     if (held == null || read == null || !held.entries.any((entry) => entry.preview)) return;
@@ -359,13 +366,15 @@ class ManifestClient {
     onCatalog(next, fresh: false);
   }
 
-  /// How long until the manifest is asked for again. A preview phone asks more often for as long as it is one
-  /// (a preview is sent to it from the dashboard and should be there in moments), and every few seconds while
-  /// it waits for its first preview after a pairing.
+  /// How long until the manifest is asked for again. A preview phone asks every few seconds while it waits for
+  /// its first preview after a pairing, and more often for a while after it was paired or a preview arrived (the
+  /// next one is sent from the dashboard and should be there in moments); then at the usual pace.
   int pace() {
     final usual = catalog?.refreshMs ?? defaultRefreshMs;
     if (!runtime.gate.isPaired) return usual;
-    if (MsgClock.wallMs() < _previewWatchUntil) return previewStepMs;
+    final now = MsgClock.wallMs();
+    if (now < _previewWatchUntil) return previewStepMs;
+    if (now >= _pairedPaceUntil) return usual;
     return usual < pairedStepMs ? usual : pairedStepMs;
   }
 
@@ -520,6 +529,8 @@ class ManifestClient {
     }
     if (fresh) await files.writeText('${mode.modeFolder}/$checkedFile', jsonEncode(read.signedBy));
     if (mode != _mode) return false;
+    // "Show now" is the dashboard's word of this moment: a stored copy read back at a later launch doesn't say it
+    if (!fresh) read.json.remove('show_now');
     final next = Catalog(read.json, entries: entries);
     catalog = next;
     _read = read;
@@ -527,6 +538,7 @@ class ManifestClient {
     if (fresh && read.previews > 0) {
       runtime.gate.previewTaken();
       _previewWatchUntil = 0;
+      _pairedPaceUntil = MsgClock.wallMs() + pairedPaceMs;
     }
     onCatalog(next, fresh: fresh);
     return true;

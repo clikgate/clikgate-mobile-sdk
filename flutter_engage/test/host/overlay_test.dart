@@ -7,6 +7,7 @@ import 'package:clikgate_engage/src/trust/actions.dart';
 import 'package:clikgate_engage/src/safety/guard.dart';
 import 'package:clikgate_engage/src/view/surface.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -330,6 +331,40 @@ void main() {
       expect(find.text('home'), findsNothing);
       expect(find.text('the app'), findsOneWidget, reason: 'Back answered the question; the app\'s page stayed');
       await tester.pump();
+      expectNothingEscaped(tester);
+    });
+
+    messageTest('grows with the phone\'s text size, up to twice its own, and scrolls when it is taller than the screen',
+        (tester, kit) async {
+      double scaleOf(String text) => tester.renderObject<RenderParagraph>(find.text(text)).textScaler.scale(10) / 10;
+      await tester.pumpWidget(kit.app(const [Text('the app')]));
+      final answers = <bool>[];
+      expect(kit.runtime.overlay.ask(pairing(answers)), isTrue);
+      await tester.pump();
+      expect(scaleOf('Preview drafts on this phone?'), 1);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pump();
+      for (final text in ['Preview drafts on this phone?', 'Example will show draft messages on this phone.', 'Pair', 'Not now']) {
+        expect(scaleOf(text), 1.5, reason: text);
+      }
+      // Very large text on a small screen: capped at twice the size, nothing overflows, and "Pair" is reached by
+      // scrolling
+      tester.view.physicalSize = const Size(320, 260);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      tester.platformDispatcher.textScaleFactorTestValue = 5;
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(SingleChildScrollView), findsOneWidget);
+      await tester.dragUntilVisible(find.text('Pair'), find.byType(SingleChildScrollView), const Offset(0, -40));
+      await tester.pump();
+      expect(scaleOf('Pair'), 2);
+      expect(scaleOf('Preview drafts on this phone?'), 2);
+      await tester.tap(find.text('Pair'));
+      await tester.pump();
+      expect(answers, [true]);
+      await tester.pump(const Duration(seconds: 2));
       expectNothingEscaped(tester);
     });
 

@@ -196,7 +196,7 @@ void main() {
 
     testWidgets('a preview signed for this paired phone', (tester) async {
       final kit = await launched(tester, (kit) {});
-      expect(await ClikgateMessages.pair('K7P2QX'), isTrue);
+      expect(await kit.pairAnswering('K7P2QX'), isTrue);
       await kit.settle();
       final device = kit.runtime.gate.previewId!;
       kit.server.publish(titled(1, preview: {'device': device}, notAfter: t0 + 3600),

@@ -126,8 +126,10 @@ abstract final class ClikgateMessages {
 
   /// Pairs this phone with the dashboard as a preview phone ("Preview on my phone", "Show now"), with the code
   /// the dashboard shows, or with the text of its QR code when your app scanned it itself (the pairing link:
-  /// the code is taken out of it). It works in every kind of build. A code works once, for ten minutes. True
-  /// when Clikgate took the code; whoever made the code then confirms this phone in the
+  /// the code is taken out of it). It works in every kind of build. The add-on first asks the person on the
+  /// phone, over your app (the host widget must be on the screen), and sends the code only when they tap
+  /// "Pair". A code works once, for ten minutes. True when the person tapped "Pair" and Clikgate took the code;
+  /// whoever made the code then confirms this phone in the
   /// dashboard, and only after that is a preview sent to it. A preview of a draft is signed by your
   /// organisation for this one phone and is shown by no other.
   ///
@@ -140,8 +142,8 @@ abstract final class ClikgateMessages {
   /// when that call doesn't get through. To preview again, pair it again.
   static Future<void> unpair() => _features.pairing.unpair();
 
-  /// Removes the stored images and messages and forgets suspected crashes, as at the first download. For
-  /// testing.
+  /// Removes the stored images and messages, as at the first download. For testing: with a test SDK key it also
+  /// forgets suspected crashes; with a live key they are kept, so the crash protection stays on.
   static void clearCache() => _do(() => _features.clearCache());
 
   /// The debug log: why each message did or didn't show. Only with a test SDK key, and never in a release

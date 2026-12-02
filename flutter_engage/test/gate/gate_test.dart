@@ -285,6 +285,31 @@ void main() {
       expect(await other.pairing(), isNot(id));
     });
 
+    test('a pairing that ran out forgets its preview ID: the next pairing makes a new one', () async {
+      final g = gate();
+      final id = await g.pairing();
+      await g.paired();
+      clock.advance(const Duration(days: 91));
+      expect(await g.pairing(), isNot(id), reason: 'found to have run out in this launch');
+
+      final kept = gate();
+      final second = await kept.pairing();
+      await kept.paired();
+      clock.advance(const Duration(days: 91));
+      final next = gate();
+      await next.evaluate();
+      expect(next.state!['preview_id'], isNull, reason: 'found to have run out at the next launch');
+      expect(next.state!['paired_until'], isNull);
+      expect(await next.pairing(), isNot(second));
+    });
+
+    test('a phone waiting for its first confirmation keeps its preview ID', () async {
+      final g = gate();
+      final id = await g.pairing();
+      clock.advance(const Duration(days: 120));
+      expect(await gate().pairing(), id);
+    });
+
     test('a pairing date far in the future (the phone\'s date was set back) is no pairing', () async {
       final g = gate();
       await g.pairing();

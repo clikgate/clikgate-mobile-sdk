@@ -137,10 +137,12 @@ build or in the app from the store. Two ways to pair one:
   pairs only when the person taps "Pair". Your app needs no code for this, only what it already does to pass its
   links to the Clikgate SDK (and the host widget of step 3, where the question is shown).
 - **A code.** Your app takes the code the dashboard shows on a screen of its own and hands it over. If your app
-  scans the QR code itself, hand over the text it read (the pairing link): `pair` takes the code out of it.
+  scans the QR code itself, hand over the text it read (the pairing link): `pair` takes the code out of it. The
+  add-on then asks on the phone the same question, over your app, and sends the code only when the person taps
+  "Pair" (so call it with the host widget of step 3 on the screen).
 
   ```dart
-  final taken = await ClikgateMessages.pair('K7P2QX');   // true when Clikgate took the code
+  final taken = await ClikgateMessages.pair('K7P2QX');   // true when the person tapped "Pair" and Clikgate took the code
   ```
 
 After either, whoever made the code confirms the phone in the dashboard. The phone shows nothing after the
@@ -170,14 +172,16 @@ ClikgateMessages.isDebugLogEnabled = true;
 ```
 
 `ClikgateMessages.clearCache()` deletes the stored images and messages, for testing the first download again.
+With a test SDK key it also forgets suspected crashes; with a live key they are kept.
 It does nothing while the add-on sleeps.
 
 ## What you can rely on
 
 - **Nothing happens until your organisation publishes its first message.** No network call, no file, no
   isolate, nothing drawn. While it waits, the add-on asks the Clikgate SDK one question (whether a message is
-  published, answered from what the SDK already holds) and looks at which link opened the app, in case it is the
-  dashboard's pairing QR code.
+  published, answered from what the SDK already holds) and, each time the app comes to the front, asks it up to
+  five times in the first 25 seconds which link opened the app, in case it is the dashboard's pairing QR code.
+  Those looks are reads of what the SDK holds in memory: no network call, no file, nothing drawn.
 - **Only messages your organisation signed are shown.** The app checks each message's signature against the keys
   you built in (Ed25519 or ECDSA P-256), and that the message is for this app, its mode (Live or Test) and its
   time. It checks every image against its signed checksum, never goes back to an older version of a message, and
@@ -195,9 +199,9 @@ It does nothing while the add-on sleeps.
   few lines of native code for what only the phone knows (the app's own name and folders, free space, the kind of
   network, opening an address). See [Size](#size).
 - **Accessible.** Screen readers read a message in order, buttons have names and take touches in an area of at
-  least 44 by 44 logical pixels however small they are drawn, focus moves into a pop-up and back out, text grows
-  with the phone's text size, and nothing moves by itself when animations are switched off or a screen reader is
-  on.
+  least 44 by 44 logical pixels however small they are drawn, a keyboard reaches them, a countdown says the time
+  left, focus moves into a pop-up and back out, text grows with the phone's text size, and nothing moves by itself
+  when animations are switched off, a screen reader is on, or focus is inside a carousel.
 
 ## Size
 

@@ -1,8 +1,11 @@
 import 'package:clikgate_engage/clikgate_engage.dart';
 import 'package:clikgate_engage/src/host/overlay.dart';
+import 'package:clikgate_engage/src/layout/model.dart' show BlockKind;
 import 'package:clikgate_engage/src/runtime/extensions.dart';
+import 'package:clikgate_engage/src/safety/clock.dart';
 import 'package:clikgate_engage/src/safety/guard.dart';
 import 'package:clikgate_engage/src/trust/actions.dart';
+import 'package:clikgate_engage/src/view/blocks/gauge.dart';
 import 'package:clikgate_engage/src/view/surface.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -41,7 +44,7 @@ void main() {
     kit.source.places['home_top'] = one(requestOf('iam_card', layout: tappable(), policy: _policy));
     await tester.pumpWidget(kit.app(const [ClikgatePlace('home_top')]));
     await kit.settle();
-    expect(walk(tester), ['Welcome tap', 'Welcome', 'A short line of text.', 'Got it button tap']);
+    expect(walk(tester), ['Welcome button tap', 'A short line of text.', 'Got it button tap']);
     readerTap(tester, 'Welcome');
     // One tap at a time: the next one counts once the first has been carried out
     await tester.pump();
@@ -93,7 +96,45 @@ void main() {
     ));
     await tester.pumpWidget(kit.app(const [ClikgatePlace('home_top')]));
     await kit.settle();
-    expect(walk(tester), ['Welcome tap', 'Welcome', 'A short line of text.', 'Got it button tap']);
+    expect(walk(tester), ['Welcome button tap', 'A short line of text.', 'Got it button tap']);
+  });
+
+  messageTest('a message tapped as a whole is one button that says its heading once', (tester, kit) async {
+    kit.source.places['home_top'] = one(requestOf('iam_card', layout: tappable(), policy: _policy));
+    await tester.pumpWidget(kit.app(const [ClikgatePlace('home_top')]));
+    await kit.settle();
+    final read = walk(tester);
+    expect(read.where((line) => line.startsWith('Welcome')), ['Welcome button tap']);
+    final frame = find.semantics.byLabel('Welcome').evaluate().single;
+    expect(frame.getSemanticsData().flagsCollection.isButton, isTrue);
+  });
+
+  messageTest('a countdown says its label and the time left, kept up to date; one without a label still says the time',
+      (tester, kit) async {
+    final to = DateTime.fromMillisecondsSinceEpoch(MsgClock.wallMs() ~/ 1000 * 1000, isUtc: true)
+        .add(const Duration(days: 1, hours: 2, minutes: 3, seconds: 30));
+    final at = '${to.toIso8601String().split('.').first}Z';
+    // The add-on's own countdown painter
+    kit.runtime.painters.register(BlockKind.countdown, const GaugePainter());
+    kit.source.places['home_top'] = one(requestOf('iam_count',
+        layout: cardLayout(children: [
+          {'id': 'count', 'type': 'countdown', 'to': at, 'label': 't_title'},
+          {'id': 'bare', 'type': 'countdown', 'to': at},
+        ])));
+    await tester.pumpWidget(kit.app(const [ClikgatePlace('home_top')]));
+    await kit.settle();
+    final nodes = [
+      for (final node in tester.semantics.simulatedAccessibilityTraversal())
+        if (node.getSemanticsData().value.isNotEmpty) node.getSemanticsData(),
+    ];
+    expect(nodes.map((n) => n.label), ['Welcome', '']);
+    final first = nodes.first.value;
+    expect(first, matches(RegExp(r'^1 days, 2 hours, 3 minutes and \d+ seconds left$')));
+    await tester.pump(const Duration(seconds: 5));
+    final later = tester.semantics.simulatedAccessibilityTraversal().firstWhere((n) => n.label == 'Welcome').getSemanticsData();
+    expect(later.value, isNot(first), reason: 'the time left as it is when it is read');
+    expect(later.value, matches(RegExp(r'^1 days, 2 hours, 3 minutes and \d+ seconds left$')));
+    expect(later.flagsCollection.isLiveRegion, isFalse, reason: 'nothing is announced by itself');
   });
 
   messageTest('a picture names the message when it has no heading', (tester, kit) async {
@@ -121,7 +162,7 @@ void main() {
     ]);
     await tester.pumpWidget(kit.app(const [ClikgatePlace('home_top')]));
     await settleReal(tester, kit);
-    expect(walk(tester), ['A picture of a square tap', 'A picture of a square', 'A short line of text.']);
+    expect(walk(tester), ['A picture of a square button tap', 'A short line of text.']);
   });
 
   group('touches are as they were', () {
@@ -176,7 +217,7 @@ void main() {
           format: 'inline_carousel', layout: layout, texts: {...carouselTexts(3), 't_go': 'Got it'}, policy: _policy));
       await tester.pumpWidget(kit.app(const [ClikgatePlace('home_top')]));
       await kit.settle();
-      expect(walk(tester), containsAllInOrder(<String>['Slide 0 tap', 'Slide 0', 'Got it button tap']));
+      expect(walk(tester), containsAllInOrder(<String>['Slide 0 button tap', 'Got it button tap']));
       await tester.tap(find.bySemanticsLabel('Got it'));
       await kit.settle();
       await tester.tapAt(beside(tester));

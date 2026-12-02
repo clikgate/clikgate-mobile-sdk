@@ -32,6 +32,10 @@ class ImageMemory {
 
   final Map<String, _Held> _held = {};
   int _used = 0;
+
+  /// The memory a decode under way takes beyond the picture it makes (some kinds of file are decoded whole
+  /// before they are made smaller): counted while it runs, so nothing else is decoded into that room.
+  int _working = 0;
   int _tightUntil = 0;
 
   int get totalLimit => (lowMemory ? 12 : 32) * _mb;
@@ -44,8 +48,15 @@ class ImageMemory {
   /// True for a minute after the phone said memory is short.
   bool get tight => MsgClock.micros() < _tightUntil;
 
-  /// True when [bytes] more would still fit under the limit for all messages.
-  bool fits(int bytes) => _used + bytes <= totalLimit;
+  /// The memory a decode under way takes beyond the picture it makes.
+  int get working => _working;
+
+  /// True when [bytes] more would still fit under the limit for all messages, beside a decode under way.
+  bool fits(int bytes) => _used + _working + bytes <= totalLimit;
+
+  /// A decode that needs [bytes] more than the picture it makes starts; [done] when it has ended.
+  void startWork(int bytes) => _working += bytes;
+  void doneWork(int bytes) => _working = _working > bytes ? _working - bytes : 0;
 
   /// The memory the copy held under [key] takes; 0 when there is none.
   int bytesOf(String key) => _held[key]?.bytes ?? 0;

@@ -513,7 +513,9 @@ apps have Clikgate Engage, in which version, and whether their Clikgate SDK is n
 **Nothing happens until you publish.** Until your organisation publishes its first message (separately for Test and
 Live keys), the add-on makes no network call, starts no isolate, writes no file and draws nothing. While it waits
 it asks the Clikgate SDK one question (whether a message is published, answered from what the SDK already holds)
-and looks at which link opened the app, in case it is the dashboard's pairing QR code (step 7). Deep links,
+and, each time the app comes to the front, asks it up to five times in the first 25 seconds which link opened the
+app, in case it is the dashboard's pairing QR code (step 7). Those looks are reads of what the SDK holds in memory:
+no network call, no file, nothing drawn. Deep links,
 attribution, goals and referrals are never affected by it.
 
 **Only messages your organisation signed.** Before a message can be published, your organisation's own signing
@@ -688,10 +690,11 @@ off.
      SDK) and the host widget of step 2, where the question is shown.
    - **A code.** Your app takes the code the dashboard shows on a screen of its own and hands it over. If your
      app scans the QR code itself, hand over the text it read (the pairing link, `https://…/_pair/<code>`): `pair`
-     takes the code out of it.
+     takes the code out of it. The add-on then asks on the phone the same question, over your app, and sends the
+     code only when the person taps "Pair" (so call it with the host widget on the screen).
 
      ```dart
-     final taken = await ClikgateMessages.pair(code);   // true when Clikgate took the code
+     final taken = await ClikgateMessages.pair(code);   // true when the person tapped "Pair" and Clikgate took the code
      ```
 
    A code works once and for ten minutes. After either, whoever made the code confirms the phone in the dashboard,
@@ -776,7 +779,8 @@ did or didn't show, with internal ids and reason codes only. Then look for:
 - **An image still downloading.** A message appears only once every image it needs is on the phone and checked.
   The first time, that takes a moment; `ClikgateMessages.clearCache()` deletes the stored images and messages so
   you can try the first download again (while the add-on sleeps it does nothing). It never forgets a revoked key or
-  the newest version seen of a message.
+  the newest version seen of a message. With a test SDK key it also forgets suspected crashes; with a live key they
+  are kept, so the crash protection stays on.
 - **No host widget or observer.** Without `ClikgateMessagesHost` no pop-up can show; without the observer Back
   doesn't close one. "Check my setup" names both.
 - **A limit.** A person who already saw a message as often as it allows doesn't see it again. On a paired preview
@@ -807,15 +811,21 @@ did or didn't show, with internal ids and reason codes only. Then look for:
 
 - Screen readers read a message in the layout's order: headings as headings, images by their description in the
   language shown, and buttons by their names. A banner or card that opens with a tap anywhere on it offers that tap
-  on one node, named by its heading (or its picture's description), and its parts are still read one by one.
+  on one button, named by its heading (or its picture's description, which is then not read a second time), and
+  its other parts are still read one by one. A countdown says its label and the time left.
 - Focus moves into a pop-up message when it appears and back where it was when it closes. The app under a pop-up is
   not read out while the pop-up is up.
 - "Match my app" text grows with the phone's text size as your app's text does. Custom designs keep their fixed
   design; their text grows up to your organisation's cap (1.15× to 1.3×). A message taller than its room scrolls
   inside it.
 - A button takes touches in an area of at least 44 by 44 logical pixels, however small its design draws it. Its
-  drawn box and the layout don't change for it. The close button of a pop-up is 44 by 44.
-- Nothing moves by itself when animations are switched off or a screen reader is on: carousels stand still. With
+  drawn box and the layout don't change for it. The close button of a pop-up is 44 by 44. A keyboard (or a switch
+  working as one) reaches a message's buttons, and Enter or Space taps them.
+- The add-on's own question (before a phone is paired) and its note on a preview phone grow with the phone's text
+  size up to twice their size, and the question scrolls when it is taller than the screen.
+- Nothing moves by itself when animations are switched off or a screen reader is on, or while keyboard, switch or
+  screen reader focus is on a carousel's slide: carousels stand still. A carousel's indicator is light on a dark
+  screen. With
   animations switched off, pop-up messages appear and leave without motion. A carousel tells a screen reader which
   slide it is on.
 
