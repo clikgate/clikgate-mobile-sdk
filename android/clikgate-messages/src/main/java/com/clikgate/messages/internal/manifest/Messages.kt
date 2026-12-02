@@ -431,6 +431,9 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
 
     private fun loadStored() {
         val d = dir ?: return
+        // What this phone remembered of revoked keys and of the versions it has seen can't be read back: nothing it
+        // has stored is shown. The manifest is asked for whole, and the one that comes fresh starts the memory again
+        if (signing?.whole == false) return MsgLog.d("the signing memory can't be read: nothing stored is used")
         val meta = readJson(File(d, "manifest.meta")) ?: return
         val body = try {
             SmallFiles.bytes(File(d, "manifest.body"), MAX_MANIFEST - 1L)?.takeIf { it.isNotEmpty() }
@@ -468,6 +471,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         val app = app ?: return
         val seal = seal ?: return
         val remembered = signing ?: return
+        if (checked != null && !remembered.whole) return
         seal.revocations(m.revocations)
         val density = app.resources.displayMetrics.density
         val low = (app.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true

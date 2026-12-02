@@ -282,6 +282,39 @@ internal class MessageSealTest {
     }
 
     @Test
+    fun aSigningMemoryThatCannotBeReadBackIsLostNotEmptyUntilItIsWrittenAgain() {
+        val file = File(folder.root, "signing-live.json")
+        // Never written: whole (a phone that has seen nothing yet)
+        assertTrue(SigningState(file).whole)
+        // Empty, cut short, not JSON, or without one of the two things it always holds
+        for (broken in listOf("", "{\"revoked\":[\"abc", "not json", "{}", "{\"revoked\":[]}", "{\"versions\":{}}", "[]")) {
+            file.writeText(broken)
+            val state = SigningState(file)
+            assertFalse("\"$broken\"", state.whole)
+            assertEquals(0, state.newest("iam_x"))
+            // Written again, as after a manifest that came fresh, it is whole: in this launch and in the next
+            state.saw("iam_x", 3)
+            assertTrue(state.save())
+            assertTrue(state.whole)
+            val next = SigningState(file)
+            assertTrue(next.whole)
+            assertEquals(3, next.newest("iam_x"))
+        }
+        // One that reads back is whole, with what it held
+        file.writeText("{\"revoked\":[\"k1\"],\"versions\":{\"iam_y\":2}}")
+        val kept = SigningState(file)
+        assertTrue(kept.whole)
+        assertTrue(kept.isRevoked("k1"))
+        assertEquals(2, kept.newest("iam_y"))
+        // Lost, with nothing new to note: saving still writes a whole file
+        file.writeText("garbage")
+        val empty = SigningState(file)
+        assertFalse(empty.whole)
+        assertTrue(empty.save())
+        assertTrue(SigningState(file).whole)
+    }
+
+    @Test
     fun theVersionMemoryKeepsTenThousandMessagesAndLetsTheOldestGo() {
         val file = File(folder.root, "signing-live.json")
         val state = SigningState(file)

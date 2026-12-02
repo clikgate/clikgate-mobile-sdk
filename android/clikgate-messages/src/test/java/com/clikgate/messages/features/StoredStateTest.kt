@@ -82,6 +82,45 @@ internal class StoredStateTest : FeatureTest() {
     }
 
     @Test
+    fun aDamagedSigningMemoryMeansNothingStoredIsShownUntilAManifestComesFresh() {
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        start()
+        awaitMessage()
+        // The app is closed, and the file with the revoked keys and the versions seen is cut short
+        closeApp()
+        val memory = File(app.noBackupFilesDir, "clikgate_messages/signing-live.json")
+        assertTrue("it was written when the message was taken", memory.isFile)
+        memory.writeText(memory.readText().take(12))
+        // Started again with no network: the manifest the phone kept isn't used, so nothing is shown
+        backend.online = false
+        start()
+        quiesce()
+        settle(500)
+        assertEquals("nothing from storage while the memory is lost", 0, place.childCount)
+        assertTrue("that is no failure of a message", eventsMade("inapp_render_skipped").isEmpty())
+        // The network is back: the manifest is asked for whole (not "anything new?"), checked and shown
+        val unchanged = backend.notModified.get()
+        backend.online = true
+        refetch()
+        awaitMessage("the message, from a manifest that came fresh")
+        assertEquals("the phone wasn't told \"nothing new\"", unchanged, backend.notModified.get())
+        quiesce()
+        val again = org.json.JSONObject(memory.readText())
+        assertTrue("the memory is whole again: $again", again.has("revoked") && again.has("versions"))
+    }
+
+    @Test
+    fun withItsSigningMemoryWholeWhatThePhoneStoredIsShownWithNoNetwork() {
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        start()
+        awaitMessage()
+        closeApp()
+        backend.online = false
+        start()
+        awaitMessage("the stored message, with no network")
+    }
+
+    @Test
     fun theFoldersOfAnEarlierKeyOrModeAreDeleted() {
         val before = folder("cg_sdk_test_0123456789")
         File(before, "events.json").also { it.parentFile!!.mkdirs() }.writeText("{\"events\":[]}")

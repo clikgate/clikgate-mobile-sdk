@@ -23,18 +23,38 @@ internal class SigningState(private val file: File) {
     private val versions = LinkedHashMap<String, Int>()
     private var loaded = false
     private var dirty = false
+    private var lost = false
+
+    /**
+     * False when what an earlier launch saved can't be read back: a damaged file, or one that was cut short. The
+     * revoked keys and the newest versions it held are gone then. That is never taken for an empty memory: nothing
+     * the phone has stored may be shown, and only a manifest that comes fresh starts the memory again. It is whole
+     * once that is saved ([save]).
+     */
+    val whole: Boolean
+        get() {
+            load()
+            return !lost
+        }
 
     private fun load() {
         if (loaded) return
         loaded = true
+        // Never written: a phone that has seen no message yet
+        if (!file.exists()) return
         val saved = try {
             SmallFiles.text(file, MAX_BYTES)?.let { JSONObject(it) }
         } catch (_: Throwable) {
             null
-        } ?: return
-        val keys = saved.optJSONArray(K_REVOKED)
-        for (i in 0 until (keys?.length() ?: 0)) (keys!!.opt(i) as? String)?.let { revoked.add(it) }
-        val seen = saved.optJSONObject(K_VERSIONS) ?: return
+        }
+        val keys = saved?.optJSONArray(K_REVOKED)
+        val seen = saved?.optJSONObject(K_VERSIONS)
+        // A file that is there holds both, however little: [save] always writes both
+        if (keys == null || seen == null) {
+            lost = true
+            return
+        }
+        for (i in 0 until keys.length()) (keys.opt(i) as? String)?.let { revoked.add(it) }
         val names = seen.keys()
         while (names.hasNext()) {
             val id = names.next()
@@ -80,14 +100,17 @@ internal class SigningState(private val file: File) {
      * eligible after this answered true, so a version that was shown is always a version that is remembered.
      */
     fun save(): Boolean {
-        if (!dirty) return true
+        if (!dirty && !lost) return true
         val ok = try {
             val out = JSONObject().put(K_REVOKED, JSONArray(revoked.toList())).put(K_VERSIONS, JSONObject(versions as Map<*, *>))
             SmallFiles.write(file, out.toString().toByteArray(Charsets.UTF_8), sync = true)
         } catch (_: Throwable) {
             false
         }
-        if (ok) dirty = false
+        if (ok) {
+            dirty = false
+            lost = false
+        }
         return ok
     }
 
