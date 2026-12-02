@@ -158,6 +158,12 @@ internal class OverlayHost(
     /** The message that is up and not on its way out, if any. */
     val shown: MessageRef? get() = current?.takeIf { !it.leaving }?.request?.ref
 
+    /**
+     * The message that is on its way but not on the screen yet (being prepared, or waiting for its screen to be
+     * laid out), if any: what [cancelPending] would give up.
+     */
+    val pending: MessageRef? get() = waiting?.request?.ref ?: preparing?.takeIf { it.replacing == null }?.request?.ref
+
     /** Told when [showing] changes. */
     @JvmField var onChanged: (() -> Unit)? = null
 

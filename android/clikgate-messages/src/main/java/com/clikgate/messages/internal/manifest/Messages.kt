@@ -554,16 +554,26 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         armClock(now)
     }
 
-    /** Has a start or an end passed? Then every place asks again, and a pop-up whose time is over leaves. */
+    /**
+     * Has a start or an end passed? Then every place asks again, and a pop-up that may not stay goes: the one that
+     * is up leaves, and one that is on its way (being prepared, waiting for its screen) is given up. That is
+     * decided on the main thread, from what the overlay host has there. A pop-up that goes up after this is asked
+     * once more at its last moment ([show]), so none falls between.
+     */
     private fun checkClock(force: Boolean = false) {
         if (manifest == null) return
         val now = clock()
         if (!force && (nextMoment == 0L || now < nextMoment)) return armClock(now)
         MessagesRuntime.invalidate()
-        val up = popUpId
-        if (up != null && !mayStay(up, now)) {
-            MsgLog.d("$up: its time is over: taken off the screen")
-            onMain { if (MessagesRuntime.overlayShown?.messageId == up) MessagesRuntime.overlay.dismiss(OverlayHost.REASON_GONE) }
+        onMain {
+            val at = clock()
+            val up = MessagesRuntime.overlayShown
+            if (up != null && !mayStay(up.messageId, at, false)) {
+                MsgLog.d(up.messageId + ": its time is over: taken off the screen")
+                MessagesRuntime.overlay.dismiss(OverlayHost.REASON_GONE)
+            }
+            val coming = MessagesRuntime.overlayPending
+            if (coming != null && !mayStay(coming.messageId, at, forcedShow)) MessagesRuntime.overlay.cancelPending()
         }
         watchClock(now)
     }
@@ -595,22 +605,23 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     }
 
     /**
-     * May the message [id], which is on screen, stay there at [now]? Not when it left the manifest, after the end
-     * it was signed for, after its schedule's end (unless it was shown by force, which no schedule decides), nor
-     * a preview on a phone that isn't a preview phone any more. Any thread.
+     * May the message [id], which is on screen or about to be, be there at [now]? Not when it left the manifest,
+     * after the end it was signed for, after its schedule's end (unless it was shown by force, which no schedule
+     * decides: [force] says so for a pop-up that isn't up yet), nor a preview on a phone that isn't a preview
+     * phone any more. Any thread.
      */
-    private fun mayStay(id: String, now: Long): Boolean {
+    private fun mayStay(id: String, now: Long, force: Boolean): Boolean {
         val m = manifest ?: return true
         val e = m.entry(id) ?: return false
         if (e.preview && !MessagesRuntime.gate.isPaired) return false
         val asked = testKey && MessagesRuntime.gate.isPaired && m.showNow?.optString("message_id") == id
         if (!MessageSeal.mayShow(testKey, e.preview, e.notBeforeMs, e.notAfterMs, now, asked)) return false
-        val forced = e.preview || asked || (popUpId == id && popUpForced) || overrides.containsValue(id)
+        val forced = force || e.preview || asked || (popUpId == id && popUpForced) || overrides.containsValue(id)
         val end = Entry.time(e.schedule, "ends_at")
         return forced || end <= 0L || now < end
     }
 
-    override fun live(ref: MessageRef): Boolean = mayStay(ref.messageId, clock())
+    override fun live(ref: MessageRef): Boolean = mayStay(ref.messageId, clock(), false)
 
     override fun ended() {
         MessageThreads.onState { checkClock(force = true) }
@@ -1006,9 +1017,11 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             Guard.mainDo(GuardSite.PRESENT, null) {
                 val host = MessagesRuntime.overlay
                 if (host.canShow()) {
-                    // What a moment brought up is asked again at the last moment: the screen may have changed to a
-                    // quiet one while it was being prepared. A preview, "Show now" and a follow-on are asked for
-                    val allowed: () -> Boolean = if (force) ({ true }) else ::mayCover
+                    // Asked again at the last moment, just before its views go up, because getting it ready takes
+                    // time: the screen may have changed to a quiet one (a preview, "Show now" and a follow-on are
+                    // asked for, so no screen is too quiet for them), and the message may have been stopped or the
+                    // key that signed it revoked by the manifest that came meanwhile
+                    val allowed: () -> Boolean = { (force || mayCover()) && mayStay(e.id, clock(), force) }
                     val request = OverlayRequest(e.ref, e.format, allowed) { w -> input(e, w) }
                     if (host.show(request)) {
                         forcedShow = force

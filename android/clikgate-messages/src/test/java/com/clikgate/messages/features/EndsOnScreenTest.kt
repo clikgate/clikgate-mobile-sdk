@@ -11,6 +11,9 @@ import com.clikgate.messages.ClikgatePlaceView
 import com.clikgate.messages.internal.host.OverlayFrameView
 import com.clikgate.messages.internal.manifest.Messages
 import com.clikgate.messages.internal.runtime.MessagesRuntime
+import com.clikgate.messages.internal.safety.FaultHook
+import com.clikgate.messages.internal.safety.Guard
+import com.clikgate.messages.internal.safety.GuardSite
 import com.clikgate.messages.internal.safety.Safety
 import com.clikgate.messages.testkit.Backend.Companion.entry
 import com.clikgate.messages.testkit.Backend.Companion.id
@@ -21,10 +24,15 @@ import com.clikgate.messages.testkit.Layouts.heading
 import com.clikgate.messages.testkit.Layouts.message
 import com.clikgate.messages.testkit.Layouts.obj
 import com.clikgate.messages.testkit.Layouts.text
+import com.clikgate.messages.testkit.TestKeys
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -202,6 +210,97 @@ internal class EndsOnScreenTest : FeatureTest() {
         await(15_000, "the pop-up to leave when its key is revoked") { frame() == null && !MessagesRuntime.overlayShowing }
         settle(300)
         assertTrue("the person closed nothing", eventsMade("inapp_dismiss").isEmpty())
+    }
+
+    /**
+     * A cold start. The phone holds the manifest of its last launch, with a dialog for the app's opening, and asks
+     * for the fresh one. The dialog is being prepared from the stored manifest, and held there, when the fresh
+     * manifest arrives with what the team did meanwhile ([meanwhile]). No dialog may come up.
+     */
+    private fun coldStartWithAPopUpOnItsWay(meanwhile: () -> Unit) {
+        backend.publish(entry(id(3), "dialog", dialog, null, "trigger" to obj("type" to "app_open")))
+        // The last launch had no screen in front: the manifest was stored, and nothing was shown or counted
+        start(screen = false)
+        await(what = "the manifest of the last launch") { backend.manifestCalls.get() >= 1 }
+        quiesce()
+        closeApp()
+        // The app registers its action again, as it does at every start
+        handler()
+        meanwhile()
+        val preparing = CountDownLatch(1)
+        val goOn = CountDownLatch(1)
+        val first = AtomicBoolean(true)
+        // The dialog's preparation is held open
+        Guard.faults = FaultHook { site ->
+            if (site == GuardSite.PLAN && first.compareAndSet(true, false)) {
+                preparing.countDown()
+                goOn.await(20, TimeUnit.SECONDS)
+            }
+        }
+        // ...and so is the answer to the call for the fresh manifest
+        val answer = CountDownLatch(1)
+        backend.manifestGate = answer
+        try {
+            start()
+            await(what = "the dialog to be prepared from the stored manifest") { preparing.count == 0L }
+            assertTrue("it is on its way", MessagesRuntime.overlayShowing)
+            assertNull(frame())
+            // The fresh manifest arrives
+            answer.countDown()
+            await(what = "the pop-up to be given up while it is still being prepared") { !MessagesRuntime.overlayShowing }
+        } finally {
+            answer.countDown()
+            goOn.countDown()
+            Guard.faults = null
+        }
+        quiesce()
+        settle(500)
+        assertNull("no dialog came up", frame())
+        assertFalse(MessagesRuntime.overlayShowing)
+        assertTrue("nothing of it was seen", eventsMade("inapp_view").none { it.optString("message_id") == id(3) })
+        assertTrue(Safety.liveSessions().none { it.ref.messageId == id(3) })
+    }
+
+    @Test
+    fun aPopUpOnItsWayAtAColdStartDoesNotComeUpWhenTheFreshManifestNoLongerListsItsMessage() {
+        coldStartWithAPopUpOnItsWay {
+            // The team stopped the message, and published another
+            backend.publish(entry(id(1), "inline_card", card, "home_top"), extra = obj("generated_at" to "2026-11-30T10:05:00Z"))
+        }
+        awaitMessage("the message the fresh manifest lists")
+        assertTrue("it was stopped, it didn't fail: ${skipped()}", skipped().isEmpty())
+    }
+
+    @Test
+    fun aPopUpOnItsWayAtAColdStartDoesNotComeUpWhenTheFreshManifestRevokesItsKey() {
+        // Signed with the organisation's main key alone
+        backend.signers = listOf(TestKeys.LIVE)
+        coldStartWithAPopUpOnItsWay { backend.revoke(TestKeys.LIVE) }
+    }
+
+    @Test
+    fun aPopUpDoesNotComeBackOnARebuiltScreenWhenItsMessageWasStoppedMeanwhile() {
+        backend.publish(entry(id(3), "dialog", dialog, null, "trigger" to obj("type" to "app_open")))
+        start()
+        awaitPopUp()
+        // The system takes the screen down to build it again (a rotation): the pop-up is to come back on the new one
+        org.robolectric.util.ReflectionHelpers.setField(controller.get(), "mChangingConfigurations", true)
+        closeScreen()
+        idle()
+        assertFalse(MessagesRuntime.overlayShowing)
+        // Meanwhile the team stopped the message. Nothing is up and nothing is on its way when the phone hears of it
+        backend.publish(entry(id(1), "inline_card", card, "home_top"), extra = obj("generated_at" to "2026-11-30T10:05:00Z"))
+        refetch()
+        await(what = "the fresh manifest") { backend.manifestCalls.get() >= 2 }
+        quiesce()
+        // The rebuilt screen comes to the front: the pop-up is asked once more before its views go up
+        screen()
+        awaitMessage("the message that is published now")
+        quiesce()
+        settle(500)
+        assertNull("the stopped pop-up didn't come back", frame())
+        assertFalse(MessagesRuntime.overlayShowing)
+        assertTrue(Safety.liveSessions().none { it.ref.messageId == id(3) })
     }
 
     @Test

@@ -195,6 +195,9 @@ internal object MessagesRuntime {
     /** The pop-up message that is up and staying, if any. Main thread. */
     val overlayShown: MessageRef? get() = if (overlayOnce.made) overlay.shown else null
 
+    /** The pop-up message that is on its way but not up yet, if any. Main thread. */
+    val overlayPending: MessageRef? get() = if (overlayOnce.made) overlay.pending else null
+
     val attached: Boolean get() = app != null
 
     /**

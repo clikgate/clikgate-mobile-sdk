@@ -32,6 +32,8 @@ internal class Backend : AutoCloseable {
     @Volatile var signers: List<Signer>? = null
     /** Which apps the messages are signed for: `"all"`, or a list of `{id, platform, identifier}`. */
     @Volatile var apps: Any = "all"
+    /** While set, a call for the manifest is answered only once this is counted down: the answer is on its way. */
+    @Volatile var manifestGate: java.util.concurrent.CountDownLatch? = null
     /** Changes a message's document before it is signed (the organisation signs something else). */
     @Volatile var document: ((JSONObject) -> Unit)? = null
     /** Changes a message's entry after it was signed: what a hacked server or network could do. */
@@ -78,6 +80,7 @@ internal class Backend : AutoCloseable {
             path.startsWith("/v1/sdk/inapp/manifest") -> {
                 manifestCalls.incrementAndGet()
                 headers.add(r.headers.toMultimap().mapValues { it.value.joinToString(",") })
+                manifestGate?.await(20, java.util.concurrent.TimeUnit.SECONDS)
                 // Live or Test is the SDK key's, as on the real API
                 val mode = if (r.getHeader("Clikgate-SDK-Key").orEmpty().startsWith("cg_sdk_test_")) "test" else "live"
                 val bytes = wire(mode).toString().toByteArray()
