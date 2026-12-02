@@ -324,6 +324,51 @@ internal class EndsOnScreenTest : FeatureTest() {
     }
 
     @Test
+    fun whenTheSigningMemoryCantBeSavedNothingIsShownUntilItCan() {
+        // A message in a place and a pop-up, signed with the organisation's main key alone
+        backend.signers = listOf(TestKeys.LIVE)
+        backend.publish(
+            entry(id(1), "inline_card", card, "home_top"),
+            entry(id(3), "dialog", dialog, null, "trigger" to obj("type" to "app_open")),
+        )
+        start()
+        awaitMessage()
+        awaitPopUp()
+        quiesce()
+        // The phone's storage is full: what it remembers of revoked keys and of versions can't be written
+        val memory = java.io.File(app.noBackupFilesDir, "clikgate_messages/signing-live.json")
+        assertTrue("the memory of the first manifest is there", memory.isFile)
+        val full = java.io.File(memory.path + ".tmp")
+        assertTrue(full.mkdirs())
+        // The main key is revoked
+        backend.revoke(TestKeys.LIVE)
+        refetch()
+        // The revocation couldn't be written, and still nothing the revoked key signed stays in front of anybody
+        await(15_000, "the pop-up to leave") { frame() == null && !MessagesRuntime.overlayShowing }
+        gone("the message in the place to leave")
+        assertTrue("the person closed nothing", eventsMade("inapp_dismiss").isEmpty())
+        assertFalse("nothing was written", memory.readText().contains(TestKeys.LIVE.keyId))
+        // The same answer again changes nothing while the memory can't be written
+        refetch()
+        quiesce()
+        settle(300)
+        assertEquals(0, place.childCount)
+        // There is room again. The server has nothing new to say, but the phone asks for the manifest whole, so
+        // the revocation is written now
+        assertTrue(full.delete())
+        val unchanged = backend.notModified.get()
+        refetch()
+        await(what = "the revocation to be remembered") { memory.readText().contains(TestKeys.LIVE.keyId) }
+        quiesce()
+        assertEquals("asked for whole, not for what is new", unchanged, backend.notModified.get())
+        assertEquals("what the revoked key signed stays away", 0, place.childCount)
+        // Signed again with the backup key, the message is back in its place
+        backend.signers = listOf(TestKeys.BACKUP)
+        refetch()
+        awaitMessage("the message signed with the backup key")
+    }
+
+    @Test
     fun aTapOnAPopUpWhoseTimeIsOverClosesItAndOpensNothing() {
         signedToEndIn(10 * 60_000L)
         backend.publish(entry(id(3), "dialog", dialog, null, "trigger" to obj("type" to "app_open")))

@@ -514,8 +514,19 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             }
             if (reason != null) Safety.refuse(ref, reason) else signedBy.put(opened.digest, opened.keyId)
         }
-        // The newest version of each message is remembered for good before any of them can be shown
-        if (!remembered.save()) return MsgLog.d("the signing state couldn't be saved: the messages wait")
+        // The newest version of each message, and every key that was revoked, is remembered for good before any
+        // message can be shown. When that can't be written (the phone's storage is full), nothing is shown at
+        // all: not the messages that came, whose versions aren't remembered yet, and not the ones the phone held
+        // before, which a key that was just revoked may have signed. What is on screen goes. The next call asks
+        // for the manifest whole (never "anything new?"), and the save is tried again with it
+        if (!remembered.save()) {
+            MsgLog.d("the signing memory couldn't be saved: nothing is shown until it can")
+            m.entries = emptyList()
+            manifest = m
+            etag = null
+            checkClock(force = true)
+            return
+        }
         // A preview signed for this phone arrived: it is in use as a preview phone, and what it waited for is here
         if (previews > 0 && checked == null) {
             MessagesRuntime.gate.previewTaken()
