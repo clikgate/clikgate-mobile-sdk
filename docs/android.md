@@ -663,8 +663,10 @@ servers or the network send can add a message or change one. Without your keys i
    A button that opens a web page (`https` only) shows it in a browser tab inside your app (Custom Tabs), or in the
    phone's browser when the message says so. It always goes to a browser, even when another app on the phone owns
    the address (a link to a store opens the store's web page). If the phone's browser doesn't declare itself as one,
-   the page is opened as an ordinary web link. A Clikgate link's web address opens like any web page; "Allowed web
-   addresses" applies to web buttons, not to your own Clikgate links. Nothing to set up.
+   the page is opened as an ordinary web link, which an app that owns the address may then take (a
+   `https://wa.me/…` address opens WhatsApp). A Clikgate link's web address opens like any web page; "Allowed web
+   addresses" applies to web buttons, not to your own Clikgate links. What a Clikgate link hands your `onDeepLink`
+   listener as its data is filled in like a message's texts (`{campaign_name}` and the like). Nothing to set up.
 
 5. **Custom actions** (optional): `ClikgateMessages.registerAction("open_kyc") { values -> showKyc(values) }`. The keys
    you register are listed in the editor. Register them once, in `Application.onCreate`: a handler is kept for the
@@ -712,6 +714,8 @@ opened from a Clikgate link (also on the first open after install, once the defe
 one per session by default. Your organisation sets the limits (by default one message a day and three a week per
 person) and quiet screens in Settings › In-app messages. The SDK checks for changes when the app opens, every 5
 minutes while it is in front, and when the network comes back; pausing a message reaches phones within 5 minutes.
+A pop-up that is on screen when the phone learns that its message was paused or stopped is taken off then; nothing
+is counted as dismissed.
 
 ### Preview and test tools
 
@@ -735,21 +739,25 @@ minutes while it is in front, and when the network comes back; pausing a message
     a person who opted out of tracking, and where consent is required until attribution consent is given, the
     SDK doesn't name the link that opened the app: pair with the code there.
   - **Pairing.** Give `pair` the code the dashboard shows, or the whole text of its QR code
-    (`clikgate-pair:<code>`). A code works once and for ten minutes. With the code the phone sends its model
+    (`clikgate-pair:<code>`). The phone asks the person holding it first, on a small screen of the SDK's own:
+    "Pair this phone to preview drafts?", with your app's name and what pairing does. Only "Pair" sends the code;
+    "Not now" sends nothing and leaves the code unspent. `pair` needs a screen of your app in front to ask on.
+    A code works once and for ten minutes. With the code the phone sends its model
     (for the dashboard's "Pair this Pixel 8?") and a preview ID that it makes for itself from random bits for
     each pairing: Clikgate learns that ID and never chooses it. The listener is called on the main thread, with
-    `true` when Clikgate took the code. Whoever made the code then confirms the phone in the dashboard, and only
+    `true` when Clikgate took the code, and `false` for a text that isn't a code, for "Not now" and when there
+    was no screen to ask on. Whoever made the code then confirms the phone in the dashboard, and only
     after that is a preview sent to it; for the next ten minutes the app looks for its first preview every few
     seconds while it is in front, so nobody has to close and open it. The phone stays a preview phone for 90 days
     after it was paired or last got a preview; your team can remove it in the dashboard at any time. A pairing
     belongs to the SDK key the app was built with. Call `pair` after `attach` and `setSigningKeys`: before that
     it answers `false` and sends nothing, so a code is never spent on a phone that couldn't show a preview.
   - **Where the code comes from.** The SDK never asks for the camera. A phone is paired only by the person holding
-    it: in the app from the store, hand `pair` a code that person scanned or typed on a screen of yours, and have
-    that screen name your app and say that the phone will show drafts. Don't pair with a code that reached the
-    app any other way (a push, a link that opened it). In a debuggable build,
-    `pairFromClipboard` reads the code you copied after scanning the QR code with the camera app, and
-    `showPairingScreen` shows a small screen to type or paste the code into; in any other build
+    it, and the question above makes sure of it: whatever handed `pair` the code (a scanner or a field on a
+    screen of yours, a link that opened the app), nothing is sent until that person has said "Pair" on the
+    phone. In a debuggable build, `pairFromClipboard` reads the code you copied after scanning the QR code with
+    the camera app and asks the same question, and `showPairingScreen` shows a small screen to type or paste the
+    code into, which names your app and says what pairing does itself; in any other build
     `pairFromClipboard` doesn't read the clipboard and answers `false`, and `showPairingScreen` shows nothing and
     returns `false`.
   - **What a preview is.** A draft that your organisation's own signing service signed **for this one phone**
@@ -783,8 +791,9 @@ minutes while it is in front, and when the network comes back; pausing a message
   (tag `ClikgateMessages`) why each message did or didn't show, with internal ids only. A debuggable build that
   you shrink with R8 doesn't carry the log's lines: the add-on's own rules leave them out, to keep release apps
   small.
-- **Clear cache:** `ClikgateMessages.clearCache()` deletes stored images and messages, to try the first download
-  again. It never forgets a revoked key or the newest version it has seen of a message.
+- **Clear cache** (a test SDK key): `ClikgateMessages.clearCache()` deletes stored images and messages, to try the
+  first download again. In an app with a live key it does nothing. It never forgets a revoked key or the newest
+  version it has seen of a message.
 
 ### Safety, accessibility and privacy
 
@@ -794,7 +803,8 @@ minutes while it is in front, and when the network comes back; pausing a message
   signed for this very phone. Every image is checked against the checksum inside the signed message, and
   everything the message shows and does (layout, text, buttons, links) is taken from the signed message alone. The
   app remembers the newest version it has seen of each message and never goes back to an older one. When your
-  organisation revokes its main key with its backup key, the app refuses that key from then on, for good. A
+  organisation revokes its main key with its backup key, the app refuses that key from then on, for good, and
+  takes a message that only that key signed off the screen when it learns of it. A
   message that fails a check is never shown and is reported as a skipped render with the reason
   `signature_invalid`; with the debug log on, Logcat says which check failed.
 - **Words filled in for one person** (a campaign's or a partner's name, a referrer's first name, a reward amount)
@@ -830,12 +840,19 @@ minutes while it is in front, and when the network comes back; pausing a message
   is still sending its headers. A faulty proxy or server can't fill the app's memory or keep its messages waiting.
 - TalkBack reads messages in order; headings are marked as headings, images read their description (an image
   with no description in the language shown is passed by), buttons have
-  labels and touch areas of at least 44 pixels, and focus moves into pop-up messages and back on close (a pop-up is
-  read part by part, never as one control). A banner, card or slide that opens with a tap anywhere on it is read
+  labels and touch areas of at least 48 dp and can be reached with a keyboard or a switch, and focus moves into
+  pop-up messages and back on close (a pop-up is read part by part, never as one control). A countdown is read
+  with its label and the time left as it is when it is read ("Offer ends in, 2 hours, 13 minutes left"); nothing
+  is announced every second. The time is said in words in English and French, and as numbers ("2:13:44") in
+  Yoruba, Hausa, Igbo and Nigerian Pidgin. A progress bar is read with its value ("2 of 5"). A banner, card or
+  slide that opens with a tap anywhere on it is read
   as one button named by its words, and TalkBack can open it; the buttons on it stay buttons of their own.
-  Carousels don't move by themselves with animations off or TalkBack on, announce "Slide 2 of 4" (also with the
+  Carousels don't move by themselves with animations off, while any accessibility service is on (TalkBack,
+  Switch Access, Voice Access) or while keyboard or switch focus is inside them, and with animations off a swipe
+  comes to rest at once. They announce "Slide 2 of 4" (also with the
   indicator set to none), and are read as a pager: TalkBack's page actions, and the indicator, move between
-  slides.
+  slides. The indicator is drawn light on a dark screen. At its first and last slide, a carousel that doesn't
+  loop leaves a sideways swipe to the screen around it (a pager or a drawer of yours).
 - **Text size, light and dark.** "Match my app" text grows with the phone's text size as your app's own text does
   (up to 2×, the largest size Android offers). Custom designs and Image banners keep their fixed design: their
   text grows up to your organisation's cap of 1.15× to 1.3×. In a carousel each slide follows its own design. A

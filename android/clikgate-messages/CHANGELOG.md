@@ -9,8 +9,9 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
 - **A package of its own.** Add `implementation("com.clikgate:clikgate-engage:1.0.0")` next to
   `com.clikgate:clikgate-android`. The Clikgate SDK is the same with and without it, byte for byte. This release
   works with Clikgate SDK 2.1.8 and later, below 3.0.0: its dependency names 2.1.8, so Gradle brings an older
-  Clikgate SDK up to it, and with a Clikgate SDK outside the range it doesn't start and writes one line to Logcat
-  (`Clikgate Engage 1.0.0 needs Clikgate SDK 2.1.8 or later; this app has …`). It never crashes the app. It tells
+  Clikgate SDK up to it, and with a Clikgate SDK outside the range it stays off and writes one line to Logcat
+  (`Clikgate Engage 1.0.0 needs Clikgate SDK 2.1.8 or later; this app has …`); the rest of the app runs as it
+  would without the add-on. It tells
   Clikgate its version and the Clikgate SDK's, so "Check my setup" can say which app has it and what to update.
 - **Size.** In a native Android app that already has the Clikgate SDK, Clikgate Engage adds 287.0 KB after R8
   (293.4 KB when its Compose layer is used); the build holds it to 300 KB. In an app made with React Native or
@@ -48,7 +49,8 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
   the one your organisation signed. A link on your own scheme opens only in your app. Paths and parameters are
   read in one narrow form, the same on the phone and in your organisation's signer; an address that doesn't read
   that way opens nothing and the button's fallback is next. What a Clikgate link opens in the app is always a
-  path. Once the app lists its paths with `registerPaths` (exact,
+  path, and the data it hands the listener is filled in like a custom action's values. Once the app lists its
+  paths with `registerPaths` (exact,
   `:name`, `{name}` and a last `*`), a path it doesn't list opens the button's fallback. Web buttons open a browser
   tab inside the app (Custom Tabs) or the browser. A referral invite without a programme shares the default
   programme's link. A tap that opens nothing is reported as failed.
@@ -60,6 +62,14 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
 - Screen reader words around messages ("Close", "Slide 2 of 4") in Yoruba, Hausa, Igbo and Nigerian Pidgin, as
   well as English and French. A pop-up is read part by part, never as one control, and a tap just above a
   carousel's indicator counts as a tap on it (a 48 dp tap area, with the carousel no higher).
+- A countdown is read with its label and the time left as it is when it is read ("Offer ends in, 2 hours, 13
+  minutes left"), with nothing announced every second: in words in English and French, as numbers ("2:13:44") in
+  Yoruba, Hausa, Igbo and Nigerian Pidgin. A progress bar is read with its value ("2 of 5"). Buttons can be
+  reached with a keyboard or a switch on every Android version.
+- A carousel doesn't move by itself while any accessibility service is on (TalkBack, Switch Access, Voice Access)
+  or while keyboard or switch focus is inside it, and with animations off a swipe comes to rest at once. Its
+  indicator is drawn light on a dark screen. At its first and last slide, a carousel that doesn't loop leaves a
+  sideways swipe to the screen around it.
 - **Everything a finger taps is at least 48 dp.** A button drawn smaller (a small "Match my app" button is 36 dp
   high) takes a touch within the 48 dp around its middle, also on a message that opens with a tap anywhere, and
   the close control of a pop-up is 48 dp. No box of the design moves for it.
@@ -69,7 +79,8 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
   is on screen. It is taken off at that moment with no word from the server, also when the server only answers
   "nothing new" and when the app comes back to the front with no network. A tap on a message whose time is over
   opens nothing, counts for nothing and takes it off. A message whose start comes while the app is open appears
-  then.
+  then. A pop-up whose message was stopped, or whose only signature is of a key that was revoked, is taken off
+  when the phone learns of it, with nothing counted as dismissed.
 - A message with a limit ("at most 3 times", "stop after a tap") stays where it is while the person is on that
   screen: the limit decides from the next screen on, so nothing disappears while it is being read.
 - **A view is counted only for a message somebody could see**: not while something of the app's own is drawn over
@@ -117,7 +128,9 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
     words is not shown, and is reported with the reason `text_missing`.
 - **Preview on my phone, in a test build and in the app from the store.** `ClikgateMessages.pair(code, listener)`
   pairs the phone with the dashboard with either kind of SDK key (`pairFromClipboard` and `showPairingScreen` are
-  for debuggable builds). A code works once; the phone sends a preview ID it makes for itself, is confirmed in the
+  for debuggable builds). The phone asks the person holding it first, on a small screen of the add-on's own that
+  names your app and says what pairing does, and sends the code only on "Pair", whatever handed `pair` the code.
+  A code works once; the phone sends a preview ID it makes for itself, is confirmed in the
   dashboard, looks for its first preview by itself, and stays a preview phone for 90 days after its last preview.
   A preview of a draft is signed by your organisation for that one phone (in the app from the store with your
   live key, for 30 minutes): no other phone shows it, and it counts for nothing (no view, no tap, no limit). A
@@ -132,7 +145,12 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
   it forgets its preview ID, takes a preview off the screen and tells Clikgate.
 - A message with a button for a custom action is tried again as soon as the app registers that action, also
   after the messages were read.
-- Test keys: `clearCache()` and `isDebugLogEnabled` (debuggable builds).
+- Test keys: `clearCache()` (in an app with a live key it does nothing) and `isDebugLogEnabled` (debuggable
+  builds).
+- Images are decoded at the size they are shown, and the memory limits count what the decoder holds while it
+  works, which for a large picture drawn small is several times the picture itself: such a picture is decoded
+  with one more step of pixels skipped and drawn a little larger. A decode that runs out of memory within those
+  limits takes every message down and gives all image memory back to the app.
 - Jetpack Compose: `ClikgatePlace`, `ClikgateScreen` and `ClikgateMaterialTheme` in `com.clikgate.messages.compose`,
   for apps that already use Compose 1.6 or later. The SDK is compiled against Compose but never adds it to an app.
 - No new permissions, no web views, no third-party image libraries and no new library (carousels use the SDK's own
