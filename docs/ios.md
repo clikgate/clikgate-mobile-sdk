@@ -726,10 +726,12 @@ Info.plist. Deep links, attribution, goals and referrals are never affected.
    The handler is how a page opens: the SDK hands it the path inside your app, and never asks the system to open a
    link on your app's scheme, because another app on the phone may have registered the same scheme. Without a
    handler, a button that names a page opens its fallback.
-   Optionally list the paths your app opens: `ClikgateMessages.registerPaths(["/wallet/fund", "/offers"])`. The
-   editor's path picker suggests them, and from then on a button whose path isn't in the list (compared without its
-   `?name=value` parameters) opens its fallback, without your handler being asked. With no list, every path goes
-   to your handler.
+   Optionally list the paths your app opens: `ClikgateMessages.registerPaths(["/wallet/fund", "/product/:id",
+   "/help/*"])`. A listed path may be a pattern: `:id` or `{id}` stands for any one segment in that place, and a
+   last `*` for whatever follows the segments before it (`/help/*` is `/help`, `/help/a` and `/help/a/b`). The
+   editor's path picker suggests them, and from then on a button whose path matches nothing in the list (compared
+   segment by segment, without its `?name=value` parameters and a last slash) opens its fallback, without your
+   handler being asked. With no list, every path goes to your handler.
 
    A page can be written in three ways, and your app is handed the same thing each time: a path
    (`/wallet/fund?amount=5000`); the page's `https` address (`https://app.example.com/wallet/fund?amount=5000`), which
@@ -741,7 +743,10 @@ Info.plist. Deep links, attribution, goals and referrals are never affected.
    `?name=value&…` parameters; a value from a placeholder only ever fills a parameter.
 
    A button that opens a web page (`https` only) shows it in the system's in-app browser over your app, or in the
-   phone's browser when the message says so. Nothing to set up.
+   phone's browser when the message says so. Nothing to set up. The address is read as it is signed, in one narrow
+   written form: `https://`, a host in small letters (no port, no user name, no IP address, no dot after it), a
+   path, `?name=value&…` parameters with each name once, and a fragment, all in printable ASCII; a value from a
+   placeholder only ever fills a parameter's value.
 
 7. **Custom actions** (optional): `ClikgateMessages.registerAction("open_kyc") { values in showKYC(values) }`. The keys
    you register are listed in the editor.
@@ -804,16 +809,21 @@ person moved to one in the moment the message took to get ready.
   for an organisation without a link domain), or to type the code the dashboard shows:
 
   ```swift
-  // Typed or scanned on a screen of your own (a debug menu, your scanner). The SDK never asks for the camera
+  // Typed or scanned on a screen of your own (a debug menu, your scanner). The SDK never asks for the camera.
+  // The phone asks its user the same question first, and pairs on "Pair"
   ClikgateMessages.pair(code: scannedText) { paired in }
 
-  // A link that opened the app: hand it over. True when it is a pairing link, and then the phone asks its user
-  // before it pairs, as above; false for any other link, which stays yours
+  // A link that opened the app: hand it over. True when it is a pairing code as a link, which is then taken as
+  // the code is, with the question first; false for any other link, which stays yours
   let isPairing = ClikgateMessages.pair(link: url.absoluteString) { paired in }
 
   // Ends it: the phone forgets its preview ID at once, a preview on screen leaves, and Clikgate is told
   ClikgateMessages.unpair()
   ```
+
+  However the code came, nothing pairs a phone but its user: the question is asked as soon as a screen of your app
+  is in front, never over a pop-up message, and `paired` is false for "Not now", for a text that is no code, and in
+  an app that switched messages off or has no signing keys. A pairing is written to the phone at once.
 
   With the code the phone sends its model and a **preview ID** that it makes itself for this pairing, from the
   system's secure random source. Clikgate learns that ID and never chooses it. The phone keeps it with what it
@@ -831,8 +841,9 @@ person moved to one in the moment the message took to get ready.
 
 - **Debug log** (debug builds of the SDK only): `ClikgateMessages.isDebugLogEnabled = true` explains in the Xcode
   console why each message did or didn't show, with internal ids only.
-- **Clear cache:** `ClikgateMessages.clearCache()` deletes stored images and the stored list of messages, to try the
-  first download again. What the phone remembers about your keys and versions (below) stays.
+- **Clear cache** (test SDK keys only): `ClikgateMessages.clearCache()` deletes stored images and the stored list of
+  messages, to try the first download again. What the phone remembers about your keys and versions (below) stays.
+  With a live key it does nothing.
 
 ### Safety, accessibility and privacy
 
@@ -847,7 +858,9 @@ person moved to one in the moment the message took to get ready.
   whether it is paused. A message that fails the check is left out and reported as a skipped render
   (`signature_invalid`); the other messages are used.
 - **Revoking a key.** A revocation notice counts only when it was signed with your backup key and names your live
-  key. The phone then refuses that key for good, also for messages it already holds. The revoked keys and the
+  key. The phone then refuses that key for good, also for messages it already holds. A message that leaves the
+  list (it was withdrawn or paused, or its key was revoked) leaves the screen with it: its place empties, and a
+  pop-up that shows it closes by itself. The revoked keys and the
   newest version seen of each message are kept in the app's Application Support folder, per mode, and nothing the
   SDK does deletes them. (A paired phone's preview ID is kept in the same place.)
 - **Values that fill placeholders** (`{first_name_of_referrer}`, `{campaign_name}`, `{partner_display_name}`,
@@ -873,13 +886,27 @@ person moved to one in the moment the message took to get ready.
   ("2 of 3", in the language shown) from the goals of the message's progress bar, or else the message's other
   goals, and the goals this person has reached. A message that names no goal shows its own words for it.
 - All message work runs off the main thread except drawing; an error in a message hides that message and is
-  reported as a skipped render, never a crash. Repeated failures switch messages off for the session.
-- Screen readers read messages in order; images read their description; buttons have labels and at least 44-point
-  touch areas; focus moves into pop-up messages and back on close. Text follows the Dynamic Type setting from 1×
+  reported as a skipped render, never a crash. Repeated failures switch messages off for the session. A list of
+  more than 200 messages is refused whole (the last list stays). When the file that holds what the phone
+  remembers about your keys and versions can't be read, nothing the phone kept is shown until a list from the
+  network has been checked.
+- Screen readers read messages in order; images read their description; focus moves into pop-up messages and back
+  on close. What is touched is at least 44 points across: a button (also a small one, or one on a design that is
+  scaled down), a message that is tapped as a whole, the close button. No box moves for it; only where a touch
+  counts grows, by a few points around the button or the message, also past the edge of its place. Every paragraph
+  of a text is set from its first letter (from the right when that is a right-to-left one), whatever the app's or
+  the phone's direction. Text follows the Dynamic Type setting from 1×
   (a smaller setting draws at 1×): Match my app up to 2×, custom designs up to your organisation's cap of 1.15× to
   1.3×. A custom design is laid out on its 360-unit frame and scaled evenly to its space, never past 480 points (a
   wider screen centres it); a pop-up taller than the screen scrolls, and is never cut or scaled down. Carousels don't move by themselves with Reduce Motion,
-  VoiceOver or Switch Control on, and their indicator moves between slides with a swipe up or down.
+  VoiceOver or Switch Control on, or while an assistive technology (a keyboard with Full Keyboard Access, a
+  switch) has its focus on something in the app, and their indicator moves between slides with a swipe up or
+  down; its dots are drawn in your theme's colours for light and for dark. A countdown is read as its caption and
+  the time left in words ("1 day, 2 hours, 3 minutes"), and a pop-up whose countdown hides at its end is drawn
+  again without it. A pop-up keeps your app's own light or dark when your app sets one for itself.
+- A picture is decoded off the main thread at the size it is shown, never larger than the file, and counted in a
+  budget shared by all messages as large as it is in memory at that size (eight bytes a pixel for a file with
+  more than eight bits a channel), before any pixel is decoded. One that doesn't fit is not shown (`memory_low`).
 - The SDK sends message ids, event types, the language codes and the setup facts listed above. It never sends
   screen content, message text or anything that identifies the person: message calls carry your SDK key, the SDK
   version and the installation ID, and never the identity token you give `identifyUser`. Images are stored in the

@@ -20,19 +20,22 @@
   dashboard's QR code is a Clikgate link, which the SDK takes like any link the app forwards. After the app came
   to the front the add-on asks the SDK which link brought the person, and for a pairing link the phone asks first
   ("Pair this phone to preview drafts?", with the app's name and what pairing does). A link never pairs a phone by
-  itself; one link is asked about once. `ClikgateMessages.pair(code:completion:)` pairs with a code typed or
-  scanned on the app's own screen, `pair(link:completion:)` takes a pairing code that came as a link
-  (`clikgate-pair:<code>`) and asks the same question first, and `unpair()` ends a pairing: the phone forgets its
+  itself; one link is asked about once. `ClikgateMessages.pair(code:completion:)` takes a code typed or scanned
+  on the app's own screen and `pair(link:completion:)` a pairing code that came as a link (`clikgate-pair:<code>`):
+  both ask the same question first and pair on yes, never in an app that switched messages off or has no signing
+  keys, and a pairing is written to the phone at once. `unpair()` ends a pairing: the phone forgets its
   preview ID, a preview on screen leaves and Clikgate is told. The phone makes its own preview ID for each
   pairing, sends it with its model, and keeps it, so it stays a preview phone when the app is opened again (for
   90 days after it was paired or last shown a preview). A preview is signed by
   the organisation for one phone (test key in a test build; live key and at most 30 minutes in the store's app):
   only that phone shows it, never at or after its end, and it is never counted. "Show now" and starting the limits
-  again are for a paired test phone only. Also `clearCache()` and `isDebugLogEnabled` (debug builds).
+  again are for a paired test phone only. A tap on a preview is not kept in the limits of the published message.
+  Also `clearCache()` (with a test SDK key only) and `isDebugLogEnabled` (debug builds).
 - A button's page is opened by the path of its signed address: `/wallet/fund`, the same page written as an `https`
   address (opened as the path after its host), or a link on the app's own URL scheme. The SDK keeps no list of hosts
   for this, resolves no link and asks nobody where an address leads. When the app listed its paths
-  (`registerPaths`), a path that isn't among them opens the button's fallback.
+  (`registerPaths`), a path that isn't among them opens the button's fallback. A listed path may be a pattern, as
+  the dashboard reads it: `/product/:id` or `/product/{id}` (any one segment), `/help/*` (whatever follows).
 - Values that fill placeholders are accepted by fixed tables that every Clikgate SDK shares (letters of one script,
   no web address, no word like PIN or password however it is spelled, amounts with a currency), so a value gets
   the same answer on every phone. A first name holds no digit; a campaign's or a partner's name at most two, or
@@ -55,6 +58,29 @@
   is not shown: a frame over 4,000 units tall, a block of more than 200 lines or 2,000 characters, a box beyond
   −360 to 4,360 units, a picture without pixels, a heading, text, badge or button without words (a caption
   without words is simply empty), and a layout the API refuses.
+- Every paragraph of a text is set from its first letter, whatever the direction of the app, the phone or the
+  language: from the right when it is a right-to-left one. A value filled into a text is passed over for that,
+  and stays a piece of its own on both lines when a line's end cuts it.
+- What is touched is at least 44 points across, with no box moved: a small button, a button on a scaled-down
+  design, a button at the edge of its message (also past the edge of its place), a message that is tapped as a
+  whole, the close button.
+- A web address is read as it is signed, in the narrow written form the organisation's signer checks: `https://`,
+  a host in small letters with no port, no user name and no dot after it, a path without empty or dot segments,
+  parameters with each name once, a fragment, all in printable ASCII. A placeholder stands only in a parameter's
+  value, and is filled in after the address was read.
+- A list of more than 200 messages is refused whole, and the last list stays. When the file that holds the
+  revoked keys and the newest versions can't be read, nothing the phone kept is shown until a list from the
+  network has been checked, and that list is asked for whole. A list names a message once: a second entry with
+  the same id is left out.
+- A pop-up closes by itself when the next list no longer has its message (withdrawn, paused, or signed by a key
+  that was revoked), and is not put up when that happens while it is being made ready. A pop-up whose countdown
+  hides at its end is drawn again without it, and a pop-up keeps the app's own light or dark when the app sets
+  one for itself. The moment of the app's opening waits for a host that has none of its screens up yet, and a
+  goal's moment that came while nothing could show comes again with the next list.
+- A picture is counted in the memory budget as large as it is in memory at the size it is decoded to, before any
+  pixel is decoded: eight bytes a pixel for a file with more than eight bits a channel.
+- A carousel doesn't move by itself while an assistive technology has its focus on something in the app. Its dots
+  follow light and dark. A countdown is read to screen readers as its caption and the time left in words.
 - Every font weight is drawn with the app font's own file of that weight (a variable font is set to it); a weight
   the font doesn't have uses the nearest one it has, by the rule the dashboard's previews follow. Web buttons open
   the system's in-app browser, or the phone's browser when the message says so.
