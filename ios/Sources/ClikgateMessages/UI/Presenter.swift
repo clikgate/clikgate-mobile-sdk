@@ -126,7 +126,8 @@ final class MsgPresenter {
     /// showing it left.
     private var leftSlots = ContiguousArray<MsgSlot>()
     /// False while a host that draws the app's screens itself has none of them up: nothing shows over the app.
-    var popUpsAllowed = true
+    /// (The moment of the app's opening waits for it.)
+    var popUpsAllowed = true { didSet { if popUpsAllowed, !appOpenDone, manifest != nil { scheduleAppOpen() } } }
     private var lastLeft = 0.0
     /// The phone is paired with the dashboard (in this launch or an earlier one): its previews are looked for
     /// more often.
@@ -430,6 +431,9 @@ final class MsgPresenter {
     func apply(_ manifest: MsgManifest, usable: [String]) {
         self.manifest = manifest
         self.usable = usable
+        // A pop-up on screen whose message this manifest no longer has (withdrawn, or signed by a key that was
+        // revoked) closes with it, as a place lets its message go
+        if let shown = overlay, manifest.entry(shown.entry.id) == nil { shown.host.dismiss(.hostGone) }
         if let reset = manifest.limitsResetAt { ledger.reset(at: reset) }
         runtime.actionPolicy = manifest.policy(schemes: MsgRuntime.appSchemes(), customKeys: customKeys.value)
         unfilled.removeAll()
@@ -441,8 +445,12 @@ final class MsgPresenter {
             if entry.format.isInline, let key = entry.placeKey { forced[key] = entry.id } else { present(entry, ignoreRules: !manifest.showNowHonoursRules) }
         }
         for entry in manifest.entries where entry.trigger?.kind == MsgTrigger.goalReached && !entry.format.isInline {
-            guard let at = entry.goalReachedAt, Date().timeIntervalSince(at) < 86_400, ledger.takeGoalMoment(entry.id, at: at) else { continue }
+            // (Looked at here, and used up once its pop-up is being made ready: a moment that came while another
+            // pop-up was up, on a quiet screen or while the host allowed none comes again with the next manifest)
+            guard !overlayBusy, let at = entry.goalReachedAt, Date().timeIntervalSince(at) < 86_400,
+                  ledger.takeGoalMoment(entry.id, at: at, keep: false) else { continue }
             trigger(MsgTrigger.goalReached, only: entry.id)
+            if overlayBusy { _ = ledger.takeGoalMoment(entry.id, at: at) }
         }
         if !appOpenDone { scheduleAppOpen() }
         if !reported { scheduleReport() }
@@ -451,7 +459,11 @@ final class MsgPresenter {
     private func scheduleAppOpen() {
         appOpenDone = true
         // A moment later: the first screen has been reported by then, so a quiet first screen is respected
-        MsgMain.after(1) { [weak self] in self?.trigger(MsgTrigger.appOpen) }
+        MsgMain.after(1) { [weak self] in
+            guard let self = self else { return }
+            // (A host that has none of its screens up yet: the moment comes again when it has)
+            if self.popUpsAllowed { self.trigger(MsgTrigger.appOpen) } else { self.appOpenDone = false }
+        }
     }
 
     /// Brings the image store in line with the manifest and works out which messages are ready.
@@ -602,9 +614,13 @@ final class MsgPresenter {
         for slot in slots { update(slot) }
     }
 
-    /// A message's content changed on its own (a countdown that hides at its end ended): draw it again.
+    /// A message's content changed on its own (a countdown that hides at its end ended): draw it again, in its
+    /// place or in the pop-up it shows in (the same showing).
     func refresh(messageId: String) {
         for slot in slots where slot.entryId == messageId { update(slot, force: true) }
+        if let shown = overlay, shown.entry.id == messageId, let view = shown.host.controller?.view {
+            shown.host.containerLaidOut(width: view.bounds.width, again: true)
+        }
     }
 
     /// The place got a width (first layout, rotation): a message laid out at another width is laid out again.
@@ -998,8 +1014,12 @@ final class MsgPresenter {
         prepare(entry, layout: layout, width: host.contentWidth(for: style), anchor: host.window?.rootViewController?.view ?? overlayAnchor()) { [weak self] prepared, choice in
             guard let self = self else { return }
             self.overlayBusy = false
-            guard let prepared = prepared, self.overlay == nil else { return MsgDebugLog.note(entry.id, "not shown: couldn't be prepared") }
-            // Getting it ready took a moment: the person may be on a login or payment screen by now
+            // (Getting it ready took a moment: a manifest that came meanwhile may have withdrawn the message)
+            // (and the host may allow no pop-ups by now)
+            guard let prepared = prepared, self.overlay == nil, self.popUpsAllowed, self.manifest?.entry(entry.id) != nil else {
+                return MsgDebugLog.note(entry.id, "not shown: couldn't be prepared")
+            }
+            // The person may be on a login or payment screen by now
             if !ignoreRules, !followingOn, let settings = self.manifest?.settings, MsgRules.isQuiet(self.screen, settings: settings) {
                 return MsgDebugLog.note(entry.id, "not shown: a quiet screen now")
             }

@@ -362,6 +362,56 @@ final class SignedMessageTests: XCTestCase {
         XCTAssertTrue(events(rig, "inapp_tap").isEmpty)
     }
 
+    func testAPopUpClosesWhenItsMessageIsWithdrawnOrItsKeyIsRevoked() throws {
+        let id = TestIds.make("iam_", "O")
+        let sheet = TestManifest.overlay(id, format: "dialog", trigger: ["type": "screen_view", "screen": "home"])
+        let fund = card("A", title: "Fund")
+        /// An app with the pop-up up over its card.
+        func popUp() -> Rig {
+            let rig = self.rig([sheet, fund])
+            wait(5, "the manifest", until: { rig.presenter.manifest != nil })
+            rig.presenter.setScreen("home")
+            wait(4, "the pop-up", until: { rig.presenter.isOverlayShowing })
+            wait(5, "the card", until: { rig.slot.showing == TestIds.make("iam_", "A") })
+            return rig
+        }
+        /// The next manifest the phone gets.
+        func next(_ rig: Rig, _ body: [String: Any], _ etag: String) {
+            rig.server.always("v1/sdk/inapp/manifest", rig.signer.response(body, etag: etag))
+            rig.presenter.fetch()
+        }
+        // The next manifest still has the message, among others: the pop-up stays as it is
+        let rig = popUp()
+        let surface = try XCTUnwrap(rig.stage.runtime.overlayHost(near: rig.place)?.controller?.surface)
+        next(rig, TestManifest.body([fund, card("B", title: "Save"), sheet]), "W/\"2\"")
+        wait(5, "the next manifest", until: { rig.presenter.manifest?.entries.count == 3 })
+        spin(0.5)
+        XCTAssertTrue(rig.presenter.isOverlayShowing)
+        XCTAssertTrue(rig.stage.runtime.overlayHost(near: rig.place)?.controller?.surface === surface, "the same showing")
+        XCTAssertTrue(events(rig, "inapp_dismiss").isEmpty)
+        // Withdrawn: the next manifest no longer has it. The pop-up closes without anybody touching it, and the
+        // card under it stays
+        next(rig, TestManifest.body([fund]), "W/\"3\"")
+        wait(5, "the pop-up closed", until: { !rig.presenter.isOverlayShowing })
+        XCTAssertEqual(events(rig, "inapp_dismiss").map { $0["reason"] as? String }, ["host_gone"])
+        XCTAssertEqual(rig.slot.showing, TestIds.make("iam_", "A"))
+        rig.presenter.runtime.hideAll()
+
+        // The key that signed it is revoked: the manifest still lists the message, which is nothing now
+        let other = popUp()
+        next(other, TestManifest.body([sheet, fund], extra: ["revocations": [other.signer.notice(revoking: other.signer.test)]]), "W/\"2\"")
+        wait(5, "the pop-up closed", until: { !other.presenter.isOverlayShowing })
+        XCTAssertEqual(events(other, "inapp_dismiss").map { $0["reason"] as? String }, ["host_gone"])
+        wait(5, "the card gone too", until: { other.slot.showing == nil })
+        XCTAssertEqual(other.presenter.manifest?.entries.count, 0)
+        other.presenter.runtime.hideAll()
+
+        // Messages are switched off for the app in the dashboard (a manifest that isn't active): the same
+        let off = popUp()
+        next(off, TestManifest.body([sheet, fund], extra: ["active": false, "reason": "paused"]), "W/\"2\"")
+        wait(5, "the pop-up closed", until: { !off.presenter.isOverlayShowing })
+    }
+
     func testAMessageThatEndedWhileTheAppWasAwayLeavesWhenTheAppComesBack() throws {
         let end = Int(Date().timeIntervalSince1970) + 2
         let first = TestIds.make("iam_", "E")
@@ -980,6 +1030,101 @@ final class SignedMessageTests: XCTestCase {
         // (The public call does both, and is harmless before anything shows)
         ClikgateMessages.setPopUpsAllowed(false)
         ClikgateMessages.setPopUpsAllowed(true)
+        rig.presenter.runtime.hideAll()
+
+        // A host that says no while a message is being made ready: it doesn't come up a moment later
+        let other = self.rig([TestManifest.overlay(id, format: "dialog", trigger: ["type": "screen_view", "screen": "home"])])
+        wait(5, "the manifest", until: { other.presenter.manifest != nil })
+        other.presenter.setScreen("home")
+        other.presenter.popUpsAllowed = false
+        spin(1.5)
+        XCTAssertFalse(other.presenter.isOverlayShowing)
+        // (Its moment wasn't used up: it shows the next time it comes)
+        other.presenter.popUpsAllowed = true
+        other.presenter.setScreen("elsewhere")
+        other.presenter.setScreen("home")
+        wait(6, "the pop-up", until: { other.presenter.isOverlayShowing })
+    }
+
+    func testTheMomentOfTheAppsOpeningWaitsForAHostThatHasNoScreenUpYet() throws {
+        // Two pop-ups for the app's opening, with room in the limits for both
+        let roomy: [String: Any] = ["settings": ["limits": ["per_day": 10, "per_week": 10, "overlays_per_session": 5], "default_language": "en"]]
+        let rig = rig([TestManifest.overlay(TestIds.make("iam_", "O"), format: "dialog"), TestManifest.overlay(TestIds.make("iam_", "P"), format: "dialog")],
+                      extra: roomy, start: false)
+        // A host that draws the app's screens itself, still loading: none of them is up when the manifest comes
+        rig.presenter.popUpsAllowed = false
+        rig.presenter.start()
+        rig.presenter.register(rig.slot)
+        wait(5, "the manifest", until: { rig.presenter.manifest != nil })
+        spin(2)
+        XCTAssertFalse(rig.presenter.isOverlayShowing)
+        // Its first screen is up: the moment comes now
+        rig.presenter.popUpsAllowed = true
+        wait(5, "the pop-up", until: { rig.presenter.isOverlayShowing })
+        // And came once: closed, nothing more shows when the host's screens go and come again
+        try XCTUnwrap(rig.stage.runtime.overlayHost(near: rig.place)).dismiss(.closeButton, animated: false)
+        wait(4, "the pop-up closed", until: { !rig.presenter.isOverlayShowing })
+        rig.presenter.popUpsAllowed = false
+        rig.presenter.popUpsAllowed = true
+        spin(2)
+        XCTAssertFalse(rig.presenter.isOverlayShowing)
+    }
+
+    func testAGoalsMomentThatCouldNotShowComesAgainWithTheNextManifestAndShowsOnce() throws {
+        let roomy: [String: Any] = ["settings": ["limits": ["per_day": 10, "per_week": 10, "overlays_per_session": 5], "default_language": "en"]]
+        let goal = TestManifest.overlay(TestIds.make("iam_", "G"), format: "dialog", trigger: ["type": "goal_reached", "goal_key": "funded"],
+                                        extra: ["goal_reached_at": ISO8601DateFormatter().string(from: Date().addingTimeInterval(-60))])
+        let rig = rig([goal], extra: roomy, start: false)
+        /// The next manifest, which still says when the goal was reached.
+        func next(_ etag: String) {
+            rig.server.always("v1/sdk/inapp/manifest", rig.signer.response(TestManifest.body([goal], extra: roomy), etag: etag))
+            rig.presenter.fetch()
+        }
+        // The goal's moment comes with the manifest while the host allows no pop-ups: nothing shows
+        rig.presenter.popUpsAllowed = false
+        rig.presenter.start()
+        rig.presenter.register(rig.slot)
+        wait(5, "the manifest", until: { rig.presenter.manifest != nil })
+        spin(1)
+        XCTAssertFalse(rig.presenter.isOverlayShowing)
+        // It wasn't used up: with the next manifest its pop-up shows
+        rig.presenter.popUpsAllowed = true
+        next("W/\"2\"")
+        wait(6, "the goal's pop-up", until: { rig.presenter.isOverlayShowing })
+        // Once: closed, the same moment brings nothing with the manifests that follow
+        try XCTUnwrap(rig.stage.runtime.overlayHost(near: rig.place)).dismiss(.closeButton, animated: false)
+        wait(4, "the pop-up closed", until: { !rig.presenter.isOverlayShowing })
+        next("W/\"3\"")
+        spin(2)
+        XCTAssertFalse(rig.presenter.isOverlayShowing)
+        XCTAssertEqual(events(rig, "inapp_dismiss").count, 1)
+    }
+
+    func testAPopUpIsDrawnAgainWhenACountdownInItEndsAndStaysTheSameShowing() throws {
+        let id = TestIds.make("iam_", "O")
+        var dialog = TestManifest.overlay(id, format: "dialog", trigger: ["type": "screen_view", "screen": "home"])
+        // (A stored date has whole seconds)
+        let end = Date(timeIntervalSince1970: (Date().timeIntervalSince1970 + 7).rounded())
+        dialog["content"] = ["schema_version": 1, "design_mode": "custom", "root": ["id": "root", "type": "container", "children": [
+            ["id": "h", "type": "heading", "text": "t_title"],
+            ["id": "c", "type": "countdown", "to": ISO8601DateFormatter().string(from: end), "on_end": "hide"],
+        ]]]
+        let rig = rig([dialog])
+        wait(5, "the manifest", until: { rig.presenter.manifest != nil })
+        rig.presenter.setScreen("home")
+        wait(4, "the pop-up", until: { rig.presenter.isOverlayShowing })
+        let controller = try XCTUnwrap(rig.stage.runtime.overlayHost(near: rig.place)?.controller)
+        func blocks() -> [String] { controller.surface?.surface.boxes.map { $0.id } ?? [] }
+        XCTAssertTrue(blocks().contains("c"), "the countdown runs: \(blocks())")
+        let card = controller.card, first = controller.surface
+        // Its end comes: the pop-up is drawn again without it, and stays up
+        wait(12, "drawn again without its countdown", until: { !blocks().contains("c") })
+        XCTAssertGreaterThanOrEqual(Date().timeIntervalSince1970, end.timeIntervalSince1970)
+        XCTAssertTrue(blocks().contains("h"))
+        XCTAssertFalse(controller.surface === first)
+        XCTAssertTrue(rig.presenter.isOverlayShowing)
+        XCTAssertTrue(controller.card === card, "the same pop-up")
+        XCTAssertTrue(events(rig, "inapp_dismiss").isEmpty)
     }
 
     func testAButtonOnAMessageThatCanAlsoBeTappedAsAWholeKeepsItsOwnTouch() throws {

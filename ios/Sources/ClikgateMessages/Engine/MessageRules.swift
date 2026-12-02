@@ -263,12 +263,13 @@ final class MsgLedger: @unchecked Sendable {
         shownThisSession.removeAll()
     }
 
-    /// True the first time a goal moment is seen for a message (each moment triggers once).
-    func takeGoalMoment(_ id: String, at date: Date) -> Bool {
+    /// True while a goal moment of a message hasn't been used (each moment triggers once); with `keep`, it is used
+    /// up now.
+    func takeGoalMoment(_ id: String, at date: Date, keep: Bool = true) -> Bool {
         lock.lock(); defer { lock.unlock() }
         let at = date.timeIntervalSince1970
         guard ((goalMoments[id] as? Double) ?? 0) < at else { return false }
-        goalMoments[id] = at
+        if keep { goalMoments[id] = at }
         return true
     }
 
