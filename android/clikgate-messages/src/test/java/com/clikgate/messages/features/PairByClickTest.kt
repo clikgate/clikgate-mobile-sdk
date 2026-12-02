@@ -201,6 +201,41 @@ internal class PairByClickTest : FeatureTest() {
     }
 
     @Test
+    fun aPairingLinksClickIsNeverAskedAboutAsAnArrival() {
+        // Messages are switched on, so the add-on asks Clikgate what the link that opened the app brings
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        var click = pairing.clickId
+        var reads = 0
+        Messages.clickId = {
+            reads++
+            click
+        }
+        start()
+        awaitMessage()
+        val seen = reads
+        core.opened = pairing
+        awayAndBack()
+        advance(700)
+        val question = awaitQuestion()
+        // The link that opened the app has been looked at, and the question is still unanswered
+        await(what = "the look at the link that opened the app") { reads > seen }
+        settle(400)
+        assertTrue("nothing is sent for a pairing click before the person has answered", backend.arrivals.isEmpty())
+        question.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+        await(what = "the phone to be a preview phone") { MessagesRuntime.gate.isPaired }
+        // ...nor after: the click brings a pairing, and no message
+        val before = reads
+        awayAndBack()
+        await(what = "the next look") { reads > before }
+        settle(400)
+        assertTrue("a pairing click is never asked about", backend.arrivals.isEmpty())
+        // The click of any other link is asked about as before
+        click = ordinary.clickId
+        awayAndBack()
+        await(what = "the arrival call for an ordinary link") { backend.arrivals.toList() == listOf(ordinary.clickId) }
+    }
+
+    @Test
     fun aPreviewSentToAPhonePairedByLinkIsShown() {
         // The app has messages switched on; the pairing link brings the person back to it
         start()

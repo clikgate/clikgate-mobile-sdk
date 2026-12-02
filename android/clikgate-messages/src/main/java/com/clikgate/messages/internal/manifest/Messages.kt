@@ -31,6 +31,7 @@ import com.clikgate.messages.internal.gate.CoreBridge
 import com.clikgate.messages.internal.gate.ActiveMode
 import com.clikgate.messages.internal.gate.LinkTarget
 import com.clikgate.messages.internal.gate.MessageSeal
+import com.clikgate.messages.internal.gate.PairByClick
 import com.clikgate.messages.internal.gate.Placeholders
 import com.clikgate.messages.internal.gate.SafeAction
 import com.clikgate.messages.internal.gate.SealFailure
@@ -1174,6 +1175,9 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
      * phone only now asks about (the first time the module wakes) gets nothing.
      */
     private fun arrived(click: String) {
+        // The click of the dashboard's pairing link brings no message. Nothing is sent for it before the person has
+        // answered the pairing question, and after that only the pairing is
+        if (PairByClick.isPairingClick(click)) return
         if (!trusted || ledger.arrival == click || click.length !in 4..64) return
         ledger.arrival = click
         saveLedger()
