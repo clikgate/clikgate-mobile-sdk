@@ -227,7 +227,6 @@ internal object Limits {
     const val MAX_BUTTONS = 2
     const val MAX_IMAGES = 3
     const val MAX_IMAGES_PER_SLIDE = 1
-    const val MAX_TEXT_CHARACTERS = 1000
     const val MIN_SLIDES = 2
     const val MAX_SLIDES = 8
     /** L1: the design frame's width. */

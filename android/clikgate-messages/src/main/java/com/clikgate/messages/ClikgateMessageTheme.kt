@@ -61,19 +61,24 @@ public class ClikgateMessageTheme @JvmOverloads constructor(
         if (font != 0) {
             try {
                 val parser = context.resources.getXml(font)
-                while (parser.next() != XmlPullParser.END_DOCUMENT) {
-                    if (parser.eventType != XmlPullParser.START_TAG || parser.name != "font") continue
-                    var weight = 400
-                    var file = 0
-                    var italic = false
-                    for (i in 0 until parser.attributeCount) {
-                        when (parser.getAttributeName(i)) {
-                            "fontWeight" -> weight = parser.getAttributeIntValue(i, 400)
-                            "font" -> file = parser.getAttributeResourceValue(i, 0)
-                            "fontStyle" -> italic = parser.getAttributeIntValue(i, 0) == 1
+                try {
+                    while (parser.next() != XmlPullParser.END_DOCUMENT) {
+                        if (parser.eventType != XmlPullParser.START_TAG || parser.name != "font") continue
+                        var weight = 400
+                        var file = 0
+                        var italic = false
+                        for (i in 0 until parser.attributeCount) {
+                            when (parser.getAttributeName(i)) {
+                                "fontWeight" -> weight = parser.getAttributeIntValue(i, 400)
+                                "font" -> file = parser.getAttributeResourceValue(i, 0)
+                                "fontStyle" -> italic = parser.getAttributeIntValue(i, 0) == 1
+                            }
                         }
+                        if (file != 0 && !italic && weight in 100..900) load(context, file)?.let { out[weight] = it }
                     }
-                    if (file != 0 && !italic && weight in 100..900) load(context, file)?.let { out[weight] = it }
+                } finally {
+                    // The parser holds a block of the app's resources until it is closed
+                    parser.close()
                 }
             } catch (_: Throwable) {
                 // Not a family: one font file, of its own weight

@@ -11,8 +11,8 @@ import com.clikgate.messages.internal.layout.StyleResolver
 import java.util.WeakHashMap
 
 /**
- * The app's palette for "Match my app" (NB.3): its colours on top of a neutral default, light and dark, its corner
- * radius and its light, dark or system appearance. Tokens: primary, secondary, surface, text, accent, on_primary,
+ * The app's palette for "Match my app": its colours on top of a neutral default, light and dark, its corner radius
+ * and its light, dark or system appearance. Tokens: primary, secondary, surface, text, accent, on_primary,
  * muted.
  */
 internal class AppTheme {
