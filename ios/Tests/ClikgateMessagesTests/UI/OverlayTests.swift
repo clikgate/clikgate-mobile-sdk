@@ -82,6 +82,11 @@ final class OverlayTests: XCTestCase {
         // 32 points to look at, 44 to touch
         XCTAssertTrue(button.point(inside: CGPoint(x: -5, y: -5), with: nil))
         XCTAssertFalse(button.point(inside: CGPoint(x: -20, y: 0), with: nil))
+        // As a touch finds it: six points around the disc are the button's, the seventh is not
+        let disc = button.convert(button.bounds, to: controller.view)
+        XCTAssertTrue(controller.view.hitTest(CGPoint(x: disc.midX, y: disc.maxY + 5.5), with: nil) === button)
+        XCTAssertTrue(controller.view.hitTest(CGPoint(x: disc.minX - 5.5, y: disc.midY), with: nil) === button)
+        XCTAssertFalse(controller.view.hitTest(CGPoint(x: disc.midX, y: disc.maxY + 7), with: nil) === button)
         XCTAssertEqual(button.accessibilityTraits, .button)
         XCTAssertFalse((button.accessibilityLabel ?? "").isEmpty)
         // The way back is never blocked: an edge swipe is there to close it

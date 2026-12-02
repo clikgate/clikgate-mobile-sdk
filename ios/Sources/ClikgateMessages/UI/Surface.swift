@@ -218,6 +218,17 @@ final class MsgSurfaceView: UIView {
 
     @objc private func surfaceTapped() { onSurfaceTap?() }
 
+    /// What is touched is at least 44 points across, without any box moving: a button's touch area reaches past the
+    /// edge of the message, and a message that is tapped as a whole and is smaller than that takes touches from
+    /// around it. (Inside the message a button's own area is its view's.)
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if let hit = super.hitTest(point, with: event) { return hit }
+        // (Only a button's view takes touches)
+        for view in blockViews.reversed() where view.isUserInteractionEnabled && view.point(inside: convert(point, to: view), with: event) { return view }
+        let reach = bounds.insetBy(dx: min(0, (bounds.width - 44) / 2), dy: min(0, (bounds.height - 44) / 2))
+        return onSurfaceTap != nil && reach.contains(point) ? self : nil
+    }
+
     // MARK: Reporting what was drawn
 
     /// Every block as it is on screen now: its box in the coordinates of `view` (nil: the window), in points,

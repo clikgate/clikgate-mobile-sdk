@@ -165,6 +165,11 @@ final class MsgPlaceView: UIView {
 
     override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: currentHeight) }
 
+    /// A touch just outside the place may still be the message's: its touch areas are at least 44 points across.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        super.hitTest(point, with: event) ?? content.flatMap { $0.hitTest(convert(point, to: $0), with: event) }
+    }
+
     override func sizeThatFits(_ size: CGSize) -> CGSize { CGSize(width: size.width, height: currentHeight) }
 
     override func layoutSubviews() {
