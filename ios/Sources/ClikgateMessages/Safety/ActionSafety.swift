@@ -302,6 +302,27 @@ enum MsgActionSafety {
         path.hasPrefix("/") && readsAsPage(path)
     }
 
+    /// A path the app may list as one it opens: an app path, or a pattern of one, in which a segment may be `:name`
+    /// or `{name}` (any one segment) and the last one `*` (whatever follows). No segment is `.` or `..`.
+    static func isPathPattern(_ path: String) -> Bool {
+        isAppPath(path) || path.range(of: #"\A(?=/)(?:/(?!\.\.?(?:/|\z))(?:[A-Za-z0-9._~-]+|:\w+|\{\w+\}))*(?:/\*?)?\z"#, options: .regularExpression) != nil
+    }
+
+    /// True when `path` is one of the paths the app listed (`known`), read segment by segment with the parameters
+    /// and the slashes around it set aside: a listed path itself; a pattern whose `:name` or `{name}` stands for
+    /// any one segment; or a pattern whose last segment is `*`, by the segments before it, whatever follows them.
+    static func isKnown(_ path: String, _ known: [String]) -> Bool {
+        func put(_ text: String, _ pattern: String, _ other: String) -> String { text.replacingOccurrences(of: pattern, with: other, options: .regularExpression) }
+        let around = #"^/+|/*(?:\?.*)?$"#
+        for listed in known {
+            // (The pattern as a pattern of the path: its dots as dots, then its last `*` or its named segments)
+            let plain = put(put(listed, around, ""), #"\."#, #"\\."#)
+            let pattern = plain.hasSuffix("*") ? put(plain, #"(^|/)\*$"#, "(?:$1.*)?") : put(plain, #":\w+|\{\w+\}"#, "[^/]*")
+            if put(path, around, "").range(of: "^" + pattern + "$", options: .regularExpression) != nil { return true }
+        }
+        return false
+    }
+
     // MARK: Web pages
 
     /// A web address: `https://`, a host (``host``), then a path, parameters and a fragment in their narrow written

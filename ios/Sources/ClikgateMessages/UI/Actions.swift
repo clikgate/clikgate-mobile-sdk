@@ -58,7 +58,7 @@ final class MsgActionRunner: MsgActionPerforming {
             if let link = url { path = link.absoluteString.replacingOccurrences(of: "^[^:]*:/", with: "", options: .regularExpression) }
             // (When the app listed the paths it opens, a path that isn't among them is one it doesn't know)
             let known = presenter.registeredPaths
-            if !known.isEmpty, !known.has(path.replacingOccurrences(of: "\\?.*", with: "", options: .regularExpression)) { return next() }
+            if !known.isEmpty, !MsgActionSafety.isKnown(path, known) { return next() }
             if presenter.pathHandler?(path, target.data) != true { next() }
             return
         case .web:

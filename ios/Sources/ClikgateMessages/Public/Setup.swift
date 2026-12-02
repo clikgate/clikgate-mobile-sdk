@@ -191,11 +191,12 @@ extension ClikgateMessages {
         MsgPresenter.shared.scheduleReport()
     }
 
-    /// Paths your app opens (for example `/wallet/fund`), suggested in the editor's path picker.
+    /// Paths your app opens (for example `/wallet/fund`), suggested in the editor's path picker. A path may be a
+    /// pattern: `/product/:id` or `/product/{id}` (any one segment in that place), `/offers/*` (whatever follows).
     @MainActor
     public static func registerPaths(_ paths: [String]) {
         let presenter = MsgPresenter.shared
-        for path in paths where MsgActionSafety.isAppPath(path) && !presenter.registeredPaths.has(path) && presenter.registeredPaths.count < 500 {
+        for path in paths where MsgActionSafety.isPathPattern(path) && !presenter.registeredPaths.has(path) && presenter.registeredPaths.count < 500 {
             presenter.registeredPaths.append(path)
         }
         presenter.scheduleReport()
@@ -279,7 +280,8 @@ extension ClikgateMessages {
         MsgPresenter.shared.unpair()
     }
 
-    /// Deletes the stored message images and manifest, to try the first download again.
+    /// Deletes the stored message images and manifest, to try the first download again. A tool of Test mode: it
+    /// does nothing with a live SDK key.
     @MainActor
     public static func clearCache() {
         MsgPresenter.shared.clearCache()

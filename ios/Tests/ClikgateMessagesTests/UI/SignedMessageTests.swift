@@ -907,6 +907,56 @@ final class SignedMessageTests: XCTestCase {
         buttons(in: rig.place.content).first?.fire()
         XCTAssertEqual(opened, ["/wallet/fund?amount=5000", "/wallet/fund?amount=5000"])
         XCTAssertEqual(rig.links.opened.count, 1)
+        // A pattern it listed takes the path too: a named segment in either form, and a last star
+        for listed in ["/wallet/:what", "/wallet/{what}", "/wallet/*", "/*", "/:section/fund"] {
+            rig.presenter.registeredPaths = ["/offers", listed]
+            buttons(in: rig.place.content).first?.fire()
+            XCTAssertEqual(opened.count, 3, listed)
+            XCTAssertEqual(rig.links.opened.count, 1, listed)
+            opened.removeLast()
+        }
+        // A pattern that isn't this path's: the fallback again
+        for listed in ["/wallet/:what/now", "/offers/*", "/wallet/fund/:step", "/:section"] {
+            rig.presenter.registeredPaths = ["/offers", listed]
+            buttons(in: rig.place.content).first?.fire()
+            XCTAssertEqual(opened.count, 2, listed)
+            XCTAssertEqual(rig.links.opened.count, 2, listed)
+            rig.links.opened.removeLast()
+        }
+    }
+
+    func testClearingTheCacheIsAToolOfTestModeAndDoesNothingWithALiveKey() throws {
+        /// An app whose card arrived, with a picture in its image store: what `clearCache()` did there.
+        func cleared(_ mode: String) throws -> (asked: Int, again: Int, tag: String?, kept: Bool) {
+            let signer = TestSigner(mode: mode)
+            var message = card("A", title: "Fund")
+            message["mode"] = mode
+            let rig = rig([], start: false)
+            rig.server.modeName = mode + "-abc123"
+            rig.server.always("v1/sdk/inapp/manifest", signer.response(TestManifest.body([message])))
+            rig.presenter.start()
+            rig.presenter.register(rig.slot)
+            wait(5, "the card", until: { rig.place.content != nil })
+            let picture = rig.stage.storeImage()
+            XCTAssertNoThrow(try rig.stage.services.store.verifiedFile(picture))
+            let asked = rig.server.requests("v1/sdk/inapp/manifest").count
+            rig.presenter.clearCache()
+            spin(1)
+            let requests = rig.server.requests("v1/sdk/inapp/manifest")
+            let kept = (try? rig.stage.services.store.verifiedFile(picture)) != nil
+            rig.presenter.runtime.hideAll()
+            return (asked, requests.count, requests.last?.headers["If-None-Match"], kept)
+        }
+        // With a test key: the pictures and the manifest the phone kept are deleted, and the manifest is asked
+        // for again as if for the first time
+        let test = try cleared("test")
+        XCTAssertEqual(test.again, test.asked + 1)
+        XCTAssertNil(test.tag, "the manifest it had is forgotten")
+        XCTAssertFalse(test.kept)
+        // With a live key (the store's app): nothing is deleted and nothing is asked for
+        let live = try cleared("live")
+        XCTAssertEqual(live.again, live.asked)
+        XCTAssertTrue(live.kept)
     }
 
     func testWhileAHostAllowsNoPopUpsNothingShowsOverTheAppAndOneThatIsUpIsTakenDown() throws {

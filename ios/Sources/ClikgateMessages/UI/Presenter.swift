@@ -1457,6 +1457,8 @@ final class MsgPresenter {
 
     /// Deletes the stored images and manifest (Test mode debug option), then asks for the manifest again.
     func clearCache() {
+        // (A tool of Test mode: nothing with a live SDK key)
+        guard mode?.hasPrefix("test") == true else { return }
         let store = services.store, loader = self.loader
         services.queue.async {
             store.removeAll()
