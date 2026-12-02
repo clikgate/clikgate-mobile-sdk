@@ -198,6 +198,36 @@ internal class ActionsTest : FeatureTest() {
     }
 
     @Test
+    fun whatAClikgateLinkHandsTheAppIsFilledInAsTheTextsAre() {
+        Clikgate.onDeepLink { received.add(it) }
+        val link = "lnk_01JD3X9K4Q8ZV5T2N6R7W0YBCF"
+        backend.publish(
+            entry(
+                id(1), "inline_card", message(container("root", heading(), button(action = obj("type" to "clikgate_link", "link_id" to link)))), "home_top",
+                "placeholder_fallbacks" to obj("partner_display_name" to obj("en" to "our partner")),
+            ),
+            extra = obj(
+                "links" to obj(link to obj("deep_link" to obj(
+                    "path" to "/offers/list",
+                    "data" to obj("campaign" to "{campaign_name}", "partner" to "by {partner_display_name}", "plain" to "summer"),
+                ))),
+                "values" to obj("campaign_name" to "Black Friday"),
+            ),
+        )
+        start()
+        awaitMessage()
+        tap()
+        await(what = "the page handed to the app") { received.isNotEmpty() }
+        val opened = received.single()
+        assertEquals("/offers/list", opened.path)
+        // The value that came with delivery, the signed fallback where none came, and words without a placeholder
+        // as they are. What the app is handed is plain: no marks around a value
+        assertEquals(mapOf<String, Any?>("campaign" to "Black Friday", "partner" to "by our partner", "plain" to "summer"), opened.data)
+        assertNull(started())
+        assertTrue(failedTaps().isEmpty())
+    }
+
+    @Test
     fun aValueFilledIntoAnHttpsDeepLinkStaysOneParameterOfThePage() {
         Clikgate.onDeepLink { received.add(it) }
         ClikgateMessages.registerPaths(listOf("/offers/:slug"))

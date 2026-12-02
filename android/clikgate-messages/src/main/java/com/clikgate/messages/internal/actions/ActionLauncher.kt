@@ -95,7 +95,7 @@ internal class ActionLauncher(private val listener: TapListener) : ActionPerform
     private fun open(action: SafeAction, context: Context, ref: MessageRef): Boolean {
         val values = listener.values(ref)
         val opened = when (action.kind) {
-            SafeAction.Kind.APP_PATH -> action.resolved(values)?.let { listener.knowsPath(it) && CoreBridge.deliver(it, HashMap<String, Any?>(action.data)) } == true
+            SafeAction.Kind.APP_PATH -> action.resolved(values)?.let { listener.knowsPath(it) && CoreBridge.deliver(it, HashMap<String, Any?>(given(action, values))) } == true
             SafeAction.Kind.APP_LINK -> action.resolved(values)?.let { start(context, view(it).setPackage(context.packageName)) } == true
             SafeAction.Kind.WEB -> action.resolved(values)?.let { browse(context, it, action.inApp) } == true
             SafeAction.Kind.REFERRAL_INVITE -> invite(context, action.target, ref)
@@ -114,7 +114,7 @@ internal class ActionLauncher(private val listener: TapListener) : ActionPerform
      */
     private fun custom(action: SafeAction, values: Map<String, String>, ref: MessageRef): Boolean {
         val handler = listener.custom(action.target ?: "") ?: return false
-        val given = action.data.mapValues { Languages.fill(it.value, values, null) }
+        val given = given(action, values)
         MessageThreads.postMain({
             Guard.mainDo(GuardSite.ACTION, null) {
                 try {
@@ -128,6 +128,13 @@ internal class ActionLauncher(private val listener: TapListener) : ActionPerform
         })
         return true
     }
+
+    /**
+     * What [action] hands the app (a Clikgate link's data, a custom action's values), with its placeholders filled
+     * in as the message's texts were: the checked value, else the signed fallback. Plain, as the app reads it.
+     */
+    private fun given(action: SafeAction, values: Map<String, String>): Map<String, String> =
+        action.data.mapValues { Languages.fill(it.value, values, null) }
 
     private fun view(url: String): Intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
 
