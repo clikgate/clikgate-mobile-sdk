@@ -322,7 +322,7 @@ ClikgateMessages.setTheme(theme); // when it changes, for example when the perso
 
 | Field | Values |
 |---|---|
-| `colors`, `darkColors` | `ClikgateMessageColors`: `primary`, `secondary`, `surface`, `text`, `accent`, `onPrimary`, `muted`, each `#RGB`, `#RRGGBB` or `#RRGGBBAA` (the last two digits are the opacity), any letter case. `darkColors` apply in dark appearance. Your `primary`, `secondary` and `accent` are used there too unless `darkColors` gives them; the other colours keep a neutral dark default. On iOS a colour in `darkColors` counts only when `colors` gives that token too. |
+| `colors`, `darkColors` | `ClikgateMessageColors`: `primary`, `secondary`, `surface`, `text`, `accent`, `onPrimary`, `muted`, each `#RGB`, `#RRGGBB` or `#RRGGBBAA` (the last two digits are the opacity), any letter case. `darkColors` apply in dark appearance. Your `primary`, `secondary` and `accent` are used there too unless `darkColors` gives them; the other colours keep a neutral dark default. |
 | `cornerRadius` | Layout units for cards, sheets and buttons. Values below 0 or above 64 are taken as 0 or 64. |
 | `appearance` | `light`, `dark`, or `system` to follow the phone's setting. |
 | `fontFamily` | Your font, by its family name (for example `Inter`). iOS finds it among the fonts your app includes. For Android see "Fonts on Android" below. |
@@ -362,14 +362,16 @@ format need the overlay host (section 3).
 When your organisation has a link domain, the dashboard's QR code is a Clikgate link on it. Scanning it with the
 phone's camera opens your app like any of your Clikgate links, and the Clikgate SDK takes it as it takes every
 link your app hands it (the iOS and Android setup in [react-native.md](react-native.md); your
-`Clikgate.onDeepLink` listener gets it too, with the path `/`). The phone then asks the person holding it: "Pair
-this phone to preview drafts?", with your app's name and what pairing does. Only "Pair" pairs the phone. Nothing
-is sent before that answer, "Not now" changes nothing, and one scan is asked about once. It works before your
-first message is published too, and any other link causes nothing.
+`Clikgate.onDeepLink` listener gets it too, with the path `/`). A moment after the app has opened, the phone asks
+the person holding it: "Pair this phone to preview drafts?", with your app's name and what pairing does. Only
+"Pair" pairs the phone. Nothing is sent before that answer, "Not now" changes nothing, and one scan is asked
+about once. It works before your first message is published too, and any other link causes nothing.
 
-Your JavaScript has nothing to do for this, and isn't told how it ended: whoever made the QR code confirms the
-phone in the dashboard. For a person who opted out of tracking, and where consent is required and not given yet,
-the Clikgate SDK doesn't name the link that opened the app: pair with a code there.
+Your JavaScript has nothing to do for this beyond starting in-app messages: the phone asks only in an app that
+has called `ClikgateMessages.configure` with its signing keys and hasn't switched in-app messages off. Your code
+isn't told how the pairing ended: whoever made the QR code confirms the phone in the dashboard. For a person who
+opted out of tracking, and where consent is required and not given yet, the Clikgate SDK doesn't name the link
+that opened the app: pair with a code there.
 
 ### With a code
 

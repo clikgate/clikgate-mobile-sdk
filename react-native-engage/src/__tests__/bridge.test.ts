@@ -315,6 +315,21 @@ describe('the overlay host', () => {
     expect(hooks).toMatch(
       /fun attach\(context: Context, activity: Activity\?\) \{\s+if \(activity != null\) ClikgateMessagesHost\.attach\(activity\) else ClikgateMessages\.attach\(context\)\s+\}/
     );
+    // At the start, after the add-on was told that no pop-up may show and before it is given the
+    // keys: it follows the app's screens from then on, host or no host (it asks about a pairing
+    // link that opened the app, and knows when the app is in front)
+    const configure = kotlinModule.slice(
+      kotlinModule.indexOf('override fun configure('),
+      kotlinModule.indexOf('override fun setTheme(')
+    );
+    expect(configure).toMatch(
+      /EngageHooks\.overlays\(false\)\s+\}\s+(\/\/[^\n]*\n\s+)*UiThreadUtil\.runOnUiThread \{\s+quietly \{ EngageHooks\.attach\(reactApplicationContext, reactApplicationContext\.currentActivity\) \}\s+\}/
+    );
+    expect(configure.indexOf('EngageHooks.attach(')).toBeLessThan(
+      configure.indexOf('ClikgateMessages.setSigningKeys(')
+    );
+    // And again when a host comes: the start may have had no screen in front
+    expect(kotlinModule.match(/EngageHooks\.attach\(/g)).toHaveLength(2);
     for (const file of readdirSync(join(ROOT, KOTLIN_DIR))) {
       const text = kotlin(file);
       expect([
@@ -950,6 +965,9 @@ describe('a preview ID is the native add-on’s own', () => {
       /@objc public func unpair\(\) \{\s+EngageHooks\.unpair\(\)\s+\}/
     );
     expect(swift.match(/EngageHooks\.unpair\(\)/g)).toHaveLength(1);
+    expect(swift).toMatch(
+      /static func unpair\(\) \{\s+ClikgateMessages\.unpair\(\)\s+\}/
+    );
     // A pairing that came by a link is the add-on's own to make, after it asked the person: this
     // package has no call for it, and its JavaScript sees no link
     for (const text of [moduleSpec, kotlinModule, objcModule, swift]) {

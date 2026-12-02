@@ -48,7 +48,7 @@ export interface ClikgateMessageTheme {
   colors?: ClikgateMessageColors;
   /**
    * Colours in dark appearance. A token left out here keeps a neutral dark default (see `colors`
-   * for the three that carry over). On iOS a token counts here only when `colors` gives it too.
+   * for the three that carry over).
    */
   darkColors?: ClikgateMessageColors;
   /** Corner radius of cards, sheets and buttons, in layout units, from 0 to 64. */

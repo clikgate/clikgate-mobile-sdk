@@ -59,6 +59,12 @@ class ClikgateMessagesModule(reactContext: ReactApplicationContext) : NativeClik
         overlaysSaid = true
         EngageHooks.overlays(false)
       }
+      // From here on the add-on follows the app's screens, and the one in front counts as started: a React
+      // Native app starts the add-on after its first screen came up. It needs that to know when the app is
+      // in front, and to ask about a pairing link that opened the app, with or without an overlay host
+      UiThreadUtil.runOnUiThread {
+        quietly { EngageHooks.attach(reactApplicationContext, reactApplicationContext.currentActivity) }
+      }
       // Custom actions first: the add-on knows them before it reads its first message
       ActionHub.attach(this)
       ActionHub.register(strings(args, "actions"))
@@ -95,8 +101,9 @@ class ClikgateMessagesModule(reactContext: ReactApplicationContext) : NativeClik
 
   /**
    * JavaScript's overlay host is in the app's tree: messages may show over the app. The add-on is told, and
-   * learns which screen is in front. It then puts bottom sheets, dialogs and full-screen messages over that
-   * screen with views of its own, and takes them away again; nothing of React Native's is touched.
+   * is told again which screen is in front (it may have had none at the start). It then puts bottom sheets,
+   * dialogs and full-screen messages over that screen with views of its own, and takes them away again;
+   * nothing of React Native's is touched.
    */
   override fun attachOverlays() = quietly {
     overlaysSaid = true

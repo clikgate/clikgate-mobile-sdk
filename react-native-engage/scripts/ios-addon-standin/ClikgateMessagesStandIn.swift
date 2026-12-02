@@ -53,7 +53,6 @@ public struct ClikgateSetupStep {
 
 extension ClikgateMessages {
     @MainActor public static func configure(signingKeys: [String]) {}
-    @MainActor public static func setTheme(_ theme: ClikgateMessageTheme) {}
     @MainActor public static func configure(languages: [String]? = nil, language: String? = nil) {}
     @MainActor public static func setLanguage(_ code: String) {}
     @MainActor public static func setScreen(_ name: String) {}
@@ -63,6 +62,8 @@ extension ClikgateMessages {
     @MainActor public static func registerPaths(_ paths: [String]) {}
     @MainActor public static func checkSetup(completion: @escaping @MainActor @Sendable ([ClikgateSetupStep]) -> Void) {}
     @MainActor public static func pair(code: String, completion: @escaping @MainActor @Sendable (_ paired: Bool) -> Void) {}
+    @MainActor
+    public static func unpair() {}
     @MainActor public static func clearCache() {}
     public static var isDebugLogEnabled: Bool {
         get { false }
@@ -71,6 +72,8 @@ extension ClikgateMessages {
 
     @_spi(ClikgateWrapper) @discardableResult
     public static func setWrapper(name: String, version: String, requiresSdk: String) -> Bool { true }
+    @_spi(ClikgateWrapper) @MainActor
+    public static func setTheme(_ theme: ClikgateMessageTheme, light: [String: UIColor], dark: [String: UIColor]) {}
     @_spi(ClikgateWrapper) @MainActor
     public static func setPopUpsAllowed(_ allowed: Bool) {}
     @_spi(ClikgateWrapper) @MainActor

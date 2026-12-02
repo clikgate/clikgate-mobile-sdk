@@ -35,6 +35,7 @@ const hooks = read(
   'EngageHooks.kt'
 );
 const swift = read('ios', 'ClikgateThemeRN.swift');
+const swiftModule = read('ios', 'ClikgateMessagesRN.swift');
 const standIn = read(
   'scripts',
   'ios-addon-standin',
@@ -152,9 +153,14 @@ describe('the theme on both platforms', () => {
     for (const m of kotlinTokens) {
       expect(m[2]).toBe(m[1]!.replace(/([A-Z])/g, '_$1').toUpperCase());
     }
-    const swiftTokens = [...swift.matchAll(/(\w+): color\("(\w+)"\)/g)];
-    expect(swiftTokens.map((m) => m[2])).toEqual(TOKENS);
-    for (const m of swiftTokens) expect(m[1]).toBe(m[2]);
+    // Swift: each of the JavaScript's names with the add-on's own name for the token, which is
+    // the same word in snake case (the one Android's constant holds)
+    const swiftTokens = [...swift.matchAll(/^\s+\("(\w+)", "(\w+)"\),$/gm)];
+    expect(swiftTokens.map((m) => m[1])).toEqual(TOKENS);
+    for (const m of swiftTokens) {
+      expect(m[2]).toBe(m[1]!.replace(/([A-Z])/g, '_$1').toLowerCase());
+    }
+    expect(swiftTokens.map((m) => m[2])).toContain('on_primary');
   });
 
   it('Android: the font is the files the app named, else a font resource of the family’s name, else the files named after the family', () => {
@@ -209,22 +215,26 @@ describe('the theme on both platforms', () => {
     });
   });
 
-  it('light and dark colours reach each add-on in the form it takes them', () => {
-    // Android: two maps, one for each appearance, as they were given
+  it('light and dark colours reach each add-on as the app gave them: a colour given for dark only is used in dark only', () => {
+    // Android: two maps, one for each appearance
     expect(kotlin).toMatch(/colors = colors\(args, "colors"\),/);
     expect(kotlin).toMatch(/darkColors = colors\(args, "darkColors"\),/);
-    // iOS: one colour for each token, whose light and dark versions the add-on reads. A colour
-    // given for dark only is not passed on: alone it would be taken for the light colour, and
-    // the message would be drawn in its dark colours on a light screen
+    // iOS: the same two, by the add-on's token, through its call for wrappers
     expect(swift).toMatch(
-      /dynamic\(light: rgba\(light\[token\]\), dark: rgba\(dark\[token\]\)\)/
+      /EngageHooks\.theme\(theme\(args\), light: colors\(args\["colors"\]\), dark: colors\(args\["darkColors"\]\)\)/
     );
+    expect(swiftModule).toMatch(
+      /static func theme\(_ theme: ClikgateMessageTheme, light: \[String: UIColor\], dark: \[String: UIColor\]\) \{\s+ClikgateMessages\.setTheme\(theme, light: light, dark: dark\)\s+\}/
+    );
+    // A colour is under its own appearance and nowhere else: no colour is made of two, and none
+    // of the theme's own colour fields is filled in
     expect(swift).toMatch(
-      /static func dynamic\(light: UIColor\?, dark: UIColor\?\) -> UIColor\? \{\s+guard let light = light else \{ return nil \}\s+guard let dark = dark else \{ return light \}\s+return UIColor \{ traits in traits\.userInterfaceStyle == \.dark \? dark : light \}\s+\}/
+      /for \(name, token\) in tokens \{\s+if let color = rgba\(given\[name\]\) \{ out\[token\] = color \}\s+\}/
     );
-    // No other way from a colour of the theme to the add-on
-    expect(swift.match(/UIColor \{/g)).toHaveLength(1);
-    expect(swift.match(/return dark\b/g)).toBeNull();
+    expect(swift).not.toMatch(/UIColor \{|userInterfaceStyle|dynamic/);
+    expect(swift).not.toMatch(
+      /\b(primary|secondary|surface|text|accent|onPrimary|muted):/
+    );
   });
 
   it('both read the same appearances, and system otherwise', () => {
@@ -263,14 +273,22 @@ describe('the Swift bridge and the add-on’s declarations', () => {
       'cornerRadius',
       'appearance',
     ]);
-    expect(used).toEqual(declared);
+    // The glue fills in everything but the colours, which go by token (see above)
+    expect(used).toEqual(declared.filter((label) => !TOKENS.includes(label)));
+    expect(used).toEqual([
+      'fontFamily',
+      'fontWeights',
+      'cornerRadius',
+      'appearance',
+    ]);
   });
 
-  it('sets the theme through the call the add-on declares', () => {
-    expect(standIn).toContain(
-      '@MainActor public static func setTheme(_ theme: ClikgateMessageTheme) {}'
+  it('sets the theme through the call the add-on declares for wrappers, in the one place for such calls', () => {
+    expect(standIn).toMatch(
+      /@_spi\(ClikgateWrapper\) @MainActor\s+public static func setTheme\(_ theme: ClikgateMessageTheme, light: \[String: UIColor\], dark: \[String: UIColor\]\) \{\}/
     );
-    expect(swift).toMatch(/ClikgateMessages\.setTheme\(theme\(args\)\)/);
+    expect(swift).not.toContain('ClikgateMessages.setTheme(');
+    expect(swiftModule.match(/ClikgateMessages\.setTheme\(/g)).toHaveLength(1);
   });
 
   it('is main-actor only, not public and not seen by Objective-C', () => {

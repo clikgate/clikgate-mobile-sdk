@@ -245,9 +245,17 @@ enum EngageHooks {
         place.keepShowing()
     }
 
-    /// Ends this phone's time as a preview phone. (The add-on has no call for it yet: until it
-    /// has, nothing is done here.)
-    static func unpair() {}
+    /// Ends this phone's time as a preview phone: the add-on forgets the pairing, takes a preview
+    /// off the screen and tells Clikgate.
+    static func unpair() {
+        ClikgateMessages.unpair()
+    }
+
+    /// The app's theme, with its colours by the add-on's token for light and for dark as the app
+    /// gave them: a colour given for dark only is used in dark only.
+    static func theme(_ theme: ClikgateMessageTheme, light: [String: UIColor], dark: [String: UIColor]) {
+        ClikgateMessages.setTheme(theme, light: light, dark: dark)
+    }
 
     /// A React Native app keeps the screens beneath the one in front in its window, where they are
     /// still drawn. A place the app named a screen for counts a view only while the app is on that

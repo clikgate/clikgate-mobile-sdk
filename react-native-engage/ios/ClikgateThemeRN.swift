@@ -9,37 +9,47 @@ import UIKit
 /// `fontWeights` (100 to 900, in hundreds). Every key may be missing; a value of the wrong type or
 /// form is left out, and nothing here throws.
 ///
-/// The add-on takes one colour for each token and reads its light and its dark version. A token
-/// given for light only is one colour: the add-on uses a brand colour (primary, secondary, accent)
-/// given once in dark appearance too, and keeps its own dark colour for the others. A token given
-/// for dark only isn't passed on: alone it would be taken for the light colour.
+/// The colours go to the add-on by token, those for light and those for dark as the app gave
+/// them, through the add-on's call for wrappers: a colour given for dark only is used in dark
+/// only, and a brand colour (primary, secondary, accent) given for light only serves dark too.
 @MainActor
 enum ClikgateThemeRN {
+    /// The tokens as JavaScript names them, each with the add-on's name for it.
+    private static let tokens: [(String, String)] = [
+        ("primary", "primary"),
+        ("secondary", "secondary"),
+        ("surface", "surface"),
+        ("text", "text"),
+        ("accent", "accent"),
+        ("onPrimary", "on_primary"),
+        ("muted", "muted"),
+    ]
+
     static func apply(_ args: [String: Any]) {
-        ClikgateMessages.setTheme(theme(args))
+        EngageHooks.theme(theme(args), light: colors(args["colors"]), dark: colors(args["darkColors"]))
     }
 
+    /// Everything of the theme but its colours.
     static func theme(_ args: [String: Any]) -> ClikgateMessageTheme {
-        let light = args["colors"] as? [String: Any] ?? [:]
-        let dark = args["darkColors"] as? [String: Any] ?? [:]
-        func color(_ token: String) -> UIColor? {
-            dynamic(light: rgba(light[token]), dark: rgba(dark[token]))
-        }
         let family = (args["fontFamily"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         let appearance = (args["appearance"] as? String).flatMap { ClikgateMessageTheme.Appearance(rawValue: $0) }
         return ClikgateMessageTheme(
             fontFamily: family,
             fontWeights: weights(args["fontWeights"]),
-            primary: color("primary"),
-            secondary: color("secondary"),
-            surface: color("surface"),
-            text: color("text"),
-            accent: color("accent"),
-            onPrimary: color("onPrimary"),
-            muted: color("muted"),
             cornerRadius: radius(args["cornerRadius"]),
             appearance: appearance ?? .system
         )
+    }
+
+    /// The colours of one appearance, by the add-on's token. A token that isn't given, or whose
+    /// text isn't a colour, is left out.
+    private static func colors(_ value: Any?) -> [String: UIColor] {
+        guard let given = value as? [String: Any] else { return [:] }
+        var out: [String: UIColor] = [:]
+        for (name, token) in tokens {
+            if let color = rgba(given[name]) { out[token] = color }
+        }
+        return out
     }
 
     /// A number JavaScript sent (never a boolean, which also arrives as an `NSNumber`), when finite.
@@ -66,14 +76,6 @@ enum ClikgateThemeRN {
             if whole % 100 == 0 { out.insert(whole) }
         }
         return out.isEmpty ? nil : out.sorted()
-    }
-
-    /// One colour for both appearances; nil without a light colour (a dark colour alone would be
-    /// taken for the light one). Built outside the main actor: UIKit resolves it on any thread.
-    private nonisolated static func dynamic(light: UIColor?, dark: UIColor?) -> UIColor? {
-        guard let light = light else { return nil }
-        guard let dark = dark else { return light }
-        return UIColor { traits in traits.userInterfaceStyle == .dark ? dark : light }
     }
 
     /// `#RRGGBB` or `#RRGGBBAA` (alpha last; opaque when absent); nil for anything else.
