@@ -137,6 +137,30 @@ final class CarouselTests: XCTestCase {
         wait(2, "the timer to start again") { carousel.isAutoSwipeScheduled }
     }
 
+    func testItLooksAtItsConditionsAgainWhenAnAssistiveFocusMovesAndNeverMovesUnderOne() throws {
+        let stage = Stage(self)
+        let (carousel, _, _) = try carousel(stage, slides: 4)
+        carousel.refreshAutoSwipe()
+        // Nothing assistive runs in the tests' app, and nothing of the kind has its focus anywhere in it
+        XCTAssertFalse(stage.ambient.screenReader)
+        XCTAssertFalse(carousel.conditions.screenReader)
+        XCTAssertTrue(carousel.isAutoSwipeScheduled)
+        // A focus that moves (VoiceOver, Switch Control, a keyboard with Full Keyboard Access) is heard of: every
+        // listener looks again, the carousel among them
+        var looked = 0
+        let owner = NSObject()
+        stage.ambient.listen(owner) { looked += 1 }
+        NotificationCenter.default.post(name: UIAccessibility.elementFocusedNotification, object: nil)
+        XCTAssertEqual(looked, 1)
+        XCTAssertTrue(carousel.isAutoSwipeScheduled, "still nothing focused: it goes on")
+        // Under a screen reader, a switch or such a focus, it never moves by itself, whatever else holds
+        var conditions = carousel.conditions
+        XCTAssertNotNil(MsgAutoSwipe.nextMove(conditions, interval: 4, sinceTouchEnded: nil))
+        conditions.screenReader = true
+        XCTAssertNil(MsgAutoSwipe.nextMove(conditions, interval: 4, sinceTouchEnded: nil))
+        stage.ambient.stopListening(owner)
+    }
+
     func testScrollingItOffScreenInsideAScrollViewStopsTheTimerWithoutAnyPolling() throws {
         let stage = Stage(self)
         let (carousel, place, _) = try carousel(stage, slides: 3)

@@ -137,6 +137,88 @@ final class AppearanceTests: XCTestCase {
         XCTAssertEqual(rig.presenter.ledger.viewCount(id), 1)
     }
 
+    func testTheDotsUnderACarouselAreDrawnInTheThemesColoursForLightAndForDark() throws {
+        let slides: [[String: Any]] = (0..<3).map { index in
+            ["id": "s\(index)", "design_mode": "match_app", "root": ["id": "r\(index)", "type": "container",
+                                                                      "children": [["id": "h\(index)", "type": "heading", "text": "t_title"]]]]
+        }
+        let message = TestManifest.card(TestIds.make("iam_", "K"), format: "inline_carousel",
+                                        content: ["schema_version": 1, "slides": slides, "carousel": ["movement": "swipe", "indicator": "dots"]])
+        let rig = rig([message])
+        wait(5, "the carousel", until: { rig.place.content is MsgCarouselView })
+        /// The dots as they are drawn now: the view, and the colours of the first dot (the slide on screen) and
+        /// of the second.
+        func dots() throws -> (view: MsgCarouselIndicator, current: [Int], other: [Int]) {
+            let carousel = try XCTUnwrap(rig.place.content as? MsgCarouselView)
+            carousel.layoutIfNeeded()
+            let view = try XCTUnwrap(carousel.subviews.compactMap { $0 as? MsgCarouselIndicator }.first { !$0.isAccessibilityElement })
+            let marks = view.marksFrame, picture = view.bitmap()
+            func colour(_ x: CGFloat) -> [Int] {
+                let found = pixel(picture, x: Int(x), y: Int(marks.midY))
+                return [Int(found.r), Int(found.g), Int(found.b), Int(found.a)]
+            }
+            return (view, colour(marks.minX + 4), colour(marks.minX + 18))
+        }
+        /// What a dot of `token` looks like in the picture (`alpha` of 255: as it is drawn over nothing).
+        func expected(_ token: String, dark: Bool, alpha: Int = 255) -> [Int] {
+            let colour = rig.presenter.theme.color(token, isDark: dark)
+            return [Int(colour.red) * alpha / 255, Int(colour.green) * alpha / 255, Int(colour.blue) * alpha / 255, alpha]
+        }
+        func close(_ found: [Int], _ wanted: [Int], _ what: String, line: UInt = #line) {
+            for index in 0..<4 { XCTAssertEqual(Double(found[index]), Double(wanted[index]), accuracy: 6, "\(what): \(found) for \(wanted)", line: line) }
+        }
+        XCTAssertNotEqual(expected("primary", dark: false), expected("primary", dark: true), "the theme has a colour for each")
+        let light = try dots()
+        close(light.current, expected("primary", dark: false), "the current slide's dot")
+        close(light.other, expected("muted", dark: false, alpha: 110), "another slide's dot")
+        // Dark mode: the carousel is drawn again, its dots in the theme's dark colours
+        rig.screen.overrideUserInterfaceStyle = .dark
+        wait(5, "drawn again", until: { (try? dots().view).map { $0 !== light.view } == true })
+        let dark = try dots()
+        close(dark.current, expected("primary", dark: true), "the current slide's dot in dark mode")
+        close(dark.other, expected("muted", dark: true, alpha: 110), "another slide's dot in dark mode")
+        // And back
+        rig.screen.overrideUserInterfaceStyle = .light
+        wait(5, "drawn again", until: { (try? dots().view).map { $0 !== dark.view } == true })
+        close(try dots().current, expected("primary", dark: false), "the current slide's dot in light mode again")
+    }
+
+    func testAPopUpKeepsTheAppsOwnLightOrDarkWhenItIsDrawnAgain() throws {
+        var dialog = TestManifest.overlay(TestIds.make("iam_", "O"), format: "dialog")
+        dialog["content"] = content("custom")
+        // An app that sets light or dark for itself: here, the other one than the phone's
+        let rig = rig([dialog], start: false)
+        let phone = rig.stage.window.traitCollection.userInterfaceStyle
+        let own: UIUserInterfaceStyle = phone == .dark ? .light : .dark
+        let design = own == .dark ? "droot" : "root"
+        rig.screen.overrideUserInterfaceStyle = own
+        rig.presenter.start()
+        rig.presenter.register(rig.slot)
+        wait(6, "the dialog", until: { rig.presenter.isOverlayShowing })
+        let host = try XCTUnwrap(rig.stage.runtime.overlayHost(near: rig.place))
+        let controller = try XCTUnwrap(host.controller)
+        XCTAssertEqual(controller.surface?.surface.rootId, design, "drawn as the app is")
+        // The pop-up is in a window of its own, which the app's setting doesn't reach: it is given the app's
+        XCTAssertEqual(host.window?.traitCollection.userInterfaceStyle, own)
+        spin(0.8)
+        XCTAssertEqual(controller.surface?.surface.rootId, design)
+        // Drawn again (a rotation, another text size): still as the app is
+        let before = controller.surface
+        host.containerLaidOut(width: controller.view.bounds.width, again: true)
+        wait(5, "drawn again", until: { controller.surface != nil && controller.surface !== before })
+        XCTAssertEqual(controller.surface?.surface.rootId, design)
+        XCTAssertTrue(events(rig, "inapp_dismiss").isEmpty)
+        host.dismiss(.closeButton, animated: false)
+        rig.presenter.runtime.hideAll()
+
+        // An app that follows the phone: its pop-up's window is left to follow it too
+        let other = self.rig([dialog])
+        wait(6, "the dialog", until: { other.presenter.isOverlayShowing })
+        let window = try XCTUnwrap(other.stage.runtime.overlayHost(near: other.place)?.window)
+        XCTAssertEqual(window.overrideUserInterfaceStyle, .unspecified)
+        XCTAssertEqual(window.traitCollection.userInterfaceStyle, other.stage.window.traitCollection.userInterfaceStyle)
+    }
+
     func testAPopUpIsDrawnAgainInDarkModeAndWithALargerTextSizeInTheSameShowing() throws {
         let id = TestIds.make("iam_", "O")
         var dialog = TestManifest.overlay(id, format: "dialog")

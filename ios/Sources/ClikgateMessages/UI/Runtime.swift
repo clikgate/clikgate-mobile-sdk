@@ -240,7 +240,13 @@ final class MsgRuntime {
                 }
             }
         }
-        return host.present(request)
+        guard host.present(request) else { return false }
+        // An app that sets light or dark for itself, whatever the phone's: its pop-up, which is in a window of its
+        // own, keeps the app's when it is drawn again
+        if let window = host.window, let style = anchor?.traitCollection.userInterfaceStyle, style != window.traitCollection.userInterfaceStyle {
+            window.overrideUserInterfaceStyle = style
+        }
+        return true
     }
 
     // MARK: Actions

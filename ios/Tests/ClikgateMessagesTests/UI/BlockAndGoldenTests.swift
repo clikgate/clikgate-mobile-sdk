@@ -92,6 +92,37 @@ final class BlockAndGoldenTests: XCTestCase {
         XCTAssertTrue(box.accessibilityLabel?.isEmpty == false)
     }
 
+    func testAScreenReaderHearsACountdownsCaptionAndTheTimeItHasLeft() throws {
+        let stage = stage()
+        let formatter = ISO8601DateFormatter()
+        let view = try surface(stage, root([stage.block("c", "countdown", ["to": formatter.string(from: Date().addingTimeInterval(400_000)),
+                                                                           "on_end": "show_zero", "label": "t_go"])]))
+        let box = try XCTUnwrap(view.subviews.flatMap { $0.subviews }.compactMap { $0 as? MsgBoxView }.first { $0.box.kind == .countdown })
+        let ticker = try XCTUnwrap(box.subviews.compactMap { $0 as? MsgTicker }.first)
+        let end = try XCTUnwrap(box.box.block.countdownTo)
+        XCTAssertTrue(box.isAccessibilityElement)
+        XCTAssertFalse(ticker.isAccessibilityElement)
+        /// What a screen reader reads with `left` seconds to go.
+        func heard(_ left: TimeInterval) -> String {
+            ticker.tick(at: end.addingTimeInterval(-left))
+            return box.accessibilityLabel ?? ""
+        }
+        // The caption, then the time in words (in the phone's language), not the digits that are drawn
+        let day = heard(93_784)
+        XCTAssertEqual(day, "Fund now, " + MsgTicker.spoken(until: end, from: end.addingTimeInterval(-93_784)))
+        let time = String(day.dropFirst("Fund now, ".count))
+        XCTAssertFalse(time.isEmpty)
+        XCTAssertFalse(time.contains(":"), time)
+        for number in ["1", "2", "3"] { XCTAssertTrue(time.contains(number), "\(number) in \(time)") }
+        if Locale.current.identifier.hasPrefix("en") { XCTAssertEqual(time, "1 day, 2 hours, 3 minutes") }
+        // It is said anew each second, down to the end
+        XCTAssertNotEqual(heard(59), heard(58))
+        XCTAssertNotEqual(heard(1), heard(0))
+        XCTAssertEqual(heard(0), heard(-5), "past its end it stays at nothing left")
+        XCTAssertTrue(heard(0).contains("0"))
+        XCTAssertTrue(heard(0).hasPrefix("Fund now, "))
+    }
+
     func testTheCarouselIndicatorNamesTheSlideAndMovesWithoutSwiping() throws {
         let stage = stage()
         let request = try stage.request(stage.carouselContent(slides: 3), format: "inline_carousel", width: 358)

@@ -61,6 +61,7 @@ final class MsgAmbient {
         observe(UIAccessibility.reduceMotionStatusDidChangeNotification) { me, _ in me.changed() }
         observe(UIAccessibility.voiceOverStatusDidChangeNotification) { me, _ in me.changed() }
         observe(UIAccessibility.switchControlStatusDidChangeNotification) { me, _ in me.changed() }
+        observe(UIAccessibility.elementFocusedNotification) { me, _ in me.changed() }
         observe(UIResponder.keyboardWillChangeFrameNotification) { me, note in me.keyboard(note, hidden: false) }
         observe(UIResponder.keyboardWillHideNotification) { me, note in me.keyboard(note, hidden: true) }
     }
@@ -73,7 +74,11 @@ final class MsgAmbient {
     }
 
     var reduceMotion: Bool { UIAccessibility.isReduceMotionEnabled }
-    var screenReader: Bool { UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning }
+    /// A screen reader or Switch Control is running, or a keyboard (Full Keyboard Access) or another assistive
+    /// technology has its focus on something in the app: nothing moves by itself under that focus.
+    var screenReader: Bool {
+        UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning || UIAccessibility.focusedElement(using: nil) != nil
+    }
     var keyboardIsShowing: Bool { keyboardFrame != nil }
 
     /// Calls `change` whenever anything here changes, for as long as `owner` lives.

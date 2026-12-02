@@ -168,7 +168,7 @@ struct MsgAutoSwipeConditions: Sendable {
     /// A bottom sheet, dialog or full-screen message is open.
     var overlayIsOpen = false
     var reduceMotion = false
-    /// VoiceOver or Switch Control is on.
+    /// VoiceOver or Switch Control is on, or an assistive technology has its focus on something in the app.
     var screenReader = false
     var isTouching = false
 }
