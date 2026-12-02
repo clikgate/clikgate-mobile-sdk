@@ -397,9 +397,21 @@ final class SignedMessageTests: XCTestCase {
         XCTAssertEqual(rig.slot.showing, TestIds.make("iam_", "A"))
         rig.presenter.runtime.hideAll()
 
-        // The key that signed it is revoked: the manifest still lists the message, which is nothing now
-        let other = popUp()
-        next(other, TestManifest.body([sheet, fund], extra: ["revocations": [other.signer.notice(revoking: other.signer.test)]]), "W/\"2\"")
+        // The key that signed it is revoked (a notice names a live key, so: the store's app, whose messages its live
+        // key signed): the manifest still lists the message, which is nothing now
+        let live = TestSigner(mode: "live")
+        let other = self.rig([], start: false)
+        other.server.modeName = "live-abc123"
+        other.server.always("v1/sdk/inapp/manifest", live.response(TestManifest.body([sheet, fund])))
+        other.presenter.start()
+        other.presenter.register(other.slot)
+        wait(5, "the manifest", until: { other.presenter.manifest != nil })
+        other.presenter.setScreen("home")
+        wait(4, "the pop-up", until: { other.presenter.isOverlayShowing })
+        wait(5, "the card", until: { other.slot.showing == TestIds.make("iam_", "A") })
+        other.server.always("v1/sdk/inapp/manifest",
+                            live.response(TestManifest.body([sheet, fund], extra: ["revocations": [live.notice(revoking: live.live)]]), etag: "W/\"2\""))
+        other.presenter.fetch()
         wait(5, "the pop-up closed", until: { !other.presenter.isOverlayShowing })
         XCTAssertEqual(events(other, "inapp_dismiss").map { $0["reason"] as? String }, ["host_gone"])
         wait(5, "the card gone too", until: { other.slot.showing == nil })
