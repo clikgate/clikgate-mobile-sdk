@@ -430,6 +430,86 @@ final class SignedMessageTests: XCTestCase {
         wait(5, "the carousel drawn again", until: { turning.place.content !== carousel && slides() == ["One", "Three"] })
     }
 
+    func testAnOpenPopUpKeepsItsVersionAndTheNewOneShowsTheNextTime() throws {
+        let id = TestIds.make("iam_", "O")
+        let roomy: [String: Any] = ["settings": ["limits": ["per_day": 10, "per_week": 10, "overlays_per_session": 5], "default_language": "en"]]
+        let rig = rig([dialog("O", title: "One")], extra: roomy)
+        wait(5, "the manifest", until: { rig.presenter.manifest != nil })
+        let old = try XCTUnwrap(rig.presenter.manifest?.entry(id))
+        rig.presenter.setScreen("home")
+        wait(4, "the pop-up", until: { rig.presenter.isOverlayShowing })
+        let host = try XCTUnwrap(rig.stage.runtime.overlayHost(near: rig.place))
+        let controller = try XCTUnwrap(host.controller)
+        let first = controller.surface
+        XCTAssertEqual(words(first), "One")
+        // Version 2 comes while the person is reading version 1: nothing changes under them
+        next(rig, [dialog("O", title: "Two", version: 2)], extra: roomy, etag: "W/\"2\"")
+        XCTAssertEqual(rig.presenter.manifest?.entry(id)?.version, 2)
+        spin(0.8)
+        XCTAssertTrue(rig.presenter.isOverlayShowing)
+        XCTAssertTrue(host.controller === controller && controller.surface === first, "the pop-up as it was")
+        XCTAssertEqual(words(controller.surface), "One")
+        XCTAssertTrue(events(rig, "inapp_dismiss").isEmpty)
+        // The next time it shows, it is the new version
+        host.dismiss(.closeButton, animated: false)
+        wait(4, "the pop-up closed", until: { !rig.presenter.isOverlayShowing })
+        rig.presenter.setScreen("elsewhere")
+        rig.presenter.setScreen("home")
+        wait(6, "the pop-up again", until: { rig.presenter.isOverlayShowing })
+        XCTAssertEqual(words(rig.stage.runtime.overlayHost(near: rig.place)?.controller?.surface), "Two")
+        try XCTUnwrap(rig.stage.runtime.overlayHost(near: rig.place)).dismiss(.closeButton, animated: false)
+        wait(4, "the pop-up closed", until: { !rig.presenter.isOverlayShowing })
+        // A pop-up that was being made ready from the old version when the new one came is not put up as it was
+        // made: the version the manifest has is
+        rig.presenter.present(old, ignoreRules: true)
+        wait(6, "the pop-up", until: { rig.presenter.isOverlayShowing })
+        XCTAssertEqual(words(rig.stage.runtime.overlayHost(near: rig.place)?.controller?.surface), "Two")
+    }
+
+    func testAPopUpAndAPlaceLetGoOfWhatARevokedKeySignedAndOfWhatNoLongerVerifies() throws {
+        // The store's app, with a pop-up up over a card: its live key signed both
+        let live = TestSigner(mode: "live")
+        let rig = self.rig([], start: false)
+        rig.server.modeName = "live-abc123"
+        rig.server.always("v1/sdk/inapp/manifest", live.response(TestManifest.body([dialog("O", title: "One"), card("A", title: "Fund")])))
+        rig.presenter.start()
+        rig.presenter.register(rig.slot)
+        wait(5, "the manifest", until: { rig.presenter.manifest != nil })
+        rig.presenter.setScreen("home")
+        wait(4, "the pop-up", until: { rig.presenter.isOverlayShowing })
+        wait(5, "the card", until: { self.words(rig.place.content) == "Fund" })
+        // The organisation revokes its live key, and lists both messages again in a new version that its backup key
+        // signed. The pop-up shows what the revoked key signed: it closes, although its message is listed (the new
+        // version shows the next time). The place takes the new version
+        let again = [live.entry(dialog("O", title: "Two", version: 2), by: [live.backup]),
+                     live.entry(card("A", title: "Fund more", extra: ["version": 2]), by: [live.backup])]
+        next(rig, again, extra: ["revocations": [live.notice(revoking: live.live)]], by: live, etag: "W/\"2\"")
+        XCTAssertEqual(rig.presenter.manifest?.revokes, true)
+        XCTAssertEqual(rig.presenter.manifest?.entries.count, 2)
+        wait(5, "the pop-up closed", until: { !rig.presenter.isOverlayShowing })
+        XCTAssertEqual(events(rig, "inapp_dismiss").map { $0["reason"] as? String }, ["host_gone"])
+        wait(5, "the new version in the place", until: { self.words(rig.place.content) == "Fund more" })
+        rig.presenter.runtime.hideAll()
+
+        // A message that is listed again with a signature that doesn't hold is nothing: the pop-up closes and the
+        // place empties
+        let sheet = dialog("O", title: "One"), fund = card("A", title: "Fund")
+        let other = self.rig([sheet, fund])
+        wait(5, "the manifest", until: { other.presenter.manifest != nil })
+        other.presenter.setScreen("home")
+        wait(4, "the pop-up", until: { other.presenter.isOverlayShowing })
+        wait(5, "the card", until: { self.words(other.place.content) == "Fund" })
+        // (Each is listed with the other's signature)
+        var forgedSheet = other.signer.entry(sheet), forgedFund = other.signer.entry(fund)
+        let signatures = forgedSheet["signatures"]
+        forgedSheet["signatures"] = forgedFund["signatures"]
+        forgedFund["signatures"] = signatures
+        next(other, [forgedSheet, forgedFund], etag: "W/\"2\"")
+        XCTAssertEqual(other.presenter.manifest?.entries.count, 0)
+        wait(5, "the pop-up closed", until: { !other.presenter.isOverlayShowing })
+        wait(5, "the card gone", until: { other.slot.showing == nil })
+    }
+
     func testAPopUpClosesWhenItsMessageIsWithdrawnOrItsKeyIsRevoked() throws {
         let id = TestIds.make("iam_", "O")
         let sheet = TestManifest.overlay(id, format: "dialog", trigger: ["type": "screen_view", "screen": "home"])

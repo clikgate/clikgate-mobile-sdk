@@ -177,6 +177,9 @@ final class MsgManifest: @unchecked Sendable {
     var showNow: String?
     var showNowHonoursRules = false
     var limitsResetAt: Date?
+    /// One of its notices revoked a key that this phone didn't know as revoked: what is on screen from an earlier
+    /// manifest may be what that key signed.
+    var revokes = false
     /// The goals this person reached, when the manifest says (progress blocks, "hide when goal reached").
     var goalsDone: [String] = []
 
@@ -212,7 +215,9 @@ final class MsgManifest: @unchecked Sendable {
         manifest.reason = r.string(object, "reason")
         if let seconds = r.int(object, "refresh_seconds") { manifest.refreshSeconds = min(3_600, max(60, seconds)) }
         // The organisation's revoked keys first: a message signed only by one of them is not used
-        for raw in r.list(object, "revocations") ?? [] { _ = signing.check(raw as? [String: Any], showNow: nil, now: now, notice: true) }
+        for raw in r.list(object, "revocations") ?? [] {
+            if signing.check(raw as? [String: Any], showNow: nil, now: now, notice: true).failure == -2 { manifest.revokes = true }
+        }
         guard manifest.active else { return manifest }
         manifest.settings = settings(r, r.object(object, "settings"))
         // This person's values, each only as far as it has its placeholder's shape

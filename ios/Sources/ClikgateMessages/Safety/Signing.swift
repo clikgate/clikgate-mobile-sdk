@@ -257,7 +257,7 @@ final class MsgSigning: @unchecked Sendable {
     /// `notice`: `entry` is a revocation notice of a manifest, taken in before its messages are read. A notice
     /// counts only when one of the app's backup keys signed it and it names one of the app's main keys: that key is
     /// then refused for good. Anything else has no effect, so nobody but the organisation can issue one. (The
-    /// answer is always nil.)
+    /// answer is always nil; its number is -2 when the notice revoked a key that wasn't revoked before.)
     func check(_ entry: [String: Any]?, showNow: String?, now: Date, stored: Bool = false, notice: Bool = false)
         -> (signed: [String: Any]?, failure: Int) {
         lock.lock(); defer { lock.unlock() }
@@ -312,7 +312,9 @@ final class MsgSigning: @unchecked Sendable {
               Self.isId(r.string(object, "org")), Self.isId(id), Self.isMoment(start), Self.isMoment(end), !r.isBroken else { return (nil, code) }
         if notice {
             // The key it names is one of the app's main keys: revoked from now on, and for good
-            for key in keys where key.id == id && key.role == 0 && start != nil { _ = note(key.mark) }
+            for key in keys where key.id == id && key.role == 0 && start != nil {
+                if note(key.mark) { code = -2 }
+            }
             return (nil, code)
         }
         // The apps it is for: all of the organisation's, or a list that has this one

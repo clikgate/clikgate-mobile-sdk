@@ -307,6 +307,22 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         XCTAssertEqual(try stamp(["priority": "high", "limits": ["max_per_person": 2]]), first)
     }
 
+    func testAManifestSaysWhenOneOfItsNoticesRevokedAKeyThePhoneDidNotKnowAsRevoked() throws {
+        let signer = TestSigner(mode: "live"), signing = signer.signing()
+        let plain = TestManifest.body([TestManifest.card()])
+        var revoking = plain
+        revoking["revocations"] = [signer.notice(revoking: signer.live)]
+        XCTAssertFalse(try MsgManifest.parse(signer.body(plain), signing: signing).revokes)
+        XCTAssertTrue(try MsgManifest.parse(signer.body(revoking), signing: signing).revokes, "the manifest that brings the notice")
+        XCTAssertFalse(try MsgManifest.parse(signer.body(revoking), signing: signing).revokes, "the key is known as revoked from then on")
+        // A notice that doesn't count revokes nothing: one a main key signed, one for a key that is no main key
+        for forged in [signer.notice(revoking: signer.live, by: [signer.live]), signer.notice(revoking: signer.test)] {
+            var manifest = plain
+            manifest["revocations"] = [forged]
+            XCTAssertFalse(try MsgManifest.parse(signer.body(manifest), signing: signer.signing()).revokes)
+        }
+    }
+
     func testAManifestThatListsAnIdTwiceKeepsTheFirstOnly() throws {
         // (The API lists a message once: a preview stands in the place of its published message)
         let signer = TestSigner(), id = TestIds.make("iam_", "A"), other = TestIds.make("iam_", "B")

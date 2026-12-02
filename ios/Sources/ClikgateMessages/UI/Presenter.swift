@@ -433,9 +433,14 @@ final class MsgPresenter {
     func apply(_ manifest: MsgManifest, usable: [String]) {
         self.manifest = manifest
         self.usable = usable
-        // A pop-up on screen whose message this manifest no longer has (withdrawn, or signed by a key that was
-        // revoked) closes with it, as a place lets its message go
-        if let shown = overlay, manifest.entry(shown.entry.id) == nil { shown.host.dismiss(.hostGone) }
+        // A pop-up on screen whose message this manifest no longer has (withdrawn, signed by a key that was revoked,
+        // or with a signature that doesn't hold) closes with it, as a place lets its message go. One whose message
+        // is listed in another version stays as it is: nothing changes under the person who is reading it, and the
+        // new version shows the next time. Unless this manifest revoked a key: what is up may be what that key signed
+        if let shown = overlay {
+            let listed = manifest.entry(shown.entry.id)
+            if listed == nil || manifest.revokes && listed?.stamp != shown.entry.stamp { shown.host.dismiss(.hostGone) }
+        }
         if let reset = manifest.limitsResetAt { ledger.reset(at: reset) }
         runtime.actionPolicy = manifest.policy(schemes: MsgRuntime.appSchemes(), customKeys: customKeys.value)
         unfilled.removeAll()
@@ -1024,9 +1029,11 @@ final class MsgPresenter {
             self.overlayBusy = false
             // (Getting it ready took a moment: a manifest that came meanwhile may have withdrawn the message)
             // (and the host may allow no pop-ups by now)
-            guard let prepared = prepared, self.overlay == nil, self.popUpsAllowed, self.manifest?.entry(entry.id) != nil else {
+            guard let prepared = prepared, self.overlay == nil, self.popUpsAllowed, let listed = self.manifest?.entry(entry.id) else {
                 return MsgDebugLog.note(entry.id, "not shown: couldn't be prepared")
             }
+            // (or have brought another version of it: that is the one to put up, not the one that was made ready)
+            if listed.stamp != entry.stamp { return self.present(listed, ignoreRules: ignoreRules, followingOn: followingOn) }
             // The person may be on a login or payment screen by now
             if !ignoreRules, !followingOn, let settings = self.manifest?.settings, MsgRules.isQuiet(self.screen, settings: settings) {
                 return MsgDebugLog.note(entry.id, "not shown: a quiet screen now")
