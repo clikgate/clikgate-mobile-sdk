@@ -1603,9 +1603,12 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
 
     // ------------------------------------------------------------------------------- tools
 
-    /** Deletes the stored images and manifest, and forgets suspected crashes: the first download again. */
+    /**
+     * Deletes the stored images and manifest, and forgets suspected crashes: the first download again. A test
+     * tool: it works with a test SDK key and does nothing in the app people have (a live key). State thread.
+     */
     fun clearCache() {
-        if (!MessagesRuntime.active) return
+        if (!MessagesRuntime.active || !testKey) return
         MessagesRuntime.assetStore.clear()
         MessagesRuntime.gate.sentinel?.forgive()
         dir?.let {

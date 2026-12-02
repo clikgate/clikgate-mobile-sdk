@@ -259,13 +259,19 @@ internal class SigningFlowTest : FeatureTest() {
         await(what = "the message gone") { place.childCount == 0 }
         await(what = "the report") { skipped().isNotEmpty() }
         assertEquals(listOf(id(2) + ":signature_invalid:key_revoked"), skipped())
-        // For good: a new launch, "Clear cache", and a server that stops sending the notice
+        // For good: a new launch, and a server that stops sending the notice
         backend.revocations = JSONArray()
         restart()
         start()
         decided()
         assertEquals(0, place.childCount)
-        MessageThreads.onState { Messages.clearCache() }
+        // "Clear cache" is a test tool and does nothing in the app people have. With everything it would delete
+        // gone all the same (the stored manifest and the images), the key is still revoked
+        ClikgateMessages.clearCache()
+        restart()
+        File(app.cacheDir, "clikgate_messages").deleteRecursively()
+        File(app.noBackupFilesDir, "clikgate_messages").walkTopDown().filter { it.isFile && it.name.startsWith("manifest.") }.toList().forEach { it.delete() }
+        start()
         decided()
         assertEquals(0, place.childCount)
         // Signed with the backup key, the message shows

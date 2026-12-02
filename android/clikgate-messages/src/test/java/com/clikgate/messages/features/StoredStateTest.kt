@@ -166,6 +166,54 @@ internal class StoredStateTest : FeatureTest() {
     }
 
     @Test
+    fun clearCacheDeletesWhatIsStoredAndAsksForItAgainWithATestKey() {
+        val test = "cg_sdk_test_0123456789"
+        val picture = backend.image(Layouts.ASSET, 200, 100)
+        fun published(version: Int) =
+            entry(id(1), "inline_card", message(container("root", image(), heading())), "home_top", "assets" to arr(picture), "version" to version)
+        backend.publish(published(3))
+        start(sdkKey = test)
+        awaitMessage()
+        quiesce()
+        assertTrue(File(folder(test), "manifest.body").isFile)
+        val asked = backend.manifestCalls.get()
+        val downloads = backend.assetCalls.get()
+        val unchanged = backend.notModified.get()
+        ClikgateMessages.clearCache()
+        await(what = "the manifest, asked for again") { backend.manifestCalls.get() > asked }
+        await(timeoutMs = 15_000, what = "the image, downloaded again") { backend.assetCalls.get() > downloads }
+        awaitMessage("the message, from its first download again")
+        assertEquals("asked for whole: the phone had nothing left to compare with", unchanged, backend.notModified.get())
+        // What the phone remembers for good isn't the tool's to delete: after it, an older version of a message
+        // the phone has seen is still refused
+        backend.publish(published(2))
+        ClikgateMessages.clearCache()
+        await(what = "the older version refused") { place.childCount == 0 }
+        await(what = "the report") { eventsMade("inapp_render_skipped").any { it.optString("detail") == "older_version" } }
+    }
+
+    @Test
+    fun clearCacheDoesNothingInTheAppPeopleHave() {
+        val picture = backend.image(Layouts.ASSET, 200, 100)
+        backend.publish(entry(id(1), "inline_card", message(container("root", image(), heading())), "home_top", "assets" to arr(picture)))
+        // A live SDK key
+        start()
+        awaitMessage()
+        quiesce()
+        val stored = File(folder(), "manifest.body")
+        val images = File(app.cacheDir, "clikgate_messages/assets").listFiles()!!.filter { it.isFile }
+        assertTrue(stored.isFile && images.isNotEmpty())
+        val asked = backend.manifestCalls.get()
+        ClikgateMessages.clearCache()
+        settle(500)
+        quiesce()
+        assertEquals("nothing is asked for again", asked, backend.manifestCalls.get())
+        assertEquals(1, backend.assetCalls.get())
+        assertTrue("nothing stored is deleted", stored.isFile && images.all { it.isFile })
+        assertEquals("the message stays where it is", 1, place.childCount)
+    }
+
+    @Test
     fun theReportCarriesAtMostAHundredLanguages() {
         val many = ('a'..'f').flatMap { a -> ('a'..'z').map { b -> "$a$b" } }.take(150)
         ClikgateMessages.configure(many, "en")

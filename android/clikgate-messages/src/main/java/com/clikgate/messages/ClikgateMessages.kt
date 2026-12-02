@@ -281,7 +281,10 @@ public object ClikgateMessages {
         Guard.runDo(GuardSite.CALLBACK, null) { Pairing.unpair(MessagesRuntime.http, MessagesRuntime.gate) }
     }
 
-    /** Deletes the stored images and messages and fetches them again, to try the first download (a test tool). */
+    /**
+     * Deletes the stored images and messages and fetches them again, to try the first download. A test tool: it
+     * works with a test SDK key only, and does nothing in an app with a live key.
+     */
     @JvmStatic
     public fun clearCache() {
         Guard.run(GuardSite.CALLBACK, null, Unit) { if (MessagesRuntime.active) MessageThreads.onState { Messages.clearCache() } }
