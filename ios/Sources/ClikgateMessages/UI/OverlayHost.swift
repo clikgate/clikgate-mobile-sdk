@@ -139,7 +139,7 @@ final class MsgOverlayHost {
     private var sceneIsInFront: Bool {
         guard let scene = scene else { return false }
         if scene.activationState == .foregroundActive { return true }
-        return !(UIApplication.shared.connectedScenes as NSSet).contains(scene) && scene.activationState != .background && ambient.appIsActive
+        return MsgPresenter.scenes()?.contains(scene) != true && scene.activationState != .background && ambient.appIsActive
     }
 
     /// The width to build a message of `style` for, in this scene as it is now.

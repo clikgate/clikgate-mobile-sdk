@@ -1107,12 +1107,22 @@ final class MsgPresenter {
         return Self.window(key: true)?.rootViewController?.view
     }
 
+    /// The app's scenes, as the system holds them (a Swift set of them brings code of its own). Nil in a process
+    /// that has no app (a unit test's, or an app's own tests that run without it): the application object isn't
+    /// there, and asking it for its scenes in this form would stop the process.
+    @inline(never)
+    static func scenes() -> NSSet? {
+        let app = UIApplication.shared
+        return unsafeBitCast(app, to: Int.self) != 0 ? app.connectedScenes as NSSet : nil
+    }
+
     /// The app's key window (`key`), or its first window. With `front`: of the scenes in front, a window of the
     /// app's own that shows a screen, the key one before any other.
     @inline(never)
     static func window(key: Bool, front: Bool = false) -> UIWindow? {
+        guard let scenes = scenes() else { return nil }
         var first: UIWindow?
-        for scene in UIApplication.shared.connectedScenes as NSSet {
+        for scene in scenes {
             guard let scene = scene as? UIWindowScene, !front || scene.activationState == .foregroundActive else { continue }
             for window in scene.windows where !front || !(window is MsgOverlayWindow) && !window.isHidden && window.rootViewController != nil {
                 if !key || window.isKeyWindow { return window }
