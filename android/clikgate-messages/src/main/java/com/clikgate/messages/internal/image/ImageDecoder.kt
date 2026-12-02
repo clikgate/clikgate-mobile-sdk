@@ -54,14 +54,30 @@ internal object ImageDecoder {
     }
 
     /**
-     * Decodes [file] to about [targetW] x [targetH] pixels: the decoder first skips pixels in whole steps (so the
-     * full image never sits in memory), then scales the rest to the exact size while it decodes.
+     * How many pixels a side the decoder skips for a picture of [targetW] x [targetH]: in whole steps (1, 2, 4...),
+     * as long as both halved sides still cover it.
      */
-    fun decode(file: File, srcW: Int, srcH: Int, targetW: Int, targetH: Int, lowMemory: Boolean, deadline: Deadline?): Bitmap {
-        deadline?.check()
-        Guard.at(GuardSite.DECODE)
+    fun sample(srcW: Int, srcH: Int, targetW: Int, targetH: Int): Int {
         var sample = 1
         while (srcW / (sample * 2) >= targetW && srcH / (sample * 2) >= targetH) sample *= 2
+        return sample
+    }
+
+    /**
+     * What the decoder holds while it decodes with [sample]: the whole sampled picture, at four bytes a pixel. It
+     * scales that to the picture's size only afterwards, so this can be several times what the picture takes (a
+     * large file drawn small).
+     */
+    fun working(srcW: Int, srcH: Int, sample: Int): Long = max(1, srcW / sample).toLong() * max(1, srcH / sample) * 4
+
+    /**
+     * Decodes [file] to about [targetW] x [targetH] pixels: the decoder first skips pixels in whole steps ([sample],
+     * so the full image never sits in memory), then scales the rest to the exact size. Given one step more than
+     * that size needs, the picture comes out smaller than asked, and is drawn a little larger.
+     */
+    fun decode(file: File, srcW: Int, srcH: Int, targetW: Int, targetH: Int, sample: Int, lowMemory: Boolean, deadline: Deadline?): Bitmap {
+        deadline?.check()
+        Guard.at(GuardSite.DECODE)
         val o = BitmapFactory.Options()
         o.inSampleSize = sample
         val sampledW = max(1, srcW / sample)

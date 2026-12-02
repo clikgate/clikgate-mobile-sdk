@@ -6,14 +6,19 @@ import com.clikgate.messages.internal.safety.Deadline
 import com.clikgate.messages.internal.safety.MessageSession
 import com.clikgate.messages.internal.safety.Refused
 import com.clikgate.messages.internal.safety.Releasable
+import com.clikgate.messages.internal.safety.Safety
 import com.clikgate.messages.internal.safety.SkipReason
 import java.io.File
 
 /**
  * The decoded images of one message (one [MessageSession]). Every image is decoded off the main thread at the size
  * it will be shown, counted against the message's and the module's memory limits, and given back when the session
- * ends. If the images don't fit, they are decoded at half, then a quarter of the size; if they still don't fit,
- * the message isn't shown ([SkipReason.MEMORY_LOW]).
+ * ends. What is counted is what the decoder holds while it works: the whole sampled picture, which can be several
+ * times the picture it gives. An image that doesn't fit is decoded with one more step of pixels skipped (it is
+ * then drawn a little larger than it was decoded), then for half and for a quarter of its size; if it still
+ * doesn't fit, the message isn't shown ([SkipReason.MEMORY_LOW]). A decode within these limits that runs out of
+ * memory all the same means the app's memory is used up: every message comes down and all image memory is given
+ * back.
  */
 internal class MessageImages(private val session: MessageSession, private val memory: ImageMemory) {
     private var bytes = 0L
@@ -28,17 +33,24 @@ internal class MessageImages(private val session: MessageSession, private val me
         var shrink = if (memory.tightUntil > System.currentTimeMillis()) 2 else 1
         while (true) {
             val size = ImageDecoder.targetSize(src[0], src[1], viewW, viewH, cover, shrink)
-            // Four bytes a pixel until the decoded bitmap says less (an image with transparency never takes two)
-            val estimate = size[0].toLong() * size[1] * 4
             val key = sha256 + ":" + size[0] + "x" + size[1]
             val held = memory.acquire(key)
             if (held != null) return keep(key, held)
-            if (bytes + estimate <= memory.messageLimit && memory.fits(estimate)) {
+            // What must fit is what the decoder holds while it works: the whole sampled picture, at four bytes a
+            // pixel until the decoded bitmap says less (an image with transparency never takes two). When it
+            // doesn't fit, one more step of pixels is skipped: the picture then comes out smaller than it is drawn,
+            // but never under a quarter of that size
+            var sample = ImageDecoder.sample(src[0], src[1], size[0], size[1])
+            if (shrink < MAX_SHRINK && !room(ImageDecoder.working(src[0], src[1], sample))) sample *= 2
+            if (room(ImageDecoder.working(src[0], src[1], sample))) {
                 val decoded = try {
-                    ImageDecoder.decode(file, src[0], src[1], size[0], size[1], memory.lowMemoryPhone, deadline)
+                    ImageDecoder.decode(file, src[0], src[1], size[0], size[1], sample, memory.lowMemoryPhone, deadline)
                 } catch (e: OutOfMemoryError) {
-                    // Not enough memory for this size right now: try a smaller one
-                    null
+                    // What was asked for is within the limits, so it wasn't its size: the app's memory is used up.
+                    // As when any other code of a message runs out, every message comes down and all image memory
+                    // is given back. Nothing more is asked of that memory: no smaller try
+                    Safety.onOutOfMemory()
+                    throw Refused(SkipReason.MEMORY_LOW)
                 } catch (e: Refused) {
                     throw e
                 } catch (e: BudgetExceeded) {
@@ -47,10 +59,8 @@ internal class MessageImages(private val session: MessageSession, private val me
                     // The file passed its checksum but the platform can't decode it
                     throw Refused(SkipReason.IMAGE_DECODE_FAILED)
                 }
-                if (decoded != null) {
-                    val stored = memory.put(key, decoded)
-                    if (stored != null) return keep(key, stored)
-                }
+                val stored = memory.put(key, decoded)
+                if (stored != null) return keep(key, stored)
             }
             if (shrink >= MAX_SHRINK) throw Refused(SkipReason.MEMORY_LOW)
             shrink *= 2
@@ -73,6 +83,9 @@ internal class MessageImages(private val session: MessageSession, private val me
         val stored = memory.put(key, bitmap) ?: return null
         return keep(key, stored)
     }
+
+    /** True when [needed] more bytes fit under this message's limit and under the module's. */
+    private fun room(needed: Long): Boolean = bytes + needed <= memory.messageLimit && memory.fits(needed)
 
     private fun keep(key: String, bitmap: Bitmap): Bitmap {
         bytes += ImageMemory.sizeOf(bitmap)
