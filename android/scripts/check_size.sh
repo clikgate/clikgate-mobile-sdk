@@ -47,17 +47,21 @@ MESSAGES_BUDGET_KB=300
 HOOKS_CLASS=com.clikgate.messages.ClikgateMessagesHost
 AGP_BUILD_TOOLS=35.0.0 # AGP 8.9's default; update together with agp in gradle/libs.versions.toml
 
-if [ "${1:-}" != "--no-build" ]; then
-  ./gradlew :clikgate:assembleRelease :clikgate-messages:assembleRelease :clikgate-messages:copySizeClasspath \
-    :clikgate-messages:copyCoreSizeClasspath -q --console=plain
-fi
-
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 if [ -z "$SDK" ] && [ -f local.properties ]; then SDK="$(grep '^sdk.dir=' local.properties | cut -d= -f2-)"; fi
 if [ -z "$SDK" ]; then
   for d in "$HOME/Library/Android/sdk" "$HOME/Android/Sdk"; do [ -d "$d" ] && SDK="$d" && break; done
 fi
 [ -n "$SDK" ] || { echo "Android SDK not found (set ANDROID_HOME)"; exit 2; }
+# The build is told where the SDK was found, so it also runs on a machine with neither ANDROID_HOME nor a
+# local.properties
+export ANDROID_HOME="$SDK"
+
+if [ "${1:-}" != "--no-build" ]; then
+  ./gradlew :clikgate:assembleRelease :clikgate-messages:assembleRelease :clikgate-messages:copySizeClasspath \
+    :clikgate-messages:copyCoreSizeClasspath -q --console=plain
+fi
+
 BT="$SDK/build-tools/${BUILD_TOOLS:-$AGP_BUILD_TOOLS}"
 [ -d "$BT" ] || { echo "build-tools ${BUILD_TOOLS:-$AGP_BUILD_TOOLS} not installed in $SDK (run the build once, or set BUILD_TOOLS)"; exit 2; }
 echo "Measuring with $(basename "$BT")/lib/d8.jar"
