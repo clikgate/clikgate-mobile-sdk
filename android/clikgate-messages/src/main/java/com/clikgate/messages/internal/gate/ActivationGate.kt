@@ -308,7 +308,12 @@ internal class ActivationGate(
         if (pairProbed || waking) return
         pairProbed = true
         core.context { ctx ->
-            if (ctx == null) return@context
+            if (ctx == null) {
+                // The core makes no call yet (consent may come in a moment): the look isn't used up, and is taken
+                // the next time the module is looked at
+                pairProbed = false
+                return@context
+            }
             val fp = fingerprint(ctx.sdkKey)
             MessageThreads.onState {
                 val s = store() ?: return@onState

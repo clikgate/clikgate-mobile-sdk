@@ -369,6 +369,31 @@ internal class ActivationGateTest : MessageTest() {
     }
 
     @Test
+    fun theLookForASavedPairingIsNotUsedUpWhileTheCoreMakesNoCallYet() {
+        val live = FakeCore(feature = false, sdkKey = "cg_sdk_live_bbbbbbbb")
+        val first = gate(live)
+        assertTrue(pair(first, "cg_sdk_live_bbbbbbbb"))
+        await { first.isActive }
+        quiesce()
+        // A later launch, nothing published. The core makes no call yet: the person's consent comes a moment later
+        MessageThreads.resetForTests()
+        events.clear()
+        live.sdkKey = null
+        val next = gate(live)
+        next.evaluate()
+        settle()
+        assertFalse(next.isActive)
+        assertFalse(next.isPaired)
+        // Consent is given: the next look finds the saved pairing, in this same launch
+        live.sdkKey = "cg_sdk_live_bbbbbbbb"
+        next.evaluate()
+        await(what = "the paired phone to wake once the core may be asked") { next.isActive }
+        assertTrue(next.current!!.pairedOnly)
+        assertTrue(next.isPaired)
+        assertEquals(phone, next.previewId)
+    }
+
+    @Test
     fun aStoreAppThatWasPairedIsAPreviewPhoneAgainInItsNextLaunchWithNothingPublished() {
         val live = FakeCore(feature = false, sdkKey = "cg_sdk_live_bbbbbbbb")
         val first = gate(live)
