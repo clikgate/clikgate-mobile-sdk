@@ -84,7 +84,7 @@ struct MsgPlainComponent: MsgBlockComponent {
         if let caption = box.caption {
             runs.append(MsgTextRun(lines: caption.text.lines, font: context.font(for: box, size: caption.fontSize, weight: 400),
                                    color: ink, lineHeight: CGFloat(caption.fontSize * MsgDesignFrameStyles.captionLineHeight),
-                                   left: 0, width: CGFloat(box.w), top: 0, align: box.textAlign))
+                                   left: 0, width: CGFloat(box.w), top: 0, align: box.textAlign, marks: caption.text.marks))
             top = CGFloat(caption.height)
         }
         if let text = box.text, let lineHeight = box.lineHeight {
@@ -94,7 +94,7 @@ struct MsgPlainComponent: MsgBlockComponent {
             runs.append(MsgTextRun(lines: text.lines, font: context.font(for: box), color: ink, lineHeight: CGFloat(lineHeight),
                                    left: CGFloat(pad.left), width: CGFloat(max(0, box.w - pad.left - pad.right)),
                                    top: CGFloat(pad.top) + (box.kind.isLabel ? (inner - lines) / 2 : 0), align: box.textAlign,
-                                   letterSpacing: CGFloat(box.style.letterSpacing)))
+                                   letterSpacing: CGFloat(box.style.letterSpacing), marks: text.marks))
         } else if box.kind == .countdown, let digits = box.digits, let size = box.fontSize {
             if box.caption != nil { top += CGFloat(MsgDesignFrameStyles.countdownGap) }
             runs.append(MsgTextRun(lines: [digits], font: MsgBoxView.figures(context.font(for: box, size: size)), color: ink,

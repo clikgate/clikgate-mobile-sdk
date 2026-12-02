@@ -58,6 +58,8 @@ struct MsgTextRun {
     /// One line that is never wrapped or cut: drawn smaller, as a whole, when it is wider than `width` (countdown
     /// digits).
     var fits = false
+    /// For each line, the mark that sets it in its paragraph's direction (none: every line from the left).
+    var marks: [String] = []
 }
 
 /// A block's box: background (colour, gradient or image), corner radius, border, shadow, opacity, and any text
@@ -242,9 +244,13 @@ final class MsgBoxView: UIControl {
         for run in runs {
             let ascent = CTFontGetAscent(run.font), descent = CTFontGetDescent(run.font)
             var top = run.top
-            for line in run.lines {
+            // The values still open before the line (a value filled into the text is set apart by an isolate)
+            var open = 0
+            for (index, words) in run.lines.enumerated() {
                 defer { top += run.lineHeight }
-                guard !line.isEmpty else { continue }
+                guard !words.isEmpty else { continue }
+                // In its paragraph's direction, and a value that the line's end cuts kept apart on both lines
+                let line = MsgTextBreaker.drawn(words, mark: index < run.marks.count ? run.marks[index] : "\u{200E}", open: &open)
                 let attributes = NSMutableDictionary()
                 attributes.setObject(run.font, forKey: kCTFontAttributeName as NSString)
                 attributes.setObject(run.color, forKey: kCTForegroundColorAttributeName as NSString)

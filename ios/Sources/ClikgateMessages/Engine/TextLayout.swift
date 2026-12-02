@@ -23,6 +23,8 @@ protocol MsgTextMeasuring: Sendable {
 struct MsgTextLines: Sendable {
     var lines: [String] = []
     var widths: [Double] = []
+    /// For each line, the mark that sets it in its paragraph's direction (``MsgTextBreaker/mark(of:)``).
+    var marks: [String] = []
 
     var count: Int { lines.count }
     var widest: Double { widths.max() ?? 0 }
@@ -135,6 +137,38 @@ enum MsgTextBreaker {
         return true
     }
 
+    /// The strong mark a line is drawn after, which sets it in its paragraph's direction however the line itself
+    /// starts. A paragraph is set from its first strong character, whatever the direction of the app, the phone or
+    /// the language: from the right (U+200F) when its first left-to-right or right-to-left character is a
+    /// right-to-left one, from the left (U+200E) otherwise, also when it has none (the characters' own classes
+    /// decide, as the Unicode rules for a paragraph's direction say). What stands inside an isolate (U+2066 to
+    /// U+2068 … U+2069: a value filled into the text) is passed over.
+    @inline(never)
+    static func mark(of paragraph: String) -> String {
+        var text = paragraph, before = ""
+        // (The innermost isolates first, and one that isn't closed to the end)
+        while text != before {
+            before = text
+            text = text.replacingOccurrences(of: "[\u{2066}-\u{2068}][^\u{2066}-\u{2069}]*(?:\u{2069}|$)", with: "", options: .regularExpression)
+        }
+        return text.range(of: #"^[^\p{bc=L}\p{bc=R}\p{bc=AL}]*[\p{bc=R}\p{bc=AL}]"#, options: .regularExpression) == nil ? "\u{200E}" : "\u{200F}"
+    }
+
+    /// A line as it is drawn: after its paragraph's `mark`, and with a value that a line's end cuts closed there and
+    /// opened again on the next line (`open`: the values still open before the line, and after it). The marks have
+    /// no width: the line is as wide as it was measured.
+    @inline(never)
+    static func drawn(_ line: String, mark: String, open: inout Int) -> String {
+        var out = mark
+        for _ in 0..<open { out += "\u{2068}" }
+        out += line
+        for scalar in line.unicodeScalars {
+            if scalar.value >= 0x2066, scalar.value <= 0x2068 { open += 1 } else if scalar.value == 0x2069, open > 0 { open -= 1 }
+        }
+        for _ in 0..<open { out += "\u{2069}" }
+        return out
+    }
+
     /// The code points of `text`.
     @inline(never)
     static func length(_ text: String) -> Int {
@@ -148,7 +182,7 @@ enum MsgTextBreaker {
     static func lines(_ text: String, width: Double, deadline: MsgDeadline, measure: (String) -> Double) throws -> MsgTextLines {
         guard !isBlank(text) else { return MsgTextLines() }
         let width = max(width, 1)
-        var lines: [String] = []
+        var lines: [String] = [], marks: [String] = []
         for paragraph in text.components(separatedBy: "\n") {
             // The break spaces after the line's last word count only once a word follows them
             var line = "", gap = ""
@@ -176,10 +210,13 @@ enum MsgTextBreaker {
                 }
             }
             lines.append(line)
+            // Every line of a paragraph is set in the paragraph's direction
+            let mark = mark(of: paragraph)
+            while marks.count < lines.count { marks.append(mark) }
         }
         var widths: [Double] = []
         for line in lines { widths.append(measure(line)) }
-        return MsgTextLines(lines: lines, widths: widths)
+        return MsgTextLines(lines: lines, widths: widths, marks: marks)
     }
 }
 
