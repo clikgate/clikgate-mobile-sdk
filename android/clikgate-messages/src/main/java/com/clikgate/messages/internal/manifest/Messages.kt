@@ -522,7 +522,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         dir?.let { write(File(it, "manifest.checked"), signedBy.toString().toByteArray()) }
         m.entries = out
         manifest = m
-        if (ledger.reset(m.limitsResetAt)) saveLedger()
+        // "Reset limits for this device" is a test tool: it counts on a paired test phone, and nowhere else
+        if (testKey && MessagesRuntime.gate.isPaired && ledger.reset(m.limitsResetAt)) saveLedger()
         for (e in out) if (e.triggerType == "goal_reached" && e.goalAt > 0 && now - e.goalAt < Ledger.DAY_MS && ledger.takeGoal(e.id, e.goalAt)) goalsDue.add(e.id)
         saveLedger()
         syncAssets()

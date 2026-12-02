@@ -394,6 +394,46 @@ internal class StorePreviewTest : FeatureTest() {
     }
 
     @Test
+    fun aResetOfTheLimitsCountsOnAPairedTestPhoneAndNowhereElse() {
+        val once = entry(id(1), "inline_card", card, "home_top", "limits" to obj("max_per_person" to 1))
+        // The reset's time as a manifest writes it (whole seconds), just after everything counted so far
+        fun reset(stamp: String) = obj("limits_reset_at" to java.time.Instant.ofEpochSecond(Messages.clock() / 1000 + 1).toString(), "generated_at" to stamp)
+        /** The message is seen once, and at the next start it is not shown again: its limit is used up. */
+        fun seenOnce(sdkKey: String) {
+            val before = eventsMade("inapp_view").size
+            backend.publish(once)
+            start(sdkKey = sdkKey)
+            awaitMessage()
+            watch(1_600)
+            await(what = "the view") { eventsMade("inapp_view").size == before + 1 }
+            closeApp()
+            start(sdkKey = sdkKey)
+            quiesce()
+            settle(400)
+            assertEquals("seen once, as often as it may be", 0, place.childCount)
+        }
+        // The app from the store: a manifest that says "reset the limits" resets nothing
+        seenOnce("cg_sdk_live_0123456789")
+        backend.publish(once, extra = reset("2026-11-30T10:05:00Z"))
+        refetch()
+        decided()
+        assertEquals("no reset in the app people have", 0, place.childCount)
+        // A test build that isn't paired: nothing either
+        closeApp()
+        seenOnce("cg_sdk_test_0123456789")
+        backend.publish(once, extra = reset("2026-11-30T10:06:00Z"))
+        refetch()
+        decided()
+        assertEquals("no reset on a phone that isn't a paired test phone", 0, place.childCount)
+        // Paired: the reset counts, and the message is shown again
+        pairPhone()
+        pass(2_000)
+        backend.publish(once, extra = reset("2026-11-30T10:07:00Z"))
+        refetch()
+        awaitMessage("the message again, after the limits were reset for this paired test phone")
+    }
+
+    @Test
     fun aPairedTestPhoneIsShownAPublishedTestMessageOnRequestAndAnUnpairedOneIsNot() {
         fun popup(n: Int) = entry(id(n), "dialog", dialog, null, "trigger" to obj("type" to "screen_view", "screen" to "checkout"))
         backend.publish(popup(3), extra = asked(3, mode = "show_now"))
