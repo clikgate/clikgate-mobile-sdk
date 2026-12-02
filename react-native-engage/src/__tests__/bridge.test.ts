@@ -271,7 +271,7 @@ describe('the overlay host', () => {
     );
     // And when the module of that run goes
     expect(kotlinModule).toMatch(
-      /override fun invalidate\(\) \{\s+ActionHub\.detach\(this\)[\s\S]{0,160}EngageHooks\.overlays\(false\)[\s\S]{0,40}super\.invalidate\(\)/
+      /override fun invalidate\(\) \{[\s\S]{0,120}ActionHub\.detach\(this\)[\s\S]{0,160}EngageHooks\.overlays\(false\)[\s\S]{0,40}super\.invalidate\(\)/
     );
     expect(swift).toMatch(
       /public func forget\(_ module: AnyObject\) \{[\s\S]{0,260}overlaysSaid = false\s+EngageHooks\.overlays\(false\)\s+\}/
@@ -328,8 +328,20 @@ describe('the overlay host', () => {
     expect(configure.indexOf('EngageHooks.attach(')).toBeLessThan(
       configure.indexOf('ClikgateMessages.setSigningKeys(')
     );
-    // And again when a host comes: the start may have had no screen in front
-    expect(kotlinModule.match(/EngageHooks\.attach\(/g)).toHaveLength(2);
+    // And again when a host comes, and each time the app's screen comes to the front after the
+    // start: JavaScript may have started in-app messages with no screen up yet (an app woken in
+    // the background), and the add-on takes a screen it already knows of once
+    expect(kotlinModule.match(/EngageHooks\.attach\(/g)).toHaveLength(3);
+    expect(kotlinModule).toMatch(
+      /override fun onHostResume\(\) \{\s+if \(started\) quietly \{ EngageHooks\.attach\(reactApplicationContext, reactApplicationContext\.currentActivity\) \}\s+\}/
+    );
+    expect(configure).toMatch(
+      /if \(!started\) \{\s+started = true\s+reactApplicationContext\.addLifecycleEventListener\(screens\)\s+\}/
+    );
+    // Nothing of it outlives the run of the JavaScript that started it
+    expect(kotlinModule).toMatch(
+      /override fun invalidate\(\) \{\s+started = false\s+quietly \{ reactApplicationContext\.removeLifecycleEventListener\(screens\) \}/
+    );
     for (const file of readdirSync(join(ROOT, KOTLIN_DIR))) {
       const text = kotlin(file);
       expect([
@@ -597,6 +609,7 @@ describe('what the add-ons offer a host is used, each call in one place', () => 
 
 describe('a view is counted only when the person can see the message (Android)', () => {
   const place = kotlin('RNClikgatePlaceView.kt');
+  const clip = kotlin('PlaceClip.kt');
 
   it('the native view carries what React Native lets of it be seen as its clip, before every frame', () => {
     expect(place).toMatch(
@@ -609,21 +622,91 @@ describe('a view is counted only when the person can see the message (Android)',
       'viewTreeObserver.removeOnPreDrawListener(beforeDraw)'
     );
     // Never more than the room JavaScript gave it
-    expect(place).toMatch(
-      /if \(native != null && \(native\.height > height \|\| native\.width > width\)\) \{\s+left = 0\s+top = 0\s+right = width\s+bottom = height\s+cut = true\s+\}/
+    expect(place).toContain(
+      'seen.room(width, height, native.width, native.height)'
     );
     // Cut by every parent that hides its overflow, scroll views among them
     expect(place).toMatch(
       /if \(view is ReactOverflowView\) \{\s+val overflow = view\.overflow\s+return overflow == "hidden" \|\| overflow == "scroll"\s+\}\s+return view is ScrollView \|\| view is HorizontalScrollView/
     );
-    // Nothing left to see is an empty clip; nothing cutting it is no clip at all
     expect(place).toMatch(
-      /if \(right <= left \|\| bottom <= top\) \{\s+left = 0\s+top = 0\s+right = 0\s+bottom = 0\s+\}/
+      /if \(clips\(view\)\) \{\s+view\.getLocationInWindow\(there\)\s+seen\.ancestor\(there\[0\] - here\[0\], there\[1\] - here\[1\], view\.width, view\.height, scaleX, scaleY, innerX, innerY\)\s+\}/
     );
+    // Nothing cutting it is no clip at all, and the clip is set only when it changes
     expect(place).toMatch(
-      /if \(!cut\) \{\s+if \(clipped\) \{\s+clipped = false\s+clipBounds = null\s+\}\s+return\s+\}/
+      /if \(!seen\.cut\) \{\s+if \(clipped\) \{\s+clipped = false\s+clipBounds = null\s+\}\s+return\s+\}/
     );
     expect(place.match(/clipBounds = /g)).toHaveLength(2);
+  });
+
+  it('a message keeps its last row and its shadow: a pixel is allowed, and edges are rounded outwards', () => {
+    // The room can end one pixel short of the message (edges sit on whole pixels by position)
+    expect(clip).toMatch(
+      /fun room\(width: Int, height: Int, placeWidth: Int, placeHeight: Int\) \{\s+if \(placeWidth <= width \+ 1 && placeHeight <= height \+ 1\) return\s+within\(0\.0, 0\.0, width\.toDouble\(\), height\.toDouble\(\)\)\s+\}/
+    );
+    expect(clip).toMatch(
+      /left = whole\(Math\.floor\(l\)\)\s+top = whole\(Math\.floor\(t\)\)\s+right = whole\(Math\.ceil\(r\)\)\s+bottom = whole\(Math\.ceil\(b\)\)/
+    );
+    // Nothing left to see is an empty clip
+    expect(clip).toMatch(
+      /if \(right <= left \|\| bottom <= top\) \{\s+left = 0\s+top = 0\s+right = 0\s+bottom = 0\s+\}/
+    );
+  });
+
+  it('under a screen that is drawn larger or smaller, a parent is where the view’s own measure has it', () => {
+    // The window's distances divided by the scale the view is drawn at; the parent's size by the
+    // scale between the two
+    expect(clip).toMatch(
+      /val x1 = dx \/ scaleX\.toDouble\(\)\s+val y1 = dy \/ scaleY\.toDouble\(\)\s+val x2 = x1 \+ width \/ innerX\.toDouble\(\)\s+val y2 = y1 \+ height \/ innerY\.toDouble\(\)/
+    );
+    expect(clip).toMatch(
+      /within\(minOf\(x1, x2\), minOf\(y1, y2\), maxOf\(x1, x2\), maxOf\(y1, y2\)\)/
+    );
+    // The view's own scale and that of every view above it, and of those below each parent
+    expect(place).toMatch(
+      /var scaleX = this\.scaleX\s+var scaleY = this\.scaleY\s+var upright = upright\(this\)\s+var above: ViewParent\? = parent\s+while \(above is View\) \{\s+val view: View = above\s+scaleX \*= view\.scaleX\s+scaleY \*= view\.scaleY\s+if \(!upright\(view\)\) upright = false\s+above = view\.parent\s+\}/
+    );
+    expect(place).toMatch(
+      /innerX \*= view\.scaleX\s+innerY \*= view\.scaleY\s+above = view\.parent/
+    );
+    // A turned view has no upright rectangle here: the parents cut nothing while it lasts
+    expect(place).toMatch(/if \(upright\) \{\s+getLocationInWindow\(here\)/);
+    expect(place).toMatch(
+      /fun upright\(view: View\): Boolean = view\.rotation == 0f && view\.rotationX == 0f && view\.rotationY == 0f/
+    );
+  });
+
+  it('the arithmetic touches no view and is run as unit tests, which are not in the package', () => {
+    expect(clip).not.toMatch(/^import /m);
+    expect(clip).not.toMatch(/\bView\b|android\./);
+    const tests = join(
+      'android',
+      'src',
+      'test',
+      'java',
+      'com',
+      'clikgate',
+      'reactnative',
+      'messages'
+    );
+    expect(readdirSync(join(ROOT, tests)).sort()).toEqual([
+      'FontFilesTest.kt',
+      'PlaceClipTest.kt',
+    ]);
+    expect(read(tests, 'PlaceClipTest.kt').match(/@Test/g)!.length).toBe(13);
+    expect(read(tests, 'FontFilesTest.kt').match(/@Test/g)!.length).toBe(7);
+    expect(read('android', 'build.gradle')).toContain(
+      'testImplementation "junit:junit:4.13.2"'
+    );
+    expect(pkg.files).toContain('!android/src/test');
+    // The workflow that builds the example runs them
+    const workflow = readFileSync(
+      join(ROOT, '..', '.github', 'workflows', 'react-native-engage.yml'),
+      'utf8'
+    );
+    expect(workflow).toContain(
+      './gradlew :clikgate_react-native-engage:testDebugUnitTest'
+    );
   });
 });
 

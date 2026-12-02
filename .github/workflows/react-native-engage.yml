@@ -115,6 +115,10 @@ jobs:
       - name: Publish the native SDK and the Clikgate Engage add-on to Maven local
         working-directory: android
         run: ./gradlew :clikgate:publishToMavenLocal :clikgate-messages:publishToMavenLocal
+      # The glue's own arithmetic: what can be seen of a place (its clip), and the font files found by name
+      - name: Unit tests of the Kotlin glue
+        working-directory: react-native-engage/example/android
+        run: ./gradlew :clikgate_react-native-engage:testDebugUnitTest -PreactNativeArchitectures=arm64-v8a
       # Two release builds of the example for the ABI phones use, shrunk as an app's release build is (R8): with
       # the package and without it. The first also compiles the Kotlin glue against React Native's generated
       # interfaces and the add-on.

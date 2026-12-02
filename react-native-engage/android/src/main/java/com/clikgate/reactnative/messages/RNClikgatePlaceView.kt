@@ -57,6 +57,7 @@ internal class RNClikgatePlaceView(private val reactContext: ThemedReactContext)
   /** This view's clip as it was set last (see [fitClip]); [clipped] false: none. */
   private val clip = Rect()
   private var clipped = false
+  private val seen = PlaceClip()
   private val here = IntArray(2)
   private val there = IntArray(2)
 
@@ -234,61 +235,64 @@ internal class RNClikgatePlaceView(private val reactContext: ThemedReactContext)
    * React Native cuts what a view shows in ways the platform's own "how much of this view can be seen" doesn't
    * see: a parent with `overflow: hidden` clips while it draws, and a scroll view inside a React Native view
    * isn't asked at all. The add-on counts a view of a message with that platform check. So this view carries,
-   * as its own clip, exactly what React Native lets of it be seen: the room JavaScript gave it (a message is
-   * laid out at its own height before JavaScript has made room for it, and while the room moves), cut by every
-   * parent that clips. What is drawn doesn't change, because those parents cut the same pixels; what is counted
-   * does. With nothing cutting it there is no clip, and a message at rest keeps its shadow.
+   * as its own clip, what React Native lets of it be seen: the room JavaScript gave it (a message is laid out
+   * at its own height before JavaScript has made room for it, and while the room moves), cut by every parent
+   * that clips. What is drawn doesn't change, because those parents cut the same pixels; what is counted does.
+   * With nothing cutting it there is no clip, and a message at rest keeps its shadow. The arithmetic, with its
+   * two rules that keep a message whole, is [PlaceClip]'s.
    */
   private fun fitClip() {
     val native = place
-    var left = Int.MIN_VALUE
-    var top = Int.MIN_VALUE
-    var right = Int.MAX_VALUE
-    var bottom = Int.MAX_VALUE
-    var cut = false
-    if (native != null && (native.height > height || native.width > width)) {
-      left = 0
-      top = 0
-      right = width
-      bottom = height
-      cut = true
-    }
+    seen.start()
     if (native != null) {
-      getLocationInWindow(here)
+      seen.room(width, height, native.width, native.height)
+      // How much larger the window draws this view than its own measure says: its scale and that of every
+      // view above it. A view that is turned (a flip, a rotating transition) has no upright rectangle in this
+      // view's measure: the parents then cut nothing here, for as long as it lasts
+      var scaleX = this.scaleX
+      var scaleY = this.scaleY
+      var upright = upright(this)
       var above: ViewParent? = parent
       while (above is View) {
         val view: View = above
-        if (clips(view)) {
-          view.getLocationInWindow(there)
-          val x = there[0] - here[0]
-          val y = there[1] - here[1]
-          left = maxOf(left, x)
-          top = maxOf(top, y)
-          right = minOf(right, x + view.width)
-          bottom = minOf(bottom, y + view.height)
-          cut = true
-        }
+        scaleX *= view.scaleX
+        scaleY *= view.scaleY
+        if (!upright(view)) upright = false
         above = view.parent
       }
+      if (upright) {
+        getLocationInWindow(here)
+        var innerX = this.scaleX
+        var innerY = this.scaleY
+        above = parent
+        while (above is View) {
+          val view: View = above
+          if (clips(view)) {
+            view.getLocationInWindow(there)
+            seen.ancestor(there[0] - here[0], there[1] - here[1], view.width, view.height, scaleX, scaleY, innerX, innerY)
+          }
+          innerX *= view.scaleX
+          innerY *= view.scaleY
+          above = view.parent
+        }
+      }
     }
-    if (!cut) {
+    seen.end()
+    if (!seen.cut) {
       if (clipped) {
         clipped = false
         clipBounds = null
       }
       return
     }
-    if (right <= left || bottom <= top) {
-      left = 0
-      top = 0
-      right = 0
-      bottom = 0
-    }
-    if (clipped && clip.left == left && clip.top == top && clip.right == right && clip.bottom == bottom) return
-    clip.set(left, top, right, bottom)
+    if (clipped && clip.left == seen.left && clip.top == seen.top && clip.right == seen.right && clip.bottom == seen.bottom) return
+    clip.set(seen.left, seen.top, seen.right, seen.bottom)
     clipped = true
     clipBounds = clip
   }
+
+  /** False for a view that is turned about any axis. */
+  private fun upright(view: View): Boolean = view.rotation == 0f && view.rotationX == 0f && view.rotationY == 0f
 
   /** True when [view] cuts what its children show: a React Native view or scroll view that hides its overflow. */
   private fun clips(view: View): Boolean {

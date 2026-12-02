@@ -27,6 +27,7 @@
     "CHANGELOG.md",
     "!ios/build",
     "!android/build",
+    "!android/src/test",
     "!android/.gradle",
     "!android/gradle",
     "!android/gradlew",

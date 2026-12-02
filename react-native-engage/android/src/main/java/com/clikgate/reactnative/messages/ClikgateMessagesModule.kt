@@ -2,6 +2,7 @@ package com.clikgate.reactnative.messages
 
 import com.clikgate.messages.ClikgateMessages
 import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.LifecycleEventListener
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableArray
@@ -23,9 +24,30 @@ class ClikgateMessagesModule(reactContext: ReactApplicationContext) : NativeClik
   @Volatile
   private var overlaysSaid = false
 
+  /** True once this run of the JavaScript has started in-app messages: only then is the add-on touched. */
+  @Volatile
+  private var started = false
+
+  /**
+   * Each time the app's screen comes to the front after that, the add-on is told of it. It needs that when
+   * JavaScript started in-app messages with no screen up yet (the app was woken in the background), and takes
+   * a screen it already knows of once.
+   */
+  private val screens = object : LifecycleEventListener {
+    override fun onHostResume() {
+      if (started) quietly { EngageHooks.attach(reactApplicationContext, reactApplicationContext.currentActivity) }
+    }
+
+    override fun onHostPause() = Unit
+
+    override fun onHostDestroy() = Unit
+  }
+
   override fun getName(): String = NAME
 
   override fun invalidate() {
+    started = false
+    quietly { reactApplicationContext.removeLifecycleEventListener(screens) }
     ActionHub.detach(this)
     // This run of the JavaScript is over, and its overlay host with it
     quietly { UiThreadUtil.runOnUiThread { quietly { EngageHooks.overlays(false) } } }
@@ -64,6 +86,11 @@ class ClikgateMessagesModule(reactContext: ReactApplicationContext) : NativeClik
       // in front, and to ask about a pairing link that opened the app, with or without an overlay host
       UiThreadUtil.runOnUiThread {
         quietly { EngageHooks.attach(reactApplicationContext, reactApplicationContext.currentActivity) }
+      }
+      // With no screen up yet, the next one that comes to the front is the one
+      if (!started) {
+        started = true
+        reactApplicationContext.addLifecycleEventListener(screens)
       }
       // Custom actions first: the add-on knows them before it reads its first message
       ActionHub.attach(this)

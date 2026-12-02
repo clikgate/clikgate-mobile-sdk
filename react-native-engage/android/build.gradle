@@ -78,4 +78,9 @@ android {
 dependencies {
   implementation "com.facebook.react:react-android"
   implementation "com.clikgate:clikgate-engage:${clikgateEngageVersion}"
+
+  // The glue's own arithmetic (what can be seen of a place, a font's files) has unit tests in src/test. They
+  // run in this repository (the example's ./gradlew :clikgate_react-native-engage:testDebugUnitTest) and
+  // aren't in the npm package.
+  testImplementation "junit:junit:4.13.2"
 }

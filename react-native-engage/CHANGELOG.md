@@ -16,8 +16,9 @@ Clikgate Engage for React Native starts at 3.0.0. Versions 2.x under this packag
 - Components: `<ClikgatePlace name />` for inline messages (with `screen`, a view is counted only while the app is
   on that screen), `<ClikgateOverlayHost />` for messages over the app (no pop-up shows without it), and
   `<ClikgateScreen name />` to report a screen from inside it.
-- A button's page of the app reaches `Clikgate.onDeepLink` on Android and iOS. Registered paths are the editor's
-  suggestions and the list the phone checks.
+- A button's page of the app reaches `Clikgate.onDeepLink` on Android and iOS. A page tapped before your app has
+  any `onDeepLink` listener is kept by the Clikgate SDK and given to the first listener you add, and the button's
+  fallback doesn't open. Registered paths are the editor's suggestions and the list the phone checks.
 - Pairing a phone for previews with the dashboard's QR code needs no code in your app: the QR code is a Clikgate
   link, and the phone asks the person holding it before it pairs. `pair(code)` pairs with a code, `unpair()` ends
   a phone's time as a preview phone.
@@ -27,5 +28,5 @@ Clikgate Engage for React Native starts at 3.0.0. Versions 2.x under this packag
 - Expo config plugin `"plugins": ["@clikgate/react-native-engage"]`: no options, changes no file, warns when the New
   Architecture is off.
 - Size in an app (this package's own JavaScript and native glue; the native add-ons are measured by themselves):
-  Android arm64 129.2 KB, iOS arm64 125.0 KB; limit 150 KB. Of that the JavaScript is 50.7 KB as Hermes bytecode
+  Android arm64 131.6 KB, iOS arm64 125.0 KB; limit 150 KB. Of that the JavaScript is 50.7 KB as Hermes bytecode
   (34.1 KB minified).

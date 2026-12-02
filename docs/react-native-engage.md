@@ -268,8 +268,12 @@ ClikgateMessages.registerAction('open_kyc', (values) => {
 `Clikgate.onDeepLink` listener as a link into your app does, on Android and on iOS, so the routing you have for
 links handles it: `link.path` is the page, `link.data` the values the button carries, and `link.matchType` is
 `in_app_message`. Your app needs no URL scheme for this. Call `Clikgate.configure` before
-`ClikgateMessages.configure`, so that the listener is there. On iOS, when nothing listens for links at the moment
-of the tap, the page isn't opened, and the log says so once.
+`ClikgateMessages.configure`, and add your `Clikgate.onDeepLink` listener when your app starts.
+
+A page tapped before your app has any `onDeepLink` listener isn't lost and isn't opened then: the Clikgate SDK
+keeps it, as it keeps every link that arrives before the first listener (the latest ten), and gives it to the
+first listener you add. That can be some time after the tap, and the button's fallback doesn't open in between.
+Only where the Clikgate SDK itself isn't set up does the page go nowhere; on iOS the log then says so once.
 
 Tell the package which pages your app opens, with `configure` as `paths`, or later:
 
