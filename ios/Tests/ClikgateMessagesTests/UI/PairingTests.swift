@@ -310,12 +310,19 @@ final class PairingTests: XCTestCase {
         XCTAssertEqual(rig.slot.showing, card, "a draft is nothing on a phone its user didn't pair")
         XCTAssertEqual(rig.links.asked, 0)
         XCTAssertTrue(rig.server.requests(Self.byClick).isEmpty)
-        // The next launch: the same
+        // The next launch, told the same things: the same. (The card had its one view of the day in the first
+        // launch, so nothing shows now: a draft least of all)
         rig.presenter.runtime.hideAll()
         let again = self.rig(state: rig.state)
+        again.server.always(Self.manifest, again.signer.response(TestManifest.body(cardAndDraft(TestSigner.phone), extra: ask)))
         again.start()
-        wait(5, "the card", until: { again.slot.showing == self.card })
+        wait(5, "the manifest", until: { again.presenter.manifest != nil })
+        spin(1)
         XCTAssertEqual(again.stage.services.signing.pairing, 0)
+        XCTAssertNil(again.stage.services.signing.pairedId)
+        XCTAssertEqual(again.presenter.manifest?.entries.map { $0.id }, [card], "the draft is for another phone")
+        XCTAssertNotEqual(again.slot.showing, draft)
+        XCTAssertFalse(again.presenter.isOverlayShowing)
     }
 
     // MARK: A pairing code, typed, scanned or as a link
