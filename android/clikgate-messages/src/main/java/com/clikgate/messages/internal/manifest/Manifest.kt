@@ -62,6 +62,10 @@ internal class Entry(
     /** The image files this phone needs, by asset id. */
     @JvmField var needs: Map<String, AssetNeed> = emptyMap()
 
+    /** SHA-256 of the signed text, and the key whose signature was taken for it when its manifest was accepted. */
+    @JvmField var digest: String = ""
+    @JvmField var keyId: String = ""
+
     val overlay: Boolean get() = format.overlay
     val preview: Boolean get() = ref.preview
 
@@ -107,6 +111,9 @@ internal class Manifest(json: JSONObject) {
 
     /** The messages whose layouts passed, filled in when the manifest is accepted. */
     @JvmField var entries: List<Entry> = emptyList()
+
+    /** The keys that could sign a message when this manifest was accepted: the app's own, for its mode, not revoked. */
+    @JvmField var signers: Set<String> = emptySet()
 
     init {
         json.optJSONObject("values")?.let { v -> for (k in v.keys()) scalar(v.opt(k))?.let { values[k] = it } }

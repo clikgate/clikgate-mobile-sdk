@@ -15,9 +15,11 @@ import com.clikgate.messages.internal.safety.FaultHook
 import com.clikgate.messages.internal.safety.Guard
 import com.clikgate.messages.internal.safety.GuardSite
 import com.clikgate.messages.internal.safety.Safety
+import com.clikgate.messages.internal.view.MessageSurfaceView
 import com.clikgate.messages.testkit.Backend.Companion.entry
 import com.clikgate.messages.testkit.Backend.Companion.id
 import com.clikgate.messages.testkit.FeatureTest
+import com.clikgate.messages.testkit.Layouts
 import com.clikgate.messages.testkit.Layouts.button
 import com.clikgate.messages.testkit.Layouts.container
 import com.clikgate.messages.testkit.Layouts.heading
@@ -301,6 +303,99 @@ internal class EndsOnScreenTest : FeatureTest() {
         assertNull("the stopped pop-up didn't come back", frame())
         assertFalse(MessagesRuntime.overlayShowing)
         assertTrue(Safety.liveSessions().none { it.ref.messageId == id(3) })
+    }
+
+    /** The heading of the pop-up that is up, as it is drawn. */
+    private fun popUpHeading(): String? {
+        var level = listOf<View>(frame() ?: return null)
+        while (level.isNotEmpty()) {
+            level.filterIsInstance<MessageSurfaceView>().firstOrNull()?.let { return it.viewOf("h")?.contentDescription?.toString() }
+            level = level.flatMap { v -> if (v is ViewGroup) (0 until v.childCount).map { v.getChildAt(it) } else emptyList() }
+        }
+        return null
+    }
+
+    /** The words of a message's next version: another heading. */
+    private fun newWords(): JSONObject = obj("en" to JSONObject(Layouts.TEXTS).put("heading", "A new offer"))
+
+    @Test
+    fun aPopUpLeavesWhenTheKeyThatSignedItIsRevokedThoughANewerVersionOfItsMessageIsListed() {
+        // Signed with the organisation's main key alone
+        backend.signers = listOf(TestKeys.LIVE)
+        backend.publish(entry(id(3), "dialog", dialog, null, "trigger" to obj("type" to "app_open")))
+        start()
+        awaitPopUp()
+        // The key is exposed. The organisation revokes it and publishes the message again as a new version, signed
+        // with its backup key
+        backend.revoke(TestKeys.LIVE)
+        backend.signers = listOf(TestKeys.BACKUP)
+        backend.publish(entry(id(3), "dialog", dialog, null, "trigger" to obj("type" to "app_open"), "version" to 2, "translations" to newWords()))
+        refetch()
+        // What is up was signed with the revoked key: it leaves, though its message is listed
+        await(15_000, "the pop-up signed with the revoked key to leave") { frame() == null && !MessagesRuntime.overlayShowing }
+        settle(300)
+        assertTrue("the person closed nothing", eventsMade("inapp_dismiss").isEmpty())
+        assertTrue("the new version was taken: ${skipped()}", skipped().isEmpty())
+    }
+
+    @Test
+    fun aPopUpSignedWithBothKeysStaysWhenTheMainKeyIsRevoked() {
+        // The organisation's signer has both keys loaded: the message carries both signatures
+        backend.publish(entry(id(3), "dialog", dialog, null, "trigger" to obj("type" to "app_open")))
+        start()
+        val up = awaitPopUp()
+        backend.revoke(TestKeys.LIVE)
+        refetch()
+        val memory = java.io.File(app.noBackupFilesDir, "clikgate_messages/signing-live.json")
+        await(what = "the revocation to be remembered") { memory.isFile && memory.readText().contains(TestKeys.LIVE.keyId) }
+        quiesce()
+        settle(300)
+        // The same version is listed and the backup key's signature holds: nothing needed signing again
+        assertTrue("the pop-up that was up is still up", frame() === up && MessagesRuntime.overlayShowing)
+        assertTrue(skipped().isEmpty())
+    }
+
+    @Test
+    fun aPopUpThatIsUpStaysAsItIsWhenItsMessageIsEdited() {
+        backend.publish(
+            entry(id(1), "inline_card", card, "home_top"),
+            entry(id(3), "dialog", dialog, null, "trigger" to obj("type" to "app_open")),
+        )
+        start()
+        awaitMessage()
+        val up = awaitPopUp()
+        assertEquals("Fund your wallet", popUpHeading())
+        // The team edits both messages: new versions, with another heading
+        backend.publish(
+            entry(id(1), "inline_card", card, "home_top", "version" to 2, "translations" to newWords()),
+            entry(id(3), "dialog", dialog, null, "trigger" to obj("type" to "app_open"), "version" to 2, "translations" to newWords()),
+        )
+        refetch()
+        // The place draws its new version, so the phone has the new manifest
+        await(15_000, "the place to show the new version") { place.childCount == 1 && surface().viewOf("h")?.contentDescription == "A new offer" }
+        quiesce()
+        settle(300)
+        // The pop-up is not changed under the person: the same views, the same words, the version it came up as
+        assertTrue("the pop-up that was up is still up", frame() === up && MessagesRuntime.overlayShowing)
+        assertEquals("Fund your wallet", popUpHeading())
+        assertEquals(1, Safety.liveSessions().single { it.ref.placeKey == null }.ref.version)
+        assertTrue("nothing was closed", eventsMade("inapp_dismiss").isEmpty())
+        assertTrue(skipped().isEmpty())
+    }
+
+    @Test
+    fun aMessageInAPlaceIsDrawnAgainWhenANewVersionOfItComes() {
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        start()
+        awaitMessage()
+        assertEquals("Fund your wallet", surface().viewOf("h")!!.contentDescription)
+        // The team edits the message
+        backend.publish(entry(id(1), "inline_card", card, "home_top", "version" to 2, "translations" to newWords()))
+        refetch()
+        await(15_000, "the place to show the new version") { place.childCount == 1 && surface().viewOf("h")?.contentDescription == "A new offer" }
+        quiesce()
+        assertEquals("what is in the place is the new version", listOf(2), Safety.liveSessions().map { it.ref.version })
+        assertTrue(skipped().isEmpty())
     }
 
     @Test

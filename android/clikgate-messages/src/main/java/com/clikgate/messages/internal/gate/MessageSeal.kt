@@ -198,6 +198,9 @@ internal class MessageSeal(
     /** The IDs of the app's keys, for the setup report. */
     val keyIds: List<String> get() = keys.map { it.keyId }.distinct().sorted()
 
+    /** The IDs of the keys that can sign a message now: the app's own, for its mode, and not revoked. State thread. */
+    fun signers(): Set<String> = keys.filter { it.fits(mode) && !state.isRevoked(it.keyId) }.mapTo(HashSet()) { it.keyId }
+
     /**
      * Takes in the manifest's revocation notices, before any message is looked at. A notice counts only when a
      * built-in backup key signed it and it names a built-in main key: then that key is revoked for good, and

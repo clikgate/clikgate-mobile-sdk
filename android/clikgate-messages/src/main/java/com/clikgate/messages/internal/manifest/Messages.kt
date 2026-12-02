@@ -171,6 +171,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     @Volatile private var popUpId: String? = null
     @Volatile private var popUpForced = false
     private var forcedShow = false
+    /** The version of its message that the pop-up which is up, or on its way, was made from. Written on the main thread. */
+    @Volatile private var popUpEntry: Entry? = null
     private var epoch = 0
     private var themeLoaded: String? = null
     /** What has been counted in each showing (a view of a message, of a slide), so nothing counts twice. */
@@ -474,6 +476,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         val remembered = signing ?: return
         if (checked != null && !remembered.whole) return
         seal.revocations(m.revocations)
+        m.signers = seal.signers()
         val density = app.resources.displayMetrics.density
         val low = (app.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
         // This phone's preview ID while it is paired with the dashboard (a test build or the app from the store):
@@ -579,12 +582,12 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         onMain {
             val at = clock()
             val up = MessagesRuntime.overlayShown
-            if (up != null && !mayStay(up.messageId, at, false)) {
+            if (up != null && !mayStay(up, at, false)) {
                 MsgLog.d(up.messageId + ": its time is over: taken off the screen")
                 MessagesRuntime.overlay.dismiss(OverlayHost.REASON_GONE)
             }
             val coming = MessagesRuntime.overlayPending
-            if (coming != null && !mayStay(coming.messageId, at, forcedShow)) MessagesRuntime.overlay.cancelPending()
+            if (coming != null && !mayStay(coming, at, forcedShow)) MessagesRuntime.overlay.cancelPending()
         }
         watchClock(now)
     }
@@ -616,23 +619,38 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     }
 
     /**
-     * May the message [id], which is on screen or about to be, be there at [now]? Not when it left the manifest,
-     * after the end it was signed for, after its schedule's end (unless it was shown by force, which no schedule
-     * decides: [force] says so for a pop-up that isn't up yet), nor a preview on a phone that isn't a preview
-     * phone any more. Any thread.
+     * May the message that is on screen as [ref], or about to be, be there at [now]? A pop-up is judged as the
+     * version it was made from; a message in a place as the version that is listed, which its place draws.
      */
-    private fun mayStay(id: String, now: Long, force: Boolean): Boolean {
+    private fun mayStay(ref: MessageRef, now: Long, force: Boolean): Boolean {
         val m = manifest ?: return true
-        val e = m.entry(id) ?: return false
+        return mayStay(popUpEntry?.takeIf { it.ref === ref } ?: m.entry(ref.messageId) ?: return false, now, force)
+    }
+
+    /**
+     * May [e], the version of a message that is on screen or about to be, be there at [now]? Not when its message
+     * left the manifest, after the end it was signed for, after its schedule's end (unless it was shown by force,
+     * which no schedule decides: [force] says so for a pop-up that isn't up yet), nor a preview on a phone that
+     * isn't a preview phone any more.
+     *
+     * When another version of the message is listed now, a pop-up of this one stays as it is: it is never changed
+     * under the person, and the new version shows from the next time. Unless what was signed for it no longer
+     * holds: the key that signed it was revoked, or isn't one of the app's keys for this mode. Then it goes,
+     * whatever is listed under its id. Any thread.
+     */
+    private fun mayStay(e: Entry, now: Long, force: Boolean): Boolean {
+        val m = manifest ?: return true
+        val listed = m.entry(e.id) ?: return false
+        if (listed.digest != e.digest && e.keyId !in m.signers) return false
         if (e.preview && !MessagesRuntime.gate.isPaired) return false
-        val asked = testKey && MessagesRuntime.gate.isPaired && m.showNow?.optString("message_id") == id
+        val asked = testKey && MessagesRuntime.gate.isPaired && m.showNow?.optString("message_id") == e.id
         if (!MessageSeal.mayShow(testKey, e.preview, e.notBeforeMs, e.notAfterMs, now, asked)) return false
-        val forced = force || e.preview || asked || (popUpId == id && popUpForced) || overrides.containsValue(id)
+        val forced = force || e.preview || asked || (popUpId == e.id && popUpForced) || overrides.containsValue(e.id)
         val end = Entry.time(e.schedule, "ends_at")
         return forced || end <= 0L || now < end
     }
 
-    override fun live(ref: MessageRef): Boolean = mayStay(ref.messageId, clock(), false)
+    override fun live(ref: MessageRef): Boolean = mayStay(ref, clock(), false)
 
     override fun ended() {
         MessageThreads.onState { checkClock(force = true) }
@@ -651,6 +669,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         if (format == null) return SkipReason.INVALID_LAYOUT
         if (message.optInt("schema_version", 1) != Limits.SCHEMA_VERSION) return SkipReason.SCHEMA_VERSION_UNSUPPORTED
         val e = Entry(message, delivery, ref, format, sealed.notAfterMs, sealed.digest.hashCode(), sealed.notBeforeMs)
+        e.digest = sealed.digest
+        e.keyId = sealed.keyId
         // A Clikgate link opens what the message itself says it opens (as it was when the message was signed)
         val links = HashMap<String, LinkTarget>()
         message.optJSONObject("links")?.let { all ->
@@ -1032,10 +1052,11 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
                     // time: the screen may have changed to a quiet one (a preview, "Show now" and a follow-on are
                     // asked for, so no screen is too quiet for them), and the message may have been stopped or the
                     // key that signed it revoked by the manifest that came meanwhile
-                    val allowed: () -> Boolean = { (force || mayCover()) && mayStay(e.id, clock(), force) }
+                    val allowed: () -> Boolean = { (force || mayCover()) && mayStay(e, clock(), force) }
                     val request = OverlayRequest(e.ref, e.format, allowed) { w -> input(e, w) }
                     if (host.show(request)) {
                         forcedShow = force
+                        popUpEntry = e
                         if (follow) MessageThreads.onState { followOns.add(e.id) }
                     }
                 } else if (!MessagesRuntime.popUps) {
@@ -1730,6 +1751,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         popUpId = null
         popUpForced = false
         forcedShow = false
+        popUpEntry = null
         previewWatchUntil = 0
         refresh?.cancel(false)
         refresh = null
