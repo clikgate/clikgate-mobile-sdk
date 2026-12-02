@@ -157,14 +157,51 @@ final class ImageDecoderTests: XCTestCase {
         XCTAssertEqual(budget.usedBytes, held.bytes)
     }
 
+    func testAnImageIsCountedAsLargeAsItIsInMemoryAtTheSizeItIsDecodedTo() throws {
+        // A picture with sixteen bits a channel takes eight bytes a pixel once it is decoded
+        let deep = TestImages.file(in: folder, width: 800, height: 800, depth: 16)
+        XCTAssertEqual(try MsgImageDecoder.pixelSize(deep.url).deep, true)
+        XCTAssertEqual(try MsgImageDecoder.pixelSize(TestImages.file(in: folder, width: 8, height: 8).url).deep, false)
+        // At 400 × 400 it is 1,280,000 bytes, which a budget of a million has no room for (a picture of eight
+        // bits a channel fits, with 640,000): refused before a pixel is decoded, and nothing stays reserved
+        let small = MsgImageBudget(limit: 1_000_000)
+        XCTAssertThrowsError(try MsgImageDecoder(budget: small).decode(deep.url, checksum: deep.sha256, boxWidth: 400, boxHeight: 400, fit: .cover)) {
+            XCTAssertEqual($0 as? MsgSkipReason, .memoryLow)
+        }
+        XCTAssertEqual(small.usedBytes, 0)
+        // With room for it, it counts what its pixels take, and gives all of that back
+        let budget = MsgImageBudget(limit: 2_000_000)
+        let decoder = MsgImageDecoder(budget: budget, recentLimit: 0)
+        var shown: MsgDecodedImage? = try decoder.decode(deep.url, checksum: deep.sha256, boxWidth: 400, boxHeight: 400, fit: .cover)
+        let image = try XCTUnwrap(shown?.image)
+        XCTAssertEqual(image.width, 400)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(shown?.bytes), image.bytesPerRow * image.height)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(shown?.bytes), 400 * 400 * 8)
+        XCTAssertEqual(budget.usedBytes, shown?.bytes)
+        XCTAssertLessThanOrEqual(budget.usedBytes, 2_000_000)
+        shown = nil
+        XCTAssertEqual(budget.usedBytes, 0)
+        // Whatever the size and the depth, never less than the rows it holds
+        for (width, depth) in [(333, 8), (501, 8), (37, 16), (250, 16)] {
+            let file = TestImages.file(in: folder, width: width, height: 60, depth: depth)
+            let decoded = try MsgImageDecoder().decode(file.url, checksum: file.sha256, boxWidth: width, boxHeight: 60, fit: .cover)
+            XCTAssertGreaterThanOrEqual(decoded.bytes, decoded.image.bytesPerRow * decoded.image.height, "\(width) at \(depth) bits")
+            XCTAssertGreaterThanOrEqual(decoded.bytes, width * 60 * depth / 2, "\(width) at \(depth) bits")
+        }
+    }
+
     func testImagesThatAreNoLongerShownMakeRoomForNewOnes() throws {
         let budget = MsgImageBudget(limit: 1_000_000)
         let decoder = MsgImageDecoder(budget: budget, recentLimit: 4)
         let file = TestImages.file(in: folder, width: 400, height: 400)
         let other = TestImages.file(in: folder, width: 401, height: 400)
         _ = try decoder.decode(file.url, checksum: file.sha256, boxWidth: 400, boxHeight: 400, fit: .cover)   // kept only by the decoder
-        XCTAssertNoThrow(try decoder.decode(other.url, checksum: other.sha256, boxWidth: 401, boxHeight: 400, fit: .cover))
-        XCTAssertEqual(budget.usedBytes, 401 * 400 * 4)
+        let shown = try decoder.decode(other.url, checksum: other.sha256, boxWidth: 401, boxHeight: 400, fit: .cover)
+        // Only the new one is counted: as large as it is in memory (the system may make its rows a little longer
+        // than 401 pixels)
+        XCTAssertEqual(budget.usedBytes, shown.bytes)
+        XCTAssertEqual(shown.bytes, max(401 * 400 * 4, shown.image.bytesPerRow * 400))
+        XCTAssertLessThan(shown.bytes, 401 * 400 * 4 + 400 * 64)
     }
 
     func testALowMemoryWarningLetsGoOfWhatIsNotShownAndDecodesLessForAWhile() throws {

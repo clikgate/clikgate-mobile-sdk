@@ -202,10 +202,11 @@ enum TestFiles {
 
 enum TestImages {
     /// An image file of the given pixel size, encoded by the system (`public.png`, `public.jpeg`, `com.compuserve.gif`…).
-    static func data(width: Int, height: Int, type: String = "public.png", frames: Int = 1) -> Data {
+    /// `depth`: its bits a channel (8, or 16 for a PNG).
+    static func data(width: Int, height: Int, type: String = "public.png", frames: Int = 1, depth: Int = 8) -> Data {
         let space = CGColorSpaceCreateDeviceRGB()
         let out = NSMutableData()
-        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: depth, bytesPerRow: 0, space: space,
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
               let destination = CGImageDestinationCreateWithData(out, type as CFString, frames, nil) else { return Data() }
         for frame in 0..<frames {
@@ -220,8 +221,8 @@ enum TestImages {
     }
 
     /// Writes an image file into `folder` and returns it with the reference a manifest would carry.
-    static func file(in folder: URL, width: Int, height: Int, type: String = "public.png", frames: Int = 1) -> (url: URL, data: Data, sha256: String) {
-        let bytes = data(width: width, height: height, type: type, frames: frames)
+    static func file(in folder: URL, width: Int, height: Int, type: String = "public.png", frames: Int = 1, depth: Int = 8) -> (url: URL, data: Data, sha256: String) {
+        let bytes = data(width: width, height: height, type: type, frames: frames, depth: depth)
         let sha = MsgDigest.sha256Hex(bytes)
         let url = folder.appendingPathComponent(sha)
         try? bytes.write(to: url)

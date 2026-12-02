@@ -4,8 +4,8 @@ import ImageIO
 
 /// How much memory decoded images may use, across every message on screen.
 ///
-/// Each decoded image reserves its bytes (width × height × 4) here before it is decoded and gives them back when
-/// the last view lets go of it. A reservation that doesn't fit is refused, so the message isn't shown
+/// Each decoded image reserves its bytes (width × height × 4 at the size it is decoded to, × 8 for a file with
+/// more than eight bits a channel) here before it is decoded and gives them back when the last view lets go of it. A reservation that doesn't fit is refused, so the message isn't shown
 /// (`memory_low`) rather than pushing the app towards being ended by the system. After a low-memory warning the
 /// limit drops to a quarter for a minute.
 final class MsgImageBudget: @unchecked Sendable {
@@ -103,7 +103,7 @@ final class MsgImageDecoder: @unchecked Sendable {
     }
 
     /// The pixel size of the image in `file`, from its header (nothing is decoded).
-    static func pixelSize(_ file: URL) throws -> (width: Int, height: Int) {
+    static func pixelSize(_ file: URL) throws -> (width: Int, height: Int, deep: Bool) {
         let source = try open(file)
         return try checkedSize(source)
     }
@@ -119,8 +119,10 @@ final class MsgImageDecoder: @unchecked Sendable {
         let key = "\(checksum)|\(side)"
         if let hit = cached(key) { return hit }
 
+        // What it takes in memory at the size it is decoded to, reserved before a pixel is decoded: four bytes
+        // a pixel, eight for a file with more than eight bits a channel
         let scale = Double(side) / Double(max(size.width, size.height))
-        let bytes = Int((Double(size.width) * scale).rounded(.up)) * Int((Double(size.height) * scale).rounded(.up)) * 4
+        let bytes = Int((Double(size.width) * scale).rounded(.up)) * Int((Double(size.height) * scale).rounded(.up)) * (size.deep ? 8 : 4)
         if !budget.reserve(bytes) {
             dropRecent()
             guard budget.reserve(bytes) else { throw MsgSkipReason.memoryLow }
@@ -137,7 +139,14 @@ final class MsgImageDecoder: @unchecked Sendable {
             budget.release(bytes)
             throw MsgSkipReason.imageDecodeFailed
         }
-        let decoded = MsgDecodedImage(image: image, bytes: bytes, key: key, budget: budget)
+        // Counted as large as it then is in memory (its rows may be longer than its pixels), and never past
+        // the budget
+        let more = max(0, image.bytesPerRow * image.height - bytes)
+        guard budget.reserve(more) else {
+            budget.release(bytes)
+            throw MsgSkipReason.memoryLow
+        }
+        let decoded = MsgDecodedImage(image: image, bytes: bytes + more, key: key, budget: budget)
         remember(decoded)
         return decoded
     }
@@ -204,14 +213,15 @@ final class MsgImageDecoder: @unchecked Sendable {
         }
     }
 
-    private static func checkedSize(_ source: CGImageSource) throws -> (width: Int, height: Int) {
+    /// The file's size in pixels, from its header, and whether it has more than eight bits a channel (`deep`).
+    private static func checkedSize(_ source: CGImageSource) throws -> (width: Int, height: Int, deep: Bool) {
         guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, lookOnly) as NSDictionary?,
               let width = (properties.object(forKey: kCGImagePropertyPixelWidth) as? NSNumber)?.intValue,
               let height = (properties.object(forKey: kCGImagePropertyPixelHeight) as? NSNumber)?.intValue,
               width > 0, height > 0 else { throw MsgSkipReason.imageDecodeFailed }
         guard width <= MsgLimits.maxSourceSide, height <= MsgLimits.maxSourceSide,
               width * height <= MsgLimits.maxSourcePixels else { throw MsgSkipReason.imageTooLarge }
-        return (width, height)
+        return (width, height, ((properties.object(forKey: kCGImagePropertyDepth) as? NSNumber)?.intValue ?? 8) > 8)
     }
 
     private func cached(_ key: String) -> MsgDecodedImage? {
