@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import com.clikgate.messages.internal.gate.Pairing
+import com.clikgate.messages.internal.gate.PairingConfirm
 import com.clikgate.messages.internal.gate.PairingEntry
 import com.clikgate.messages.internal.manifest.Languages
 import com.clikgate.messages.internal.gate.OffReason
@@ -214,22 +215,35 @@ public object ClikgateMessages {
      * the dashboard shows or the text of its QR code (`clikgate-pair:…`). It works in every kind of build: a test
      * build (a test SDK key) and the app from the store (a live SDK key). A code works once, for ten minutes.
      *
-     * [listener] hears the answer on the main thread: true when Clikgate took the code. Whoever made the code then
-     * confirms this phone in the dashboard, and only after that is a preview sent to it. A preview of a draft is
-     * signed by your organisation for this one phone and is shown by no other.
+     * The phone asks the person holding it first, on a small screen of the add-on's own that names your app and
+     * says what pairing does. Only "Pair" sends the code: whatever handed it to this call (a scanner, a field, a
+     * link that opened the app), nothing pairs a phone without that answer. It needs a screen of your app in front
+     * to ask on.
+     *
+     * [listener] hears the answer on the main thread: true when Clikgate took the code; false for a text that
+     * isn't a code, for "Not now" and when there was no screen to ask on. Whoever made the code then confirms this
+     * phone in the dashboard, and only after that is a preview sent to it. A preview of a draft is signed by your
+     * organisation for this one phone and is shown by no other.
      */
     @JvmStatic
     public fun pair(code: String, listener: ClikgatePairingListener) {
         // Every answer, a refused code's too, comes on the main thread
         val answer = { ok: Boolean -> Guard.run(GuardSite.CALLBACK, null, Unit) { listener.onPaired(ok) } }
-        val asked = Guard.runDo(GuardSite.CALLBACK, null) { Pairing.pair(code, MessagesRuntime.http, MessagesRuntime.gate, answer) }
-        if (!asked) MessageThreads.onMain { answer(false) }
+        MessageThreads.onMain {
+            val on = MessagesRuntime.tracker.current
+            // Asked on the screen in front, and only for a text that is a code. Nothing is sent before "Pair"
+            val asked = on != null && MessagesRuntime.tracker.foreground && Pairing.codeFrom(code) != null &&
+                PairingConfirm.show(on) { yes ->
+                    if (yes == true) Pairing.pair(code, MessagesRuntime.http, MessagesRuntime.gate, answer) else answer(false)
+                }
+            if (!asked) answer(false)
+        }
     }
 
     /**
      * Pairs with the code on the clipboard: scan the dashboard's QR code with the camera, copy its text, then call
-     * this from a debug screen of your app. Debuggable builds only: in any other build the clipboard isn't read
-     * and the answer is false.
+     * this from a debug screen of your app. The phone asks first, as [pair] does. Debuggable builds only: in any
+     * other build the clipboard isn't read and the answer is false.
      */
     @JvmStatic
     public fun pairFromClipboard(context: Context, listener: ClikgatePairingListener) {

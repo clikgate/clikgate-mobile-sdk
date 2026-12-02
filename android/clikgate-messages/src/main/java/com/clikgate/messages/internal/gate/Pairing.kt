@@ -12,9 +12,10 @@ import org.json.JSONObject
  * code to `POST /v1/sdk/inapp/pair` with its model, which the dashboard shows to whoever confirms the phone.
  *
  * It works in a test build (a test SDK key) and in the app from the store (a live SDK key). A code works once and
- * for ten minutes. The code is handed over by the person on the phone: scanned or typed on a screen that names
- * the app and says what pairing does. A link that opens the app pairs nothing until the person has said yes
- * ([PairingConfirm]; the dashboard's pairing link: [PairByClick]).
+ * for ten minutes. A phone is paired only by the person holding it, on a screen that names the app and says what
+ * pairing does: the add-on's own question before a code the app hands over is sent or a link pairs
+ * ([PairingConfirm]; the dashboard's pairing link: [PairByClick]), or the screen a code is typed on
+ * ([PairingEntry]).
  *
  * With the code goes this phone's **preview ID**, which the phone makes itself for each pairing, from 160 random
  * bits: a preview of a draft is signed for one phone's preview ID, and only that phone shows it. Clikgate learns

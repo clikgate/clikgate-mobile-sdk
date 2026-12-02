@@ -16,8 +16,9 @@ import com.clikgate.messages.internal.safety.GuardSite
  *
  * It exists in debuggable builds only. In any other build [show] does nothing and answers false, whatever calls
  * it, so nothing of it can ever appear in an app people install from a store (there the app hands the code over
- * itself, with `ClikgateMessages.pair`). It asks for no permission (no camera: the code is typed, or pasted from
- * the QR code's text).
+ * itself, with `ClikgateMessages.pair`, which asks the person first). This screen names the app and says what
+ * pairing does itself, so its "Pair" is the person's answer and no second question follows. It asks for no
+ * permission (no camera: the code is typed, or pasted from the QR code's text).
  */
 internal object PairingEntry {
     /** What can be typed: the code itself (6 to 12 letters and digits), or the whole text of the QR code. */

@@ -248,6 +248,8 @@ internal class ViewCountTest : FeatureTest() {
         watch(1_400)
         var paired: Boolean? = null
         ClikgateMessages.pair("ABC123") { paired = it }
+        // The phone asks first: "Pair"
+        pairingQuestion()!!.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
         await(what = "the pairing answer") { paired != null }
         await(15_000, "the manifest, image, events, report, arrival and pairing calls") {
             val paths = backend.calls.map { it.first.substringBefore('?').substringAfter("/v1/sdk/inapp/").substringBefore('/') }.toSet()

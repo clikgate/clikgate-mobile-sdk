@@ -8,9 +8,10 @@ import com.clikgate.messages.internal.safety.GuardSite
 import java.lang.ref.WeakReference
 
 /**
- * The question a phone asks before a link pairs it with the dashboard: "Pair this phone to preview drafts?", with
+ * The question a phone asks before it is paired with the dashboard: "Pair this phone to preview drafts?", with
  * the app's name and what pairing does, in the system's own dialog. A phone becomes a preview phone only by what
- * its user does on it, so a link that opens the app pairs nothing until the person has answered here.
+ * its user does on it: a code the app hands over is sent, and a link that opens the app pairs, only once the
+ * person has answered "Pair" here.
  *
  * One question at a time. Main thread.
  */

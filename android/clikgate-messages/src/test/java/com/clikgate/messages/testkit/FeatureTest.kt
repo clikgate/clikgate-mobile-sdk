@@ -98,6 +98,9 @@ internal abstract class FeatureTest : MessageTest() {
     protected fun pairPhone() {
         var paired: Boolean? = null
         ClikgateMessages.pair("ABC123") { paired = it }
+        // The phone asks the person holding it first, on the screen in front: "Pair"
+        await(what = "the pairing question") { pairingQuestion() != null || paired != null }
+        pairingQuestion()?.getButton(android.content.DialogInterface.BUTTON_POSITIVE)?.performClick()
         await(what = "the pairing") { paired == true }
         quiesce()
     }
@@ -121,7 +124,7 @@ internal abstract class FeatureTest : MessageTest() {
         MessagesRuntime.clock = { Messages.clock() }
     }
 
-    /** The question the add-on asks before a link pairs the phone, while it is on the screen. */
+    /** The question the add-on asks before the phone is paired, while it is on the screen. */
     protected fun pairingQuestion(): android.app.AlertDialog? =
         org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()?.takeIf { it.isShowing }
 
