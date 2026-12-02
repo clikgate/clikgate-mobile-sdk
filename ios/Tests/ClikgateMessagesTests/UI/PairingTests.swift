@@ -467,8 +467,7 @@ final class PairingTests: XCTestCase {
         func taps(_ rig: Rig) -> [String] {
             rig.presenter.events.waiting.filter { $0["type"] as? String == "inapp_tap" }.compactMap { $0["message_id"] as? String }
         }
-        // A draft of a card, previewed on this phone, in a place that showed nothing before (a place that already
-        // shows the published card keeps it: a message on screen is not drawn again for a new version)
+        // A draft of a card, previewed on this phone, in a place that showed nothing before
         let rig = rig([])
         let card = self.card
         _ = try pairedPhone(rig) { phone in [TestManifest.card(card, extra: ["preview": phone, "version": 2, "limits": ["stop_after_tap": true]])] }

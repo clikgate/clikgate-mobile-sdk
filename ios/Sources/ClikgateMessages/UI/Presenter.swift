@@ -45,6 +45,8 @@ final class MsgSlot {
     var deliver: ((MsgPrepared?) -> Void)?
     var pending: MsgPrepared?
     fileprivate var entryId: String?
+    /// Which version, variant and kind (published or preview) of it: ``MsgEntry/stamp``.
+    fileprivate var stamp = 0
     fileprivate var width: CGFloat = 0
     fileprivate var generation = 0
     fileprivate var tracker: MsgViewTracker?
@@ -660,7 +662,12 @@ final class MsgPresenter {
         }
         guard let entry = found, let layout = layout else { return clear(slot) }
         let language = choice(entry)?.key
-        if !force, slot.entryId == entry.id, slot.choice?.key == language, slot.members == members, abs(slot.width - width) < 0.5 { return }
+        // What the place shows already stays as it is. A message that changed (another version or variant of it, a
+        // preview in the place of the published one) is drawn again where it is: the same showing, which counts
+        // nothing more
+        if !force, slot.entryId == entry.id, slot.stamp == entry.stamp, slot.choice?.key == language, slot.members == members,
+           abs(slot.width - width) < 0.5 { return }
+        slot.stamp = entry.stamp
         slot.members = members
         slot.generation += 1
         let generation = slot.generation

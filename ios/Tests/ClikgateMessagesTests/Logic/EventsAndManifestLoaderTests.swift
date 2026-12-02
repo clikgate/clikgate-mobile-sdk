@@ -289,6 +289,24 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         XCTAssertFalse(signer.signing(file: folder.appendingPathComponent("none.json")).isDamaged)
     }
 
+    func testAMessageIsToldFromAnotherVersionVariantOrPreviewOfItself() throws {
+        let id = TestIds.make("iam_", "A")
+        /// The message as a manifest lists it with `extra`, read by a phone that sees it for the first time.
+        func stamp(_ extra: [String: Any]) throws -> Int {
+            try XCTUnwrap(TestManifest.parsed([TestManifest.card(id, extra: extra)], signing: TestSigner().signing(paired: true)).entry(id)).stamp
+        }
+        let first = try stamp([:])
+        XCTAssertEqual(try stamp([:]), first, "the same message, read again")
+        XCTAssertNotEqual(try stamp(["version": 2]), first)
+        XCTAssertNotEqual(try stamp(["variant": "b"]), first)
+        XCTAssertNotEqual(try stamp(["variant": "b"]), try stamp(["variant": "c"]))
+        XCTAssertNotEqual(try stamp(["preview": true]), first, "a preview of it")
+        XCTAssertNotEqual(try stamp(["version": 2, "preview": true]), try stamp(["version": 3]))
+        XCTAssertNotEqual(try stamp(["version": 2, "variant": "b"]), try stamp(["version": 3, "variant": "b"]))
+        // What Clikgate decides at delivery (who sees it, how often) makes no other message of it
+        XCTAssertEqual(try stamp(["priority": "high", "limits": ["max_per_person": 2]]), first)
+    }
+
     func testAManifestThatListsAnIdTwiceKeepsTheFirstOnly() throws {
         // (The API lists a message once: a preview stands in the place of its published message)
         let signer = TestSigner(), id = TestIds.make("iam_", "A"), other = TestIds.make("iam_", "B")

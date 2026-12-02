@@ -64,6 +64,23 @@ final class SignedMessageTests: XCTestCase {
         return card
     }
 
+    /// A pop-up (a dialog that comes up on the screen "home") that says `title`.
+    private func dialog(_ tail: String, title: String, version: Int = 1) -> [String: Any] {
+        var message = card(tail, title: title, extra: ["version": version])
+        message["format"] = "dialog"
+        message["place_key"] = NSNull()
+        message["trigger"] = ["type": "screen_view", "screen": "home"]
+        return message
+    }
+
+    /// The next manifest `rig` gets (signed by `signer`; the rig's own when nil), once the phone uses it.
+    private func next(_ rig: Rig, _ messages: [[String: Any]], extra: [String: Any] = [:], by signer: TestSigner? = nil, etag: String) {
+        let before = rig.presenter.manifest
+        rig.server.always("v1/sdk/inapp/manifest", (signer ?? rig.signer).response(TestManifest.body(messages, extra: extra), etag: etag))
+        rig.presenter.fetch()
+        wait(5, "the next manifest", until: { rig.presenter.manifest !== before })
+    }
+
     /// The dashboard's side of a pairing: it takes the phone's code (and answers `answer` when given), and from
     /// then on the manifest is `manifest`, made for the preview ID the phone sent with its code.
     private func whenPaired(_ rig: Rig, answer: ((String) -> MsgHTTPResponse)? = nil, manifest: @escaping (String) -> MsgHTTPResponse) {
@@ -364,6 +381,53 @@ final class SignedMessageTests: XCTestCase {
         rig.presenter.runtime.performer?.perform(action, message: message, blockId: "go")
         XCTAssertTrue(opened.isEmpty)
         XCTAssertTrue(events(rig, "inapp_tap").isEmpty)
+    }
+
+    func testAPlaceShowsAMessageThatChangedWhereItIsAndInTheSameShowing() throws {
+        let id = TestIds.make("iam_", "A")
+        let rig = rig([card("A", title: "Fund")])
+        wait(5, "the card", until: { self.words(rig.place.content) == "Fund" })
+        // The same version, listed again: what is on screen is left as it is
+        let first = rig.place.content
+        next(rig, [card("A", title: "Fund")], etag: "W/\"2\"")
+        spin(0.8)
+        XCTAssertTrue(rig.place.content === first)
+        // Another version of it, with other words: it takes the first one's place, on the screen as it is
+        next(rig, [card("A", title: "Fund more", extra: ["version": 2])], etag: "W/\"3\"")
+        wait(5, "the new version's words", until: { self.words(rig.place.content) == "Fund more" })
+        XCTAssertEqual(rig.slot.showing, id)
+        // Another variant of that version, the same
+        next(rig, [card("A", title: "Fund now", extra: ["version": 2, "variant": "b"])], etag: "W/\"4\"")
+        wait(5, "the other variant's words", until: { self.words(rig.place.content) == "Fund now" })
+        // One showing all along: a view is counted once
+        wait(4, "the view", until: { self.events(rig, "inapp_view").count == 1 })
+        spin(MsgViewTracker.arrivalSeconds + MsgViewTracker.seconds + 0.5)
+        XCTAssertEqual(events(rig, "inapp_view").count, 1)
+        XCTAssertEqual(rig.presenter.ledger.viewCount(id), 1)
+        rig.presenter.runtime.hideAll()
+
+        // A rotating place: another version of one of its messages makes another carousel, drawn again where it is
+        let turning = self.rig([card("B", title: "One"), card("C", title: "Two")], extra: rotating)
+        wait(5, "the carousel", until: { turning.place.content is MsgCarouselView })
+        /// The words on the carousel's slides.
+        func slides() -> Set<String> {
+            guard let carousel = turning.place.content as? MsgCarouselView else { return [] }
+            var found = Set<String>()
+            for index in 0..<carousel.pageCount {
+                carousel.go(to: index, animated: false)
+                carousel.layoutIfNeeded()
+                let slide = carousel.scroll.subviews.compactMap { $0 as? MsgSurfaceView }.first { $0.surface.slideId == "m\(index)_slide" }
+                if let said = words(slide) { found.insert(said) }
+            }
+            return found
+        }
+        XCTAssertEqual(slides(), ["One", "Two"])
+        let carousel = turning.place.content
+        next(turning, [card("B", title: "One"), card("C", title: "Two")], extra: rotating, etag: "W/\"2\"")
+        spin(0.8)
+        XCTAssertTrue(turning.place.content === carousel, "nothing changed: the carousel is left as it is")
+        next(turning, [card("B", title: "One"), card("C", title: "Three", extra: ["version": 2])], extra: rotating, etag: "W/\"3\"")
+        wait(5, "the carousel drawn again", until: { turning.place.content !== carousel && slides() == ["One", "Three"] })
     }
 
     func testAPopUpClosesWhenItsMessageIsWithdrawnOrItsKeyIsRevoked() throws {

@@ -93,6 +93,10 @@ final class MsgEntry: @unchecked Sendable {
     /// What the dashboard knows a preview's content by (64 hexadecimal characters; only a preview has one). It goes
     /// back with a test phone's picture of the preview, unchanged.
     var fingerprint: String?
+    /// What tells this message from another one with its id: one number of its version, its variant and whether
+    /// it is a preview (for comparing within one launch: it is not the same number in the next). A rotating
+    /// place's carousel has the one of all its members.
+    var stamp = 0
 
     init(id: String, version: Int, variant: String?, format: MsgFormat, layout: MsgLayout) {
         self.id = id
@@ -348,6 +352,7 @@ final class MsgManifest: @unchecked Sendable {
         entry.isPreview = r.object(signed, "preview") != nil
         if let start = r.number(signed, "not_before") { entry.notBefore = Date(timeIntervalSince1970: start) }
         if let end = r.number(signed, "not_after") { entry.notAfter = Date(timeIntervalSince1970: end) }
+        entry.stamp = (version &* 2 &+ (entry.isPreview ? 1 : 0)) ^ (entry.variant ?? "").hashValue
         return entry
     }
 
