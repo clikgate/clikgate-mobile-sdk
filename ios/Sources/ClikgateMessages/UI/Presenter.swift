@@ -1167,7 +1167,8 @@ final class MsgPresenter {
         if message.id.hasPrefix(MsgRotation.idPrefix), let rotation = rotation(at: message.placeKey ?? ""), let index = rotation.member(blockId) {
             message = rotation.members[index].ref
         }
-        ledger.recordTap(message.id)
+        // (A preview's tap isn't kept: "stop after a tap" is for the published message)
+        if !message.isPreview { ledger.recordTap(message.id) }
         var fields: [String: Any] = ["action_type": action.type]
         if let block = blockId {
             fields["button_id"] = block.cut(40)
@@ -1331,22 +1332,29 @@ final class MsgPresenter {
 
     // MARK: Test tools
 
-    /// Pairs this phone with the dashboard: a test build, or the store's app. With the code go the phone's model
-    /// (the dashboard shows it to whoever confirms the phone) and a preview ID made here for this pairing:
-    /// previews are signed for it, and the signing check shows this phone no other.
+    /// Pairs this phone with the dashboard, in a test build or in the store's app, with the dashboard's code
+    /// (typed, scanned, or the text of its QR code). A phone becomes a preview phone only by what its user does
+    /// on it, on a screen that names the app and says what pairing does: the phone asks first, and pairs on yes.
+    /// With the code go the phone's model (the dashboard shows it to whoever confirms the phone) and a preview
+    /// ID made here for this pairing: previews are signed for it, and the signing check shows this phone no other.
     func pair(_ text: String, completion: @escaping @MainActor @Sendable (Bool) -> Void) {
         start()
-        guard let code = MsgPairCode.parse(text) else { return completion(false) }
-        sendPairing(code, nil, completion)
+        guard mayPair, let code = MsgPairCode.parse(text) else { return completion(false) }
+        askToPair(code, nil, completion, 60)
     }
 
-    /// A link that opened the app. True when it is the dashboard's pairing link (the text of its QR code,
-    /// `clikgate-pair:<code>`): a link alone pairs nothing, so the phone first asks its user, on a screen that
-    /// names the app and says what pairing does, and pairs on yes. False for any other link: nothing happens.
+    /// False in an app that switched messages off or has no signing keys, and while the module is stopped after
+    /// failures: no preview could show there, so nothing pairs. True also while nothing is published.
+    private var mayPair: Bool {
+        let block = services.gate.networkBlock
+        return block == nil || block == .notActivated
+    }
+
+    /// A link that opened the app. True when it is the dashboard's pairing code as a link (the text of its QR code,
+    /// `clikgate-pair:<code>`), which is then taken as the code is. False for any other link: nothing happens.
     func pair(link: String, completion: @escaping @MainActor @Sendable (Bool) -> Void) -> Bool {
-        guard link.lowercased().hasPrefix(MsgPairCode.prefix), let code = MsgPairCode.parse(link) else { return false }
-        start()
-        askToPair(code, nil, completion, 60)
+        guard link.lowercased().hasPrefix(MsgPairCode.prefix), MsgPairCode.parse(link) != nil else { return false }
+        pair(link, completion: completion)
         return true
     }
 
@@ -1362,21 +1370,20 @@ final class MsgPresenter {
     /// launches too, unless no answer came from Clikgate: then it is asked about again the next time the app is
     /// started. Also while nothing is published; not in an app that switched messages off or has no signing keys.
     private func lookForPairing() {
-        let block = services.gate.networkBlock
-        guard block == nil || block == .notActivated, let link = links.latestLinkId(), link.hasPrefix("lnk_PAIR"),
+        guard mayPair, let link = links.latestLinkId(), link.hasPrefix("lnk_PAIR"),
               let click = links.latestClickId(), click.hasPrefix("clk_0000000000"), click != dealtClick,
               MsgPattern.matches(link, 30, 30, upper: true, extra: "_"), MsgPattern.matches(click, 30, 30, upper: true, extra: "_"),
-              services.signing.isOpen(click),
-              askToPair(click, link, { _ in }) else { return }
+              services.signing.isOpen(click) else { return }
+        // (The click has its turn in this launch, whatever comes of it)
         dealtClick = click
+        askToPair(click, link, { _ in }, 60)
     }
 
-    /// Asks the phone's user whether to pair it, on a screen of the app that is in front with no pop-up message
-    /// over it, and on yes sends what pairs it (``sendPairing(_:_:_:)``). With `tries`, a screen is waited for
-    /// (looked for twice a second: a link opens the app before its first screen is up). `completion`: paired;
-    /// false also for "Not now" and when there was no screen to ask on. False when the question isn't up.
-    @discardableResult
-    private func askToPair(_ code: String, _ link: String?, _ completion: @escaping @MainActor @Sendable (Bool) -> Void, _ tries: Int = 0) -> Bool {
+    /// Asks the phone's user whether to pair it, as soon as a screen of the app is in front to ask on and no pop-up
+    /// message is over it (looked for twice a second, for half a minute: a link opens the app before its first
+    /// screen is up), and on yes sends what pairs it (``sendPairing(_:_:_:)``). `completion`: paired; false also
+    /// for "Not now" and when there was no screen to ask on.
+    private func askToPair(_ code: String, _ link: String?, _ completion: @escaping @MainActor @Sendable (Bool) -> Void, _ tries: Int) {
         let asked = overlay == nil && links.confirmPairing { [weak self] yes in
             guard let self = self else { return }
             if yes { return self.sendPairing(code, link, completion) }
@@ -1384,11 +1391,9 @@ final class MsgPresenter {
             if link != nil { self.answered(code) }
             completion(false)
         }
-        if !asked {
-            guard tries > 0 else { completion(false); return false }
-            MsgMain.after(0.5) { [weak self] in self?.askToPair(code, link, completion, tries - 1) }
-        }
-        return asked
+        if asked { return }
+        guard tries > 0 else { return completion(false) }
+        MsgMain.after(0.5) { [weak self] in self?.askToPair(code, link, completion, tries - 1) }
     }
 
     /// The click of a pairing link has had its answer: remembered now, and for good.
@@ -1416,9 +1421,8 @@ final class MsgPresenter {
                 if let self = self {
                     // A click that has its answer is never asked about again (the dashboard shows whether the
                     // phone arrived)
-                    if link != nil, status < 500, status != 429, status != 408 { self.answered(code) }
+                    if link != nil, status < 500, status != 429, status != 408 { _ = self.services.signing.isOpen(code, take: true) }
                     if paired {
-                        // Kept with the next answer to the manifest call (asked for below)
                         self.services.signing.setPaired(true, id: id)
                         self.services.gate.setPaired(true)
                         self.pairedNow = true
@@ -1426,6 +1430,9 @@ final class MsgPresenter {
                         self.fetch()
                         self.keepRefreshing()
                     }
+                    // Written now (the click's answer, the pairing): an app that ends before the next manifest
+                    // comes still has them
+                    self.saveSigning()
                 }
                 completion(paired)
             }

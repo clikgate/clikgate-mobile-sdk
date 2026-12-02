@@ -15,9 +15,9 @@ final class PresenterTests: XCTestCase {
         /// The Clikgate link that opened the app last.
         var link: String?
         func latestLinkId() -> String? { link }
-        /// What the phone's user answers when asked whether to pair (nil: nothing in front to ask on), and how
-        /// often they were asked.
-        var pairs: Bool?
+        /// What the phone's user answers when asked whether to pair ("Pair", unless a test says otherwise; nil:
+        /// nothing in front to ask on), and how often they were asked.
+        var pairs: Bool? = true
         var asked = 0
         func confirmPairing(_ completion: @escaping @MainActor (Bool) -> Void) -> Bool {
             guard let pairs = pairs else { return false }

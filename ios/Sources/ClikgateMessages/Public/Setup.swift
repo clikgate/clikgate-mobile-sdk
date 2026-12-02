@@ -255,19 +255,23 @@ extension ClikgateMessages {
     // MARK: Preview on my phone and the Test mode tools
 
     /// Pairs this phone with the dashboard ("Preview on my phone", "Show now"), with the code shown there or the
-    /// text of its QR code (`clikgate-pair:<code>`), in a test build or in the app from the App Store. A code
-    /// works once. The phone makes a preview ID for this pairing and sends it with the code: previews are signed
-    /// for that ID, and only this phone shows them. It stays a preview phone when the app is opened again, until
-    /// it is paired again. `paired`: the dashboard took the code (whoever made it still confirms the phone there).
+    /// text of its QR code (`clikgate-pair:<code>`), in a test build or in the app from the App Store. The phone
+    /// first asks its user whether to pair, on a screen that names the app and says what pairing does (as soon as
+    /// a screen of the app is in front, and never over a pop-up message), and pairs on yes. A code works once.
+    /// The phone makes a preview ID for this pairing and sends it with the code: previews are signed for that ID,
+    /// and only this phone shows them. It stays a preview phone when the app is opened again, until it is paired
+    /// again or unpaired. `paired`: the dashboard took the code (whoever made it still confirms the phone there);
+    /// false also for "Not now", for a text that is no code, and in an app that switched messages off or has no
+    /// signing keys.
     @MainActor
     public static func pair(code: String, completion: @escaping @MainActor @Sendable (_ paired: Bool) -> Void) {
         MsgPresenter.shared.pair(code, completion: completion)
     }
 
-    /// Hands the add-on a link that opened the app. True when it is the dashboard's pairing link (the text of its
-    /// QR code, `clikgate-pair:<code>`): the phone then asks its user whether to pair, on a screen that names
-    /// the app and says what pairing does, and pairs on yes (`completion`). False for any other link: nothing
-    /// happens, and the link is the app's as before.
+    /// Hands the add-on a link that opened the app. True when it is the dashboard's pairing code as a link (the
+    /// text of its QR code, `clikgate-pair:<code>`): it is then taken as ``pair(code:completion:)`` takes a code,
+    /// with the same question first (`completion`). False for any other link: nothing happens, and the link is
+    /// the app's as before.
     @MainActor @discardableResult
     public static func pair(link: String, completion: @escaping @MainActor @Sendable (_ paired: Bool) -> Void) -> Bool {
         MsgPresenter.shared.pair(link: link, completion: completion)

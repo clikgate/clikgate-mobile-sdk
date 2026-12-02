@@ -2,10 +2,10 @@ import UIKit
 import XCTest
 @testable import ClikgateMessages
 
-/// Pairing a phone with the dashboard by a link, and ending a pairing. A link alone pairs nothing: the phone's
-/// user is asked first, on the phone. The dashboard's pairing link is a Clikgate link, which the add-on hears of
-/// from the Clikgate SDK: it is asked about once, across launches. A phone that was unpaired keeps no preview ID
-/// and shows no preview.
+/// Pairing a phone with the dashboard, and ending a pairing. Nothing pairs a phone but its user: whether the code
+/// was typed, scanned or came as a link, the phone asks first, and pairs on yes. The dashboard's pairing link is a
+/// Clikgate link, which the add-on hears of from the Clikgate SDK: it is asked about once, across launches. A
+/// phone that was unpaired keeps no preview ID and shows no preview.
 @MainActor
 final class PairingTests: XCTestCase {
     /// A pairing link and its click, as the Clikgate SDK names them once it has resolved the link.
@@ -318,9 +318,9 @@ final class PairingTests: XCTestCase {
         XCTAssertEqual(again.stage.services.signing.pairing, 0)
     }
 
-    // MARK: A pairing code as a link
+    // MARK: A pairing code, typed, scanned or as a link
 
-    func testACodeThatCameAsALinkPairsOnlyAfterAYesOnThePhone() throws {
+    func testACodePairsOnlyAfterAYesOnThePhoneHoweverItCame() throws {
         let rig = rig()
         dashboard(rig, "v1/sdk/inapp/pair", messages: cardAndDraft)
         rig.start()
@@ -354,14 +354,30 @@ final class PairingTests: XCTestCase {
         XCTAssertEqual(answers.count, 2)
         XCTAssertEqual(rig.server.requests("v1/sdk/inapp/pair").count, 1)
 
-        // A code typed or scanned on the app's own screen is the person's act already: nobody is asked again
+        // A code typed or scanned on a screen of the app is asked about in the same way. "Not now": nothing is sent
+        rig.links.pairs = false
         rig.presenter.pair("ABC123") { answers.append($0) }
-        wait(5, "the answer", until: { answers.count == 3 })
-        XCTAssertEqual(rig.links.asked, 2)
+        XCTAssertEqual(answers, [false, true, false])
+        XCTAssertEqual(rig.links.asked, 3)
+        XCTAssertEqual(rig.server.requests("v1/sdk/inapp/pair").count, 1)
+        XCTAssertTrue(rig.kept.keys.filter { $0.hasPrefix("#clk") }.isEmpty, "a code is no click: nothing is remembered for it")
+        // "Pair": sent as the link's code was
+        rig.links.pairs = true
+        rig.presenter.pair(" abc123\n") { answers.append($0) }
+        wait(5, "the answer", until: { answers.count == 4 })
+        XCTAssertEqual(answers.last, true)
+        XCTAssertEqual(rig.links.asked, 4)
+        XCTAssertEqual(rig.server.requests("v1/sdk/inapp/pair").count, 2)
+        XCTAssertEqual((rig.server.requests("v1/sdk/inapp/pair").last?.json as? [String: Any])?["code"] as? String, "ABC123")
+        // What isn't a code is answered at once, and nobody is asked about it
+        rig.presenter.pair("https://example.com/not-a-code") { answers.append($0) }
+        XCTAssertEqual(answers.count, 5)
+        XCTAssertEqual(answers.last, false)
+        XCTAssertEqual(rig.links.asked, 4)
         XCTAssertEqual(rig.server.requests("v1/sdk/inapp/pair").count, 2)
     }
 
-    func testACodeThatCameAsALinkWaitsForTheAppsFirstScreen() throws {
+    func testTheQuestionAboutACodeWaitsForTheAppsFirstScreenAndForAPopUpToLeave() throws {
         // The link opened the app: no screen is in front yet
         let rig = rig()
         dashboard(rig, "v1/sdk/inapp/pair")
@@ -377,6 +393,90 @@ final class PairingTests: XCTestCase {
         wait(2, "the question", until: { rig.links.asked == 1 })
         wait(5, "the answer", until: { answer != nil })
         XCTAssertEqual(answer, true)
+
+        // A code typed while a pop-up message is up: the question isn't put over the message
+        let sheet = TestIds.make("iam_", "O")
+        let other = self.rig([TestManifest.overlay(sheet)])
+        dashboard(other, "v1/sdk/inapp/pair")
+        other.start()
+        wait(6, "the pop-up", until: { other.presenter.isOverlayShowing })
+        var typed: Bool?
+        other.presenter.pair("ABC123") { typed = $0 }
+        spin(0.8)
+        XCTAssertEqual(other.links.asked, 0, "not over a message")
+        XCTAssertNil(typed)
+        XCTAssertTrue(other.server.requests("v1/sdk/inapp/pair").isEmpty)
+        try XCTUnwrap(other.stage.runtime.overlayHost(near: other.place)).dismiss(.closeButton, animated: false)
+        wait(4, "the question", until: { other.links.asked == 1 })
+        wait(5, "the answer", until: { typed != nil })
+        XCTAssertEqual(typed, true)
+    }
+
+    func testAPairingIsOnTheDiskAtOnceWhateverComesOfTheNextManifest() throws {
+        // Clikgate takes the code, and then doesn't answer the manifest call (and the app may end any moment)
+        let rig = rig()
+        dashboard(rig, "v1/sdk/inapp/pair")
+        rig.start()
+        wait(5, "the manifest", until: { rig.presenter.manifest != nil })
+        rig.server.always(Self.manifest, MsgHTTPResponse(status: 503))
+        var paired: Bool?
+        rig.presenter.pair("ABC123") { paired = $0 }
+        wait(5, "pairing", until: { paired != nil })
+        XCTAssertEqual(paired, true)
+        let phone = try XCTUnwrap((rig.server.requests("v1/sdk/inapp/pair").first?.json as? [String: Any])?["preview_id"] as? String)
+        wait(3, "the pairing kept", until: { rig.kept["#test-abc123"] as? String == phone })
+        // The next launch is a preview phone
+        rig.presenter.runtime.hideAll()
+        let again = self.rig(state: rig.state)
+        again.start()
+        wait(5, "the manifest", until: { again.presenter.manifest != nil })
+        XCTAssertEqual(again.stage.services.signing.pairedId, phone)
+    }
+
+    func testNothingPairsInAnAppThatSwitchedMessagesOffOrHasNoSigningKeys() throws {
+        for keyless in [false, true] {
+            let rig = rig()
+            dashboard(rig, "v1/sdk/inapp/pair")
+            if keyless { rig.stage.services.signing.setKeys([]) } else { rig.stage.services.gate.setEnabledInApp(false) }
+            rig.start()
+            var answers: [Bool] = []
+            rig.presenter.pair("ABC123") { answers.append($0) }
+            // (The link is the add-on's all the same: the app has nothing to do with it)
+            XCTAssertTrue(rig.presenter.pair(link: "clikgate-pair:ABC123") { answers.append($0) })
+            XCTAssertEqual(answers, [false, false], keyless ? "no signing keys" : "switched off in the app")
+            spin(0.8)
+            XCTAssertEqual(rig.links.asked, 0, "no preview could show here: nobody is asked")
+            XCTAssertTrue(rig.server.requests("v1/sdk/inapp/pair").isEmpty)
+            XCTAssertEqual(rig.stage.services.signing.pairing, 0)
+            rig.presenter.runtime.hideAll()
+        }
+    }
+
+    func testATapOnAPreviewIsNotKeptInTheLimitsOfThePublishedMessage() throws {
+        func button(_ rig: Rig) -> MsgBoxView? {
+            guard let view = rig.place.content else { return nil }
+            return ([view] + view.subviews.flatMap { [$0] + $0.subviews }).compactMap { $0 as? MsgBoxView }.first { $0.box.kind == .button }
+        }
+        func taps(_ rig: Rig) -> [String] {
+            rig.presenter.events.waiting.filter { $0["type"] as? String == "inapp_tap" }.compactMap { $0["message_id"] as? String }
+        }
+        // A draft of the card that is published, previewed on this phone (the API lists it in the card's place)
+        let rig = rig()
+        let card = self.card
+        _ = try pairedPhone(rig) { phone in [TestManifest.card(card, extra: ["preview": phone, "version": 2, "limits": ["stop_after_tap": true]])] }
+        wait(6, "the preview", until: { rig.place.content?.subviews.contains { $0 is MsgPreviewMark } == true })
+        rig.presenter.pathHandler = { _, _ in true }
+        try XCTUnwrap(button(rig)).fire()
+        wait(3, "the tap sent on", until: { taps(rig) == [card] })
+        XCTAssertFalse(rig.presenter.ledger.wasTapped(card), "a preview's tap stops nothing")
+        // The published message's own tap is kept, as before
+        rig.presenter.unpair()
+        rig.server.always(Self.manifest, rig.signer.response(TestManifest.body([TestManifest.card(card, extra: ["limits": ["stop_after_tap": true]])]), etag: "W/\"3\""))
+        rig.presenter.fetch()
+        wait(6, "the published card", until: { rig.slot.showing == card && rig.place.content?.subviews.contains { $0 is MsgPreviewMark } == false })
+        try XCTUnwrap(button(rig)).fire()
+        wait(3, "the tap sent on", until: { taps(rig).count == 2 })
+        XCTAssertTrue(rig.presenter.ledger.wasTapped(card))
     }
 
     // MARK: Unpairing
