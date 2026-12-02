@@ -72,6 +72,11 @@
   revoked keys and the newest versions can't be read, nothing the phone kept is shown until a list from the
   network has been checked, and that list is asked for whole. A list names a message once: a second entry with
   the same id is left out.
+- A place shows a message that changed (another version or variant of it) where it is, in the same showing. A
+  pop-up that is open is never changed under the person: it keeps its version and the new one shows the next time,
+  and one that was still being made ready is put up in the version the list has. It closes when the list that
+  brought the new version also revoked a key. When what the signing check must remember can't be written, the
+  list the phone kept is deleted, so the next launch shows nothing old.
 - A pop-up closes by itself when the next list no longer has its message (withdrawn, paused, or signed by a key
   that was revoked), and is not put up when that happens while it is being made ready. A pop-up whose countdown
   hides at its end is drawn again without it, and a pop-up keeps the app's own light or dark when the app sets

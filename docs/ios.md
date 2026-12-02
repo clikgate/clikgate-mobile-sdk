@@ -860,7 +860,10 @@ person moved to one in the moment the message took to get ready.
 - **Revoking a key.** A revocation notice counts only when it was signed with your backup key and names your live
   key. The phone then refuses that key for good, also for messages it already holds. A message that leaves the
   list (it was withdrawn or paused, or its key was revoked) leaves the screen with it: its place empties, and a
-  pop-up that shows it closes by itself. The revoked keys and the
+  pop-up that shows it closes by itself. A message that changed (another version or variant of it) takes the old
+  one's place where it is, without the screen being left and without a second view being counted. A pop-up that
+  is open is never changed under the person who reads it: it stays as it is and the new version shows the next
+  time, unless the list that brought the new version also revoked a key, in which case the pop-up closes. The revoked keys and the
   newest version seen of each message are kept in the app's Application Support folder, per mode, and nothing the
   SDK does deletes them. (A paired phone's preview ID is kept in the same place.)
 - **Values that fill placeholders** (`{first_name_of_referrer}`, `{campaign_name}`, `{partner_display_name}`,
