@@ -28,7 +28,10 @@ class Ambient with WidgetsBindingObserver {
     final binding = WidgetsFlutterBinding.ensureInitialized();
     binding.addObserver(this);
     final state = binding.lifecycleState;
-    inFront = state == null || state == AppLifecycleState.resumed;
+    // No state reported yet: in front only with a screen to draw on (an engine started headless, or warmed up with
+    // no screen, is away until its first resumed)
+    final view = binding.platformDispatcher.implicitView;
+    inFront = state == null ? view != null && !view.physicalSize.isEmpty : state == AppLifecycleState.resumed;
     if (!inFront) MsgClock.freeze();
   }
 

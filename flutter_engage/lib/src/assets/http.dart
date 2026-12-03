@@ -116,8 +116,8 @@ class MessageHttp {
 
 /// What the add-on's calls did in this launch, whichever part made them: when one last succeeded, whether
 /// Clikgate could be reached, and the recent calls of the paths with an hourly cap. The caps are kept here, where
-/// every call is made, so no fault anywhere else can loop past them: 60 version checks and 240 preview waits in
-/// any hour.
+/// every call is made, so no fault anywhere else can loop past them: 60 version checks, 30 manifests and 240
+/// preview waits in any hour.
 class CallLog {
   /// When a call last succeeded, on [MsgClock.raw].
   int okAt = -(1 << 52);
@@ -129,7 +129,7 @@ class CallLog {
 
   /// False when [path] is at its cap for the last hour; else the call is counted.
   bool take(String path) {
-    final most = path.endsWith('/version') ? 60 : (path.endsWith('/preview/wait') ? 240 : 0);
+    final most = path.endsWith('/version') ? 60 : (path.endsWith('/preview/wait') ? 240 : (path.endsWith('/manifest') ? 30 : 0));
     if (most == 0) return true;
     final now = MsgClock.raw();
     final recent = _recent.putIfAbsent(path, () => [])..removeWhere((at) => now - at >= 3600000000);

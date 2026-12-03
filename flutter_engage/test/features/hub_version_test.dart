@@ -220,6 +220,11 @@ void main() {
       await kit.settle(const Duration(minutes: 15));
       final after = gaps(kit, 'version');
       expect(after.last, 180, reason: 'back to normal after a success');
+      // And the waits start again from 60 s: the success reset them
+      final before = versions(kit);
+      kit.server.online = false;
+      await kit.settle(const Duration(minutes: 5));
+      expect(kit.server.at['version']![before + 1] - kit.server.at['version']![before], 60000);
       await kit.end();
     });
 
@@ -251,26 +256,118 @@ void main() {
       await kit.end();
     });
 
-    testWidgets('Clikgate\'s time from the answer is what dates count from, not the phone\'s date', (tester) async {
-      final kit = await launched(tester);
-      // Dates as an app has them (the phone's own, until Clikgate says), on a clock that runs on
+    testWidgets('a signed window is judged on the phone\'s own date, whatever time Clikgate gives', (tester) async {
+      // On the production clock: the phone's real date, and a message whose signed end passed ten minutes ago
+      final phone = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final kit = await launched(tester, (kit) => kit.server.publish(messageDoc(1,
+          notBefore: phone - 7200, notAfter: phone - 600, translations: {'en': {...cardTexts, 't_title': 'Title 1'}})));
       MsgClock.reset();
       MsgClock.micros = () => tester.binding.clock.now().microsecondsSinceEpoch;
       MsgClock.raw = MsgClock.micros;
-      final server = DateTime.utc(2031, 1, 1).millisecondsSinceEpoch;
-      expect((MsgClock.wallMs() - server).abs(), greaterThan(86400000));
-      kit.server.serverTime = '2031-01-01T00:00:00Z';
-      final before = versions(kit);
-      while (versions(kit) == before) {
-        await tester.pump(second);
-      }
-      await tester.pump();
-      final then = MsgClock.wallMs();
-      expect(then - server, inInclusiveRange(0, 1000));
-      await tester.pump(const Duration(seconds: 10));
-      expect(MsgClock.wallMs() - then, 10000);
+      // Clikgate (a stale cache, a fault) says it is an hour ago: before the message's end
+      kit.server.serverTime = DateTime.fromMillisecondsSinceEpoch((phone - 3600) * 1000, isUtc: true).toIso8601String();
+      kit.features.versions.start();
+      await kit.settle();
+      // The manifest read again, whole
+      kit.server.revise();
+      await kit.refresh();
+      await kit.settle(const Duration(seconds: 2));
+      expect(kit.features.manifest.catalog?.entry(messageId(1)), isNull, reason: 'refused as expired');
+      expect(find.byType(MessageSurface), findsNothing);
+      expect((MsgClock.wallMs() ~/ 1000 - phone).abs(), lessThan(60), reason: 'dates stay the phone\'s');
       await kit.end();
     });
+
+    testWidgets('a schedule is judged on Clikgate\'s time when the phone is more than a minute off, at once',
+        (tester) async {
+      String iso(Duration from) =>
+          DateTime.fromMillisecondsSinceEpoch(MsgClock.wallMs() + from.inMilliseconds, isUtc: true).toIso8601String();
+      final kit = HubKit.make(tester);
+      await kit.launch();
+      kit.server.publish(messageDoc(1,
+          schedule: {'ends_at': iso(const Duration(hours: 1))},
+          translations: {'en': {...cardTexts, 't_title': 'Title 1'}}));
+      await kit.refresh();
+      await tester.pumpWidget(kit.app(page));
+      await kit.settle(const Duration(seconds: 2));
+      expect(titles(tester), ['Title 1']);
+      // Within a minute: the phone's date stands
+      kit.server.serverTime = iso(const Duration(seconds: 50));
+      kit.features.versions.start();
+      await kit.settle(const Duration(seconds: 2));
+      expect(MsgClock.skewMs, 0);
+      // Two hours on by Clikgate: the schedule has ended, and the place empties at once, with no new manifest
+      kit.server.serverTime = iso(const Duration(hours: 2));
+      final fetched = manifests(kit);
+      kit.features.versions.start();
+      await kit.settle(const Duration(seconds: 2));
+      expect(MsgClock.skewMs, closeTo(7200000, 3000));
+      expect(manifests(kit), fetched);
+      expect(find.byType(MessageSurface), findsNothing);
+      await kit.end();
+    });
+
+    testWidgets('is asked without If-None-Match, so each answer carries the remote switch', (tester) async {
+      final kit = await launched(tester);
+      await kit.settle(const Duration(minutes: 7));
+      expect(kit.server.calls('version').where((call) => call.headers.containsKey('If-None-Match')), isEmpty);
+      kit.server.minInterval = 600;
+      await kit.settle(const Duration(minutes: 25));
+      expect(gaps(kit, 'version').skip(3).toSet(), {600});
+      await kit.end();
+    });
+
+    testWidgets('a manifest that keeps failing waits 60, 120, 240, 480, 900 s, and only its own success resets it',
+        (tester) async {
+      final kit = HubKit.make(tester);
+      await kit.launch(configure: false);
+      ClikgateMessages.configure(signingKeys: [kit.server.live.text()], checkInterval: const Duration(seconds: 60));
+      kit.server.routes['manifest'] = (_) => Server.json({'error': 'unavailable'}, 503);
+      await tester.pumpWidget(kit.app(page));
+      await kit.settle(const Duration(minutes: 45));
+      final waits = gaps(kit, 'manifest');
+      expect(waits.length, greaterThanOrEqualTo(5));
+      for (final (i, least) in [60, 120, 240, 480, 900, 900].indexed.take(waits.length)) {
+        expect(waits[i], greaterThanOrEqualTo(least), reason: '$waits');
+        expect(waits[i], lessThan(least + 60 + 31), reason: '$waits');
+      }
+      kit.server.routes.remove('manifest');
+      await kit.settle(const Duration(minutes: 16));
+      final ok = kit.server.calls('manifest').length;
+      kit.server.routes['manifest'] = (_) => Server.json({'error': 'unavailable'}, 503);
+      kit.server.revise();
+      await kit.settle(const Duration(minutes: 5));
+      final after = kit.server.at['manifest']!.skip(ok - 1).toList();
+      expect(after.length, greaterThanOrEqualTo(3));
+      expect((after[2] - after[1]) ~/ 1000, inInclusiveRange(60, 60 + 60 + 31), reason: 'back to 60 s after a success');
+      await kit.end();
+    });
+
+    testWidgets('at most 30 manifests in any hour, whatever asks', (tester) async {
+      final kit = await launched(tester);
+      for (var i = 0; i < 100; i++) {
+        await kit.features.manifest.fetch();
+      }
+      expect(manifests(kit), 30);
+      await kit.end();
+    });
+
+    testWidgets('no call at all when no key of the app fits its mode, also on leaving and coming back',
+        (tester) async {
+      final kit = HubKit.make(tester);
+      await kit.launch(configure: false);
+      // A store build (a live SDK key) given only the test key
+      kit.runtime.attach([kit.server.test.text()], later: false);
+      await tester.pumpWidget(kit.app(page));
+      await kit.settle(const Duration(minutes: 10));
+      await leave(tester);
+      await kit.settle(const Duration(minutes: 5));
+      await comeBack(tester);
+      await kit.settle(const Duration(minutes: 10));
+      expect(manifests(kit) + versions(kit) + kit.server.calls('wait').length, 0);
+      await kit.end();
+    });
+
     testWidgets('while the phone saves data, every 600 seconds, or the app\'s interval when that is longer',
         (tester) async {
       final kit = HubKit.make(tester);
@@ -293,14 +390,17 @@ void main() {
       await kit.end();
     });
 
-    for (final site in [GuardSite.timer, GuardSite.background]) {
-      testWidgets('a fault thrown in the scheduler (${site.name}) is caught, and the next check comes on time',
+    // The guard's own entry to the timer and to the check's work (1), and the scheduler's own steps inside it: as
+    // the check starts (2) and after its answer (3)
+    for (final (site, nth) in [(GuardSite.timer, 1), (GuardSite.background, 1), (GuardSite.background, 2), (GuardSite.background, 3)]) {
+      testWidgets('a fault thrown in the scheduler (${site.name}, step $nth) is caught, and the next check comes on time',
           (tester) async {
         final kit = await launched(tester);
         var faultAt = 0;
+        var hits = 0;
         // Thrown in the version check's own timer or its work, nowhere else
         Faults.hook = (at) {
-          if (at == site && faultAt == 0 && StackTrace.current.toString().contains('features/version.dart')) {
+          if (at == site && faultAt == 0 && StackTrace.current.toString().contains('features/version.dart') && ++hits == nth) {
             faultAt = MsgClock.raw() ~/ 1000;
             throw StateError('fault in the scheduler');
           }
@@ -308,16 +408,41 @@ void main() {
         await kit.settle(const Duration(seconds: 200));
         Faults.hook = null;
         expect(faultAt, isNot(0));
-        expect(versions(kit), 1, reason: 'the tick that failed made no call');
+        final called = nth == 3;
+        expect(versions(kit), called ? 2 : 1, reason: 'a check that failed before its call made none');
         expect(tester.takeException(), isNull, reason: 'the app never sees it');
         expect(find.text('the app'), findsOneWidget);
         await kit.settle(const Duration(minutes: 4));
-        expect(kit.server.at['version']![1] - faultAt, 180000, reason: 'the next check, on time');
+        expect(kit.server.at['version']![called ? 2 : 1] - faultAt, 180000, reason: 'the next check, on time');
         await kit.settle(const Duration(minutes: 3));
-        expect(gaps(kit, 'version').skip(1), [180], reason: 'and the one after it');
+        expect(gaps(kit, 'version').last, 180, reason: 'and the one after it');
         await kit.end();
       });
     }
+
+    testWidgets('a fault in the preview loop is caught, and the loop goes on a minute later', (tester) async {
+      final kit = HubKit.make(tester);
+      kit.server.routes['wait'] = (_) => Server.json({'session_open': false, 'retry_after_seconds': 180});
+      await kit.launch();
+      await tester.pumpWidget(kit.app(page));
+      await kit.settle();
+      var thrown = 0;
+      Faults.hook = (at) {
+        if (at == GuardSite.background && thrown == 0 && kit.server.calls('wait').isNotEmpty &&
+            StackTrace.current.toString().contains('features/version.dart')) {
+          thrown++;
+          throw StateError('fault in the preview loop');
+        }
+      };
+      expect(await kit.pairAnswering('K7P2QX'), isTrue);
+      await kit.settle(const Duration(seconds: 5));
+      Faults.hook = null;
+      expect(thrown, 1);
+      await kit.settle(const Duration(minutes: 5));
+      expect(gaps(kit, 'wait').first, 60, reason: 'a minute after the fault');
+      expect(gaps(kit, 'wait').skip(1).toSet(), {180});
+      await kit.end();
+    });
   });
 
   group('checkInterval', () {

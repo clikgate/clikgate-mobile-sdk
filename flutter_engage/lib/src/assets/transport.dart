@@ -55,7 +55,9 @@ class IoTransport implements MessageTransport {
     try {
       final client = _client ??= HttpClient()
         ..connectionTimeout = _connect
-        ..idleTimeout = _wait;
+        // Kept open for longer than the longest interval between version checks (where the server allows it), so
+        // a check reuses the connection instead of a new TLS handshake
+        ..idleTimeout = const Duration(minutes: 16);
       request = await client.openUrl(method, address);
       request.followRedirects = false;
       headers.forEach(request.headers.set);

@@ -44,15 +44,20 @@ class VersionCheck {
   /// Clikgate's remote switch: the interval is never shorter than this, in seconds.
   int _floor = 0;
 
-  /// The phone saves data (Data Saver, Low Data Mode, 2G): checks every 600 seconds at most often. Not known in
-  /// Flutter without another plugin; tests set it.
+  /// The phone saves data (Data Saver, Low Data Mode, 2G): checks every 600 seconds at most often. This package
+  /// doesn't read those settings yet, so it is false in an app; tests set it.
   bool Function() saving = () => false;
 
   /// The version the manifest this phone holds was asked for after; null until one was seen.
   String? _version;
 
-  /// When a version check last succeeded, on [MsgClock.raw].
+  /// Told when the time schedules are judged on moved.
+  void Function()? moved;
+
+  /// When a version check last succeeded, on [MsgClock.raw] and on the phone's date (which also counts the time
+  /// the phone slept).
   int _okAt = _never;
+  int _okWall = _never;
   int _fails = 0;
   bool _on = false;
   bool _busy = false;
@@ -87,6 +92,7 @@ class VersionCheck {
     stop();
     _version = null;
     _okAt = _never;
+    _okWall = _never;
     _fails = 0;
     runtime.calls.onBack = () {
       if (_fails > 0) _check();
@@ -98,7 +104,7 @@ class VersionCheck {
   void front() {
     if (!runtime.ambient.inFront || runtime.http == null) return;
     _on = true;
-    final left = _okAt + effective * _second - MsgClock.raw();
+    final left = effective * _second - max<int>(MsgClock.raw() - _okAt, (MsgClock.wallMs() - _okWall) * 1000);
     if (left <= 0 || _fails > 0) {
       _check();
     } else {
@@ -142,16 +148,20 @@ class VersionCheck {
 
   void _check() {
     final http = runtime.http;
-    if (!_on || _busy || http == null) return;
+    // No key of the app's fits this mode: nothing it could fetch would ever show
+    if (!_on || _busy || http == null || !manifest.usable) return;
     _busy = true;
     final turn = _turn;
     // Whatever happens to this check, the next one is armed
     _arm(effective * _second);
     unawaited(Guard.async<bool>(GuardSite.background, null, () async {
+      Faults.at(GuardSite.background);
+      // No If-None-Match: every answer carries the remote switch and Clikgate's time
       final answer = await http.call('GET', '${MessageHttp.prefix}version',
           headers: {'X-Clikgate-Check-Interval': '$appSeconds'}, maxBytes: 4096);
       if (turn != _turn) return true;
       _busy = false;
+      Faults.at(GuardSite.background);
       final json = answer?.status == 200 ? read(answer!.body) : null;
       final version = json?['version'];
       if (version is! String) {
@@ -162,11 +172,14 @@ class VersionCheck {
       }
       _fails = 0;
       _okAt = MsgClock.raw();
+      _okWall = MsgClock.wallMs();
       final floor = json!['min_interval_seconds'];
       _floor = floor is int ? floor.clamp(0, 86400) : 0;
-      final time = Entry.time(json['server_time']);
-      if (time > 0) MsgClock.serverTime(time);
-      if (version != _version || !manifest.ok) {
+      // Clikgate's time, in UTC only, for schedules; never for the time a message was signed for
+      final time = json['server_time'];
+      if (time is String && time.endsWith('Z') && MsgClock.serverTime(Entry.time(time))) moved?.call();
+      // A manifest that keeps failing waits 60, 120, 240, 480, then 900 seconds between tries
+      if ((version != _version || !manifest.ok) && manifest.due) {
         // The manifest that was just asked for at the app's opening is already this version's
         if (_version == null && manifest.ok) {
           _version = version;
@@ -188,19 +201,25 @@ class VersionCheck {
     }));
   }
 
+  void _waitAgain(int seconds) {
+    _wait?.cancel();
+    _wait = Guard.later(preview, Duration(seconds: seconds));
+  }
+
   /// A paired preview phone in front waits for the dashboard's word, while it has a preview session open.
   void preview() {
     final id = runtime.gate.previewId;
     final http = runtime.http;
-    if (!_on || _waiting || id == null || http == null) return;
+    if (!_on || _waiting || id == null || http == null || !manifest.usable) return;
     _waiting = true;
     _wait?.cancel();
     final turn = _turn;
-    unawaited(Guard.async(GuardSite.background, null, () async {
+    unawaited(Guard.async<bool>(GuardSite.background, null, () async {
       final answer = await http.call('POST', '${MessageHttp.prefix}preview/wait',
           body: utf8.encode(jsonEncode({'preview_id': id})), maxBytes: 4096);
-      if (turn != _turn) return;
+      if (turn != _turn) return true;
       _waiting = false;
+      Faults.at(GuardSite.background);
       final json = answer?.status == 200 ? read(answer!.body) : null;
       var next = 60;
       if (json?['session_open'] == true) {
@@ -211,7 +230,14 @@ class VersionCheck {
         final after = json['retry_after_seconds'];
         next = after is int ? after.clamp(10, 900) : effective;
       }
-      _wait = Guard.later(preview, Duration(seconds: next));
+      _waitAgain(next);
+      return true;
+    }).then((done) {
+      // It failed in the middle: the loop goes on a minute later
+      if (done == null && turn == _turn) {
+        _waiting = false;
+        _waitAgain(60);
+      }
     }));
   }
 

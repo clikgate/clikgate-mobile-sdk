@@ -76,7 +76,7 @@ class Features extends DisplayListener implements MessageSource, GateListener {
     onCatalog: _catalogChanged,
     onAnswer: _checkClock,
   );
-  late final VersionCheck versions = VersionCheck(runtime, manifest);
+  late final VersionCheck versions = VersionCheck(runtime, manifest)..moved = (() => _checkClock(force: true));
   late final SetupFeature setup =
       SetupFeature(runtime, facts: _facts, messages: () => manifest.catalog?.entries ?? const <Entry>[]);
   late final PhonePreviews previews = PhonePreviews(runtime, refetch: () => unawaited(manifest.fetch()));
@@ -405,9 +405,11 @@ class Features extends DisplayListener implements MessageSource, GateListener {
       final schedule = entry.schedule;
       at(entry.notBeforeMs);
       at(entry.notAfterMs);
-      at(Entry.time(schedule['starts_at']));
-      at(Entry.time(schedule['ends_at']));
-      at(rules.nextHour(schedule, ctx));
+      // A schedule's times are Clikgate's when the phone's date is more than a minute off
+      final skew = MsgClock.skewMs;
+      at(Entry.time(schedule['starts_at']) - skew);
+      at(Entry.time(schedule['ends_at']) - skew);
+      at(rules.nextHour(schedule, ctx) - skew);
       for (final frame in entry.parsed.frames) {
         at(frame.startsAtMs);
         at(frame.endsAtMs);
@@ -443,11 +445,11 @@ class Features extends DisplayListener implements MessageSource, GateListener {
     final forced =
         entry.preview || _asked(entry, catalog) || (_popUpId == id && _popUpForced) || _overrides.containsValue(id);
     final end = Entry.time(entry.schedule['ends_at']);
-    return forced || end <= 0 || now < end;
+    return forced || end <= 0 || now + MsgClock.skewMs < end;
   }
 
   RuleContext _rules(int now) => RuleContext(
-        nowMs: now,
+        nowMs: now + MsgClock.skewMs,
         appLanguage: texts.language,
         phoneLanguage: texts.phoneLanguage,
         appVersion: appVersion,

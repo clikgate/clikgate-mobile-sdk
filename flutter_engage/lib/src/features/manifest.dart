@@ -15,6 +15,7 @@ import '../safety/log.dart';
 import '../safety/reasons.dart';
 import '../safety/work.dart';
 import '../trust/actions.dart';
+import '../trust/keys.dart';
 import '../trust/seal.dart';
 import 'contracts.dart';
 
@@ -252,6 +253,17 @@ class ManifestClient {
   /// is up to the version check: there is no timer here.
   bool ok = false;
 
+  /// False when none of the app's keys can sign for this mode: no call is made then (nothing could ever show).
+  /// From the keys' names until a manifest was read, then from the signing check.
+  bool usable = true;
+
+  /// Failures in a row, and when the last one was (on [MsgClock.raw]). Only a manifest that came resets them.
+  int _fails = 0;
+  int _failedAt = 0;
+
+  /// The manifest may be asked for again after a failure: 60, 120, 240, 480, then 900 seconds after it.
+  bool get due => _fails == 0 || MsgClock.raw() - _failedAt >= (60 << (_fails - 1)).clamp(60, 900) * 1000000;
+
   ActiveMode? _mode;
   ManifestRead? _read;
   String? _etag;
@@ -282,6 +294,8 @@ class ManifestClient {
     _etag = null;
     _state = null;
     ok = false;
+    _fails = 0;
+    usable = runtime.signingKeys.any((key) => SigningKeys.parse(key)?.fits(mode.mode) ?? false);
     return _serial(() async {
       final files = runtime.files;
       final folder = mode.modeFolder;
@@ -298,6 +312,7 @@ class ManifestClient {
       final read = await _job(mode, body, checked ?? const <Object?, Object?>{});
       if (mode != _mode) return;
       if (read == null) return _forget(folder);
+      usable = read.usable;
       final etag = meta['etag'];
       if (!read.active || await _accept(mode, read, fresh: false)) {
         _etag = etag is String && etag.isNotEmpty ? etag : null;
@@ -346,7 +361,7 @@ class ManifestClient {
   Future<void> fetch() => _serial(() async {
         final mode = _mode;
         final http = runtime.http;
-        if (mode == null || http == null) return;
+        if (mode == null || http == null || !usable) return;
         lastFetchMs = MsgClock.wallMs();
         final (app, all, phone) = languages();
         final headers = <String, String>{
@@ -369,12 +384,19 @@ class ManifestClient {
         );
         if (mode != _mode) return;
         ok = answer != null && (answer.status == 200 || answer.status == 304);
+        if (ok) {
+          _fails = 0;
+        } else {
+          if (_fails < 5) _fails++;
+          _failedAt = MsgClock.raw();
+        }
         // Whatever the server said (nothing new, or nothing at all): the clock may have ended something
         _answered();
         // Nothing new: the manifest this phone holds still stands (its messages were checked when it came)
         if (answer == null || answer.status != 200) return;
         final read = await _job(mode, answer.body, null);
         if (read == null || mode != _mode) return;
+        usable = read.usable;
         runtime.gate.manifestSays(read.active, Entry.text(read.json['reason']));
         // It said messages aren't available here: the add-on sleeps
         if (runtime.gate.current == null || mode != _mode) return;

@@ -180,10 +180,10 @@ It does nothing while the add-on sleeps.
 ## What you can rely on
 
 - **Updates without an app restart.** While the app is in front, the add-on asks Clikgate a tiny "has anything
-  changed?" question (well under 0.5 KB) every `checkInterval`, and fetches your messages only when
+  changed?" question (its answer is about 300 bytes) every `checkInterval`, and fetches your messages only when
   the answer changed, after a random wait of up to 30 seconds. It also asks once when the app opens (the messages
-  come at once then too), once when the app comes back to the front after the interval, and once when Clikgate can
-  be reached again. A publish, edit or pause reaches an open app within about 4 minutes with the default interval.
+  come at once then too), once when the app comes back to the front after the interval, and when another call of
+  the add-on succeeds after one that couldn't reach Clikgate. A publish, edit or pause reaches an open app within about 4 minutes with the default interval.
   - `checkInterval`: 60 seconds to 15 minutes, 3 minutes when left out. A value outside is clamped, with one line in
     the debug log. Clikgate may lengthen it for every phone; it is never shorter than what you set. "Check my setup"
     shows the interval each app uses.
@@ -191,8 +191,14 @@ It does nothing while the add-on sleeps.
   - Never in the background: the timers stop when the app leaves the front.
   - At most 60 checks an hour, whatever happens. A failed check shows nothing and changes nothing on screen: the
     messages the phone holds keep working, and it tries again after 1, 2, 4, 8, then every 15 minutes.
-  - Data Saver, Low Data Mode and 2G slow the check to every 10 minutes on Android and iOS. Flutter can't see those
-    settings without a further plugin, so in Flutter they are not known and don't slow it.
+  - Data Saver, Low Data Mode and 2G slow the check to every 10 minutes on Android and iOS. This Flutter package
+    doesn't read those settings (it would take more native code than its size allows), so in Flutter they don't
+    slow it. Nor does it hear when the network comes back: after a failure, the next try is its retry wait, a
+    return to the front, or another call of the add-on that succeeds.
+  - The add-on keeps its HTTPS connection open for up to 16 minutes, so a check reuses it where Clikgate's server
+    keeps it open too; otherwise a check opens a new connection, which costs a few KB more.
+  - Schedules follow Clikgate's time when the phone's date is more than a minute off. The time a message was signed
+    for, and everything the add-on stores, always follow the phone's own date.
   - A place on screen updates where it is (a withdrawn message fades out, at once with animations off). A pop-up the
     person has open is never changed under them: the new version shows from the next display. A message that is
     withdrawn or whose key is revoked still closes.

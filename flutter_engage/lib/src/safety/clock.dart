@@ -31,23 +31,35 @@ abstract final class MsgClock {
 
   static int _stopwatch() => _running.elapsedMicroseconds;
 
-  /// Milliseconds since 1970: Clikgate's time once it has answered ([serverTime]), the phone's date until then.
-  /// Only for what is a date: a message's signed window, a schedule, the age of a stored file.
+  /// Milliseconds since 1970 by the phone's date. Only for what is a date: a message's signed window (always on
+  /// the phone's date, whatever Clikgate says), the age of a stored file; a schedule adds [skewMs].
   static int Function() wallMs = _wall;
 
   static int _monotonic() => (_frozenAt < 0 ? raw() : _frozenAt) - _stood;
 
-  /// Clikgate's time from its last answer, and [raw] then: dates are counted on from it on the clock that only
-  /// moves forward, never from the phone's date once Clikgate has said what time it is.
-  static int _serverMs = 0;
-  static int _serverRaw = 0;
+  /// How far Clikgate's time was ahead of the phone's date at its last answer, when that was more than a minute
+  /// ([serverTime]): for schedules only. It is dropped once the phone's date and [raw] move apart by more than
+  /// 5 seconds (the phone slept with a clock that stopped, or its date was changed), until the next answer.
+  static int _skew = 0;
+  static int _skewWall = 0;
+  static int _skewRaw = 0;
 
-  static void serverTime(int ms) {
-    _serverMs = ms;
-    _serverRaw = raw();
+  static int get skewMs {
+    if (_skew != 0 && ((wallMs() - _skewWall) - (raw() - _skewRaw) ~/ 1000).abs() > 5000) _skew = 0;
+    return _skew;
   }
 
-  static int _wall() => _serverMs > 0 ? _serverMs + (raw() - _serverRaw) ~/ 1000 : DateTime.now().millisecondsSinceEpoch;
+  /// Clikgate's time [ms] from an answer. True when the time schedules are judged on moved by more than a second.
+  static bool serverTime(int ms) {
+    final before = skewMs;
+    _skewWall = wallMs();
+    _skewRaw = raw();
+    final off = ms - _skewWall;
+    _skew = off.abs() > 60000 ? off : 0;
+    return (_skew - before).abs() > 1000;
+  }
+
+  static int _wall() => DateTime.now().millisecondsSinceEpoch;
 
   /// Tests only: both clocks as at launch.
   static void reset() {
@@ -56,7 +68,7 @@ abstract final class MsgClock {
     raw = _stopwatch;
     _frozenAt = -1;
     _stood = 0;
-    _serverMs = 0;
+    _skew = 0;
   }
 }
 

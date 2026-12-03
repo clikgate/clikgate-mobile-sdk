@@ -9,13 +9,18 @@ Clikgate Engage is the add-on for in-app messages: `clikgate_engage`, next to th
 - **Updates without an app restart.** The fixed manifest refresh (the manifest's `refresh_seconds`, and every 30
   seconds on a preview phone) is gone. While the app is in front, the add-on asks `GET /v1/sdk/inapp/version`
   every `checkInterval` and fetches the manifest only when the version changed, after a random wait of 0 to 30
-  seconds; once at app open, on return to the front after the interval, and when Clikgate can be reached again.
+  seconds; once at app open, on return to the front after the interval, and when a call succeeds after one that
+  couldn't reach Clikgate.
   `ClikgateMessages.configure(checkInterval: ...)`: 60 seconds to 15 minutes, default 3 minutes, clamped with one
   debug line, reported to "Check my setup"; Clikgate's remote switch can only lengthen it. A check is skipped
   after other Clikgate traffic within the interval, never runs in the background, is capped at 60 an hour where
-  calls are made, and retries a failure after 60, 120, 240, 480, then 900 seconds, showing nothing. Data Saver,
-  Low Data Mode and 2G aren't visible to Flutter without another plugin, so they don't slow the check here. Dates
-  count from Clikgate's time in the last answer, not the phone's.
+  calls are made, and retries a failure after 60, 120, 240, 480, then 900 seconds, showing nothing. A manifest
+  that keeps failing waits 60, 120, 240, 480, then 900 seconds, and at most 30 manifests are asked for in an
+  hour. With no key that fits the build's mode, no call is made. An engine with no lifecycle state yet counts as
+  away. This package doesn't read Data Saver, Low Data Mode or 2G, nor hear a network come back, so neither
+  changes the check here. Schedules follow Clikgate's `server_time` when the phone's date is more than a minute
+  off (dropped when the phone sleeps or its date changes); signed windows and stored dates always follow the
+  phone's own date. The connection is kept open for up to 16 minutes so checks can reuse it.
 - **Preview phones** wait on `POST /v1/sdk/inapp/preview/wait` only while the dashboard has a preview session
   open (capped at 240 an hour); a waiting preview, "Show now" or limits reset is fetched at once. A preview for a
   place shows there while it is listed; a preview pop-up opens only on a fresh "Show now".
