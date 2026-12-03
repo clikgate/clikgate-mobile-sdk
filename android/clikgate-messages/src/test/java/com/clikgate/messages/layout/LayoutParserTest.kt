@@ -131,7 +131,7 @@ internal class LayoutParserTest {
         assertEquals(SkipReason.UNKNOWN_FIELD, refused(Layouts.card().put("dismiss", obj("close_button" to true, "after_ms" to 100))))
         // Whatever the unknown field holds
         assertEquals(SkipReason.UNKNOWN_FIELD, refused(Layouts.card().put("dismiss", obj("after_ms" to 100))))
-        assertEquals(SkipReason.UNKNOWN_FIELD, refused(Layouts.carousel(2, "speed" to 5), MessageFormat.INLINE_CAROUSEL))
+        assertEquals(2, parse(Layouts.carousel(2, "speed" to 5), MessageFormat.INLINE_CAROUSEL).frames.size)
         val slides = obj("schema_version" to 1, "slides" to arr(slide("a", text()).put("script", "x"), slide("b", text("t2"))))
         assertEquals(SkipReason.UNKNOWN_FIELD, refused(slides, MessageFormat.INLINE_CAROUSEL))
         val dark = message(container("root", text())).put("dark", obj("mode" to "same", "action" to obj("type" to "close")))
@@ -140,7 +140,7 @@ internal class LayoutParserTest {
         assertEquals(SkipReason.UNKNOWN_FIELD, refused(Layouts.card().put("slides", JSONArray())))
         // A known field with a value that isn't one of its values is a broken layout, not a newer one
         assertEquals(SkipReason.INVALID_LAYOUT, refused(Layouts.card().put("dismiss", obj("close_button" to "yes"))))
-        assertEquals(SkipReason.INVALID_LAYOUT, refused(Layouts.carousel(2, "interval_seconds" to 7), MessageFormat.INLINE_CAROUSEL))
+        assertEquals(5, parse(Layouts.carousel(2, "interval_seconds" to 7), MessageFormat.INLINE_CAROUSEL).carousel!!.intervalSeconds)
     }
 
     @Test
@@ -375,9 +375,9 @@ internal class LayoutParserTest {
             MessageFormat.INLINE_CAROUSEL,
         ).carousel!!
         assertEquals(listOf(true, false, 8, false, "counter", true), listOf(custom.peek, custom.autoSwipe, custom.intervalSeconds, custom.loop, custom.indicator, custom.byPriority))
-        assertEquals(SkipReason.INVALID_LAYOUT, refused(Layouts.carousel(2, "interval_seconds" to 7), MessageFormat.INLINE_CAROUSEL))
-        assertEquals(SkipReason.INVALID_LAYOUT, refused(Layouts.carousel(2, "interval_seconds" to 1), MessageFormat.INLINE_CAROUSEL))
-        assertEquals(SkipReason.INVALID_LAYOUT, refused(Layouts.carousel(2, "loop" to "yes"), MessageFormat.INLINE_CAROUSEL))
+        assertEquals(5, parse(Layouts.carousel(2, "interval_seconds" to 7), MessageFormat.INLINE_CAROUSEL).carousel!!.intervalSeconds)
+        assertEquals(5, parse(Layouts.carousel(2, "interval_seconds" to 1), MessageFormat.INLINE_CAROUSEL).carousel!!.intervalSeconds)
+        assertEquals(true, parse(Layouts.carousel(2, "loop" to "yes"), MessageFormat.INLINE_CAROUSEL).carousel!!.loop)
         val slides = obj(
             "schema_version" to 1,
             "slides" to arr(
@@ -416,5 +416,31 @@ internal class LayoutParserTest {
         assertEquals(951_782_400_000L, IsoTime.parse("2000-02-29T00:00:00Z"))
         for (bad in listOf("", "2026", "25/12/2026", "2026-13-01", "2026-12-25T25:00:00Z", "2026-12-25T09:00:00X", "2026-12-25T09", "now", "2026-12-25T09:00:00Z "))
             assertNull(bad, IsoTime.parse(bad))
+    }
+
+    @Test
+    fun carouselSpacingIsReadAndNeverRefusesTheCarousel() {
+        fun read(vararg settings: Pair<String, Any?>) = parse(Layouts.carousel(2, *settings), MessageFormat.INLINE_CAROUSEL).carousel!!
+        fun spacing(c: com.clikgate.messages.internal.layout.CarouselSettings) = listOf(c.slideSize, c.gapDp, c.insetDp, c.radiusDp)
+        // L5: the defaults, and the inset's own default for a centred carousel
+        assertEquals(listOf(0, 8, 32, 0), spacing(read()))
+        assertEquals(listOf(1, 8, 32, 0), spacing(read("slide_size" to "peek")))
+        assertEquals(listOf(2, 8, 24, 0), spacing(read("slide_size" to "centered_peek")))
+        assertEquals(listOf(2, 16, 40, 12), spacing(read("slide_size" to "centered_peek", "slide_gap" to 16, "side_inset" to 40, "slide_corner_radius" to 12)))
+        // Each end of each range, and a whole number written with a decimal point
+        assertEquals(listOf(1, 0, 16, 0), spacing(read("slide_size" to "peek", "slide_gap" to 0, "side_inset" to 16, "slide_corner_radius" to 0)))
+        assertEquals(listOf(1, 32, 64, 24), spacing(read("slide_size" to "peek", "slide_gap" to 32.0, "side_inset" to 64, "slide_corner_radius" to 24)))
+        // A newer slide size is peek; a number out of range, not whole or not a number takes its default
+        assertEquals(listOf(1, 8, 32, 0), spacing(read("slide_size" to "stacked")))
+        assertEquals(listOf(1, 8, 32, 0), spacing(read("slide_size" to 2)))
+        assertEquals(listOf(2, 8, 24, 0), spacing(read("slide_size" to "centered_peek", "slide_gap" to 33, "side_inset" to 8, "slide_corner_radius" to 25)))
+        assertEquals(listOf(2, 8, 24, 0), spacing(read("slide_size" to "centered_peek", "slide_gap" to 4.5, "side_inset" to "40", "slide_corner_radius" to -1)))
+        assertEquals(listOf(1, 8, 40, 0), spacing(read("slide_size" to "peek", "slide_gap" to true, "side_inset" to 40.0, "slide_corner_radius" to "12")))
+        // A carousel key this version doesn't know is left unread, and so is a carousel that isn't an object
+        assertEquals(listOf(2, 8, 24, 0), spacing(read("slide_size" to "centered_peek", "bounce" to true, "slide_shadow" to obj("blur" to 4))))
+        assertEquals(listOf(0, 8, 32, 0), spacing(parse(Layouts.carousel(2).put("carousel", "wide"), MessageFormat.INLINE_CAROUSEL).carousel!!))
+        // The other settings are read as before
+        val other = read("slide_size" to "centered_peek", "movement" to "swipe", "indicator" to "dots")
+        assertEquals(listOf(false, false, "dots"), listOf(other.autoSwipe, other.loop, other.indicator))
     }
 }

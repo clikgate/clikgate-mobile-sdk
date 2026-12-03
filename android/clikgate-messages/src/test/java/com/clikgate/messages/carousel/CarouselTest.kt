@@ -366,4 +366,38 @@ internal class CarouselTest : MessageTest() {
         idle()
         assertEquals(2, taps.size)
     }
+
+    @Test
+    fun aCentredCarouselThatLoopsMovesOnByItselfPastItsLastSlide() {
+        val view = carousel(3, "slide_size" to "centered_peek", "interval_seconds" to 3)
+        assertTrue(view.autoSwiping)
+        for (expected in listOf(1, 2, 0, 1)) {
+            advance(3_500)
+            assertEquals(expected, view.currentIndex)
+        }
+        assertEquals(listOf(1, 2, 0, 1), pages)
+        // At rest the slide in front is centred, and both neighbours are there
+        val lefts = (0 until pager(view).childCount).map { pager(view).getChildAt(it).left }.sorted()
+        assertEquals(listOf(-544, 64, 672), lefts)
+    }
+
+    @Test
+    fun aCornerRadiusClipsEachSlideCell() {
+        val view = carousel(3, "slide_size" to "peek", "slide_corner_radius" to 12, "movement" to "swipe")
+        val list = pager(view)
+        assertTrue(list.childCount >= 2)
+        for (cell in (0 until list.childCount).map { list.getChildAt(it) }) {
+            // L49: the whole cell, its background included, to 12 dp at two pixels a dp
+            assertTrue(cell.clipToOutline)
+            val outline = android.graphics.Outline()
+            cell.outlineProvider.getOutline(cell, outline)
+            assertEquals(24f, outline.radius, 0f)
+            val r = android.graphics.Rect()
+            assertTrue(outline.getRect(r))
+            assertEquals(android.graphics.Rect(0, 0, cell.width, cell.height), r)
+        }
+        // Without a radius nothing is clipped
+        val plain = carousel(3, "slide_size" to "peek", "movement" to "swipe")
+        assertFalse(pager(plain).getChildAt(0).clipToOutline)
+    }
 }

@@ -434,4 +434,130 @@ internal class PagerTest : MessageTest() {
         repeat(80) { advance(16) }
         assertEquals((at + 1) % 3, view.currentIndex)
     }
+
+    // ------------------------------------------------------------------------------------ slide sizes (L5, L49)
+
+    /** Each cell on the row, left to right: its left edge and the slide it shows. */
+    private fun shown(view: CarouselView): List<Pair<Int, String?>> = row(view).let { r ->
+        (0 until r.childCount).map { r.getChildAt(it) }.sortedBy { it.left }.map { it.left to ((it as ViewGroup).getChildAt(0) as MessageSurfaceView).frame.slideId }
+    }
+
+    @Test
+    fun aCentredRowCentresTheSlideInFrontWithANeighbourOnEachSide() {
+        // On a 360 dp place at two pixels a dp: slides 296 dp wide and 8 dp apart, the one in front 32 dp from each edge
+        val view = carousel(3, "slide_size" to "centered_peek", "movement" to "swipe")
+        assertEquals(592, row(view).getChildAt(0).width)
+        // L49, loop off: nothing before the first slide, the next one 8 dp after it
+        assertEquals(listOf(64 to "s0", 672 to "s1"), shown(view))
+        swipe(view, 600f, 100f)
+        advance(700)
+        assertEquals(1, view.currentIndex)
+        assertEquals(listOf(-544 to "s0", 64 to "s1", 672 to "s2"), shown(view))
+        swipe(view, 600f, 100f)
+        advance(700)
+        assertEquals(listOf(-544 to "s1", 64 to "s2"), shown(view))
+        // Past the last slide of a row that doesn't loop: it stays, the drag is the screen's
+        swipe(view, 600f, 100f)
+        advance(700)
+        assertEquals(2, view.currentIndex)
+        assertEquals(listOf(-544 to "s1", 64 to "s2"), shown(view))
+        assertEquals(listOf(1, 2), pages)
+    }
+
+    @Test
+    fun aSlowDragOnACentredRowSettlesWithTheNearestSlideCentred() {
+        val view = carousel(3, "slide_size" to "centered_peek", "movement" to "swipe")
+        // Less than half a pitch (304 px), slowly: back, centred
+        touch(view, MotionEvent.ACTION_DOWN, 600f, 30f)
+        for (x in listOf(560f, 520f, 480f, 440f, 400f)) {
+            advance(120)
+            touch(view, MotionEvent.ACTION_MOVE, x, 30f)
+        }
+        advance(400)
+        touch(view, MotionEvent.ACTION_MOVE, 400f, 30f)
+        advance(400)
+        touch(view, MotionEvent.ACTION_UP, 400f, 30f)
+        advance(700)
+        assertEquals(0, view.currentIndex)
+        assertEquals(listOf(64 to "s0", 672 to "s1"), shown(view))
+        // More than half, as slowly: the next one, centred
+        touch(view, MotionEvent.ACTION_DOWN, 700f, 30f)
+        for (x in listOf(620f, 540f, 460f, 380f, 300f)) {
+            advance(120)
+            touch(view, MotionEvent.ACTION_MOVE, x, 30f)
+        }
+        advance(400)
+        touch(view, MotionEvent.ACTION_MOVE, 300f, 30f)
+        advance(400)
+        touch(view, MotionEvent.ACTION_UP, 300f, 30f)
+        advance(700)
+        assertEquals(1, view.currentIndex)
+        assertEquals(64, shown(view).single { it.second == "s1" }.first)
+    }
+
+    @Test
+    fun aLoopingRowShowsTheWrappedNeighbourAndMovesOnToIt() {
+        val view = carousel(3, "slide_size" to "centered_peek", "movement" to "swipe", "loop" to true)
+        // L49: on the first slide the last one shows before it
+        assertEquals(listOf(-544 to "s2", 64 to "s0", 672 to "s1"), shown(view))
+        // Back from the first slide: the last one comes in from the start side
+        swipe(view, 100f, 600f)
+        advance(700)
+        assertEquals(2, view.currentIndex)
+        assertEquals(listOf(-544 to "s1", 64 to "s2", 672 to "s0"), shown(view))
+        // On from the last: forward to the first, never back across the row
+        framesByTheClock()
+        view.next()
+        frames(96)
+        val midway = shown(view)
+        val last = midway.single { it.second == "s2" }.first
+        assertTrue("on its way forward: $midway", last < 64 && last > 64 - 608)
+        assertTrue("the first slide comes in after the last: $midway", midway.any { it.second == "s0" && it.first > last })
+        frames(700)
+        assertEquals(0, view.currentIndex)
+        assertEquals(listOf(-544 to "s2", 64 to "s0", 672 to "s1"), shown(view))
+        assertEquals(listOf(2, 0), pages)
+    }
+
+    @Test
+    fun aLoopingPeekRowShowsTheFirstSlideAfterTheLast() {
+        val view = carousel(3, "slide_size" to "peek", "movement" to "swipe", "loop" to true)
+        // Peek shows no neighbour at the start: nothing before the first slide, even when it loops
+        assertEquals(listOf(0 to "s0", 656 to "s1"), shown(view).filter { it.first > -640 })
+        animations(false)
+        view.show(2)
+        idle()
+        assertEquals(listOf(-656 to "s1", 0 to "s2", 656 to "s0"), shown(view))
+        // On from the last: the first, from the end side
+        animations(true)
+        swipe(view, 600f, 100f)
+        advance(700)
+        assertEquals(0, view.currentIndex)
+        assertEquals(0, shown(view).single { it.second == "s0" }.first)
+    }
+
+    @Test
+    fun aCentredRowOnARightToLeftScreenIsMirrored() {
+        val flags = app.applicationInfo.flags
+        app.applicationInfo.flags = flags or android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL
+        try {
+            val view = carousel(3, "slide_size" to "centered_peek", "movement" to "swipe", "loop" to true, rtl = true)
+            // The next slide on the left, the wrapped last one on the right
+            assertEquals(listOf(-544 to "s1", 64 to "s0", 672 to "s2"), shown(view))
+            // The finger moves right to bring the next slide in
+            swipe(view, 100f, 600f)
+            advance(700)
+            assertEquals(1, view.currentIndex)
+            assertEquals(listOf(-544 to "s2", 64 to "s1", 672 to "s0"), shown(view))
+            // And left, twice, back past the first slide to the last
+            swipe(view, 600f, 100f)
+            advance(700)
+            swipe(view, 600f, 100f)
+            advance(700)
+            assertEquals(2, view.currentIndex)
+            assertEquals(listOf(-544 to "s0", 64 to "s2", 672 to "s1"), shown(view))
+        } finally {
+            app.applicationInfo.flags = flags
+        }
+    }
 }

@@ -94,18 +94,21 @@ internal class ReportedBox(
 internal object BoxReport {
     /**
      * The only ids a control around a message (not a block of it) may be reported with, and only for its own
-     * kind of message: a pop-up's close button and handle, a carousel's indicator, arrows and the visible edge of
-     * the next slide. Banners and cards have no controls of their own.
+     * kind of message: a pop-up's close button and handle, a carousel's indicator, arrows and the visible edges of
+     * the next and the previous slide. Banners and cards have no controls of their own.
      */
     private val OVERLAY_CHROME: Set<String> = setOf("\$close", "\$handle")
-    private val CAROUSEL_CHROME: Set<String> = setOf("\$indicator", "\$previous", "\$next", "\$peek")
+    private val CAROUSEL_CHROME: Set<String> = setOf("\$indicator", "\$previous", "\$next", "\$peek", "\$peek_previous")
 
-    /** A control is at most this large (device units), the next slide's edge at most [PEEK_MAX_WIDTH] wide. */
+    /**
+     * A control is at most this large (device units), a neighbouring slide's edge at most [PEEK_MAX_WIDTH] wide (the
+     * widest side inset, 64, and a unit for rounding, L5).
+     */
     const val CHROME_MAX_LONG_SIDE = 160f
     const val CHROME_MAX_SHORT_SIDE = 64f
-    const val PEEK_MAX_WIDTH = 41f
+    const val PEEK_MAX_WIDTH = 65f
 
-    /** All controls together cover at most this share of the message. */
+    /** All controls together cover at most this share of the message (a neighbouring slide's edge isn't counted). */
     const val CHROME_MAX_SHARE = 0.25f
 
     fun chromeOf(format: MessageFormat): Set<String> = when (format) {
@@ -152,10 +155,14 @@ internal object BoxReport {
     fun chromeProblem(chrome: List<ReportedBox>, messageWidth: Float, messageHeight: Float): String? {
         var area = 0f
         for (box in chrome) {
+            if (box.id.startsWith("\$peek")) {
+                // A neighbouring slide's edge: as high as the slides, at most the widest inset wide
+                if (box.w > PEEK_MAX_WIDTH) return box.id + " is too wide"
+                continue
+            }
             val long = maxOf(box.w, box.h)
             val short = minOf(box.w, box.h)
             if (long > CHROME_MAX_LONG_SIDE || short > CHROME_MAX_SHORT_SIDE) return box.id + " is too large"
-            if (box.id == "\$peek" && box.w > PEEK_MAX_WIDTH) return box.id + " is too wide"
             area += box.w * box.h
         }
         if (area > CHROME_MAX_SHARE * messageWidth * messageHeight) return "the controls cover too much of the message"

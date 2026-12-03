@@ -205,4 +205,37 @@ internal class CarouselAssistanceTest : MessageTest() {
         swipe(looping, 100f, 600f)
         assertEquals(1, holder.kept)
     }
+
+    @Test
+    fun onlyTheSlideInFrontIsReadNotWhatShowsOfItsNeighbours() {
+        val view = carousel(3, "slide_size" to "centered_peek", "movement" to "swipe", "loop" to true)
+        val row = view.getChildAt(0) as ViewGroup
+        fun check(front: Int) {
+            val cells = (0 until row.childCount).map { row.getChildAt(it) }
+            assertEquals(3, cells.size)
+            for (cell in cells) {
+                val inFront = cell.left == front
+                assertEquals(
+                    "${cell.left}",
+                    if (inFront) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS,
+                    cell.importantForAccessibility,
+                )
+            }
+            // What a screen reader finds in the row is all in the slide in front
+            val found = ArrayList<View>()
+            row.addChildrenForAccessibility(found)
+            val inFront = cells.single { it.left == front }
+            assertTrue("something of the slide in front is read", found.isNotEmpty())
+            for (v in found) {
+                var p: View? = v
+                while (p != null && p !== inFront) p = p.parent as? View
+                assertTrue("$v is in the slide in front", p === inFront)
+            }
+        }
+        check(64)
+        swipe(view, 600f, 100f)
+        advance(700)
+        assertEquals(1, view.currentIndex)
+        check(64)
+    }
 }

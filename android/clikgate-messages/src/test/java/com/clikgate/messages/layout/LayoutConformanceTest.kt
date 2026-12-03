@@ -58,7 +58,7 @@ internal class LayoutConformanceTest : MessageTest() {
     fun theSuiteIsTheOneEveryPlatformRuns() {
         val hash = MessageDigest.getInstance("SHA-256").digest(resource()).joinToString("") { "%02x".format(it) }
         assertEquals(SUITE_SHA256, hash)
-        assertEquals("1.3.0", suite().getString("engine"))
+        assertEquals("1.4.0", suite().getString("engine"))
     }
 
     @Test
@@ -102,8 +102,8 @@ internal class LayoutConformanceTest : MessageTest() {
         println("LAYOUT CONFORMANCE: $matched of $compared boxes match ($expected in the suite, $variants cases)")
         println("LAYOUT CONFORMANCE: largest difference ${String.format(java.util.Locale.ROOT, "%.3e", largest)} ($largestAt)")
         for (d in differences) println("DIFF $d")
-        assertTrue("$variants cases: at least 241 expected", variants >= 241)
-        assertTrue("$expected boxes: at least 2,114 expected", expected >= 2114)
+        assertTrue("$variants cases: at least 247 expected", variants >= 247)
+        assertTrue("$expected boxes: at least 2,246 expected", expected >= 2246)
         if (differences.isNotEmpty() || compared < expected) {
             fail("$matched of $expected boxes match; ${differences.size} differences:\n" + differences.joinToString("\n"))
         }
@@ -180,7 +180,36 @@ internal class LayoutConformanceTest : MessageTest() {
                 val env = RenderEnvironment(Math.round(available).toInt(), 1f, 1.0, 1.0, false, false, 0L, emptySet())
                 val scale = env.scale(DesignMode.CUSTOM)
                 if (Math.abs(scale - row.getDouble("design_scale")) > 0.000001) wrong.add("design scale at $available: $scale, the suite ${row.getDouble("design_scale")}")
+                // L5: a carousel's slide width at each slide size, with the default spacing
+                row.optJSONObject("slide_width")?.let { sizes ->
+                    for (size in sizes.keys()) {
+                        val got = LayoutEngine.slideWidth(env.availableWidthPx, LayoutParser.carouselSettings(JSONObject().put("slide_size", size)), 1f)
+                        if (Math.abs(got - sizes.getDouble(size)) > 1e-9) wrong.add("$size slide width at $available: $got, the suite ${sizes.getDouble(size)}")
+                    }
+                }
             }
+        }
+        // L5: the settings as read (never refused) and the track they give
+        val slides = tables.getJSONArray("slide_widths")
+        assertTrue(slides.length() >= 41)
+        for (i in 0 until slides.length()) {
+            val row = slides.getJSONObject(i)
+            val read = LayoutParser.carouselSettings(row.getJSONObject("carousel"))
+            val place = row.getInt("place_width")
+            val count = row.getInt("slides")
+            val slide = LayoutEngine.slideWidth(place, read, 1f, count)
+            val gap = if (count < 2) 0 else LayoutEngine.slideGap(place, slide, read, 1f)
+            val sides = if (count < 2) 0 else read.slideSize
+            val got = listOf(
+                listOf("full", "peek", "centered_peek")[read.slideSize], read.gapDp, read.insetDp, read.radiusDp,
+                slide.toDouble(), gap.toDouble(), if (sides == 0) 0.0 else ((place - slide) / sides - gap).toDouble(),
+                if (sides == 2) ((place - slide) / 2).toDouble() else 0.0, (slide + gap).toDouble(),
+            )
+            val want = listOf(
+                row.getString("slide_size"), row.getInt("slide_gap"), row.getInt("side_inset"), row.getInt("slide_corner_radius"),
+                row.getDouble("slide_width"), row.getDouble("gap"), row.getDouble("inset"), row.getDouble("x"), row.getDouble("pitch"),
+            )
+            if (got != want) wrong.add("slide widths of ${row.getJSONObject("carousel")} on $place with $count slides: $got, the suite $want")
         }
         // L15
         val scales = tables.getJSONArray("text_scales")
@@ -326,7 +355,7 @@ internal class LayoutConformanceTest : MessageTest() {
 
     companion object {
         /** The suite the other platforms hold, by its SHA-256. */
-        const val SUITE_SHA256 = "7978be5f209f6d215065e2d74c8fa8e852515c954b10b9368c31b1fdbc027d84"
+        const val SUITE_SHA256 = "6408a446c80a9724ed382d57c62d335f42aab84e580c554006211c4c79dfa205"
 
         private fun resource(): ByteArray {
             val stream = LayoutConformanceTest::class.java.classLoader!!.getResourceAsStream("layout/layout_conformance.json")
@@ -349,16 +378,16 @@ internal class LayoutConformanceTest : MessageTest() {
         }
 
         /**
-         * [case] at its `frame_width` in dp ([density] pixels a dp; a "peek" carousel's place is that much wider than
-         * its slides), at a text setting and cap, in a direction and appearance.
+         * [case] at its `frame_width` in dp ([density] pixels a dp; a peeking carousel's place is wider than its
+         * slides by the side space its settings give, L5), at a text setting and cap, in a direction and appearance.
          */
         fun input(
             case: JSONObject, format: MessageFormat, setting: Double, cap: Double, rtl: Boolean, dark: Boolean,
             density: Float = 1f, sharedHeight: Double = Double.NaN,
         ): RenderInput {
             val layout = case.getJSONObject("layout")
-            val peek = layout.optJSONObject("carousel")?.optString("slide_size") == "peek"
-            val width = case.getDouble("frame_width") + if (peek) (LayoutEngine.PEEK_DP + LayoutEngine.SLIDE_GAP_DP).toDouble() else 0.0
+            val carousel = if (format == MessageFormat.INLINE_CAROUSEL) LayoutParser.carouselSettings(layout.opt("carousel")) else null
+            val width = case.getDouble("frame_width") + (carousel?.let { it.slideSize * (it.insetDp + it.gapDp) } ?: 0)
             val goals = HashSet<String>()
             case.optJSONArray("goals_done")?.let { for (i in 0 until it.length()) goals.add(it.getString(i)) }
             val env = RenderEnvironment(
