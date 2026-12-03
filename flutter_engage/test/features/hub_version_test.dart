@@ -134,6 +134,19 @@ void main() {
       await kit.end();
     });
 
+    testWidgets('is never skipped twice in a row: steady traffic still gets a check every second interval at least',
+        (tester) async {
+      final kit = await launched(tester);
+      for (var i = 0; i < 40; i++) {
+        await kit.settle(const Duration(seconds: 60));
+        await otherCall(kit);
+      }
+      final seen = gaps(kit, 'version');
+      expect(seen.length, greaterThanOrEqualTo(5));
+      expect(seen.every((gap) => gap >= 180 && gap <= 360), isTrue, reason: '$seen');
+      await kit.end();
+    });
+
     testWidgets('never in the background, and once at once on return after the interval', (tester) async {
       final kit = await launched(tester, (kit) => kit.server.publish(titled(1)));
       kit.server.revise();

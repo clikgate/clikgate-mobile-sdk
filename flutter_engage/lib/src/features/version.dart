@@ -16,7 +16,8 @@ import 'manifest.dart';
 /// - once when the add-on wakes (right after the manifest it asks for then), once when the app comes back to the
 ///   front unless one succeeded within the interval, once when Clikgate can be reached again after a call
 ///   couldn't, and every interval while the app is in front;
-/// - a tick is skipped while any call to Clikgate succeeded within the interval (events, the manifest, images);
+/// - a tick is skipped while any call to Clikgate succeeded within the interval (events, the manifest, images),
+///   but never twice in a row: steady traffic still gets a check at least every second interval;
 /// - never while the app is away: the timers and a manifest still waiting for its random wait are dropped;
 /// - a failure waits 60, 120, 240, 480, then 900 seconds, and shows nothing: the stored manifest stays in use;
 /// - the interval is the app's `checkInterval` (60 to 900 seconds, default 180), or Clikgate's remote switch
@@ -56,6 +57,7 @@ class VersionCheck {
   bool _on = false;
   bool _busy = false;
   bool _waiting = false;
+  bool _skipped = false;
 
   /// Moves on whenever the app leaves the front or the add-on sleeps: what was on its way is dropped.
   int _turn = 0;
@@ -125,9 +127,14 @@ class VersionCheck {
       if (!_on) return;
       _arm(effective * _second);
       Guard.call(GuardSite.timer, null, () {
-        // Skipped while Clikgate answered something else within the interval (not while retrying a failure)
+        // Skipped while Clikgate answered something else within the interval (not while retrying a failure, and
+        // never twice in a row)
         final quiet = runtime.calls.okAt + effective * _second - MsgClock.raw();
-        if (_fails == 0 && quiet > 0) return _arm(quiet);
+        if (_fails == 0 && quiet > 0 && !_skipped) {
+          _skipped = true;
+          return _arm(quiet);
+        }
+        _skipped = false;
         _check();
       });
     }, Duration(microseconds: micros));
