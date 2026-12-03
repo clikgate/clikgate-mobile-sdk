@@ -256,7 +256,7 @@ internal object Updates {
         timer = null
         backstop = null
         if (!inFront) return
-        val wait = if (delayMs > 0) delayMs else if (failures > 0) backoff(failures) else effectiveMs()
+        val wait = if (delayMs > 0) delayMs else if (failures > 0) failedWait(failures) else effectiveMs()
         planned = wait
         timer = MessageThreads.onStateLater(wait, Job(FIRE))
         backstop = MessageThreads.onStateLater(wait + BACKSTOP_MS, Job(FIRE))
@@ -319,7 +319,7 @@ internal object Updates {
 
     private fun retryManifest() {
         fetchTimer?.cancel(false)
-        fetchTimer = if (inFront) MessageThreads.onStateLater(backoff(fetchFailures), Job(FETCH)) else null
+        fetchTimer = if (inFront) MessageThreads.onStateLater(failedWait(fetchFailures), Job(FETCH)) else null
     }
 
     /** The manifest that came couldn't be used for good: it is asked for again after the next version check. */
@@ -409,6 +409,9 @@ internal object Updates {
             null
         }
     }
+
+    /** The wait after [n] failures: the backoff, but never shorter than Clikgate's remote switch or Data Saver's 600 s. */
+    private fun failedWait(n: Int): Long = maxOf(backoff(n), (if (saving()) maxOf(remote, SAVER_S) else remote) * 1000L)
 
     /** 60, 120, 240, 480, then 900 seconds. */
     fun backoff(n: Int): Long = minOf(MAX_S, BACKOFF_S shl minOf(n - 1, 4)) * 1000L

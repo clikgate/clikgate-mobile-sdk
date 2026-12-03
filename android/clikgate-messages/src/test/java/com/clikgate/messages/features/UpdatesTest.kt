@@ -191,6 +191,42 @@ internal class UpdatesTest : FeatureTest() {
         backend.minInterval = null
         checkNow()
         assertEquals(120_000L, state { Updates.effectiveMs() })
+        // A wrong value can't stop the checks: a huge one is held to an hour, a negative one is none
+        backend.minInterval = Int.MAX_VALUE
+        checkNow()
+        assertEquals(3_600_000L, state { Updates.effectiveMs() })
+        assertEquals("the next check still comes", 3_600_000L, Updates.planned)
+        backend.minInterval = -600
+        checkNow()
+        assertEquals(120_000L, state { Updates.effectiveMs() })
+    }
+
+    @Test
+    fun theWaitAfterAFailureIsNeverShorterThanDataSaverOrTheRemoteSwitch() {
+        fakeTicks()
+        startWithAMessage()
+        backend.minInterval = 300
+        checkNow()
+        backend.versionStatus = 503
+        val planned = ArrayList<Long>()
+        repeat(6) {
+            t += 3_600_000
+            checkNow()
+            planned.add(Updates.planned / 1000)
+        }
+        assertEquals("the remote switch is the floor", listOf(300L, 300L, 300L, 480L, 900L, 900L), planned)
+        // Data Saver on a mobile network: 600 s at least
+        val cm = shadowOf(app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager)
+        cm.setActiveNetworkInfo(ShadowNetworkInfo.newInstance(NetworkInfo.DetailedState.CONNECTED, ConnectivityManager.TYPE_MOBILE, 13, true, NetworkInfo.State.CONNECTED))
+        cm.setDefaultNetworkActive(true)
+        cm.setRestrictBackgroundStatus(ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED)
+        backend.versionStatus = 200
+        backend.minInterval = null
+        checkNow()
+        backend.versionStatus = 503
+        t += 3_600_000
+        checkNow()
+        assertEquals("one failure in Data Saver", 600_000L, Updates.planned)
     }
 
     @Test
