@@ -108,11 +108,9 @@ class MessagesRuntime implements GateListener {
   /// Follows the app's navigator (given to it as an observer): a pop-up asks the page on top to pass Back on.
   final RouteWatch routes = RouteWatch();
 
-  /// The add-on's own few words, for screen readers, the preview mark and the question it asks before a phone
-  /// is paired. English until they are replaced.
+  /// The add-on's own few words, for screen readers and the question it asks before a phone is paired. English until they are replaced.
   final Map<String, String> words = {
     'close': 'Close',
-    'preview': 'Preview',
     'message': 'Message',
     'carousel': 'Carousel',
     'slide_of': 'Slide {n} of {m}',

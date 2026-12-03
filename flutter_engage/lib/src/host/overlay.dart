@@ -710,9 +710,6 @@ class _FrameState extends State<_Frame> with SingleTickerProviderStateMixin, Gua
             child: _Control(label: runtime.words['close'] ?? 'Close', onTap: () => _dismiss('close'), paint: _cross),
           ));
         }
-        if (prepared.session.ref.preview) {
-          controls.add(PositionedDirectional(top: 6, start: 6, child: _Mark(runtime.words['preview'] ?? 'Preview')));
-        }
         Widget panel = Stack(clipBehavior: Clip.none, children: controls);
         if (sheet) {
           // What continues a sheet down to the edge of the screen, in the message's own colour
@@ -835,28 +832,6 @@ class _Plain extends CustomPainter {
 
   @override
   bool shouldRepaint(_Plain oldDelegate) => false;
-}
-
-/// The mark on a draft shown on a preview phone. It is the phone's label, not part of the message: it stands
-/// outside what a picture of the message takes in.
-class _Mark extends StatelessWidget {
-  const _Mark(this.word);
-
-  final String word;
-
-  @override
-  Widget build(BuildContext context) => IgnorePointer(
-        child: DecoratedBox(
-          decoration: const BoxDecoration(color: Color(0xCC111827), borderRadius: BorderRadius.all(Radius.circular(10))),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            child: Text(word,
-                textDirection: TextDirection.ltr,
-                textScaler: TextScaler.noScaling,
-                style: const TextStyle(color: Color(0xFFFFFFFF), fontSize: 11, fontWeight: FontWeight.w600, height: 1.2)),
-          ),
-        ),
-      );
 }
 
 /// The note for a message made for a place: one line and one button, in a small card at the bottom of the

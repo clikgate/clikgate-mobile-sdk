@@ -109,7 +109,7 @@ void main() {
       preview(kit, tester, 1);
       await kit.refresh();
       expect(upNow(kit), messageId(1));
-      expect(find.text('Preview'), findsOneWidget);
+      expect(find.text('Preview'), findsNothing, reason: 'a preview carries no mark');
       expectNothingEscaped(tester);
       await kit.end();
     });

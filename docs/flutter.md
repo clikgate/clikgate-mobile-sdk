@@ -718,7 +718,7 @@ off.
    keys and hasn't switched messages off with `setEnabled(false)`.
 
    The phone makes a preview ID of its own for the pairing, and a preview is signed for that ID only, so no other
-   phone shows it. A preview carries the mark "Preview" and counts for nothing: no view, no tap, no limit. The
+   phone shows it. A preview looks just as the message will and counts for nothing: no view, no tap, no limit. The
    phone stays a preview phone for 90 days after it was last used. To end it at once:
 
    ```dart

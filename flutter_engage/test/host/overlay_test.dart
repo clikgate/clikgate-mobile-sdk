@@ -584,7 +584,7 @@ void main() {
     await kit.settle();
     expect(kit.runtime.overlay.up!.asked.shape, Presentation.previewSheet);
     expect(find.byType(MessageSurface), findsOneWidget);
-    expect(find.text('Preview'), findsOneWidget);
+    expect(find.text('Preview'), findsNothing, reason: 'a preview carries no mark');
     kit.runtime.overlay.dismiss('close');
     await kit.settle(const Duration(seconds: 13));
   });

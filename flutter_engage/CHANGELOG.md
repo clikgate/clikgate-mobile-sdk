@@ -100,7 +100,7 @@ Clikgate Engage is the add-on for in-app messages: `clikgate_engage`, next to th
   the QR code, when the app scanned it itself, works too); the add-on asks the same question first and sends the
   code only on "Pair". Whoever made
   the code then confirms the phone in the dashboard; the phone itself shows nothing after the answer. `unpair()`
-  ends it. A preview is signed for that one phone, carries the mark "Preview" and is never counted.
+  ends it. A preview is signed for that one phone, looks just as the message will and is never counted.
 - **For testing.** `clearCache()` deletes the stored images and messages (and, with a test SDK key only, forgets
   suspected crashes), and the debug log (`isDebugLogEnabled`,
   in a debug build with a test SDK key) says why each message did or didn't show, with internal ids only.

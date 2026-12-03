@@ -37,8 +37,8 @@ abstract final class MessagePictures {
   static const int maxSide = 4096;
 
   /// Takes a picture of the showing [showId] (as `onShown` or `onRedrawn` named it). Only the message is in
-  /// it: the picture is made from the message's own layer, which holds nothing of the app's screen, of what is
-  /// dimmed behind a pop-up, or of the "Preview" mark.
+  /// it: the picture is made from the message's own layer, which holds nothing of the app's screen or of what
+  /// is dimmed behind a pop-up.
   ///
   /// Null means "no picture now": the phone isn't a paired preview phone (checked here, whoever calls), the
   /// message is gone or leaving, a place is still opening (ask again a moment later), or the picture couldn't

@@ -66,17 +66,17 @@ void main() {
     expect(colours, everyElement(0xFFFFFFFF), reason: 'the card\'s own white, not the red page behind it');
   });
 
-  messageTest('a pop-up: what is dimmed behind it and the "Preview" mark are not in the picture', (tester, kit) async {
+  messageTest('a pop-up: what is dimmed behind it is not in the picture, and a preview carries no mark', (tester, kit) async {
     await pair(kit);
     await tester.pumpWidget(red(kit, const [SizedBox(height: 10)]));
     kit.runtime.overlay.show(OverlayRequest(requestOf('iam_pop', format: 'dialog', preview: true)));
     await kit.settle();
-    expect(find.text('Preview'), findsOneWidget);
+    expect(find.text('Preview'), findsNothing, reason: 'no mark on the phone');
     final picture = await take(tester, kit, 1);
     expect(picture, isNotNull);
     final (width, _, colours) = await read(tester, picture!.png, const [Offset(30, 30), Offset(60, 20)]);
     expect(width, 400 * 3);
-    expect(colours, everyElement(0xFFFFFFFF), reason: 'where the mark stands on the screen, the picture has the message');
+    expect(colours, everyElement(0xFFFFFFFF), reason: 'the top corner of the picture is the message itself');
     kit.runtime.overlay.dismiss('close');
     await kit.settle();
   });
