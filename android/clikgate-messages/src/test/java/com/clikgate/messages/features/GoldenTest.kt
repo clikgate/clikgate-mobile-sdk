@@ -6,6 +6,12 @@ import android.graphics.Canvas
 import android.view.View
 import com.clikgate.messages.internal.blocks.Blocks
 import com.clikgate.messages.internal.blocks.Chrome
+import com.clikgate.messages.internal.carousel.CarouselSlide
+import com.clikgate.messages.internal.carousel.CarouselView
+import com.clikgate.messages.internal.layout.MountContext
+import com.clikgate.messages.internal.safety.Deadline
+import com.clikgate.messages.internal.safety.MessageRef
+import com.clikgate.messages.internal.safety.MessageSession
 import com.clikgate.messages.internal.host.OverlayFrameView
 import com.clikgate.messages.internal.image.ImageMemory
 import com.clikgate.messages.internal.layout.BlockComponents
@@ -185,6 +191,33 @@ internal class GoldenTest : MessageTest() {
         val pictures = frames(r)
         assertTrue(pictures.size == 3)
         pictures.forEachIndexed { i, b -> check("carousel_slide_$i", b) }
+    }
+
+    @Test
+    fun aCentredCarouselThatLoopsShowsBothNeighbours() {
+        // L5, L49: the slide in front centred, the next one after it and the last one, wrapped, before it
+        val colours = listOf("#DBEAFE", "#FDE68A", "#BBF7D0")
+        val slides = colours.mapIndexed { i, c ->
+            obj("id" to "s$i", "design_mode" to "custom", "root" to container("r$i", heading("h$i"), text("t$i"), style = obj("padding" to 16, "spacing" to 8, "background" to c)))
+        }
+        val content = obj(
+            "schema_version" to 1, "slides" to arr(*slides.toTypedArray()),
+            "carousel" to obj("slide_size" to "centered_peek", "slide_corner_radius" to 12, "movement" to "swipe", "loop" to true),
+        )
+        val components = BlockComponents()
+        Blocks.registerInto(components)
+        val plan = LayoutEngine(components, Styles { theme }).plan(Rig.input(content, MessageFormat.INLINE_CAROUSEL), Deadline(10_000))
+        val session = MessageSession(MessageRef("iam_golden", 1))
+        val view = CarouselView(app, Mounter(components))
+        view.session = session
+        view.setSlides(plan.frames.map { CarouselSlide(it, MountContext(session, it, plan.env, Layouts.TEXTS, emptyMap()) { _, _ -> }) }, plan.carousel!!, plan.frames[0].widthPx, plan.heightPx, null)
+        picture(view, 720, plan.heightPx)
+        idle()
+        try {
+            check("carousel_centered_loop", picture(view, 720, plan.heightPx))
+        } finally {
+            session.close()
+        }
     }
 
     @Test

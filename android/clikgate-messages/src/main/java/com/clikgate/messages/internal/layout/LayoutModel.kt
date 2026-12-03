@@ -179,17 +179,28 @@ internal class Block(
 /** How an overlay message can be closed. */
 internal class Dismiss(@JvmField val closeButton: Boolean, @JvmField val tapOutside: Boolean, @JvmField val swipe: Boolean)
 
-/** Carousel settings, with the defaults filled in. */
+/** Carousel settings, with the defaults filled in. The spacing is carousel-wide, in dp (L5). */
 internal class CarouselSettings(
-    /** The next slide shows at the edge. */
-    @JvmField val peek: Boolean,
+    /** 0 full, 1 peek (the next slide shows at the end), 2 centered_peek (a neighbour on each side): the sides that show one. */
+    @JvmField val slideSize: Int,
     @JvmField val autoSwipe: Boolean,
     @JvmField val intervalSeconds: Int,
     @JvmField val loop: Boolean,
     /** pill, dots, counter, none. */
     @JvmField val indicator: String,
     @JvmField val byPriority: Boolean,
-)
+    /** The space between two slides, how much of a neighbour shows, and the slide cells' corner radius. */
+    @JvmField val gapDp: Int,
+    @JvmField val insetDp: Int,
+    @JvmField val radiusDp: Int,
+) {
+    /** Full or peek with the default spacing. */
+    constructor(peek: Boolean, autoSwipe: Boolean, intervalSeconds: Int, loop: Boolean, indicator: String, byPriority: Boolean) :
+        this(if (peek) 1 else 0, autoSwipe, intervalSeconds, loop, indicator, byPriority, 8, 32, 0)
+
+    /** A neighbouring slide shows. */
+    val peek: Boolean get() = slideSize > 0
+}
 
 /** One frame of a message: the message itself, or one slide of a carousel. */
 internal class ParsedFrame(

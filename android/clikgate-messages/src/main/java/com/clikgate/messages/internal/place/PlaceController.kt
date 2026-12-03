@@ -443,7 +443,7 @@ internal class PlaceController(private val view: ClikgatePlaceView) {
         val slideHeight = slides.maxOf { it.frame.heightPx }
         val bar = MessagesRuntime.carouselChrome?.indicator(view.context, slides.size, settings, carousel::show)
         // The slide is as wide as the place gives it (L5); a frame that may not grow that wide (L3) sits in its middle
-        val slideWidth = first.input.env.let { LayoutEngine.slideWidth(it.availableWidthPx, live.size == 1 && settings.peek, it.density) }
+        val slideWidth = first.input.env.let { LayoutEngine.slideWidth(it.availableWidthPx, if (live.size == 1) settings else null, it.density, slides.size) }
         carousel.setSlides(slides, settings, slideWidth, slideHeight, bar)
         carousel.underOverlay = MessagesRuntime.overlayShowing
         carousel.appInFront = MessagesRuntime.tracker.foreground

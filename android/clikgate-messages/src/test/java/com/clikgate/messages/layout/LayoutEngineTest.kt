@@ -515,4 +515,45 @@ internal class LayoutEngineTest {
         assertEquals(30, frame.blocks.size)
         assertTrue("planned in $ms ms", ms < Deadline.PLAN_MS)
     }
+
+    @Test
+    fun slideWidthsFollowTheCarouselsSpacing() {
+        fun settings(vararg s: Pair<String, Any?>) = com.clikgate.messages.internal.layout.LayoutParser.carouselSettings(obj(*s))
+        // L5 at two pixels a dp on a 360 dp place: centred, 2 x (24 + 8) dp less, and the slide in its middle
+        val centred = plan(Layouts.carousel(3, "slide_size" to "centered_peek"), MessageFormat.INLINE_CAROUSEL)
+        assertEquals(592, centred.frames[0].widthPx)
+        assertEquals(720, centred.env.availableWidthPx)
+        assertEquals(16, LayoutEngine.slideGap(720, 592, centred.carousel!!, 2f))
+        // Peek with its own spacing: 40 + 16 dp at the end
+        val peek = plan(Layouts.carousel(3, "slide_size" to "peek", "slide_gap" to 16, "side_inset" to 40), MessageFormat.INLINE_CAROUSEL)
+        assertEquals(720 - 112, peek.frames[0].widthPx)
+        // The floor: never narrower than half the place; the inset gives way first, then the gap
+        val wide = settings("slide_size" to "centered_peek", "slide_gap" to 32, "side_inset" to 64)
+        assertEquals(360, LayoutEngine.slideWidth(720, wide, 2f))
+        assertEquals(64, LayoutEngine.slideGap(720, 360, wide, 2f))
+        assertEquals(64, LayoutEngine.slideWidth(128, settings("slide_size" to "centered_peek"), 1f))
+        assertEquals(32, LayoutEngine.slideGap(128, 64, settings("slide_size" to "centered_peek", "slide_gap" to 32, "side_inset" to 64), 1f))
+        // Full is the place, whatever the spacing; so is any carousel with one slide shown
+        assertEquals(720, LayoutEngine.slideWidth(720, settings("slide_size" to "full", "slide_gap" to 32, "side_inset" to 64), 2f))
+        assertEquals(0, LayoutEngine.slideGap(720, 720, settings("slide_size" to "full", "slide_gap" to 32), 2f))
+        assertEquals(720, LayoutEngine.slideWidth(720, settings("slide_size" to "centered_peek"), 2f, slides = 1))
+    }
+
+    @Test
+    fun aPeekingCarouselWithOneSlideLeftIsAsWideAsThePlace() {
+        val now = Rig.env().clockMs
+        fun iso(ms: Long) = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US)
+            .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date(ms))
+        for (size in listOf("peek", "centered_peek")) {
+            val content = obj(
+                "schema_version" to 1,
+                "slides" to arr(slide("now", heading("h0"), text("t0")), slide("over", text("t1")).put("ends_at", iso(now - 3_600_000))),
+                "carousel" to obj("slide_size" to size),
+            )
+            val plan = plan(content, MessageFormat.INLINE_CAROUSEL)
+            assertEquals(listOf("now"), plan.frames.map { it.slideId })
+            assertEquals(size, 720, plan.frames[0].widthPx)
+            assertEquals(2.0, plan.frames[0].pxPerUnit, 0.0001)
+        }
+    }
 }

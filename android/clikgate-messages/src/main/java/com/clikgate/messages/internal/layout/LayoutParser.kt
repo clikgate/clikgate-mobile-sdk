@@ -172,31 +172,50 @@ internal object LayoutParser {
         return ParsedFrame(id, mode, root, dark, tap, layout == "banner", starts, ends, goal, background)
     }
 
-    private fun carouselSettings(value: Any?): CarouselSettings {
-        var peek = false
+    /**
+     * L5: the slide size and spacing never refuse a carousel: an unknown slide size is peek, a key this version
+     * doesn't know is ignored, and a spacing that isn't a whole number in its range takes its default.
+     */
+    fun carouselSettings(value: Any?): CarouselSettings {
+        var size = 0
         var auto = true
         var interval = 5
         var loop: Boolean? = null
         var indicator = "pill"
         var byPriority = false
-        if (value != null && value != JSONObject.NULL) {
-            val o = value as? JSONObject ?: bad()
+        var gap = 8
+        var inset = -1
+        var radius = 0
+        val o = value as? JSONObject
+        if (o != null) {
             val names = o.keys()
             while (names.hasNext()) {
                 val key = names.next()
                 val v = o.opt(key)
                 when (key) {
-                    "slide_size" -> peek = choice(v, "full", "peek") == 1
+                    "slide_size" -> size = when (v) {
+                        "full" -> 0
+                        "centered_peek" -> 2
+                        else -> 1
+                    }
                     "movement" -> auto = choice(v, "auto", "swipe") == 0
                     "interval_seconds" -> interval = (v as? Int)?.takeIf { it == 3 || it == 4 || it == 5 || it == 6 || it == 8 } ?: bad()
                     "loop" -> loop = v as? Boolean ?: bad()
                     "indicator" -> indicator = (v as? String)?.takeIf { it == "pill" || it == "dots" || it == "counter" || it == "none" } ?: bad()
                     "order" -> byPriority = choice(v, "fixed", "priority") == 1
-                    else -> unknownField()
+                    "slide_gap" -> gap = spacing(v, 0, 32, 8)
+                    "side_inset" -> inset = spacing(v, 16, 64, -1)
+                    "slide_corner_radius" -> radius = spacing(v, 0, 24, 0)
                 }
             }
         }
-        return CarouselSettings(peek, auto, interval, loop ?: auto, indicator, byPriority)
+        return CarouselSettings(size, auto, interval, loop ?: auto, indicator, byPriority, gap, if (inset < 0) (if (size == 2) 24 else 32) else inset, radius)
+    }
+
+    /** L5: a whole number by value in [low]..[high], else [default]. */
+    private fun spacing(v: Any?, low: Int, high: Int, default: Int): Int {
+        val d = (v as? Number)?.toDouble() ?: return default
+        return if (d >= low && d <= high && d == Math.floor(d)) d.toInt() else default
     }
 
     private fun dismiss(format: MessageFormat, value: Any?): Dismiss {

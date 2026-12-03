@@ -353,7 +353,7 @@ internal class OverlayHost(
             carousel.session = s.session
             val bar = carousels?.indicator(activity, slides.size, settings, carousel::show)
             val height = slides.maxOf { it.frame.heightPx }
-            val slideWidth = prepared.input.env.let { LayoutEngine.slideWidth(it.availableWidthPx, settings.peek, it.density) }
+            val slideWidth = prepared.input.env.let { LayoutEngine.slideWidth(it.availableWidthPx, settings, it.density, slides.size) }
             carousel.setSlides(slides, settings, slideWidth, height, bar)
             carousel.appInFront = tracker.foreground
             carousel.onPage = { index -> carousel.slideAt(index)?.let { listener?.onSlide(s.request.ref, s.showId, it.frame.slideId, index) } }

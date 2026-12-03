@@ -97,12 +97,8 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
         Guard.at(GuardSite.PARSE)
         val parsed = LayoutParser.parse(input.format, input.content)
         val carousel = parsed.format == MessageFormat.INLINE_CAROUSEL
-        // A "peek" carousel's slides are narrower than the place, so the next slide shows at the edge
-        val env = if (carousel && parsed.carousel?.peek == true) {
-            input.env.withWidth(slideWidth(input.env.availableWidthPx, true, input.env.density))
-        } else {
-            input.env
-        }
+        // L5: a peeking carousel's slides are narrower than the place, so a neighbour shows at the side
+        var env = if (carousel) input.env.withWidth(slideWidth(input.env.availableWidthPx, parsed.carousel, input.env.density)) else input.env
         // L57: every text as layout reads it, cleaned once (the texts themselves are never changed)
         val texts = HashMap<String, String>(input.texts.size)
         for ((id, words) in input.texts) texts[id] = TextRules.clean(words)
@@ -142,6 +138,13 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
             val work = FrameWork(frame, root, ctx, actions, tap)
             work.lay(deadline)
             laid.add(work)
+        }
+        // L5: one slide shown is as wide as the place
+        if (laid.size == 1 && env.availableWidthPx != input.env.availableWidthPx) {
+            env = input.env
+            val w = laid[0]
+            laid[0] = FrameWork(w.frame, w.root, MeasureContext(w.frame.mode, env, texts, input.images, parsed.shrinkText, deadline), w.actions, w.tap)
+            laid[0].lay(deadline)
         }
         // L63: slides (and a rotating place's messages) share the tallest height, compared in device units; a root
         // that isn't an Image banner is laid out again at that height, an Image banner is centred in it
@@ -425,13 +428,27 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
     }
 
     companion object {
-        /** How much of the next slide shows at the edge of a "peek" carousel, and the gap before it (dp). */
-        const val PEEK_DP = 32f
-        const val SLIDE_GAP_DP = 8f
+        /**
+         * L5: the width of one slide in a place [placeWidthPx] wide ([density] pixels a dp): full is the place, peek
+         * leaves the inset and a gap at the end, centered_peek on each side. Never narrower than half the place
+         * (the side space is capped); one slide is the place.
+         */
+        fun slideWidth(placeWidthPx: Int, settings: CarouselSettings?, density: Float, slides: Int = 2): Int {
+            val sides = settings?.slideSize ?: 0
+            if (sides == 0 || slides < 2) return placeWidthPx
+            return maxOf(1, placeWidthPx - Math.round(sides * (settings!!.insetDp + settings.gapDp) * density), (placeWidthPx + 1) / 2)
+        }
 
-        /** The width of one slide in a place [placeWidthPx] wide. */
+        /** The width of one slide of a full carousel, or of a peek one with the default spacing. */
         fun slideWidth(placeWidthPx: Int, peek: Boolean, density: Float): Int =
-            if (peek) maxOf(1, placeWidthPx - Math.round((PEEK_DP + SLIDE_GAP_DP) * density)) else placeWidthPx
+            slideWidth(placeWidthPx, CarouselSettings(peek, false, 5, false, "none", false), density)
+
+        /** L5: the gap between two slides [slideWidthPx] wide in a place [placeWidthPx] wide: the inset shrinks first, then the gap. */
+        fun slideGap(placeWidthPx: Int, slideWidthPx: Int, settings: CarouselSettings, density: Float): Int {
+            val sides = settings.slideSize
+            if (sides == 0 || slideWidthPx >= placeWidthPx) return 0
+            return minOf(Math.round(settings.gapDp * density), (placeWidthPx - slideWidthPx) / sides)
+        }
 
         /** The widest a message may be asked to be, and the limits of the other things a caller passes in. */
         const val MAX_WIDTH_PX = 16_384

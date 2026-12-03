@@ -288,4 +288,22 @@ internal class BoxReportTest : MessageTest() {
         view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
         assertEquals("sp is taken as dp", 10f * density, view.paint.textSize, 0.001f)
     }
+
+    @Test
+    fun aCentredCarouselReportsTheEdgesOfBothNeighbours() {
+        val root = FrameLayout(app)
+        fun edge(id: String, w: Int): com.clikgate.messages.internal.runtime.ReportedBox {
+            val view = View(app)
+            root.addView(view, FrameLayout.LayoutParams(w * 2, 200))
+            root.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY))
+            root.layout(0, 0, 1080, 1920)
+            return BoxReport.chrome(id, MessageFormat.INLINE_CAROUSEL, view, root, 2f)!!
+        }
+        assertTrue("\$peek_previous" in BoxReport.chromeOf(MessageFormat.INLINE_CAROUSEL))
+        assertNull(BoxReport.chrome("\$peek_previous", MessageFormat.INLINE_CARD, View(app), root, 2f))
+        // The widest inset (64) shows on each side, and the edges don't count towards the controls' share
+        assertNull(BoxReport.chromeProblem(listOf(edge("\$peek_previous", 64), edge("\$peek", 64)), 328f, 100f))
+        assertNotNull("wider than any inset", BoxReport.chromeProblem(listOf(edge("\$peek_previous", 66)), 328f, 100f))
+        assertNull(BoxReport.chromeProblem(listOf(edge("\$peek", 65), edge("\$indicator", 60)), 328f, 100f))
+    }
 }
