@@ -545,13 +545,15 @@ internal class ActivationGate(
 
     /**
      * True when this phone could be a preview phone: the module has a place to keep the pairing (the app attached
-     * it), the app was given signing keys (without them no preview could ever be shown) and it hasn't switched
-     * in-app messages off. Asked before a pairing code is sent, because a code works only once. Not on the main
-     * thread.
+     * it), the app was given signing keys (without them no preview could ever be shown), it hasn't switched
+     * in-app messages off, and the breaker hasn't stopped the module for this launch (it can't wake again until
+     * the next one, so a pairing could show no preview and wait for none). Asked before a pairing code is sent,
+     * because a code works only once. Not on the main thread.
      */
     fun canPair(): Boolean {
+        if (Safety.tripped) return false
         val s = store() ?: return false
-        return hasKeys() && (codeSwitch ?: s.boolean(K_ENABLED, true))
+        return hasKeys() && (codeSwitch ?: s.boolean(K_ENABLED, true)) && !Safety.tripped
     }
 
     /**

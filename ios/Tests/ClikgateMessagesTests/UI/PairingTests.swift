@@ -86,6 +86,15 @@ final class PairingTests: XCTestCase {
         [TestManifest.card(), TestManifest.card(draft, extra: ["preview": phone])]
     }
 
+    /// What an asleep module asked of Clikgate in one launch, besides the one small version check it may make at
+    /// the launch to learn whether anything was published (a GET of the version, once). Anything else, a second
+    /// version check included, stays in the list.
+    private func besidesWakeCheck(_ server: FakeServer) -> [FakeServer.Request] {
+        var rest = server.requests
+        if let first = rest.firstIndex(where: { $0.path == MsgVersionCheck.path && $0.method == "GET" }) { rest.remove(at: first) }
+        return rest
+    }
+
     // MARK: The dashboard's pairing link
 
     func testTheDashboardsPairingLinkAsksThePhonesUserAndPairsOnYes() throws {
@@ -206,7 +215,7 @@ final class PairingTests: XCTestCase {
         dashboard(rig, messages: cardAndDraft)
         rig.start()
         spin(1)
-        XCTAssertTrue(rig.server.requests.isEmpty, "asleep: nothing is asked of Clikgate, and a look at the link is a read")
+        XCTAssertTrue(besidesWakeCheck(rig.server).isEmpty, "asleep: nothing is asked of Clikgate but the launch's one version check, and a look at the link is a read")
         XCTAssertEqual(rig.links.asked, 0)
         rig.links.pairs = true
         rig.presenter.watchPairing()
@@ -538,7 +547,7 @@ final class PairingTests: XCTestCase {
         again.start()
         spin(1)
         XCTAssertEqual(again.stage.services.signing.pairing, 0)
-        XCTAssertTrue(again.server.requests.isEmpty)
+        XCTAssertTrue(besidesWakeCheck(again.server).isEmpty)
     }
 
     func testAPreviewPopUpLeavesWhenThePhoneIsUnpaired() throws {
@@ -601,7 +610,7 @@ final class PairingTests: XCTestCase {
         rig.presenter.wake()
         spin(0.3)
         XCTAssertEqual(rig.server.modeAsked, 3)
-        XCTAssertTrue(rig.server.requests.isEmpty, "nothing is published and the phone isn't paired: asleep")
+        XCTAssertTrue(besidesWakeCheck(rig.server).isEmpty, "nothing is published and the phone isn't paired: asleep (the launch's one version check aside)")
 
         // With messages published: nothing starts before the key is known, then everything does
         let other = self.rig()

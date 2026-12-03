@@ -13,6 +13,11 @@ import com.clikgate.messages.internal.assets.MessageHttp
 import com.clikgate.messages.internal.gate.ActivationGate
 import com.clikgate.messages.internal.gate.Pairing
 import com.clikgate.messages.internal.gate.PairingEntry
+import com.clikgate.messages.internal.safety.Guard
+import com.clikgate.messages.internal.safety.GuardSite
+import com.clikgate.messages.internal.safety.MessageRef
+import com.clikgate.messages.internal.safety.MessageSession
+import com.clikgate.messages.internal.safety.Safety
 import com.clikgate.messages.internal.safety.StateStore
 import com.clikgate.messages.testkit.FakeCore
 import com.clikgate.messages.testkit.MessageTest
@@ -97,6 +102,25 @@ internal class PairingTest : MessageTest() {
         await(what = "the module to wake") { gate.isActive }
         assertTrue(gate.current!!.pairedOnly)
         assertEquals("test", gate.current!!.mode)
+    }
+
+    @Test
+    fun withTheBreakerOpenForThisLaunchACodeIsNotSentAndNotSpent() {
+        // The breaker keeps the module asleep until the next launch: a pairing could show no preview and wait for
+        // none, so the code (which works once) isn't sent, and no preview ID is made or kept
+        server.enqueue(taken())
+        val core = core("cg_sdk_test_0123456789")
+        val gate = gate(core)
+        repeat(Safety.BREAKER_FAILURES) { Guard.run(GuardSite.MOUNT, MessageSession(MessageRef("iam_$it", 1)), Unit) { error("boom") } }
+        assertTrue(Safety.tripped)
+        val result = AtomicReference<Boolean>()
+        Pairing.pair("clikgate-pair:ab12cd", MessageHttp(core), gate) { result.set(it) }
+        await(what = "the pairing answer") { result.get() != null }
+        assertFalse(result.get())
+        assertEquals(0, server.requestCount)
+        assertFalse(gate.isPaired)
+        assertNull(gate.previewId)
+        assertFalse(gate.isActive)
     }
 
     @Test

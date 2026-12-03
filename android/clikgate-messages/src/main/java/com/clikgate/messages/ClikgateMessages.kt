@@ -239,7 +239,9 @@ public object ClikgateMessages {
      * to ask on.
      *
      * [listener] hears the answer on the main thread: true when Clikgate took the code; false for a text that
-     * isn't a code, for "Not now" and when there was no screen to ask on. Whoever made the code then confirms this
+     * isn't a code, for "Not now", when there was no screen to ask on, and while in-app messages are off for the
+     * rest of the launch after repeated errors (nothing is asked or sent then, and the code stays unused until
+     * the app is started again). Whoever made the code then confirms this
      * phone in the dashboard, and only after that is a preview sent to it. A preview of a draft is signed by your
      * organisation for this one phone and is shown by no other.
      */
@@ -250,7 +252,8 @@ public object ClikgateMessages {
         MessageThreads.onMain {
             val on = MessagesRuntime.tracker.current
             // Asked on the screen in front, and only for a text that is a code. Nothing is sent before "Pair"
-            val asked = on != null && MessagesRuntime.tracker.foreground && Pairing.codeFrom(code) != null &&
+            // Not while the breaker has stopped the module for this launch: it couldn't wake for a preview
+            val asked = on != null && MessagesRuntime.tracker.foreground && !Safety.tripped && Pairing.codeFrom(code) != null &&
                 PairingConfirm.show(on) { yes ->
                     if (yes == true) Pairing.pair(code, MessagesRuntime.http, MessagesRuntime.gate, answer) else answer(false)
                 }
