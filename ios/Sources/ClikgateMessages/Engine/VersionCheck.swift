@@ -9,14 +9,20 @@ import Foundation
 ///   succeeded within that time, but never twice in a row.
 /// - **Foreground only:** ``background()`` cancels the timer, a random wait and the preview wait.
 /// - **At most** 60 version calls and 240 preview waits in any hour, however they are asked for.
-/// - **A failure** waits 60, 120, 240, 480, then 900 seconds; nothing shows, and the stored manifest stays.
+/// - **A failure** waits 60, 120, 240, 480, then 900 seconds (never less than the Low Data floor or Clikgate's
+///   minimum); nothing shows, and the stored manifest stays.
 /// - **A changed version** has the manifest asked for after a random wait of up to 30 seconds.
 /// - **A paired phone** waits for its previews (`POST v1/sdk/inapp/preview/wait`) while in the foreground: in a loop
 ///   while the dashboard has a preview session open, else once per the time the answer names.
 /// - **Guarded:** each turn of the timer and the reading of each answer run inside the Engage guard, off the main
 ///   thread; when one fails, the next turn is still set.
 ///
-/// Times are counted on a clock that only moves forward; Clikgate's own time is kept from its last answer.
+/// - **The manifest** is owed while the version last seen isn't the one whose manifest the phone kept: asked for
+///   again at the next turn or return to the front (a random wait given up is still owed), with its own waits after
+///   a failure (60 to 900 seconds) and at most 30 times an hour.
+///
+/// The caps count on a clock that only moves forward; "within the interval" also counts time asleep. Clikgate's
+/// time is the phone's date moved by the difference its last answer showed (one more than a day off is ignored).
 final class MsgVersionCheck: MsgServer, @unchecked Sendable {
     static let path = "v1/sdk/inapp/version", waitPath = "v1/sdk/inapp/preview/wait"
     /// The guarded step of the timer and of reading an answer. (Not in `MsgSite.extra`: the fault walk draws
@@ -26,18 +32,22 @@ final class MsgVersionCheck: MsgServer, @unchecked Sendable {
     private let gate: MsgGate
     private let guardian: MsgGuard
     private let lock = NSLock()
-    /// Tests: the clock, the waits (run by hand), the random wait in seconds.
+    /// Tests: the clock, the phone's date (seconds since 1970), the waits (run by hand), the random wait in seconds.
     var clock: MsgClock = MsgSystemClock()
+    var date: @Sendable () -> Double = { Date().timeIntervalSince1970 }
     var later: (@Sendable (Double, @escaping @Sendable () -> Void) -> Void)?
     var jitter: Double?
     /// Asks for the manifest (any thread).
     var onChange: (@Sendable () -> Void)?
     private var interval = 180.0, remote = 0.0, lowData = false, front = false, skipped = false
-    private var version: String?, previewId: String?
-    /// Seconds on the clock: when any request last succeeded, and the version check; Clikgate's time less the clock.
-    private var answered = -1e9, checked = -1e9, offset = 0.0
-    private var calls: [Double] = [], waits: [Double] = []
-    private var failures = 0, waitFailures = 0, turn = 0
+    /// The version the last answer named; the one whose manifest the phone kept ("": the opening's, asked for
+    /// before any version was known); the one seen when the manifest request on its way went out.
+    private var seen: String?, applied: String?, fetchFor: String?, previewId: String?
+    /// When any request last succeeded, and the version check: on the clock and by the date. Clikgate's time less
+    /// the phone's date. When the manifest may be asked for again.
+    private var answeredUp = -1e9, answeredDate = -1e9, checkedUp = -1e9, checkedDate = -1e9, skew = 0.0, nextFetch = 0.0
+    private var calls: [Double] = [], waits: [Double] = [], fetches: [Double] = []
+    private var failures = 0, waitFailures = 0, fetchFailures = 0, turn = 0
 
     init(_ inner: MsgServer, gate: MsgGate, guardian: MsgGuard) {
         self.inner = inner
@@ -46,6 +56,9 @@ final class MsgVersionCheck: MsgServer, @unchecked Sendable {
     }
 
     private var time: Double { Double(clock.nowNanos()) / 1e9 }
+
+    /// Seconds since a moment taken on the clock (`up`) and by the date: the longer, so time asleep counts.
+    private func since(_ up: Double, _ at: Double) -> Double { max(time - up, date() - at) }
 
     // MARK: Settings
 
@@ -61,24 +74,36 @@ final class MsgVersionCheck: MsgServer, @unchecked Sendable {
     /// The seconds between checks now.
     var effective: Double {
         lock.lock(); defer { lock.unlock() }
-        return effectiveLocked
+        return max(interval, floorLocked)
     }
 
-    private var effectiveLocked: Double { max(max(interval, remote), lowData ? 600 : 0) }
+    /// What no wait may be shorter than: Clikgate's minimum, and 600 seconds in Low Data Mode.
+    private var floorLocked: Double { max(remote, lowData ? 600 : 0) }
 
-    /// Clikgate's time: from its last answer, moved on by the clock (the phone's own date until Clikgate answered).
+    /// Clikgate's time.
     var now: Date {
         lock.lock(); defer { lock.unlock() }
-        return offset == 0 ? Date() : Date(timeIntervalSince1970: offset + time)
+        return Date(timeIntervalSince1970: date() + skew)
+    }
+
+    /// A message's schedule allows it now on the phone's date and on Clikgate's time, both.
+    func allows(_ schedule: MsgSchedule) -> Bool {
+        MsgRules.scheduleAllows(schedule, now: Date(timeIntervalSince1970: date())) && MsgRules.scheduleAllows(schedule, now: now)
+    }
+
+    /// Seconds until `end` on whichever of the two comes to it first.
+    func until(_ end: Date) -> Double {
+        lock.lock(); defer { lock.unlock() }
+        return end.timeIntervalSince1970 - date() - max(0, skew)
     }
 
     // MARK: The app's moments
 
     /// The app is in front: a check now (`cold`: the app opened; else unless one succeeded within the interval),
-    /// then the timer, and a paired phone's preview wait.
+    /// then the timer, the manifest if one is owed, and a paired phone's preview wait.
     func foreground(cold: Bool) { start(cold ? 2 : 1) }
 
-    /// The network came back: one check, in the foreground.
+    /// The network came back: one check, in the foreground (in Low Data Mode, once the floor has passed).
     func reconnected() { startIfFront(3) }
 
     /// The phone's preview ID while it is paired (nil: not paired): its preview wait starts or stops.
@@ -87,8 +112,14 @@ final class MsgVersionCheck: MsgServer, @unchecked Sendable {
         startIfFront(0)
     }
 
-    /// The app left the front: nothing more is asked until it is back.
-    func background() { lock.lock(); front = false; turn += 1; lock.unlock() }
+    /// The app left the front: nothing more is asked until it is back (a manifest owed is asked for then).
+    func background() {
+        lock.lock()
+        front = false
+        turn += 1
+        if fetchFailures == 0 { nextFetch = 0 }
+        lock.unlock()
+    }
 
     private func startIfFront(_ how: Int) {
         lock.lock(); let on = front; lock.unlock()
@@ -100,9 +131,10 @@ final class MsgVersionCheck: MsgServer, @unchecked Sendable {
         lock.lock()
         front = true
         turn += 1
-        let mine = turn, wait = effectiveLocked, since = time - checked
+        let mine = turn, wait = max(interval, floorLocked), floor = floorLocked, ago = since(checkedUp, checkedDate)
         lock.unlock()
-        if how > 1 || how == 1 && since >= wait { check(mine, fetchFirst: how != 2) } else { schedule(mine, max(0, wait - since)) }
+        if how == 2 || how == 1 && ago >= wait || how == 3 && ago >= floor { check(mine) } else { schedule(mine, max(0, wait - ago)) }
+        owe(mine, nil)
         waitForPreviews(mine)
     }
 
@@ -125,11 +157,11 @@ final class MsgVersionCheck: MsgServer, @unchecked Sendable {
         guard current(mine) else { return }
         guarded(mine) { [self] in
             lock.lock()
-            let since = time - answered, wait = effectiveLocked, skip = since + 0.5 < wait && !skipped
+            let ago = since(answeredUp, answeredDate), wait = max(interval, floorLocked), skip = ago + 0.5 < wait && !skipped
             skipped = skip
             lock.unlock()
-            if skip { return schedule(mine, wait - since) }
-            check(mine, fetchFirst: true)
+            if skip { return schedule(mine, wait - ago) }
+            check(mine)
         }
     }
 
@@ -140,43 +172,85 @@ final class MsgVersionCheck: MsgServer, @unchecked Sendable {
         if ran == nil, current(mine) { schedule(mine, effective) }
     }
 
-    private func check(_ mine: Int, fetchFirst: Bool) {
+    /// Every answer is whole (no "if it changed"): it carries Clikgate's minimum and time each time.
+    private func check(_ mine: Int) {
         lock.lock()
-        var headers = ["X-Clikgate-Check-Interval": String(Int(interval))]
-        let known = version
+        let headers = ["X-Clikgate-Check-Interval": String(Int(interval))]
         lock.unlock()
-        if let known = known { headers["If-None-Match"] = "\"" + known + "\"" }
         get(Self.path, headers: headers) { [weak self] response in
             guard let self = self, self.current(mine) else { return }
-            self.guarded(mine) { self.read(response, mine, known: known, fetchFirst: fetchFirst) }
+            self.guarded(mine) { self.read(response, mine) }
         }
     }
 
-    private func read(_ response: MsgHTTPResponse?, _ mine: Int, known: String?, fetchFirst: Bool) {
-        let status = response?.status ?? 0
-        let object = status == 200 ? MsgFile.object(response?.body) : nil
-        let ok = object != nil || status == 304
+    private func read(_ response: MsgHTTPResponse?, _ mine: Int) {
+        let object = response?.status == 200 ? MsgFile.object(response?.body) : nil
+        // (Read before the lock is taken)
+        let minimum = object?.at("min_interval_seconds"), named = object?.at("version") as? String
+        let server = (object?.at("server_time") as? String).flatMap(MsgJSON.date)?.timeIntervalSince1970, today = date()
         lock.lock()
-        failures = ok ? 0 : failures + 1
-        if ok { checked = time }
-        if let object = object {
-            remote = MsgJSON.number(object.at("min_interval_seconds")) ?? 0
-            if let text = object.at("server_time") as? String, let date = MsgJSON.date(text) { offset = date.timeIntervalSince1970 - checked }
-            if let named = object.at("version") as? String, named.utf8.count <= 32 { version = named }
+        if object == nil {
+            failures += 1
+        } else {
+            failures = 0
+            checkedUp = time
+            checkedDate = today
+            // A whole number of seconds up to an hour, or none; anything else is left out
+            if minimum == nil || minimum is NSNull {
+                remote = 0
+            } else if let value = MsgJSON.number(minimum), value >= 0, value <= 3_600, value.rounded() == value {
+                remote = value
+            }
+            if let server = server, abs(server - today) <= 86_400 { skew = server - today }
+            if let named = named, named.utf8.count <= 32 {
+                seen = named
+                if applied == "" { applied = named }
+            }
         }
-        let changed = ok && version != known && (known != nil || fetchFirst)
-        let wait = ok ? effectiveLocked : Self.backoff(failures)
+        let wait = object == nil ? max(Self.backoff(failures), floorLocked) : max(interval, floorLocked)
         lock.unlock()
         schedule(mine, wait)
-        // Not every phone at the same moment: a random wait first, given up when the app leaves the front
-        guard changed else { return }
-        after(jitter ?? Double(arc4random_uniform(31))) { [weak self] in
-            if self?.current(mine) == true { self?.onChange?() }
-        }
+        owe(mine, nil)
     }
 
     /// The wait after `failures` failures in a row: 60, 120, 240, 480, then 900 seconds.
     static func backoff(_ failures: Int) -> Double { [60.0, 120, 240, 480, 900][min(max(failures, 1), 5) - 1] }
+
+    // MARK: The manifest
+
+    /// Asks for the manifest when one is owed and may be asked for now: after `wait` (nil: the random wait, so not
+    /// every phone at the same moment), given up when the app leaves the front (it is still owed then).
+    private func owe(_ mine: Int, _ wait: Double?) {
+        let delay = wait ?? jitter ?? Double(arc4random_uniform(31))
+        lock.lock()
+        let go = front && turn == mine && seen != nil && seen != applied && time >= nextFetch && take(&fetches, 30)
+        if go { nextFetch = time + delay + 1 }
+        lock.unlock()
+        guard go else { return }
+        after(delay) { [weak self] in
+            guard let self = self else { return }
+            self.lock.lock()
+            let owed = self.front && self.turn == mine && self.seen != self.applied
+            self.lock.unlock()
+            if owed { self.onChange?() }
+        }
+    }
+
+    /// What became of a request for the manifest (from whatever asked): nil when it went out, true when its answer
+    /// was kept, false when it wasn't (asked again after 60, 120, 240, 480, then 900 seconds).
+    func fetched(_ kept: Bool?) {
+        lock.lock()
+        guard let kept = kept else {
+            fetchFor = seen ?? ""
+            return lock.unlock()
+        }
+        fetchFailures = kept ? 0 : fetchFailures + 1
+        if kept { applied = fetchFor == "" ? seen ?? "" : fetchFor }
+        let wait = Self.backoff(fetchFailures), mine = turn
+        if !kept { nextFetch = time + wait }
+        lock.unlock()
+        if !kept { after(wait) { [weak self] in self?.owe(mine, 0) } }
+    }
 
     // MARK: Previews
 
@@ -200,7 +274,7 @@ final class MsgVersionCheck: MsgServer, @unchecked Sendable {
         if object?.at("session_open") as? Bool == true {
             wait = 0
         } else if let object = object {
-            wait = min(900, max(15, MsgJSON.number(object.at("retry_after_seconds")) ?? effectiveLocked))
+            wait = min(900, max(15, MsgJSON.number(object.at("retry_after_seconds")) ?? max(interval, floorLocked)))
         }
         lock.unlock()
         // A preview, Show now or a limits reset is waiting: the manifest at once
@@ -224,12 +298,16 @@ final class MsgVersionCheck: MsgServer, @unchecked Sendable {
     private func allowed(_ version: Bool) -> Bool {
         guard gate.mayUseNetwork else { return false }
         lock.lock(); defer { lock.unlock() }
+        return version ? take(&calls, 60) : take(&waits, 240)
+    }
+
+    /// Takes one of at most `most` in the last hour of `list` (under the lock).
+    @inline(never)
+    private func take(_ list: inout [Double], _ most: Int) -> Bool {
         let now = time
-        var list = version ? calls : waits
         while let first = list.first, first + 3_600 <= now { list.removeFirst() }
-        guard list.count < (version ? 60 : 240) else { return false }
+        guard list.count < most else { return false }
         list.append(now)
-        if version { calls = list } else { waits = list }
         return true
     }
 
@@ -237,7 +315,8 @@ final class MsgVersionCheck: MsgServer, @unchecked Sendable {
     private func noting(_ completion: @escaping @Sendable (MsgHTTPResponse?) -> Void) -> @Sendable (MsgHTTPResponse?) -> Void {
         { [weak self] response in
             if let self = self, let status = response?.status, status < 400 {
-                self.lock.lock(); self.answered = self.time; self.lock.unlock()
+                let today = self.date()
+                self.lock.lock(); self.answeredUp = self.time; self.answeredDate = today; self.lock.unlock()
             }
             completion(response)
         }

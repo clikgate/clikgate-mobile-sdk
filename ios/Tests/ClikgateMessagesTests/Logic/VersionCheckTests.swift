@@ -3,7 +3,8 @@ import XCTest
 
 /// The version check: how often (180 seconds by default, 60 to 900, only longer by Clikgate's switch, 600 in Low Data
 /// Mode), skipped after other traffic, never in the background, at most 60 an hour, growing waits after failures, a
-/// random wait before the manifest, Clikgate's time, and a paired phone's preview wait.
+/// random wait before the manifest, the manifest owed until it is kept, Clikgate's time, and a paired phone's
+/// preview wait.
 final class VersionCheckTests: XCTestCase {
     /// Answers at once, from what the test queued per path (nil: offline).
     final class Server: MsgServer, @unchecked Sendable {
@@ -30,6 +31,12 @@ final class VersionCheckTests: XCTestCase {
         var waiting: [(seconds: Double, run: @Sendable () -> Void)] = []
         var delays: [Double] { waiting.map { $0.seconds } }
         func add(_ seconds: Double, _ run: @escaping @Sendable () -> Void) { waiting.append((seconds, run)) }
+        /// Runs only the waits of `seconds` there are now.
+        func run(_ seconds: Double) {
+            let now = waiting.filter { $0.seconds == seconds }
+            waiting = waiting.filter { $0.seconds != seconds }
+            for item in now { item.run() }
+        }
         /// Runs the waits there are now (not those they ask for).
         func runAll() {
             let now = waiting
@@ -38,7 +45,8 @@ final class VersionCheckTests: XCTestCase {
         }
     }
 
-    final class Box: @unchecked Sendable { var changes = 0 }
+    /// The manifest asked for, whether the (pretend) loader keeps it, and the phone's date: 2030-01-01T00:00:00Z.
+    final class Box: @unchecked Sendable { var changes = 0; var keeps = true; var wall = 1_893_456_000.0 }
 
     private let server = Server(), timers = Timers(), clock = ManualClock(), box = Box(), reports = SkipCollector()
     private lazy var guardian: MsgGuard = {
@@ -64,8 +72,21 @@ final class VersionCheckTests: XCTestCase {
         check.clock = clock
         check.later = { timers.add($0, $1) }
         check.jitter = 15
-        check.onChange = { box.changes += 1 }
+        check.date = { box.wall }
+        // The loader: the request goes out, and its answer is kept (or not)
+        check.onChange = { [weak check] in
+            box.changes += 1
+            check?.fetched(nil)
+            check?.fetched(box.keeps)
+        }
         return check
+    }
+
+    /// The app opens: its manifest is asked for and kept, and the version is checked.
+    private func opened(_ check: MsgVersionCheck) {
+        check.fetched(nil)
+        check.fetched(true)
+        check.foreground(cold: true)
     }
 
     private func answer(_ version: String, minimum: Int? = nil, time: String = "2030-01-01T00:00:00Z") -> MsgHTTPResponse {
@@ -73,28 +94,36 @@ final class VersionCheckTests: XCTestCase {
         return MsgHTTPResponse(status: 200, etag: "\"\(version)\"", body: (try? JSONSerialization.data(withJSONObject: body)) ?? Data())
     }
 
-    private func seconds(_ value: Double) { clock.advance(milliseconds: value * 1_000) }
+    /// Time passes awake: the clock and the date move together.
+    private func seconds(_ value: Double) {
+        clock.advance(milliseconds: value * 1_000)
+        box.wall += value
+    }
 
     func testANothingChangedCheckIsAtMostHalfAKilobyteOnTheWire() throws {
         let check = make()
-        server.answers[Self.version] = [answer("v1"), MsgHTTPResponse(status: 304, etag: "\"v1\"")]
-        check.foreground(cold: true)
+        server.otherwise[Self.version] = answer("v1", minimum: 180)
+        opened(check)
         seconds(180)
         timers.runAll()
         XCTAssertEqual(server.count(Self.version), 2)
         let headers = try XCTUnwrap(server.sent.last?.headers)
-        XCTAssertEqual(headers["If-None-Match"], "\"v1\"")
+        XCTAssertNil(headers["If-None-Match"], "every answer is whole: it carries Clikgate's minimum and time")
         XCTAssertEqual(headers["X-Clikgate-Check-Interval"], "180")
         XCTAssertNil(server.sent.last?.body)
         // What goes on the wire: the request with the headers the core adds to every message call (a 64-character
-        // SDK key, versions, a UUID installation id), and Clikgate's 304 with its ETag and caching headers
+        // SDK key, versions, a UUID installation id) and URLSession's own, and Clikgate's answer with its headers
         var request = "GET /\(Self.version) HTTP/1.1\r\nHost: api.clikgate.com\r\n"
         let core = ["Clikgate-SDK-Key": "cg_sdk_live_" + String(repeating: "x", count: 52), "Clikgate-SDK-Version": "2.10.10",
                     "Clikgate-SDK-Native-Version": "2.10.10", "Clikgate-Installation-Id": UUID().uuidString,
-                    "Accept-Encoding": "gzip, deflate, br"]
+                    "Accept-Encoding": "gzip, deflate, br", "Accept": "*/*", "Accept-Language": "en-GB,en;q=0.9",
+                    "User-Agent": "PayEase/1234 CFNetwork/3826.500.111 Darwin/24.4.0"]
         for (name, value) in headers.merging(core, uniquingKeysWith: { a, _ in a }) { request += "\(name): \(value)\r\n" }
-        let response = "HTTP/1.1 304 Not Modified\r\nETag: \"v1\"\r\nCache-Control: max-age=30\r\nDate: Wed, 02 Dec 2026 20:30:00 GMT\r\n\r\n"
-        XCTAssertLessThanOrEqual(request.utf8.count + 2 + response.utf8.count, 512)
+        let body = answer("v1abcdefghij", minimum: 180).body
+        let response = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(body.count)\r\nETag: \"v1abcdefghij\"\r\n"
+            + "Cache-Control: max-age=30\r\nDate: Wed, 02 Dec 2026 20:30:00 GMT\r\n\r\n"
+        XCTAssertLessThanOrEqual(response.utf8.count + body.count, 512, "the answer")
+        XCTAssertLessThanOrEqual(request.utf8.count + 2, 512, "the question")
         XCTAssertEqual(box.changes, 0, "nothing changed: no manifest")
     }
 
@@ -113,7 +142,7 @@ final class VersionCheckTests: XCTestCase {
         check.setInterval(120)
         XCTAssertEqual(check.effective, 120)
         XCTAssertEqual(MsgDebugLog.recent.filter { $0.contains("checkInterval") }.count, 2, "nothing for a value inside")
-        check.foreground(cold: true)
+        opened(check)
         XCTAssertEqual(server.sent.last?.headers["X-Clikgate-Check-Interval"], "120", "Check my setup is told")
     }
 
@@ -121,7 +150,7 @@ final class VersionCheckTests: XCTestCase {
         let check = make()
         check.setInterval(120)
         server.answers[Self.version] = [answer("v1", minimum: 600), answer("v1", minimum: 60), answer("v1")]
-        check.foreground(cold: true)
+        opened(check)
         XCTAssertEqual(check.effective, 600)
         XCTAssertEqual(timers.delays, [600])
         seconds(600)
@@ -140,7 +169,7 @@ final class VersionCheckTests: XCTestCase {
         XCTAssertEqual(check.effective, 900)
         check.setInterval(60)
         server.otherwise[Self.version] = answer("v1")
-        check.foreground(cold: true)
+        opened(check)
         XCTAssertEqual(timers.delays, [600])
         check.setLowData(false)
         XCTAssertEqual(check.effective, 60)
@@ -150,7 +179,7 @@ final class VersionCheckTests: XCTestCase {
         let check = make()
         server.otherwise[Self.version] = answer("v1")
         server.otherwise["v1/sdk/inapp/events"] = MsgHTTPResponse(status: 200)
-        check.foreground(cold: true)
+        opened(check)
         XCTAssertEqual(server.count(Self.version), 1)
         seconds(100)
         check.send("v1/sdk/inapp/events", method: "POST", query: [:], headers: [:], body: nil) { _ in }
@@ -174,7 +203,7 @@ final class VersionCheckTests: XCTestCase {
         let check = make()
         server.otherwise[Self.version] = answer("v1")
         server.otherwise["v1/sdk/inapp/events"] = MsgHTTPResponse(status: 200)
-        check.foreground(cold: true)
+        opened(check)
         // Events succeed every 60 seconds for an hour; the timer runs whenever its wait is over
         var at = 0.0, due = timers.delays.first ?? 0, versions: [Double] = [0]
         while at < 3_600 {
@@ -201,7 +230,7 @@ final class VersionCheckTests: XCTestCase {
     func testNothingIsAskedInTheBackgroundAndTheRandomWaitIsGivenUp() {
         let check = make()
         server.answers[Self.version] = [answer("v1"), answer("v2")]
-        check.foreground(cold: true)
+        opened(check)
         seconds(180)
         timers.runAll()
         XCTAssertEqual(timers.delays.count, 2, "the next turn and the random wait before the manifest")
@@ -210,14 +239,17 @@ final class VersionCheckTests: XCTestCase {
         timers.runAll()
         timers.runAll()
         XCTAssertEqual(server.count(Self.version), 2)
-        XCTAssertEqual(box.changes, 0, "the manifest isn't asked for after leaving the front")
+        XCTAssertEqual(box.changes, 0, "the manifest isn't asked for while away")
         XCTAssertTrue(timers.waiting.isEmpty, "nothing waits any more")
         check.reconnected()
         XCTAssertEqual(server.count(Self.version), 2, "a reconnect in the background asks nothing")
-        // Back in front within the interval of a success: no check; after it, one
+        // Back in front after the interval: a check, and the manifest of v2, still owed, after its random wait
         server.otherwise[Self.version] = answer("v2")
         check.foreground(cold: false)
         XCTAssertEqual(server.count(Self.version), 3)
+        XCTAssertTrue(timers.delays.contains(15))
+        timers.runAll()
+        XCTAssertEqual(box.changes, 1, "the manifest given up while away is asked for once back")
         seconds(10)
         check.foreground(cold: false)
         XCTAssertEqual(server.count(Self.version), 3, "one succeeded 10 seconds ago")
@@ -226,6 +258,7 @@ final class VersionCheckTests: XCTestCase {
     func testALoopingFaultHitsTheCapOf60AnHourNotTheNetwork() {
         let check = make()
         server.otherwise[Self.version] = answer("v1")
+        opened(check)
         for _ in 0..<500 {
             check.foreground(cold: true)
             check.reconnected()
@@ -240,7 +273,7 @@ final class VersionCheckTests: XCTestCase {
     func testARunawayTimerWithNoNetworkStopsAt60VersionCallsAnHour() {
         // A broken timer that fires at once, every time, while Clikgate can't be reached: 2,000 turns in no time
         let check = make()
-        check.foreground(cold: true)
+        opened(check)
         for _ in 0..<2_000 { timers.runAll() }
         XCTAssertEqual(server.count(Self.version), 60, "the cap, not the network")
         XCTAssertFalse(timers.waiting.isEmpty, "and it keeps going, without the network")
@@ -254,7 +287,7 @@ final class VersionCheckTests: XCTestCase {
 
     func testFailuresWaitLongerEachTimeUpTo15MinutesThenBackToNormal() {
         let check = make()
-        check.foreground(cold: true)
+        opened(check)
         var waits: [Double] = []
         for _ in 0..<9 {
             waits.append(contentsOf: timers.delays)
@@ -267,15 +300,15 @@ final class VersionCheckTests: XCTestCase {
         server.otherwise[Self.version] = answer("v1")
         seconds(900)
         timers.runAll()
-        XCTAssertEqual(Set(timers.delays), [180, 15], "back to normal after a success (and the manifest, as the opening's check failed)")
+        XCTAssertEqual(timers.delays, [180], "back to normal after a success (the opening's manifest was kept)")
         XCTAssertEqual(MsgVersionCheck.backoff(40), 900)
     }
 
     func testANewVersionHasTheManifestAskedForAfterARandomWaitOfUpTo30Seconds() {
         let check = make()
         server.answers[Self.version] = [answer("v1"), answer("v2"), answer("v3")]
-        check.foreground(cold: true)
-        XCTAssertEqual(timers.delays, [180], "the first version on opening: the manifest was asked for anyway")
+        opened(check)
+        XCTAssertEqual(timers.delays, [180], "the first version on opening: its manifest was the opening's")
         check.jitter = 15
         seconds(180)
         timers.runAll()
@@ -293,7 +326,7 @@ final class VersionCheckTests: XCTestCase {
     func testAFaultInTheTimerIsCaughtByTheGuardAndTheNextCheckStillComesOnTime() {
         let check = make()
         server.otherwise[Self.version] = answer("v1")
-        check.foreground(cold: true)
+        opened(check)
         XCTAssertEqual(server.count(Self.version), 1)
         let hits = MsgFault.hitCount(MsgVersionCheck.site)
         MsgFault.arm(MsgVersionCheck.site, .error(nil), times: 1)
@@ -318,8 +351,9 @@ final class VersionCheckTests: XCTestCase {
 
     func testClikgatesTimeIsKeptFromItsLastAnswer() throws {
         let check = make()
+        box.wall -= 3_600   // the phone's clock is an hour slow
         server.answers[Self.version] = [answer("v1", time: "2030-01-01T00:00:00Z")]
-        check.foreground(cold: true)
+        opened(check)
         seconds(10)
         let expected = try XCTUnwrap(MsgJSON.date("2030-01-01T00:00:10Z"))
         XCTAssertEqual(check.now.timeIntervalSince1970, expected.timeIntervalSince1970, accuracy: 0.01)
@@ -328,7 +362,7 @@ final class VersionCheckTests: XCTestCase {
     func testOnlyAPairedPhoneWaitsForPreviewsAndOnlyInFront() throws {
         let check = make()
         server.otherwise[Self.version] = answer("v1")
-        check.foreground(cold: true)
+        opened(check)
         XCTAssertEqual(server.count(Self.wait), 0, "an ordinary phone never waits")
         let open: (Bool) -> MsgHTTPResponse = { pending in
             MsgHTTPResponse(status: 200, body: Data(#"{"session_open":true,"pending":\#(pending)}"#.utf8))
@@ -356,5 +390,184 @@ final class VersionCheckTests: XCTestCase {
         XCTAssertGreaterThan(server.count(Self.wait), before)
         XCTAssertEqual(server.count(Self.wait), 240, "all of this within the hour")
         XCTAssertEqual(server.count(Self.version), versions, "the waits don't use the version calls' cap")
+    }
+
+    // MARK: The review's findings
+
+    func testAfterANightAsleepTheReturnChecksAndClikgatesTimeIsNotANightBehind() throws {
+        let check = make()
+        server.answers[Self.version] = [answer("v1", time: "2030-01-01T00:00:00Z"), answer("v1", time: "2030-01-01T08:01:02Z")]
+        opened(check)
+        seconds(60)
+        check.background()
+        // Eight hours with the phone locked: the date moves on, the clock that stops in sleep only 2 seconds
+        clock.advance(milliseconds: 2_000)
+        box.wall += 28_800
+        let expected = try XCTUnwrap(MsgJSON.date("2030-01-01T08:01:00Z"))
+        XCTAssertEqual(check.now.timeIntervalSince1970, expected.timeIntervalSince1970, accuracy: 5, "Clikgate's time counts the night")
+        check.foreground(cold: false)
+        XCTAssertEqual(server.count(Self.version), 2, "back after a night: one check")
+    }
+
+    func testAScheduleShowsOnlyWhenBothClocksAllowItAndItsEndComesByTheEarlierClock() throws {
+        let check = make()
+        server.otherwise[Self.version] = answer("v1", time: "2030-01-01T01:00:00Z")   // Clikgate an hour ahead
+        opened(check)
+        let schedule = MsgSchedule()
+        schedule.startsAt = Date(timeIntervalSince1970: box.wall - 60)
+        schedule.endsAt = Date(timeIntervalSince1970: box.wall + 1_800)
+        XCTAssertFalse(check.allows(schedule), "past its end by Clikgate's time: held back")
+        XCTAssertEqual(check.until(Date(timeIntervalSince1970: box.wall + 7_200)), 3_600, accuracy: 0.01, "the end comes by Clikgate's time first")
+        schedule.endsAt = Date(timeIntervalSince1970: box.wall + 7_200)
+        XCTAssertTrue(check.allows(schedule))
+        schedule.startsAt = Date(timeIntervalSince1970: box.wall + 60)
+        XCTAssertFalse(check.allows(schedule), "not started by the phone's clock: held back")
+        // A Clikgate time more than a day away is left out
+        server.otherwise[Self.version] = answer("v1", time: "2030-01-03T00:00:00Z")
+        check.reconnected()
+        XCTAssertEqual(check.now.timeIntervalSince1970, box.wall + 3_600, accuracy: 0.01, "the last time that was believable stays")
+        XCTAssertEqual(check.until(Date(timeIntervalSince1970: box.wall + 100)), 100 - 3_600, accuracy: 0.01)
+    }
+
+    func testAManifestWhoseRandomWaitWasGivenUpIsStillAskedFor() {
+        let check = make()
+        server.answers[Self.version] = [answer("v1"), answer("v2")]
+        server.otherwise[Self.version] = answer("v2")
+        opened(check)
+        seconds(180)
+        timers.runAll()
+        XCTAssertEqual(Set(timers.delays), [180, 15])
+        // Control Center for five seconds, within the random wait
+        check.background()
+        seconds(5)
+        check.foreground(cold: false)
+        XCTAssertEqual(server.count(Self.version), 2, "back within the interval: no check")
+        timers.runAll()
+        XCTAssertEqual(box.changes, 1, "the manifest of v2 is still owed, and asked for")
+        for _ in 0..<5 {
+            seconds(180)
+            timers.runAll()
+        }
+        XCTAssertEqual(box.changes, 1, "once kept, not again")
+    }
+
+    func testAManifestThatFailsIsAskedForAgainWithItsOwnWaits() {
+        let check = make()
+        server.answers[Self.version] = [answer("v1")]
+        server.otherwise[Self.version] = answer("v2")
+        opened(check)
+        box.keeps = false
+        seconds(180)
+        timers.runAll()
+        XCTAssertEqual(Set(timers.delays), [180, 15], "v2 seen: the next turn, and the manifest after the random wait")
+        seconds(15)
+        timers.run(15)
+        XCTAssertEqual(box.changes, 1)
+        // The manifest's own waits (the version's turn at 180 s is left alone meanwhile)
+        var waits: [Double] = []
+        for _ in 0..<6 {
+            let wait = timers.delays.filter { $0 != 180 }.max() ?? 0
+            waits.append(wait)
+            seconds(wait)
+            timers.run(wait)
+            timers.run(0)
+        }
+        XCTAssertEqual(waits, [60, 120, 240, 480, 900, 900])
+        XCTAssertEqual(box.changes, 7, "asked for again after each wait")
+        box.keeps = true
+        seconds(900)
+        timers.run(900)
+        timers.run(0)
+        XCTAssertEqual(box.changes, 8, "kept at last")
+        for _ in 0..<5 {
+            seconds(180)
+            timers.runAll()
+        }
+        XCTAssertEqual(box.changes, 8, "and not asked for again")
+    }
+
+    func testTheOwedManifestIsAskedForAtMost30TimesAnHour() {
+        let check = make()
+        var number = 0
+        server.otherwise[Self.version] = answer("v0")
+        opened(check)
+        for _ in 0..<100 {
+            number += 1
+            server.answers[Self.version] = [answer("v\(number)")]
+            check.reconnected()
+            timers.runAll()
+            seconds(20)
+        }
+        XCTAssertEqual(server.count(Self.version), 60)
+        XCTAssertEqual(box.changes, 30)
+    }
+
+    func testInLowDataModeAFailureOrAReconnectNeverChecksSoonerThan600Seconds() {
+        let check = make()
+        check.setLowData(true)
+        opened(check)
+        var waits: [Double] = []
+        for _ in 0..<5 {
+            waits.append(contentsOf: timers.delays)
+            seconds(timers.delays.first ?? 0)
+            timers.runAll()
+        }
+        XCTAssertEqual(waits, [600, 600, 600, 600, 900])
+        server.otherwise[Self.version] = answer("v1")
+        seconds(900)
+        timers.runAll()
+        let asked = server.count(Self.version)
+        seconds(100)
+        check.reconnected()
+        XCTAssertEqual(server.count(Self.version), asked, "a reconnect 100 s after a success waits for the floor")
+        seconds(500)
+        check.reconnected()
+        XCTAssertEqual(server.count(Self.version), asked + 1)
+    }
+
+    func testClikgatesMinimumIsAWholeNumberOfSecondsUpToAnHour() {
+        let check = make()
+        server.answers[Self.version] = [answer("v1", minimum: 600), answer("v1", minimum: 1_000_000_000), answer("v1", minimum: -5),
+                                        answer("v1", minimum: 3_600), answer("v1")]
+        opened(check)
+        XCTAssertEqual(check.effective, 600)
+        for expected in [600.0, 600, 3_600, 180] {
+            seconds(3_600)
+            check.reconnected()
+            XCTAssertEqual(check.effective, expected)
+        }
+        // Not whole: left out
+        let half = MsgHTTPResponse(status: 200, body: Data(#"{"version":"v1","min_interval_seconds":600.5,"server_time":"2030-01-01T00:00:00Z"}"#.utf8))
+        server.answers[Self.version] = [half]
+        seconds(3_600)
+        check.reconnected()
+        XCTAssertEqual(check.effective, 180)
+    }
+
+    func testClikgatesMinimumReachesThePhoneWhileTheVersionStaysTheSame() {
+        let check = make()
+        server.answers[Self.version] = [answer("v1"), answer("v1", minimum: 900)]
+        opened(check)
+        XCTAssertEqual(check.effective, 180)
+        seconds(180)
+        timers.runAll()
+        XCTAssertEqual(check.effective, 900)
+        XCTAssertNil(server.sent.last?.headers["If-None-Match"])
+    }
+
+    func testAnAppWithoutASigningKeyForItsModeMakesNoCalls() {
+        let signing = MsgSigning(identifier: TestSigner.bundleId)
+        signing.setKeys([TestKey(role: "test", name: "ed25519 test key 1").text])
+        let gate = MsgGate(host: FakeHost(), breaker: MsgBreaker(), signing: signing)
+        XCTAssertTrue(gate.mayUseNetwork, "before the mode is known: any key")
+        signing.use(file: TestFiles.folder(self).appendingPathComponent("s.json"), test: false)
+        XCTAssertFalse(gate.mayUseNetwork, "a Live key mode and only a test key")
+        let check = MsgVersionCheck(server, gate: gate, guardian: guardian)
+        check.later = { [timers] in timers.add($0, $1) }
+        check.foreground(cold: true)
+        check.reconnected()
+        XCTAssertEqual(server.count(Self.version), 0)
+        signing.use(file: TestFiles.folder(self).appendingPathComponent("t.json"), test: true)
+        XCTAssertTrue(gate.mayUseNetwork, "a Test key mode with its test key")
     }
 }

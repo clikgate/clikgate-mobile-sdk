@@ -248,6 +248,7 @@ final class MsgPresenter {
             MsgMain.run { [weak self] in self?.apply(manifest, usable: checked) }
         }
         checker.onChange = { [weak self] in MsgMain.run { [weak self] in self?.fetch() } }
+        loader.onFetch = { [checker] kept in checker.fetched(kept) }
         wake()
         // (An app that starts the add-on with a screen already up hears of no coming to the front)
         watchPairing()
@@ -587,7 +588,7 @@ final class MsgPresenter {
         if let end = entry.notAfter, now >= end { outside = true }
         if outside { return no("outside the time it was signed for") }
         if !ignoreRules {
-            guard MsgRules.scheduleAllows(entry.schedule, now: checker.now) else { return no("schedule not started or over") }
+            guard checker.allows(entry.schedule) else { return no("schedule not started or over") }
             guard MsgRules.conditionsAllow(entry.conditions, appVersion: appVersion, appLanguage: appLanguage,
                                            phoneLanguage: MsgLanguages.phoneLanguage()) else { return no("not in audience") }
             if !entry.followOnOnly, !showing, let why = ledger.block(entry, settings: manifest.settings, now: now, overlay: overlay) { return no(why) }
@@ -764,10 +765,11 @@ final class MsgPresenter {
     }
 
     /// A message leaves the screen at its end: a showing that starts waits for the message's signed end and for
-    /// its schedule's end, whichever comes first, and then every place is asked again (``endsReached()``).
+    /// its schedule's end (on the clock that reaches it first of the two its schedule is judged by), whichever comes
+    /// first, and then every place is asked again (``endsReached()``).
     private func leaveAtEnd(_ entry: MsgEntry) {
         var wait = entry.notAfter?.timeIntervalSinceNow ?? .infinity
-        if let other = entry.schedule.endsAt?.timeIntervalSinceNow, other < wait { wait = other }
+        if let other = entry.schedule.endsAt.map(checker.until), other < wait { wait = other }
         if wait < .infinity { MsgMain.after(max(0, wait) + 0.05) { [weak self] in self?.endsReached() } }
     }
 

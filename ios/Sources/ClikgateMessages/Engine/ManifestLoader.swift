@@ -48,6 +48,9 @@ final class MsgManifestLoader: @unchecked Sendable {
         return checked
     }
     var onManifest: (@Sendable (MsgManifest) -> Void)?
+    /// Told when a request for the manifest goes out (nil), and how it ended: true when the answer was kept (or
+    /// was "no change"), false when it wasn't. Work queue.
+    var onFetch: (@Sendable (Bool?) -> Void)?
 
     init(server: MsgServer, queue: MsgWorkQueue, gate: MsgGate, guardian: MsgGuard, signing: MsgSigning,
          now: @escaping @Sendable () -> Date = { Date() }) {
@@ -109,6 +112,7 @@ final class MsgManifestLoader: @unchecked Sendable {
             inFlight = true
             let tag = etag
             lock.unlock()
+            onFetch?(nil)
             var headers = ["Clikgate-App-Language": facts.language, "Clikgate-Phone-Language": facts.phoneLanguage,
                            "Accept": "application/json"]
             if !facts.languages.isEmpty { headers["Clikgate-App-Languages"] = facts.languages.prefix(100).joined(separator: ",") }
@@ -117,17 +121,21 @@ final class MsgManifestLoader: @unchecked Sendable {
             if let version = facts.appVersion { query["app_version"] = version.cut(50) }
             server.get("v1/sdk/inapp/manifest", query: query, headers: headers) { [self] response in
                 queue.async { [self] in
-                    received(response)
+                    let kept = received(response)
                     lock.lock()
                     inFlight = false
                     lock.unlock()
+                    onFetch?(kept)
                 }
             }
         }
     }
 
-    private func received(_ response: MsgHTTPResponse?) {
-        guard let response = response else { return MsgDebugLog.note(nil, "manifest: offline, the last one stays") }
+    private func received(_ response: MsgHTTPResponse?) -> Bool {
+        guard let response = response else {
+            MsgDebugLog.note(nil, "manifest: offline, the last one stays")
+            return false
+        }
         lock.lock()
         checked = now()
         lock.unlock()
@@ -137,7 +145,7 @@ final class MsgManifestLoader: @unchecked Sendable {
             _ = signing.save()
             MsgDebugLog.note(nil, "manifest: no change")
         case 200:
-            guard read(response.body, stored: false) else { return }
+            guard read(response.body, stored: false) else { return false }
             let tag = response.etag
             lock.lock()
             etag = tag
@@ -148,7 +156,9 @@ final class MsgManifestLoader: @unchecked Sendable {
         default:
             if response.status == 401 || response.status == 403, let code = response.errorCode { server.report(serverError: code) }
             MsgDebugLog.note(nil, "manifest: answer \(response.status), the last one stays")
+            return false
         }
+        return true
     }
 
     /// Reads a manifest and hands it on. False when it can't be read (the last one stays), or when what the check

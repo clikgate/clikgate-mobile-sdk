@@ -137,10 +137,12 @@ final class MsgSigning: @unchecked Sendable {
         lock.unlock()
     }
 
-    /// True once the app has a key: without one no message can be trusted, and the module stays off.
+    /// True once the app has a key, and, once the key mode is known, a key of that mode (live or backup for Live,
+    /// test for Test): without one no message can be trusted, and the module stays off.
     var hasKeys: Bool {
         lock.lock(); defer { lock.unlock() }
-        return !keys.isEmpty
+        for key in keys where file == nil || (key.role == 2) == isTest { return true }
+        return false
     }
 
     /// The ids of the keys the app trusts (for "Check my setup").
