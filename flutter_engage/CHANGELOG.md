@@ -16,9 +16,9 @@ Clikgate Engage is the add-on for in-app messages: `clikgate_engage`, next to th
   after other Clikgate traffic within the interval, never runs in the background, is capped at 60 an hour where
   calls are made, and retries a failure after 60, 120, 240, 480, then 900 seconds, showing nothing. A manifest
   that keeps failing waits 60, 120, 240, 480, then 900 seconds, and at most 30 manifests are asked for in an
-  hour. With no key that fits the build's mode, no call is made. An engine with no lifecycle state yet counts as
-  away. This package doesn't read Data Saver, Low Data Mode or 2G, nor hear a network come back, so neither
-  changes the check here. Schedules follow Clikgate's `server_time` when the phone's date is more than a minute
+  hour (one the cap refuses is not a failure). With no key that fits the build's mode, no call is made. An engine
+  with no lifecycle state yet counts as away unless it has a screen to draw on. This package doesn't read Data
+  Saver, Low Data Mode or 2G, nor hear a network come back, so neither changes the check here. Schedules follow Clikgate's `server_time` when the phone's date is more than a minute
   off (dropped when the phone sleeps or its date changes); signed windows and stored dates always follow the
   phone's own date. The connection is kept open for up to 16 minutes so checks can reuse it.
 - **Preview phones** wait on `POST /v1/sdk/inapp/preview/wait` only while the dashboard has a preview session
@@ -104,7 +104,7 @@ Clikgate Engage is the add-on for in-app messages: `clikgate_engage`, next to th
   question and note too, up to twice their size), and nothing moves by itself when animations are switched off, a
   screen reader is on, or keyboard, switch or screen reader focus is inside a carousel. The carousel's indicator is
   light on a dark screen.
-- **Size.** This release adds 429.4 KB to an Android app's compressed download and 454.4 KB to an iOS app's, against
+- **Size.** This release adds 429.6 KB to an Android app's compressed download and 453.5 KB to an iOS app's, against
   a limit of 455 KB (`tool/check_size.sh`: an app with the add-on minus the same app without, arm64, the Dart code
   and the small native side each compressed as a store download is). On the phone's disk, where nothing is
   compressed, it is 1,039.9 KB on Android and 1,059.2 KB on iOS. The optional referral invite uses the Clikgate SDK's

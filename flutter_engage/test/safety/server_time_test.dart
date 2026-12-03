@@ -33,6 +33,10 @@ void main() {
     pass(600000);
     expect(MsgClock.skewMs, 3600000);
     expect(MsgClock.serverTime(wall + 3600000), isFalse, reason: 'the same time again doesn\'t move anything');
+    // An answer from the edge's cache (up to 30 s old) or cut to whole seconds redraws nothing
+    expect(MsgClock.serverTime(wall + 3600000 - 29000), isFalse);
+    expect(MsgClock.skewMs, 3600000 - 29000);
+    expect(MsgClock.serverTime(wall + 3600000 + 31000), isTrue);
   });
 
   test('dropped once the phone\'s date and the running clock move apart: a sleep, or a new date', () {

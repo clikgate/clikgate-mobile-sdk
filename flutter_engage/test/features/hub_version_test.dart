@@ -352,6 +352,69 @@ void main() {
       await kit.end();
     });
 
+    testWidgets('a manifest the hourly cap refuses is not a failure: no wait is set', (tester) async {
+      final kit = await launched(tester);
+      for (var i = 0; i < 40; i++) {
+        await kit.features.manifest.fetch();
+      }
+      expect(manifests(kit), 30);
+      expect(kit.features.manifest.ok, isTrue);
+      expect(kit.features.manifest.due, isTrue);
+      await kit.end();
+    });
+
+    testWidgets('new screens with a goal message leave room for a change: a pause arrives within 4 minutes',
+        (tester) async {
+      final kit = HubKit.make(tester);
+      kit.server.publish(titled(1));
+      // A pop-up for a goal: its presence makes a new screen ask for the manifest
+      kit.server.publish(messageDoc(2, format: 'dialog', trigger: {'type': 'goal_reached', 'goal_key': 'funded'}));
+      await kit.launch();
+      await tester.pumpWidget(kit.app(page));
+      await kit.settle(const Duration(seconds: 2));
+      expect(titles(tester), ['Title 1']);
+      // The person moves to a new screen about once a minute for 35 minutes
+      for (var i = 0; i < 35; i++) {
+        ClikgateMessages.setScreen('s$i');
+        await kit.settle(const Duration(seconds: 61));
+      }
+      expect(manifests(kit), lessThanOrEqualTo(14), reason: 'at most once every 3 minutes');
+      final pausedAt = MsgClock.raw() ~/ 1000;
+      (kit.server.manifest['messages'] as List<Object?>)
+          .removeWhere((listed) => (listed as Map<Object?, Object?>)['id'] == messageId(1));
+      kit.server.revise();
+      var goneAfter = -1;
+      for (var i = 0; i < 45 && goneAfter < 0; i++) {
+        ClikgateMessages.setScreen('t$i');
+        await kit.settle(const Duration(seconds: 61));
+        if (titles(tester).isEmpty) goneAfter = (MsgClock.raw() ~/ 1000 - pausedAt) ~/ 1000;
+      }
+      // The manifest that comes for a new screen also makes a check skip (never twice in a row): at most two
+      // intervals, the random wait and the minute between this test's looks
+      expect(goneAfter, inInclusiveRange(0, 2 * 180 + 30 + 61), reason: 'not held back by the hourly cap');
+      await kit.end();
+    });
+
+    testWidgets('a server_time that ends in Z but can\'t be read is ignored, never taken for 1970', (tester) async {
+      String iso(Duration from) =>
+          DateTime.fromMillisecondsSinceEpoch(MsgClock.wallMs() + from.inMilliseconds, isUtc: true).toIso8601String();
+      final kit = HubKit.make(tester);
+      await kit.launch();
+      kit.server.publish(messageDoc(1,
+          schedule: {'ends_at': iso(const Duration(hours: -1))},
+          translations: {'en': {...cardTexts, 't_title': 'Title 1'}}));
+      await kit.refresh();
+      await tester.pumpWidget(kit.app(page));
+      await kit.settle(const Duration(seconds: 2));
+      expect(titles(tester), isEmpty, reason: 'its schedule ended an hour ago');
+      kit.server.serverTime = 'soonZ';
+      kit.features.versions.start();
+      await kit.settle(const Duration(seconds: 2));
+      expect(MsgClock.skewMs, 0);
+      expect(titles(tester), isEmpty);
+      await kit.end();
+    });
+
     testWidgets('no call at all when no key of the app fits its mode, also on leaving and coming back',
         (tester) async {
       final kit = HubKit.make(tester);

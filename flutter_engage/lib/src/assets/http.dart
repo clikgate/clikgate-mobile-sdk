@@ -127,14 +127,15 @@ class CallLog {
   void Function()? onBack;
   final Map<String, List<int>> _recent = {};
 
-  /// False when [path] is at its cap for the last hour; else the call is counted.
-  bool take(String path) {
+  /// False when [path] is at its cap for the last hour; else the call is counted, unless [count] is false (a look
+  /// before a call that a full cap should simply skip).
+  bool take(String path, [bool count = true]) {
     final most = path.endsWith('/version') ? 60 : (path.endsWith('/preview/wait') ? 240 : (path.endsWith('/manifest') ? 30 : 0));
     if (most == 0) return true;
     final now = MsgClock.raw();
     final recent = _recent.putIfAbsent(path, () => [])..removeWhere((at) => now - at >= 3600000000);
     if (recent.length >= most) return false;
-    recent.add(now);
+    if (count) recent.add(now);
     return true;
   }
 

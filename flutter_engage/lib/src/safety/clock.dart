@@ -49,14 +49,15 @@ abstract final class MsgClock {
     return _skew;
   }
 
-  /// Clikgate's time [ms] from an answer. True when the time schedules are judged on moved by more than a second.
+  /// Clikgate's time [ms] from an answer. True when the time schedules are judged on moved by more than 30 seconds
+  /// (an answer from the edge's cache, or cut to whole seconds, redraws nothing).
   static bool serverTime(int ms) {
     final before = skewMs;
     _skewWall = wallMs();
     _skewRaw = raw();
     final off = ms - _skewWall;
     _skew = off.abs() > 60000 ? off : 0;
-    return (_skew - before).abs() > 1000;
+    return (_skew - before).abs() > 30000;
   }
 
   static int _wall() => DateTime.now().millisecondsSinceEpoch;

@@ -784,9 +784,11 @@ class Features extends DisplayListener implements MessageSource, GateListener {
     if (catalog == null) return;
     // A pop-up on its way to a quiet screen is given up; the moment that brought it stays
     if (!_mayCover()) runtime.overlay.cancelPending();
-    // A goal may have just been reached: a fresh manifest says so (at most once a minute)
+    // A goal may have just been reached: a fresh manifest says so (at most once every 3 minutes, and not while
+    // the manifest waits after a failure, so the hourly cap keeps room for a change of version)
     if (catalog.entries.any((entry) => entry.triggerType == 'goal_reached') &&
-        MsgClock.wallMs() - manifest.lastFetchMs > 60000) {
+        manifest.due &&
+        MsgClock.wallMs() - manifest.lastFetchMs > 180000) {
       unawaited(manifest.fetch());
     }
     _consider(_Moment.screen);

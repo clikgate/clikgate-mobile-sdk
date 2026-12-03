@@ -21,11 +21,12 @@ import 'manifest.dart';
 /// - never while the app is away: the timers and a manifest still waiting for its random wait are dropped;
 /// - a failure waits 60, 120, 240, 480, then 900 seconds, and shows nothing: the stored manifest stays in use;
 /// - the interval is the app's `checkInterval` (60 to 900 seconds, default 180), or Clikgate's remote switch
-///   when that is longer; at least 600 seconds while the phone saves data ([saving]). Flutter has no Data Saver,
-///   Low Data Mode or 2G signal without another plugin, so [saving] answers false (not known) in an app;
+///   when that is longer; at least 600 seconds while the phone saves data ([saving]). This package doesn't read
+///   Data Saver, Low Data Mode or 2G, so [saving] answers false in an app;
 /// - a fault anywhere in a tick is caught by the guard, and the next tick is armed before the tick runs, so the
 ///   next check still comes on time;
-/// - Clikgate's time from each answer is what dates are counted from ([MsgClock.serverTime]);
+/// - Clikgate's time from an answer moves schedules only, when the phone is more than a minute off
+///   ([MsgClock.serverTime]); signed windows and stored dates stay on the phone's date;
 /// - a paired preview phone also waits on `POST /v1/sdk/inapp/preview/wait` while the app is in front: in a loop
 ///   while the dashboard has a preview session open, else once per `retry_after_seconds`; `pending` fetches the
 ///   manifest at once.
@@ -177,7 +178,9 @@ class VersionCheck {
       _floor = floor is int ? floor.clamp(0, 86400) : 0;
       // Clikgate's time, in UTC only, for schedules; never for the time a message was signed for
       final time = json['server_time'];
-      if (time is String && time.endsWith('Z') && MsgClock.serverTime(Entry.time(time))) moved?.call();
+      final ms = time is String && time.endsWith('Z') ? Entry.time(time) : 0;
+      // A time that can't be read is no time at all (never 1970)
+      if (ms > 0 && MsgClock.serverTime(ms)) moved?.call();
       // A manifest that keeps failing waits 60, 120, 240, 480, then 900 seconds between tries
       if ((version != _version || !manifest.ok) && manifest.due) {
         // The manifest that was just asked for at the app's opening is already this version's

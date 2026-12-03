@@ -361,7 +361,8 @@ class ManifestClient {
   Future<void> fetch() => _serial(() async {
         final mode = _mode;
         final http = runtime.http;
-        if (mode == null || http == null || !usable) return;
+        // At its hourly cap: not asked, and not a failure (the wait after one is not set again)
+        if (mode == null || http == null || !usable || !runtime.calls.take('${MessageHttp.prefix}manifest', false)) return;
         lastFetchMs = MsgClock.wallMs();
         final (app, all, phone) = languages();
         final headers = <String, String>{
