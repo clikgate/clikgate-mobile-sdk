@@ -31,6 +31,7 @@ internal class CrashNoteTest : MessageTest() {
         val refused = AtomicInteger()
         val lost = AtomicInteger()
         val errors = AtomicInteger()
+        val notes = AtomicInteger()
         val go = CountDownLatch(1)
         val stop = AtomicBoolean(false)
         // Two places preparing at once (the ordinary home screen), while the switches are saved too
@@ -43,6 +44,7 @@ internal class CrashNoteTest : MessageTest() {
                         if (!sentinel.arm(ref)) refused.incrementAndGet()
                         if (store.json(CrashSentinel.K_ARMED)?.has(ref.key) != true) lost.incrementAndGet()
                         sentinel.disarm(ref)
+                        notes.incrementAndGet()
                     }
                 } catch (_: Throwable) {
                     errors.incrementAndGet()
@@ -53,7 +55,13 @@ internal class CrashNoteTest : MessageTest() {
             go.await()
             var i = 0L
             try {
-                while (!stop.get()) store.put("enabled_at", i++)
+                while (!stop.get()) {
+                    store.put("enabled_at", i++)
+                    // Then it waits for the writers' next note. The store's lock isn't fair: a thread that takes it
+                    // again the moment it lets go of it can keep a writer waiting for more than a minute
+                    val seen = notes.get()
+                    while (notes.get() == seen && !stop.get()) Thread.yield()
+                }
             } catch (_: Throwable) {
                 errors.incrementAndGet()
             }
@@ -64,6 +72,7 @@ internal class CrashNoteTest : MessageTest() {
         writers.forEach { it.join(60_000) }
         stop.set(true)
         other.join(10_000)
+        assertTrue("both writers wrote and removed their 400 notes within the minute", writers.none { it.isAlive })
         assertEquals("no thread broke", 0, errors.get())
         assertEquals("every note could be written (a refused note keeps a healthy message off the screen)", 0, refused.get())
         assertEquals("no note was lost to the other thread", 0, lost.get())
