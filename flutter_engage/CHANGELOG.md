@@ -27,6 +27,13 @@ Clikgate Engage is the add-on for in-app messages: `clikgate_engage`, next to th
 - **On screen:** a withdrawn message fades out of its place (at once with animations off); an open pop-up isn't
   changed under the person, and a new version shows from the next display; withdrawal and revocation still close
   it.
+- **The preview note** for a banner, card or carousel on a preview phone is a small card at the bottom of the
+  screen, inside the safe area, in the app's colours and font, light or dark, and in a text style of its own (under
+  a `MaterialApp` it was a dark box over the whole screen with underlined words). It reads "This message appears on
+  {screen} ({place})", or "This message appears in {place}" before the place was seen on a named screen, and
+  **Show it here** opens the message in a preview sheet. It dims nothing and takes no touch outside the card. It
+  goes after 8 seconds, after 4 when the place is on the screen in front (the message is drawn there already), and
+  stays while a screen reader is on; a screen reader hears it when it comes and can dismiss it.
 - **This package is now the add-on for in-app messages, and its versions start at 3.0.0.** `clikgate_engage` 2.0.0
   was an earlier package with referral links and stats, leaderboards, promo codes and share helpers. Those moved
   into `clikgate_flutter` 2.1.0 (`import 'package:clikgate_flutter/engage.dart'`) and are not part of this package

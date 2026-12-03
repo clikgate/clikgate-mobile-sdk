@@ -749,12 +749,19 @@ class Features extends DisplayListener implements MessageSource, GateListener {
     final place = entry.place;
     if (place == null) return;
     _overrides[place] = entry.id;
-    // It is in its place from now on; the person may be on another screen, so a note offers to show it here
+    // It is in its place from now on; the person may be on another screen, so a note says where it appears (on
+    // the screen the place was seen on, when it was seen on a named one) and offers to show it here. On that
+    // screen the message is there already: the note only stays briefly
     final words = runtime.words;
+    final screen = screens.places[place] ?? '';
+    final named = screen.isNotEmpty && screen != '/';
+    final said = words[named ? 'preview_place' : 'preview_place_only'] ?? '';
     runtime.overlay.showNote(PreviewNote(
-      (words['preview_place'] ?? '').replaceAll('{place}', place),
+      said.replaceAll('{screen}', screen).replaceAll('{place}', place),
       words['preview_show'] ?? '',
       () => _show(entry, force: true, follow: true, sheet: true),
+      theme.tokens,
+      named && screen == screens.screen,
     ));
   }
 

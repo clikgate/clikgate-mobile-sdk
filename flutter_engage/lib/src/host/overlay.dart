@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../layout/engine.dart';
 import '../layout/model.dart' show MessageFormat;
+import '../layout/styles.dart' show MessageTheme;
 import '../place/body.dart';
 import '../runtime/extensions.dart';
 import '../runtime/pipeline.dart';
@@ -61,13 +62,17 @@ class OverlayRequest {
 }
 
 /// The small note a paired preview phone shows for a message made for a place: where the message appears, and
-/// one button that shows it here. The words are given by whoever asks for it.
+/// one button that shows it here. The words are given by whoever asks for it; [theme] is the app's colours
+/// (none: the neutral ones). [here]: the place is on the screen in front, so the message is there already and
+/// the note stays only briefly.
 class PreviewNote {
-  const PreviewNote(this.text, this.action, this.onAction);
+  const PreviewNote(this.text, this.action, this.onAction, [this.theme, this.here = false]);
 
   final String text;
   final String action;
   final void Function() onAction;
+  final MessageTheme? theme;
+  final bool here;
 }
 
 /// A question the add-on itself asks the person, over the app: one or two lines and two answers. It is not a
@@ -391,12 +396,14 @@ class OverlayHost {
     Guard.call(GuardSite.callback, null, () => left != null ? left() : question.onAnswer(yes));
   }
 
-  /// Shows the note for a message made for a place, for a while, on a paired preview phone.
+  /// Shows the note for a message made for a place on a paired preview phone, for 8 seconds (4 when its place
+  /// is in front). With a screen reader on it stays until it is answered or dismissed.
   void showNote(PreviewNote note) {
     if (!runtime.gate.isPaired || up != null) return;
     noted.value = note;
     _noteTimer?.cancel();
-    _noteTimer = Guard.later(hideNote, const Duration(seconds: 12));
+    if (Ambient.screenReader) return;
+    _noteTimer = Guard.later(hideNote, Duration(seconds: note.here ? 4 : 8));
   }
 
   void hideNote() {
@@ -852,8 +859,10 @@ class _Mark extends StatelessWidget {
       );
 }
 
-/// The note for a message made for a place: one line and one button, at the bottom of the screen. It covers
-/// nothing but its own strip and takes no touch outside it.
+/// The note for a message made for a place: one line and one button, in a small card at the bottom of the
+/// screen, inside its safe area. It dims nothing and takes no touch outside the card. It is drawn in the app's
+/// colours and font as the add-on knows them, light or dark, with a text style of its own: it never takes the
+/// one around the host (in a MaterialApp that is the framework's error style, underlined in yellow).
 class _Note extends StatelessWidget {
   const _Note({required this.host, required this.note});
 
@@ -862,9 +871,11 @@ class _Note extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final runtime = host.runtime;
     final pad = MediaQuery.maybeOf(context)?.padding ?? EdgeInsets.zero;
     final scaler = ownTextScaler(context);
-    const style = TextStyle(color: Color(0xFFFFFFFF), fontSize: 13, height: 1.3);
+    final theme = note.theme ?? MessageTheme();
+    final colours = runtime.around(context, 0).dark ? theme.dark : theme.light;
     void act() => Guard.call(GuardSite.touch, null, () {
           host.hideNote();
           note.onAction();
@@ -872,41 +883,57 @@ class _Note extends StatelessWidget {
     return Align(
       alignment: Alignment.bottomCenter,
       child: Padding(
-        padding: EdgeInsets.fromLTRB(12, 0, 12, pad.bottom + 12),
-        child: DecoratedBox(
-          decoration: const BoxDecoration(color: Color(0xF2111827), borderRadius: BorderRadius.all(Radius.circular(12))),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Flexible(child: Text(note.text, style: style, textScaler: scaler)),
-              Semantics(
-                container: true,
-                button: true,
-                onTap: act,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: act,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-                    child: Center(
-                      widthFactor: 1,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        child: Text(note.action,
-                            style: style.copyWith(fontWeight: FontWeight.w700), textScaler: scaler),
+        padding: EdgeInsets.fromLTRB(pad.left + 12, 0, pad.right + 12, pad.bottom + 12),
+        child: Semantics(
+          container: true,
+          liveRegion: true,
+          onDismiss: host.hideNote,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: Color(colours[2]),
+              borderRadius: const BorderRadius.all(Radius.circular(12)),
+              boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 12, offset: Offset(0, 4))],
+            ),
+            child: DefaultTextStyle(
+              style: TextStyle(
+                  inherit: false, color: Color(colours[3]), fontFamily: runtime.meter.family, fontSize: 14, height: 1.3),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Flexible(child: Text(note.text, textScaler: scaler)),
+                  Semantics(
+                    container: true,
+                    button: true,
+                    onTap: act,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      // The tap is the button's own (above): one node, read as the button with its words
+                      excludeFromSemantics: true,
+                      onTap: act,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                        child: Center(
+                          widthFactor: 1,
+                          heightFactor: 1,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            child: Text(note.action,
+                                style: TextStyle(color: Color(colours[0]), fontWeight: FontWeight.w700),
+                                textScaler: scaler),
+                          ),
+                        ),
                       ),
                     ),
                   ),
-                ),
+                ]),
               ),
-            ]),
+            ),
           ),
         ),
       ),
     );
   }
 }
-
 
 /// The largest text size the add-on's own words (the question, the preview note) take from the phone's setting.
 const double ownTextScaleCap = 2.0;
