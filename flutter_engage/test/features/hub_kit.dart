@@ -95,6 +95,16 @@ class Server {
     return listed;
   }
 
+  /// Every call made so far but the one small check an asleep add-on makes once a launch (the first version
+  /// check): a second one is still listed.
+  List<Sent> get besidesWakeCheck {
+    var skipped = false;
+    return [
+      for (final request in transport.sent)
+        if (skipped || !request.address.path.endsWith('/version') || !(skipped = true)) request,
+    ];
+  }
+
   /// The calls made so far whose path ends with [name], oldest first.
   List<Sent> calls(String name) => [
         for (final request in transport.sent)

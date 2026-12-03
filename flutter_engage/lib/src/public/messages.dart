@@ -15,8 +15,8 @@ import 'theme.dart';
 /// In-app messages: messages a business's marketing team creates in Clikgate and shows inside the app, drawn
 /// with Flutter widgets in the app's own font and colours.
 ///
-/// The add-on does nothing until the organisation has published its first message: no network call, no
-/// download, no drawing. It shows a message only when one of the organisation's own keys, built into the app
+/// Until the organisation has published its first message the add-on makes one small check per app launch,
+/// and nothing else: no download, no drawing. It shows a message only when one of the organisation's own keys, built into the app
 /// with [configure], signed it. Every call into it is wrapped: when something goes wrong with a message, that
 /// message isn't shown (or comes down) and the app carries on. No call here throws.
 abstract final class ClikgateMessages {

@@ -15,7 +15,6 @@ import '../safety/log.dart';
 import '../safety/reasons.dart';
 import '../safety/work.dart';
 import '../trust/actions.dart';
-import '../trust/keys.dart';
 import '../trust/seal.dart';
 import 'contracts.dart';
 
@@ -295,7 +294,7 @@ class ManifestClient {
     _state = null;
     ok = false;
     _fails = 0;
-    usable = runtime.signingKeys.any((key) => SigningKeys.parse(key)?.fits(mode.mode) ?? false);
+    usable = runtime.keysFit(mode.mode);
     return _serial(() async {
       final files = runtime.files;
       final folder = mode.modeFolder;

@@ -289,7 +289,8 @@ void main() {
         'navigator_observer: passed',
       ]);
       await later(tester);
-      expect(kit.transport.sent, isEmpty);
+      // Only the small check an asleep add-on makes once a launch; no report
+      expect([for (final sent in kit.transport.sent) sent.address.path], ['/v1/sdk/inapp/version']);
     }, published: false, awake: false);
   });
 

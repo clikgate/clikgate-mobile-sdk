@@ -90,7 +90,10 @@ void main() {
     // dashboard's pairing link): a few times after the app came to the front, here three times in the first
     // eleven seconds and once in each second it was back. Nothing else is asked of it: without its request
     // context no call can be made
-    expect(asked.toSet(), {'isFeatureEnabled', 'attributionMetadata'});
+    // And once, for the one small check a launch makes while nothing is published, its request context (here the
+    // SDK gives none, so no call is made)
+    expect(asked.toSet(), {'isFeatureEnabled', 'attributionMetadata', 'getRequestContext'});
+    expect(asked.where((method) => method == 'getRequestContext'), hasLength(1));
     expect(asked.where((method) => method == 'isFeatureEnabled'), hasLength(8));
     expect(asked.where((method) => method == 'attributionMetadata'), hasLength(8));
     // The app's own name and folders, once, to look for a pairing as a preview phone

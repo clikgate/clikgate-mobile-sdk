@@ -510,8 +510,11 @@ needs Clikgate SDK 2.1.8 or later; this app has 2.1.6. In-app messages are off.`
 weren't there: nothing crashes, and every `ClikgateMessages` call does nothing. The dashboard shows which of your
 apps have Clikgate Engage, in which version, and whether their Clikgate SDK is new enough.
 
-**Nothing happens until you publish.** Until your organisation publishes its first message (separately for Test and
-Live keys), the add-on makes no network call, starts no isolate, writes no file and draws nothing. While it waits
+**One small check per app launch until you publish.** Until your organisation publishes its first message
+(separately for Test and Live keys), the add-on makes one small check per app launch (with the app in front, never
+after `setEnabled(false)`, only with a signing key for the build's mode): when Clikgate says your organisation has
+messages, they start at once, without waiting for the Clikgate SDK's cached configuration. Otherwise it starts no
+isolate, writes no file and draws nothing. While it waits
 it asks the Clikgate SDK one question (whether a message is published, answered from what the SDK already holds)
 and, each time the app comes to the front, asks it up to five times in the first 25 seconds which link opened the
 app, in case it is the dashboard's pairing QR code (step 7). Those looks are reads of what the SDK holds in memory:

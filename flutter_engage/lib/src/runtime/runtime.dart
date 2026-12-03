@@ -21,6 +21,7 @@ import '../safety/files.dart';
 import '../safety/guard.dart';
 import '../safety/log.dart';
 import '../safety/reasons.dart';
+import '../trust/keys.dart';
 import '../view/meter.dart';
 import '../view/painters.dart';
 import 'extensions.dart';
@@ -73,7 +74,9 @@ class MessagesRuntime implements GateListener {
   late final ActivationGate gate =
       ActivationGate(core: core, host: host, files: files, hasKeys: () => signingKeys.isNotEmpty)
         ..addListener(this)
-        ..onSdkTooOld = _tellSdkTooOld;
+        ..onSdkTooOld = _tellSdkTooOld
+        ..inFront = (() => ambient.inFront)
+        ..ask = _published;
   late final MessagePipeline pipeline = MessagePipeline(this);
   late final OverlayHost overlay = OverlayHost(this);
   late final Opener opener = Opener(host);
@@ -335,6 +338,22 @@ class MessagesRuntime implements GateListener {
   void onPaused(bool paused) {
     if (!paused) assets?.retry();
     invalidate();
+  }
+
+  /// True when one of the app's keys can sign for [mode] (`live` or `test`): without one nothing could ever show,
+  /// and no call is made.
+  bool keysFit(String mode) => signingKeys.any((key) => SigningKeys.parse(key)?.fits(mode) ?? false);
+
+  /// Asked by the gate while it sleeps, once a launch: Clikgate's version answer says whether the organisation
+  /// has messages (`active`). It counts toward the version check's hourly cap.
+  Future<bool> _published(String mode) async {
+    if (!keysFit(mode)) return false;
+    final answer = await once('GET', '${MessageHttp.prefix}version');
+    try {
+      return answer?.status == 200 && (jsonDecode(utf8.decode(answer!.body)) as Map<Object?, Object?>)['active'] == true;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// The add-on didn't start because the Clikgate SDK in the app is older than it needs. Clikgate is told once

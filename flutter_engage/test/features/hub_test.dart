@@ -135,7 +135,7 @@ void main() {
       final question = kit.runtime.overlay.asked.value;
       expect(question, isNotNull);
       expect(question!.title, 'Pair this phone to preview drafts?');
-      expect(kit.server.transport.sent, isEmpty, reason: 'a link alone pairs nothing');
+      expect(kit.server.besidesWakeCheck, isEmpty, reason: 'a link alone pairs nothing');
       kit.runtime.overlay.answer(true);
       await kit.settle(const Duration(seconds: 1));
       final sent = Server.bodyOf(kit.server.calls('pair-by-click').single);
@@ -164,14 +164,16 @@ void main() {
       final kit = await opened(tester, {'cg_click_id': pairClick, 'cg_link_id': pairLink});
       kit.runtime.overlay.answer(false);
       await kit.settle(const Duration(seconds: 30));
-      expect(kit.server.transport.sent, isEmpty);
+      expect(kit.server.besidesWakeCheck, isEmpty);
       expect(kit.runtime.gate.isPaired, isFalse);
       expect(kit.runtime.overlay.asked.value, isNull);
       await kit.end();
       await opened(tester, {'cg_click_id': pairClick, 'cg_link_id': pairLink}, again: kit);
       await kit.settle(const Duration(seconds: 30));
       expect(kit.runtime.overlay.asked.value, isNull);
-      expect(kit.server.transport.sent, isEmpty);
+      // One small check for each launch, and nothing else
+      expect(kit.server.calls('version'), hasLength(2));
+      expect(kit.server.transport.sent, hasLength(2));
       await kit.end();
     });
 
@@ -209,7 +211,7 @@ void main() {
         final kit = await opened(tester, link);
         await kit.settle(const Duration(seconds: 30));
         expect(kit.runtime.overlay.asked.value, isNull);
-        expect(kit.server.transport.sent, isEmpty);
+        expect(kit.server.besidesWakeCheck, isEmpty);
         expect(kit.files.writes, 0);
         expect(kit.runtime.gate.offReason, OffReason.notPublished);
         await kit.end();
@@ -229,7 +231,7 @@ void main() {
         await kit.settle(const Duration(seconds: 30));
       }
       expect(kit.core.linkAsked - asked, 2 * 5);
-      expect(kit.server.transport.sent, isEmpty, reason: 'no network call');
+      expect(kit.server.besidesWakeCheck, isEmpty, reason: 'no network call');
       expect(kit.files.reads, reads, reason: 'no file read');
       expect(kit.files.writes, 0, reason: 'no file written');
       expect(kit.runtime.overlay.asked.value, isNull);
@@ -246,7 +248,7 @@ void main() {
       await opened(tester, {'cg_click_id': pairClick, 'cg_link_id': pairLink}, again: kit);
       await kit.settle(const Duration(seconds: 30));
       expect(kit.runtime.overlay.asked.value, isNull);
-      expect(kit.server.transport.sent, isEmpty);
+      expect(kit.server.besidesWakeCheck, isEmpty);
       await kit.end();
     });
 
@@ -367,14 +369,14 @@ void main() {
       final kit = await HubKit.start(tester, published: false);
       // No host widget on the screen yet: nobody can be asked, so nothing is sent
       expect(await ClikgateMessages.pair('K7P2QX'), isFalse);
-      expect(kit.server.transport.sent, isEmpty);
+      expect(kit.server.besidesWakeCheck, isEmpty);
       await tester.pumpWidget(kit.app(const [Text('the app')]));
       final taken = ClikgateMessages.pair('K7P2QX');
       await kit.settle();
       final question = kit.runtime.overlay.asked.value;
       expect(question, isNotNull);
       expect(question!.title, 'Pair this phone to preview drafts?');
-      expect(kit.server.transport.sent, isEmpty, reason: 'nothing is sent before the answer');
+      expect(kit.server.besidesWakeCheck, isEmpty, reason: 'nothing is sent before the answer');
       kit.runtime.overlay.answer(false);
       expect(await taken, isFalse);
       await kit.settle();
@@ -395,7 +397,7 @@ void main() {
       final kit = await HubKit.start(tester, published: false);
       await tester.pumpWidget(kit.app(const [Text('the app')]));
       expect(await ClikgateMessages.pair('not a code!'), isFalse);
-      expect(kit.server.transport.sent, isEmpty);
+      expect(kit.server.besidesWakeCheck, isEmpty);
       kit.server.routes['pair'] = (_) => Server.json({'error': 'not_found'}, 404);
       expect(await kit.pairAnswering('K7P2QX'), isFalse);
       kit.server.routes['pair'] = (_) => Server.json({'paired': false, 'preview_id': 'ffffffffffffffffffffffffffffffff'});
