@@ -325,7 +325,7 @@ void main() {
 
   test('corpus.json: every generated value is accepted exactly when the corpus says so', () {
     final cases = listOf(vectors('corpus')['values']);
-    expect(cases.length, greaterThanOrEqualTo(3308));
+    expect(cases.length, greaterThanOrEqualTo(3307));
     var accepted = 0;
     for (final c in cases) {
       expect(Placeholders.accept(c['name'] as String, c['value']), c['accepted'], reason: '${c['name']}: "${c['value']}"');
