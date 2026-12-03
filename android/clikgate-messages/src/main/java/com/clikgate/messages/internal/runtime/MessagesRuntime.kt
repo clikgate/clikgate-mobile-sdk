@@ -114,7 +114,11 @@ internal object MessagesRuntime {
         { if (app == null) null else stateOnce.get() },
         { clock() },
         hasKeys = { signingKeys.isNotEmpty() },
-    ).also { it.onSdkTooOld = ::tellSdkTooOld }
+    ).also {
+        it.onSdkTooOld = ::tellSdkTooOld
+        it.asleepCheck = com.clikgate.messages.internal.manifest.Updates::asleepCheck
+        it.front = { tracker.foreground }
+    }
 
     /** Pairing by the dashboard's pairing link, which asks the person first. Main thread. */
     @JvmField val pairByClick = PairByClick({ core }, gate, { http }, { if (tracker.foreground) tracker.current else null })

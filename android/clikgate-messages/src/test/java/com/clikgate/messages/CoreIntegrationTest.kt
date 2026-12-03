@@ -108,6 +108,7 @@ internal class CoreIntegrationTest : MessageTest() {
 
     @Test
     fun withNoPublishedMessageTheModuleMakesNoCallAndStartsNoThread() {
+        launchCheck()
         configureCore()
         ClikgateMessages.setSigningKeys(com.clikgate.messages.testkit.TestKeys.PUBLIC)
         ClikgateMessages.attach(app)
@@ -118,14 +119,15 @@ internal class CoreIntegrationTest : MessageTest() {
         settle(300)
         assertFalse(MessagesRuntime.active)
         assertEquals(OffReason.NOT_PUBLISHED, MessagesRuntime.gate.offReason)
-        assertEquals("no call to the in-app message API", emptyList<String>(), messageCalls())
+        assertEquals("only the launch's one small check", listOf("/v1/sdk/inapp/version"), messageCalls())
         assertEquals(View.GONE, place.visibility)
-        // A test key is asked (in memory) whether this phone was paired before; that read is the module's only thread
-        assertTrue("threads: ${MessageThreads.threadsStarted}", MessageThreads.threadsStarted <= 1)
+        // A test key is asked (in memory) whether this phone was paired before, and the launch's check is made
+        assertTrue("threads: ${MessageThreads.threadsStarted}", MessageThreads.threadsStarted <= 2)
     }
 
     @Test
     fun aLiveKeyWithNothingPublishedLooksOnceForASavedPairingAndMakesNoCall() {
+        launchCheck()
         configureCore("cg_sdk_live_integration")
         ClikgateMessages.setSigningKeys(com.clikgate.messages.testkit.TestKeys.PUBLIC)
         ClikgateMessages.attach(app)
@@ -135,8 +137,8 @@ internal class CoreIntegrationTest : MessageTest() {
         settle(300)
         assertFalse(MessagesRuntime.active)
         // The one look, off the main thread, whether this phone was paired in an earlier launch
-        assertTrue("threads: ${MessageThreads.threadsStarted}", MessageThreads.threadsStarted <= 1)
-        assertEquals(emptyList<String>(), messageCalls())
+        assertTrue("threads: ${MessageThreads.threadsStarted}", MessageThreads.threadsStarted <= 2)
+        assertEquals(listOf("/v1/sdk/inapp/version"), messageCalls())
     }
 
     @Test

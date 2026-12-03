@@ -125,7 +125,8 @@ internal class Backend : AutoCloseable {
                 } else {
                     // As the API answers: the version, the remote switch and its time, with as few headers as it can
                     val v = version(modeOf(r))
-                    val text = JSONObject().put("version", v).put("min_interval_seconds", minInterval ?: JSONObject.NULL).put("server_time", serverTime).toString()
+                    val text = JSONObject().put("version", v).put("min_interval_seconds", minInterval ?: JSONObject.NULL).put("server_time", serverTime)
+                        .put("active", manifest.optBoolean("active")).toString()
                     MockResponse().setHeader("Content-Type", "application/json").setHeader("Cache-Control", "max-age=30")
                         .setHeader("ETag", "\"$v\"").setHeader("Date", "Wed, 02 Dec 2026 20:30:00 GMT").setBody(text)
                 }

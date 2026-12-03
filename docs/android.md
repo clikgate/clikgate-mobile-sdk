@@ -541,16 +541,20 @@ runs as if Clikgate Engage weren't there: nothing crashes, and every `ClikgateMe
 their Clikgate SDK is new enough. (The code is in the package `com.clikgate.messages`. The Engage features of
 section 6d, `com.clikgate.engage`, are part of the Clikgate SDK and have nothing to do with this package.)
 
-**Nothing happens until you publish.** Until your organisation publishes its first message (separately for Test and
-Live keys), the message code makes no network calls, downloads nothing and draws nothing. The one thing it does is
-look once a launch, off the main thread, whether this phone was paired for previews (below): a small file of its
-own, which a phone that was never paired doesn't have, and which isn't made by looking. You can also switch
+**One small check per app launch until you publish.** Until your organisation publishes its first message
+(separately for Test and Live keys), the message code downloads nothing and draws nothing. It makes one small
+check per app launch (a cold start with the app in front, not a return to it, and only when the app has a signing
+key for its SDK key's mode): Clikgate's "has anything changed?" answer, which also says whether messages are on. When
+they are, it starts at once, so the first message shows without waiting for the Clikgate SDK's hourly settings;
+when they aren't, or the check fails, it waits for the next launch. It also looks once a launch, off the main
+thread, whether this phone was paired for previews (below): a small file of its own, which a phone that was never
+paired doesn't have, and which isn't made by looking. You can also switch
 messages off yourself with `ClikgateMessages.setEnabled(false)` (any time, from any thread; remembered across
 launches). Deep links, attribution, goals and referrals are never affected.
 
-**Size.** In a native Android app that already has the Clikgate SDK, Clikgate Engage adds 297.8 KB after R8; our
-build keeps it under 300 KB in a native app. With its Compose layer in use it is 304.3 KB, and in an app made with
-React Native or Flutter, which also keeps the hooks those packages call, 303.5 KB; those two figures are measured
+**Size.** In a native Android app that already has the Clikgate SDK, Clikgate Engage adds 299.1 KB after R8; our
+build keeps it under 300 KB in a native app. With its Compose layer in use it is 305.6 KB, and in an app made with
+React Native or Flutter, which also keeps the hooks those packages call, 304.8 KB; those two figures are measured
 and have no limit.
 
 **Only messages your organisation signed.** Before a message can be published, your organisation's own signing
