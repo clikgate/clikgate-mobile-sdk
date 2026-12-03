@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Public-API snapshot and core/Engage boundary checks for the iOS SDK.
+# Public-API snapshot and module boundary checks for the iOS SDK.
 #
 #   ios/scripts/check_api.sh            # compare with ios/api/*.api.txt, fail on any difference
 #   ios/scripts/check_api.sh --update   # rewrite the snapshots
 #
-# How: compiles the `Clikgate` and `ClikgateEngage` modules for arm64 iOS with `swiftc
+# How: compiles the `Clikgate`, `ClikgateEngage` and `ClikgateMessages` modules for arm64 iOS with `swiftc
 # -emit-module` (no Xcode project, no simulator), extracts their symbol graphs with
 # `swift-symbolgraph-extract -minimum-access-level public -include-spi-symbols`, and prints one
 # line per public declaration (`[spi] ` prefix for @_spi declarations). Then:
@@ -13,9 +13,13 @@
 #      creation, codes, share helpers, identity signals). The only allowed hits are the feature-key
 #      constants `ClikgateFeatures.leaderboards` / `.whatsappAttribution` (string keys for
 #      isFeatureEnabled; `whatsapp_attribution` is a server-side attribution feature);
-#   3. core never depends on Engage: Package.swift's Clikgate target has no dependencies and
-#      Sources/Clikgate never imports ClikgateEngage. Since 2.1.0 both ship as one SPM product and one
-#      pod (no Engage product or subspec): the package and podspec checks below enforce that too.
+#   3. core never depends on Engage or on in-app messages, and Engage never depends on in-app messages:
+#      Package.swift's Clikgate target has no dependencies and neither source folder imports the others. The
+#      Engage helpers ship inside the `Clikgate` product and `pod 'Clikgate'` (one pod, no subspecs), as before;
+#      in-app messages are the separate Clikgate Engage add-on: the `ClikgateEngage` product (the
+#      `ClikgateMessages` target only) and ClikgateEngage.podspec (module `ClikgateMessages`, depending on the
+#      Clikgate pod). The package and podspec checks below enforce that too (ios/scripts/check_core_unchanged.sh
+#      proves the Clikgate SDK, compiled and packaged, is unchanged).
 set -euo pipefail
 
 IOS_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -33,6 +37,8 @@ xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name Clikgate -parse-as-libra
   -emit-module -emit-module-path "$WORK/Clikgate.swiftmodule" $(find "$IOS_DIR/Sources/Clikgate" -name '*.swift' | sort)
 xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name ClikgateEngage -parse-as-library -I "$WORK" \
   -emit-module -emit-module-path "$WORK/ClikgateEngage.swiftmodule" $(find "$IOS_DIR/Sources/ClikgateEngage" -name '*.swift' | sort)
+xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name ClikgateMessages -parse-as-library -I "$WORK" \
+  -emit-module -emit-module-path "$WORK/ClikgateMessages.swiftmodule" $(find "$IOS_DIR/Sources/ClikgateMessages" -name '*.swift' | sort)
 
 listing() { # $1 = module
   local out="$WORK/sg-$1"
@@ -76,6 +82,7 @@ check_snapshot() { # $1 = module
 
 check_snapshot Clikgate
 check_snapshot ClikgateEngage
+check_snapshot ClikgateMessages
 
 echo "==> Core boundary"
 FORBIDDEN='leaderboard|createLink|myStats|ReferralLink|ReferralStats|redeem|Redemption|RedeemedCode|share(?!d)|whatsapp|identitySignal|identity_signal|MyRank|hostedPage'
@@ -97,26 +104,36 @@ else
   echo "core public API has no leaderboard / referral-stats / link-creation / code / share / identity-signal API"
 fi
 
-if grep -rnE '^\s*(@[_A-Za-z()]+\s+)*import\s+ClikgateEngage' "$IOS_DIR/Sources/Clikgate"; then
-  echo "error: Sources/Clikgate imports ClikgateEngage" >&2; fail=1
+if grep -rnE '^\s*(@[_A-Za-z()]+\s+)*import\s+(ClikgateEngage|ClikgateMessages)' "$IOS_DIR/Sources/Clikgate"; then
+  echo "error: Sources/Clikgate imports ClikgateEngage or ClikgateMessages" >&2; fail=1
 fi
-python3 - "$IOS_DIR/Package.swift" "$IOS_DIR/Clikgate.podspec" <<'PY' || fail=1
+if grep -rnE '^\s*(@[_A-Za-z()]+\s+)*import\s+ClikgateMessages' "$IOS_DIR/Sources/ClikgateEngage"; then
+  echo "error: Sources/ClikgateEngage imports ClikgateMessages" >&2; fail=1
+fi
+python3 - "$IOS_DIR/Package.swift" "$IOS_DIR/Clikgate.podspec" "$IOS_DIR/ClikgateEngage.podspec" <<'PY' || fail=1
 import re, sys
 pkg = open(sys.argv[1]).read()
-m = re.search(r'\.target\(\s*name:\s*"Clikgate"(.*?)\n\s*\),', pkg, re.S)
+m = re.search(r'\.target\(\s*name:\s*"Clikgate",(.*?)\n\s*\),', pkg, re.S)
 if not m or "dependencies" in m.group(1):
     sys.exit("error: Package.swift: the Clikgate target must have no dependencies")
-if re.search(r'\.library\(\s*name:\s*"ClikgateEngage"', pkg):
-    sys.exit("error: Package.swift: Engage ships inside the Clikgate product, not as its own product")
-prod = re.search(r'\.library\(\s*name:\s*"Clikgate",\s*targets:\s*\[([^\]]*)\]', pkg)
-if not prod or '"ClikgateEngage"' not in prod.group(1):
-    sys.exit("error: Package.swift: the Clikgate product must include the ClikgateEngage target")
+products = {p.group(1): re.findall(r'"([^"]+)"', p.group(2))
+            for p in re.finditer(r'\.library\(\s*name:\s*"([^"]+)",\s*targets:\s*\[([^\]]*)\]', pkg)}
+wanted = {"Clikgate": ["Clikgate", "ClikgateEngage"], "ClikgateEngage": ["ClikgateMessages"]}
+if products != wanted:
+    sys.exit(f"error: Package.swift: the Clikgate product holds Clikgate and ClikgateEngage; the ClikgateEngage add-on holds "
+             f"ClikgateMessages only; nothing else (found {products})")
 pod = open(sys.argv[2]).read()
 if re.search(r"\.subspec\s", pod):
     sys.exit("error: Clikgate.podspec: one pod, no subspecs (Engage ships in the default pod)")
-if "Sources/ClikgateEngage" not in pod:
-    sys.exit("error: Clikgate.podspec: the pod must include the Engage sources")
-print("dependency check: core never depends on Engage; one SPM product and one pod ship both (Package.swift, podspec, imports)")
+if "Sources/ClikgateEngage" not in pod or "Sources/ClikgateMessages" in pod:
+    sys.exit("error: Clikgate.podspec: the pod holds the core and Engage sources, and nothing of in-app messages")
+addon = open(sys.argv[3]).read()
+if "s.name             = 'ClikgateEngage'" not in addon or "s.module_name      = 'ClikgateMessages'" not in addon:
+    sys.exit("error: ClikgateEngage.podspec: the add-on is pod ClikgateEngage, module ClikgateMessages")
+if not re.search(r"s\.dependency 'Clikgate', ", addon) or "Sources/Clikgate/" in addon or "Sources/ClikgateEngage" in addon:
+    sys.exit("error: ClikgateEngage.podspec: the add-on depends on the Clikgate pod and holds none of its sources")
+print("dependency check: core never depends on Engage or in-app messages; the Clikgate product and pod ship core and Engage, "
+      "the ClikgateEngage add-on ships in-app messages (Package.swift, podspecs, imports)")
 PY
 
 exit $fail

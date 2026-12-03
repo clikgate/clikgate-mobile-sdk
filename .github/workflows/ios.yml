@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths: ["ios/**", "shared/**", ".github/workflows/ios.yml"]
-    tags: ["ios-v*"]
+    tags: ["ios-v*", "ios-engage-v*"]
   pull_request:
     paths: ["ios/**", "shared/**", ".github/workflows/ios.yml"]
 
@@ -30,20 +30,41 @@ jobs:
           echo "SIMULATOR=platform=iOS Simulator,id=$id" >> "$GITHUB_ENV"
           xcrun simctl list devices available | grep "$id"
 
-      - name: Unit tests, core + Engage (simulator)
+      - name: Unit tests, core + Engage + in-app messages (simulator)
         working-directory: ios
         run: |
           set -o pipefail
           mkdir -p build
           xcodebuild test -scheme Clikgate-Package -destination "$SIMULATOR" -derivedDataPath build/dd | tee build/test.log | grep -E "Executed|error:|TEST (SUCC|FAIL)"
 
-      - name: Public API snapshots + core/Engage boundary
+      # The module's platform-neutral code (guard, gate, action check, image store, layout engine) on the Mac itself
+      - name: In-app messages, platform-neutral tests (no simulator)
+        working-directory: ios
+        run: |
+          set -o pipefail
+          ./scripts/test_messages_host.sh | grep -E "Executed|error:"
+
+      - name: In-app messages, safety rules of the source
+        working-directory: ios
+        run: ./scripts/check_messages_safety.sh
+
+      - name: Public API snapshots + module boundaries
         working-directory: ios
         run: ./scripts/check_api.sh
 
-      - name: Size budgets (core < 410 KB, Engage < 98 KB)
+      - name: Size budgets (core < 410 KB, Engage < 98 KB; the in-app messages add-on < 565 KB)
         working-directory: ios
         run: ./scripts/check_size.sh
+
+      - name: The Clikgate SDK is unchanged by the in-app messages add-on, byte for byte
+        working-directory: ios
+        run: |
+          git fetch --no-tags --depth=200 origin main || true
+          ./scripts/check_core_unchanged.sh
+
+      - name: In-app messages startup budget (release build, at most 20 ms)
+        working-directory: ios
+        run: ./scripts/check_startup.sh
 
       - name: Build for devices (generic iOS)
         working-directory: ios
@@ -57,11 +78,15 @@ jobs:
             -destination "generic/platform=iOS Simulator" -derivedDataPath ../build/sample \
             CODE_SIGNING_ALLOWED=NO -quiet
 
-      - name: CocoaPods lint (one pod, core + Engage)
+      - name: CocoaPods lint (the Clikgate pod, and the Clikgate Engage add-on on top of it)
         working-directory: ios
-        run: pod lib lint Clikgate.podspec --allow-warnings --platforms=ios
+        run: |
+          pod lib lint Clikgate.podspec --allow-warnings --platforms=ios
+          pod lib lint ClikgateEngage.podspec --include-podspecs=Clikgate.podspec --allow-warnings --platforms=ios
 
-      - name: XCFrameworks (Clikgate + ClikgateEngage) + size report
+      # Also the add-on's ClikgateMessages.xcframework (named after its module: ClikgateEngage.xcframework is the
+      # SDK's own Engage helpers)
+      - name: XCFrameworks (Clikgate + ClikgateEngage, and the add-on's ClikgateMessages) + size report
         working-directory: ios
         run: ./scripts/build_xcframework.sh build/xcframework
 
@@ -160,3 +185,53 @@ jobs:
         env:
           COCOAPODS_TRUNK_TOKEN: ${{ secrets.COCOAPODS_TRUNK_TOKEN }}
         run: pod trunk push ios/Clikgate.podspec --allow-warnings
+
+  # The in-app messages add-on, Clikgate Engage, has its own version and tag (`ios-engage-v<version>`) and its own
+  # pod, which depends on a range of the Clikgate pod. (With Swift Package Manager it is the `ClikgateEngage`
+  # product of the same package, published with the SDK's own releases above.) Same secrets and gate as above.
+  release-engage:
+    if: vars.PUBLIC_SDK_RELEASES_ENABLED == 'true' && startsWith(github.ref, 'refs/tags/ios-engage-v')
+    needs: test
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+
+      - name: Check versions match the tag (the add-on and its podspec)
+        run: |
+          VERSION="${GITHUB_REF_NAME#ios-engage-v}"
+          grep -q "static let version = \"$VERSION\"" ios/Sources/ClikgateMessages/Bridge/AddOn.swift \
+            || { echo "MsgAddOn.version != $VERSION"; exit 1; }
+          grep -q "s.version          = '$VERSION'" ios/ClikgateEngage.podspec \
+            || { echo "ClikgateEngage.podspec version != $VERSION"; exit 1; }
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      # The add-on's binary is ClikgateMessages.xcframework, named after its module: ClikgateEngage.xcframework is
+      # already the Engage helpers of the Clikgate SDK. Binary installs add it next to Clikgate.xcframework and
+      # ClikgateEngage.xcframework.
+      - name: Build XCFrameworks (the add-on's ClikgateMessages among them)
+        working-directory: ios
+        run: ./scripts/build_xcframework.sh build/xcframework
+
+      - name: Package and scan the add-on's CocoaPods source zip and XCFramework
+        run: |
+          (cd ios && zip -qry "../ClikgateEngage-ios-${VERSION}.zip" ClikgateEngage.podspec Sources/ClikgateMessages LICENSE)
+          python3 scripts/scan_release_packages.py "ClikgateEngage-ios-${VERSION}.zip" "ios/build/xcframework/ClikgateMessages-${VERSION}.xcframework.zip"
+
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --title "Clikgate Engage for iOS $VERSION" \
+            --notes "Clikgate Engage (in-app messages) for iOS $VERSION" "ClikgateEngage-ios-${VERSION}.zip" \
+            "ios/build/xcframework/ClikgateMessages-${VERSION}.xcframework.zip" \
+            "ios/build/xcframework/ClikgateMessages-${VERSION}.xcframework.zip.sha256"
+
+      - name: CocoaPods trunk push
+        env:
+          COCOAPODS_TRUNK_TOKEN: ${{ secrets.COCOAPODS_TRUNK_TOKEN }}
+        run: pod trunk push ios/ClikgateEngage.podspec --allow-warnings

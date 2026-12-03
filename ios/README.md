@@ -10,6 +10,19 @@ includes the Engage features for apps without a backend (imports below).
 
 **CocoaPods:** `pod 'Clikgate', '~> 2.1'` (core and Engage).
 
+**In-app messages** are a separate add-on, **Clikgate Engage**, installed on top of the SDK (which it leaves exactly
+as it is): link the `ClikgateEngage` product of the same package, or add `pod 'ClikgateEngage', '~> 1.0'`, and
+`import ClikgateMessages`. It needs Clikgate SDK 2.1.8 or later. The Engage helpers below (referral links, stats,
+leaderboards, codes, sharing) stay part of the SDK itself. In-app messages are messages your marketing team creates
+in Clikgate and your app draws natively, in named places and over your screens. Every message carries your
+organisation's own signature, and the app shows only what one of the public keys you build into it signed. They do
+nothing until your organisation publishes its first message. Setup (your signing keys with `ClikgateMessages.configure(signingKeys:)`, a theme,
+`.clikgateMessages()` or `ClikgateMessages.attach()`, places with `ClikgatePlace("home_top")` or
+`ClikgatePlaceView(key:)`, screen names): see section 7c of the guide. Changes reach the app without a restart: while
+it is in the foreground the add-on asks Clikgate whether anything changed every 180 seconds by default
+(`ClikgateMessages.configure(checkInterval:)`, 60 to 900 seconds; values outside are clamped), at least every 600
+seconds in Low Data Mode, never in the background and at most 60 times an hour, and only then fetches the messages.
+
 ### Engage imports (SPM and CocoaPods)
 
 Swift Package Manager and the XCFramework ship the Engage features as their own module, `ClikgateEngage`; the

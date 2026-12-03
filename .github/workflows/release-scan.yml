@@ -28,6 +28,8 @@ jobs:
         run: python3 scripts/generate_providers.py --check
       - name: Generated ShareApp and share tables match shared/share_targets.json
         run: python3 scripts/generate_share_targets.py --check
+      - name: The scan's one exception is as narrow as it says (SwiftUI's type name, in compiled code only)
+        run: python3 scripts/scan_release_packages.py --self-test
 
   android:
     runs-on: ubuntu-latest

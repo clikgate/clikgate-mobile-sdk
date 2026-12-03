@@ -1,16 +1,26 @@
 // swift-tools-version:5.9
 import PackageDescription
 
-// One product, `Clikgate` (since 2.1.0), with two modules:
-// - `Clikgate`: the core SDK. It never depends on ClikgateEngage.
-// - `ClikgateEngage`: the Engage features for apps without their own backend (referral link + stats,
-//   leaderboards, promo codes, share helpers). Depends on Clikgate; apps `import ClikgateEngage` to use them.
-//   The two modules stay separate so the core keeps its own size budget (< 410 KB) and boundary checks.
+// Two products:
+// - `Clikgate`: the Clikgate SDK, as it always was: the core SDK and its Engage features (referral link and stats,
+//   leaderboards, promo codes, share helpers).
+// - `ClikgateEngage`: the in-app messages add-on, installed separately on top of the Clikgate SDK. Its module is
+//   `ClikgateMessages` (apps `import ClikgateMessages`).
+//
+// Three modules:
+// - `Clikgate`: the core SDK. It never depends on the other two.
+// - `ClikgateEngage`: the Engage features. Depends on Clikgate; apps `import ClikgateEngage` to use them. It ships
+//   inside the `Clikgate` product, not in the add-on of (almost) the same name.
+// - `ClikgateMessages`: in-app messages (places, overlays, the renderer and its safety layer). Depends on Clikgate
+//   through the same internal request context Engage uses; nothing in `Clikgate` or `ClikgateEngage` knows it exists.
+//   The modules stay separate so each keeps its own size budget (core < 410 KB, Engage < 98 KB, the add-on < 565 KB)
+//   and boundary checks (scripts/check_api.sh, check_size.sh, check_core_unchanged.sh).
 let package = Package(
     name: "Clikgate",
     platforms: [.iOS(.v13)],
     products: [
         .library(name: "Clikgate", targets: ["Clikgate", "ClikgateEngage"]),
+        .library(name: "ClikgateEngage", targets: ["ClikgateMessages"]),
     ],
     targets: [
         .target(
@@ -25,6 +35,13 @@ let package = Package(
             path: "Sources/ClikgateEngage",
             swiftSettings: [.enableExperimentalFeature("StrictConcurrency")]
         ),
+        .target(
+            name: "ClikgateMessages",
+            dependencies: ["Clikgate", "ClikgateEngage"],
+            path: "Sources/ClikgateMessages",
+            resources: [.copy("Resources/PrivacyInfo.xcprivacy")],
+            swiftSettings: [.enableExperimentalFeature("StrictConcurrency")]
+        ),
         .testTarget(
             name: "ClikgateTests",
             dependencies: ["Clikgate"],
@@ -35,6 +52,13 @@ let package = Package(
             name: "ClikgateEngageTests",
             dependencies: ["ClikgateEngage", "Clikgate"],
             path: "Tests/ClikgateEngageTests",
+            swiftSettings: [.enableExperimentalFeature("StrictConcurrency")]
+        ),
+        .testTarget(
+            name: "ClikgateMessagesTests",
+            dependencies: ["ClikgateMessages", "Clikgate"],
+            path: "Tests/ClikgateMessagesTests",
+            resources: [.copy("Fixtures")],
             swiftSettings: [.enableExperimentalFeature("StrictConcurrency")]
         ),
     ]
