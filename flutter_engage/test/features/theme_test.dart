@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:clikgate_engage/clikgate_engage.dart';
 import 'package:clikgate_engage/src/features/theme.dart';
 import 'package:clikgate_engage/src/gate/host.dart';
@@ -93,7 +95,8 @@ void main() {
       );
       final tokens = feature.tokens;
       expect(tokens.light, [0xFF0B5FFF, 0xFF0F766E, 0xFFFAFAFA, 0xFF111111, 0xFFFF8800, 0xFFFFFFFF, 0x80999999]);
-      expect(tokens.dark, [0xFF0B5FFF, 0xFF2DD4BF, 0xFF121212, 0xFFF9FAFB, 0xFFFFAA00, 0xFF0B1220, 0xFF9CA3AF]);
+      // The primary carries into dark, and the text on it with it
+      expect(tokens.dark, [0xFF0B5FFF, 0xFF2DD4BF, 0xFF121212, 0xFFF9FAFB, 0xFFFFAA00, 0xFFFFFFFF, 0xFF9CA3AF]);
       final report = feature.report();
       expectReportShape(report);
       expect(report['colors'], {
@@ -103,6 +106,47 @@ void main() {
         'accent': '#FF8800',
         'muted': '#999999',
       });
+    });
+
+    test('a light-only brand primary carries into dark with the text on it, readable at 4.5:1 at least', () {
+      // The contrast ratio of two opaque colours (WCAG 2)
+      double ratio(int a, int b) {
+        double luminance(int argb) {
+          double channel(int shift) {
+            final c = ((argb >> shift) & 0xFF) / 255;
+            return c <= 0.04045 ? c / 12.92 : math.pow((c + 0.055) / 1.055, 2.4).toDouble();
+          }
+
+          return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0);
+        }
+
+        final la = luminance(a), lb = luminance(b);
+        return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
+      }
+
+      MessageTheme tokensOf(ClikgateMessageTheme theme) => ThemeFeature(theme: theme, fontManifest: answers('[]')).tokens;
+
+      // The primary alone: dark mode has it, with the light (neutral) on_primary, never the dark default
+      var tokens = tokensOf(const ClikgateMessageTheme(light: ClikgateMessageColors(primary: Color(0xFF0A7D4F))));
+      expect([tokens.dark[0], tokens.dark[5]], [0xFF0A7D4F, 0xFFFFFFFF]);
+      expect(ratio(tokens.dark[0], tokens.dark[5]), greaterThanOrEqualTo(4.5));
+      expect(ratio(0xFF0A7D4F, MessageTheme.darkDefaults[5]), lessThan(4.5), reason: 'what the dark default gave');
+      // The app's own on_primary carries the same way
+      tokens = tokensOf(const ClikgateMessageTheme(
+          light: ClikgateMessageColors(primary: Color(0xFFFFD54F), onPrimary: Color(0xFF1A1A1A))));
+      expect([tokens.dark[0], tokens.dark[5]], [0xFFFFD54F, 0xFF1A1A1A]);
+      expect(ratio(tokens.dark[0], tokens.dark[5]), greaterThanOrEqualTo(4.5));
+      // A dark primary of its own keeps the dark on_primary made for it, unless that is given too
+      tokens = tokensOf(const ClikgateMessageTheme(
+          light: ClikgateMessageColors(primary: Color(0xFF0A7D4F)), dark: ClikgateMessageColors(primary: Color(0xFF6EE7B7))));
+      expect([tokens.dark[0], tokens.dark[5]], [0xFF6EE7B7, MessageTheme.darkDefaults[5]]);
+      expect(ratio(tokens.dark[0], tokens.dark[5]), greaterThanOrEqualTo(4.5));
+      tokens = tokensOf(const ClikgateMessageTheme(
+          light: ClikgateMessageColors(primary: Color(0xFF0A7D4F)),
+          dark: ClikgateMessageColors(onPrimary: Color(0xFFF0FFF4))));
+      expect([tokens.dark[0], tokens.dark[5]], [0xFF0A7D4F, 0xFFF0FFF4]);
+      // The light palette is never touched by any of this
+      expect(tokens.light[5], MessageTheme.lightDefaults[5]);
     });
 
     test('the corner radius is kept from 0 to 64; light, dark or as the phone is', () {
