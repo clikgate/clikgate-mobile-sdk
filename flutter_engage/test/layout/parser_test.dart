@@ -836,20 +836,72 @@ void main() {
       }
     });
 
-    test('settings it doesn\'t know, or can\'t be, stop the message', () {
-      SkipReason? refusalOf(Object? written) => _carouselRefusal(_carousel([_slide('a'), _slide('b')], {'carousel': written}));
-      expect(refusalOf({'speed': 'fast'}), unknownField);
-      expect(refusalOf({'interval_seconds': 7}), invalid);
-      expect(refusalOf({'interval_seconds': 2}), invalid);
-      expect(refusalOf({'interval_seconds': 5.0}), invalid);
-      expect(refusalOf({'interval_seconds': '5'}), invalid);
-      expect(refusalOf({'slide_size': 'half'}), invalid);
-      expect(refusalOf({'movement': 'spin'}), invalid);
-      expect(refusalOf({'loop': 'yes'}), invalid);
-      expect(refusalOf({'loop': null}), invalid);
-      expect(refusalOf({'indicator': 'bars'}), invalid);
-      expect(refusalOf({'order': 'random'}), invalid);
-      expect(refusalOf('auto'), invalid);
+    test('settings it doesn\'t know, or can\'t be, load the carousel with their defaults', () {
+      CarouselSettings loaded(Object? written) =>
+          LayoutParser.parse('inline_carousel', _carousel([_slide('a'), _slide('b')], {'carousel': written})).carousel!;
+      List<Object> read(CarouselSettings s) => [s.peek, s.autoSwipe, s.intervalSeconds, s.loop, s.indicator, s.byPriority];
+      const defaults = [false, true, 5, true, 0, false];
+      expect(read(loaded({'speed': 'fast'})), defaults, reason: 'a key it doesn\'t know is ignored');
+      expect(loaded({'interval_seconds': 7}).intervalSeconds, 5);
+      expect(loaded({'interval_seconds': 2}).intervalSeconds, 5);
+      expect(loaded({'interval_seconds': 5.0}).intervalSeconds, 5);
+      expect(loaded({'interval_seconds': '5'}).intervalSeconds, 5);
+      expect(loaded({'slide_size': 'half'}).peek, isTrue, reason: 'a slide size it doesn\'t know is "peek"');
+      expect(loaded({'movement': 'spin'}).autoSwipe, isTrue);
+      expect(loaded({'loop': 'yes'}).loop, isTrue);
+      expect(loaded({'loop': null}).loop, isTrue);
+      expect(loaded({'indicator': 'bars'}).indicator, 0);
+      expect(loaded({'order': 'random'}).byPriority, isFalse);
+      expect(read(loaded('auto')), defaults);
+    });
+
+    test('slide size and spacing: what is written, else the defaults ("side_inset" 24 when centred)', () {
+      CarouselSettings settings([Object? written]) => LayoutParser.parse(
+            'inline_carousel',
+            _carousel([_slide('a'), _slide('b')], {if (written != null) 'carousel': written}),
+          ).carousel!;
+      List<Object> read(CarouselSettings s) => [s.peek, s.centred, s.gap, s.inset, s.radius];
+      expect(read(settings()), [false, false, 8, 32, 0]);
+      expect(read(settings({'slide_size': 'full'})), [false, false, 8, 32, 0]);
+      expect(read(settings({'slide_size': 'peek'})), [true, false, 8, 32, 0]);
+      expect(read(settings({'slide_size': 'centered_peek'})), [true, true, 8, 24, 0]);
+      expect(read(settings({'slide_size': 'centered_peek', 'slide_gap': 16, 'side_inset': 40, 'slide_corner_radius': 12})),
+          [true, true, 16, 40, 12]);
+      // Each end of each range, and a whole number written with a point
+      expect(read(settings({'slide_size': 'peek', 'slide_gap': 0, 'side_inset': 16, 'slide_corner_radius': 0})),
+          [true, false, 0, 16, 0]);
+      expect(read(settings({'slide_size': 'peek', 'slide_gap': 32, 'side_inset': 64, 'slide_corner_radius': 24})),
+          [true, false, 32, 64, 24]);
+      expect(read(settings({'slide_size': 'peek', 'slide_gap': 8.0, 'side_inset': 40.0})), [true, false, 8, 40, 0]);
+    });
+
+    test('carousel settings never stop a carousel: what isn\'t known or can\'t be is read leniently', () {
+      CarouselSettings settings(Map<String, Object?> written) =>
+          LayoutParser.parse('inline_carousel', _carousel([_slide('a'), _slide('b')], {'carousel': written})).carousel!;
+      List<Object> read(CarouselSettings s) => [s.peek, s.centred, s.gap, s.inset, s.radius];
+      // A slide size it doesn't know is "peek"
+      for (final size in ['stacked', 'half', '', 2, null, true]) {
+        expect(read(settings({'slide_size': size})), [true, false, 8, 32, 0], reason: '$size');
+      }
+      // A key it doesn't know is left alone
+      expect(read(settings({'slide_size': 'centered_peek', 'bounce': true, 'speed': 'fast'})), [true, true, 8, 24, 0]);
+      // A number out of its range, not whole or not a number is its default
+      for (final bad in <Object?>[-1, 65, 4.5, '8', true, null, double.nan, double.infinity, <Object?>[]]) {
+        expect(read(settings({'slide_size': 'peek', 'slide_gap': bad})), [true, false, 8, 32, 0], reason: '$bad');
+        expect(read(settings({'slide_size': 'centered_peek', 'side_inset': bad})), [true, true, 8, 24, 0], reason: '$bad');
+        expect(read(settings({'slide_size': 'peek', 'slide_corner_radius': bad})), [true, false, 8, 32, 0], reason: '$bad');
+      }
+      expect(settings({'slide_gap': 33}).gap, 8);
+      expect(settings({'side_inset': 15}).inset, 32);
+      expect(settings({'side_inset': 65}).inset, 32);
+      expect(settings({'slide_corner_radius': 25}).radius, 0);
+      // An action can't hide in a key nothing reads
+      expect(
+        _carouselRefusal(_carousel([_slide('a'), _slide('b')], {
+          'carousel': {'extra': {'tap_action': closes}},
+        })),
+        invalid,
+      );
     });
 
     test('a slide: its own design, dates, goal, colour and tap', () {

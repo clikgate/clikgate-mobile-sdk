@@ -118,8 +118,16 @@ Clikgate Engage is the add-on for in-app messages: `clikgate_engage`, next to th
   question and note too, up to twice their size), and nothing moves by itself when animations are switched off, a
   screen reader is on, or keyboard, switch or screen reader focus is inside a carousel. The carousel's indicator is
   light on a dark screen.
-- **Size.** This release adds 429.6 KB to an Android app's compressed download and 453.5 KB to an iOS app's, against
-  a limit of 456 KB (`tool/check_size.sh`: an app with the add-on minus the same app without, arm64, the Dart code
+- **Carousel slide sizes and spacing.** A carousel's slides are `full`, `peek` (the slide in front at the start,
+  the next one showing at the end) or `centered_peek` (the slide in front in the middle, a neighbour showing on
+  each side), with carousel-wide `slide_gap` (0 to 32, default 8), `side_inset` (16 to 64, default 32, and 24 for
+  `centered_peek`) and `slide_corner_radius` (0 to 24, default 0). A slide is never narrower than half its place,
+  and one slide left takes the whole place. With loop on, the slide on the other end peeks in; without it the ends
+  are empty. Right to left mirrors the track, and a screen reader reads only the slide in front. Carousel settings
+  never stop a carousel: a slide size this version doesn't know is `peek`, a key it doesn't know is ignored, and a
+  spacing out of range or not a whole number takes its default. The layout follows the shared layout rules 1.4.0.
+- **Size.** This release adds 433.2 KB to an Android app's compressed download and 457.5 KB to an iOS app's, against
+  a limit of 458 KB (`tool/check_size.sh`: an app with the add-on minus the same app without, arm64, the Dart code
   and the small native side each compressed as a store download is). On the phone's disk, where nothing is
-  compressed, it is 1,039.9 KB on Android and 1,059.2 KB on iOS. The optional referral invite uses the Clikgate SDK's
+  compressed, it is 1,039.9 KB on Android and 1,075.6 KB on iOS. The optional referral invite uses the Clikgate SDK's
   referral features, which an app with referrals carries already, and is not in these figures.

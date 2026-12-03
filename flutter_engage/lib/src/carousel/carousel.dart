@@ -92,6 +92,14 @@ class CarouselState extends State<MessageCarousel> with GuardedState<MessageCaro
   double get _placeWidth => widget.pages.first.prepared.around.width;
   double get _slideWidth => widget.pages.first.prepared.plan.slideWidth;
 
+  /// The space between two slides: the setting, or less where the slide is at its narrowest (half the place).
+  double get _gap => math.min(widget.settings.gap, (_placeWidth - _slideWidth) / (widget.settings.centred ? 2 : 1));
+
+  /// With "peek" the slide in front sits at the start: the pager reaches this far past the start, out of sight,
+  /// so it centres the slide in front there and still leaves an empty edge after the last slide when it doesn't
+  /// loop.
+  double get _behind => widget.settings.centred ? 0 : _placeWidth - _slideWidth;
+
   /// Every slide takes the tallest one's height.
   double get _height {
     var most = 0.0;
@@ -128,6 +136,10 @@ class CarouselState extends State<MessageCarousel> with GuardedState<MessageCaro
     final b = widget.settings;
     return identical(a, b) ||
         (a.peek == b.peek &&
+            a.centred == b.centred &&
+            a.gap == b.gap &&
+            a.inset == b.inset &&
+            a.radius == b.radius &&
             a.autoSwipe == b.autoSwipe &&
             a.intervalSeconds == b.intervalSeconds &&
             a.loop == b.loop &&
@@ -136,7 +148,7 @@ class CarouselState extends State<MessageCarousel> with GuardedState<MessageCaro
 
   PageController _controller(int page) => PageController(
         initialPage: _loops ? _count * _spread + page : page,
-        viewportFraction: _placeWidth > 0 ? (_slideWidth / _placeWidth).clamp(0.1, 1.0) : 1,
+        viewportFraction: _placeWidth > 0 ? ((_slideWidth + _gap) / (_placeWidth + _behind)).clamp(0.1, 1.0) : 1,
       );
 
   @override
@@ -355,31 +367,56 @@ class CarouselState extends State<MessageCarousel> with GuardedState<MessageCaro
   Widget build(BuildContext context) => guarded(null, () {
         final height = _height;
         final rtl = widget.pages.first.prepared.request.rtl;
+        final radius = widget.settings.radius;
+        // Each page is a slide and the gap after it, half on each side; the page in front is centred in the pager,
+        // which the stack clips to the place
         Widget pager = SizedBox(
           width: _placeWidth,
           height: height,
-          child: PageView.builder(
-            controller: _pages,
-            padEnds: false,
-            itemCount: _loops ? null : _count,
-            onPageChanged: _onPage,
-            itemBuilder: (context, page) => Guard.run<Widget>(GuardSite.build, null, const SizedBox.shrink(), () {
-              final index = page % _count;
-              final item = widget.pages[index];
-              // A design frame is never wider than its widest: in a wider slide it sits in the middle
-              return Align(
-                alignment: Alignment.topCenter,
-                child: MessageSurface(
-                  prepared: item.prepared,
-                  frame: item.frame,
-                  height: height,
-                  onFocus: (inside) => _focused(false, inside),
-                  onTap: (blockId) =>
-                      widget.runtime.act(item.prepared, item.frame, blockId, widget.showId, widget.close),
-                ),
-              );
-            }),
-          ),
+          child: Stack(children: [
+            PositionedDirectional(
+              start: -_behind,
+              width: _placeWidth + _behind,
+              height: height,
+              child: PageView.builder(
+                controller: _pages,
+                itemCount: _loops ? null : _count,
+                onPageChanged: _onPage,
+                itemBuilder: (context, page) => Guard.run<Widget>(GuardSite.build, null, const SizedBox.shrink(), () {
+                  final index = page % _count;
+                  final item = widget.pages[index];
+                  // A design frame is never wider than its widest: in a wider slide it sits in the middle
+                  Widget slide = Align(
+                    alignment: Alignment.topCenter,
+                    child: MessageSurface(
+                      prepared: item.prepared,
+                      frame: item.frame,
+                      height: height,
+                      onFocus: (inside) => _focused(false, inside),
+                      onTap: (blockId) =>
+                          widget.runtime.act(item.prepared, item.frame, blockId, widget.showId, widget.close),
+                    ),
+                  );
+                  // The corner radius clips the whole slide, its background too
+                  if (radius > 0) {
+                    slide = ClipPath(
+                        clipper: ShapeBorderClipper(
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius))),
+                        child: slide);
+                  }
+                  // A screen reader reads only the slide in front, never the neighbours at the edges
+                  return Padding(
+                    padding: EdgeInsets.symmetric(horizontal: _gap / 2),
+                    child: ListenableBuilder(
+                      listenable: _front,
+                      builder: (_, child) => ExcludeSemantics(excluding: index != front, child: child),
+                      child: slide,
+                    ),
+                  );
+                }),
+              ),
+            ),
+          ]),
         );
         pager = Listener(
           onPointerDown: (_) => _touch(true),

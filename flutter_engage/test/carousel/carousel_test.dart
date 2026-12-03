@@ -19,6 +19,15 @@ RenderRequest carousel(String id, int slides, {Map<String, Object?>? settings, b
 
 int front(WidgetTester tester) => tester.state<CarouselState>(find.byType(MessageCarousel)).front;
 
+/// Each slide drawn (on screen or out of sight at a side) and the middle of its surface, left to right.
+List<(int, double)> slidesAt(WidgetTester tester) => [
+      for (final element in find.byType(MessageSurface).evaluate())
+        (
+          (element.widget as MessageSurface).frame,
+          (element.renderObject! as RenderBox).localToGlobal((element.renderObject! as RenderBox).size.center(Offset.zero)).dx
+        ),
+    ]..sort((a, b) => a.$2.compareTo(b.$2));
+
 Future<void> frames(WidgetTester tester, [int count = 30]) async {
   for (var i = 0; i < count; i++) {
     await tester.pump(const Duration(milliseconds: 16));
@@ -379,6 +388,119 @@ void main() {
     await tester.drag(find.byType(MessageCarousel).last, const Offset(500, 0), warnIfMissed: false);
     await frames(tester);
     expect(tester.stateList<CarouselState>(find.byType(MessageCarousel)).last.front, 1);
+    await kit.settle();
+  });
+
+  // The track (rule L49), in a place 800 wide; each slide's 480-wide design frame is drawn in its middle
+  messageTest('"centered_peek": the slide in front is centred with a neighbour each side, one pitch apart', (tester, kit) async {
+    kit.source.places['a'] = one(carousel('iam_c', 3,
+        settings: {'slide_size': 'centered_peek', 'slide_gap': 16, 'side_inset': 40, 'movement': 'swipe', 'loop': true}));
+    await tester.pumpWidget(kit.app(const [ClikgatePlace('a')]));
+    await kit.settle();
+    // 800 - 2 x (40 + 16) = 688 wide, at x = 56; the pitch is 688 + 16
+    expect(slidesAt(tester), containsAllInOrder([(2, -304.0), (0, 400.0), (1, 1104.0)]),
+        reason: 'with loop on, the last slide peeks before the first');
+    tester.state<CarouselState>(find.byType(MessageCarousel)).show(1);
+    await frames(tester);
+    expect(front(tester), 1);
+    expect(slidesAt(tester), containsAllInOrder([(0, -304.0), (1, 400.0), (2, 1104.0)]));
+    await kit.settle();
+    expectNothingEscaped(tester);
+  });
+
+  messageTest('without loop the ends are empty: nothing before the first slide, nothing after the last', (tester, kit) async {
+    kit.source.places['a'] = one(carousel('iam_c', 3, settings: {'slide_size': 'centered_peek', 'movement': 'swipe'}));
+    await tester.pumpWidget(kit.app(const [ClikgatePlace('a')]));
+    await kit.settle();
+    // The defaults: 800 - 2 x (24 + 8) = 736 wide, the pitch 744; the slide in front stays centred at the ends
+    expect(slidesAt(tester), [(0, 400.0), (1, 1144.0)]);
+    tester.state<CarouselState>(find.byType(MessageCarousel)).show(2);
+    await frames(tester);
+    expect(slidesAt(tester), [(1, -344.0), (2, 400.0)]);
+    await kit.settle();
+  });
+
+  messageTest('"peek": the slide in front at the start, the gap before the next; the last one stays at the start',
+      (tester, kit) async {
+    kit.source.places['a'] =
+        one(carousel('iam_p', 3, settings: {'slide_size': 'peek', 'slide_gap': 16, 'side_inset': 40, 'movement': 'swipe'}));
+    await tester.pumpWidget(kit.app(const [ClikgatePlace('a')]));
+    await kit.settle();
+    // 800 - 40 - 16 = 744 wide at x = 0; the next one at 744 + 16
+    expect(slidesAt(tester).where((s) => s.$2 > -360), [(0, 372.0), (1, 1132.0)]);
+    tester.state<CarouselState>(find.byType(MessageCarousel)).show(2);
+    await frames(tester);
+    expect(front(tester), 2);
+    expect(slidesAt(tester).where((s) => s.$2 > -360), [(2, 372.0)], reason: 'an empty edge after the last slide');
+    await kit.settle();
+  });
+
+  messageTest('"peek" with loop: the first slide follows the last one at the end', (tester, kit) async {
+    kit.source.places['a'] = one(carousel('iam_p', 3, settings: {'slide_size': 'peek', 'movement': 'swipe', 'loop': true}));
+    await tester.pumpWidget(kit.app(const [ClikgatePlace('a')]));
+    await kit.settle();
+    tester.state<CarouselState>(find.byType(MessageCarousel)).show(2);
+    await frames(tester);
+    // The defaults: 800 - 32 - 8 = 760 wide, the pitch 768
+    expect(slidesAt(tester).where((s) => s.$2 > -360), [(2, 380.0), (0, 1148.0)]);
+    await kit.settle();
+  });
+
+  messageTest('right to left the track is mirrored: "peek" puts the slide at the right, the next one to its left',
+      (tester, kit) async {
+    kit.source.places['a'] = one(carousel('iam_r', 3,
+        settings: {'slide_size': 'peek', 'slide_gap': 16, 'side_inset': 40, 'movement': 'swipe'}, rtl: true));
+    await tester.pumpWidget(kit.app(const [ClikgatePlace('a')]));
+    await kit.settle();
+    // 744 wide at x = 800 - 744
+    expect(slidesAt(tester).where((s) => s.$2 < 1160), [(1, -332.0), (0, 428.0)]);
+    await tester.drag(find.byType(MessageCarousel), const Offset(500, 0), warnIfMissed: false);
+    // The swipe springs to its slide
+    await frames(tester, 120);
+    expect(front(tester), 1);
+    expect(slidesAt(tester).where((s) => s.$2 < 1160), [(2, -332.0), (1, 428.0)]);
+    await kit.settle();
+  });
+
+  messageTest('the corner radius clips every slide, and nothing is clipped without one', (tester, kit) async {
+    kit.source.places['a'] =
+        one(carousel('iam_k', 3, settings: {'slide_size': 'centered_peek', 'slide_corner_radius': 12, 'movement': 'swipe'}));
+    kit.source.places['b'] = one(carousel('iam_n', 3, settings: {'slide_size': 'centered_peek', 'movement': 'swipe'}));
+    await tester.pumpWidget(kit.app(const [ClikgatePlace('a'), ClikgatePlace('b')]));
+    await kit.settle();
+    final clips = tester.widgetList<ClipPath>(find.descendant(of: find.byType(MessageCarousel).first, matching: find.byType(ClipPath)));
+    expect(clips.length, 2, reason: 'the slide in front and the next one');
+    expect(clips.map((c) => ((c.clipper! as ShapeBorderClipper).shape as RoundedRectangleBorder).borderRadius),
+        everyElement(BorderRadius.circular(12)));
+    // The clip is the whole slide cell, 736 wide, not only the design frame drawn in its middle
+    expect(tester.getSize(find.byWidget(clips.first)).width, 736);
+    expect(find.descendant(of: find.byType(MessageCarousel).last, matching: find.byType(ClipPath)), findsNothing);
+  });
+
+  messageTest('one slide shown: it is as wide as the place, whatever the settings', (tester, kit) async {
+    final layout = carouselLayout(2, carousel: {'slide_size': 'centered_peek', 'movement': 'swipe'});
+    // The second slide has ended
+    ((layout['slides']! as List<Object?>)[1]! as Map<String, Object?>)['ends_at'] = '2001-01-01T00:00:00Z';
+    kit.source.places['a'] = one(requestOf('iam_1', format: 'inline_carousel', layout: layout, texts: carouselTexts(2)));
+    await tester.pumpWidget(kit.app(const [ClikgatePlace('a')]));
+    await kit.settle();
+    final surface = find.byType(MessageSurface);
+    expect(surface, findsOneWidget);
+    expect(tester.widget<MessageSurface>(surface).prepared.plan.slideWidth, 800);
+    expect(tester.getCenter(surface).dx, 400);
+  });
+
+  messageTest('a screen reader reads only the slide in front, never the neighbours at its sides', (tester, kit) async {
+    kit.source.places['a'] =
+        one(carousel('iam_c', 3, settings: {'slide_size': 'centered_peek', 'movement': 'swipe', 'loop': true}));
+    await tester.pumpWidget(kit.app(const [ClikgatePlace('a')]));
+    await kit.settle();
+    expect(find.byType(MessageSurface), findsAtLeastNWidgets(3), reason: 'both neighbours are drawn');
+    expect(spoken(tester).where((s) => s.startsWith('Slide ') && !s.contains(' of ')), ['Slide 0']);
+    tester.state<CarouselState>(find.byType(MessageCarousel)).show(1);
+    await frames(tester);
+    await tester.pump();
+    expect(spoken(tester).where((s) => s.startsWith('Slide ') && !s.contains(' of ')), ['Slide 1']);
     await kit.settle();
   });
 

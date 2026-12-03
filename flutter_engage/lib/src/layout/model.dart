@@ -239,10 +239,19 @@ final class Dismiss {
 
 /// Carousel settings, with the defaults filled in.
 final class CarouselSettings {
-  const CarouselSettings(this.peek, this.autoSwipe, this.intervalSeconds, this.loop, this.indicator, this.byPriority);
+  const CarouselSettings(this.peek, this.autoSwipe, this.intervalSeconds, this.loop, this.indicator, this.byPriority,
+      [this.centred = false, this.gap = 8, this.inset = 32, this.radius = 0]);
 
-  /// The next slide shows at the edge.
+  /// A neighbouring slide shows: the next one at the end ("peek"), or with [centred] ("centered_peek") the slide
+  /// in front is in the middle with a neighbour on each side.
   final bool peek;
+  final bool centred;
+
+  /// The space between two slides, how much of a neighbour shows, and the corner radius each slide is clipped to
+  /// (drawing only), in logical pixels: the same for every slide.
+  final double gap;
+  final double inset;
+  final double radius;
   final bool autoSwipe;
   final int intervalSeconds;
   final bool loop;

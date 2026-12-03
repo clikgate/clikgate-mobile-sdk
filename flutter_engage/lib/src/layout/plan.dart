@@ -218,8 +218,8 @@ final class MessagePlan {
   final CarouselSettings? carousel;
   final RenderEnvironment env;
 
-  /// The width each frame gets, in logical pixels: the width the message got, less the edge of the next slide in
-  /// a "peek" carousel. A design frame is drawn at most `LayoutEngine.designMaxWidth` wide, centred in it
+  /// The width each frame gets, in logical pixels: the width the message got, or a carousel's slide width
+  /// (`LayoutEngine.slideWidth`). A design frame is drawn at most `LayoutEngine.designMaxWidth` wide, centred in it
   /// ([FramePlan.width]).
   final double slideWidth;
 
