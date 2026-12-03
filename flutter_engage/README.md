@@ -52,7 +52,10 @@ ClikgateMessages.configure(
   // The colours, corners and font "Match my app" messages are drawn with
   theme: const ClikgateMessageTheme(
     light: ClikgateMessageColors(primary: Color(0xFF0A7D4F), surface: Color(0xFFFFFFFF), text: Color(0xFF1B1B1F)),
+    // Your darkTheme's colours. This example app has a darkTheme and follows the phone
+    // (MaterialApp(themeMode: ThemeMode.system)), so messages do too
     dark: ClikgateMessageColors(surface: Color(0xFF1C1C1E), text: Color(0xFFF2F2F2)),
+    appearance: ClikgateAppearance.system,
     cornerRadius: 12,
     fontFamily: 'Inter',
   ),
@@ -65,6 +68,22 @@ ClikgateMessages.configure(
 
 // When your app switches language itself
 ClikgateMessages.setLanguage(const Locale('yo'));
+```
+
+**Light, dark or both.** The add-on can't read your Material theme (it brings no Material library into your
+app), so it doesn't know whether your app has a dark mode. With the default, `appearance:
+ClikgateAppearance.system`, messages follow the phone's light or dark setting. That is right only for an app that
+has a `darkTheme` and follows the phone too, like the example above. An app that is always light passes
+`appearance: ClikgateAppearance.light` (one that is always dark, `ClikgateAppearance.dark`); otherwise its messages
+turn dark on a phone set to dark while the app around them stays light. An app that lets the person choose maps
+its own `themeMode`, and gives the theme again with `ClikgateMessages.setTheme` when the choice changes:
+
+```dart
+ClikgateAppearance appearanceOf(ThemeMode mode) => switch (mode) {
+      ThemeMode.light => ClikgateAppearance.light,
+      ThemeMode.dark => ClikgateAppearance.dark,
+      ThemeMode.system => ClikgateAppearance.system,
+    };
 ```
 
 **3. The host widget and the navigator observer**, on your app:

@@ -542,7 +542,9 @@ off.
          surface: Color(0xFFFFFFFF),
          text: Color(0xFF1B1B1F),
        ),
+       // Your darkTheme's colours: this app has a darkTheme and follows the phone (themeMode: ThemeMode.system)
        dark: ClikgateMessageColors(surface: Color(0xFF1C1C1E), text: Color(0xFFF2F2F2)),
+       appearance: ClikgateAppearance.system,
        cornerRadius: 12,
        fontFamily: 'Inter',
        fontWeights: [400, 600, 700],
@@ -569,6 +571,15 @@ off.
      the nearest one. The font and its weights are reported to Clikgate, so the editor offers only weights your app
      has. If the font isn't a Google font, upload its file once in the dashboard so previews use it (it is never
      sent to phones). Call `ClikgateMessages.setTheme(theme)` when your theme changes while the app runs.
+   - **Light, dark or both.** For the same reason the add-on doesn't know whether your app has a dark mode. With
+     the default, `appearance: ClikgateAppearance.system`, messages follow the phone's light or dark setting,
+     drawn with your `dark` colours on a phone set to dark. That fits an app that has a `darkTheme` and follows the
+     phone (`MaterialApp(themeMode: ThemeMode.system)`), as in the example. An app that is always light passes
+     `appearance: ClikgateAppearance.light`, and one that is always dark `ClikgateAppearance.dark`: otherwise its
+     messages turn dark on a phone set to dark while the app around them stays light. An app that lets the person
+     choose maps its own `themeMode` (`ThemeMode.light` to `ClikgateAppearance.light`, `ThemeMode.dark` to
+     `ClikgateAppearance.dark`, `ThemeMode.system` to `ClikgateAppearance.system`) and calls `setTheme` again when
+     the choice changes.
    - **Languages.** Messages follow your app's language, not the phone's. Give the same list of locales you give
      `MaterialApp.supportedLocales`, and the locale your app is in. When your app switches language itself, tell
      the add-on, and messages on screen are drawn again in the new language (or close when they have no version in
