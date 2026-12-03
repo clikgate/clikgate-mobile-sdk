@@ -51,7 +51,9 @@ final class ManifestAndRulesTests: XCTestCase {
                                               "messages": [TestManifest.card()]])
         XCTAssertEqual(manifest.remoteState, .inactive(.paused))
         XCTAssertTrue(manifest.entries.isEmpty)
-        XCTAssertEqual(manifest.refreshSeconds, 60, "never asked more than once a minute")
+        // `refresh_seconds` is for older SDKs: this one asks whether anything changed, every 180 seconds by default
+        let check = MsgVersionCheck(MsgNoServer(), gate: MsgGate(host: FakeHost(), breaker: MsgBreaker()), guardian: MsgGuard())
+        XCTAssertEqual(check.effective, 180, "refresh_seconds is ignored; never more than once a minute")
         XCTAssertThrowsError(try TestManifest.read(["schema_version": 2, "active": true]))
     }
 

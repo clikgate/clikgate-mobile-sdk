@@ -35,7 +35,8 @@ struct MsgLiveCoreHost: MsgCoreHost {
     static func request(_ context: ClikgateRequestContext, path: String, method: String) -> URLRequest {
         var request = URLRequest(url: context.apiBaseUrl.appendingPathComponent(path))
         request.httpMethod = method
-        request.timeoutInterval = 20
+        // (A preview wait is held open by Clikgate for up to 25 seconds)
+        request.timeoutInterval = path.hasSuffix("/wait") ? 35 : 20
         request.setValue(context.sdkKey, forHTTPHeaderField: "Clikgate-SDK-Key")
         request.setValue(context.sdkVersion, forHTTPHeaderField: "Clikgate-SDK-Version")
         request.setValue(context.nativeSdkVersion, forHTTPHeaderField: "Clikgate-SDK-Native-Version")

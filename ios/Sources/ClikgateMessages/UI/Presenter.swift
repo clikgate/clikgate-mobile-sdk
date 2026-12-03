@@ -95,6 +95,8 @@ final class MsgPresenter {
     let links: MsgLinkSource
     let events: MsgEventQueue
     let loader: MsgManifestLoader
+    /// Asks whether anything changed (every request passes through it).
+    let checker: MsgVersionCheck
     let actions = MsgActionRunner()
     private(set) var ledger = MsgLedger(file: nil)
     var services: MsgServices { runtime.services }
@@ -208,12 +210,14 @@ final class MsgPresenter {
 
     init(runtime: MsgRuntime, server: MsgServer, links: MsgLinkSource, stateRoot: URL = MsgServices.defaultStateDirectory()) {
         self.runtime = runtime
-        self.server = server
+        let services = runtime.services
+        let checked = MsgVersionCheck(server, gate: services.gate, guardian: services.guardian)
+        checker = checked
+        self.server = checked
         self.links = links
         self.stateRoot = stateRoot
-        let services = runtime.services
-        events = MsgEventQueue(server: server, queue: services.queue, gate: services.gate)
-        loader = MsgManifestLoader(server: server, queue: services.queue, gate: services.gate, guardian: services.guardian,
+        events = MsgEventQueue(server: self.server, queue: services.queue, gate: services.gate)
+        loader = MsgManifestLoader(server: self.server, queue: services.queue, gate: services.gate, guardian: services.guardian,
                                    signing: services.signing)
     }
 
@@ -243,6 +247,7 @@ final class MsgPresenter {
             let checked = MsgPresenter.checkActions(manifest, schemes: schemes, customKeys: customKeys.value, guardian: guardian)
             MsgMain.run { [weak self] in self?.apply(manifest, usable: checked) }
         }
+        checker.onChange = { [weak self] in MsgMain.run { [weak self] in self?.fetch() } }
         wake()
         // (An app that starts the add-on with a screen already up hears of no coming to the front)
         watchPairing()
@@ -285,6 +290,7 @@ final class MsgPresenter {
                 if signing.isPaired {
                     self.services.gate.setPaired(true)
                     self.pairedNow = true
+                    self.checker.pair(signing.pairedId)
                 }
                 // (Only looked, while nothing is published: awake now if the phone is paired, asleep as before if not)
                 if open { self.boot(mode) } else { self.wake() }
@@ -305,9 +311,11 @@ final class MsgPresenter {
         }
         pathWatch = MsgPathWatch { [weak self] network, reconnected in
             self?.network = network
-            if reconnected { self?.fetch(); self?.events.flush() }
+            self?.checker.setLowData(network.isLowData)
+            if reconnected { self?.checker.reconnected(); self?.events.flush() }
         }
         fetch()
+        if runtime.ambient.appIsActive { checker.foreground(cold: true) }
         watchArrivals()
     }
 
@@ -329,14 +337,6 @@ final class MsgPresenter {
         loader.fetch(facts)
     }
 
-    private func keepRefreshing() {
-        guard let manifest = manifest else { return }
-        let facts = self.facts
-        // A phone that is paired with the dashboard asks every 30 seconds while messages may show
-        let seconds = services.gate.mayDraw && pairedNow ? 30 : manifest.refreshSeconds
-        loader.keepRefreshing(every: seconds) { facts }
-    }
-
 
     // MARK: The app's moments
 
@@ -352,11 +352,11 @@ final class MsgPresenter {
                 closedInline.removeAll()
             }
             backgroundAt = nil
+            let was = booted
             wake()
             // (No wait runs while the app is away: what ended meanwhile leaves now)
             endsReached()
-            fetch()
-            keepRefreshing()
+            if was { checker.foreground(cold: false) }
             watchArrivals()
             watchPairing()
             if !appOpenDone, manifest != nil { scheduleAppOpen() }
@@ -365,7 +365,7 @@ final class MsgPresenter {
             // A link's message belongs to the visit it opened: not shown after coming back
             arrival = nil
             frontAt = nil
-            loader.stopRefreshing()
+            checker.background()
             let ledger = self.ledger, events = self.events
             services.queue.async {
                 ledger.save()
@@ -445,11 +445,15 @@ final class MsgPresenter {
         runtime.actionPolicy = manifest.policy(schemes: MsgRuntime.appSchemes(), customKeys: customKeys.value)
         unfilled.removeAll()
         MsgDebugLog.note(nil, "manifest: \(manifest.active ? "active" : "inactive (\(manifest.reason ?? "-"))"), \(manifest.entries.count) messages")
-        keepRefreshing()
         syncAssets()
         forced.removeAll()
-        if let show = manifest.showNow, let entry = manifest.entry(show) {
-            if entry.format.isInline, let key = entry.placeKey { forced[key] = entry.id } else { present(entry, ignoreRules: !manifest.showNowHonoursRules) }
+        // A preview for a place shows there while it is listed; a pop-up only when the dashboard asks for it now
+        for entry in manifest.entries where entry.isPreview || entry.id == manifest.showNow {
+            if entry.format.isInline, let key = entry.placeKey {
+                forced[key] = entry.id
+            } else if entry.id == manifest.showNow {
+                present(entry, ignoreRules: !manifest.showNowHonoursRules)
+            }
         }
         for entry in manifest.entries where entry.trigger?.kind == MsgTrigger.goalReached && !entry.format.isInline {
             // (Looked at here, and used up once its pop-up is being made ready: a moment that came while another
@@ -583,7 +587,7 @@ final class MsgPresenter {
         if let end = entry.notAfter, now >= end { outside = true }
         if outside { return no("outside the time it was signed for") }
         if !ignoreRules {
-            guard MsgRules.scheduleAllows(entry.schedule, now: now) else { return no("schedule not started or over") }
+            guard MsgRules.scheduleAllows(entry.schedule, now: checker.now) else { return no("schedule not started or over") }
             guard MsgRules.conditionsAllow(entry.conditions, appVersion: appVersion, appLanguage: appLanguage,
                                            phoneLanguage: MsgLanguages.phoneLanguage()) else { return no("not in audience") }
             if !entry.followOnOnly, !showing, let why = ledger.block(entry, settings: manifest.settings, now: now, overlay: overlay) { return no(why) }
@@ -650,7 +654,7 @@ final class MsgPresenter {
             layout = forcedLayout
         } else {
             var candidates = MsgEntries()
-            for entry in manifest.entries where entry.format.isInline && entry.placeKey == slot.key && !entry.followOnOnly
+            for entry in manifest.entries where entry.format.isInline && entry.placeKey == slot.key && !entry.followOnOnly && !entry.isPreview
                 && !closedInline.has(entry.id)
                 && eligible(entry, overlay: false, showing: slot.entryId == entry.id || MsgWords.has(entry.id, in: slot.members)) != nil {
                 candidates.append(entry)
@@ -988,7 +992,7 @@ final class MsgPresenter {
             return MsgDebugLog.note(nil, "quiet screen: no pop-up message now")
         }
         var candidates = MsgEntries()
-        for entry in manifest.entries where !entry.format.isInline && !entry.followOnOnly && (only == nil || entry.id == only) {
+        for entry in manifest.entries where !entry.format.isInline && !entry.followOnOnly && !entry.isPreview && (only == nil || entry.id == only) {
             guard matches(entry, kind, name, seconds), eligible(entry, overlay: true) != nil else { continue }
             candidates.append(entry)
         }
@@ -1478,7 +1482,7 @@ final class MsgPresenter {
                         self.pairedNow = true
                         self.wake()
                         self.fetch()
-                        self.keepRefreshing()
+                        self.checker.pair(id)
                     }
                     // Written now (the click's answer, the pairing): an app that ends before the next manifest
                     // comes still has them
@@ -1500,7 +1504,7 @@ final class MsgPresenter {
         pairedNow = false
         forced.removeAll()
         endsReached()
-        keepRefreshing()
+        checker.pair(nil)
         saveSigning()
         server.post("v1/sdk/inapp/unpair", json: ["preview_id": id]) { _ in }
     }

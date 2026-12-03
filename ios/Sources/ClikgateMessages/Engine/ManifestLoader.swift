@@ -41,7 +41,6 @@ final class MsgManifestLoader: @unchecked Sendable {
     private var etag: String?
     private var file: URL?
     private var inFlight = false
-    private var generation = 0
     private var checked: Date?
     /// When Clikgate last answered the manifest call (written on the work queue, read on the main thread).
     var lastCheck: Date? {
@@ -171,32 +170,5 @@ final class MsgManifestLoader: @unchecked Sendable {
         gate.setRemote(manifest.remoteState)
         onManifest?(manifest)
         return written
-    }
-
-    // MARK: Refreshing
-
-    /// Asks again every `seconds` while running (the app in the foreground). Calling again restarts the count.
-    func keepRefreshing(every seconds: Int, facts: @escaping @Sendable () -> MsgAppFacts) {
-        lock.lock()
-        generation += 1
-        let mine = generation
-        lock.unlock()
-        let wait = Double(max(30, seconds))
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + wait) { [weak self] in
-            guard let self = self else { return }
-            self.lock.lock()
-            let current = self.generation == mine
-            self.lock.unlock()
-            guard current else { return }
-            self.fetch(facts())
-            self.keepRefreshing(every: seconds, facts: facts)
-        }
-    }
-
-    /// Stops the regular checks (the app went to the background).
-    func stopRefreshing() {
-        lock.lock()
-        generation += 1
-        lock.unlock()
     }
 }

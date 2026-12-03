@@ -167,7 +167,6 @@ final class MsgManifestSettings: @unchecked Sendable {
 final class MsgManifest: @unchecked Sendable {
     var active = false
     var reason: String?
-    var refreshSeconds = 300
     var settings = MsgManifestSettings()
     var entries = MsgEntries()
     var skipped: [(MsgRef, MsgSkipReason)] = []
@@ -213,7 +212,6 @@ final class MsgManifest: @unchecked Sendable {
         let manifest = MsgManifest()
         manifest.active = r.bool(object, "active") == true
         manifest.reason = r.string(object, "reason")
-        if let seconds = r.int(object, "refresh_seconds") { manifest.refreshSeconds = min(3_600, max(60, seconds)) }
         // The organisation's revoked keys first: a message signed only by one of them is not used
         for raw in r.list(object, "revocations") ?? [] {
             if signing.check(raw as? [String: Any], showNow: nil, now: now, notice: true).failure == -2 { manifest.revokes = true }

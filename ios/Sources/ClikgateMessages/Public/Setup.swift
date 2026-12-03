@@ -146,6 +146,15 @@ extension ClikgateMessages {
         presenter.start()
     }
 
+    /// How often, in seconds, the add-on asks Clikgate whether anything changed while the app is in the foreground:
+    /// 60 to 900 (a value outside is clamped, with a debug log line), 180 by default. Clikgate can only make it
+    /// longer, and Low Data Mode makes it at least 600.
+    @MainActor
+    public static func configure(checkInterval: TimeInterval) {
+        MsgPresenter.shared.checker.setInterval(checkInterval)
+        MsgPresenter.shared.start()
+    }
+
     /// The app switched its language: messages on screen are drawn again in it at once (or close when they have no
     /// version in it and no fallback).
     @MainActor

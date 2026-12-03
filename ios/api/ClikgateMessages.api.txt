@@ -22,6 +22,7 @@ ClikgateMessageTheme: struct ClikgateMessageTheme
 ClikgateMessages.attach(): @MainActor static func attach()
 ClikgateMessages.checkSetup(completion:): @MainActor static func checkSetup(completion: @escaping @MainActor ([ClikgateSetupStep]) -> Void)
 ClikgateMessages.clearCache(): @MainActor static func clearCache()
+ClikgateMessages.configure(checkInterval:): @MainActor static func configure(checkInterval: TimeInterval)
 ClikgateMessages.configure(languages:language:): @MainActor static func configure(languages: [String]? = nil, language: String? = nil)
 ClikgateMessages.configure(signingKeys:): @MainActor static func configure(signingKeys: [String])
 ClikgateMessages.isDebugLogEnabled: static var isDebugLogEnabled: Bool { get set }
