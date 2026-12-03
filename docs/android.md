@@ -800,7 +800,7 @@ ClikgateMessages.checkInterval = 120.seconds   // import kotlin.time.Duration.Co
     (for its preview ID): with your test key in a test build, with your live key in the app from the store, where
     it ends 30 minutes after it was signed. The app shows it only when it names this phone's preview ID, letter
     for letter, and its end hasn't passed.
-    No other phone shows it, also not another paired phone. It carries the mark "Preview", and it counts for
+    No other phone shows it, also not another paired phone. It looks just as the message will, and it counts for
     nothing: no view, no tap and no limit. "Show now" of a published Test message works in test builds; in the app
     from the store only a preview is ever shown on request. A phone that isn't paired obeys no request to show a
     message.

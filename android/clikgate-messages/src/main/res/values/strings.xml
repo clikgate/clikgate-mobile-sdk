@@ -3,7 +3,6 @@
     <!-- In-app messages: what screen readers say for the controls around a message. -->
     <string name="clikgate_msg_close">Close</string>
     <string name="clikgate_msg_slide">Slide %1$d of %2$d</string>
-    <string name="clikgate_msg_preview">Preview</string>
     <!-- Pairing this phone with the dashboard to preview drafts. Asked before a link pairs the phone, and shown
          where a pairing code is typed. For the organisation's own team; %1$s is the app's name. -->
     <string name="clikgate_msg_pair_title" translatable="false">Pair this phone to preview drafts?</string>

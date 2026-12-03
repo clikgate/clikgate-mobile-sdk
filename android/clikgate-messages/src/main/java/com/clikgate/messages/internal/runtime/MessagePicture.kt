@@ -20,8 +20,8 @@ import com.clikgate.messages.internal.view.MessageSurfaceView
  */
 internal class MessagePicture(
     /**
-     * Only the message: its own views on a clear background, without the "Preview" mark. Never the screen around
-     * or under it. Whoever takes the picture recycles it when done.
+     * Only the message: its own views on a clear background. Never the screen around or under it. Whoever takes
+     * the picture recycles it when done.
      */
     @JvmField val bitmap: Bitmap,
     /** The message has the room it was designed for: its place holds all of it; a pop-up needs no scrolling. */
@@ -45,10 +45,6 @@ internal object MessagePictures {
     /** A picture is scaled down to at most this many pixels, and at most [MAX_SIDE] on a side. */
     const val MAX_PIXELS = 4_000_000
     const val MAX_SIDE = 4096
-
-    /** A picture is being drawn right now (main thread only): the "Preview" mark is left out of it. */
-    @JvmField
-    var taking: Boolean = false
 
     /**
      * Draws the message [view] shows and checks it. [view] is what [DisplayListener.onShown] or
@@ -94,7 +90,6 @@ internal object MessagePictures {
             // No memory to spare for a picture: the message stays as it is
             return null
         }
-        taking = true
         try {
             val canvas = Canvas(bitmap)
             canvas.scale(scale, scale)
@@ -108,8 +103,6 @@ internal object MessagePictures {
         } catch (t: Throwable) {
             bitmap.recycle()
             throw t
-        } finally {
-            taking = false
         }
         // A message that ended while it was drawn (one of its views failed) has no picture
         if (!alive(contexts)) {

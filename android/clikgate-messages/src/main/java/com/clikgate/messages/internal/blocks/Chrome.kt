@@ -15,19 +15,16 @@ import com.clikgate.messages.internal.layout.CarouselSettings
 import com.clikgate.messages.internal.layout.MessageFormat
 import com.clikgate.messages.internal.runtime.CarouselChrome
 import com.clikgate.messages.internal.runtime.CarouselIndicator
-import com.clikgate.messages.internal.runtime.MessagePictures
 import com.clikgate.messages.internal.runtime.OverlayChrome
 import com.clikgate.messages.internal.runtime.Prepared
 import com.clikgate.messages.internal.safety.Guard
 import com.clikgate.messages.internal.safety.GuardSite
-import com.clikgate.messages.internal.safety.MessageRef
 import com.clikgate.messages.internal.view.MessageShapeView
 
 /**
  * What the formats add around a message: a pop-up's close button and a sheet's handle, a carousel's indicator
- * (labelled for screen readers, with next and previous as accessibility actions), and the "Preview" mark on a
- * message shown from the dashboard. All are guarded shape views, and each stays within the size the preview
- * service allows for controls.
+ * (labelled for screen readers, with next and previous as accessibility actions). All are guarded shape views,
+ * and each stays within the size the preview service allows for controls.
  */
 internal object Chrome : OverlayChrome, CarouselChrome {
     /** The close button's view: the area a finger can hit. Its mark (32 dp across) is drawn in the middle. */
@@ -74,32 +71,6 @@ internal object Chrome : OverlayChrome, CarouselChrome {
     override fun indicator(context: Context, slides: Int, settings: CarouselSettings, onSelect: (Int) -> Unit): CarouselIndicator? {
         if (settings.indicator == "none") return null
         return Indicator(context, settings, onSelect)
-    }
-
-    /** The id the preview renderer draws with: its pictures carry no "Preview" mark. */
-    private const val RENDERER_ID = "iam_00000000000000000000000000"
-
-    /**
-     * True for a message shown on a paired phone from the dashboard's "Preview on my phone". Not while its picture
-     * is taken for the dashboard: the mark is the phone's own label, not part of the message.
-     */
-    fun marked(ref: MessageRef): Boolean = ref.preview && ref.messageId != RENDERER_ID && !MessagePictures.taking
-
-    /** The "Preview" mark in the top corner of a message shown from the dashboard. */
-    fun previewMark(context: Context, canvas: Canvas, w: Float, rtl: Boolean) {
-        val d = context.resources.displayMetrics.density
-        val p = Fonts.paint(Fonts.picked(600), 11f * d, 11f, 0f)
-        val text = context.getString(R.string.clikgate_msg_preview)
-        val tw = p.measureText(text) + 12f * d
-        val h = 20f * d
-        val x = if (rtl) 6f * d else w - tw - 6f * d
-        val box = RectF(x, 6f * d, x + tw, 6f * d + h)
-        val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-        fill.color = 0xCC1A1A1A.toInt()
-        canvas.drawRoundRect(box, h / 2f, h / 2f, fill)
-        p.color = 0xFFFFFFFF.toInt()
-        val fm = p.fontMetrics
-        canvas.drawText(text, x + 6f * d, box.top + (h - (fm.descent - fm.ascent)) / 2f - fm.ascent, p)
     }
 
     private const val KIND_CLOSE = 0

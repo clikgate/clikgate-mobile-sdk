@@ -2,7 +2,6 @@
 <resources>
     <string name="clikgate_msg_close">Fermer</string>
     <string name="clikgate_msg_slide">Diapositive %1$d sur %2$d</string>
-    <string name="clikgate_msg_preview">Aperçu</string>
     <string name="clikgate_msg_goal_progress">%1$s sur %2$s</string>
     <string name="clikgate_msg_time_left">il reste %1$s</string>
     <string name="clikgate_msg_time_units"># jour|# jours|# heure|# heures|# minute|# minutes|# seconde|# secondes</string>

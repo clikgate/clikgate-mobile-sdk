@@ -30,7 +30,6 @@ import com.clikgate.messages.testkit.Layouts.text
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -254,20 +253,20 @@ internal class MessagePictureTest : FeatureTest() {
     }
 
     @Test
-    fun aPreviewsPictureHasNoPreviewMark() {
+    fun aPreviewCarriesNoPreviewMarkOnThePhoneOrInItsPicture() {
         startPaired()
         backend.publish(entry(id(3), "inline_card", plain(heading(), text(), button()), "home_top", "preview" to true), extra = showNow(3))
         refetch()
         val view = awaitMessage()
         assertTrue(Safety.liveSessions().single().ref.preview)
-        // On the phone the mark sits in the top corner of the message
+        // The top corner of the message, where a mark would sit, is the message's own colour on the phone
         val d = view.resources.displayMetrics.density
         val x = view.width - (6 * d).toInt() - 12
         val y = (16 * d).toInt()
         val screen = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
-        assertNotEquals("the mark is drawn on the phone", BLUE, screen.getPixel(x, y))
+        assertEquals("no mark on the phone", BLUE, screen.getPixel(x, y))
         val p = take(view)
-        assertEquals("and not in the picture", BLUE, p.bitmap.getPixel(x, y))
+        assertEquals("nor in the picture", BLUE, p.bitmap.getPixel(x, y))
         // The phone goes on showing it
         val after = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
         assertTrue(screen.sameAs(after))

@@ -326,7 +326,7 @@ internal class OverlayFlowTest : FeatureTest() {
     }
 
     @Test
-    fun showNowFromTheDashboardShowsAPreviewMarkedAsSuchOutsideTheLimits() {
+    fun showNowFromTheDashboardShowsAPreviewOutsideTheLimits() {
         val preview = entry(id(3), "dialog", dialog, null, "preview" to true, "limits" to obj("max_per_person" to 1))
         // A test-key build paired with the dashboard: the only phone a preview is ever taken by
         start(sdkKey = "cg_sdk_test_0123456789")

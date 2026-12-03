@@ -180,7 +180,6 @@ internal class BlockView(context: Context, @JvmField val placed: PlacedBlock, pr
                     canvas.drawRoundRect(rect, bar / 2f, bar / 2f, paint)
                 }
             }
-            BlockKind.CONTAINER -> if (Chrome.marked(ctx.session.ref) && placed.block.id == ctx.frame.rootId) Chrome.previewMark(context, canvas, w, ctx.env.rtl)
             else -> Unit
         }
     }

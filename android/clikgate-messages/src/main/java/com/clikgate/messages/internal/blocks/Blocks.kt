@@ -229,7 +229,7 @@ internal object Blocks : BlockComponent {
             BlockKind.CONTAINER -> {
                 val decorated = s.background != 0 || s.gradientStops != null || s.backgroundImage != null ||
                     (s.borderWidth > 0f && s.borderColor != 0) || s.shadowColor != 0
-                if (!decorated && !(root && (ctx.frame.tapAction != null || Chrome.marked(ctx.session.ref)))) return null
+                if (!decorated && !(root && ctx.frame.tapAction != null)) return null
             }
             else -> Unit
         }

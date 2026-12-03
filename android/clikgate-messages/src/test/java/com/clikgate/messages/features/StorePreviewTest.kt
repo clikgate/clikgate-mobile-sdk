@@ -1,8 +1,9 @@
 package com.clikgate.messages.features
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import com.clikgate.messages.ClikgateMessages
-import com.clikgate.messages.internal.blocks.Chrome
 import com.clikgate.messages.internal.gate.ActivationGate
 import com.clikgate.messages.internal.host.OverlayFrameView
 import com.clikgate.messages.internal.manifest.Messages
@@ -92,7 +93,7 @@ internal class StorePreviewTest : FeatureTest() {
 
         backend.publish(draft(7, "limits" to obj("max_per_person" to 1)), extra = asked(7))
         refetch()
-        awaitMessage()
+        val view = awaitMessage()
         // What the organisation's signer signed: a Live document, for this phone alone, with an end
         val sent = backend.wire("live").getJSONArray("messages").getJSONObject(0)
         val document = JSONObject(sent.getString("signed"))
@@ -100,10 +101,14 @@ internal class StorePreviewTest : FeatureTest() {
         assertEquals(phone, document.getJSONObject("preview").getString("device"))
         assertEquals(backend.previewEnds, document.getLong("not_after"))
         assertEquals(TestKeys.LIVE.keyId, sent.getJSONArray("signatures").getJSONObject(0).getString("kid"))
-        // On the phone it is a preview: marked as one, and nothing was reported
+        // On the phone it is a preview, with no mark on it: its top corner is the message's own white, and nothing
+        // was reported
         val session = Safety.liveSessions().single()
         assertTrue(session.ref.preview)
-        assertTrue("it carries the \"Preview\" mark", Chrome.marked(session.ref))
+        val d = view.resources.displayMetrics.density
+        val screen = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
+        assertEquals("no \"Preview\" mark in the corner", 0xFFFFFFFF.toInt(), screen.getPixel(view.width - (12 * d).toInt(), (12 * d).toInt()))
+        screen.recycle()
         assertTrue(skipped().toString(), skipped().isEmpty())
 
         // Seen for more than a second: the view says it is a preview's, and it uses up no limit
