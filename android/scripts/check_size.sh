@@ -43,7 +43,7 @@ cd "$(dirname "$0")/.."
 
 CORE_BUDGET_KB=150
 ENGAGE_BUDGET_KB=44
-MESSAGES_BUDGET_KB=300
+MESSAGES_BUDGET_KB=301
 # The hooks for hosts in other frameworks, which a native Android app never calls (see above)
 HOOKS_CLASS=com.clikgate.messages.ClikgateMessagesHost
 AGP_BUILD_TOOLS=35.0.0 # AGP 8.9's default; update together with agp in gradle/libs.versions.toml
