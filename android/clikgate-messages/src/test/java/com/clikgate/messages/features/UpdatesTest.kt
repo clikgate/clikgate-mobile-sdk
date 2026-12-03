@@ -422,6 +422,81 @@ internal class UpdatesTest : FeatureTest() {
         assertEquals(180_000L, Updates.planned)
     }
 
+    /** The manifest fails once while the version checks succeed; its retry is due in a minute. */
+    private fun aFailedManifest() {
+        fakeTicks()
+        startWithAMessage()
+        backend.manifest.put("schema_version", 2)
+        t += 3_600_000
+        val before = backend.manifestCalls.get()
+        checkNow()
+        await(what = "the failing manifest") { backend.manifestCalls.get() > before }
+        quiesce()
+        assertTrue("the retry is due in a minute", state { Updates.pendingFetchMs() } in 50_000L..60_000L)
+    }
+
+    /** The app goes away for [ms] by the clock that only runs forward, and comes back. */
+    private fun awayFor(ms: Long) {
+        controller.pause().stop()
+        idle()
+        await(what = "the app away") { !MessagesRuntime.tracker.foreground }
+        quiesce()
+        t += ms
+        controller.start().resume()
+        controller.windowFocusChanged(true)
+        quiesce()
+    }
+
+    @Test
+    fun aManifestRetryCountsTheTimeAwayAfterAShortVisitAway() {
+        aFailedManifest()
+        awayFor(30_000)
+        assertTrue("about 30 s left, not the whole minute again", state { Updates.pendingFetchMs() } in 1L..31_000L)
+    }
+
+    @Test
+    fun aManifestRetryWhoseWaitPassedWhileTheAppWasAwayComesAtOnce() {
+        aFailedManifest()
+        val calls = backend.manifestCalls.get()
+        awayFor(61_000)
+        await(what = "the retry at once") { backend.manifestCalls.get() > calls }
+    }
+
+    @Test
+    fun aPreviewPhonesFetchesDontCountAgainstTheManifestCap() {
+        fakeTicks()
+        startWithAMessage()
+        // The hour's 30 manifest calls are used up
+        while (Updates.take(Updates.manifests)) Unit
+        val calls = backend.manifestCalls.get()
+        refetch()
+        quiesce()
+        assertEquals("an ordinary fetch waits", calls, backend.manifestCalls.get())
+        assertEquals("and the debug log says why", 1, ShadowLog.getLogsForTag("ClikgateMessages").count { "30 manifest calls" in it.msg })
+        // What the dashboard sent a preview phone (a preview, Show now, a reset) is fetched all the same
+        MessageThreads.onState { com.clikgate.messages.internal.manifest.Messages.fetch(counted = false) }
+        await(what = "the preview phone's fetch") { backend.manifestCalls.get() == calls + 1 }
+    }
+
+    @Test
+    fun aSignedScheduleShowsOnlyAtHoursBothClocksAllow() {
+        val hour = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneOffset.UTC).hour
+        val from = (hour + 6) % 24
+        // Signed for an hour six hours from now by the phone's clock
+        backend.publish(entry(id(1), "inline_card", card, "home_top", "schedule" to obj("hours_from" to from, "hours_to" to from + 1, "timezone" to "UTC")))
+        start()
+        started()
+        settle(500)
+        assertEquals("outside its signed hours by the phone's clock", 0, place.childCount)
+        // Clikgate's time is six hours on, inside the signed hours: still not shown, as the phone's clock says no
+        backend.serverTime = iso(now + 6 * 3_600_000L)
+        checkNow()
+        refetch()
+        quiesce()
+        settle(1_000)
+        assertEquals(0, place.childCount)
+    }
+
     @Test
     fun noMoreThan30ManifestCallsAreMadeInAnHour() {
         fakeTicks()

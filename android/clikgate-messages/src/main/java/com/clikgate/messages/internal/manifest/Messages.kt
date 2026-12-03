@@ -371,7 +371,11 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     }
 
     /** Asks for the manifest (state thread). Each message in the answer is checked before anything of it is used. */
-    fun fetch() {
+    /**
+     * Asks for the manifest (state thread). [counted]: against the 30 an hour; a preview phone's fetch for what the
+     * dashboard sent it isn't (its waits have their own cap). Each message in the answer is checked before use.
+     */
+    fun fetch(counted: Boolean = true) {
         if (!MessagesRuntime.active || !trusted) return
         lastFetch = clock()
         Updates.fetching = true
@@ -395,7 +399,9 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             // The version this manifest is at least as new as
             val asked = Updates.latest
             // At most 30 manifest calls an hour, counted right here, whatever asked for them
-            val answer = if (Updates.take(Updates.manifests)) MessagesRuntime.http.call("GET", MSG + path, null, headers, MAX_MANIFEST) else null
+            val allowed = !counted || Updates.take(Updates.manifests)
+            if (!allowed) MsgLog.d("30 manifest calls in the last hour: this one waits")
+            val answer = if (allowed) MessagesRuntime.http.call("GET", MSG + path, null, headers, MAX_MANIFEST) else null
             MessageThreads.onState({ Updates.fetched(false, null) }) { received(answer?.status ?: 0, answer?.body, answer?.etag, asked) }
         }
     }
@@ -594,7 +600,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         for (e in m.entries) {
             previews = previews || e.preview
             val k = Updates.skew
-            for (at in longArrayOf(e.notBeforeMs, e.notAfterMs, e.notBeforeMs + k, e.notAfterMs + k, Entry.time(e.schedule, "starts_at"), Entry.time(e.schedule, "ends_at"), Rules.nextHour(e.schedule, now))) {
+            for (at in longArrayOf(e.notBeforeMs, e.notAfterMs, e.notBeforeMs + k, e.notAfterMs + k, Entry.time(e.schedule, "starts_at"), Entry.time(e.schedule, "ends_at"), Rules.nextHour(e.schedule, now), Rules.nextHour(e.schedule, now - k) + k)) {
                 if (at > now && at < next) next = at
             }
         }
@@ -631,7 +637,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         if (!signed(e, asked)) return false
         val forced = force || e.preview || asked || (popUpId == e.id && popUpForced) || overrides.containsValue(e.id)
         val end = Entry.time(e.schedule, "ends_at")
-        return forced || end <= 0L || now < end
+        // Both clocks: the later one decides when a schedule has ended
+        return forced || end <= 0L || maxOf(now, now - Updates.skew) < end
     }
 
     override fun live(ref: MessageRef): Boolean = mayStay(ref, sched(), false)
@@ -806,7 +813,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     private fun eligible(e: Entry, m: Manifest, now: Long, overlay: Boolean, showing: Boolean = false): Boolean {
         if (e.preview) return false
         if (!signed(e, false)) return no(e, "outside the time it was signed for")
-        if (!Rules.scheduled(e.schedule, now)) return no(e, "schedule")
+        // The signed schedule (days, hours, start, end) allows it only when both clocks say so
+        if (!Rules.scheduled(e.schedule, now) || !Rules.scheduled(e.schedule, now - Updates.skew)) return no(e, "schedule")
         if (!Rules.conditions(e.conditions, appVersion, appLanguage, phoneLanguage)) return no(e, "not in audience")
         ledger.blocked(e, m, now, overlay, showing)?.let { return no(e, it) }
         if (!Safety.mayShow(e.ref)) return no(e, "failed in this launch")

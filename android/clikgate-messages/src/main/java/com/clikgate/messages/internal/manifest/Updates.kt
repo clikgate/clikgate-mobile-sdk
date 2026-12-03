@@ -96,6 +96,8 @@ internal object Updates {
     private var failures = 0
     /** Manifest calls that failed in a row: they wait their own backoff, and only a manifest that comes resets it. */
     private var fetchFailures = 0
+    /** When the manifest's retry is due, on the clock that only runs forward: time away counts as waiting. */
+    private var fetchRetryAt = 0L
     /** The last tick was skipped: the next one never is. */
     private var skipped = false
     /** Started for a mode the app has a usable signing key for; cleared when the module sleeps. */
@@ -218,7 +220,9 @@ internal object Updates {
 
     /** Network thread: the version call itself, counted against the hourly cap right here. */
     private fun versionCall(h: Map<String, String>) {
-        val a = if (take(checks)) MessagesRuntime.http.call("GET", MessageHttp.PREFIX + "version", null, h, MAX_ANSWER) else null
+        val ok = take(checks)
+        if (!ok) MsgLog.d("60 version checks in the last hour: this one waits")
+        val a = if (ok) MessagesRuntime.http.call("GET", MessageHttp.PREFIX + "version", null, h, MAX_ANSWER) else null
         val o = read(a)
         val v = o?.optString("version")?.takeIf { it.isNotEmpty() && it.length <= 64 }
         if (v != null) latest = v
@@ -306,6 +310,7 @@ internal object Updates {
         if (!ok) {
             // Its own backoff (60, 120, 240, 480, then 900 s): a version answer in between doesn't ask again
             fetchFailures++
+            fetchRetryAt = ticks() + failedWait(fetchFailures)
             return retryManifest()
         }
         fetchFailures = 0
@@ -319,7 +324,8 @@ internal object Updates {
 
     private fun retryManifest() {
         fetchTimer?.cancel(false)
-        fetchTimer = if (inFront) MessageThreads.onStateLater(failedWait(fetchFailures), Job(FETCH)) else null
+        // Only what is left of the wait (at once when it passed while the app was away)
+        fetchTimer = if (inFront) MessageThreads.onStateLater(maxOf(1L, fetchRetryAt - ticks()), Job(FETCH)) else null
     }
 
     /** The manifest that came couldn't be used for good: it is asked for again after the next version check. */
@@ -345,7 +351,9 @@ internal object Updates {
     /** Network thread: the wait itself, counted against its own hourly cap right here. */
     private fun waitCall(body: ByteArray) {
         // Held by the server for up to 25 seconds: read with a longer limit than other calls
-        val a = if (take(waits)) MessageHttp(MessagesRuntime.core, readMs = WAIT_READ_MS).call("POST", MessageHttp.PREFIX + "preview/wait", body, emptyMap(), MAX_ANSWER) else null
+        val ok = take(waits)
+        if (!ok) MsgLog.d("240 preview waits in the last hour: this one waits")
+        val a = if (ok) MessageHttp(MessagesRuntime.core, readMs = WAIT_READ_MS).call("POST", MessageHttp.PREFIX + "preview/wait", body, emptyMap(), MAX_ANSWER) else null
         MessageThreads.onState(Job(WAITED), Job(WAITED, read(a)))
     }
 
@@ -361,7 +369,7 @@ internal object Updates {
                 delay = o.optLong("retry_after_seconds", DEFAULT_S).coerceIn(MIN_WAIT_S, MAX_S) * 1000L
             } else if (o.optBoolean("pending") && inFront) {
                 // A preview, "Show now" or a reset of the limits is waiting: the manifest at once, with no random wait
-                Messages.fetch()
+                Messages.fetch(counted = false)
             }
         }
         waitAgain(delay)
@@ -457,6 +465,7 @@ internal object Updates {
         skew = 0
         planned = 0
         fetchFailures = 0
+        fetchRetryAt = 0
         skipped = false
         enabled = false
         backstop = null
