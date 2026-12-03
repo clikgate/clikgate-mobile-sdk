@@ -62,6 +62,9 @@ internal object Updates {
     private const val WAITED = 7
     private const val LOST_WAIT = 8
     private const val WAIT_AGAIN = 9
+    const val MANIFESTS_PER_HOUR = 30
+    /** A second timer behind every tick, in case the tick's own task never runs (a fault at its very start). */
+    private const val BACKSTOP_MS = 5_000L
     /** GPRS, EDGE, CDMA, 1xRTT, iDEN, GSM. */
     private val TWO_G = intArrayOf(1, 2, 4, 7, 11, 16)
 
@@ -91,6 +94,13 @@ internal object Updates {
     @Volatile private var lastOk = NEVER
     private var lastCheck = NEVER
     private var failures = 0
+    /** Manifest calls that failed in a row: they wait their own backoff, and only a manifest that comes resets it. */
+    private var fetchFailures = 0
+    /** The last tick was skipped: the next one never is. */
+    private var skipped = false
+    /** Started for a mode the app has a usable signing key for; cleared when the module sleeps. */
+    @Volatile private var enabled = false
+    private var backstop: ScheduledFuture<*>? = null
     /** The wait before the next tick, as last planned (tests read it). */
     @Volatile @JvmField var planned = 0L
     private var timer: ScheduledFuture<*>? = null
@@ -102,23 +112,23 @@ internal object Updates {
     /** The times of the last calls, oldest next, with the index of the next slot in the last place (network thread). */
     private val checks = ring(CHECKS_PER_HOUR)
     private val waits = ring(WAITS_PER_HOUR)
+    @JvmField val manifests = ring(MANIFESTS_PER_HOUR)
 
-    /** Clikgate's time less the clock that only runs forward; 0: the phone's own clock is used. Any thread. */
-    @Volatile private var offset = 0L
+    /**
+     * Clikgate's time less the phone's, when they are more than a minute apart; else 0. For schedules only: a
+     * signed start or end holds only when both clocks agree ([Messages]). Any thread.
+     */
+    @Volatile @JvmField var skew = 0L
 
-    /** The time now: Clikgate's when the phone's clock was found off, else the phone's. Any thread. */
-    fun now(): Long {
-        val o = offset
-        return if (o == 0L) System.currentTimeMillis() else SystemClock.elapsedRealtime() + o
-    }
-
-    /** The app's setting (any thread). */
+    /** The app's setting (any thread). The same value again changes nothing. */
     fun ask(seconds: Long) {
+        if (seconds != asked) told = false
         asked = seconds
-        appSeconds = seconds.coerceIn(MIN_S, MAX_S)
-        told = false
+        val v = seconds.coerceIn(MIN_S, MAX_S)
+        val changed = v != appSeconds
+        appSeconds = v
         note()
-        if (MessagesRuntime.active) MessageThreads.onState(null, Job(PLAN))
+        if (changed && MessagesRuntime.active) MessageThreads.onState(null, Job(PLAN))
     }
 
     /** One line in the debug log when the app's setting was outside the range. */
@@ -146,17 +156,19 @@ internal object Updates {
         false
     }
 
-    private val inFront: Boolean get() = MessagesRuntime.tracker.foreground && MessagesRuntime.active
+    private val inFront: Boolean get() = enabled && MessagesRuntime.tracker.foreground && MessagesRuntime.active
 
-    /** The app opened (or the module woke): one check, before the manifest that is asked for at once. */
+    /** The app opened (or the module woke) with a usable key: one check, before the manifest asked for at once. */
     fun start(context: Context) {
         app = context
+        enabled = true
         note()
         if (inFront) check()
     }
 
-    /** The module went to sleep: nothing more is asked. */
+    /** The module went to sleep, or has no key it could use: nothing more is asked. */
     fun stop() {
+        enabled = false
         foreground(false)
     }
 
@@ -164,9 +176,11 @@ internal object Updates {
     fun foreground(front: Boolean) {
         if (!front) {
             timer?.cancel(false)
+            backstop?.cancel(false)
             fetchTimer?.cancel(false)
             waitTimer?.cancel(false)
             timer = null
+            backstop = null
             fetchTimer = null
             waitTimer = null
             return
@@ -175,7 +189,8 @@ internal object Updates {
         val since = ticks() - lastCheck
         val eff = effectiveMs()
         if (failures == 0 && since < eff) plan(eff - since) else check()
-        if (latest != seen && !fetching && !checking) later()
+        // A manifest that failed waits its own backoff again (the timer went with the app)
+        if (fetchFailures > 0) retryManifest() else if (latest != seen && !fetching && !checking) later()
         waitLoop()
     }
 
@@ -191,8 +206,11 @@ internal object Updates {
 
     /** The version check. The cap is counted on the network thread, right where the call is made. */
     fun check() {
-        if (checking || !MessagesRuntime.active) return
+        if (checking || !enabled || !MessagesRuntime.active) return
         checking = true
+        skipped = false
+        // The next tick is planned before the call, so a fault while it is under way never stops the checks
+        plan(0L)
         val h = HashMap<String, String>(2)
         h["X-Clikgate-Check-Interval"] = appSeconds.toString()
         MessageThreads.onNetwork(Job(LOST_CHECK), Job(CHECK, h))
@@ -204,7 +222,8 @@ internal object Updates {
         val o = read(a)
         val v = o?.optString("version")?.takeIf { it.isNotEmpty() && it.length <= 64 }
         if (v != null) latest = v
-        MessageThreads.onState(null, Job(CHECKED, if (v != null) o else null))
+        // Whatever happens to the answer's task, the check ends (as a failure when the task itself broke)
+        MessageThreads.onState(Job(CHECKED), Job(CHECKED, if (v != null) o else null))
     }
 
     private fun checked(o: JSONObject?) {
@@ -216,8 +235,16 @@ internal object Updates {
             lastCheck = ticks()
             lastOk = lastCheck
             remote = if (o.isNull("min_interval_seconds")) 0L else o.optLong("min_interval_seconds").coerceIn(0L, MAX_REMOTE_S)
-            IsoTime.parse(o.optString("server_time"))?.let { if (Math.abs(now() - it) > SKEW_MS) offset = it - SystemClock.elapsedRealtime() }
-            if (latest != seen && !fetching) later()
+            IsoTime.parse(o.optString("server_time"))?.let {
+                val d = it - Messages.clock()
+                val s = if (Math.abs(d) > SKEW_MS) d else 0L
+                if (s != skew) {
+                    skew = s
+                    // The schedules moved: what may be on screen is looked at again now
+                    Messages.timeMoved()
+                }
+            }
+            if (latest != seen && !fetching && fetchFailures == 0) later()
         }
         plan(0L)
     }
@@ -225,12 +252,25 @@ internal object Updates {
     /** The next tick: after [delayMs], else after the interval (or the wait after failures). */
     private fun plan(delayMs: Long) {
         timer?.cancel(false)
+        backstop?.cancel(false)
         timer = null
+        backstop = null
         if (!inFront) return
         val wait = if (delayMs > 0) delayMs else if (failures > 0) backoff(failures) else effectiveMs()
         planned = wait
         timer = MessageThreads.onStateLater(wait, Job(FIRE))
+        backstop = MessageThreads.onStateLater(wait + BACKSTOP_MS, Job(FIRE))
     }
+
+    /** Tests only: the tick planned now, in [ms]; -1 when none is. */
+    fun pendingTickMs(): Long =
+        listOfNotNull(timer, backstop).filter { !it.isDone }.minOfOrNull { it.getDelay(java.util.concurrent.TimeUnit.MILLISECONDS) } ?: -1L
+
+    /** Tests only: the manifest's own retry, in [ms]; -1 when none is waiting. */
+    fun pendingFetchMs(): Long = fetchTimer?.takeIf { !it.isDone }?.getDelay(java.util.concurrent.TimeUnit.MILLISECONDS) ?: -1L
+
+    /** Tests only: the timer goes off almost at once (through the same task as any tick). */
+    fun tickSoonForTests() = plan(1L)
 
     /**
      * The timer went off. The next tick is planned before this one runs, so a fault in it (caught by the guard
@@ -247,7 +287,10 @@ internal object Updates {
         val eff = effectiveMs()
         val now = ticks()
         // Clikgate answered another call within the interval: this tick is skipped, but never two in a row
-        if (failures == 0 && now - lastOk < eff && now - lastCheck < 2 * eff) return plan(lastOk + eff - now)
+        if (!skipped && failures == 0 && now - lastOk < eff) {
+            skipped = true
+            return plan(lastOk + eff - now)
+        }
         check()
     }
 
@@ -261,16 +304,22 @@ internal object Updates {
     fun fetched(ok: Boolean, asked: String?) {
         fetching = false
         if (!ok) {
-            failures++
-            return plan(0L)
+            // Its own backoff (60, 120, 240, 480, then 900 s): a version answer in between doesn't ask again
+            fetchFailures++
+            return retryManifest()
         }
+        fetchFailures = 0
+        // A retry that was waiting isn't needed any more
+        fetchTimer?.cancel(false)
+        fetchTimer = null
         lastOk = ticks()
         if (asked != null) seen = asked
-        if (failures > 0) {
-            failures = 0
-            plan(0L)
-        }
         if (latest != seen) later()
+    }
+
+    private fun retryManifest() {
+        fetchTimer?.cancel(false)
+        fetchTimer = if (inFront) MessageThreads.onStateLater(backoff(fetchFailures), Job(FETCH)) else null
     }
 
     /** The manifest that came couldn't be used for good: it is asked for again after the next version check. */
@@ -297,7 +346,7 @@ internal object Updates {
     private fun waitCall(body: ByteArray) {
         // Held by the server for up to 25 seconds: read with a longer limit than other calls
         val a = if (take(waits)) MessageHttp(MessagesRuntime.core, readMs = WAIT_READ_MS).call("POST", MessageHttp.PREFIX + "preview/wait", body, emptyMap(), MAX_ANSWER) else null
-        MessageThreads.onState(null, Job(WAITED, read(a)))
+        MessageThreads.onState(Job(WAITED), Job(WAITED, read(a)))
     }
 
     private fun waited(o: JSONObject?) {
@@ -331,7 +380,8 @@ internal object Updates {
     private class Job(private val k: Int, private val a: Any? = null) : () -> Unit {
         override fun invoke() {
             when (k) {
-                PLAN -> plan(0L)
+                // A new interval counts from the last check (one that is overdue now comes at once)
+                PLAN -> if (failures == 0) plan(maxOf(1L, lastCheck + effectiveMs() - ticks()))
                 FIRE -> fire()
                 FETCH -> {
                     fetchTimer = null
@@ -401,8 +451,12 @@ internal object Updates {
         waiting = false
         waitFails = 0
         deferred = 0
-        offset = 0
+        skew = 0
         planned = 0
-        for (r in arrayOf(checks, waits)) synchronized(r) { r.fill(NEVER); r[r.size - 1] = 0L }
+        fetchFailures = 0
+        skipped = false
+        enabled = false
+        backstop = null
+        for (r in arrayOf(checks, waits, manifests)) synchronized(r) { r.fill(NEVER); r[r.size - 1] = 0L }
     }
 }

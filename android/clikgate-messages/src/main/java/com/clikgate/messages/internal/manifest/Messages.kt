@@ -104,8 +104,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     @Volatile @JvmField var wireForTests = false
     /** The click that last opened the app, from the core (replaced in tests). */
     @Volatile @JvmField var clickId: () -> String? = { Clikgate.attributionMetadata()["cg_click_id"] }
-    /** The time now: Clikgate's, carried on by the clock that only runs forward, when the phone's own is off (replaced in tests). */
-    @JvmField var clock: () -> Long = Updates::now
+    /** The phone's own clock (replaced in tests). Schedules use Clikgate's time ([sched]) when the two are far apart. */
+    @JvmField var clock: () -> Long = System::currentTimeMillis
     /** The clock that only runs forward, whatever the phone's date is set to (replaced in tests). */
     @Volatile @JvmField var uptime: () -> Long = android.os.SystemClock::elapsedRealtime
     /** The languages the app declares in its locale config, read once a launch (replaced in tests). */
@@ -283,7 +283,10 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         if (store == null) return
         // A message is shown only when one of the app's own keys signed it: with no key for this mode, no call is
         // made at all (no answer could ever be used)
-        if (!trusted) return MsgLog.d("no signing key for this mode: nothing is fetched")
+        if (!trusted) {
+            Updates.stop()
+            return MsgLog.d("no signing key for this mode: nothing is fetched")
+        }
         if (manifest == null) loadStored()
         watchNetwork()
         // The app's open: one version check, then the manifest at once (a person's own audiences change too)
@@ -391,8 +394,9 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         MessageThreads.onNetwork({ MessageThreads.onState { Updates.fetched(false, null) } }) {
             // The version this manifest is at least as new as
             val asked = Updates.latest
-            val answer = MessagesRuntime.http.call("GET", MSG + path, null, headers, MAX_MANIFEST)
-            MessageThreads.onState { received(answer?.status ?: 0, answer?.body, answer?.etag, asked) }
+            // At most 30 manifest calls an hour, counted right here, whatever asked for them
+            val answer = if (Updates.take(Updates.manifests)) MessagesRuntime.http.call("GET", MSG + path, null, headers, MAX_MANIFEST) else null
+            MessageThreads.onState({ Updates.fetched(false, null) }) { received(answer?.status ?: 0, answer?.body, answer?.etag, asked) }
         }
     }
 
@@ -474,7 +478,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             val o = m.raw.optJSONObject(i) ?: continue
             val id = o.optString("id")
             if (!ID.matches(id)) continue
-            val opened = seal.open(o, now, phone, asked == id, known)
+            // A signed end holds by both clocks: the later one decides
+            val opened = seal.open(o, maxOf(now, now + Updates.skew), phone, asked == id, known)
             if (opened !is SealedMessage) {
                 val why = opened as? SealFailure ?: SealFailure.MALFORMED
                 MsgLog.d("$id: signature check failed (${why.code})")
@@ -554,11 +559,11 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
      */
     private fun checkClock(force: Boolean = false) {
         if (manifest == null) return
-        val now = clock()
+        val now = sched()
         if (!force && (nextMoment == 0L || now < nextMoment)) return armClock(now)
         MessagesRuntime.invalidate()
         onMain {
-            val at = clock()
+            val at = sched()
             val up = MessagesRuntime.overlayShown
             if (up != null && !mayStay(up, at, false)) {
                 MsgLog.d(up.messageId + ": its time is over: taken off the screen")
@@ -588,7 +593,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         var previews = false
         for (e in m.entries) {
             previews = previews || e.preview
-            for (at in longArrayOf(e.notBeforeMs, e.notAfterMs, Entry.time(e.schedule, "starts_at"), Entry.time(e.schedule, "ends_at"), Rules.nextHour(e.schedule, now))) {
+            val k = Updates.skew
+            for (at in longArrayOf(e.notBeforeMs, e.notAfterMs, e.notBeforeMs + k, e.notAfterMs + k, Entry.time(e.schedule, "starts_at"), Entry.time(e.schedule, "ends_at"), Rules.nextHour(e.schedule, now))) {
                 if (at > now && at < next) next = at
             }
         }
@@ -622,13 +628,29 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         if (listed.digest != e.digest && e.keyId !in m.signers) return false
         if (e.preview && !MessagesRuntime.gate.isPaired) return false
         val asked = testKey && MessagesRuntime.gate.isPaired && m.showNow?.optString("message_id") == e.id
-        if (!MessageSeal.mayShow(testKey, e.preview, e.notBeforeMs, e.notAfterMs, now, asked)) return false
+        if (!signed(e, asked)) return false
         val forced = force || e.preview || asked || (popUpId == e.id && popUpForced) || overrides.containsValue(e.id)
         val end = Entry.time(e.schedule, "ends_at")
         return forced || end <= 0L || now < end
     }
 
-    override fun live(ref: MessageRef): Boolean = mayStay(ref, clock(), false)
+    override fun live(ref: MessageRef): Boolean = mayStay(ref, sched(), false)
+
+    /** The time for schedules: Clikgate's when the phone's clock is more than a minute off it, else the phone's. */
+    private fun sched(): Long = clock() + Updates.skew
+
+    /**
+     * Is [e] inside the time it was signed for? Only when the phone's clock and Clikgate's both say so: Clikgate's
+     * time can end a message sooner, never keep it on or start it early. Any thread.
+     */
+    private fun signed(e: Entry, asked: Boolean): Boolean {
+        val a = clock()
+        return MessageSeal.mayShow(testKey, e.preview, e.notBeforeMs, e.notAfterMs, a, asked) &&
+            MessageSeal.mayShow(testKey, e.preview, e.notBeforeMs, e.notAfterMs, a + Updates.skew, asked)
+    }
+
+    /** Clikgate's time moved against the phone's (state thread): what may be on screen is looked at again. */
+    fun timeMoved() = checkClock(force = true)
 
     override fun ended() {
         MessageThreads.onState { checkClock(force = true) }
@@ -745,7 +767,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         }
         val m = manifest
         if (m == null || !MessagesRuntime.mayShow) return null
-        val now = clock()
+        val now = sched()
         val chosen = ArrayList<Entry>()
         // What the dashboard asked this phone to show here, else a preview listed for this place on a preview phone
         // (listed for as long as it lasts; "Show now" comes with its first delivery only)
@@ -783,7 +805,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     /** [showing]: the place that asks has [e] up, so the limits that count when a showing starts don't end this one. */
     private fun eligible(e: Entry, m: Manifest, now: Long, overlay: Boolean, showing: Boolean = false): Boolean {
         if (e.preview) return false
-        if (!MessageSeal.mayShow(testKey, false, e.notBeforeMs, e.notAfterMs, now, false)) return no(e, "outside the time it was signed for")
+        if (!signed(e, false)) return no(e, "outside the time it was signed for")
         if (!Rules.scheduled(e.schedule, now)) return no(e, "schedule")
         if (!Rules.conditions(e.conditions, appVersion, appLanguage, phoneLanguage)) return no(e, "not in audience")
         ledger.blocked(e, m, now, overlay, showing)?.let { return no(e, it) }
@@ -808,7 +830,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         // shown at or after its end. The one exception is a published Test message that the dashboard asked this
         // paired test phone to show now
         val asked = testKey && MessagesRuntime.gate.isPaired && m.showNow?.optString("message_id") == e.id
-        if (!MessageSeal.mayShow(testKey, e.preview, e.notBeforeMs, e.notAfterMs, clock(), asked)) {
+        if (!signed(e, asked)) {
             no(e, "outside the time it was signed for")
             return null
         }
@@ -954,7 +976,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             MsgLog.d("the app's host lets no pop-up message through now")
             return
         }
-        val now = clock()
+        val now = sched()
         val scr = screen
         if (!mayCover()) {
             MsgLog.d("quiet screen: no pop-up message")
@@ -1036,7 +1058,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
                     // time: the screen may have changed to a quiet one (a preview, "Show now" and a follow-on are
                     // asked for, so no screen is too quiet for them), and the message may have been stopped or the
                     // key that signed it revoked by the manifest that came meanwhile
-                    val allowed: () -> Boolean = { (force || mayCover()) && mayStay(e, clock(), force) }
+                    val allowed: () -> Boolean = { (force || mayCover()) && mayStay(e, sched(), force) }
                     val request = OverlayRequest(e.ref, e.format, allowed) { w -> input(e, w) }
                     if (host.show(request)) {
                         forcedShow = force
@@ -1155,7 +1177,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         val now = clock()
         val up = uptime()
         if (foreground) wakeWatchers()
-        MessageThreads.onState {
+        // When this task breaks, the checks still follow the app to the front or away
+        MessageThreads.onState({ if (MessagesRuntime.active) Updates.foreground(foreground) }) {
             if (!foreground) {
                 backgroundAt = now
                 Updates.foreground(false)
@@ -1770,7 +1793,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         resyncAt = 0
         localeConfig = Languages::appLanguages
         clickId = { Clikgate.attributionMetadata()["cg_click_id"] }
-        clock = Updates::now
+        clock = System::currentTimeMillis
         Fonts.faces = null
         fontFiles = emptyMap()
         fontFilesName = null

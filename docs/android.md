@@ -731,15 +731,19 @@ ClikgateMessages.checkInterval = 120.seconds   // import kotlin.time.Duration.Co
   uses.
 - **Saving data.** A "nothing changed" answer is under half a kilobyte. A check is skipped when the add-on talked to
   Clikgate within the interval (for example to send views), though never twice in a row. In Data Saver (on a
-  mobile network) or on a 2G connection the add-on checks every 10 minutes, or at your interval if that is longer.
+  metered network) or on a 2G connection the add-on checks every 10 minutes, or at your interval if that is longer.
   Clikgate can ask every phone to check less often, never more often. There are never more than 60 checks an hour.
 - **Never in the background.** Nothing is checked or fetched while the app is in the background; one check comes
   when it is back in front.
 - **When Clikgate can't be reached**, nothing is shown to the person and the messages stored on the phone keep
   working; the add-on tries again after 1, 2, 4 and 8 minutes, then every 15 minutes, and goes back to its interval
   after the next answer. A pause can't reach phones while Clikgate can't be reached: the message keeps showing until
-  then, or until the end it was signed for. Times of day (a schedule's start and end) are Clikgate's when the
-  phone's own clock is more than a minute off.
+  then, or until the end it was signed for. A schedule's start and end follow Clikgate's time when the phone's
+  own clock is more than a minute off it; the start and end a message was signed for hold only when both clocks
+  agree, so Clikgate's time can end a message sooner but never keep it on or start it early.
+- **Faults.** Anything that goes wrong in the checks is caught inside the add-on and never reaches your app; the
+  next check still comes on time. Three such faults within ten minutes switch in-app messages off until the app is
+  next started.
 - **What changes on screen.** A place on the screen the person is looking at updates where it is: a new message
   appears, a changed one is replaced, a paused one leaves (at once with animations off). A pop-up that is open is
   never changed under the person: a new version shows from its next display. A pop-up whose message was paused,

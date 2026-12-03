@@ -243,18 +243,28 @@ internal class UpdatesTest : FeatureTest() {
         state { Updates.fire() }
         await(what = "the check") { backend.versionCalls.get() == calls + 1 }
         quiesce()
-        // Traffic again just before each of the next two ticks: the first is skipped, the second isn't
+        // A check at 0 s, traffic at 170 s: the tick at 180 s is skipped and planned for 350 s. Traffic again at
+        // 340 s: the tick at 350 s is not skipped, though the last check was less than two intervals ago
         t += 170_000
         Updates.ok()
-        t += 20_000
+        t += 10_000
         state { Updates.fire() }
         quiesce()
-        assertEquals(calls + 1, backend.versionCalls.get())
-        t += 170_000
+        assertEquals("the first skip", calls + 1, backend.versionCalls.get())
+        assertEquals(170_000L, Updates.planned)
+        t += 160_000
         Updates.ok()
-        t += 20_000
+        t += 10_000
         state { Updates.fire() }
         await(what = "the check that is never skipped twice") { backend.versionCalls.get() == calls + 2 }
+        quiesce()
+        // And after that check a tick may be skipped once again
+        t += 170_000
+        Updates.ok()
+        t += 10_000
+        state { Updates.fire() }
+        quiesce()
+        assertEquals(calls + 2, backend.versionCalls.get())
     }
 
     @Test
@@ -345,6 +355,181 @@ internal class UpdatesTest : FeatureTest() {
     }
 
     @Test
+    fun aManifestThatKeepsFailingWaitsItsOwnBackoffWhileTheVersionChecksSucceed() {
+        fakeTicks()
+        startWithAMessage()
+        // From now on the manifest can't be used (a schema this phone doesn't read; a 5xx or one over 1 MB is the same)
+        backend.manifest.put("schema_version", 2)
+        val before = backend.manifestCalls.get()
+        checkNow()
+        await(what = "the manifest of the new version") { backend.manifestCalls.get() > before }
+        quiesce()
+        val waits = arrayListOf((Updates.pendingFetchMs() + 999) / 1000)
+        repeat(5) {
+            // A version check in between (the version still differs) asks for nothing more
+            val calls = backend.manifestCalls.get()
+            t += 3_600_000
+            checkNow()
+            settle(300)
+            assertEquals("no manifest from a version answer while it is failing", calls, backend.manifestCalls.get())
+            // Its own retry comes
+            refetch()
+            await(what = "the retry") { backend.manifestCalls.get() > calls }
+            quiesce()
+            waits.add((Updates.pendingFetchMs() + 999) / 1000)
+        }
+        assertEquals(listOf(60L, 120L, 240L, 480L, 900L, 900L), waits)
+        // Usable again: no retry waits, and the version checks' own interval was never touched
+        backend.manifest.put("schema_version", 1)
+        refetch()
+        await(what = "the manifest taken") { Updates.pendingFetchMs() < 0 }
+        assertEquals(180_000L, Updates.planned)
+    }
+
+    @Test
+    fun noMoreThan30ManifestCallsAreMadeInAnHour() {
+        fakeTicks()
+        startWithAMessage()
+        repeat(45) {
+            refetch()
+            quiesce()
+        }
+        assertEquals(30, backend.manifestCalls.get())
+        t += 3_600_000
+        refetch()
+        await(what = "a manifest an hour on") { backend.manifestCalls.get() == 31 }
+    }
+
+    @Test
+    fun settingTheSameIntervalAgainChangesNothingAndANewOneCountsFromTheLastCheck() {
+        fakeTicks()
+        startWithAMessage()
+        // A check at 0 s, traffic at 100 s, the tick at 190 s skipped: the next is due in 90 s
+        t += 100_000
+        Updates.ok()
+        t += 90_000
+        state { Updates.fire() }
+        quiesce()
+        val due = state { Updates.pendingTickMs() }
+        assertTrue("due in about 90 s ($due)", due in 80_000L..90_000L)
+        // An app that sets the interval on every screen: the same value changes nothing
+        repeat(3) { ClikgateMessages.checkInterval = 180.seconds }
+        quiesce()
+        assertTrue("still due as before", state { Updates.pendingTickMs() } <= due)
+        ClikgateMessages.checkInterval = 10.seconds
+        ClikgateMessages.checkInterval = 10.seconds
+        assertEquals("one log line for the same value set twice", 1, lines().size)
+        // A shorter interval counts from the last check (190 s ago): the check is overdue and comes at once
+        val calls = backend.versionCalls.get()
+        ClikgateMessages.checkInterval = 120.seconds
+        await(what = "the overdue check") { backend.versionCalls.get() == calls + 1 }
+        quiesce()
+        assertEquals(120_000L, Updates.planned)
+    }
+
+    @Test
+    fun anAppWithNoKeyForItsModeMakesNoCallEvenWhenItComesBack() {
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        core = com.clikgate.messages.testkit.FakeCore(feature = true, sdkKey = "cg_sdk_live_0123456789", apiBaseUrl = backend.url)
+        MessagesRuntime.core = core
+        screen()
+        // A live SDK key, and only the test signing key: no answer could ever be used
+        ClikgateMessages.setSigningKeys(listOf(com.clikgate.messages.testkit.TestKeys.TEST.publicText))
+        ClikgateMessages.attach(app)
+        await(what = "the module to wake") { MessagesRuntime.active }
+        quiesce()
+        settle(300)
+        controller.pause().stop()
+        idle()
+        quiesce()
+        controller.start().resume()
+        controller.windowFocusChanged(true)
+        state { Updates.reconnected() }
+        state { Updates.check() }
+        settle(1_500)
+        assertEquals("nothing at all", emptyList<String>(), backend.calls.map { it.first })
+    }
+
+    /** What the guard wrote for each failure it caught (the debug log is on in these tests). */
+    private fun failures(): Int = ShadowLog.getLogsForTag("ClikgateMessages").count { it.type >= android.util.Log.WARN && "(" in it.msg }
+
+    @Test
+    fun aFaultInEveryStepOfTheSchedulerIsCaughtRecordedAndTheNextCheckStillComes() {
+        fakeTicks()
+        startWithAMessage()
+        val harness = com.clikgate.messages.testkit.FaultHarness()
+        var v = 1
+        // A tick from its own timer, a new version and its manifest, the app away and back
+        val flow = {
+            t += 3_600_000
+            backend.publish(entry(id(1), "inline_card", card, "home_top", "version" to ++v))
+            // Not waited for: a fault may break this very task
+            MessageThreads.onState { Updates.tickSoonForTests() }
+            settle(300)
+            quiesce()
+            controller.pause().stop()
+            idle()
+            quiesce()
+            t += 3_600_000
+            controller.start().resume()
+            controller.windowFocusChanged(true)
+            settle(300)
+            quiesce()
+        }
+        harness.record(flow)
+        val faults = harness.faults(perSite = 2)
+        assertTrue("the flow goes through guarded steps (${faults.size})", faults.size >= 4)
+        // The breaker counts failures within ten minutes: each fault is looked at by itself
+        var shift = 0L
+        com.clikgate.messages.internal.safety.Safety.clock = { System.currentTimeMillis() + shift }
+        try {
+            for (fault in faults) {
+                val logged = failures()
+                harness.inject(fault, flow)
+                quiesce()
+                if (fault.hit.get()) assertTrue("$fault: the failure is recorded", failures() > logged)
+                assertTrue("$fault: the add-on is still on", MessagesRuntime.active)
+                assertTrue("$fault: a tick is planned", state { Updates.pendingTickMs() } >= 0)
+                // And the next tick checks
+                val calls = backend.versionCalls.get()
+                t += 3_600_000
+                state { Updates.fire() }
+                await(what = "the next check after $fault") { backend.versionCalls.get() > calls }
+                quiesce()
+                shift += 11 * 60_000L
+            }
+        } finally {
+            com.clikgate.messages.internal.safety.Safety.clock = System::currentTimeMillis
+        }
+    }
+
+    @Test
+    fun threeSchedulerFaultsInTenMinutesTurnTheAddOnOffForTheLaunch() {
+        startWithAMessage()
+        var left = 3
+        Updates.ticksForTests = { if (left > 0) { left--; throw IllegalStateException("scheduler fault") } else t }
+        repeat(3) {
+            MessageThreads.onStateLater(0L) { Updates.fire() }
+            quiesce()
+        }
+        assertTrue("the breaker opened", com.clikgate.messages.internal.safety.Safety.tripped)
+        // At the gate's next look the add-on goes to sleep for this launch, and the checks with it
+        controller.pause().stop()
+        idle()
+        controller.start().resume()
+        controller.windowFocusChanged(true)
+        await(what = "the add-on off") { !MessagesRuntime.active }
+        quiesce()
+        val calls = backend.versionCalls.get()
+        t += 3_600_000
+        state { Updates.fire() }
+        state { Updates.check() }
+        settle(1_000)
+        assertEquals(calls, backend.versionCalls.get())
+        assertEquals(-1L, state { Updates.pendingTickMs() })
+    }
+
+    @Test
     fun aFaultInsideTheSchedulerIsCaughtAndTheNextCheckStillComesOnTime() {
         startWithAMessage()
         // The scheduler's clock breaks once, in the middle of a tick
@@ -370,14 +555,70 @@ internal class UpdatesTest : FeatureTest() {
     }
 
     @Test
-    fun theServersTimeIsUsedWhenThePhonesClockIsOff() {
-        backend.serverTime = java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString()
+    fun theServersTimeIsUsedForSchedulesWhenThePhonesClockIsMoreThanAMinuteOff() {
         startWithAMessage()
-        assertTrue("near the phone's own", Math.abs(Updates.now() - System.currentTimeMillis()) < 5_000L)
-        backend.serverTime = "2031-01-01T00:00:00Z"
+        assertEquals("within a minute: the phone's own clock", 0L, Updates.skew)
+        backend.serverTime = iso(now + 30_000)
         checkNow()
-        val server = java.time.Instant.parse("2031-01-01T00:00:00Z").toEpochMilli()
-        assertTrue("Clikgate's time", Math.abs(Updates.now() - server) < 5_000L)
+        assertEquals(0L, Updates.skew)
+        backend.serverTime = iso(now + DAY)
+        checkNow()
+        assertTrue("Clikgate's time, a day on (${Updates.skew})", Math.abs(Updates.skew - DAY) < 10_000L)
+        backend.serverTime = iso(now)
+        checkNow()
+        assertEquals("back within a minute", 0L, Updates.skew)
+    }
+
+    private fun iso(ms: Long): String = java.time.Instant.ofEpochMilli(ms).truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString()
+
+    @Test
+    fun clikgatesTimeCanEndASignedMessageSoonerButNeverKeepItOnOrStartItEarly() {
+        // Signed to end in two hours by the phone's clock: on screen
+        backend.publish(entry(id(1), "inline_card", card, "home_top", "schedule" to obj("ends_at" to iso(now + 2 * 3_600_000L))))
+        start()
+        awaitMessage()
+        started()
+        // Clikgate's time is a day on: by it the signed end has passed, and the message leaves at once
+        backend.serverTime = iso(now + DAY)
+        checkNow()
+        await(what = "the message to leave by Clikgate's time") { place.childCount == 0 }
+    }
+
+    @Test
+    fun clikgatesTimeNeverBringsBackAMessagePastItsSignedEnd() {
+        // Ended an hour ago by the phone's clock; Clikgate's time says it is the day before
+        backend.serverTime = iso(now - DAY)
+        backend.publish(
+            entry(id(1), "inline_card", card, "home_top", "schedule" to obj("ends_at" to iso(now - 3_600_000L))),
+            entry(id(2), "inline_card", card, "home_top", "schedule" to obj("starts_at" to iso(now + 3_600_000L))),
+        )
+        start()
+        started()
+        await(what = "Clikgate's time taken") { Updates.skew < -DAY / 2 }
+        refetch()
+        quiesce()
+        settle(500)
+        assertEquals("neither the ended one nor the one that starts in an hour", 0, place.childCount)
+        // And the other way: Clikgate a day on doesn't start the one that starts in an hour by the phone
+        backend.serverTime = iso(now + DAY)
+        checkNow()
+        refetch()
+        quiesce()
+        settle(500)
+        assertEquals(0, place.childCount)
+    }
+
+    @Test
+    fun aScheduleWithNoSignedEndFollowsClikgatesTime() {
+        // The schedule ends in two hours; the signature has no end of its own
+        backend.document = { it.put("not_after", JSONObject.NULL) }
+        backend.publish(entry(id(1), "inline_card", card, "home_top", "schedule" to obj("ends_at" to iso(now + 2 * 3_600_000L))))
+        start()
+        awaitMessage()
+        started()
+        backend.serverTime = iso(now + DAY)
+        checkNow()
+        await(what = "the schedule's end by Clikgate's time") { place.childCount == 0 }
     }
 
     // ------------------------------------------------------------------------------------------------ preview phones
@@ -469,6 +710,7 @@ internal class UpdatesTest : FeatureTest() {
     }
 
     private companion object {
+        const val DAY = 86_400_000L
         val NONE = Any()
     }
 }
