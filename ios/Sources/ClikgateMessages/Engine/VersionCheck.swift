@@ -47,7 +47,8 @@ final class MsgVersionCheck: MsgServer, @unchecked Sendable {
     /// the phone's date. When the manifest may be asked for again.
     private var answeredUp = -1e9, answeredDate = -1e9, checkedUp = -1e9, checkedDate = -1e9, skew = 0.0, nextFetch = 0.0
     private var calls: [Double] = [], waits: [Double] = [], fetches: [Double] = []
-    private var failures = 0, waitFailures = 0, fetchFailures = 0, turn = 0
+    /// `arm`: advanced when a manifest request goes out or fails, so an ask armed before either is let go.
+    private var failures = 0, waitFailures = 0, fetchFailures = 0, turn = 0, arm = 0
 
     init(_ inner: MsgServer, gate: MsgGate, guardian: MsgGuard) {
         self.inner = inner
@@ -91,6 +92,14 @@ final class MsgVersionCheck: MsgServer, @unchecked Sendable {
         MsgRules.scheduleAllows(schedule, now: Date(timeIntervalSince1970: date())) && MsgRules.scheduleAllows(schedule, now: now)
     }
 
+    /// The wait to arm again for a schedule's end that is still a little ahead when the first wait is over (a later
+    /// answer moved Clikgate's time back), or nil.
+    func endAgain(_ end: Date?) -> Double? {
+        guard let end = end else { return nil }
+        let left = until(end)
+        return left > 0 && left < 5 ? left : nil
+    }
+
     /// Seconds until `end` on whichever of the two comes to it first.
     func until(_ end: Date) -> Double {
         lock.lock(); defer { lock.unlock() }
@@ -117,7 +126,7 @@ final class MsgVersionCheck: MsgServer, @unchecked Sendable {
         lock.lock()
         front = false
         turn += 1
-        if fetchFailures == 0 { nextFetch = 0 }
+        if fetchFailures == 0, nextFetch.isFinite { nextFetch = 0 }
         lock.unlock()
     }
 
@@ -225,29 +234,33 @@ final class MsgVersionCheck: MsgServer, @unchecked Sendable {
         lock.lock()
         let go = front && turn == mine && seen != nil && seen != applied && time >= nextFetch && take(&fetches, 30)
         if go { nextFetch = time + delay + 1 }
+        let token = arm
         lock.unlock()
         guard go else { return }
         after(delay) { [weak self] in
             guard let self = self else { return }
             self.lock.lock()
-            let owed = self.front && self.turn == mine && self.seen != self.applied
+            let owed = self.front && self.turn == mine && self.seen != self.applied && self.arm == token
             self.lock.unlock()
             if owed { self.onChange?() }
         }
     }
 
-    /// What became of a request for the manifest (from whatever asked): nil when it went out, true when its answer
-    /// was kept, false when it wasn't (asked again after 60, 120, 240, 480, then 900 seconds).
+    /// What became of a request for the manifest (from whatever asked): nil when it went out (none is asked for
+    /// while it is on its way), true when its answer was kept (a new version may be asked for at once), false when
+    /// it wasn't (asked again after 60, 120, 240, 480, then 900 seconds).
     func fetched(_ kept: Bool?) {
         lock.lock()
         guard let kept = kept else {
             fetchFor = seen ?? ""
+            nextFetch = .infinity
+            arm += 1
             return lock.unlock()
         }
         fetchFailures = kept ? 0 : fetchFailures + 1
-        if kept { applied = fetchFor == "" ? seen ?? "" : fetchFor }
+        if kept { applied = fetchFor == "" ? seen ?? "" : fetchFor } else { arm += 1 }
         let wait = Self.backoff(fetchFailures), mine = turn
-        if !kept { nextFetch = time + wait }
+        nextFetch = kept ? time : time + wait
         lock.unlock()
         if !kept { after(wait) { [weak self] in self?.owe(mine, 0) } }
     }

@@ -777,6 +777,12 @@ final class MsgPresenter {
     /// asked again, and a pop-up that is past its signed end is closed.
     func endsReached() {
         refreshAll()
+        // A schedule's end still a little ahead (a later answer moved Clikgate's time back): waited for again
+        var shown = overlay.map { [$0.entry.id] } ?? []
+        for slot in slots { if let id = slot.entryId { shown.append(id) } }
+        for id in shown {
+            if let left = checker.endAgain(manifest?.entry(id)?.schedule.endsAt) { MsgMain.after(left + 0.05) { [weak self] in self?.endsReached() } }
+        }
         if let shown = overlay, (shown.entry.notAfter?.timeIntervalSinceNow ?? 1) <= 0 || shown.entry.isPreview && !pairedNow {
             shown.host.dismiss(.hostGone)
         }

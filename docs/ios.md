@@ -811,12 +811,14 @@ ClikgateMessages.configure(checkInterval: 120)   // seconds; optional
   is used.
 - **Saving data:** in Low Data Mode the check runs every 600 seconds at most (or your setting, if longer). A turn
   is skipped when the add-on talked to Clikgate within the interval (sending views, say), but never two in a row.
-  Nothing is checked in the background, and never more than 60 times an hour in each launch (the list itself at
-  most 30 times). The add-on doesn't read the radio technology, so a 2G
+  Nothing is checked in the background, and never more than 60 times an hour in each launch. The list is asked
+  for again after a change at most 30 times an hour (the opening, a language switch, a goal screen, a pairing and
+  a preview ask for it besides). The add-on doesn't read the radio technology, so a 2G
   connection without Low Data Mode uses the normal interval.
 - **Failures:** a failed check waits 60, 120, 240, 480, then 900 seconds before the next (never less than 600 in
   Low Data Mode, or Clikgate's minimum), and goes back to normal after a success; a list that couldn't be fetched
-  is asked for again after the same waits. In Low Data Mode a reconnect checks only once 600 seconds have passed. Nothing is shown to the person, and the stored messages keep working, offline too. While
+  is asked for again after the same waits. In Low Data Mode a reconnect checks only once 600 seconds have passed since the last check that worked (while
+  checks are failing, a reconnect checks at once). Nothing is shown to the person, and the stored messages keep working, offline too. While
   Clikgate can't be reached a pause can't reach phones: the message keeps showing until then, or until its signed
   end.
 - **Time:** a message's schedule (days, hours, start and end) must allow it by the phone's clock and by

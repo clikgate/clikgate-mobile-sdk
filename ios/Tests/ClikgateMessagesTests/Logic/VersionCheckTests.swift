@@ -570,4 +570,78 @@ final class VersionCheckTests: XCTestCase {
         signing.use(file: TestFiles.folder(self).appendingPathComponent("t.json"), test: true)
         XCTAssertTrue(gate.mayUseNetwork, "a Test key mode with its test key")
     }
+
+    // MARK: The re-check's findings
+
+    func testAKeptManifestClearsTheWaitOfTheFailuresBeforeIt() {
+        let check = make()
+        server.answers[Self.version] = [answer("v1")]
+        server.otherwise[Self.version] = answer("v2")
+        opened(check)
+        box.keeps = false
+        seconds(180)
+        timers.runAll()
+        seconds(15)
+        timers.run(15)
+        for _ in 0..<4 {
+            let wait = timers.delays.filter { $0 != 180 && $0 != 165 }.max() ?? 0
+            seconds(wait)
+            timers.run(wait)
+            timers.run(0)
+        }
+        XCTAssertTrue(timers.delays.contains(900), "five failures: the next ask in 900 s")
+        // A request from elsewhere (a goal screen) is kept; then v3 is seen
+        check.fetched(nil)
+        check.fetched(true)
+        server.otherwise[Self.version] = answer("v3")
+        seconds(60)
+        check.reconnected()
+        XCTAssertTrue(timers.delays.contains(15), "v3's manifest after its random wait, not when the old wait ends")
+    }
+
+    func testAnAskArmedBeforeARequestWentOutOrFailedIsLetGo() {
+        let check = make()
+        server.answers[Self.version] = [answer("v1")]
+        server.otherwise[Self.version] = answer("v2")
+        opened(check)
+        seconds(180)
+        timers.runAll()
+        XCTAssertTrue(timers.delays.contains(15), "v2 seen: an ask armed")
+        // Meanwhile a request from elsewhere goes out, and a version answer lands while it is on its way
+        check.fetched(nil)
+        seconds(5)
+        check.reconnected()
+        XCTAssertEqual(timers.delays.filter { $0 == 15 }.count, 1, "none armed while a request is on its way")
+        check.fetched(false)
+        seconds(10)
+        timers.run(15)
+        XCTAssertEqual(box.changes, 0, "the ask armed before the request is let go")
+        XCTAssertTrue(timers.delays.contains(60), "the next ask waits out the failure's 60 s")
+        seconds(60)
+        timers.run(60)
+        timers.run(0)
+        XCTAssertEqual(box.changes, 1)
+    }
+
+    func testAShowingsEndIsWaitedForAgainWhenALaterAnswerMovesClikgatesTimeBack() {
+        let check = make()
+        box.wall += 0.1
+        server.answers[Self.version] = [answer("v1", time: "2030-01-01T00:00:03Z")]   // the phone 2.9 s slow
+        opened(check)
+        let end = Date(timeIntervalSince1970: 1_893_456_000 + 3_600)
+        let schedule = MsgSchedule()
+        schedule.endsAt = end
+        let wait = check.until(end) + 0.05   // as the showing's wait is armed
+        XCTAssertNil(check.endAgain(end), "not yet: far ahead")
+        seconds(wait)
+        // The next answer: Clikgate's time a second back (whole seconds)
+        server.answers[Self.version] = [answer("v1", time: "2030-01-01T00:59:59Z")]
+        check.reconnected()
+        XCTAssertTrue(check.allows(schedule), "Clikgate's time is short of the end")
+        let again = check.endAgain(end)
+        XCTAssertNotNil(again, "so the end is waited for again")
+        seconds((again ?? 0) + 0.05)
+        XCTAssertFalse(check.allows(schedule), "and then the message leaves")
+        XCTAssertNil(check.endAgain(end))
+    }
 }
