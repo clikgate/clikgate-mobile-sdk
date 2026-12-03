@@ -31,6 +31,9 @@ Clikgate Engage for React Native starts at 3.0.0. Versions 2.x under this packag
   at most 60 checks an hour. Messages are fetched only when something changed.
 - Your font on Android is found among the font files a React Native app keeps in `assets/fonts`, by the family's
   name and a weight, or by the files you name in the theme's `fontFiles`; a font resource in `res/font` works too.
+- Carousel slide sizes and spacing: besides `full` and `peek`, slides can be `centered_peek` (the slide in front in
+  the middle, a neighbour showing on each side), with carousel-wide `slide_gap`, `side_inset` and
+  `slide_corner_radius`. Your team sets them in the dashboard and the native add-ons draw them: no code in your app.
 - Expo config plugin `"plugins": ["@clikgate/react-native-engage"]`: no options, changes no file, warns when the New
   Architecture is off.
 - Size in an app (this package's own JavaScript and native glue; the native add-ons are measured by themselves):

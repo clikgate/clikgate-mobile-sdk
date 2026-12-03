@@ -189,6 +189,20 @@ import { ClikgatePlace } from '@clikgate/react-native-engage';
 
 The props are typed as `ClikgatePlaceProps`.
 
+### Carousels
+
+Your team sets how a carousel looks in the dashboard; the native add-ons draw it, and your app's code doesn't change.
+
+| Setting | Values | Default |
+|---|---|---|
+| `slide_size` | `full`, `peek` (the next slide shows at the end) or `centered_peek` (the slide in front in the middle, a neighbour showing on each side) | `full` |
+| `slide_gap` | 0 to 32: the room between slides | 8 |
+| `side_inset` | 16 to 64: the room a neighbour shows in, with `peek` and `centered_peek` | 32, or 24 with `centered_peek` |
+| `slide_corner_radius` | 0 to 24: how round the corners of each slide are | 0 |
+
+Sizes are in dp on Android and points on iOS. Give the place the full width of the screen (no side margins) when the
+neighbours should reach its edges.
+
 ### Style rules
 
 - Give the place the width the message should have, and its side margins. Leave its height to the message:
