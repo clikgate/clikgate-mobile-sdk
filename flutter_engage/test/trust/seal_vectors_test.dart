@@ -106,6 +106,17 @@ const List<String> phoneTables = [
   'value_contact_words',
 ];
 
+/// The `value_` tables of the shared `data.json` that are a signer's only, by exact name. `value_held_words` lists
+/// words a signer refuses that the phones' tables don't hold yet: the signing SPEC (section 19) keeps it a signer's
+/// until the phone tables next change, when it empties. Nothing else is excused.
+const List<String> signerOnlyValueTables = ['value_held_words'];
+
+/// The `value_` tables of [keys] that are neither a phone's (in [phoneTables]) nor named in [signerOnlyValueTables].
+List<String> unclaimedValueTables(Iterable<String> keys) => [
+      for (final name in keys)
+        if (name.startsWith('value_') && !phoneTables.contains(name) && !signerOnlyValueTables.contains(name)) name,
+    ];
+
 void main() {
   final verification = vectors('verification');
 
@@ -127,7 +138,22 @@ void main() {
     // left out of the package
     final tables = vectors('data');
     expect(tables.keys, containsAll(phoneTables));
-    expect(tables.keys.where((name) => name.startsWith('value_')), unorderedEquals(phoneTables.where((name) => name.startsWith('value_'))));
+    expect(unclaimedValueTables(tables.keys), isEmpty);
+    expect(
+      tables.keys.where((name) => name.startsWith('value_')),
+      unorderedEquals([...phoneTables.where((name) => name.startsWith('value_')), ...signerOnlyValueTables]),
+    );
+  });
+
+  test('a value_ table of data.json is a phone\'s or named as a signer\'s only: any other new one fails', () {
+    final keys = vectors('data').keys.toList();
+    // A signer-only table is never also a phone's
+    expect(signerOnlyValueTables.where(phoneTables.contains), isEmpty);
+    // Any other new value_ table is reported, and the exception holds for its exact name only
+    expect(unclaimedValueTables([...keys, 'value_new_words']), ['value_new_words']);
+    expect(unclaimedValueTables([...keys, 'value_held_word', 'value_held_words_2']), ['value_held_word', 'value_held_words_2']);
+    // A table of the phone's that is missing is caught by the check above, not excused here
+    expect(unclaimedValueTables(['value_held_words', ...phoneTables]), isEmpty);
   });
 
   test('verification.json: every case, with the state the phone holds afterwards', () {
