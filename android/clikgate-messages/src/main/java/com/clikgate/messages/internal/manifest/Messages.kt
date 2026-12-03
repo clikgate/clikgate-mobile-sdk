@@ -399,9 +399,12 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             // The version this manifest is at least as new as
             val asked = Updates.latest
             // At most 30 manifest calls an hour, counted right here, whatever asked for them
-            val allowed = !counted || Updates.take(Updates.manifests)
-            if (!allowed) MsgLog.d("30 manifest calls in the last hour: this one waits")
-            val answer = if (allowed) MessagesRuntime.http.call("GET", MSG + path, null, headers, MAX_MANIFEST) else null
+            if (counted && !Updates.take(Updates.manifests)) {
+                // Not a failure: it is asked for again when the oldest call of the hour leaves it
+                MsgLog.d("30 manifest calls in the last hour: this one waits")
+                return@onNetwork MessageThreads.onState({ Updates.capped() }) { Updates.capped() }
+            }
+            val answer = MessagesRuntime.http.call("GET", MSG + path, null, headers, MAX_MANIFEST)
             MessageThreads.onState({ Updates.fetched(false, null) }) { received(answer?.status ?: 0, answer?.body, answer?.etag, asked) }
         }
     }
@@ -600,7 +603,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         for (e in m.entries) {
             previews = previews || e.preview
             val k = Updates.skew
-            for (at in longArrayOf(e.notBeforeMs, e.notAfterMs, e.notBeforeMs + k, e.notAfterMs + k, Entry.time(e.schedule, "starts_at"), Entry.time(e.schedule, "ends_at"), Rules.nextHour(e.schedule, now), Rules.nextHour(e.schedule, now - k) + k)) {
+            for (at in longArrayOf(e.notBeforeMs, e.notAfterMs, e.notBeforeMs + k, e.notAfterMs + k, Entry.time(e.schedule, "starts_at"), Entry.time(e.schedule, "ends_at"), Entry.time(e.schedule, "starts_at") + k, Entry.time(e.schedule, "ends_at") + k,
+                Rules.nextHour(e.schedule, now), Rules.nextHour(e.schedule, now - k) + k)) {
                 if (at > now && at < next) next = at
             }
         }
@@ -1133,7 +1137,9 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             if (fresh) scheduleReport()
             val m = manifest ?: return@onState
             // A goal may have just been reached: a fresh manifest says so (at most once a minute)
-            if (goalWatched(m) && since - lastFetch > 60_000L) fetch()
+            // A goal may have just been reached: a fresh manifest says so (a best-effort refresh with its own small
+            // allowance, so it never takes the calls that updates need)
+            if (goalWatched(m) && Updates.mayGoalFetch()) fetch()
             considerOverlays(MOMENT_SCREEN, null)
             for (e in m.entries) {
                 if (e.triggerType != "seconds_on_screen" || Entry.text(e.trigger!!, "screen") != name) continue
