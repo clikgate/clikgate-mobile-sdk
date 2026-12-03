@@ -794,8 +794,9 @@ ready.
 The add-on asks for the list of messages when the app opens. While the app is in the foreground it then asks
 Clikgate a tiny question, "has anything changed?" (a few hundred bytes), when the app returns to the front, when the
 network comes back, and every 180 seconds. Only when the answer has changed does it fetch the list again, after a
-random wait of up to 30 seconds. So a publish, an edit or a pause reaches phones within about 4 minutes while the app
-is open, and at once when it is next opened (changes to your settings and theme reach phones when the app is
+random wait of up to 30 seconds, and it keeps asking for that list (at the next check or return to the front) until
+it has it. So a publish, an edit or a pause reaches phones within a few minutes while the app is open (at most two
+intervals and the random wait), and at once when it is next opened (changes to your settings and theme reach phones when the app is
 next opened). A place on the screen updates where it is; an open pop-up is never
 changed under the person (the new version shows from the next display). A withdrawn or revoked message still closes
 at once.
@@ -809,13 +810,17 @@ ClikgateMessages.configure(checkInterval: 120)   // seconds; optional
 - **Clikgate can only make it longer:** when Clikgate asks every phone to check less often, the longer of the two
   is used.
 - **Saving data:** in Low Data Mode the check runs every 600 seconds at most (or your setting, if longer). A turn
-  is skipped when the add-on talked to Clikgate within the interval (sending views, say), but never two in a row. Nothing is checked in the
-  background, and never more than 60 times an hour. The add-on doesn't read the radio technology, so a 2G
+  is skipped when the add-on talked to Clikgate within the interval (sending views, say), but never two in a row.
+  Nothing is checked in the background, and never more than 60 times an hour in each launch (the list itself at
+  most 30 times). The add-on doesn't read the radio technology, so a 2G
   connection without Low Data Mode uses the normal interval.
-- **Failures:** a failed check waits 60, 120, 240, 480, then 900 seconds before the next, and goes back to normal
-  after a success. Nothing is shown to the person, and the stored messages keep working, offline too. While
+- **Failures:** a failed check waits 60, 120, 240, 480, then 900 seconds before the next (never less than 600 in
+  Low Data Mode, or Clikgate's minimum), and goes back to normal after a success; a list that couldn't be fetched
+  is asked for again after the same waits. In Low Data Mode a reconnect checks only once 600 seconds have passed. Nothing is shown to the person, and the stored messages keep working, offline too. While
   Clikgate can't be reached a pause can't reach phones: the message keeps showing until then, or until its signed
   end.
+- **Time:** a message's schedule (days, hours, start and end) must allow it by the phone's clock and by
+  Clikgate's, which the add-on learns from each answer; Clikgate's time can only hold a message back.
 - **Preview phones:** a paired phone keeps a connection open only while the dashboard's Preview on my phone or Show
   now panel is open, so previews arrive at once, and asks once per interval otherwise. Other phones never do.
 

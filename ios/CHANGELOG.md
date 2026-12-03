@@ -12,6 +12,12 @@
   to 15 minutes. The fixed 5-minute refresh, and every 30 seconds on a paired phone, are gone: a paired phone waits
   for its previews only while the dashboard has a preview session open. A preview stays in its place while it is
   listed, and a preview pop-up opens only when the dashboard asks for it now.
+- The version check asks for the whole answer each time (Clikgate's minimum and time with it), keeps asking for a
+  changed list until it has it (its own waits of 60 to 900 seconds, at most 30 times an hour, also when the random
+  wait was given up), never waits less than Low Data Mode's 600 seconds or Clikgate's minimum after a failure or
+  reconnect, takes a minimum only as a whole number of seconds up to an hour, counts time asleep, and judges a
+  message's schedule by the phone's clock and Clikgate's, both. An app with no signing key for its key mode makes
+  no calls.
 - **In-app messages**, in a separate add-on, **Clikgate Engage 1.0.0** (SPM product `ClikgateEngage` of this package,
   `pod 'ClikgateEngage'`; `import ClikgateMessages`), installed on top of the Clikgate SDK, which stays exactly as it
   is (the Engage helpers included). It works with Clikgate SDK 2.1.8 or later, before 3.0 (CocoaPods holds apps to
