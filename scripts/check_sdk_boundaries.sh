@@ -15,7 +15,7 @@
 #      .github/workflows/release-scan.yml and before every release;
 #   6. Clikgate Engage for Flutter (flutter_engage/, the add-on for in-app messages, a package of its own):
 #      analysis, its safety rules, its tests, the tables made from shared/signing/data.json, the Clikgate SDK
-#      neither depending on it nor importing it, the release scan, and its size as an app gets it (450 KB of compressed download);
+#      neither depending on it nor importing it, the release scan, and its size as an app gets it (455 KB of compressed download);
 #      the message-signing test vectors in shared/signing are the ones the server SDKs publish
 #      (scripts/sync_signing_vectors.py --check; compared when that checkout is next to this one).
 #

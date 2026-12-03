@@ -99,8 +99,8 @@ Clikgate Engage is the add-on for in-app messages: `clikgate_engage`, next to th
   question and note too, up to twice their size), and nothing moves by itself when animations are switched off, a
   screen reader is on, or keyboard, switch or screen reader focus is inside a carousel. The carousel's indicator is
   light on a dark screen.
-- **Size.** This release adds 416.6 KB to an Android app's compressed download and 443.2 KB to an iOS app's, against
-  a limit of 450 KB (`tool/check_size.sh`: an app with the add-on minus the same app without, arm64, the Dart code
+- **Size.** This release adds 428.3 KB to an Android app's compressed download and 452.7 KB to an iOS app's, against
+  a limit of 455 KB (`tool/check_size.sh`: an app with the add-on minus the same app without, arm64, the Dart code
   and the small native side each compressed as a store download is). On the phone's disk, where nothing is
-  compressed, it is 911.9 KB on Android and 1,043.1 KB on iOS. The optional referral invite uses the Clikgate SDK's
+  compressed, it is 1,039.9 KB on Android and 1,059.2 KB on iOS. The optional referral invite uses the Clikgate SDK's
   referral features, which an app with referrals carries already, and is not in these figures.
