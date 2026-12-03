@@ -131,7 +131,7 @@ internal class LayoutParserTest {
         assertEquals(SkipReason.UNKNOWN_FIELD, refused(Layouts.card().put("dismiss", obj("close_button" to true, "after_ms" to 100))))
         // Whatever the unknown field holds
         assertEquals(SkipReason.UNKNOWN_FIELD, refused(Layouts.card().put("dismiss", obj("after_ms" to 100))))
-        assertEquals(SkipReason.UNKNOWN_FIELD, refused(Layouts.carousel(2, "speed" to 5), MessageFormat.INLINE_CAROUSEL))
+        assertEquals(2, parse(Layouts.carousel(2, "speed" to 5), MessageFormat.INLINE_CAROUSEL).frames.size)
         val slides = obj("schema_version" to 1, "slides" to arr(slide("a", text()).put("script", "x"), slide("b", text("t2"))))
         assertEquals(SkipReason.UNKNOWN_FIELD, refused(slides, MessageFormat.INLINE_CAROUSEL))
         val dark = message(container("root", text())).put("dark", obj("mode" to "same", "action" to obj("type" to "close")))
@@ -140,7 +140,7 @@ internal class LayoutParserTest {
         assertEquals(SkipReason.UNKNOWN_FIELD, refused(Layouts.card().put("slides", JSONArray())))
         // A known field with a value that isn't one of its values is a broken layout, not a newer one
         assertEquals(SkipReason.INVALID_LAYOUT, refused(Layouts.card().put("dismiss", obj("close_button" to "yes"))))
-        assertEquals(SkipReason.INVALID_LAYOUT, refused(Layouts.carousel(2, "interval_seconds" to 7), MessageFormat.INLINE_CAROUSEL))
+        assertEquals(5, parse(Layouts.carousel(2, "interval_seconds" to 7), MessageFormat.INLINE_CAROUSEL).carousel!!.intervalSeconds)
     }
 
     @Test
@@ -375,9 +375,9 @@ internal class LayoutParserTest {
             MessageFormat.INLINE_CAROUSEL,
         ).carousel!!
         assertEquals(listOf(true, false, 8, false, "counter", true), listOf(custom.peek, custom.autoSwipe, custom.intervalSeconds, custom.loop, custom.indicator, custom.byPriority))
-        assertEquals(SkipReason.INVALID_LAYOUT, refused(Layouts.carousel(2, "interval_seconds" to 7), MessageFormat.INLINE_CAROUSEL))
-        assertEquals(SkipReason.INVALID_LAYOUT, refused(Layouts.carousel(2, "interval_seconds" to 1), MessageFormat.INLINE_CAROUSEL))
-        assertEquals(SkipReason.INVALID_LAYOUT, refused(Layouts.carousel(2, "loop" to "yes"), MessageFormat.INLINE_CAROUSEL))
+        assertEquals(5, parse(Layouts.carousel(2, "interval_seconds" to 7), MessageFormat.INLINE_CAROUSEL).carousel!!.intervalSeconds)
+        assertEquals(5, parse(Layouts.carousel(2, "interval_seconds" to 1), MessageFormat.INLINE_CAROUSEL).carousel!!.intervalSeconds)
+        assertEquals(true, parse(Layouts.carousel(2, "loop" to "yes"), MessageFormat.INLINE_CAROUSEL).carousel!!.loop)
         val slides = obj(
             "schema_version" to 1,
             "slides" to arr(

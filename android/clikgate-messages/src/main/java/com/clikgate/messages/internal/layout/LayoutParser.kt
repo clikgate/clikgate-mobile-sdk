@@ -173,8 +173,9 @@ internal object LayoutParser {
     }
 
     /**
-     * L5: the slide size and spacing never refuse a carousel: an unknown slide size is peek, a key this version
-     * doesn't know is ignored, and a spacing that isn't a whole number in its range takes its default.
+     * L5, L9: a carousel's settings never refuse it: an unknown slide size is peek, a key this version doesn't know
+     * is ignored, and any other value that isn't one of its values (a spacing or an interval out of range or not
+     * whole, a loop that isn't true or false) takes its default. A carousel that isn't an object has the defaults.
      */
     fun carouselSettings(value: Any?): CarouselSettings {
         var size = 0
@@ -198,11 +199,11 @@ internal object LayoutParser {
                         "centered_peek" -> 2
                         else -> 1
                     }
-                    "movement" -> auto = choice(v, "auto", "swipe") == 0
-                    "interval_seconds" -> interval = (v as? Int)?.takeIf { it == 3 || it == 4 || it == 5 || it == 6 || it == 8 } ?: bad()
-                    "loop" -> loop = v as? Boolean ?: bad()
-                    "indicator" -> indicator = (v as? String)?.takeIf { it == "pill" || it == "dots" || it == "counter" || it == "none" } ?: bad()
-                    "order" -> byPriority = choice(v, "fixed", "priority") == 1
+                    "movement" -> auto = v != "swipe"
+                    "interval_seconds" -> interval = spacing(v, 3, 8, 5).let { if (it == 7) 5 else it }
+                    "loop" -> loop = v as? Boolean
+                    "indicator" -> indicator = (v as? String)?.takeIf { it == "pill" || it == "dots" || it == "counter" || it == "none" } ?: "pill"
+                    "order" -> byPriority = v == "priority"
                     "slide_gap" -> gap = spacing(v, 0, 32, 8)
                     "side_inset" -> inset = spacing(v, 16, 64, -1)
                     "slide_corner_radius" -> radius = spacing(v, 0, 24, 0)

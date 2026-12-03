@@ -197,7 +197,7 @@ internal class BoxReportTest : MessageTest() {
 
         // Each kind of message has its own controls, and no others
         val overlay = setOf("\$close", "\$handle")
-        val carousel = setOf("\$indicator", "\$previous", "\$next", "\$peek")
+        val carousel = setOf("\$indicator", "\$previous", "\$next", "\$peek", "\$peek_previous")
         for (format in MessageFormat.values()) {
             val allowed = when (format) {
                 MessageFormat.BOTTOM_SHEET, MessageFormat.DIALOG, MessageFormat.FULL_SCREEN -> overlay
@@ -228,7 +228,7 @@ internal class BoxReportTest : MessageTest() {
         assertNotNull("too long", BoxReport.chromeProblem(listOf(control("\$indicator", MessageFormat.INLINE_CAROUSEL, 161, 10)), 328f, 200f))
         assertNotNull("too thick", BoxReport.chromeProblem(listOf(control("\$handle", MessageFormat.BOTTOM_SHEET, 65, 65)), 328f, 2000f))
         assertNull(BoxReport.chromeProblem(listOf(control("\$peek", MessageFormat.INLINE_CAROUSEL, 32, 64)), 328f, 200f))
-        assertNotNull("a wide peek", BoxReport.chromeProblem(listOf(control("\$peek", MessageFormat.INLINE_CAROUSEL, 42, 64)), 328f, 200f))
+        assertNotNull("a wide peek", BoxReport.chromeProblem(listOf(control("\$peek", MessageFormat.INLINE_CAROUSEL, 66, 64)), 328f, 200f))
         // A quarter of the message at most, all together: 3 controls of 100 x 60 over a 328 x 200 message is more
         val three = (0 until 3).map { control("\$next", MessageFormat.INLINE_CAROUSEL, 100, 60) }
         assertNull(BoxReport.chromeProblem(three.take(2), 328f, 200f))
