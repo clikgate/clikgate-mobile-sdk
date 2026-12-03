@@ -204,8 +204,10 @@ It does nothing while the add-on sleeps.
     withdrawn or whose key is revoked still closes.
   - A preview phone keeps a live connection to Clikgate only while the dashboard's "Preview on my phone" or "Show
     now" panel is open, so previews arrive at once; other phones never do.
-- **Nothing happens until your organisation publishes its first message.** No network call, no file, no
-  isolate, nothing drawn. While it waits, the add-on asks the Clikgate SDK one question (whether a message is
+- **One small check per app launch until your organisation publishes its first message.** Once a launch, with the
+  app in front, the add-on asks Clikgate whether your organisation has messages (a tiny call, never after
+  `setEnabled(false)` and only with a signing key for the build's mode); if it has, messages start at once. Nothing
+  else: no other network call, no file, no isolate, nothing drawn. While it waits, the add-on asks the Clikgate SDK one question (whether a message is
   published, answered from what the SDK already holds) and, each time the app comes to the front, asks it up to
   five times in the first 25 seconds which link opened the app, in case it is the dashboard's pairing QR code.
   Those looks are reads of what the SDK holds in memory: no network call, no file, nothing drawn.

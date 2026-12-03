@@ -79,7 +79,7 @@ void main() {
       await kit.settle(const Duration(seconds: 15));
       expect(find.byType(MessageSurface), findsNothing);
       expect(upNow(kit), isNull);
-      expect(kit.server.transport.sent, isEmpty);
+      expect(kit.server.besidesWakeCheck, isEmpty);
       expect(kit.runtime.gate.isActive, isFalse);
       expectNothingEscaped(tester);
       await kit.end();
@@ -95,7 +95,7 @@ void main() {
       ClikgateMessages.setEnabled(true);
       await kit.settle(const Duration(seconds: 15));
       expect(find.byType(MessageSurface), findsNothing);
-      expect(kit.server.transport.sent, isEmpty);
+      expect(kit.server.besidesWakeCheck, isEmpty);
       expect(kit.runtime.gate.isActive, isFalse);
       expectNothingEscaped(tester);
       await kit.end();

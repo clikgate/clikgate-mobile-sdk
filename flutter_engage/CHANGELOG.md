@@ -42,9 +42,13 @@ Clikgate Engage is the add-on for in-app messages: `clikgate_engage`, next to th
   carousels in named places (`ClikgatePlace('home_top')`; an empty place takes no space), and bottom sheets,
   dialogs and full-screen messages over the screen in front (`ClikgateMessagesHost` near the app's root). Everything
   is Dart: no image, crypto, HTTP or storage package, and a few lines of native code for what only the phone knows.
-- Nothing runs until your organisation publishes its first message: no network call, no file, no isolate, nothing
-  drawn. While it waits, the add-on asks the Clikgate SDK one question and looks at which link opened the app (for
-  the pairing QR code). `ClikgateMessages.setEnabled(false)` takes every message down at once and is remembered
+- Until your organisation publishes its first message, the add-on makes one small check per app launch and nothing
+  else: no other network call, no file, no isolate, nothing drawn. The check (`GET /v1/sdk/inapp/version`, made
+  once a launch with the app in front, never past `setEnabled(false)` and only with a signing key that fits the
+  build's mode) wakes the add-on at once when Clikgate says the organisation has messages, so a first message
+  doesn't wait for the Clikgate SDK's cached configuration (up to an hour); a no or a failure waits for the next
+  launch. While it waits, the add-on also asks the Clikgate SDK one question and looks at which link opened the
+  app (for the pairing QR code). `ClikgateMessages.setEnabled(false)` takes every message down at once and is remembered
   across launches until it is set to `true`.
 - **Only messages your organisation signed are shown.** Give the app your organisation's public keys once, with
   `ClikgateMessages.configure(signingKeys: [...])`. The app checks every message's signature against them (Ed25519

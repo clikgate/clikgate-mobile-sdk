@@ -123,6 +123,18 @@ class ActivationGate {
   bool _again = false;
   bool _waking = false;
   bool _probed = false;
+  bool _asked = false;
+
+  /// Clikgate said in this launch that the organisation has messages ([ask]), before the SDK's cached
+  /// configuration does: awake as if it did, until a manifest says otherwise.
+  bool _heard = false;
+
+  /// Whether the app is in front.
+  bool Function() inFront = () => true;
+
+  /// Asleep, once a launch (in front, with a key that fits [mode]): does Clikgate say the organisation has
+  /// messages? One small call (`GET /v1/sdk/inapp/version`, `active`); a failure is a no. Null: never asked.
+  Future<bool> Function(String mode)? ask;
   bool _refused = false;
   bool _paused = false;
 
@@ -241,7 +253,7 @@ class ActivationGate {
                     : null;
     if (reason != null) return _sleep(reason);
     final mode = _active;
-    if (await core.featureOn()) {
+    if (_heard || await core.featureOn()) {
       if (mode == null && MsgClock.wallMs() < _serverOffUntil) return;
       return _wake(false);
     }
@@ -249,9 +261,20 @@ class ActivationGate {
     if (mode != null) return _sleep(OffReason.notPublished);
     offReason = OffReason.notPublished;
     // This phone may have been paired as a preview phone in an earlier launch: look once
-    if (_probed) return;
-    _probed = true;
-    if (await _open() && isPaired) await _wake(true);
+    if (!_probed) {
+      _probed = true;
+      if (await _open() && isPaired) return _wake(true);
+    }
+    // The SDK's configuration may be up to an hour old: once a launch, in front, Clikgate is asked itself
+    final question = ask;
+    if (_asked || question == null || !inFront()) return;
+    _asked = true;
+    // Never past a switch: the one remembered from an earlier launch, or safe mode after crashes
+    if (!await _open() || !enabledInCode || (sentinel ??= _recover(state!)).safeMode) return;
+    final ctx = await core.context();
+    if (ctx == null || !await question(ctx.mode) || !enabledInCode) return;
+    _heard = true;
+    await _wake(false);
   }
 
   /// Learns the app's own name and folders and reads the saved state, once. False when the native side can't be
@@ -421,6 +444,7 @@ class ActivationGate {
   void serverSaysOff() {
     final now = _active;
     if (now == null) return;
+    _heard = false;
     _serverOffUntil = MsgClock.wallMs() + serverOffMs;
     core.reportOff();
     if (isPaired) {
