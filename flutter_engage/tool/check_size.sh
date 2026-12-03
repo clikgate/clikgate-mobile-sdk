@@ -36,13 +36,13 @@ set -euo pipefail
 
 LIMIT_KB=455
 AIM_KB=350
-# Measured 2026-12-02: Kotlin 2.2.0 against android-36 and Flutter 3.35.4's embedding (2 classes); Swift 6.2.4
-# -O for arm64 (__TEXT 26,631 + __DATA 6,016). Each as it is, and compressed (gzip -9)
+# Measured 2026-12-03: Kotlin 2.2.0 against android-36 and Flutter 3.35.4's embedding (2 classes); Swift 6.2.4
+# -O for arm64 (__TEXT 26,999 + __DATA 6,024). Each as it is, and compressed (gzip -9)
 NATIVE_ANDROID_BYTES=16289
 NATIVE_ANDROID_PACKED_BYTES=7104
-NATIVE_IOS_BYTES=32647
-NATIVE_IOS_PACKED_BYTES=9432
-NATIVE_SOURCES_SHA=91e896636d6226570343ef6c5663aae7773c2e291987db3a54138fefd160f1f7
+NATIVE_IOS_BYTES=33023
+NATIVE_IOS_PACKED_BYTES=9614
+NATIVE_SOURCES_SHA=9c0c0205981adc2fe7c242421462b8959844548ca44542f1804a290241fe2f09
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
 FLUTTER="${FLUTTER:-$(command -v flutter || echo "$HOME/fvm/versions/3.35.4/bin/flutter")}"

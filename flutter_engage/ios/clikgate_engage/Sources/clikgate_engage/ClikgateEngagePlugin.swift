@@ -66,11 +66,15 @@ public final class ClikgateEngagePlugin: NSObject, FlutterPlugin {
         } catch {
             return nil
         }
+        // The phone's model ("iPhone15,2"); on a simulator `machine` is the Mac's processor, so the model it stands
+        // for comes first, and "iPhone" when neither says
         var system = utsname()
         uname(&system)
-        let model = withUnsafeBytes(of: &system.machine) { bytes in
+        let machine = withUnsafeBytes(of: &system.machine) { bytes in
             String(decoding: bytes.prefix(while: { $0 != 0 }), as: UTF8.self)
         }
+        let simulated = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? ""
+        let model = !simulated.isEmpty ? simulated : (!machine.isEmpty ? machine : "iPhone")
         let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
             ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? ""
         return [
