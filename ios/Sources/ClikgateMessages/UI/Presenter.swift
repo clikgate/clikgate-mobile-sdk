@@ -247,7 +247,8 @@ final class MsgPresenter {
             let checked = MsgPresenter.checkActions(manifest, schemes: schemes, customKeys: customKeys.value, guardian: guardian)
             MsgMain.run { [weak self] in self?.apply(manifest, usable: checked) }
         }
-        checker.onChange = { [weak self] in MsgMain.run { [weak self] in self?.fetch() } }
+        // (Woken first, when the launch's one check found a message published while the module was asleep)
+        checker.onChange = { [weak self] in MsgMain.run { [weak self] in self?.wake(); self?.fetch() } }
         loader.onFetch = { [checker] kept in checker.fetched(kept) }
         wake()
         // (An app that starts the add-on with a screen already up hears of no coming to the front)
@@ -295,6 +296,8 @@ final class MsgPresenter {
                 }
                 // (Only looked, while nothing is published: awake now if the phone is paired, asleep as before if not)
                 if open { self.boot(mode) } else { self.wake() }
+                // Still asleep: the launch's one check, in front
+                if !self.booted, self.runtime.ambient.appIsActive { self.checker.foreground(cold: true) }
             }
         }
     }

@@ -39,7 +39,8 @@ final class MsgVersionCheck: MsgServer, @unchecked Sendable {
     var jitter: Double?
     /// Asks for the manifest (any thread).
     var onChange: (@Sendable () -> Void)?
-    private var interval = 180.0, remote = 0.0, lowData = false, front = false, skipped = false
+    /// `asleep`: the one check of a launch while the core's switch says nothing is published (``foreground(cold:)``).
+    private var interval = 180.0, remote = 0.0, lowData = false, front = false, skipped = false, asleep = false
     /// The version the last answer named; the one whose manifest the phone kept ("": the opening's, asked for
     /// before any version was known); the one seen when the manifest request on its way went out.
     private var seen: String?, applied: String?, fetchFor: String?, previewId: String?
@@ -110,6 +111,9 @@ final class MsgVersionCheck: MsgServer, @unchecked Sendable {
 
     /// The app is in front: a check now (`cold`: the app opened; else unless one succeeded within the interval),
     /// then the timer, the manifest if one is owed, and a paired phone's preview wait.
+    /// At the launch, with the module asleep (the core's cached switch says nothing is published yet): one check,
+    /// past that switch only, whose `active` wakes the module as if the switch had turned on (``onChange``).
+    /// Whatever the answer, or none, nothing more is asked in this launch while asleep.
     func foreground(cold: Bool) { start(cold ? 2 : 1) }
 
     /// The network came back: one check, in the foreground (in Low Data Mode, once the floor has passed).
@@ -137,7 +141,9 @@ final class MsgVersionCheck: MsgServer, @unchecked Sendable {
 
     /// `how`: 0 the timer and the preview wait again, 1 back in front, 2 the app opened, 3 a reconnect.
     private func start(_ how: Int) {
+        let shut = !gate.mayUseNetwork
         lock.lock()
+        asleep = how == 2 && shut
         front = true
         turn += 1
         let mine = turn, wait = max(interval, floorLocked), floor = floorLocked, ago = since(checkedUp, checkedDate)
@@ -198,6 +204,8 @@ final class MsgVersionCheck: MsgServer, @unchecked Sendable {
         let minimum = object?.at("min_interval_seconds"), named = object?.at("version") as? String
         let server = (object?.at("server_time") as? String).flatMap(MsgJSON.date)?.timeIntervalSince1970, today = date()
         lock.lock()
+        let woke = asleep && object?.at("active") as? Bool == true
+        if asleep { asleep = false; front = false; turn += 1 }
         if object == nil {
             failures += 1
         } else {
@@ -218,6 +226,10 @@ final class MsgVersionCheck: MsgServer, @unchecked Sendable {
         }
         let wait = object == nil ? max(Self.backoff(failures), floorLocked) : max(interval, floorLocked)
         lock.unlock()
+        if woke {
+            gate.wake()
+            onChange?()
+        }
         schedule(mine, wait)
         owe(mine, nil)
     }
@@ -309,8 +321,8 @@ final class MsgVersionCheck: MsgServer, @unchecked Sendable {
     /// Counts a version call (`version`) or preview wait in the last hour, at most 60 and 240.
     @inline(never)
     private func allowed(_ version: Bool) -> Bool {
-        guard gate.mayUseNetwork else { return false }
         lock.lock(); defer { lock.unlock() }
+        guard gate.mayUseNetwork || asleep && version && gate.networkBlock == .notActivated else { return false }
         return version ? take(&calls, 60) : take(&waits, 240)
     }
 

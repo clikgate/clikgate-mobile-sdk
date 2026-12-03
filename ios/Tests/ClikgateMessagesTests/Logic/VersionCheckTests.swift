@@ -644,4 +644,76 @@ final class VersionCheckTests: XCTestCase {
         XCTAssertFalse(check.allows(schedule), "and then the message leaves")
         XCTAssertNil(check.endAgain(end))
     }
+
+    // MARK: Asleep: the launch's one check
+
+    /// A checker whose gate is asleep: the core's switch says nothing is published.
+    private func asleep(_ gate: MsgGate = MsgGate(host: FakeHost(activated: false), breaker: MsgBreaker())) -> MsgVersionCheck {
+        let check = MsgVersionCheck(server, gate: gate, guardian: guardian)
+        let timers = self.timers, box = self.box
+        check.clock = clock
+        check.later = { timers.add($0, $1) }
+        check.jitter = 15
+        check.onChange = { box.changes += 1 }
+        return check
+    }
+
+    private func active(_ on: Bool) -> MsgHTTPResponse {
+        MsgHTTPResponse(status: 200, body: Data(#"{"version":"v1","active":\#(on),"min_interval_seconds":null,"server_time":"2030-01-01T00:00:00Z"}"#.utf8))
+    }
+
+    func testAsleepTheLaunchMakesOneCheckAndActiveWakesTheModule() {
+        let check = asleep()
+        server.otherwise[Self.version] = active(true)
+        check.foreground(cold: true)
+        XCTAssertEqual(server.count(Self.version), 1, "one call, past the core's switch")
+        XCTAssertEqual(box.changes, 1, "active: the module wakes and asks for the manifest")
+        seconds(3_600)
+        for _ in 0..<5 { timers.runAll() }
+        XCTAssertEqual(server.count(Self.version), 1, "the launch's check is spent: the module, now awake, asks from here")
+    }
+
+    func testAsleepAnInactiveAnswerOrAFailureLeavesItAsleepWithNoMoreCalls() {
+        for answer in [active(false), nil, MsgHTTPResponse(status: 503)] {
+            let before = server.count(Self.version)
+            let check = asleep()
+            server.answers[Self.version] = [answer]
+            check.foreground(cold: true)
+            XCTAssertEqual(server.count(Self.version), before + 1)
+            for _ in 0..<5 {
+                seconds(900)
+                timers.runAll()
+            }
+            check.foreground(cold: false)   // back in front: the gate is shut, and the launch's check is spent
+            check.reconnected()
+            XCTAssertEqual(server.count(Self.version), before + 1, "no retry until the next launch")
+            XCTAssertEqual(box.changes, 0, "still asleep")
+        }
+    }
+
+    func testAsleepNoCheckWithTheKillSwitchOrWithoutAKeyForTheMode() {
+        let off = MsgGate(host: FakeHost(activated: false), breaker: MsgBreaker())
+        off.setEnabledInApp(false)
+        asleep(off).foreground(cold: true)
+        let signing = MsgSigning(identifier: TestSigner.bundleId)
+        signing.setKeys([TestKey(role: "test", name: "ed25519 test key 1").text])
+        signing.use(file: TestFiles.folder(self).appendingPathComponent("s.json"), test: false)
+        asleep(MsgGate(host: FakeHost(activated: false), breaker: MsgBreaker(), signing: signing)).foreground(cold: true)
+        XCTAssertEqual(server.count(Self.version), 0)
+        XCTAssertEqual(box.changes, 0)
+    }
+
+    func testAModuleWokenByClikgateStaysAwakeWhenThePhoneIsUnpaired() {
+        let gate = MsgGate(host: FakeHost(activated: false), breaker: MsgBreaker())
+        let check = asleep(gate)
+        server.otherwise[Self.version] = active(true)
+        XCTAssertFalse(gate.mayUseNetwork)
+        check.foreground(cold: true)
+        XCTAssertTrue(gate.mayUseNetwork, "woken")
+        gate.setPaired(true)
+        gate.setPaired(false)   // unpair()
+        XCTAssertTrue(gate.mayUseNetwork, "still awake after an unpairing")
+        gate.setEnabledInApp(false)
+        XCTAssertFalse(gate.mayUseNetwork, "the kill switch still wins")
+    }
 }

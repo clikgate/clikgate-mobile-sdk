@@ -643,7 +643,9 @@ next to a Clikgate SDK outside that range by other means (a copied framework, fo
 apps have the add-on, with which SDK.
 
 **Nothing happens until you publish.** Until your organisation publishes its first message (separately for Test and
-Live keys), the message code makes no network calls, downloads nothing and draws nothing. The same holds for an app
+Live keys), the message code downloads nothing and draws nothing. Its only network call is one small check per app
+launch (in the foreground, with a signing key for the key mode), so an organisation's first message shows at the
+next launch rather than when the Clikgate SDK next refreshes its settings. The same holds for an app
 that wasn't given your organisation's signing keys (step 1). You can also switch it off yourself: `ClikgateMessages.setEnabled(false)` (any time), or `ClikgateInAppMessagesEnabled` = `NO` in
 Info.plist. Deep links, attribution, goals and referrals are never affected.
 

@@ -29,7 +29,8 @@
   `ClikgateMessages.attach()`). Setup: `ClikgateMessages.setTheme(_:)`, screen names (`.clikgateScreen(_:)`,
   `ClikgateMessages.setScreen(_:)`), `onOpenPath`, `registerAction`, `registerPaths`, `checkSetup`. Languages are read
   from the app's localizations; `configure(languages:language:)` and `setLanguage(_:)` override them.
-- Nothing runs until the organisation publishes its first message (no network calls, downloads or drawing), and
+- Nothing runs until the organisation publishes its first message (no downloads or drawing; one small check per
+  app launch, in the foreground, wakes the add-on as soon as a first message is published), and
   `ClikgateMessages.setEnabled(false)` or `ClikgateInAppMessagesEnabled = NO` in Info.plist switch it off.
 - **Preview on my phone** in a test build and in the app from the App Store, with no code in the app: the
   dashboard's QR code is a Clikgate link, which the SDK takes like any link the app forwards. After the app came
