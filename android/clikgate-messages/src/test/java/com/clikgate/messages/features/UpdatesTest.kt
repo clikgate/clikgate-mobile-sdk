@@ -1,0 +1,827 @@
+package com.clikgate.messages.features
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkInfo
+import com.clikgate.messages.ClikgateMessages
+import com.clikgate.messages.internal.manifest.Updates
+import com.clikgate.messages.internal.runtime.MessagesRuntime
+import com.clikgate.messages.internal.safety.MessageThreads
+import com.clikgate.messages.internal.safety.Safety
+import com.clikgate.messages.testkit.Backend.Companion.entry
+import com.clikgate.messages.testkit.Backend.Companion.id
+import com.clikgate.messages.testkit.FeatureTest
+import com.clikgate.messages.testkit.Layouts
+import com.clikgate.messages.testkit.Layouts.button
+import com.clikgate.messages.testkit.Layouts.container
+import com.clikgate.messages.testkit.Layouts.heading
+import com.clikgate.messages.testkit.Layouts.message
+import com.clikgate.messages.testkit.Layouts.obj
+import com.clikgate.messages.testkit.Layouts.text
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.time.Duration.Companion.seconds
+import okhttp3.Headers
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
+import org.robolectric.shadows.ShadowNetworkInfo
+
+/**
+ * Updates without an app restart: the small "has anything changed?" check, its interval, what it costs, what it
+ * does when it fails, and the preview phone's wait for the dashboard's word.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w360dp-h800dp-xhdpi")
+internal class UpdatesTest : FeatureTest() {
+    private val card = message(container("root", heading(), text(), button(), style = obj("padding" to 16, "spacing" to 8, "background" to "#FFFFFF")))
+    private val dialog = message(container("root", heading(), text(), button()), "match_app")
+
+    /** The clock that only runs forward, as the checks see it: moved by the test alone. */
+    private var t = 50_000_000L
+
+    /** A Wi-Fi network, no Data Saver (Robolectric's own default network is a mobile one). */
+    @org.junit.Before
+    fun wifi() {
+        shadowOf(app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).setActiveNetworkInfo(
+            ShadowNetworkInfo.newInstance(NetworkInfo.DetailedState.CONNECTED, ConnectivityManager.TYPE_WIFI, 0, true, NetworkInfo.State.CONNECTED),
+        )
+    }
+
+    /** The module awake, with a message published (with nothing published it sleeps and checks nothing). */
+    private fun startWithAMessage() {
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        start()
+        started()
+    }
+
+    private fun fakeTicks() {
+        Updates.ticksForTests = { t }
+    }
+
+    /** Runs [block] on the module's state thread and gives back what it returned. */
+    private fun <T> state(block: () -> T): T {
+        val out = AtomicReference<Any?>(NONE)
+        MessageThreads.onState { out.set(block()) }
+        await(what = "the state thread") { out.get() !== NONE }
+        @Suppress("UNCHECKED_CAST")
+        return out.get() as T
+    }
+
+    private fun checkNow() {
+        val before = backend.versionCalls.get()
+        state { Updates.check() }
+        await(what = "the version check") { backend.versionCalls.get() > before }
+        quiesce()
+    }
+
+    private fun started() {
+        await(what = "the first version check") { backend.versionCalls.get() >= 1 }
+        await(what = "the manifest") { backend.manifestCalls.get() >= 1 }
+        quiesce()
+    }
+
+    private fun lines(): List<String> = ShadowLog.getLogsForTag("ClikgateMessages").map { it.msg }.filter { "checkInterval" in it }
+
+    private fun headerBytes(h: Headers): Int = (0 until h.size).sumOf { h.name(it).length + 2 + h.value(it).length + 2 }
+
+    // ------------------------------------------------------------------------------------------------ the check
+
+    @Test
+    fun theAppsOpenChecksTheVersionFirstAndAsksForTheManifestAtOnce() {
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        start()
+        awaitMessage()
+        started()
+        val first = backend.calls.indexOfFirst { it.first.startsWith("/v1/sdk/inapp/version") }
+        val manifest = backend.calls.indexOfFirst { it.first.startsWith("/v1/sdk/inapp/manifest") }
+        assertTrue("the version check comes first", first in 0 until manifest)
+        assertEquals("180", backend.versionRequests[0].getHeader("X-Clikgate-Check-Interval"))
+        assertEquals("GET", backend.versionRequests[0].method)
+    }
+
+    @Test
+    fun aNothingChangedCheckIsAtMostHalfAKilobyteOnTheWireAndAsksForNothingMore() {
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        start()
+        awaitMessage()
+        started()
+        val manifests = backend.manifestCalls.get()
+        checkNow()
+        settle(300)
+        assertEquals("nothing changed: the manifest isn't asked for", manifests, backend.manifestCalls.get())
+        val r = backend.versionRequests.last()
+        val sent = r.requestLine.length + 2 + headerBytes(r.headers) + 2 + r.bodySize.toInt()
+        val a = backend.lastVersionAnswer!!
+        val answer = a.status.length + 2 + headerBytes(a.headers) + 2 + (a.getBody()?.size?.toInt() ?: 0)
+        // A phone's own User-Agent is longer than the test JVM's: counted as a long one
+        val phoneAgent = "Dalvik/2.1.0 (Linux; U; Android 15; SM-A556E Build/AP3A.240905.015.A2)".length
+        val sentOnPhone = sent - (r.getHeader("User-Agent")?.length ?: 0) + phoneAgent
+        println("version check, nothing changed: request $sent bytes ($sentOnPhone with a phone's User-Agent), answer $answer bytes")
+        assertTrue("the answer is $answer bytes", answer <= 512)
+        assertTrue("the request is $sentOnPhone bytes", sentOnPhone <= 512)
+        assertNull("no body is sent", r.getHeader("Content-Type"))
+    }
+
+    @Test
+    fun aChangedVersionBringsTheManifestAfterARandomWaitOfUpToThirtySeconds() {
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        start()
+        awaitMessage()
+        started()
+        Updates.jitterForTests = { 1_500L }
+        backend.publish(entry(id(1), "inline_card", card, "home_top", "version" to 2))
+        val before = backend.manifestCalls.get()
+        checkNow()
+        settle(700)
+        assertEquals("not at once", before, backend.manifestCalls.get())
+        await(what = "the manifest after the wait") { backend.manifestCalls.get() > before }
+        await(what = "the new version on screen") { Safety.liveSessions().any { it.ref.version == 2 } }
+        // The wait is anywhere from 0 to 30 seconds
+        Updates.resetForTests()
+        val waits = (1..2_000).map { Updates.jitterMs() }
+        assertTrue(waits.all { it in 0L..30_000L })
+        assertTrue("spread over the whole range", waits.minOrNull()!! < 3_000L && waits.maxOrNull()!! > 27_000L)
+    }
+
+    // ------------------------------------------------------------------------------------------------ the interval
+
+    @Test
+    fun theIntervalIs180SecondsUnlessSetAndAValueOutsideIsClampedWithOneLogLine() {
+        startWithAMessage()
+        assertEquals(180.seconds, ClikgateMessages.checkInterval)
+        assertEquals(180_000L, state { Updates.effectiveMs() })
+        ClikgateMessages.checkInterval = 120.seconds
+        assertEquals(120_000L, state { Updates.effectiveMs() })
+        assertTrue(lines().isEmpty())
+        ClikgateMessages.checkInterval = 10.seconds
+        assertEquals(60.seconds, ClikgateMessages.checkInterval)
+        assertEquals(1, lines().size)
+        // Started again (the keys given again): the same line isn't written twice
+        state { Updates.start(app) }
+        quiesce()
+        assertEquals(1, lines().size)
+        ClikgateMessages.checkInterval = 3_600.seconds
+        assertEquals(900.seconds, ClikgateMessages.checkInterval)
+        assertEquals(2, lines().size)
+        checkNow()
+        assertEquals("the server is told the interval in use", "900", backend.versionRequests.last().getHeader("X-Clikgate-Check-Interval"))
+    }
+
+    @Test
+    fun theRemoteSwitchCanOnlyLengthenTheInterval() {
+        startWithAMessage()
+        backend.minInterval = 600
+        checkNow()
+        assertEquals(600_000L, state { Updates.effectiveMs() })
+        assertEquals(600_000L, Updates.planned)
+        ClikgateMessages.checkInterval = 900.seconds
+        assertEquals("the app's longer one", 900_000L, state { Updates.effectiveMs() })
+        ClikgateMessages.checkInterval = 120.seconds
+        backend.minInterval = 30
+        checkNow()
+        assertEquals("a shorter switch shortens nothing", 120_000L, state { Updates.effectiveMs() })
+        backend.minInterval = null
+        checkNow()
+        assertEquals(120_000L, state { Updates.effectiveMs() })
+        // A wrong value can't stop the checks: a huge one is held to an hour, a negative one is none
+        backend.minInterval = Int.MAX_VALUE
+        checkNow()
+        assertEquals(3_600_000L, state { Updates.effectiveMs() })
+        assertEquals("the next check still comes", 3_600_000L, Updates.planned)
+        backend.minInterval = -600
+        checkNow()
+        assertEquals(120_000L, state { Updates.effectiveMs() })
+    }
+
+    @Test
+    fun theWaitAfterAFailureIsNeverShorterThanDataSaverOrTheRemoteSwitch() {
+        fakeTicks()
+        startWithAMessage()
+        backend.minInterval = 300
+        checkNow()
+        backend.versionStatus = 503
+        val planned = ArrayList<Long>()
+        repeat(6) {
+            t += 3_600_000
+            checkNow()
+            planned.add(Updates.planned / 1000)
+        }
+        assertEquals("the remote switch is the floor", listOf(300L, 300L, 300L, 480L, 900L, 900L), planned)
+        // Data Saver on a mobile network: 600 s at least
+        val cm = shadowOf(app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager)
+        cm.setActiveNetworkInfo(ShadowNetworkInfo.newInstance(NetworkInfo.DetailedState.CONNECTED, ConnectivityManager.TYPE_MOBILE, 13, true, NetworkInfo.State.CONNECTED))
+        cm.setDefaultNetworkActive(true)
+        cm.setRestrictBackgroundStatus(ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED)
+        backend.versionStatus = 200
+        backend.minInterval = null
+        checkNow()
+        backend.versionStatus = 503
+        t += 3_600_000
+        checkNow()
+        assertEquals("one failure in Data Saver", 600_000L, Updates.planned)
+    }
+
+    @Test
+    fun dataSaverOr2GChecksEvery600SecondsOrAtTheAppsIntervalIfLonger() {
+        startWithAMessage()
+        val cm = shadowOf(app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager)
+        fun network(type: Int, subtype: Int) {
+            cm.setActiveNetworkInfo(ShadowNetworkInfo.newInstance(NetworkInfo.DetailedState.CONNECTED, type, subtype, true, NetworkInfo.State.CONNECTED))
+            cm.setDefaultNetworkActive(true)
+        }
+        // Data Saver on a mobile network
+        network(ConnectivityManager.TYPE_MOBILE, 13)
+        cm.setRestrictBackgroundStatus(ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED)
+        assertEquals(600_000L, state { Updates.effectiveMs() })
+        checkNow()
+        assertEquals("the next check is planned 10 minutes on", 600_000L, Updates.planned)
+        ClikgateMessages.checkInterval = 900.seconds
+        assertEquals("the app's setting when it is longer", 900_000L, state { Updates.effectiveMs() })
+        ClikgateMessages.checkInterval = 180.seconds
+        // Data Saver doesn't restrict Wi-Fi
+        network(ConnectivityManager.TYPE_WIFI, 0)
+        assertEquals(180_000L, state { Updates.effectiveMs() })
+        // 2G (EDGE, GPRS, GSM), Data Saver off
+        cm.setRestrictBackgroundStatus(ConnectivityManager.RESTRICT_BACKGROUND_STATUS_DISABLED)
+        for (subtype in listOf(2, 1, 16)) {
+            network(ConnectivityManager.TYPE_MOBILE, subtype)
+            assertEquals("2G subtype $subtype", 600_000L, state { Updates.effectiveMs() })
+        }
+        // 4G
+        network(ConnectivityManager.TYPE_MOBILE, 13)
+        assertEquals(180_000L, state { Updates.effectiveMs() })
+    }
+
+    // ------------------------------------------------------------------------------------------------ when it runs
+
+    @Test
+    fun aTickIsSkippedAfterOtherClikgateTrafficWithinTheIntervalButNeverTwiceInARow() {
+        fakeTicks()
+        startWithAMessage()
+        val calls = backend.versionCalls.get()
+        // Events were taken 100 s after the check; the timer goes off at 190 s
+        t += 100_000
+        Updates.ok()
+        t += 90_000
+        state { Updates.fire() }
+        quiesce()
+        assertEquals("skipped", calls, backend.versionCalls.get())
+        assertEquals("planned for 180 s after that traffic", 90_000L, Updates.planned)
+        t += 90_000
+        state { Updates.fire() }
+        await(what = "the check") { backend.versionCalls.get() == calls + 1 }
+        quiesce()
+        // A check at 0 s, traffic at 170 s: the tick at 180 s is skipped and planned for 350 s. Traffic again at
+        // 340 s: the tick at 350 s is not skipped, though the last check was less than two intervals ago
+        t += 170_000
+        Updates.ok()
+        t += 10_000
+        state { Updates.fire() }
+        quiesce()
+        assertEquals("the first skip", calls + 1, backend.versionCalls.get())
+        assertEquals(170_000L, Updates.planned)
+        t += 160_000
+        Updates.ok()
+        t += 10_000
+        state { Updates.fire() }
+        await(what = "the check that is never skipped twice") { backend.versionCalls.get() == calls + 2 }
+        quiesce()
+        // And after that check a tick may be skipped once again
+        t += 170_000
+        Updates.ok()
+        t += 10_000
+        state { Updates.fire() }
+        quiesce()
+        assertEquals(calls + 2, backend.versionCalls.get())
+    }
+
+    @Test
+    fun nothingIsCheckedOrFetchedInTheBackgroundAndOneCheckComesOnTheReturn() {
+        fakeTicks()
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        start()
+        awaitMessage()
+        started()
+        // A change was found and its manifest waits its random time when the app goes away
+        Updates.jitterForTests = { 2_000L }
+        backend.publish(entry(id(1), "inline_card", card, "home_top", "version" to 2))
+        val manifests = backend.manifestCalls.get()
+        checkNow()
+        controller.pause().stop()
+        idle()
+        quiesce()
+        val calls = backend.versionCalls.get()
+        t += 3_600_000
+        state { Updates.fire() }
+        state { Updates.reconnected() }
+        state { Updates.waitLoop() }
+        settle(3_000)
+        assertEquals("no check in the background", calls, backend.versionCalls.get())
+        assertEquals("the waiting manifest was given up", manifests, backend.manifestCalls.get())
+        assertEquals(0, backend.waitCalls.get())
+        // Back in front: one check, then the manifest
+        controller.start().resume()
+        controller.windowFocusChanged(true)
+        await(what = "one check on the return") { backend.versionCalls.get() == calls + 1 }
+        await(what = "the manifest") { backend.manifestCalls.get() > manifests }
+        settle(300)
+        assertEquals(calls + 1, backend.versionCalls.get())
+    }
+
+    // ------------------------------------------------------------------------------------------------ faults
+
+    @Test
+    fun aRunawayLoopStopsAt60VersionChecksInARollingHour() {
+        fakeTicks()
+        startWithAMessage()
+        // A fault that asks again as soon as each answer comes, a hundred times
+        repeat(100) {
+            state { Updates.check() }
+            quiesce()
+        }
+        assertEquals(60, backend.versionCalls.get())
+        // Half an hour later still nothing; an hour after the first one, one more
+        t += 1_800_000
+        state { Updates.check() }
+        quiesce()
+        assertEquals(60, backend.versionCalls.get())
+        t += 1_800_000
+        state { Updates.check() }
+        await(what = "a check an hour on") { backend.versionCalls.get() == 61 }
+        // The preview waits have their own cap, counted the same way: 240 an hour
+        val waits = Updates.waitRingForTests()
+        assertEquals(240, (1..300).count { Updates.take(waits) })
+        t += 3_600_000
+        assertTrue(Updates.take(waits))
+    }
+
+    @Test
+    fun withNoNetworkRetriesWait60To900SecondsAndStayAt900ThenBackToNormal() {
+        fakeTicks()
+        startWithAMessage()
+        backend.online = false
+        val planned = ArrayList<Long>()
+        repeat(7) {
+            val before = backend.refused.get()
+            t += 3_600_000
+            state { Updates.fire() }
+            await(what = "the refused check") { backend.refused.get() > before }
+            quiesce()
+            planned.add(Updates.planned / 1000)
+        }
+        assertEquals(listOf(60L, 120L, 240L, 480L, 900L, 900L, 900L), planned)
+        assertEquals(listOf(60_000L, 120_000L, 240_000L, 480_000L, 900_000L, 900_000L), (1..6).map { Updates.backoff(it) })
+        // Nothing was shown to the person and the stored messages keep working; the next success is back to normal
+        assertFalse(MessagesRuntime.overlayShowing)
+        backend.online = true
+        t += 3_600_000
+        val calls = backend.versionCalls.get()
+        state { Updates.fire() }
+        await(what = "the check") { backend.versionCalls.get() > calls }
+        quiesce()
+        assertEquals(180_000L, Updates.planned)
+    }
+
+    @Test
+    fun aManifestThatKeepsFailingWaitsItsOwnBackoffWhileTheVersionChecksSucceed() {
+        fakeTicks()
+        startWithAMessage()
+        // From now on the manifest can't be used (a schema this phone doesn't read; a 5xx or one over 1 MB is the same)
+        backend.manifest.put("schema_version", 2)
+        val before = backend.manifestCalls.get()
+        checkNow()
+        await(what = "the manifest of the new version") { backend.manifestCalls.get() > before }
+        quiesce()
+        val waits = arrayListOf((Updates.pendingFetchMs() + 999) / 1000)
+        repeat(5) {
+            // A version check in between (the version still differs) asks for nothing more
+            val calls = backend.manifestCalls.get()
+            t += 3_600_000
+            checkNow()
+            settle(300)
+            assertEquals("no manifest from a version answer while it is failing", calls, backend.manifestCalls.get())
+            // Its own retry comes
+            refetch()
+            await(what = "the retry") { backend.manifestCalls.get() > calls }
+            quiesce()
+            waits.add((Updates.pendingFetchMs() + 999) / 1000)
+        }
+        assertEquals(listOf(60L, 120L, 240L, 480L, 900L, 900L), waits)
+        // Usable again: no retry waits, and the version checks' own interval was never touched
+        backend.manifest.put("schema_version", 1)
+        refetch()
+        await(what = "the manifest taken") { Updates.pendingFetchMs() < 0 }
+        assertEquals(180_000L, Updates.planned)
+    }
+
+    /** The manifest fails once while the version checks succeed; its retry is due in a minute. */
+    private fun aFailedManifest() {
+        fakeTicks()
+        startWithAMessage()
+        backend.manifest.put("schema_version", 2)
+        t += 3_600_000
+        val before = backend.manifestCalls.get()
+        checkNow()
+        await(what = "the failing manifest") { backend.manifestCalls.get() > before }
+        quiesce()
+        assertTrue("the retry is due in a minute", state { Updates.pendingFetchMs() } in 50_000L..60_000L)
+    }
+
+    /** The app goes away for [ms] by the clock that only runs forward, and comes back. */
+    private fun awayFor(ms: Long) {
+        controller.pause().stop()
+        idle()
+        await(what = "the app away") { !MessagesRuntime.tracker.foreground }
+        quiesce()
+        t += ms
+        controller.start().resume()
+        controller.windowFocusChanged(true)
+        quiesce()
+    }
+
+    @Test
+    fun aManifestRetryCountsTheTimeAwayAfterAShortVisitAway() {
+        aFailedManifest()
+        awayFor(30_000)
+        assertTrue("about 30 s left, not the whole minute again", state { Updates.pendingFetchMs() } in 1L..31_000L)
+    }
+
+    @Test
+    fun aManifestRetryWhoseWaitPassedWhileTheAppWasAwayComesAtOnce() {
+        aFailedManifest()
+        val calls = backend.manifestCalls.get()
+        awayFor(61_000)
+        await(what = "the retry at once") { backend.manifestCalls.get() > calls }
+    }
+
+    @Test
+    fun aPreviewPhonesFetchesDontCountAgainstTheManifestCap() {
+        fakeTicks()
+        startWithAMessage()
+        // The hour's 30 manifest calls are used up
+        while (Updates.take(Updates.manifests)) Unit
+        val calls = backend.manifestCalls.get()
+        refetch()
+        quiesce()
+        assertEquals("an ordinary fetch waits", calls, backend.manifestCalls.get())
+        assertEquals("and the debug log says why", 1, ShadowLog.getLogsForTag("ClikgateMessages").count { "30 manifest calls" in it.msg })
+        // What the dashboard sent a preview phone (a preview, Show now, a reset) is fetched all the same
+        MessageThreads.onState { com.clikgate.messages.internal.manifest.Messages.fetch(counted = false) }
+        await(what = "the preview phone's fetch") { backend.manifestCalls.get() == calls + 1 }
+    }
+
+    @Test
+    fun aSignedScheduleShowsOnlyAtHoursBothClocksAllow() {
+        val hour = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneOffset.UTC).hour
+        val from = (hour + 6) % 24
+        // Signed for an hour six hours from now by the phone's clock
+        backend.publish(entry(id(1), "inline_card", card, "home_top", "schedule" to obj("hours_from" to from, "hours_to" to from + 1, "timezone" to "UTC")))
+        start()
+        started()
+        settle(500)
+        assertEquals("outside its signed hours by the phone's clock", 0, place.childCount)
+        // Clikgate's time is six hours on, inside the signed hours: still not shown, as the phone's clock says no
+        backend.serverTime = iso(now + 6 * 3_600_000L)
+        checkNow()
+        refetch()
+        quiesce()
+        settle(1_000)
+        assertEquals(0, place.childCount)
+    }
+
+    @Test
+    fun noMoreThan30ManifestCallsAreMadeInAnHour() {
+        fakeTicks()
+        startWithAMessage()
+        repeat(45) {
+            refetch()
+            quiesce()
+        }
+        assertEquals(30, backend.manifestCalls.get())
+        t += 3_600_000
+        refetch()
+        await(what = "a manifest an hour on") { backend.manifestCalls.get() == 31 }
+    }
+
+    @Test
+    fun settingTheSameIntervalAgainChangesNothingAndANewOneCountsFromTheLastCheck() {
+        fakeTicks()
+        startWithAMessage()
+        // A check at 0 s, traffic at 100 s, the tick at 190 s skipped: the next is due in 90 s
+        t += 100_000
+        Updates.ok()
+        t += 90_000
+        state { Updates.fire() }
+        quiesce()
+        val due = state { Updates.pendingTickMs() }
+        assertTrue("due in about 90 s ($due)", due in 80_000L..90_000L)
+        // An app that sets the interval on every screen: the same value changes nothing
+        repeat(3) { ClikgateMessages.checkInterval = 180.seconds }
+        quiesce()
+        assertTrue("still due as before", state { Updates.pendingTickMs() } <= due)
+        ClikgateMessages.checkInterval = 10.seconds
+        ClikgateMessages.checkInterval = 10.seconds
+        assertEquals("one log line for the same value set twice", 1, lines().size)
+        // A shorter interval counts from the last check (190 s ago): the check is overdue and comes at once
+        val calls = backend.versionCalls.get()
+        ClikgateMessages.checkInterval = 120.seconds
+        await(what = "the overdue check") { backend.versionCalls.get() == calls + 1 }
+        quiesce()
+        assertEquals(120_000L, Updates.planned)
+    }
+
+    @Test
+    fun anAppWithNoKeyForItsModeMakesNoCallEvenWhenItComesBack() {
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        core = com.clikgate.messages.testkit.FakeCore(feature = true, sdkKey = "cg_sdk_live_0123456789", apiBaseUrl = backend.url)
+        MessagesRuntime.core = core
+        screen()
+        // A live SDK key, and only the test signing key: no answer could ever be used
+        ClikgateMessages.setSigningKeys(listOf(com.clikgate.messages.testkit.TestKeys.TEST.publicText))
+        ClikgateMessages.attach(app)
+        await(what = "the module to wake") { MessagesRuntime.active }
+        quiesce()
+        settle(300)
+        controller.pause().stop()
+        idle()
+        quiesce()
+        controller.start().resume()
+        controller.windowFocusChanged(true)
+        state { Updates.reconnected() }
+        state { Updates.check() }
+        settle(1_500)
+        assertEquals("nothing at all", emptyList<String>(), backend.calls.map { it.first })
+    }
+
+    /** What the guard wrote for each failure it caught (the debug log is on in these tests). */
+    private fun failures(): Int = ShadowLog.getLogsForTag("ClikgateMessages").count { it.type >= android.util.Log.WARN && "(" in it.msg }
+
+    @Test
+    fun aFaultInEveryStepOfTheSchedulerIsCaughtRecordedAndTheNextCheckStillComes() {
+        fakeTicks()
+        startWithAMessage()
+        val harness = com.clikgate.messages.testkit.FaultHarness()
+        var v = 1
+        // A tick from its own timer, a new version and its manifest, the app away and back
+        val flow = {
+            t += 3_600_000
+            backend.publish(entry(id(1), "inline_card", card, "home_top", "version" to ++v))
+            // Not waited for: a fault may break this very task
+            MessageThreads.onState { Updates.tickSoonForTests() }
+            settle(300)
+            quiesce()
+            controller.pause().stop()
+            idle()
+            quiesce()
+            t += 3_600_000
+            controller.start().resume()
+            controller.windowFocusChanged(true)
+            settle(300)
+            quiesce()
+        }
+        harness.record(flow)
+        val faults = harness.faults(perSite = 2)
+        assertTrue("the flow goes through guarded steps (${faults.size})", faults.size >= 4)
+        // The breaker counts failures within ten minutes: each fault is looked at by itself
+        var shift = 0L
+        com.clikgate.messages.internal.safety.Safety.clock = { System.currentTimeMillis() + shift }
+        try {
+            for (fault in faults) {
+                val logged = failures()
+                harness.inject(fault, flow)
+                quiesce()
+                if (fault.hit.get()) assertTrue("$fault: the failure is recorded", failures() > logged)
+                assertTrue("$fault: the add-on is still on", MessagesRuntime.active)
+                assertTrue("$fault: a tick is planned", state { Updates.pendingTickMs() } >= 0)
+                // And the next tick checks
+                val calls = backend.versionCalls.get()
+                t += 3_600_000
+                state { Updates.fire() }
+                await(what = "the next check after $fault") { backend.versionCalls.get() > calls }
+                quiesce()
+                shift += 11 * 60_000L
+            }
+        } finally {
+            com.clikgate.messages.internal.safety.Safety.clock = System::currentTimeMillis
+        }
+    }
+
+    @Test
+    fun threeSchedulerFaultsInTenMinutesTurnTheAddOnOffForTheLaunch() {
+        startWithAMessage()
+        var left = 3
+        Updates.ticksForTests = { if (left > 0) { left--; throw IllegalStateException("scheduler fault") } else t }
+        repeat(3) {
+            MessageThreads.onStateLater(0L) { Updates.fire() }
+            quiesce()
+        }
+        assertTrue("the breaker opened", com.clikgate.messages.internal.safety.Safety.tripped)
+        // At the gate's next look the add-on goes to sleep for this launch, and the checks with it
+        controller.pause().stop()
+        idle()
+        controller.start().resume()
+        controller.windowFocusChanged(true)
+        await(what = "the add-on off") { !MessagesRuntime.active }
+        quiesce()
+        val calls = backend.versionCalls.get()
+        t += 3_600_000
+        state { Updates.fire() }
+        state { Updates.check() }
+        settle(1_000)
+        assertEquals(calls, backend.versionCalls.get())
+        assertEquals(-1L, state { Updates.pendingTickMs() })
+    }
+
+    @Test
+    fun aFaultInsideTheSchedulerIsCaughtAndTheNextCheckStillComesOnTime() {
+        startWithAMessage()
+        // The scheduler's clock breaks once, in the middle of a tick
+        var broken = true
+        Updates.ticksForTests = { if (broken) throw IllegalStateException("scheduler fault") else 50_000_000L }
+        val calls = backend.versionCalls.get()
+        Updates.planned = 0
+        MessageThreads.onStateLater(0L) { Updates.fire() }
+        await(what = "the next tick planned in spite of the fault") { Updates.planned == 180_000L }
+        quiesce()
+        assertEquals(calls, backend.versionCalls.get())
+        assertTrue("the add-on is still on", MessagesRuntime.active)
+        // The next tick runs as planned and checks
+        broken = false
+        MessageThreads.onStateLater(0L) { Updates.fire() }
+        await(what = "the next check") { backend.versionCalls.get() == calls + 1 }
+        // A fault on the network thread, where the cap is counted: a failure, retried after a minute
+        broken = true
+        state { Updates.check() }
+        quiesce()
+        assertEquals(60_000L, Updates.planned)
+        broken = false
+    }
+
+    @Test
+    fun theServersTimeIsUsedForSchedulesWhenThePhonesClockIsMoreThanAMinuteOff() {
+        startWithAMessage()
+        assertEquals("within a minute: the phone's own clock", 0L, Updates.skew)
+        backend.serverTime = iso(now + 30_000)
+        checkNow()
+        assertEquals(0L, Updates.skew)
+        backend.serverTime = iso(now + DAY)
+        checkNow()
+        assertTrue("Clikgate's time, a day on (${Updates.skew})", Math.abs(Updates.skew - DAY) < 10_000L)
+        backend.serverTime = iso(now)
+        checkNow()
+        assertEquals("back within a minute", 0L, Updates.skew)
+    }
+
+    private fun iso(ms: Long): String = java.time.Instant.ofEpochMilli(ms).truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString()
+
+    @Test
+    fun clikgatesTimeCanEndASignedMessageSoonerButNeverKeepItOnOrStartItEarly() {
+        // Signed to end in two hours by the phone's clock: on screen
+        backend.publish(entry(id(1), "inline_card", card, "home_top", "schedule" to obj("ends_at" to iso(now + 2 * 3_600_000L))))
+        start()
+        awaitMessage()
+        started()
+        // Clikgate's time is a day on: by it the signed end has passed, and the message leaves at once
+        backend.serverTime = iso(now + DAY)
+        checkNow()
+        await(what = "the message to leave by Clikgate's time") { place.childCount == 0 }
+    }
+
+    @Test
+    fun clikgatesTimeNeverBringsBackAMessagePastItsSignedEnd() {
+        // Ended an hour ago by the phone's clock; Clikgate's time says it is the day before
+        backend.serverTime = iso(now - DAY)
+        backend.publish(
+            entry(id(1), "inline_card", card, "home_top", "schedule" to obj("ends_at" to iso(now - 3_600_000L))),
+            entry(id(2), "inline_card", card, "home_top", "schedule" to obj("starts_at" to iso(now + 3_600_000L))),
+        )
+        start()
+        started()
+        await(what = "Clikgate's time taken") { Updates.skew < -DAY / 2 }
+        refetch()
+        quiesce()
+        settle(500)
+        assertEquals("neither the ended one nor the one that starts in an hour", 0, place.childCount)
+        // And the other way: Clikgate a day on doesn't start the one that starts in an hour by the phone
+        backend.serverTime = iso(now + DAY)
+        checkNow()
+        refetch()
+        quiesce()
+        settle(500)
+        assertEquals(0, place.childCount)
+    }
+
+    @Test
+    fun aScheduleWithNoSignedEndFollowsClikgatesTime() {
+        // The schedule ends in two hours; the signature has no end of its own
+        backend.document = { it.put("not_after", JSONObject.NULL) }
+        backend.publish(entry(id(1), "inline_card", card, "home_top", "schedule" to obj("ends_at" to iso(now + 2 * 3_600_000L))))
+        start()
+        awaitMessage()
+        started()
+        backend.serverTime = iso(now + DAY)
+        checkNow()
+        await(what = "the schedule's end by Clikgate's time") { place.childCount == 0 }
+    }
+
+    // ------------------------------------------------------------------------------------------------ preview phones
+
+    @Test
+    fun onlyAPairedPhoneWaitsForTheDashboardAndAPreviewArrivesAtOnceWithNoRandomWait() {
+        backend.previewSession = true
+        startWithAMessage()
+        settle(2_000)
+        assertEquals("an ordinary phone never waits", 0, backend.waitCalls.get())
+        Updates.jitterForTests = { 60_000L }
+        // Paired while the dashboard's panel is closed: it asks again when the server says (15 seconds here)
+        backend.previewSession = false
+        backend.retryAfter = 15
+        pairPhone()
+        await(what = "the wait") { backend.waitCalls.get() >= 1 }
+        assertTrue(backend.waitBodies[0].getString("preview_id").isNotEmpty())
+        backend.previewSession = true
+        await(20_000, "the wait held while the panel is open") { backend.waitCalls.get() >= 2 }
+        // A preview for this phone, which changes no version: it comes through the wait, at once
+        val versions = backend.version("live")
+        backend.publish(entry(id(1), "inline_card", card, "home_top"), entry(id(7), "inline_card", card, "home_top", "preview" to true, "fingerprint" to "b".repeat(64)))
+        assertEquals(versions, backend.version("live"))
+        await(10_000, "the preview in its place") { place.childCount == 1 && Safety.liveSessions().any { it.ref.preview } }
+        // No session open: asked again only when the server says
+        backend.previewSession = false
+        settle(2_500)
+        val waits = backend.waitCalls.get()
+        settle(2_000)
+        assertEquals(waits, backend.waitCalls.get())
+        // Unpaired: no more waits
+        backend.previewSession = true
+        ClikgateMessages.unpair()
+        quiesce()
+        state { Updates.waitLoop() }
+        settle(2_000)
+        assertEquals(waits, backend.waitCalls.get())
+    }
+
+    @Test
+    fun aListedInlinePreviewShowsInItsPlaceAndAPreviewPopUpOpensOnlyOnAFreshShowNow() {
+        start(sdkKey = "cg_sdk_test_0123456789")
+        pairPhone()
+        // Listed, with no "Show now": an inline preview is in its place, a preview pop-up stays shut
+        val pop = entry(id(3), "dialog", dialog, null, "preview" to true)
+        backend.publish(entry(id(7), "inline_card", card, "home_top", "preview" to true), pop)
+        refetch()
+        awaitMessage("the listed preview")
+        settle(1_000)
+        assertFalse("no pop-up without Show now", MessagesRuntime.overlayShowing)
+        // Show now, with its first delivery: the pop-up opens
+        val stamp = "2026-11-30T10:01:00Z"
+        backend.publish(entry(id(7), "inline_card", card, "home_top", "preview" to true), pop,
+            extra = obj("show_now" to obj("message_id" to id(3), "mode" to "preview", "honour_rules" to false), "generated_at" to stamp))
+        refetch()
+        await(what = "the preview pop-up") { MessagesRuntime.overlayShowing }
+        quiesce()
+        MessageThreads.onMain { MessagesRuntime.overlay.dismiss("close") }
+        await(what = "it to close") { !MessagesRuntime.overlayShowing }
+        // The same delivery again, then the listing alone: it doesn't open again
+        refetch()
+        settle(800)
+        backend.publish(entry(id(7), "inline_card", card, "home_top", "preview" to true), pop, extra = obj("generated_at" to "2026-11-30T10:02:00Z"))
+        refetch()
+        settle(1_000)
+        assertFalse(MessagesRuntime.overlayShowing)
+        assertEquals("the inline preview is still listed, so still in its place", 1, place.childCount)
+    }
+
+    // ------------------------------------------------------------------------------------------------ on screen
+
+    @Test
+    fun aPlaceRedrawsWhenTheVariantChangesAndAnOpenPopUpIsNotChangedUnderThePerson() {
+        backend.publish(entry(id(1), "inline_card", card, "home_top", "variant" to "a"), entry(id(2), "dialog", dialog, null))
+        start()
+        awaitMessage()
+        await(what = "the pop-up") { MessagesRuntime.overlayShowing }
+        quiesce()
+        val words = JSONObject(Layouts.TEXTS).put("heading", "Something new")
+        backend.publish(
+            entry(id(1), "inline_card", card, "home_top", "variant" to "b"),
+            entry(id(2), "dialog", dialog, null, "version" to 2, "translations" to obj("en" to words)),
+        )
+        refetch()
+        await(what = "the place with the new variant") { Safety.liveSessions().any { it.ref.placeKey != null && it.ref.variant == "b" } }
+        settle(500)
+        val popUp = Safety.liveSessions().first { it.ref.placeKey == null }
+        assertEquals("the open pop-up keeps the version it opened with", 1, popUp.ref.version)
+    }
+
+    private companion object {
+        const val DAY = 86_400_000L
+        val NONE = Any()
+    }
+}

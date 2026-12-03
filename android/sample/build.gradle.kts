@@ -6,6 +6,8 @@ plugins {
 // Configure with -P or ~/.gradle/gradle.properties:
 //   clikgate.sdkKey=cg_sdk_...  clikgate.apiBaseUrl=http://10.0.2.2:8000  clikgate.linkDomain=inv.myapp.com
 //   clikgate.programId=rpg_...
+// In-app messages (your organisation's public signing keys, separated by commas; without them messages stay off):
+//   clikgate.signingKeys=cgpk_live_...,cgpk_backup_...,cgpk_test_...
 // Push (optional; FCM without google-services.json):
 //   clikgate.firebaseApiKey=...  clikgate.firebaseAppId=...  clikgate.firebaseProjectId=...  clikgate.firebaseSenderId=...
 fun prop(name: String, default: String) = (findProperty(name) as String?) ?: default
@@ -28,6 +30,7 @@ android {
         buildConfigField("String", "CLIKGATE_API_BASE_URL", "\"${prop("clikgate.apiBaseUrl", "https://sdk.clikgate.com")}\"")
         buildConfigField("String", "CLIKGATE_LINK_DOMAIN", "\"$linkDomain\"")
         buildConfigField("String", "CLIKGATE_PROGRAM_ID", "\"${prop("clikgate.programId", "rpg_sample")}\"")
+        buildConfigField("String", "CLIKGATE_SIGNING_KEYS", "\"${prop("clikgate.signingKeys", "")}\"")
         buildConfigField("String", "FIREBASE_API_KEY", "\"${prop("clikgate.firebaseApiKey", "")}\"")
         buildConfigField("String", "FIREBASE_APP_ID", "\"${prop("clikgate.firebaseAppId", "")}\"")
         buildConfigField("String", "FIREBASE_PROJECT_ID", "\"${prop("clikgate.firebaseProjectId", "")}\"")
@@ -60,6 +63,9 @@ kotlin {
 
 dependencies {
     implementation(project(":clikgate"))
+    // Clikgate Engage: in-app messages, a package of its own next to the Clikgate SDK
+    // (com.clikgate:clikgate-engage). An app that doesn't want them leaves this line out.
+    implementation(project(":clikgate-messages"))
     // Includes the Engage features (com.clikgate.engage): invite link, stats and WhatsApp share without a backend.
     // FCM without the google-services plugin: the app builds and runs without
     // google-services.json; push registration is skipped when Firebase isn't configured.

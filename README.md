@@ -12,6 +12,7 @@ Clikgate SDK API (`/v1/sdk/*` on `sdk.clikgate.com`).
 | Package | Path | Distribution | Current version | Guide |
 |---|---|---|---|---|
 | Android SDK (Kotlin, minSdk 21) | [`android/`](android) | Maven Central `com.clikgate:clikgate-android` | 2.1.8 | [docs/android.md](docs/android.md) |
+| Clikgate Engage for Android: in-app messages, an add-on to the Android SDK | [`android/clikgate-messages`](android/clikgate-messages) | Maven Central `com.clikgate:clikgate-engage` | 1.0.0 (not released yet) | [docs/android.md](docs/android.md) (section 6e) |
 | iOS SDK (Swift, iOS 13+) | [`ios/`](ios) | Swift Package Manager, CocoaPods `Clikgate`, XCFramework | 2.1.8 | [docs/ios.md](docs/ios.md) |
 | Flutter plugin | [`flutter/`](flutter) | pub.dev `clikgate_flutter` | 2.1.8 | [docs/flutter.md](docs/flutter.md), [iOS setup](docs/flutter_ios_setup.md) |
 | React Native | [`react-native/`](react-native) | npm `@clikgate/react-native` (+ Expo config plugin) | 2.1.8 | [docs/react-native.md](docs/react-native.md) |
@@ -21,6 +22,25 @@ These are the **core SDKs**: only what must happen on the device (deep links, at
 goals, identifyUser and the installation ID, apply code / referred-by, push token / uninstall checks, feature switches). The
 Flutter and React Native packages are thin bridges over the native SDKs: all attribution,
 queueing and referral logic is in the native code.
+
+### In-app messages: Clikgate Engage, a separate package
+
+Messages a business's marketing team creates in Clikgate and its app draws with its own views, fonts and colours, in
+named places inside its screens and over them. They are **not** in the Clikgate SDK: an app that wants them adds a
+second package, **Clikgate Engage**, next to it (on Android `com.clikgate:clikgate-engage`, code in
+[`android/clikgate-messages`](android/clikgate-messages)). Clikgate Engage needs the Clikgate SDK and never changes
+it; it has its own version and says which Clikgate SDK versions it works with. With another Clikgate SDK in the app
+it doesn't start, and says so in one line of the log. It stays off (no network calls, no downloads, nothing drawn)
+until the organisation publishes its first message. An app shows only messages signed with its organisation's own
+keys: on Android it gives their public keys with
+`ClikgateMessages.setSigningKeys(listOf("cgpk_live_…", "cgpk_backup_…", "cgpk_test_…"))`. While the app is open
+it picks up new messages, edits and pauses without a restart: it asks Clikgate whether anything changed every 180
+seconds while in front (`ClikgateMessages.checkInterval`, from 60 to 900 seconds; every 10 minutes in Data Saver or
+on 2G, never in the background, at most 60 times an hour) and fetches the messages only when something did. Setup:
+[docs/android.md](docs/android.md) (section 6e).
+
+Clikgate Engage (the package for in-app messages) is not the same thing as the Engage features below, which are part
+of the Clikgate SDK itself.
 
 ### Engage features (in every SDK, for apps without a backend)
 
@@ -240,7 +260,7 @@ Change a field in the contract, the schemas, the backend and every SDK together.
 | Flutter | `cd flutter && flutter pub get && flutter analyze && flutter test`, same in `flutter/example/` (Flutter 3.35) |
 | Sample backend | `cd samples/backend && python3.12 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt && .venv/bin/python -m pytest` |
 | React Native | `cd react-native && npm ci && npm test` (core and Engage) |
-| Core / Engage boundaries | `scripts/check_sdk_boundaries.sh` (API snapshots, "no Engage API in core", "core code never uses Engage", size budgets for core and Engage) |
+| Core / Engage boundaries | `scripts/check_sdk_boundaries.sh` (API snapshots, "no Engage API in core", "core code never uses Engage", size budgets for core and Engage; for Clikgate Engage on Android, the add-on for in-app messages, under 300 KB in a native app (296.9 KB); the figures with its Compose layer in use, 303.4 KB, and for an app made with React Native or Flutter, 302.6 KB, are printed and have no limit) |
 | Setup command | `cd cli && npm ci && npm run typecheck && npm test && npm run build` (output `cli/dist/cli.cjs`); `node scripts/check_cli_sdk_versions.mjs` (versions it writes = the SDKs here) |
 
 CI workflows are in `.github/workflows/` (one per SDK, each with a release job on its own tag

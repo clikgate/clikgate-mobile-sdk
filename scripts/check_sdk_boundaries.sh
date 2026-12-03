@@ -19,7 +19,11 @@
 #      (scripts/generate_providers.py --check), and the published sources of each package pass the
 #      release scan (scripts/scan_release_packages.py: no TODO/FIXME, internal references, internal
 #      hosts, staff references or debug code). Built artefacts (AAR, XCFramework) are scanned in
-#      .github/workflows/release-scan.yml and before every release.
+#      .github/workflows/release-scan.yml and before every release;
+#   6. the message-signing test vectors in shared/signing are the ones the server SDKs publish
+#      (scripts/sync_signing_vectors.py --check; compared when that checkout is next to this one),
+#      and the tables Android checks values filled in on the phone with are made from them
+#      (android/scripts/make_value_tables.py --check).
 #
 # Usage:
 #   scripts/check_sdk_boundaries.sh [--only android|ios|flutter|rn] [--skip-size] [--update]
@@ -62,6 +66,7 @@ step() {
 providers_check() { python3 "$ROOT/scripts/generate_providers.py" --check; }
 share_targets_check() { python3 "$ROOT/scripts/generate_share_targets.py" --check; }
 no_identify_check() { python3 "$ROOT/scripts/check_no_identify.py"; }
+signing_vectors_check() { python3 "$ROOT/scripts/sync_signing_vectors.py" --check; }
 scan() { python3 "$ROOT/scripts/scan_release_packages.py" "$@"; }
 
 # ------------------------------------------------------------------ Android
@@ -78,14 +83,21 @@ android_api() {
   if [ $UPDATE = 1 ]; then
     heavy ./gradlew apiDump -q --console=plain
   else
-    # apiCheck: BCV snapshot (clikgate/api/clikgate.api: core + com.clikgate.engage).
+    # apiCheck: BCV snapshots (clikgate/api/clikgate.api: core + com.clikgate.engage;
+    # clikgate-messages/api/clikgate-messages.api: Clikgate Engage, the add-on for in-app messages).
     # CoreBoundaryTest: forbidden names outside com.clikgate.engage in the snapshot.
     # checkNoEngageDependency: no core source (outside com/clikgate/engage) references com.clikgate.engage.
+    # checkNoForcedExtras: the add-on adds no Compose, image library, permission or component.
+    # checkMessageSafetyRules: no web view, code loading, unguarded view, thread, log or network call of its own.
     heavy ./gradlew apiCheck :clikgate:checkNoEngageDependency \
+      :clikgate-messages:checkNoForcedExtras :clikgate-messages:checkMessageSafetyRules \
       :clikgate:testDebugUnitTest --tests com.clikgate.CoreBoundaryTest -q --console=plain
   fi
 }
+android_value_tables() { python3 "$ROOT/android/scripts/make_value_tables.py" --check; }
 android_size() { cd "$ROOT/android" && heavy ./scripts/check_size.sh; }
+# The Clikgate SDK's artifact (clikgate-android) is byte for byte the same with and without the add-on.
+android_core_unchanged() { cd "$ROOT/android" && heavy ./scripts/check_core_unchanged.sh; }
 android_stop() { cd "$ROOT/android" && ./gradlew --stop >/dev/null 2>&1 || true; }
 
 # ------------------------------------------------------------------ iOS
@@ -111,10 +123,13 @@ rn_api() {
 [ $UPDATE = 1 ] || step "providers: generated Provider types match shared/providers.json" providers_check
 [ $UPDATE = 1 ] || step "share targets: generated ShareApp and share tables match shared/share_targets.json" share_targets_check
 [ $UPDATE = 1 ] || step "docs: no identify() left (identifyUser() replaced it)" no_identify_check
+[ $UPDATE = 1 ] || step "signing vectors: shared/signing matches the server SDKs' vectors" signing_vectors_check
 if want android; then
   android_sdk
+  [ $UPDATE = 1 ] || step "android: the tables for values filled in on the phone match shared/signing/data.json" android_value_tables
   step "android: API snapshots + no Engage in core + dependency check" android_api
   [ $SIZE = 1 ] && [ $UPDATE = 0 ] && step "android: size budgets" android_size
+  [ $SIZE = 1 ] && [ $UPDATE = 0 ] && step "android: the Clikgate SDK's artifact unchanged by Clikgate Engage" android_core_unchanged
   android_stop
 fi
 if want ios; then

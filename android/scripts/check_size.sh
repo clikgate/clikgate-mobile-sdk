@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Size budgets: core Android < 150 KB, Engage Android < 44 KB (40 KB before share.link was added).
+# Size budgets: the Clikgate SDK's core classes < 150 KB and its Engage features (com.clikgate.engage) < 44 KB (40 KB
+# before share.link was added), both exactly as before; and Clikgate Engage, the separate add-on for in-app messages
+# (com.clikgate:clikgate-engage), at most 300 KB of its own: what it adds to an app that already has the Clikgate SDK.
 #
-# Builds the release AAR (unminified, as published; since 2.1.0 one artifact with the Engage features under
-# com.clikgate.engage) and reports, for the core classes and the Engage classes separately:
+# Builds the release AARs (unminified, as published): the Clikgate SDK (clikgate-android, with its Engage features
+# under com.clikgate.engage) and the add-on (clikgate-engage, code in com.clikgate.messages).
+# Reports, for the SDK's core classes, its Engage features and the add-on separately:
 #   jar      the part's classes, zipped (as in the AAR's classes.jar)
 #   classes  sum of the uncompressed .class files
 #   d8       DEX of the library's own classes, no shrinking (d8 --release --min-api 21)
@@ -10,7 +13,25 @@
 #            method ships; apps shrink with R8, so this is the app-size contribution). Kotlin
 #            @Metadata annotations are not kept: R8 drops them in apps unless kotlin.Metadata is
 #            kept explicitly (AGP's default rules don't), and they'd be ~1/3 of the Engage number.
-# The budget is enforced on the R8 number.
+# The budget is enforced on the R8 number. For the SDK's two parts, the libraries a part is compiled against are
+# its classpath and are not counted.
+#
+# The add-on is measured by itself, as an app gets it: an app that has the Clikgate SDK and the add-on, minus the
+# same app with the Clikgate SDK alone. Both are shrunk by R8 together with every library they bring in (the public
+# API kept, nothing else in the app), so library code that only the add-on reaches counts as the add-on's, and
+# nothing of the Clikgate SDK does. The resources the add-on ships are added. The add-on's own classes alone are
+# printed too, for orientation; that figure leaves out what the add-on uses of its libraries, so it is not the
+# budget figure.
+#
+# The budget is for a native Android app: the public API an app's own code calls. ClikgateMessagesHost is not part
+# of that. It holds the hooks for Clikgate's packages for other frameworks (React Native, Flutter), behind
+# @ClikgateInternalApi; a native app never calls them, and its R8 removes them. So the budget figure is measured
+# without them kept, and a second figure says what an app made with React Native or Flutter carries, with the
+# hooks kept as well. That second figure is printed and written down, and no budget is held against it. The same
+# goes for the figure with the Compose layer in use (apps that already have Compose): printed, not held to a budget.
+# Both figures are written to clikgate-messages/build/reports/clikgate-messages-size.txt.
+#
+# It also prints the startup figures the add-on's unit tests measured (StartupTest), when they have run.
 #
 # Usage: android/scripts/check_size.sh [--no-build]
 # Env: ANDROID_HOME / ANDROID_SDK_ROOT (else local.properties sdk.dir, else the SDK's default place on macOS or Linux),
@@ -22,11 +43,10 @@ cd "$(dirname "$0")/.."
 
 CORE_BUDGET_KB=150
 ENGAGE_BUDGET_KB=44
+MESSAGES_BUDGET_KB=300
+# The hooks for hosts in other frameworks, which a native Android app never calls (see above)
+HOOKS_CLASS=com.clikgate.messages.ClikgateMessagesHost
 AGP_BUILD_TOOLS=35.0.0 # AGP 8.9's default; update together with agp in gradle/libs.versions.toml
-
-if [ "${1:-}" != "--no-build" ]; then
-  ./gradlew :clikgate:assembleRelease -q --console=plain
-fi
 
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 if [ -z "$SDK" ] && [ -f local.properties ]; then SDK="$(grep '^sdk.dir=' local.properties | cut -d= -f2-)"; fi
@@ -34,6 +54,15 @@ if [ -z "$SDK" ]; then
   for d in "$HOME/Library/Android/sdk" "$HOME/Android/Sdk"; do [ -d "$d" ] && SDK="$d" && break; done
 fi
 [ -n "$SDK" ] || { echo "Android SDK not found (set ANDROID_HOME)"; exit 2; }
+# The build is told where the SDK was found, so it also runs on a machine with neither ANDROID_HOME nor a
+# local.properties
+export ANDROID_HOME="$SDK"
+
+if [ "${1:-}" != "--no-build" ]; then
+  ./gradlew :clikgate:assembleRelease :clikgate-messages:assembleRelease :clikgate-messages:copySizeClasspath \
+    :clikgate-messages:copyCoreSizeClasspath -q --console=plain
+fi
+
 BT="$SDK/build-tools/${BUILD_TOOLS:-$AGP_BUILD_TOOLS}"
 [ -d "$BT" ] || { echo "build-tools ${BUILD_TOOLS:-$AGP_BUILD_TOOLS} not installed in $SDK (run the build once, or set BUILD_TOOLS)"; exit 2; }
 echo "Measuring with $(basename "$BT")/lib/d8.jar"
@@ -46,27 +75,32 @@ trap 'rm -rf "$WORK"' EXIT
 
 kb() { awk "BEGIN { printf \"%.1f\", $1 / 1024 }"; }
 
-measure() { # name classes-jar keep-package classpath-jar consumer-rules
-  local name="$1" src="$2" pkg="$3" cp="${4:-}"
+measure() { # name classes-jar keep-package classpath-jars(colon-separated) consumer-rules [classes to keep, default: keep-package.*]
+  local name="$1" src="$2" pkg="$3" cp="${4:-}" kept="${6:-$3.*}"
   local dir="$WORK/$name"
   mkdir -p "$dir/x" "$dir/d8" "$dir/r8"
   cp "$src" "$dir/classes.jar"
   local jar=$(stat -f%z "$dir/classes.jar" 2>/dev/null || stat -c%s "$dir/classes.jar")
   (cd "$dir/x" && unzip -q -o ../classes.jar)
   local classes=$(find "$dir/x" -name '*.class' -exec cat {} + | wc -c | tr -d ' ')
-  local cparg=()
-  [ -n "$cp" ] && cparg=(--classpath "$cp")
+  local cparg=() entry
+  if [ -n "$cp" ]; then
+    local IFS=:
+    for entry in $cp; do cparg+=(--classpath "$entry"); done
+    unset IFS
+  fi
   java -cp "$D8JAR" com.android.tools.r8.D8 --release --min-api 21 --lib "$ANDROID_JAR" ${cparg[@]+"${cparg[@]}"} \
-    --output "$dir/d8" "$dir/classes.jar" 2>/dev/null
+    --output "$dir/d8" "$dir/classes.jar" > "$dir/d8.log" 2>&1 || { echo "d8 failed for $name:"; tail -20 "$dir/d8.log"; exit 2; }
   local d8=$(stat -f%z "$dir/d8/classes.dex" 2>/dev/null || stat -c%s "$dir/d8/classes.dex")
   cat > "$dir/keep.pro" <<PRO
--keep public class $pkg.* { public protected *; }
+-keep public class $kept { public protected *; }
 -keepattributes Signature,InnerClasses,EnclosingMethod
 -dontwarn **
 -ignorewarnings
 PRO
   java -cp "$D8JAR" com.android.tools.r8.R8 --release --min-api 21 --dex --lib "$ANDROID_JAR" ${cparg[@]+"${cparg[@]}"} \
-    --pg-conf "$dir/keep.pro" --pg-conf "$5" --output "$dir/r8" "$dir/classes.jar" 2>/dev/null
+    --pg-conf "$dir/keep.pro" --pg-conf "$5" --output "$dir/r8" "$dir/classes.jar" > "$dir/r8.log" 2>&1 \
+    || { echo "R8 failed for $name:"; grep -v '^Info\|^Proguard\|^  \|^}' "$dir/r8.log" | tail -20; exit 2; }
   local r8=$(stat -f%z "$dir/r8/classes.dex" 2>/dev/null || stat -c%s "$dir/r8/classes.dex")
   printf "%-8s jar %7s KB | classes %7s KB | d8 %7s KB | r8 (public API kept) %7s KB\n" \
     "$name" "$(kb "$jar")" "$(kb "$classes")" "$(kb "$d8")" "$(kb "$r8")"
@@ -84,10 +118,108 @@ printf -- '-dontwarn **\n' > "$WORK/engage-rules.pro"
 measure core "$WORK/split/core.jar" com.clikgate "" clikgate/consumer-rules.pro
 measure engage "$WORK/split/engage.jar" com.clikgate.engage "$WORK/split/core.jar" "$WORK/engage-rules.pro"
 
+# The add-on's own classes alone, with the Clikgate SDK and the libraries as the classpath (for orientation).
+MESSAGES_AAR=clikgate-messages/build/outputs/aar/clikgate-messages-release.aar
+[ -f "$MESSAGES_AAR" ] || { echo "$MESSAGES_AAR not found (build :clikgate-messages:assembleRelease)"; exit 2; }
+mkdir -p "$WORK/messages-aar"
+unzip -q -o "$MESSAGES_AAR" -d "$WORK/messages-aar"
+# (the classpath jars include the Clikgate SDK's own classes.jar: the add-on depends on the project)
+MESSAGES_CP=""
+FULL_JARS=()
+for jar in clikgate-messages/build/size-classpath/*.jar; do
+  [ -f "$jar" ] && MESSAGES_CP="${MESSAGES_CP:+$MESSAGES_CP:}$jar" && FULL_JARS+=("$jar")
+done
+[ -n "$MESSAGES_CP" ] || { echo "clikgate-messages/build/size-classpath is empty (run :clikgate-messages:copySizeClasspath)"; exit 2; }
+CORE_JARS=()
+for jar in clikgate-messages/build/size-classpath-core/*.jar; do
+  [ -f "$jar" ] && CORE_JARS+=("$jar")
+done
+[ ${#CORE_JARS[@]} -gt 0 ] || { echo "clikgate-messages/build/size-classpath-core is empty (run :clikgate-messages:copyCoreSizeClasspath)"; exit 2; }
+measure add-on "$WORK/messages-aar/classes.jar" com.clikgate.messages "$MESSAGES_CP" clikgate-messages/consumer-rules.pro \
+  "!$HOOKS_CLASS,com.clikgate.messages.*"
+messages_res=0
+if [ -d "$WORK/messages-aar/res" ]; then
+  messages_res=$(find "$WORK/messages-aar/res" -type f -exec cat {} + | wc -c | tr -d ' ')
+fi
+# For orientation only: the same classes with nothing removed (every class and member of the module kept, names
+# shortened).
+printf -- '-keep,allowobfuscation class com.clikgate.messages.internal.** { *; }\n' > "$WORK/messages-all.pro"
+cat clikgate-messages/consumer-rules.pro >> "$WORK/messages-all.pro"
+measure add-on-all "$WORK/messages-aar/classes.jar" com.clikgate.messages "$MESSAGES_CP" "$WORK/messages-all.pro" > /dev/null
+printf "the add-on alone, nothing removed (upper bound of its own classes): %s KB\n" "$(kb "$(cat "$WORK/add-on-all.r8")")"
+
+# The budget figure. One app is shrunk whole: the given jars are all program code, the public API is kept (for
+# the add-on: what a native app calls; then once more with the hooks for other frameworks kept as well).
+app() { # name rules jar...
+  local name="$1" rules="$2"
+  shift 2
+  local dir="$WORK/$name"
+  mkdir -p "$dir/out"
+  java -Xmx1500m -cp "$D8JAR" com.android.tools.r8.R8 --release --min-api 21 --dex --lib "$ANDROID_JAR" \
+    --pg-conf "$rules" --output "$dir/out" "$@" > "$dir/r8.log" 2>&1 \
+    || { echo "R8 failed for $name:"; grep -v '^Info\|^Proguard\|^  \|^}' "$dir/r8.log" | tail -20; exit 2; }
+  local total=0 f
+  for f in "$dir/out"/*.dex; do
+    total=$(( total + $(stat -f%z "$f" 2>/dev/null || stat -c%s "$f") ))
+  done
+  echo "$total" > "$WORK/$name.app"
+}
+{
+  printf -- '-keep public class com.clikgate.* { public protected *; }\n'
+  printf -- '-keep public class com.clikgate.engage.* { public protected *; }\n'
+  printf -- '-keepattributes Signature,InnerClasses,EnclosingMethod\n-dontwarn **\n-ignorewarnings\n'
+  cat clikgate/consumer-rules.pro
+} > "$WORK/app-core.pro"
+{
+  cat "$WORK/app-core.pro"
+  printf -- '\n-keep public class !%s,com.clikgate.messages.* { public protected *; }\n' "$HOOKS_CLASS"
+  cat clikgate-messages/consumer-rules.pro
+} > "$WORK/app-full.pro"
+{
+  cat "$WORK/app-full.pro"
+  printf -- '\n-keep public class com.clikgate.messages.compose.* { public protected *; }\n'
+} > "$WORK/app-full-compose.pro"
+{
+  cat "$WORK/app-full.pro"
+  printf -- '\n-keep public class %s { public protected *; }\n' "$HOOKS_CLASS"
+} > "$WORK/app-full-hooks.pro"
+app app-core "$WORK/app-core.pro" "${CORE_JARS[@]}"
+app app-full "$WORK/app-full.pro" "${FULL_JARS[@]}" "$WORK/messages-aar/classes.jar"
+# An app made with React Native or Flutter: the same app with the hooks for those hosts kept as well
+app app-full-hooks "$WORK/app-full-hooks.pro" "${FULL_JARS[@]}" "$WORK/messages-aar/classes.jar"
+# The Compose layer (com.clikgate.messages.compose) is used only by apps that already have Compose: the same app with
+# that layer kept as well (Compose itself is the app's own, and not counted).
+app app-full-compose "$WORK/app-full-compose.pro" "${FULL_JARS[@]}" "$WORK/messages-aar/classes.jar"
+core_app=$(cat "$WORK/app-core.app")
+messages_total=$(( $(cat "$WORK/app-full.app") - core_app + messages_res ))
+compose_total=$(( $(cat "$WORK/app-full-compose.app") - core_app + messages_res ))
+hooks_total=$(( $(cat "$WORK/app-full-hooks.app") - core_app + messages_res ))
+libraries=$(( messages_total - messages_res - $(cat "$WORK/add-on.r8") ))
+printf "an app with the Clikgate SDK and its libraries: %s KB; with Clikgate Engage added: %s KB\n" "$(kb "$core_app")" "$(kb "$(cat "$WORK/app-full.app")")"
+printf "Clikgate Engage by itself in a native Android app: %s KB = its own classes %s KB + what it uses of its libraries %s KB + resources %s KB (the app with the add-on minus the same app with the Clikgate SDK alone; budget %s KB)\n" \
+  "$(kb "$messages_total")" "$(kb "$(cat "$WORK/add-on.r8")")" "$(kb "$libraries")" "$(kb "$messages_res")" "$MESSAGES_BUDGET_KB"
+printf "Clikgate Engage by itself in a native Android app with its Compose layer in use: %s KB (apps that have Compose; printed, no budget is held against this figure)\n" "$(kb "$compose_total")"
+printf "Clikgate Engage by itself in an app made with React Native or Flutter: %s KB (the hooks for hosts in other frameworks kept as well: %s KB more; no budget is held against this figure)\n" \
+  "$(kb "$hooks_total")" "$(kb "$(( hooks_total - messages_total ))")"
+mkdir -p clikgate-messages/build/reports
+{
+  printf "native Android app: %s KB\n" "$(kb "$messages_total")"
+  printf "native Android app with the Compose layer in use: %s KB\n" "$(kb "$compose_total")"
+  printf "app made with React Native or Flutter (hooks kept): %s KB\n" "$(kb "$hooks_total")"
+  printf "budget (native Android app, without the Compose layer; the other figures are printed only): %s KB\n" "$MESSAGES_BUDGET_KB"
+} > clikgate-messages/build/reports/clikgate-messages-size.txt
+
+STARTUP=clikgate-messages/build/reports/clikgate-messages-startup.txt
+if [ -f "$STARTUP" ]; then
+  echo "Startup of Clikgate Engage (unit tests on this machine's JVM; budget 20 ms on the main thread):"
+  sed 's/^/  /' "$STARTUP"
+fi
+
 fail=0
 core_kb=$(( $(cat "$WORK/core.r8") / 1024 ))
 engage_kb=$(( $(cat "$WORK/engage.r8") / 1024 ))
 [ "$core_kb" -lt "$CORE_BUDGET_KB" ] || { echo "FAIL: core R8 dex ${core_kb} KB >= ${CORE_BUDGET_KB} KB"; fail=1; }
 [ "$engage_kb" -lt "$ENGAGE_BUDGET_KB" ] || { echo "FAIL: engage R8 dex ${engage_kb} KB >= ${ENGAGE_BUDGET_KB} KB"; fail=1; }
-[ $fail -eq 0 ] && echo "Size budgets OK (core < ${CORE_BUDGET_KB} KB, engage < ${ENGAGE_BUDGET_KB} KB, R8 dex with public API kept)"
+[ "$messages_total" -le $(( MESSAGES_BUDGET_KB * 1024 )) ] || { echo "FAIL: Clikgate Engage by itself in a native Android app $(kb "$messages_total") KB > ${MESSAGES_BUDGET_KB} KB"; fail=1; }
+[ $fail -eq 0 ] && echo "Size budgets OK (Clikgate SDK: core < ${CORE_BUDGET_KB} KB, its Engage features < ${ENGAGE_BUDGET_KB} KB; Clikgate Engage, the add-on, by itself in a native Android app with its libraries <= ${MESSAGES_BUDGET_KB} KB; R8 dex with the public API an app calls kept)"
 exit $fail

@@ -1,0 +1,442 @@
+package com.clikgate.messages.layout
+
+import com.clikgate.messages.internal.blocks.Blocks
+import com.clikgate.messages.internal.blocks.Gauge
+import com.clikgate.messages.internal.blocks.Words
+import com.clikgate.messages.internal.gate.ActionPolicy
+import com.clikgate.messages.internal.host.OverlayFrameView
+import com.clikgate.messages.internal.layout.BlockComponents
+import com.clikgate.messages.internal.layout.BlockKind
+import com.clikgate.messages.internal.layout.DesignMode
+import com.clikgate.messages.internal.layout.FramePlan
+import com.clikgate.messages.internal.layout.ImageSource
+import com.clikgate.messages.internal.layout.IsoTime
+import com.clikgate.messages.internal.layout.LayoutEngine
+import com.clikgate.messages.internal.layout.LayoutParser
+import com.clikgate.messages.internal.layout.MessageFormat
+import com.clikgate.messages.internal.layout.MessagePlan
+import com.clikgate.messages.internal.layout.PlacedBlock
+import com.clikgate.messages.internal.layout.RenderEnvironment
+import com.clikgate.messages.internal.layout.RenderInput
+import com.clikgate.messages.internal.manifest.Languages
+import com.clikgate.messages.internal.safety.Deadline
+import com.clikgate.messages.internal.safety.Refused
+import com.clikgate.messages.internal.theme.AppTheme
+import com.clikgate.messages.internal.theme.Styles
+import com.clikgate.messages.testkit.MessageTest
+import java.io.File
+import java.security.MessageDigest
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * The layout engine against the shared layout conformance suite every renderer passes (L65): the same designs, the
+ * same font-free text measure (every code point half an em wide, L50), every frame and box compared with the
+ * reference engine's, every refused layout refused, and every table row given. The suite
+ * (`resources/layout/layout_conformance.json`) is the same file the other platforms run. A difference is this
+ * engine's mistake, never the suite's.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(shadows = [HalfEmPaint::class])
+internal class LayoutConformanceTest : MessageTest() {
+
+    /** The largest difference from the suite of any x, y, w, h, font size or frame value (L65 allows 0.002). */
+    private var largest = 0.0
+    private var largestAt = ""
+    private val differences = ArrayList<String>()
+    private var compared = 0
+    private var matched = 0
+
+    @Test
+    fun theSuiteIsTheOneEveryPlatformRuns() {
+        val hash = MessageDigest.getInstance("SHA-256").digest(resource()).joinToString("") { "%02x".format(it) }
+        assertEquals(SUITE_SHA256, hash)
+        assertEquals("1.3.0", suite().getString("engine"))
+    }
+
+    @Test
+    fun everyFrameAndBoxIsWhereTheReferenceEnginePutsIt() {
+        val suite = suite()
+        var expected = 0
+        var variants = 0
+        val cases = suite.getJSONArray("cases")
+        for (i in 0 until cases.length()) {
+            val case = cases.getJSONObject(i)
+            val list = case.getJSONArray("variants")
+            for (v in 0 until list.length()) {
+                val variant = list.getJSONObject(v)
+                variants++
+                val label = label(case, variant)
+                val frames = variant.getJSONArray("frames")
+                expected += boxes(frames)
+                val plan = try {
+                    plan(case, variant)
+                } catch (e: Refused) {
+                    differences.add("$label: refused (${e.reason.code})")
+                    continue
+                }
+                compareFrames(label, plan.frames, plan, frames, null)
+            }
+        }
+        // L63: rotating places, each message laid out alone and the slides sharing the tallest height
+        val rotations = suite.getJSONArray("rotations")
+        for (i in 0 until rotations.length()) {
+            val rotation = rotations.getJSONObject(i)
+            val list = rotation.getJSONArray("variants")
+            for (v in 0 until list.length()) {
+                val variant = list.getJSONObject(v)
+                variants++
+                val frames = variant.getJSONArray("frames")
+                expected += boxes(frames)
+                val plans = rotation(rotation, variant)
+                compareFrames(label(rotation, variant), plans.map { it.frames.single() }, plans.firstOrNull(), frames, plans.indices.map { "m${it + 1}" })
+            }
+        }
+        println("LAYOUT CONFORMANCE: $matched of $compared boxes match ($expected in the suite, $variants cases)")
+        println("LAYOUT CONFORMANCE: largest difference ${String.format(java.util.Locale.ROOT, "%.3e", largest)} ($largestAt)")
+        for (d in differences) println("DIFF $d")
+        assertTrue("$variants cases: at least 241 expected", variants >= 241)
+        assertTrue("$expected boxes: at least 2,114 expected", expected >= 2114)
+        if (differences.isNotEmpty() || compared < expected) {
+            fail("$matched of $expected boxes match; ${differences.size} differences:\n" + differences.joinToString("\n"))
+        }
+    }
+
+    @Test
+    fun aCaptionWithoutWordsIsShownEmptyAndAPictureNotOnThePhoneWaits() {
+        // As a phone gets them: a caption's id has no words (an empty caption, L39), a picture isn't on the phone
+        val cases = cases()
+        val reasons = HashMap<String, String>()
+        for (i in 0 until cases.length()) {
+            val case = cases.getJSONObject(i)
+            val name = case.getString("name")
+            if (name != "countdown_states" && name != "sizes_and_clamps") continue
+            val variant = case.getJSONArray("variants").getJSONObject(0)
+            reasons[name] = try {
+                engine().plan(input(case, MessageFormat.of(case.getString("format"))!!, variant.getDouble("text_setting"), variant.getDouble("text_cap"), false, false), Deadline(60_000))
+                "shown"
+            } catch (e: Refused) {
+                e.reason.code
+            }
+        }
+        assertEquals(mapOf("countdown_states" to "shown", "sizes_and_clamps" to "asset_missing"), reasons)
+    }
+
+    @Test
+    fun everyRefusedLayoutIsRefusedForItsReason() {
+        val refused = suite().getJSONArray("refused")
+        assertTrue(refused.length() >= 37)
+        val wrong = ArrayList<String>()
+        for (i in 0 until refused.length()) {
+            val case = refused.getJSONObject(i)
+            val name = case.getString("name")
+            val reason = case.getString("reason")
+            val format = MessageFormat.of(case.getString("format"))!!
+            val got = try {
+                engine().plan(input(case, format, case.getDouble("text_setting"), 1.3, case.getString("direction") == "rtl", false), Deadline(60_000))
+                null
+            } catch (e: Refused) {
+                e.reason.code
+            }
+            // A layout the API refuses is refused by the parser, with Android's own reason; the shared limits of L9
+            // by their names
+            val ok = if (reason == "invalid_layout") got != null && parserRefuses(case, format) else got == reason
+            println("REFUSED $name: ${got ?: "laid out"} (suite: $reason)")
+            if (!ok) wrong.add("$name: ${got ?: "laid out"}, the suite says $reason")
+        }
+        if (wrong.isNotEmpty()) fail(wrong.joinToString("\n"))
+    }
+
+    @Test
+    fun everyTableRowIsGiven() {
+        val tables = suite().getJSONObject("tables")
+        val wrong = ArrayList<String>()
+        // L62
+        val directions = tables.getJSONArray("directions")
+        for (i in 0 until directions.length()) {
+            val row = directions.getJSONArray(i)
+            val rtl = Languages.rtl(row.getString(0))
+            if (rtl != (row.getString(1) == "rtl")) wrong.add("direction of ${row.getString(0)}: rtl $rtl")
+        }
+        // L3: the width a pop-up gets; L2: the scale of a design frame at a width
+        val widths = tables.getJSONArray("available_widths")
+        for (i in 0 until widths.length()) {
+            val row = widths.getJSONObject(i)
+            val format = MessageFormat.of(row.getString("format"))!!
+            val available = row.getDouble("available_width")
+            if (format.overlay) {
+                val got = OverlayFrameView.availableWidth(format, Math.round(row.getDouble("screen_width")).toInt(), 1f)
+                if (Math.abs(got - available) > 0.5) wrong.add("available width of ${format.wire} on ${row.getDouble("screen_width")}: $got, the suite $available")
+            }
+            // At one pixel a dp a width in whole pixels: a fractional width (a place at a share of the screen) isn't one
+            if (Math.abs(Math.round(available) - available) < 1e-9) {
+                val env = RenderEnvironment(Math.round(available).toInt(), 1f, 1.0, 1.0, false, false, 0L, emptySet())
+                val scale = env.scale(DesignMode.CUSTOM)
+                if (Math.abs(scale - row.getDouble("design_scale")) > 0.000001) wrong.add("design scale at $available: $scale, the suite ${row.getDouble("design_scale")}")
+            }
+        }
+        // L15
+        val scales = tables.getJSONArray("text_scales")
+        for (i in 0 until scales.length()) {
+            val row = scales.getJSONArray(i)
+            val setting = if (row.isNull(1)) Float.NaN else row.getDouble(1).toFloat()
+            val cap = row.getDouble(2).toFloat()
+            val got = if (row.getString(0) == "match_app") RenderEnvironment.matchTextScale(setting) else RenderEnvironment.textScale(setting, cap)
+            if (Math.abs(got - row.getDouble(3)) > 1e-9) wrong.add("text scale ${row.getString(0)} $setting cap $cap: $got, the suite ${row.getDouble(3)}")
+        }
+        // L7: one pass, left to right
+        val placeholders = tables.getJSONObject("placeholders")
+        val values = HashMap<String, String>()
+        placeholders.getJSONObject("values").let { o -> for (key in o.keys()) values[key] = o.getString(key) }
+        val rows = placeholders.getJSONArray("rows")
+        for (i in 0 until rows.length()) {
+            val row = rows.getJSONArray(i)
+            val got = Languages.fill(row.getString(0), values, null)
+            if (got != row.getString(1)) wrong.add("placeholders of \"${row.getString(0)}\": \"$got\", the suite \"${row.getString(1)}\"")
+        }
+        // L8, L20, L40
+        val digits = tables.getJSONArray("countdown_digits")
+        val clock = IsoTime.stored("2026-06-01T12:00:00Z")!!
+        for (i in 0 until digits.length()) {
+            val row = digits.getJSONObject(i)
+            if (row.has("stored_form")) {
+                val got = IsoTime.stored(row.getString("to")) != null
+                if (got != row.getBoolean("stored_form")) wrong.add("stored form of ${row.getString("to")}: $got")
+                continue
+            }
+            val to = clock + Math.round(row.getDouble("seconds_left") * 1000)
+            val visible = !(row.getString("on_end") == "hide" && to <= clock)
+            val got = if (visible) Blocks.countdown(to, clock) else null
+            val want = if (row.isNull("digits")) null else row.getString("digits")
+            if (visible != row.getBoolean("visible") || got != want) wrong.add("countdown ${row.getDouble("seconds_left")} ${row.getString("on_end")}: $visible $got")
+        }
+        // L9: each limit at its edge
+        val limits = tables.getJSONArray("limits")
+        val pictures = suite().getJSONArray("cases").getJSONObject(0).getJSONObject("images")
+        for (i in 0 until limits.length()) {
+            val row = limits.getJSONObject(i)
+            val case = JSONObject().put("layout", row.getJSONObject("layout")).put("texts", row.getJSONObject("texts"))
+                .put("images", pictures).put("frame_width", 360).put("clock", "2026-01-01T00:00:00Z").put("goals_done", JSONArray())
+            val got = try {
+                engine().plan(input(case, MessageFormat.DIALOG, 1.0, 1.3, false, false), Deadline(60_000))
+                null
+            } catch (e: Refused) {
+                e.reason.code
+            }
+            val want = if (row.isNull("refused")) null else row.getString("refused")
+            if (got != want) wrong.add("limit ${row.getString("name")}: ${got ?: "laid out"}, the suite ${want ?: "laid out"}")
+        }
+        if (wrong.isNotEmpty()) fail(wrong.joinToString("\n"))
+    }
+
+    private fun boxes(frames: JSONArray): Int = (0 until frames.length()).sumOf { frames.getJSONObject(it).getJSONArray("boxes").length() }
+
+    private fun parserRefuses(case: JSONObject, format: MessageFormat): Boolean = try {
+        LayoutParser.parse(format, case.getJSONObject("layout"))
+        false
+    } catch (e: Refused) {
+        true
+    }
+
+    private fun note(value: Double, expected: Double, at: String) {
+        val d = Math.abs(value - expected)
+        if (d > largest) {
+            largest = d
+            largestAt = at
+        }
+    }
+
+    private fun compareFrames(label: String, got: List<FramePlan>, plan: MessagePlan?, frames: JSONArray, ids: List<String>?) {
+        if (got.size != frames.length()) differences.add("$label: ${got.size} frames, the suite has ${frames.length()}")
+        for (f in 0 until minOf(got.size, frames.length())) {
+            val frame = got[f]
+            val want = frames.getJSONObject(f)
+            val at = "$label frame $f"
+            val env = plan!!.env
+            val slide = ids?.get(f) ?: frame.slideId
+            val wantSlide = if (want.isNull("slide_id")) null else want.getString("slide_id")
+            if (slide != wantSlide) differences.add("$at: slide $slide, the suite has $wantSlide")
+            if (frame.mode.wire != want.getString("mode")) differences.add("$at: mode ${frame.mode.wire}, the suite has ${want.getString("mode")}")
+            for ((name, value) in listOf(
+                // A frame's scale from its own pixels a unit (a "peek" carousel's slides are narrower than the place)
+                "width" to frame.widthUnits, "scale" to frame.pxPerUnit / env.density, "text_scale" to env.textScale(frame.mode), "height" to frame.heightUnits,
+            )) {
+                note(value, want.getDouble(name), "$at $name")
+                if (!near(value, want.getDouble(name))) differences.add("$at: $name ${round(value)}, the suite has ${want.getDouble(name)}")
+            }
+            val boxes = want.getJSONArray("boxes")
+            if (frame.blocks.size != boxes.length()) {
+                differences.add("$at: ${frame.blocks.size} boxes (${frame.blocks.joinToString { it.block.id }}), the suite has ${boxes.length()}")
+            }
+            for (b in 0 until boxes.length()) {
+                val box = boxes.getJSONArray(b)
+                val placed = frame.blocks.getOrNull(b)
+                compared++
+                val wrong = if (placed == null) listOf("missing") else compare(placed, box, env.rtl, env.textScale(frame.mode), "$at box ${box.getString(0)}")
+                if (wrong.isEmpty()) matched++ else differences.add("$at box ${box.getString(0)}: ${wrong.joinToString("; ")}")
+            }
+        }
+    }
+
+    /** Every field of the suite's box [want] that [got] doesn't have (empty when they are the same). */
+    private fun compare(got: PlacedBlock, want: JSONArray, rtl: Boolean, scale: Double, at: String): List<String> {
+        val out = ArrayList<String>()
+        fun number(field: String, value: Double, index: Int, within: Double = 0.002) {
+            val expected = want.getDouble(index)
+            if (within == 0.002) note(value, expected, "$at $field")
+            if (!near(value, expected, within)) out.add("$field ${round(value)} (suite ${round(expected)})")
+        }
+        fun same(field: String, value: Any?, expected: Any?) {
+            if (value != expected) out.add("$field $value (suite $expected)")
+        }
+        same("id", got.block.id, want.getString(0))
+        same("type", got.block.kind.wire, want.getString(1))
+        number("x", got.x, 2)
+        number("y", got.y, 3)
+        number("w", got.w, 4)
+        number("h", got.h, 5)
+        same("z", got.z, want.getInt(6))
+        number("opacity", got.opacity.toDouble(), 7, 0.0002)
+        val kind = got.block.kind
+        val words = got.payload as? Words
+        val gauge = got.payload as? Gauge
+        same("lines", words?.lines, strings(want, 8))
+        if (!want.isNull(9)) {
+            val size = got.text?.fontSize
+            if (size == null) out.add("font size none (suite ${want.getDouble(9)})") else number("font size", size, 9)
+        }
+        same("text align", Blocks.textAlign(got, rtl).name.lowercase(), want.getString(10))
+        val shrink = if (words != null && got.style.fontSize > 0.0 && scale > 0.0) words.size / (got.style.fontSize * scale) else 1.0
+        number("shrink", shrink, 11, 0.0001)
+        same("digits", if (kind == BlockKind.COUNTDOWN) gauge?.digits?.lines?.singleOrNull() else null, if (want.isNull(12)) null else want.getString(12))
+        same("caption", gauge?.caption?.lines, strings(want, 13))
+        if (!want.isNull(15)) {
+            same("goals done", gauge?.done, want.getInt(14))
+            same("goals", gauge?.total, want.getInt(15))
+        }
+        return out
+    }
+
+    companion object {
+        /** The suite the other platforms hold, by its SHA-256. */
+        const val SUITE_SHA256 = "7978be5f209f6d215065e2d74c8fa8e852515c954b10b9368c31b1fdbc027d84"
+
+        private fun resource(): ByteArray {
+            val stream = LayoutConformanceTest::class.java.classLoader!!.getResourceAsStream("layout/layout_conformance.json")
+                ?: throw AssertionError("the layout conformance suite isn't in the test resources")
+            return stream.use { it.readBytes() }
+        }
+
+        fun suite(): JSONObject = JSONObject(String(resource(), Charsets.UTF_8))
+
+        fun cases(): JSONArray = suite().getJSONArray("cases")
+
+        fun label(case: JSONObject, variant: JSONObject): String =
+            "${case.getString("name")} at ${case.getDouble("frame_width")} text ${variant.getDouble("text_setting")} cap ${variant.getDouble("text_cap")} " +
+                "${variant.getString("direction")} ${variant.getString("appearance")}"
+
+        fun engine(): LayoutEngine {
+            val components = BlockComponents()
+            Blocks.registerInto(components)
+            return LayoutEngine(components, Styles { AppTheme() })
+        }
+
+        /**
+         * [case] at its `frame_width` in dp ([density] pixels a dp; a "peek" carousel's place is that much wider than
+         * its slides), at a text setting and cap, in a direction and appearance.
+         */
+        fun input(
+            case: JSONObject, format: MessageFormat, setting: Double, cap: Double, rtl: Boolean, dark: Boolean,
+            density: Float = 1f, sharedHeight: Double = Double.NaN,
+        ): RenderInput {
+            val layout = case.getJSONObject("layout")
+            val peek = layout.optJSONObject("carousel")?.optString("slide_size") == "peek"
+            val width = case.getDouble("frame_width") + if (peek) (LayoutEngine.PEEK_DP + LayoutEngine.SLIDE_GAP_DP).toDouble() else 0.0
+            val goals = HashSet<String>()
+            case.optJSONArray("goals_done")?.let { for (i in 0 until it.length()) goals.add(it.getString(i)) }
+            val env = RenderEnvironment(
+                Math.round(width * density).toInt(), density, RenderEnvironment.textScale(setting.toFloat(), cap.toFloat()),
+                RenderEnvironment.matchTextScale(setting.toFloat()), rtl, dark, java.time.Instant.parse(case.optString("clock", "2026-01-01T00:00:00Z")).toEpochMilli(), goals,
+            )
+            val texts = HashMap<String, String>()
+            val given = case.getJSONObject("texts")
+            for (key in given.keys()) texts[key] = given.getString(key)
+            val images = HashMap<String, ImageSource>()
+            val sizes = case.getJSONObject("images")
+            // Laying out reads an image's size only, never its file
+            for (key in sizes.keys()) {
+                val size = sizes.getJSONArray(key)
+                images[key] = ImageSource(File("unused"), "0".repeat(64), size.getDouble(0).toFloat(), size.getDouble(1).toFloat())
+            }
+            return RenderInput(format, layout, texts, images, ActionPolicy(), env, sharedHeight)
+        }
+
+        fun plan(case: JSONObject, variant: JSONObject, density: Float = 1f): MessagePlan = engine().plan(
+            input(
+                asTheReferenceHasThem(case), MessageFormat.of(case.getString("format"))!!, variant.getDouble("text_setting"), variant.getDouble("text_cap"),
+                variant.getString("direction") == "rtl", variant.getString("appearance") == "dark", density,
+            ),
+            Deadline(60_000),
+        )
+
+        /**
+         * A phone shows a message only with all its pictures (it waits with `asset_missing` before layout), where
+         * the reference lays out a picture whose size it doesn't know. One design pins that, and gets here what the
+         * reference assumes: in `sizes_and_clamps` a picture the phone doesn't have is 16 : 9 (L35), so the reader
+         * gives it a 16 x 9 picture. (A caption whose text id has no words is an empty caption on a phone as in the
+         * reference, L39, so `countdown_states` is read as it is.)
+         */
+        fun asTheReferenceHasThem(case: JSONObject): JSONObject {
+            if (case.getString("name") != "sizes_and_clamps") return case
+            val out = JSONObject(case.toString())
+            val layout = out.getJSONObject("layout").toString()
+            val images = out.getJSONObject("images")
+            for (id in Regex("\"asset_id\": ?\"([A-Za-z0-9_]+)\"").findAll(layout).map { it.groupValues[1] }) if (!images.has(id)) images.put(id, JSONArray().put(16).put(9))
+            return out
+        }
+
+        /**
+         * L63: a rotating place: each message laid out alone (one refused on its own is left out), then again at the
+         * tallest height in device units, as a place does it.
+         */
+        fun rotation(rotation: JSONObject, variant: JSONObject, density: Float = 1f): List<MessagePlan> {
+            val messages = rotation.getJSONArray("messages")
+            val pictures = rotation.optJSONObject("images") ?: cases().getJSONObject(0).getJSONObject("images")
+            fun one(i: Int, shared: Double): MessagePlan? {
+                val message = messages.getJSONObject(i)
+                val case = JSONObject().put("layout", message.getJSONObject("layout")).put("texts", message.getJSONObject("texts"))
+                    .put("images", pictures).put("frame_width", rotation.getDouble("frame_width")).put("clock", rotation.getString("clock"))
+                    .put("goals_done", rotation.getJSONArray("goals_done"))
+                return try {
+                    engine().plan(
+                        input(case, MessageFormat.of(message.getString("format"))!!, variant.getDouble("text_setting"), variant.getDouble("text_cap"),
+                            variant.getString("direction") == "rtl", variant.getString("appearance") == "dark", density, shared),
+                        Deadline(60_000),
+                    )
+                } catch (e: Refused) {
+                    null
+                }
+            }
+            val alone = (0 until minOf(5, messages.length())).mapNotNull { i -> one(i, Double.NaN)?.let { i to it } }
+            val tallest = alone.maxOfOrNull { (_, p) -> p.frames.single().let { it.heightUnits * p.env.scale(it.mode) } } ?: return emptyList()
+            return alone.map { (i, _) -> one(i, tallest)!! }
+        }
+
+        fun strings(array: JSONArray, index: Int): List<String>? {
+            if (array.isNull(index)) return null
+            val list = array.getJSONArray(index)
+            return (0 until list.length()).map { list.getString(it) }
+        }
+
+        fun near(value: Double, expected: Double, within: Double = 0.002): Boolean = Math.abs(value - expected) <= within
+
+        fun round(value: Double): String = String.format(java.util.Locale.ROOT, "%.4f", value)
+    }
+}

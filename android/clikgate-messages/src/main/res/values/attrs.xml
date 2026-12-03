@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ClikgatePlaceView: the place's name, as it appears in the dashboard (for example home_top). -->
+    <declare-styleable name="ClikgatePlaceView">
+        <attr name="clikgatePlace" format="string" />
+    </declare-styleable>
+</resources>
