@@ -71,7 +71,7 @@ internal interface GateListener {
  * The activation gate and the off switches.
  *
  * Until the organisation publishes its first message in the mode of the app's SDK key, the module is dormant: it
- * makes no network call, downloads nothing and draws nothing. It learns that a message exists from the core's own
+ * downloads nothing and draws nothing, and makes one small check per launch ([checkAsleep]). It learns that a message exists from the core's own
  * `/v1/sdk/config` answer (the `inapp_messages` feature switch, true for the key's mode once a message was ever
  * published in it, the plan includes messages and the rollout switch is on), which the core fetches anyway, so
  * waking needs no call of its own.
@@ -119,6 +119,27 @@ internal class ActivationGate(
 
     @Volatile
     private var pairProbed = false
+
+    /**
+     * While asleep, one small check per launch of whether a message is published in this mode, so that a phone
+     * learns of the first message at once instead of when the core's config is next fetched (up to an hour later).
+     * Set by the module: answers on the network thread, true when Clikgate says messages are on. Null: no check.
+     */
+    @Volatile
+    @JvmField
+    var asleepCheck: ((String) -> Boolean)? = null
+
+    /** Whether the app is in front now (set by the module); the check is made only then. */
+    @Volatile
+    @JvmField
+    var front: () -> Boolean = { true }
+
+    @Volatile
+    private var checkedAsleep = false
+
+    /** The check said messages are on: the module wakes as when the core's switch turns on. */
+    @Volatile
+    private var publishedSaid = false
 
     /** After the server said "off": no new attempt before this time (wall clock), whatever the config says. */
     @Volatile
@@ -250,7 +271,7 @@ internal class ActivationGate(
         }
         if (reason != null) return sleep(reason)
         val mode = active
-        if (core.featureOn()) {
+        if (core.featureOn() || publishedSaid) {
             if (mode == null && now < serverOffUntil && serverOffUntil - now <= SERVER_OFF_MS) return
             return wake(pairedOnly = false)
         }
@@ -260,6 +281,42 @@ internal class ActivationGate(
         // A preview phone that went to sleep (the app's own switch, a pause for safety) is awake again for previews
         if (isPaired) return wake(pairedOnly = true)
         probePairing()
+        checkAsleep(now)
+    }
+
+    /**
+     * Once a launch, in front, asleep: asks Clikgate whether messages are on in this mode (one version call,
+     * counted against its hourly cap, only with a signing key for the mode). Never while the app's own switch or
+     * a known off switch of the server holds, nor while the core makes no calls. Not on a return to the front.
+     */
+    private fun checkAsleep(now: Long) {
+        val check = asleepCheck ?: return
+        if (checkedAsleep || waking || !front()) return
+        if (now < serverOffUntil && serverOffUntil - now <= SERVER_OFF_MS) return
+        checkedAsleep = true
+        core.context { ctx ->
+            // The core makes no call yet (consent may come in a moment): the check isn't used up
+            if (ctx == null) {
+                checkedAsleep = false
+                return@context
+            }
+            // A Clikgate SDK this add-on doesn't work with: no call (the refusal is said when the module wakes)
+            val fits = try {
+                Compatibility.problem(Compatibility.sdkOf(ctx)) == null
+            } catch (_: LinkageError) {
+                false
+            }
+            if (!fits) return@context
+            val mode = if (isTestKey(ctx.sdkKey)) MODE_TEST else MODE_LIVE
+            MessageThreads.onNetwork {
+                if (!check(mode)) return@onNetwork
+                MessageThreads.onMain {
+                    if (!enabledInCode) return@onMain
+                    publishedSaid = true
+                    evaluate()
+                }
+            }
+        }
     }
 
     /**
@@ -475,6 +532,7 @@ internal class ActivationGate(
      * makes no further manifest call for [SERVER_OFF_MS]. A paired phone keeps checking. State thread.
      */
     fun serverSaysOff() {
+        publishedSaid = false
         val now = active ?: return
         serverOffUntil = clock() + SERVER_OFF_MS
         core.reportOff()
@@ -573,6 +631,8 @@ internal class ActivationGate(
         active = null
         waking = false
         pairProbed = false
+        checkedAsleep = false
+        publishedSaid = false
         serverOffUntil = 0
         retryAt = 0
         safeModeUntil = 0

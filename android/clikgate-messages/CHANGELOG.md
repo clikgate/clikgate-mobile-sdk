@@ -13,9 +13,9 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
   (`Clikgate Engage 1.0.0 needs Clikgate SDK 2.1.8 or later; this app has …`); the rest of the app runs as it
   would without the add-on. It tells
   Clikgate its version and the Clikgate SDK's, so "Check my setup" can say which app has it and what to update.
-- **Size.** In a native Android app that already has the Clikgate SDK, Clikgate Engage adds 297.8 KB after R8;
-  the build holds a native app to under 300 KB. When its Compose layer is used it is 304.3 KB, and in an app made
-  with React Native or Flutter, where the hooks for those packages are kept as well, 303.5 KB; those two figures
+- **Size.** In a native Android app that already has the Clikgate SDK, Clikgate Engage adds 299.1 KB after R8;
+  the build holds a native app to under 300 KB. When its Compose layer is used it is 305.6 KB, and in an app made
+  with React Native or Flutter, where the hooks for those packages are kept as well, 304.8 KB; those two figures
   are measured and have no limit. A build that R8 shrinks doesn't
   carry the lines of the debug log.
 - **Updates without an app restart.** While the app is in front, the add-on asks Clikgate whether anything changed
@@ -33,9 +33,10 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
   screen in front. Setup: `ClikgateMessages.attach(context)`, `setTheme`, `setScreen`, `registerAction`,
   `registerPaths`, `checkSetup`. Languages are read from the app's locale config and per-app language (Android 13+);
   `configure(languages, language)` and `setLanguage(code)` set them on older versions or override them.
-- Nothing runs until your organisation publishes its first message (no network calls, downloads or drawing), and
-  `ClikgateMessages.setEnabled(false)` switches it off. The one thing looked up at launch, off the main thread, is
-  whether the phone was paired for previews.
+- Until your organisation publishes its first message it makes one small check per app launch, with the app in
+  front and a signing key for the SDK key's mode (no downloads, no drawing), so the first message shows at once
+  instead of up to an hour later; `ClikgateMessages.setEnabled(false)` switches it off, check included. The other
+  thing looked up at launch, off the main thread, is whether the phone was paired for previews.
 - **Only messages your organisation signed are shown.** Give the app your organisation's public keys once, with
   `ClikgateMessages.setSigningKeys(listOf("cgpk_live_…", "cgpk_backup_…", "cgpk_test_…"))` (Settings › In-app
   messages › Signing). The app checks every message's signature against them (Ed25519 or ECDSA P-256), and that the

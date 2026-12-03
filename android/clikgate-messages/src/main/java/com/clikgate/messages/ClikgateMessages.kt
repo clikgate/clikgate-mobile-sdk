@@ -43,8 +43,8 @@ public fun interface ClikgatePairingListener {
  * In-app messages: messages your team creates in the Clikgate dashboard and your app shows with its own views,
  * in named places ([ClikgatePlaceView]) and over the screen.
  *
- * Until your organisation publishes its first message, this does nothing at all: no network call, no download,
- * no drawing. Messages are prepared off the main thread, every call into a message runs inside a guard with a
+ * Until your organisation publishes its first message, this makes one small check per app launch and nothing
+ * else: no download, no drawing. Messages are prepared off the main thread, every call into a message runs inside a guard with a
  * time limit, and a message that fails or runs too long is taken down and reported instead of being shown.
  */
 public object ClikgateMessages {

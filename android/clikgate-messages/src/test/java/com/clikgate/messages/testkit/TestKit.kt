@@ -118,6 +118,13 @@ internal abstract class MessageTest {
     fun cleanModule() {
         resetModule()
         warmUp()
+        // The one check a sleeping module makes per launch is off unless a test is about it ([launchCheck])
+        MessagesRuntime.gate.asleepCheck = null
+    }
+
+    /** The one small check per launch while nothing is published, as an app has it. */
+    protected fun launchCheck() {
+        MessagesRuntime.gate.asleepCheck = com.clikgate.messages.internal.manifest.Updates::asleepCheck
     }
 
     /**
@@ -212,6 +219,7 @@ internal abstract class MessageTest {
 
     @After
     fun stopModule() {
+        MessagesRuntime.gate.asleepCheck = com.clikgate.messages.internal.manifest.Updates::asleepCheck
         Guard.faults = null
         animations(true)
         MessagesRuntime.resetForTests()

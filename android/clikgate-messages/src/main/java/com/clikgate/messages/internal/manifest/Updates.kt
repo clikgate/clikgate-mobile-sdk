@@ -6,6 +6,7 @@ import android.net.ConnectivityManager
 import android.os.Build
 import android.os.SystemClock
 import com.clikgate.messages.internal.assets.MessageHttp
+import com.clikgate.messages.internal.gate.SigningKeys
 import com.clikgate.messages.internal.layout.IsoTime
 import com.clikgate.messages.internal.runtime.MessagesRuntime
 import com.clikgate.messages.internal.safety.MessageThreads
@@ -221,6 +222,21 @@ internal object Updates {
         val h = HashMap<String, String>(2)
         h["X-Clikgate-Check-Interval"] = appSeconds.toString()
         MessageThreads.onNetwork(Job(LOST_CHECK), Job(CHECK, h))
+    }
+
+    /**
+     * Network thread. While the module is asleep, once a launch: is anything published in [mode]? Only with a
+     * signing key for the mode (without one no answer could be used), counted against the 60 version calls an
+     * hour. A failure is "no": the module stays asleep until the next launch.
+     */
+    fun asleepCheck(mode: String): Boolean {
+        if (SigningKeys.read(MessagesRuntime.signingKeys).none { it.fits(mode) }) return false
+        if (!take(checks)) return false
+        val h = HashMap<String, String>(2)
+        h["X-Clikgate-Check-Interval"] = appSeconds.toString()
+        val o = read(MessagesRuntime.http.call("GET", MessageHttp.PREFIX + "version", null, h, MAX_ANSWER)) ?: return false
+        ok()
+        return o.optBoolean("active")
     }
 
     /** Network thread: the version call itself, counted against the hourly cap right here. */
