@@ -37,8 +37,8 @@ import 'text.dart';
 /// [Limits.maxFrameHeight] ([SkipReason.frameTooTall]) or a box edge outside [Limits.boxMin] to [Limits.boxMax]
 /// ([SkipReason.boxOutOfBounds]). A time limit is checked at every block and every word.
 abstract final class LayoutEngine {
-  /// What a "peek" carousel keeps of its place's width for the edge of the next slide (32) and the gap before it
-  /// (8), in logical pixels.
+  /// What a "peek" carousel with the default settings keeps of its place's width for the edge of the next slide
+  /// (32) and the gap before it (8), in logical pixels.
   static const double peek = 40;
 
   /// A design frame is never drawn wider than this (logical pixels): on a wider space it is centred.
@@ -53,8 +53,14 @@ abstract final class LayoutEngine {
   /// The most messages a rotating place shows.
   static const int maxRotation = 5;
 
-  /// The width of one slide in a place [placeWidth] wide.
-  static double slideWidth(double placeWidth, bool peeks) => peeks ? _max(1, placeWidth - peek) : placeWidth;
+  /// The width of each slide of a carousel with [settings] in a place [placeWidth] wide that shows [slides]
+  /// slides: the place's width with no neighbour showing (no settings, "full", one slide), else the place less
+  /// the inset and the gap on one side ("peek") or on both ("centered_peek"), and never less than half the place.
+  /// Rounded to 4 decimals.
+  static double slideWidth(double placeWidth, CarouselSettings? settings, [int slides = 2]) =>
+      settings == null || !settings.peek || slides < 2
+          ? placeWidth
+          : _four(_max(placeWidth - (settings.centred ? 2 : 1) * (settings.inset + settings.gap), placeWidth / 2));
 
   /// The width a message of [format] gets on a screen [screenWidth] wide, in logical pixels: an inline message
   /// takes its place's width, which is [placeRatio] of the screen when the app reported one from 0.2 to 1.0 and
@@ -71,7 +77,7 @@ abstract final class LayoutEngine {
     } else {
       width = screenWidth;
     }
-    return (width * 10000).roundToDouble() / 10000;
+    return _four(width);
   }
 
   /// Logical pixels per unit of a design frame given [available] logical pixels: at most [designMaxWidth] / 360.
@@ -161,15 +167,14 @@ abstract final class LayoutEngine {
 /// One message being planned: its checks, then one pass for the message or for each slide shown.
 final class _Message {
   _Message(this.input, this.deadline)
-      : carousel = input.message.format == MessageFormat.inlineCarousel,
-        width = LayoutEngine.slideWidth(
-            input.env.availableWidth,
-            input.message.format == MessageFormat.inlineCarousel && (input.message.carousel?.peek ?? false));
+      : carousel = input.message.format == MessageFormat.inlineCarousel;
 
   final RenderInput input;
   final Deadline deadline;
   final bool carousel;
-  final double width;
+
+  /// The width of each frame: the available width, or a carousel's slide width once the slides shown are known.
+  double width = 0;
   final List<_Pass> passes = [];
   bool waiting = false;
 
@@ -199,6 +204,7 @@ final class _Message {
         _clean(block.labelId);
       }
     }
+    final shown = <ParsedFrame>[];
     for (final frame in message.frames) {
       deadline.check();
       if (carousel &&
@@ -208,17 +214,22 @@ final class _Message {
               input.leaveOut.contains(frame.slideId))) {
         continue;
       }
-      final root = env.dark ? frame.darkRoot ?? frame.root : frame.root;
-      if (!_ready(root)) {
+      if (!_ready(_root(frame))) {
         // A slide whose picture isn't on the phone yet is left out; a single message waits whole
         if (!carousel) throw const Refused(SkipReason.assetMissing);
         waiting = true;
         continue;
       }
-      final pass = _Pass(this, frame, root, width)..lay();
-      passes.add(pass);
+      shown.add(frame);
+    }
+    // With one slide shown, it is as wide as the place
+    width = LayoutEngine.slideWidth(env.availableWidth, message.carousel, shown.length);
+    for (final frame in shown) {
+      passes.add(_Pass(this, frame, _root(frame), width)..lay());
     }
   }
+
+  Block _root(ParsedFrame frame) => input.env.dark ? frame.darkRoot ?? frame.root : frame.root;
 
   /// Cleans the words of text [id] once and checks their length (in code points, as every platform counts).
   void _clean(String? id) {
@@ -284,6 +295,8 @@ const double _eps = TextBreaker.epsilon;
 double _max(double a, double b) => a > b ? a : b;
 
 double _min(double a, double b) => a < b ? a : b;
+
+double _four(double value) => (value * 10000).roundToDouble() / 10000;
 
 /// [value], or zero when it isn't set.
 double _set(double value) => value.isNaN ? 0 : value;

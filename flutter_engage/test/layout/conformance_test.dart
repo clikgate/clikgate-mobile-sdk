@@ -19,7 +19,7 @@ import 'support.dart';
 /// is the suite exactly as published (its SHA-256 is checked below, so a later suite is a swap of the file and of
 /// that one line). A mismatch is this engine's mistake, never the file's.
 void main() {
-  const fileHash = '7978be5f209f6d215065e2d74c8fa8e852515c954b10b9368c31b1fdbc027d84';
+  const fileHash = '6408a446c80a9724ed382d57c62d335f42aab84e580c554006211c4c79dfa205';
   final suite = fixture('layout_conformance.json') as Map<String, Object?>;
   final cases = (suite['cases'] as List<Object?>).cast<Map<String, Object?>>();
   final rotations = (suite['rotations'] as List<Object?>).cast<Map<String, Object?>>();
@@ -32,10 +32,10 @@ void main() {
     final bytes = File('test/layout/fixtures/layout_conformance.json').readAsBytesSync();
     final hex = Sha256.of(bytes).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
     expect(hex, fileHash);
-    expect(suite['engine'], '1.3.0');
+    expect(suite['engine'], '1.4.0');
     expect(suite['measure'], 'half_em');
-    expect(cases.length, 42);
-    expect(cases.fold<int>(0, (sum, item) => sum + (item['variants'] as List<Object?>).length), 235);
+    expect(cases.length, 44);
+    expect(cases.fold<int>(0, (sum, item) => sum + (item['variants'] as List<Object?>).length), 247);
     expect(rotations.length, 2);
     expect(refused.length, 37);
   });
@@ -141,8 +141,8 @@ void main() {
     });
   }
 
-  test('all 2,114 boxes were compared', () {
-    expect(compared, 2114);
+  test('all 2,246 boxes were compared', () {
+    expect(compared, 2246);
   });
 
   group('every layout the suite refuses is refused, with its reason', () {
@@ -208,6 +208,37 @@ void main() {
             format, (row['screen_width'] as num).toDouble(), (row['place_width_ratio'] as num?)?.toDouble());
         expect(available, near(row['available_width'] as num, 1e-9), reason: '$row');
         expect(LayoutEngine.designScale(available), near(row['design_scale'] as num, 5e-7), reason: '$row');
+        // A carousel's: each slide size with its default settings
+        final slides = (row['slide_width'] as Map<String, Object?>?) ?? const {};
+        for (final entry in slides.entries) {
+          final settings = LayoutParser.parse('inline_carousel', _carouselOf({'slide_size': entry.key})).carousel;
+          expect(LayoutEngine.slideWidth(available, settings), near(entry.value as num, 1e-9), reason: '$row');
+        }
+        expect(slides.length, format == MessageFormat.inlineCarousel ? 3 : 0, reason: '$row');
+      }
+    });
+
+    test('slide widths: the settings as read, and the track', () {
+      final rows = (tables['slide_widths'] as List<Object?>).cast<Map<String, Object?>>();
+      expect(rows, isNotEmpty);
+      for (final row in rows) {
+        final s = LayoutParser.parse('inline_carousel', _carouselOf(row['carousel'])).carousel!;
+        final size = row['slide_size'];
+        expect(s.peek, size != 'full', reason: '$row');
+        expect(s.centred, size == 'centered_peek', reason: '$row');
+        expect([s.gap, s.inset, s.radius], [row['slide_gap'], row['side_inset'], row['slide_corner_radius']],
+            reason: '$row');
+        final place = (row['place_width'] as num).toDouble();
+        final slide = LayoutEngine.slideWidth(place, s, row['slides'] as int);
+        expect(slide, near(row['slide_width'] as num, 1e-9), reason: '$row');
+        // The track the carousel draws: the gap kept down to the narrowest slide, the inset what is left of the
+        // side, the slide in front at the start ("peek") or in the middle, one pitch from slide to slide
+        final sides = s.centred ? 2 : 1;
+        final gap = slide == place ? 0.0 : (s.gap < (place - slide) / sides ? s.gap : (place - slide) / sides);
+        expect(gap, near(row['gap'] as num, 1e-4), reason: '$row');
+        expect(slide == place ? 0.0 : (place - slide) / sides - gap, near(row['inset'] as num, 1e-4), reason: '$row');
+        expect(s.centred && slide != place ? (place - slide) / 2 : 0.0, near(row['x'] as num, 1e-4), reason: '$row');
+        expect(slide + gap, near(row['pitch'] as num, 1e-4), reason: '$row');
       }
     });
 
@@ -265,7 +296,8 @@ void main() {
 }
 
 /// What a case gives the engine: [item]'s texts and pictures, [context]'s clock and goals, [variant]'s text
-/// setting, direction and appearance, at [width]. A peek carousel's place is its slide width and the peek.
+/// setting, direction and appearance, at [width]. A carousel's place is its slide width and the inset and gap on
+/// each side a neighbour shows.
 RenderInput _input(ParsedMessage message, Map<String, Object?> item, Map<String, Object?> context,
     Map<String, Object?> variant, double width) {
   final texts = (item['texts'] as Map<String, Object?>? ?? const {}).cast<String, String>();
@@ -283,7 +315,7 @@ RenderInput _input(ParsedMessage message, Map<String, Object?> item, Map<String,
     texts: texts,
     images: images,
     env: RenderEnvironment(
-      availableWidth: width + (message.carousel?.peek ?? false ? LayoutEngine.peek : 0.0),
+      availableWidth: width + _sides(message.carousel),
       textScaleFixed: RenderEnvironment.textScale(setting, cap),
       textScaleMatch: RenderEnvironment.matchTextScale(setting),
       rtl: variant['direction'] == 'rtl',
@@ -294,6 +326,25 @@ RenderInput _input(ParsedMessage message, Map<String, Object?> item, Map<String,
     meter: HalfEmMeter(),
   );
 }
+
+/// What a carousel with [settings] keeps of its place for the neighbours: the inset and the gap on each side
+/// one shows.
+double _sides(CarouselSettings? settings) => settings == null || !settings.peek
+    ? 0
+    : (settings.centred ? 2 : 1) * (settings.inset + settings.gap);
+
+/// A carousel of two plain slides with the settings [carousel].
+Map<String, Object?> _carouselOf(Object? carousel) => {
+      'schema_version': 1,
+      'carousel': carousel,
+      'slides': [
+        for (final id in ['a', 'b'])
+          {
+            'id': id,
+            'root': box('r$id', [b('t$id', 'text', {'text': 't'})]),
+          },
+      ],
+    };
 
 /// Every picture a layout names.
 Iterable<String> _assets(Object? node) sync* {

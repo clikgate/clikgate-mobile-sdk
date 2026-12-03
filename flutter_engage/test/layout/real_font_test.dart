@@ -80,7 +80,10 @@ void main() {
         final setting = (variant['text_setting'] as num).toDouble();
         final cap = (variant['text_cap'] as num).toDouble();
         final env = RenderEnvironment(
-          availableWidth: width + (message.carousel?.peek ?? false ? LayoutEngine.peek : 0.0),
+          availableWidth: width +
+              (message.carousel?.peek ?? false
+                  ? (message.carousel!.centred ? 2 : 1) * (message.carousel!.inset + message.carousel!.gap)
+                  : 0.0),
           textScaleFixed: RenderEnvironment.textScale(setting, cap),
           textScaleMatch: RenderEnvironment.matchTextScale(setting),
           rtl: variant['direction'] == 'rtl',
@@ -120,8 +123,8 @@ void main() {
         });
       }
     }
-    expect(cases.length, 235);
-    expect(boxes, 2066);
+    expect(cases.length, 247);
+    expect(boxes, 2198);
     final report = {'platform': 'flutter', 'font': 'stand_in', 'density': density, 'cases': cases};
     final path = Platform.environment['LAYOUT_REPORT'] ??
         '${Directory.systemTemp.path}${Platform.pathSeparator}clikgate_engage_layout_report.json';

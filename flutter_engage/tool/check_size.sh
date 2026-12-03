@@ -34,7 +34,7 @@
 # Each compile takes a few minutes and about 2 GB of memory: on a shared machine run it through a lock.
 set -euo pipefail
 
-LIMIT_KB=456
+LIMIT_KB=458
 AIM_KB=350
 # Measured 2026-12-03: Kotlin 2.2.0 against android-36 and Flutter 3.35.4's embedding (2 classes); Swift 6.2.4
 # -O for arm64 (__TEXT 26,999 + __DATA 6,024). Each as it is, and compressed (gzip -9)

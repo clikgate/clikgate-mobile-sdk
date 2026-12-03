@@ -681,8 +681,43 @@ void main() {
       expect(peek.frames[1].widthUnits, 360);
       expect(full.frames[1].widthUnits, 400);
       expect(peek.carousel!.peek, isTrue);
-      expect(LayoutEngine.slideWidth(30, true), 1);
-      expect(LayoutEngine.slideWidth(30, false), 30);
+      expect(LayoutEngine.slideWidth(30, peek.carousel), 15);
+      expect(LayoutEngine.slideWidth(30, full.carousel), 30);
+    });
+
+    test('slide widths: "peek" and "centered_peek" by their spacing, never below half the place', () {
+      final slides = [_slide('s1', 't'), _slide('s2', 't', mode: 'match_app'), _slide('s3', 't')];
+      MessagePlan plan(Map<String, Object?> settings, double width) =>
+          planOf(_carousel(slides, settings), format: 'inline_carousel', texts: {'t': 'x'}, width: width);
+      final centred = plan({'slide_size': 'centered_peek', 'slide_gap': 16, 'side_inset': 40}, 328);
+      expect(centred.slideWidth, 216);
+      expect(centred.frames[0].width, near(216));
+      expect(centred.frames[1].widthUnits, 216, reason: 'match my app is laid out at the slide width itself');
+      expect(plan({'slide_size': 'centered_peek'}, 328).slideWidth, 264);
+      expect(plan({'slide_size': 'peek', 'slide_gap': 0, 'side_inset': 16}, 328).slideWidth, 312);
+      expect(plan({'slide_size': 'full', 'slide_gap': 32, 'side_inset': 64}, 328).slideWidth, 328);
+      // The floor: half the place
+      expect(plan({'slide_size': 'centered_peek', 'slide_gap': 32, 'side_inset': 64}, 288).slideWidth, 144);
+      expect(plan({'slide_size': 'peek'}, 64).slideWidth, 32);
+      // Rounded to 4 decimals
+      expect(plan({'slide_size': 'centered_peek'}, 82.4).slideWidth, 41.2);
+      expect(plan({'slide_size': 'centered_peek'}, 100.12345).slideWidth, 50.0617);
+    });
+
+    test('with one slide shown, the slide is as wide as the place, whatever the settings', () {
+      const settings = {'slide_size': 'centered_peek', 'slide_gap': 16, 'side_inset': 40};
+      final ended = _slide('s2', 't', more: {'ends_at': '2020-01-01T00:00:00Z'});
+      final one = planOf(_carousel([_slide('s1', 't'), ended], settings),
+          format: 'inline_carousel', texts: {'t': 'x'}, width: 328, clockMs: DateTime.utc(2026).millisecondsSinceEpoch);
+      expect(one.frames.length, 1);
+      expect(one.slideWidth, 328);
+      expect(one.frames.single.width, near(328));
+      final both = planOf(_carousel([_slide('s1', 't'), ended], settings), format: 'inline_carousel', texts: {'t': 'x'}, width: 328);
+      expect(both.frames.length, 2);
+      expect(both.slideWidth, 216);
+      // No settings (a place that rotates messages) and one slide: the place's width
+      expect(LayoutEngine.slideWidth(328, one.carousel, 1), 328);
+      expect(LayoutEngine.slideWidth(328, null), 328);
     });
 
     test('a slide keeps what the layout says about it', () {

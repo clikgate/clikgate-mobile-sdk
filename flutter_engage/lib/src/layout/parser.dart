@@ -43,19 +43,27 @@ abstract final class LayoutParser {
         frames.add(frame);
       }
       // A carousel's own root, dark design and tap action (the fields of a single message) are never read
-      final o = _mapOrNone(json['carousel']);
-      _only(o, _carouselKeys, _carouselKeys.length, SkipReason.unknownField);
-      final auto = _pick(o, 'movement', const ['auto', 'swipe'], 0) == 0;
-      final interval = _or(o, 'interval_seconds', 5);
-      if (interval is! int || !const [3, 4, 5, 6, 8].contains(interval)) _bad();
+      // The carousel's settings never stop a carousel (so a setting saved for newer phones still shows here): a key
+      // it doesn't know is left alone, a slide size it doesn't know is "peek", and any other value that isn't one
+      // it knows, or a number that isn't whole or in its range, is its default
+      final c = json['carousel'];
+      final o = c is Map<String, Object?> ? c : const <String, Object?>{};
+      final auto = _known(o, 'movement', const ['auto', 'swipe']) == 0;
+      final interval = _whole(o['interval_seconds'], 3, 8, 5).toInt();
+      final loop = o['loop'];
+      final size = _word(const ['full', 'peek', 'centered_peek'], _or(o, 'slide_size', 'full'));
       settings = CarouselSettings(
-        _pick(o, 'slide_size', const ['full', 'peek'], 0) == 1,
+        size != 0,
         auto,
-        interval,
+        interval == 7 ? 5 : interval,
         // A carousel that only moves by hand doesn't loop unless the layout says so
-        _flag(o, 'loop', auto),
-        _pick(o, 'indicator', CarouselSettings.indicators, 0),
-        _pick(o, 'order', const ['fixed', 'priority'], 0) == 1,
+        loop is bool ? loop : auto,
+        _known(o, 'indicator', CarouselSettings.indicators),
+        _known(o, 'order', const ['fixed', 'priority']) == 1,
+        size == 2,
+        _whole(o['slide_gap'], 0, 32, 8),
+        _whole(o['side_inset'], 16, 64, size == 2 ? 24 : 32),
+        _whole(o['slide_corner_radius'], 0, 24, 0),
       );
     } else {
       final mode = _mode(json);
@@ -92,7 +100,6 @@ abstract final class LayoutParser {
     'id', 'design_mode', 'layout', 'root', 'dark', 'tap_action', 'starts_at', 'ends_at', 'hide_when_goal', //
     'background',
   ];
-  static const List<String> _carouselKeys = ['slide_size', 'movement', 'interval_seconds', 'loop', 'indicator', 'order'];
   static const List<String> _dismissKeys = ['close_button', 'tap_outside', 'swipe'];
 
   static DesignMode _mode(Map<String, Object?> holder) => DesignMode.values[_pick(holder, 'design_mode', DesignMode.wires, 0)];
@@ -533,6 +540,18 @@ double _number(Object? v, double least, double most) {
   if (!(d >= least && d <= most)) _bad();
   return d;
 }
+
+/// Which of [words] [o] names under [key]: the first (the default) when it names none of them.
+@pragma('vm:never-inline')
+int _known(Map<String, Object?> o, String key, List<String> words) {
+  final at = _word(words, o[key]);
+  return at < 0 ? 0 : at;
+}
+
+/// [v] when it is a whole number from [least] to [most] (`8.0` is 8), else [fallback]: never refuses.
+@pragma('vm:never-inline')
+double _whole(Object? v, int least, int most, int fallback) =>
+    (v is num && v % 1 == 0 && v >= least && v <= most ? v : fallback).toDouble();
 
 /// Text that is exactly of the shape [pattern] describes (an id, a key).
 @pragma('vm:never-inline')
