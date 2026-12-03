@@ -77,6 +77,149 @@ final class CarouselTests: XCTestCase {
         XCTAssertEqual(target.x, 652)
     }
 
+    /// The slides that exist as views, by their place on the track (-1 and the slide count are the wrapped
+    /// neighbours), with each one's left edge as seen in the carousel and its slide id.
+    private func track(_ carousel: MsgCarouselView) -> [Int: (x: CGFloat, id: String, read: Bool)] {
+        var out: [Int: (x: CGFloat, id: String, read: Bool)] = [:]
+        for view in carousel.scroll.subviews.compactMap({ $0 as? MsgSurfaceView }) {
+            out[view.tag] = (view.frame.minX - carousel.scroll.contentOffset.x, view.surface.slideId ?? "", !view.accessibilityElementsHidden)
+        }
+        return out
+    }
+
+    func testCenteredPeekSlidesSitInTheMiddleWithTheWrappedNeighbourAtBothEnds() throws {
+        let stage = Stage(self)
+        let (carousel, _, prepared) = try carousel(stage, slides: 4, settings: ["slide_size": "centered_peek"])
+        // 358 − 2 × (24 + 8): 294-point slides, 32 points in from each side, 302 points apart
+        XCTAssertFalse(carousel.scroll.isPagingEnabled)
+        XCTAssertEqual(MsgCarouselView.slideWidth(for: 358, settings: prepared.layout.carousel!, pageCount: 4), 294)
+        XCTAssertEqual(prepared.surfaces[0].pointWidth, 294, accuracy: 0.01)
+        XCTAssertEqual(stage.runtime.layoutWidth(for: prepared.layout, placeWidth: 358), 294)
+        XCTAssertEqual(carousel.scroll.contentSize.width, 302 * 3 + 358, accuracy: 0.01)
+        // The first slide: centred, the next one on the right and, looping, the last one on the left
+        var seen = track(carousel)
+        XCTAssertEqual(Set(seen.keys), [-1, 0, 1])
+        XCTAssertEqual(seen[0]?.x ?? .nan, 32, accuracy: 0.01)
+        XCTAssertEqual(seen[1]?.x ?? .nan, 334, accuracy: 0.01)
+        XCTAssertEqual(seen[-1]?.x ?? .nan, -270, accuracy: 0.01)
+        XCTAssertEqual(seen[-1]?.id, prepared.surfaces[3].slideId, "the last slide peeks left of the first")
+        // Screen readers hear the current slide only, never a neighbour
+        XCTAssertEqual(seen.filter { $0.value.read }.map { $0.key }, [0])
+        // In the middle: two plain neighbours
+        carousel.go(to: 1, animated: false)
+        seen = track(carousel)
+        XCTAssertEqual(carousel.scroll.contentOffset.x, 302, accuracy: 0.01)
+        XCTAssertEqual(Set(seen.keys), [0, 1, 2])
+        XCTAssertEqual(seen[1]?.x ?? .nan, 32, accuracy: 0.01)
+        XCTAssertEqual(seen.filter { $0.value.read }.map { $0.key }, [1])
+        // The last slide: the first one peeks on the right
+        carousel.go(to: 3, animated: false)
+        seen = track(carousel)
+        XCTAssertEqual(Set(seen.keys), [2, 3, 4])
+        XCTAssertEqual(seen[3]?.x ?? .nan, 32, accuracy: 0.01)
+        XCTAssertEqual(seen[4]?.x ?? .nan, 334, accuracy: 0.01)
+        XCTAssertEqual(seen[4]?.id, prepared.surfaces[0].slideId)
+        XCTAssertEqual(seen.filter { $0.value.read }.map { $0.key }, [3])
+        XCTAssertLessThanOrEqual(carousel.livePageCount, 3)
+    }
+
+    func testWithoutLoopTheEndsOfATrackAreEmpty() throws {
+        let stage = Stage(self)
+        let centred = try carousel(stage, slides: 3, settings: ["slide_size": "centered_peek", "loop": false]).carousel
+        XCTAssertEqual(Set(track(centred).keys), [0, 1])
+        centred.go(to: 2, animated: false)
+        XCTAssertEqual(Set(track(centred).keys), [1, 2])
+        XCTAssertEqual(track(centred)[2]?.x ?? .nan, 32, accuracy: 0.01, "the last slide stays centred")
+        // "peek" looping: nothing before the first slide, and the first one after the last
+        let peek = try carousel(stage, slides: 3, settings: ["slide_size": "peek"]).carousel
+        XCTAssertEqual(Set(track(peek).keys), [0, 1])
+        peek.go(to: 2, animated: false)
+        let seen = track(peek)
+        XCTAssertEqual(Set(seen.keys), [1, 2, 3])
+        XCTAssertEqual(seen[2]?.x ?? .nan, 0, accuracy: 0.01)
+        XCTAssertEqual(seen[3]?.x ?? .nan, 326, accuracy: 0.01)
+        // Full-width slides never show a neighbour
+        let full = try carousel(stage, slides: 3).carousel
+        full.go(to: 2, animated: false)
+        XCTAssertEqual(Set(track(full).keys), [1, 2])
+    }
+
+    func testCenteredPeekRightToLeftIsMirrored() throws {
+        let stage = Stage(self)
+        let (carousel, _, prepared) = try carousel(stage, slides: 3, settings: ["slide_size": "centered_peek"], rtl: true)
+        // The first slide is the rightmost on the track, centred; the next one on the left, the last one on the right
+        XCTAssertEqual(carousel.scroll.contentOffset.x, 302 * 2, accuracy: 0.01)
+        var seen = track(carousel)
+        XCTAssertEqual(Set(seen.keys), [1, 2, 3])
+        XCTAssertEqual(seen[2]?.x ?? .nan, 32, accuracy: 0.01)
+        XCTAssertEqual(seen[2]?.id, prepared.surfaces[0].slideId)
+        XCTAssertEqual(seen[1]?.id, prepared.surfaces[1].slideId)
+        XCTAssertEqual(seen[1]?.x ?? .nan, -270, accuracy: 0.01)
+        XCTAssertEqual(seen[3]?.id, prepared.surfaces[2].slideId, "the last slide peeks right of the first")
+        XCTAssertEqual(seen[3]?.x ?? .nan, 334, accuracy: 0.01)
+        carousel.go(to: 2, animated: false)
+        seen = track(carousel)
+        XCTAssertEqual(Set(seen.keys), [-1, 0, 1])
+        XCTAssertEqual(seen[-1]?.id, prepared.surfaces[0].slideId, "the first slide peeks left of the last")
+        // "peek" right to left: the current slide at the right edge, the next one peeking on the left
+        let peek = try self.carousel(stage, slides: 3, settings: ["slide_size": "peek"], rtl: true)
+        seen = track(peek.carousel)
+        XCTAssertEqual(Set(seen.keys), [1, 2])
+        XCTAssertEqual(seen[2]?.x ?? .nan, 40, accuracy: 0.01)
+        XCTAssertEqual(seen[1]?.x ?? .nan, -286, accuracy: 0.01)
+        peek.carousel.go(to: 2, animated: false)
+        seen = track(peek.carousel)
+        XCTAssertEqual(Set(seen.keys), [-1, 0, 1])
+        XCTAssertEqual(seen[-1]?.id, peek.prepared.surfaces[0].slideId)
+        XCTAssertEqual(seen[-1]?.x ?? .nan, -286, accuracy: 0.01)
+    }
+
+    func testCenteredPeekSnapsToASlideAndMovesByItself() throws {
+        let stage = Stage(self)
+        let (carousel, _, _) = try carousel(stage, slides: 3, settings: ["slide_size": "centered_peek", "slide_gap": 16, "side_inset": 40])
+        // 358 − 2 × (40 + 16) = 246; 262 apart
+        var target = CGPoint(x: 120, y: 0)
+        carousel.scroll.contentOffset.x = 120
+        carousel.scrollViewWillEndDragging(carousel.scroll, withVelocity: .zero, targetContentOffset: &target)
+        XCTAssertEqual(target.x, 0)
+        carousel.scroll.contentOffset.x = 140
+        carousel.scrollViewWillEndDragging(carousel.scroll, withVelocity: .zero, targetContentOffset: &target)
+        XCTAssertEqual(target.x, 262)
+        carousel.scrollViewWillEndDragging(carousel.scroll, withVelocity: CGPoint(x: 2, y: 0), targetContentOffset: &target)
+        XCTAssertEqual(target.x, 524)
+        carousel.scroll.contentOffset.x = 0
+        carousel.go(to: 0, animated: false)
+        for expected in [1, 2, 0] {
+            carousel.fire()
+            wait(3, "slide \(expected), arrived") {
+                carousel.currentPage == expected && abs(carousel.scroll.contentOffset.x - 262 * CGFloat(expected)) < 0.5
+            }
+            XCTAssertEqual(track(carousel)[expected]?.x ?? .nan, 56, accuracy: 0.5, "centred")
+        }
+    }
+
+    func testASlideCornerRadiusClipsEachSlide() throws {
+        let stage = Stage(self)
+        let round = try carousel(stage, slides: 3, settings: ["slide_size": "centered_peek", "slide_corner_radius": 12]).carousel
+        let views = round.scroll.subviews.compactMap { $0 as? MsgSurfaceView }
+        XCTAssertEqual(views.count, 3)
+        for view in views {
+            XCTAssertEqual(view.layer.cornerRadius, 12)
+            XCTAssertTrue(view.layer.masksToBounds)
+        }
+        let square = try carousel(stage, slides: 3, settings: ["slide_size": "centered_peek"]).carousel
+        XCTAssertTrue(square.scroll.subviews.compactMap { $0 as? MsgSurfaceView }.allSatisfy { $0.layer.cornerRadius == 0 })
+    }
+
+    func testUnknownCarouselSettingsStillShowTheCarousel() throws {
+        let stage = Stage(self)
+        let (carousel, _, prepared) = try carousel(stage, slides: 3, settings: ["slide_size": "stacked", "slide_gap": 99, "side_inset": "wide",
+                                                                                 "slide_corner_radius": 2.5, "bounce": true])
+        XCTAssertEqual(prepared.layout.carousel?.slideSize, .peek)
+        XCTAssertEqual(prepared.surfaces[0].pointWidth, 318, accuracy: 0.01, "read as the default peek")
+        XCTAssertEqual(carousel.pageCount, 3)
+    }
+
     func testRightToLeftStartsAtTheRightAndSwipesTheOtherWay() throws {
         let stage = Stage(self)
         let (carousel, _, _) = try carousel(stage, slides: 4, rtl: true)

@@ -4,7 +4,11 @@ import UIKit
 /// else on the phone.
 ///
 /// - **Recycling.** Only the slide on screen and its two neighbours exist as views (and hold decoded images);
-///   the others are built when they come near and let go when they leave.
+///   the others are built when they come near and let go when they leave. A looping carousel whose slides peek
+///   shows the wrapped neighbour at its ends (the last slide before the first, the first after the last): a copy
+///   drawn outside the scrolled range, which screen readers skip like every slide that isn't the current one.
+/// - **Track.** "peek" puts the current slide at the start, "centered_peek" in the middle; the settings' gap, inset
+///   and slide corner radius are carousel-wide.
 /// - **Fixed height.** Every slide has the height of the tallest (the engine works that out), so the place never
 ///   changes size while the person swipes.
 /// - **Auto-swipe that really stops.** One timer, and only while every condition in ``MsgAutoSwipe`` holds. Off
@@ -24,9 +28,6 @@ import UIKit
 /// protocol, which would put the whole list of that protocol's calls into the SDK.
 @MainActor
 final class MsgCarouselView: UIView {
-    static let peek: CGFloat = 32
-    static let gap: CGFloat = 8
-
     let pageCount: Int
     let settings: MsgCarouselSettings
     private(set) var currentPage = 0
@@ -44,7 +45,8 @@ final class MsgCarouselView: UIView {
     private let guardian: MsgGuard
     let message: MsgRef
     private let makePage: (Int) throws -> UIView
-    /// The slides that exist as views now. Each one's `tag` is its page.
+    /// The slides that exist as views now. Each one's `tag` is its place on the track: a slot, or -1 and `pageCount`
+    /// for the wrapped neighbours at the ends.
     private var pages = ContiguousArray<UIView>()
     private var timer: Timer?
     private var isTouching = false
@@ -111,15 +113,20 @@ final class MsgCarouselView: UIView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    /// How wide one slide is when the carousel is `width` wide ("peek" shows a little of the next slide).
+    /// How wide one slide is when the carousel is `width` wide ("peek" and "centered_peek" show neighbours).
     static func slideWidth(for width: CGFloat, settings: MsgCarouselSettings, pageCount: Int) -> CGFloat {
-        guard settings.slideSize == .peek, pageCount > 1 else { return max(0, width) }
-        return max(0, width - peek - gap)
+        max(0, CGFloat(settings.track(width: Double(width), slides: pageCount).slideWidth))
     }
 
-    private var slideWidth: CGFloat { Self.slideWidth(for: bounds.width, settings: settings, pageCount: pageCount) }
+    private var track: MsgCarouselTrack { settings.track(width: Double(bounds.width), slides: pageCount) }
+    private var slideWidth: CGFloat { max(0, CGFloat(track.slideWidth)) }
     /// The distance from one slide to the next.
-    private var stride: CGFloat { settings.slideSize == .peek && pageCount > 1 ? slideWidth + Self.gap : bounds.width }
+    private var stride: CGFloat { CGFloat(track.pitch) }
+    /// The current slide's left edge in the carousel (right to left mirrors the track).
+    private var lead: CGFloat {
+        let track = track
+        return isRTL ? bounds.width - CGFloat(track.slideWidth + track.x) : CGFloat(track.x)
+    }
 
     // MARK: Layout and recycling
 
@@ -134,9 +141,8 @@ final class MsgCarouselView: UIView {
         adjuster?.transform = CGAffineTransform(scaleX: bounds.width, y: bounds.height)
         adjuster?.center = CGPoint(x: bounds.midX, y: bounds.midY)
         footer?.frame = CGRect(x: 0, y: slideHeight, width: bounds.width, height: footerHeight)
-        let extra = settings.slideSize == .peek && pageCount > 1 ? bounds.width - stride : 0
-        scroll.contentSize = CGSize(width: stride * CGFloat(pageCount) + extra, height: slideHeight)
-        for view in pages { view.frame = frame(ofPage: view.tag) }
+        scroll.contentSize = CGSize(width: stride * CGFloat(max(0, pageCount - 1)) + bounds.width, height: slideHeight)
+        for view in pages { view.frame = frame(at: view.tag) }
         scroll.contentOffset = CGPoint(x: offset(ofPage: currentPage), y: 0)
         listen()
         updatePages()
@@ -148,29 +154,43 @@ final class MsgCarouselView: UIView {
 
     private func offset(ofPage page: Int) -> CGFloat { stride * CGFloat(slot(page)) }
 
-    private func frame(ofPage page: Int) -> CGRect {
-        CGRect(x: offset(ofPage: page), y: 0, width: slideWidth, height: slideHeight)
+    /// The frame of the slide at `position` on the track (a slot; -1 and `pageCount` are the wrapped neighbours).
+    private func frame(at position: Int) -> CGRect {
+        CGRect(x: lead + stride * CGFloat(position), y: 0, width: slideWidth, height: slideHeight)
     }
 
-    /// Builds the current slide and its neighbours; lets go of the rest.
+    /// Whether `position` holds a slide: a slot, or, looping with peeking slides, a wrapped neighbour where a
+    /// neighbour shows ("peek" shows one only at the end side; right to left, that is the left).
+    private func holdsSlide(_ position: Int) -> Bool {
+        if (0..<pageCount).contains(position) { return true }
+        guard settings.loop, settings.slideSize != .full, pageCount > 1, position == -1 || position == pageCount else { return false }
+        return settings.slideSize == .centeredPeek || (position == -1) == isRTL
+    }
+
+    /// Builds the current slide and its neighbours; lets go of the rest. Only the current one is read aloud.
     private func updatePages() {
         guard !failed, pageCount > 0, bounds.width > 0 else { return }
-        let first = max(0, currentPage - 1), last = min(pageCount - 1, currentPage + 1)
+        let here = slot(currentPage)
         var kept = ContiguousArray<UIView>()
         for view in pages {
-            if view.tag < first || view.tag > last { view.removeFromSuperview() } else { kept.append(view) }
+            if abs(view.tag - here) > 1 { view.removeFromSuperview() } else { kept.append(view) }
         }
         pages = kept
-        for index in first...max(first, last) where !build(index) { return fail() }
+        for position in (here - 1)...(here + 1) where holdsSlide(position) && !build(position) { return fail() }
+        for view in pages { view.accessibilityElementsHidden = view.tag != here }
     }
 
-    /// Makes the slide of `page` unless it exists. False when it can't be built (reported).
-    private func build(_ page: Int) -> Bool {
-        for view in pages where view.tag == page { return true }
-        let made = guardian.runTimed(.carouselPage, message) { try makePage(page) }
+    /// Makes the slide at `position` unless it exists. False when it can't be built (reported).
+    private func build(_ position: Int) -> Bool {
+        for view in pages where view.tag == position { return true }
+        let made = guardian.runTimed(.carouselPage, message) { try makePage(slot((position + pageCount) % pageCount)) }
         guard let view = made else { return false }
-        view.tag = page
-        if bounds.width > 0 { view.frame = frame(ofPage: page) }
+        view.tag = position
+        if bounds.width > 0 { view.frame = frame(at: position) }
+        if settings.slideCornerRadius > 0 {
+            view.layer.cornerRadius = CGFloat(settings.slideCornerRadius)
+            view.layer.masksToBounds = true
+        }
         scroll.addSubview(view)
         pages.append(view)
         return true
@@ -190,7 +210,7 @@ final class MsgCarouselView: UIView {
     /// never appears, not even for a moment. False when it failed (reported).
     func buildFirstPage() -> Bool {
         guard !failed, pageCount > 0 else { return false }
-        if build(currentPage) { return true }
+        if build(slot(currentPage)) { return true }
         fail()
         return false
     }
@@ -249,7 +269,7 @@ final class MsgCarouselView: UIView {
     @objc(scrollViewWillEndDragging:withVelocity:targetContentOffset:)
     func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint,
                                    targetContentOffset: UnsafeMutablePointer<CGPoint>) {
-        // "Peek" slides are narrower than the scroll view, so the snapping is done here
+        // Peeking slides are narrower than the scroll view, so the snapping is done here
         guard !scroll.isPagingEnabled, stride > 0 else { return }
         var target = MsgAutoSwipe.page(offset: Double(scroll.contentOffset.x), pageWidth: Double(stride), count: pageCount)
         if abs(velocity.x) > 0.3 { target = slot(currentPage) + (velocity.x > 0 ? 1 : -1) }

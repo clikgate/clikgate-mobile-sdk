@@ -246,7 +246,7 @@ struct MsgDismissRules: Sendable {
 }
 
 struct MsgCarouselSettings: Sendable {
-    enum SlideSize: Int, Sendable { case full, peek }
+    enum SlideSize: Int, Sendable { case full, peek, centeredPeek }
     enum Movement: Int, Sendable { case auto, swipe }
     enum Indicator: Int, Sendable { case pill, dots, counter, none }
     enum Order: Int, Sendable { case fixed, priority }
@@ -257,6 +257,30 @@ struct MsgCarouselSettings: Sendable {
     var loop = true
     var indicator = Indicator.pill
     var order = Order.fixed
+    /// Carousel-wide, in device units: the space between two slides, how much of a neighbour shows, and the corner
+    /// radius each slide is clipped to (drawing only).
+    var slideGap = 8
+    var sideInset = 32
+    var slideCornerRadius = 0
+
+    /// Where the slides sit on a place `width` device units wide when `slides` are shown.
+    func track(width: Double, slides: Int) -> MsgCarouselTrack {
+        func round4(_ value: Double) -> Double { (value * 10_000).rounded() / 10_000 }
+        let sides: Double = slides < 2 || slideSize == .full ? 0 : slideSize == .peek ? 1 : 2
+        guard sides > 0 else { return MsgCarouselTrack(slideWidth: round4(width), gap: 0, inset: 0, x: 0, pitch: round4(width)) }
+        // Never narrower than half the place: the side space is capped, and the inset gives way before the gap
+        let slide = round4(max(width - sides * Double(sideInset + slideGap), width / 2))
+        let side = round4((width - slide) / sides)
+        let gap = round4(min(Double(slideGap), side))
+        return MsgCarouselTrack(slideWidth: slide, gap: gap, inset: round4(side - gap), x: sides == 2 ? round4((width - slide) / 2) : 0,
+                                pitch: round4(slide + gap))
+    }
+}
+
+/// A carousel's slides on their track: each slide's width, the gap and the inset, the current slide's left edge
+/// (left to right; right to left mirrors it) and the step from one slide to the next. Device units.
+struct MsgCarouselTrack: Sendable {
+    var slideWidth: Double, gap: Double, inset: Double, x: Double, pitch: Double
 }
 
 /// One slide of a carousel. A reference type: the parser fills it in and nothing changes it afterwards.

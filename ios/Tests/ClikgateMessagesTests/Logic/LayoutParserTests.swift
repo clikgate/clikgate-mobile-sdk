@@ -349,6 +349,43 @@ final class LayoutParserTests: XCTestCase {
         XCTAssertEqual(reason(["schema_version": 1, "slides": [slide("a"), slide("b")]], format: "inline_card"), .unknownField)
     }
 
+    func testCarouselSpacingSettingsAreReadAndNeverRefuseTheCarousel() throws {
+        func settings(_ carousel: Any) throws -> MsgCarouselSettings {
+            let slides: [[String: Any]] = ["a", "b"].map { id in
+                ["id": id, "design_mode": "custom", "root": block("r\(id)", "container", ["children": [block("t\(id)", "text", ["text": "t_a"])]])]
+            }
+            return try XCTUnwrap(MsgLayoutParser.parse(["schema_version": 1, "slides": slides, "carousel": carousel], format: "inline_carousel").carousel)
+        }
+        // Set: each value as written
+        let set = try settings(["slide_size": "centered_peek", "slide_gap": 16, "side_inset": 40, "slide_corner_radius": 12])
+        XCTAssertEqual(set.slideSize, .centeredPeek)
+        XCTAssertEqual([set.slideGap, set.sideInset, set.slideCornerRadius], [16, 40, 12])
+        // The edges of each range, and a whole number written with a fraction
+        let edges = try settings(["slide_size": "peek", "slide_gap": 32, "side_inset": 16.0, "slide_corner_radius": 24])
+        XCTAssertEqual([edges.slideGap, edges.sideInset, edges.slideCornerRadius], [32, 16, 24])
+        let low = try settings(["slide_size": "peek", "slide_gap": 0, "side_inset": 64, "slide_corner_radius": 0])
+        XCTAssertEqual([low.slideGap, low.sideInset, low.slideCornerRadius], [0, 64, 0])
+        // Not set: the defaults; the inset's follows the slide size
+        let none = try settings([String: Any]())
+        XCTAssertEqual(none.slideSize, .full)
+        XCTAssertEqual([none.slideGap, none.sideInset, none.slideCornerRadius], [8, 32, 0])
+        XCTAssertEqual(try settings(["slide_size": "centered_peek"]).sideInset, 24)
+        XCTAssertEqual(try settings(["slide_size": "peek"]).sideInset, 32)
+        // A slide size this phone doesn't know is "peek"; a key it doesn't know is ignored
+        XCTAssertEqual(try settings(["slide_size": "stacked", "bounce": true]).slideSize, .peek)
+        XCTAssertEqual(try settings(["slide_size": 3]).slideSize, .peek)
+        // Out of range, not whole, not a number, a boolean, null: the default
+        for bad: Any in [65, -1, 4.5, "8", true, NSNull(), [8]] {
+            let read = try settings(["slide_size": "centered_peek", "slide_gap": bad, "side_inset": bad, "slide_corner_radius": bad])
+            XCTAssertEqual([read.slideGap, read.sideInset, read.slideCornerRadius], [8, 24, 0], "\(bad)")
+        }
+        let wide = try settings(["slide_size": "peek", "side_inset": 65, "slide_corner_radius": 25])
+        XCTAssertEqual([wide.sideInset, wide.slideCornerRadius], [32, 0])
+        XCTAssertEqual(try settings(["slide_size": "peek", "side_inset": 15]).sideInset, 32)
+        // Settings that aren't an object at all are the defaults
+        XCTAssertEqual(try settings("peek").slideSize, .full)
+    }
+
     func testIdsMustBeWellFormedAndUnique() {
         XCTAssertEqual(reason(content([block("same", "text", ["text": "t_a"]), block("same", "text", ["text": "t_a"])])), .invalidLayout)
         XCTAssertEqual(reason(content([block("has space", "text", ["text": "t_a"])])), .invalidLayout)

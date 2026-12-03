@@ -249,6 +249,51 @@ final class BlockAndGoldenTests: XCTestCase {
                                                            texts: ["t_title": "Put moni for wallet", "t_body": "Add moni today, send am give anybody."]))
     }
 
+    /// The carousel's track as drawn: a centred slide, the gap, the neighbours (the wrapped one only with loop on) and
+    /// each slide clipped to its corner radius, its own background included.
+    func testACenteredPeekTrackIsDrawnWithItsNeighboursGapsAndCorners() throws {
+        func drawn(_ settings: [String: Any]) throws -> (pixels: [UInt8], width: Int, height: Int) {
+            let stage = stage()
+            let slides: [[String: Any]] = (0..<3).map { index in
+                ["id": "s\(index)", "design_mode": "custom", "background": "#0F3D3E", "root": stage.block("r\(index)", "container", [
+                    "style": ["padding": 12], "children": [stage.block("t\(index)", "text", ["text": "t_no"])]])]
+            }
+            let content: [String: Any] = ["schema_version": 1, "slides": slides, "carousel": settings]
+            let prepared = try XCTUnwrap(stage.prepare(self, content, format: "inline_carousel", width: 358))
+            let place = MsgPlaceView(frame: CGRect(x: 16, y: 100, width: 358, height: 0))
+            stage.root.view.addSubview(place)
+            XCTAssertTrue(stage.runtime.show(prepared, in: place, animated: false))
+            place.frame.size.height = place.currentHeight
+            place.layoutIfNeeded()
+            let carousel = try XCTUnwrap(place.content as? MsgCarouselView)
+            carousel.layoutIfNeeded()
+            return carousel.bitmap(scale: 2)
+        }
+        /// True where a slide is drawn at (`x`, `y`) points; `y` below 0 counts from the bottom.
+        func slide(_ bitmap: (pixels: [UInt8], width: Int, height: Int), _ x: CGFloat, _ y: CGFloat) -> Bool {
+            let row = y < 0 ? bitmap.height + Int(y * 2) : Int(y * 2)
+            let index = (row * bitmap.width + Int(x * 2)) * 4
+            return bitmap.pixels[index + 3] > 200 && bitmap.pixels[index] < 60
+        }
+        // 358 − 2 × (40 + 16): a 246-point slide from x = 56, a 16-point gap on each side, 40 points of each neighbour
+        let settings: [String: Any] = ["slide_size": "centered_peek", "slide_gap": 16, "side_inset": 40, "slide_corner_radius": 12]
+        let round = try drawn(settings)
+        XCTAssertTrue(slide(round, 56 + 123, -4), "the current slide")
+        XCTAssertFalse(slide(round, 48, -4), "the gap before it")
+        XCTAssertFalse(slide(round, 310, -4), "the gap after it")
+        XCTAssertTrue(slide(round, 20, -4), "looping: the last slide peeks on the left")
+        XCTAssertTrue(slide(round, 338, -4), "the next slide on the right")
+        XCTAssertFalse(slide(round, 56.5, 0.5), "the corner is clipped, background included")
+        XCTAssertTrue(slide(round, 56 + 12, 0.5), "the top edge past the corner is drawn")
+        var once = settings
+        once["loop"] = false
+        once["slide_corner_radius"] = 0
+        let square = try drawn(once)
+        XCTAssertFalse(slide(square, 20, -4), "no loop: nothing before the first slide")
+        XCTAssertTrue(slide(square, 338, -4))
+        XCTAssertTrue(slide(square, 56.5, 0.5), "no corner radius: a square corner")
+    }
+
     func testGoldenImageBannerAndCarouselSlides() throws {
         let stage = stage()
         let banner: [String: Any] = ["schema_version": 1, "design_mode": "image_banner", "root": ["id": "root", "type": "container", "children": [

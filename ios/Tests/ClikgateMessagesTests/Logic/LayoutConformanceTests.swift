@@ -9,7 +9,7 @@ import XCTest
 /// of its tables; its limits at their edges; and the rotating places.
 final class LayoutConformanceTests: XCTestCase {
     private let engine = MsgLayoutEngine(measurer: HalfEmMeasurer(), styles: ReferenceStyles())
-    private static let sha256 = "7978be5f209f6d215065e2d74c8fa8e852515c954b10b9368c31b1fdbc027d84"
+    private static let sha256 = "6408a446c80a9724ed382d57c62d335f42aab84e580c554006211c4c79dfa205"
 
     private func suite() throws -> [String: Any] {
         try XCTUnwrap(TestFiles.json("layout_conformance.json") as? [String: Any])
@@ -25,7 +25,7 @@ final class LayoutConformanceTests: XCTestCase {
         let data = try TestFiles.fixture("layout_conformance.json")
         XCTAssertEqual(SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(), Self.sha256)
         let suite = try suite()
-        XCTAssertEqual(suite["engine"] as? String, "1.3.0")
+        XCTAssertEqual(suite["engine"] as? String, "1.4.0")
         XCTAssertEqual(suite["measure"] as? String, "half_em")
         let limits = try XCTUnwrap(suite["limits"] as? [String: Any])
         XCTAssertEqual(number(limits["frame_height"]), MsgLimits.maxSurfaceHeight)
@@ -155,12 +155,12 @@ final class LayoutConformanceTests: XCTestCase {
                         tolerance: tolerance, label: label, tally: tally)
             }
         }
-        // The suite's own numbers: 42 layouts at their widths in 235 cases, 2 rotation cases, 2,114 boxes
-        XCTAssertEqual(tally.cases, 42)
-        XCTAssertEqual(tally.variants, 235)
+        // The suite's own numbers: 44 layouts at their widths in 247 cases, 2 rotation cases, 2,246 boxes
+        XCTAssertEqual(tally.cases, 44)
+        XCTAssertEqual(tally.variants, 247)
         XCTAssertEqual(tally.rotations, 2)
-        XCTAssertEqual(tally.frames, 321)
-        XCTAssertEqual(tally.boxes, 2_114)
+        XCTAssertEqual(tally.frames, 369)
+        XCTAssertEqual(tally.boxes, 2_246)
         XCTAssertLessThanOrEqual(tally.largest, number(tolerance["box"]))
         print("conformance: \(tally.cases) layouts, \(tally.variants) cases, \(tally.rotations) rotations, \(tally.frames) frames, "
               + "\(tally.boxes) boxes; largest difference \(tally.largest) at \(tally.largestAt)")
@@ -334,5 +334,43 @@ final class LayoutConformanceTests: XCTestCase {
             XCTAssertEqual(surface.scale, number(row["design_scale"]), accuracy: 1e-6, "\(row)")
         }
         XCTAssertEqual(rows.count, 90)
+    }
+
+    /// Each row's carousel settings as this phone reads them (never refused), and the track they give: the slide
+    /// width, the gap, the inset, the current slide's edge and the pitch.
+    func testSlideWidths() throws {
+        let rows = try XCTUnwrap(table("slide_widths") as? [[String: Any]])
+        let sizes: [MsgCarouselSettings.SlideSize: String] = [.full: "full", .peek: "peek", .centeredPeek: "centered_peek"]
+        let slides: [[String: Any]] = ["a", "b"].map { id in
+            ["id": id, "design_mode": "custom", "root": ["id": "r" + id, "type": "container", "children": [["id": "t" + id, "type": "text", "text": "t"]]]]
+        }
+        for row in rows {
+            let label = "\(row)"
+            let layout = try MsgLayoutParser.parse(["schema_version": 1, "carousel": row["carousel"] as Any, "slides": slides], format: "inline_carousel")
+            let settings = try XCTUnwrap(layout.carousel, label)
+            XCTAssertEqual(sizes[settings.slideSize], row["slide_size"] as? String, label)
+            XCTAssertEqual(settings.slideGap, row["slide_gap"] as? Int, label)
+            XCTAssertEqual(settings.sideInset, row["side_inset"] as? Int, label)
+            XCTAssertEqual(settings.slideCornerRadius, row["slide_corner_radius"] as? Int, label)
+            let track = settings.track(width: number(row["place_width"]), slides: row["slides"] as? Int ?? 0)
+            for (ours, key) in [(track.slideWidth, "slide_width"), (track.gap, "gap"), (track.inset, "inset"), (track.x, "x"), (track.pitch, "pitch")] {
+                XCTAssertEqual(ours, number(row[key]), accuracy: 1e-6, "\(label) \(key)")
+            }
+        }
+        XCTAssertEqual(rows.count, 41)
+        // The carousel rows of the available widths, for each slide size (defaults, more than one slide)
+        let widths = try XCTUnwrap(table("available_widths") as? [[String: Any]])
+        var compared = 0
+        for row in widths {
+            guard let wanted = row["slide_width"] as? [String: Any] else { continue }
+            for (size, name) in sizes {
+                var settings = MsgCarouselSettings()
+                settings.slideSize = size
+                if size == .centeredPeek { settings.sideInset = 24 }
+                XCTAssertEqual(settings.track(width: number(row["available_width"]), slides: 2).slideWidth, number(wanted[name]), accuracy: 1e-6, "\(row) \(name)")
+                compared += 1
+            }
+        }
+        XCTAssertEqual(compared, 75)
     }
 }

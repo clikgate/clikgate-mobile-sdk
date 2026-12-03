@@ -173,6 +173,26 @@ final class FaultMatrixTests: XCTestCase {
         }
     }
 
+    func testACarouselWhoseWrappedNeighbourCannotBeBuiltIsTakenOutWhole() throws {
+        let stage = Stage(self)
+        let content = stage.carouselContent(slides: 4, settings: ["slide_size": "centered_peek", "slide_corner_radius": 12])
+        let prepared = try XCTUnwrap(stage.prepare(self, content, format: "inline_carousel", width: 358))
+        let place = MsgPlaceView(frame: CGRect(x: 16, y: 100, width: 358, height: 0))
+        stage.root.view.addSubview(place)
+        XCTAssertTrue(stage.runtime.show(prepared, in: place, animated: false), "the first slide is built")
+        let carousel = try XCTUnwrap(place.content as? MsgCarouselView)
+        // Laid out, the first slide needs the last one beside it (looping) and the next one: they fail
+        MsgFault.arm(.carouselPage, .error(nil))
+        place.frame.size.height = place.currentHeight
+        place.layoutIfNeeded()
+        MsgFault.disarmAll()
+        XCTAssertTrue(carousel.isHidden, "nothing of it is seen any more")
+        XCTAssertEqual(carousel.livePageCount, 0)
+        XCTAssertFalse(carousel.isAutoSwipeScheduled)
+        XCTAssertEqual(stage.reports.reasons, [.faultInjected])
+        wait(2, "the place to collapse") { place.isEmpty }
+    }
+
     func testBrokenDataAtAnyStepIsContained() throws {
         for site in MsgSite.all {
             let stage = Stage(self)

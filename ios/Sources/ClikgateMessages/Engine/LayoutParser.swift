@@ -26,7 +26,7 @@ enum MsgLayoutParser {
                 if layout.slides.contains(where: { $0.id == slide.id }) { r.fail(.invalidLayout) }
                 layout.slides.append(slide)
             }
-            layout.carousel = carousel(r, r.object(json, "carousel"))
+            layout.carousel = carousel(json.at("carousel"))
         } else {
             layout.mode = mode(r, json)
             layout.root = walker.tree(json.at("root"), mode: layout.mode, maxImages: MsgLimits.maxImages)
@@ -52,20 +52,31 @@ enum MsgLayoutParser {
         r.pick(json, "design_mode", MsgDesignMode.words, else: .invalidLayout) ?? .matchApp
     }
 
-    private static func carousel(_ r: MsgReader, _ json: [String: Any]?) -> MsgCarouselSettings {
-        var settings = MsgCarouselSettings()
-        let wrong = MsgSkipReason.invalidLayout
-        r.only(json, "slide_size movement interval_seconds loop indicator order")
-        settings.slideSize = r.pick(json, "slide_size", "full peek", else: wrong) ?? .full
-        settings.movement = r.pick(json, "movement", "auto swipe", else: wrong) ?? .auto
-        if let seconds = r.int(json, "interval_seconds") {
-            if seconds < 3 || seconds > 8 || seconds == 7 { r.fail(wrong) }
-            settings.intervalSeconds = seconds
+    /// Carousel settings never refuse a carousel, so a setting saved for newer phones still shows here: a key this
+    /// phone doesn't know is ignored, a word it doesn't know or a number out of its range takes the default, and a
+    /// slide size it doesn't know is "peek".
+    private static func carousel(_ any: Any?) -> MsgCarouselSettings {
+        let json = any as? [String: Any] ?? [:]
+        func word(_ key: String, _ words: String) -> Int? {
+            (json[key] as? String).flatMap { words.components(separatedBy: " ").firstIndex(of: $0) }
         }
-        settings.indicator = r.pick(json, "indicator", "pill dots counter none", else: wrong) ?? .pill
-        settings.order = r.pick(json, "order", "fixed priority", else: wrong) ?? .fixed
+        func whole(_ key: String, _ low: Int, _ high: Int, _ fallback: Int) -> Int {
+            guard let number = MsgJSON.number(json[key]), number == number.rounded(), number >= Double(low), number <= Double(high) else { return fallback }
+            return Int(number)
+        }
+        var settings = MsgCarouselSettings()
+        if json["slide_size"] != nil { settings.slideSize = word("slide_size", "full peek centered_peek").flatMap(MsgCarouselSettings.SlideSize.init) ?? .peek }
+        settings.movement = word("movement", "auto swipe").flatMap(MsgCarouselSettings.Movement.init) ?? .auto
+        let seconds = whole("interval_seconds", 3, 8, 5)
+        settings.intervalSeconds = seconds == 7 ? 5 : seconds
+        settings.indicator = word("indicator", "pill dots counter none").flatMap(MsgCarouselSettings.Indicator.init) ?? .pill
+        settings.order = word("order", "fixed priority").flatMap(MsgCarouselSettings.Order.init) ?? .fixed
         // Swipe-only carousels don't loop unless the layout says so
-        settings.loop = r.bool(json, "loop") ?? (settings.movement == .auto)
+        let loop = json["loop"] as? NSNumber
+        settings.loop = loop.flatMap { MsgJSON.isBool($0) ? $0.boolValue : nil } ?? (settings.movement == .auto)
+        settings.slideGap = whole("slide_gap", 0, 32, 8)
+        settings.sideInset = whole("side_inset", 16, 64, settings.slideSize == .centeredPeek ? 24 : 32)
+        settings.slideCornerRadius = whole("slide_corner_radius", 0, 24, 0)
         return settings
     }
 }

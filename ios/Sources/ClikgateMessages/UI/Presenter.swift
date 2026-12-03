@@ -684,7 +684,7 @@ final class MsgPresenter {
         slot.members = members
         slot.generation += 1
         let generation = slot.generation
-        // A "peek" carousel's slides are narrower than the place
+        // The slides of a carousel whose slides peek are narrower than the place
         let layoutWidth = runtime.layoutWidth(for: layout, placeWidth: width)
         prepare(entry, layout: layout, width: layoutWidth, anchor: slot.place) { [weak self, weak slot] prepared, choice in
             guard let self = self, let slot = slot, slot.generation == generation else { return }

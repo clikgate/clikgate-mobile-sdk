@@ -120,8 +120,8 @@ final class MsgRuntime {
         return surface
     }
 
-    /// The width to prepare a message for when its place is `placeWidth` wide (a "peek" carousel's slides are
-    /// narrower than the place).
+    /// The width to prepare a message for when its place is `placeWidth` wide (peeking carousel slides are narrower
+    /// than the place).
     func layoutWidth(for layout: MsgLayout, placeWidth: CGFloat) -> CGFloat {
         guard layout.format == .inlineCarousel, let settings = layout.carousel else { return placeWidth }
         return MsgCarouselView.slideWidth(for: placeWidth, settings: settings, pageCount: layout.slides.count)
