@@ -63,6 +63,10 @@ internal object Updates {
     private const val LOST_WAIT = 8
     private const val WAIT_AGAIN = 9
     const val MANIFESTS_PER_HOUR = 30
+    private const val GOAL_GAP_MS = 300_000L
+    private const val GOAL_ROOM = 10
+    /** Clikgate's time is never earlier than this (2026-01-01): an earlier one is wrong and is ignored. */
+    private const val EARLIEST_MS = 1_767_225_600_000L
     /** A second timer behind every tick, in case the tick's own task never runs (a fault at its very start). */
     private const val BACKSTOP_MS = 5_000L
     /** GPRS, EDGE, CDMA, 1xRTT, iDEN, GSM. */
@@ -98,6 +102,7 @@ internal object Updates {
     private var fetchFailures = 0
     /** When the manifest's retry is due, on the clock that only runs forward: time away counts as waiting. */
     private var fetchRetryAt = 0L
+    private var lastGoalFetch = NEVER
     /** The last tick was skipped: the next one never is. */
     private var skipped = false
     /** Started for a mode the app has a usable signing key for; cleared when the module sleeps. */
@@ -239,7 +244,7 @@ internal object Updates {
             lastCheck = ticks()
             lastOk = lastCheck
             remote = if (o.isNull("min_interval_seconds")) 0L else o.optLong("min_interval_seconds").coerceIn(0L, MAX_REMOTE_S)
-            IsoTime.parse(o.optString("server_time"))?.let {
+            IsoTime.parse(o.optString("server_time"))?.takeIf { it >= EARLIEST_MS }?.let {
                 val d = it - Messages.clock()
                 val s = if (Math.abs(d) > SKEW_MS) d else 0L
                 if (s != skew) {
@@ -326,6 +331,30 @@ internal object Updates {
         fetchTimer?.cancel(false)
         // Only what is left of the wait (at once when it passed while the app was away)
         fetchTimer = if (inFront) MessageThreads.onStateLater(maxOf(1L, fetchRetryAt - ticks()), Job(FETCH)) else null
+    }
+
+    /**
+     * The manifest cap held a call back (state thread). Not a failure: nothing doubles, and it is asked for again
+     * when the oldest call of the hour leaves it.
+     */
+    fun capped() {
+        fetching = false
+        val oldest = synchronized(manifests) { manifests[manifests[manifests.size - 1].toInt()] }
+        fetchTimer?.cancel(false)
+        fetchTimer = if (inFront) MessageThreads.onStateLater(maxOf(1L, oldest + HOUR_MS - ticks()), Job(FETCH)) else null
+    }
+
+    /**
+     * May a screen ask for the manifest because a goal may have been reached? At most once in 5 minutes, and never
+     * while fewer than 10 of the hour's 30 manifest calls are left (state thread).
+     */
+    fun mayGoalFetch(): Boolean {
+        val now = ticks()
+        if (now - lastGoalFetch < GOAL_GAP_MS) return false
+        val used = synchronized(manifests) { (0 until manifests.size - 1).count { now - manifests[it] < HOUR_MS } }
+        if (MANIFESTS_PER_HOUR - used < GOAL_ROOM) return false
+        lastGoalFetch = now
+        return true
     }
 
     /** The manifest that came couldn't be used for good: it is asked for again after the next version check. */
@@ -466,6 +495,7 @@ internal object Updates {
         planned = 0
         fetchFailures = 0
         fetchRetryAt = 0
+        lastGoalFetch = NEVER
         skipped = false
         enabled = false
         backstop = null

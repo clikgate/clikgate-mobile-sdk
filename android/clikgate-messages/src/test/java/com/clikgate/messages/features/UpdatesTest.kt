@@ -498,6 +498,81 @@ internal class UpdatesTest : FeatureTest() {
     }
 
     @Test
+    fun aGoalMessagesScreenFetchesNeverHoldBackAPause() {
+        fakeTicks()
+        backend.publish(
+            entry(id(1), "inline_card", card, "home_top"),
+            entry(id(2), "full_screen", dialog, null, "trigger" to obj("type" to "goal_reached", "goal_key" to "kyc_done")),
+        )
+        start()
+        started()
+        val first = backend.manifestCalls.get()
+        // The app names a screen about once a minute for 34 minutes (both clocks move with it)
+        for (i in 0 until 34) {
+            t += 61_000
+            now += 61_000
+            ClikgateMessages.setScreen("screen_$i")
+            quiesce()
+        }
+        val goals = backend.manifestCalls.get() - first
+        assertTrue("at most one goal fetch in 5 minutes ($goals)", goals in 1..7)
+        // A pause: the inline message is no longer published. The next version check brings it
+        backend.publish(entry(id(2), "full_screen", dialog, null, "trigger" to obj("type" to "goal_reached", "goal_key" to "kyc_done")))
+        backend.serverTime = iso(now)
+        checkNow()
+        await(what = "the pause on screen at the next check") { place.childCount == 0 }
+    }
+
+    @Test
+    fun aCallTheManifestCapHoldsBackIsNotAFailure() {
+        fakeTicks()
+        startWithAMessage()
+        while (Updates.take(Updates.manifests)) Unit
+        val calls = backend.manifestCalls.get()
+        refetch()
+        quiesce()
+        assertEquals(calls, backend.manifestCalls.get())
+        // Asked for again when the oldest call leaves the hour, about an hour from now, with nothing doubled
+        assertTrue("retried when the hour's oldest call leaves it", state { Updates.pendingFetchMs() } in 3_500_000L..3_600_000L)
+        refetch()
+        quiesce()
+        assertTrue(state { Updates.pendingFetchMs() } in 3_500_000L..3_600_000L)
+        // An hour on, a real failure waits the first step of the backoff
+        t += 3_600_000
+        backend.manifest.put("schema_version", 2)
+        refetch()
+        await(what = "the failing manifest") { backend.manifestCalls.get() > calls }
+        quiesce()
+        assertTrue("the first step, not a doubled one", state { Updates.pendingFetchMs() } in 50_000L..60_000L)
+    }
+
+    @Test
+    fun aServerTimeThatCantBeRightIsIgnored() {
+        startWithAMessage()
+        for (bad in listOf("not a time", "", "2026-13-45T99:99:99Z", "1733200000", "1970-01-01T00:00:00Z", "2025-12-31T23:59:59Z")) {
+            backend.serverTime = bad
+            checkNow()
+            assertEquals("'$bad' is ignored", 0L, Updates.skew)
+        }
+        assertEquals(1, place.childCount)
+    }
+
+    @Test
+    fun aScheduleStartTheLaterClockReachesIsWatched() {
+        // The schedule starts in 15 s by the phone's clock; no signed start of its own. Clikgate's time is a day on
+        backend.document = { it.put("not_before", JSONObject.NULL) }
+        backend.serverTime = iso(now + DAY)
+        backend.publish(entry(id(1), "inline_card", card, "home_top", "schedule" to obj("starts_at" to iso(now + 15_000L))))
+        start()
+        started()
+        await(what = "Clikgate's time taken") { Updates.skew > DAY / 2 }
+        settle(500)
+        assertEquals("not before the phone's clock reaches the start", 0, place.childCount)
+        // Nothing asked again: the clock alone brings it
+        awaitMessage("the message at its start by the phone's clock", 30_000)
+    }
+
+    @Test
     fun noMoreThan30ManifestCallsAreMadeInAnHour() {
         fakeTicks()
         startWithAMessage()
