@@ -22,8 +22,9 @@ abstract class MessageTransport {
 
 /// [MessageTransport] over the system's own HTTP client.
 ///
-/// - `https` only. Plain `http` goes only to the phone itself, by its loopback address: a developer's own server
-///   (on a simulator, or brought to the phone's own address by the developer tools), never one on the network.
+/// - `https` only. Plain `http` goes only to the phone itself, by its loopback address or the name `localhost`: a
+///   developer's own server (on a simulator, or brought to the phone's own address by the developer tools), never
+///   one on the network.
 /// - No redirect is followed: an answer that sends the call elsewhere comes back as it is, for the caller to
 ///   refuse.
 /// - Time limits for connecting, for every wait on the server, and for the call as a whole; a size limit on the
@@ -40,9 +41,11 @@ class IoTransport implements MessageTransport {
 
   /// True when [address] may be called at all.
   static bool reachable(Uri address) {
-    if (address.host.isEmpty || address.userInfo.isNotEmpty) return false;
+    final host = address.host.toLowerCase();
+    if (host.isEmpty || address.userInfo.isNotEmpty) return false;
     return address.scheme == 'https' ||
-        (address.scheme == 'http' && (InternetAddress.tryParse(address.host)?.isLoopback ?? false));
+        (address.scheme == 'http' &&
+            (host == 'localhost' || host == 'localhost.' || (InternetAddress.tryParse(host)?.isLoopback ?? false)));
   }
 
   @override

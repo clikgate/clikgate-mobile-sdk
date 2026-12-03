@@ -953,7 +953,9 @@ APNs token with `provider: PushProvider.apns`) when you choose.
    [android.md §8](android.md#8-privacy-and-opt-out).
 
 6. **Cleartext for a local backend**: `apiBaseUrl: 'http://10.0.2.2:8000'` needs a debug
-   network security config allowing cleartext to `10.0.2.2`.
+   network security config allowing cleartext to `10.0.2.2`. Clikgate Engage (`clikgate_engage`) calls plain
+   `http` only on the phone itself (`localhost`, `127.0.0.1` or `[::1]`), so for in-app messages run
+   `adb reverse tcp:8000 tcp:8000` and use `http://localhost:8000` (with cleartext allowed to `localhost`).
 
 ### Native SDK dependency
 

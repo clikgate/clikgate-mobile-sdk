@@ -177,20 +177,37 @@ void main() {
     expect(seen, isEmpty);
   });
 
-  test('only https, or plain http to the phone itself by its loopback address', () async {
+  test('only https, or plain http to the phone itself by its loopback address or the name localhost', () async {
     expect(IoTransport.reachable(Uri.parse('https://sdk.clikgate.com/v1/sdk/inapp/manifest')), isTrue);
-    expect(IoTransport.reachable(Uri.parse('http://127.0.0.1/x')), isTrue);
-    expect(IoTransport.reachable(Uri.parse('http://127.0.0.1:8000/x')), isTrue);
-    expect(IoTransport.reachable(Uri.parse('http://[::1]:8000/x')), isTrue);
+    for (final address in [
+      'http://127.0.0.1',
+      'http://127.0.0.1/x',
+      'http://127.0.0.1:8000/x',
+      'http://[::1]',
+      'http://[::1]:8000/x',
+      'http://localhost:8000',
+      'http://localhost:8000/x',
+      'http://LOCALHOST.:8000',
+      'http://LocalHost/x',
+      'http://localhost./x',
+    ]) {
+      expect(IoTransport.reachable(Uri.parse(address)), isTrue, reason: address);
+    }
     for (final address in [
       'http://sdk.clikgate.com/x',
       'http://192.168.1.10/x',
-      // A name, or the computer an emulator runs on, is not the phone itself
-      'http://localhost:8000/x',
+      // Another name, or the computer an emulator runs on, is not the phone itself
+      'http://10.0.2.2',
       'http://10.0.2.2:8000/x',
       'http://0.0.0.0/x',
       'http://127.0.0.1.evil.example/x',
       'http://localhost.evil.example/x',
+      'http://localhost.example.com',
+      'http://localhost.example.com:8000/x',
+      'http://mylocalhost',
+      'http://mylocalhost:8000/x',
+      'http://localhost-dev/x',
+      'http://localhost../x',
       'ftp://localhost/x',
       'file:///etc/hosts',
       'https://user:secret@sdk.clikgate.com/x',

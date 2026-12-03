@@ -160,6 +160,9 @@ Info.plist entry; when WhatsApp isn't installed the system share sheet is shown 
 <dict><key>NSAllowsLocalNetworking</key><true/></dict>
 ```
 
+- Clikgate Engage (`clikgate_engage`) calls plain `http` only on the phone itself: `http://localhost:8000`,
+  `http://127.0.0.1:8000` or `http://[::1]:8000`. Any other `http` address is refused; use `https` for it.
+
 - `flutter build ios --simulator --no-codesign` builds are unsigned and have no Keychain access, so reinstall
   detection only works in signed builds (`flutter run` signs simulator builds automatically).
 - The simulator asks "Open in …?" for custom-scheme links: `xcrun simctl openurl booted 'myapp://p?cg_click_id=clk_test'`.
