@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:clikgate_engage/clikgate_engage.dart';
@@ -127,6 +128,69 @@ void main() {
       await kit.settle(const Duration(seconds: 1));
       expect(upNow(kit), messageId(1));
       expect(kit.runtime.overlay.up!.asked.shape, Presentation.previewSheet);
+      await kit.end();
+    });
+
+    testWidgets('made for a place on the screen in front: the note names the screen and stays only briefly',
+        (tester) async {
+      final kit = HubKit.make(tester);
+      await kit.launch();
+      await tester.pumpWidget(kit.app(page, routeName: 'home'));
+      await kit.settle();
+      await pair(kit);
+      preview(kit, tester, 1, format: 'inline_card');
+      await kit.refresh();
+      expect(find.byType(MessageSurface), findsOneWidget, reason: 'drawn in its place already');
+      final note = kit.runtime.overlay.noted.value!;
+      expect(note.text, 'This message appears on home (home_top)');
+      expect(note.action, 'Show it here');
+      expect(note.here, isTrue);
+      expect(find.text(note.text), findsOneWidget);
+      await kit.settle(const Duration(seconds: 2));
+      expect(kit.runtime.overlay.noted.value, isNotNull);
+      await kit.settle(const Duration(seconds: 2));
+      expect(kit.runtime.overlay.noted.value, isNull, reason: 'gone 4 seconds after it came');
+      expect(upNow(kit), isNull);
+      await kit.end();
+    });
+
+    testWidgets('made for a place on another screen: the note names the screen it was seen on, and Show it here '
+        'opens it in a sheet', (tester) async {
+      final kit = HubKit.make(tester);
+      await kit.launch();
+      await tester.pumpWidget(kit.app(page, routeName: 'home'));
+      await kit.settle();
+      await pair(kit);
+      // Another page on top: the page with the place stays in the tree under it
+      unawaited(tester.state<NavigatorState>(find.byType(Navigator)).push(MaterialPageRoute<void>(
+          settings: const RouteSettings(name: 'wallet'), builder: (_) => const Scaffold(body: Text('the wallet')))));
+      await kit.settle();
+      expect(find.byType(ClikgatePlace, skipOffstage: false), findsOneWidget);
+      expect(kit.features.screens.screen, 'wallet');
+      preview(kit, tester, 1, format: 'inline_card');
+      await kit.refresh();
+      expect(find.byType(MessageSurface), findsNothing);
+      final note = kit.runtime.overlay.noted.value!;
+      expect(note.text, 'This message appears on home (home_top)');
+      expect(note.here, isFalse);
+      await kit.settle(const Duration(seconds: 5));
+      expect(kit.runtime.overlay.noted.value, isNotNull, reason: 'its place is elsewhere: it stays longer');
+      await tester.tap(find.text('Show it here'));
+      await kit.settle(const Duration(seconds: 1));
+      expect(kit.runtime.overlay.noted.value, isNull);
+      expect(upNow(kit), messageId(1));
+      expect(kit.runtime.overlay.up!.asked.shape, Presentation.previewSheet);
+      expect(find.byType(MessageSurface), findsOneWidget);
+      await kit.end();
+    });
+
+    testWidgets('made for a place never seen on a named screen: the note names the place alone', (tester) async {
+      final kit = await started(tester);
+      preview(kit, tester, 1, format: 'inline_card');
+      await kit.refresh();
+      final note = kit.runtime.overlay.noted.value!;
+      expect(note.text, 'This message appears in home_top');
+      expect(note.action, 'Show it here');
       await kit.end();
     });
 

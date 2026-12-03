@@ -27,6 +27,16 @@ Clikgate Engage is the add-on for in-app messages: `clikgate_engage`, next to th
 - **On screen:** a withdrawn message fades out of its place (at once with animations off); an open pop-up isn't
   changed under the person, and a new version shows from the next display; withdrawal and revocation still close
   it.
+- **Dark mode keeps buttons readable.** A primary colour given for light mode only also serves dark mode, and now
+  the text on it goes with it: dark mode takes the light on-primary colour unless the app gives a dark primary or a
+  dark on-primary (the neutral dark on-primary, made for the neutral dark primary, read at 3.6:1 on a brand green).
+- **The preview note** for a banner, card or carousel on a preview phone is a small card at the bottom of the
+  screen, inside the safe area, in the app's colours and font, light or dark, and in a text style of its own (under
+  a `MaterialApp` it was a dark box over the whole screen with underlined words). It reads "This message appears on
+  {screen} ({place})", or "This message appears in {place}" before the place was seen on a named screen, and
+  **Show it here** opens the message in a preview sheet. It dims nothing and takes no touch outside the card. It
+  goes after 8 seconds, after 4 when the place is on the screen in front (the message is drawn there already), and
+  stays while a screen reader is on; a screen reader hears it when it comes and can dismiss it.
 - **This package is now the add-on for in-app messages, and its versions start at 3.0.0.** `clikgate_engage` 2.0.0
   was an earlier package with referral links and stats, leaderboards, promo codes and share helpers. Those moved
   into `clikgate_flutter` 2.1.0 (`import 'package:clikgate_flutter/engage.dart'`) and are not part of this package
@@ -109,7 +119,7 @@ Clikgate Engage is the add-on for in-app messages: `clikgate_engage`, next to th
   screen reader is on, or keyboard, switch or screen reader focus is inside a carousel. The carousel's indicator is
   light on a dark screen.
 - **Size.** This release adds 429.6 KB to an Android app's compressed download and 453.5 KB to an iOS app's, against
-  a limit of 455 KB (`tool/check_size.sh`: an app with the add-on minus the same app without, arm64, the Dart code
+  a limit of 456 KB (`tool/check_size.sh`: an app with the add-on minus the same app without, arm64, the Dart code
   and the small native side each compressed as a store download is). On the phone's disk, where nothing is
   compressed, it is 1,039.9 KB on Android and 1,059.2 KB on iOS. The optional referral invite uses the Clikgate SDK's
   referral features, which an app with referrals carries already, and is not in these figures.
