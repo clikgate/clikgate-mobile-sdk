@@ -471,16 +471,18 @@ final class PairingTests: XCTestCase {
         let rig = rig([])
         let card = self.card
         _ = try pairedPhone(rig) { phone in [TestManifest.card(card, extra: ["preview": phone, "version": 2, "limits": ["stop_after_tap": true]])] }
-        wait(6, "the preview", until: { rig.place.content?.subviews.contains { $0 is MsgPreviewMark } == true })
+        wait(6, "the preview", until: { rig.slot.showing == card })
+        XCTAssertEqual(rig.place.content?.previewMarks.count, 0, "a preview carries no mark")
         rig.presenter.pathHandler = { _, _ in true }
         try XCTUnwrap(button(rig)).fire()
         wait(3, "the tap sent on", until: { taps(rig) == [card] })
         XCTAssertFalse(rig.presenter.ledger.wasTapped(card), "a preview's tap stops nothing")
         // The published message's own tap is kept, as before
+        let previewed = rig.place.content
         rig.presenter.unpair()
         rig.server.always(Self.manifest, rig.signer.response(TestManifest.body([TestManifest.card(card, extra: ["limits": ["stop_after_tap": true]])]), etag: "W/\"3\""))
         rig.presenter.fetch()
-        wait(6, "the published card", until: { rig.slot.showing == card && rig.place.content?.subviews.contains { $0 is MsgPreviewMark } == false })
+        wait(6, "the published card", until: { rig.slot.showing == card && rig.place.content != nil && rig.place.content !== previewed })
         try XCTUnwrap(button(rig)).fire()
         wait(3, "the tap sent on", until: { taps(rig).count == 2 })
         XCTAssertTrue(rig.presenter.ledger.wasTapped(card))
@@ -506,14 +508,14 @@ final class PairingTests: XCTestCase {
         let rig = rig()
         let phone = try pairedPhone(rig, messages: cardAndDraft)
         wait(6, "the draft", until: { rig.slot.showing == self.draft })
-        XCTAssertEqual(rig.place.content?.subviews.contains { $0 is MsgPreviewMark }, true)
+        XCTAssertEqual(rig.place.content?.previewMarks.count, 0, "a preview carries no mark")
 
         rig.presenter.unpair()
         // At once, whatever comes of telling the dashboard (it doesn't answer here)
         XCTAssertEqual(rig.stage.services.signing.pairing, 0)
         XCTAssertNil(rig.stage.services.signing.pairedId)
         wait(5, "the published card in its place again", until: { rig.slot.showing == self.card })
-        XCTAssertEqual(rig.place.content?.subviews.contains { $0 is MsgPreviewMark }, false)
+        XCTAssertEqual(rig.place.content?.previewMarks.count, 0)
         wait(5, "the dashboard told", until: { !rig.server.requests("v1/sdk/inapp/unpair").isEmpty })
         let told = try XCTUnwrap(rig.server.requests("v1/sdk/inapp/unpair").first?.json as? [String: Any])
         XCTAssertEqual(told["preview_id"] as? String, phone)

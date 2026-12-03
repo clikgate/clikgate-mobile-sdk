@@ -715,10 +715,7 @@ final class MsgPresenter {
         slot.entryId = entry.id
         slot.pending = nil
         ledger.markShown(entry.id)
-        if entry.isPreview {
-            MsgPreviewMark().pin(to: content)
-            askPreview(entry, content, prepared, language: slot.choice?.key)
-        }
+        if entry.isPreview { askPreview(entry, content, prepared, language: slot.choice?.key) }
         // The same message drawn again where it was (a new width, another language) is still the same showing.
         // So is the one a place of this name left, with these messages, less than five seconds ago, when its
         // host takes places out and puts them back as it pleases
@@ -1067,11 +1064,8 @@ final class MsgPresenter {
             if entry.trigger?.kind == MsgTrigger.linkOpen { self.arrival = nil }
             self.ledger.markShown(entry.id)
             var tracker: MsgViewTracker?
-            if let surface = host.controller?.surface, let card = host.controller?.card {
-                if entry.isPreview {
-                    MsgPreviewMark().pin(to: surface)
-                    self.askPreview(entry, card, prepared, language: choice?.key)
-                }
+            if host.controller?.surface != nil, let card = host.controller?.card {
+                if entry.isPreview { self.askPreview(entry, card, prepared, language: choice?.key) }
                 // On the card, which stays while the message in it is drawn again (a rotation, another language):
                 // one pop-up, one showing, one view
                 tracker = self.track(card, entry: entry, choice: choice, overlay: true, counts: !followingOn, showing: MsgShowing(id: entry.id))

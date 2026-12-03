@@ -230,12 +230,12 @@ final class PhonePreviewTests: XCTestCase {
 
     func testTheSDKsOwnWordsAreInTheSameSixLanguagesAsOnAndroid() {
         let expected: [String: [String]] = [
-            "fr": ["Fermer", "Diapositive", "sur", "Aperçu"], "ha": ["Rufe", "Shafi", "cikin", "Samfoti"],
-            "ig": ["Mechie", "Ihe ngosi", "n'ime", "Nlele"], "yo": ["Padé", "Àwòrán", "nínú", "Àwòtẹ́lẹ̀"],
-            "pcm": ["Close am", "Slide", "for", "Preview"],
+            "fr": ["Fermer", "Diapositive", "sur"], "ha": ["Rufe", "Shafi", "cikin"],
+            "ig": ["Mechie", "Ihe ngosi", "n'ime"], "yo": ["Padé", "Àwòrán", "nínú"],
+            "pcm": ["Close am", "Slide", "for"],
         ]
         for (language, words) in expected {
-            XCTAssertEqual((1...4).map { MsgLanguages.word($0, in: language) }, words, language)
+            XCTAssertEqual((1...3).map { MsgLanguages.word($0, in: language) }, words, language)
             XCTAssertEqual(MsgLanguages.word(2, in: language + "-NG"), words[1], "a regional variant: \(language)")
         }
         for language in ["en", "en-GB", "de", "zz"] {
@@ -243,7 +243,5 @@ final class PhonePreviewTests: XCTestCase {
         }
         // In English (the app's language here)
         XCTAssertEqual(MsgCarouselIndicator.slideLabel(page: 1, count: 4), "Slide 2 of 4")
-        XCTAssertEqual(MsgPreviewMark().accessibilityLabel, "Preview")
-        XCTAssertEqual(MsgPreviewMark().text, "Preview")
     }
 }

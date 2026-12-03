@@ -161,17 +161,17 @@ enum MsgLanguages {
         Locale.preferredLanguages.first.flatMap(normalize) ?? "en"
     }
 
-    /// The SDK's own words around a message (what screen readers say for its controls, the "Preview" mark, and
-    /// the word in a progress), in `language` (the app's, unless a message's is given): 1 "Close", 2 "Slide" and
-    /// 3 "of" ("Slide 2 of 4", "2 of 3"), 4 "Preview". Nil in a language the SDK has no words of its own in
+    /// The SDK's own words around a message (what screen readers say for its controls, and the word in a
+    /// progress), in `language` (the app's, unless a message's is given): 1 "Close", 2 "Slide" and 3 "of"
+    /// ("Slide 2 of 4", "2 of 3"). Nil in a language the SDK has no words of its own in
     /// (English, and every language but these five): then English, and for "Close" UIKit's own word. The same
     /// words as the Android SDK, waiting for a native speaker's check.
     static func word(_ index: Int, in language: String = appLanguage()) -> String? {
         let language = base(language)
-        for row in "fr/Fermer/Diapositive/sur/Aperçu|ha/Rufe/Shafi/cikin/Samfoti|ig/Mechie/Ihe ngosi/n'ime/Nlele|yo/Padé/Àwòrán/nínú/Àwòtẹ́lẹ̀|pcm/Close am/Slide/for/Preview"
+        for row in "fr/Fermer/Diapositive/sur|ha/Rufe/Shafi/cikin|ig/Mechie/Ihe ngosi/n'ime|yo/Padé/Àwòrán/nínú|pcm/Close am/Slide/for"
             .components(separatedBy: "|") {
             let words = row.components(separatedBy: "/")
-            if words.count == 5, words[0] == language { return words[index] }
+            if words.count == 4, words[0] == language { return words[index] }
         }
         return nil
     }

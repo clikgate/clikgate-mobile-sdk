@@ -208,6 +208,15 @@ extension UIView {
         }
         return (pixels, width, height)
     }
+
+    /// The "Preview" marks on this view or inside it: labels that say "Preview" in any of the SDK's languages.
+    /// The SDK puts none on a preview.
+    @MainActor
+    var previewMarks: [UIView] {
+        let words: Set<String> = ["Preview", "Aperçu", "Samfoti", "Nlele", "Àwòtẹ́lẹ̀"]
+        let mine = (self as? UILabel).flatMap { $0.text }.map(words.contains) == true || accessibilityLabel.map(words.contains) == true
+        return (mine ? [self] : []) + subviews.flatMap(\.previewMarks)
+    }
 }
 
 /// The colour of one pixel of a bitmap.

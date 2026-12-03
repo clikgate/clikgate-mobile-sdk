@@ -871,7 +871,7 @@ ClikgateMessages.configure(checkInterval: 120)   // seconds; optional
 
   A preview of a draft is signed by your organisation for one phone, by that phone's preview ID: with your test key
   in a test build, and in the store's app with your live key and for at most 30 minutes. Only the phone it names
-  shows it, at once and marked "Preview", never at or after its signed end, and it is never counted. On every other
+  shows it, at once and just as the message will look, never at or after its signed end, and it is never counted. On every other
   phone, and on a phone that isn't paired, it is nothing.
 - **Show now** (test SDK keys only): the dashboard asks a paired test phone to show any Test message at once, also
   outside the time it was signed for, and can start that phone's limits again. With a live key neither is ever

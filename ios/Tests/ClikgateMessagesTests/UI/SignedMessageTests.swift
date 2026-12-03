@@ -695,10 +695,10 @@ final class SignedMessageTests: XCTestCase {
         wait(6, "the message it was asked to show, outside its window", until: { rig.presenter.isOverlayShowing })
         XCTAssertEqual(rig.stage.runtime.overlayHost(near: rig.place)?.currentMessage?.id, shown)
         wait(5, "the preview", until: { rig.slot.showing == draft })
-        XCTAssertEqual(rig.place.content?.subviews.contains { $0 is MsgPreviewMark }, true, "marked as a preview")
+        XCTAssertEqual(rig.place.content?.previewMarks.count, 0, "a preview carries no mark")
     }
 
-    func testAPreviewPopUpKeepsItsMarkWhenItIsDrawnAgain() throws {
+    func testAPreviewPopUpCarriesNoMarkWhenItIsDrawnAgain() throws {
         // A previewed dialog laid out with the app's theme, which is laid out again for a new width
         let id = TestIds.make("iam_", "V")
         func draft(for phone: Any) -> [String: Any] {
@@ -716,31 +716,27 @@ final class SignedMessageTests: XCTestCase {
         let host = try XCTUnwrap(rig.stage.runtime.overlayHost(near: rig.place))
         let controller = try XCTUnwrap(host.controller)
         controller.view.layoutIfNeeded()
-        func marks() -> [UIView] { (controller.surface?.subviews ?? []).filter { $0 is MsgPreviewMark } }
+        func marks() -> [UIView] { controller.view.previewMarks }
         let first = try XCTUnwrap(controller.surface)
-        XCTAssertEqual(marks().count, 1, "marked as a preview")
+        XCTAssertEqual(marks().count, 0, "a preview carries no mark")
 
-        // Another language: the message is drawn again, and is still marked
+        // Another language: the message is drawn again, still with no mark
         rig.presenter.languageOverride = "pcm"
         rig.presenter.languageChanged()
         wait(4, "the Pidgin version", until: { controller.surface != nil && controller.surface !== first })
         XCTAssertEqual(words(controller.surface), "Put moni for wallet")
-        XCTAssertEqual(marks().count, 1, "still marked in another language")
+        XCTAssertEqual(marks().count, 0, "no mark in another language")
         XCTAssertNil(first.superview)
 
-        // A new width (a rotation, split view): laid out again, still marked, in the corner of the message as it is now
+        // A new width (a rotation, split view): laid out again, still with no mark
         let second = try XCTUnwrap(controller.surface)
         try XCTUnwrap(host.window).frame.size.width = 320
         controller.view.frame.size.width = 320
         controller.view.setNeedsLayout()
         controller.view.layoutIfNeeded()
         wait(5, "the new layout", until: { controller.surface != nil && controller.surface !== second })
-        let third = try XCTUnwrap(controller.surface)
-        XCTAssertEqual(marks().count, 1, "still marked at a new width")
-        let mark = try XCTUnwrap(marks().first)
-        XCTAssertEqual(mark.frame.maxX, third.bounds.width - 6, accuracy: 0.5)
-        XCTAssertEqual(mark.frame.minY, 6, accuracy: 0.5)
-        XCTAssertFalse(mark.isHidden)
+        XCTAssertNotNil(controller.surface)
+        XCTAssertEqual(marks().count, 0, "no mark at a new width")
         host.dismiss(.closeButton, animated: false)
     }
 
@@ -790,7 +786,7 @@ final class SignedMessageTests: XCTestCase {
         XCTAssertFalse(rig.presenter.isOverlayShowing)
         XCTAssertNil(rig.stage.runtime.overlayHost(near: rig.place)?.currentMessage)
 
-        // A draft the organisation signed with its live key for this very phone is shown, marked as a preview
+        // A draft the organisation signed with its live key for this very phone is shown as a preview
         func draft(_ extra: [String: Any]) -> [String: Any] {
             var draft = card("D", title: "A draft", extra: extra)
             draft["mode"] = "live"
@@ -800,7 +796,7 @@ final class SignedMessageTests: XCTestCase {
         rig.server.always("v1/sdk/inapp/manifest", live.response(TestManifest.body([message, draft(["preview": phone])], extra: preview), etag: "W/\"3\""))
         rig.presenter.fetch()
         wait(6, "the preview", until: { rig.slot.showing == draftId })
-        XCTAssertEqual(rig.place.content?.subviews.contains { $0 is MsgPreviewMark }, true, "marked as a preview")
+        XCTAssertEqual(rig.place.content?.previewMarks.count, 0, "a preview carries no mark")
         XCTAssertEqual(rig.presenter.manifest?.showNow, draftId)
         XCTAssertFalse(rig.presenter.isOverlayShowing, "the published message still isn't shown on request")
         XCTAssertTrue(events(rig, "inapp_render_skipped").isEmpty)
@@ -892,7 +888,7 @@ final class SignedMessageTests: XCTestCase {
         wait(6, "the preview", until: { slot.showing == draftId })
         XCTAssertEqual(stage.services.signing.pairing, 2)
         XCTAssertTrue(server.requests("v1/sdk/inapp/pair").isEmpty)
-        XCTAssertEqual(slot.place?.content?.subviews.contains { $0 is MsgPreviewMark }, true)
+        XCTAssertEqual(slot.place?.content?.previewMarks.count, 0, "a preview carries no mark")
 
         // The same app with another SDK key was never paired: the draft is nothing there
         let (other, otherSlot, _) = launch("test-fff999", first.signer, [TestManifest.card(), card("D", title: "A draft", extra: ["preview": phone])])
@@ -1414,14 +1410,6 @@ final class SignedMessageTests: XCTestCase {
         XCTAssertTrue(taken.imagesLoaded)
         // The message's own colours are in it: the card isn't a blank picture
         XCTAssertGreaterThan(png.count, 2_000)
-
-        // A preview carries the SDK's "Preview" mark on the phone; the picture is of the message without it
-        let mark = MsgPreviewMark()
-        mark.pin(to: content)
-        let marked = picture(stage, of: content, prepared)
-        XCTAssertEqual(marked.png, png, "the same picture as without the mark")
-        XCTAssertFalse(mark.isHidden, "and the mark is still on the phone's screen")
-        mark.removeFromSuperview()
 
         // A very large message: its picture stays within 4 megapixels and 4,096 pixels a side, in its own shape
         for size in [CGSize(width: 3_000, height: 2_500), CGSize(width: 300, height: 9_000)] {

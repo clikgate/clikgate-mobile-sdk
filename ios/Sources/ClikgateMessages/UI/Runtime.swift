@@ -267,8 +267,8 @@ final class MsgRuntime {
     /// A picture of only the message `prepared` as `view` shows it (a place's content, a pop-up's card), with the
     /// phone's own checks of it: for "Preview on my phone". Only ever on a test phone the dashboard is paired with:
     /// anywhere else the answer is nil and nothing is drawn. The picture is of `view` and what is inside it,
-    /// never of the screen around it, and without the "Preview" mark the SDK puts on a preview. It has the
-    /// screen's own sharpness, up to 4 megapixels and 4,096 pixels a side.
+    /// never of the screen around it. It has the screen's own sharpness, up to 4 megapixels and 4,096 pixels a
+    /// side.
     ///
     /// Main thread. `completion` is called on the work queue with the picture as PNG (nil when none was made) and
     /// three answers: the message fits (it is as large as it was laid out, whole inside what holds it, on a screen
@@ -277,16 +277,12 @@ final class MsgRuntime {
         let size = view.bounds.size, checks = prepared.checks
         var image: UIImage?
         if services.signing.isPaired, services.gate.mayDraw, size.width >= 1, size.height >= 1 {
-            // The message as its author made it: the SDK's own "Preview" mark isn't part of it
-            let mark = view.viewWithTag(MsgPreviewMark.markTag)
-            mark?.isHidden = true
             let screen = view.traitCollection.displayScale
             let most = min((4_000_000 / (size.width * size.height)).squareRoot(), 4_096 / max(size.width, size.height))
             UIGraphicsBeginImageContextWithOptions(size, false, min(screen > 0 ? screen : 1, most))
             if let context = UIGraphicsGetCurrentContext() { view.layer.render(in: context) }
             image = UIGraphicsGetImageFromCurrentImageContext()
             UIGraphicsEndImageContext()
-            mark?.isHidden = false
         }
         let width = prepared.env.width, height = prepared.surfaces.first?.pointHeight ?? 0
         let fits = Double(size.width) + 0.5 >= width && Double(size.height) + 0.5 >= height && Double(view.window?.bounds.width ?? 0) + 0.5 >= width

@@ -96,40 +96,6 @@ final class MsgCarouselIndicator: UIView {
     }
 }
 
-/// The small "Preview" mark in a corner of a message shown with "Preview on my phone".
-@MainActor
-final class MsgPreviewMark: UILabel {
-    /// What the mark is found by inside a message (it is left out of the picture a test phone sends).
-    static let markTag = 0x50524556
-
-    init() {
-        super.init(frame: .zero)
-        tag = Self.markTag
-        text = MsgLanguages.word(4) ?? "Preview"
-        font = .systemFont(ofSize: 10, weight: .bold)
-        textColor = .white
-        backgroundColor = UIColor(red: 0.85, green: 0.2, blue: 0.2, alpha: 0.9)
-        textAlignment = .center
-        layer.cornerRadius = 4
-        clipsToBounds = true
-        isAccessibilityElement = true
-        accessibilityLabel = text
-        sizeToFit()
-        bounds.size = CGSize(width: bounds.width + 10, height: 16)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { nil }
-
-    /// Puts the mark in the top trailing corner of `view` (and keeps it there when the view changes size).
-    func pin(to view: UIView) {
-        view.addSubview(self)
-        let inset: CGFloat = 6
-        frame.origin = CGPoint(x: max(0, view.bounds.width - bounds.width - inset), y: inset)
-        autoresizingMask = [.flexibleLeftMargin, .flexibleBottomMargin]
-    }
-}
-
 /// Tells its owner when the view it sits in enters or leaves a window. A view the SDK doesn't own (a surface, a
 /// carousel) gets one of these as an invisible child, so view counting needs no polling and no subclass.
 @MainActor
