@@ -548,9 +548,10 @@ own, which a phone that was never paired doesn't have, and which isn't made by l
 messages off yourself with `ClikgateMessages.setEnabled(false)` (any time, from any thread; remembered across
 launches). Deep links, attribution, goals and referrals are never affected.
 
-**Size.** In a native Android app that already has the Clikgate SDK, Clikgate Engage adds 287.0 KB after R8, and
-293.4 KB when you use its Compose layer; our build keeps it under 300 KB. In an app made with React Native or
-Flutter, which also keeps the hooks those packages call, it is 292.9 KB.
+**Size.** In a native Android app that already has the Clikgate SDK, Clikgate Engage adds 296.0 KB after R8; our
+build keeps it under 300 KB in a native app. With its Compose layer in use it is 302.5 KB, and in an app made with
+React Native or Flutter, which also keeps the hooks those packages call, 301.7 KB; those two figures are measured
+and have no limit.
 
 **Only messages your organisation signed.** Before a message can be published, your organisation's own signing
 service signs it with a key only your organisation holds. The app shows a message only when that signature checks

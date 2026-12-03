@@ -13,9 +13,10 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
   (`Clikgate Engage 1.0.0 needs Clikgate SDK 2.1.8 or later; this app has …`); the rest of the app runs as it
   would without the add-on. It tells
   Clikgate its version and the Clikgate SDK's, so "Check my setup" can say which app has it and what to update.
-- **Size.** In a native Android app that already has the Clikgate SDK, Clikgate Engage adds 287.0 KB after R8
-  (293.4 KB when its Compose layer is used); the build holds it to 300 KB. In an app made with React Native or
-  Flutter, where the hooks for those packages are kept as well, it is 292.9 KB. A build that R8 shrinks doesn't
+- **Size.** In a native Android app that already has the Clikgate SDK, Clikgate Engage adds 296.0 KB after R8;
+  the build holds a native app to under 300 KB. When its Compose layer is used it is 302.5 KB, and in an app made
+  with React Native or Flutter, where the hooks for those packages are kept as well, 301.7 KB; those two figures
+  are measured and have no limit. A build that R8 shrinks doesn't
   carry the lines of the debug log.
 - **Updates without an app restart.** While the app is in front, the add-on asks Clikgate whether anything changed
   (an answer under half a kilobyte) and fetches the messages only when it did, after a random wait of up to 30

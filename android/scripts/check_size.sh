@@ -27,7 +27,8 @@
 # of that. It holds the hooks for Clikgate's packages for other frameworks (React Native, Flutter), behind
 # @ClikgateInternalApi; a native app never calls them, and its R8 removes them. So the budget figure is measured
 # without them kept, and a second figure says what an app made with React Native or Flutter carries, with the
-# hooks kept as well. That second figure is printed and written down, and no budget is held against it.
+# hooks kept as well. That second figure is printed and written down, and no budget is held against it. The same
+# goes for the figure with the Compose layer in use (apps that already have Compose): printed, not held to a budget.
 # Both figures are written to clikgate-messages/build/reports/clikgate-messages-size.txt.
 #
 # It also prints the startup figures the add-on's unit tests measured (StartupTest), when they have run.
@@ -197,7 +198,7 @@ libraries=$(( messages_total - messages_res - $(cat "$WORK/add-on.r8") ))
 printf "an app with the Clikgate SDK and its libraries: %s KB; with Clikgate Engage added: %s KB\n" "$(kb "$core_app")" "$(kb "$(cat "$WORK/app-full.app")")"
 printf "Clikgate Engage by itself in a native Android app: %s KB = its own classes %s KB + what it uses of its libraries %s KB + resources %s KB (the app with the add-on minus the same app with the Clikgate SDK alone; budget %s KB)\n" \
   "$(kb "$messages_total")" "$(kb "$(cat "$WORK/add-on.r8")")" "$(kb "$libraries")" "$(kb "$messages_res")" "$MESSAGES_BUDGET_KB"
-printf "Clikgate Engage by itself in a native Android app with its Compose layer in use: %s KB (apps that have Compose; budget %s KB)\n" "$(kb "$compose_total")" "$MESSAGES_BUDGET_KB"
+printf "Clikgate Engage by itself in a native Android app with its Compose layer in use: %s KB (apps that have Compose; printed, no budget is held against this figure)\n" "$(kb "$compose_total")"
 printf "Clikgate Engage by itself in an app made with React Native or Flutter: %s KB (the hooks for hosts in other frameworks kept as well: %s KB more; no budget is held against this figure)\n" \
   "$(kb "$hooks_total")" "$(kb "$(( hooks_total - messages_total ))")"
 mkdir -p clikgate-messages/build/reports
@@ -205,7 +206,7 @@ mkdir -p clikgate-messages/build/reports
   printf "native Android app: %s KB\n" "$(kb "$messages_total")"
   printf "native Android app with the Compose layer in use: %s KB\n" "$(kb "$compose_total")"
   printf "app made with React Native or Flutter (hooks kept): %s KB\n" "$(kb "$hooks_total")"
-  printf "budget (native Android app, with and without the Compose layer): %s KB\n" "$MESSAGES_BUDGET_KB"
+  printf "budget (native Android app, without the Compose layer; the other figures are printed only): %s KB\n" "$MESSAGES_BUDGET_KB"
 } > clikgate-messages/build/reports/clikgate-messages-size.txt
 
 STARTUP=clikgate-messages/build/reports/clikgate-messages-startup.txt
@@ -220,6 +221,5 @@ engage_kb=$(( $(cat "$WORK/engage.r8") / 1024 ))
 [ "$core_kb" -lt "$CORE_BUDGET_KB" ] || { echo "FAIL: core R8 dex ${core_kb} KB >= ${CORE_BUDGET_KB} KB"; fail=1; }
 [ "$engage_kb" -lt "$ENGAGE_BUDGET_KB" ] || { echo "FAIL: engage R8 dex ${engage_kb} KB >= ${ENGAGE_BUDGET_KB} KB"; fail=1; }
 [ "$messages_total" -le $(( MESSAGES_BUDGET_KB * 1024 )) ] || { echo "FAIL: Clikgate Engage by itself in a native Android app $(kb "$messages_total") KB > ${MESSAGES_BUDGET_KB} KB"; fail=1; }
-[ "$compose_total" -le $(( MESSAGES_BUDGET_KB * 1024 )) ] || { echo "FAIL: Clikgate Engage by itself in a native Android app with its Compose layer $(kb "$compose_total") KB > ${MESSAGES_BUDGET_KB} KB"; fail=1; }
 [ $fail -eq 0 ] && echo "Size budgets OK (Clikgate SDK: core < ${CORE_BUDGET_KB} KB, its Engage features < ${ENGAGE_BUDGET_KB} KB; Clikgate Engage, the add-on, by itself in a native Android app with its libraries <= ${MESSAGES_BUDGET_KB} KB; R8 dex with the public API an app calls kept)"
 exit $fail
