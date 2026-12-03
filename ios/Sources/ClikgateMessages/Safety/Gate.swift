@@ -72,6 +72,8 @@ final class MsgGate: @unchecked Sendable {
     private let lock = NSLock()
     private var enabledInApp: Bool
     private var paired = false
+    /// Clikgate said, at this launch's one check while asleep, that a message is published (``wake()``).
+    private var woken = false
     private var remote = MsgRemoteState.unknown
     private var lastDraw = false
     private var listeners: [@Sendable (Bool) -> Void] = []
@@ -118,6 +120,15 @@ final class MsgGate: @unchecked Sendable {
         refresh()
     }
 
+    /// Clikgate said a message is published in this key's mode while the core's cached switch still says not (it
+    /// is refreshed hourly): the module counts as activated for the rest of this launch, whatever pairing does.
+    func wake() {
+        lock.lock()
+        woken = true
+        lock.unlock()
+        refresh()
+    }
+
     /// The state the last verified manifest gave.
     func setRemote(_ state: MsgRemoteState) {
         lock.lock()
@@ -131,7 +142,7 @@ final class MsgGate: @unchecked Sendable {
     /// The first reason the module may not use the network, or nil when it may ask for the manifest.
     var networkBlock: MsgGateBlock? {
         lock.lock()
-        let enabled = enabledInApp, isPaired = paired
+        let enabled = enabledInApp, isPaired = paired || woken
         lock.unlock()
         if !enabled { return .switchedOffInApp }
         if signing?.hasKeys == false { return .noSigningKeys }
