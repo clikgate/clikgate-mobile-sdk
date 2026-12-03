@@ -583,7 +583,11 @@ final class PresenterTests: XCTestCase {
         asleep.presenter.register(asleep.slot)
         asleep.presenter.setScreen("home")
         spin(0.5)
-        XCTAssertTrue(asleep.server.requests.isEmpty, "no network call before the first published message")
+        // Besides the one small version check an asleep module may make at the launch (a GET of the version, once),
+        // nothing: anything else, a second version check included, fails
+        var rest = asleep.server.requests
+        if let first = rest.firstIndex(where: { $0.path == MsgVersionCheck.path && $0.method == "GET" }) { rest.remove(at: first) }
+        XCTAssertTrue(rest.isEmpty, "no network call before the first published message, the launch's one version check aside")
         XCTAssertNil(asleep.place.content)
     }
 

@@ -343,8 +343,11 @@ final class LayoutParserTests: XCTestCase {
         XCTAssertNoThrow(try MsgLayoutParser.parse(carousel((0..<8).map { slide("s\($0)", images: 1) }), format: "inline_carousel"))
         XCTAssertEqual(reason(carousel([slide("a", images: 2), slide("b")]), format: "inline_carousel"), .limitExceeded)
         XCTAssertEqual(reason(carousel([slide("a"), slide("a")]), format: "inline_carousel"), .invalidLayout)
-        XCTAssertEqual(reason(["schema_version": 1, "slides": [slide("a"), slide("b")], "carousel": ["interval_seconds": 7]], format: "inline_carousel"), .invalidLayout)
-        XCTAssertEqual(reason(["schema_version": 1, "slides": [slide("a"), slide("b")], "carousel": ["speed": "fast"]], format: "inline_carousel"), .unknownField)
+        // Carousel settings never refuse a carousel: an interval it doesn't allow is the default, an unknown key is ignored
+        XCTAssertEqual(try MsgLayoutParser.parse(["schema_version": 1, "slides": [slide("a"), slide("b")], "carousel": ["interval_seconds": 7]],
+                                                 format: "inline_carousel").carousel?.intervalSeconds, 5)
+        XCTAssertNotNil(try MsgLayoutParser.parse(["schema_version": 1, "slides": [slide("a"), slide("b")], "carousel": ["speed": "fast"]],
+                                                  format: "inline_carousel").carousel)
         // Slides belong to carousels only
         XCTAssertEqual(reason(["schema_version": 1, "slides": [slide("a"), slide("b")]], format: "inline_card"), .unknownField)
     }
