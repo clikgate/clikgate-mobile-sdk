@@ -507,11 +507,15 @@ class ActivationGate {
   }
 
   /// True when this phone could become a preview phone: the app was given signing keys, didn't switch messages
-  /// off in its code, runs with a Clikgate SDK the add-on works with, and the add-on's own folder can be
-  /// reached. Reads the add-on's saved state when there is one, and makes none.
+  /// off in its code, runs with a Clikgate SDK the add-on works with, the breaker hasn't stopped the add-on for
+  /// this launch, and the add-on's own folder can be reached. Reads the add-on's saved state when there is one,
+  /// and makes none.
+  ///
+  /// With the breaker open the add-on can't wake again in this launch ([_activate]), so a pairing could show no
+  /// preview and wait for none: the code (which works once) isn't spent, and no call is made.
   Future<bool> canPair() async {
-    if (_refused || !hasKeys() || !await _open()) return false;
-    return enabledInCode && Compatibility.problem(core.sdkVersion) == null;
+    if (_refused || Safety.tripped || !hasKeys() || !await _open()) return false;
+    return enabledInCode && !Safety.tripped && Compatibility.problem(core.sdkVersion) == null;
   }
 
   /// True when the person was already asked about the click [clickId] of a pairing link, in this launch or an

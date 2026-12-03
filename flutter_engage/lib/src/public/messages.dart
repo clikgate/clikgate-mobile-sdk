@@ -138,7 +138,9 @@ abstract final class ClikgateMessages {
   /// "Pair". A code works once, for ten minutes. True when the person tapped "Pair" and Clikgate took the code;
   /// whoever made the code then confirms this phone in the
   /// dashboard, and only after that is a preview sent to it. A preview of a draft is signed by your
-  /// organisation for this one phone and is shown by no other.
+  /// organisation for this one phone and is shown by no other. False, with nothing asked or sent, while in-app
+  /// messages are off for the rest of the launch after repeated errors: the code stays unused until the app is
+  /// started again.
   ///
   /// The dashboard's QR code is also a Clikgate link: opened on the phone, it opens your app like any of your
   /// links, the add-on asks the person whether to pair, and nothing here needs to be called.

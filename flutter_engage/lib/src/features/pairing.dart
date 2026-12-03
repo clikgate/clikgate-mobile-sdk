@@ -127,7 +127,8 @@ class Pairing {
   /// dashboard shows it, or the text of its QR code, which is the pairing link) with this phone's preview ID.
   /// True when Clikgate took the code: the phone is a preview phone from then on. False for a text with no code,
   /// "Not now", a question that couldn't be asked (no host widget, a pop-up is up, the app is away) or went with
-  /// its screen, and a refused code. Never throws.
+  /// its screen, a refused code, and a phone that can't be a preview phone now (the breaker stopped the add-on
+  /// for this launch). Never throws.
   Future<bool> pair(String code) async =>
       await Guard.async(GuardSite.background, null, () async {
         final valid = codeFrom(code);

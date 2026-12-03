@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:clikgate_engage/clikgate_engage.dart';
 import 'package:clikgate_engage/src/gate/gate.dart';
+import 'package:clikgate_engage/src/safety/guard.dart';
+import 'package:clikgate_engage/src/safety/reasons.dart';
 import 'package:clikgate_engage/src/view/surface.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -390,6 +392,31 @@ void main() {
       await kit.settle();
       expect(await gone, isFalse);
       expect(kit.server.calls('pair'), isEmpty);
+      await kit.end();
+    });
+
+    testWidgets('with the breaker open for this launch, a code is neither asked about nor sent', (tester) async {
+      // Seen on a phone: the breaker opened, the add-on slept for the rest of the launch, and a code typed in
+      // afterwards was still sent and taken. The pairing could wake nothing, so no preview wait followed and the
+      // dashboard's preview never came; the code, which works once, was spent
+      final kit = await HubKit.start(tester);
+      await tester.pumpWidget(kit.app(const [Text('the app')]));
+      await kit.settle(const Duration(seconds: 2));
+      expect(kit.runtime.gate.isActive, isTrue);
+      for (var i = 0; i < Safety.breakerFailures; i++) {
+        Safety.onFailure(null, SkipReason.internalError, false, null);
+      }
+      await kit.settle();
+      expect(kit.runtime.gate.offReason, OffReason.breaker);
+      final before = kit.server.transport.sent.length;
+      final taken = ClikgateMessages.pair('K7P2QX');
+      await kit.settle();
+      expect(kit.runtime.overlay.asked.value, isNull, reason: 'nobody is asked to pair a phone that can show nothing');
+      expect(await taken, isFalse);
+      expect(kit.server.calls('pair'), isEmpty);
+      expect(kit.runtime.gate.isPaired, isFalse);
+      expect(kit.runtime.gate.previewId, isNull, reason: 'no preview ID is made for it either');
+      expect(kit.server.transport.sent.length, before, reason: 'no call at all');
       await kit.end();
     });
 
