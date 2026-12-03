@@ -2,7 +2,7 @@
 // run the tool again.
 
 /// The Unicode version and the version of the tables this file was made from.
-const String valueTables = '18.0.0-2';
+const String valueTables = '18.0.0-3';
 
 /// The letters a value may hold: first code point, last code point and script, for every run.
 const List<int> valueLetters = [

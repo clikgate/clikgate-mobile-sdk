@@ -1,5 +1,5 @@
 // Written by ios/scripts/make_value_tables.py from shared/signing/data.json (Unicode 18.0.0, table
-// version 2). Never changed by hand: run the script again.
+// version 3). Never changed by hand: run the script again.
 
 /// The fixed tables for values filled in on the phone: which letters a value may hold and of which script, the
 /// marks a letter may carry, how a letter is read when a value is searched for secret words, those words, the
@@ -8,7 +8,7 @@
 /// a message is opened on.
 enum MsgValueTables {
     static let unicode = "18.0.0"
-    static let version = 2
+    static let version = 3
 
     /// The letters a value may hold, in order. For each range: its first code point, then (from the lowest bit)
     /// how many more follow it in 15 bits, its script in 4, and where its letters' readings start in ``read`` in

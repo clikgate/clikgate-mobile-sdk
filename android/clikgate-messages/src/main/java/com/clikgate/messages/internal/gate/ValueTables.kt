@@ -8,11 +8,11 @@ package com.clikgate.messages.internal.gate
  * no button may open.
  *
  * Written by `android/scripts/make_value_tables.py` from `shared/signing/data.json` (Unicode
- * 18.0.0, table version 2). Never changed by hand: run the script again.
+ * 18.0.0, table version 3). Never changed by hand: run the script again.
  */
 internal object ValueTables {
     const val UNICODE = "18.0.0"
-    const val VERSION = 2
+    const val VERSION = 3
 
     /**
      * The numbers written in [packed] by the script: each as its difference from the number [step] places before
