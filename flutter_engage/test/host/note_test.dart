@@ -8,9 +8,10 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../kit.dart';
 
-/// The note a paired preview phone shows for a message made for a place: a small card at the bottom of the
-/// screen in the app's colours and font, never the text style around the host (in a MaterialApp the
-/// framework's error style, underlined in yellow), and never a dimmed screen.
+/// The add-on's own words. The note a paired preview phone shows for a message made for a place: a small card at
+/// the bottom of the screen in the app's colours and font, never the text style around the host (in a MaterialApp
+/// the framework's error style, underlined in yellow), and never a dimmed screen. The question it asks before a
+/// phone is paired: in the app's font and a text style of its own, each answer one node for a screen reader.
 void main() {
   const said = 'This message appears on home (home_top)';
   const show = 'Show it here';
@@ -214,4 +215,53 @@ void main() {
     await kit.settle();
     expect(overlay.note, isNull);
   });
+
+  Question pairing(List<bool> answers) =>
+      Question('Pair this phone?', 'Example will show drafts on this phone.', 'Pair', 'Not now', answers.add);
+
+  for (final app in apps.entries) {
+    messageTest('under a ${app.key} the question is in its own text style, and its answers are read with their words',
+        (tester, kit) async {
+      phone(tester);
+      kit.runtime.meter.family = 'Inter';
+      final answers = <bool>[];
+      await tester.pumpWidget(app.value(kit, page(() {})));
+      expect(kit.runtime.overlay.ask(pairing(answers)), isTrue);
+      await tester.pump();
+
+      final own = DefaultTextStyle.of(tester.element(find.text('Pair this phone?'))).style;
+      expect(own.inherit, isFalse);
+      expect(own.color, const Color(0xFF111827));
+      expect(own.fontFamily, 'Inter');
+      expect(own.fontSize, 14);
+      expect(own.decoration, isNull);
+      expect(own, isNot(const DefaultTextStyle.fallback().style));
+      for (final text in ['Pair this phone?', 'Example will show drafts on this phone.', 'Pair', 'Not now']) {
+        final style = painted(tester, text);
+        expect(style.decoration, isNull, reason: text);
+        expect(style.decorationColor, isNull, reason: text);
+        expect(style.fontFamily, 'Inter', reason: text);
+      }
+      expect(painted(tester, 'Pair this phone?').fontWeight, FontWeight.w700);
+      expect(painted(tester, 'Pair this phone?').fontSize, 16);
+      expect(painted(tester, 'Example will show drafts on this phone.').fontWeight, isNot(FontWeight.w900));
+      expect(painted(tester, 'Pair').color, const Color(0xFF2563EB));
+      expect(painted(tester, 'Not now').color, const Color(0xFF6B7280));
+
+      for (final label in ['Pair', 'Not now']) {
+        final button = tester.getSemantics(find.text(label)).getSemanticsData();
+        expect(button.label, label);
+        expect(button.flagsCollection.isButton, isTrue, reason: label);
+        expect(button.hasAction(SemanticsAction.tap), isTrue, reason: label);
+        final target = tester.getSize(find.ancestor(of: find.text(label), matching: find.byType(GestureDetector)).first);
+        expect(target.width, greaterThanOrEqualTo(44), reason: label);
+        expect(target.height, greaterThanOrEqualTo(44), reason: label);
+      }
+      await tester.tap(find.text('Pair'));
+      await tester.pump();
+      expect(answers, [true]);
+      await kit.settle();
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

@@ -943,7 +943,8 @@ TextScaler ownTextScaler(BuildContext context) =>
     (MediaQuery.maybeTextScalerOf(context) ?? TextScaler.noScaling).clamp(maxScaleFactor: ownTextScaleCap);
 
 /// The add-on's own question, in the middle of the screen over a dimmed app. It takes every touch, so nothing
-/// behind it is reached; a touch beside it answers nothing.
+/// behind it is reached; a touch beside it answers nothing. Its words are in the app's font and a text style of
+/// their own, and each answer is one node for a screen reader, read as a button with its words.
 class _Ask extends StatelessWidget {
   const _Ask({required this.host, required this.question});
 
@@ -952,7 +953,6 @@ class _Ask extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const words = TextStyle(color: Color(0xFF111827), fontSize: 14, height: 1.35);
     final scaler = ownTextScaler(context);
     Widget button(String label, bool yes) {
       void tap() => Guard.call(GuardSite.touch, null, () => host.answer(yes));
@@ -962,6 +962,8 @@ class _Ask extends StatelessWidget {
         onTap: tap,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
+          // The tap is the button's own (above): one node, read as the button with its words
+          excludeFromSemantics: true,
           onTap: tap,
           child: ConstrainedBox(
             constraints: const BoxConstraints(minWidth: 64, minHeight: 44),
@@ -971,7 +973,7 @@ class _Ask extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 14),
                 child: Text(label,
                     textScaler: scaler,
-                    style: words.copyWith(
+                    style: TextStyle(
                         fontWeight: FontWeight.w700, color: yes ? const Color(0xFF2563EB) : const Color(0xFF6B7280))),
               ),
             ),
@@ -999,26 +1001,35 @@ class _Ask extends StatelessWidget {
                   child: DecoratedBox(
                     decoration:
                         const BoxDecoration(color: Color(0xFFFFFFFF), borderRadius: BorderRadius.all(Radius.circular(14))),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 20, 12, 8),
-                      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(question.title,
-                            textScaler: scaler,
-                            style: words.copyWith(fontSize: 16, fontWeight: FontWeight.w700)),
-                        const SizedBox(height: 8),
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: Text(question.text, textScaler: scaler, style: words),
-                        ),
-                        const SizedBox(height: 8),
-                        Align(
-                          alignment: AlignmentDirectional.centerEnd,
-                          child: Wrap(alignment: WrapAlignment.end, children: [
-                            button(question.no, false),
-                            button(question.yes, true),
-                          ]),
-                        ),
-                      ]),
+                    // A text style of its own: never the one around the host (a MaterialApp's is its error style)
+                    child: DefaultTextStyle(
+                      style: TextStyle(
+                          inherit: false,
+                          color: const Color(0xFF111827),
+                          fontFamily: host.runtime.meter.family,
+                          fontSize: 14,
+                          height: 1.35),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 20, 12, 8),
+                        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(question.title,
+                              textScaler: scaler,
+                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                          const SizedBox(height: 8),
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: Text(question.text, textScaler: scaler),
+                          ),
+                          const SizedBox(height: 8),
+                          Align(
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: Wrap(alignment: WrapAlignment.end, children: [
+                              button(question.no, false),
+                              button(question.yes, true),
+                            ]),
+                          ),
+                        ]),
+                      ),
                     ),
                   ),
                 ),
