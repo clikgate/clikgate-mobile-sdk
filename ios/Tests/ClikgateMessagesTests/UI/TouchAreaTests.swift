@@ -18,6 +18,9 @@ final class TouchAreaTests: XCTestCase {
 
     func testASmallButtonIs44PointsToTouchAndItsBoxStaysAsItIs() throws {
         let stage = Stage(self)
+        // The app's theme sizes, as the module's start sets them (a bare stage has the design frame's, where every
+        // button is at least 44 points tall)
+        stage.services.setStyles(MsgThemeStyles(theme: MsgTheme()))
         // Match my app, small: a button 36 points tall between a heading and a text
         let content: [String: Any] = ["schema_version": 1, "design_mode": "match_app", "root": stage.block("root", "container", ["children": [
             stage.block("h", "heading", ["text": "t_title"]),
