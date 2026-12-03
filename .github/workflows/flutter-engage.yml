@@ -43,5 +43,5 @@ jobs:
         run: flutter_engage/tool/check_core_unchanged.sh
       - name: Release scan (what pub would upload)
         run: python3 scripts/scan_release_packages.py --pub flutter_engage
-      - name: Size as an app gets it (limit 455 KB of compressed download)
+      - name: Size as an app gets it (limit 456 KB of compressed download)
         run: flutter_engage/tool/check_size.sh

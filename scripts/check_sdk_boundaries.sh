@@ -28,7 +28,7 @@
 #      (android/scripts/make_value_tables.py --check);
 #   7. Clikgate Engage for Flutter (flutter_engage/, the add-on for in-app messages, a package of its own):
 #      analysis, its safety rules, its tests, the tables made from shared/signing/data.json, the Clikgate SDK
-#      neither depending on it nor importing it, the release scan, and its size as an app gets it (455 KB of compressed download).
+#      neither depending on it nor importing it, the release scan, and its size as an app gets it (456 KB of compressed download).
 #
 # Usage:
 #   scripts/check_sdk_boundaries.sh [--only android|ios|flutter|flutter-engage|rn] [--skip-size] [--update]

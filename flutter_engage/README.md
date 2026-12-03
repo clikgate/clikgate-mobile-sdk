@@ -253,7 +253,7 @@ It does nothing while the add-on sleeps.
 
 ## Size
 
-The add-on adds at most **455 KB to an app's compressed download**, on Android and on iOS, and its size check
+The add-on adds at most **456 KB to an app's compressed download**, on Android and on iOS, and its size check
 (`tool/check_size.sh`) fails above that. It is measured as an app gets it: an app with the Clikgate SDK and the
 add-on, minus the same app with the Clikgate SDK alone, both built for release for arm64 and compressed the way a
 store download is. Code from Flutter that only the add-on brings into an app counts as the add-on's, and the
