@@ -1,0 +1,20 @@
+# What `dart pub publish` leaves out. This file replaces .gitignore for pub, so its entries are repeated here.
+.DS_Store
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+/pubspec.lock
+build/
+/coverage/
+**/doc/api/
+*.iml
+.idea/
+.gradle/
+local.properties
+Pods/
+xcuserdata/
+
+# Repository-only files: tests, tooling, and the override that points at the Clikgate SDK next to this folder.
+pubspec_overrides.yaml
+**/test/
+**/tool/

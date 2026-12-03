@@ -1,0 +1,17 @@
+.DS_Store
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+/pubspec.lock
+/build/
+/coverage/
+**/doc/api/
+*.iml
+.idea/
+
+# The size-measuring app (tool/size_app): only its two programs and its pubspec are kept
+/tool/size_app/.dart_tool/
+/tool/size_app/.flutter-plugins
+/tool/size_app/.flutter-plugins-dependencies
+/tool/size_app/pubspec.lock
+/tool/size_app/build/

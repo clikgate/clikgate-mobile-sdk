@@ -8,8 +8,10 @@
 #   3. core code never uses Engage (imports; iOS also: one SPM product / one pod ship both, and the in-app
 #      messages add-on, Clikgate Engage, is its own SPM product and pod on top);
 #   4. size budgets: core Android < 150 KB, Engage Android < 44 KB, core iOS < 410 KB,
-#      Engage iOS < 98 KB, the iOS in-app messages add-on < 565 KB (methods: android/scripts/check_size.sh and
-#      ios/scripts/check_size.sh);
+#      Engage iOS < 98 KB, the iOS in-app messages add-on < 565 KB, the Android in-app messages add-on
+#      (Clikgate Engage) at most 300 KB in a native Android app (the figure with its Compose layer in use is
+#      printed only, no budget) (methods: android/scripts/check_size.sh and ios/scripts/check_size.sh;
+#      Flutter's add-on: item 7);
 #   4a. iOS in-app messages: the safety rules of the module's source (ios/scripts/check_messages_safety.sh), the
 #      Clikgate SDK unchanged byte for byte, packaging included (ios/scripts/check_core_unchanged.sh), the startup budget on a
 #      release build (ios/scripts/check_startup.sh) and the module's platform-neutral tests
@@ -23,10 +25,13 @@
 #   6. the message-signing test vectors in shared/signing are the ones the server SDKs publish
 #      (scripts/sync_signing_vectors.py --check; compared when that checkout is next to this one),
 #      and the tables Android checks values filled in on the phone with are made from them
-#      (android/scripts/make_value_tables.py --check).
+#      (android/scripts/make_value_tables.py --check);
+#   7. Clikgate Engage for Flutter (flutter_engage/, the add-on for in-app messages, a package of its own):
+#      analysis, its safety rules, its tests, the tables made from shared/signing/data.json, the Clikgate SDK
+#      neither depending on it nor importing it, the release scan, and its size as an app gets it (455 KB of compressed download).
 #
 # Usage:
-#   scripts/check_sdk_boundaries.sh [--only android|ios|flutter|rn] [--skip-size] [--update]
+#   scripts/check_sdk_boundaries.sh [--only android|ios|flutter|flutter-engage|rn] [--skip-size] [--update]
 #
 #   --update     rewrite the API snapshots instead of comparing (then review the diff)
 #   --skip-size  skip the size checks (they build release artifacts)
@@ -47,7 +52,7 @@ while [ $# -gt 0 ]; do
     --only) ONLY="$2"; shift 2 ;;
     --skip-size) SIZE=0; shift ;;
     --update) UPDATE=1; shift ;;
-    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d'; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -112,6 +117,19 @@ ios_messages_tests() { heavy "$ROOT/ios/scripts/test_messages_host.sh"; }
 # ------------------------------------------------------------------ Flutter
 flutter_api() { "$ROOT/flutter/tool/check_api.sh" $([ $UPDATE = 1 ] && echo --update); }
 
+# ------------------------------------------------------------------ Clikgate Engage for Flutter
+flutter_bin() { echo "${FLUTTER:-$(command -v flutter || echo "$HOME/fvm/versions/3.35.4/bin/flutter")}"; }
+flutter_engage_checks() {
+  local flutter dart
+  flutter="$(flutter_bin)"
+  dart="$(dirname "$flutter")/dart"
+  (cd "$ROOT/flutter_engage" && "$flutter" pub get >/dev/null && "$flutter" analyze \
+    && "$dart" run tool/check_safety_rules.dart && "$dart" run tool/gen_value_tables.dart --check \
+    && heavy "$flutter" test --reporter=compact) \
+    && "$ROOT/flutter_engage/tool/check_core_unchanged.sh"
+}
+flutter_engage_size() { heavy "$ROOT/flutter_engage/tool/check_size.sh"; }
+
 # ------------------------------------------------------------------ React Native
 rn_api() {
   local upd=0
@@ -149,6 +167,11 @@ fi
 if want flutter; then
   step "flutter: API snapshots + no Engage in core + dependency check" flutter_api
   [ $UPDATE = 0 ] && step "flutter: release scan (pub packages)" scan --pub "$ROOT/flutter"
+fi
+if want flutter-engage; then
+  [ $UPDATE = 1 ] || step "flutter engage: analysis, safety rules, tests, value tables, the Clikgate SDK untouched" flutter_engage_checks
+  [ $SIZE = 1 ] && [ $UPDATE = 0 ] && step "flutter engage: size as an app gets it" flutter_engage_size
+  [ $UPDATE = 0 ] && step "flutter engage: release scan (pub package)" scan --pub "$ROOT/flutter_engage"
 fi
 if want rn; then
   step "react-native: API snapshots + no Engage in core + dependency check" rn_api

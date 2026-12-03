@@ -1,0 +1,47 @@
+name: Clikgate Engage for Flutter (in-app messages)
+
+# The add-on for in-app messages, clikgate_engage (flutter_engage/), next to the unchanged Clikgate SDK
+# (clikgate_flutter, flutter/). Same checks locally: scripts/check_sdk_boundaries.sh --only flutter-engage
+
+on:
+  push:
+    branches: [main]
+    paths: ["flutter_engage/**", "flutter/**", "shared/signing/**", ".github/workflows/flutter-engage.yml"]
+  pull_request:
+    paths: ["flutter_engage/**", "flutter/**", "shared/signing/**", ".github/workflows/flutter-engage.yml"]
+
+concurrency:
+  group: flutter-engage-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: "3.35.4" # the first consumer app pins this version
+
+jobs:
+  dart:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      # Unit and widget tests, fault injection in every guarded step, the stress tests (leaks, freezes) and the
+      # startup tests all run here; the safety rules run with them and by themselves.
+      - name: pub get / analyze / safety rules / tests
+        working-directory: flutter_engage
+        run: |
+          flutter pub get
+          flutter analyze
+          dart run tool/check_safety_rules.dart
+          flutter test
+      - name: The tables for values filled in on the phone are the ones made from shared/signing/data.json
+        working-directory: flutter_engage
+        run: dart run tool/gen_value_tables.dart --check
+      - name: The Clikgate SDK neither depends on the add-on nor imports it
+        run: flutter_engage/tool/check_core_unchanged.sh
+      - name: Release scan (what pub would upload)
+        run: python3 scripts/scan_release_packages.py --pub flutter_engage
+      - name: Size as an app gets it (limit 455 KB of compressed download)
+        run: flutter_engage/tool/check_size.sh

@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+# The size of Clikgate Engage for Flutter as an app gets it, and its limit: at most 455 KB of compressed download.
+# The aim is 350 KB: trim toward it where that is cheap, and never by taking a feature out. The limit and the way
+# it is measured are the owner's decision: neither changes without the owner.
+#
+# What is measured: an app that has the Clikgate SDK and the add-on, minus the same app with the Clikgate SDK
+# alone (tool/size_app: lib/main_engage.dart and lib/main_base.dart). Both are compiled ahead of time for a
+# release build for arm64, with tree shaking, exactly as `flutter build` compiles an app's Dart code (libapp.so
+# on Android, App.framework on iOS). Each of the two files is then compressed (gzip -9, the compression a store
+# download carries), and the difference of the compressed files is the add-on's Dart code in a download. So
+# framework code that only the add-on brings into an app counts as the add-on's, and nothing an app of this kind
+# already has does. main_engage.dart uses the add-on the way an app does, through its whole public API, so the
+# measure covers everything the add-on reaches. The referral invite is a library of its own that an app with
+# referrals asks for (package:clikgate_engage/referral_invite.dart); it uses the Clikgate SDK's referral
+# features, which such an app carries already, and is not in the measure.
+#
+# To that the add-on's small native side is added, compressed the same way (one Kotlin class on Android, one
+# Swift class on iOS): each was compiled alone and its sizes are written down below, with the checksum of the
+# two files they were measured from. When either file changes this check fails until they are measured again:
+#   Android: kotlinc against android.jar and Flutter's embedding; the class files, and gzip -9 of them (before
+#            an app's own shrinking, so an upper bound).
+#   iOS:     swiftc -O for arm64 against the iOS SDK and Flutter.xcframework; __TEXT plus __DATA of the object,
+#            and gzip -9 of the code and data in them.
+#
+# The limit is held against that compressed figure, the whole of it compressed, on each platform measured. The
+# same difference without compression (what the app takes on the phone's disk) is printed with it and goes into
+# the release notes, and so do the instruction bytes of each of the add-on's libraries, to see where the size is.
+#
+# Usage: tool/check_size.sh [--ios] [--keep] [--from <folder>]
+#   --ios    also measure iOS arm64 (needs macOS with Xcode's command-line tools; the Dart code is the same)
+#   --keep   keep the build folder and say where it is
+#   --from   compile nothing: report from a build folder kept by an earlier run
+# FLUTTER (env) names the flutter binary (default: flutter on PATH, else ~/fvm/versions/3.35.4).
+# Each compile takes a few minutes and about 2 GB of memory: on a shared machine run it through a lock.
+set -euo pipefail
+
+LIMIT_KB=455
+AIM_KB=350
+# Measured 2026-12-02: Kotlin 2.2.0 against android-36 and Flutter 3.35.4's embedding (2 classes); Swift 6.2.4
+# -O for arm64 (__TEXT 26,631 + __DATA 6,016). Each as it is, and compressed (gzip -9)
+NATIVE_ANDROID_BYTES=16289
+NATIVE_ANDROID_PACKED_BYTES=7104
+NATIVE_IOS_BYTES=32647
+NATIVE_IOS_PACKED_BYTES=9432
+NATIVE_SOURCES_SHA=91e896636d6226570343ef6c5663aae7773c2e291987db3a54138fefd160f1f7
+
+here="$(cd "$(dirname "$0")/.." && pwd)"
+FLUTTER="${FLUTTER:-$(command -v flutter || echo "$HOME/fvm/versions/3.35.4/bin/flutter")}"
+DART="$(dirname "$FLUTTER")/cache/dart-sdk/bin/dart"
+[ -x "$DART" ] || DART="$(dirname "$FLUTTER")/dart"
+IOS=0
+KEEP=0
+FROM=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --ios) IOS=1; shift ;;
+    --keep) KEEP=1; shift ;;
+    --from) FROM="$2"; shift 2 ;;
+    -h|--help) sed -n '2,33p' "$0"; exit 0 ;;
+    *) echo "unknown option: $1" >&2; exit 2 ;;
+  esac
+done
+
+app="$here/tool/size_app"
+if [ -n "$FROM" ]; then
+  work="$FROM"
+  [ -f "$work/ios-engage/App" ] && IOS=1
+else
+  work="$(mktemp -d)"
+  if [ $KEEP = 1 ]; then echo "build folder: $work"; else trap 'rm -rf "$work"' EXIT; fi
+fi
+bytes() { wc -c < "$1" | tr -d ' '; }
+packed() { gzip -9 -c "$1" | wc -c | tr -d ' '; }
+kb() { awk "BEGIN { printf \"%.1f\", $1 / 1024 }"; }
+sha() { if command -v sha256sum >/dev/null; then sha256sum | cut -d' ' -f1; else shasum -a 256 | cut -d' ' -f1; fi; }
+
+[ -n "$FROM" ] || (cd "$app" && { "$FLUTTER" pub get --offline >/dev/null 2>&1 || "$FLUTTER" pub get >/dev/null; })
+
+# Compiles lib/$2 of the size app for Android arm64 and leaves the snapshot at $work/android-$1/arm64-v8a/app.so
+android() {
+  (cd "$app" && "$FLUTTER" assemble --no-version-check --output="$work/android-$1" \
+    -dTargetPlatform=android-arm64 -dBuildMode=release -dTargetFile="lib/$2" -dTreeShakeIcons=true \
+    -dExtraGenSnapshotOptions=--print-instructions-sizes-to="$work/$1.sizes.json" \
+    android_aot_bundle_release_android-arm64) > "$work/android-$1.log" 2>&1 || { cat "$work/android-$1.log"; return 1; }
+}
+
+# The same for iOS arm64: $work/ios-$1/App
+ios() {
+  rm -rf "$app/.dart_tool/flutter_build"
+  (cd "$app" && "$FLUTTER" assemble --no-version-check --output="$work/ios-$1.out" \
+    -dTargetPlatform=ios -dIosArchs=arm64 -dSdkRoot="$(xcrun --sdk iphoneos --show-sdk-path)" -dBuildMode=release \
+    -dTargetFile="lib/$2" -dTreeShakeIcons=true aot_assembly_release) > "$work/ios-$1.log" 2>&1 || { cat "$work/ios-$1.log"; return 1; }
+  mkdir -p "$work/ios-$1"
+  cp "$(find "$app/.dart_tool/flutter_build" -path '*App.framework/App' | head -1)" "$work/ios-$1/App"
+}
+
+fail=0
+report() { # platform base-file full-file native-bytes native-bytes-compressed
+  local base full dart total packed_dart packed_total
+  base=$(bytes "$2"); full=$(bytes "$3")
+  dart=$((full - base)); total=$((dart + $4))
+  packed_dart=$(( $(packed "$3") - $(packed "$2") )); packed_total=$((packed_dart + $5))
+  printf "%s arm64, compressed as a download carries it: Dart code %s KB + native side %s KB = %s KB (limit %s KB, aim %s KB)\n" \
+    "$1" "$(kb "$packed_dart")" "$(kb "$5")" "$(kb "$packed_total")" "$LIMIT_KB" "$AIM_KB"
+  printf "%s arm64, not compressed (on the phone's disk): the app alone %s KB, with Clikgate Engage %s KB: Dart code %s KB + native side %s KB = %s KB\n" \
+    "$1" "$(kb "$base")" "$(kb "$full")" "$(kb "$dart")" "$(kb "$4")" "$(kb "$total")"
+  if [ "$packed_total" -gt $((LIMIT_KB * 1024)) ]; then
+    echo "FAIL: $1: $(kb "$packed_total") KB of compressed download is over the limit of $LIMIT_KB KB"
+    fail=1
+  fi
+}
+
+now="$(cat "$here/android/src/main/kotlin/com/clikgate/clikgate_engage/ClikgateEngagePlugin.kt" \
+  "$here/ios/clikgate_engage/Sources/clikgate_engage/ClikgateEngagePlugin.swift" | sha)"
+if [ "$now" != "$NATIVE_SOURCES_SHA" ]; then
+  echo "FAIL: the native side changed since it was measured (now $now): measure it again and write the sizes and this checksum into tool/check_size.sh"
+  fail=1
+fi
+
+if [ -z "$FROM" ]; then
+  android base main_base.dart
+  android engage main_engage.dart
+fi
+report Android "$work/android-base/arm64-v8a/app.so" "$work/android-engage/arm64-v8a/app.so" "$NATIVE_ANDROID_BYTES" "$NATIVE_ANDROID_PACKED_BYTES"
+if [ $IOS = 1 ]; then
+  if [ -z "$FROM" ]; then
+    ios base main_base.dart
+    ios engage main_engage.dart
+  fi
+  report iOS "$work/ios-base/App" "$work/ios-engage/App" "$NATIVE_IOS_BYTES" "$NATIVE_IOS_PACKED_BYTES"
+fi
+echo "--- the add-on's libraries (instruction bytes, Android arm64)"
+(cd "$here" && "$DART" tool/size/report.dart "$work/engage.sizes.json")
+[ $fail = 0 ] && echo "Size OK: Clikgate Engage for Flutter is within $LIMIT_KB KB of compressed download."
+exit $fail

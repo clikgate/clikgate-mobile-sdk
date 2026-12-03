@@ -1,0 +1,17 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  language:
+    strict-casts: true
+    strict-raw-types: true
+  errors:
+    # A guard that lets an error through is the one bug this package may not have.
+    unawaited_futures: error
+    discarded_futures: ignore
+
+linter:
+  rules:
+    unawaited_futures: true
+    avoid_print: true
+    prefer_final_locals: true
+    always_declare_return_types: true
