@@ -59,8 +59,9 @@ internal class CoreIntegrationTest : MessageTest() {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path!!.substringBefore('?')
-                paths.add(path)
+                // The body before the path: a test that has seen a call's path finds its body too
                 bodies.add(path to request.body.readUtf8())
+                paths.add(path)
                 return when (path) {
                     "/v1/sdk/config" -> MockResponse().setBody(
                         """{"app_id":"app_1","environment":"sandbox","link_domains":[$linkDomains],"features":{"deep_linking":true""" +
