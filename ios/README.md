@@ -18,7 +18,10 @@ in Clikgate and your app draws natively, in named places and over your screens. 
 organisation's own signature, and the app shows only what one of the public keys you build into it signed. They do
 nothing until your organisation publishes its first message. Setup (your signing keys with `ClikgateMessages.configure(signingKeys:)`, a theme,
 `.clikgateMessages()` or `ClikgateMessages.attach()`, places with `ClikgatePlace("home_top")` or
-`ClikgatePlaceView(key:)`, screen names): see section 7c of the guide.
+`ClikgatePlaceView(key:)`, screen names): see section 7c of the guide. Changes reach the app without a restart: while
+it is in the foreground the add-on asks Clikgate whether anything changed every 180 seconds by default
+(`ClikgateMessages.configure(checkInterval:)`, 60 to 900 seconds; values outside are clamped), at least every 600
+seconds in Low Data Mode, never in the background and at most 60 times an hour, and only then fetches the messages.
 
 ### Engage imports (SPM and CocoaPods)
 

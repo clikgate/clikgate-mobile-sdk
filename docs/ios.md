@@ -785,10 +785,39 @@ Inline messages show whenever their place is on screen and a message is eligible
 first, then the one shown least). Pop-up messages show on app open, on a screen, after some seconds on a screen,
 after a goal is reached, or after the app is opened from a Clikgate link (also on the first open after install,
 once the deferred link is matched), at most one per session by default. Your organisation sets the limits (by
-default one message a day and three a week per person) and quiet screens in Settings › In-app messages. The SDK
-asks for the list of messages when the app opens and every 5 minutes in the foreground; pausing a message reaches
-phones within 5 minutes, and needs no signature. A pop-up message is never shown on a quiet screen, also when the
-person moved to one in the moment the message took to get ready.
+default one message a day and three a week per person) and quiet screens in Settings › In-app messages. A pop-up
+message is never shown on a quiet screen, also when the person moved to one in the moment the message took to get
+ready.
+
+### Updates without an app restart
+
+The add-on asks for the list of messages when the app opens. While the app is in the foreground it then asks
+Clikgate a tiny question, "has anything changed?" (a few hundred bytes), when the app returns to the front, when the
+network comes back, and every 180 seconds. Only when the answer has changed does it fetch the list again, after a
+random wait of up to 30 seconds. So a publish, an edit or a pause reaches phones within about 4 minutes while the app
+is open, and at once when it is next opened (changes to your settings and theme reach phones when the app is
+next opened). A place on the screen updates where it is; an open pop-up is never
+changed under the person (the new version shows from the next display). A withdrawn or revoked message still closes
+at once.
+
+```swift
+ClikgateMessages.configure(checkInterval: 120)   // seconds; optional
+```
+
+- **Default 180 seconds, allowed 60 to 900.** A value outside is clamped to the range, with one line in the debug
+  log. Check my setup shows the interval each app uses.
+- **Clikgate can only make it longer:** when Clikgate asks every phone to check less often, the longer of the two
+  is used.
+- **Saving data:** in Low Data Mode the check runs every 600 seconds at most (or your setting, if longer). A turn
+  is skipped when the add-on talked to Clikgate within the interval (sending views, say), but never two in a row. Nothing is checked in the
+  background, and never more than 60 times an hour. The add-on doesn't read the radio technology, so a 2G
+  connection without Low Data Mode uses the normal interval.
+- **Failures:** a failed check waits 60, 120, 240, 480, then 900 seconds before the next, and goes back to normal
+  after a success. Nothing is shown to the person, and the stored messages keep working, offline too. While
+  Clikgate can't be reached a pause can't reach phones: the message keeps showing until then, or until its signed
+  end.
+- **Preview phones:** a paired phone keeps a connection open only while the dashboard's Preview on my phone or Show
+  now panel is open, so previews arrive at once, and asks once per interval otherwise. Other phones never do.
 
 ### Preview on my phone, and the Test mode tools
 

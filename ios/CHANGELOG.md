@@ -3,6 +3,15 @@
 
 ## Unreleased: In-app messages
 
+- **Updates without an app restart:** in the foreground the add-on asks Clikgate whether anything changed (a few
+  hundred bytes) on return to the front, on reconnect and every `checkInterval` seconds
+  (`ClikgateMessages.configure(checkInterval:)`: 180 by default, 60 to 900, clamped with a debug log line), and
+  fetches the messages only when something did, after a random wait of up to 30 seconds. Clikgate can only lengthen
+  the interval; Low Data Mode makes it at least 600 seconds; a turn is skipped after other Clikgate traffic within
+  the interval, never twice in a row; nothing runs in the background; at most 60 checks an hour; failures wait 60 seconds, doubling up
+  to 15 minutes. The fixed 5-minute refresh, and every 30 seconds on a paired phone, are gone: a paired phone waits
+  for its previews only while the dashboard has a preview session open. A preview stays in its place while it is
+  listed, and a preview pop-up opens only when the dashboard asks for it now.
 - **In-app messages**, in a separate add-on, **Clikgate Engage 1.0.0** (SPM product `ClikgateEngage` of this package,
   `pod 'ClikgateEngage'`; `import ClikgateMessages`), installed on top of the Clikgate SDK, which stays exactly as it
   is (the Engage helpers included). It works with Clikgate SDK 2.1.8 or later, before 3.0 (CocoaPods holds apps to
