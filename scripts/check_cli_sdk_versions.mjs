@@ -151,8 +151,8 @@ if (engage.android) {
     const rootProps = read('android/gradle.properties');
     const prop = (k) => (new RegExp(`^${k}=(.+)$`, 'm').exec(props) ?? new RegExp(`^${k}=(.+)$`, 'm').exec(rootProps))?.[1]?.trim();
     expect('Engage Android group', engage.android.group, prop('GROUP'), `${where} GROUP (or android/gradle.properties)`);
-    expect('Engage Android version', engage.android.version, prop('VERSION_NAME'), `${where} VERSION_NAME`);
-    engageChecked.push(`${engage.android.artifact} ${prop('VERSION_NAME')}`);
+    expect('Engage Android version', engage.android.version, prop('ENGAGE_VERSION_NAME'), `${where} ENGAGE_VERSION_NAME`);
+    engageChecked.push(`${engage.android.artifact} ${prop('ENGAGE_VERSION_NAME')}`);
   }
 }
 expect('CLI version', cliVersion, JSON.parse(read('cli/package.json')).version, 'cli/package.json version');
