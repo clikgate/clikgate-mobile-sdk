@@ -1,4 +1,6 @@
 import * as path from 'node:path';
+import type { FetchLike } from '@clikgate/signing';
+import type { Runner } from './signing/exec';
 import type { Options, Platform } from './args';
 import { setupSubcommand } from './command';
 import { applyPlan, undoInstructions, type ApplyDeps, type ApplyResult } from './apply';
@@ -33,11 +35,12 @@ import { backupFiles, treeState } from './git';
 import { debugFingerprint, defaultDebugKeystore, normaliseFingerprint } from './keytool';
 import { LIVE_KEYS_FIELD, debugAppIds, isHttpsUrl, testBuildAdditions } from './testBuilds';
 import { changes, renderDiffs, renderPlan, type Plan } from './plan';
-import { buildPlan } from './platforms';
+import { buildPlan, hasEngageDependency } from './platforms';
 import { loadProject, needsPlatforms, type Project } from './project/load';
 import { chooseUriScheme, fillAppStoreId, saveUriScheme, type SchemeChoice } from './storeAndScheme';
 import { paint, type UI } from './ui';
 import type { AndroidModule } from './project/android';
+import type { IosProject } from './project/ios';
 import type { ReleaseKey } from './releaseSigning';
 
 export interface Deps {
@@ -52,6 +55,14 @@ export interface Deps {
   apply?: ApplyDeps;
   /** Doctor's first-event wait (ms); 5 minutes by default. */
   liveWaitMs?: number;
+  /** signing: runs gcloud, aws and az (tests pass a fake cloud). */
+  runner?: Runner;
+  /** signing: the network of the signing core: key vaults, and the test signer's connection (tests pass fakes). */
+  coreFetch?: FetchLike;
+  /** signing: the environment the keys and the API key are read from (default process.env). */
+  env?: Record<string, string | undefined>;
+  /** signing dev: stops the test signer (default: Ctrl-C). */
+  stop?: AbortSignal;
 }
 
 const PLATFORM_LABEL: Record<Platform, string> = {
@@ -61,6 +72,14 @@ const PLATFORM_LABEL: Record<Platform, string> = {
   android: 'Android',
   ios: 'iOS',
 };
+
+/** Already installed: keep it. A flag: as given. In a terminal without --yes: ask. Otherwise: no. */
+export async function chooseInAppMessages(opts: Options, ui: UI, root: string, platform: Platform, project: { android?: AndroidModule; ios?: IosProject }): Promise<boolean> {
+  if (hasEngageDependency(root, platform, project.android, project.ios)) return true;
+  if (opts.inAppMessages !== undefined) return opts.inAppMessages;
+  if (!ui.interactive || opts.yes) return false;
+  return ui.confirm('Do you want in-app messages? (adds the Clikgate Engage package next to the Clikgate SDK)', false);
+}
 
 export class Exit extends Error {
   constructor(readonly code: number, message = '') {
@@ -483,6 +502,9 @@ export async function runSetup(opts: Options, deps: Deps): Promise<number> {
     if (codeDomains.length === 0 && Object.keys(apps).length) manual.push({ label: 'Link domains', detail: "No app link domain yet: confirm your app's link subdomain in the dashboard (Connect › Apps › your app › Link subdomain), then run setup again." });
   }
 
+  // In-app messages come with the Clikgate Engage package, added only when wanted.
+  const engage = await chooseInAppMessages(opts, ui, root, candidate.platform, project);
+
   // Plan.
   const plan = buildPlan({
     root,
@@ -502,6 +524,7 @@ export async function runSetup(opts: Options, deps: Deps): Promise<number> {
         : undefined,
     install: opts.install,
     uriScheme: schemeChoice ? { scheme: schemeChoice.scheme, urlName: project.iosBundleId ?? project.androidAppId ?? schemeChoice.scheme } : undefined,
+    engage,
   });
   for (const m of manual) plan.steps.push({ kind: 'manual', label: m.label, detail: m.detail });
 

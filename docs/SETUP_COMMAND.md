@@ -6,7 +6,7 @@ The command sets up Clikgate in a Flutter, React Native, Expo, native Android or
 
 - npm package: **`@clikgate/setup`**, bin **`clikgate-setup`**. The documented command is `npx @clikgate/setup`; Flutter projects can use `dart run clikgate_flutter` instead (no Node.js, [below](#flutter-projects-dart-run-clikgate_flutter)).
 - Node 18 or newer. One bundled file (`dist/cli.cjs`, built with tsup) with no runtime dependencies to install.
-- No telemetry. The only network calls go to the Clikgate API (`https://api.clikgate.com`, or `--api-url`), and only after the person signs in. Offline mode makes none.
+- No telemetry. The only network calls go to the Clikgate API (`https://api.clikgate.com`, or `--api-url`), and only after the person signs in. Offline mode makes none. The `signing` commands are the exception, [below](#message-signing-npx-clikgatesetup-signing): `init --vault` talks only to your own cloud (through its command-line tool and its key API), and `revoke` and `dev` use your server API key.
 
 ## Commands, flags, exit codes
 
@@ -17,6 +17,7 @@ Usage
   npx @clikgate/setup [options]          interactive setup
   npx @clikgate/setup doctor [options]   checks and certifies readiness; --fix fixes what it safely can
   npx @clikgate/setup website [options]  add the web script (and, with your own server, the /cg/keep route)
+  npx @clikgate/setup signing <command>  in-app message signing: init, revoke, dev, check (signing --help)
 
 Options
   --dry-run          show the plan and diffs, change nothing
@@ -39,6 +40,8 @@ Options
   --test-build-url <https url> | android=<url>,ios=<url>
                      setup: where teammates get your test build (TestFlight public link, Firebase
                      App Distribution, Play internal app sharing); test links go there without the app
+  --in-app-messages, --no-in-app-messages
+                     setup: add the Clikgate Engage package (in-app messages), or not, without asking
   --api-url <url>    for Clikgate's own development
   --no-install       don't run the package manager (you run it yourself)
   --no-wait          doctor: don't wait for the first event from your app
@@ -134,13 +137,23 @@ wrote and reports it as already set up (an older constraint than `SDK.flutter.mi
    - **URI scheme** (`<scheme>://`, for the link page's "Open in app" when a link doesn't open the app by itself): the one Clikgate already has, else one the project registers (Info.plist `CFBundleURLTypes`, AndroidManifest VIEW filters, Expo `scheme`; other SDKs' schemes such as `fb…` or `com.googleusercontent.…` are ignored), else a suggestion from the link subdomain (`tango-fuel-lite-3` → `tangofuellite3`). It asks `URI scheme [<suggestion>] (Enter to accept, a name, or "skip")`; `--yes` accepts. The plan adds a `CFBundleURLTypes` entry to every Info.plist of the app target and a VIEW/DEFAULT/BROWSABLE intent filter (no `autoVerify`) to the launcher activity; Expo gets `scheme` in `app.json`. After the files are written, `PATCH /v1/apps/{id} {"uri_scheme": …}` on each app (never before, so "Open in app" can't point at a scheme the app doesn't register).
    - **Website** (where computer visitors of the download link go): the one Clikgate already has, else it asks `Your company's website, for visitors on a computer (e.g. acme.com, Enter to skip)` (`acme.com` becomes `https://acme.com/`; http, IP addresses and Clikgate's own link domains are refused and it asks again). Saved with `PATCH /v1/apps/{id} {"website_url": …}` on the apps. `--yes` never asks. Skipped: computers see a Clikgate page with the store buttons.
    - **Download link** (after the files are written, not with `--dry-run`): `POST /v1/apps/{id}/download-link` once per link subdomain (an iOS and Android app sharing one get one link). The summary prints `https://<link subdomain>/download` and what phones and computers get, plus a note when the iOS app isn't on the App Store yet. The link is always live and an ordinary link the organisation may edit; a repeat never undoes edits, and a paused or archived link is reported, not turned back on. An older Clikgate API without download links: nothing is asked or printed.
-7. **Plan, diff, confirm.** Steps already done show `✓ already set up`. Then it asks "Show full diff? (Y/n)" and "Apply? (y/N)". `--dry-run` prints the plan and the diffs and exits 0. `--yes` prints the diffs and applies.
-8. **Apply,** then run the package install:
+7. **In-app messages.** In-app messages ship in a separate add-on, **Clikgate Engage**, next to the unchanged
+   Clikgate SDK. In a terminal setup asks "Do you want in-app messages?" (default no) and adds the package only on
+   yes: `clikgate_engage` (Flutter), `@clikgate/react-native-engage` (React Native and Expo),
+   `com.clikgate:clikgate-engage` (Android, as a plain coordinate also when the project uses a version catalog),
+   `pod 'ClikgateEngage'` next to `pod 'Clikgate'` (iOS with CocoaPods), or, without a Podfile, a manual step to add
+   the `ClikgateEngage` product of the Clikgate Swift package (Swift module `ClikgateMessages`). It then adds a
+   manual step for the signing keys, with the app line: `import ClikgateMessages` and
+   `ClikgateMessages.configure(signingKeys: […])` on iOS, `ClikgateMessages.setSigningKeys(listOf(…))` on Android.
+   `--in-app-messages` / `--no-in-app-messages` answer without asking; `--yes` and non-interactive runs mean no.
+   When the project already has the package, it isn't asked again.
+8. **Plan, diff, confirm.** Steps already done show `✓ already set up`. Then it asks "Show full diff? (Y/n)" and "Apply? (y/N)". `--dry-run` prints the plan and the diffs and exits 0. `--yes` prints the diffs and applies.
+9. **Apply,** then run the package install:
    - `flutter pub get`, or `npm`/`yarn`/`pnpm`/`bun install`;
    - `pod install` (or `bundle exec pod install` with a Gemfile), asking first, when CocoaPods is on PATH.
    - On failure it stops, lists the changed and new files, and prints how to undo: `git checkout -- …` or the backup folder, plus the new files to delete. Exit 1.
-9. **Verify** with `doctor` (and Clikgate's setup check when signed in). Then it waits for the first test event ("Waiting for the first event from your app… (up to 5 minutes, press Enter to skip)").
-10. **Summary:** what changed, what was already set up, the manual steps with snippets, reminders, and next steps.
+10. **Verify** with `doctor` (and Clikgate's setup check when signed in). Then it waits for the first test event ("Waiting for the first event from your app… (up to 5 minutes, press Enter to skip)").
+11. **Summary:** what changed, what was already set up, the manual steps with snippets, reminders, and next steps.
     - Next steps: create a link; go live by replacing the test key at `<file>:<line>` with the live key for release builds (the command never handles the live key); send goals with the one `goal()` method, for example `Clikgate.goal("purchase", reference = "T123456", provider = Provider.PAYSTACK)` on Android (a Payment goal waits until the payment provider or the business's server confirms it); identify signed-in users (optional): Path A by default (a token from the server's `createIdentityToken(user.id)` passed to `identifyUser(...)`), Path B mentioned (send the installation ID from `getInstallationId()` to the server), with the link https://clikgate.com/docs/identify-users. Step 4 of the summary prints it.
     - The last line is **"Clikgate sees every click. Setup complete."**
 
@@ -176,6 +189,86 @@ browser's limit.
 - `--website-server <nextjs|express|laravel|django|spring-boot|aspnet-core|wordpress|shopify|none>` skips detection
   and the question (`none`: script only, no route).
 - As everywhere else, every edit is shown as a diff first; `--dry-run` and `--yes` work the same way.
+
+## Message signing: `npx @clikgate/setup signing`
+
+Every in-app message is signed by the organisation's own server, and apps show only messages signed with the
+organisation's keys. These commands help with the keys. They use the open-source signing core,
+`@clikgate/signing` (bundled into the command), so keys, key vault references and notices are exactly what the
+server SDKs read.
+
+**No command creates secret keys.** Secret keys are made in the dashboard, in the person's own browser:
+**Settings › In-app messages › Signing › Create signing keys**. `signing keygen`, `signing create-keys`,
+`signing init --secret` and the like print that path and exit 1. `signing init` without `--vault` prints it too,
+and writes the commented settings file (`clikgate-signing.yaml`, the core's built-in rules written out) when there
+is none.
+
+### `signing init --vault gcp|aws|azure`
+
+Creates a main (live), a backup and a test key inside the organisation's own key vault, with the engineer's own
+cloud login, and sends nothing to Clikgate.
+
+1. **Checks first:** the cloud's command-line tool is installed and signed in (`gcloud auth list`, `aws sts
+   get-caller-identity` with AWS CLI version 2, `az account show`), the project, region or vault exists, and
+   which keys an earlier run already made (those are used, not made again). Missing values are asked for in a
+   terminal; outside one, the flag is named.
+2. **Shows the plan** (every key, where it goes, what the signer may do) and asks once. `--dry-run` stops here;
+   `--yes` skips the question. When the backup would sit with the main key, it warns, and in a terminal asks
+   again: keep the backup in another project, account or vault with stricter access.
+3. **Creates the keys**, never exportable, with deletion protection:
+
+   | | Keys | Deletion protection | The signer (`--signer`) gets |
+   |---|---|---|---|
+   | Google Cloud KMS | key ring `clikgate` (`--key-ring`), keys `live`, `test`; `backup` in `--backup-project`. `EC_SIGN_ED25519` (or P-256), software or `--hsm` | Cloud KMS keys can't be deleted; destroying a version waits 120 days | `roles/cloudkms.signer` and `roles/cloudkms.publicKeyViewer` on `live` and `test` |
+   | AWS KMS | `alias/clikgate-signing-<role>`, `ECC_NIST_EDWARDS25519` (or `ECC_NIST_P256`); backup in the account of `--backup-profile` | the key policy refuses `kms:ScheduleKeyDeletion` to everyone | a grant for `Sign` and `GetPublicKey` on the live and test keys |
+   | Azure Key Vault | `clikgate-signing-<role>`, EC P-256 (`EC-HSM` in a Premium vault), operations `sign` and `verify` only; backup in `--backup-vault-name` | the vault's purge protection is turned on (it can't be turned off) | "Key Vault Crypto User" on the live and test keys (or `get` and `sign` in an access-policy vault) |
+
+   The signer gets nothing on the backup key: it is used only to revoke the main key.
+4. **Reads the public keys back** through the signing core's own key vault adapters, as the servers will.
+5. **Writes `clikgate-signing.yaml`** with the starter rules, `organization` (`--org`), the live and test key
+   references under `keys`, the backup reference in a comment the signing servers don't load, and the three
+   public keys under `public_keys`. Never a private key. An existing file without keys gets the block added at
+   its end; one that already lists keys is left alone and the block is printed.
+6. **Prints** the three `cgpk_…` public keys, the app lines that go with the Clikgate Engage package (`import
+   ClikgateMessages` and `ClikgateMessages.configure(signingKeys: […])` on iOS,
+   `ClikgateMessages.setSigningKeys(listOf(…))` on Android), where to enter them in Clikgate
+   (Settings › In-app messages › Signing › Key vault), and how the servers load the file
+   (`CLIKGATE_SIGNING_RULES=clikgate-signing.yaml`).
+
+### `signing revoke --key live`
+
+For a main key that is lost or exposed. It builds the revocation notice for the main key, signs it with the
+backup key, and sends it to Clikgate (`POST /v1/signing/revocations`) with the **live** server API key
+(`CLIKGATE_API_KEY`, or `--api-key`). Apps then refuse everything signed with the main key, and the backup key
+signs instead, with no app release.
+
+- The backup key comes from `CLIKGATE_SIGNING_BACKUP_KEY` (a secret key or a key vault reference), the settings
+  file, or `--backup-key <key vault reference>`. Secret keys are never taken on the command line.
+- The main key is named by the settings file's `public_keys`, `CLIKGATE_SIGNING_KEY`, or `--key-id <key ID or
+  cgpk_live_…>` when it is lost. The organisation comes from `--org`, the settings file, or else Clikgate's answer for the API key
+  (`GET /v1/signing/whoami`).
+- It shows what will happen and that it can't be undone, and sends only after the key ID is typed. Outside a
+  terminal it refuses. `--print-only` makes and prints the notice without an API key and sends nothing.
+- Afterwards it prints the notice and what to change on the servers: the backup key in the main key's place, and
+  for a key vault, the command that lets the signer use the backup key. Only the main key can be revoked
+  (`--key live`); a lost backup key needs a new app release.
+
+### `signing dev`
+
+A test signer for a developer's own computer. It connects out to Clikgate with a **test** server API key
+(`CLIKGATE_API_KEY=cg_test_…`), like a server SDK in automatic mode, and signs Test requests (Test messages,
+"Preview on my phone", "Show now") with the test key only (`CLIKGATE_SIGNING_TEST_KEY`, or the test key in the
+settings file), under the same rules. It refuses a live API key, ignores any live or backup key in the
+environment, prints each request and its decision, and runs until Ctrl-C.
+
+### `signing check`
+
+Loads the keys and the rules as a server SDK would (the settings file's keys, else the environment), reading key
+vault keys with the engineer's cloud login, then prints the start-up line and the public keys. It signs nothing,
+sends nothing, and exits 1 when signing would be off or the set-up is wrong.
+
+Tests (`cli/test/signing.test.ts`) play the three clouds' command-line tools and key APIs with in-memory keys
+(`cli/test/signingFakes.ts`), and Clikgate's API with stand-ins. No test reaches a real cloud.
 
 ## What gets changed
 
@@ -288,6 +381,13 @@ jobs:
 | `ios` `pod` / `version` / `podConstraint` (`~> major.minor`) | `ios/Clikgate.podspec` `s.name` / `s.version` |
 | `flutter` `package` / `minimum` / `constraint` (`^version`) | `flutter/pubspec.yaml` `name` / `version` |
 | `reactNative` `package` / `minimum` / `constraint` (`^version`) | `react-native/package.json` `name` / `version` |
+
+`ENGAGE` holds the same fields for the Clikgate Engage add-on (in-app messages): `clikgate_engage`,
+`@clikgate/react-native-engage`, `com.clikgate:clikgate-engage`, `pod 'ClikgateEngage'` (product `ClikgateEngage`,
+Swift module `ClikgateMessages`). The check finds each Engage package's manifest among the tracked files by its
+name (a `pubspec.yaml`, `package.json`, podspec or `gradle.properties` with that name) and compares it the same
+way. Until a package is in this repository it is reported as not checked. The versions are 1.0.0, the planned
+first release: set them to the real versions when the Engage packages are released.
 
 `node scripts/check_cli_sdk_versions.mjs` (or `cd cli && npm run check:sdk-versions`) fails when they drift; it also checks `CLI_VERSION` against `cli/package.json` and against the Flutter runner's `setup_binaries.g.dart` (version, and the checksums when the binaries are built). CI runs it (`cli.yml` › `sdk-versions`, and before every `cli-release.yml` publish). So an SDK release that bumps a version bumps `cli/src/constants.ts`, the CLI's snapshots (`cd cli && npm run test:update`, then review), this page, and the CLI changelog in the same change. The AI guides in [clikgate/clikgate-sdks](https://github.com/clikgate/clikgate-sdks) (`ai-guides/versions.json`) are checked against the same constants there.
 

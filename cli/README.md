@@ -6,6 +6,7 @@ Set up [Clikgate](https://clikgate.com) in your app project with one command: Fl
 npx @clikgate/setup          # set up (shows every change and asks first)
 npx @clikgate/setup doctor   # check a setup and certify it; --fix fixes what it safely can
 npx @clikgate/setup website  # a website: the web script and, with your own server, the /cg/keep route
+npx @clikgate/setup signing  # in-app message signing keys: init --vault, revoke, dev, check
 ```
 
 What it does:
@@ -16,6 +17,7 @@ What it does:
 - configures app links: your app's link subdomain (`yourapp.ciz.to`) and custom domains in every build, the test subdomain `yourapp.dev.ciz.to` in **debug builds only**, never a shared domain (`ciz.to`, `ciz.ng`, `dev.ciz.to`);
 - sends your app's signing details to Clikgate: your debug signing key goes to the app's **test keys** (listed only on `yourapp.dev.ciz.to`), the Play App Signing key to the live keys;
 - prepares team testing: a debug build with its own app ID (`applicationIdSuffix ".debug"`, or a different Debug bundle ID) is added to the app's test build IDs, and it asks where teammates get your test build;
+- asks "Do you want in-app messages?" and only on yes adds the Clikgate Engage package next to the Clikgate SDK (`clikgate_engage`, `@clikgate/react-native-engage`, `com.clikgate:clikgate-engage`, `pod 'ClikgateEngage'` or the `ClikgateEngage` Swift package product), with the step for your signing keys (`--in-app-messages` / `--no-in-app-messages` answer without asking);
 - checks that events arrive.
 
 Every file change is shown as a diff before anything is written. It uses only your **test** SDK key and never handles live keys.
@@ -72,6 +74,13 @@ Testing with your team: when you sign in, `doctor` compares this computer's buil
 ```
 
 Websites: `website` finds the Clikgate script tag (or adds it to your layout) and detects your server from its package files (Next.js, Express, Laravel, Django, Spring Boot, ASP.NET Core); when it can't tell, it asks "Does your website have its own server?". With a server it adds the `/cg/keep` route and `data-server-endpoint="/cg/keep"`. Safari, and every browser on iPhone, keeps a click ID saved by a script for up to 7 days (sometimes less). When your server saves it, it lasts as long as you choose, up to the browser's limit. WordPress and Shopify need no route: the Clikgate plugin and app keep the click ID themselves. `--website-server <nextjs|express|laravel|django|spring-boot|aspnet-core|wordpress|shopify|none>` skips detection and the question; `--web-key cgw_test_…` sets the key for a new tag.
+
+Message signing: your own server signs every in-app message, so only messages you signed can appear in your app.
+- `signing init --vault gcp|aws|azure --signer <identity>` creates a main, a backup and a test key in your own key vault (Google Cloud KMS, AWS KMS, Azure Key Vault) with your cloud login (`gcloud`, `aws` or `az`): never exportable, with deletion protection, the backup in another project, account or vault (`--backup-project`, `--backup-profile`, `--backup-vault-name`). Your signing servers' identity may sign with the main and test keys, nothing else. It writes `clikgate-signing.yaml` with key references and public keys only, prints the public keys and the app line, and sends nothing to Clikgate. `--dry-run` shows the plan.
+- `signing revoke --key live` stops trusting a lost or exposed main key: a notice signed with your backup key (`CLIKGATE_SIGNING_BACKUP_KEY`, or the key vault reference in the settings file), sent with your live server API key after you type the key ID. `--print-only` sends nothing.
+- `signing dev` is a test signer on your own computer: a test server API key and your test key only.
+- `signing check` loads your keys and rules as your server SDK would.
+- No command creates secret keys: create them in **Settings › In-app messages › Signing › Create signing keys**.
 
 Exit codes: 0 success, 1 problems found or a step failed, 2 cancelled, 3 sign-in failed.
 

@@ -11,11 +11,17 @@
 //   cli CLI_VERSION   setupVersion   flutter/lib/src/setup_runner/setup_binaries.g.dart (dart run clikgate_flutter)
 //   setupBinarySha256 / setupArchiveSha256 in that file   the binaries and .gz files in cli/dist/bin, when present
 //                                    (scripts/build_setup_binaries.sh builds them and writes the file)
+//   cli ENGAGE.*      the Clikgate Engage add-on (in-app messages), the same fields as SDK, against the Engage
+//                     package's own manifest, found among the tracked files by its package name (a pubspec.yaml
+//                     named clikgate_engage, a package.json named @clikgate/react-native-engage, a podspec named
+//                     ClikgateEngage, a gradle.properties with POM_ARTIFACT_ID=clikgate-engage). Until a package
+//                     is in this repository it is reported as not checked, never as matching.
 //
 // Usage: node scripts/check_cli_sdk_versions.mjs   (Node 18+, no dependencies)
 // When an SDK version changes, update cli/src/constants.ts (and the CLI's snapshots, docs and
 // CHANGELOG) in the same change. The AI guides in clikgate_sdks check their versions.json against
 // the same constants.
+import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -46,6 +52,17 @@ for (const k of ['android', 'ios', 'flutter', 'reactNative']) {
   if (!sdk[k]) errors.push(`cli/src/constants.ts: SDK.${k} not found (has the format changed? update this script)`);
 }
 const cliVersion = match(constants, /export const CLI_VERSION = '([^']+)'/, 'cli/src/constants.ts');
+// cli/src/constants.ts: `export const ENGAGE = { ... } as const;`, the same format as SDK
+const engageBlock = match(constants, /export const ENGAGE = \{([\s\S]*?)\n\} as const;/, 'cli/src/constants.ts');
+const engage = {};
+for (const line of engageBlock.split('\n')) {
+  const m = /^\s*(\w+): \{(.*)\},?\s*$/.exec(line);
+  if (!m) continue;
+  engage[m[1]] = Object.fromEntries([...m[2].matchAll(/(\w+): '([^']*)'/g)].map((x) => [x[1], x[2]]));
+}
+for (const k of ['android', 'ios', 'flutter', 'reactNative']) {
+  if (!engage[k]) errors.push(`cli/src/constants.ts: ENGAGE.${k} not found (has the format changed? update this script)`);
+}
 
 if (sdk.android) {
   const where = 'android/gradle.properties';
@@ -79,6 +96,64 @@ if (sdk.reactNative) {
   expect('React Native package', sdk.reactNative.package, pkg.name, `${where} name`);
   expect('React Native minimum', sdk.reactNative.minimum, pkg.version, `${where} version`);
   expect('React Native constraint', sdk.reactNative.constraint, `^${pkg.version}`, `${where} version (as ^x.y.z)`);
+}
+// The Engage packages: located by name, wherever they live in the repository
+let tracked = [];
+try {
+  tracked = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' }).split('\n').filter((f) => f && !f.includes('node_modules/') && !f.startsWith('cli/test/fixtures/'));
+} catch {
+  errors.push('git ls-files failed: run this from a git checkout');
+}
+const find = (name, test) => tracked.filter((f) => path.basename(f) === name || (name.startsWith('*') && f.endsWith(name.slice(1)))).find((f) => test(read(f)));
+const engageChecked = [];
+const engageMissing = [];
+if (engage.flutter) {
+  const where = find('pubspec.yaml', (t) => new RegExp(`^name:\\s*${engage.flutter.package}\\s*$`, 'm').test(t));
+  if (!where) engageMissing.push(engage.flutter.package);
+  else {
+    const version = match(read(where), /^version:\s*(\S+)/m, where);
+    expect('Engage Flutter minimum', engage.flutter.minimum, version, `${where} version`);
+    expect('Engage Flutter constraint', engage.flutter.constraint, `^${version}`, `${where} version (as ^x.y.z)`);
+    engageChecked.push(`${engage.flutter.package} ${version}`);
+  }
+}
+if (engage.reactNative) {
+  const where = find('package.json', (t) => {
+    try {
+      return JSON.parse(t).name === engage.reactNative.package;
+    } catch {
+      return false;
+    }
+  });
+  if (!where) engageMissing.push(engage.reactNative.package);
+  else {
+    const version = JSON.parse(read(where)).version;
+    expect('Engage React Native minimum', engage.reactNative.minimum, version, `${where} version`);
+    expect('Engage React Native constraint', engage.reactNative.constraint, `^${version}`, `${where} version (as ^x.y.z)`);
+    engageChecked.push(`${engage.reactNative.package} ${version}`);
+  }
+}
+if (engage.ios) {
+  const where = find('*.podspec', (t) => new RegExp(`^\\s*s\\.name\\s*=\\s*'${engage.ios.pod}'`, 'm').test(t));
+  if (!where) engageMissing.push(`pod ${engage.ios.pod}`);
+  else {
+    const version = match(read(where), /^\s*s\.version\s*=\s*'([^']+)'/m, where);
+    expect('Engage iOS version', engage.ios.version, version, `${where} s.version`);
+    expect('Engage iOS pod constraint', engage.ios.podConstraint, `~> ${version.split('.').slice(0, 2).join('.')}`, `${where} s.version (as ~> major.minor)`);
+    engageChecked.push(`${engage.ios.pod} ${version}`);
+  }
+}
+if (engage.android) {
+  const where = find('gradle.properties', (t) => new RegExp(`^POM_ARTIFACT_ID=${engage.android.artifact}\\s*$`, 'm').test(t));
+  if (!where) engageMissing.push(`${engage.android.group}:${engage.android.artifact}`);
+  else {
+    const props = read(where);
+    const rootProps = read('android/gradle.properties');
+    const prop = (k) => (new RegExp(`^${k}=(.+)$`, 'm').exec(props) ?? new RegExp(`^${k}=(.+)$`, 'm').exec(rootProps))?.[1]?.trim();
+    expect('Engage Android group', engage.android.group, prop('GROUP'), `${where} GROUP (or android/gradle.properties)`);
+    expect('Engage Android version', engage.android.version, prop('VERSION_NAME'), `${where} VERSION_NAME`);
+    engageChecked.push(`${engage.android.artifact} ${prop('VERSION_NAME')}`);
+  }
 }
 expect('CLI version', cliVersion, JSON.parse(read('cli/package.json')).version, 'cli/package.json version');
 
@@ -120,5 +195,6 @@ if (errors.length) {
 }
 console.log(
   `cli/src/constants.ts matches the SDKs: android ${sdk.android.version}, ios ${sdk.ios.version}, flutter ${sdk.flutter.minimum}, react-native ${sdk.reactNative.minimum} (cli ${cliVersion}).` +
-    ` Flutter setup command ${setupVersion}: ${entries} checksums (binaries and .gz), ${files ? `${files} match cli/dist/bin` : 'binaries not built here (not checked)'}.`,
+    ` Flutter setup command ${setupVersion}: ${entries} checksums (binaries and .gz), ${files ? `${files} match cli/dist/bin` : 'binaries not built here (not checked)'}.` +
+    ` Engage: ${engageChecked.length ? `${engageChecked.join(', ')} match` : 'none in this repository'}${engageMissing.length ? `; not in this repository yet, not checked: ${engageMissing.join(', ')}` : ''}.`,
 );

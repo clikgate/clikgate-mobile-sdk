@@ -14,4 +14,6 @@ export default defineConfig({
   clean: true,
   splitting: false,
   banner: { js: '#!/usr/bin/env node' },
+  // The signing core's starter settings file, bundled as text
+  loader: { '.yaml': 'text' },
 });
