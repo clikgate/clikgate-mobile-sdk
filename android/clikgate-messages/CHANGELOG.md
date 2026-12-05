@@ -6,6 +6,9 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
 
 ## 1.0.0 (unreleased): In-app messages
 
+- **Dark mode keeps buttons readable.** A primary colour given for light mode only also serves dark mode, and now
+  the text on it goes with it: dark mode takes the light on-primary colour unless the app gives a dark primary or a
+  dark on-primary (the neutral dark on-primary, made for the neutral dark primary, read at 3.6:1 on a brand green).
 - **A package of its own.** Add `implementation("com.clikgate:clikgate-engage:1.0.0")` next to
   `com.clikgate:clikgate-android`. The Clikgate SDK is the same with and without it, byte for byte. This release
   works with Clikgate SDK 2.1.8 and later, below 3.0.0: its dependency names 2.1.8, so Gradle brings an older

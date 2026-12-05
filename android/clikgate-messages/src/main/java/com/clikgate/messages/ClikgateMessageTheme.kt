@@ -29,7 +29,8 @@ import org.xmlpull.v1.XmlPullParser
  * @param colors colours by token ([PRIMARY], [SECONDARY], [SURFACE], [TEXT], [ACCENT], [ON_PRIMARY], [MUTED]),
  *   as ARGB. Tokens you leave out keep a neutral default.
  * @param darkColors the same tokens in dark mode. Your primary, secondary and accent colours are used in dark mode
- *   too unless you give them here.
+ *   too unless you give them here. When your primary is used that way, the text on it (on primary) goes with it,
+ *   unless you give a dark primary or a dark on primary here.
  * @param cornerRadius in dp, 0 to 64.
  * @param appearance [LIGHT], [DARK] or [SYSTEM] (follows the phone's dark theme).
  * @param font a font family resource (`res/font/inter.xml`: its `<font>` entries give each weight's file), or a single

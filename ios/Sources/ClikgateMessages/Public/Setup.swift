@@ -129,7 +129,8 @@ extension ClikgateMessages {
     /// colours of `light`, and then those of `dark`, in the place of the theme's own. Each stands under its token:
     /// `primary`, `secondary`, `surface`, `text`, `accent`, `on_primary` or `muted`. A colour given for dark only
     /// is used in dark mode only; a brand colour (primary, secondary, accent) given for light only serves dark
-    /// mode too, as with ``setTheme(_:)``.
+    /// mode too, as with ``setTheme(_:)``, and a primary that does takes its `on_primary` along unless dark gives
+    /// `primary` or `on_primary`.
     @_spi(ClikgateWrapper) @MainActor
     public static func setTheme(_ theme: ClikgateMessageTheme, light: [String: UIColor], dark: [String: UIColor]) {
         MsgPresenter.shared.theme = theme.model(light, dark)

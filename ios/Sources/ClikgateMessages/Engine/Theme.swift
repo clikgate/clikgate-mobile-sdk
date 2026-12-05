@@ -4,7 +4,8 @@ import Foundation
 /// font family and the weights the app includes.
 ///
 /// Colours start from a neutral palette (the same one the dashboard's previews use); every colour the app gives
-/// replaces its token. A brand colour (primary, secondary, accent) given only once is used in dark mode too.
+/// replaces its token. A brand colour (primary, secondary, accent) given only once is used in dark mode too, and a
+/// primary used that way takes the light on_primary along unless dark mode has its own primary or on_primary.
 struct MsgTheme: Sendable {
     enum Appearance: Int, Sendable {
         case light, dark, system
@@ -28,6 +29,10 @@ struct MsgTheme: Sendable {
     var appearance = Appearance.system
     /// True once the app passed its theme.
     var isSet = false
+    /// What decides the text on the primary in dark mode (see ``set(_:light:dark:)``).
+    private var lightPrimary = false
+    private var darkPrimary = false
+    private var darkOnPrimary: MsgColor?
 
     init() {
         light = Self.palette(Self.lightDefaults)
@@ -51,6 +56,16 @@ struct MsgTheme: Sendable {
         } else if let value = value, index <= 1 || index == 4 {
             // A brand colour (primary, secondary, accent) given once serves dark mode too
             dark[index] = value
+        }
+        if index == 0 {
+            if value != nil { lightPrimary = true }
+            if darkValue != nil { darkPrimary = true }
+        }
+        if index == 5, let darkValue = darkValue { darkOnPrimary = darkValue }
+        // A primary that serves dark mode takes the text on it along: the dark default on_primary is made for the
+        // dark default primary, and on a brand colour it can be unreadable (3.6:1 on a brand green)
+        if index == 0 || index == 5 {
+            dark[5] = darkOnPrimary ?? (lightPrimary && !darkPrimary ? light[5] : Self.palette(Self.darkDefaults)[5])
         }
     }
 

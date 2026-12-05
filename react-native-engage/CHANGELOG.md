@@ -23,6 +23,9 @@ Clikgate Engage for React Native starts at 3.0.0. Versions 2.x under this packag
   link, and the phone asks the person holding it before it pairs. `pair(code)` pairs with a code, `unpair()` ends
   a phone's time as a preview phone.
 - The public signing keys of the first `configure` that brings any hold for as long as the app runs.
+- Dark mode keeps buttons readable: a primary colour given for light mode only also serves dark mode, and now
+  the text on it goes with it: dark mode takes the light on-primary colour unless the app gives a dark primary or a
+  dark on-primary (the neutral dark on-primary, made for the neutral dark primary, read at 3.6:1 on a brand green).
 - Updates without an app restart: the phone checks whether anything changed when the app opens, returns to the
   foreground or gets its network back, and every `checkIntervalSeconds` while it is in the foreground (a
   `configure` option: default 180, allowed 60 to 900; the native add-ons clamp a value outside that range, with one

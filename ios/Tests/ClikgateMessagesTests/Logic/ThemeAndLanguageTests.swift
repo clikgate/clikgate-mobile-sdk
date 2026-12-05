@@ -48,6 +48,54 @@ final class ThemeAndLanguageTests: XCTestCase {
         XCTAssertEqual(style.cornerRadius, 20)
     }
 
+    func testALightOnlyPrimaryTakesTheTextOnItIntoDarkMode() throws {
+        // The contrast ratio of two opaque colours (WCAG 2)
+        func ratio(_ a: MsgColor, _ b: MsgColor) -> Double {
+            func luminance(_ c: MsgColor) -> Double {
+                func channel(_ v: UInt8) -> Double {
+                    let x = Double(v) / 255
+                    return x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4)
+                }
+                return 0.2126 * channel(c.red) + 0.7152 * channel(c.green) + 0.0722 * channel(c.blue)
+            }
+            let la = luminance(a), lb = luminance(b)
+            return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+        }
+        let green = try XCTUnwrap(MsgColor(hex: "#0A7D4F")), darkDefault = try XCTUnwrap(MsgColor(hex: "#0B1220"))
+        // The primary alone: dark mode has it, with the light (neutral) on_primary, never the dark default
+        var theme = MsgTheme()
+        theme.set("primary", light: green, dark: nil)
+        XCTAssertEqual(theme.color("on_primary", isDark: true).hex, "#FFFFFF")
+        XCTAssertGreaterThanOrEqual(ratio(theme.color("primary", isDark: true), theme.color("on_primary", isDark: true)), 4.5)
+        XCTAssertLessThan(ratio(green, darkDefault), 4.5, "what the dark default gave")
+        // The app's own on_primary carries the same way, in either order
+        let yellow = try XCTUnwrap(MsgColor(hex: "#FFD54F")), ink = try XCTUnwrap(MsgColor(hex: "#1A1A1A"))
+        theme = MsgTheme()
+        theme.set("on_primary", light: ink, dark: nil)
+        theme.set("primary", light: yellow, dark: nil)
+        XCTAssertEqual(theme.color("on_primary", isDark: true), ink)
+        theme = MsgTheme()
+        theme.set("primary", light: yellow, dark: nil)
+        theme.set("on_primary", light: ink, dark: nil)
+        XCTAssertEqual(theme.color("on_primary", isDark: true), ink)
+        // A dark primary of its own keeps the dark on_primary made for it, unless that is given too
+        let mint = try XCTUnwrap(MsgColor(hex: "#6EE7B7")), pale = try XCTUnwrap(MsgColor(hex: "#F0FFF4"))
+        theme = MsgTheme()
+        theme.set("primary", light: green, dark: nil)
+        theme.set("primary", light: nil, dark: mint)
+        XCTAssertEqual(theme.color("on_primary", isDark: true), darkDefault)
+        XCTAssertGreaterThanOrEqual(ratio(mint, darkDefault), 4.5)
+        theme = MsgTheme()
+        theme.set("primary", light: green, dark: nil)
+        theme.set("on_primary", light: nil, dark: pale)
+        XCTAssertEqual(theme.color("on_primary", isDark: true), pale)
+        // No primary: the neutral defaults stay, and light mode is never touched
+        theme = MsgTheme()
+        theme.set("text", light: ink, dark: nil)
+        XCTAssertEqual(theme.color("on_primary", isDark: true), darkDefault)
+        XCTAssertEqual(theme.color("on_primary", isDark: false).hex, "#FFFFFF")
+    }
+
     func testWeightsResolveToOnesTheAppHasWithThePublishedRule() {
         let have = [300, 400, 700]
         XCTAssertEqual(MsgTheme.resolveWeight(700, available: have), 700)

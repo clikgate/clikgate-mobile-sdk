@@ -3,6 +3,9 @@
 
 ## Unreleased: In-app messages
 
+- **Dark mode keeps buttons readable.** A primary colour given for light mode only also serves dark mode, and now
+  the text on it goes with it: dark mode takes the light on-primary colour unless the app gives a dark primary or a
+  dark on-primary (the neutral dark on-primary, made for the neutral dark primary, read at 3.6:1 on a brand green).
 - **Updates without an app restart:** in the foreground the add-on asks Clikgate whether anything changed (a few
   hundred bytes) on return to the front, on reconnect and every `checkInterval` seconds
   (`ClikgateMessages.configure(checkInterval:)`: 180 by default, 60 to 900, clamped with a debug log line), and

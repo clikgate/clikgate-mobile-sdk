@@ -18,14 +18,19 @@ import java.util.WeakHashMap
 internal class AppTheme {
     @JvmField val light = intArrayOf(0xFF2563EB.toInt(), 0xFF0F766E.toInt(), -1, 0xFF111827.toInt(), 0xFFF59E0B.toInt(), -1, 0xFF6B7280.toInt())
     @JvmField val dark = intArrayOf(
-        0xFF60A5FA.toInt(), 0xFF2DD4BF.toInt(), 0xFF1F2937.toInt(), 0xFFF9FAFB.toInt(), 0xFFFBBF24.toInt(), 0xFF0B1220.toInt(), 0xFF9CA3AF.toInt(),
+        0xFF60A5FA.toInt(), 0xFF2DD4BF.toInt(), 0xFF1F2937.toInt(), 0xFFF9FAFB.toInt(), 0xFFFBBF24.toInt(), DARK_ON_PRIMARY, 0xFF9CA3AF.toInt(),
     )
     @JvmField var corner = 12f
     /** 0 light, 1 dark, 2 the phone's setting. */
     @JvmField var appearance = 2
 
-    /** The app's [colors] (and [darkColors]) by token. The brand colours stay in dark mode unless given there. */
+    /**
+     * The app's [colors] (and [darkColors]) by token. The brand colours stay in dark mode unless given there, and a
+     * primary that serves dark mode takes the text on it along: the dark default on_primary is made for the dark
+     * default primary, and on a brand colour it can be unreadable (3.6:1 on a brand green).
+     */
     fun set(colors: Map<String, Int>, darkColors: Map<String, Int>) {
+        dark[5] = DARK_ON_PRIMARY
         for ((token, argb) in colors) {
             val i = TOKENS.indexOf(token)
             if (i < 0) continue
@@ -33,6 +38,7 @@ internal class AppTheme {
             if (i == 0 || i == 1 || i == 4) dark[i] = argb
         }
         for ((token, argb) in darkColors) TOKENS.indexOf(token).let { if (it >= 0) dark[it] = argb }
+        if ("primary" in colors && "primary" !in darkColors && "on_primary" !in darkColors) dark[5] = light[5]
     }
 
     fun color(token: String?, isDark: Boolean): Int {
@@ -43,6 +49,8 @@ internal class AppTheme {
 
     companion object {
         @JvmField val TOKENS = arrayOf("primary", "secondary", "surface", "text", "accent", "on_primary", "muted")
+        /** The neutral dark on_primary, made for the neutral dark primary. */
+        private const val DARK_ON_PRIMARY = 0xFF0B1220.toInt()
     }
 }
 

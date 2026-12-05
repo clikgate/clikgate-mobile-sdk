@@ -43,7 +43,8 @@ export interface ClikgateMessageColors {
 export interface ClikgateMessageTheme {
   /**
    * Colours in light appearance. Your `primary`, `secondary` and `accent` are used in dark
-   * appearance too, unless `darkColors` gives them.
+   * appearance too, unless `darkColors` gives them. When your `primary` is used that way, the
+   * text on it (`onPrimary`) goes with it, unless `darkColors` gives `primary` or `onPrimary`.
    */
   colors?: ClikgateMessageColors;
   /**
