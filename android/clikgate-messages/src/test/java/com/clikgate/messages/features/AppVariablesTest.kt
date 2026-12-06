@@ -1,0 +1,138 @@
+package com.clikgate.messages.features
+
+import com.clikgate.messages.ClikgateLocalVariable
+import com.clikgate.messages.ClikgateMessageValues
+import com.clikgate.messages.ClikgateMessages
+import com.clikgate.messages.internal.view.MessageSurfaceView
+import com.clikgate.messages.testkit.Backend.Companion.entry
+import com.clikgate.messages.testkit.Backend.Companion.id
+import com.clikgate.messages.testkit.FeatureTest
+import com.clikgate.messages.testkit.Layouts
+import com.clikgate.messages.testkit.Layouts.container
+import com.clikgate.messages.testkit.Layouts.heading
+import com.clikgate.messages.testkit.Layouts.message
+import com.clikgate.messages.testkit.Layouts.obj
+import com.clikgate.messages.testkit.Layouts.text
+import java.util.concurrent.CopyOnWriteArrayList
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
+
+/** The app's own variables: their names go to Clikgate, their values stay on the phone. */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w360dp-h800dp-xhdpi")
+internal class AppVariablesTest : FeatureTest() {
+    private val asked = CopyOnWriteArrayList<List<String>>()
+
+    private fun v2(root: org.json.JSONObject) = message(root).put("schema_version", 2)
+
+    private fun greeting(vararg extra: Pair<String, Any?>): JSONObject {
+        val texts = JSONObject(Layouts.TEXTS).put("heading", "Hi {{first_name|there}}").put("body", "You are {{ tier }} at {{campaign_name|our shop}}.")
+        return entry(
+            id(1), "inline_card", v2(container("root", heading(), text())), "home_top", "schema_version" to 2,
+            "translations" to obj("en" to texts),
+            "variables" to obj(
+                "first_name" to obj("source" to "app", "fallback" to "friend"),
+                "tier" to obj("source" to "app", "fallback" to "a member"),
+                "campaign_name" to obj("source" to "clikgate", "fallback" to "us"),
+            ),
+            *extra,
+        )
+    }
+
+    private fun texts(): String = (place.getChildAt(0) as MessageSurfaceView).let { s ->
+        val out = StringBuilder()
+        fun walk(v: android.view.View) {
+            v.contentDescription?.let { out.append(it).append('|') }
+            if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+        }
+        walk(s)
+        out.toString()
+    }
+
+    @Test
+    fun theManifestIsAskedForWithTheLayoutVersionThisSdkReads() {
+        start()
+        await(what = "the manifest") { backend.manifestCalls.get() > 0 }
+        val call = backend.calls.first { it.first.startsWith("/v1/sdk/inapp/manifest") }
+        assertEquals("2", call.second.entries.firstOrNull { it.key.equals("Clikgate-Layout-Schema", true) }?.value)
+    }
+
+    @Test
+    fun namesAndDescriptionsAreReportedOnceAndValuesNever() {
+        start()
+        ClikgateMessages.onMessageValues(ClikgateMessageValues { needed -> mapOf("first_name" to "Ada", "tier" to "Gold") })
+        ClikgateMessages.setLocalVariables(listOf(
+            ClikgateLocalVariable("first_name", "The person's first name"),
+            ClikgateLocalVariable("tier"),
+            ClikgateLocalVariable("not a name"),
+            ClikgateLocalVariable("tier", "said twice"),
+        ))
+        await(what = "the names") { backend.variableReports.isNotEmpty() }
+        val sent = backend.variableReports.single().getJSONArray("variables")
+        assertEquals(2, sent.length())
+        assertEquals("first_name", sent.getJSONObject(0).getString("name"))
+        assertEquals("The person's first name", sent.getJSONObject(0).getString("description"))
+        assertEquals("tier", sent.getJSONObject(1).getString("name"))
+        assertFalse(sent.getJSONObject(1).has("description"))
+        await(what = "the setup report") { backend.reports.any { it.has("variables") } }
+        assertTrue(ShadowLog.getLogsForTag("ClikgateMessages").any { it.msg == "Local variables: names reported, values never sent" })
+        // The same names again: nothing more is sent
+        ClikgateMessages.setLocalVariables(listOf(ClikgateLocalVariable("first_name", "The person's first name"), ClikgateLocalVariable("tier")))
+        settle(1_000)
+        assertEquals(1, backend.variableReports.size)
+        val everything = backend.variableReports.joinToString() + backend.reports.joinToString() + backend.events.joinToString()
+        assertFalse("no value ever leaves the phone", "Ada" in everything || "Gold" in everything)
+    }
+
+    @Test
+    fun theAppsValuesAndClikgatesFillDoubleBracesAndFallbacksCoverTheRest() {
+        ClikgateMessages.onMessageValues(ClikgateMessageValues { needed ->
+            asked.add(needed)
+            mapOf("first_name" to "Ada")
+        })
+        backend.publish(greeting())
+        start()
+        ClikgateMessages.setLocalVariables(listOf(ClikgateLocalVariable("first_name"), ClikgateLocalVariable("tier")))
+        awaitMessage()
+        await(what = "the values") { "Ada" in texts() }
+        val shown = texts()
+        assertTrue(shown, "Hi ⁨Ada⁩" in shown)
+        assertTrue("the message's fallback for a name without a value, the use's own for Clikgate's: $shown", "You are a member at our shop." in shown)
+        assertTrue(asked.isNotEmpty() && asked.all { it.toSet() == setOf("first_name", "tier") })
+        settle(500)
+        val everything = backend.events.joinToString() + backend.reports.joinToString()
+        assertFalse("Ada" in everything)
+    }
+
+    /** Pairs as [pairPhone] does, with the answer [button] of the question. */
+    private fun pairWith(button: Int) {
+        var paired: Boolean? = null
+        ClikgateMessages.pair("ABC123") { paired = it }
+        await(what = "the pairing question") { pairingQuestion() != null }
+        pairingQuestion()!!.getButton(button).performClick()
+        await(what = "the pairing") { paired == true }
+        quiesce()
+    }
+
+    @Test
+    fun aPhonePairedToShowItsValuesPicturesThemAndOnePairedPlainlyDoesNot() {
+        start(sdkKey = "cg_sdk_test_0123456789")
+        pairWith(android.content.DialogInterface.BUTTON_NEUTRAL)
+        assertTrue(com.clikgate.messages.internal.runtime.MessagePictures.showLocalValues)
+        // Kept with the pairing, as the app starts again
+        closeApp()
+        start(sdkKey = "cg_sdk_test_0123456789")
+        assertTrue(com.clikgate.messages.internal.runtime.MessagePictures.showLocalValues)
+        ClikgateMessages.unpair()
+        await(what = "the unpairing") { !com.clikgate.messages.internal.runtime.MessagePictures.showLocalValues }
+        pairWith(android.content.DialogInterface.BUTTON_POSITIVE)
+        assertFalse(com.clikgate.messages.internal.runtime.MessagePictures.showLocalValues)
+    }
+}

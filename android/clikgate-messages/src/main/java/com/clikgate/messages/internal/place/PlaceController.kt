@@ -27,6 +27,8 @@ import com.clikgate.messages.internal.safety.GuardSite
 import com.clikgate.messages.internal.safety.MessageSession
 import com.clikgate.messages.internal.safety.MessageThreads
 import com.clikgate.messages.internal.safety.SkipReason
+import com.clikgate.messages.internal.story.StoryCirclesView
+import com.clikgate.messages.internal.story.StoryRow
 
 /**
  * What a place does, behind [ClikgatePlaceView].
@@ -57,6 +59,8 @@ internal class PlaceController(private val view: ClikgatePlaceView) {
         /** The messages alone: the same ones drawn again are the same showing. */
         val refs: String,
         val showId: Long,
+        /** A row of story circles: no message's showing. */
+        val circles: Boolean = false,
     ) {
         /** Whoever listens has been told this showing is up (so it is told when it ends, and only then). */
         var announced = false
@@ -342,6 +346,7 @@ internal class PlaceController(private val view: ClikgatePlaceView) {
     }
 
     private fun prepare(id: Int, content: PlaceContent?) {
+        content?.circles?.let { return circles(it) }
         val requests = content?.requests.orEmpty().take(MAX_ROTATING)
         if (requests.isEmpty()) return take(null, animate = true)
         val refs = requests.joinToString("|") { it.ref.key }
@@ -395,6 +400,20 @@ internal class PlaceController(private val view: ClikgatePlaceView) {
             val shorter = if (there < 2) emptyList() else requests.indices.filter { tallest - heights[it] > SAME_HEIGHT }
             if (shorter.isEmpty()) show() else round(shorter, tallest, show)
         }
+    }
+
+    /**
+     * The circles of the place's stories. Showing them is no view of any story: nobody is told they are up, and
+     * the same row again changes nothing.
+     */
+    private fun circles(row: StoryRow) {
+        val key = "stories~" + row.key + "@" + widthKnown
+        if (shown?.key == key) return
+        // A crash in the row ends its session, which empties the place
+        val session = MessageSession(row.circles[0].ref)
+        val view = StoryCirclesView(this.view.context, row, session)
+        view.measure(View.MeasureSpec.makeMeasureSpec(maxOf(1, widthKnown), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        take(Shown(listOf(session), view, view.measuredHeight, key, "stories", MessagesRuntime.nextShowId(), circles = true), animate = true)
     }
 
     private fun build(
@@ -542,7 +561,7 @@ internal class PlaceController(private val view: ClikgatePlaceView) {
                 s.onHide = null
                 s.close()
             }
-            if (!redrawn && old.announced) MessagesRuntime.display?.onHidden(old.sessions[0].ref, old.showId, reason)
+            if (!redrawn && old.announced && !old.circles) MessagesRuntime.display?.onHidden(old.sessions[0].ref, old.showId, reason)
         }
         if (next != null) {
             // It ended while the old drawing was taken out: the place has already been emptied
@@ -550,11 +569,13 @@ internal class PlaceController(private val view: ClikgatePlaceView) {
             view.addContent(next.content)
             // It can end in the very moment it is attached, too
             if (shown !== next) return
-            MessagesRuntime.pipeline.let { p -> for (s in next.sessions) p.shown(s) }
-            val display = MessagesRuntime.display
-            next.announced = true
-            if (redrawn) display?.onRedrawn(next.sessions[0].ref, next.showId, next.content)
-            else display?.onShown(next.sessions[0].ref, next.showId, next.content)
+            if (!next.circles) {
+                MessagesRuntime.pipeline.let { p -> for (s in next.sessions) p.shown(s) }
+                val display = MessagesRuntime.display
+                next.announced = true
+                if (redrawn) display?.onRedrawn(next.sessions[0].ref, next.showId, next.content)
+                else display?.onShown(next.sessions[0].ref, next.showId, next.content)
+            }
         }
         applyVisibility()
         moveHeight(shown?.height ?: 0, animate && attached)

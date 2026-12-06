@@ -11,6 +11,8 @@ import com.clikgate.messages.internal.manifest.Languages
 import com.clikgate.messages.internal.gate.OffReason
 import com.clikgate.messages.internal.manifest.Messages
 import com.clikgate.messages.internal.manifest.Updates
+import com.clikgate.messages.internal.runtime.LocalValueSource
+import com.clikgate.messages.internal.runtime.LocalValues
 import com.clikgate.messages.internal.runtime.MessagesRuntime
 import com.clikgate.messages.internal.safety.Guard
 import com.clikgate.messages.internal.safety.GuardSite
@@ -37,6 +39,27 @@ public fun interface ClikgateSetupListener {
 /** Told on the main thread whether pairing worked. */
 public fun interface ClikgatePairingListener {
     public fun onPaired(paired: Boolean)
+}
+
+/**
+ * One of your app's own variables, for your team to use in messages as `{{name}}` (for example `first_name`).
+ * Names are shared with Clikgate; values stay on this device and are never sent to Clikgate. [name]: a letter,
+ * then up to 39 letters, digits or `_`. [description] tells your team what it holds, in a few words; never put a
+ * value in it.
+ */
+public class ClikgateLocalVariable(public val name: String, public val description: String? = null)
+
+/**
+ * Gives the values of your app's own variables for a message about to be drawn. Names are shared with Clikgate;
+ * values stay on this device and are never sent to Clikgate.
+ */
+public fun interface ClikgateMessageValues {
+    /**
+     * Runs off the main thread, just before a message that uses [needed] is drawn. Return a value for each name you
+     * have now (plain text, cut to 60 characters); a name left out, or an answer that takes longer than 300 ms,
+     * shows the message's fallback.
+     */
+    public fun values(needed: List<String>): Map<String, String?>
 }
 
 /**
@@ -188,6 +211,36 @@ public object ClikgateMessages {
             val fresh = Messages.actions.put(key) { values -> handler.onAction(values) } == null
             // Registered after messages were read: one that was set aside for want of this action is tried again
             if (fresh && Safety.actionsChanged()) MessagesRuntime.invalidate()
+        }
+    }
+
+    /**
+     * Names are shared with Clikgate; values stay on this device and are never sent to Clikgate.
+     *
+     * The variables your app can fill in messages (`{{first_name}}`). Their names and descriptions are reported
+     * with your app version, so your team can pick them in the editor; give the values with [onMessageValues].
+     * Call it once, in `Application.onCreate`; a later call replaces the list. At most 200.
+     */
+    @JvmStatic
+    public fun setLocalVariables(variables: List<ClikgateLocalVariable>) {
+        Guard.run(GuardSite.CALLBACK, null, Unit) {
+            Messages.localVariables(variables.map { it.name to it.description })
+        }
+    }
+
+    /**
+     * Names are shared with Clikgate; values stay on this device and are never sent to Clikgate.
+     *
+     * Gives the values of the variables you named with [setLocalVariables]. [values] is asked off the main thread,
+     * only when a message that uses one is about to be drawn, and only for the names that message uses. A value is
+     * used for that one drawing and nowhere else: it isn't stored, logged or sent. If it throws or takes longer than
+     * 300 ms, the message shows its fallback. Pictures your team asks for from a paired phone show placeholders in
+     * their place, unless the phone was paired with "Pair and show my values".
+     */
+    @JvmStatic
+    public fun onMessageValues(values: ClikgateMessageValues) {
+        Guard.run(GuardSite.CALLBACK, null, Unit) {
+            LocalValues.source = LocalValueSource { needed, answer -> answer(values.values(needed)) }
         }
     }
 

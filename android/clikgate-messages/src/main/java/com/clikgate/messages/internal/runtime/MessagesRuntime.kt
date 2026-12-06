@@ -209,6 +209,8 @@ internal object MessagesRuntime {
     /** True while messages may be drawn and their images downloaded: on, and not paused by the organisation. */
     val mayShow: Boolean get() = gate.mayShow
 
+    val storyShowing: Boolean get() = storiesOnce.made && stories.showing
+
     val overlayShowing: Boolean get() = (overlayOnce.made && overlay.showing) || (storiesOnce.made && stories.showing)
 
     /** True while a pop-up message is on the screen, over whatever the places show. */

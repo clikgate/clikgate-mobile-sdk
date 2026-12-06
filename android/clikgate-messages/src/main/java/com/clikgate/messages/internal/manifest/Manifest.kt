@@ -1,5 +1,6 @@
 package com.clikgate.messages.internal.manifest
 
+import com.clikgate.messages.internal.runtime.LocalValues
 import com.clikgate.messages.internal.assets.AssetNeed
 import com.clikgate.messages.internal.gate.ActionPolicy
 import com.clikgate.messages.internal.layout.IsoTime
@@ -59,6 +60,9 @@ internal class Entry(
     /** The layout, read once (strictly) when the manifest was accepted. */
     @JvmField var parsed: ParsedMessage? = null
 
+    /** A story's own layout (its label, picture and parts); null for any other message. */
+    @JvmField var story: com.clikgate.messages.internal.story.StoryLayout? = null
+
     /** The image files this phone needs, by asset id. */
     @JvmField var needs: Map<String, AssetNeed> = emptyMap()
 
@@ -107,6 +111,8 @@ internal class Manifest(json: JSONObject) {
     @JvmField val textScaleCap: Float = settings.optDouble("text_scale_cap", 1.3).toFloat().coerceIn(1.15f, 1.3f)
     @JvmField val rotating: Set<String> = strings(settings.optJSONArray("rotating_places")).toSet()
     @JvmField val defaultLanguage: String? = Entry.text(settings, "default_language")
+    /** The most characters of a value the app gives that are shown. */
+    @JvmField val variableMaxLength: Int = settings.optInt("variable_max_length", LocalValues.MAX_CHARS).coerceIn(1, LocalValues.MAX_CHARS)
 
     /** The messages whose layouts passed, filled in when the manifest is accepted. */
     @JvmField var entries: List<Entry> = emptyList()
@@ -195,7 +201,7 @@ internal object Rules {
     }
 
     /** The audience's conditions only the phone knows: app version, app language, phone language. */
-    fun conditions(c: JSONObject?, appVersion: String?, app: String, phone: String): Boolean {
+    fun conditions(c: JSONObject?, appVersion: String?, app: String, phone: String, device: String = PHONE): Boolean {
         val list = c?.optJSONArray("conditions") ?: return true
         if (list.length() == 0) return true
         val all = c.optString("match") != "any"
@@ -216,12 +222,31 @@ internal object Rules {
                 }
                 "app_language" -> languageIn(app, Manifest.strings(item.optJSONArray("values")))
                 "phone_language" -> languageIn(phone, Manifest.strings(item.optJSONArray("values")))
+                // A phone or a tablet: a tablet's smaller screen side is at least 600 dp
+                "device" -> device in Manifest.strings(item.optJSONArray("values"))
                 else -> false
             }
             if (item.optBoolean("negate")) hit = !hit
             if (hit) any = true else if (all) return false
         }
         return all || any
+    }
+
+    const val PHONE = "phone"
+    const val TABLET = "tablet"
+    /** The smaller side of a tablet's screen is at least this many dp. */
+    const val TABLET_DP = 600
+
+    /** "tablet" when the smaller side of the device's screen is at least 600 dp, else "phone". */
+    fun deviceType(widthPx: Int, heightPx: Int, density: Float): String =
+        if (density > 0f && minOf(widthPx, heightPx) / density >= TABLET_DP) TABLET else PHONE
+
+    /** The device this runs on, from its whole screen (never the app's window, which may be split). */
+    fun deviceType(): String = try {
+        val m = android.content.res.Resources.getSystem().displayMetrics
+        deviceType(m.widthPixels, m.heightPixels, m.density)
+    } catch (_: Throwable) {
+        PHONE
     }
 
     /** `yo` matches `yo` and `yo-NG`; `en-NG` matches only `en-NG`. */
@@ -255,6 +280,8 @@ internal class Ledger(private val saved: JSONObject?) {
     private val views = HashMap<String, ArrayList<Long>>()
     private val tapped = HashSet<String>()
     private val goals = HashMap<String, Long>()
+    /** The stories this person opened, as `id:version` (the newest last). */
+    private val seen = LinkedHashSet<String>()
     @JvmField var arrival: String? = null
     @JvmField var resetAt = 0L
 
@@ -271,6 +298,7 @@ internal class Ledger(private val saved: JSONObject?) {
                 }
             }
             Manifest.strings(saved.optJSONArray("tapped")).forEach { tapped.add(it) }
+            Manifest.strings(saved.optJSONArray("seen")).forEach { seen.add(it) }
             saved.optJSONObject("goals")?.let { g -> for (id in g.keys()) goals[id] = g.optLong(id) }
             arrival = Entry.text(saved, "arrival")
             resetAt = saved.optLong("reset_at")
@@ -282,9 +310,18 @@ internal class Ledger(private val saved: JSONObject?) {
         for ((id, times) in views) v.put(id, JSONArray(times))
         val g = JSONObject()
         for ((id, at) in goals) g.put(id, at)
-        return JSONObject().put("views", v).put("tapped", JSONArray(tapped.toList())).put("goals", g)
+        return JSONObject().put("views", v).put("tapped", JSONArray(tapped.toList())).put("goals", g).put("seen", JSONArray(seen.toList()))
             .put("arrival", arrival ?: JSONObject.NULL).put("reset_at", resetAt)
     }
+
+    /** A story ([key] is `id:version`) was opened: its circle is grey from now on. */
+    fun saw(key: String) {
+        seen.remove(key)
+        seen.add(key)
+        while (seen.size > MAX_SEEN) seen.remove(seen.first())
+    }
+
+    fun seen(key: String): Boolean = key in seen
 
     fun view(id: String, at: Long) {
         val list = views.getOrPut(id) { ArrayList() }
@@ -360,6 +397,7 @@ internal class Ledger(private val saved: JSONObject?) {
         const val DAY_MS = 24 * 60 * 60 * 1000L
         private const val KEEP_MS = 8 * DAY_MS
         private const val MAX_VIEWS = 200
+        private const val MAX_SEEN = 200
         private const val MAX_MESSAGES = 300
     }
 }

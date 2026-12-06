@@ -11,6 +11,7 @@ import android.os.LocaleList
 import com.clikgate.messages.internal.gate.SafeAction
 import com.clikgate.messages.internal.layout.Block
 import com.clikgate.messages.internal.layout.ParsedMessage
+import com.clikgate.messages.internal.runtime.Variables
 import java.util.Locale
 import org.json.JSONObject
 
@@ -91,7 +92,7 @@ internal object Languages {
      * placeholder is `{`, one of the five names and `}`, written exactly so. The text is gone through once, from
      * its start: what is put in is never looked at for placeholders again.
      */
-    fun fill(text: String, values: Map<String, String>, fallbacks: JSONObject?): String {
+    fun fill(text: String, values: Map<String, String>, fallbacks: JSONObject?, double: Double? = null): String {
         if ('{' !in text) return text
         val out = StringBuilder(text.length + 16)
         var i = 0
@@ -102,6 +103,18 @@ internal object Languages {
                 break
             }
             out.append(text, i, open)
+            val use = if (double != null) Variables.at(text, open) else null
+            if (use != null && use.name in SafeAction.PLACEHOLDERS) {
+                out.append(double!!.value(use.name, use.own))
+                i = use.end
+                continue
+            }
+            if (use != null) {
+                // An app variable: the app's value goes in just before the message is drawn, on the phone
+                out.append(text, open, use.end)
+                i = use.end
+                continue
+            }
             val name = SafeAction.PLACEHOLDERS.firstOrNull { text.startsWith(it, open + 1) && text.startsWith("}", open + 1 + it.length) }
             if (name == null) {
                 out.append('{')
@@ -112,6 +125,24 @@ internal object Languages {
             }
         }
         return out.toString()
+    }
+
+    /**
+     * What Clikgate's own values written `{{name}}` or `{{name|fallback}}` become: the value for this person
+     * ([values], already made a piece of its own), else that use's fallback, else the fallback the message lists for
+     * the name ([defaults]). With none of them, nothing goes in and [missing] is set: the message isn't shown.
+     */
+    class Double(private val values: Map<String, String>, private val defaults: Map<String, String>) {
+        @JvmField
+        var missing = false
+
+        fun value(name: String, own: String?): String {
+            values[name]?.takeIf { it.isNotEmpty() }?.let { return it }
+            own?.let { return it }
+            defaults[name]?.let { return it }
+            missing = true
+            return ""
+        }
     }
 
     /**
@@ -128,20 +159,29 @@ internal object Languages {
      * a countdown's or a progress bar's caption with none is an empty caption, and an image with no description is
      * drawn and passed by screen readers.
      */
-    fun texts(parsed: ParsedMessage, words: JSONObject?, values: Map<String, String>, fallbacks: JSONObject?, own: (String) -> String?): Map<String, String> {
+    fun texts(
+        parsed: ParsedMessage, words: JSONObject?, values: Map<String, String>, fallbacks: JSONObject?, double: Double? = null,
+        own: (String) -> String?,
+    ): Map<String, String> {
         val out = HashMap<String, String>()
+        fun typed(id: String?) {
+            if (id == null || id in out) return
+            (words?.opt(id) as? String)?.let { out[id] = fill(it, values, fallbacks, double) }
+        }
         fun walk(b: Block?) {
             if (b == null) return
             for (id in arrayOf(b.textId, b.altId, b.labelId)) {
                 if (id == null || id in out) continue
                 val key = if (id == b.textId) b.translationKey else null
                 val mine = key?.let(own)?.takeIf { it.isNotEmpty() }
-                val typed = words?.opt(id) as? String
-                if (mine != null) out[id] = mine else if (typed != null) out[id] = fill(typed, values, fallbacks)
+                if (mine != null) out[id] = mine else typed(id)
             }
+            // What a screen reader says for a tappable block
+            typed(b.tapLabelId)
             for (c in b.children) walk(c)
         }
         for (f in parsed.frames) {
+            typed(f.tapLabelId)
             walk(f.root)
             walk(f.darkRoot)
         }

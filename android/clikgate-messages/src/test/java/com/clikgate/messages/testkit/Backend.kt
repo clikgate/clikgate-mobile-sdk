@@ -50,6 +50,8 @@ internal class Backend : AutoCloseable {
     val notModified = AtomicInteger()
     val events = CopyOnWriteArrayList<JSONObject>()
     val reports = CopyOnWriteArrayList<JSONObject>()
+    /** The app variables the phone reported: names and descriptions only. */
+    val variableReports = CopyOnWriteArrayList<JSONObject>()
     val arrivals = CopyOnWriteArrayList<String>()
     val headers = CopyOnWriteArrayList<Map<String, String>>()
     /** Every call the phone made: its path and its headers. */
@@ -183,6 +185,10 @@ internal class Backend : AutoCloseable {
             path.startsWith("/v1/sdk/inapp/report") -> {
                 reports.add(JSONObject(body))
                 MockResponse().setBody("{\"ok\":true}")
+            }
+            path.startsWith("/v1/sdk/inapp/variables") -> {
+                variableReports.add(JSONObject(body))
+                MockResponse().setResponseCode(204)
             }
             path.startsWith("/v1/sdk/inapp/arrival") -> {
                 arrivals.add(JSONObject(body).getString("click_id"))
@@ -396,7 +402,7 @@ internal class Backend : AutoCloseable {
         /** What a message is and does: inside the signed text. */
         private val CONTENT = listOf(
             "schema_version", "format", "place_key", "screen", "trigger", "schedule", "content", "translations", "image_overrides",
-            "default_language", "language_fallback", "pcm_falls_back_to_english", "placeholder_fallbacks",
+            "default_language", "language_fallback", "pcm_falls_back_to_english", "placeholder_fallbacks", "variables",
         )
 
         /** Who gets it and how often: beside the signed text, decided at delivery. */

@@ -124,8 +124,8 @@ internal object LocalValues {
     }
 
     /**
-     * Goes through [words] once. With [into]: writes them there with each `{name}` or `{name|fallback}` of
-     * [local] replaced ([hit] is set when a value of the app's went in). With [found]: collects the names used.
+     * Goes through [words] once. With [into]: writes them there with each `{{name}}`, `{{name|fallback}}`, `{name}`
+     * or `{name|fallback}` of [local] replaced ([hit] is set when a value of the app's went in). With [found]: collects the names used.
      * A `{` that doesn't start a name of [local] is a `{`.
      */
     private fun scan(
@@ -144,6 +144,14 @@ internal object LocalValues {
                 return
             }
             into?.append(words, i, open)
+            // The double-brace form the editor writes: `{{name}}` or `{{name|fallback}}`
+            val use = Variables.at(words, open)
+            if (use != null && use.name in local.names) {
+                found?.add(use.name)
+                if (into != null) write(into, use.name, use.own, local, values, hit)
+                i = use.end
+                continue
+            }
             var end = open + 1
             while (end < words.length && end - open <= MAX_NAME && nameChar(words[end])) end++
             val name = words.substring(open + 1, end)
@@ -166,17 +174,20 @@ internal object LocalValues {
                 continue
             }
             found?.add(name)
-            if (into != null) {
-                val value = values?.get(name)
-                if (value != null) {
-                    // A piece of its own: a value in another script can't change the order of the words around it
-                    into.append('⁨').append(value).append('⁩')
-                    hit?.set(0, true)
-                } else {
-                    into.append(own ?: local.fallbacks[name].orEmpty())
-                }
-            }
+            if (into != null) write(into, name, own, local, values, hit)
             i = close + 1
+        }
+    }
+
+    /** Writes the app's value for [name] into [into] when [values] has one ([hit] is then set), else a fallback. */
+    private fun write(into: StringBuilder, name: String, own: String?, local: LocalNames, values: Map<String, String>?, hit: BooleanArray?) {
+        val value = values?.get(name)
+        if (value != null) {
+            // A piece of its own: a value in another script can't change the order of the words around it
+            into.append('\u2068').append(value).append('\u2069')
+            hit?.set(0, true)
+        } else {
+            into.append(own ?: local.fallbacks[name].orEmpty())
         }
     }
 

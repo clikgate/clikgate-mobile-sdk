@@ -5,4 +5,8 @@
     <string name="clikgate_msg_goal_progress">%1$s n\'ime %2$s</string>
     <string name="clikgate_msg_time_left">%1$s</string>
     <string name="clikgate_msg_time_units"></string>
+    <string name="clikgate_msg_next">Nke ọzọ</string>
+    <string name="clikgate_msg_previous">Azụ</string>
+    <string name="clikgate_msg_story_new">Akụkọ: %1$s, ịhụbeghị ya</string>
+    <string name="clikgate_msg_story_seen">Akụkọ: %1$s, ị hụla ya</string>
 </resources>

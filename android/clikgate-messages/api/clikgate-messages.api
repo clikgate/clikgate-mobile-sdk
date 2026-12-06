@@ -12,6 +12,14 @@ public abstract interface class com/clikgate/messages/ClikgateActionHandler {
 	public abstract fun onAction (Ljava/util/Map;)V
 }
 
+public final class com/clikgate/messages/ClikgateLocalVariable {
+	public static final field $stable I
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getDescription ()Ljava/lang/String;
+	public final fun getName ()Ljava/lang/String;
+}
+
 public final class com/clikgate/messages/ClikgateMessageTheme {
 	public static final field $stable I
 	public static final field ACCENT Ljava/lang/String;
@@ -46,6 +54,10 @@ public final class com/clikgate/messages/ClikgateMessageTheme {
 public final class com/clikgate/messages/ClikgateMessageTheme$Companion {
 }
 
+public abstract interface class com/clikgate/messages/ClikgateMessageValues {
+	public abstract fun values (Ljava/util/List;)Ljava/util/Map;
+}
+
 public final class com/clikgate/messages/ClikgateMessages {
 	public static final field $stable I
 	public static final field INSTANCE Lcom/clikgate/messages/ClikgateMessages;
@@ -59,6 +71,7 @@ public final class com/clikgate/messages/ClikgateMessages {
 	public static final fun getCheckInterval-UwyO8pc ()J
 	public static final fun isDebugLogEnabled ()Z
 	public static final fun isEnabled ()Z
+	public static final fun onMessageValues (Lcom/clikgate/messages/ClikgateMessageValues;)V
 	public static final fun pair (Ljava/lang/String;Lcom/clikgate/messages/ClikgatePairingListener;)V
 	public static final fun pairFromClipboard (Landroid/content/Context;Lcom/clikgate/messages/ClikgatePairingListener;)V
 	public static final fun registerAction (Ljava/lang/String;Lcom/clikgate/messages/ClikgateActionHandler;)V
@@ -67,6 +80,7 @@ public final class com/clikgate/messages/ClikgateMessages {
 	public static final fun setDebugLogEnabled (Z)V
 	public static final fun setEnabled (Z)V
 	public static final fun setLanguage (Ljava/lang/String;)V
+	public static final fun setLocalVariables (Ljava/util/List;)V
 	public static final fun setScreen (Ljava/lang/String;)V
 	public static final fun setSigningKeys (Ljava/util/List;)V
 	public static final fun setTheme (Lcom/clikgate/messages/ClikgateMessageTheme;)V

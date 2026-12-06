@@ -5,4 +5,8 @@
     <string name="clikgate_msg_goal_progress">%1$s for %2$s</string>
     <string name="clikgate_msg_time_left">%1$s</string>
     <string name="clikgate_msg_time_units"></string>
+    <string name="clikgate_msg_next">Next</string>
+    <string name="clikgate_msg_previous">Go back</string>
+    <string name="clikgate_msg_story_new">Story: %1$s, you never see am</string>
+    <string name="clikgate_msg_story_seen">Story: %1$s, you don see am</string>
 </resources>

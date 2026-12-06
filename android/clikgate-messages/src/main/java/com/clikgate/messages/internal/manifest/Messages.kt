@@ -51,6 +51,20 @@ import com.clikgate.messages.internal.layout.MessageFormat
 import com.clikgate.messages.internal.layout.ParsedMessage
 import com.clikgate.messages.internal.layout.RenderEnvironment
 import com.clikgate.messages.internal.layout.RenderInput
+import com.clikgate.messages.internal.story.Story
+import com.clikgate.messages.internal.story.StoryCircle
+import com.clikgate.messages.internal.story.StoryHeader
+import com.clikgate.messages.internal.story.StoryHost
+import com.clikgate.messages.internal.story.StoryParser
+import com.clikgate.messages.internal.story.StoryPart
+import com.clikgate.messages.internal.story.StoryRequest
+import com.clikgate.messages.internal.story.StoryRow
+import com.clikgate.messages.internal.story.StoryTitle
+import com.clikgate.messages.internal.runtime.StoryListener
+import com.clikgate.messages.internal.layout.LayoutEngine
+import com.clikgate.messages.internal.runtime.LocalNames
+import com.clikgate.messages.internal.runtime.LocalValues
+import com.clikgate.messages.internal.runtime.Variables
 import com.clikgate.messages.internal.runtime.ActionSource
 import com.clikgate.messages.internal.runtime.DisplayListener
 import com.clikgate.messages.internal.runtime.MessageSource
@@ -176,6 +190,12 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     /** What has been counted in each showing (a view of a message, of a slide), so nothing counts twice. */
     private val countedOnce = LinkedHashSet<String>()
     private val overlaysCounted = LinkedHashSet<Long>()
+
+    /** The app's own variables: names and descriptions, never values. State thread. */
+    private var localVariables: List<Pair<String, String?>> = emptyList()
+
+    /** Stories opened by a tap on their circle, until they are shown: those count against no pop-up limit. */
+    private val circleOpened = HashSet<String>()
     private val shownLanguage = HashMap<String, Pair<String, Boolean>>()
     private var reportScheduled = false
     @Volatile private var lastSwitchMs = -1L
@@ -205,6 +225,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         if (runtime.display == null) runtime.display = this
         if (runtime.overlayChrome == null) runtime.overlayChrome = Chrome
         if (runtime.carouselChrome == null) runtime.carouselChrome = Chrome
+        if (runtime.storyChrome == null) runtime.storyChrome = StoryHeader(::storyTitle)
+        if (runtime.storyListener == null) runtime.storyListener = StoryEvents
         Safety.setReporter(this)
         runtime.tracker.addListener(this)
         installed = true
@@ -370,7 +392,6 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         checkClock(force = true)
     }
 
-    /** Asks for the manifest (state thread). Each message in the answer is checked before anything of it is used. */
     /**
      * Asks for the manifest (state thread). [counted]: against the 30 an hour; a preview phone's fetch for what the
      * dashboard sent it isn't (its waits have their own cap). Each message in the answer is checked before use.
@@ -385,6 +406,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         val list = appLanguages.ifEmpty { listOf(appLanguage) }
         headers["Clikgate-App-Languages"] = list.take(MAX_LANGUAGES).joinToString(",")
         if (manifest != null) etag?.let { headers["If-None-Match"] = it }
+        // The newest layout this build draws: block taps, stories and variables come with version 2
+        headers["Clikgate-Layout-Schema"] = Limits.SCHEMA_VERSION.toString()
         // Which Clikgate Engage this is, and the oldest Clikgate SDK it works with (for "Check my setup"). In an app
         // made with another framework, beside them: the package that wraps the add-on there, which is what that
         // app's developer installs and updates, and the oldest version of the framework's SDK package it needs
@@ -502,12 +525,14 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             }
             if (opened.preview) previews++
             val message = opened.message
-            val format = MessageFormat.of(message.optString("format"))
+            // A story's parts are full-screen layouts: it is read as one of its own kind below
+            val story = message.optString("format") == FORMAT_STORY
+            val format = if (story) MessageFormat.FULL_SCREEN else MessageFormat.of(message.optString("format"))
             val ref = MessageRef(
                 id, opened.version, opened.variant, Entry.text(message, "place_key")?.takeIf { format?.overlay == false }, opened.preview,
             )
             val reason = Guard.run(GuardSite.PARSE, null, SkipReason.INTERNAL_ERROR) {
-                check(o, opened, ref, format, m.settings, customKeys, density, low, out)
+                check(o, opened, ref, format, m.settings, customKeys, density, low, out, story)
             }
             if (reason != null) Safety.refuse(ref, reason) else signedBy.put(opened.digest, opened.keyId)
         }
@@ -674,11 +699,11 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
      */
     private fun check(
         delivery: JSONObject, sealed: SealedMessage, ref: MessageRef, format: MessageFormat?, settings: JSONObject,
-        customKeys: Set<String>, density: Float, low: Boolean, out: ArrayList<Entry>,
+        customKeys: Set<String>, density: Float, low: Boolean, out: ArrayList<Entry>, story: Boolean = false,
     ): SkipReason? {
         val message = sealed.message
         if (format == null) return SkipReason.INVALID_LAYOUT
-        if (message.optInt("schema_version", 1) != Limits.SCHEMA_VERSION) return SkipReason.SCHEMA_VERSION_UNSUPPORTED
+        if (message.optInt("schema_version", 1) !in 1..Limits.SCHEMA_VERSION) return SkipReason.SCHEMA_VERSION_UNSUPPORTED
         val e = Entry(message, delivery, ref, format, sealed.notAfterMs, sealed.digest.hashCode(), sealed.notBeforeMs)
         e.digest = sealed.digest
         e.keyId = sealed.keyId
@@ -695,8 +720,16 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         }
         e.policy = ActionPolicy.read(settings, links, customKeys, ::ownsUri)
         try {
-            e.parsed = LayoutParser.parse(format, e.content)
-            for (action in actionsOf(e.content, ArrayList())) {
+            if (story) {
+                val layout = StoryParser.read(e.content)
+                e.story = layout
+                e.parsed = layout.parsed
+            } else {
+                e.parsed = LayoutParser.parse(format, e.content)
+            }
+            // From layout version 2 a tap of a block or of the whole message that can't be done leaves only that
+            // tap out, never the message: those are checked when it is laid out
+            for (action in actionsOf(e.content, ArrayList(), e.parsed!!.version >= 2)) {
                 try {
                     SafeAction.vet(action, e.policy)
                 } catch (r: Refused) {
@@ -724,13 +757,14 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         return null
     }
 
-    private fun actionsOf(o: Any?, out: ArrayList<JSONObject>): ArrayList<JSONObject> {
+    private fun actionsOf(o: Any?, out: ArrayList<JSONObject>, taps: Boolean = false): ArrayList<JSONObject> {
         when (o) {
             is JSONObject -> for (k in o.keys()) {
                 val v = o.opt(k)
-                if ((k == "action" || k == "tap_action") && v is JSONObject) out.add(v) else actionsOf(v, out)
+                if (taps && (k == "tap" || k == "tap_action")) continue
+                if ((k == "action" || k == "tap_action") && v is JSONObject) out.add(v) else actionsOf(v, out, taps)
             }
-            is JSONArray -> for (i in 0 until o.length()) actionsOf(o.opt(i), out)
+            is JSONArray -> for (i in 0 until o.length()) actionsOf(o.opt(i), out, taps)
         }
         return out
     }
@@ -779,6 +813,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         val m = manifest
         if (m == null || !MessagesRuntime.mayShow) return null
         val now = sched()
+        // A place with stories shows their circles
+        storyRow(placeKey, m, now)?.let { return PlaceContent(emptyList(), null, it) }
         val chosen = ArrayList<Entry>()
         // What the dashboard asked this phone to show here, else a preview listed for this place on a preview phone
         // (listed for as long as it lasts; "Show now" comes with its first delivery only)
@@ -819,14 +855,14 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         if (!signed(e, false)) return no(e, "outside the time it was signed for")
         // The signed schedule (days, hours, start, end) allows it only when both clocks say so
         if (!Rules.scheduled(e.schedule, now) || !Rules.scheduled(e.schedule, now - Updates.skew)) return no(e, "schedule")
-        if (!Rules.conditions(e.conditions, appVersion, appLanguage, phoneLanguage)) return no(e, "not in audience")
+        if (!Rules.conditions(e.conditions, appVersion, appLanguage, phoneLanguage, Rules.deviceType())) return no(e, "not in audience")
         ledger.blocked(e, m, now, overlay, showing)?.let { return no(e, it) }
         if (!Safety.mayShow(e.ref)) return no(e, "failed in this launch")
         return true
     }
 
     /** Everything the layout engine needs to draw [e] [widthPx] wide, or null when it can't show now. State thread. */
-    fun input(e: Entry, widthPx: Int): RenderInput? {
+    fun input(e: Entry, widthPx: Int, content: JSONObject = e.content): RenderInput? {
         val m = manifest ?: return null
         val app = app ?: return null
         val parsed = e.parsed ?: return null
@@ -852,13 +888,21 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         }
         val words = e.translations.optJSONObject(lang)
         val pieces = HashSet<String>()
-        val values = placeholders(e, m, lang, words, pieces) ?: run {
+        val doubles = if (parsed.version >= 2) HashMap<String, String>() else null
+        val values = placeholders(e, m, lang, words, pieces, doubles) ?: run {
             no(e, "a placeholder has no usable value and no fallback")
             return null
         }
         // In a text, what isn't signed is drawn as a piece of its own; in an address it is one encoded component
         val shown = if (pieces.isEmpty()) values else values.mapValues { if (it.key in pieces) Languages.piece(it.value) else it.value }
-        val texts = Languages.texts(parsed, words, shown, null) { key -> Languages.appString(app, key, appLanguage) }
+        val double = doubles?.let { d ->
+            Languages.Double(shown.filterKeys { it in pieces }, d)
+        }
+        val texts = Languages.texts(parsed, words, shown, null, double) { key -> Languages.appString(app, key, appLanguage) }
+        if (double?.missing == true) {
+            no(e, "a variable has no value and no fallback")
+            return null
+        }
         val overrides = e.json.optJSONObject("image_overrides")?.optJSONObject(lang)
         val images = HashMap<String, ImageSource>()
         val carousel = e.format == MessageFormat.INLINE_CAROUSEL
@@ -883,11 +927,31 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         synchronized(filled) { filled[e.id] = values }
         val context: Context = MessagesRuntime.tracker.current ?: app
         // Custom designs and Image banners grow up to the organisation's cap; "Match my app" as the app's own text
+        val density = context.resources.displayMetrics.density
+        // L76: an inline banner or card is at most 600 dp wide, centred in a wider place
+        val column = RenderEnvironment.column(e.format, widthPx, density)
         val env = RenderEnvironment(
-            widthPx, context.resources.displayMetrics.density, RenderEnvironment.textScale(context, m.textScaleCap),
+            column, density, RenderEnvironment.textScale(context, m.textScaleCap),
             RenderEnvironment.matchTextScale(context), Languages.rtl(lang), dark(context), clock(), m.goalsDone,
         )
-        return RenderInput(e.format, e.content, texts, images, e.policy, env)
+        return RenderInput(e.format, content, texts, images, e.policy, env, local = localNames(e, m))
+    }
+
+    /**
+     * The app's own variables [e] uses, as its signed `variables` lists them (`source` "app"), with the fallback
+     * the team typed for each; null when it uses none. Only names and fallbacks: the values stay on the phone.
+     */
+    fun localNames(e: Entry, m: Manifest): LocalNames? {
+        val listed = e.json.optJSONObject("variables") ?: return null
+        val names = HashSet<String>()
+        val fallbacks = HashMap<String, String>()
+        for (name in listed.keys()) {
+            val about = listed.optJSONObject(name) ?: continue
+            if (about.optString("source") != "app" || !Variables.valid(name)) continue
+            names.add(name)
+            (about.opt("fallback") as? String)?.let { fallbacks[name] = it }
+        }
+        return if (names.isEmpty()) null else LocalNames(names, fallbacks, m.variableMaxLength)
     }
 
     /**
@@ -897,21 +961,33 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
      * not with the signed text, so none of them is ever trusted to be what it should be. [pieces] gets the names
      * that were filled with something that isn't signed (a value, the phone's own count), not with a fallback.
      */
-    private fun placeholders(e: Entry, m: Manifest, lang: String, words: JSONObject?, pieces: MutableSet<String>? = null): Map<String, String>? {
+    private fun placeholders(
+        e: Entry, m: Manifest, lang: String, words: JSONObject?, pieces: MutableSet<String>? = null, doubles: MutableMap<String, String>? = null,
+    ): Map<String, String>? {
         val text = words?.toString() ?: ""
+        val double = if (doubles != null && "{{" in text) Variables.names(text).toHashSet() else emptySet()
         val given = if (e.id in arrivalIds && arrivalLive()) m.values + arrivalValues else m.values
         val fallbacks = e.json.optJSONObject("placeholder_fallbacks")
+        val listed = e.json.optJSONObject("variables")
         val out = HashMap<String, String>()
         for (name in SafeAction.PLACEHOLDERS) {
-            if (name !in e.addressPlaceholders && "{$name}" !in text) continue
+            val single = name in e.addressPlaceholders || "{$name}" in text
+            if (!single && name !in double) continue
             val own = fallbacks?.optJSONObject(name)
             // The progress is the phone's own count, never a value from outside
             val value = if (name == GOAL_PROGRESS) goalProgress(e, m, lang) else Placeholders.accept(name, given[name])
             if (value != null) pieces?.add(name)
             // Else the fallback written for the language of the texts being shown, else the default language's
-            out[name] = value
-                ?: own?.let { Entry.text(it, lang) ?: Entry.text(e.json, "default_language")?.let { d -> Entry.text(it, d) } }
-                ?: return null
+            val fallback = own?.let { Entry.text(it, lang) ?: Entry.text(e.json, "default_language")?.let { d -> Entry.text(it, d) } }
+            if (name in double) {
+                // `{{name}}`: the value, else that use's fallback, else the one the message lists, else this one
+                (listed?.optJSONObject(name)?.opt("fallback") as? String ?: fallback)?.let { doubles?.put(name, it) }
+            }
+            if (value != null) {
+                out[name] = value
+            } else if (single) {
+                out[name] = fallback ?: return null
+            }
         }
         return out
     }
@@ -996,7 +1072,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         }
         if (arrivalUntil > 0 && !arrivalLive()) clearArrival()
         val due = m.entries.filter { e ->
-            e.overlay && !e.followOnOnly && (only == null || e.id == only) && when (e.triggerType) {
+            e.overlay && !e.followOnOnly && (e.story == null || e.trigger != null) && (only == null || e.id == only) && when (e.triggerType) {
                 "screen_view" -> moment == MOMENT_SCREEN && Entry.text(e.trigger!!, "screen") == scr
                 "seconds_on_screen" -> moment == MOMENT_SECONDS && only != null
                 "goal_reached" -> e.id in goalsDue
@@ -1028,6 +1104,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             onMain {
                 // Let through again before this ran: nothing is taken down
                 if (MessagesRuntime.popUps || !MessagesRuntime.overlayShowing) return@onMain
+                if (MessagesRuntime.storyShowing) return@onMain MessagesRuntime.stories.dismiss(StoryHost.REASON_CLOSE)
                 val pending = MessagesRuntime.overlay.withdraw() ?: return@onMain
                 MessageThreads.onState { missed(pending.messageId) }
             }
@@ -1062,6 +1139,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
      * while the message it replaces leaves). [follow]: it counts no limit.
      */
     private fun show(e: Entry, force: Boolean, follow: Boolean, tries: Int = 0) {
+        if (e.story != null) return openStories(listOf(e), 0, force, fromCircle = false)
         MessageThreads.onMain {
             Guard.mainDo(GuardSite.PRESENT, null) {
                 val host = MessagesRuntime.overlay
@@ -1103,7 +1181,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         if (showNowDone == key) return
         showNowDone = key
         val honour = s.optBoolean("honour_rules") && s.optString("mode") != "preview"
-        if (honour && !(Rules.conditions(e.conditions, appVersion, appLanguage, phoneLanguage) && ledger.blocked(e, m, clock(), e.overlay) == null)) return
+        if (honour && !(Rules.conditions(e.conditions, appVersion, appLanguage, phoneLanguage, Rules.deviceType()) && ledger.blocked(e, m, clock(), e.overlay) == null)) return
         if (e.overlay) show(e, true, true) else e.place?.let { overrides[it] = e.id }
     }
 
@@ -1117,6 +1195,145 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
                 (from.placeKey ?: e.place)?.let { overrides[it] = e.id }
                 followOns.add(e.id)
                 MessagesRuntime.invalidate()
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------------------- stories
+
+    /**
+     * The circles of the stories for [placeKey], or null when it has none to show: those whose dates, audience
+     * and plan allow them now and whose every picture is on the phone and verified, unseen first, then by
+     * priority. Showing them is not a view and counts no limit. State thread.
+     */
+    private fun storyRow(placeKey: String, m: Manifest, now: Long): StoryRow? {
+        val app = app ?: return null
+        val list = m.entries.filter { e ->
+            e.story != null && e.place == placeKey && !e.followOnOnly && storyAllowed(e, m, now) &&
+                MessagesRuntime.assets.ready(e.needs.values.toList())
+        }
+        if (list.isEmpty()) return null
+        val ordered = list.sortedWith(
+            compareBy<Entry> { ledger.seen(it.id + ":" + it.ref.version) }.thenByDescending { it.priority }.thenBy { it.id },
+        ).take(StoryRow.MAX)
+        val circles = ordered.mapNotNull { e ->
+            val label = storyLabel(e) ?: return@mapNotNull null
+            StoryCircle(e.ref, label, thumbnail(e), ledger.seen(e.id + ":" + e.ref.version))
+        }
+        if (circles.isEmpty()) return null
+        val shown = ordered.filter { e -> circles.any { it.ref === e.ref } }
+        val context: Context = MessagesRuntime.tracker.current ?: app
+        val accent = theme.color("primary", dark(context))
+        return StoryRow(circles, accent, Languages.rtl(appLanguage)) { index ->
+            MessageThreads.onState { openStories(shown, index, false, fromCircle = true) }
+        }
+    }
+
+    /** What lets a story show now, besides its limits (a circle shows whatever they say). */
+    private fun storyAllowed(e: Entry, m: Manifest, now: Long): Boolean {
+        if (e.preview && !MessagesRuntime.gate.isPaired) return false
+        if (!signed(e, false)) return no(e, "outside the time it was signed for")
+        if (!Rules.scheduled(e.schedule, now) || !Rules.scheduled(e.schedule, now - Updates.skew)) return no(e, "schedule")
+        if (!Rules.conditions(e.conditions, appVersion, appLanguage, phoneLanguage, Rules.deviceType())) return no(e, "not in audience")
+        if (!Safety.mayShow(e.ref)) return no(e, "failed in this launch")
+        return m.active
+    }
+
+    /** A story's label in the language it is shown in; null when it has no words for it (it isn't shown). */
+    private fun storyLabel(e: Entry): String? {
+        val m = manifest ?: return null
+        val layout = e.story ?: return null
+        val chosen = Languages.choose(
+            appLanguage, e.translations.keys().asSequence().toList(), Entry.text(e.json, "default_language"), m.defaultLanguage,
+            e.json.optString("language_fallback") == "hide", e.json.optBoolean("pcm_falls_back_to_english"),
+        ) ?: return null
+        return (e.translations.optJSONObject(chosen.first)?.opt(layout.labelId) as? String)?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    /** The circle's picture: the story's own, else the first picture of the part it names (or of its first part). */
+    private fun thumbnail(e: Entry): ImageSource? {
+        val layout = e.story ?: return null
+        val asset = layout.thumbnailAsset ?: run {
+            val part = layout.parts.firstOrNull { it.id == layout.thumbnailPart } ?: layout.parts.first()
+            firstImage(part.parsed.frames.first().root)
+        } ?: return null
+        val need = e.needs[asset] ?: return null
+        if (!MessagesRuntime.assets.ready(listOf(need))) return null
+        return ImageSource(MessagesRuntime.assetStore.file(need.sha256), need.sha256, need.width, need.height)
+    }
+
+    private fun firstImage(b: Block): String? {
+        b.assetId?.let { return it }
+        for (c in b.children) firstImage(c)?.let { return it }
+        return null
+    }
+
+    /**
+     * Opens the story at [start] of [row] over the screen in front (any thread): a tap on a circle ([fromCircle]),
+     * a trigger, "Show now" or a follow-on ([force]). Each part is drawn from the signed, verified story alone.
+     */
+    private fun openStories(row: List<Entry>, start: Int, force: Boolean, fromCircle: Boolean) {
+        val stories = row.map { e ->
+            val layout = e.story!!
+            val parts = layout.parts.map { part -> StoryPart(part.id, part.durationMs) { w -> input(e, w, part.content) }.also { it.background = part.background } }
+            // Asked again as it goes up: the screen may have turned quiet (a tap on a circle is asked for), and the
+            // story may have been stopped meanwhile
+            val allowed = { (force || fromCircle || mayCover()) && mayStay(e, sched(), force) }
+            Story(e.ref, parts, ledger.seen(e.id + ":" + e.ref.version), allowed)
+        }
+        onMain {
+            Guard.mainDo(GuardSite.PRESENT, null) {
+                val host = MessagesRuntime.stories
+                if (fromCircle) synchronized(circleOpened) { circleOpened.add(row[start].id) }
+                if (!host.show(StoryRequest(stories, start))) {
+                    synchronized(circleOpened) { circleOpened.remove(row[start].id) }
+                    MsgLog.d("${row[start].id}: the story can't open now")
+                }
+            }
+        }
+    }
+
+    /** "Preview on my phone" for a story: every part pictured and checked as it comes up. Main thread. */
+    private fun storyPreview(ref: MessageRef, showId: Long, partId: String?, index: Int, count: Int, left: Boolean) {
+        if (!ref.preview || !MessagesRuntime.gate.isPaired) return
+        val e = manifest?.entry(ref.messageId) ?: return
+        val fingerprint = e.delivery.optString("fingerprint").takeIf { FINGERPRINT.matches(it) } ?: return
+        val language = synchronized(shownLanguage) { shownLanguage[ref.messageId] }?.first
+        PhonePreviews.askPart(ref, showId, watching[showId]?.get(), fingerprint, language, partId, index, count, left)
+    }
+
+    /** The words of a story's header: the app's name and the story's label. Main thread. */
+    private fun storyTitle(story: Story): StoryTitle? {
+        val app = app ?: return null
+        val e = manifest?.entry(story.ref.messageId) ?: return null
+        val label = storyLabel(e) ?: return null
+        val name = try {
+            app.applicationInfo.loadLabel(app.packageManager).toString().trim()
+        } catch (_: Throwable) {
+            ""
+        }
+        return StoryTitle(name, label, Languages.rtl(appLanguage))
+    }
+
+    /**
+     * How far people get in a story: the parts reached, where it was closed and whether it was watched to the end.
+     * Ids only: nothing of what a story says and nothing about the person.
+     */
+    private object StoryEvents : StoryListener {
+        override fun onPart(ref: MessageRef, showId: Long, partId: String, index: Int, count: Int, first: Boolean) {
+            if (!first) return
+            storyPreview(ref, showId, partId, index, count, false)
+            MessageThreads.onState { events.add("inapp_story_part_view", ref, JSONObject().put("slide_id", partId)) }
+        }
+
+        override fun onLeft(ref: MessageRef, showId: Long, partId: String?, index: Int, reason: String, watched: Boolean) {
+            storyPreview(ref, showId, partId, index, 0, true)
+            MessageThreads.onState {
+                if (watched) {
+                    events.add("inapp_story_complete", ref, null)
+                } else {
+                    events.add("inapp_story_close", ref, partId?.let { JSONObject().put("slide_id", it) })
+                }
             }
         }
     }
@@ -1380,8 +1597,12 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         val fields = JSONObject().put("action_type", if (action.linkId != null) "clikgate_link" else action.kind.wire)
         source.block?.let { fields.put("button_id", it.block.id) }
         action.linkId?.let { fields.put("link_id", it) }
-        source.frame.slideId?.let { fields.put("slide_id", it) }
+        (source.partId ?: source.frame.slideId)?.let { fields.put("slide_id", it) }
         MessageThreads.onState {
+            // From layout version 2 a tap on the whole message, or anywhere on a story's part, is named too
+            if (source.block == null && (source.partId != null || (manifest?.entry(ref.messageId)?.parsed?.version ?: 1) >= 2)) {
+                fields.put("button_id", LayoutEngine.WHOLE)
+            }
             events.add("inapp_tap", ref, fields)
             // A preview's tap counts for nothing: "stop after a tap" is about the published message
             if (!ref.preview) {
@@ -1403,8 +1624,16 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
                 lastSwitchMs = clock() - switchAt
                 switchAt = 0
             }
-            // A pop-up that comes back on a rebuilt screen (a rotation) is the same showing
-            if (overlay && once(overlaysCounted, showId) && ref.messageId !in followOns) ledger.overlays++
+            // A story opened: its circle is grey from now on, everywhere it is shown
+            if (manifest?.entry(ref.messageId)?.story != null && !ref.preview) {
+                ledger.saw(ref.messageId + ":" + ref.version)
+                saveLedger()
+                MessagesRuntime.invalidate()
+            }
+            // A pop-up that comes back on a rebuilt screen (a rotation) is the same showing. A story opened from its
+            // circle never counts against the pop-up limits
+            val tapped = synchronized(circleOpened) { circleOpened.remove(ref.messageId) }
+            if (overlay && !tapped && once(overlaysCounted, showId) && ref.messageId !in followOns) ledger.overlays++
             if (overlay) used(ref.messageId)
             // A preview leaves no trace in what the phone remembers of the message
             if (!ref.preview) ledger.markShown(ref.messageId)
@@ -1427,6 +1656,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
      */
     private fun preview(ref: MessageRef, view: View) {
         if (!ref.preview || !MessagesRuntime.gate.isPaired) return
+        // A story is pictured part by part (see storyPreview)
+        if (manifest?.entry(ref.messageId)?.story != null) return
         val fingerprint = manifest?.entry(ref.messageId)?.delivery?.optString("fingerprint") ?: return
         if (!FINGERPRINT.matches(fingerprint)) return
         PhonePreviews.ask(ref, view, fingerprint, synchronized(shownLanguage) { shownLanguage[ref.messageId] }?.first)
@@ -1443,7 +1674,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         mains.remove(showId)
         if (ref.placeKey == null && popUpId == ref.messageId) popUpId = null
         if (reason == "close" || reason == "outside" || reason == "swipe" || reason == "back") {
-            MessageThreads.onState { events.add("inapp_dismiss", ref, null) }
+            // A story says where it was closed with its own event
+            MessageThreads.onState { if (manifest?.entry(ref.messageId)?.story == null) events.add("inapp_dismiss", ref, null) }
         }
     }
 
@@ -1598,6 +1830,10 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             .put("custom_actions", JSONArray(actions.keys.toList())).put("paths", JSONArray(paths.toList()))
             .put("languages", JSONArray(appLanguages.ifEmpty { listOf(appLanguage) }.take(MAX_LANGUAGES))).put("language", appLanguage)
         appVersion?.let { o.put("app_version", it.take(50)) }
+        // The names of the app's own variables and what they are: never a value
+        val variables = variablesJson()
+        if (variables.length() > 0) o.put("variables", variables)
+        reportVariables(variables)
         // The Clikgate SDK the add-on runs with, as the SDK itself says it
         MessagesRuntime.gate.sdkVersion?.let { o.put("clikgate_sdk_version", it) }
         // The IDs of the public keys built into this app version, so "Check my setup" can tell a key that is missing
@@ -1611,6 +1847,42 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             if (a == null || a.status !in 200..299) return@onNetwork
             Updates.ok()
             if (check == null) MessageThreads.onState { store?.put("report", hash) }
+        }
+    }
+
+    /**
+     * The app's own variables, as `setLocalVariables` named them: names and descriptions only. Their values stay
+     * on the phone ([LocalValues]); nothing here ever holds one. Any thread.
+     */
+    fun localVariables(list: List<Pair<String, String?>>) {
+        val clean = list.filter { Variables.valid(it.first) }.distinctBy { it.first }.take(MAX_VARIABLES)
+            .map { it.first to it.second?.trim()?.take(200)?.ifEmpty { null } }
+        LocalValues.declared = clean.map { it.first }.toSet()
+        MessageThreads.onState {
+            localVariables = clean
+            MsgLog.d("Local variables: names reported, values never sent")
+            report(null)
+            MessagesRuntime.invalidate()
+        }
+    }
+
+    private fun variablesJson(): JSONArray {
+        val out = JSONArray()
+        for ((name, description) in localVariables) out.put(JSONObject().put("name", name).also { o -> description?.let { o.put("description", it) } })
+        return out
+    }
+
+    /** Sends the variables' names and descriptions with the app version, when they changed. State thread. */
+    private fun reportVariables(variables: JSONArray) {
+        if (variables.length() == 0) return
+        val o = JSONObject().put("variables", variables)
+        appVersion?.let { o.put("app_version", it.take(50)) }
+        val hash = o.toString().hashCode().toString()
+        if (store?.string("variables") == hash) return
+        val body = o.toString().toByteArray(Charsets.UTF_8)
+        MessageThreads.onNetwork {
+            val a = MessagesRuntime.http.call("POST", MSG + "variables", body, emptyMap(), 16 * 1024)
+            if (a != null && a.status in 200..299) MessageThreads.onState { store?.put("variables", hash) }
         }
     }
 
@@ -1821,6 +2093,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     private const val MAX_MANIFEST = 1024 * 1024
     private const val MAX_MESSAGES = 200
     private const val GOAL_PROGRESS = "goal_progress"
+    private const val FORMAT_STORY = "story"
+    private const val MAX_VARIABLES = 200
     /** The most languages the server takes in a header or a report. */
     private const val MAX_LANGUAGES = 100
     /** At most this often, a missing image of a message about to show makes the images be checked again. */

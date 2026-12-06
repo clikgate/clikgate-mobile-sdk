@@ -31,6 +31,8 @@ internal class PlaceContent(
     @JvmField val requests: List<RenderRequest>,
     /** How several messages rotate; null for a single message. */
     @JvmField val rotation: CarouselSettings? = null,
+    /** The circles of the place's stories, shown instead of any message; null for none. */
+    @JvmField val circles: com.clikgate.messages.internal.story.StoryRow? = null,
 )
 
 /** Picks what each place shows. Decides audiences on the phone, schedules, limits, priority and language. */

@@ -14,6 +14,7 @@ import com.clikgate.messages.internal.safety.MessageThreads
 import com.clikgate.messages.internal.safety.MsgLog
 import java.io.ByteArrayOutputStream
 import java.lang.ref.WeakReference
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -39,8 +40,66 @@ internal object PhonePreviews {
         MessageThreads.postMain(Ask(ref, WeakReference(view), fingerprint, language), FIRST_MS)
     }
 
+    /**
+     * A story's part [partId] ([index] of [count]) came up in the preview [ref], shown in [view]: its picture and
+     * checks are taken, and once every part has been (or the story leaves early, [left]), the first part's picture
+     * goes with the checks of each part. Main thread.
+     */
+    fun askPart(ref: MessageRef, showId: Long, view: View?, fingerprint: String, language: String?, partId: String?, index: Int, count: Int, left: Boolean) {
+        if (refused || fingerprint in stale) return
+        val story = stories.getOrPut(showId) { StoryChecks(ref, fingerprint, language, count) }
+        if (left) return story.finish(view)
+        if (view == null || partId == null) return
+        MessageThreads.postMain(Ask(ref, WeakReference(view), fingerprint, language, story, partId), FIRST_MS)
+    }
+
+    /** What a story's preview gathers part by part. Main thread. */
+    private class StoryChecks(val ref: MessageRef, val fingerprint: String, val language: String?, val count: Int) {
+        val parts = LinkedHashMap<String, JSONObject>()
+        var first: MessagePicture? = null
+        var widthDp = 0
+        var done = false
+
+        fun add(partId: String, picture: MessagePicture, widthDp: Int) {
+            if (done) return picture.bitmap.recycle()
+            parts[partId] = checks(picture)
+            if (first == null) {
+                first = picture
+                this.widthDp = widthDp
+            } else {
+                picture.bitmap.recycle()
+            }
+            if (parts.size >= count) finish(null)
+        }
+
+        fun finish(view: View?) {
+            if (done) return
+            val picture = first ?: return
+            done = true
+            stories.values.remove(this)
+            val details = details(ref.messageId, fingerprint, language, picture, widthDp)
+            val all = JSONArray()
+            var passed = true
+            for ((id, c) in parts) {
+                all.put(JSONObject().put("part_id", id).put("checks", c))
+                for (k in c.keys()) if (!c.optBoolean(k)) passed = false
+            }
+            details.put("parts", all)
+            // The whole story passes only when every part was seen and passed
+            if (!passed || parts.size < count) details.put("checks", JSONObject().put("fits", false).put("text_not_cut_off", false).put("images_loaded", false))
+            val key = ref.messageId + fingerprint + details.optJSONObject("device") + parts.keys
+            if (refused || fingerprint in stale || !sent.add(key)) picture.bitmap.recycle() else send(details, picture.bitmap, key, fingerprint)
+        }
+    }
+
+    /** Stories being previewed, by showing. Main thread. */
+    private val stories = HashMap<Long, StoryChecks>()
+
     /** Takes the picture once the message has settled where it is (a place opening, a pop-up coming in). */
-    private class Ask(val ref: MessageRef, val view: WeakReference<View>, val fingerprint: String, val language: String?) : Runnable {
+    private class Ask(
+        val ref: MessageRef, val view: WeakReference<View>, val fingerprint: String, val language: String?,
+        val story: StoryChecks? = null, val partId: String? = null,
+    ) : Runnable {
         private var tries = 0
 
         override fun run() {
@@ -51,6 +110,7 @@ internal object PhonePreviews {
                     if (++tries < TRIES) MessageThreads.postMain(this, RETRY_MS)
                     return@mainDo
                 }
+                if (story != null && partId != null) return@mainDo story.add(partId, picture, v.resources.configuration.screenWidthDp)
                 val details = details(ref.messageId, fingerprint, language, picture, v.resources.configuration.screenWidthDp)
                 val look = details.optJSONObject("device").toString()
                 val key = ref.messageId + fingerprint + look
@@ -59,13 +119,20 @@ internal object PhonePreviews {
         }
     }
 
+    private fun checks(p: MessagePicture): JSONObject =
+        JSONObject().put("fits", p.fits).put("text_not_cut_off", p.textNotCutOff).put("images_loaded", p.imagesLoaded)
+
     private fun details(id: String, fingerprint: String, language: String?, p: MessagePicture, widthDp: Int): JSONObject {
+        val config = MessagesRuntime.tracker.current?.resources?.configuration
         val device = JSONObject().put("model", clean(Build.MODEL, ".,", 80) ?: "Android")
             .put("screen_width", widthDp.coerceIn(200, 3000)).put("appearance", if (p.dark) "dark" else "light")
             .put("text_scale", p.textScale.coerceIn(0.5f, 4f).toDouble())
+            // A phone or a tablet, and how it was held
+            .put("device_type", Rules.deviceType())
+            .put("orientation", if (config?.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) "landscape" else "portrait")
         clean(Build.VERSION.RELEASE, "", 40)?.let { device.put("os_version", it) }
         if (language != null && LANGUAGE.matches(language)) device.put("language", language)
-        val checks = JSONObject().put("fits", p.fits).put("text_not_cut_off", p.textNotCutOff).put("images_loaded", p.imagesLoaded)
+        val checks = checks(p)
         // The app's own framework: views and Compose are both drawn by the native Android SDK; an app made with
         // React Native or Flutter says so through the package that wraps this add-on
         return JSONObject().put("message_id", id).put("fingerprint", fingerprint).put("framework", Compatibility.framework)
@@ -157,6 +224,7 @@ internal object PhonePreviews {
     fun resetForTests() {
         sent.clear()
         stale.clear()
+        stories.clear()
         refused = false
     }
 

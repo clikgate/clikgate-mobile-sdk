@@ -12,6 +12,7 @@ import com.clikgate.messages.internal.layout.FramePlan
 import com.clikgate.messages.internal.layout.MountContext
 import com.clikgate.messages.internal.safety.Guard
 import com.clikgate.messages.internal.safety.GuardSite
+import com.clikgate.messages.internal.story.StoryFrameView
 import com.clikgate.messages.internal.view.MessageSurfaceView
 
 /**
@@ -82,6 +83,9 @@ internal object MessagePictures {
         // checks are taken where it belongs
         if (frame != null && frame.outOfPlace) return null
         val place = view.parent as? ClikgatePlaceView
+        // A story: the part that is up, alone
+        val story = view as? StoryFrameView
+        if (story != null) return story.part?.let { part(story, it) }
         // A place that is still opening is lower than its message for a moment: that isn't the message not fitting
         if (frame == null && place?.settled != true) return null
         val frames = ArrayList<FramePlan>()
@@ -140,6 +144,41 @@ internal object MessagePictures {
             bitmap, fits(view, place), text, images,
             first?.env?.dark == true, first?.env?.textScale(frames[0].mode)?.toFloat() ?: 1f,
         )
+    }
+
+    /** The part [surface] that [story] shows: drawn alone, with its checks. */
+    private fun part(story: StoryFrameView, surface: MessageSurfaceView): MessagePicture? {
+        if (!surface.isLaidOut || surface.width <= 0 || surface.height <= 0 || surface.ctx?.session?.alive == false) return null
+        val plan = surface.frame
+        val w = surface.width
+        val h = surface.height
+        val scale = minOf(1f, MAX_SIDE.toFloat() / maxOf(w, h), Math.sqrt(MAX_PIXELS.toDouble() / (w.toLong() * h)).toFloat())
+        val bitmap = try {
+            Bitmap.createBitmap(maxOf(1, (w * scale).toInt()), maxOf(1, (h * scale).toInt()), Bitmap.Config.ARGB_8888)
+        } catch (_: Throwable) {
+            return null
+        }
+        try {
+            veiled = !showLocalValues
+            val canvas = Canvas(bitmap)
+            canvas.scale(scale, scale)
+            surface.draw(canvas)
+        } catch (t: Throwable) {
+            bitmap.recycle()
+            throw t
+        } finally {
+            veiled = false
+        }
+        var text = true
+        var images = true
+        val pictures = surface.ctx?.bitmaps
+        for (p in plan.blocks) {
+            if (p.text != null && (p.text.truncated || outside(p.left, p.top, p.right, p.bottom, plan))) text = false
+            if (p.block.kind == BlockKind.IMAGE && pictures?.get(p.block.id)?.isRecycled != false) images = false
+            if (p.style.backgroundImage != null && pictures?.get(p.block.id + MessagePipeline.BACKGROUND)?.isRecycled != false) images = false
+        }
+        val env = surface.ctx?.env
+        return MessagePicture(bitmap, story.fits, text, images, env?.dark == true, env?.textScale(plan.mode)?.toFloat() ?: 1f)
     }
 
     /** True while a message of [contexts] is still up (a rotating place goes on while one of its messages is). */

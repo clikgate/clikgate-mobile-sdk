@@ -13,6 +13,7 @@ import com.clikgate.messages.internal.host.OverlayHost
 import com.clikgate.messages.internal.host.ScreenHold
 import com.clikgate.messages.internal.host.ScreenListener
 import com.clikgate.messages.internal.host.WindowEdges
+import com.clikgate.messages.internal.layout.FramePlan
 import com.clikgate.messages.internal.layout.MountContext
 import com.clikgate.messages.internal.layout.RenderInput
 import com.clikgate.messages.internal.runtime.ActionPerformer
@@ -46,7 +47,11 @@ internal class StoryPart(
      * part is drawn: when it comes up, after a rotation or a resize, and once before the story opens.
      */
     @JvmField val build: (widthPx: Int) -> RenderInput?,
-)
+) {
+    /** L79: the colour around the part's column (ARGB), 0 for the part's own root colour or the theme's surface. */
+    @JvmField
+    var background: Int = 0
+}
 
 /** One story: a message of its own, of 1 to [StoryHost.MAX_PARTS] parts. */
 internal class Story(
@@ -338,6 +343,10 @@ internal class StoryHost(
         return true
     }
 
+    /** L79: the colour around a part: its own, else its root's, else the theme's surface. */
+    private fun fill(part: StoryPart, plan: FramePlan, slot: Slot): Int =
+        if (part.background != 0) part.background else OverlayFrameView.fillOf(plan, OverlayHost.surfaceOf(slot.prepared?.input?.env?.dark == true))
+
     /** The width a part is planned for on [content]: its safe width, at most [MAX_COLUMN_DP]. */
     private fun columnWidth(content: View): Int {
         val box = OverlayHost.edgesOf(content)
@@ -406,7 +415,7 @@ internal class StoryHost(
         val frame = p.frame ?: put(p) ?: return drop(p, slot)
         val plan = surface.frame
         val old = p.current
-        frame.setPart(surface, plan.widthPx, plan.heightPx, OverlayFrameView.fillOf(plan))
+        frame.setPart(surface, plan.widthPx, plan.heightPx, fill(p.story.parts[slot.index], plan, slot))
         p.current = slot
         p.part = slot.index
         p.arriving = false
