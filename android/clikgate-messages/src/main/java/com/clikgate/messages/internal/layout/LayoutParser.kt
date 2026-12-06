@@ -16,8 +16,11 @@ import org.json.JSONObject
  */
 internal object LayoutParser {
     // The keys and words each part may have, as texts with a space around each entry ([has])
-    private const val TOP = " schema_version design_mode root dark tap_action dismiss text_overflow "
-    private const val TOP_CAROUSEL = TOP + "carousel slides "
+    private const val TOP = " schema_version design_mode root dark tap_action tap_label dismiss text_overflow "
+    private const val TOP_CAROUSEL = " schema_version design_mode root dark tap_action dismiss text_overflow carousel slides "
+    /** A story part (schema version 2): a full-screen layout of its own, with its time and colour around it. */
+    /** A block's `tap` (schema version 2). */
+    private const val TAP = " action label press_effect "
     private const val SLIDE = " id design_mode layout root dark tap_action starts_at ends_at hide_when_goal background "
     private const val MATCH_STYLE = " align size emphasis corner color background justify "
     private const val CUSTOM_STYLE = MATCH_STYLE +
@@ -43,7 +46,7 @@ internal object LayoutParser {
     private fun has(table: String, key: String): Boolean = key.indexOf(' ') < 0 && table.indexOf(" $key ") >= 0
 
     /** The fields a block of [kind] may have. */
-    private fun keys(kind: BlockKind): String = (if (kind == BlockKind.BUTTON) " id type style " else " id type style tap_action tap_label ") + when (kind) {
+    private fun keys(kind: BlockKind): String = (if (kind == BlockKind.BUTTON) " id type style " else " id type style tap tap_action tap_label ") + when (kind) {
         BlockKind.CONTAINER -> "direction children "
         BlockKind.HEADING, BlockKind.TEXT, BlockKind.BADGE -> "text translation_key "
         BlockKind.IMAGE -> "asset_id alt fit aspect "
@@ -94,7 +97,7 @@ internal object LayoutParser {
 
     fun parse(format: MessageFormat, content: JSONObject): ParsedMessage {
         val version = (content.opt("schema_version") as? Number)?.toDouble() ?: bad()
-        if (version != Limits.SCHEMA_VERSION.toDouble()) throw Refused(SkipReason.SCHEMA_VERSION_UNSUPPORTED)
+        if (version != 1.0 && version != Limits.SCHEMA_VERSION.toDouble()) throw Refused(SkipReason.SCHEMA_VERSION_UNSUPPORTED)
         val carousel = format == MessageFormat.INLINE_CAROUSEL
         onlyKeys(content, if (carousel) TOP_CAROUSEL else TOP)
 
@@ -120,11 +123,13 @@ internal object LayoutParser {
             }
             val root = tree(content.opt("root"), mode, Limits.MAX_IMAGES, tap != null)
             val dark = dark(content, mode, Limits.MAX_IMAGES, tap != null)
-            frames.add(ParsedFrame(null, mode, root, dark, tap, false, 0, 0, null, 0))
+            // What a screen reader calls a tap on the whole message: only with one
+            val label = if (content.isNull("tap_label")) null else if (tap == null) bad() else textId(content.opt("tap_label"))
+            frames.add(ParsedFrame(null, mode, root, dark, tap, false, 0, 0, null, 0).also { it.tapLabelId = label })
         }
         val overflow = if (content.has("text_overflow")) content.opt("text_overflow") else "wrap"
         if (overflow != "shrink" && overflow != "wrap") bad()
-        return ParsedMessage(format, frames, dismiss(format, content.opt("dismiss")), overflow == "shrink", settings)
+        return ParsedMessage(format, frames, dismiss(format, content.opt("dismiss")), overflow == "shrink", settings).also { it.version = version.toInt() }
     }
 
     // ------------------------------------------------------------------------------------------------ frames
@@ -270,7 +275,11 @@ internal object LayoutParser {
             else -> bad()
         }
         val block = Block(id, kind, style(node.opt("style"), mode, layered, kind, direction))
-        if (kind != BlockKind.BUTTON && node.has("tap_action") && !node.isNull("tap_action")) {
+        if (kind != BlockKind.BUTTON && node.has("tap")) {
+            // L82: a `tap` never refuses a message. One this version can't read whole leaves the block untappable
+            if (node.has("tap_action") || node.has("tap_label")) bad()
+            readTap(block, node.opt("tap"))
+        } else if (kind != BlockKind.BUTTON && node.has("tap_action") && !node.isNull("tap_action")) {
             // A tap without a name is not a tappable block: it is a field this kind of block doesn't have
             if (!node.has("tap_label") || node.isNull("tap_label")) unknownField()
             if (inTap) bad()
@@ -281,7 +290,8 @@ internal object LayoutParser {
         } else if (node.has("tap_label") && !node.isNull("tap_label")) {
             bad()
         }
-        val within = inTap || block.tapAction != null
+        // Only the strict form counts here: the taps of `tap` objects are sorted out on the laid-out frame (L82)
+        val within = inTap || (block.tapAction != null && !block.tapResolved)
         when (kind) {
             BlockKind.CONTAINER -> {
                 if (depth > Limits.MAX_DEPTH) tooMuch()
@@ -340,6 +350,32 @@ internal object LayoutParser {
             BlockKind.DIVIDER -> Unit
         }
         return block
+    }
+
+    /**
+     * L82: a block's `tap` (schema version 2): `{"action": {...}, "label": text id, "press_effect": "default" | "none"}`.
+     * A block is tappable only when all of it can be read: an object, an action that is an object, a label (what a
+     * screen reader calls it) and nothing this version doesn't know. Anything else leaves the block drawn without a
+     * tap, and the message is shown all the same (an older or newer editor's tap must never hide a message).
+     */
+    private fun readTap(block: Block, value: Any?) {
+        val tap = value as? JSONObject
+        val action = tap?.opt("action") as? JSONObject
+        val label = (tap?.opt("label") as? String)?.takeIf { s -> s.length in 1..Limits.MAX_ID_LENGTH && s.all { it in 'a'..'z' || it in '0'..'9' || it == '_' } }
+        var known = tap != null
+        if (tap != null) {
+            val names = tap.keys()
+            while (names.hasNext()) if (!has(TAP, names.next())) known = false
+        }
+        val effect = tap?.opt("press_effect")
+        if (!known || action == null || label == null || (effect != null && effect != JSONObject.NULL && effect != "default" && effect != "none")) {
+            block.tapIgnored = true
+            return
+        }
+        block.tapAction = action
+        block.tapLabelId = label
+        block.tapResolved = true
+        block.pressEffect = effect != "none"
     }
 
     // ------------------------------------------------------------------------------------------------ styles
@@ -473,7 +509,7 @@ internal object LayoutParser {
 
     // ------------------------------------------------------------------------------------------------ values
 
-    private fun onlyKeys(o: JSONObject, allowed: String) {
+    fun onlyKeys(o: JSONObject, allowed: String) {
         val names = o.keys()
         while (names.hasNext()) if (!has(allowed, names.next())) unknownField()
     }
@@ -511,22 +547,22 @@ internal object LayoutParser {
         return d
     }
 
-    private fun id(v: Any?): String = (v as? String)?.takeIf { s ->
+    fun id(v: Any?): String = (v as? String)?.takeIf { s ->
         s.length in 1..Limits.MAX_ID_LENGTH && s.all { it.isLetterOrDigitAscii() || it == '_' || it == '-' }
     } ?: bad()
 
-    private fun textId(v: Any?): String = (v as? String)?.takeIf { s ->
+    fun textId(v: Any?): String = (v as? String)?.takeIf { s ->
         s.length in 1..Limits.MAX_ID_LENGTH && s.all { it in 'a'..'z' || it in '0'..'9' || it == '_' }
     } ?: bad()
 
     private fun goalKey(v: Any?): String = textId(v)
 
-    private fun assetId(v: Any?): String = (v as? String)?.takeIf { s ->
+    fun assetId(v: Any?): String = (v as? String)?.takeIf { s ->
         s.length == 30 && s.startsWith("ias_") && s.substring(4).all { it.isLetterOrDigitAscii() }
     } ?: bad()
 
     /** `#RRGGBB` or `#RRGGBBAA` as ARGB. */
-    private fun hex(v: Any?): Int? {
+    fun hex(v: Any?): Int? {
         val s = v as? String ?: return null
         if ((s.length != 7 && s.length != 9) || s[0] != '#') return null
         var value = 0L

@@ -76,11 +76,16 @@ internal class RenderEnvironment(
         if (mode.fixedFrame) Limits.FRAME_WIDTH else availableWidthPx / dp
 
     /**
-     * L2, L3: pixels per frame unit: a design frame is scaled evenly to the width it gets, never past 480 dp (a wider
-     * space centres it); a Match my app frame is one dp a unit.
+     * L2, L77: pixels per frame unit: a design frame is scaled evenly to the width it gets, never past 540 dp for
+     * Custom design (1.5 times) or 600 dp for an Image banner (a wider space centres it); a Match my app frame is one
+     * dp a unit.
      */
-    fun pxPerUnit(mode: DesignMode): Double =
-        if (mode.fixedFrame) minOf(availableWidthPx.toDouble(), MAX_DESIGN_WIDTH * dp) / Limits.FRAME_WIDTH else dp
+    fun pxPerUnit(mode: DesignMode): Double = if (mode.fixedFrame) {
+        val top = if (mode == DesignMode.IMAGE_BANNER) MAX_IMAGE_BANNER_WIDTH else MAX_DESIGN_WIDTH
+        minOf(availableWidthPx.toDouble(), top * dp) / Limits.FRAME_WIDTH
+    } else {
+        dp
+    }
 
     /** L2: device units (dp) per frame unit, `s`. */
     fun scale(mode: DesignMode): Double = pxPerUnit(mode) / dp
@@ -125,8 +130,20 @@ internal class RenderEnvironment(
 
         const val MAX_TEXT_SCALE = 1.3
         const val MIN_CAP = 1.15
-        /** L3: the widest a design frame is drawn, in dp. */
-        const val MAX_DESIGN_WIDTH = 480.0
+        /** L76: the width an inline banner or card is laid out at in a place [placePx] wide: at most 600 dp. */
+        fun column(format: MessageFormat, placePx: Int, density: Float): Int =
+            if (format == MessageFormat.INLINE_BANNER || format == MessageFormat.INLINE_CARD) {
+                minOf(placePx, Math.round(MAX_COLUMN_WIDTH * density).toInt())
+            } else {
+                placePx
+            }
+
+        /** L77: the widest a Custom design frame is drawn, in dp (1.5 times its 360 units). */
+        const val MAX_DESIGN_WIDTH = 540.0
+        /** L77: the widest an Image banner is drawn, in dp. */
+        const val MAX_IMAGE_BANNER_WIDTH = 600.0
+        /** L76: the widest an inline banner or card, a carousel slide, a full-screen message or a story part is, in dp. */
+        const val MAX_COLUMN_WIDTH = 600.0
         const val MAX_MATCH_TEXT_SCALE = 2.0
         /** L15: a setting below 1.0 lays out at 1.0. */
         const val MIN_TEXT_SCALE = 1.0

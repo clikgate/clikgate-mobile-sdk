@@ -81,9 +81,9 @@ internal class MessagesFlowTest : FeatureTest() {
 
     @Test
     fun aMessageWithANewerLayoutIsSkippedAndReportedWhileTheRestIsUsed() {
-        val newer = message(container("root", heading()), "custom").put("schema_version", 2)
+        val newer = message(container("root", heading()), "custom").put("schema_version", 3)
         backend.publish(
-            entry(id(1), "inline_card", newer, "home_top", "schema_version" to 2),
+            entry(id(1), "inline_card", newer, "home_top", "schema_version" to 3),
             entry(id(2), "inline_banner", card, "home_top", "priority" to "low"),
         )
         start()

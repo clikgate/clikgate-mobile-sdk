@@ -146,10 +146,11 @@ internal class MessageSurfaceView(context: Context, @JvmField val frame: FramePl
     private var given: View? = null
 
     /**
-     * A button or a tappable block smaller than a finger still takes one. A touch that is on none of them, but
-     * within the [MIN_TOUCH_DP] around one's middle, goes to that one (the nearest, of two), as if it had landed in
-     * its middle. No box moves for it, the area never reaches outside the frame, and it never takes a touch that
-     * landed on another button or tappable block: what a finger is on always wins over what it is near.
+     * A button or a tappable block smaller than a finger still takes one. A touch beside its box, inside the hit
+     * area the layout engine worked out for it (L83 to L85: at least 44 dp across, inside the frame, never over
+     * another's), goes to it as if it had landed in its middle. Beyond that, a touch on nothing that takes taps but
+     * within [MIN_TOUCH_DP] around one's middle goes to the nearest. No box moves for it, and what a finger is on
+     * always wins over what it is near.
      */
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (session?.alive == false) return false
@@ -171,15 +172,32 @@ internal class MessageSurfaceView(context: Context, @JvmField val frame: FramePl
         }
     }
 
+    /** The button or tappable block that takes a touch at ([x], [y]) beside its box; else null. */
     private fun near(x: Float, y: Float): View? {
+        for (i in 0 until childCount) {
+            val c = getChildAt(i)
+            if (!c.isClickable || !tappable((c.layoutParams as Box).block)) continue
+            // On a button or a tappable block itself: the touch is its own, as ever
+            if (x >= c.left && x < c.right && y >= c.top && y < c.bottom) return null
+        }
+        // The hit areas of the plan, in frame units
+        val unit = frame.pxPerUnit
+        if (unit > 0.0) {
+            val ux = x / unit
+            val uy = y / unit
+            for (area in frame.hitAreas) {
+                if (ux < area.x || ux >= area.x + area.w || uy < area.y || uy >= area.y + area.h) continue
+                val c = viewOf(area.id) ?: break
+                if (c.isClickable && tappable((c.layoutParams as Box).block)) return c
+                break
+            }
+        }
         val least = MIN_TOUCH_DP * resources.displayMetrics.density
         var best: View? = null
         var nearest = Float.MAX_VALUE
         for (i in 0 until childCount) {
             val c = getChildAt(i)
             if (!c.isClickable || !tappable((c.layoutParams as Box).block)) continue
-            // On a button or a tappable block itself: the touch is its own, as ever
-            if (x >= c.left && x < c.right && y >= c.top && y < c.bottom) return null
             val dx = maxOf(0f, (least - c.width) / 2f)
             val dy = maxOf(0f, (least - c.height) / 2f)
             if (x < c.left - dx || x >= c.right + dx || y < c.top - dy || y >= c.bottom + dy) continue
@@ -194,7 +212,7 @@ internal class MessageSurfaceView(context: Context, @JvmField val frame: FramePl
     }
 
     private companion object {
-        /** The least width and height of the area a finger can hit a button in. */
+        /** The least width and height of the area a finger can hit a button in, beyond its hit area. */
         const val MIN_TOUCH_DP = 48f
         /** How much of itself a tappable block shows while a finger is on it. */
         const val PRESSED = 0.6f
@@ -263,7 +281,8 @@ internal class Mounter(private val components: BlockComponents) {
         v.isFocusable = true
         v.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
         ctx.texts[block.block.tapLabelId]?.takeIf { it.isNotEmpty() }?.let { v.contentDescription = it }
-        (v as? MessageShapeView)?.onPress = { down -> surface.pressed(block.block.id, down) }
+        // L86: dims while pressed, unless the design turned that off
+        if (block.block.pressEffect) (v as? MessageShapeView)?.onPress = { down -> surface.pressed(block.block.id, down) }
         return v
     }
 

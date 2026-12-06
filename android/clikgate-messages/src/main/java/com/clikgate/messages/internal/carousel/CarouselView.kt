@@ -146,7 +146,8 @@ internal class CarouselView(context: Context, private val mounter: Mounter) : Gu
         slideHeight = slideHeightPx
         val place = list.firstOrNull()?.ctx?.env?.availableWidthPx ?: slideWidthPx
         gap = LayoutEngine.slideGap(place, slideWidthPx, config, density)
-        lead = if (config.slideSize == 2) maxOf(0, place - slideWidthPx) / 2 else 0
+        // L5, L78: a centred carousel, or one slide narrower than its place, sits in the middle
+        lead = if (config.slideSize == 2 || list.size < 2) maxOf(0, place - slideWidthPx) / 2 else 0
         indicator?.let { removeView(it.view) }
         indicator = bar
         bar?.let { addView(it.view) }
@@ -370,7 +371,7 @@ internal class CarouselView(context: Context, private val mounter: Mounter) : Gu
         }
 
         override fun layoutGuarded(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-            // L3: a design frame is never drawn wider than 480 dp: a wider slide centres it
+            // L77: a design frame is never drawn wider than its cap: a wider slide centres it
             for (i in 0 until childCount) getChildAt(i).let {
                 val x = maxOf(0, w - it.measuredWidth) / 2
                 it.layout(x, 0, x + it.measuredWidth, it.measuredHeight)

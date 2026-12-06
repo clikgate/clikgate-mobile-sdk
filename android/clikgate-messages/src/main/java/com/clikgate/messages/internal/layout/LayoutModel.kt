@@ -180,6 +180,15 @@ internal class Block(
     @JvmField var tapAction: JSONObject? = null
     /** The text id of what a screen reader calls the tappable block. */
     @JvmField var tapLabelId: String? = null
+    /**
+     * The tap came as a `tap` object (schema version 2): overlaps, nesting and more than four are sorted out on the
+     * laid-out frame (L82), never refused.
+     */
+    @JvmField var tapResolved: Boolean = false
+    /** The block dims while a finger is on it (L86); `press_effect: none` turns that off. */
+    @JvmField var pressEffect: Boolean = true
+    /** A `tap` was there and couldn't be read whole: the block is drawn without it. */
+    @JvmField var tapIgnored: Boolean = false
 }
 
 /** How an overlay message can be closed. */
@@ -224,7 +233,10 @@ internal class ParsedFrame(
     @JvmField val hideWhenGoal: String?,
     /** A slide's background colour (ARGB), 0 when none. */
     @JvmField val background: Int,
-)
+) {
+    /** The text id of what a screen reader calls a tap on the whole message, when the layout names one. */
+    @JvmField var tapLabelId: String? = null
+}
 
 /** A whole layout description, checked against schema version 1 and its limits. */
 internal class ParsedMessage(
@@ -234,11 +246,15 @@ internal class ParsedMessage(
     /** Long text in a fixed box shrinks (down to 85%) instead of making the box grow. */
     @JvmField val shrinkText: Boolean,
     @JvmField val carousel: CarouselSettings?,
-)
+) {
+    /** The layout's schema version (1 or 2). */
+    @JvmField var version: Int = 1
+}
 
 /** The limits of a layout, the same as the dashboard and the API enforce. */
 internal object Limits {
-    const val SCHEMA_VERSION = 1
+    /** The newest layout schema version read (version 1 is read too). */
+    const val SCHEMA_VERSION = 2
     const val MAX_BLOCKS = 30
     const val MAX_DEPTH = 3
     const val MAX_BUTTONS = 2

@@ -89,7 +89,7 @@ internal class LayoutParserTest {
 
     @Test
     fun aNewerSchemaVersionOrAnUnknownBlockShowsNothing() {
-        assertEquals(SkipReason.SCHEMA_VERSION_UNSUPPORTED, refused(Layouts.card().put("schema_version", 2)))
+        assertEquals(SkipReason.SCHEMA_VERSION_UNSUPPORTED, refused(Layouts.card().put("schema_version", 3)))
         assertEquals(SkipReason.SCHEMA_VERSION_UNSUPPORTED, refused(Layouts.card().put("schema_version", 0)))
         assertEquals(SkipReason.INVALID_LAYOUT, refused(JSONObject()))
         assertEquals(SkipReason.INVALID_LAYOUT, refused(Layouts.card().put("schema_version", "1")))

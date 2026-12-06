@@ -144,7 +144,7 @@ public class ClikgatePlaceView @JvmOverloads constructor(
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         val ok = Guard.mainDo(GuardSite.VIEW_LAYOUT, controller.session) {
             val content = controller.content ?: return@mainDo
-            // L3: a design frame is never drawn wider than 480 dp: a wider place centres it
+            // L76, L77: a message is never drawn wider than its column or frame cap: a wider place centres it
             val left = paddingLeft + maxOf(0, width - paddingLeft - paddingRight - content.measuredWidth) / 2
             content.layout(left, paddingTop, left + content.measuredWidth, paddingTop + content.measuredHeight)
         }

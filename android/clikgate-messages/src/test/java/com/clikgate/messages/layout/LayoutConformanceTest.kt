@@ -18,6 +18,8 @@ import com.clikgate.messages.internal.layout.MessagePlan
 import com.clikgate.messages.internal.layout.PlacedBlock
 import com.clikgate.messages.internal.layout.RenderEnvironment
 import com.clikgate.messages.internal.layout.RenderInput
+import com.clikgate.messages.internal.layout.TapAreas
+import com.clikgate.messages.internal.story.StoryHost
 import com.clikgate.messages.internal.manifest.Languages
 import com.clikgate.messages.internal.safety.Deadline
 import com.clikgate.messages.internal.safety.Refused
@@ -58,13 +60,14 @@ internal class LayoutConformanceTest : MessageTest() {
     fun theSuiteIsTheOneEveryPlatformRuns() {
         val hash = MessageDigest.getInstance("SHA-256").digest(resource()).joinToString("") { "%02x".format(it) }
         assertEquals(SUITE_SHA256, hash)
-        assertEquals("1.4.0", suite().getString("engine"))
+        assertEquals("1.5.0", suite().getString("engine"))
     }
 
     @Test
     fun everyFrameAndBoxIsWhereTheReferenceEnginePutsIt() {
         val suite = suite()
         var expected = 0
+        var areas = 0
         var variants = 0
         val cases = suite.getJSONArray("cases")
         for (i in 0 until cases.length()) {
@@ -76,6 +79,7 @@ internal class LayoutConformanceTest : MessageTest() {
                 val label = label(case, variant)
                 val frames = variant.getJSONArray("frames")
                 expected += boxes(frames)
+                areas += hitAreas(frames)
                 val plan = try {
                     plan(case, variant)
                 } catch (e: Refused) {
@@ -95,11 +99,13 @@ internal class LayoutConformanceTest : MessageTest() {
                 variants++
                 val frames = variant.getJSONArray("frames")
                 expected += boxes(frames)
+                areas += hitAreas(frames)
                 val plans = rotation(rotation, variant)
                 compareFrames(label(rotation, variant), plans.map { it.frames.single() }, plans.firstOrNull(), frames, plans.indices.map { "m${it + 1}" })
             }
         }
-        println("LAYOUT CONFORMANCE: $matched of $compared boxes match ($expected in the suite, $variants cases)")
+        expected += areas
+        println("LAYOUT CONFORMANCE: $matched of $compared boxes and hit areas match ($expected in the suite, $variants cases)")
         println("LAYOUT CONFORMANCE: largest difference ${String.format(java.util.Locale.ROOT, "%.3e", largest)} ($largestAt)")
         for (d in differences) println("DIFF $d")
         assertTrue("$variants cases: at least 247 expected", variants >= 247)
@@ -265,6 +271,103 @@ internal class LayoutConformanceTest : MessageTest() {
         if (wrong.isNotEmpty()) fail(wrong.joinToString("\n"))
     }
 
+    @Test
+    fun everyWindowPlacementSlideTrackAndHitAreaIsGiven() {
+        val tables = suite().getJSONObject("tables")
+        val wrong = ArrayList<String>()
+        // L76 to L80: a message in windows of every shape
+        val screens = tables.getJSONArray("screens")
+        assertTrue(screens.length() >= 49)
+        val styles = Styles { AppTheme() }
+        for (i in 0 until screens.length()) {
+            val row = screens.getJSONObject(i)
+            val wire = row.getString("format")
+            val story = wire == "story_part"
+            val format = if (story) MessageFormat.FULL_SCREEN else MessageFormat.of(wire)!!
+            val window = row.getDouble("window_width")
+            val windowHeight = row.getDouble("window_height")
+            val ratio = if (row.isNull("place_width_ratio")) null else row.getDouble("place_width_ratio")
+            val windowPx = Math.round(window).toInt()
+            val column = when {
+                story -> minOf(windowPx, StoryHost.MAX_COLUMN_DP.toInt())
+                format.overlay -> OverlayFrameView.availableWidth(format, windowPx, 1f)
+                // The app gives the place its width; the message takes at most a column of it
+                else -> RenderEnvironment.column(format, Math.round(if (ratio != null && ratio in 0.2..1.0) window * ratio else window - 32).toInt(), 1f)
+            }
+            val mode = DesignMode.values().first { it.wire == row.getString("mode") }
+            val env = RenderEnvironment(column, 1f, 1.0, 1.0, false, false, 0L, emptySet())
+            val scale = env.scale(mode)
+            val drawn = env.frameWidth(mode) * scale
+            val content = row.getDouble("frame_height") * scale
+            val most = when (format) {
+                MessageFormat.BOTTOM_SHEET -> OverlayFrameView.SHEET_MAX_HEIGHT * windowHeight
+                MessageFormat.DIALOG -> windowHeight - 2 * OverlayFrameView.DIALOG_MARGIN_DP
+                MessageFormat.FULL_SCREEN -> windowHeight
+                else -> Double.MAX_VALUE
+            }
+            val scrolls = content > most + LayoutEngine.EPSILON
+            val got = listOf(column.toDouble(), scale, drawn, (column - drawn) / 2, content)
+            val want = listOf("column_width", "scale", "frame_width", "frame_x", "content_height").map { row.getDouble(it) }
+                .toMutableList().also { it[3] = it[3] - row.getDouble("column_x") }
+            val at = "${row.getString("case")} $wire in $window x $windowHeight"
+            if (got.indices.any { !near(got[it], want[it], 0.0001) }) wrong.add("$at: $got, the suite $want")
+            if (scrolls != row.getBoolean("scrolls")) wrong.add("$at: scrolls $scrolls")
+            // L79: the colour around the frame, light and dark
+            val case = (0 until cases().length()).map { cases().getJSONObject(it) }.first { it.getString("name") == row.getString("case") }
+            for (dark in listOf(false, true)) {
+                val plan = engine().plan(input(case, format, 1.0, 1.3, false, dark), Deadline(60_000))
+                val fill = OverlayFrameView.fillOf(plan.frames.first(), if (format.overlay) styles.surface(dark) else 0)
+                val shown = if (fill == 0) null else String.format("#%06X", fill and 0xFFFFFF)
+                val key = if (dark) "fill_dark" else "fill"
+                val expected = if (row.isNull(key)) null else row.getString(key)
+                if (shown != expected) wrong.add("$at: $key $shown, the suite $expected")
+            }
+        }
+        // L78: slides on places wider than a slide may be
+        val wide = tables.getJSONArray("wide_slides")
+        assertTrue(wide.length() >= 21)
+        for (i in 0 until wide.length()) {
+            val row = wide.getJSONObject(i)
+            val read = LayoutParser.carouselSettings(row.getJSONObject("carousel"))
+            val place = row.getInt("place_width")
+            val track = LayoutEngine.track(place, read, 1f, row.getInt("slides"))
+            val got = track.map { it.toDouble() }
+            val want = listOf("slide_width", "gap", "inset", "x", "pitch").map { row.getDouble(it) }
+            if (got != want) wrong.add("wide slides of ${row.getJSONObject("carousel")} on $place with ${row.getInt("slides")}: $got, the suite $want")
+        }
+        // L82 to L85
+        val hits = tables.getJSONArray("hit_areas")
+        assertTrue(hits.length() >= 22)
+        for (i in 0 until hits.length()) {
+            val row = hits.getJSONObject(i)
+            val boxes = row.getJSONArray("boxes").let { b ->
+                (0 until b.length()).map { k -> b.getJSONArray(k).let { TapAreas.Area(it.getString(0), it.getDouble(1), it.getDouble(2), it.getDouble(3), it.getDouble(4)) } }
+            }
+            val kept = TapAreas.resolve(boxes)
+            val ids = kept.map { it.id }
+            val frame = row.getJSONArray("frame")
+            val areas = TapAreas.areas(kept, frame.getDouble(0), frame.getDouble(1), row.getDouble("scale"))
+            val want = row.getJSONArray("areas")
+            val tappable = row.getJSONArray("tappable").let { t -> (0 until t.length()).map { t.getString(it) } }
+            val dropped = row.getJSONArray("dropped").let { t -> (0 until t.length()).map { t.getString(it) } }
+            val name = row.getString("name")
+            if (ids != tappable) wrong.add("$name: tappable $ids, the suite $tappable")
+            if (boxes.map { it.id }.filter { it !in ids } != dropped) wrong.add("$name: dropped, the suite $dropped")
+            if (areas.size != want.length()) {
+                wrong.add("$name: ${areas.size} areas, the suite ${want.length()}")
+                continue
+            }
+            for ((k, a) in areas.withIndex()) {
+                val w = want.getJSONArray(k)
+                val same = a.id == w.getString(0) && listOf(a.x, a.y, a.w, a.h).withIndex().all { (j, v) -> near(v, w.getDouble(j + 1)) }
+                if (!same) wrong.add("$name: area ${a.id} ${a.x} ${a.y} ${a.w} ${a.h}, the suite $w")
+            }
+        }
+        if (wrong.isNotEmpty()) fail(wrong.joinToString("\n"))
+    }
+
+    private fun hitAreas(frames: JSONArray): Int = (0 until frames.length()).sumOf { frames.getJSONObject(it).optJSONArray("hit_areas")?.length() ?: 0 }
+
     private fun boxes(frames: JSONArray): Int = (0 until frames.length()).sumOf { frames.getJSONObject(it).getJSONArray("boxes").length() }
 
     private fun parserRefuses(case: JSONObject, format: MessageFormat): Boolean = try {
@@ -300,6 +403,21 @@ internal class LayoutConformanceTest : MessageTest() {
                 note(value, want.getDouble(name), "$at $name")
                 if (!near(value, want.getDouble(name))) differences.add("$at: $name ${round(value)}, the suite has ${want.getDouble(name)}")
             }
+            // L82 to L85: where each tappable box answers to taps, and the taps left out
+            val areas = want.optJSONArray("hit_areas") ?: JSONArray()
+            if (frame.hitAreas.size != areas.length()) {
+                differences.add("$at: hit areas ${frame.hitAreas.joinToString { it.id }}, the suite has $areas")
+            } else {
+                for (a in 0 until areas.length()) {
+                    val area = areas.getJSONArray(a)
+                    val mine = frame.hitAreas[a]
+                    compared++
+                    val same = mine.id == area.getString(0) && listOf(mine.x, mine.y, mine.w, mine.h).withIndex().all { (k, v) -> near(v, area.getDouble(k + 1)) }
+                    if (same) matched++ else differences.add("$at: hit area ${mine.id} ${mine.x} ${mine.y} ${mine.w} ${mine.h}, the suite has $area")
+                }
+            }
+            val dropped = want.optJSONArray("tap_dropped")?.let { d -> (0 until d.length()).map { d.getString(it) } } ?: emptyList()
+            if (frame.tapDropped != dropped) differences.add("$at: taps left out ${frame.tapDropped}, the suite has $dropped")
             val boxes = want.getJSONArray("boxes")
             if (frame.blocks.size != boxes.length()) {
                 differences.add("$at: ${frame.blocks.size} boxes (${frame.blocks.joinToString { it.block.id }}), the suite has ${boxes.length()}")
@@ -355,7 +473,7 @@ internal class LayoutConformanceTest : MessageTest() {
 
     companion object {
         /** The suite the other platforms hold, by its SHA-256. */
-        const val SUITE_SHA256 = "6408a446c80a9724ed382d57c62d335f42aab84e580c554006211c4c79dfa205"
+        const val SUITE_SHA256 = "e3d99586b1c29d94a5acc8a7405b57a67c424a3e180a660652574a1a9e466af8"
 
         private fun resource(): ByteArray {
             val stream = LayoutConformanceTest::class.java.classLoader!!.getResourceAsStream("layout/layout_conformance.json")
@@ -404,7 +522,9 @@ internal class LayoutConformanceTest : MessageTest() {
                 val size = sizes.getJSONArray(key)
                 images[key] = ImageSource(File("unused"), "0".repeat(64), size.getDouble(0).toFloat(), size.getDouble(1).toFloat())
             }
-            return RenderInput(format, layout, texts, images, ActionPolicy(), env, sharedHeight)
+            // The reference lays out every tap a layout has: the app here handles each custom action it names
+            val keys = Regex("\"type\": ?\"custom\", ?\"key\": ?\"([a-z0-9_]+)\"").findAll(layout.toString()).map { it.groupValues[1] }.toSet()
+            return RenderInput(format, layout, texts, images, ActionPolicy(customKeys = keys), env, sharedHeight)
         }
 
         fun plan(case: JSONObject, variant: JSONObject, density: Float = 1f): MessagePlan = engine().plan(

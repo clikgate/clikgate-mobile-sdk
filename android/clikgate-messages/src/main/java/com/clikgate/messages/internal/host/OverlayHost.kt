@@ -19,6 +19,7 @@ import com.clikgate.messages.internal.runtime.ActionSource
 import com.clikgate.messages.internal.runtime.CarouselChrome
 import com.clikgate.messages.internal.runtime.DisplayListener
 import com.clikgate.messages.internal.runtime.MessagePipeline
+import com.clikgate.messages.internal.runtime.MessagesRuntime
 import com.clikgate.messages.internal.runtime.OverlayChrome
 import com.clikgate.messages.internal.runtime.Prepared
 import com.clikgate.messages.internal.safety.Guard
@@ -28,6 +29,8 @@ import com.clikgate.messages.internal.safety.MessageSession
 import com.clikgate.messages.internal.safety.MessageThreads
 import com.clikgate.messages.internal.safety.Safety
 import com.clikgate.messages.internal.safety.SkipReason
+import com.clikgate.messages.internal.theme.Styles
+import com.clikgate.messages.internal.view.MessageSurfaceView
 import com.clikgate.messages.internal.view.Mounter
 import java.lang.ref.WeakReference
 
@@ -402,7 +405,9 @@ internal class OverlayHost(
             val framed = Prepared(prepared.session, prepared.input, MessagePlan(plan.format, plan.frames, SHEET_DISMISS, plan.carousel, plan.env), prepared.bitmaps)
             chrome?.decorate(frame, framed) { dismiss(REASON_CLOSE) }
         } else {
-            frame.setContent(view, widthPx, heightPx, fill)
+            // L79: a frame narrower than its column has the colour around it, the theme's surface when it has none
+            val around = (view as? MessageSurfaceView)?.frame?.let { OverlayFrameView.fillOf(it, surfaceOf(prepared.input.env.dark)) } ?: fill
+            frame.setContent(view, widthPx, heightPx, fill, columnPx = s.width, around = around)
             chrome?.decorate(frame, prepared) { dismiss(REASON_CLOSE) }
         }
         frame.onDismissRequest = { reason -> dismiss(reason) }
@@ -581,6 +586,10 @@ internal class OverlayHost(
         /** A sheet that holds a message out of its place: its strip for the close button, how it closes, its colours. */
         private const val SHEET_HEADER_DP = 52f
         private val SHEET_DISMISS = Dismiss(closeButton = true, tapOutside = true, swipe = true)
+        /** L79: the theme's surface, the colour around a pop-up's frame that has none of its own. */
+        fun surfaceOf(dark: Boolean): Int =
+            (MessagesRuntime.styles as? Styles)?.surface(dark) ?: if (dark) SHEET_DARK else SHEET_LIGHT
+
         private const val SHEET_LIGHT = 0xFFFFFFFF.toInt()
         private const val SHEET_DARK = 0xFF1C1C1E.toInt()
         private const val LAYOUT_WAIT_MS = 5_000L

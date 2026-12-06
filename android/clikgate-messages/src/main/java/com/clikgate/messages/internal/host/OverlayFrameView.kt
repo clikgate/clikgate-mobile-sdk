@@ -113,19 +113,22 @@ internal class OverlayFrameView(
      * For a message out of its place: [headerPx] of room above the message for the sheet's own controls, and
      * [surface], the colour of the sheet behind the message and that room (0 for none).
      */
-    fun setContent(content: View, widthPx: Int, heightPx: Int, fillColor: Int, headerPx: Int = 0, surface: Int = 0) {
+    fun setContent(
+        content: View, widthPx: Int, heightPx: Int, fillColor: Int, headerPx: Int = 0, surface: Int = 0, columnPx: Int = widthPx, around: Int = fillColor,
+    ) {
         panel?.let { removeView(it) }
         scroller = null
-        contentWidth = widthPx
+        // L76, L79: the format's column; a frame narrower than it is centred, the colour around it filling the rest
+        contentWidth = maxOf(widthPx, columnPx)
         contentHeight = heightPx + headerPx
         val holder = MessageScrollView(context)
         holder.session = session
         holder.isVerticalScrollBarEnabled = false
         holder.overScrollMode = View.OVER_SCROLL_NEVER
         holder.clipChildren = false
-        if (surface != 0) holder.setBackgroundColor(surface)
+        if (surface != 0) holder.setBackgroundColor(surface) else if (contentWidth > widthPx && around != 0) holder.setBackgroundColor(around)
         // The scroller's own kind of layout parameters: its margin is kept whatever the app targets
-        val params = android.widget.FrameLayout.LayoutParams(widthPx, heightPx)
+        val params = android.widget.FrameLayout.LayoutParams(widthPx, heightPx, android.view.Gravity.CENTER_HORIZONTAL)
         params.topMargin = headerPx
         holder.addView(content, params)
         scroller = holder
@@ -430,7 +433,9 @@ internal class OverlayFrameView(
         const val REASON_BACK = "back"
         const val SHEET_MAX_HEIGHT = 0.9f
         const val DIALOG_MARGIN_DP = 24f
-        const val DIALOG_MAX_WIDTH_DP = 400f
+        const val DIALOG_MAX_WIDTH_DP = 480f
+        const val SHEET_MAX_WIDTH_DP = 640f
+        const val COLUMN_MAX_WIDTH_DP = 600f
         private const val SCRIM = 0x66000000
         private const val ENTER_MS = 220L
         const val LEAVE_MS = 160L
@@ -439,18 +444,26 @@ internal class OverlayFrameView(
         private const val FLING_DP_PER_SECOND = 800f
 
         /**
-         * The colour a frame continues [plan]'s message in beyond its box: the root's own colour when it has
-         * exactly one. A gradient or a picture can't be continued, and no background is none: 0.
+         * L79: the colour drawn around [plan]'s frame: a slide's or part's own background, else the root's own
+         * colour, else [orElse] (the theme's surface for a pop-up, none inline: 0). A gradient or a picture can't be
+         * continued, so it takes [orElse] too, as the shared suite has it.
          */
-        fun fillOf(plan: FramePlan): Int {
-            val root = plan.blocks.firstOrNull()?.style ?: return 0
-            return if (root.gradientStops == null && root.backgroundImage == null) root.background else 0
+        fun fillOf(plan: FramePlan, orElse: Int = 0): Int {
+            if (plan.background != 0) return plan.background
+            val root = plan.blocks.firstOrNull()?.style ?: return orElse
+            return if (root.gradientStops == null && root.backgroundImage == null && root.background != 0) root.background else orElse
         }
 
-        /** The width a message of [format] gets on a frame [frameWidthPx] wide with [density] pixels per dp. */
+        /**
+         * L3, L76: the width a message of [format] gets on a frame [frameWidthPx] wide with [density] pixels per dp,
+         * centred in it: a dialog at most 480 dp, a sheet at most 640 dp, a full-screen message's column at most 600
+         * dp (its background still fills the screen).
+         */
         fun availableWidth(format: MessageFormat, frameWidthPx: Int, density: Float): Int = when (format) {
             MessageFormat.DIALOG ->
                 minOf(frameWidthPx - (2 * DIALOG_MARGIN_DP * density).toInt(), (DIALOG_MAX_WIDTH_DP * density).toInt())
+            MessageFormat.BOTTOM_SHEET -> minOf(frameWidthPx, (SHEET_MAX_WIDTH_DP * density).toInt())
+            MessageFormat.FULL_SCREEN -> minOf(frameWidthPx, (COLUMN_MAX_WIDTH_DP * density).toInt())
             else -> frameWidthPx
         }.coerceAtLeast(1)
     }

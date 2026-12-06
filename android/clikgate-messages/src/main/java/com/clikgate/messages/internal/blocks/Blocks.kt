@@ -284,7 +284,7 @@ internal object Blocks : BlockComponent {
      * [nowMs], as a screen reader hears it then (a countdown's time left, a bar's value). Without, its words
      * alone: the label the view itself keeps, with no time in it that would go stale.
      */
-    fun whole(ctx: MountContext, context: Context, nowMs: Long?): String? = ctx.frame.blocks.mapNotNull { p ->
+    fun whole(ctx: MountContext, context: Context, nowMs: Long?): String? = ctx.frame.tapLabel?.let { ctx.texts[it] }?.trim()?.ifEmpty { null } ?: ctx.frame.blocks.mapNotNull { p ->
         (if (nowMs == null) said(p.block, ctx)?.trim() else spoken(p, ctx, context, nowMs))
             ?.takeIf { it.isNotEmpty() && p.block.kind != BlockKind.BUTTON }
     }.joinToString(", ").ifEmpty { null }

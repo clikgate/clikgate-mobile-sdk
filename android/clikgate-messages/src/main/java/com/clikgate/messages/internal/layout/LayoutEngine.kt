@@ -137,7 +137,17 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
             try {
                 Guard.at(GuardSite.ACTION_CHECK)
                 collectActions(root, input.policy, actions, untappable)
-                tap = frame.tapAction?.let { SafeAction.vet(it, input.policy) }
+                tap = frame.tapAction?.let { whole ->
+                    try {
+                        SafeAction.vet(whole, input.policy)
+                    } catch (e: Refused) {
+                        // Schema version 2 (L82): a kind of tap this version doesn't know leaves the frame without
+                        // its tap; the message is shown all the same
+                        if (parsed.version < 2 || e.reason != SkipReason.UNKNOWN_ACTION) throw e
+                        untappable[WHOLE] = e.reason
+                        null
+                    }
+                }
             } catch (e: Refused) {
                 // A slide that only this app version can't open is left out; anything unsafe stops the message
                 if (carousel && e.reason == SkipReason.ACTION_UNAVAILABLE) continue
@@ -417,11 +427,21 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
             // L63: an Image banner slide shorter than the tallest slide is centred in the carousel's height
             val startY = if (mode == DesignMode.IMAGE_BANNER) (frameHeight - top.h) / 2.0 else 0.0
             flatten(top, 0.0, startY, 0, 1f, scale, out)
+            // L82: of the boxes that take a tap, the ones that keep it; L83 to L85: where each answers to taps
+            val candidates = ArrayList<TapAreas.Area>()
+            for (b in out) if (actions.containsKey(b.block.id)) candidates.add(TapAreas.Area(b.block.id, b.x, b.y, b.w, b.h))
+            val kept = TapAreas.resolve(candidates)
+            val keep = if (kept.size == candidates.size) actions else actions.filterKeys { id -> kept.any { it.id == id } }
             return FramePlan(
                 index, frame.slideId, mode, root.id, frameWidth, frameHeight, scale,
                 px(frameWidth * scale), px(frameHeight * scale),
-                out, actions, tap, frame.background, frame.banner,
-            ).also { it.untappable = untappable }
+                out, keep, tap, frame.background, frame.banner,
+            ).also {
+                it.untappable = untappable
+                it.hitAreas = TapAreas.areas(kept, frameWidth, frameHeight, env.scale(mode))
+                if (kept.size != candidates.size) it.tapDropped = candidates.filter { c -> kept.none { k -> k.id == c.id } }.map { c -> c.id }
+                if (tap != null) it.tapLabel = frame.tapLabelId
+            }
         }
 
         /**
@@ -453,14 +473,32 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
 
     companion object {
         /**
-         * L5: the width of one slide in a place [placeWidthPx] wide ([density] pixels a dp): full is the place, peek
-         * leaves the inset and a gap at the end, centered_peek on each side. Never narrower than half the place
-         * (the side space is capped); one slide is the place.
+         * L5, L78: the width of one slide in a place [placeWidthPx] wide ([density] pixels a dp): full is the place,
+         * peek leaves the inset and a gap at the end, centered_peek on each side. Never narrower than half the place
+         * (the side space is capped), and never wider than 600 dp, which comes last: on a wider place "full" sits at
+         * the start like "peek". One slide is the place, at most 600 dp.
          */
         fun slideWidth(placeWidthPx: Int, settings: CarouselSettings?, density: Float, slides: Int = 2): Int {
+            val column = maxOf(1, Math.round(RenderEnvironment.MAX_COLUMN_WIDTH * density).toInt())
+            if (slides < 2) return minOf(placeWidthPx, column)
             val sides = settings?.slideSize ?: 0
-            if (sides == 0 || slides < 2) return placeWidthPx
-            return maxOf(1, placeWidthPx - Math.round(sides * (settings!!.insetDp + settings.gapDp) * density), (placeWidthPx + 1) / 2)
+            if (sides == 0) return minOf(placeWidthPx, column)
+            val wanted = placeWidthPx - Math.round(sides * (settings!!.insetDp + settings.gapDp) * density)
+            return minOf(maxOf(1, wanted, (placeWidthPx + 1) / 2), column)
+        }
+
+        /**
+         * L5, L78: where the slides sit on a place [placeWidthPx] wide: the slide's width, the gap between two, how
+         * much of a neighbour shows, the left edge of the slide in front and the step from slide to slide.
+         */
+        fun track(placeWidthPx: Int, settings: CarouselSettings, density: Float, slides: Int): IntArray {
+            val slide = slideWidth(placeWidthPx, settings, density, slides)
+            if (slides < 2) return intArrayOf(slide, 0, 0, (placeWidthPx - slide) / 2, slide)
+            val gap = slideGap(placeWidthPx, slide, settings, density)
+            if (slide >= placeWidthPx) return intArrayOf(slide, 0, 0, 0, slide)
+            val sides = maxOf(1, settings.slideSize)
+            val x = if (sides == 2) (placeWidthPx - slide) / 2 else 0
+            return intArrayOf(slide, gap, (placeWidthPx - slide) / sides - gap, x, slide + gap)
         }
 
         /** The width of one slide of a full carousel, or of a peek one with the default spacing. */
@@ -469,8 +507,9 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
 
         /** L5: the gap between two slides [slideWidthPx] wide in a place [placeWidthPx] wide: the inset shrinks first, then the gap. */
         fun slideGap(placeWidthPx: Int, slideWidthPx: Int, settings: CarouselSettings, density: Float): Int {
-            val sides = settings.slideSize
-            if (sides == 0 || slideWidthPx >= placeWidthPx) return 0
+            if (slideWidthPx >= placeWidthPx) return 0
+            // L78: "full" on a place wider than a slide may be is laid out as "peek"
+            val sides = maxOf(1, settings.slideSize)
             return minOf(Math.round(settings.gapDp * density), (placeWidthPx - slideWidthPx) / sides)
         }
 
@@ -479,6 +518,9 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
         const val MAX_DENSITY = 10f
         const val MIN_TEXT_SCALE = 0.5
         const val MAX_TEXT_SCALE = 4.0
+
+        /** The id in a report of a tap on the whole message that was left out. */
+        const val WHOLE = "message"
 
         /** L24: the only tolerance of a row's fit. */
         const val EPSILON = 0.01

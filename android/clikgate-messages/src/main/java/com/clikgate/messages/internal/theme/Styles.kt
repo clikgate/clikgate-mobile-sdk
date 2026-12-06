@@ -62,6 +62,9 @@ internal class AppTheme {
  * Text lines up by its own alignment, else its container's.
  */
 internal class Styles(private val theme: () -> AppTheme) : StyleResolver {
+    /** L79: the theme's surface colour, drawn around a pop-up's frame that has no colour of its own. */
+    fun surface(dark: Boolean): Int = theme().color("surface", dark)
+
     /** A child's container: its align, or [IN_ROW] for a child of a horizontal container. */
     private val parents = WeakHashMap<Block, Any>()
 

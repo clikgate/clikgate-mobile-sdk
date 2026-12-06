@@ -61,6 +61,18 @@ internal class FramePlan(
      */
     @JvmField
     var untappable: Map<String, SkipReason> = emptyMap()
+
+    /** L83 to L85: where each tappable box (a button or a tappable block) answers to taps, in frame units. */
+    @JvmField
+    var hitAreas: List<TapAreas.Area> = emptyList()
+
+    /** L82: the tappable boxes left without their tap (overlapping a later one, or past the first four), by id. */
+    @JvmField
+    var tapDropped: List<String> = emptyList()
+
+    /** What a screen reader calls a tap on the whole frame, when the layout names it. */
+    @JvmField
+    var tapLabel: String? = null
 }
 
 /** A whole message, planned. */
