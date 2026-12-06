@@ -25,7 +25,15 @@ internal class RenderInput(
      * banner takes it, an Image banner is centred in it.
      */
     @JvmField val sharedHeight: Double = Double.NaN,
+    /**
+     * The names in [texts] that the app itself gives values for, just before the message is drawn, with what stands
+     * in for a value it doesn't give. Null when the message uses none (the app is then never asked).
+     */
+    @JvmField val local: com.clikgate.messages.internal.runtime.LocalNames? = null,
 ) {
+    /** The same message with other words. */
+    fun withTexts(words: Map<String, String>): RenderInput = RenderInput(format, content, words, images, policy, env, sharedHeight, null)
+
     /**
      * What decides how this is drawn besides the layout itself: its words, its pictures, the direction, light or
      * dark, the text size and the goals reached. Two inputs of one message with the same look are drawn the same.
@@ -124,10 +132,11 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
                 continue
             }
             val actions = HashMap<String, SafeAction>()
+            val untappable = HashMap<String, SkipReason>()
             val tap: SafeAction?
             try {
                 Guard.at(GuardSite.ACTION_CHECK)
-                collectActions(root, input.policy, actions)
+                collectActions(root, input.policy, actions, untappable)
                 tap = frame.tapAction?.let { SafeAction.vet(it, input.policy) }
             } catch (e: Refused) {
                 // A slide that only this app version can't open is left out; anything unsafe stops the message
@@ -136,6 +145,7 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
             }
             val ctx = MeasureContext(frame.mode, env, texts, input.images, parsed.shrinkText, deadline)
             val work = FrameWork(frame, root, ctx, actions, tap)
+            work.untappable = untappable
             work.lay(deadline)
             laid.add(work)
         }
@@ -144,6 +154,7 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
             env = input.env
             val w = laid[0]
             laid[0] = FrameWork(w.frame, w.root, MeasureContext(w.frame.mode, env, texts, input.images, parsed.shrinkText, deadline), w.actions, w.tap)
+            laid[0].untappable = w.untappable
             laid[0].lay(deadline)
         }
         // L63: slides (and a rotating place's messages) share the tallest height, compared in device units; a root
@@ -172,9 +183,21 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
         return true
     }
 
-    private fun collectActions(block: Block, policy: ActionPolicy, out: HashMap<String, SafeAction>) {
+    /**
+     * The checked action of every button and tappable block. A button that may not be opened stops the message, as
+     * ever. A tappable block whose action fails the same check is only drawn without its tap ([lost] says why): the
+     * rest of the message is still worth showing.
+     */
+    private fun collectActions(block: Block, policy: ActionPolicy, out: HashMap<String, SafeAction>, lost: HashMap<String, SkipReason>) {
         block.action?.let { out[block.id] = SafeAction.vet(it, policy) }
-        for (child in block.children) collectActions(child, policy, out)
+        block.tapAction?.let {
+            try {
+                out[block.id] = SafeAction.vet(it, policy)
+            } catch (e: Refused) {
+                lost[block.id] = e.reason
+            }
+        }
+        for (child in block.children) collectActions(child, policy, out, lost)
     }
 
     /**
@@ -210,6 +233,7 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
         val tap: SafeAction?,
     ) {
         lateinit var top: Laid
+        var untappable: Map<String, SkipReason> = emptyMap()
         private val mode = frame.mode
         private val env = ctx.env
         private val frameWidth = env.frameWidth(mode)
@@ -397,7 +421,7 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
                 index, frame.slideId, mode, root.id, frameWidth, frameHeight, scale,
                 px(frameWidth * scale), px(frameHeight * scale),
                 out, actions, tap, frame.background, frame.banner,
-            )
+            ).also { it.untappable = untappable }
         }
 
         /**

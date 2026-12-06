@@ -3,6 +3,7 @@ package com.clikgate.messages.internal.view
 import android.content.Context
 import android.view.MotionEvent
 import android.view.View
+import com.clikgate.messages.internal.gate.SafeAction
 import com.clikgate.messages.internal.layout.BlockComponents
 import com.clikgate.messages.internal.layout.BlockKind
 import com.clikgate.messages.internal.layout.FramePlan
@@ -27,11 +28,77 @@ internal class MessageSurfaceView(context: Context, @JvmField val frame: FramePl
     @JvmField
     var ctx: MountContext? = null
 
+    /**
+     * For each block inside a tappable block, that block's id (and for the tappable block, its own). Null when the
+     * frame has no tappable block: a frame without one is built and behaves exactly as before there were any.
+     */
+    private val owner: Map<String, String>? = owners(frame)
+
     init {
         clipChildren = false
         clipToPadding = false
         // The tests find the frame's views by block id
         tag = frame.rootId
+    }
+
+    private fun owners(frame: FramePlan): Map<String, String>? {
+        var out: HashMap<String, String>? = null
+        var tap: PlacedBlock? = null
+        // The plan lists a box, then everything inside it, then what follows it
+        for (b in frame.blocks) {
+            if (tap != null && b.depth <= tap.depth) tap = null
+            if (tap == null && b.block.kind != BlockKind.BUTTON && frame.actions.containsKey(b.block.id)) tap = b
+            if (tap != null) (out ?: HashMap<String, String>().also { out = it })[b.block.id] = tap.block.id
+        }
+        return out
+    }
+
+    /** True for a block that takes a tap of its own: a button, or a tappable block. */
+    private fun tappable(block: PlacedBlock): Boolean =
+        block.block.kind == BlockKind.BUTTON || owner?.get(block.block.id) == block.block.id
+
+    /**
+     * A tappable block and everything inside it dim while a finger is on it, and come back when it lets go.
+     * Main thread.
+     */
+    fun pressed(tapId: String, down: Boolean) {
+        val owners = owner ?: return
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            val block = (child.layoutParams as Box).block
+            if (owners[block.block.id] == tapId) child.alpha = if (down) block.opacity * PRESSED else block.opacity
+        }
+    }
+
+    /**
+     * True when a touch at ([x], [y]) of this view belongs to something of the frame that takes taps: a button, a
+     * tappable block, the area around a small one, or the whole frame when a tap anywhere on it does something.
+     */
+    fun takesTap(x: Float, y: Float): Boolean {
+        if (frame.tapAction != null || near(x, y) != null) return true
+        for (i in 0 until childCount) {
+            val c = getChildAt(i)
+            if (c.isClickable && x >= c.left && x < c.right && y >= c.top && y < c.bottom) return true
+        }
+        return false
+    }
+
+    /**
+     * A picture taken of the message for somebody else never shows what the app itself filled in: a text that
+     * holds one of the app's values is covered ([MessagePictures.veiled]).
+     */
+    override fun drawChild(canvas: android.graphics.Canvas, child: View, drawingTime: Long): Boolean {
+        if (com.clikgate.messages.internal.runtime.MessagePictures.veiled) {
+            val own = (ctx?.texts as? com.clikgate.messages.internal.runtime.LocalTexts)?.fromApp
+            val block = (child.layoutParams as? Box)?.block?.block
+            if (own != null && block != null && (block.textId in own || block.labelId in own)) {
+                val paint = android.graphics.Paint()
+                paint.color = VEIL
+                canvas.drawRect(child.left.toFloat(), child.top.toFloat(), child.right.toFloat(), child.bottom.toFloat(), paint)
+                return false
+            }
+        }
+        return super.drawChild(canvas, child, drawingTime)
     }
 
     /** Adds [view] as the view of [block]. Main thread. */
@@ -42,6 +109,8 @@ internal class MessageSurfaceView(context: Context, @JvmField val frame: FramePl
         view.stateListAnimator = null
         view.alpha = block.opacity
         view.tag = block.block.id
+        // What is inside a tappable block is that block for a screen reader, which reads its name
+        owner?.get(block.block.id)?.let { if (it != block.block.id) view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
         addView(view, Box(block))
     }
 
@@ -73,13 +142,14 @@ internal class MessageSurfaceView(context: Context, @JvmField val frame: FramePl
 
     override fun checkLayoutParams(p: LayoutParams?): Boolean = p is Box
 
-    /** The button that a touch beside it was given to, for the rest of that touch. */
+    /** The button or tappable block that a touch beside it was given to, for the rest of that touch. */
     private var given: View? = null
 
     /**
-     * A button smaller than a finger still takes one. A touch that is on no button, but within the
-     * [MIN_TOUCH_DP] around a button's middle, goes to that button (the nearest, of two), as if it had landed in
-     * its middle. No box moves for it, and the area never reaches outside the frame.
+     * A button or a tappable block smaller than a finger still takes one. A touch that is on none of them, but
+     * within the [MIN_TOUCH_DP] around one's middle, goes to that one (the nearest, of two), as if it had landed in
+     * its middle. No box moves for it, the area never reaches outside the frame, and it never takes a touch that
+     * landed on another button or tappable block: what a finger is on always wins over what it is near.
      */
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (session?.alive == false) return false
@@ -107,8 +177,8 @@ internal class MessageSurfaceView(context: Context, @JvmField val frame: FramePl
         var nearest = Float.MAX_VALUE
         for (i in 0 until childCount) {
             val c = getChildAt(i)
-            if (!c.isClickable || (c.layoutParams as Box).block.block.kind != BlockKind.BUTTON) continue
-            // On a button itself: the touch is that button's, as ever
+            if (!c.isClickable || !tappable((c.layoutParams as Box).block)) continue
+            // On a button or a tappable block itself: the touch is its own, as ever
             if (x >= c.left && x < c.right && y >= c.top && y < c.bottom) return null
             val dx = maxOf(0f, (least - c.width) / 2f)
             val dy = maxOf(0f, (least - c.height) / 2f)
@@ -126,6 +196,9 @@ internal class MessageSurfaceView(context: Context, @JvmField val frame: FramePl
     private companion object {
         /** The least width and height of the area a finger can hit a button in. */
         const val MIN_TOUCH_DP = 48f
+        /** How much of itself a tappable block shows while a finger is on it. */
+        const val PRESSED = 0.6f
+        const val VEIL = 0xFFB8B8B8.toInt()
     }
 
     override fun onGuardFailure() {
@@ -168,10 +241,35 @@ internal class Mounter(private val components: BlockComponents) {
         val session = ctx.session
         if (!session.alive) return false
         val component = components.of(block.block.kind) ?: return true
-        val view = Guard.main(GuardSite.CREATE_VIEW, session, null) { component.createView(context, block, ctx) }
+        var view = Guard.main(GuardSite.CREATE_VIEW, session, null) { component.createView(context, block, ctx) }
         if (!session.alive) return false
+        val tap = if (block.block.kind != BlockKind.BUTTON) ctx.frame.actions[block.block.id] else null
+        if (tap != null) {
+            view = Guard.main(GuardSite.BIND_VIEW, session, null) { tappable(context, view, surface, block, tap, ctx) }
+            if (!session.alive) return false
+        }
         if (view != null) return Guard.mainDo(GuardSite.MOUNT, session) { surface.addBlock(view, block) }
         return true
+    }
+
+    /**
+     * Makes [view] the control of a tappable block: a tap carries out its checked action, a screen reader reads it
+     * as a button by its name, a keyboard reaches it, and it dims while pressed. A box that draws nothing gets a
+     * view all the same, to take the tap.
+     */
+    private fun tappable(context: Context, view: View?, surface: MessageSurfaceView, block: PlacedBlock, tap: SafeAction, ctx: MountContext): View {
+        val v = view ?: TapView(context).also { it.session = ctx.session }
+        v.setOnClickListener { ctx.onAction(tap, block) }
+        v.isFocusable = true
+        v.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        ctx.texts[block.block.tapLabelId]?.takeIf { it.isNotEmpty() }?.let { v.contentDescription = it }
+        (v as? MessageShapeView)?.onPress = { down -> surface.pressed(block.block.id, down) }
+        return v
+    }
+
+    /** The view of a tappable box that draws nothing. */
+    private class TapView(context: Context) : MessageShapeView(context) {
+        override fun getAccessibilityClassName(): CharSequence = "android.widget.Button"
     }
 
     private inner class Slices(

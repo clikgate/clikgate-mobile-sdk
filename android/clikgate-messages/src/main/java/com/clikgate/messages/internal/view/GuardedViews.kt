@@ -113,6 +113,17 @@ internal open class MessageShapeView(context: Context) : View(context) {
     @JvmField
     var painter: ((Canvas, View) -> Unit)? = null
 
+    /** Told when a finger comes down on the view and when it lets go (a view that takes taps). Runs inside the guard. */
+    @JvmField
+    var onPress: ((Boolean) -> Unit)? = null
+
+    override fun dispatchSetPressed(pressed: Boolean) {
+        Guard.mainDo(GuardSite.VIEW_STATE, session) {
+            super.dispatchSetPressed(pressed)
+            onPress?.invoke(pressed)
+        }
+    }
+
     private var heading = false
 
     /** Marks the view as a heading for screen readers (they let people move from one heading to the next). */

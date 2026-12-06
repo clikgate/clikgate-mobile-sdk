@@ -174,6 +174,12 @@ internal class Block(
 
     // progress
     @JvmField var goalKeys: List<String> = emptyList()
+
+    // any block but a button
+    /** A tap on the block, as written. Like a button's, it is only ever performed in its checked form. */
+    @JvmField var tapAction: JSONObject? = null
+    /** The text id of what a screen reader calls the tappable block. */
+    @JvmField var tapLabelId: String? = null
 }
 
 /** How an overlay message can be closed. */
@@ -236,6 +242,8 @@ internal object Limits {
     const val MAX_BLOCKS = 30
     const val MAX_DEPTH = 3
     const val MAX_BUTTONS = 2
+    /** Everything of one frame that takes a tap: its buttons, its tappable blocks and a tap on the whole of it. */
+    const val MAX_TAPS = 4
     const val MAX_IMAGES = 3
     const val MAX_IMAGES_PER_SLIDE = 1
     const val MIN_SLIDES = 2

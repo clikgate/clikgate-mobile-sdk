@@ -10,6 +10,7 @@ import com.clikgate.messages.internal.layout.MessagePlan
 import com.clikgate.messages.internal.layout.RenderInput
 import com.clikgate.messages.internal.safety.CrashSentinel
 import com.clikgate.messages.internal.safety.Deadline
+import com.clikgate.messages.internal.safety.Guard
 import com.clikgate.messages.internal.safety.GuardSite
 import com.clikgate.messages.internal.safety.MessageRef
 import com.clikgate.messages.internal.safety.MessageSession
@@ -52,9 +53,34 @@ internal class MessagePipeline(
         }
         // Off, or paused by the organisation: nothing is prepared, whoever asked
         if (gate != null && !gate.mayShow) return session.close()
+        // The one moment the app is asked for its own values: now, as the message is about to be drawn
+        val local = input.local ?: return ready(session, input, then)
+        Guard.runDo(GuardSite.CALLBACK, session) {
+            LocalValues.fill(input, local, { session.close() }) { filled -> if (session.alive) ready(session, filled, then) }
+        }
+    }
+
+    /**
+     * Plans every one of [inputs] without decoding a picture, off the main thread, and runs [then] on the main
+     * thread when all of them can be drawn as things are: read, their actions checked, their pictures on the
+     * phone. If one can't, [session] ends with its reason and [then] never runs. For what is shown in several
+     * steps (a story's parts), so that it only starts when all of it can be shown.
+     */
+    fun vet(session: MessageSession, inputs: List<RenderInput>, then: () -> Unit) {
+        if (!Safety.mayShow(session.ref) || (gate != null && !gate.mayShow)) return session.close()
+        MessageThreads.background(GuardSite.PLAN, session, PREPARE_TIMEOUT_MS, work@{
+            if (gate?.notBlocked(session.ref) == false) throw Refused(SkipReason.PREVIOUS_CRASH)
+            for (input in inputs) engine.plan(input, Deadline(Deadline.PLAN_MS))
+            inputs
+        }) { then() }
+    }
+
+    private fun ready(session: MessageSession, input: RenderInput, then: (Prepared) -> Unit) {
         MessageThreads.background(GuardSite.PLAN, session, PREPARE_TIMEOUT_MS, work@{
             if (gate?.notBlocked(session.ref) == false) throw Refused(SkipReason.PREVIOUS_CRASH)
             val plan = engine.plan(input, Deadline(Deadline.PLAN_MS))
+            // A block whose tap may not be opened is shown without it, and said
+            for (frame in plan.frames) for ((id, reason) in frame.untappable) Safety.note(session.ref, reason, TAP + id)
             val bitmaps = HashMap<String, Bitmap>()
             if (plan.frames.isEmpty()) return@work Prepared(session, input, plan, bitmaps)
             val images = MessageImages(session, memory)
@@ -113,5 +139,7 @@ internal class MessagePipeline(
         /** The longest a message may take to prepare, images included. */
         const val PREPARE_TIMEOUT_MS = 6_000L
         const val BACKGROUND = "\$bg"
+        /** Before a block's id, in the detail of a report about its tap. */
+        const val TAP = "tap:"
     }
 }

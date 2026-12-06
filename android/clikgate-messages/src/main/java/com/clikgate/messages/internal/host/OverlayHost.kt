@@ -4,8 +4,6 @@ import android.app.Activity
 import android.os.Build
 import android.view.View
 import android.view.ViewGroup
-import android.window.OnBackInvokedCallback
-import android.window.OnBackInvokedDispatcher
 import com.clikgate.messages.internal.carousel.CarouselSlide
 import com.clikgate.messages.internal.carousel.CarouselView
 import com.clikgate.messages.internal.gate.SafeAction
@@ -117,13 +115,11 @@ internal class OverlayHost(
         var carousel: CarouselView? = null
         var leaving = false
         var reason = REASON_GONE
-        var back: Any? = null
         /** The drawing this one is to take the place of (a redraw, a new width), until it has. */
         var replacing: Showing? = null
         /** How the message looked when this drawing was planned ([RenderInput.look]). */
         @Volatile var look: String? = null
-        var hidden: ArrayList<Pair<WeakReference<View>, Int>>? = null
-        var focus: WeakReference<View>? = null
+        val hold = ScreenHold()
     }
 
     /** A message accepted for a screen that hasn't been laid out yet (just created, just rotated). */
@@ -148,6 +144,9 @@ internal class OverlayHost(
      * no pop-up message over the app (see [withdraw]).
      */
     @JvmField var allowed: () -> Boolean = { true }
+
+    /** True while something else of the module covers the screen (a story): no pop-up opens over it. */
+    @JvmField var busy: () -> Boolean = { false }
 
     /** True while a message is up or about to be (carousels stop moving by themselves under it). */
     val showing: Boolean get() = current != null || preparing != null || waiting != null
@@ -176,7 +175,7 @@ internal class OverlayHost(
      * nothing else is up, and no keyboard.
      */
     fun canShow(): Boolean {
-        if (showing || !allowed()) return false
+        if (showing || busy() || !allowed()) return false
         val activity = tracker.current ?: return false
         return usable(activity) && !keyboardUp(activity)
     }
@@ -438,7 +437,7 @@ internal class OverlayHost(
         // Known to the host before it is attached: whatever happens next, remove() finds it and takes it out
         s.frame = frame
         content.addView(frame, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        takeOver(s, activity, content, frame, replace)
+        s.hold.take(activity, content, frame, s.session, replace?.hold) { dismiss(OverlayFrameView.REASON_BACK) }
         if (!s.session.alive) {
             // It ended in the very moment it was attached: nothing of it may stay on the screen
             remove(s)
@@ -482,7 +481,7 @@ internal class OverlayHost(
             } catch (_: Throwable) {
                 frame.visibility = View.GONE
             }
-            Guard.mainDo(GuardSite.DETACH, null) { giveBack(s) }
+            Guard.mainDo(GuardSite.DETACH, null) { s.hold.giveBack(s.activity.get()) }
         }
         val wasShown = current === s
         if (current === s) current = null
@@ -496,54 +495,6 @@ internal class OverlayHost(
         if (old != null && current === old && !old.leaving) {
             old.reason = REASON_GONE
             old.session.close()
-        }
-    }
-
-    // ------------------------------------------------------------------------------------------ focus and back
-
-    private fun takeOver(s: Showing, activity: Activity, content: ViewGroup, frame: OverlayFrameView, replace: Showing?) {
-        if (replace != null) {
-            // The same showing, drawn again: what the first drawing remembered about the screen passes on
-            s.focus = replace.focus
-            s.hidden = replace.hidden
-            replace.focus = null
-            replace.hidden = null
-        } else {
-            s.focus = activity.currentFocus?.let { WeakReference(it) }
-            // The screen underneath is not there for a screen reader while the message is up
-            val hidden = ArrayList<Pair<WeakReference<View>, Int>>()
-            for (i in 0 until content.childCount) {
-                val sibling = content.getChildAt(i)
-                if (sibling === frame) continue
-                hidden.add(WeakReference(sibling) to sibling.importantForAccessibility)
-                sibling.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            }
-            s.hidden = hidden
-        }
-        frame.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-        frame.requestFocus()
-        if (Build.VERSION.SDK_INT >= 33) {
-            val callback = OnBackInvokedCallback { Guard.mainDo(GuardSite.VIEW_TOUCH, s.session) { dismiss(OverlayFrameView.REASON_BACK) } }
-            try {
-                activity.onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback)
-                s.back = callback
-            } catch (_: Throwable) {
-            }
-        }
-    }
-
-    private fun giveBack(s: Showing) {
-        s.hidden?.forEach { (ref, was) -> ref.get()?.importantForAccessibility = was }
-        s.hidden = null
-        s.focus?.get()?.let { if (it.isAttachedToWindow) it.requestFocus() }
-        s.focus = null
-        val back = s.back
-        s.back = null
-        if (Build.VERSION.SDK_INT >= 33 && back is OnBackInvokedCallback) {
-            try {
-                s.activity.get()?.onBackInvokedDispatcher?.unregisterOnBackInvokedCallback(back)
-            } catch (_: Throwable) {
-            }
         }
     }
 
@@ -600,28 +551,32 @@ internal class OverlayHost(
     }
 
     /** The parts of [content] under the system bars, a cutout and the keyboard: left, top, right, bottom. */
-    private fun insetsOf(content: View): IntArray {
-        val out = IntArray(4)
-        val root = content.rootView ?: return out
-        val bars = IntArray(4)
-        WindowEdges.read(content, bars)
-        // The content may already sit inside the bars (a screen that isn't edge to edge): count only what overlaps
-        val at = IntArray(2)
-        content.getLocationInWindow(at)
-        out[0] = maxOf(0, bars[0] - at[0])
-        out[1] = maxOf(0, bars[1] - at[1])
-        out[2] = maxOf(0, bars[2] - (root.width - at[0] - content.width))
-        out[3] = maxOf(0, bars[3] - (root.height - at[1] - content.height))
-        return out
-    }
+    private fun insetsOf(content: View): IntArray = edgesOf(content)
 
     companion object {
+        /** The parts of [content] under the system bars, a cutout and the keyboard: left, top, right, bottom. */
+        fun edgesOf(content: View): IntArray {
+            val out = IntArray(4)
+            val root = content.rootView ?: return out
+            val bars = IntArray(4)
+            WindowEdges.read(content, bars)
+            // The content may already sit inside the bars (a screen that isn't edge to edge): count only what overlaps
+            val at = IntArray(2)
+            content.getLocationInWindow(at)
+            out[0] = maxOf(0, bars[0] - at[0])
+            out[1] = maxOf(0, bars[1] - at[1])
+            out[2] = maxOf(0, bars[2] - (root.width - at[0] - content.width))
+            out[3] = maxOf(0, bars[3] - (root.height - at[1] - content.height))
+            return out
+        }
+
+        /** Above everything else in the screen's content, whatever its elevation. */
+        const val TOP_ELEVATION_DP = 1000f
         const val REASON_CLOSE = "close"
         const val REASON_ACTION = "action"
         /** The screen closed, the app switched messages off, or the message failed. */
         const val REASON_GONE = "gone"
         private const val REASON_REDRAW = "redraw"
-        private const val TOP_ELEVATION_DP = 1000f
 
         /** A sheet that holds a message out of its place: its strip for the close button, how it closes, its colours. */
         private const val SHEET_HEADER_DP = 52f

@@ -43,7 +43,7 @@ internal object LayoutParser {
     private fun has(table: String, key: String): Boolean = key.indexOf(' ') < 0 && table.indexOf(" $key ") >= 0
 
     /** The fields a block of [kind] may have. */
-    private fun keys(kind: BlockKind): String = " id type style " + when (kind) {
+    private fun keys(kind: BlockKind): String = (if (kind == BlockKind.BUTTON) " id type style " else " id type style tap_action tap_label ") + when (kind) {
         BlockKind.CONTAINER -> "direction children "
         BlockKind.HEADING, BlockKind.TEXT, BlockKind.BADGE -> "text translation_key "
         BlockKind.IMAGE -> "asset_id alt fit aspect "
@@ -87,6 +87,8 @@ internal object LayoutParser {
         var blocks = 0
         var buttons = 0
         var images = 0
+        /** Blocks with a tap of their own (buttons are counted apart). */
+        var taps = 0
         val ids = HashSet<String>()
     }
 
@@ -111,13 +113,13 @@ internal object LayoutParser {
             settings = carouselSettings(content.opt("carousel"))
         } else {
             val mode = mode(content.opt("design_mode"))
-            val root = tree(content.opt("root"), mode, Limits.MAX_IMAGES)
-            val dark = dark(content, mode, Limits.MAX_IMAGES)
             var tap: JSONObject? = null
             if (content.has("tap_action") && !content.isNull("tap_action")) {
                 if (format != MessageFormat.INLINE_BANNER && format != MessageFormat.INLINE_CARD) bad()
                 tap = content.opt("tap_action") as? JSONObject ?: bad()
             }
+            val root = tree(content.opt("root"), mode, Limits.MAX_IMAGES, tap != null)
+            val dark = dark(content, mode, Limits.MAX_IMAGES, tap != null)
             frames.add(ParsedFrame(null, mode, root, dark, tap, false, 0, 0, null, 0))
         }
         val overflow = if (content.has("text_overflow")) content.opt("text_overflow") else "wrap"
@@ -134,24 +136,28 @@ internal object LayoutParser {
         else -> bad()
     }
 
-    private fun tree(value: Any?, mode: DesignMode, maxImages: Int): Block {
+    /** [whole]: a tap anywhere on the frame does something, so no block of it has a tap of its own. */
+    private fun tree(value: Any?, mode: DesignMode, maxImages: Int, whole: Boolean): Block {
         val node = value as? JSONObject ?: bad()
         if (node.opt("type") != "container") bad()
         val counts = Counts()
-        val root = block(node, 1, mode, counts, false)
+        val root = block(node, 1, mode, counts, false, false)
         if (counts.blocks > Limits.MAX_BLOCKS || counts.buttons > Limits.MAX_BUTTONS || counts.images > maxImages) tooMuch()
+        // Every tap has one clear meaning: a few of them, and none inside another
+        if (counts.taps > 0 && whole) bad()
+        if (counts.taps + counts.buttons + (if (whole) 1 else 0) > Limits.MAX_TAPS) tooMuch()
         if (mode == DesignMode.IMAGE_BANNER && counts.images < 1) bad()
         return root
     }
 
-    private fun dark(holder: JSONObject, mode: DesignMode, maxImages: Int): Block? {
+    private fun dark(holder: JSONObject, mode: DesignMode, maxImages: Int, whole: Boolean): Block? {
         if (!holder.has("dark") || holder.isNull("dark")) return null
         if (mode != DesignMode.CUSTOM) bad()
         val dark = holder.opt("dark") as? JSONObject ?: bad()
         onlyKeys(dark, " mode root ")
         return when (if (dark.has("mode")) dark.opt("mode") else "same") {
             "same" -> null
-            "custom" -> tree(dark.opt("root"), mode, maxImages)
+            "custom" -> tree(dark.opt("root"), mode, maxImages, whole)
             else -> bad()
         }
     }
@@ -162,8 +168,9 @@ internal object LayoutParser {
         val mode = mode(node.opt("design_mode"))
         val layout = if (node.has("layout")) node.opt("layout") else "card"
         if (layout != "banner" && layout != "card") bad()
-        val root = tree(node.opt("root"), mode, Limits.MAX_IMAGES_PER_SLIDE)
-        val dark = dark(node, mode, Limits.MAX_IMAGES_PER_SLIDE)
+        val whole = node.has("tap_action") && !node.isNull("tap_action")
+        val root = tree(node.opt("root"), mode, Limits.MAX_IMAGES_PER_SLIDE, whole)
+        val dark = dark(node, mode, Limits.MAX_IMAGES_PER_SLIDE, whole)
         val tap = if (node.has("tap_action") && !node.isNull("tap_action")) node.opt("tap_action") as? JSONObject ?: bad() else null
         val starts = if (node.isNull("starts_at")) 0L else IsoTime.stored(node.opt("starts_at") as? String ?: bad()) ?: bad()
         val ends = if (node.isNull("ends_at")) 0L else IsoTime.stored(node.opt("ends_at") as? String ?: bad()) ?: bad()
@@ -244,7 +251,8 @@ internal object LayoutParser {
 
     // ------------------------------------------------------------------------------------------------ blocks
 
-    private fun block(node: JSONObject, depth: Int, mode: DesignMode, counts: Counts, layered: Boolean): Block {
+    /** [inTap]: the block is inside a tappable one, where nothing else may take a tap. */
+    private fun block(node: JSONObject, depth: Int, mode: DesignMode, counts: Counts, layered: Boolean, inTap: Boolean): Block {
         if (++counts.blocks > Limits.MAX_BLOCKS) tooMuch()
         val kind = BlockKind.of(node.opt("type") as? String) ?: throw Refused(SkipReason.UNKNOWN_BLOCK)
         onlyKeys(node, keys(kind))
@@ -262,6 +270,18 @@ internal object LayoutParser {
             else -> bad()
         }
         val block = Block(id, kind, style(node.opt("style"), mode, layered, kind, direction))
+        if (kind != BlockKind.BUTTON && node.has("tap_action") && !node.isNull("tap_action")) {
+            // A tap without a name is not a tappable block: it is a field this kind of block doesn't have
+            if (!node.has("tap_label") || node.isNull("tap_label")) unknownField()
+            if (inTap) bad()
+            counts.taps++
+            block.tapAction = node.opt("tap_action") as? JSONObject ?: bad()
+            // What a screen reader calls it: every tappable block has a name
+            block.tapLabelId = textId(node.opt("tap_label"))
+        } else if (node.has("tap_label") && !node.isNull("tap_label")) {
+            bad()
+        }
+        val within = inTap || block.tapAction != null
         when (kind) {
             BlockKind.CONTAINER -> {
                 if (depth > Limits.MAX_DEPTH) tooMuch()
@@ -271,7 +291,7 @@ internal object LayoutParser {
                 val list = ArrayList<Block>(children.length())
                 for (i in 0 until children.length()) {
                     val child = children.opt(i) as? JSONObject ?: bad()
-                    list.add(block(child, depth + 1, mode, counts, block.direction == Direction.LAYERED))
+                    list.add(block(child, depth + 1, mode, counts, block.direction == Direction.LAYERED, within))
                 }
                 block.children = list
             }
@@ -292,6 +312,7 @@ internal object LayoutParser {
                 if (node.has("aspect") && !node.isNull("aspect")) block.aspect = number(node.opt("aspect"), 0.1, 10.0)
             }
             BlockKind.BUTTON -> {
+                if (inTap) bad()
                 counts.buttons++
                 block.textId = textId(node.opt("text"))
                 block.variant = choice(if (node.has("variant")) node.opt("variant") else "primary", "primary", "secondary", "text")

@@ -10,6 +10,9 @@ import com.clikgate.messages.internal.layout.PlacedBlock
 import com.clikgate.messages.internal.layout.RenderInput
 import com.clikgate.messages.internal.safety.MessageRef
 import com.clikgate.messages.internal.safety.MessageSession
+import com.clikgate.messages.internal.story.Story
+import com.clikgate.messages.internal.story.StoryFrameView
+import com.clikgate.messages.internal.story.StoryHost
 
 /*
  * Where the rest of the module plugs into the safety layer and the renderer core. Everything here is called
@@ -51,9 +54,11 @@ internal interface MessageSource {
 internal class ActionSource(
     @JvmField val session: MessageSession,
     @JvmField val frame: FramePlan,
-    /** The button tapped; null for a tap on the whole message or slide. */
+    /** The button or tappable block tapped; null for a tap on the whole message or slide. */
     @JvmField val block: PlacedBlock?,
     @JvmField val context: Context,
+    /** The part of a story the tap was on; null anywhere else. */
+    @JvmField val partId: String? = null,
 )
 
 /** Carries out a checked action. */
@@ -119,4 +124,47 @@ internal interface DisplayListener {
 
     /** The slide of a carousel that is in front: the first one when the carousel is shown, then each one moved to. */
     fun onSlide(ref: MessageRef, showId: Long, slideId: String?, index: Int) {}
+}
+
+/** Adds what a story shows over its parts: the progress bars, the header, the close button, next and back. */
+internal interface StoryChrome {
+    /**
+     * Main thread, as a story's frame goes up. Adds its views with [StoryFrameView.addChrome] and returns what the
+     * player tells about the story as it plays, or null. [controls] move the story; they may be called from a tap.
+     */
+    fun decorate(frame: StoryFrameView, story: Story, controls: StoryControls): StoryProgress?
+}
+
+/** What a story's own controls can do. Main thread. */
+internal interface StoryControls {
+    fun next()
+    fun previous()
+    fun close()
+}
+
+/** Told how a story is getting on, to draw its progress. Main thread. */
+internal interface StoryProgress {
+    /**
+     * Part [index] of [count] is up, [elapsedMs] of its [durationMs] gone, and its time is [running] or standing
+     * still. Called whenever any of that changes; while it runs, time goes on by the clock from [elapsedMs].
+     */
+    fun onPart(index: Int, count: Int, durationMs: Long, elapsedMs: Long, running: Boolean)
+
+    /**
+     * [on]: parts don't move on by themselves (the phone is set to remove animations, or a screen reader or
+     * another accessibility service is in use), so next and back buttons must be on show.
+     */
+    fun onAssist(on: Boolean)
+}
+
+/** Hears how far people get in a story. No word of a story and nothing about the person is in any of it. */
+internal interface StoryListener {
+    /** Part [index] of [count] came up. [first]: this showing of the story hadn't got as far before. */
+    fun onPart(ref: MessageRef, showId: Long, partId: String, index: Int, count: Int, first: Boolean) {}
+
+    /**
+     * The story left the screen while part [index] was up, for [reason] (see [StoryHost]). [watched]: its last
+     * part had run to its end, or the person had tapped on past it.
+     */
+    fun onLeft(ref: MessageRef, showId: Long, partId: String?, index: Int, reason: String, watched: Boolean) {}
 }

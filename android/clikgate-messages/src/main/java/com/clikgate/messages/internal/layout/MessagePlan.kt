@@ -1,6 +1,7 @@
 package com.clikgate.messages.internal.layout
 
 import com.clikgate.messages.internal.gate.SafeAction
+import com.clikgate.messages.internal.safety.SkipReason
 
 /**
  * One block, placed: its box on the design frame (already mirrored for right-to-left), in design units as doubles
@@ -43,7 +44,7 @@ internal class FramePlan(
     @JvmField val widthPx: Int,
     @JvmField val heightPx: Int,
     @JvmField val blocks: List<PlacedBlock>,
-    /** The checked action of each button, by block id. */
+    /** The checked action of each button and of each tappable block, by block id. */
     @JvmField val actions: Map<String, SafeAction>,
     /** The checked action of a tap on the whole frame, if any. */
     @JvmField val tapAction: SafeAction?,
@@ -53,6 +54,13 @@ internal class FramePlan(
     /** A slide of the same carousel was left out because its picture isn't on the phone yet. */
     @JvmField
     var slidesWaiting: Boolean = false
+
+    /**
+     * The tappable blocks whose action didn't pass the safety check, by block id, with the reason: each is drawn
+     * like any other block and takes no tap.
+     */
+    @JvmField
+    var untappable: Map<String, SkipReason> = emptyMap()
 }
 
 /** A whole message, planned. */

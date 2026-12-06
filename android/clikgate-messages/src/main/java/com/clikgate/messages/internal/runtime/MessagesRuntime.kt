@@ -24,6 +24,7 @@ import com.clikgate.messages.internal.gate.PairingConfirm
 import com.clikgate.messages.internal.gate.RealCore
 import com.clikgate.messages.internal.host.ActivityTracker
 import com.clikgate.messages.internal.host.OverlayHost
+import com.clikgate.messages.internal.story.StoryHost
 import com.clikgate.messages.internal.host.ScreenListener
 import com.clikgate.messages.internal.image.ImageMemory
 import com.clikgate.messages.internal.layout.Block
@@ -93,6 +94,8 @@ internal object MessagesRuntime {
     @Volatile @JvmField var display: DisplayListener? = null
     @Volatile @JvmField var overlayChrome: OverlayChrome? = null
     @Volatile @JvmField var carouselChrome: CarouselChrome? = null
+    @Volatile @JvmField var storyChrome: StoryChrome? = null
+    @Volatile @JvmField var storyListener: StoryListener? = null
 
     /**
      * False while the app's host lets no pop-up message over the app (an app made with another framework, whose
@@ -163,6 +166,18 @@ internal object MessagesRuntime {
             host.listener = display
             host.allowed = { popUps }
             host.onChanged = { surroundings() }
+            host.busy = { storiesOnce.made && stories.showing }
+        }
+    }
+    private val storiesOnce: Once<StoryHost> = Once {
+        StoryHost(tracker, pipeline, mounter, memory.lowMemoryPhone, ::nextShowId).also { host ->
+            host.chrome = storyChrome
+            host.actions = actions
+            host.listener = display
+            host.stories = storyListener
+            host.allowed = { popUps }
+            host.onChanged = { surroundings() }
+            host.busy = { overlayOnce.made && overlay.showing }
         }
     }
     private val httpOnce = Once { MessageHttp(core) }
@@ -179,6 +194,9 @@ internal object MessagesRuntime {
 
     /** Bottom sheets, dialogs and full-screen messages. Main thread. */
     val overlay: OverlayHost get() = overlayOnce.get()
+
+    /** Stories: one at a time, full-screen, over the screen in front. Main thread. */
+    val stories: StoryHost get() = storiesOnce.get()
     val http: MessageHttp get() = httpOnce.get()
     val assetStore: AssetStore get() = assetStoreOnce.get()
 
@@ -191,10 +209,10 @@ internal object MessagesRuntime {
     /** True while messages may be drawn and their images downloaded: on, and not paused by the organisation. */
     val mayShow: Boolean get() = gate.mayShow
 
-    val overlayShowing: Boolean get() = overlayOnce.made && overlay.showing
+    val overlayShowing: Boolean get() = (overlayOnce.made && overlay.showing) || (storiesOnce.made && stories.showing)
 
     /** True while a pop-up message is on the screen, over whatever the places show. */
-    val overlayCovering: Boolean get() = overlayOnce.made && overlay.covering
+    val overlayCovering: Boolean get() = (overlayOnce.made && overlay.covering) || (storiesOnce.made && stories.covering)
 
     /** The pop-up message that is up and staying, if any. Main thread. */
     val overlayShown: MessageRef? get() = if (overlayOnce.made) overlay.shown else null
@@ -361,6 +379,9 @@ internal object MessagesRuntime {
         display = null
         overlayChrome = null
         carouselChrome = null
+        storyChrome = null
+        storyListener = null
+        LocalValues.resetForTests()
         popUps = true
         components.clear()
         signingKeys = emptyList()
@@ -377,7 +398,7 @@ internal object MessagesRuntime {
         WorkClock.frontSince = System.nanoTime()
         showIds.set(1)
         PlaceController.resetForTests()
-        for (once in arrayOf(stateOnce, memoryOnce, mounterOnce, pipelineOnce, overlayOnce, httpOnce, assetStoreOnce, assetsOnce)) once.reset()
+        for (once in arrayOf(stateOnce, memoryOnce, mounterOnce, pipelineOnce, overlayOnce, storiesOnce, httpOnce, assetStoreOnce, assetsOnce)) once.reset()
     }
 
     private const val LOW_MEMORY_CLASS_MB = 96
