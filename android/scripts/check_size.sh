@@ -44,8 +44,9 @@ cd "$(dirname "$0")/.."
 CORE_BUDGET_KB=150
 ENGAGE_BUDGET_KB=44
 # 301 KB before tappable blocks, values filled in by the app and the groundwork for stories went in (3.3 KB,
-# measured 304.1 KB). The story player itself is counted once an app can reach it.
-MESSAGES_BUDGET_KB=305
+# measured 304.1 KB). 305 KB until stories, their circles and header, app variables, tap areas and wide-screen
+# columns could be reached from the public API (measured 355.9 KB).
+MESSAGES_BUDGET_KB=356
 # The hooks for hosts in other frameworks, which a native Android app never calls (see above)
 HOOKS_CLASS=com.clikgate.messages.ClikgateMessagesHost
 AGP_BUILD_TOOLS=35.0.0 # AGP 8.9's default; update together with agp in gradle/libs.versions.toml

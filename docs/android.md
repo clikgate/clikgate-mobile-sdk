@@ -552,9 +552,9 @@ paired doesn't have, and which isn't made by looking. You can also switch
 messages off yourself with `ClikgateMessages.setEnabled(false)` (any time, from any thread; remembered across
 launches). Deep links, attribution, goals and referrals are never affected.
 
-**Size.** In a native Android app that already has the Clikgate SDK, Clikgate Engage adds 299.1 KB after R8; our
-build keeps it under 300 KB in a native app. With its Compose layer in use it is 305.6 KB, and in an app made with
-React Native or Flutter, which also keeps the hooks those packages call, 304.8 KB; those two figures are measured
+**Size.** In a native Android app that already has the Clikgate SDK, Clikgate Engage adds 355.9 KB after R8; our
+build keeps it at or under 356 KB in a native app. With its Compose layer in use it is 362.4 KB, and in an app made with
+React Native or Flutter, which also keeps the hooks those packages call, 361.9 KB; those two figures are measured
 and have no limit.
 
 **Only messages your organisation signed.** Before a message can be published, your organisation's own signing
@@ -691,6 +691,53 @@ servers or the network send can add a message or change one. Without your keys i
    languages, a language switch (redrawn within a second) and whether your font has every letter of each language.
    The dashboard compares the IDs of the keys the app has with the keys your signing service signs with.
 
+### Your app's own variables
+
+Names are shared with Clikgate; values stay on this device and are never sent to Clikgate. A message can greet a
+person by name or show a balance your app knows, written `{{first_name}}` or, with a fallback for that one use,
+`{{first_name|there}}`. Tell the SDK which names your app can fill and what each one means (the dashboard lists
+them for the editor), then give the values when a message asks:
+
+```kotlin
+ClikgateMessages.setLocalVariables(listOf(
+    ClikgateLocalVariable("first_name", "The person's first name"),
+    ClikgateLocalVariable("balance", "Wallet balance, formatted"),
+))
+ClikgateMessages.onMessageValues { needed -> mapOf("first_name" to user.firstName, "balance" to wallet.shown) }
+```
+
+- **Only names and descriptions are sent**, with your app version, and again only when they change. The debug
+  log says `Local variables: names reported, values never sent`.
+- **Values are asked for just before a message is drawn**, off the main thread, only for the names that message
+  uses and that you listed. An answer that takes longer than 300 ms, or throws, leaves the fallbacks. Values
+  are plain text, at most 60 characters (fewer when your Clikgate settings say so), and are never stored,
+  logged or sent. A name without a value takes that use's fallback, then the one the message
+  gives for the name.
+- **Clikgate's own values** (`{{campaign_name}}`, `{{reward_amount}}` and the others) are written the same way and
+  filled by Clikgate. A message with a value missing and no fallback is not shown.
+- **Preview on my phone** pictures these values as placeholders unless the phone was paired with "Pair and show my
+  values".
+
+### Stories
+
+A story is a short run of full-screen parts (up to 10) that people tap through. In a place, the stories for it show
+as a row of up to 8 circles with their labels: a ring in your theme's primary colour for a story not seen yet, a
+grey one once it was opened. Unseen stories come first, then by priority. Screen readers call each one "Story:
+Offers, not seen" (or "seen"). A place shows its circles only once every picture of the story is on the phone; a
+place with no story to show takes no space. A story with a trigger opens over the screen by itself instead, and
+follows the same limits and quiet screens as other pop-ups.
+
+Each part shows for its own time (3 to 15 seconds) with a bar per part at the top, your app's name, the story's label
+and a close button. Tap the right side for the next part, the left side for the one before, hold to pause, pull down
+to close. When the phone is set to remove animations, or a screen reader is on, parts wait to be moved on and next
+and back buttons show. `ClikgateMessagesHost.setPopUpsAllowed(false)` closes a story that is up. The dashboard sees
+`inapp_view`, `inapp_story_part_view` and `inapp_tap` with the part's ID, `inapp_story_close` with the part it was
+closed on, and `inapp_story_complete` when the last part ran to its end. Nothing to set up beyond a place.
+
+**Tablets.** A message can be meant for phones or for tablets only: a tablet is a device whose screen is at least
+600 dp on its shorter side. On a wide screen, messages keep to a readable column (dialogs 480 dp, bottom sheets
+640 dp, full-screen messages and stories 600 dp), centred.
+
 ### Languages
 
 The SDK follows your app's language, not the phone's. On Android 13 and later it reads your app's languages from its
@@ -776,7 +823,7 @@ ClikgateMessages.checkInterval = 120.seconds   // import kotlin.time.Duration.Co
     SDK doesn't name the link that opened the app: pair with the code there.
   - **Pairing.** Give `pair` the code the dashboard shows, or the whole text of its QR code
     (`clikgate-pair:<code>`). The phone asks the person holding it first, on a small screen of the SDK's own:
-    "Pair this phone to preview drafts?", with your app's name and what pairing does. Only "Pair" sends the code;
+    "Pair this phone to preview drafts?", with your app's name and what pairing does. Only "Pair" (or "Pair and show my values", which lets previews picture your app's own values) sends the code;
     "Not now" sends nothing and leaves the code unspent. `pair` needs a screen of your app in front to ask on.
     A code works once and for ten minutes. With the code the phone sends its model
     (for the dashboard's "Pair this Pixel 8?") and a preview ID that it makes for itself from random bits for

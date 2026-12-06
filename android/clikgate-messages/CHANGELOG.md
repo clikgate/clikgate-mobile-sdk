@@ -6,6 +6,26 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
 
 ## 1.0.0 (unreleased): In-app messages
 
+- **Stories.** A place can show a row of up to 8 story circles: a ring in the theme's primary colour until a
+  story is opened, grey after; unseen first, then by priority; named for screen readers ("Story: Offers, not
+  seen"). A tap opens the story full screen: up to 10 parts, each 3 to 15 seconds, with progress bars, the app's
+  name, the story's label and a close button, and next and back buttons when animations are off or a screen
+  reader is on. A story with a trigger opens by itself and follows the pop-up limits and quiet screens.
+  `setPopUpsAllowed(false)` closes it. New events: `inapp_story_part_view`, `inapp_story_close` (with the part
+  it was closed on) and `inapp_story_complete`.
+- **Any block can take a tap.** Besides buttons, up to four blocks of a message can open something. A tap this
+  version can't read or do leaves only that block without it; the message still shows. Each tap area is at
+  least 44 dp and no two overlap. A tap on the whole message is reported with `button_id` `message`.
+- **Your app's own variables.** Names are shared with Clikgate; values stay on this device and are never sent to
+  Clikgate. `ClikgateMessages.setLocalVariables(listOf(ClikgateLocalVariable("first_name", "…")))` reports the
+  names and descriptions; `onMessageValues { needed -> … }` gives the values just before a message is drawn.
+  Messages write them `{{first_name}}` or `{{first_name|there}}`, and Clikgate's own values the same way.
+- **Tablets.** Messages can be meant for phones or tablets (a screen at least 600 dp on its shorter side). On wide
+  screens, dialogs keep to 480 dp, bottom sheets to 640 dp, full-screen messages, stories and inline messages to
+  600 dp, centred.
+- **Preview on my phone** sends whether the device is a phone or a tablet and which way it is turned, and for a
+  story the checks of each part. Pairing can be "Pair and show my values", so previews picture your app's own
+  values instead of placeholders.
 - **Dark mode keeps buttons readable.** A primary colour given for light mode only also serves dark mode, and now
   the text on it goes with it: dark mode takes the light on-primary colour unless the app gives a dark primary or a
   dark on-primary (the neutral dark on-primary, made for the neutral dark primary, read at 3.6:1 on a brand green).
@@ -16,9 +36,9 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
   (`Clikgate Engage 1.0.0 needs Clikgate SDK 2.1.8 or later; this app has …`); the rest of the app runs as it
   would without the add-on. It tells
   Clikgate its version and the Clikgate SDK's, so "Check my setup" can say which app has it and what to update.
-- **Size.** In a native Android app that already has the Clikgate SDK, Clikgate Engage adds 299.1 KB after R8;
-  the build holds a native app to under 300 KB. When its Compose layer is used it is 305.6 KB, and in an app made
-  with React Native or Flutter, where the hooks for those packages are kept as well, 304.8 KB; those two figures
+- **Size.** In a native Android app that already has the Clikgate SDK, Clikgate Engage adds 355.9 KB after R8;
+  the build holds a native app to 356 KB at most. When its Compose layer is used it is 362.4 KB, and in an app made
+  with React Native or Flutter, where the hooks for those packages are kept as well, 361.9 KB; those two figures
   are measured and have no limit. A build that R8 shrinks doesn't
   carry the lines of the debug log.
 - **Updates without an app restart.** While the app is in front, the add-on asks Clikgate whether anything changed
