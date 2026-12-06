@@ -68,6 +68,9 @@ enum MsgDesignMode: Int, Sendable {
 
     /// Custom designs and image banners are laid out on the 360-unit design frame and scaled evenly.
     var usesDesignFrame: Bool { self != .matchApp }
+
+    /// The widest a frame of this mode is drawn, in points.
+    var maxWidth: Double { self == .imageBanner ? MsgLimits.columnWidth : MsgLimits.designMaxWidth }
 }
 
 enum MsgBlockKind: Int, Sendable {
@@ -232,6 +235,12 @@ final class MsgBlock: @unchecked Sendable {
     var labelId: String?
     // progress
     var goalKeys: [String] = []
+    /// What a tap on the block does (any block but a button, which has its `action`), with the id of the words a
+    /// screen reader calls it by. Nil: the block takes no tap.
+    var tap: MsgActionSpec?
+    var tapLabelId: String?
+    /// The block doesn't dim while it is pressed.
+    var plainPress = false
 
     init(id: String, kind: MsgBlockKind) {
         self.id = id
@@ -266,10 +275,23 @@ struct MsgCarouselSettings: Sendable {
     /// Where the slides sit on a place `width` device units wide when `slides` are shown.
     func track(width: Double, slides: Int) -> MsgCarouselTrack {
         func round4(_ value: Double) -> Double { (value * 10_000).rounded() / 10_000 }
-        let sides: Double = slides < 2 || slideSize == .full ? 0 : slideSize == .peek ? 1 : 2
-        guard sides > 0 else { return MsgCarouselTrack(slideWidth: round4(width), gap: 0, inset: 0, x: 0, pitch: round4(width)) }
-        // Never narrower than half the place: the side space is capped, and the inset gives way before the gap
-        let slide = round4(max(width - sides * Double(sideInset + slideGap), width / 2))
+        let most = MsgLimits.columnWidth
+        var sides: Double = slideSize == .full ? 0 : slideSize == .peek ? 1 : 2
+        // One slide: the place's width, at most the column's, in the middle of the place
+        if slides < 2 {
+            let slide = round4(min(width, most))
+            return MsgCarouselTrack(slideWidth: slide, gap: 0, inset: 0, x: round4((width - slide) / 2), pitch: slide)
+        }
+        var wanted = width - sides * Double(sideInset + slideGap)
+        if sides == 0 {
+            guard width > most else { return MsgCarouselTrack(slideWidth: round4(width), gap: 0, inset: 0, x: 0, pitch: round4(width)) }
+            // A full slide on a place wider than the column sits at the start, and the next one shows beside it
+            sides = 1
+            wanted = most
+        }
+        // Never narrower than half the place (the side space is capped, and the inset gives way before the gap),
+        // and never wider than the column, which comes last
+        let slide = round4(min(max(wanted, width / 2), most))
         let side = round4((width - slide) / sides)
         let gap = round4(min(Double(slideGap), side))
         return MsgCarouselTrack(slideWidth: slide, gap: gap, inset: round4(side - gap), x: sides == 2 ? round4((width - slide) / 2) : 0,
@@ -323,6 +345,12 @@ final class MsgLayout: @unchecked Sendable {
     var darkRoot: MsgBlock?
     /// A tap on the whole message (inline banner and card).
     var tapAction: MsgActionSpec?
+    /// What a screen reader calls a tap on the whole message.
+    var tapLabelId: String?
+    /// The colour around the frame, where the layout names one (a story part).
+    var background: MsgColor?
+    /// The actions of tappable blocks. One that fails its check leaves its block without a tap; the message shows.
+    var taps = ContiguousArray<MsgActionSpec>()
     var dismiss = MsgDismissRules()
     /// Custom design: text that doesn't fit a fixed box shrinks (down to 85 %) instead of wrapping.
     var shrinksText = false
@@ -354,6 +382,9 @@ final class MsgLayout: @unchecked Sendable {
         copy.root = root
         copy.darkRoot = darkRoot
         copy.tapAction = tapAction
+        copy.tapLabelId = tapLabelId
+        copy.background = background
+        copy.taps = taps
         copy.dismiss = dismiss
         copy.shrinksText = shrinksText
         copy.carousel = carousel

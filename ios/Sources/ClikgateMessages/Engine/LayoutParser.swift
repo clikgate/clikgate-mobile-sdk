@@ -11,11 +11,11 @@ enum MsgLayoutParser {
         try MsgFault.hit(.parse)
         let r = MsgReader()
         guard let json = content as? [String: Any], let version = r.int(json, "schema_version") else { throw MsgSkipReason.invalidLayout }
-        guard version == MsgLimits.supportedSchemaVersion else { throw MsgSkipReason.schemaVersionUnsupported }
+        guard version >= 1, version <= MsgLimits.supportedSchemaVersion else { throw MsgSkipReason.schemaVersionUnsupported }
         guard let format = MsgFormat(name: formatName) else { throw MsgSkipReason.invalidLayout }
         let isCarousel = format == .inlineCarousel
         r.only(json, isCarousel ? "schema_version design_mode root dark tap_action dismiss text_overflow carousel slides"
-                                : "schema_version design_mode root dark tap_action dismiss text_overflow")
+                                : "schema_version design_mode root dark tap_action tap_label dismiss text_overflow")
         let layout = MsgLayout(format: format)
         let walker = Walker(r, layout)
         if isCarousel {
@@ -34,6 +34,11 @@ enum MsgLayoutParser {
             if r.value(json, "tap_action") != nil {
                 if format != .inlineBanner, format != .inlineCard { r.fail(.invalidLayout) }
                 layout.tapAction = walker.action(json.at("tap_action"))
+            }
+            // What a screen reader calls a tap on the whole message: only with one
+            if r.value(json, "tap_label") != nil {
+                if layout.tapAction == nil { r.fail(.invalidLayout) }
+                layout.tapLabelId = walker.textId(json, "tap_label", required: true)
             }
         }
         // What closes a pop-up message; a full-screen message always has a visible close button
@@ -191,7 +196,8 @@ private final class Walker {
             r.fail(.unknownBlock)
             return nil
         }
-        r.only(json, "id type style" + Self.blockKeys.components(separatedBy: "|")[index])
+        r.only(json, (kind == .button || kind == .spacer || kind == .divider ? "id type style" : "id type style tap")
+                     + Self.blockKeys.components(separatedBy: "|")[index])
         guard let id = r.string(json, "id"), MsgPattern.isBlockId(id), !blockIds.has(id) else {
             r.fail(.invalidLayout)
             return nil
@@ -201,6 +207,7 @@ private final class Walker {
         let block = MsgBlock(id: id, kind: kind)
         if kind == .container { block.direction = r.pick(json, "direction", "vertical horizontal layered", else: .invalidLayout) ?? .vertical }
         if let raw = r.object(json, "style") { block.style = style(raw, block, custom: mode != .matchApp, layeredParent: layeredParent) }
+        if let raw = json.at("tap") { tap(raw, block) }
         switch kind {
         case .container:
             if depth > MsgLimits.maxDepth { r.fail(.limitExceeded) }
@@ -295,7 +302,24 @@ private final class Walker {
         return r.date(json, key)
     }
 
-    private func textId(_ json: [String: Any], _ key: String, required: Bool) -> String? {
+    /// A block's tap: `{"action": {…}, "label": text id, "press_effect": "default" | "none"}`. It never refuses a
+    /// message: a tap this version can't read whole (a field or an action it doesn't know, no label) leaves the
+    /// block drawn without one, so a tap saved by a newer editor never hides a message.
+    private func tap(_ any: Any, _ block: MsgBlock) {
+        let own = MsgReader()
+        guard !r.isBroken, let json = any as? [String: Any], let spec = MsgActionSpec.read(json.at("action"), own),
+              let label = own.string(json, "label"), MsgPattern.isTextId(label) else { return }
+        own.only(json, "action label press_effect")
+        let effect = own.word(json, "press_effect", "default none", else: .invalidLayout)
+        guard !own.isBroken else { return }
+        block.tap = spec
+        block.tapLabelId = label
+        block.plainPress = effect == 1
+        layout.taps.append(spec)
+        Self.add(label, to: &layout.altTextIds)
+    }
+
+    func textId(_ json: [String: Any], _ key: String, required: Bool) -> String? {
         guard let id = r.string(json, key) else {
             if required { r.fail(.invalidLayout) }
             return nil

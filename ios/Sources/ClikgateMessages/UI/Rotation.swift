@@ -77,6 +77,7 @@ final class MsgRotation: @unchecked Sendable {
             slide.values = values[index]
             slide.shrinks = own.shrinksText
             layout.slides.append(slide)
+            layout.taps.append(contentsOf: own.taps)
             for id in own.textIds { layout.textIds.append(slide.prefix + id) }
             for id in own.altTextIds { layout.altTextIds.append(slide.prefix + id) }
             for id in own.assetIds where !layout.assetIds.has(id) { layout.assetIds.append(id) }

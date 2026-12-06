@@ -891,6 +891,9 @@ final class MsgPresenter {
             do {
                 // With this person's values in them, the addresses are checked as they will be at a tap
                 for spec in layout.actions { _ = try MsgActionSafety.check(spec, policy: policy, values: values) }
+                // A tap that fails the same check costs only its own block its tap
+                made.env.untappable = layout.untappable(policy: policy, values: values)
+                if !made.env.untappable.isEmpty { MsgDebugLog.note(message.id, "taps left out (their action isn't allowed here): " + made.env.untappable.joined(separator: ", ")) }
                 made.env.texts = try MsgLanguages.texts(for: layout, words: words, values: filled ? nil : values, language: filled ? nil : language)
             } catch {
                 let reason = error as? MsgSkipReason

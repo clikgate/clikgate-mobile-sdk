@@ -112,7 +112,7 @@ final class MsgRuntime {
         guard services.gate.mayDraw else { return nil }
         let surface = services.guardian.runTimed(.surfaceBuild, prepared.message) {
             try MsgSurfaceView(prepared: prepared, index: index, components: components, fonts: services.fonts) { [weak self] box in
-                guard let action = box.block.action else { return }
+                guard let action = box.block.action ?? box.block.tap else { return }
                 self?.run(action, in: prepared, surface: index, blockId: box.id)
             }
         }
@@ -136,7 +136,7 @@ final class MsgRuntime {
                                        message: prepared.message) { [weak self] index in
             guard let self = self else { throw MsgSkipReason.renderFailed }
             let surface = try MsgSurfaceView(prepared: prepared, index: index, components: self.components, fonts: self.services.fonts) { [weak self] box in
-                guard let action = box.block.action else { return }
+                guard let action = box.block.action ?? box.block.tap else { return }
                 self?.run(action, in: prepared, surface: index, blockId: box.id)
             }
             if slides.indices.contains(index), let tap = slides[index].tapAction {

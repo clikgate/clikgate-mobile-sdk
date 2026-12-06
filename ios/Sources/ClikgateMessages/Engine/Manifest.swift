@@ -205,7 +205,7 @@ final class MsgManifest: @unchecked Sendable {
         guard data.count <= 4 * 1024 * 1024,
               let object = MsgFile.object(data) else { throw MsgSkipReason.invalidLayout }
         let r = MsgReader(lenient: true)
-        guard r.int(object, "schema_version") == MsgLimits.supportedSchemaVersion else { throw MsgSkipReason.schemaVersionUnsupported }
+        guard r.int(object, "schema_version") == MsgLimits.manifestSchemaVersion else { throw MsgSkipReason.schemaVersionUnsupported }
         // A manifest lists at most 200 messages: one with more is refused whole, and the last one stays
         let messages = r.list(object, "messages") ?? []
         guard messages.count <= 200 else { throw MsgSkipReason.limitExceeded }
@@ -302,6 +302,7 @@ final class MsgManifest: @unchecked Sendable {
         // Where its Clikgate links lead: as signed with it, and from nowhere else
         let links = r.object(message, "links")
         for spec in layout.actions { spec.resolve(links) }
+        for spec in layout.taps { spec.resolve(links) }
         let entry = MsgEntry(id: id, version: version, variant: r.string(signed, "variant"), format: format, layout: layout)
         entry.placeKey = r.string(message, "place_key")
         entry.screen = r.string(message, "screen")

@@ -38,7 +38,7 @@ final class ManifestAndRulesTests: XCTestCase {
 
     func testAMessageThisSDKCantReadIsLeftOutWithItsReasonAndTheRestIsUsed() throws {
         var newer = TestManifest.card(TestIds.make("iam_", "N"))
-        newer["content"] = ["schema_version": 2, "root": [:]]
+        newer["content"] = ["schema_version": 3, "root": [:]]
         var unknown = TestManifest.card(TestIds.make("iam_", "U"))
         unknown["content"] = ["schema_version": 1, "root": ["id": "r", "type": "container", "children": [["id": "x", "type": "video"]]]]
         let manifest = try TestManifest.parsed([newer, unknown, TestManifest.card()])

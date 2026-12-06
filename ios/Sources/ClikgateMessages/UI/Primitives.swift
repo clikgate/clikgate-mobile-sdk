@@ -77,7 +77,7 @@ final class MsgBoxView: UIControl {
     /// can also be tapped as a whole) doesn't begin on a button, so the button's action runs and no other. The
     /// system keeps such a tap away from its own controls only, and this is a plain control.
     override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-        if box.kind == .button, recognizer.view !== self, let tap = recognizer as? UITapGestureRecognizer,
+        if isUserInteractionEnabled, recognizer.view !== self, let tap = recognizer as? UITapGestureRecognizer,
            tap.numberOfTapsRequired == 1, tap.numberOfTouchesRequired == 1 {
             return false
         }
@@ -168,11 +168,46 @@ final class MsgBoxView: UIControl {
     /// How many points one of this view's units is on screen (the surface's scale).
     private var pointsPerUnit: CGFloat = 1
 
-    /// A button's touch area is at least 44 points across on screen, even when the design is scaled down.
+    /// Where the box answers to touches, and the whole frame, both in the box's own units. Nil: it takes no tap.
+    private var reach: CGRect?
+    private var around = CGRect.zero
+    /// Whether the box dims while it is pressed.
+    private var dims = true
+
+    /// Sets where a button or a tappable block answers to touches (nil: it lost its tap to another one).
+    func setReach(_ reach: CGRect?, around: CGRect) {
+        guard box.kind == .button || box.block.tap != nil else { return }
+        self.reach = reach
+        self.around = around
+        if box.kind == .button || reach == nil { isUserInteractionEnabled = reach != nil }
+    }
+
+    /// Makes a block that isn't a button take a tap: a button for screen readers, called by `label`.
+    func makeTappable(label: String?) {
+        guard box.kind != .button, !isUserInteractionEnabled else { return }
+        isUserInteractionEnabled = true
+        dims = !box.block.plainPress
+        addTarget(self, action: #selector(tapped), for: .touchUpInside)
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        if let label = label, !label.isEmpty { accessibilityLabel = label }
+    }
+
+    /// What is touched is at least 44 points across on screen, even when the design is scaled down: inside the
+    /// message the box's own area (which never overlaps another's), and for a button at the message's edge as far
+    /// outside the message as 44 points about its middle reach.
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        guard box.kind == .button else { return super.point(inside: point, with: event) }
+        guard let reach = reach else { return super.point(inside: point, with: event) }
+        if reach.contains(point) { return true }
+        guard box.kind == .button, !around.contains(point) else { return false }
         let wanted = 44 / max(0.1, pointsPerUnit)
         return bounds.insetBy(dx: min(0, (bounds.width - wanted) / 2), dy: min(0, (bounds.height - wanted) / 2)).contains(point)
+    }
+
+    /// The same for screen readers and Switch Control: the area that answers is what they outline and activate.
+    override var accessibilityFrame: CGRect {
+        get { reach.map { UIAccessibility.convertToScreenCoordinates($0, in: self) } ?? super.accessibilityFrame }
+        set { super.accessibilityFrame = newValue }
     }
 
     /// Sharper text when the surface is scaled up: the backing store follows the screen scale times the surface's.
@@ -280,7 +315,7 @@ final class MsgBoxView: UIControl {
     }
 
     override var isHighlighted: Bool {
-        didSet { if box.kind == .button { alpha = CGFloat(box.opacity) * (isHighlighted ? 0.6 : 1) } }
+        didSet { if isUserInteractionEnabled, dims { alpha = CGFloat(box.opacity) * (isHighlighted ? 0.6 : 1) } }
     }
 
     @objc private func tapped() { onTap?(box) }
