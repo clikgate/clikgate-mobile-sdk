@@ -3,7 +3,7 @@ name: SDK boundaries (core vs Engage)
 # Per core SDK a public-API snapshot check that also asserts
 # core has no leaderboard / referral-stats / link-creation / code / share / identity-signal API,
 # a dependency check (core never depends on Engage) and the size budgets
-# (core Android < 150 KB, Engage Android < 44 KB, core iOS < 410 KB, Engage iOS < 98 KB, the iOS in-app messages add-on < 567 KB; since 2.1.0 Engage ships inside each core package, measured separately), plus the generated Provider types check and the release scan of each package's published sources. For iOS in-app messages also: the safety rules of the module's source, the Clikgate SDK unchanged byte for byte (packaging included), the startup budget and the module's platform-neutral tests.
+# (core Android < 150 KB, Engage Android < 44 KB, core iOS < 410 KB, Engage iOS < 98 KB, the iOS in-app messages add-on < 619 KB; since 2.1.0 Engage ships inside each core package, measured separately), plus the generated Provider types check and the release scan of each package's published sources. For iOS in-app messages also: the safety rules of the module's source, the Clikgate SDK unchanged byte for byte (packaging included), the startup budget and the module's platform-neutral tests.
 # Same checks locally: scripts/check_sdk_boundaries.sh
 
 # Changes that touch only the setup command (cli/, its workflows and its version check) can't
