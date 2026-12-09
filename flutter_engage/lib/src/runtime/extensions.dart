@@ -1,5 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/widgets.dart' show BuildContext, Widget;
+
 import '../layout/model.dart';
 import '../layout/plan.dart';
 import '../layout/styles.dart';
@@ -106,6 +109,49 @@ abstract class ActionPerformer {
   /// `action.resolved(values)`, which checks the filled address again. Answers true when the message should
   /// close afterwards. An error here is reported as `action_failed` and never takes the message down.
   FutureOr<bool> perform(SafeAction action, Map<String, String> values, ActionSource source);
+}
+
+/// What a story's own controls can do. They may be called from a tap.
+abstract class StoryControls {
+  /// The next part; after the last one, the next story of the row the person hasn't seen, else the story closes.
+  void next();
+
+  /// The part before; on a story's first part, the story before it in the row.
+  void previous();
+  void close();
+}
+
+/// How a story is getting on: part [index] of [count] is up, [elapsedMs] of its [durationMs] gone, and its time
+/// is [running] or standing still. While it runs, time goes on by the clock from [elapsedMs]: nothing ticks.
+class StoryProgress {
+  const StoryProgress(this.index, this.count, this.durationMs, this.elapsedMs, this.running, this.assist);
+
+  final int index;
+  final int count;
+  final int durationMs;
+  final int elapsedMs;
+  final bool running;
+
+  /// Parts don't move on by themselves (animations are off on the phone, or a screen reader or another way of
+  /// getting around without touch is in use): next and back buttons must be on show, and reachable.
+  final bool assist;
+}
+
+/// A story that is up, for whoever draws what lies over its parts.
+class StoryView {
+  const StoryView(this.ref, this.progress, this.controls);
+
+  final MessageRef ref;
+  final ValueListenable<StoryProgress> progress;
+  final StoryControls controls;
+}
+
+/// Draws what a story shows over its parts: the progress bars, the header, the close button, and next and back
+/// when [StoryProgress.assist] says so. Built inside the story's frame, in a box as wide as the part's column
+/// and as tall as the window's safe area; whatever in it takes a tap is wrapped in a `StoryControl`, so a touch
+/// on it is never read as a tap on the story.
+abstract class StoryChrome {
+  Widget build(BuildContext context, StoryView view);
 }
 
 /// Hears what happens to messages on screen, to report events. One showing has one `showId`, however often it

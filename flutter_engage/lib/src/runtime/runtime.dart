@@ -21,6 +21,7 @@ import '../safety/files.dart';
 import '../safety/guard.dart';
 import '../safety/log.dart';
 import '../safety/reasons.dart';
+import '../story/host.dart';
 import '../trust/keys.dart';
 import '../view/meter.dart';
 import '../view/painters.dart';
@@ -79,6 +80,9 @@ class MessagesRuntime implements GateListener {
         ..ask = _published;
   late final MessagePipeline pipeline = MessagePipeline(this);
   late final OverlayHost overlay = OverlayHost(this);
+
+  /// The story player (made the first time it is asked for).
+  late final StoryHost stories = StoryHost(this);
   late final Opener opener = Opener(host);
   final Ambient ambient = Ambient();
   final FrameworkMeter meter = FrameworkMeter();
@@ -101,6 +105,9 @@ class MessagesRuntime implements GateListener {
   MessageSource? source;
   ActionPerformer? actions;
   DisplayListener? display;
+
+  /// Draws what a story shows over its parts; without one a story has no header and no controls of its own.
+  StoryChrome? storyChrome;
 
   /// 0: light or dark as the phone is set. 1: always light. 2: always dark.
   int appearance = 0;

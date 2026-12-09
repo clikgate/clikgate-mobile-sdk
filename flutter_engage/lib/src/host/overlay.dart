@@ -14,6 +14,7 @@ import '../runtime/runtime.dart';
 import '../safety/clock.dart';
 import '../safety/guard.dart';
 import '../safety/reasons.dart';
+import '../story/host.dart';
 import '../view/guarded.dart';
 import 'ambient.dart';
 import 'back.dart';
@@ -166,6 +167,16 @@ class OverlayHost {
   Showing? get up => shown.value;
   PreviewNote? get note => noted.value;
 
+  /// The host widget that is in the tree; null when the app has none there now.
+  MessagesHostState? get host => _state;
+
+  /// True while a pop-up or a question is up or a pop-up is on its way: nothing else goes over the app.
+  bool get busy => up != null || asked.value != null || _pending != null;
+
+  /// Something else that covers the screen (a story) takes the phone's Back while it is up, and gives it back.
+  void holdBack() => _arm();
+  void giveBack() => Guard.release(_disarm);
+
   /// True when a pop-up could be shown now: a host widget is in the tree, nothing is up or on its way, the app
   /// is in front, messages may show, and the keyboard is down.
   bool canShow() {
@@ -175,6 +186,7 @@ class OverlayHost {
         up == null &&
         asked.value == null &&
         _pending == null &&
+        !runtime.stories.showing &&
         runtime.gate.mayShow &&
         !Safety.tripped &&
         runtime.ambient.inFront &&
@@ -222,6 +234,7 @@ class OverlayHost {
         !state.mounted ||
         up != null ||
         this.asked.value != null ||
+        runtime.stories.showing ||
         !runtime.gate.mayShow ||
         !runtime.ambient.inFront ||
         state.keyboardUp ||
@@ -365,6 +378,10 @@ class OverlayHost {
       answer(false);
       return true;
     }
+    if (runtime.stories.covering) {
+      runtime.stories.dismiss('back');
+      return true;
+    }
     if (up == null) return false;
     dismiss('back');
     return true;
@@ -374,7 +391,12 @@ class OverlayHost {
   /// question is up, or the app isn't in front.
   bool ask(Question question) => Guard.run(GuardSite.present, null, false, () {
         final state = _state;
-        if (state == null || !state.mounted || up != null || asked.value != null || !runtime.ambient.inFront) {
+        if (state == null ||
+            !state.mounted ||
+            up != null ||
+            asked.value != null ||
+            runtime.stories.showing ||
+            !runtime.ambient.inFront) {
           return false;
         }
         asked.value = question;
@@ -432,7 +454,7 @@ class OverlayHost {
     _rearming = true;
     Guard.always(() {
       _rearming = false;
-      if (up == null && asked.value == null) return;
+      if (up == null && asked.value == null && !runtime.stories.covering) return;
       _disarm();
       _arm();
     });
@@ -470,6 +492,7 @@ class OverlayHost {
     _state = null;
     cancelPending();
     answer(false, gone: true);
+    runtime.stories.hostGone();
     final showing = up;
     // Its screen is gone: it goes with it, on the next turn (this is called while the tree is taken apart)
     if (showing != null) Guard.always(() => finish(showing));
@@ -516,7 +539,7 @@ class MessagesHost extends StatefulWidget {
 class MessagesHostState extends State<MessagesHost> with WidgetsBindingObserver, GuardedState<MessagesHost> {
   final MessagesRuntime runtime = MessagesRuntime.instance;
 
-  /// The app; over it the pop-up that is up; over that the preview note. The two upper ones are always there
+  /// The app; over it the story that is up; the pop-up that is up; over that the preview note. The two upper ones are always there
   /// and draw nothing while there is nothing to draw (an empty one takes no touch and is read by no screen
   /// reader): nothing is ever put into the overlay or taken out of it while the app runs.
   late final List<OverlayEntry> _entries = [
@@ -527,6 +550,13 @@ class MessagesHostState extends State<MessagesHost> with WidgetsBindingObserver,
         // The app under a pop-up is not read out, and is there again the moment the pop-up has gone
         builder: (_, covering, child) => ExcludeSemantics(excluding: covering, child: child),
         child: widget.child,
+      ),
+    ),
+    OverlayEntry(
+      builder: (_) => ValueListenableBuilder<StoryShowing?>(
+        valueListenable: runtime.stories.shown,
+        builder: (_, now, __) =>
+            now == null ? const SizedBox.shrink() : StoryFrame(key: now.frame, host: runtime.stories, showing: now),
       ),
     ),
     OverlayEntry(

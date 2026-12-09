@@ -86,6 +86,14 @@ class Heard extends DisplayListener {
   @override
   void onTapped(SafeAction action, ActionSource source) =>
       events.add('tapped ${source.ref.messageId} #${source.showId} ${source.block?.block.id ?? '-'} ${action.kind.name}');
+
+  @override
+  void onStoryPart(MessageRef ref, int showId, String partId, int index, int count, bool first) =>
+      events.add('part ${ref.messageId} #$showId $partId ${index + 1}/$count${first ? ' first' : ''}');
+
+  @override
+  void onStoryLeft(MessageRef ref, int showId, String? partId, int index, String reason, bool watched) =>
+      events.add('left ${ref.messageId} #$showId ${partId ?? '-'} $reason${watched ? ' watched' : ''}');
 }
 
 /// A performer that does what the test says.
