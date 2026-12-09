@@ -31,6 +31,17 @@ final class MsgRuntime {
     var actionPolicy = MsgActionPolicy(appSchemes: MsgRuntime.appSchemes())
 
     private var hosts = ContiguousArray<MsgOverlayHost>()
+    var storyHost: MsgStoryHost?
+    /// Plays stories. Made when the first one is asked for.
+    var stories: MsgStoryHost {
+        if let host = storyHost { return host }
+        let host = MsgStoryHost(runtime: self)
+        storyHost = host
+        return host
+    }
+    /// A paired test phone's person chose to show the app's own values in pictures for the dashboard. Without it
+    /// every text that holds one is covered.
+    var showsLocalValues = false
     private let places = NSHashTable<MsgPlaceView>.weakObjects()
     private var settleScheduled = false
 
@@ -38,7 +49,10 @@ final class MsgRuntime {
         self.services = services
         self.ambient = ambient ?? MsgAmbient()
         let decoder = services.decoder, sentinel = services.sentinel, store = services.store, queue = services.queue
-        self.ambient.onMemoryWarning = { decoder.handleLowMemory() }
+        self.ambient.onMemoryWarning = { [weak self] in
+            decoder.handleLowMemory()
+            self?.storyHost?.memoryWarning()
+        }
         self.ambient.onBackground = {
             queue.async {
                 sentinel.standDown()
@@ -108,13 +122,14 @@ final class MsgRuntime {
     }
 
     /// The views of one surface of a prepared message, or nil when they can't be built (reported).
-    func makeSurface(_ prepared: MsgPrepared, index: Int = 0) -> MsgSurfaceView? {
+    /// `tap`: who hears of a tap on a button or a tappable block instead of the runtime (a story).
+    func makeSurface(_ prepared: MsgPrepared, index: Int = 0, tap: ((MsgBox) -> Void)? = nil) -> MsgSurfaceView? {
         guard services.gate.mayDraw else { return nil }
         let surface = services.guardian.runTimed(.surfaceBuild, prepared.message) {
-            try MsgSurfaceView(prepared: prepared, index: index, components: components, fonts: services.fonts) { [weak self] box in
+            try MsgSurfaceView(prepared: prepared, index: index, components: components, fonts: services.fonts, onTap: tap ?? { [weak self] box in
                 guard let action = box.block.action ?? box.block.tap else { return }
                 self?.run(action, in: prepared, surface: index, blockId: box.id)
-            }
+            })
         }
         if surface != nil { drawn() }
         return surface
@@ -123,7 +138,8 @@ final class MsgRuntime {
     /// The width to prepare a message for when its place is `placeWidth` wide (peeking carousel slides are narrower
     /// than the place).
     func layoutWidth(for layout: MsgLayout, placeWidth: CGFloat) -> CGFloat {
-        guard layout.format == .inlineCarousel, let settings = layout.carousel else { return placeWidth }
+        // (One slide alone is drawn as a single message, in the middle of its place)
+        guard layout.format == .inlineCarousel, let settings = layout.carousel, layout.slides.count > 1 else { return placeWidth }
         return MsgCarouselView.slideWidth(for: placeWidth, settings: settings, pageCount: layout.slides.count)
     }
 
@@ -217,7 +233,8 @@ final class MsgRuntime {
     func present(_ prepared: MsgPrepared, near anchor: UIView? = nil, backdrop: UIColor? = nil,
                  relayout: ((CGFloat, @escaping @MainActor @Sendable (MsgPrepared?) -> Void) -> Void)? = nil,
                  onDismiss: @escaping (MsgDismissCause) -> Void) -> Bool {
-        guard services.gate.mayDraw, let style = MsgOverlayStyle(prepared.layout.format) else { return false }
+        // (A story and a pop-up are never up together)
+        guard services.gate.mayDraw, storyHost?.isBusy != true, let style = MsgOverlayStyle(prepared.layout.format) else { return false }
         guard let host = overlayHost(near: anchor) else {
             services.guardian.failed(.hostUnavailable, message: prepared.message, site: .overlayPresent)
             return false
@@ -280,7 +297,14 @@ final class MsgRuntime {
             let screen = view.traitCollection.displayScale
             let most = min((4_000_000 / (size.width * size.height)).squareRoot(), 4_096 / max(size.width, size.height))
             UIGraphicsBeginImageContextWithOptions(size, false, min(screen > 0 ? screen : 1, most))
-            if let context = UIGraphicsGetCurrentContext() { view.layer.render(in: context) }
+            if let context = UIGraphicsGetCurrentContext() {
+                view.layer.render(in: context)
+                // A text that holds one of the app's own values is covered, unless this phone's person chose to show them
+                if !showsLocalValues, !prepared.localTextIds.isEmpty {
+                    context.setFillColor(UIColor.gray.cgColor)
+                    for rect in Self.localRects(view, prepared.localTextIds, in: view) { context.fill(rect) }
+                }
+            }
             image = UIGraphicsGetImageFromCurrentImageContext()
             UIGraphicsEndImageContext()
         }
@@ -289,6 +313,14 @@ final class MsgRuntime {
             && view.superview?.bounds.insetBy(dx: -0.5, dy: -0.5).contains(view.frame) == true
         let drawn = image
         services.queue.async { completion(drawn?.pngData(), fits, checks.text, checks.images) }
+    }
+
+    /// Where the texts `ids` are drawn in `view` and under it, in `root`.
+    private static func localRects(_ view: UIView, _ ids: [String], in root: UIView) -> [CGRect] {
+        if let surface = view as? MsgSurfaceView { return surface.rects(ofTexts: ids, in: root) }
+        var out: [CGRect] = []
+        for inner in view.subviews { out += localRects(inner, ids, in: root) }
+        return out
     }
 
     // MARK: Taking everything down
@@ -304,6 +336,7 @@ final class MsgRuntime {
     /// Takes down whatever shows over the app.
     func hideOverlays() {
         for host in hosts { host.dismiss(.hostGone, animated: false) }
+        storyHost?.dismiss(MsgStoryEnd.gone, animated: false)
     }
 
     /// A message was drawn and the app is still running: a few seconds later, clear the crash note.

@@ -882,6 +882,7 @@ final class MsgPresenter {
         let assets = assetRefs(entry, layout: layout, language: choice.key, scale: scale)
         let language = appLanguage
         let guardian = services.guardian, policy = runtime.actionPolicy
+        let locals = services.locals, local = entry.local, runtime = runtime
         let ref = self.ref(entry)
         ref.placeKey = entry.placeKey
         let message = ref, base = env
@@ -909,9 +910,12 @@ final class MsgPresenter {
                 }
             }
             let request = made
-            MsgMain.run { [weak self] in
-                guard let self = self else { return done.call(nil, choice) }
-                self.runtime.prepare(request) { prepared in done.call(prepared, choice) }
+            // Last before drawing: the app's own values go into the words (the app has 300 milliseconds), and from
+            // there straight to the layout
+            locals.fill(request.env.texts, local, guardian: guardian, message: message) { texts, fromApp in
+                request.env.texts = texts
+                request.localTextIds = fromApp
+                MsgMain.run { runtime.prepare(request) { prepared in done.call(prepared, choice) } }
             }
         }
     }
@@ -1057,7 +1061,7 @@ final class MsgPresenter {
                 guard let self = self else { return done(nil) }
                 self.prepare(entry, layout: layout, width: width, anchor: host.window) { again, _ in done(again) }
             }
-            let shown = self.runtime.present(prepared, near: anchor, backdrop: Self.backdrop(prepared), relayout: relayout) { [weak self] cause in
+            let shown = self.runtime.present(prepared, near: anchor, backdrop: self.backdrop(prepared), relayout: relayout) { [weak self] cause in
                 self?.overlayDismissed(entry, cause: cause)
             }
             guard shown else { return MsgDebugLog.note(entry.id, "not shown: the screen couldn't take a pop-up message now") }
@@ -1079,9 +1083,11 @@ final class MsgPresenter {
         }
     }
 
-    private static func backdrop(_ prepared: MsgPrepared) -> UIColor? {
-        guard let root = prepared.surfaces.first?.boxes.first, case .color(let color)? = root.style.background, color.alpha == 255 else { return nil }
-        return UIColor(cgColor: color.cgColor)
+    /// The colour around the frame inside a pop-up (a sheet wider than its design, the screen around a full-screen
+    /// message): the root's own colour, else the theme's surface.
+    private func backdrop(_ prepared: MsgPrepared) -> UIColor? {
+        let color = prepared.surfaces.first?.fill(else: theme.color("surface", isDark: prepared.env.isDark))
+        return color.map { UIColor(cgColor: $0.cgColor) }
     }
 
     private func overlayDismissed(_ entry: MsgEntry, cause: MsgDismissCause) {

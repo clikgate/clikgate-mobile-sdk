@@ -201,6 +201,7 @@ struct MsgLayoutEngine: Sendable {
         for slide in layout.slides {
             let pass = Pass(engine: self, env: env, mode: slide.mode, shrinks: slide.shrinks ?? layout.shrinksText, deadline: deadline)
             pass.prefix = slide.prefix
+            pass.most = MsgLimits.columnWidth
             // A message of a rotating place is refused on its own, and the others still show
             let alone = !slide.prefix.isEmpty
             if alone, Self.refusal(slide.root, env, slide.prefix) ?? Self.refusal(slide.darkRoot, env, slide.prefix) != nil { continue }

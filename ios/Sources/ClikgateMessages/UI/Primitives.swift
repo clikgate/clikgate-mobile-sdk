@@ -318,5 +318,12 @@ final class MsgBoxView: UIControl {
         didSet { if isUserInteractionEnabled, dims { alpha = CGFloat(box.opacity) * (isHighlighted ? 0.6 : 1) } }
     }
 
-    @objc private func tapped() { onTap?(box) }
+    @objc func tapped() { onTap?(box) }
+
+    /// A screen reader or Switch Control activates it: the same as a tap, wherever the touch would have landed.
+    override func accessibilityActivate() -> Bool {
+        guard isUserInteractionEnabled, onTap != nil else { return super.accessibilityActivate() }
+        tapped()
+        return true
+    }
 }

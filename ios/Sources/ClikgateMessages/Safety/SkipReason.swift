@@ -129,6 +129,9 @@ struct MsgSite: RawRepresentable, Hashable, Sendable {
     static let overlayPresent = MsgSite("overlay.present")
     static let overlayLayout = MsgSite("overlay.layout")
     static let carouselPage = MsgSite("carousel.page")
+    static let localValues = MsgSite("values.fill")
+    static let storyOpen = MsgSite("story.open")
+    static let storyPart = MsgSite("story.part")
 
     /// Every guarded step. The fault tests walk this list, so a step that isn't listed isn't proven safe.
     static var all: [MsgSite] {
@@ -138,5 +141,5 @@ struct MsgSite: RawRepresentable, Hashable, Sendable {
     }
 
     /// Steps added by the parts built on top of the core (block components, formats, events). Append here.
-    static let extra: [MsgSite] = []
+    static let extra: [MsgSite] = [.localValues, .storyOpen, .storyPart]
 }

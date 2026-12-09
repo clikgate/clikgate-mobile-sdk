@@ -128,6 +128,8 @@ final class MsgSurfaceView: UIView {
     private var blockViews = ContiguousArray<UIView>()
     private let screenScale: CGFloat
     private(set) var scale: CGFloat
+    /// What stands before the surface's text ids in the message's words.
+    private let prefix: String
     /// A tap on the whole message (inline banner, card or slide), when the layout allows one. Screen readers and
     /// Switch Control are told: what the message says becomes a button too, and activating it taps the message there
     /// (never on one of its own buttons, which keep their own action).
@@ -156,10 +158,10 @@ final class MsgSurfaceView: UIView {
         message = prepared.message
         screenScale = CGFloat(prepared.screenScale)
         scale = CGFloat(surface.scale)
+        prefix = index < prepared.layout.slides.count ? prepared.layout.slides[index].prefix : ""
         // As wide as its space (a design frame narrower than that is centred in it)
         super.init(frame: CGRect(origin: .zero, size: MsgGeometry.clean(CGSize(width: prepared.env.width, height: surface.pointHeight))))
         clipsToBounds = true
-        if let color = surface.background { backgroundColor = UIColor(cgColor: color.cgColor) }
         content.bounds = try MsgGeometry.frame(x: 0, y: 0, w: surface.width, h: surface.height)
         addSubview(content)
 
@@ -210,6 +212,9 @@ final class MsgSurfaceView: UIView {
 
     private func applyScale() {
         let factor = MsgGeometry.clean(scale, limit: 100, fallback: 1)
+        // A slide's own colour behind it; and around a frame that is narrower than its space, the frame's own colour
+        let around = surface.background ?? (bounds.width > content.bounds.width * factor + 0.5 ? surface.fill(else: nil) : nil)
+        backgroundColor = around.map { UIColor(cgColor: $0.cgColor) }
         content.transform = CGAffineTransform(scaleX: factor, y: factor)
         content.center = CGPoint(x: bounds.midX, y: bounds.midY)
         // Where each tappable box answers to touches at this scale (44 points are more units on a smaller picture)
@@ -235,6 +240,24 @@ final class MsgSurfaceView: UIView {
     }
 
     @objc private func surfaceTapped() { onSurfaceTap?() }
+
+    /// The button or tappable block whose area holds `point` (in this view), whether or not the surface itself
+    /// takes touches (a story takes them for it).
+    func tappable(at point: CGPoint) -> MsgBoxView? {
+        for view in blockViews.reversed() {
+            if let view = view as? MsgBoxView, view.isUserInteractionEnabled, view.point(inside: convert(point, to: view), with: nil) { return view }
+        }
+        return nil
+    }
+
+    /// Where the texts named in `ids` are drawn, in `view`: what a picture for the dashboard covers.
+    func rects(ofTexts ids: [String], in view: UIView) -> [CGRect] {
+        var out: [CGRect] = []
+        for (index, drawn) in blockViews.enumerated() where index < surface.boxes.count {
+            if let id = surface.boxes[index].block.textId, ids.has(prefix + id) { out.append(drawn.convert(drawn.bounds, to: view)) }
+        }
+        return out
+    }
 
     /// What is touched is at least 44 points across, without any box moving: a button's touch area reaches past the
     /// edge of the message, and a message that is tapped as a whole and is smaller than that takes touches from

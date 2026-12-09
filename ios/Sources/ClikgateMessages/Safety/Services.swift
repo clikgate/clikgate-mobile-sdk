@@ -16,6 +16,8 @@ final class MsgServices: @unchecked Sendable {
     let decoder: MsgImageDecoder
     let fonts = MsgFontBook()
     let measurer: MsgTextMeasuring
+    /// The app's own values for a message's words: asked for just before a message is drawn, never kept.
+    let locals = MsgLocalValues()
 
     private let lock = NSLock()
     private var styles: MsgStyleResolving = MsgDesignFrameStyles()

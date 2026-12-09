@@ -33,8 +33,7 @@ enum MsgDismissCause: Int, Sendable {
 
 /// Sizes of the overlay formats, the same numbers the previews are drawn with.
 enum MsgOverlayMetrics {
-    static let dialogMargin: CGFloat = 24
-    static let dialogMaxWidth: CGFloat = 400
+    static let dialogMargin = CGFloat(MsgScreen.dialogMargin)
     static let sheetCorner: CGFloat = 16
     static let closeSize: CGFloat = 32
     static let closeTop: CGFloat = 8
@@ -42,10 +41,12 @@ enum MsgOverlayMetrics {
     static let handleSize = CGSize(width: 36, height: 5)
     static let minTouch: CGFloat = 44
 
-    /// The width a message of `style` gets in a container `containerWidth` wide: a dialog's, else the whole width (a
-    /// design frame wider than 480 points is centred in it).
+    /// The width a message of `style` gets in a window whose safe area is `containerWidth` wide: a dialog at most
+    /// 480 points and 24 from each edge, a sheet at most 640, a full-screen message a column of at most 600 (a
+    /// design frame narrower than that is centred in it).
     static func contentWidth(_ style: MsgOverlayStyle, containerWidth: CGFloat) -> CGFloat {
-        max(1, style == .dialog ? min(containerWidth - 2 * dialogMargin, dialogMaxWidth) : containerWidth)
+        let format: MsgFormat = style == .dialog ? .dialog : style == .sheet ? .bottomSheet : .fullScreen
+        return max(1, CGFloat(MsgScreen.column(format, space: Double(containerWidth))))
     }
 }
 
@@ -144,8 +145,19 @@ final class MsgOverlayHost {
 
     /// The width to build a message of `style` for, in this scene as it is now.
     func contentWidth(for style: MsgOverlayStyle) -> CGFloat {
-        let width = controller?.view.bounds.width ?? scene?.coordinateSpace.bounds.width ?? 0
-        return MsgOverlayMetrics.contentWidth(style, containerWidth: width)
+        MsgOverlayMetrics.contentWidth(style, containerWidth: Self.safeWidth(of: scene, controller?.view))
+    }
+
+    /// The width of the safe area of a pop-up's window: `view`'s once it is up; before, the scene's, less what the
+    /// app's widest window keeps clear at its sides.
+    static func safeWidth(of scene: UIWindowScene?, _ view: UIView?) -> CGFloat {
+        if let view = view { return max(0, view.bounds.width - view.safeAreaInsets.left - view.safeAreaInsets.right) }
+        var widest: UIWindow?
+        for window in scene?.windows ?? [] where !(window is MsgOverlayWindow) && !window.isHidden && window.bounds.width > widest?.bounds.width ?? 0 {
+            widest = window
+        }
+        let safe = widest?.safeAreaInsets ?? .zero
+        return max(0, (scene?.coordinateSpace.bounds.width ?? 0) - safe.left - safe.right)
     }
 
     // MARK: Presenting
@@ -473,12 +485,15 @@ final class MsgOverlayController: UIViewController {
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)
-        if MsgRuntime.restyles(traitCollection, from: previous) { host?.containerLaidOut(width: view.bounds.width, again: true) }
+        if MsgRuntime.restyles(traitCollection, from: previous) { host?.containerLaidOut(width: safeWidth, again: true) }
     }
+
+    /// The width of the window's safe area: what a pop-up's width is worked out from.
+    private var safeWidth: CGFloat { max(0, view.bounds.width - view.safeAreaInsets.left - view.safeAreaInsets.right) }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        host?.containerLaidOut(width: view.bounds.width, again: false)
+        host?.containerLaidOut(width: safeWidth, again: false)
         let bounds = view.bounds
         scrim.frame = bounds
         guard let surface = surface, bounds.width > 0, bounds.height > 0 else { return }
@@ -489,20 +504,22 @@ final class MsgOverlayController: UIViewController {
         switch style {
         case .sheet:
             let bottomInset = keyboardOverlap > 0 ? 0 : safe.bottom
-            let room = max(0, bounds.height - safe.top - 24 - keyboardOverlap)
+            // At most nine tenths of the window's height (and never under the status bar while the keyboard is up)
+            let most = CGFloat(MsgScreen.mostHeight(.bottomSheet, height: Double(bounds.height - safe.top - safe.bottom)))
+            let room = max(0, min(most + bottomInset, bounds.height - safe.top - 24 - keyboardOverlap))
             let height = min(content.height + bottomInset, room)
             let width = min(bounds.width, max(content.width, 1))
-            card.frame = CGRect(x: (bounds.width - width) / 2, y: bounds.height - keyboardOverlap - height, width: width, height: height)
+            card.frame = CGRect(x: safe.left + (safeWidth - width) / 2, y: bounds.height - keyboardOverlap - height, width: width, height: height)
             scroll.frame = CGRect(x: 0, y: 0, width: width, height: max(0, height - bottomInset))
         case .dialog:
             let room = max(0, bounds.height - safe.top - safe.bottom - keyboardOverlap - 2 * MsgOverlayMetrics.dialogMargin)
             let height = min(content.height, room)
             let top = safe.top + MsgOverlayMetrics.dialogMargin + (room - height) / 2
-            card.frame = CGRect(x: (bounds.width - content.width) / 2, y: top, width: content.width, height: height)
+            card.frame = CGRect(x: safe.left + (safeWidth - content.width) / 2, y: top, width: content.width, height: height)
             scroll.frame = card.bounds
         case .fullScreen:
             card.frame = bounds
-            scroll.frame = CGRect(x: 0, y: safe.top, width: bounds.width, height: max(0, bounds.height - safe.top - max(safe.bottom, keyboardOverlap)))
+            scroll.frame = CGRect(x: safe.left, y: safe.top, width: safeWidth, height: max(0, bounds.height - safe.top - max(safe.bottom, keyboardOverlap)))
         }
         surface.frame = CGRect(origin: CGPoint(x: max(0, (scroll.bounds.width - content.width) / 2), y: 0), size: content)
         scroll.contentSize = CGSize(width: scroll.bounds.width, height: content.height)
@@ -587,8 +604,11 @@ final class MsgOverlayController: UIViewController {
     // MARK: The app stays in charge of the screen
 
     /// The app's own top view controller in this scene.
-    private var appController: UIViewController? {
-        guard let scene = view.window?.windowScene else { return nil }
+    private var appController: UIViewController? { Self.appController(of: view.window?.windowScene) }
+
+    /// The app's own top view controller in `scene`: what the screen follows while a message is over it.
+    static func appController(of scene: UIWindowScene?) -> UIViewController? {
+        guard let scene = scene else { return nil }
         // The key window; else the app's largest visible window
         var main: UIWindow?
         var area: CGFloat = -1

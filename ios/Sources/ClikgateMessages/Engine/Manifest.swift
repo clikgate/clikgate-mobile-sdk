@@ -69,6 +69,8 @@ final class MsgEntry: @unchecked Sendable {
     let variant: String?
     let format: MsgFormat
     let layout: MsgLayout
+    /// The app's own values the message's words may show (the names it was signed with).
+    var local = MsgLocalNames()
     var placeKey: String?
     var screen: String?
     var trigger: MsgTrigger?

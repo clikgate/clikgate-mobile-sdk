@@ -131,8 +131,8 @@ final class PlaceTests: XCTestCase {
         screen.stack.layoutIfNeeded()
         XCTAssertEqual(screen.place.bounds.width, 700, accuracy: 0.01)
         XCTAssertEqual(screen.place.content?.bounds.width ?? 0, 700, accuracy: 0.01)
-        // The frame grows to 480 points, no further, and is centred in the wider place
-        XCTAssertEqual(screen.place.currentHeight, before * 480 / (stage.window.bounds.width - 32), accuracy: 1)
+        // The frame grows to 540 points, no further, and is centred in the wider place
+        XCTAssertEqual(screen.place.currentHeight, before * 540 / (stage.window.bounds.width - 32), accuracy: 1)
         XCTAssertEqual(screen.place.frame.height, screen.place.currentHeight, accuracy: 0.05)
         // The new width is told once, after the layout pass: whatever the answer does to the place (another
         // message, none) never happens inside the screen's own layout
