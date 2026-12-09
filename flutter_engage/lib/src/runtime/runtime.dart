@@ -257,24 +257,28 @@ class MessagesRuntime implements GateListener {
     return held != null && held.$2 >= MsgClock.micros() ? held.$1 : null;
   }
 
-  /// A tap on a button ([blockId]) or on the whole frame of a message that is up. Carries out the checked
-  /// action through the performer; [close] is called when the message should close afterwards.
-  void act(Prepared prepared, int frameIndex, String? blockId, int showId, void Function() close) {
+  /// A tap on a button or a tappable block ([blockId]) or on the whole frame of a message that is up. Carries
+  /// out the checked action through the performer; [close] is called when the message should close afterwards.
+  /// [partId] names the part of a story the tap was on. True when the action was handed to the performer.
+  bool act(Prepared prepared, int frameIndex, String? blockId, int showId, void Function() close, {String? partId}) {
     final session = prepared.session;
     final performer = actions;
-    if (!session.alive || performer == null || frameIndex >= prepared.frames.length) return;
+    if (!session.alive || performer == null || frameIndex >= prepared.frames.length) return false;
     final frame = prepared.frames[frameIndex];
-    final action = blockId == null ? frame.tap : frame.actions[blockId];
-    if (action == null) return;
+    // Only a box that kept its tap when the frame was laid out takes one
+    final action = blockId == null
+        ? frame.tap
+        : (frame.plan.hitAreas.any((area) => area.id == blockId) ? frame.actions[blockId] : null);
+    if (action == null) return false;
     // A message whose time has ended does nothing more: it goes
     final alive = live;
     if (alive != null && !Guard.run(GuardSite.callback, null, false, () => alive(session.ref))) {
       final gone = ended;
       if (gone != null) Guard.call(GuardSite.callback, null, gone);
-      return;
+      return false;
     }
     // One tap at a time for each showing: a second one while the first is being carried out does nothing
-    if (!_acting.add(showId)) return;
+    if (!_acting.add(showId)) return false;
     final release = Guard.later(() => _acting.remove(showId), const Duration(seconds: 3));
     void done() {
       release.cancel();
@@ -285,8 +289,8 @@ class MessagesRuntime implements GateListener {
     for (final placed in frame.plan.blocks) {
       if (placed.block.id == blockId) block = placed;
     }
-    final source = ActionSource(session.ref, showId, frame.plan, block);
-    Guard.call(GuardSite.action, session, () {
+    final source = ActionSource(session.ref, showId, frame.plan, block, partId);
+    return Guard.call(GuardSite.action, session, () {
       tell((listener) => listener.onTapped(action, source));
       // What a tap sets off is the app's own code: an error in it is reported and never takes the message down
       runZonedGuarded(() async {

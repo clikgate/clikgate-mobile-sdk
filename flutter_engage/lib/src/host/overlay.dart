@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../layout/engine.dart';
 import '../layout/model.dart' show MessageFormat;
+import '../layout/screens.dart';
 import '../layout/styles.dart' show MessageTheme;
 import '../place/body.dart';
 import '../runtime/extensions.dart';
@@ -14,17 +15,16 @@ import '../safety/clock.dart';
 import '../safety/guard.dart';
 import '../safety/reasons.dart';
 import '../view/guarded.dart';
-import '../view/painters.dart';
 import 'ambient.dart';
 import 'back.dart';
 import 'visibility.dart';
 
 /// How a pop-up sits on the screen.
 enum Presentation {
-  /// Stands on the bottom edge, at most 540 wide; swiped down to close.
+  /// Stands on the bottom edge, at most 640 wide and nine tenths of the window high; swiped down to close.
   sheet,
 
-  /// In the middle, at most 400 wide, with a margin on every side.
+  /// In the middle, at most 480 wide, with a margin on every side.
   dialog,
 
   /// Covers the screen. Always has a close button.
@@ -191,7 +191,7 @@ class OverlayHost {
           return false;
         }
         if (!canShow()) return false;
-        final around = runtime.around(state.context, widthOf(asked.shape, state.screen!.width));
+        final around = runtime.around(state.context, widthOf(asked.shape, state.window!.width));
         final session = _pending = MessageSession(asked.request.ref);
         // However it ends (also by a time limit, with its preparation still on its way), nothing waits behind it
         session.hold(() {
@@ -339,7 +339,7 @@ class OverlayHost {
         final state = _state;
         if (showing == null || showing.leaving || state == null || state.screen == null) return;
         final next = request ?? showing.prepared.request;
-        final around = runtime.around(state.context, widthOf(showing.asked.shape, state.screen!.width));
+        final around = runtime.around(state.context, widthOf(showing.asked.shape, state.window!.width));
         final session = MessageSession(next.ref);
         runtime.pipeline.prepare(session, next, around).then((prepared) {
           final drawn = Guard.call(GuardSite.present, session, () {
@@ -475,9 +475,11 @@ class OverlayHost {
     if (showing != null) Guard.always(() => finish(showing));
   }
 
-  /// The width a pop-up of [shape] is planned for on a screen [screenWidth] wide: a sheet and a full-screen
-  /// message get the screen's width, a dialog the screen less a margin and at most 400, and a message made for
-  /// a place (shown in a sheet on a preview phone) what a place gets when the app says nothing of its width.
+  /// The width a pop-up of [shape] is planned for in a window [screenWidth] wide (the space the app's window
+  /// has inside the system's bars and cut-outs, never the device's screen): a sheet gets the window's width up to
+  /// 640, a dialog the window less a margin up to 480, a full-screen message a column up to 600 in the middle of
+  /// the window, and a message made for a place (shown in a sheet on a preview phone) what a place gets when the
+  /// app says nothing of its width, up to 600.
   static double widthOf(Presentation shape, double screenWidth) => math.max(
       1,
       LayoutEngine.availableWidth(
@@ -489,6 +491,16 @@ class OverlayHost {
         },
         screenWidth,
       ));
+
+  /// The width of what a pop-up of [shape] draws in a window [screenWidth] wide: the sheet, the dialog, or for a
+  /// full-screen message the window (its colour fills it).
+  static double surfaceOf(Presentation shape, double screenWidth) => LayoutEngine.surfaceWidth(
+      switch (shape) {
+        Presentation.dialog => MessageFormat.dialog,
+        Presentation.fullScreen => MessageFormat.fullScreen,
+        _ => MessageFormat.bottomSheet,
+      },
+      screenWidth);
 }
 
 /// The host widget: goes around the app once, near its root. Pop-up messages are drawn in it, over the app.
@@ -574,6 +586,15 @@ class MessagesHostState extends State<MessagesHost> with WidgetsBindingObserver,
   Size? get screen {
     final box = context.findRenderObject();
     return box is RenderBox && box.hasSize && !box.size.isEmpty ? box.size : null;
+  }
+
+  /// The space the app's window has for a message: [screen] less what the system's bars and cut-outs take at
+  /// its sides. Split screen, a foldable and a resized window give what they have.
+  Size? get window {
+    final size = screen;
+    if (size == null) return null;
+    final pad = MediaQuery.maybePaddingOf(context) ?? EdgeInsets.zero;
+    return Size(math.max(1, size.width - pad.left - pad.right), size.height);
   }
 
   bool get keyboardUp => (View.maybeOf(context)?.viewInsets.bottom ?? 0) > 0;
@@ -667,19 +688,28 @@ class _FrameState extends State<_Frame> with SingleTickerProviderStateMixin, Gua
       final keyboard = media?.viewInsets.bottom ?? 0;
       return LayoutBuilder(builder: (context, constraints) => guarded(showing.session, () {
         final screen = constraints.biggest;
-        final width = OverlayHost.widthOf(shape, screen.width);
+        // The window's own space, inside the system's bars and cut-outs: never the device's size
+        final safeWidth = math.max(1.0, screen.width - pad.left - pad.right);
+        final width = OverlayHost.widthOf(shape, safeWidth);
         // The screen turned or changed size: the same showing, planned again for the new width
         if ((width - prepared.around.width).abs() > 0.5 && !showing.leaving && _asked != width) {
           _asked = width;
           Guard.later(host.redraw);
         }
         final under = math.max(pad.bottom, keyboard);
-        final room = math.max(0.0, screen.height - pad.top - under - (full ? 0 : 24));
+        final safeHeight = math.max(0.0, screen.height - pad.top - under);
+        // The most of the window a message takes before it scrolls: a full-screen message all of it, a sheet
+        // nine tenths, a dialog all but its margins
+        final room = full
+            ? safeHeight
+            : (sheet
+                ? LayoutEngine.sheetMaxHeightShare * safeHeight
+                : math.max(0.0, safeHeight - 2 * LayoutEngine.dialogMargin));
         final height = plan.height;
-        showing.fits = height <= room + 0.5;
-        final root = prepared.frames.first;
-        final style = root.plan.blocks.isEmpty ? null : root.plan.blocks.first.style;
-        final colour = style != null && style.plainBackground ? Color(style.background) : null;
+        showing.fits = height <= room + Placement.scrollTolerance;
+        // What is around the frame where its space is wider or taller than it is: the message's own colour
+        final fill = prepared.frames.first.plan.fill;
+        final colour = fill == 0 ? null : Color(fill);
 
         Widget message = SeenBoundary(
           key: showing.boundary,
@@ -700,6 +730,13 @@ class _FrameState extends State<_Frame> with SingleTickerProviderStateMixin, Gua
             child: ListView(padding: EdgeInsets.zero, primary: false, children: [message]),
           );
         }
+        // A sheet and a dialog are as wide as their kind is in this window, the frame in the middle of them on
+        // the message's own colour
+        final surface = full ? wide : math.max(wide, OverlayHost.surfaceOf(shape, safeWidth));
+        if (surface > wide + 0.01) {
+          message = SizedBox(width: surface, child: Align(alignment: Alignment.topCenter, heightFactor: 1, child: message));
+          if (colour != null) message = ColoredBox(color: colour, child: message);
+        }
         // A touch on the message itself is the message's: it never counts as a tap outside it
         message = Listener(behavior: HitTestBehavior.opaque, child: message);
         final controls = <Widget>[message];
@@ -715,7 +752,7 @@ class _FrameState extends State<_Frame> with SingleTickerProviderStateMixin, Gua
           // What continues a sheet down to the edge of the screen, in the message's own colour
           panel = Column(mainAxisSize: MainAxisSize.min, children: [
             panel,
-            SizedBox(width: wide, height: under, child: colour == null ? null : ColoredBox(color: colour)),
+            SizedBox(width: surface, height: under, child: colour == null ? null : ColoredBox(color: colour)),
           ]);
           if (plan.dismiss.swipe && showing.fits) {
             panel = GestureDetector(
@@ -736,22 +773,25 @@ class _FrameState extends State<_Frame> with SingleTickerProviderStateMixin, Gua
               child: panel,
             );
           }
-          panel = Align(
-            alignment: Alignment.bottomCenter,
-            child: SlideTransition(
-              position: _slide,
-              child: Transform.translate(offset: Offset(0, _drag), child: panel),
+          panel = Padding(
+            padding: EdgeInsets.only(left: pad.left, right: pad.right),
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              child: SlideTransition(
+                position: _slide,
+                child: Transform.translate(offset: Offset(0, _drag), child: panel),
+              ),
             ),
           );
         } else if (full) {
           panel = Padding(
-            padding: EdgeInsets.only(top: pad.top, bottom: under),
+            padding: EdgeInsets.only(left: pad.left, top: pad.top, right: pad.right, bottom: under),
             child: Align(alignment: Alignment.topCenter, child: panel),
           );
           panel = FadeTransition(opacity: _in, child: panel);
         } else {
           panel = Padding(
-            padding: EdgeInsets.only(top: pad.top, bottom: under),
+            padding: EdgeInsets.only(left: pad.left, top: pad.top, right: pad.right, bottom: under),
             child: Center(child: panel),
           );
           panel = FadeTransition(

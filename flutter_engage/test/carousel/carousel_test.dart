@@ -379,11 +379,11 @@ void main() {
     await kit.settle();
     final surfaces = tester.widgetList(find.descendant(of: find.byType(MessageCarousel).first, matching: find.byType(MessageSurface)));
     expect(surfaces.length, greaterThanOrEqualTo(2), reason: 'the next slide is already there at the edge');
-    // A slide is the place less the edge of the next one and the gap before it (760 of 800 here); its design
-    // frame is drawn 480 wide at most, in the middle of the slide
+    // A slide is the place less the edge of the next one and the gap before it, 600 at most (600 of 800 here,
+    // at the start); its design frame is drawn 540 wide at most, in the middle of the slide
     final first = find.descendant(of: find.byType(MessageCarousel).first, matching: find.byType(MessageSurface)).first;
-    expect(tester.getSize(first).width, 480);
-    expect(tester.getCenter(first).dx, 380);
+    expect(tester.getSize(first).width, 540);
+    expect(tester.getCenter(first).dx, 300);
     // In a right-to-left language the next slide comes from the left
     await tester.drag(find.byType(MessageCarousel).last, const Offset(500, 0), warnIfMissed: false);
     await frames(tester);
@@ -391,19 +391,20 @@ void main() {
     await kit.settle();
   });
 
-  // The track (rule L49), in a place 800 wide; each slide's 480-wide design frame is drawn in its middle
+  // The track, in a place 800 wide, where a slide is 600 wide at most and more of its neighbours shows; each
+  // slide's 540-wide design frame is drawn in its middle
   messageTest('"centered_peek": the slide in front is centred with a neighbour each side, one pitch apart', (tester, kit) async {
     kit.source.places['a'] = one(carousel('iam_c', 3,
         settings: {'slide_size': 'centered_peek', 'slide_gap': 16, 'side_inset': 40, 'movement': 'swipe', 'loop': true}));
     await tester.pumpWidget(kit.app(const [ClikgatePlace('a')]));
     await kit.settle();
-    // 800 - 2 x (40 + 16) = 688 wide, at x = 56; the pitch is 688 + 16
-    expect(slidesAt(tester), containsAllInOrder([(2, -304.0), (0, 400.0), (1, 1104.0)]),
+    // 800 - 2 x (40 + 16) = 688, so 600 wide, at x = 100; the pitch is 600 + 16
+    expect(slidesAt(tester), containsAllInOrder([(2, -216.0), (0, 400.0), (1, 1016.0)]),
         reason: 'with loop on, the last slide peeks before the first');
     tester.state<CarouselState>(find.byType(MessageCarousel)).show(1);
     await frames(tester);
     expect(front(tester), 1);
-    expect(slidesAt(tester), containsAllInOrder([(0, -304.0), (1, 400.0), (2, 1104.0)]));
+    expect(slidesAt(tester), containsAllInOrder([(0, -216.0), (1, 400.0), (2, 1016.0)]));
     await kit.settle();
     expectNothingEscaped(tester);
   });
@@ -412,11 +413,12 @@ void main() {
     kit.source.places['a'] = one(carousel('iam_c', 3, settings: {'slide_size': 'centered_peek', 'movement': 'swipe'}));
     await tester.pumpWidget(kit.app(const [ClikgatePlace('a')]));
     await kit.settle();
-    // The defaults: 800 - 2 x (24 + 8) = 736 wide, the pitch 744; the slide in front stays centred at the ends
-    expect(slidesAt(tester), [(0, 400.0), (1, 1144.0)]);
+    // The defaults: 800 - 2 x (24 + 8) = 736, so 600 wide, the pitch 608; the slide in front stays centred at
+    // the ends
+    expect(slidesAt(tester), [(0, 400.0), (1, 1008.0)]);
     tester.state<CarouselState>(find.byType(MessageCarousel)).show(2);
     await frames(tester);
-    expect(slidesAt(tester), [(1, -344.0), (2, 400.0)]);
+    expect(slidesAt(tester), [(1, -208.0), (2, 400.0)]);
     await kit.settle();
   });
 
@@ -426,12 +428,13 @@ void main() {
         one(carousel('iam_p', 3, settings: {'slide_size': 'peek', 'slide_gap': 16, 'side_inset': 40, 'movement': 'swipe'}));
     await tester.pumpWidget(kit.app(const [ClikgatePlace('a')]));
     await kit.settle();
-    // 800 - 40 - 16 = 744 wide at x = 0; the next one at 744 + 16
-    expect(slidesAt(tester).where((s) => s.$2 > -360), [(0, 372.0), (1, 1132.0)]);
+    // 800 - 40 - 16 = 744, so 600 wide at x = 0; the next one at 600 + 16 (a slide whose middle is left of -300
+    // is off the screen)
+    expect(slidesAt(tester).where((s) => s.$2 > -300), [(0, 300.0), (1, 916.0)]);
     tester.state<CarouselState>(find.byType(MessageCarousel)).show(2);
     await frames(tester);
     expect(front(tester), 2);
-    expect(slidesAt(tester).where((s) => s.$2 > -360), [(2, 372.0)], reason: 'an empty edge after the last slide');
+    expect(slidesAt(tester).where((s) => s.$2 > -300), [(2, 300.0)], reason: 'an empty edge after the last slide');
     await kit.settle();
   });
 
@@ -441,8 +444,8 @@ void main() {
     await kit.settle();
     tester.state<CarouselState>(find.byType(MessageCarousel)).show(2);
     await frames(tester);
-    // The defaults: 800 - 32 - 8 = 760 wide, the pitch 768
-    expect(slidesAt(tester).where((s) => s.$2 > -360), [(2, 380.0), (0, 1148.0)]);
+    // The defaults: 800 - 32 - 8 = 760, so 600 wide, the pitch 608
+    expect(slidesAt(tester).where((s) => s.$2 > -300), [(2, 300.0), (0, 908.0)]);
     await kit.settle();
   });
 
@@ -452,13 +455,13 @@ void main() {
         settings: {'slide_size': 'peek', 'slide_gap': 16, 'side_inset': 40, 'movement': 'swipe'}, rtl: true));
     await tester.pumpWidget(kit.app(const [ClikgatePlace('a')]));
     await kit.settle();
-    // 744 wide at x = 800 - 744
-    expect(slidesAt(tester).where((s) => s.$2 < 1160), [(1, -332.0), (0, 428.0)]);
+    // 600 wide at x = 800 - 600 (a slide whose middle is right of 1100 is off the screen)
+    expect(slidesAt(tester).where((s) => s.$2 < 1100), [(1, -116.0), (0, 500.0)]);
     await tester.drag(find.byType(MessageCarousel), const Offset(500, 0), warnIfMissed: false);
     // The swipe springs to its slide
     await frames(tester, 120);
     expect(front(tester), 1);
-    expect(slidesAt(tester).where((s) => s.$2 < 1160), [(2, -332.0), (1, 428.0)]);
+    expect(slidesAt(tester).where((s) => s.$2 < 1100), [(2, -116.0), (1, 500.0)]);
     await kit.settle();
   });
 
@@ -472,8 +475,8 @@ void main() {
     expect(clips.length, 2, reason: 'the slide in front and the next one');
     expect(clips.map((c) => ((c.clipper! as ShapeBorderClipper).shape as RoundedRectangleBorder).borderRadius),
         everyElement(BorderRadius.circular(12)));
-    // The clip is the whole slide cell, 736 wide, not only the design frame drawn in its middle
-    expect(tester.getSize(find.byWidget(clips.first)).width, 736);
+    // The clip is the whole slide cell, 600 wide, not only the design frame drawn in its middle
+    expect(tester.getSize(find.byWidget(clips.first)).width, 600);
     expect(find.descendant(of: find.byType(MessageCarousel).last, matching: find.byType(ClipPath)), findsNothing);
   });
 
@@ -486,7 +489,8 @@ void main() {
     await kit.settle();
     final surface = find.byType(MessageSurface);
     expect(surface, findsOneWidget);
-    expect(tester.widget<MessageSurface>(surface).prepared.plan.slideWidth, 800);
+    // (600 at most, in the middle of a wider place)
+    expect(tester.widget<MessageSurface>(surface).prepared.plan.slideWidth, 600);
     expect(tester.getCenter(surface).dx, 400);
   });
 
@@ -505,6 +509,10 @@ void main() {
   });
 
   messageTest('a slide that fails goes; the others stay and the carousel still moves', (tester, kit) async {
+    // A place as wide as a slide may be: only the slide in front is drawn (in a wider place the next one's edge
+    // shows, and is painted, before it is moved to)
+    tester.view.physicalSize = const Size(600 * 3, 600 * 3);
+    addTearDown(tester.view.resetPhysicalSize);
     final painter = BreakablePainter(kit);
     kit.source.places['home_top'] = several([
       requestOf('iam_a', layout: cardLayout(children: [

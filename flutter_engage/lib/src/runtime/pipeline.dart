@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import '../assets/gate.dart';
 import '../image/decoder.dart';
 import '../layout/engine.dart';
+import '../layout/model.dart' show Block, Limits;
 import '../layout/plan.dart';
 import '../safety/clock.dart';
 import '../safety/guard.dart';
@@ -13,6 +14,7 @@ import '../trust/actions.dart';
 import '../view/painters.dart';
 import 'extensions.dart';
 import 'runtime.dart';
+import 'values.dart';
 
 /// Where a message is about to be drawn: the width it gets and what the phone's settings say.
 class Surroundings {
@@ -47,7 +49,11 @@ class PreparedFrame {
 /// A message ready to be put on the screen: planned, every action checked, every picture decoded at the size it
 /// is shown, every drawing made. Nothing is left to wait for, and nothing in it is measured again.
 class Prepared {
-  Prepared(this.session, this.request, this.around, this.plan, this.frames, this.imagesLoaded);
+  Prepared(this.session, this.request, this.around, this.plan, this.frames, this.imagesLoaded, [this.fromApp = const {}]);
+
+  /// The ids of the texts that hold a value the app gave for this drawing (never the values): a picture of the
+  /// message taken for somebody else covers the blocks that draw them.
+  final Set<String> fromApp;
 
   final MessageSession session;
   final RenderRequest request;
@@ -76,7 +82,11 @@ class Prepared {
 /// What was found for a message before it is planned: what the layout engine gets, the stored images by
 /// asset id, and every checked action by slide.
 class _Ready {
-  _Ready(this.input, this.needs, this.actions, this.taps);
+  _Ready(this.input, this.needs, this.actions, this.taps, this.texts, this.fromApp);
+
+  /// The message's words as they are drawn: the request's, with the app's own values filled in.
+  final Map<String, String> texts;
+  final Set<String> fromApp;
 
   final RenderInput input;
   final Map<String, AssetNeed> needs;
@@ -173,9 +183,26 @@ class MessagePipeline {
     return out;
   }
 
-  /// Everything before the plan: the gates, every action, and the images that are stored. Null when the session
-  /// ended (there is nothing to show now).
-  Future<_Ready?> _before(MessageSession session, RenderRequest request, Surroundings around) async {
+  /// Looks at a message without getting it ready: every action is checked, every picture is on the phone and
+  /// the frame is planned, without decoding or drawing anything. True when [request] can be
+  /// drawn as things are; else [session] has ended with the reason. For what is shown in several steps (a
+  /// story's parts), so that it only starts when all of it can be shown. The app is not asked for its values.
+  Future<bool> vet(MessageSession session, RenderRequest request, Surroundings around) {
+    final late = Limit(Deadline.prepare, () => session.fail(SkipReason.prepareTimeout, expected: true));
+    return Guard.async<bool>(GuardSite.plan, session, () async {
+      final ready = await _before(session, request, around, ask: false);
+      if (ready == null) return false;
+      final plan = await _sliced<MessagePlan>(session, () => session.alive, (deadline) => LayoutEngine.plan(ready.input, deadline));
+      return plan != null && plan.frames.isNotEmpty;
+    }).then((ok) {
+      late.cancel();
+      return (ok ?? false) && session.alive;
+    });
+  }
+
+  /// Everything before the plan: the gates, the app's own values, every action, and the images that are stored.
+  /// Null when the session ended (there is nothing to show now).
+  Future<_Ready?> _before(MessageSession session, RenderRequest request, Surroundings around, {bool ask = true}) async {
     final ref = session.ref;
     final gate = runtime.gate;
     if (!Safety.mayShow(ref) || !gate.mayShow) {
@@ -189,21 +216,57 @@ class MessagePipeline {
     final message = request.message;
     final single = message.frames.length == 1 && message.carousel == null;
 
-    // Every action, before anything is drawn. A slide whose button this app can't open is left out
+    // The one moment the app is asked for its own values: now, as the message is about to be drawn. They go
+    // into the words and nowhere else; everything below that decides what a tap does reads the signed layout
+    var texts = request.texts;
+    var fromApp = const <String>{};
+    final local = request.local;
+    if (local != null && ask) {
+      final filled = await LocalValues.fill(texts, local);
+      if (!session.alive) return null;
+      if (filled != null) {
+        texts = filled.words;
+        fromApp = filled.fromApp;
+      }
+    }
+
+    // Every action, before anything is drawn. A slide whose button this app can't open is left out; a block
+    // whose tap this app may not or can't open is drawn without its tap
     final leaveOut = <String>[];
+    final noTap = <Block>{};
     final actions = <String?, Map<String, SafeAction>>{};
     final taps = <String?, SafeAction>{};
     for (final frame in message.frames) {
       try {
         Faults.at(GuardSite.actionCheck);
         final checked = <String, SafeAction>{};
-        for (final block in frame.blocks) {
+        for (final block in frame.blocksFor(around.dark)) {
           final action = block.action;
           if (action != null) checked[block.id] = SafeAction.vet(action, request.policy);
+          final tap = block.tapAction;
+          if (tap != null) {
+            try {
+              checked[block.id] = SafeAction.vet(tap, request.policy);
+            } on Refused catch (refusal) {
+              noTap.add(block);
+              checked.remove(block.id);
+              Safety.note(ref, refusal.reason, '$tapDetail${block.id}');
+            }
+          } else if (block.tapIgnored) {
+            Safety.note(ref, SkipReason.unknownField, '$tapDetail${block.id}');
+          }
         }
         actions[frame.slideId] = checked;
         final tap = frame.tapAction;
-        if (tap != null) taps[frame.slideId] = SafeAction.vet(tap, request.policy);
+        if (tap != null) {
+          try {
+            taps[frame.slideId] = SafeAction.vet(tap, request.policy);
+          } on Refused catch (refusal) {
+            // From layout version 2 a kind of tap this package doesn't know leaves the frame without its tap
+            if (message.version < Limits.newestSchemaVersion || refusal.reason != SkipReason.unknownAction) rethrow;
+            Safety.note(ref, refusal.reason, '${tapDetail}message');
+          }
+        }
       } on Refused catch (refusal) {
         final slide = frame.slideId;
         if (single || slide == null || refusal.reason != SkipReason.actionUnavailable) rethrow;
@@ -240,7 +303,7 @@ class MessagePipeline {
 
     final input = RenderInput(
       message: message,
-      texts: request.texts,
+      texts: texts,
       images: sizes,
       env: RenderEnvironment(
         availableWidth: around.width,
@@ -257,9 +320,13 @@ class MessagePipeline {
       meter: runtime.meter,
       leaveOut: leaveOut,
       swaps: request.images,
+      noTap: noTap,
     );
-    return _Ready(input, needs, actions, taps);
+    return _Ready(input, needs, actions, taps, texts, fromApp);
   }
+
+  /// Before a block's id, in the detail of a report about its tap.
+  static const String tapDetail = 'tap:';
 
   /// Plans in slices, because text can only be measured on the screen's isolate: [run] is called again after
   /// each slice until it gives its plan (what was measured is remembered). Null when whoever it is for ended on
@@ -331,7 +398,7 @@ class MessagePipeline {
     final frames = <PreparedFrame>[];
     var sliceEnd = MsgClock.micros() + MainBudget.sliceMicros;
     for (final frame in plan.frames) {
-      final ctx = DrawContext(session, frame, plan.env, request.texts, pictures, meter.family);
+      final ctx = DrawContext(session, frame, plan.env, ready.texts, pictures, meter.family);
       final drawings = <BlockDrawing?>[];
       for (final placed in frame.blocks) {
         if (MsgClock.micros() >= sliceEnd) {
@@ -354,7 +421,7 @@ class MessagePipeline {
       if (!await sentinel.arm(session.ref)) throw const Refused(SkipReason.internalError);
       session.hold(() => sentinel.disarm(session.ref));
     }
-    return Prepared(session, request, around, plan, frames, loaded);
+    return Prepared(session, request, around, plan, frames, loaded, ready.fromApp);
   }
 
   /// The message's widgets are on screen. Once it has stayed there for a moment, the note that it is "being

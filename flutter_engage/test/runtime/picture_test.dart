@@ -59,9 +59,9 @@ void main() {
     expect(picture.dark, isFalse);
     expect(picture.width, 720);
     final (width, height, colours) = await read(tester, picture.png, const [Offset(2, 2), Offset(470, 2)]);
-    // A design frame is never drawn wider than 480, however wide its place is: the picture is the frame alone.
+    // A design frame is never drawn wider than 540, however wide its place is: the picture is the frame alone.
     // The test screen has three pixels to a logical one
-    expect(width, 480 * 3);
+    expect(width, 540 * 3);
     expect(height, greaterThan(100));
     expect(colours, everyElement(0xFFFFFFFF), reason: 'the card\'s own white, not the red page behind it');
   });
@@ -75,7 +75,7 @@ void main() {
     final picture = await take(tester, kit, 1);
     expect(picture, isNotNull);
     final (width, _, colours) = await read(tester, picture!.png, const [Offset(30, 30), Offset(60, 20)]);
-    expect(width, 400 * 3);
+    expect(width, 480 * 3);
     expect(colours, everyElement(0xFFFFFFFF), reason: 'the top corner of the picture is the message itself');
     kit.runtime.overlay.dismiss('close');
     await kit.settle();
@@ -135,6 +135,10 @@ void main() {
     kit.runtime.overlay.dismiss('close');
     await kit.settle();
 
+    // (A dialog is up to 480 wide and leaves 24 above and below it: a window tall enough for this one)
+    tester.view.physicalSize = const Size(800 * 3, 900 * 3);
+    addTearDown(tester.view.resetPhysicalSize);
+    await kit.settle();
     kit.runtime.overlay.show(OverlayRequest(requestOf(
       'iam_cut',
       format: 'dialog',

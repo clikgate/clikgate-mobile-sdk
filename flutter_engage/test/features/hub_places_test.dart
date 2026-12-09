@@ -254,6 +254,10 @@ void main() {
     });
 
     testWidgets('a carousel shows without the slide whose image is missing', (tester) async {
+      // A place as wide as a slide may be: only the slide in front is drawn (in a wider place the next one's
+      // edge shows too)
+      tester.view.physicalSize = const Size(600 * 3, 600 * 3);
+      addTearDown(tester.view.resetPhysicalSize);
       final (assets, _, _) = picture();
       final layout = carouselLayout(3);
       final slides = layout['slides'] as List<Object?>;

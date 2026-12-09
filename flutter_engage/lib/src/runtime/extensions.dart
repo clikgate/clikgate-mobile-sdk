@@ -5,6 +5,7 @@ import '../layout/plan.dart';
 import '../layout/styles.dart';
 import '../safety/guard.dart';
 import '../trust/actions.dart';
+import 'values.dart';
 
 /*
  * Where the rest of the add-on plugs into the safety layer and the renderer core. Everything here is called
@@ -28,7 +29,12 @@ class RenderRequest {
     this.textScaleCap = RenderEnvironment.maxTextScale,
     this.look = '',
     this.images = const {},
+    this.local,
   });
+
+  /// The names in [texts] that the app itself gives values for, just before the message is drawn, with what
+  /// stands in for a value it doesn't give. Null when the message lists none (the app is then never asked).
+  final LocalNames? local;
 
   /// Block id to asset id, for the images that differ in the language shown (signed with the message, like
   /// every other image): such a block shows that image in place of its own.
@@ -81,13 +87,16 @@ abstract class MessageSource {
 
 /// Where a tap came from.
 class ActionSource {
-  const ActionSource(this.ref, this.showId, this.frame, this.block);
+  const ActionSource(this.ref, this.showId, this.frame, this.block, [this.partId]);
+
+  /// The part of a story the tap was on; null anywhere else.
+  final String? partId;
 
   final MessageRef ref;
   final int showId;
   final FramePlan frame;
 
-  /// The button tapped; null for a tap on the whole message or slide.
+  /// The button or tappable block tapped; null for a tap on the whole message or slide.
   final PlacedBlock? block;
 }
 
@@ -117,6 +126,16 @@ abstract class DisplayListener {
   /// the time measured.
   void onViewed(MessageRef ref, int showId, String? slideId, int visibleMs, int visiblePercent) {}
 
-  /// A button, or the whole message or slide, was tapped and its action is about to be carried out.
+  /// A button, a tappable block, or the whole message or slide, was tapped and its action is about to be
+  /// carried out.
   void onTapped(SafeAction action, ActionSource source) {}
+
+  /// Part [index] of [count] of the story [ref] came up. [first]: this showing of the story hadn't got as far
+  /// before (the part's reach). No word of a story and nothing about the person is in any of these.
+  void onStoryPart(MessageRef ref, int showId, String partId, int index, int count, bool first) {}
+
+  /// The story left the screen while part [index] was up, for [reason] (`close`, `back`, `swipe`, `action`,
+  /// `end`, `next`, `previous`, `gone`). [watched]: its last part had run to its end, or the person had tapped
+  /// on past it. Told just before [onHidden].
+  void onStoryLeft(MessageRef ref, int showId, String? partId, int index, String reason, bool watched) {}
 }

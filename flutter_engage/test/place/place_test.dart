@@ -41,10 +41,10 @@ void main() {
       expect(heights[i], greaterThanOrEqualTo(heights[i - 1]), reason: 'it only grows, to one final height');
     }
     expect(tester.getTopLeft(find.byKey(const Key('below'))).dy, full);
-    // The frame is the 360-unit design scaled evenly to the place's width, to 480 at most: in a wider place
+    // The frame is the 360-unit design scaled evenly to the place's width, to 540 at most: in a wider place
     // (this test screen is 800 wide) it sits in the middle
-    expect(tester.getSize(find.byType(MessageSurface)).width, 480);
-    expect(tester.getTopLeft(find.byType(MessageSurface)).dx, 160);
+    expect(tester.getSize(find.byType(MessageSurface)).width, 540);
+    expect(tester.getTopLeft(find.byType(MessageSurface)).dx, 130);
     expect(kit.heard.events, ['shown iam_card #1']);
     await kit.settle();
     expectNothingEscaped(tester);
@@ -116,7 +116,7 @@ void main() {
     kit.source.places['home_top'] = one(requestOf('iam_card'));
     await tester.pumpWidget(kit.app(const [ClikgatePlace('home_top')]));
     await kit.settle();
-    expect(tester.getSize(find.byType(MessageSurface)).width, 480, reason: 'never wider than 480');
+    expect(tester.getSize(find.byType(MessageSurface)).width, 540, reason: 'never wider than 540');
     tester.view.physicalSize = const Size(400 * 3, 800 * 3);
     addTearDown(tester.view.resetPhysicalSize);
     await kit.settle();

@@ -408,25 +408,38 @@ class PlaceState extends State<MessagePlace>
           }
           final leaving = _items.isEmpty;
           if (leaving && _leaving.isEmpty) return const SizedBox.shrink();
+          final items = leaving ? _leaving : _items;
+          Widget body = SeenBoundary(
+            key: _boundary,
+            child: MessageBody(
+              runtime: runtime,
+              items: items,
+              rotation: _rotation,
+              showId: _showId,
+              // A message in a place stays after an action; only its own Close removes it
+              close: () {},
+            ),
+          );
+          // A banner or a card is drawn in a column 600 wide at most, in the middle of a wider place. A design
+          // frame narrower than that column sits in the middle of it, on the message's own colour; beside the
+          // column nothing is drawn (the app's screen shows)
+          final first = items.first;
+          if (items.length == 1 && first.frames.length == 1 && first.plan.carousel == null) {
+            final frame = first.frames.first.plan;
+            if (frame.fill != 0 && first.plan.slideWidth > frame.width + 0.01) {
+              body = ColoredBox(
+                color: Color(frame.fill),
+                child: SizedBox(
+                  width: first.plan.slideWidth,
+                  child: Align(alignment: Alignment.topCenter, heightFactor: 1, child: body),
+                ),
+              );
+            }
+          }
           final shown = SizeTransition(
             sizeFactor: _open,
             axisAlignment: -1,
-            // A design frame is never wider than its widest: in a wider place it sits in the middle
-            child: Align(
-              alignment: Alignment.topCenter,
-              heightFactor: 1,
-              child: SeenBoundary(
-                key: _boundary,
-                child: MessageBody(
-                  runtime: runtime,
-                  items: leaving ? _leaving : _items,
-                  rotation: _rotation,
-                  showId: _showId,
-                  // A message in a place stays after an action; only its own Close removes it
-                  close: () {},
-                ),
-              ),
-            ),
+            child: Align(alignment: Alignment.topCenter, heightFactor: 1, child: body),
           );
           return leaving ? IgnorePointer(child: FadeTransition(opacity: _open, child: shown)) : shown;
         }),

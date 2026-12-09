@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show RenderProxyBox;
 import 'package:flutter/semantics.dart' show OrdinalSortKey, SemanticsSortKey;
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
@@ -21,9 +22,31 @@ final Set<LogicalKeyboardKey> _activates = {
   LogicalKeyboardKey.select,
 };
 
-class MessageSurface extends StatelessWidget {
+/// Marks what takes a tap of its own inside a message or a story (a tap area, one of a story's controls): a
+/// touch that starts on it is that control's, and is never also read as a tap or a hold on what is around it.
+const Object tapMarker = _TapMarker();
+
+class _TapMarker {
+  const _TapMarker();
+}
+
+/// Marks a block whose words hold a value the app gave for this drawing: a picture of the message taken for
+/// somebody else covers it.
+class FromApp extends SingleChildRenderObjectWidget {
+  const FromApp({super.key, super.child});
+
+  @override
+  RenderFromApp createRenderObject(BuildContext context) => RenderFromApp();
+}
+
+class RenderFromApp extends RenderProxyBox {}
+
+class MessageSurface extends StatefulWidget {
   /// The least a touch area measures each way, in logical pixels.
   static const double minTouch = 44;
+
+  /// How much of itself a tappable block shows while a finger is on it.
+  static const double pressedOpacity = 0.6;
 
   const MessageSurface(
       {super.key, required this.prepared, required this.frame, required this.onTap, this.height, this.onFocus});
@@ -31,7 +54,7 @@ class MessageSurface extends StatelessWidget {
   final Prepared prepared;
   final int frame;
 
-  /// A button ([blockId]) or the whole frame (null) was tapped.
+  /// A button or a tappable block ([blockId]) or the whole frame (null) was tapped.
   final void Function(String? blockId) onTap;
 
   /// The height the frame takes on screen (a carousel gives every slide the tallest one's); null: its own.
@@ -42,17 +65,38 @@ class MessageSurface extends StatelessWidget {
   final void Function(bool focused)? onFocus;
 
   @override
+  State<MessageSurface> createState() => _SurfaceState();
+}
+
+class _SurfaceState extends State<MessageSurface> {
+  /// The tappable block a finger is on; null for none.
+  final CalmNotifier<String?> _pressed = CalmNotifier<String?>(null);
+
+  @override
+  void dispose() {
+    _pressed.dispose();
+    super.dispose();
+  }
+
+  void _press(String? id) => Guard.call(GuardSite.touch, widget.prepared.session, () => _pressed.value = id);
+
+  @override
   Widget build(BuildContext context) {
+    final prepared = widget.prepared;
+    final frame = widget.frame;
+    final height = widget.height;
     final session = prepared.session;
     return Guard.run<Widget>(GuardSite.build, session, const SizedBox.shrink(), () {
       final ready = prepared.frames[frame];
       final plan = ready.plan;
       final children = <Widget>[];
-      // A button smaller than a finger needs (44 logical pixels each way) is drawn as it is and takes touches
-      // in a larger area around it: under every block that is drawn, over a tap on the whole message
-      final areas = <Widget>[];
-      final least = plan.scale > 0 ? minTouch / plan.scale : minTouch;
-      var under = 0;
+      // The boxes that take a tap: the ones that kept theirs when the frame was laid out and whose action passed
+      // its check. Each answers in its own area (at least 44 logical pixels each way where there is room, inside
+      // the frame, never over another's), which is not drawn and moves nothing
+      final taps = <String>{
+        for (final area in plan.hitAreas)
+          if (ready.actions.containsKey(area.id)) area.id,
+      };
       // The layout's own order, which a screen reader follows whatever the boxes' places (blocks are listed in
       // painting order, where a layered container puts its children by how high they lie)
       final order = <String, int>{};
@@ -78,62 +122,76 @@ class MessageSurface extends StatelessWidget {
         if (placed.block.assetId != null && at < pictureAt) (picture, pictureAt, pictureBlock) = (label, at, i);
       }
       // The block that names a frame tapped as a whole is read once, as the frame's own name
-      final namer = ready.tap == null ? null : (heading != null ? headingBlock : pictureBlock);
+      final named = _words(prepared, plan.tapLabelId);
+      final namer = ready.tap == null || named != null ? null : (heading != null ? headingBlock : pictureBlock);
+      // The tappable box a block lies inside (a tappable card's own text and picture): it is pressed with the
+      // box, and read as part of it
+      String? holder;
+      var holderDepth = 0;
+      var holderDims = false;
       for (var i = 0; i < plan.blocks.length; i++) {
         final placed = plan.blocks[i];
+        final block = placed.block;
         final drawing = ready.drawings[i];
-        final root = placed.block.id == plan.rootId;
-        final action = root ? ready.tap : ready.actions[placed.block.id];
-        if (drawing == null && action == null) continue;
+        final root = block.id == plan.rootId;
+        if (holder != null && placed.depth <= holderDepth) holder = null;
+        final inside = holder;
+        final tappable = taps.contains(block.id);
+        final whole = root && ready.tap != null;
+        if (drawing == null && !tappable && !whole) continue;
         Widget leaf = drawing == null
             ? const SizedBox.expand()
             : CustomPaint(painter: GuardedPainter(session, drawing.paint, repaint: drawing.repaint));
         if (placed.opacity < 1) leaf = Opacity(opacity: placed.opacity < 0 ? 0 : placed.opacity, child: leaf);
+        // A button keeps its own look; any other tappable box is drawn fainter while a finger is on it
+        final dims = inside != null ? holderDims : tappable && block.tapAction != null && block.pressEffect;
+        if (dims) {
+          final id = inside ?? block.id;
+          leaf = ValueListenableBuilder<String?>(
+            valueListenable: _pressed,
+            builder: (_, pressed, child) =>
+                pressed == id ? Opacity(opacity: MessageSurface.pressedOpacity, child: child) : child!,
+            child: leaf,
+          );
+        }
+        if (prepared.fromApp.isNotEmpty &&
+            (prepared.fromApp.contains(block.textId) || prepared.fromApp.contains(block.labelId))) {
+          leaf = FromApp(child: leaf);
+        }
         final label = drawing?.label;
-        final at = order[placed.block.id] ?? i;
+        final at = order[block.id] ?? i;
         final key = OrdinalSortKey(at.toDouble());
-        if (action != null) {
-          final blockId = root ? null : placed.block.id;
-          void tapped() => Guard.call(GuardSite.touch, session, () => onTap(blockId));
-          leaf = GestureDetector(behavior: HitTestBehavior.opaque, onTap: tapped, child: leaf);
-          if (!root && (placed.w < least || placed.h < least)) {
-            final wide = placed.w < least ? (least - placed.w) / 2 : 0.0;
-            final tall = placed.h < least ? (least - placed.h) / 2 : 0.0;
-            areas.add(Positioned(
-              left: placed.x - wide,
-              top: placed.y - tall,
-              width: placed.w + 2 * wide,
-              height: placed.h + 2 * tall,
-              child: GestureDetector(behavior: HitTestBehavior.opaque, excludeFromSemantics: true, onTap: tapped),
-            ));
-          }
-          // A node of its own for every block, so a screen reader reads the message part by part, in order. The
-          // tap on the whole frame is offered by the frame's own node instead. A button is reached with a
-          // keyboard (or a switch working as one) too, and Enter or Space taps it
-          final focus = onFocus;
-          leaf = root
-              ? ExcludeSemantics(child: leaf)
-              : Semantics(
-                  container: true,
-                  button: true,
-                  label: label,
-                  onTap: tapped,
-                  onDidGainAccessibilityFocus: focus == null ? null : () => focus(true),
-                  onDidLoseAccessibilityFocus: focus == null ? null : () => focus(false),
-                  sortKey: key,
-                  excludeSemantics: true,
-                  child: Focus(
-                    includeSemantics: false,
-                    onKeyEvent: (_, event) {
-                      if (event is! KeyDownEvent || !_activates.contains(event.logicalKey)) {
-                        return KeyEventResult.ignored;
-                      }
-                      tapped();
-                      return KeyEventResult.handled;
-                    },
-                    child: leaf,
-                  ),
-                );
+        if (whole) leaf = GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => _tap(null), child: leaf);
+        if (tappable && inside == null) {
+          // One node for a screen reader, read as a button with its name; what it holds is part of it. It is
+          // reached with a keyboard (or a switch working as one) too, and Enter or Space taps it
+          void tapped() => _tap(block.id);
+          final focus = widget.onFocus;
+          leaf = Semantics(
+            container: true,
+            button: true,
+            label: _words(prepared, block.tapLabelId) ?? label,
+            onTap: tapped,
+            onDidGainAccessibilityFocus: focus == null ? null : () => focus(true),
+            onDidLoseAccessibilityFocus: focus == null ? null : () => focus(false),
+            sortKey: key,
+            excludeSemantics: true,
+            child: Focus(
+              includeSemantics: false,
+              onKeyEvent: (_, event) {
+                if (event is! KeyDownEvent || !_activates.contains(event.logicalKey)) {
+                  return KeyEventResult.ignored;
+                }
+                tapped();
+                return KeyEventResult.handled;
+              },
+              child: leaf,
+            ),
+          );
+          if (block.children.isNotEmpty) (holder, holderDepth, holderDims) = (block.id, placed.depth, dims);
+        } else if (inside != null || root && ready.tap != null) {
+          // (The tap on the whole frame is offered by the frame's own node)
+          leaf = ExcludeSemantics(child: leaf);
         } else if (drawing?.untilMs != null) {
           // A countdown says its label and the time left, as it is when the screen reader reaches it
           leaf = _CountdownSemantics(drawing: drawing!, label: label, sortKey: key, child: leaf);
@@ -142,7 +200,7 @@ class MessageSurface extends StatelessWidget {
             container: true,
             label: label,
             header: drawing!.heading,
-            image: placed.block.assetId != null,
+            image: block.assetId != null,
             sortKey: key,
             excludeSemantics: true,
             child: leaf,
@@ -151,9 +209,28 @@ class MessageSurface extends StatelessWidget {
           leaf = ExcludeSemantics(child: leaf);
         }
         children.add(Positioned(left: placed.x, top: placed.y, width: placed.w, height: placed.h, child: leaf));
-        if (root) under = children.length;
       }
-      children.insertAll(under, areas);
+      // The tap areas, over everything drawn: a touch inside one is that box's, whatever is drawn there
+      for (final area in plan.hitAreas) {
+        if (!taps.contains(area.id)) continue;
+        children.add(Positioned(
+          left: area.x,
+          top: area.y,
+          width: area.w,
+          height: area.h,
+          child: MetaData(
+            metaData: tapMarker,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              excludeFromSemantics: true,
+              onTapDown: (_) => _press(area.id),
+              onTapUp: (_) => _press(null),
+              onTapCancel: () => _press(null),
+              onTap: () => _tap(area.id),
+            ),
+          ),
+        ));
+      }
       Widget body = SizedBox(
         width: plan.widthUnits,
         height: plan.heightUnits,
@@ -175,20 +252,28 @@ class MessageSurface extends StatelessWidget {
       }
       final tap = ready.tap;
       if (tap != null) {
-        // The whole message can be tapped: one node around the frame offers the tap, named by its heading or its
-        // picture's description (whose own node is left out, so it is read once), and holds the blocks' own
-        // nodes, read in order
+        // The whole message can be tapped: one node around the frame offers the tap, named by the name the
+        // layout gives it, else by its heading or its picture's description (whose own node is left out, so it
+        // is read once), and holds the blocks' own nodes, read in order
         body = Semantics(
           container: true,
           explicitChildNodes: true,
           button: true,
-          label: heading ?? picture,
-          onTap: () => Guard.call(GuardSite.touch, session, () => onTap(null)),
+          label: named ?? heading ?? picture,
+          onTap: () => _tap(null),
           child: body,
         );
       }
       return GuardScope(session: session, child: body);
     });
+  }
+
+  void _tap(String? blockId) => Guard.call(GuardSite.touch, widget.prepared.session, () => widget.onTap(blockId));
+
+  /// The words of text [id] as the message's own texts have them; null when there are none.
+  static String? _words(Prepared prepared, String? id) {
+    final words = id == null ? null : prepared.request.texts[id];
+    return words == null || words.isEmpty ? null : words;
   }
 }
 

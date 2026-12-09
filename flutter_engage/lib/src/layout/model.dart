@@ -308,11 +308,19 @@ final class ParsedFrame {
 
   /// Every block of this frame's trees (the design, then its dark version if it has one), each tree from its
   /// root down: for whoever checks the actions and gathers the pictures before anything is planned.
-  List<Block> get blocks {
+  List<Block> get blocks => blocksFor(true);
+
+  /// The same with the tree that is shown last: the dark design's when [dark] and there is one, else the
+  /// design's. Where both trees name a block alike, what is gathered by name is then the shown tree's.
+  List<Block> blocksFor(bool dark) {
     final out = <Block>[];
-    _gather(root, out);
-    final dark = darkRoot;
-    if (dark != null) _gather(dark, out);
+    final other = darkRoot;
+    if (other == null) {
+      _gather(root, out);
+    } else {
+      _gather(dark ? root : other, out);
+      _gather(dark ? other : root, out);
+    }
     return out;
   }
 

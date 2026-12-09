@@ -234,6 +234,22 @@ abstract final class Guard {
     return done.future;
   }
 
+  /// The app's own function, asked for something a message can do without ([body] calls it): it runs in a zone
+  /// of its own, and whatever it throws, in any of its steps, gives null and goes no further. Nothing of it is
+  /// logged or counted (what it threw may hold what the app keeps to itself), and it is never held against a
+  /// message. Completes once, with what [body] gave or with null.
+  static Future<T?> quiet<T>(FutureOr<T> Function() body) {
+    final done = Completer<T?>();
+    void give(T? value) {
+      if (!done.isCompleted) done.complete(value);
+    }
+
+    runZonedGuarded(() {
+      Future<T>.sync(body).then(give, onError: (Object _) => give(null));
+    }, (_, __) => give(null));
+    return done.future;
+  }
+
   /// Runs [task] on a later turn of the isolate (after [delay]), guarded. For anything that must not happen
   /// inside the call that asked for it: taking widgets out, telling listeners.
   static Timer later(void Function() task, [Duration delay = Duration.zero, MessageSession? session]) =>
