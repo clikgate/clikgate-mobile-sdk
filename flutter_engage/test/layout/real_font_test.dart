@@ -123,8 +123,8 @@ void main() {
         });
       }
     }
-    expect(cases.length, 247);
-    expect(boxes, 2198);
+    expect(cases.length, 414);
+    expect(boxes, 3336);
     final report = {'platform': 'flutter', 'font': 'stand_in', 'density': density, 'cases': cases};
     final path = Platform.environment['LAYOUT_REPORT'] ??
         '${Directory.systemTemp.path}${Platform.pathSeparator}clikgate_engage_layout_report.json';

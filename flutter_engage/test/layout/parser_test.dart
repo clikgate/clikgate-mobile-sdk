@@ -99,8 +99,8 @@ void main() {
       expect(parseRefusal({'schema_version': true, 'root': box('root', [_text('a')])}), invalid);
     });
 
-    test('a version other than 1 is one this package doesn\'t draw', () {
-      for (final version in <Object>[2, 0, 1.5, 99]) {
+    test('a version other than 1 or 2 is one this package doesn\'t draw', () {
+      for (final version in <Object>[3, 0, 1.5, 99]) {
         expect(parseRefusal({'schema_version': version, 'root': box('root', [_text('a')])}),
             SkipReason.schemaVersionUnsupported, reason: '$version');
       }

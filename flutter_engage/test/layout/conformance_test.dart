@@ -5,6 +5,8 @@ import 'package:clikgate_engage/src/layout/engine.dart';
 import 'package:clikgate_engage/src/layout/model.dart';
 import 'package:clikgate_engage/src/layout/parser.dart';
 import 'package:clikgate_engage/src/layout/plan.dart';
+import 'package:clikgate_engage/src/layout/screens.dart';
+import 'package:clikgate_engage/src/layout/taps.dart';
 import 'package:clikgate_engage/src/layout/text.dart';
 import 'package:clikgate_engage/src/safety/clock.dart';
 import 'package:clikgate_engage/src/safety/reasons.dart';
@@ -19,7 +21,7 @@ import 'support.dart';
 /// is the suite exactly as published (its SHA-256 is checked below, so a later suite is a swap of the file and of
 /// that one line). A mismatch is this engine's mistake, never the file's.
 void main() {
-  const fileHash = '6408a446c80a9724ed382d57c62d335f42aab84e580c554006211c4c79dfa205';
+  const fileHash = 'e3d99586b1c29d94a5acc8a7405b57a67c424a3e180a660652574a1a9e466af8';
   final suite = fixture('layout_conformance.json') as Map<String, Object?>;
   final cases = (suite['cases'] as List<Object?>).cast<Map<String, Object?>>();
   final rotations = (suite['rotations'] as List<Object?>).cast<Map<String, Object?>>();
@@ -32,10 +34,10 @@ void main() {
     final bytes = File('test/layout/fixtures/layout_conformance.json').readAsBytesSync();
     final hex = Sha256.of(bytes).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
     expect(hex, fileHash);
-    expect(suite['engine'], '1.4.0');
+    expect(suite['engine'], '1.5.0');
     expect(suite['measure'], 'half_em');
-    expect(cases.length, 44);
-    expect(cases.fold<int>(0, (sum, item) => sum + (item['variants'] as List<Object?>).length), 247);
+    expect(cases.length, 76);
+    expect(cases.fold<int>(0, (sum, item) => sum + (item['variants'] as List<Object?>).length), 414);
     expect(rotations.length, 2);
     expect(refused.length, 37);
   });
@@ -50,6 +52,7 @@ void main() {
   });
 
   var compared = 0;
+  var areasCompared = 0;
 
   /// Compares one planned frame with the suite's.
   void frameIs(FramePlan frame, Map<String, Object?> want, String label) {
@@ -93,6 +96,19 @@ void main() {
       expect(kind == BlockKind.progress ? got.done : null, box[14], reason: '$where done');
       expect(kind == BlockKind.progress ? got.total : null, box[15], reason: '$where total');
     }
+    // Where each tappable box answers to taps, and the boxes that lost their tap
+    final areas = ((want['hit_areas'] as List<Object?>?) ?? const []).cast<List<Object?>>();
+    expect([for (final area in frame.hitAreas) area.id], [for (final area in areas) area[0]], reason: '$label tappable');
+    for (var i = 0; i < areas.length; i++) {
+      areasCompared++;
+      final got = frame.hitAreas[i];
+      final where = '$label hit area ${got.id}';
+      expect(got.x, near(areas[i][1] as num, within), reason: '$where x');
+      expect(got.y, near(areas[i][2] as num, within), reason: '$where y');
+      expect(got.w, near(areas[i][3] as num, within), reason: '$where w');
+      expect(got.h, near(areas[i][4] as num, within), reason: '$where h');
+    }
+    expect(frame.tapDropped, (want['tap_dropped'] as List<Object?>?) ?? const <Object?>[], reason: '$label taps dropped');
   }
 
   for (final item in cases) {
@@ -141,8 +157,9 @@ void main() {
     });
   }
 
-  test('all 2,246 boxes were compared', () {
-    expect(compared, 2246);
+  test('all 3,384 boxes and all 541 hit areas were compared', () {
+    expect(compared, 3384);
+    expect(areasCompared, 541);
   });
 
   group('every layout the suite refuses is refused, with its reason', () {
@@ -207,7 +224,8 @@ void main() {
         final available = LayoutEngine.availableWidth(
             format, (row['screen_width'] as num).toDouble(), (row['place_width_ratio'] as num?)?.toDouble());
         expect(available, near(row['available_width'] as num, 1e-9), reason: '$row');
-        expect(LayoutEngine.designScale(available), near(row['design_scale'] as num, 5e-7), reason: '$row');
+        expect(LayoutEngine.designScale(_min(available, LayoutEngine.columnMaxWidth)), near(row['design_scale'] as num, 5e-7),
+            reason: '$row');
         // A carousel's: each slide size with its default settings
         final slides = (row['slide_width'] as Map<String, Object?>?) ?? const {};
         for (final entry in slides.entries) {
@@ -239,6 +257,90 @@ void main() {
         expect(slide == place ? 0.0 : (place - slide) / sides - gap, near(row['inset'] as num, 1e-4), reason: '$row');
         expect(s.centred && slide != place ? (place - slide) / 2 : 0.0, near(row['x'] as num, 1e-4), reason: '$row');
         expect(slide + gap, near(row['pitch'] as num, 1e-4), reason: '$row');
+      }
+    });
+
+    test('wide places: a slide is 600 at most, and more of the next one shows', () {
+      final rows = (tables['wide_slides'] as List<Object?>).cast<Map<String, Object?>>();
+      expect(rows, hasLength(21));
+      for (final row in rows) {
+        final s = LayoutParser.parse('inline_carousel', _carouselOf(row['carousel'])).carousel!;
+        final track = LayoutEngine.track((row['place_width'] as num).toDouble(), s, row['slides'] as int);
+        expect(track.slide, near(row['slide_width'] as num, 1e-4), reason: '$row');
+        expect(track.gap, near(row['gap'] as num, 1e-4), reason: '$row');
+        expect(track.inset, near(row['inset'] as num, 1e-4), reason: '$row');
+        expect(track.x, near(row['x'] as num, 1e-4), reason: '$row');
+        expect(track.pitch, near(row['pitch'] as num, 1e-4), reason: '$row');
+      }
+      // The same track for the rows of narrower places
+      for (final row in (tables['slide_widths'] as List<Object?>).cast<Map<String, Object?>>()) {
+        final s = LayoutParser.parse('inline_carousel', _carouselOf(row['carousel'])).carousel!;
+        final track = LayoutEngine.track((row['place_width'] as num).toDouble(), s, row['slides'] as int);
+        expect([track.slide, track.gap, track.inset, track.x, track.pitch],
+            [for (final key in ['slide_width', 'gap', 'inset', 'x', 'pitch']) near(row[key] as num, 1e-4)], reason: '$row');
+      }
+    });
+
+    test('screens: where each format sits in a window, what fills around it, and when it scrolls', () {
+      final rows = (tables['screens'] as List<Object?>).cast<Map<String, Object?>>();
+      expect(rows, hasLength(49));
+      for (final row in rows) {
+        final story = row['format'] == 'story_part';
+        final format = MessageFormat.of(story ? 'full_screen' : row['format'])!;
+        final mode = DesignMode.values[DesignMode.wires.indexOf(row['mode'] as String)];
+        final got = Placement.of(format, mode, (row['window_width'] as num).toDouble(), (row['window_height'] as num).toDouble(),
+            (row['frame_height'] as num).toDouble(), (row['place_width_ratio'] as num?)?.toDouble());
+        final surface = (row['surface'] as List<Object?>).cast<num>();
+        expect([got.surfaceX, got.surfaceY, got.surfaceWidth, got.surfaceHeight], [for (final value in surface) near(value, 1e-4)],
+            reason: '$row');
+        expect(got.columnX, near(row['column_x'] as num, 1e-4), reason: '$row');
+        expect(got.columnWidth, near(row['column_width'] as num, 1e-4), reason: '$row');
+        expect(got.scale, near(row['scale'] as num, 5e-7), reason: '$row');
+        expect(got.frameX, near(row['frame_x'] as num, 1e-4), reason: '$row');
+        expect(got.frameWidth, near(row['frame_width'] as num, 1e-4), reason: '$row');
+        expect(got.contentHeight, near(row['content_height'] as num, 1e-4), reason: '$row');
+        expect(got.viewportHeight, near(row['viewport_height'] as num, 1e-4), reason: '$row');
+        expect(got.scrolls, row['scrolls'], reason: '$row');
+        // What fills around the frame, light and dark, from the case of that name planned at the column's width
+        final item = cases.firstWhere((one) => one['name'] == row['case']);
+        final message = LayoutParser.parse(item['format'] as String, item['layout']);
+        for (final appearance in ['light', 'dark']) {
+          final variant = {'text_setting': 1.0, 'text_cap': 1.3, 'direction': 'ltr', 'appearance': appearance};
+          final plan = LayoutEngine.plan(_input(message, item, item, variant, got.columnWidth), Deadline(const Duration(seconds: 30)));
+          final want = row[appearance == 'dark' ? 'fill_dark' : 'fill'] as String?;
+          expect(plan.frames.first.fill, want == null ? 0 : _argb(want), reason: '$row $appearance');
+          expect(plan.frames.first.heightUnits, near(row['frame_height'] as num, within), reason: '$row');
+        }
+      }
+    });
+
+    test('hit areas: at least 44 each way, inside the frame, never overlapping, four at most', () {
+      final rows = (tables['hit_areas'] as List<Object?>).cast<Map<String, Object?>>();
+      expect(rows, hasLength(22));
+      for (final row in rows) {
+        final frame = (row['frame'] as List<Object?>).cast<num>();
+        HitArea box(Object? raw) {
+          final list = raw! as List<Object?>;
+          return HitArea(list[0]! as String, (list[1]! as num).toDouble(), (list[2]! as num).toDouble(),
+              (list[3]! as num).toDouble(), (list[4]! as num).toDouble());
+        }
+
+        final boxes = [for (final raw in row['boxes']! as List<Object?>) box(raw)];
+        final kept = Taps.resolve(boxes);
+        expect([for (final one in kept) one.id], row['tappable'], reason: '${row['name']}');
+        expect([
+          for (final one in boxes)
+            if (!kept.contains(one)) one.id,
+        ], row['dropped'], reason: '${row['name']}');
+        final areas = Taps.areas(kept, frame[0].toDouble(), frame[1].toDouble(), (row['scale'] as num).toDouble());
+        final want = [for (final raw in row['areas']! as List<Object?>) box(raw)];
+        expect(areas.length, want.length, reason: '${row['name']}');
+        for (var i = 0; i < want.length; i++) {
+          expect(areas[i].id, want[i].id, reason: '${row['name']}');
+          expect([areas[i].x, areas[i].y, areas[i].w, areas[i].h],
+              [near(want[i].x, within), near(want[i].y, within), near(want[i].w, within), near(want[i].h, within)],
+              reason: '${row['name']} ${want[i].id}');
+        }
       }
     });
 
@@ -325,6 +427,14 @@ RenderInput _input(ParsedMessage message, Map<String, Object?> item, Map<String,
     ),
     meter: HalfEmMeter(),
   );
+}
+
+double _min(double a, double b) => a < b ? a : b;
+
+/// `#RRGGBB` or `#RRGGBBAA` as ARGB.
+int _argb(String text) {
+  final value = int.parse(text.substring(1), radix: 16);
+  return text.length == 7 ? 0xFF000000 | value : ((value & 0xFF) << 24) | (value >> 8);
 }
 
 /// What a carousel with [settings] keeps of its place for the neighbours: the inset and the gap on each side

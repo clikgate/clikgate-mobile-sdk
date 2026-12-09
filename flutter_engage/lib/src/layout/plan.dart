@@ -141,12 +141,46 @@ final class ImageNeed {
   static const String fillSuffix = r'$bg';
 }
 
+/// A box that takes a tap, or the area where it answers to one: a block's id and a rectangle in frame units.
+final class HitArea {
+  const HitArea(this.id, this.x, this.y, this.w, this.h);
+
+  final String id;
+  final double x;
+  final double y;
+  final double w;
+  final double h;
+
+  bool holds(double px, double py) => px >= x && px < x + w && py >= y && py < y + h;
+}
+
 /// One frame, planned: the message, or one carousel slide. Everything the widgets need to draw it without
 /// measuring anything again. [blocks] are in painting order.
 final class FramePlan {
   const FramePlan(this.index, this.slideId, this.mode, this.rootId, this.widthUnits, this.heightUnits, this.scale,
       this.blocks, this.tapAction, this.background, this.banner,
-      {this.swaps = const {}, this.textScale = 1});
+      {this.swaps = const {},
+      this.textScale = 1,
+      this.hitAreas = const [],
+      this.tapDropped = const [],
+      this.fill = 0,
+      this.tapLabelId});
+
+  /// Where each tappable box (a button, a tappable block) answers to taps, in frame units and in the order of
+  /// [blocks]: at least 44 logical pixels each way where the frame and its neighbours leave the room, inside
+  /// the frame, and never overlapping another.
+  final List<HitArea> hitAreas;
+
+  /// The ids of the boxes that were written as tappable and aren't: one that overlaps a later one, or the fifth
+  /// and later of a frame. They are drawn as they are.
+  final List<String> tapDropped;
+
+  /// The colour around the frame where its space is wider or taller than it is (ARGB), zero for none: a slide's
+  /// or a story part's own, else its root's one plain colour, else for a pop-up the theme's surface.
+  final int fill;
+
+  /// The text id of what a screen reader calls a tap on the whole frame, when the layout names it.
+  final String? tapLabelId;
 
   /// How much this frame's font sizes grew with the phone's text size (its design mode's own amount).
   final double textScale;
@@ -330,7 +364,12 @@ final class RenderInput {
     this.theme,
     this.leaveOut = const [],
     this.swaps = const {},
+    this.noTap = const {},
   });
+
+  /// The blocks whose tap didn't pass the action check: each is laid out and drawn as it is, and takes no tap
+  /// (so the tap areas of the others are worked out without it).
+  final Set<Block> noTap;
 
   /// Block id to asset id, for the images that differ in the language shown: such a block shows that image in
   /// place of its own.

@@ -2,11 +2,15 @@ import '../safety/clock.dart';
 import '../safety/reasons.dart';
 import 'model.dart';
 
-/// Reads a layout description (schema version 1) into checked, typed blocks, with the same rules and limits as
-/// the API that saved it. Anything it doesn't know stops the whole message: a newer schema version, an unknown
+/// Reads a layout description (schema version 1 or 2) into checked, typed blocks, with the same rules and limits
+/// as the API that saved it. Anything it doesn't know stops the whole message: a newer schema version, an unknown
 /// block type, an unknown field anywhere (so nothing, least of all an action, can hide in a field this package
 /// ignores), a value of the wrong type or out of range, or more blocks, nesting, buttons, images or slides than
 /// allowed.
+///
+/// One thing never stops a message: a block's `tap` (and the name of a tap on the whole message). A `tap` this
+/// package can't read whole leaves that block drawn as it is, without a tap ([Block.tapIgnored]); nothing of it
+/// is kept, so nothing of it can ever be carried out.
 ///
 /// It throws [Refused] with the reason to report; whoever calls it runs it inside the guard. Recursion is bounded
 /// by the nesting limit.
@@ -23,7 +27,9 @@ abstract final class LayoutParser {
     final json = _map(content);
     final version = json['schema_version'];
     if (version is! num) _bad();
-    if (version != Limits.schemaVersion) throw const Refused(SkipReason.schemaVersionUnsupported);
+    if (version != Limits.schemaVersion && version != Limits.newestSchemaVersion) {
+      throw const Refused(SkipReason.schemaVersionUnsupported);
+    }
     final messageFormat = MessageFormat.of(format) ?? _bad();
     final carousel = messageFormat == MessageFormat.inlineCarousel;
     _only(json, _top, carousel ? _top.length : _top.length - 2, SkipReason.unknownField);
@@ -74,7 +80,10 @@ abstract final class LayoutParser {
         if (messageFormat != MessageFormat.inlineBanner && messageFormat != MessageFormat.inlineCard) _bad();
         tap = walk.action(json['tap_action']);
       }
-      frames.add(ParsedFrame(null, mode, root, dark, tap, false, 0, 0, null, 0));
+      // What a screen reader calls the tap on the whole message: only with one, and never a reason to refuse
+      final label = json['tap_label'];
+      frames.add(ParsedFrame(null, mode, root, dark, tap, false, 0, 0, null, 0,
+          tapLabelId: tap != null && label is String && RegExp(_Walk._textId).hasMatch(label) ? label : null));
     }
     final shrink = _pick(json, 'text_overflow', const ['wrap', 'shrink'], 0) == 1;
     // How a pop-up is closed
@@ -89,12 +98,83 @@ abstract final class LayoutParser {
     if (messageFormat == MessageFormat.fullScreen && !dismiss.closeButton) _bad();
     // Every action in the document is one that was read above: none sits in a part nothing looks at
     if (_actionsIn(json, 0) != walk.actions) _bad();
-    return ParsedMessage(messageFormat, frames, dismiss, shrink, settings);
+    return ParsedMessage(messageFormat, frames, dismiss, shrink, settings, version: version.toInt());
   }
+
+  /// The layout [content] of a story, read and checked: its circle's label and picture, and 1 to
+  /// [Limits.maxParts] parts, each a full-screen layout of its own with at most one button. A story is read
+  /// strictly, like any layout: anything it doesn't know stops the whole story.
+  static ParsedStory parseStory(Object? content) {
+    Faults.at(GuardSite.parse);
+    final json = _map(content);
+    final version = json['schema_version'];
+    if (version is! num) _bad();
+    // Stories came with version 2
+    if (version != Limits.newestSchemaVersion) throw const Refused(SkipReason.schemaVersionUnsupported);
+    _only(json, const ['schema_version', 'story', 'parts'], 3, SkipReason.unknownField);
+    final listed = json['parts'];
+    if (listed is! List<Object?>) _bad();
+    if (listed.isEmpty || listed.length > Limits.maxParts) _tooMuch();
+    final walk = _Walk();
+    final parts = <ParsedPart>[];
+    for (final item in listed) {
+      final node = _map(item);
+      _only(node, _partKeys, _partKeys.length, SkipReason.unknownField);
+      final id = _id(node['id'], _Walk._blockId);
+      for (final other in parts) {
+        if (other.id == id) _bad();
+      }
+      final mode = _mode(node);
+      final root = walk.tree(node['root'], mode, Limits.maxImages, Limits.maxPartButtons);
+      final dark = walk.dark(node, mode, Limits.maxImages, Limits.maxPartButtons);
+      final seconds = _or(node, 'duration_seconds', Limits.partSeconds);
+      if (seconds is! num || seconds % 1 != 0 || seconds < Limits.minPartSeconds || seconds > Limits.maxPartSeconds) {
+        _bad();
+      }
+      final background = node['background'] == null ? 0 : _hex(node['background']);
+      final shrink = _pick(node, 'text_overflow', const ['wrap', 'shrink'], 0) == 1;
+      parts.add(ParsedPart(
+        id,
+        ParsedMessage(
+          MessageFormat.fullScreen,
+          [ParsedFrame(null, mode, root, dark, null, false, 0, 0, null, background)],
+          // A story is closed by its own close button, a pull down and Back
+          const Dismiss(true, false, true),
+          shrink,
+          null,
+          version: Limits.newestSchemaVersion,
+        ),
+        seconds.toInt(),
+        background,
+      ));
+    }
+    final story = _map(json['story']);
+    _only(story, const ['label', 'thumbnail'], 2, SkipReason.unknownField);
+    final label = _id(story['label'], _Walk._textId);
+    String? asset;
+    String? part;
+    if (story['thumbnail'] != null) {
+      final thumbnail = _map(story['thumbnail']);
+      if (thumbnail.length != 1) _bad();
+      if (thumbnail.containsKey('asset_id')) {
+        asset = _id(thumbnail['asset_id'], _Walk._assetId);
+      } else {
+        part = _id(thumbnail['part'], _Walk._blockId);
+        if (!parts.any((one) => one.id == part)) _bad();
+      }
+    }
+    if (_actionsIn(json, 0) != walk.actions) _bad();
+    return ParsedStory(label, asset, part, parts);
+  }
+
+  static const List<String> _partKeys = [
+    'id', 'design_mode', 'root', 'dark', 'duration_seconds', 'background', 'text_overflow', //
+  ];
 
   /// What a layout may carry: the last two only when it is a carousel.
   static const List<String> _top = [
-    'schema_version', 'design_mode', 'root', 'dark', 'tap_action', 'dismiss', 'text_overflow', 'carousel', 'slides', //
+    'schema_version', 'design_mode', 'root', 'dark', 'tap_action', 'dismiss', 'text_overflow', 'tap_label', //
+    'carousel', 'slides',
   ];
   static const List<String> _slideKeys = [
     'id', 'design_mode', 'layout', 'root', 'dark', 'tap_action', 'starts_at', 'ends_at', 'hide_when_goal', //
@@ -105,7 +185,8 @@ abstract final class LayoutParser {
   static DesignMode _mode(Map<String, Object?> holder) => DesignMode.values[_pick(holder, 'design_mode', DesignMode.wires, 0)];
 
   /// How many actions [node] holds anywhere inside it: every `action` and `tap_action` that isn't null. What an
-  /// action itself holds isn't looked into (a custom action may carry a value of that name).
+  /// action itself holds isn't looked into (a custom action may carry a value of that name), nor what a `tap`
+  /// holds: a block's tap is read in one place, which keeps its action or nothing of it.
   static int _actionsIn(Object? node, int depth) {
     if (depth > 64) _bad();
     var found = 0;
@@ -114,7 +195,7 @@ abstract final class LayoutParser {
         final value = node[key];
         if (key == 'action' || key == 'tap_action') {
           if (value != null) found++;
-        } else {
+        } else if (key != 'tap') {
           found += _actionsIn(value, depth + 1);
         }
       }
@@ -137,19 +218,44 @@ final class _Walk {
 
   /// What each kind of block may carry, in the order of the kinds.
   static const List<List<String>> _keys = [
-    ['id', 'type', 'style', 'direction', 'children'],
+    ['id', 'type', 'style', 'direction', 'children', 'tap'],
     _textKeys,
     _textKeys,
-    ['id', 'type', 'style', 'asset_id', 'alt', 'fit', 'aspect'],
+    ['id', 'type', 'style', 'asset_id', 'alt', 'fit', 'aspect', 'tap'],
     ['id', 'type', 'style', 'text', 'variant', 'action'],
     _textKeys,
-    ['id', 'type', 'style', 'name'],
+    ['id', 'type', 'style', 'name', 'tap'],
     ['id', 'type', 'style'],
     ['id', 'type', 'style', 'size'],
-    ['id', 'type', 'style', 'to', 'label', 'on_end'],
-    ['id', 'type', 'style', 'goal_keys', 'label'],
+    ['id', 'type', 'style', 'to', 'label', 'on_end', 'tap'],
+    ['id', 'type', 'style', 'goal_keys', 'label', 'tap'],
   ];
-  static const List<String> _textKeys = ['id', 'type', 'style', 'text', 'translation_key'];
+  static const List<String> _textKeys = ['id', 'type', 'style', 'text', 'translation_key', 'tap'];
+  static const List<String> _tapKeys = ['action', 'label', 'press_effect'];
+
+  /// A block's `tap` (schema version 2): `{"action": {...}, "label": text id, "press_effect": "default" | "none"}`.
+  /// The block is tappable only when all of it can be read: an object with nothing this package doesn't know, an
+  /// action that is an object, a label (what a screen reader calls it), and a press effect it knows. Anything
+  /// else leaves the block without a tap, and never stops the message: a tap written by a newer editor must not
+  /// hide what the person can still read.
+  static void _tap(Block block, Object? value) {
+    if (value == null) return;
+    block.tapIgnored = true;
+    if (value is! Map<String, Object?>) return;
+    for (final key in value.keys) {
+      if (!_tapKeys.contains(key)) return;
+    }
+    final action = value['action'];
+    final label = value['label'];
+    final effect = value['press_effect'] ?? 'default';
+    if (action is! Map<String, Object?> || label is! String || !RegExp(_textId).hasMatch(label)) return;
+    if (effect != 'default' && effect != 'none') return;
+    block
+      ..tapAction = action
+      ..tapLabelId = label
+      ..pressEffect = effect == 'default'
+      ..tapIgnored = false;
+  }
 
   /// The kinds an Image banner may hold besides its image: containers, buttons and spacers.
   static const List<bool> _inImageBanner = [true, false, false, true, true, false, false, false, true, false, false];
@@ -160,7 +266,7 @@ final class _Walk {
 
   // ---------------------------------------------------------------------------------------------- frames
 
-  Block tree(Object? value, DesignMode mode, int maxImages) {
+  Block tree(Object? value, DesignMode mode, int maxImages, [int maxButtons = Limits.maxButtons]) {
     final node = _map(value);
     if (node['type'] != BlockKind.wires[0]) _bad();
     _blocks = 0;
@@ -168,19 +274,19 @@ final class _Walk {
     _images = 0;
     _ids.clear();
     final root = _block(node, 1, mode, false);
-    if (_buttons > Limits.maxButtons || _images > maxImages) _tooMuch();
+    if (_buttons > maxButtons || _images > maxImages) _tooMuch();
     if (mode == DesignMode.imageBanner && _images < 1) _bad();
     return root;
   }
 
   /// A separate dark design: Custom design only, `{"mode": "same" | "custom", "root": …}`.
-  Block? dark(Map<String, Object?> holder, DesignMode mode, int maxImages) {
+  Block? dark(Map<String, Object?> holder, DesignMode mode, int maxImages, [int maxButtons = Limits.maxButtons]) {
     final value = holder['dark'];
     if (value == null) return null;
     if (mode != DesignMode.custom) _bad();
     final dark = _map(value);
     _only(dark, const ['mode', 'root'], 2, SkipReason.unknownField);
-    return _pick(dark, 'mode', const ['same', 'custom'], 0) == 1 ? tree(dark['root'], mode, maxImages) : null;
+    return _pick(dark, 'mode', const ['same', 'custom'], 0) == 1 ? tree(dark['root'], mode, maxImages, maxButtons) : null;
   }
 
   ParsedFrame slide(Object? value) {
@@ -223,6 +329,8 @@ final class _Walk {
     final kind = BlockKind.values[type];
     final direction = kind == BlockKind.container ? _pick(node, 'direction', const ['vertical', 'horizontal', 'layered'], 0) : 0;
     final block = Block(id, kind, _style(node['style'], mode, layered, kind, direction));
+    // (A kind that has no `tap` was refused above for the field)
+    _tap(block, node['tap']);
     switch (kind) {
       case BlockKind.container:
         if (depth > Limits.maxDepth) _tooMuch();

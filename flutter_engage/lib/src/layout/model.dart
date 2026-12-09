@@ -226,6 +226,19 @@ final class Block {
 
   // progress
   List<String> goalKeys = const [];
+
+  // any block but a button, a divider or a spacer (schema version 2)
+  /// A tap on the block, as written. Like a button's action, it is only ever carried out in its checked form.
+  Map<String, Object?>? tapAction;
+
+  /// The text id of what a screen reader calls the tappable block.
+  String? tapLabelId;
+
+  /// The block is drawn fainter while a finger is on it; `press_effect: none` turns that off.
+  bool pressEffect = true;
+
+  /// A `tap` was written and couldn't be read whole: the block is drawn without it, and the message still shows.
+  bool tapIgnored = false;
 }
 
 /// How a pop-up message can be closed.
@@ -266,7 +279,11 @@ final class CarouselSettings {
 /// One frame of a message: the message itself, or one slide of a carousel.
 final class ParsedFrame {
   const ParsedFrame(this.slideId, this.mode, this.root, this.darkRoot, this.tapAction, this.banner, this.startsAtMs,
-      this.endsAtMs, this.hideWhenGoal, this.background);
+      this.endsAtMs, this.hideWhenGoal, this.background,
+      {this.tapLabelId});
+
+  /// The text id of what a screen reader calls a tap on the whole message, when the layout names one.
+  final String? tapLabelId;
 
   final String? slideId;
   final DesignMode mode;
@@ -307,9 +324,12 @@ final class ParsedFrame {
   }
 }
 
-/// A whole layout description, checked against schema version 1 and its limits.
+/// A whole layout description, checked against its schema version (1 or 2) and its limits.
 final class ParsedMessage {
-  const ParsedMessage(this.format, this.frames, this.dismiss, this.shrinkText, this.carousel);
+  const ParsedMessage(this.format, this.frames, this.dismiss, this.shrinkText, this.carousel, {this.version = 1});
+
+  /// The layout's schema version (1 or 2).
+  final int version;
 
   final MessageFormat format;
   final List<ParsedFrame> frames;
@@ -320,10 +340,53 @@ final class ParsedMessage {
   final CarouselSettings? carousel;
 }
 
+/// One part of a story: a full-screen layout of its own, how long it stays, and the colour around it.
+final class ParsedPart {
+  const ParsedPart(this.id, this.message, this.seconds, this.background);
+
+  final String id;
+
+  /// The part as a full-screen message of one frame.
+  final ParsedMessage message;
+
+  /// How long the part stays ([Limits.minPartSeconds] to [Limits.maxPartSeconds]).
+  final int seconds;
+
+  /// The colour around the part's column (ARGB), zero for none of its own.
+  final int background;
+}
+
+/// A story's layout, checked: its circle's label and picture, and its parts in order.
+final class ParsedStory {
+  const ParsedStory(this.labelId, this.thumbnailAsset, this.thumbnailPart, this.parts);
+
+  /// The text id of the circle's label.
+  final String labelId;
+
+  /// The circle's picture: an image of its own, or the design of the part with this id; both null: the first
+  /// part's design.
+  final String? thumbnailAsset;
+  final String? thumbnailPart;
+  final List<ParsedPart> parts;
+}
+
 /// The limits of a layout, the same as the dashboard and the API enforce, and the size limits every renderer
 /// shares.
 abstract final class Limits {
   static const int schemaVersion = 1;
+
+  /// The newest layout schema version read: it adds a tap on any block, a name for a tap on the whole message,
+  /// and stories.
+  static const int newestSchemaVersion = 2;
+
+  /// A story's parts, and the buttons one part may have.
+  static const int maxParts = 10;
+  static const int maxPartButtons = 1;
+
+  /// How long a part of a story stays, in seconds: the least, the most, and when nothing is set.
+  static const int minPartSeconds = 3;
+  static const int maxPartSeconds = 15;
+  static const int partSeconds = 5;
   static const int maxBlocks = 30;
   static const int maxDepth = 3;
   static const int maxButtons = 2;

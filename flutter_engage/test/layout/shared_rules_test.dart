@@ -167,15 +167,15 @@ void main() {
   });
 
   group('frames', () {
-    test('a design frame scales to at most 480 wide; "Match my app" is laid out at the width', () {
+    test('a design frame scales to at most 540 wide; "Match my app" is laid out at the width', () {
       final wide = planOf(layout(box('root', [_text('a')])), texts: {'t': 'Hi'}, width: 800, format: 'full_screen');
-      expect(wide.frames.single.scale, near(480 / 360));
-      expect(wide.frames.single.width, near(480));
+      expect(wide.frames.single.scale, near(540 / 360));
+      expect(wide.frames.single.width, near(540));
       expect(wide.slideWidth, 800, reason: 'centred in the width it gets');
       final narrow = planOf(layout(box('root', [_text('a')])), texts: {'t': 'Hi'}, width: 328);
       expect(narrow.frames.single.scale, near(328 / 360));
       final themed = planOf(layout(box('root', [_text('a')]), mode: 'match_app'), texts: {'t': 'Hi'}, width: 800);
-      expect([themed.frames.single.widthUnits, themed.frames.single.scale], [800, 1]);
+      expect([themed.frames.single.widthUnits, themed.frames.single.scale], [600, 1]);
     });
 
     test('the widths a message gets', () {
@@ -183,9 +183,9 @@ void main() {
       expect(LayoutEngine.availableWidth(MessageFormat.inlineCard, 360, 0.5), 180);
       expect(LayoutEngine.availableWidth(MessageFormat.inlineCarousel, 360, 0.1), 328, reason: 'a ratio below 0.2');
       expect(LayoutEngine.availableWidth(MessageFormat.dialog, 360), 312);
-      expect(LayoutEngine.availableWidth(MessageFormat.dialog, 800), 400);
+      expect(LayoutEngine.availableWidth(MessageFormat.dialog, 800), 480);
       expect(LayoutEngine.availableWidth(MessageFormat.bottomSheet, 412), 412);
-      expect(LayoutEngine.designScale(800), near(480 / 360));
+      expect(LayoutEngine.designScale(800), near(540 / 360));
     });
 
     test('each design mode takes its own text scale, and the frame says which', () {
@@ -300,7 +300,7 @@ void main() {
       expect(refusal(() => planOf(content, texts: {'t': 'x'})), isNull);
       expect(refusal(() => planOf(content, texts: {'t': 'x'}, rtl: true)), SkipReason.boxOutOfBounds);
       // A "Match my app" frame wider than the edge limit
-      expect(refusal(() => planOf(layout(box('root', [_text('a')]), mode: 'match_app'), texts: {'t': 'x'}, width: 4400)),
+      expect(refusal(() => planOf(layout(box('root', [_text('a')]), mode: 'match_app'), texts: {'t': 'x'}, width: 4400, format: 'bottom_sheet')),
           SkipReason.boxOutOfBounds);
     });
 

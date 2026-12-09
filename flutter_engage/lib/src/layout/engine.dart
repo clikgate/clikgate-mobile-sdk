@@ -3,6 +3,7 @@ import '../safety/reasons.dart';
 import 'model.dart';
 import 'plan.dart';
 import 'styles.dart';
+import 'taps.dart';
 import 'text.dart';
 
 /// The layout engine: from a checked layout to every block's exact box, as plain arithmetic within a time limit.
@@ -41,47 +42,95 @@ abstract final class LayoutEngine {
   /// (32) and the gap before it (8), in logical pixels.
   static const double peek = 40;
 
-  /// A design frame is never drawn wider than this (logical pixels): on a wider space it is centred.
-  static const double designMaxWidth = 480;
+  /// A Custom design frame is never drawn wider than this (logical pixels, one and a half times its 360 units),
+  /// and an Image banner never wider than [imageBannerMaxWidth]: on a wider space it is centred.
+  static const double designMaxWidth = 540;
+  static const double imageBannerMaxWidth = 600;
 
-  /// The margin of an inline message on each side when its place reports no usable width, a dialog's margin on
-  /// each side, and a dialog's widest.
+  /// The widest an inline banner or card, a carousel slide, and the column of a full-screen message or a story
+  /// part are drawn; a bottom sheet's widest; a dialog's widest.
+  static const double columnMaxWidth = 600;
+  static const double sheetMaxWidth = 640;
+  static const double dialogMaxWidth = 480;
+
+  /// The margin of an inline message on each side when its place reports no usable width, and a dialog's margin
+  /// on every side.
   static const double inlineMargin = 16;
   static const double dialogMargin = 24;
-  static const double dialogMaxWidth = 400;
+
+  /// A bottom sheet is never taller than this share of the window.
+  static const double sheetMaxHeightShare = 0.9;
 
   /// The most messages a rotating place shows.
   static const int maxRotation = 5;
 
-  /// The width of each slide of a carousel with [settings] in a place [placeWidth] wide that shows [slides]
-  /// slides: the place's width with no neighbour showing (no settings, "full", one slide), else the place less
-  /// the inset and the gap on one side ("peek") or on both ("centered_peek"), and never less than half the place.
-  /// Rounded to 4 decimals.
-  static double slideWidth(double placeWidth, CarouselSettings? settings, [int slides = 2]) =>
-      settings == null || !settings.peek || slides < 2
-          ? placeWidth
-          : _four(_max(placeWidth - (settings.centred ? 2 : 1) * (settings.inset + settings.gap), placeWidth / 2));
+  /// Where the slides of a carousel with [settings] sit in a place [placeWidth] wide that shows [slides] slides.
+  ///
+  /// "Full" is the place's width (no gap, no inset). "Peek" is the place less the inset and the gap, at the start;
+  /// "centered_peek" the place less both on each side, in the middle. A slide is never narrower than half the
+  /// place (the inset shrinks before the gap does), and never wider than [columnMaxWidth], which comes last: on a
+  /// wider place more of the next slide shows, and "full" sits at the start like "peek", with the carousel's gap.
+  /// One slide shown is the place's width, [columnMaxWidth] at most, in the middle. Rounded to 4 decimals.
+  static CarouselTrack track(double placeWidth, CarouselSettings? settings, [int slides = 2]) {
+    if (slides < 2) {
+      final slide = _four(_min(placeWidth, columnMaxWidth));
+      return CarouselTrack(slide, 0, 0, _four((placeWidth - slide) / 2), slide);
+    }
+    var sides = settings == null || !settings.peek ? 0 : (settings.centred ? 2 : 1);
+    final double wanted;
+    if (sides == 0) {
+      if (placeWidth <= columnMaxWidth) return CarouselTrack(_four(placeWidth), 0, 0, 0, _four(placeWidth));
+      sides = 1;
+      wanted = columnMaxWidth;
+    } else {
+      wanted = placeWidth - sides * (settings!.inset + settings.gap);
+    }
+    final slide = _four(_min(_max(wanted, placeWidth / 2), columnMaxWidth));
+    final side = _four((placeWidth - slide) / sides);
+    final gap = _four(_min(settings?.gap ?? 8, side));
+    return CarouselTrack(slide, gap, _four(side - gap), sides == 2 ? _four((placeWidth - slide) / 2) : 0, _four(slide + gap));
+  }
 
-  /// The width a message of [format] gets on a screen [screenWidth] wide, in logical pixels: an inline message
-  /// takes its place's width, which is [placeRatio] of the screen when the app reported one from 0.2 to 1.0 and
-  /// the screen less [inlineMargin] on each side otherwise; a dialog the screen less [dialogMargin] on each side,
-  /// at most [dialogMaxWidth]; a sheet and a full-screen message the screen. Rounded to 4 decimals.
-  static double availableWidth(MessageFormat format, double screenWidth, [double? placeRatio]) {
+  /// The width of each slide of a carousel with [settings] in a place [placeWidth] wide that shows [slides]
+  /// slides ([track]).
+  static double slideWidth(double placeWidth, CarouselSettings? settings, [int slides = 2]) =>
+      track(placeWidth, settings, slides).slide;
+
+  /// The width of what a message of [format] draws in a window [screenWidth] wide: an inline message's place
+  /// ([placeRatio] of the window when the app reported one from 0.2 to 1.0, the window less [inlineMargin] on each
+  /// side otherwise); a bottom sheet, the window up to [sheetMaxWidth]; a dialog, the window less [dialogMargin]
+  /// on each side up to [dialogMaxWidth]; a full-screen message, the whole window (its colour fills it). Rounded
+  /// to 4 decimals.
+  static double surfaceWidth(MessageFormat format, double screenWidth, [double? placeRatio]) {
     final double width;
     if (!format.overlay) {
       width = placeRatio != null && placeRatio >= 0.2 && placeRatio <= 1.0
           ? screenWidth * placeRatio
           : screenWidth - 2 * inlineMargin;
     } else if (format == MessageFormat.dialog) {
-      width = _min(screenWidth - 2 * dialogMargin, dialogMaxWidth);
+      width = _max(0, _min(screenWidth - 2 * dialogMargin, dialogMaxWidth));
+    } else if (format == MessageFormat.bottomSheet) {
+      width = _min(screenWidth, sheetMaxWidth);
     } else {
       width = screenWidth;
     }
     return _four(width);
   }
 
-  /// Logical pixels per unit of a design frame given [available] logical pixels: at most [designMaxWidth] / 360.
-  static double designScale(double available) => _min(available, designMaxWidth) / Limits.frameWidth;
+  /// The width a message of [format] is laid out at (its column) in a window [screenWidth] wide, in logical
+  /// pixels: what it draws ([surfaceWidth]), and for an inline banner or card and for a full-screen message
+  /// [columnMaxWidth] at most. A carousel gets its place (each slide is [columnMaxWidth] at most, [track]).
+  static double availableWidth(MessageFormat format, double screenWidth, [double? placeRatio]) {
+    final surface = surfaceWidth(format, screenWidth, placeRatio);
+    return format == MessageFormat.inlineCarousel || format == MessageFormat.bottomSheet || format == MessageFormat.dialog
+        ? surface
+        : _four(_min(surface, columnMaxWidth));
+  }
+
+  /// Logical pixels per unit of a design frame in [mode] given [available] logical pixels: at most
+  /// [designMaxWidth] / 360 for a Custom design, [imageBannerMaxWidth] / 360 for an Image banner.
+  static double designScale(double available, [DesignMode mode = DesignMode.custom]) =>
+      _min(available, mode == DesignMode.imageBanner ? imageBannerMaxWidth : designMaxWidth) / Limits.frameWidth;
 
   /// Plans [input]. Throws [Refused] (the message isn't shown, with the reason), [BudgetExceeded] when
   /// [deadline] runs out, or whatever the meter throws to give the frame back ([SliceEnd]): planning again then
@@ -222,8 +271,11 @@ final class _Message {
       }
       shown.add(frame);
     }
-    // With one slide shown, it is as wide as the place
-    width = LayoutEngine.slideWidth(env.availableWidth, message.carousel, shown.length);
+    // A carousel's slide (with one slide shown, the place's width); an inline banner or card is never wider
+    // than its column; a pop-up is laid out at the width its host worked out
+    width = carousel
+        ? LayoutEngine.slideWidth(env.availableWidth, message.carousel, shown.length)
+        : (message.format.overlay ? env.availableWidth : _min(env.availableWidth, LayoutEngine.columnMaxWidth));
     for (final frame in shown) {
       passes.add(_Pass(this, frame, _root(frame), width)..lay());
     }
@@ -290,6 +342,19 @@ final class _Message {
   }
 }
 
+/// Where the slides of a carousel sit in their place, in logical pixels: a slide's width, the space between two,
+/// how much of a neighbour shows at a side, the left edge of the slide in front (left to right; right to left
+/// mirrors it), and the step from slide to slide.
+final class CarouselTrack {
+  const CarouselTrack(this.slide, this.gap, this.inset, this.x, this.pitch);
+
+  final double slide;
+  final double gap;
+  final double inset;
+  final double x;
+  final double pitch;
+}
+
 const double _eps = TextBreaker.epsilon;
 
 double _max(double a, double b) => a > b ? a : b;
@@ -320,7 +385,7 @@ final class _Pass {
         deadline = owner.deadline,
         mode = frame.mode,
         frameWidth = frame.mode.fixedFrame ? Limits.frameWidth : width,
-        scale = frame.mode.fixedFrame ? LayoutEngine.designScale(width) : 1.0,
+        scale = frame.mode.fixedFrame ? LayoutEngine.designScale(width, frame.mode) : 1.0,
         textScale = frame.mode.fixedFrame
             ? _clamp(owner.input.env.textScaleFixed, RenderEnvironment.maxTextScale)
             : _clamp(owner.input.env.textScaleMatch, RenderEnvironment.maxMatchTextScale),
@@ -705,9 +770,36 @@ final class _Pass {
     if (!(frameHeight >= 0 && top.w > 0 && scale > 0)) throw const Refused(SkipReason.layoutFailed);
     final blocks = <PlacedBlock>[];
     _flatten(top, 0, offset, 0, 1, null, false, blocks);
+    // Of the boxes that take a tap, the ones that keep it, and where each answers to one
+    final candidates = <HitArea>[
+      for (final item in blocks)
+        if (item.block.kind == BlockKind.button || (item.block.tapAction != null && !input.noTap.contains(item.block)))
+          HitArea(item.block.id, item.x, item.y, item.w, item.h),
+    ];
+    final kept = Taps.resolve(candidates);
     return FramePlan(index, frame.slideId, mode, root.id, frameWidth, frameHeight, scale, blocks, frame.tapAction,
         frame.background, frame.banner,
-        swaps: input.swaps, textScale: textScale);
+        swaps: input.swaps,
+        textScale: textScale,
+        hitAreas: Taps.areas(kept, frameWidth, frameHeight, scale),
+        tapDropped: kept.length == candidates.length
+            ? const []
+            : [
+                for (final box in candidates)
+                  if (!kept.contains(box)) box.id,
+              ],
+        fill: _fill(),
+        tapLabelId: frame.tapLabelId);
+  }
+
+  /// The colour around the frame: the slide's or story part's own, else the root's one plain colour, else the
+  /// theme's surface for a pop-up and nothing for a message in a place. A root filled with a gradient or a
+  /// picture has no one colour: as the shared suite has it, the theme's surface is around it.
+  int _fill() {
+    if (frame.background != 0) return frame.background;
+    final own = top.style.background;
+    if (own != 0) return own;
+    return input.message.format.overlay ? (input.env.dark ? theme.dark : theme.light)[2] : 0;
   }
 
   /// Puts [item] and everything inside it on the frame's list, in painting order, at its place on the frame.
