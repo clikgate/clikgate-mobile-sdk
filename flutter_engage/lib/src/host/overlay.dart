@@ -746,8 +746,16 @@ class _FrameState extends State<_Frame> with SingleTickerProviderStateMixin, Gua
         final height = plan.height;
         showing.fits = height <= room + Placement.scrollTolerance;
         // What is around the frame where its space is wider or taller than it is: the message's own colour
-        final fill = prepared.frames.first.plan.fill;
+        final frame = prepared.frames.first.plan;
+        final fill = frame.fill;
         final colour = fill == 0 ? null : Color(fill);
+        // A full-screen message fills the screen with one colour of its own (its own background, or its root's
+        // one plain colour); without one (none, a gradient, a picture) the dimmed app stays around its column,
+        // which takes the theme's surface
+        final root = frame.blocks.isEmpty ? null : frame.blocks.first.style;
+        final plain = frame.background != 0
+            ? frame.background
+            : root != null && root.gradient == null && root.backgroundImage == null ? root.background : 0;
 
         Widget message = SeenBoundary(
           key: showing.boundary,
@@ -770,7 +778,7 @@ class _FrameState extends State<_Frame> with SingleTickerProviderStateMixin, Gua
         }
         // A sheet and a dialog are as wide as their kind is in this window, the frame in the middle of them on
         // the message's own colour
-        final surface = full ? wide : math.max(wide, OverlayHost.surfaceOf(shape, safeWidth));
+        final surface = math.max(wide, full ? width : OverlayHost.surfaceOf(shape, safeWidth));
         if (surface > wide + 0.01) {
           message = SizedBox(width: surface, child: Align(alignment: Alignment.topCenter, heightFactor: 1, child: message));
           if (colour != null) message = ColoredBox(color: colour, child: message);
@@ -853,7 +861,7 @@ class _FrameState extends State<_Frame> with SingleTickerProviderStateMixin, Gua
                   onTap: plan.dismiss.tapOutside && !full ? () => _dismiss('outside') : null,
                   child: FadeTransition(
                     opacity: _in,
-                    child: ExcludeSemantics(child: ColoredBox(color: full ? colour ?? _dim : _dim)),
+                    child: ExcludeSemantics(child: ColoredBox(color: full && plain != 0 ? Color(plain) : _dim)),
                   ),
                 ),
               ),
