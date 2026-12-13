@@ -164,6 +164,21 @@ void main() {
       await kit.end();
     });
 
+    testWidgets('in an app written from the right the row starts at the right', (tester) async {
+      final kit = await _launched(tester, (kit) {
+        kit.server.publish(storyDoc(1, label: 'First'), delivery: {'priority': 'high'});
+        kit.server.publish(storyDoc(2, label: 'Second'));
+      });
+      final width = tester.view.physicalSize.width / tester.view.devicePixelRatio;
+      expect(tester.getCenter(find.bySemanticsLabel('Story: First, not seen')).dx, lessThan(width / 2));
+      ClikgateMessages.setLanguage(const Locale('ar'));
+      await kit.settle();
+      final first = tester.getCenter(find.bySemanticsLabel('Story: First, not seen')).dx;
+      expect(first, greaterThan(width / 2));
+      expect(tester.getCenter(find.bySemanticsLabel('Story: Second, not seen')).dx, lessThan(first));
+      await kit.end();
+    });
+
     testWidgets('a place without stories to show takes no room at all', (tester) async {
       final kit = await _launched(tester, (kit) {
         // A story for another place, and one only a trigger brings
