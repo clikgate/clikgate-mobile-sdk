@@ -932,7 +932,7 @@ final class MsgPresenter {
         let locals = services.locals, local = entry.local, runtime = runtime
         let ref = self.ref(entry)
         if entry.story == nil { ref.placeKey = entry.placeKey }
-        let message = ref, base = env, listed = entry.raw.at("variables") as? [String: Any]
+        let message = ref, base = env, listed = MsgLoose(entry.raw.at("variables") as? [String: Any])
         services.queue.async { [weak self] in
             let made = MsgPrepareRequest(message: message, layout: layout, env: base, assets: assets, screenScale: scale)
             made.values = values
@@ -944,7 +944,7 @@ final class MsgPresenter {
                 made.env.untappable = layout.untappable(policy: policy, values: values)
                 if !made.env.untappable.isEmpty { MsgDebugLog.note(message.id, "taps left out (their action isn't allowed here): " + made.env.untappable.joined(separator: ", ")) }
                 made.env.texts = try MsgLanguages.texts(for: layout, words: words, values: filled ? nil : values, language: filled ? nil : language,
-                                                         listed: listed)
+                                                         listed: listed.value)
             } catch {
                 let reason = error as? MsgSkipReason
                 if let reason = reason { guardian.failed(reason, message: message, site: .parse) }
@@ -1615,4 +1615,10 @@ final class MsgPresenter {
 
 extension MsgColor {
     func withAlpha(_ alpha: UInt8) -> MsgColor { MsgColor(red: red, green: green, blue: blue, alpha: alpha) }
+}
+
+/// A value handed to another queue whole and never changed after: plain JSON read from the signed message.
+struct MsgLoose<T>: @unchecked Sendable {
+    let value: T
+    init(_ value: T) { self.value = value }
 }

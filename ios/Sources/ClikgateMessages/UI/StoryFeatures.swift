@@ -365,10 +365,11 @@ extension MsgPresenter: MsgStoryListener {
         guard !list.isEmpty, let mode = mode else { return }
         var made: [String: Any] = ["variables": list]
         if let version = appVersion { made["app_version"] = version.cut(50) }
-        let body = made
+        let sent = MsgLoose(made)
         let file = stateRoot.appendingPathComponent(mode, isDirectory: true).appendingPathComponent("variables.json")
         let server = self.server
         services.queue.async {
+            let body = sent.value
             guard let data = try? JSONSerialization.data(withJSONObject: body, options: .sortedKeys) else { return }
             let hash = MsgDigest.sha256Hex(data)
             guard (MsgFile.read(file) as? [String: Any])?.at("sent") as? String != hash else { return }
