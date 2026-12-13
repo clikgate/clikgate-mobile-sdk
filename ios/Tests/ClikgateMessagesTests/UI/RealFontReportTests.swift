@@ -37,7 +37,7 @@ final class RealFontReportTests: XCTestCase {
         for font in ["stand_in", "system"] {
             let report = try self.report(cases, standIn: font == "stand_in")
             let written = try XCTUnwrap(report["cases"] as? [[String: Any]])
-            XCTAssertEqual(written.count, 247, font)
+            XCTAssertEqual(written.count, 414, font)
             guard let folder = folder else { continue }
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let data = try JSONSerialization.data(withJSONObject: report, options: [.sortedKeys])

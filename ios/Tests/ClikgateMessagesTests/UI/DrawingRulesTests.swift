@@ -40,21 +40,21 @@ final class DrawingRulesTests: XCTestCase {
         return rows ? ys.filter { y in xs.contains { dark($0, y) } } : xs.filter { x in ys.contains { dark(x, $0) } }
     }
 
-    func testADesignFrameIsNeverDrawnWiderThan480AndIsCentredInAWiderSpace() throws {
+    func testADesignFrameIsNeverDrawnWiderThan540AndIsCentredInAWiderSpace() throws {
         let stage = Stage(self)
         let (view, prepared) = try surface(stage, stage.cardContent(), width: 700)
         let layout = try XCTUnwrap(prepared.surfaces.first)
-        XCTAssertEqual(layout.scale, 480.0 / 360, accuracy: 1e-9)
+        XCTAssertEqual(layout.scale, 540.0 / 360, accuracy: 1e-9)
         XCTAssertEqual(view.bounds.width, 700, accuracy: 0.01)
-        XCTAssertEqual(view.bounds.height, CGFloat(layout.height * 480 / 360), accuracy: 0.01)
+        XCTAssertEqual(view.bounds.height, CGFloat(layout.height * 540 / 360), accuracy: 0.01)
         let root = try XCTUnwrap(view.reportedBoxes(in: view).first)
-        XCTAssertEqual(root.x, 110, accuracy: 0.01)
-        XCTAssertEqual(root.w, 480, accuracy: 0.01)
+        XCTAssertEqual(root.x, 80, accuracy: 0.01)
+        XCTAssertEqual(root.w, 540, accuracy: 0.01)
         // Text is drawn at its size on the frame; the frame is scaled as one picture
         let heading = try XCTUnwrap(layout.boxes.first { $0.id == "h" })
         let drawn = try XCTUnwrap(view.subviews.first?.subviews.compactMap { $0 as? MsgBoxView }.first { $0.box.id == "h" })
         XCTAssertEqual(drawn.bounds.width, CGFloat(heading.w), accuracy: 0.01)
-        XCTAssertEqual(view.subviews.first?.transform.a ?? 0, 480 / 360, accuracy: 1e-6)
+        XCTAssertEqual(view.subviews.first?.transform.a ?? 0, 540 / 360, accuracy: 1e-6)
     }
 
     func testALabelsLinesAreCentredInsideItsPaddingAndFollowItsAlignmentRightToLeft() throws {

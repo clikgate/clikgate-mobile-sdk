@@ -21,10 +21,16 @@ protocol MsgLinkSource: AnyObject {
     /// pairing does. `completion`: yes or no. False, and `completion` is never called, when no screen of the app
     /// is in front to ask on.
     func confirmPairing(_ completion: @escaping @MainActor (Bool) -> Void) -> Bool
+    /// The last yes was "Pair and show my values".
+    var pairedToShowValues: Bool { get }
     func shareReferral(programId: String?, completion: @escaping @MainActor (Bool) -> Void)
     func open(_ url: URL, completion: @escaping @MainActor (Bool) -> Void)
     /// Shows a web page in the in-app browser, over the app. False when there is nowhere to show it.
     func browse(_ url: URL) -> Bool
+}
+
+extension MsgLinkSource {
+    var pairedToShowValues: Bool { false }
 }
 
 /// Where a prepared message goes: one object handed through the preparation instead of a closure per caller.
@@ -63,6 +69,11 @@ final class MsgSlot {
     fileprivate var leftAt = 0.0
     /// The messages of a rotating place's carousel now, in order.
     fileprivate var members = ""
+    /// The row of story circles showing now (what decides how it looks), if any.
+    var circles: String?
+    /// A SwiftUI place: the row of story circles to show and its height (nil: none).
+    var deliverRow: ((UIView?, CGFloat) -> Void)?
+    var pendingRow: (view: UIView, height: CGFloat)?
 
     init(key: String) { self.key = key }
 
@@ -135,7 +146,7 @@ final class MsgPresenter {
     private var lastLeft = 0.0
     /// The phone is paired with the dashboard (in this launch or an earlier one): its previews are looked for
     /// more often.
-    private var pairedNow = false
+    var pairedNow = false
     /// The click of a pairing link that has had its turn in this launch (see ``lookForPairing()``).
     private var dealtClick: String?
     private final class WeakSlot {
@@ -164,16 +175,16 @@ final class MsgPresenter {
     var assetFetcher: MsgAssetFetching = MsgLiveCoreHost().assetFetcher()
     /// Made when the module starts (tests put their fetcher in before).
     private var assetLoader: MsgAssetLoader?
-    private var usable: [String] = []
+    var usable: [String] = []
     /// Message id → the asset ids of it that are stored and checked.
-    private var readyAssets: [String: [String]] = [:]
+    var readyAssets: [String: [String]] = [:]
     private var closedInline: [String] = []
     /// Rotating places' carousels, by place key.
     private var rotations = ContiguousArray<MsgRotation>()
     private var forced: [String: String] = [:]
-    private var overlay: (entry: MsgEntry, host: MsgOverlayHost, tracker: MsgViewTracker?, choice: MsgLanguages.Choice?)?
-    private var overlayBusy = false
-    private var followOn: MsgEntry?
+    var overlay: (entry: MsgEntry, host: MsgOverlayHost, tracker: MsgViewTracker?, choice: MsgLanguages.Choice?)?
+    var overlayBusy = false
+    var followOn: MsgEntry?
     private var arrival: [String]?
     private var arrivalUntil: UInt64 = 0
     /// The values that came with the latest link that opened the app: they fill the placeholders of the messages
@@ -181,7 +192,7 @@ final class MsgPresenter {
     private(set) var arrivalValues: [String: String] = [:]
     /// The messages that couldn't be shown with this person's values: a placeholder had none, and the message has
     /// no words for that. Asked again when the values, the manifest or the language change.
-    private var unfilled: [String] = []
+    var unfilled: [String] = []
     /// Phone previews (`PhonePreviews.swift`): each look sent or on its way, the fingerprints the server called out
     /// of date ("stale " and the fingerprint) and "refused" when it refused this phone for the rest of the launch.
     var previews: [String: String] = [:]
@@ -207,6 +218,12 @@ final class MsgPresenter {
 
     /// Where this key mode's manifest, events and limits are kept.
     let stateRoot: URL
+    /// The app's own variables: names and descriptions, never values (`ClikgateMessages.setLocalVariables`).
+    var localVariables: [(name: String, description: String?)] = []
+    /// "phone" or "tablet", from the whole screen (the device condition of an audience).
+    var deviceType = MsgVariables.deviceType(width: Double(UIScreen.main.bounds.width), height: Double(UIScreen.main.bounds.height))
+    /// The story over the app now, if any (`Stories.swift`).
+    var storyShowing: MsgStoryShowing?
 
     init(runtime: MsgRuntime, server: MsgServer, links: MsgLinkSource, stateRoot: URL = MsgServices.defaultStateDirectory()) {
         self.runtime = runtime
@@ -290,6 +307,7 @@ final class MsgPresenter {
                 self.mode = mode
                 // Paired in an earlier launch: a preview phone still, which looks for its previews as often
                 if signing.isPaired {
+                    self.runtime.showsLocalValues = signing.showsValues
                     self.services.gate.setPaired(true)
                     self.pairedNow = true
                     self.checker.pair(signing.pairedId)
@@ -553,7 +571,7 @@ final class MsgPresenter {
         return out
     }
 
-    private func isReady(_ entry: MsgEntry, _ layout: MsgLayout) -> Bool {
+    func isReady(_ entry: MsgEntry, _ layout: MsgLayout) -> Bool {
         let ready = readyAssets[entry.id] ?? []
         for id in layout.assetIds where !ready.has(id) { return false }
         return true
@@ -593,7 +611,7 @@ final class MsgPresenter {
         if !ignoreRules {
             guard checker.allows(entry.schedule) else { return no("schedule not started or over") }
             guard MsgRules.conditionsAllow(entry.conditions, appVersion: appVersion, appLanguage: appLanguage,
-                                           phoneLanguage: MsgLanguages.phoneLanguage()) else { return no("not in audience") }
+                                           phoneLanguage: MsgLanguages.phoneLanguage(), device: deviceType) else { return no("not in audience") }
             if !entry.followOnOnly, !showing, let why = ledger.block(entry, settings: manifest.settings, now: now, overlay: overlay) { return no(why) }
         }
         let ready = readyAssets[entry.id] ?? []
@@ -651,6 +669,19 @@ final class MsgPresenter {
         guard services.gate.mayDraw, let manifest = manifest, manifest.active else { return clear(slot) }
         let width = slot.layoutWidth
         guard width > 1 else { return }
+        // A place with stories to show shows their circles, and nothing else
+        if let row = storyRow(slot.key) {
+            if slot.entryId != nil || slot.pending != nil {
+                slot.generation += 1
+                slot.tracker?.stop()
+                slot.tracker = nil
+                slot.counted = nil
+                slot.entryId = nil
+                slot.pending = nil
+                slot.deliver?(nil)
+            }
+            return showCircles(row, in: slot, force: force)
+        }
         var found: MsgEntry?, layout: MsgLayout?
         var members = ""
         if let id = forced[slot.key], let entry = manifest.entry(id), let forcedLayout = eligible(entry, overlay: false, ignoreRules: true) {
@@ -696,6 +727,8 @@ final class MsgPresenter {
     }
 
     private func show(_ prepared: MsgPrepared, entry: MsgEntry, in slot: MsgSlot) {
+        slot.circles = nil
+        slot.pendingRow = nil
         if let deliver = slot.deliver, slot.place == nil {
             slot.pending = prepared
             slot.entryId = entry.id
@@ -767,7 +800,7 @@ final class MsgPresenter {
     /// A message leaves the screen at its end: a showing that starts waits for the message's signed end and for
     /// its schedule's end (on the clock that reaches it first of the two its schedule is judged by), whichever comes
     /// first, and then every place is asked again (``endsReached()``).
-    private func leaveAtEnd(_ entry: MsgEntry) {
+    func leaveAtEnd(_ entry: MsgEntry) {
         var wait = entry.notAfter?.timeIntervalSinceNow ?? .infinity
         if let other = entry.schedule.endsAt.map(checker.until), other < wait { wait = other }
         if wait < .infinity { MsgMain.after(max(0, wait) + 0.05) { [weak self] in self?.endsReached() } }
@@ -809,16 +842,27 @@ final class MsgPresenter {
     /// A SwiftUI place made its view: show what was prepared for it.
     func mount(_ slot: MsgSlot, place: MsgPlaceView) {
         slot.place = place
+        if let row = slot.pendingRow {
+            slot.pendingRow = nil
+            runtime.track(place)
+            return place.show(row.view, height: row.height, animated: false)
+        }
         guard let prepared = slot.pending, let id = slot.entryId, let entry = manifest?.entry(id) else { return update(slot) }
         slot.entryId = nil
         show(prepared, entry: entry, in: slot)
     }
 
-    private func clear(_ slot: MsgSlot) {
+    func clear(_ slot: MsgSlot) {
         slot.generation += 1
         slot.tracker?.stop()
         slot.tracker = nil
         slot.counted = nil
+        if slot.circles != nil {
+            slot.circles = nil
+            slot.pendingRow = nil
+            slot.place?.clear(animated: true)
+            slot.deliverRow?(nil, 0)
+        }
         guard slot.entryId != nil || slot.pending != nil else { return }
         slot.entryId = nil
         slot.pending = nil
@@ -833,7 +877,10 @@ final class MsgPresenter {
             slot.counted = nil
             slot.entryId = nil
             slot.pending = nil
+            slot.circles = nil
+            slot.pendingRow = nil
             slot.deliver?(nil)
+            slot.deliverRow?(nil, 0)
         }
     }
 
@@ -852,14 +899,14 @@ final class MsgPresenter {
     /// The message's words, images and the phone's settings, worked out on the work queue, then prepared by the
     /// runtime. `done` gets nil when it can't be shown now (the reason was reported or noted).
     @inline(never)
-    func prepare(_ entry: MsgEntry, layout: MsgLayout, width: CGFloat, anchor: UIView?,
+    func prepare(_ entry: MsgEntry, layout: MsgLayout, width: CGFloat, anchor: UIView?, decodes: Bool = true,
                  done: @escaping @MainActor @Sendable (MsgPrepared?, MsgLanguages.Choice?) -> Void) {
-        prepareMessage(entry, layout: layout, width: width, anchor: anchor, done: MsgPrepareDone(done))
+        prepareMessage(entry, layout: layout, width: width, anchor: anchor, decodes: decodes, done: MsgPrepareDone(done))
     }
 
     /// The work of ``prepare(_:layout:width:anchor:done:)``, taking its completion as one object, so the optimiser
     /// doesn't copy this body into every caller with its closure.
-    private func prepareMessage(_ entry: MsgEntry, layout: MsgLayout, width: CGFloat, anchor: UIView?, done: MsgPrepareDone) {
+    private func prepareMessage(_ entry: MsgEntry, layout: MsgLayout, width: CGFloat, anchor: UIView?, decodes: Bool, done: MsgPrepareDone) {
         guard let choice = choice(entry) else { return done.call(nil, nil) }
         let traits = anchor?.traitCollection ?? anchor?.window?.traitCollection ?? UIScreen.main.traitCollection
         var env = MsgLayoutEnvironment(width: Double(width))
@@ -882,16 +929,22 @@ final class MsgPresenter {
         let assets = assetRefs(entry, layout: layout, language: choice.key, scale: scale)
         let language = appLanguage
         let guardian = services.guardian, policy = runtime.actionPolicy
+        let locals = services.locals, local = entry.local, runtime = runtime
         let ref = self.ref(entry)
-        ref.placeKey = entry.placeKey
-        let message = ref, base = env
+        if entry.story == nil { ref.placeKey = entry.placeKey }
+        let message = ref, base = env, listed = entry.raw.at("variables") as? [String: Any]
         services.queue.async { [weak self] in
             let made = MsgPrepareRequest(message: message, layout: layout, env: base, assets: assets, screenScale: scale)
             made.values = values
+            made.decodes = decodes
             do {
                 // With this person's values in them, the addresses are checked as they will be at a tap
                 for spec in layout.actions { _ = try MsgActionSafety.check(spec, policy: policy, values: values) }
-                made.env.texts = try MsgLanguages.texts(for: layout, words: words, values: filled ? nil : values, language: filled ? nil : language)
+                // A tap that fails the same check costs only its own block its tap
+                made.env.untappable = layout.untappable(policy: policy, values: values)
+                if !made.env.untappable.isEmpty { MsgDebugLog.note(message.id, "taps left out (their action isn't allowed here): " + made.env.untappable.joined(separator: ", ")) }
+                made.env.texts = try MsgLanguages.texts(for: layout, words: words, values: filled ? nil : values, language: filled ? nil : language,
+                                                         listed: listed)
             } catch {
                 let reason = error as? MsgSkipReason
                 if let reason = reason { guardian.failed(reason, message: message, site: .parse) }
@@ -906,9 +959,12 @@ final class MsgPresenter {
                 }
             }
             let request = made
-            MsgMain.run { [weak self] in
-                guard let self = self else { return done.call(nil, choice) }
-                self.runtime.prepare(request) { prepared in done.call(prepared, choice) }
+            // Last before drawing: the app's own values go into the words (the app has 300 milliseconds), and from
+            // there straight to the layout
+            locals.fill(request.env.texts, local, guardian: guardian, message: message) { texts, fromApp in
+                request.env.texts = texts
+                request.localTextIds = fromApp
+                MsgMain.run { runtime.prepare(request) { prepared in done.call(prepared, choice) } }
             }
         }
     }
@@ -995,12 +1051,14 @@ final class MsgPresenter {
     /// trigger (``MsgTrigger``), on `screen` for a screen or seconds on it.
     func trigger(_ kind: Int, screen name: String? = nil, seconds: Int = 0, only: String? = nil) {
         guard let manifest = manifest, manifest.active, services.gate.mayDraw else { return }
-        guard overlay == nil, !overlayBusy else { return MsgDebugLog.note(nil, "a pop-up message is already showing") }
+        guard overlay == nil, !overlayBusy, runtime.storyHost?.isBusy != true else { return MsgDebugLog.note(nil, "a pop-up message is already showing") }
         if MsgRules.isQuiet(screen, settings: manifest.settings) {
             return MsgDebugLog.note(nil, "quiet screen: no pop-up message now")
         }
         var candidates = MsgEntries()
-        for entry in manifest.entries where !entry.format.isInline && !entry.followOnOnly && !entry.isPreview && (only == nil || entry.id == only) {
+        // (A story opens by itself only with a trigger of its own; else from its circle)
+        for entry in manifest.entries where !entry.format.isInline && !entry.followOnOnly && !entry.isPreview && (only == nil || entry.id == only)
+            && (entry.story == nil || entry.trigger != nil) {
             guard matches(entry, kind, name, seconds), eligible(entry, overlay: true) != nil else { continue }
             candidates.append(entry)
         }
@@ -1031,6 +1089,7 @@ final class MsgPresenter {
     func present(_ entry: MsgEntry, ignoreRules: Bool, followingOn: Bool = false) {
         guard overlay == nil, !overlayBusy, popUpsAllowed, let style = MsgOverlayStyle(entry.format) else { return }
         guard let layout = eligible(entry, overlay: true, ignoreRules: ignoreRules || followingOn) else { return }
+        if entry.story != nil { return openStories([entry], at: 0, fromCircle: false, counts: !ignoreRules && !followingOn) }
         let anchor = overlayAnchor()
         guard let host = runtime.overlayHost(near: anchor), host.canPresent else {
             return MsgDebugLog.note(entry.id, "not shown: no screen in front, or the keyboard is up")
@@ -1054,7 +1113,7 @@ final class MsgPresenter {
                 guard let self = self else { return done(nil) }
                 self.prepare(entry, layout: layout, width: width, anchor: host.window) { again, _ in done(again) }
             }
-            let shown = self.runtime.present(prepared, near: anchor, backdrop: Self.backdrop(prepared), relayout: relayout) { [weak self] cause in
+            let shown = self.runtime.present(prepared, near: anchor, backdrop: self.backdrop(prepared), relayout: relayout) { [weak self] cause in
                 self?.overlayDismissed(entry, cause: cause)
             }
             guard shown else { return MsgDebugLog.note(entry.id, "not shown: the screen couldn't take a pop-up message now") }
@@ -1076,9 +1135,11 @@ final class MsgPresenter {
         }
     }
 
-    private static func backdrop(_ prepared: MsgPrepared) -> UIColor? {
-        guard let root = prepared.surfaces.first?.boxes.first, case .color(let color)? = root.style.background, color.alpha == 255 else { return nil }
-        return UIColor(cgColor: color.cgColor)
+    /// The colour around the frame inside a pop-up (a sheet wider than its design, the screen around a full-screen
+    /// message): the root's own colour, else the theme's surface.
+    func backdrop(_ prepared: MsgPrepared) -> UIColor? {
+        let color = prepared.surfaces.first?.fill(else: theme.color("surface", isDark: prepared.env.isDark))
+        return color.map { UIColor(cgColor: $0.cgColor) }
     }
 
     private func overlayDismissed(_ entry: MsgEntry, cause: MsgDismissCause) {
@@ -1104,6 +1165,11 @@ final class MsgPresenter {
     func showFollowOn(_ id: String, from message: MsgRef) {
         guard let entry = manifest?.entry(id) else { return MsgDebugLog.note(id, "follow-on isn't in the manifest") }
         guard !entry.format.isInline else { return MsgDebugLog.note(id, "a follow-on shows as a pop-up message only") }
+        // From a story: it opens once the story has closed
+        if let showing = storyShowing, showing.isOpen(message.id) {
+            showing.followOn = entry
+            return
+        }
         if let overlay = overlay, overlay.entry.id == message.id {
             followOn = entry
             overlay.host.dismiss(.action)
@@ -1122,7 +1188,7 @@ final class MsgPresenter {
     var isOverlayShowing: Bool { overlay != nil }
 
     /// A view in the scene to show pop-up messages in: a place's window, else the key window.
-    private func overlayAnchor() -> UIView? {
+    func overlayAnchor() -> UIView? {
         // A view inside a window (a window's own `window` is nil, so the window itself can't serve)
         for slot in slots {
             if let place = slot.place, place.window != nil { return place }
@@ -1157,7 +1223,7 @@ final class MsgPresenter {
 
     // MARK: Counting
 
-    private func track(_ view: UIView, entry: MsgEntry, choice: MsgLanguages.Choice?, overlay: Bool, counts: Bool = true,
+    func track(_ view: UIView, entry: MsgEntry, choice: MsgLanguages.Choice?, overlay: Bool, counts: Bool = true,
                        showing: MsgShowing) -> MsgViewTracker {
         let tracker = MsgViewTracker(view: view, ambient: runtime.ambient, showing: showing)
         tracker.onView = { [weak self] percent in
@@ -1191,7 +1257,7 @@ final class MsgPresenter {
 
     /// Writes the limits' file on the work queue.
     @inline(never)
-    private func saveLedger() {
+    func saveLedger() {
         let ledger = self.ledger
         services.queue.async { ledger.save() }
     }
@@ -1229,6 +1295,10 @@ final class MsgPresenter {
         // (A preview's tap isn't kept: "stop after a tap" is for the published message)
         if !message.isPreview { ledger.recordTap(message.id) }
         var fields: [String: Any] = ["action_type": action.type]
+        // A tap on a story's part names the part
+        if let part = storyShowing?.part(of: message.id) { fields["slide_id"] = part }
+        // From layout version 2 a tap on the whole message is named too
+        if blockId == nil, (manifest?.entry(message.id)?.layout.schemaVersion ?? 1) >= 2 { fields["button_id"] = "message" }
         if let block = blockId {
             fields["button_id"] = block.cut(40)
             // (No `?? []` here: an empty literal for a list of this kind brings a copy routine of its own)
@@ -1318,7 +1388,7 @@ final class MsgPresenter {
 
     /// Something drawn again after a language switch is on screen (timed in debug builds only).
     @inline(__always)
-    private func finishedSwitch() {
+    func finishedSwitch() {
         #if DEBUG
         guard let start = switchStarted else { return }
         switchWaiting -= 1
@@ -1367,6 +1437,9 @@ final class MsgPresenter {
             "language": appLanguage, "signing_key_ids": services.signing.keyIds,
         ]
         if let version = appVersion { body["app_version"] = version.cut(50) }
+        // The names of the app's own variables and what they are: never a value
+        let variables = variablesJSON()
+        if !variables.isEmpty { body["variables"] = variables }
         if let check = setupCheck { body["setup_check"] = check }
         return body
     }
@@ -1382,6 +1455,7 @@ final class MsgPresenter {
     func report(setupCheck: [String: Any]?, completion: (@MainActor @Sendable (Bool) -> Void)?) {
         guard booted, services.gate.mayUseNetwork else { return completion?(false) ?? () }
         reported = true
+        reportVariables()
         server.post("v1/sdk/inapp/report", json: reportBody(setupCheck: setupCheck)) { response in
             guard let completion = completion else { return }
             let ok = response?.isSuccess == true
@@ -1482,7 +1556,9 @@ final class MsgPresenter {
                     // phone arrived)
                     if link != nil, status < 500, status != 429, status != 408 { _ = self.services.signing.isOpen(code, take: true) }
                     if paired {
-                        self.services.signing.setPaired(true, id: id)
+                        let values = self.links.pairedToShowValues
+                        self.services.signing.setPaired(true, id: id, values: values)
+                        self.runtime.showsLocalValues = values
                         self.services.gate.setPaired(true)
                         self.pairedNow = true
                         self.wake()
@@ -1505,6 +1581,7 @@ final class MsgPresenter {
         let signing = services.signing
         guard let id = signing.pairedId else { return }
         signing.setPaired(false)
+        runtime.showsLocalValues = false
         services.gate.setPaired(false)
         pairedNow = false
         forced.removeAll()

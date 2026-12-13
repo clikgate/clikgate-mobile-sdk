@@ -26,6 +26,9 @@ final class FaultMatrixTests: XCTestCase {
         var carouselAlive = false
         var overlayOpened = false
         var overlayResized = false
+        var greeting = ""
+        var storyOpened = false
+        var storyMoved = false
     }
 
     /// Everything a message module does, once. Each step carries on when an earlier one failed.
@@ -88,6 +91,44 @@ final class FaultMatrixTests: XCTestCase {
             }
         }
 
+        // The app's own values go into a message's words just before it is drawn
+        var local = MsgLocalNames()
+        local.names = ["first_name"]
+        stage.services.locals.set(declared: ["first_name"])
+        stage.services.locals.set(source: { _, answer in answer(["first_name": "Ada"]) })
+        let greeting = Locked("")
+        stage.services.locals.fill(["t": "Hi {{first_name|there}}"], local, guardian: stage.services.guardian, message: stage.message) { texts, _ in
+            greeting.value = texts["t"] ?? ""
+        }
+        outcome.greeting = greeting.value
+
+        // A story of two parts: opened, moved on to its second part, closed
+        let stories = stage.runtime.stories
+        let parts = (0..<2).map { index in
+            MsgStoryPart(id: "p\(index)") { width, pictures, done in
+                guard let request = try? stage.request(stage.cardContent(picture: false, suffix: "s\(index)"), format: "full_screen", width: width) else { return done(nil) }
+                request.decodes = pictures
+                stage.runtime.prepare(request, completion: done)
+            }
+        }
+        let play = MsgStoryRequest(stories: [MsgStory(ref: stage.message, parts: parts)])
+        play.near = stage.root.view
+        let storyGone = Locked(false)
+        play.onClosed = { _ in storyGone.value = true }
+        if stories.open(play) {
+            var end = Date().addingTimeInterval(5)
+            while !stories.isOpen, !storyGone.value, Date() < end { spin(0.01) }
+            outcome.storyOpened = stories.isOpen
+            stories.next()
+            end = Date().addingTimeInterval(5)
+            while stories.isOpen, stories.position?.part != 1, Date() < end { spin(0.01) }
+            outcome.storyMoved = stories.position?.part == 1
+            XCTAssertEqual(stories.isOpen, stories.window != nil)
+            stories.dismiss(MsgStoryEnd.gone, animated: false)
+        }
+        XCTAssertFalse(stories.isBusy)
+        XCTAssertNil(stories.window, "a story is whole or gone")
+
         // A dialog in Match my app, then the scene gets narrower and it is laid out again
         let dialog = stage.cardContent(mode: "match_app", picture: false, suffix: "d")
         if let host = stage.runtime.overlayHost(near: stage.root.view),
@@ -126,6 +167,8 @@ final class FaultMatrixTests: XCTestCase {
         XCTAssertTrue(outcome.messageAccepted && outcome.imageStored && outcome.parsed && outcome.cardShown)
         XCTAssertEqual(outcome.actionsRun, 2)
         XCTAssertTrue(outcome.carouselShown && outcome.carouselAlive && outcome.overlayOpened && outcome.overlayResized)
+        XCTAssertTrue(outcome.storyOpened && outcome.storyMoved)
+        XCTAssertEqual(outcome.greeting, "Hi \u{2068}Ada\u{2069}")
         XCTAssertEqual(stage.reports.count, 0)
         // The walk reaches every guarded step there is
         for site in MsgSite.all {
@@ -154,6 +197,8 @@ final class FaultMatrixTests: XCTestCase {
             case .carouselPage: XCTAssertFalse(outcome.carouselShown || outcome.carouselAlive, "a carousel whose slides can't be built never appears")
             case .overlayPresent: XCTAssertFalse(outcome.overlayOpened, site.rawValue)
             case .overlayLayout: XCTAssertFalse(outcome.overlayResized, site.rawValue)
+            case .localValues: XCTAssertEqual(outcome.greeting, "Hi there", "the app couldn't be asked: the words it has without the app")
+            case .storyOpen, .storyPart: XCTAssertFalse(outcome.storyOpened || outcome.storyMoved, site.rawValue)
             default: break
             }
             if site == .actionCheck { XCTAssertEqual(outcome.actionsRun, 0, "nothing runs unchecked") }
@@ -214,6 +259,7 @@ final class FaultMatrixTests: XCTestCase {
             let outcome = try walk(stage)
             MsgFault.disarmAll()
             XCTAssertTrue(outcome.cardShown && outcome.carouselAlive && outcome.overlayOpened && outcome.overlayResized, site.rawValue)
+            XCTAssertTrue(outcome.storyOpened && outcome.storyMoved, site.rawValue)
             XCTAssertEqual(outcome.actionsRun, 2, site.rawValue)
             XCTAssertEqual(stage.reports.count, 0, site.rawValue)
         }

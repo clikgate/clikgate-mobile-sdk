@@ -21,47 +21,64 @@ extension MsgPresenter {
             // Not laid out yet (a place still opening): the picture would be nothing, so it is asked again in a moment
             let size = view.bounds.size
             guard size.width >= 1, size.height >= 1 else { return self.askPreview(entry, view, prepared, language: language, tries: tries + 1) }
-            let env = prepared.env
-            // What the phone is and how the message looks on it, written out here: every value has a narrow shape (the
-            // signed id, 64 hexadecimal characters, the system's model and version names, numbers, a word, a language
-            // code of the API's pattern)
-            var parts = ["{\"message_id\":\"", entry.id, "\",\"fingerprint\":\"", fingerprint, "\",\"framework\":\"", MsgAddOn.wrapper.value.last ?? "ios", "\",\"device\":{\"model\":\"",
-                         MsgPairCode.model(), "\",\"os_version\":\"",
-                         UIDevice.current.systemVersion.cut(40), "\",\"screen_width\":", String(Int(min(max(window.bounds.width.rounded(), 200), 3_000))),
-                         ",\"appearance\":\"", env.isDark ? "dark" : "light", "\",\"text_scale\":", String(min(max(env.textScale, 0.5), 4))]
-            if let language = language, language.range(of: "^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$", options: .regularExpression) != nil {
-                parts += [",\"language\":\"", language, "\""]
-            }
-            let look = parts.joined()
+            let look = self.previewLook(entry, fingerprint, window, prepared.env, language)
             // The same look of the same message goes once: taken now, given back when it wasn't sent
             guard self.previews[look] == nil else { return }
             self.previews[look] = ""
-            let server = self.server
-            let answered: @Sendable (Int) -> Void = { status in
-                MsgMain.run { [weak self] in self?.previewAnswered(status, look: look, fingerprint: fingerprint) }
+            self.runtime.picture(of: view, prepared) { [weak self] png, fits, textWhole, imagesLoaded in
+                let checks = MsgPresenter.checks(fits, textWhole, imagesLoaded)
+                MsgMain.run { [weak self] in self?.sendPreview(look, checks, png, fingerprint: fingerprint) }
             }
-            self.runtime.picture(of: view, prepared) { png, fits, textWhole, imagesLoaded in
-                guard var png = png else { return answered(0) }
-                // At most 3 MB: halved in size until it is, at most twice
-                for _ in 0..<2 where png.count > 3 * 1_024 * 1_024 {
-                    guard let image = UIImage(data: png) else { break }
-                    let half = CGSize(width: max(1, (image.size.width / 2).rounded()), height: max(1, (image.size.height / 2).rounded()))
-                    UIGraphicsBeginImageContextWithOptions(half, false, 1)
-                    image.draw(in: CGRect(origin: .zero, size: half))
-                    png = UIGraphicsGetImageFromCurrentImageContext()?.pngData() ?? png
-                    UIGraphicsEndImageContext()
-                }
-                guard png.count <= 3 * 1_024 * 1_024 else { return answered(0) }
-                let boundary = "clikgate" + UUID().uuidString
-                var form = ["--", boundary, "\r\nContent-Disposition: form-data; name=\"details\"\r\n\r\n", look, "},\"checks\":{\"fits\":",
-                            String(fits), ",\"text_not_cut_off\":", String(textWhole), ",\"images_loaded\":", String(imagesLoaded), "}}\r\n--", boundary,
-                            "\r\nContent-Disposition: form-data; name=\"picture\"; filename=\"message.png\"\r\nContent-Type: image/png\r\n\r\n"]
-                    .joined().data(using: .utf8) ?? Data()
-                form.append(png)
-                form.append(("\r\n--" + boundary + "--\r\n").data(using: .utf8) ?? Data())
-                server.send("v1/sdk/inapp/previews", method: "POST", query: [:],
-                            headers: ["Content-Type": "multipart/form-data; boundary=" + boundary], body: form) { answered($0?.status ?? 0) }
+        }
+    }
+
+    /// `{"fits":…,"text_not_cut_off":…,"images_loaded":…}`.
+    nonisolated static func checks(_ fits: Bool, _ textWhole: Bool, _ imagesLoaded: Bool) -> String {
+        ["{\"fits\":", String(fits), ",\"text_not_cut_off\":", String(textWhole), ",\"images_loaded\":", String(imagesLoaded), "}"].joined()
+    }
+
+    /// What the phone is and how the message looks on it, written out here, up to the end of `device`: every value
+    /// has a narrow shape (the signed id, 64 hexadecimal characters, the system's model and version names, numbers,
+    /// a word, a language code of the API's pattern). A phone or a tablet, and how it is held, go with it.
+    func previewLook(_ entry: MsgEntry, _ fingerprint: String, _ window: UIWindow, _ env: MsgLayoutEnvironment, _ language: String?) -> String {
+        let wide = window.windowScene.map { $0.interfaceOrientation.isLandscape } ?? (window.bounds.width > window.bounds.height)
+        var parts = ["{\"message_id\":\"", entry.id, "\",\"fingerprint\":\"", fingerprint, "\",\"framework\":\"", MsgAddOn.wrapper.value.last ?? "ios", "\",\"device\":{\"model\":\"",
+                     MsgPairCode.model(), "\",\"os_version\":\"",
+                     UIDevice.current.systemVersion.cut(40), "\",\"screen_width\":", String(Int(min(max(window.bounds.width.rounded(), 200), 3_000))),
+                     ",\"appearance\":\"", env.isDark ? "dark" : "light", "\",\"text_scale\":", String(min(max(env.textScale, 0.5), 4)),
+                     ",\"device_type\":\"", deviceType, "\",\"orientation\":\"", wide ? "landscape" : "portrait", "\""]
+        if let language = language, language.range(of: "^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$", options: .regularExpression) != nil {
+            parts += [",\"language\":\"", language, "\""]
+        }
+        return parts.joined()
+    }
+
+    /// Sends a picture (`png`) for the look `look` with its `checks` (and, for a story, `extra`: each part's).
+    func sendPreview(_ look: String, _ checks: String, _ png: Data?, fingerprint: String, extra: String = "") {
+        let server = self.server
+        let answered: @Sendable (Int) -> Void = { status in
+            MsgMain.run { [weak self] in self?.previewAnswered(status, look: look, fingerprint: fingerprint) }
+        }
+        services.queue.async {
+            guard var png = png else { return answered(0) }
+            // At most 3 MB: halved in size until it is, at most twice
+            for _ in 0..<2 where png.count > 3 * 1_024 * 1_024 {
+                guard let image = UIImage(data: png) else { break }
+                let half = CGSize(width: max(1, (image.size.width / 2).rounded()), height: max(1, (image.size.height / 2).rounded()))
+                UIGraphicsBeginImageContextWithOptions(half, false, 1)
+                image.draw(in: CGRect(origin: .zero, size: half))
+                png = UIGraphicsGetImageFromCurrentImageContext()?.pngData() ?? png
+                UIGraphicsEndImageContext()
             }
+            guard png.count <= 3 * 1_024 * 1_024 else { return answered(0) }
+            let boundary = "clikgate" + UUID().uuidString
+            var form = ["--", boundary, "\r\nContent-Disposition: form-data; name=\"details\"\r\n\r\n", look, "},\"checks\":", checks, extra,
+                        "}\r\n--", boundary, "\r\nContent-Disposition: form-data; name=\"picture\"; filename=\"message.png\"\r\nContent-Type: image/png\r\n\r\n"]
+                .joined().data(using: .utf8) ?? Data()
+            form.append(png)
+            form.append(("\r\n--" + boundary + "--\r\n").data(using: .utf8) ?? Data())
+            server.send("v1/sdk/inapp/previews", method: "POST", query: [:],
+                        headers: ["Content-Type": "multipart/form-data; boundary=" + boundary], body: form) { answered($0?.status ?? 0) }
         }
     }
 

@@ -102,7 +102,7 @@ final class PhonePreviewTests: XCTestCase {
         XCTAssertEqual(details["fingerprint"] as? String, fingerprint)
         XCTAssertEqual(details["framework"] as? String, "ios")
         let device = try XCTUnwrap(details["device"] as? [String: Any])
-        XCTAssertEqual(Set(device.keys), ["model", "os_version", "screen_width", "appearance", "text_scale", "language"])
+        XCTAssertEqual(Set(device.keys), ["model", "os_version", "screen_width", "appearance", "text_scale", "language", "device_type", "orientation"])
         XCTAssertEqual(device["screen_width"] as? Int, Int(min(max(rig.place.window?.bounds.width ?? 0, 200), 3_000).rounded()))
         XCTAssertEqual(device["appearance"] as? String, "light")
         XCTAssertEqual(device["language"] as? String, "en")

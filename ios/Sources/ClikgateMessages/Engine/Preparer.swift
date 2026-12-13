@@ -14,6 +14,11 @@ final class MsgPrepareRequest: @unchecked Sendable {
     var screenScale: Double
     /// What fills the placeholders in the message's addresses at a tap (the same values its words were filled with).
     var values: [String: String] = [:]
+    /// The texts that hold one of the app's own values (a picture of the message for the dashboard covers them).
+    var localTextIds: [String] = []
+    /// False: everything but decoding the pictures (the images checked, every box worked out): the check of a
+    /// story's parts before the story opens. What comes back is never drawn.
+    var decodes = true
 
     init(message: MsgRef, layout: MsgLayout, env: MsgLayoutEnvironment, assets: [String: MsgAssetRef] = [:], screenScale: Double = 2) {
         self.message = message
@@ -39,6 +44,8 @@ final class MsgPrepared: @unchecked Sendable {
     let screenScale: Double
     /// What fills the placeholders in its addresses at a tap.
     var values: [String: String] = [:]
+    /// The texts that hold one of the app's own values.
+    var localTextIds: [String] = []
 
     init(message: MsgRef, layout: MsgLayout, surfaces: MsgSurfaces, images: [String: MsgDecodedImage] = [:], env: MsgLayoutEnvironment,
          screenScale: Double) {
@@ -126,6 +133,8 @@ struct MsgPreparer: Sendable {
         // 3. Every image, decoded at the size its box has on this screen
         let prepared = MsgPrepared(message: request.message, layout: request.layout, surfaces: surfaces, env: env, screenScale: screen)
         prepared.values = request.values
+        prepared.localTextIds = request.localTextIds
+        guard request.decodes else { return prepared }
         var bytes = 0
         var index = 0
         for surface in surfaces {

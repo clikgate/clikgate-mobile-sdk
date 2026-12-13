@@ -93,23 +93,30 @@ final class MsgLiveLinks: MsgLinkSource {
     func latestClickId() -> String? { MsgLiveCore.latestClickId() }
     func latestLinkId() -> String? { MsgLiveCore.latest("cg_link_id") }
 
+    private(set) var pairedToShowValues = false
+
     func confirmPairing(_ completion: @escaping @MainActor (Bool) -> Void) -> Bool {
         // (Never over another alert)
         guard let from = Self.top(), !(from is UIAlertController) else { return false }
-        from.present(Self.question(completion), animated: true)
+        from.present(Self.question { [weak self] yes, values in
+            self?.pairedToShowValues = values
+            completion(yes)
+        }, animated: true)
         return true
     }
 
     /// The question that stands before a link pairs the phone, as the system's alert: it names the app, as the
     /// phone shows its name, and says what pairing does. "Pair" is yes and "Not now" is no (`answer`).
-    static func question(_ answer: @escaping @MainActor (Bool) -> Void) -> UIAlertController {
+    /// "Pair and show my values" is yes too: pictures this phone takes for the dashboard then show the app's own
+    /// values (on this phone; they are covered otherwise).
+    static func question(_ answer: @escaping @MainActor (Bool, Bool) -> Void) -> UIAlertController {
         let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleName")
         let alert = UIAlertController(title: "Pair this phone to preview drafts?", message: (name as? String ?? "This app").cut(60)
             + " will show drafts of in-app messages on this phone when its team sends them here from Clikgate. Nothing else changes. Pair only if you asked for this.",
             preferredStyle: .alert)
-        let done: (UIAlertAction) -> Void = { answer($0.style == .default) }
-        alert.addAction(UIAlertAction(title: "Not now", style: .cancel, handler: done))
-        alert.addAction(UIAlertAction(title: "Pair", style: .default, handler: done))
+        alert.addAction(UIAlertAction(title: "Not now", style: .cancel) { _ in answer(false, false) })
+        alert.addAction(UIAlertAction(title: "Pair", style: .default) { _ in answer(true, false) })
+        alert.addAction(UIAlertAction(title: "Pair and show my values", style: .default) { _ in answer(true, true) })
         return alert
     }
 

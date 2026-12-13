@@ -791,6 +791,66 @@ default one message a day and three a week per person) and quiet screens in Sett
 message is never shown on a quiet screen, also when the person moved to one in the moment the message took to get
 ready.
 
+### Your app's own variables
+
+Names are shared with Clikgate; values stay on this device and are never sent to Clikgate. A message can greet a
+person by name or show a balance your app knows, written `{{first_name}}` or, with a fallback for that one use,
+`{{first_name|there}}`. Tell the add-on which names your app can fill and what each one means (the dashboard lists
+them for the editor), then give the values when a message asks:
+
+```swift
+ClikgateMessages.setLocalVariables([
+    ClikgateLocalVariable("first_name", description: "The person's first name"),
+    ClikgateLocalVariable("balance", description: "Wallet balance, formatted"),
+])
+ClikgateMessages.onMessageValues { needed in
+    ["first_name": session.user?.firstName, "balance": await wallet.formattedBalance()]
+}
+// or, without async: ClikgateMessages.onMessageValues { needed, reply in reply(["first_name": name]) }
+```
+
+- **Only names and descriptions are sent** (`POST /v1/sdk/inapp/variables` and the setup report), with your app
+  version, and again only when they change. The debug log says `Local variables: names reported, values never
+  sent`, and for each message drawn which names were asked and how many were given, never a value.
+- **Values are asked for just before a message is drawn**, off the main thread, only for the names that message
+  uses and that you listed, matched by name. An answer that takes longer than 300 ms, or a value that isn't text,
+  leaves the fallbacks. Values are plain text, at most 60 characters (fewer when your Clikgate settings say so),
+  go into words only (never into a link or an action), and are never stored, logged or sent. A name without a
+  value takes that use's fallback, then the one the message gives for the name.
+- **Clikgate's own values** (`{{campaign_name}}`, `{{reward_amount}}` and the others) are written the same way and
+  filled by Clikgate. A message with one of them missing and no fallback is not shown.
+- **Preview on my phone** covers these values in its pictures unless the phone was paired with "Pair and show my
+  values".
+
+### Stories
+
+A story is a short run of full-screen parts (up to 10) that people tap through. In a place, the stories for it show
+as a row of up to 8 circles with their labels, sliding sideways when they don't all fit: a ring in your theme's
+primary colour for a story not seen yet, a grey one once it was opened. Unseen stories come first, then by
+priority. VoiceOver calls each one "Story: Offers, not seen" (or "seen"). A place shows its circles only once every
+picture of the story is on the phone and checked; a place with no story to show takes no space. A story with a
+trigger opens over the screen by itself instead, and follows the same limits and quiet screens as other pop-ups.
+
+Each part shows for its own time (3 to 15 seconds) with a bar per part at the top, your app's name, the story's label
+and a close button. Tap the right side for the next part, the left side for the one before, hold to pause, pull down
+to close, swipe sideways for the next or previous story. With Reduce Motion or VoiceOver on, parts wait to be moved
+on and next and back buttons show. When the host allows no pop-ups (`setPopUpsAllowed(false)`, for wrappers), a story
+that is up closes. The dashboard sees one `inapp_view` per story opened, `inapp_story_part_view` and `inapp_tap`
+with the part's ID, `inapp_story_close` with the part it was closed on, and `inapp_story_complete` when the last part
+ran to its end. Nothing to set up beyond a place:
+
+```swift
+ClikgatePlace("home_stories")                        // SwiftUI
+let stories = ClikgatePlaceView(key: "home_stories") // UIKit
+```
+
+A message tapped as a whole is read by VoiceOver as one button named by its label, then its own blocks.
+
+**Tablets.** A message can be meant for phones or for tablets only: a tablet is a device whose screen is at least
+600 points on its shorter side (the whole screen, also when your app is in a split window). On a wide screen,
+messages keep to a readable column (dialogs 480 points, bottom sheets 640, full-screen messages and stories 600),
+centred.
+
 ### Updates without an app restart
 
 The add-on asks for the list of messages when the app opens. While the app is in the foreground it then asks
@@ -836,7 +896,8 @@ ClikgateMessages.configure(checkInterval: 120)   // seconds; optional
   When the app has come to the front, the add-on asks the SDK which link brought the person (what
   `attributionMetadata()` says, read from memory) a few times over 25 seconds. For any other link, and for none,
   nothing happens at all. For a pairing link the phone asks first: "Pair this phone to preview drafts?", with your
-  app's name and what pairing does. A link never pairs a phone by itself: only "Pair" sends the link's click to
+  app's name and what pairing does. A link never pairs a phone by itself: only "Pair" (or "Pair and show my values", which lets previews
+  picture your app's own values on that phone) sends the link's click to
   Clikgate, with a preview ID the phone makes then. Whoever made the code then confirms the phone in the
   dashboard, which shows that it arrived, before anything is sent to it. One link is asked about once, also when
   the app is opened again later, unless Clikgate couldn't be reached. Nobody is asked on a phone that opted out or hasn't consented (the SDK names no link

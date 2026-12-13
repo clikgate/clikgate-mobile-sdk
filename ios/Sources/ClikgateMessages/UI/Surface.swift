@@ -107,7 +107,7 @@ struct MsgPlainComponent: MsgBlockComponent {
                         track: (box.style.track ?? MsgDesignFrameStyles.faint).cgColor, fill: ink, share: share, fromRight: context.prepared.env.isRTL)
         }
         if !runs.isEmpty { view.setRuns(runs) }
-        if box.kind == .button { view.onTap = context.onTap }
+        if box.kind == .button || box.block.tap != nil { view.onTap = context.onTap }
         return view
     }
 }
@@ -116,7 +116,7 @@ struct MsgPlainComponent: MsgBlockComponent {
 ///
 /// The engine's boxes become a flat list of views in paint order inside one content view that is as large as the
 /// layout (360 units wide on the design frame). Text is drawn at its size in layout units, and the content view is
-/// scaled evenly as one picture to the width the surface gets (never past 480 points: a wider surface centres it),
+/// scaled evenly as one picture to the width the surface gets (never past 540 points, an image banner 600: a wider surface centres it),
 /// so positions, proportions and line breaks are the same on every screen. There is no Auto Layout and nothing
 /// measures itself: every frame is a number the engine worked out off the main thread.
 @MainActor
@@ -128,6 +128,8 @@ final class MsgSurfaceView: UIView {
     private var blockViews = ContiguousArray<UIView>()
     private let screenScale: CGFloat
     private(set) var scale: CGFloat
+    /// What stands before the surface's text ids in the message's words.
+    private let prefix: String
     /// A tap on the whole message (inline banner, card or slide), when the layout allows one. Screen readers and
     /// Switch Control are told: what the message says becomes a button too, and activating it taps the message there
     /// (never on one of its own buttons, which keep their own action).
@@ -137,6 +139,17 @@ final class MsgSurfaceView: UIView {
             if onSurfaceTap != nil {
                 for view in blockViews { view.accessibilityTraits.insert(.button) }
             }
+        }
+    }
+    /// What a screen reader calls a tap on the whole message (its `tap_label`): the message is read first as one
+    /// button of that name, then its own blocks as before.
+    var tapLabel: String? {
+        didSet {
+            guard let label = tapLabel, !label.isEmpty else { return accessibilityElements = nil }
+            let whole = MsgWholeTap(accessibilityContainer: self)
+            whole.accessibilityLabel = label
+            whole.accessibilityTraits = .button
+            accessibilityElements = [whole] + Array(blockViews)
         }
     }
     private lazy var tapRecognizer: UITapGestureRecognizer = {
@@ -156,10 +169,10 @@ final class MsgSurfaceView: UIView {
         message = prepared.message
         screenScale = CGFloat(prepared.screenScale)
         scale = CGFloat(surface.scale)
+        prefix = index < prepared.layout.slides.count ? prepared.layout.slides[index].prefix : ""
         // As wide as its space (a design frame narrower than that is centred in it)
         super.init(frame: CGRect(origin: .zero, size: MsgGeometry.clean(CGSize(width: prepared.env.width, height: surface.pointHeight))))
         clipsToBounds = true
-        if let color = surface.background { backgroundColor = UIColor(cgColor: color.cgColor) }
         content.bounds = try MsgGeometry.frame(x: 0, y: 0, w: surface.width, h: surface.height)
         addSubview(content)
 
@@ -174,6 +187,10 @@ final class MsgSurfaceView: UIView {
             view.frame = frame
             content.addSubview(view)
             blockViews.append(view)
+            // A tappable block: a button for screen readers, called what its tap's label says
+            if box.kind != .button, surface.hits.contains(where: { $0.box === box }) {
+                (view as? MsgBoxView)?.makeTappable(label: box.block.tapLabelId.flatMap { prepared.env.texts[context.prefix + $0] })
+            }
         }
         applyScale()
     }
@@ -183,11 +200,11 @@ final class MsgSurfaceView: UIView {
 
     override var intrinsicContentSize: CGSize { bounds.size }
 
-    /// The size of the surface at `width` points. Design-frame surfaces scale (to at most 480 points wide, centred
+    /// The size of the surface at `width` points. Design-frame surfaces scale (to at most 540 points wide, an image banner 600, centred
     /// in a wider space); others keep the size they were laid out for (a new width needs a new layout).
     func size(forWidth width: CGFloat) -> CGSize {
         guard surface.mode.usesDesignFrame, width.isFinite, width > 0 else { return bounds.size }
-        return CGSize(width: width, height: CGFloat(surface.height) * min(width, CGFloat(MsgLimits.designMaxWidth)) / CGFloat(surface.width))
+        return CGSize(width: width, height: CGFloat(surface.height) * min(width, CGFloat(surface.mode.maxWidth)) / CGFloat(surface.width))
     }
 
     /// True when the surface can take `width` without a new layout.
@@ -198,7 +215,7 @@ final class MsgSurfaceView: UIView {
     /// Scales a design-frame surface to a new width (rotation, split view): no layout, no decoding.
     func rescale(toWidth width: CGFloat) {
         guard surface.mode.usesDesignFrame, width.isFinite, width > 0 else { return }
-        scale = min(width, CGFloat(MsgLimits.designMaxWidth)) / CGFloat(surface.width)
+        scale = min(width, CGFloat(surface.mode.maxWidth)) / CGFloat(surface.width)
         bounds.size = size(forWidth: width)
         applyScale()
         invalidateIntrinsicContentSize()
@@ -206,9 +223,26 @@ final class MsgSurfaceView: UIView {
 
     private func applyScale() {
         let factor = MsgGeometry.clean(scale, limit: 100, fallback: 1)
+        // A slide's own colour behind it; and around a frame that is narrower than its space, the frame's own colour
+        let around = surface.background ?? (bounds.width > content.bounds.width * factor + 0.5 ? surface.fill(else: nil) : nil)
+        backgroundColor = around.map { UIColor(cgColor: $0.cgColor) }
         content.transform = CGAffineTransform(scaleX: factor, y: factor)
         content.center = CGPoint(x: bounds.midX, y: bounds.midY)
-        for view in blockViews { (view as? MsgBoxView)?.setRenderScale(screenScale * factor, pointsPerUnit: factor) }
+        // Where each tappable box answers to touches at this scale (44 points are more units on a smaller picture)
+        var areas = surface.hits
+        if abs(Double(factor) - surface.scale) > 1e-9 {
+            var kept = ContiguousArray<MsgBox>()
+            for area in areas { kept.append(area.box) }
+            areas = MsgTapAreas.areas(kept, width: surface.width, height: surface.height, scale: Double(factor))
+        }
+        for (index, view) in blockViews.enumerated() where index < surface.boxes.count {
+            guard let view = view as? MsgBoxView else { continue }
+            view.setRenderScale(screenScale * factor, pointsPerUnit: factor)
+            let box = surface.boxes[index]
+            var reach: CGRect?
+            for area in areas where area.box === box { reach = CGRect(x: area.x - box.x, y: area.y - box.y, width: area.w, height: area.h) }
+            view.setReach(reach, around: CGRect(x: -box.x, y: -box.y, width: surface.width, height: surface.height))
+        }
     }
 
     override func layoutSubviews() {
@@ -218,12 +252,30 @@ final class MsgSurfaceView: UIView {
 
     @objc private func surfaceTapped() { onSurfaceTap?() }
 
+    /// The button or tappable block whose area holds `point` (in this view), whether or not the surface itself
+    /// takes touches (a story takes them for it).
+    func tappable(at point: CGPoint) -> MsgBoxView? {
+        for view in blockViews.reversed() {
+            if let view = view as? MsgBoxView, view.isUserInteractionEnabled, view.point(inside: convert(point, to: view), with: nil) { return view }
+        }
+        return nil
+    }
+
+    /// Where the texts named in `ids` are drawn, in `view`: what a picture for the dashboard covers.
+    func rects(ofTexts ids: [String], in view: UIView) -> [CGRect] {
+        var out: [CGRect] = []
+        for (index, drawn) in blockViews.enumerated() where index < surface.boxes.count {
+            if let id = surface.boxes[index].block.textId, ids.has(prefix + id) { out.append(drawn.convert(drawn.bounds, to: view)) }
+        }
+        return out
+    }
+
     /// What is touched is at least 44 points across, without any box moving: a button's touch area reaches past the
     /// edge of the message, and a message that is tapped as a whole and is smaller than that takes touches from
     /// around it. (Inside the message a button's own area is its view's.)
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         if let hit = super.hitTest(point, with: event) { return hit }
-        // (Only a button's view takes touches)
+        // (Only the view of a button or of a tappable block takes touches)
         for view in blockViews.reversed() where view.isUserInteractionEnabled && view.point(inside: convert(point, to: view), with: event) { return view }
         let reach = bounds.insetBy(dx: min(0, (bounds.width - 44) / 2), dy: min(0, (bounds.height - 44) / 2))
         return onSurfaceTap != nil && reach.contains(point) ? self : nil
@@ -246,5 +298,20 @@ final class MsgSurfaceView: UIView {
             reports.append(report)
         }
         return reports
+    }
+}
+
+/// The whole message as one button for screen readers: activating it taps the message.
+@MainActor
+final class MsgWholeTap: UIAccessibilityElement {
+    override var accessibilityFrameInContainerSpace: CGRect {
+        get { (accessibilityContainer as? UIView)?.bounds ?? .zero }
+        set {}
+    }
+
+    override func accessibilityActivate() -> Bool {
+        guard let tap = (accessibilityContainer as? MsgSurfaceView)?.onSurfaceTap else { return false }
+        tap()
+        return true
     }
 }

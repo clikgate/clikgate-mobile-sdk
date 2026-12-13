@@ -301,3 +301,134 @@ final class StressTests: XCTestCase {
         XCTAssertNil(try stage.prepare(self, stage.cardContent(picture: false, suffix: "z"), width: 358), "nothing more is drawn in this session")
     }
 }
+
+/// The story player under the same three checks: nothing left alive, nothing running while the app is away,
+/// nothing holding the main thread.
+@MainActor
+final class StoryStressTests: XCTestCase {
+    func testOpeningAndClosingFiftyStoriesLeaksNothingAndNeverFreezes() throws {
+        let s = StoryStage(self, manual: false)
+        // The first story warms the fonts and the image code, as the app's own first screen would have
+        autoreleasepool {
+            s.openThree(self)
+            s.host.dismiss(MsgStoryEnd.close, animated: false)
+        }
+        s.closed = []
+        s.stage.services.guardian.resetMeasurements()
+        let monitor = StallMonitor()
+        var windows = NSHashTable<UIWindow>.weakObjects(), surfaces = NSHashTable<UIView>.weakObjects(), controllers = NSHashTable<UIViewController>.weakObjects()
+        let reasons = [MsgStoryEnd.close, MsgStoryEnd.swipe, MsgStoryEnd.back, MsgStoryEnd.gone, MsgStoryEnd.action]
+        for round in 0..<50 {
+            autoreleasepool {
+                let parts = (0..<(1 + round % 4)).map { s.part("r\(round)p\($0)") }
+                XCTAssertTrue(s.open([s.story("S\(round)", parts)]), "round \(round)")
+                if round % 7 == 3 {
+                    // Closed before it ever came up
+                    s.host.dismiss(MsgStoryEnd.gone)
+                } else {
+                    wait(10, "round \(round) to open") { s.host.isOpen }
+                    windows.add(s.host.window)
+                    controllers.add(s.host.controller)
+                    surfaces.add(s.host.currentSurface)
+                    if round % 3 == 0, parts.count > 1 {
+                        s.host.next()
+                        wait(10, "round \(round) to move on") { s.host.position?.part == 1 }
+                        surfaces.add(s.host.currentSurface)
+                    }
+                    if round % 4 == 0 { spin(0.03) }
+                    s.host.dismiss(reasons[round % reasons.count], animated: round % 5 != 0)
+                }
+                wait(5, "round \(round) to close") { !s.host.isBusy }
+            }
+        }
+        XCTAssertEqual(s.closed.count, 50)
+        monitor.stop()
+        let own = s.stage.services.guardian.longestMainThreadMilliseconds
+        print("STALL 50 stories: longest piece of message work on the main thread \(String(format: "%.1f", own)) ms; longest main-thread stall \(String(format: "%.1f", monitor.longestMilliseconds)) ms")
+        XCTAssertLessThan(own, MsgLimits.mainThreadMilliseconds, "message work held the main thread")
+        XCTAssertLessThan(monitor.longestMilliseconds, MsgLimits.mainThreadMilliseconds, "the main thread was blocked")
+        s.stage.services.decoder.dropRecent()
+        wait(5, "every story window, screen and part to be released") {
+            autoreleasepool { windows.allObjects.isEmpty && controllers.allObjects.isEmpty && surfaces.allObjects.isEmpty }
+        }
+        wait(5, "every prepared part to be released") { s.picturesHeld == 0 }
+        wait(5, "every decoded picture to be released") { s.stage.services.budget.usedBytes == 0 }
+        XCTAssertFalse(s.stage.ambient.overlayIsOpen)
+        XCTAssertEqual(s.stage.reports.count, 0)
+        XCTAssertFalse(s.stage.services.breaker.isOpen)
+        windows = .weakObjects(); surfaces = .weakObjects(); controllers = .weakObjects()
+    }
+
+    func testThePlayerItselfIsReleasedWithItsStory() {
+        weak var gone: MsgStoryHost?
+        weak var clock: MsgStoryClock?
+        autoreleasepool {
+            let s = StoryStage(self, manual: false)
+            s.openThree(self)
+            gone = s.host
+            clock = s.host.clock
+            s.host.dismiss(MsgStoryEnd.close, animated: false)
+            s.stage.runtime.storyHost = nil
+        }
+        wait(5, "the player and its clock to be released") { gone == nil && clock == nil }
+    }
+
+    func testNoTimerRunsWhileTheAppIsInTheBackgroundHoweverOftenItGoesThere() {
+        // Real time here: nothing may fire while away, and the part's time goes on where it was
+        let s = StoryStage(self, manual: false)
+        s.openThree(self, milliseconds: [3_000, 3_000, 3_000])
+        let monitor = StallMonitor()
+        s.stage.services.guardian.resetMeasurements()
+        for round in 0..<40 {
+            NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
+            if round % 2 == 0 { NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil) }
+            XCTAssertFalse(s.host.clock.isRunning, "round \(round)")
+            let gone = s.host.clock.elapsedMilliseconds
+            spin(round == 0 ? 3.3 : 0.01)   // once for longer than the part's whole time
+            XCTAssertEqual(s.host.clock.elapsedMilliseconds, gone, "round \(round): no time went by while away")
+            XCTAssertEqual(s.host.position?.part, 0, "round \(round)")
+            NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+            NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+            XCTAssertTrue(s.host.clock.isRunning, "round \(round)")
+            spin(0.005)
+        }
+        monitor.stop()
+        XCTAssertEqual(s.log, ["part 0/0 first"])
+        XCTAssertLessThan(s.stage.services.guardian.longestMainThreadMilliseconds, MsgLimits.mainThreadMilliseconds)
+        XCTAssertLessThan(monitor.longestMilliseconds, MsgLimits.mainThreadMilliseconds)
+        // In front again, it goes on and moves to the next part when its time is up
+        wait(6, "the part's time to run out") { s.host.position?.part == 1 }
+        XCTAssertEqual(s.closed, [])
+        XCTAssertEqual(s.stage.reports.count, 0)
+    }
+
+    func testTappingThroughStoriesAsFastAsAFingerCanNeverFreezesOrBreaks() {
+        let s = StoryStage(self)
+        let stories = (0..<4).map { story in s.story("S\(story)", (0..<10).map { s.part("s\(story)p\($0)") }) }
+        autoreleasepool {
+            XCTAssertTrue(s.open(stories))
+            wait(10, "the story to open") { s.host.isOpen }
+        }
+        s.stage.services.guardian.resetMeasurements()
+        let monitor = StallMonitor()
+        var taps = 0
+        while s.closed.isEmpty, taps < 400 {
+            autoreleasepool {
+                // Mostly on, sometimes back, sometimes before the last tap's part has come up
+                s.tap(s.free(taps % 9 == 4 && (s.host.position?.part ?? 0) > 1 ? 0.1 : 0.8))
+                taps += 1
+                if taps % 3 != 0 { spin(0.01) }
+                if taps % 50 == 0 { NotificationCenter.default.post(name: UIApplication.didReceiveMemoryWarningNotification, object: nil) }
+            }
+        }
+        wait(10, "the row to end") { s.closed == ["end"] }
+        monitor.stop()
+        print("STALL story taps: \(taps) taps; longest piece of message work on the main thread \(String(format: "%.1f", s.stage.services.guardian.longestMainThreadMilliseconds)) ms; longest main-thread stall \(String(format: "%.1f", monitor.longestMilliseconds)) ms")
+        XCTAssertLessThan(s.stage.services.guardian.longestMainThreadMilliseconds, MsgLimits.mainThreadMilliseconds)
+        XCTAssertLessThan(monitor.longestMilliseconds, MsgLimits.mainThreadMilliseconds)
+        XCTAssertEqual(s.log.filter { $0.hasPrefix("left") }, ["left 0/9 next watched", "left 1/9 next watched", "left 2/9 next watched", "left 3/9 end watched"],
+                       "each story was left at its end, for the next one")
+        XCTAssertEqual(s.stage.reports.count, 0)
+        wait(10, "every picture to be given back") { s.picturesHeld == 0 }
+    }
+}

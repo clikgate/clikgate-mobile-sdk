@@ -69,6 +69,10 @@ final class MsgEntry: @unchecked Sendable {
     let variant: String?
     let format: MsgFormat
     let layout: MsgLayout
+    /// The app's own values the message's words may show (the names it was signed with).
+    var local = MsgLocalNames()
+    /// A story's own layout (its label, picture and parts); nil for any other message.
+    var story: MsgStoryLayout?
     var placeKey: String?
     var screen: String?
     var trigger: MsgTrigger?
@@ -106,7 +110,8 @@ final class MsgEntry: @unchecked Sendable {
         self.layout = layout
     }
 
-    var ref: MsgRef { MsgRef(id: id, version: version, variant: variant, placeKey: placeKey, isPreview: isPreview) }
+    /// (A story shows over the screen, like a pop-up: its circles' place isn't its own)
+    var ref: MsgRef { MsgRef(id: id, version: version, variant: variant, placeKey: story == nil ? placeKey : nil, isPreview: isPreview) }
 
     /// The languages it has words in.
     var languages: [String] {
@@ -155,6 +160,8 @@ final class MsgManifestSettings: @unchecked Sendable {
     var rotatingPlaces: [String] = []
     var defaultLanguage: String?
     var allowedWebDomains: [String]?
+    /// The most characters of a value the app gives that are shown (1 to 60).
+    var variableMaxLength = MsgLocalValues.maxCharacters
 }
 
 /// A verified manifest, read.
@@ -205,7 +212,7 @@ final class MsgManifest: @unchecked Sendable {
         guard data.count <= 4 * 1024 * 1024,
               let object = MsgFile.object(data) else { throw MsgSkipReason.invalidLayout }
         let r = MsgReader(lenient: true)
-        guard r.int(object, "schema_version") == MsgLimits.supportedSchemaVersion else { throw MsgSkipReason.schemaVersionUnsupported }
+        guard r.int(object, "schema_version") == MsgLimits.manifestSchemaVersion else { throw MsgSkipReason.schemaVersionUnsupported }
         // A manifest lists at most 200 messages: one with more is refused whole, and the last one stays
         let messages = r.list(object, "messages") ?? []
         guard messages.count <= 200 else { throw MsgSkipReason.limitExceeded }
@@ -243,6 +250,7 @@ final class MsgManifest: @unchecked Sendable {
                 // One entry for an id (the API lists a message once, a preview in the place of its published
                 // message): a second one is left out, so that nothing found by its id can be the other one
                 let made = try entry(signed, listed)
+                made.local.limit = manifest.settings.variableMaxLength
                 if manifest.entry(made.id) == nil { manifest.entries.append(made) }
             } catch {
                 guard let listed = listed, failure >= 0 else { continue }
@@ -279,6 +287,7 @@ final class MsgManifest: @unchecked Sendable {
         out.defaultLanguage = r.string(json, "default_language")
         let policy = r.object(json, "action_policy")
         if let domains = r.list(policy, "allowed_web_domains") { out.allowedWebDomains = texts(domains, lower: true) }
+        if let most = r.int(json, "variable_max_length") { out.variableMaxLength = min(MsgLocalValues.maxCharacters, max(1, most)) }
         return out
     }
 
@@ -291,18 +300,32 @@ final class MsgManifest: @unchecked Sendable {
         let strict = MsgReader()
         guard let message = strict.object(signed, "message"), let id = strict.string(signed, "message_id"), MsgPattern.isId(id, prefix: "iam_"),
               let version = strict.int(signed, "version"), let formatName = strict.string(message, "format"),
-              let format = MsgFormat(name: formatName) else {
+              // A story's parts are full-screen layouts: it is read as one of its own kind below
+              let format = formatName == "story" ? MsgFormat.fullScreen : MsgFormat(name: formatName) else {
             throw MsgSkipReason.invalidLayout
         }
         let schema = strict.int(message, "schema_version") ?? 0
         try strict.finish()
         if schema > MsgLimits.supportedSchemaVersion { throw MsgSkipReason.schemaVersionUnsupported }
-        let layout = try MsgLayoutParser.parse(message.at("content"), format: formatName)
+        var story: MsgStoryLayout?
+        let layout: MsgLayout
+        if formatName == "story" {
+            // Every part, word, button and picture of a story is in this one signed message
+            let read = try MsgStoryParser.read(message.at("content"))
+            story = read.0
+            layout = read.1
+        } else {
+            layout = try MsgLayoutParser.parse(message.at("content"), format: formatName)
+        }
         let r = MsgReader(lenient: true)
         // Where its Clikgate links lead: as signed with it, and from nowhere else
         let links = r.object(message, "links")
         for spec in layout.actions { spec.resolve(links) }
+        for spec in layout.taps { spec.resolve(links) }
         let entry = MsgEntry(id: id, version: version, variant: r.string(signed, "variant"), format: format, layout: layout)
+        entry.story = story
+        // The app's own values its words may show: the names it was signed with, and their fallbacks
+        entry.local = MsgVariables.localNames(r.object(message, "variables"), limit: MsgLocalValues.maxCharacters)
         entry.placeKey = r.string(message, "place_key")
         entry.screen = r.string(message, "screen")
         let trigger = r.object(message, "trigger")

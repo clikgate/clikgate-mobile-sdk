@@ -117,6 +117,8 @@ final class MsgManifestLoader: @unchecked Sendable {
                            "Accept": "application/json"]
             if !facts.languages.isEmpty { headers["Clikgate-App-Languages"] = facts.languages.prefix(100).joined(separator: ",") }
             if let tag = tag { headers["If-None-Match"] = tag }
+            // The newest layout this build draws: block taps, stories and the app's own variables come with version 2
+            headers["Clikgate-Layout-Schema"] = String(MsgLimits.supportedSchemaVersion)
             var query: [String: String] = [:]
             if let version = facts.appVersion { query["app_version"] = version.cut(50) }
             server.get("v1/sdk/inapp/manifest", query: query, headers: headers) { [self] response in

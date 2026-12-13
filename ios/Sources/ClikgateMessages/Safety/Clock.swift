@@ -77,10 +77,21 @@ enum MsgLimits {
     static let maxLines = 200
     static let minSlides = 2
     static let maxSlides = 8
-    static let supportedSchemaVersion = 1
+    /// The newest layout description this SDK reads (it reads every one from 1 up to this).
+    static let supportedSchemaVersion = 2
+    /// The form of the list of messages itself.
+    static let manifestSchemaVersion = 1
     static let designWidth = 360.0
-    /// A design frame is never drawn wider than this; a wider space centres it.
-    static let designMaxWidth = 480.0
+    /// A design frame is never drawn wider than this (one and a half times its design); a wider space centres it.
+    static let designMaxWidth = 540.0
+    /// The column a message is drawn in on a wide window: the widest an image banner, a carousel slide, a
+    /// full-screen message or a story part gets.
+    static let columnWidth = 600.0
+    /// The smallest side of anything that takes a tap, in points.
+    static let minTap = 44.0
+    /// Things of one frame that take a tap (buttons counted).
+    static let maxTaps = 4
+    static let maxStoryParts = 10
 
     // Time
     /// Working out one message's (or one slide's) boxes. The worst case a message may hold takes about a tenth of

@@ -46,13 +46,50 @@ final class OverlayTests: XCTestCase {
         XCTAssertFalse(window.isKeyWindow, "the app keeps the key window, and with it its keyboard and first responder")
         XCTAssertEqual(controller.card.frame.maxY, bounds.maxY, accuracy: 0.5)
         XCTAssertEqual(controller.card.frame.midX, bounds.midX, accuracy: 0.5)
-        // As wide as the screen (a design frame wider than 480 points is centred in it)
-        XCTAssertEqual(controller.card.frame.width, bounds.width, accuracy: 0.5)
+        // As wide as the screen, up to 640 points (a design frame wider than 540 points is centred in it)
+        XCTAssertEqual(controller.card.frame.width, min(bounds.width, 640), accuracy: 0.5)
         XCTAssertEqual(controller.scrim.frame, bounds)
         XCTAssertNotNil(controller.handle, "a sheet that can be swiped away shows a handle")
         XCTAssertNotNil(controller.closeButton)
         XCTAssertTrue(stage.ambient.overlayIsOpen)
         XCTAssertTrue(controller.card.accessibilityViewIsModal)
+    }
+
+    func testOnAWideWindowEachFormatKeepsToItsWidth() throws {
+        // A tablet in landscape, half of it in split view, a phone
+        for size in [CGSize(width: 1_180, height: 820), CGSize(width: 590, height: 820), CGSize(width: 390, height: 844)] {
+            for format in ["bottom_sheet", "dialog", "full_screen"] {
+                let stage = Stage(self)
+                let host = try present(stage, format: format)
+                let controller = try XCTUnwrap(host.controller), window = try XCTUnwrap(host.window)
+                window.frame.size = size
+                controller.view.frame = CGRect(origin: .zero, size: size)
+                controller.view.setNeedsLayout()
+                controller.view.layoutIfNeeded()
+                let safe = controller.view.safeAreaInsets
+                let width = size.width - safe.left - safe.right, height = size.height - safe.top - safe.bottom
+                let card = controller.card.frame, what = "\(format) in \(size)"
+                let surface = try XCTUnwrap(controller.surface)
+                switch format {
+                case "bottom_sheet":
+                    XCTAssertEqual(card.width, min(width, 640), accuracy: 0.5, what)
+                    XCTAssertEqual(card.maxY, size.height, accuracy: 0.5, what)
+                    XCTAssertLessThanOrEqual(card.height, 0.9 * height + safe.bottom + 0.5, what)
+                    XCTAssertEqual(surface.bounds.width, min(width, 640), accuracy: 0.5, what)
+                case "dialog":
+                    XCTAssertEqual(card.width, min(width - 48, 480), accuracy: 0.5, what)
+                    XCTAssertLessThanOrEqual(card.height, height - 48 + 0.5, what)
+                    XCTAssertEqual(surface.bounds.width, min(width - 48, 480), accuracy: 0.5, what)
+                default:
+                    XCTAssertEqual(card.width, size.width, accuracy: 0.5, what)
+                    XCTAssertEqual(surface.bounds.width, min(width, 600), accuracy: 0.5, "\(what): a column of 600 points at most")
+                    XCTAssertEqual(surface.convert(surface.bounds, to: controller.view).midX, safe.left + width / 2, accuracy: 0.5, what)
+                }
+                XCTAssertEqual(card.midX, safe.left + width / 2, accuracy: 0.5, what)
+                XCTAssertEqual(host.contentWidth(for: try XCTUnwrap(MsgOverlayStyle(XCTUnwrap(MsgFormat(name: format))))), surface.bounds.width, accuracy: 0.5, what)
+                host.dismiss(.hostGone, animated: false)
+            }
+        }
     }
 
     func testADialogIsCentredAndNoWiderThanItsLimit() throws {
@@ -61,10 +98,10 @@ final class OverlayTests: XCTestCase {
         let controller = try XCTUnwrap(host.controller)
         let bounds = controller.view.bounds
         XCTAssertEqual(controller.card.frame.midX, bounds.midX, accuracy: 0.5)
-        XCTAssertEqual(controller.card.frame.width, min(bounds.width - 48, 400), accuracy: 0.5)
+        XCTAssertEqual(controller.card.frame.width, min(bounds.width - 48, 480), accuracy: 0.5)
         XCTAssertEqual(controller.card.frame.midY, bounds.midY, accuracy: max(1, controller.view.safeAreaInsets.top))
         XCTAssertNil(controller.handle)
-        XCTAssertEqual(host.contentWidth(for: .dialog), min(bounds.width - 48, 400), accuracy: 0.5)
+        XCTAssertEqual(host.contentWidth(for: .dialog), min(bounds.width - 48, 480), accuracy: 0.5)
     }
 
     func testAFullScreenMessageCoversTheScreenAndAlwaysHasACloseButton() throws {
@@ -514,8 +551,8 @@ final class OverlayTests: XCTestCase {
         let root = try XCTUnwrap(boxes.first { $0.id == "root" })
         let card = try XCTUnwrap(host.controller).card
         let frame = card.convert(card.bounds, to: nil)
-        // The design frame is centred in the sheet, never wider than 480 points
-        XCTAssertLessThanOrEqual(root.w, 480.5)
+        // The design frame is centred in the sheet, never wider than 540 points
+        XCTAssertLessThanOrEqual(root.w, 540.5)
         XCTAssertEqual(root.x, Double(frame.minX) + (Double(frame.width) - root.w) / 2, accuracy: 0.5)
         XCTAssertEqual(root.y, Double(frame.minY), accuracy: 0.5)
         // The close button sits 8 points down and 12 in from the card's trailing edge

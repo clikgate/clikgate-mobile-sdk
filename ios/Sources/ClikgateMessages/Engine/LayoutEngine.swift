@@ -21,6 +21,8 @@ struct MsgLayoutEnvironment: Sendable {
     var goalsDone: [String] = []
     /// The app's font family; nil for the phone's system font.
     var fontFamily: String?
+    /// The blocks whose tap failed its check: drawn, without a tap.
+    var untappable: [String] = []
 }
 
 struct MsgPixelSize: Sendable {
@@ -72,7 +74,7 @@ final class MsgBox: @unchecked Sendable {
     /// this is empty.
     fileprivate var children = ContiguousArray<MsgBox>()
 
-    fileprivate init(_ block: MsgBlock, _ style: MsgStyle, w: Double, h: Double) {
+    init(_ block: MsgBlock, _ style: MsgStyle, w: Double, h: Double) {
         id = block.id
         kind = block.kind
         self.w = w
@@ -96,7 +98,8 @@ final class MsgSurfaceLayout: @unchecked Sendable {
     /// The surface in layout units.
     let width: Double
     var height: Double
-    /// Layout units to points: the available width (at most 480) ÷ 360 on the design frame, 1 for Match my app.
+    /// Layout units to points: the available width (at most 540; 600 for an image banner) ÷ 360 on the design
+    /// frame, 1 for Match my app.
     let scale: Double
     /// What the font sizes of this surface were multiplied by.
     let textScale: Double
@@ -105,6 +108,10 @@ final class MsgSurfaceLayout: @unchecked Sendable {
     let rootId: String
     /// A carousel slide's own background colour.
     let background: MsgColor?
+    /// The boxes that take a tap, each with the area it answers to, in box order; and the ids of the ones that
+    /// would have but lost theirs (they overlapped another, or were past the fourth).
+    var hits = ContiguousArray<MsgHitArea>()
+    var tapDropped: [String] = []
 
     init(slideId: String?, mode: MsgDesignMode, width: Double, height: Double, scale: Double, textScale: Double, boxes: ContiguousArray<MsgBox>,
          rootId: String, background: MsgColor?) {
@@ -129,7 +136,7 @@ final class MsgSurfaceLayout: @unchecked Sendable {
 /// The rules are the published layout rules every Clikgate renderer follows, so a Custom design or an Image
 /// banner lands where the design put it on every phone:
 /// - **Frame.** Custom design and Image banners are laid out 360 units wide and scaled evenly to the available
-///   width (never past 480). Match my app is laid out at the available width itself.
+///   width (never past 540; an image banner 600). Match my app is laid out at the available width itself.
 /// - **Containers.** Vertical: children top to bottom with `spacing` between and `padding` around; a child lines
 ///   up by its own `align`, else the container's (default start). Horizontal: buttons, badges, icons, spacers,
 ///   dividers and anything with a `width` keep their width (an equal share each when they don't fit together, and
@@ -180,8 +187,10 @@ struct MsgLayoutEngine: Sendable {
             throw MsgSkipReason.invalidLayout
         }
         let pass = Pass(engine: self, env: env, mode: layout.mode, shrinks: layout.shrinksText, deadline: deadline)
-        let surface = try pass.surface(root, slideId: nil, background: nil, fixedHeight: nil)
+        if layout.format.isInline { pass.most = MsgLimits.columnWidth }
+        let surface = try pass.surface(root, slideId: nil, background: layout.background, fixedHeight: nil)
         try Self.check(surface)
+        surface.resolveTaps(untappable: env.untappable, prefix: "")
         return [surface]
     }
 
@@ -192,6 +201,7 @@ struct MsgLayoutEngine: Sendable {
         for slide in layout.slides {
             let pass = Pass(engine: self, env: env, mode: slide.mode, shrinks: slide.shrinks ?? layout.shrinksText, deadline: deadline)
             pass.prefix = slide.prefix
+            pass.most = MsgLimits.columnWidth
             // A message of a rotating place is refused on its own, and the others still show
             let alone = !slide.prefix.isEmpty
             if alone, Self.refusal(slide.root, env, slide.prefix) ?? Self.refusal(slide.darkRoot, env, slide.prefix) != nil { continue }
@@ -217,6 +227,7 @@ struct MsgLayoutEngine: Sendable {
             }
             surface.height = height
             try Self.check(surface)
+            surface.resolveTaps(untappable: env.untappable, prefix: pass.prefix)
             surfaces.append(surface)
         }
         return surfaces
@@ -277,6 +288,8 @@ private final class Pass {
     let textScale: Double
     /// What stands before the surface's text ids in the words (a slide of a rotating place).
     var prefix = ""
+    /// The widest Match my app is laid out (an inline message's column in a wide place).
+    var most = Double.infinity
     /// The root last laid out, and its surface.
     private(set) var root: MsgBlock?
     private(set) var made: MsgSurfaceLayout?
@@ -295,7 +308,7 @@ private final class Pass {
 
     func surface(_ root: MsgBlock, slideId: String?, background: MsgColor?, fixedHeight: Double?) throws -> MsgSurfaceLayout {
         let available = env.width
-        let width = mode.usesDesignFrame ? MsgLimits.designWidth : available
+        let width = mode.usesDesignFrame ? MsgLimits.designWidth : min(available, most)
         let laid = try lay(root, maxWidth: width, parent: .vertical, fixedWidth: nil, fixedHeight: fixedHeight, isRoot: true, depth: 1)
         var boxes = ContiguousArray<MsgBox>()
         flatten(laid, x: 0, y: 0, parent: nil, depth: 0, opacity: 1, parentAlign: nil, inRow: false, into: &boxes)
@@ -311,7 +324,7 @@ private final class Pass {
         }
         self.root = root
         let made = MsgSurfaceLayout(slideId: slideId, mode: mode, width: width, height: laid.h,
-                                    scale: mode.usesDesignFrame ? min(available, MsgLimits.designMaxWidth) / width : 1, textScale: textScale,
+                                    scale: mode.usesDesignFrame ? min(available, mode.maxWidth) / width : 1, textScale: textScale,
                                     boxes: boxes, rootId: root.id, background: background)
         self.made = made
         return made

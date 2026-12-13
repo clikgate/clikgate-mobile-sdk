@@ -226,7 +226,7 @@ final class LayoutParserTests: XCTestCase {
 
     func testANewerSchemaVersionIsSkipped() {
         var newer = content([button])
-        newer["schema_version"] = 2
+        newer["schema_version"] = 3
         XCTAssertEqual(reason(newer), .schemaVersionUnsupported)
         newer["schema_version"] = "1"
         XCTAssertEqual(reason(newer), .invalidLayout)

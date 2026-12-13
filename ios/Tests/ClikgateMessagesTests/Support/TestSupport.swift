@@ -249,6 +249,19 @@ extension XCTestCase {
 
 // The tests compare parsed values with `==`. The module itself never does, so it doesn't carry these.
 
+extension MsgStoryMove: Equatable {
+    public static func == (a: MsgStoryMove, b: MsgStoryMove) -> Bool {
+        switch (a, b) {
+        case let (.hold(x), .hold(y)): return x == y
+        case let (.tap(x), .tap(y)): return x == y
+        case let (.pull(x), .pull(y)): return x == y
+        case let (.side(x), .side(y)): return x == y
+        case (.act, .act), (.release, .release), (.pulledAway, .pulledAway): return true
+        default: return false
+        }
+    }
+}
+
 extension MsgGradient.Stop: Equatable {
     public static func == (a: MsgGradient.Stop, b: MsgGradient.Stop) -> Bool { a.color == b.color && a.at == b.at }
 }
@@ -397,4 +410,26 @@ func XCTAssertEqual(_ target: @autoclosure () throws -> MsgSafeAction.Target?, _
 func XCTAssertEqual(_ targets: @autoclosure () throws -> [MsgSafeAction.Target], _ expected: [TestActionTarget],
                     file: StaticString = #filePath, line: UInt = #line) {
     XCTAssertEqual(try targets().map(TestActionTarget.init), expected, file: file, line: line)
+}
+
+/// Time a test moves by hand: what was asked to run later runs when the time it asked for has come.
+@MainActor
+final class ManualTime {
+    private(set) var milliseconds = 0
+    private var waits: [(at: Int, work: @MainActor @Sendable () -> Void)] = []
+
+    var waiting: Int { waits.count }
+
+    func after(_ seconds: Double, _ work: @escaping @MainActor @Sendable () -> Void) {
+        waits.append((milliseconds + Int((seconds * 1_000).rounded()), work))
+    }
+
+    func advance(_ by: Int) {
+        let end = milliseconds + by
+        while let next = waits.indices.filter({ waits[$0].at <= end }).min(by: { waits[$0].at < waits[$1].at }) {
+            milliseconds = max(milliseconds, waits[next].at)
+            waits.remove(at: next).work()
+        }
+        milliseconds = end
+    }
 }

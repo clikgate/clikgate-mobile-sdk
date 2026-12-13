@@ -9,7 +9,7 @@ import XCTest
 /// of its tables; its limits at their edges; and the rotating places.
 final class LayoutConformanceTests: XCTestCase {
     private let engine = MsgLayoutEngine(measurer: HalfEmMeasurer(), styles: ReferenceStyles())
-    private static let sha256 = "6408a446c80a9724ed382d57c62d335f42aab84e580c554006211c4c79dfa205"
+    private static let sha256 = "e3d99586b1c29d94a5acc8a7405b57a67c424a3e180a660652574a1a9e466af8"
 
     private func suite() throws -> [String: Any] {
         try XCTUnwrap(TestFiles.json("layout_conformance.json") as? [String: Any])
@@ -25,7 +25,7 @@ final class LayoutConformanceTests: XCTestCase {
         let data = try TestFiles.fixture("layout_conformance.json")
         XCTAssertEqual(SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(), Self.sha256)
         let suite = try suite()
-        XCTAssertEqual(suite["engine"] as? String, "1.4.0")
+        XCTAssertEqual(suite["engine"] as? String, "1.5.0")
         XCTAssertEqual(suite["measure"] as? String, "half_em")
         let limits = try XCTUnwrap(suite["limits"] as? [String: Any])
         XCTAssertEqual(number(limits["frame_height"]), MsgLimits.maxSurfaceHeight)
@@ -40,7 +40,7 @@ final class LayoutConformanceTests: XCTestCase {
 
     /// What the comparisons found: counts, and the largest difference of a number from the suite's.
     private final class Tally {
-        var cases = 0, variants = 0, frames = 0, boxes = 0, rotations = 0
+        var cases = 0, variants = 0, frames = 0, boxes = 0, rotations = 0, hitAreas = 0
         var largest = 0.0, largestAt = ""
 
         func note(_ difference: Double, _ label: String) {
@@ -110,6 +110,17 @@ final class LayoutConformanceTests: XCTestCase {
                 XCTAssertEqual(progress ? ours.progressDone : nil, theirs[14] as? Int, "\(here) done")
                 XCTAssertEqual(progress ? ours.progressTotal : nil, theirs[15] as? Int, "\(here) total")
             }
+            // What takes a tap, and where each answers to touches
+            let areas = frame["hit_areas"] as? [[Any]] ?? []
+            XCTAssertEqual(surface.hits.map { $0.box.id }, areas.map { $0[0] as? String ?? "?" }, "\(at) tappable")
+            for (ours, theirs) in zip(surface.hits, areas) {
+                tally.hitAreas += 1
+                for (index, value) in [(1, ours.x), (2, ours.y), (3, ours.w), (4, ours.h)] {
+                    XCTAssertEqual(value, number(theirs[index]), accuracy: box, "\(at) hit area \(ours.box.id) [\(index)]")
+                    tally.note(abs(value - number(theirs[index])), "\(at) hit area \(ours.box.id) [\(index)]")
+                }
+            }
+            XCTAssertEqual(surface.tapDropped, frame["tap_dropped"] as? [String] ?? [], "\(at) taps dropped")
         }
     }
 
@@ -155,12 +166,13 @@ final class LayoutConformanceTests: XCTestCase {
                         tolerance: tolerance, label: label, tally: tally)
             }
         }
-        // The suite's own numbers: 44 layouts at their widths in 247 cases, 2 rotation cases, 2,246 boxes
-        XCTAssertEqual(tally.cases, 44)
-        XCTAssertEqual(tally.variants, 247)
+        // The suite's own numbers: 76 layouts at their widths in 414 cases, 2 rotation cases, 3,384 boxes, 541 hit areas
+        XCTAssertEqual(tally.cases, 76)
+        XCTAssertEqual(tally.variants, 414)
         XCTAssertEqual(tally.rotations, 2)
-        XCTAssertEqual(tally.frames, 369)
-        XCTAssertEqual(tally.boxes, 2_246)
+        XCTAssertEqual(tally.frames, 554)
+        XCTAssertEqual(tally.boxes, 3_384)
+        XCTAssertEqual(tally.hitAreas, 541)
         XCTAssertLessThanOrEqual(tally.largest, number(tolerance["box"]))
         print("conformance: \(tally.cases) layouts, \(tally.variants) cases, \(tally.rotations) rotations, \(tally.frames) frames, "
               + "\(tally.boxes) boxes; largest difference \(tally.largest) at \(tally.largestAt)")
@@ -372,5 +384,99 @@ final class LayoutConformanceTests: XCTestCase {
             }
         }
         XCTAssertEqual(compared, 75)
+    }
+
+    /// The track on places wider than a phone: a slide is never wider than 600, a full slide then sits at the start
+    /// with the next one beside it, and one slide alone is centred.
+    func testSlideWidthsOnWidePlaces() throws {
+        let rows = try XCTUnwrap(table("wide_slides") as? [[String: Any]])
+        let slides: [[String: Any]] = ["a", "b"].map { id in
+            ["id": id, "design_mode": "custom", "root": ["id": "r" + id, "type": "container", "children": [["id": "t" + id, "type": "text", "text": "t"]]]]
+        }
+        for row in rows {
+            let label = "\(row)"
+            let layout = try MsgLayoutParser.parse(["schema_version": 2, "carousel": row["carousel"] as Any, "slides": slides], format: "inline_carousel")
+            let track = try XCTUnwrap(layout.carousel, label).track(width: number(row["place_width"]), slides: row["slides"] as? Int ?? 0)
+            for (ours, key) in [(track.slideWidth, "slide_width"), (track.gap, "gap"), (track.inset, "inset"), (track.x, "x"), (track.pitch, "pitch")] {
+                XCTAssertEqual(ours, number(row[key]), accuracy: 1e-6, "\(label) \(key)")
+            }
+        }
+        XCTAssertEqual(rows.count, 21)
+    }
+
+    /// Which boxes take a tap and the area each answers to, row by row: growing to 44 points, staying inside the
+    /// frame, never overlapping, the innermost and the topmost first, four at most.
+    func testHitAreas() throws {
+        let rows = try XCTUnwrap(table("hit_areas") as? [[String: Any]])
+        for row in rows {
+            let name = row["name"] as? String ?? "?"
+            var candidates = ContiguousArray<MsgBox>()
+            for item in row["boxes"] as? [[Any]] ?? [] {
+                let box = MsgBox(MsgBlock(id: item[0] as? String ?? "?", kind: .button), MsgStyle(), w: number(item[3]), h: number(item[4]))
+                box.x = number(item[1])
+                box.y = number(item[2])
+                candidates.append(box)
+            }
+            let resolved = MsgTapAreas.resolve(candidates)
+            XCTAssertEqual(resolved.kept.map { $0.id }, row["tappable"] as? [String], name)
+            XCTAssertEqual(resolved.dropped, row["dropped"] as? [String], name)
+            let frame = row["frame"] as? [Double] ?? []
+            let areas = MsgTapAreas.areas(resolved.kept, width: frame[0], height: frame[1], scale: number(row["scale"]))
+            let wanted = row["areas"] as? [[Any]] ?? []
+            XCTAssertEqual(areas.count, wanted.count, name)
+            for (ours, theirs) in zip(areas, wanted) {
+                XCTAssertEqual(ours.box.id, theirs[0] as? String, name)
+                for (index, value) in [(1, ours.x), (2, ours.y), (3, ours.w), (4, ours.h)] {
+                    XCTAssertEqual(value, number(theirs[index]), accuracy: 1e-4, "\(name) \(ours.box.id) [\(index)]")
+                }
+            }
+            // Two areas never share more than a hair on both sides
+            for (index, one) in areas.enumerated() {
+                for two in areas.dropFirst(index + 1) {
+                    XCTAssertFalse(min(one.x + one.w, two.x + two.w) - max(one.x, two.x) > 0.01 && min(one.y + one.h, two.y + two.h) - max(one.y, two.y) > 0.01, name)
+                }
+            }
+        }
+        XCTAssertEqual(rows.count, 22)
+    }
+
+    /// Where a message sits in windows of every size (tablets, landscape, split windows): its surface, its column,
+    /// the frame's scale and place, how much shows at once, whether it scrolls, and the colour around the frame in
+    /// light and dark.
+    func testScreens() throws {
+        let rows = try XCTUnwrap(table("screens") as? [[String: Any]])
+        let cases = try XCTUnwrap(suite()["cases"] as? [[String: Any]])
+        for row in rows {
+            let name = row["case"] as? String ?? "?", formatName = row["format"] as? String ?? "?"
+            let label = "\(name) \(row["window_width"] ?? "") x \(row["window_height"] ?? "")"
+            // A story part is drawn as a full-screen message of its own
+            let format = try XCTUnwrap(MsgFormat(name: formatName == "story_part" ? "full_screen" : formatName), label)
+            let mode = try XCTUnwrap(MsgWords.index(of: row["mode"] as? String ?? "", in: MsgDesignMode.words).flatMap(MsgDesignMode.init), label)
+            let surface = row["surface"] as? [Double] ?? []
+            let at = MsgScreen.place(format, mode: mode, space: format.isInline ? surface[2] : number(row["window_width"]),
+                                     height: number(row["window_height"]), frameHeight: number(row["frame_height"]))
+            let numbers: [(String, Double, Double)] = [
+                ("surface x", at.surfaceX, surface[0]), ("surface y", at.surfaceY, surface[1]), ("surface width", at.surfaceWidth, surface[2]),
+                ("surface height", at.surfaceHeight, surface[3]), ("column x", at.columnX, number(row["column_x"])),
+                ("column width", at.columnWidth, number(row["column_width"])), ("frame x", at.frameX, number(row["frame_x"])),
+                ("frame width", at.frameWidth, number(row["frame_width"])), ("content height", at.contentHeight, number(row["content_height"])),
+                ("viewport height", at.viewportHeight, number(row["viewport_height"])),
+            ]
+            for (what, ours, theirs) in numbers { XCTAssertEqual(ours, theirs, accuracy: 1e-3, "\(label) \(what)") }
+            XCTAssertEqual(at.scale, number(row["scale"]), accuracy: 1e-6, label)
+            XCTAssertEqual(at.scrolls, row["scrolls"] as? Bool, label)
+            // The colour around the frame, from the case's own layout laid out for this column
+            let item = try XCTUnwrap(cases.first { $0["name"] as? String == name }, label)
+            let parsed = try MsgLayoutParser.parse(item["layout"], format: item["format"] as? String ?? "")
+            for (dark, key) in [(false, "fill"), (true, "fill_dark")] {
+                var env = try env(item, ["text_setting": 1, "text_cap": 1.3, "direction": "ltr", "appearance": dark ? "dark" : "light"], width: at.columnWidth)
+                env.texts = item["texts"] as? [String: String] ?? [:]
+                let laid = try XCTUnwrap(engine.layout(parsed, env: env, deadline: .none).first, label)
+                XCTAssertEqual(laid.scale, at.scale, accuracy: 1e-6, label)
+                let theme = MsgColor(hex: (dark ? ReferenceStyles.dark : ReferenceStyles.light)["surface"] ?? "")
+                XCTAssertEqual(laid.fill(else: format.isInline ? nil : theme)?.hex, row[key] as? String, "\(label) \(key)")
+            }
+        }
+        XCTAssertEqual(rows.count, 49)
     }
 }
