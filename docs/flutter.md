@@ -489,8 +489,8 @@ final c = await Clikgate.getConsent();   // c.required: true / false / null (unk
 ## 5f. In-app messages (Clikgate Engage)
 
 Messages your marketing team creates in Clikgate and your app draws itself, with Flutter widgets, in your app's own
-font, colours and light or dark mode: banners, cards and carousels in named places inside your screens, and bottom
-sheets, dialogs and full-screen messages over them. No web view and no downloaded code: a message is data, and it
+font, colours and light or dark mode: banners, cards, carousels and story circles in named places inside your
+screens, and bottom sheets, dialogs, full-screen messages and stories over them. No web view and no downloaded code: a message is data, and it
 appears only once its layout and every image are on the phone and checked.
 
 **A package of its own.** In-app messages come in the add-on **Clikgate Engage**, `clikgate_engage`, which you add
@@ -700,7 +700,9 @@ off.
 
    - **The QR code.** The dashboard's QR code is a Clikgate link: scanned on the phone, it opens your app like any
      of your links. The add-on then asks on the phone, "Pair this phone to preview drafts?", with your app's name,
-     and pairs only when the person taps "Pair" ("Not now" pairs nothing, and that link isn't asked about again).
+     and pairs only when the person taps "Pair", or "Pair and show my values" (pictures taken on this phone for the
+     dashboard then show your app's own values instead of covering them) ("Not now" pairs nothing, and that link
+     isn't asked about again).
      Your app needs no code for this, only the deep link setup of §3 (the app passes Clikgate links to the Clikgate
      SDK) and the host widget of step 2, where the question is shown.
    - **A code.** Your app takes the code the dashboard shows on a screen of its own and hands it over. If your
@@ -758,6 +760,68 @@ off.
    the steps are then `sdk_version`, `activated` (false), `overlay_host` and `navigator_observer`, and nothing is
    sent. The dashboard compares the IDs of
    the keys the app has with the keys your signing service signs with.
+
+### Your app's own variables
+
+Names are shared with Clikgate; values stay on this device and are never sent to Clikgate. A message can greet a
+person by name or show a balance your app knows, written `{{first_name}}` or, with a fallback for that one use,
+`{{first_name|there}}`. Tell the add-on which names your app can fill and what each one holds (the dashboard lists
+them for the editor), then give the values when a message asks:
+
+```dart
+ClikgateMessages.setLocalVariables([
+  ClikgateLocalVariable('first_name', description: 'Customer first name'),
+  ClikgateLocalVariable('balance', description: 'Wallet balance, like ₦12,400'),
+]);
+
+ClikgateMessages.onMessageValues((needed) async => {
+  'first_name': session.user?.firstName,
+  'balance': formatNaira(await wallet.currentBalance()),
+});
+```
+
+(`Engage` and `LocalVariable` are the same as `ClikgateMessages` and `ClikgateLocalVariable`, under the short names
+some examples use.)
+
+- **Only names and descriptions are sent**, with your app version, to Clikgate and in what the app reports about
+  itself, and again only when they change. A name is a letter followed by up to 39 letters, digits or `_`; others
+  are left out. The debug log says `Local variables: names reported, values never sent`.
+- **Values are asked for just before a message or a story part is drawn**, only for the names it uses and that you
+  listed, matched by name. Your function may be `async`; an answer that takes longer than 300 ms, isn't text, or
+  throws leaves the fallbacks, and the message still shows on time. Values are plain text, at most 60 characters
+  (fewer when your Clikgate settings say so), go into the words of that one drawing only, and are never stored,
+  logged or sent. A name without a value takes that use's fallback, then the one the message gives for the name.
+- **Clikgate's own values** (`{{campaign_name}}`, `{{reward_amount}}` and the others) are written the same way and
+  filled by Clikgate's values for this person. A message with one of them missing and no fallback is not shown.
+- **Preview on my phone** covers these values in its pictures, unless the phone was paired with "Pair and show my
+  values".
+
+### Stories
+
+A story is a short run of full-screen parts (up to 10) that people tap through. In a place, the stories made for it
+show as a row of up to 8 circles with their labels, sliding sideways when they don't all fit: a ring in your theme's
+primary colour for a story not seen yet, a grey one once it was opened (a new version of it is new again). Unseen
+stories come first, then by priority. Screen readers call each one "Story: Offers, not seen" (or "seen"). A place
+shows its circles only once every picture of every part is on the phone and checked; a place with stories shows
+the circles alone, and with no story to show it takes no space. Showing circles is not a view. A story with a
+trigger opens over the screen by itself instead, and follows the same limits and quiet screens as other pop-ups; a
+story the person opens from its circle counts against no limit.
+
+Each part shows for its own time (3 to 15 seconds, 5 when not set) with a bar per part at the top, your app's
+name, the story's label and a close button. Tap the right side for the next part, the left side for the one before
+(mirrored for a language written from the right), hold to pause, pull down to close, swipe sideways for the next
+or previous story; after the last part, the next story not seen yet opens. When the phone is set to remove
+animations, or a screen reader is on, parts wait to be moved on and next and back buttons show. Back closes a
+story; `setEnabled(false)` and a quiet screen (for a story a trigger opened) close it too. The dashboard sees
+`inapp_view` once per story opened, `inapp_story_part_view` and `inapp_tap` with the part's ID,
+`inapp_story_close` with the part it was closed on, and `inapp_story_complete` when it was watched to its end; a
+story sends no dismissal. Nothing to set up beyond a place (and the host widget of step 2, where a story is drawn).
+
+**Tablets.** A message can be meant for phones or for tablets only: a tablet is a device whose whole screen is at
+least 600 logical pixels on its shorter side (a split window on a tablet is still a tablet). On a wide window,
+messages keep to a readable column (dialogs 480, bottom sheets 640, full-screen messages, stories, banners and
+cards 600), centred. A full-screen message with a colour of its own fills the window with it; without one, your
+app stays dimmed around it.
 
 ### When messages show
 
@@ -836,17 +900,21 @@ did or didn't show, with internal ids and reason codes only. Then look for:
   what was sent last: the add-on's version, the Clikgate SDK's and the oldest one the add-on works with; your theme
   (font family, its weights, colours, corner radius, light or dark); the names of places with the screen each was
   seen on, of screens, of custom actions and of paths; your app's languages and the one it is in; your app's
-  version; and the IDs of the signing keys built into it (an ID names a public key; it is not a key). In a test build,
-  "Check my setup" adds its steps.
-- **What happened to each message:** its id and version, the event (view, tap, dismissal, slide view, skipped
-  render), the button and the kind of action, a reason code, the language code it was shown in, and how long and how
-  much of it was on screen.
+  version; the names and descriptions of your app's own variables (never their values); and the IDs of the signing
+  keys built into it (an ID names a public key; it is not a key). In a test build, "Check my setup" adds its steps.
+- **What happened to each message:** its id and version, the event (view, tap, dismissal, slide view, a story's
+  part reached, where a story was closed, a story watched to its end, skipped render), the button or the tapped
+  block and the kind of action, a story's part, a reason code, the language code it was shown in, and how long and
+  how much of it was on screen.
+- **Preview on my phone** sends a picture of the previewed message with whether it fits, the phone's model, its
+  screen width, light or dark, text size, whether it is a phone or a tablet and which way it is held, and for a
+  story the checks of each part.
 - **Pairing a preview phone** sends the code (or the click of the pairing QR code), the phone's own preview ID and
   the phone's model name (for the dashboard to show which phone asks); unpairing sends the preview ID.
 - **Every in-app call carries** the SDK key, the SDK's version and the installation ID, and never the customer ID
   or identity token you give `Clikgate.identifyUser`. Messages are chosen without knowing who the person is.
-- **Never sent:** what is on your screens, the words of a message, the values filled into it, addresses a button
-  opens, or anything that identifies the person. Names of screens, places, actions and paths are your app's own
+- **Never sent:** what is on your screens, the words of a message, the values filled into it (Clikgate's or your
+  app's own), addresses a button opens, or anything that identifies the person. Names of screens, places, actions and paths are your app's own
   words; keep personal data out of them.
 - **On the phone:** images in the app's cache folder; the add-on's own state (limits, events waiting, a pairing) in
   a folder of the app's that the system never empties and Android never backs up.
@@ -865,6 +933,10 @@ did or didn't show, with internal ids and reason codes only. Then look for:
 - A button takes touches in an area of at least 44 by 44 logical pixels, however small its design draws it. Its
   drawn box and the layout don't change for it. The close button of a pop-up is 44 by 44. A keyboard (or a switch
   working as one) reaches a message's buttons, and Enter or Space taps them.
+- Story circles are buttons of 76 by 101 or more, read as "Story: {label}, not seen" or "seen"; their labels grow
+  with the phone's text size up to your organisation's cap. A story's close, next and back buttons are 48 by 48,
+  named, and reached by a keyboard too. With animations off or a screen reader on, a story's parts never move on by
+  themselves and next and back buttons show.
 - The add-on's own question (before a phone is paired) and its note on a preview phone grow with the phone's text
   size up to twice their size, and the question scrolls when it is taller than the screen.
 - Nothing moves by itself when animations are switched off or a screen reader is on, or while keyboard, switch or

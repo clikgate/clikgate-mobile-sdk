@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The size of Clikgate Engage for Flutter as an app gets it, and its limit: at most 469 KB of compressed download.
+# The size of Clikgate Engage for Flutter as an app gets it, and its limit: at most 538 KB of compressed download.
 # The aim is 350 KB: trim toward it where that is cheap, and never by taking a feature out. The limit and the way
 # it is measured are the owner's decision: neither changes without the owner.
 #
@@ -34,11 +34,12 @@
 # Each compile takes a few minutes and about 2 GB of memory: on a shared machine run it through a lock.
 set -euo pipefail
 
-# 469: what is measured (iOS 468.5 KB, Android 441.8 KB) with taps on any block and their tap areas, wide-window
-# layout, values filled in by the app and the cover for them in preview pictures. The story player is built in but
-# not reached from the public API yet, so the compiler leaves it out of this measure; with it reached the figure is
-# iOS 497.5 KB, Android 472.3 KB, and the limit moves again, with the measurement, when the public side is in
-LIMIT_KB=469
+# 538: what is measured (iOS 537.5 KB, Android 507.5 KB) with stories reached from the public API (the player, the
+# circles, the header and progress bars, story parts read from the manifest, their previews and events), taps on any
+# block and their tap areas, wide-window layout, the app's own variables (filled in by the app, names reported, the
+# cover in preview pictures), the device condition and the pairing choice. Before stories, taps and values: iOS
+# 457.5 KB, Android 433.2 KB (limit 458)
+LIMIT_KB=538
 AIM_KB=350
 # Measured 2026-12-03: Kotlin 2.2.0 against android-36 and Flutter 3.35.4's embedding (2 classes); Swift 6.2.4
 # -O for arm64 (__TEXT 26,999 + __DATA 6,024). Each as it is, and compressed (gzip -9)

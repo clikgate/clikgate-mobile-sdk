@@ -1,6 +1,7 @@
 // The same app with the add-on, used the way an app uses it: set up with its keys, theme and languages, a host
-// around the app, a place in a screen, its screens named, an action and its paths registered, a handler for
-// pages, and the tools a developer's debug screen calls. Everything the add-on does follows from these calls,
+// around the app, a place in a screen (where stories' circles show too), its screens named, an action and its
+// paths registered, a handler for pages, its own variables and their values, and the tools a developer's debug
+// screen calls. Everything the add-on does follows from these calls,
 // so nothing the finished add-on needs is left out of the measure. It is compiled, never run.
 import 'package:clikgate_engage/clikgate_engage.dart';
 import 'package:clikgate_flutter/clikgate_flutter.dart';
@@ -30,6 +31,11 @@ Future<void> main() async {
     return data.isEmpty;
   });
   ClikgateMessages.setTranslations((key) => key.isEmpty ? null : key);
+  ClikgateMessages.setLocalVariables(const [
+    ClikgateLocalVariable('first_name', description: 'Customer first name'),
+    ClikgateLocalVariable('balance', description: 'Wallet balance, like ₦12,400'),
+  ]);
+  ClikgateMessages.onMessageValues((needed) async => {'first_name': needed.isEmpty ? null : 'Ada', 'balance': '₦12,400'});
   ClikgateMessages.isDebugLogEnabled = ClikgateMessages.isDebugLogEnabled;
   runApp(const EngageApp());
 }

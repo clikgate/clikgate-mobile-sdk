@@ -101,8 +101,8 @@ MaterialApp(
 
 With a router, give the observer to the router's `observers` (for `go_router`: `GoRouter(observers: [...])`).
 
-**4. Places**, where a banner, a card or a carousel made for that place appears. Empty, a place takes no space
-at all:
+**4. Places**, where a banner, a card or a carousel made for that place appears, or the circles of the stories
+made for it (up to 8, sliding sideways; a tap opens the story full screen). Empty, a place takes no space at all:
 
 ```dart
 const ClikgatePlace('home_top')
@@ -150,13 +150,34 @@ ClikgateMessages.onReferralInvite(shareReferralLink);
 
 Without the line, a message with such a button isn't shown in your app, and "Check my setup" names the line.
 
+**Your app's own values** (optional). Names are shared with Clikgate; values stay on this device and are never
+sent to Clikgate. A message can say `Hi {{first_name|there}}` with a name only your app knows: list the names once,
+and give the values when a message that uses them is about to be drawn (within 300 ms, else the fallback shows):
+
+```dart
+ClikgateMessages.setLocalVariables([
+  ClikgateLocalVariable('first_name', description: 'Customer first name'),
+  ClikgateLocalVariable('balance', description: 'Wallet balance, like ₦12,400'),
+]);
+
+ClikgateMessages.onMessageValues((needed) async => {
+  'first_name': session.user?.firstName,
+  'balance': formatNaira(await wallet.currentBalance()),
+});
+```
+
+Only the names and descriptions are reported, with your app's version. A value is plain text, used for that one
+drawing, and never stored, logged or sent.
+
 **8. A preview phone.** Your marketing team previews drafts on a phone paired with the dashboard, in a test
 build or in the app from the store. Two ways to pair one:
 
 - **The QR code.** The dashboard's QR code is a Clikgate link: scanned on the phone, it opens your app like any of
   your links. The add-on then asks on the phone, "Pair this phone to preview drafts?", with your app's name, and
   pairs only when the person taps "Pair". Your app needs no code for this, only what it already does to pass its
-  links to the Clikgate SDK (and the host widget of step 3, where the question is shown).
+  links to the Clikgate SDK (and the host widget of step 3, where the question is shown). "Pair and show my values"
+  pairs too, and lets the pictures this phone takes for the dashboard show your app's own values instead of
+  covering them.
 - **A code.** Your app takes the code the dashboard shows on a screen of its own and hands it over. If your app
   scans the QR code itself, hand over the text it read (the pairing link): `pair` takes the code out of it. The
   add-on then asks on the phone the same question, over your app, and sends the code only when the person taps
@@ -246,6 +267,12 @@ It does nothing while the add-on sleeps.
 - **Small.** Everything is Dart on top of Flutter itself, with no image, crypto, HTTP or storage package, and a
   few lines of native code for what only the phone knows (the app's own name and folders, free space, the kind of
   network, opening an address). See [Size](#size).
+- **Stories.** Up to 10 full-screen parts, each 3 to 15 seconds, with progress bars, your app's name, the story's
+  label and a close button; tap, hold, pull down and swipe sideways; with animations off or a screen reader on,
+  parts wait and next and back buttons show. A story with a trigger follows the pop-up limits and quiet screens.
+- **Tablets and wide windows.** Messages keep to a readable column on a wide window and follow the window's size
+  (split screen, resizing); a message can be meant for phones or tablets only (a whole screen at least 600 logical
+  pixels on its shorter side is a tablet).
 - **Accessible.** Screen readers read a message in order, buttons have names and take touches in an area of at
   least 44 by 44 logical pixels however small they are drawn, a keyboard reaches them, a countdown says the time
   left, focus moves into a pop-up and back out, text grows with the phone's text size, and nothing moves by itself
@@ -253,7 +280,7 @@ It does nothing while the add-on sleeps.
 
 ## Size
 
-The add-on adds at most **456 KB to an app's compressed download**, on Android and on iOS, and its size check
+The add-on adds at most **538 KB to an app's compressed download**, on Android and on iOS, and its size check
 (`tool/check_size.sh`) fails above that. It is measured as an app gets it: an app with the Clikgate SDK and the
 add-on, minus the same app with the Clikgate SDK alone, both built for release for arm64 and compressed the way a
 store download is. Code from Flutter that only the add-on brings into an app counts as the add-on's, and the

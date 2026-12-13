@@ -6,6 +6,37 @@ Clikgate Engage is the add-on for in-app messages: `clikgate_engage`, next to th
 
 ## 3.0.0: In-app messages
 
+- **Stories.** A place can show a row of up to 8 story circles, sliding sideways: a ring in the theme's primary
+  colour until a story is opened, grey after (a new version is new again); not seen first, then by priority; named
+  for screen readers ("Story: Offers, not seen"); shown only once every picture of every part is stored and
+  checked. A place with stories shows the circles alone. A tap opens the story full screen: up to 10 parts, each 3
+  to 15 seconds, with a bar per part, the app's name, the story's label and a close button; tap, hold, pull down
+  and swipe sideways; next and back buttons when animations are off or a screen reader is on. A story with a
+  trigger opens by itself and follows the pop-up limits and quiet screens; one opened from its circle counts no
+  limit. `setEnabled(false)` closes a story. New events: `inapp_story_part_view`, `inapp_story_close` (with the
+  part it was closed on) and `inapp_story_complete`; a story sends no `inapp_dismiss`. The whole story is one
+  signed message, checked before any part of it is used.
+- **Any block can take a tap.** Besides buttons, up to four blocks of a message can open something, each with a
+  name for screen readers and a press effect. A tap this version can't read or do leaves only that block without
+  it; the message still shows. Each tap area is at least 44 logical pixels and no two overlap. A tap on the whole
+  message, or on a story's part, is reported with `button_id` `message`. The manifest is asked for with
+  `Clikgate-Layout-Schema: 2`.
+- **Your app's own variables.** Names are shared with Clikgate; values stay on this device and are never sent to
+  Clikgate. `ClikgateMessages.setLocalVariables([ClikgateLocalVariable('first_name', description: '…')])` reports
+  the names and descriptions (to `/v1/sdk/inapp/variables` when they change, and with the app's report);
+  `ClikgateMessages.onMessageValues((needed) async => {...})` gives the values just before a message is drawn
+  (300 ms at most, plain text, 60 characters at most, never stored, logged or sent). Messages write them
+  `{{first_name}}` or `{{first_name|there}}`, and Clikgate's own values the same way. `Engage` and `LocalVariable`
+  are the same calls under the short names some examples use.
+- **Tablets and wide windows.** Messages can be meant for phones or tablets (a whole screen at least 600 logical
+  pixels on its shorter side). On a wide window dialogs keep to 480, bottom sheets to 640 (and nine tenths of the
+  height), full-screen messages, stories, banners and cards to a centred column of 600; Custom designs grow to 1.5
+  times their 360-wide frame at most; tall content scrolls; everything follows the window's size, not the device's.
+  A full-screen message with a colour of its own fills the window with it; without one the app stays dimmed around
+  it. The layout follows the shared layout rules 1.5.0.
+- **Preview on my phone** sends whether the device is a phone or a tablet and which way it is held, and for a story
+  the checks of each part (it passes only when every part was checked and passed). Pairing can be "Pair and show my
+  values", so pictures taken on that phone show your app's own values instead of covering them.
 - **Updates without an app restart.** The fixed manifest refresh (the manifest's `refresh_seconds`, and every 30
   seconds on a preview phone) is gone. While the app is in front, the add-on asks `GET /v1/sdk/inapp/version`
   every `checkInterval` and fetches the manifest only when the version changed, after a random wait of 0 to 30
@@ -126,8 +157,8 @@ Clikgate Engage is the add-on for in-app messages: `clikgate_engage`, next to th
   are empty. Right to left mirrors the track, and a screen reader reads only the slide in front. Carousel settings
   never stop a carousel: a slide size this version doesn't know is `peek`, a key it doesn't know is ignored, and a
   spacing out of range or not a whole number takes its default. The layout follows the shared layout rules 1.4.0.
-- **Size.** This release adds 433.2 KB to an Android app's compressed download and 457.5 KB to an iOS app's, against
-  a limit of 458 KB (`tool/check_size.sh`: an app with the add-on minus the same app without, arm64, the Dart code
+- **Size.** This release adds 507.5 KB to an Android app's compressed download and 537.5 KB to an iOS app's, against
+  a limit of 538 KB (`tool/check_size.sh`: an app with the add-on minus the same app without, arm64, the Dart code
   and the small native side each compressed as a store download is). On the phone's disk, where nothing is
-  compressed, it is 1,039.9 KB on Android and 1,075.6 KB on iOS. The optional referral invite uses the Clikgate SDK's
+  compressed, it is 1,167.9 KB on Android and 1,252.2 KB on iOS. The optional referral invite uses the Clikgate SDK's
   referral features, which an app with referrals carries already, and is not in these figures.
