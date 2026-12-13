@@ -25,6 +25,15 @@ import {
   tell,
 } from './internal/native';
 import { listenForPaths } from './internal/paths';
+import {
+  type ClikgateLocalVariable,
+  type ClikgateMessageValues,
+  type VariableLists,
+  hasSource,
+  keepSource,
+  listenForValues,
+  variableLists,
+} from './internal/values';
 import { wrapperSteps } from './features/setupSteps';
 import { type ClikgateMessageTheme, themeArgs } from './features/theme';
 import { CLIKGATE_SDK_MIN, VERSION } from './version';
@@ -101,7 +110,15 @@ const early: {
   theme: Record<string, unknown> | null;
   paths: string[];
   debugLog: boolean;
-} = { screen: null, language: null, theme: null, paths: [], debugLog: false };
+  variables: VariableLists | null;
+} = {
+  screen: null,
+  language: null,
+  theme: null,
+  paths: [],
+  debugLog: false,
+  variables: null,
+};
 
 /**
  * The public keys among `given`, each once, as they were written (the native add-on reads and
@@ -251,6 +268,8 @@ export const ClikgateMessages = {
       // Custom actions are known to the native add-on before it reads its first message
       listenForActions();
       listenForPaths();
+      // So is the app's function for its values, and JavaScript listens before it says so
+      if (hasSource()) listenForValues();
       const sent = {
         actions: actionKeys(),
         paths: early.paths.slice(),
@@ -259,6 +278,8 @@ export const ClikgateMessages = {
         theme: themeArgs(given.theme) ?? early.theme,
         enabled: nativeMayRun(),
         debugLog: early.debugLog,
+        variables: early.variables,
+        values: hasSource(),
       };
       if (sent.language !== null) early.language = sent.language;
       early.theme = sent.theme;
@@ -276,6 +297,16 @@ export const ClikgateMessages = {
         debugLog: sent.debugLog,
         // Passed as the app gave it, only when it gave one: the native add-on clamps it
         ...(interval === null ? {} : { checkIntervalSeconds: interval }),
+        // The app's own variables: names and descriptions only, when the app named any
+        ...(sent.variables === null
+          ? {}
+          : {
+              variables: sent.variables.names,
+              descriptions: sent.variables.descriptions,
+            }),
+        // That the app has a function for their values, when it has. A value never goes with
+        // this call
+        ...(sent.values ? { values: true } : {}),
         wrapper: {
           name: 'react-native',
           version: VERSION,
@@ -313,6 +344,17 @@ export const ClikgateMessages = {
       if (actionKeys().length !== sent.actions.length) sendActionKeys();
       if (early.paths.length > sent.paths.length) {
         tell('registerPaths', early.paths.slice(sent.paths.length));
+      }
+      if (early.variables !== null && early.variables !== sent.variables) {
+        tell(
+          'setLocalVariables',
+          early.variables.names,
+          early.variables.descriptions
+        );
+      }
+      if (hasSource() !== sent.values) {
+        if (hasSource()) listenForValues();
+        tell('setValuesSource', hasSource());
       }
       // After three failures in-app messages stay off until the app starts again
       return started === 'yes' && !breakerOpen();
@@ -413,6 +455,66 @@ export const ClikgateMessages = {
       if (fresh.length === 0) return;
       early.paths.push(...fresh);
       if (nativeStarted()) tell('registerPaths', fresh);
+    });
+  },
+
+  /**
+   * Names are shared with Clikgate; values stay on this device and are never sent to Clikgate.
+   *
+   * The variables your app can fill in messages (`{{first_name}}`, `{{balance|your balance}}`).
+   * Their names and descriptions are reported with your app version, so your team can pick them
+   * in the editor; give the values with `onMessageValues`. Call it once when your app starts; a
+   * later call replaces the list. A name is a letter, then up to 39 letters, digits or `_`; at
+   * most 200. Never put a value in a description.
+   *
+   * ```ts
+   * Engage.setLocalVariables([
+   *   { name: 'first_name', description: 'Customer first name' },
+   *   { name: 'balance', description: 'Wallet balance, like ₦12,400' },
+   *   { name: 'tier', description: 'Bronze, Silver or Gold' },
+   * ]);
+   * ```
+   */
+  setLocalVariables(variables: readonly ClikgateLocalVariable[]): void {
+    guard('api.setLocalVariables', undefined, () => {
+      const lists = variableLists(variables);
+      if (lists === null) return;
+      early.variables = lists;
+      if (nativeStarted()) {
+        tell('setLocalVariables', lists.names, lists.descriptions);
+      }
+    });
+  },
+
+  /**
+   * Names are shared with Clikgate; values stay on this device and are never sent to Clikgate.
+   *
+   * Gives the values of the variables you named with `setLocalVariables`, matched by name.
+   * `values` is called only when a message that uses one is about to be drawn, with only the
+   * names that message uses; return a value for each name you have now, as text (it is cut to 60
+   * characters). It may be `async`: you have 300 ms. A name left out, a value that isn't text, a
+   * function that throws or an answer that comes later shows the message's fallback, and the
+   * message still shows on time. A value is used for that one drawing and nowhere else: it isn't
+   * stored, logged or sent. When nobody is signed in, return nothing. Pictures your team asks for
+   * from a paired phone cover the values, unless the phone was paired with "Pair and show my
+   * values". Pass `null` to take the function away.
+   *
+   * ```ts
+   * Engage.onMessageValues(async (needed) => ({
+   *   first_name: session.user?.firstName,
+   *   balance: formatNaira(await wallet.currentBalance()),
+   *   tier: session.user?.tier,
+   * }));
+   * ```
+   */
+  onMessageValues(values: ClikgateMessageValues | null): void {
+    guard('api.onMessageValues', undefined, () => {
+      const had = hasSource();
+      keepSource(values);
+      if (!nativeStarted() || hasSource() === had) return;
+      // JavaScript listens before the native add-on hears that there is a function to ask
+      if (hasSource()) listenForValues();
+      tell('setValuesSource', hasSource());
     });
   },
 
@@ -519,4 +621,5 @@ export function resetApiForTests(): void {
   early.theme = null;
   early.paths = [];
   early.debugLog = false;
+  early.variables = null;
 }

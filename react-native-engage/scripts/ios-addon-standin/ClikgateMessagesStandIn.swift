@@ -51,7 +51,22 @@ public struct ClikgateSetupStep {
     public let passed: Bool
 }
 
+public struct ClikgateLocalVariable: Sendable {
+    public let name: String
+    public let description: String?
+
+    public init(_ name: String, description: String? = nil) {
+        self.name = name
+        self.description = description
+    }
+}
+
 extension ClikgateMessages {
+    @MainActor
+    public static func setLocalVariables(_ variables: [ClikgateLocalVariable]) {}
+    public static func onMessageValues(
+        _ values: @escaping @Sendable (_ needed: [String], _ reply: @escaping @Sendable ([String: String?]) -> Void) -> Void
+    ) {}
     @MainActor public static func configure(signingKeys: [String]) {}
     @MainActor public static func configure(languages: [String]? = nil, language: String? = nil) {}
     @MainActor public static func configure(checkInterval: TimeInterval) {}

@@ -13,6 +13,12 @@ export const ACTION_EVENT = 'ClikgateMessagesAction';
 /** The event the native module sends when a message's button opens a page of the app by its path (iOS). */
 export const PATH_EVENT = 'ClikgateMessagesPath';
 
+/**
+ * The event the native module sends when the native add-on is about to draw a message that uses
+ * some of the app's own variables: `{ask, needed}`, a number for the question and the names.
+ */
+export const VALUES_EVENT = 'ClikgateMessagesValues';
+
 /** How long `pair` and "Check my setup" wait for the native add-on's answer. */
 export const PAIR_LIMIT_MS = 30000;
 export const CHECK_LIMIT_MS = 15000;
@@ -117,6 +123,8 @@ type Told =
   | 'registerActions'
   | 'registerPaths'
   | 'actionFailed'
+  | 'setLocalVariables'
+  | 'setValuesSource'
   | 'unpair'
   | 'clearCache'
   | 'setDebugLog';
@@ -139,6 +147,19 @@ export function tellPlaceFailed(placeKey: string, reason: string): void {
   if (module === null) return;
   guard('native.call', undefined, () =>
     quiet(module.placeFailed(placeKey, reason))
+  );
+}
+
+/**
+ * The app's answer to the question `ask` of the native add-on: the values it gave, as text by
+ * name, or nothing. They go to the native add-on on this phone and nowhere else, and nothing of
+ * them is kept or written here.
+ */
+export function tellValues(ask: number, values: Record<string, string>): void {
+  const module = nativeModule();
+  if (module === null) return;
+  guard('native.call', undefined, () =>
+    quiet(module.answerValues(ask, values))
   );
 }
 
@@ -210,12 +231,13 @@ export function nativeCheckSetup(): Promise<
 }
 
 /**
- * Listens to one of the native module's events (a custom action, an app page). `handler` runs
+ * Listens to one of the native module's events (a custom action, an app page, a question for the
+ * app's values). `handler` runs
  * inside the guard. Returns the function that stops listening; without the native module there
  * is nothing to listen to.
  */
 export function listenTo(
-  event: typeof ACTION_EVENT | typeof PATH_EVENT,
+  event: typeof ACTION_EVENT | typeof PATH_EVENT | typeof VALUES_EVENT,
   handler: (event: unknown) => void
 ): () => void {
   const nothing = () => {};

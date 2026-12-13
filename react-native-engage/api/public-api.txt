@@ -2,25 +2,31 @@ export ClikgateMessages
 export ClikgateOverlayHost
 export ClikgatePlace
 export ClikgateScreen
+export Engage
 export VERSION
 ClikgateMessages.checkSetup
 ClikgateMessages.clearCache
 ClikgateMessages.configure
 ClikgateMessages.isEnabled
+ClikgateMessages.onMessageValues
 ClikgateMessages.pair
 ClikgateMessages.registerAction
 ClikgateMessages.registerPaths
 ClikgateMessages.setDebugLogEnabled
 ClikgateMessages.setEnabled
 ClikgateMessages.setLanguage
+ClikgateMessages.setLocalVariables
 ClikgateMessages.setScreen
 ClikgateMessages.setTheme
 ClikgateMessages.status
 ClikgateMessages.unpair
 ClikgateMessages.version
 type ClikgateActionHandler
+type ClikgateLocalVariable
 type ClikgateMessageColors
 type ClikgateMessageTheme
+type ClikgateMessageValues
+type ClikgateMessageValuesAnswer
 type ClikgateMessagesConfig
 type ClikgateMessagesOffReason
 type ClikgateMessagesStatus

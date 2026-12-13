@@ -91,6 +91,10 @@ public final class ClikgateMessagesRN: NSObject {
         // Custom actions first: the add-on knows them before it reads its first message
         registerActions(args["actions"] as? [Any] ?? [])
         registerPaths(args["paths"] as? [Any] ?? [])
+        // The app's own variables: names and descriptions, known before the add-on reads its first message
+        if let names = args["variables"] as? [Any] {
+            setLocalVariables(names, descriptions: args["descriptions"] as? [Any] ?? [])
+        }
         let languages = (args["languages"] as? [Any])?.compactMap { $0 as? String }
         let language = (args["language"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         if languages != nil || language != nil {
@@ -170,6 +174,17 @@ public final class ClikgateMessagesRN: NSObject {
         if !list.isEmpty {
             ClikgateMessages.registerPaths(list)
         }
+    }
+
+    /// The app's own variables: names and, at the same positions, descriptions (empty: none). Never a value.
+    @objc public func setLocalVariables(_ names: [Any], descriptions: [Any]) {
+        var list: [ClikgateLocalVariable] = []
+        for (index, item) in names.enumerated() {
+            guard let name = item as? String else { continue }
+            let about = index < descriptions.count ? descriptions[index] as? String : nil
+            list.append(ClikgateLocalVariable(name, description: about?.isEmpty == false ? about : nil))
+        }
+        ClikgateMessages.setLocalVariables(list)
     }
 
     @objc public func actionFailed(_ key: String) {

@@ -1,5 +1,6 @@
 package com.clikgate.reactnative.messages
 
+import com.clikgate.messages.ClikgateLocalVariable
 import com.clikgate.messages.ClikgateMessages
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.LifecycleEventListener
@@ -49,6 +50,7 @@ class ClikgateMessagesModule(reactContext: ReactApplicationContext) : NativeClik
     started = false
     quietly { reactApplicationContext.removeLifecycleEventListener(screens) }
     ActionHub.detach(this)
+    ValuesHub.detach(this)
     // This run of the JavaScript is over, and its overlay host with it
     quietly { UiThreadUtil.runOnUiThread { quietly { EngageHooks.overlays(false) } } }
     super.invalidate()
@@ -97,6 +99,12 @@ class ClikgateMessagesModule(reactContext: ReactApplicationContext) : NativeClik
       ActionHub.register(strings(args, "actions"))
       val paths = strings(args, "paths")
       if (paths.isNotEmpty()) ClikgateMessages.registerPaths(paths)
+      // The app's own variables (names and descriptions) and whether JavaScript has a function for their
+      // values: the add-on knows both before it reads its first message
+      if (isList(args, "variables")) {
+        ClikgateMessages.setLocalVariables(variables(args.getArray("variables"), if (isList(args, "descriptions")) args.getArray("descriptions") else null))
+      }
+      ValuesHub.listen(this, isBoolean(args, "values") && args.getBoolean("values"))
       val languages = if (isList(args, "languages")) strings(args, "languages") else null
       val language = string(args, "language")
       if (languages != null || language != null) ClikgateMessages.configure(languages, language)
@@ -165,6 +173,24 @@ class ClikgateMessagesModule(reactContext: ReactApplicationContext) : NativeClik
     UiThreadUtil.runOnUiThread { quietly { PlaceRegistry.takeDown(placeKey, reason) } }
   }
 
+  /** The app's own variables: names and, at the same positions, descriptions. Never a value. */
+  override fun setLocalVariables(names: ReadableArray, descriptions: ReadableArray) = quietly {
+    ClikgateMessages.setLocalVariables(variables(names, descriptions))
+  }
+
+  /** Whether this run of the JavaScript has a function that gives the app's values. */
+  override fun setValuesSource(present: Boolean) = quietly { ValuesHub.listen(this, present) }
+
+  /**
+   * JavaScript's answer to a question for values, taken at once on the JavaScript thread (it waits behind no
+   * other module's call). True when the question was still open; late, twice or unasked, it is dropped.
+   */
+  override fun answerValues(ask: Double, values: ReadableMap): Boolean = try {
+    ask >= 1.0 && ask <= Int.MAX_VALUE && ValuesHub.answer(ask.toInt(), values)
+  } catch (t: Throwable) {
+    false
+  }
+
   override fun pair(text: String, promise: Promise) {
     val answered = AtomicBoolean(false)
     val answer = { paired: Boolean -> if (answered.compareAndSet(false, true)) promise.resolve(paired) }
@@ -226,6 +252,22 @@ class ClikgateMessagesModule(reactContext: ReactApplicationContext) : NativeClik
     return true
   }
 
+  /**
+   * Sends the add-on's question for the app's values to JavaScript: its number and the names. False when there
+   * is no JavaScript to send it to. Any thread; the answer comes back through [answerValues].
+   */
+  internal fun emitValues(ask: Int, needed: List<String>): Boolean {
+    val context = reactApplicationContext
+    if (!context.hasActiveReactInstance()) return false
+    val names = Arguments.createArray()
+    for (name in needed) names.pushString(name)
+    val event = Arguments.createMap()
+    event.putInt("ask", ask)
+    event.putArray("needed", names)
+    context.emitDeviceEvent(EVENT_VALUES, event)
+    return true
+  }
+
   private inline fun quietly(run: () -> Unit) {
     try {
       run()
@@ -246,6 +288,21 @@ class ClikgateMessagesModule(reactContext: ReactApplicationContext) : NativeClik
     if (args.hasKey(key) && args.getType(key) == ReadableType.String) args.getString(key)?.takeIf { it.isNotEmpty() } else null
 
   private fun strings(args: ReadableMap, key: String): List<String> = if (isList(args, key)) strings(args.getArray(key)) else emptyList()
+
+  /** Variables from their names and, at the same positions, their descriptions (empty or missing: none). */
+  private fun variables(names: ReadableArray?, descriptions: ReadableArray?): List<ClikgateLocalVariable> {
+    val out = ArrayList<ClikgateLocalVariable>()
+    if (names == null) return out
+    for (i in 0 until names.size()) {
+      if (names.getType(i) != ReadableType.String) continue
+      val name: String? = names.getString(i)
+      if (name == null) continue
+      val about: String? =
+        if (descriptions != null && i < descriptions.size() && descriptions.getType(i) == ReadableType.String) descriptions.getString(i) else null
+      out.add(ClikgateLocalVariable(name, about?.takeIf { it.isNotEmpty() }))
+    }
+    return out
+  }
 
   private fun strings(array: ReadableArray?): List<String> {
     val out = ArrayList<String>()
@@ -269,5 +326,7 @@ class ClikgateMessagesModule(reactContext: ReactApplicationContext) : NativeClik
     const val VERSION = "3.0.0"
 
     const val EVENT_ACTION = "ClikgateMessagesAction"
+
+    const val EVENT_VALUES = "ClikgateMessagesValues"
   }
 }

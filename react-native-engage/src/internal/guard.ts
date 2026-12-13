@@ -14,6 +14,8 @@ export const GUARD_SITES = [
   'api.setEnabled',
   'api.registerAction',
   'api.registerPaths',
+  'api.setLocalVariables',
+  'api.onMessageValues',
   'api.pair',
   'api.unpair',
   'api.checkSetup',
@@ -30,6 +32,9 @@ export const GUARD_SITES = [
   // A custom action: finding its handler, and the app's handler itself
   'action.dispatch',
   'action.handler',
+  // The app's own values: taking the native add-on's question, and the app's function itself
+  'values.ask',
+  'values.handler',
   // A place: the app's own style for it, drawing its container, taking a height from the native
   // view, moving to it
   'place.style',
@@ -46,6 +51,7 @@ export type GuardSite = (typeof GUARD_SITES)[number];
 /** Steps that run the app's own code: a failure there is the app's, and is never held against in-app messages. */
 const APP_SITES: ReadonlySet<GuardSite> = new Set<GuardSite>([
   'action.handler',
+  'values.handler',
   'place.style',
 ]);
 

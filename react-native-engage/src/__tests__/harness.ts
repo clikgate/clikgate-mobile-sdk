@@ -30,6 +30,13 @@ export function createNative(overrides: Record<string, unknown> = {}) {
     registerPaths: jest.fn((_paths: string[]) => {}),
     actionFailed: jest.fn((_key: string) => {}),
     placeFailed: jest.fn((_placeKey: string, _reason: string) => {}),
+    setLocalVariables: jest.fn(
+      (_names: string[], _descriptions: string[]) => {}
+    ),
+    setValuesSource: jest.fn((_present: boolean) => {}),
+    answerValues: jest.fn(
+      (_ask: number, _values: Record<string, string>): boolean => true
+    ),
     pair: jest.fn((_text: string): Promise<boolean> => Promise.resolve(true)),
     unpair: jest.fn(() => {}),
     checkSetup: jest.fn((): Promise<object> =>
@@ -79,6 +86,10 @@ export interface App {
   emitPath: (event: unknown) => void;
   /** How many listeners the native module's action event has. */
   actionListeners: () => number;
+  /** Sends the event the native module sends when the native add-on asks for the app's values. */
+  emitValues: (event: unknown) => void;
+  /** How many listeners the native module's values event has. */
+  valuesListeners: () => number;
   /** The Clikgate SDK's call that says which key it was configured with (null: it has none). */
   sdkContext: jest.Mock | null;
   /** Lets what was started without being waited for (a call that asks the Clikgate SDK first) finish. */
@@ -161,6 +172,10 @@ export function launch(options: LaunchOptions = {}): App {
       RN.DeviceEventEmitter.emit('ClikgateMessagesPath', event),
     actionListeners: () =>
       RN.DeviceEventEmitter.listenerCount('ClikgateMessagesAction'),
+    emitValues: (event) =>
+      RN.DeviceEventEmitter.emit('ClikgateMessagesValues', event),
+    valuesListeners: () =>
+      RN.DeviceEventEmitter.listenerCount('ClikgateMessagesValues'),
     sdkContext,
     settle: async () => {
       for (let i = 0; i < 5; i++) await Promise.resolve();

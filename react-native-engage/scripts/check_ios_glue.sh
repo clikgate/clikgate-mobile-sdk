@@ -6,7 +6,7 @@
 #   1. the Swift glue doesn't type-check in Swift 5 mode for the iOS simulator;
 #   2. it doesn't type-check, without a single warning, with complete concurrency checking;
 #   3. a selector the Objective-C++ files (ios/*.mm) send to the Swift classes is not in the Objective-C header
-#      Swift makes for them: messages to `[ClikgateMessagesRN shared]`, to variables declared as
+#      Swift makes for them: messages to `[ClikgateMessagesRN shared]`, `[ClikgateValuesRN shared]`, to variables declared as
 #      `ClikgateMessagesRN *` or `ClikgateRNPlaceContainer *`, the initialiser after
 #      `[ClikgateRNPlaceContainer alloc]`, and properties read or set with dot syntax on those variables;
 #   4. a public declaration of the stand-in is not in the add-on's own sources, when they are here
@@ -77,7 +77,7 @@ import re
 import sys
 
 header_path, mm_paths = sys.argv[1], sys.argv[2:]
-CLASSES = ("ClikgateMessagesRN", "ClikgateRNPlaceContainer")
+CLASSES = ("ClikgateMessagesRN", "ClikgateRNPlaceContainer", "ClikgateValuesRN")
 OPEN, CLOSE = "([{", ")]}"
 
 

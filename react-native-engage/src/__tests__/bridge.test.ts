@@ -6,7 +6,7 @@
 import { readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
 
-import { ACTION_EVENT, PATH_EVENT } from '../internal/native';
+import { ACTION_EVENT, PATH_EVENT, VALUES_EVENT } from '../internal/native';
 import { BRIDGE, BRIDGE_OLDEST, VERSION } from '../version';
 
 const ROOT = join(__dirname, '..', '..');
@@ -73,6 +73,9 @@ describe('the native module', () => {
       'registerPaths',
       'actionFailed',
       'placeFailed',
+      'setLocalVariables',
+      'setValuesSource',
+      'answerValues',
       'pair',
       'unpair',
       'checkSetup',
@@ -737,6 +740,7 @@ describe('a view is counted only when the person can see the message (Android)',
     expect(readdirSync(join(ROOT, tests)).sort()).toEqual([
       'FontFilesTest.kt',
       'PlaceClipTest.kt',
+      'ValuesWaitTest.kt',
     ]);
     expect(read(tests, 'PlaceClipTest.kt').match(/@Test/g)!.length).toBe(13);
     expect(read(tests, 'FontFilesTest.kt').match(/@Test/g)!.length).toBe(7);
@@ -820,7 +824,9 @@ describe('a button’s page of the app reaches the app’s own deep link listene
   it('the add-on hands the path to this package, which sends it to JavaScript under one event name', () => {
     expect(PATH_EVENT).toBe('ClikgateMessagesPath');
     expect(objcModule).toContain(`kPathEvent = @"${PATH_EVENT}"`);
-    expect(objcModule).toContain('return @[ kActionEvent, kPathEvent ];');
+    expect(objcModule).toContain(
+      'return @[ kActionEvent, kPathEvent, kValuesEvent ];'
+    );
     expect(objcModule).toMatch(/@"path" : path, @"data" : data/);
     expect(swift).toMatch(
       /if !takesPaths \{\s+takesPaths = true\s+ClikgateMessages\.onOpenPath \{ path, data in\s+ClikgateMessagesRN\.shared\.open\(path, data\)\s+\}\s+\}/
@@ -1101,6 +1107,283 @@ describe('a preview ID is the native add-on’s own', () => {
     for (const text of [moduleSpec, kotlinModule, objcModule, swift]) {
       expect(text).not.toMatch(/pairFromLink|pair\(link|pairLink/);
     }
+  });
+});
+
+describe('the app’s own variables and values', () => {
+  const hub = kotlin('ValuesHub.kt');
+  const wait = kotlin('ValuesWait.kt');
+  const swiftHub = read('ios', 'ClikgateValuesRN.swift');
+  const kotlinFiles = readdirSync(join(ROOT, KOTLIN_DIR)).filter((f) =>
+    f.endsWith('.kt')
+  );
+  const body = (text: string, from: string, to: string) =>
+    text.slice(text.indexOf(from), text.indexOf(to, text.indexOf(from)));
+
+  it('names and descriptions are handed to the add-on’s own call, in one place per platform, and never a value', () => {
+    expect(moduleSpec).toMatch(
+      /^\s{2}setLocalVariables\(names: Array<string>, descriptions: Array<string>\): void;$/m
+    );
+    expect(
+      kotlinModule.match(/ClikgateMessages\.setLocalVariables\(/g)
+    ).toHaveLength(2);
+    for (const file of kotlinFiles) {
+      if (file === 'ClikgateMessagesModule.kt') continue;
+      expect([file, kotlin(file).includes('setLocalVariables')]).toEqual([
+        file,
+        false,
+      ]);
+    }
+    expect(kotlinModule).toMatch(
+      /out\.add\(ClikgateLocalVariable\(name, about\?\.takeIf \{ it\.isNotEmpty\(\) \}\)\)/
+    );
+    expect(swift.match(/ClikgateMessages\.setLocalVariables\(/g)).toHaveLength(
+      1
+    );
+    expect(swift).toMatch(
+      /list\.append\(ClikgateLocalVariable\(name, description: about\?\.isEmpty == false \? about : nil\)\)/
+    );
+    expect(objcModule).toMatch(
+      /- \(void\)setLocalVariables:\(NSArray \*\)names descriptions:\(NSArray \*\)descriptions\s*\{\s*onMain\(\^\{\s*\[\[ClikgateMessagesRN shared\] setLocalVariables:names descriptions:descriptions\];/
+    );
+  });
+
+  it('at the start the add-on knows the names, and whether there is a function to ask, before it is given the keys', () => {
+    for (const key of ['variables', 'descriptions', 'values']) {
+      expect(moduleSpec).toContain(key);
+      expect(kotlinModule).toContain(`"${key}"`);
+    }
+    for (const key of ['variables', 'descriptions']) {
+      expect(swift).toContain(`args["${key}"]`);
+    }
+    expect(objcModule).toContain(
+      '[module setValuesSource:[args[@"values"] isEqual:@YES]];'
+    );
+    const configure = body(
+      kotlinModule,
+      'override fun configure(',
+      'override fun setTheme('
+    );
+    expect(
+      configure.indexOf('ClikgateMessages.setLocalVariables(')
+    ).toBeGreaterThan(0);
+    expect(
+      configure.indexOf('ClikgateMessages.setLocalVariables(')
+    ).toBeLessThan(configure.indexOf('ClikgateMessages.setSigningKeys('));
+    expect(configure).toMatch(
+      /ValuesHub\.listen\(this, isBoolean\(args, "values"\) && args\.getBoolean\("values"\)\)/
+    );
+    expect(configure.indexOf('ValuesHub.listen(')).toBeLessThan(
+      configure.indexOf('ClikgateMessages.setSigningKeys(')
+    );
+    expect(
+      swift.indexOf('setLocalVariables(names, descriptions:')
+    ).toBeGreaterThan(0);
+    expect(
+      swift.indexOf('setLocalVariables(names, descriptions:')
+    ).toBeLessThan(swift.indexOf('ClikgateMessages.configure(signingKeys:'));
+    expect(objcModule.indexOf('[module setValuesSource:')).toBeLessThan(
+      objcModule.indexOf('resolve([impl configure:args]);')
+    );
+  });
+
+  it('a question goes to JavaScript under one event name, with its number and the names', () => {
+    expect(VALUES_EVENT).toBe('ClikgateMessagesValues');
+    expect(kotlinModule).toContain(
+      `const val EVENT_VALUES = "${VALUES_EVENT}"`
+    );
+    expect(objcModule).toContain(`kValuesEvent = @"${VALUES_EVENT}"`);
+    expect(kotlinModule).toMatch(
+      /event\.putInt\("ask", ask\)\s+event\.putArray\("needed", names\)\s+context\.emitDeviceEvent\(EVENT_VALUES, event\)/
+    );
+    expect(objcModule).toMatch(
+      /sendEventWithName:kValuesEvent body:@\{ @"ask" : @\(ask\), @"needed" : needed \}/
+    );
+    const js = read('src', 'internal', 'values.ts');
+    expect(js).toContain('said.ask');
+    expect(js).toContain('said.needed');
+    // With no JavaScript to send it to, the native side says so and nobody waits
+    expect(kotlinModule).toMatch(
+      /internal fun emitValues\(ask: Int, needed: List<String>\): Boolean \{\s+val context = reactApplicationContext\s+if \(!context\.hasActiveReactInstance\(\)\) return false/
+    );
+    expect(objcModule).toMatch(
+      /- \(BOOL\)emitValues:\(NSInteger\)ask needed:\([^)]*\)needed\s*\{\s*if \(!_hasListeners\) \{\s*return NO;\s*\}/
+    );
+  });
+
+  it('the add-on is given one function per process, by its own public call, and only once JavaScript has one', () => {
+    for (const file of kotlinFiles) {
+      expect([
+        file,
+        (kotlin(file).match(/ClikgateMessages\.onMessageValues\(/g) ?? [])
+          .length,
+      ]).toEqual([file, file === 'ValuesHub.kt' ? 1 : 0]);
+    }
+    expect(hub).toMatch(
+      /if \(has && !given\) \{\s+given = true\s+true\s+\} else \{\s+false\s+\}/
+    );
+    expect(hub).toMatch(
+      /if \(first\) ClikgateMessages\.onMessageValues\(ClikgateMessageValues \{ needed -> ask\(needed\) \}\)/
+    );
+    expect(hub.match(/given = true/g)).toHaveLength(1);
+    for (const file of readdirSync(join(ROOT, 'ios')).filter((f) =>
+      f.endsWith('.swift')
+    )) {
+      expect([
+        file,
+        (read('ios', file).match(/ClikgateMessages\.onMessageValues/g) ?? [])
+          .length,
+      ]).toEqual([file, file === 'ClikgateValuesRN.swift' ? 1 : 0]);
+    }
+    expect(swiftHub).toMatch(
+      /let first = send != nil && !given\s+if first \{ given = true \}/
+    );
+    expect(swiftHub).toMatch(
+      /if first \{\s+ClikgateMessages\.onMessageValues \{ needed, reply in\s+ClikgateValuesRN\.shared\.ask\(needed, reply\)\s+\}\s+\}/
+    );
+    expect(swiftHub.match(/given = true/g)).toHaveLength(1);
+  });
+
+  it('Android: the asking thread waits for JavaScript no longer than the add-on gives the app, and never on the main thread', () => {
+    expect(wait).toContain('const val WAIT_MS = 300L');
+    expect(wait).toMatch(
+      /if \(send\(ask, needed\)\) asked\.done\.await\(waitMs, TimeUnit\.MILLISECONDS\)/
+    );
+    // The one wait in the whole glue, and it has a limit
+    for (const file of kotlinFiles) {
+      const text = kotlin(file);
+      expect([file, (text.match(/\.await\(/g) ?? []).length]).toEqual([
+        file,
+        file === 'ValuesWait.kt' ? 1 : 0,
+      ]);
+      expect([
+        file,
+        /\.await\(\)|\.join\(|\.wait\(|\.get\(\)\s*$/m.test(text),
+      ]).toEqual([file, false]);
+    }
+    expect(hub).toMatch(/private val wait = ValuesWait\(\)/);
+    expect(hub).toMatch(
+      /if \(m == null \|\| Looper\.myLooper\(\) == Looper\.getMainLooper\(\)\) return emptyMap\(\)\s+return wait\.ask\(needed\) \{ ask, names -> m\.emitValues\(ask, names\) \}/
+    );
+    // With no function in the JavaScript that runs now, nothing is sent and nobody waits
+    expect(hub).toMatch(
+      /val m = synchronized\(this\) \{ if \(present\) module\?\.get\(\) else null \}/
+    );
+    // The wait itself touches nothing of React Native or the platform: it is run as unit tests
+    expect([...wait.matchAll(/^import (\S+)/gm)].map((m) => m[1])).toEqual([
+      'java.util.concurrent.CountDownLatch',
+      'java.util.concurrent.TimeUnit',
+    ]);
+    const tests = read(
+      'android',
+      'src',
+      'test',
+      'java',
+      'com',
+      'clikgate',
+      'reactnative',
+      'messages',
+      'ValuesWaitTest.kt'
+    );
+    expect(tests.match(/@Test/g)!.length).toBe(17);
+  });
+
+  it('iOS: nothing waits and nothing needs the main thread; an answer goes straight to the add-on’s reply', () => {
+    const answer = body(objcModule, '- (NSNumber *)answerValues:', '\n}\n');
+    expect(answer).not.toContain('onMain');
+    expect(answer).toMatch(
+      /return @\(\[\[ClikgateValuesRN shared\] answer:\(NSInteger\)ask values:values\]\);/
+    );
+    const source = body(objcModule, '- (void)setValuesSource:', '\n}\n');
+    expect(source).not.toContain('onMain');
+    expect(source).toContain('__weak RNClikgateMessages *weakSelf = self;');
+    expect(source).toContain('return [weakSelf emitValues:ask needed:needed];');
+    expect(swiftHub).not.toMatch(
+      /@MainActor|DispatchQueue|DispatchSemaphore|\.wait\(|Task\b|asyncAfter|sleep/
+    );
+    expect(
+      [...swiftHub.matchAll(/^(@_spi\(\w+\) )?import (\S+)/gm)].map((m) => m[2])
+    ).toEqual(['ClikgateMessages', 'Foundation']);
+    // More open questions than the add-on can still be waiting for: the oldest is answered with nothing
+    expect(swiftHub).toMatch(
+      /if waiting\.count >= Self\.mostWaiting, let first = waiting\.keys\.min\(\) \{\s+oldest = waiting\.removeValue\(forKey: first\)\s+\}/
+    );
+  });
+
+  it('an answer is read for the names that were asked and for text only, while the question is open, on both platforms', () => {
+    expect(moduleSpec).toMatch(
+      /^\s{2}answerValues\(ask: number, values: UnsafeObject\): boolean;$/m
+    );
+    expect(hub).toMatch(
+      /for \(name in needed\) \{\s+if \(values\.hasKey\(name\) && values\.getType\(name\) == ReadableType\.String\) out\[name\] = values\.getString\(name\)\s+\}/
+    );
+    expect(wait).toMatch(
+      /val asked = synchronized\(lock\) \{ waiting\[ask\] \} \?: return false/
+    );
+    expect(wait).toMatch(
+      /if \(waiting\[ask\] !== asked\) return false\s+waiting\.remove\(ask\)\s+asked\.given = given/
+    );
+    // What the asking thread takes is taken out of here in the same step
+    expect(wait).toMatch(
+      /waiting\.remove\(ask\)\s+val given = asked\.given\s+asked\.given = null\s+return given \?: emptyMap\(\)/
+    );
+    expect(kotlinModule).toMatch(
+      /override fun answerValues\(ask: Double, values: ReadableMap\): Boolean = try \{\s+ask >= 1\.0 && ask <= Int\.MAX_VALUE && ValuesHub\.answer\(ask\.toInt\(\), values\)\s+\} catch \(t: Throwable\) \{\s+false\s+\}/
+    );
+    expect(swiftHub).toMatch(
+      /let asked = waiting\.removeValue\(forKey: ask\)\s+lock\.unlock\(\)\s+guard let asked = asked else \{ return false \}\s+var out: \[String: String\?\] = \[:\]\s+for name in asked\.needed \{\s+if let text = values\[name\] as\? String \{ out\[name\] = text \}\s+\}\s+asked\.reply\(out\)/
+    );
+    expect(objcModule).toMatch(
+      /if \(!\(ask >= 1 && ask <= INT32_MAX\) \|\| !\[values isKindOfClass:NSDictionary\.class\]\) \{\s+return @NO;/
+    );
+  });
+
+  it('when a run of the JavaScript ends, its open questions are answered with nothing at once', () => {
+    expect(kotlinModule).toMatch(
+      /override fun invalidate\(\) \{[\s\S]{0,160}ValuesHub\.detach\(this\)[\s\S]{0,200}super\.invalidate\(\)/
+    );
+    expect(hub).toMatch(
+      /fun detach\(m: ClikgateMessagesModule\) \{\s+synchronized\(this\) \{\s+if \(module\?\.get\(\) !== m\) return\s+module = null\s+present = false\s+\}\s+wait\.release\(\)\s+\}/
+    );
+    expect(hub).toMatch(/if \(!has\) wait\.release\(\)/);
+    expect(objcModule).toMatch(
+      /- \(void\)invalidate\s*\{[\s\S]{0,400}\[\[ClikgateValuesRN shared\] forget:leaving\];[\s\S]{0,200}\[super invalidate\];/
+    );
+    expect(swiftHub).toMatch(
+      /public func forget\(_ module: AnyObject\) \{\s+lock\.lock\(\)\s+guard listener === module else \{ return lock\.unlock\(\) \}\s+listener = nil\s+send = nil\s+let open = takeAll\(\)\s+lock\.unlock\(\)\s+for asked in open \{ asked\.reply\(\[:\]\) \}\s+\}/
+    );
+  });
+
+  it('a value is passed on and nothing else: nothing in the glue stores one, writes one or sends one anywhere', () => {
+    const files: Array<[string, string]> = [
+      ['ValuesHub.kt', hub],
+      ['ValuesWait.kt', wait],
+      ['ClikgateValuesRN.swift', swiftHub],
+    ];
+    const forbidden =
+      /SharedPreferences|UserDefaults|Keychain|NSCoder|Parcel|Bundle\(|\.write|ObjectOutputStream|NotificationCenter|emitDeviceEvent|sendEventWithName|toString\(\)|description\b|String\(describing|debugDescription|Throwable\(|Exception\(|fatalError|assert\(|precondition/;
+    for (const [name, text] of files) {
+      const hits = text
+        .split('\n')
+        .filter((line) => !/^\s*(\/\/|\/\*|\*)/.test(line))
+        .filter((line) => forbidden.test(line));
+      expect([name, hits]).toEqual([name, []]);
+    }
+    // The only things sent to JavaScript about values are a question's number and the names
+    expect(kotlinModule.match(/EVENT_VALUES/g)).toHaveLength(2);
+    expect(objcModule.match(/kValuesEvent/g)).toHaveLength(3);
+    // The stand-in the iOS glue is type-checked against declares the add-on's two calls as it has them
+    const standIn = read(
+      'scripts',
+      'ios-addon-standin',
+      'ClikgateMessagesStandIn.swift'
+    );
+    expect(standIn).toMatch(
+      /public static func setLocalVariables\(_ variables: \[ClikgateLocalVariable\]\) \{\}/
+    );
+    expect(standIn).toMatch(
+      /public static func onMessageValues\(\s+_ values: @escaping @Sendable \(_ needed: \[String\], _ reply: @escaping @Sendable \(\[String: String\?\]\) -> Void\) -> Void\s+\) \{\}/
+    );
   });
 });
 

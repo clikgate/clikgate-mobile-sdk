@@ -115,7 +115,8 @@ jobs:
       - name: Publish the native SDK and the Clikgate Engage add-on to Maven local
         working-directory: android
         run: ./gradlew :clikgate:publishToMavenLocal :clikgate-messages:publishToMavenLocal
-      # The glue's own arithmetic: what can be seen of a place (its clip), and the font files found by name
+      # The glue's own arithmetic: what can be seen of a place (its clip), the font files found by name, and the
+      # wait between the add-on's question for the app's values and JavaScript's answer
       - name: Unit tests of the Kotlin glue
         working-directory: react-native-engage/example/android
         run: ./gradlew :clikgate_react-native-engage:testDebugUnitTest -PreactNativeArchitectures=arm64-v8a
@@ -228,3 +229,8 @@ jobs:
       - name: Swift glue type-check
         working-directory: react-native-engage
         run: scripts/check_ios_glue.sh
+      # The way from the add-on's question for the app's own values to JavaScript and back, run on the Mac with
+      # the glue's Swift file as shipped: each question answered once, late answers dropped, nothing left open
+      - name: Values hub
+        working-directory: react-native-engage
+        run: scripts/check_ios_values.sh

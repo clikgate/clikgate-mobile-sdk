@@ -8,6 +8,7 @@
 
 static NSString *const kActionEvent = @"ClikgateMessagesAction";
 static NSString *const kPathEvent = @"ClikgateMessagesPath";
+static NSString *const kValuesEvent = @"ClikgateMessagesValues";
 
 /// How this native code and the package's JavaScript talk to each other (src/version.ts names the same number).
 static const NSInteger kBridge = 1;
@@ -36,6 +37,8 @@ RCT_EXPORT_MODULE(ClikgateMessages)
 {
   // Held until the main thread has heard of it, so that it is told apart from the module of the next run
   RNClikgateMessages *leaving = self;
+  // A question for the app's values that this run of the JavaScript was asked is answered with nothing, now
+  [[ClikgateValuesRN shared] forget:leaving];
   onMain(^{
     [[ClikgateMessagesRN shared] forget:leaving];
   });
@@ -44,7 +47,7 @@ RCT_EXPORT_MODULE(ClikgateMessages)
 
 - (NSArray<NSString *> *)supportedEvents
 {
-  return @[ kActionEvent, kPathEvent ];
+  return @[ kActionEvent, kPathEvent, kValuesEvent ];
 }
 
 - (void)startObserving
@@ -81,6 +84,17 @@ RCT_EXPORT_MODULE(ClikgateMessages)
   return YES;
 }
 
+/// Sends the add-on's question for the app's own values to JavaScript: its number and the names. NO
+/// when nobody listens there. Any thread; the answer comes back through `answerValues`.
+- (BOOL)emitValues:(NSInteger)ask needed:(NSArray<NSString *> *)needed
+{
+  if (!_hasListeners) {
+    return NO;
+  }
+  [self sendEventWithName:kValuesEvent body:@{ @"ask" : @(ask), @"needed" : needed }];
+  return YES;
+}
+
 /// What this build's native side is. Answered at once, on the JavaScript thread: nothing is touched.
 - (NSDictionary *)info
 {
@@ -102,6 +116,9 @@ RCT_EXPORT_MODULE(ClikgateMessages)
                 return [weakSelf emitPath:path data:data];
               }];
     }
+    // Whether JavaScript has a function for the app's values: the add-on knows before it reads its
+    // first message
+    [module setValuesSource:[args[@"values"] isEqual:@YES]];
     resolve([impl configure:args]);
   });
 }
@@ -179,6 +196,35 @@ RCT_EXPORT_MODULE(ClikgateMessages)
   onMain(^{
     [[ClikgateMessagesRN shared] placeFailed:placeKey reason:reason];
   });
+}
+
+/// The app's own variables: names and, at the same positions, descriptions. Never a value.
+- (void)setLocalVariables:(NSArray *)names descriptions:(NSArray *)descriptions
+{
+  onMain(^{
+    [[ClikgateMessagesRN shared] setLocalVariables:names descriptions:descriptions];
+  });
+}
+
+/// Whether this run of the JavaScript has a function that gives the app's values. The add-on asks
+/// from a thread of its own and takes the answer on any thread: nothing of it needs the main thread.
+- (void)setValuesSource:(BOOL)present
+{
+  __weak RNClikgateMessages *weakSelf = self;
+  [[ClikgateValuesRN shared] listen:self
+                               send:present ? ^BOOL(NSInteger ask, NSArray<NSString *> *needed) {
+                                 return [weakSelf emitValues:ask needed:needed];
+                               } : nil];
+}
+
+/// JavaScript's answer to a question for values, taken at once on the JavaScript thread. Late, twice
+/// or unasked, it is dropped.
+- (NSNumber *)answerValues:(double)ask values:(NSDictionary *)values
+{
+  if (!(ask >= 1 && ask <= INT32_MAX) || ![values isKindOfClass:NSDictionary.class]) {
+    return @NO;
+  }
+  return @([[ClikgateValuesRN shared] answer:(NSInteger)ask values:values]);
 }
 
 - (void)pair:(NSString *)text resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject

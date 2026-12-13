@@ -37,6 +37,8 @@ interface Life {
   /** The room the place had when a message was in it (null: the place wasn't there). */
   roomWithMessage: number | null;
   handled: number;
+  /** How often the app's function for its values was asked. */
+  asked: number;
 }
 
 function screenIsWhole(tree: ReactTestRenderer): void {
@@ -48,7 +50,7 @@ function screenIsWhole(tree: ReactTestRenderer): void {
 /**
  * One life: the app starts, says a few things early, shows a screen with a place and the overlay
  * host, starts in-app messages, a message comes and goes, a button runs a custom action, the
- * language and the screen change, the test tools are used, the app switches messages off and on,
+ * native add-on asks for the app's own values, the language and the screen change, the test tools are used, the app switches messages off and on,
  * and the screen closes. Nothing here catches anything: an exception anywhere fails the test.
  */
 async function live(app: App, before?: (app: App) => void): Promise<Life> {
@@ -57,6 +59,7 @@ async function live(app: App, before?: (app: App) => void): Promise<Life> {
   const { ClikgateMessages, ClikgatePlace, ClikgateOverlayHost } = app.api;
   const { Text, View } = require('react-native');
   let handled = 0;
+  let asked = 0;
   before?.(app);
 
   ClikgateMessages.setScreen('home');
@@ -67,6 +70,14 @@ async function live(app: App, before?: (app: App) => void): Promise<Life> {
   });
   ClikgateMessages.registerPaths(['/wallet/fund']);
   ClikgateMessages.setDebugLogEnabled(true);
+  ClikgateMessages.setLocalVariables([
+    { name: 'first_name', description: 'Customer first name' },
+    { name: 'balance' },
+  ]);
+  ClikgateMessages.onMessageValues(async (needed) => {
+    asked++;
+    return needed.includes('first_name') ? { first_name: 'Ada' } : {};
+  });
   ClikgateMessages.status();
 
   let tree!: ReactTestRenderer;
@@ -127,8 +138,17 @@ async function live(app: App, before?: (app: App) => void): Promise<Life> {
     app.emitAction({ key: 'open_kyc', values: { step: 'bvn' } })
   );
 
+  // A message that uses the app's own variables is about to be drawn
+  await renderer.act(async () => {
+    app.emitValues({ ask: 1, needed: ['first_name', 'balance'] });
+    await app.settle();
+  });
+
   // The app goes on
   renderer.act(() => {
+    ClikgateMessages.setLocalVariables([{ name: 'first_name' }]);
+    ClikgateMessages.onMessageValues(null);
+    ClikgateMessages.onMessageValues(() => ({ first_name: 'Ada' }));
     ClikgateMessages.setLanguage('yo');
     ClikgateMessages.setTheme({ appearance: 'dark', cornerRadius: 16 });
     ClikgateMessages.setScreen('wallet');
@@ -167,7 +187,7 @@ async function live(app: App, before?: (app: App) => void): Promise<Life> {
     jest.advanceTimersByTime(1000);
   });
   jest.useRealTimers();
-  return { app, roomWithMessage, handled };
+  return { app, roomWithMessage, handled, asked };
 }
 
 /** The life as it goes when nothing is wrong. */
@@ -175,6 +195,7 @@ async function healthy(): Promise<void> {
   const life = await live(launch());
   expect(life.roomWithMessage).toBe(120);
   expect(life.handled).toBe(1);
+  expect(life.asked).toBe(1);
   expect(life.app.guard.failureCount()).toBe(0);
   expect(life.app.lines()).toEqual([]);
   jest.restoreAllMocks();
