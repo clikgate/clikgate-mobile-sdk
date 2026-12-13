@@ -18,6 +18,8 @@ import {
   type ClikgateSetupStep,
 } from '@clikgate/react-native-engage';
 
+import { VariablesPanel } from './VariablesPanel';
+
 export type Screen = 'home' | 'wallet';
 
 // The way to a screen from outside the component tree, as a navigation ref is in an app with a
@@ -60,7 +62,18 @@ function useStatus(): string {
   return status;
 }
 
-function HomeScreen({ open }: { open: (screen: Screen) => void }) {
+interface HostSwitch {
+  mounted: boolean;
+  toggle: () => void;
+}
+
+function HomeScreen({
+  open,
+  host,
+}: {
+  open: (screen: Screen) => void;
+  host: HostSwitch;
+}) {
   const status = useStatus();
   const [code, setCode] = useState('');
   const [note, setNote] = useState<string | null>(null);
@@ -70,6 +83,8 @@ function HomeScreen({ open }: { open: (screen: Screen) => void }) {
   return (
     <ScrollView contentContainerStyle={styles.content}>
       <ClikgateScreen name="home" />
+      {/* Story circles: a tap opens the story through the overlay host. No story, no room taken. */}
+      <ClikgatePlace name="home_stories" style={styles.place} />
       {/* A place your team can put a banner, a card or a carousel in. Empty, it takes no room. */}
       <ClikgatePlace name="home_top" style={styles.place} />
 
@@ -82,6 +97,14 @@ function HomeScreen({ open }: { open: (screen: Screen) => void }) {
         onPress={() =>
           ClikgateMessages.setEnabled(!ClikgateMessages.isEnabled())
         }
+      />
+      <Text style={styles.line} testID="host">
+        Overlay host:{' '}
+        {host.mounted ? 'mounted' : 'not mounted (no pop-up, no story)'}
+      </Text>
+      <Button
+        label={host.mounted ? 'Take the overlay host out' : 'Put it back'}
+        onPress={host.toggle}
       />
       <Button
         label={`Language: ${language}`}
@@ -138,8 +161,13 @@ function WalletScreen() {
   return (
     <ScrollView contentContainerStyle={styles.content}>
       <ClikgateScreen name="wallet" />
+      <ClikgatePlace
+        name="wallet_stories"
+        screen="wallet"
+        style={styles.place}
+      />
       <ClikgatePlace name="wallet_banner" style={styles.place} />
-      <Text style={styles.line}>Balance: 12,500.00</Text>
+      <VariablesPanel />
     </ScrollView>
   );
 }
@@ -147,6 +175,12 @@ function WalletScreen() {
 export default function App() {
   const [screen, setScreen] = useState<Screen>('home');
   const open = useCallback((next: Screen) => setScreen(next), []);
+  // Taken out, a pop-up or a story that is up closes; story circles stay, and a tap opens nothing
+  const [hostMounted, setHostMounted] = useState(true);
+  const host = {
+    mounted: hostMounted,
+    toggle: () => setHostMounted((was) => !was),
+  };
 
   useEffect(() => {
     navigate = setScreen;
@@ -171,10 +205,14 @@ export default function App() {
           ) : null}
           <Text style={styles.title}>{titles[screen]}</Text>
         </View>
-        {screen === 'home' ? <HomeScreen open={open} /> : <WalletScreen />}
+        {screen === 'home' ? (
+          <HomeScreen open={open} host={host} />
+        ) : (
+          <WalletScreen />
+        )}
       </SafeAreaView>
-      {/* Once, next to the app's screens: bottom sheets, dialogs and full-screen messages show over them. */}
-      <ClikgateOverlayHost />
+      {/* Once, next to the app's screens: bottom sheets, dialogs, full-screen messages and stories show over them. */}
+      {hostMounted ? <ClikgateOverlayHost /> : null}
     </SafeAreaProvider>
   );
 }
