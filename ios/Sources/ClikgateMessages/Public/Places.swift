@@ -109,6 +109,8 @@ public final class ClikgatePlaceView: UIView {
 final class MsgPlaceModel: ObservableObject {
     nonisolated let objectWillChange = ObservableObjectPublisher()
     private(set) var prepared: MsgPrepared?
+    /// A row of story circles to show instead of a message.
+    private(set) var row: UIView?
     private(set) var height: CGFloat = 0
     let slot: MsgSlot
 
@@ -124,6 +126,10 @@ final class MsgPlaceModel: ObservableObject {
                 height += MsgCarouselIndicator.height
             }
             self?.prepared = prepared
+            self?.change(height, moves: false)
+        }
+        slot.deliverRow = { [weak self] row, height in
+            self?.row = row
             self?.change(height, moves: false)
         }
         if MsgPattern.isKey(key) { MsgPresenter.shared.register(slot, screen: screen) }
@@ -187,7 +193,7 @@ public struct ClikgatePlace: View {
     }
 
     public var body: some View {
-        if model.prepared != nil {
+        if model.prepared != nil || model.row != nil {
             MsgPlaceRepresentable(model: model).frame(height: model.height)
         }
     }

@@ -141,6 +141,17 @@ final class MsgSurfaceView: UIView {
             }
         }
     }
+    /// What a screen reader calls a tap on the whole message (its `tap_label`): the message is read first as one
+    /// button of that name, then its own blocks as before.
+    var tapLabel: String? {
+        didSet {
+            guard let label = tapLabel, !label.isEmpty else { return accessibilityElements = nil }
+            let whole = MsgWholeTap(accessibilityContainer: self)
+            whole.accessibilityLabel = label
+            whole.accessibilityTraits = .button
+            accessibilityElements = [whole] + Array(blockViews)
+        }
+    }
     private lazy var tapRecognizer: UITapGestureRecognizer = {
         let tap = UITapGestureRecognizer(target: self, action: #selector(surfaceTapped))
         tap.isEnabled = false
@@ -287,5 +298,20 @@ final class MsgSurfaceView: UIView {
             reports.append(report)
         }
         return reports
+    }
+}
+
+/// The whole message as one button for screen readers: activating it taps the message.
+@MainActor
+final class MsgWholeTap: UIAccessibilityElement {
+    override var accessibilityFrameInContainerSpace: CGRect {
+        get { (accessibilityContainer as? UIView)?.bounds ?? .zero }
+        set {}
+    }
+
+    override func accessibilityActivate() -> Bool {
+        guard let tap = (accessibilityContainer as? MsgSurfaceView)?.onSurfaceTap else { return false }
+        tap()
+        return true
     }
 }

@@ -204,6 +204,8 @@ struct TestSigner {
         if preview is [String: Any], end is NSNull { end = Self.previewEnd }
         var inner: [String: Any] = [:]
         for key in Self.signedKeys { inner[key] = message[key] ?? NSNull() }
+        // (The app's own variables, signed with the message when a test gives them)
+        if let variables = message["variables"] { inner["variables"] = variables }
         if inner["links"] is NSNull { inner["links"] = [String: Any]() }
         // Tests list a message's images; the signed text holds them by id
         if let list = message["assets"] as? [[String: Any]] {

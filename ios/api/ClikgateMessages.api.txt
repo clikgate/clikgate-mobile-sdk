@@ -1,3 +1,7 @@
+ClikgateLocalVariable.description: let description: String?
+ClikgateLocalVariable.init(_:description:): init(_ name: String, description: String? = nil)
+ClikgateLocalVariable.name: let name: String
+ClikgateLocalVariable: struct ClikgateLocalVariable
 ClikgateMessageTheme.Appearance.!=(_:_:): static func != (lhs: Self, rhs: Self) -> Bool
 ClikgateMessageTheme.Appearance.dark: case dark
 ClikgateMessageTheme.Appearance.hash(into:): func hash(into hasher: inout Hasher)
@@ -27,6 +31,8 @@ ClikgateMessages.configure(languages:language:): @MainActor static func configur
 ClikgateMessages.configure(signingKeys:): @MainActor static func configure(signingKeys: [String])
 ClikgateMessages.isDebugLogEnabled: static var isDebugLogEnabled: Bool { get set }
 ClikgateMessages.isEnabled: static var isEnabled: Bool { get }
+ClikgateMessages.onMessageValues(_:): static func onMessageValues(_ values: @escaping ([String]) async -> [String : String?])
+ClikgateMessages.onMessageValues(_:): static func onMessageValues(_ values: @escaping ([String], @escaping ([String : String?]) -> Void) -> Void)
 ClikgateMessages.onOpenPath(_:): @MainActor static func onOpenPath(_ handler: @escaping @MainActor (String, [String : String]) -> Bool)
 ClikgateMessages.pair(code:completion:): @MainActor static func pair(code: String, completion: @escaping @MainActor (Bool) -> Void)
 ClikgateMessages.pair(link:completion:): @discardableResult @MainActor static func pair(link: String, completion: @escaping @MainActor (Bool) -> Void) -> Bool
@@ -34,6 +40,7 @@ ClikgateMessages.registerAction(_:_:): @MainActor static func registerAction(_ k
 ClikgateMessages.registerPaths(_:): @MainActor static func registerPaths(_ paths: [String])
 ClikgateMessages.setEnabled(_:): static func setEnabled(_ enabled: Bool)
 ClikgateMessages.setLanguage(_:): @MainActor static func setLanguage(_ code: String)
+ClikgateMessages.setLocalVariables(_:): @MainActor static func setLocalVariables(_ variables: [ClikgateLocalVariable])
 ClikgateMessages.setScreen(_:): @MainActor static func setScreen(_ name: String)
 ClikgateMessages.setTheme(_:): @MainActor static func setTheme(_ theme: ClikgateMessageTheme)
 ClikgateMessages.unpair(): @MainActor static func unpair()

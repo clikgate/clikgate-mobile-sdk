@@ -188,6 +188,7 @@ final class MsgRuntime {
             let slide = prepared.layout.format == .inlineCarousel ? prepared.layout.slides.first : nil
             if let tap = slide?.tapAction ?? prepared.layout.tapAction {
                 surface?.onSurfaceTap = { [weak self] in self?.run(tap, in: prepared, blockId: nil) }
+                surface?.tapLabel = slide == nil ? prepared.layout.tapLabelId.flatMap { prepared.env.texts[$0] } : nil
             }
             view = surface
         }
