@@ -7,6 +7,7 @@ import '../layout/model.dart';
 import '../layout/styles.dart';
 import '../runtime/extensions.dart';
 import '../runtime/runtime.dart';
+import '../runtime/values.dart';
 import '../safety/guard.dart';
 import '../trust/actions.dart';
 
@@ -31,9 +32,14 @@ class Entry {
     this.stamp = '',
     this.policy = const ActionPolicy(),
     this.needs = const {},
+    this.story,
   });
 
   final MessageRef ref;
+
+  /// A story's own layout (its circle's label and picture, and its parts); null for any other message. A story
+  /// is a pop-up over the screen ([overlay]), and [parsed] holds the frames of all its parts.
+  final ParsedStory? story;
 
   /// The signed `message` object.
   final Map<Object?, Object?> message;
@@ -93,6 +99,31 @@ class Entry {
 
   /// When this person reached the goal that brings the message up; 0 when they haven't.
   int get goalAtMs => time(delivery['goal_reached_at']);
+
+  /// The app's own values this message's words use, as its signed `variables` lists them (`source` "app"),
+  /// each with the fallback the team typed; null when it uses none (the app is then never asked). Names and
+  /// fallbacks only: the values stay on the phone. [limit]: the most characters of a value shown.
+  LocalNames? localNames(int limit) {
+    final listed = map(message['variables']);
+    if (listed == null) return null;
+    final fallbacks = <String, String>{};
+    for (final MapEntry(:key, :value) in listed.entries) {
+      final about = map(value);
+      if (key is! String || about == null || about['source'] != 'app' || !variableName.hasMatch(key)) continue;
+      final fallback = about['fallback'];
+      fallbacks[key] = fallback is String ? fallback : '';
+    }
+    return fallbacks.isEmpty ? null : LocalNames(fallbacks, limit: limit);
+  }
+
+  /// The fallback the signed `variables` gives [name]; null when it lists none.
+  String? variableFallback(String name) {
+    final fallback = map(map(message['variables'])?[name])?['fallback'];
+    return fallback is String ? fallback : null;
+  }
+
+  /// What a variable's name may be: a letter, then up to 39 letters, digits or `_`.
+  static final RegExp variableName = RegExp(r'^[A-Za-z][A-Za-z0-9_]{0,39}$');
 
   /// A text that is there and not empty.
   static String? text(Object? value) => value is String && value.isNotEmpty ? value : null;
@@ -164,6 +195,12 @@ class Catalog {
   /// The places that show several messages as a carousel.
   Set<String> get rotating => Entry.strings(settings['rotating_places']).toSet();
   String? get defaultLanguage => Entry.text(settings['default_language']);
+
+  /// The most characters of a value the app gives that are shown (the organisation's setting, 60 at most).
+  int get variableMaxLength {
+    final most = settings['variable_max_length'];
+    return most is int ? most.clamp(1, LocalValues.maxChars) : LocalValues.maxChars;
+  }
 
   /// How far text on a design frame may grow with the phone's text size.
   double get textScaleCap {
@@ -332,7 +369,11 @@ class RuleContext {
     required this.phoneLanguage,
     this.appVersion,
     this.offsetOf,
+    this.deviceType = 'phone',
   });
+
+  /// `phone`, or `tablet` when the shorter side of the device's whole screen is at least 600 logical pixels.
+  final String deviceType;
 
   /// Milliseconds since 1970 by the phone's date.
   final int nowMs;
@@ -355,7 +396,7 @@ abstract class RulesPart {
   /// moment its answer can change. 0 for a schedule without them.
   int nextHour(Map<Object?, Object?> schedule, RuleContext ctx);
 
-  /// The audience's conditions only the phone knows: app version, app language, phone language.
+  /// The audience's conditions only the phone knows: app version, app language, phone language, phone or tablet.
   bool conditions(Map<Object?, Object?>? conditions, RuleContext ctx);
 }
 
@@ -411,6 +452,12 @@ class MessageEvent {
   static const String dismiss = 'inapp_dismiss';
   static const String skipped = 'inapp_render_skipped';
   static const String slideView = 'inapp_slide_view';
+
+  /// A story's part came up for the first time in a showing (its reach); the story was left before its end,
+  /// on the part [slideId]; the story was watched to its end. A story sends no [dismiss].
+  static const String storyPart = 'inapp_story_part_view';
+  static const String storyClose = 'inapp_story_close';
+  static const String storyComplete = 'inapp_story_complete';
 
   final String type;
   final MessageRef ref;

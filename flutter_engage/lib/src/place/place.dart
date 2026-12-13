@@ -11,6 +11,7 @@ import '../runtime/runtime.dart';
 import '../safety/clock.dart';
 import '../safety/guard.dart';
 import '../safety/log.dart';
+import '../story/circles.dart';
 import '../view/guarded.dart';
 import 'body.dart';
 
@@ -61,6 +62,11 @@ class PlaceState extends State<MessagePlace>
 
   /// The page of the app's the place sits on; null when it sits on none.
   ModalRoute<dynamic>? _route;
+
+  /// The circles of the place's stories, while it shows them, and the session that draws them (no message's
+  /// showing: nobody is told they are up, and they are counted as no view).
+  StoryRow? _row;
+  MessageSession? _rowSession;
   int _generation = 0;
   bool _asking = false;
   bool _again = false;
@@ -136,6 +142,7 @@ class PlaceState extends State<MessagePlace>
       for (final session in _pending) {
         session.close();
       }
+      _dropRow();
       if (_items.isNotEmpty) {
         // Its screen may only be rebuilt (a rotation, a list row scrolled away): the place that comes back
         // with the same messages takes this showing up again
@@ -177,6 +184,9 @@ class PlaceState extends State<MessagePlace>
     PlaceContent? content;
     if (source != null && runtime.gate.mayShow && !Safety.tripped) content = await source.forPlace(placeKey);
     if (!mounted || generation != _generation) return;
+    final row = content?.stories;
+    if (row != null && row.circles.isNotEmpty) return _circles(row);
+    if (_row != null) update(_dropRow);
     if (content == null || content.requests.isEmpty) return _empty('gone');
     final around = runtime.around(context, _width);
     final signature =
@@ -208,6 +218,38 @@ class PlaceState extends State<MessagePlace>
     // It can't be drawn (again): the place empties
     if (ready.isEmpty) return _empty('failed');
     _show(ready, content.rotation, signature);
+  }
+
+  /// Shows the circles of [row] in place of whatever the place showed. The same row again changes nothing.
+  void _circles(StoryRow row) {
+    final session = _rowSession;
+    if (session != null && session.alive && _row?.key == row.key) return;
+    if (_items.isNotEmpty) {
+      _hide(_items, 'replaced');
+      _closed();
+      update(() => _items = const []);
+    }
+    _dropRow();
+    // An error while the row is drawn ends its session, which empties the place
+    final next = MessageSession(row.circles.first.ref);
+    next.onHide = () {
+      if (mounted && identical(_rowSession, next)) update(_dropRow);
+    };
+    update(() {
+      _row = row;
+      _rowSession = next;
+    });
+    _open.value = 1;
+  }
+
+  /// The circles go (the session that drew them gives their pictures back).
+  void _dropRow() {
+    final session = _rowSession;
+    _row = null;
+    _rowSession = null;
+    if (session == null) return;
+    session.onHide = null;
+    session.close();
   }
 
   /// Everything that decides how a request is drawn, as one text: the message and its version, what its source
@@ -405,6 +447,11 @@ class PlaceState extends State<MessagePlace>
           if ((width - _width).abs() > 0.5) {
             _width = width;
             _soon(refresh);
+          }
+          final row = _row;
+          final rowSession = _rowSession;
+          if (row != null && rowSession != null && rowSession.alive) {
+            return StoryCircles(runtime: runtime, row: row, session: rowSession);
           }
           final leaving = _items.isEmpty;
           if (leaving && _leaving.isEmpty) return const SizedBox.shrink();

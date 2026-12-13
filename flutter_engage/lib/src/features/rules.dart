@@ -1,3 +1,7 @@
+import 'dart:ui' show Display, Size;
+
+import 'package:flutter/widgets.dart' show WidgetsBinding;
+
 import '../safety/clock.dart';
 import '../safety/guard.dart';
 import 'contracts.dart';
@@ -8,6 +12,26 @@ class Rules implements RulesPart {
   const Rules();
 
   static const int _hourMs = 3600 * 1000;
+
+  static const String phone = 'phone';
+  static const String tablet = 'tablet';
+
+  /// A tablet's screen is at least this many logical pixels on its shorter side.
+  static const double tabletSide = 600;
+
+  /// `tablet` when the shorter side of a screen [size] logical pixels big is at least [tabletSide], else `phone`.
+  static String deviceTypeOf(Size size) => size.shortestSide >= tabletSide ? tablet : phone;
+
+  /// What this device is, by its whole screen: never by the app's window, which may be a part of it (split
+  /// screen, a resized window). `phone` when the screen can't be read.
+  static String deviceType() {
+    try {
+      final Display display = WidgetsBinding.instance.platformDispatcher.views.first.display;
+      return deviceTypeOf(display.size / display.devicePixelRatio);
+    } catch (_) {
+      return phone;
+    }
+  }
 
   @override
   bool scheduled(Map<Object?, Object?> schedule, RuleContext ctx) =>
@@ -88,6 +112,8 @@ class Rules implements RulesPart {
         'app_version' => _version(item, ctx.appVersion),
         'app_language' => languageIn(ctx.appLanguage, Entry.strings(item['values'])),
         'phone_language' => languageIn(ctx.phoneLanguage, Entry.strings(item['values'])),
+        // A phone or a tablet, by the device's whole screen
+        'device' => Entry.strings(item['values']).contains(ctx.deviceType),
         _ => false,
       };
       if (item['negate'] == true) hit = !hit;

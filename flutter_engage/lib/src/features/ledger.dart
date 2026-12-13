@@ -73,9 +73,15 @@ class Ledger implements LedgerPart {
   /// The most messages remembered; past it the one seen longest ago goes first.
   static const int keptMessages = 1000;
 
+  /// The most stories remembered as opened; past it the one opened longest ago goes first.
+  static const int keptStories = 200;
+
   static const int _maxBytes = 4 << 20;
 
   Map<String, _Seen> _seen = {};
+
+  /// The stories this person opened, as `id:version`, the one opened last at the end.
+  final Set<String> _stories = {};
   int _resetAt = 0;
   String? _arrival;
   String? _path;
@@ -97,6 +103,7 @@ class Ledger implements LedgerPart {
         // Another key or mode: what the one before still has to write goes to its own file first
         await save();
         _seen = {};
+        _stories.clear();
         _resetAt = 0;
         _arrival = null;
         newSession();
@@ -106,19 +113,22 @@ class Ledger implements LedgerPart {
       _read = false;
       final text = await _files.readText(path, _maxBytes);
       final kept = _seen;
+      final keptStories = List.of(_stories);
       final keptReset = _resetAt;
       final keptArrival = _arrival;
       _seen = {};
+      _stories.clear();
       _resetAt = 0;
       _arrival = null;
       if (text != null && !_load(text)) await _files.remove(path);
       // What was recorded before the file was read counts as well, once
       kept.forEach((id, seen) => (_seen[id] ??= _Seen()).add(seen));
+      keptStories.forEach(saw);
       if (keptReset > _resetAt) _resetAt = keptReset;
       _arrival = keptArrival ?? _arrival;
       _path = path;
       _read = true;
-      if (kept.isNotEmpty || keptReset > 0 || keptArrival != null) _dirty = true;
+      if (kept.isNotEmpty || keptStories.isNotEmpty || keptReset > 0 || keptArrival != null) _dirty = true;
     });
     if (_dirty) await save();
   }
@@ -130,6 +140,7 @@ class Ledger implements LedgerPart {
       final reset = json['reset'];
       _resetAt = reset is int ? reset : 0;
       _arrival = Entry.text(json['arrival']);
+      _stories.addAll(Entry.strings(json['s']).take(keptStories));
       if (json['m'] case final Map<Object?, Object?> all) {
         for (final MapEntry(:key, :value) in all.entries) {
           final seen = _Seen.read(value);
@@ -139,6 +150,7 @@ class Ledger implements LedgerPart {
       return true;
     } catch (_) {
       _seen = {};
+      _stories.clear();
       _resetAt = 0;
       _arrival = null;
       return false;
@@ -196,6 +208,23 @@ class Ledger implements LedgerPart {
   }
 
   static int _int(Object? value, int otherwise) => value is int ? value : otherwise;
+
+  /// The story [key] (`id:version`) was opened: its circle is grey from now on. A new version of it is a story
+  /// not seen yet.
+  void saw(String key) {
+    Guard.call(GuardSite.callback, null, () {
+      _stories
+        ..remove(key)
+        ..add(key);
+      while (_stories.length > keptStories) {
+        _stories.remove(_stories.first);
+      }
+      _dirty = true;
+    });
+  }
+
+  /// True when the story [key] (`id:version`) was opened before.
+  bool seen(String key) => _stories.contains(key);
 
   @override
   int count(String messageId) => Guard.run(GuardSite.callback, null, 0, () => _seen[messageId]?.views ?? 0);
@@ -334,6 +363,7 @@ class Ledger implements LedgerPart {
   String _encode() => jsonEncode({
         'reset': _resetAt,
         if (_arrival != null) 'arrival': _arrival,
+        if (_stories.isNotEmpty) 's': _stories.toList(),
         'm': {for (final MapEntry(:key, :value) in _seen.entries) key: value.json()},
       });
 }

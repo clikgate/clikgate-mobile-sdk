@@ -57,6 +57,9 @@ class Events implements EventsPart {
     MessageEvent.dismiss,
     MessageEvent.skipped,
     MessageEvent.slideView,
+    MessageEvent.storyPart,
+    MessageEvent.storyClose,
+    MessageEvent.storyComplete,
   };
 
   /// The fields of an event as the server takes them.

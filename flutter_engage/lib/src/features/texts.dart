@@ -184,11 +184,35 @@ class TextsFeature implements TextsPart {
       return value != null ? '$_isolate$value$_isolateEnd' : signed(name);
     }
 
+    // From layout version 2 Clikgate's values may be written `{{name}}` or `{{name|fallback}}`: the value, else
+    // that use's fallback, else the one the message's `variables` lists, else its signed fallback text. The
+    // app's own names in double braces are left as they are written: the app's values go in just before the
+    // message is drawn, on the phone
+    String? twice(String name, String? use) {
+      final value = accepted(name);
+      return value != null ? '$_isolate$value$_isolateEnd' : use ?? entry.variableFallback(name) ?? signed(name);
+    }
+
+    final both = entry.parsed.version >= Limits.newestSchemaVersion ? twice : null;
     final texts = <String, String>{};
     final resolve = _resolve;
+    bool typed(String? id) {
+      if (id == null || texts.containsKey(id)) return true;
+      final typed = words[id];
+      if (typed is! String) return true;
+      final filled = fill(typed, inText, twice: both);
+      if (filled == null) return false;
+      texts[id] = filled;
+      return true;
+    }
+
+    // A story's label, for its circle and its header
+    if (!typed(entry.story?.labelId)) return _none(entry);
     for (final frame in entry.parsed.frames) {
+      // What a screen reader calls a tap on the whole message
+      if (!typed(frame.tapLabelId)) return _none(entry);
       for (final block in frame.blocks) {
-        for (final id in [block.textId, block.altId, block.labelId]) {
+        for (final id in [block.textId, block.altId, block.labelId, block.tapLabelId]) {
           if (id == null || texts.containsKey(id)) continue;
           // One of the app's own texts, only where the signed layout names its key; the typed text otherwise
           final key = id == block.textId ? block.translationKey : null;
@@ -197,11 +221,7 @@ class TextsFeature implements TextsPart {
             texts[id] = own;
             continue;
           }
-          final typed = words[id];
-          if (typed is! String) continue;
-          final filled = fill(typed, inText);
-          if (filled == null) return _none(entry);
-          texts[id] = filled;
+          if (!typed(id)) return _none(entry);
         }
       }
     }
@@ -313,17 +333,35 @@ class TextsFeature implements TextsPart {
   /// [text] with each of the five placeholders replaced by what [fillWith] gives for its name, in one pass from
   /// the start (what is put in is never looked at again); anything else between braces stays as it is. Null
   /// when [fillWith] has nothing for one of them.
-  static String? fill(String text, String? Function(String name) fillWith) {
+  ///
+  /// With [twice] (layout version 2), a use written in double braces, `{{name}}` or `{{name|fallback}}`, is read
+  /// whole first: one of the five is replaced by what [twice] gives for its name and that use's own fallback, and
+  /// any other name (one of the app's own) is left exactly as it is written, so no single-brace reading ever
+  /// looks inside it.
+  static String? fill(String text, String? Function(String name) fillWith,
+      {String? Function(String name, String? use)? twice}) {
+    if (!text.contains('{')) return text;
     var missing = false;
-    final out = text.replaceAllMapped(Placeholders.curly, (match) {
-      final name = match[1]!;
-      if (!Placeholders.names.contains(name)) return match[0]!;
-      final value = fillWith(name);
+    final out = text.replaceAllMapped(twice == null ? Placeholders.curly : _both, (match) {
+      final single = twice == null ? match[1] : match[3];
+      if (single == null) {
+        // `{{name}}` or `{{name|fallback}}`
+        final name = match[1]!;
+        if (!Placeholders.names.contains(name)) return match[0]!;
+        final value = twice!(name, match[2]);
+        if (value == null) missing = true;
+        return value ?? '';
+      }
+      if (!Placeholders.names.contains(single)) return match[0]!;
+      final value = fillWith(single);
       if (value == null) missing = true;
       return value ?? '';
     });
     return missing ? null : out;
   }
+
+  /// A use in double braces (its name and its own fallback, neither holding a brace), else one in single braces.
+  static final RegExp _both = RegExp(r'\{\{\s*([^{}|]*?)\s*(?:\|([^{}]*))?\}\}|\{([^{}]*)\}');
 
   /// `{goal_progress}`, counted on the phone and never taken from outside: how many of the message's goals this
   /// person reached, of how many, as "2 of 3" in [language]. The goals are those of the message's progress

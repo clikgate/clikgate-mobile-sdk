@@ -127,9 +127,15 @@ class MessagesRuntime implements GateListener {
         'Clikgate. Nothing else changes. Pair only if you asked for this.',
     'pair_yes': 'Pair',
     'pair_no': 'Not now',
+    'pair_values': 'Pair and show my values',
     'preview_place': 'This message appears on {screen} ({place})',
     'preview_place_only': 'This message appears in {place}',
     'preview_show': 'Show it here',
+    'story': 'Story',
+    'story_new': 'Story: {label}, not seen',
+    'story_seen': 'Story: {label}, seen',
+    'next_part': 'Next',
+    'previous_part': 'Back',
   };
 
   /// Told each time the app comes to the front (true) or leaves it (false), and once when the add-on starts

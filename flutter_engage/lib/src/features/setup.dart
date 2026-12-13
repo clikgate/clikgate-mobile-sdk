@@ -172,7 +172,31 @@ class SetupFeature implements SetupPart {
         for (final key in _trusted())
           if (_keyId.hasMatch(key.keyId)) key.keyId,
       ].take(16).toList(),
+      // The names of the app's own variables and what each holds: never a value
+      if (_variables(f['variables']) case final List<Map<String, String>> variables when variables.isNotEmpty)
+        'variables': variables,
     };
+  }
+
+  static final RegExp _variableName = RegExp(r'^[A-Za-z][A-Za-z0-9_]{0,39}$');
+
+  /// `[{name, description}]`: names that are short code names, each once, at most 200, descriptions at most 200
+  /// characters.
+  static List<Map<String, String>> _variables(Object? value) {
+    final out = <Map<String, String>>[];
+    final names = <String>{};
+    if (value is! Iterable<Object?>) return out;
+    for (final item in value) {
+      if (item is! Map<Object?, Object?> || out.length >= 200) continue;
+      final name = item['name'];
+      final description = item['description'];
+      if (name is! String || !_variableName.hasMatch(name) || !names.add(name)) continue;
+      out.add({
+        'name': name,
+        if (description is String && description.isNotEmpty && description.length <= 200) 'description': description,
+      });
+    }
+    return out;
   }
 
   /// Sends the report: one that Clikgate already took in this launch for this SDK key isn't sent again, unless

@@ -7,12 +7,18 @@ import '../gate/gate.dart';
 import '../host/overlay.dart';
 import '../layout/model.dart';
 import '../runtime/extensions.dart';
+import '../runtime/picture.dart';
 import '../runtime/runtime.dart';
+import '../runtime/values.dart';
 import '../safety/clock.dart';
 import '../safety/guard.dart';
 import '../safety/log.dart';
 import '../safety/reasons.dart';
+import '../story/chrome.dart';
+import '../story/host.dart';
 import '../trust/actions.dart';
+import '../trust/bytes.dart';
+import '../trust/hash.dart';
 import 'actions.dart';
 import 'contracts.dart';
 import 'events.dart';
@@ -171,6 +177,8 @@ class Features extends DisplayListener implements MessageSource, GateListener {
       ..onFollowOn = _followOn
       ..onNew = _actionsChanged;
     Safety.setReporter(_skipped);
+    // The header, progress bars and controls of a story
+    runtime.storyChrome ??= StoryHeader(runtime, _storyTitle);
     // The app's host widget is on the screen: a pop-up that had nowhere to go may come now
     runtime.overlay.onHost = () => _consider(_Moment.resume);
     // The phone's own language changed while the app runs
@@ -209,6 +217,8 @@ class Features extends DisplayListener implements MessageSource, GateListener {
       unawaited(events.flush());
       _consider(_Moment.open);
       setup.changed();
+      // The names of the app's own variables, when they changed since they were last taken
+      unawaited(_reportVariables());
     }));
   }
 
@@ -374,6 +384,9 @@ class Features extends DisplayListener implements MessageSource, GateListener {
       if (MsgLog.on) MsgLog.d('$up: its time is over: taken off the screen');
       if (runtime.overlay.up?.session.ref.messageId == up) runtime.overlay.dismiss('gone');
     }
+    // A story whose time is over goes the same way
+    final story = runtime.stories.current;
+    if (story != null && !_mayStay(story.messageId, now)) runtime.stories.dismiss(StoryHost.gone);
     _watchClock(now);
   }
 
@@ -454,6 +467,7 @@ class Features extends DisplayListener implements MessageSource, GateListener {
         phoneLanguage: texts.phoneLanguage,
         appVersion: appVersion,
         offsetOf: _offsetOf,
+        deviceType: Rules.deviceType(),
       );
 
   /// How far east of UTC [zone] is in the hour of [atMs], as the phone says; null until the phone has said it
@@ -499,6 +513,9 @@ class Features extends DisplayListener implements MessageSource, GateListener {
     final catalog = manifest.catalog;
     if (catalog == null || !_ready || !runtime.gate.mayShow) return null;
     final now = MsgClock.wallMs();
+    // A place with stories to show shows their circles, and nothing else
+    final row = await _storyRow(placeKey, catalog, now);
+    if (row != null) return PlaceContent(const [], stories: row);
     final chosen = <Entry>[];
     // What the dashboard asked for here, else a preview for this place, which is shown while it is listed
     final forced = catalog.entry(_overrides[placeKey] ?? '') ??
@@ -615,6 +632,7 @@ class Features extends DisplayListener implements MessageSource, GateListener {
       // drawn again where it is
       look: '$_epoch:${theme.stamp}:${choice.language}:${entry.stamp}',
       images: choice.images,
+      local: entry.localNames(catalog.variableMaxLength),
     );
   }
 
@@ -640,6 +658,8 @@ class Features extends DisplayListener implements MessageSource, GateListener {
       for (final entry in catalog.entries)
         if (entry.overlay &&
             !entry.followOnOnly &&
+            // A story opens by itself only when it has a trigger of its own: without one it opens from its circle
+            (entry.story == null || entry.trigger != null) &&
             (only == null || entry.id == only) &&
             _due(entry, moment, only, screen) &&
             _eligible(entry, catalog, now, overlay: true))
@@ -674,6 +694,7 @@ class Features extends DisplayListener implements MessageSource, GateListener {
   /// the message it replaces leaves). [follow]: it counts no limit. [sheet]: a message made for a place, shown
   /// in a sheet on a preview phone.
   void _show(Entry entry, {required bool force, required bool follow, bool sheet = false, int tries = 0}) {
+    if (entry.story != null) return _showStory(entry, force: force, follow: follow, tries: tries);
     final host = runtime.overlay;
     final catalog = manifest.catalog;
     if (catalog == null) return;
@@ -789,8 +810,9 @@ class Features extends DisplayListener implements MessageSource, GateListener {
     final since = _screenSince = MsgClock.micros();
     final catalog = manifest.catalog;
     if (catalog == null) return;
-    // A pop-up on its way to a quiet screen is given up; the moment that brought it stays
-    if (!_mayCover()) runtime.overlay.cancelPending();
+    // A pop-up on its way to a quiet screen is given up (the moment that brought it stays), and a story a
+    // trigger opened goes
+    if (!_mayCover()) _quiet();
     // A goal may have just been reached: a fresh manifest says so (at most once every 3 minutes, and not while
     // the manifest waits after a failure, so the hourly cap keeps room for a change of version)
     if (catalog.entries.any((entry) => entry.triggerType == 'goal_reached') &&
@@ -815,8 +837,15 @@ class Features extends DisplayListener implements MessageSource, GateListener {
     if (_mayCover()) {
       _consider(_Moment.resume);
     } else {
-      runtime.overlay.cancelPending();
+      _quiet();
     }
+  }
+
+  /// The screen in front is one where no pop-up may appear: the one on its way is given up, and a story that a
+  /// trigger opened goes, as a pop-up would. A story the person opened from its circle stays.
+  void _quiet() {
+    runtime.overlay.cancelPending();
+    if (_storyByTrigger && runtime.stories.showing) runtime.stories.dismiss(StoryHost.gone);
   }
 
   void _later(void Function() task, Duration wait) {
@@ -911,12 +940,20 @@ class Features extends DisplayListener implements MessageSource, GateListener {
     if (place == null) {
       _popUpForced = _forcedShow;
       _popUpId = ref.messageId;
+      // A story opened from its circle was asked for: it counts against no pop-up limit, and uses no moment
+      final tapped = _fromCircle.remove(ref.messageId);
       // A pop-up that comes back on a rebuilt screen is the same showing
-      if (_overlaysCounted.add(showId) && !_followOns.contains(ref.messageId) && entry != null) {
+      if (_overlaysCounted.add(showId) && !tapped && !_followOns.contains(ref.messageId) && entry != null) {
         ledger.overlayShown(entry, MsgClock.wallMs());
       }
       if (_overlaysCounted.length > 500) _overlaysCounted.remove(_overlaysCounted.first);
-      _used(ref.messageId);
+      if (!tapped) _used(ref.messageId);
+      // A story opened: its circle is grey from now on, wherever it is shown (a preview leaves no trace)
+      if (entry?.story != null && !ref.preview) {
+        ledger.saw(seenKey(entry!));
+        unawaited(ledger.save());
+        runtime.invalidate();
+      }
     } else {
       (_up[showId] ??= (place, <String>{})).$2.add(ref.messageId);
     }
@@ -930,7 +967,9 @@ class Features extends DisplayListener implements MessageSource, GateListener {
   /// A message previewed from the dashboard on this paired phone: its picture goes back to the dashboard.
   /// Never from a phone that isn't paired.
   void _picture(MessageRef ref, int showId, Entry? entry) {
-    if (!ref.preview || entry == null || !runtime.gate.isPaired) return;
+    // A story is pictured part by part, as each comes up
+    if (!ref.preview || entry == null || entry.story != null || !runtime.gate.isPaired) return;
+    MessagePictures.showLocalValues = runtime.gate.showsValues;
     previews.ask(ref.messageId, showId, Entry.text(entry.delivery['fingerprint']), _shownLanguage[ref.messageId]?.$1);
   }
 
@@ -942,7 +981,9 @@ class Features extends DisplayListener implements MessageSource, GateListener {
       if (up.$2.isEmpty) _up.remove(showId);
     }
     if (ref.placeKey == null && _popUpId == ref.messageId) _popUpId = null;
-    if (reason == 'close' || reason == 'outside' || reason == 'swipe' || reason == 'back') {
+    // A story says where it was left with an event of its own
+    final story = _storiesLeft.remove(showId);
+    if (!story && (reason == 'close' || reason == 'outside' || reason == 'swipe' || reason == 'back')) {
       events.add(MessageEvent(MessageEvent.dismiss, ref, atMs: MsgClock.wallMs(), reason: reason));
     }
     unawaited(ledger.save());
@@ -975,12 +1016,17 @@ class Features extends DisplayListener implements MessageSource, GateListener {
   void onTapped(SafeAction action, ActionSource source) {
     final ref = source.ref;
     final now = MsgClock.wallMs();
+    final part = source.partId;
     events.add(MessageEvent(
       MessageEvent.tap,
       ref,
       atMs: now,
-      slideId: source.frame.slideId,
-      buttonId: source.block?.block.id,
+      slideId: part ?? source.frame.slideId,
+      // From layout version 2 a tap on the whole message, or on a story's part, is named too
+      buttonId: source.block?.block.id ??
+          (part != null || (manifest.catalog?.entry(ref.messageId)?.parsed.version ?? 1) >= Limits.newestSchemaVersion
+              ? 'message'
+              : null),
       actionType: action.linkId != null ? 'clikgate_link' : _wire(action.kind),
       linkId: action.linkId,
     ));
@@ -1011,6 +1057,302 @@ class Features extends DisplayListener implements MessageSource, GateListener {
   Future<HttpAnswer?> _sendEvents(List<int> body) async =>
       runtime.http?.call('POST', '${MessageHttp.prefix}events', body: body, maxBytes: 16 * 1024);
 
+  // ---------------------------------------------------------------------------------------------- stories
+
+  /// The stories opened by a tap on their circle, until they are up: those count against no pop-up limit.
+  final Set<String> _fromCircle = {};
+
+  /// The story showings that have been left: each says where with an event of its own, never a dismissal.
+  final Set<int> _storiesLeft = {};
+
+  /// The story that is up, or on its way, was opened by a trigger (not by a tap, nor by the dashboard).
+  bool _storyByTrigger = false;
+
+  /// What a story's seen state is kept under: a new version of it is a story not seen yet.
+  static String seenKey(Entry entry) => '${entry.id}:${entry.ref.version}';
+
+  /// The circles of the stories for [placeKey], or null when it has none to show: those whose dates, audience
+  /// and schedule allow them now, whose every picture (of every part, and the circle's own) is stored and
+  /// verified, and that have a label in this person's language; not seen first, then by priority. Showing them
+  /// is not a view and counts no limit: limits hold for stories that open by themselves.
+  Future<StoryRow?> _storyRow(String placeKey, Catalog catalog, int now) async {
+    if (!catalog.entries.any((entry) => entry.story != null && entry.place == placeKey)) return null;
+    final ctx = _rules(now);
+    final ready = <(Entry, String, bool)>[];
+    for (final entry in catalog.entries) {
+      if (entry.story == null || entry.place != placeKey || entry.followOnOnly) continue;
+      if (entry.preview && !runtime.gate.isPaired) continue;
+      if (!_inWindow(entry, catalog, now)) {
+        _no(entry, 'outside the time it was signed for');
+        continue;
+      }
+      if (!rules.scheduled(entry.schedule, ctx)) {
+        _no(entry, 'schedule');
+        continue;
+      }
+      if (!rules.conditions(entry.conditions, ctx)) {
+        _no(entry, 'not in audience');
+        continue;
+      }
+      if (!Safety.mayShow(entry.ref)) {
+        _no(entry, 'failed in this launch');
+        continue;
+      }
+      final label = _storyLabel(entry, catalog);
+      if (label == null || !await _storyReady(entry)) continue;
+      ready.add((entry, label, ledger.seen(seenKey(entry))));
+    }
+    if (ready.isEmpty) return null;
+    ready.sort((a, b) {
+      if (a.$3 != b.$3) return a.$3 ? 1 : -1;
+      if (a.$1.priority != b.$1.priority) return b.$1.priority - a.$1.priority;
+      return a.$1.id.compareTo(b.$1.id);
+    });
+    final shown = ready.length > StoryRow.most ? ready.sublist(0, StoryRow.most) : ready;
+    final row = [for (final item in shown) item.$1];
+    return StoryRow(
+      [
+        for (final (entry, label, seen) in shown)
+          StoryCircle(entry.ref, label, seen: seen, picture: _thumbnail(entry)),
+      ],
+      open: (index) => _openStories(row, index, force: false, fromCircle: true),
+      theme: theme.tokens,
+      rtl: TextsFeature.rtlLanguage(texts.language),
+      textScaleCap: catalog.textScaleCap,
+    );
+  }
+
+  /// True when every picture of [entry] is stored whole and matches its signed checksum: every part's, and the
+  /// circle's own. A story is never offered half: one still on its way is asked for again.
+  Future<bool> _storyReady(Entry entry) async {
+    final assets = runtime.assets;
+    if (assets == null) return false;
+    final needs = entry.needs.values.toList();
+    if (await assets.ready(needs)) return true;
+    for (final need in needs) {
+      if (!await assets.ready([need])) assets.again(need.sha256);
+    }
+    _no(entry, 'image still downloading');
+    return false;
+  }
+
+  /// A story's label in this person's language; null when it has none (the story isn't offered).
+  String? _storyLabel(Entry entry, Catalog catalog) {
+    final story = entry.story;
+    if (story == null) return null;
+    final words = texts.choose(entry, catalog, _valuesFor(entry, catalog), catalog.goalsDone)?.texts[story.labelId]?.trim();
+    return words == null || words.isEmpty ? null : words;
+  }
+
+  /// The circle's picture: the story's own, else the first picture of the part it names, else of its first part.
+  /// Null: the label's first letter is drawn.
+  static AssetNeed? _thumbnail(Entry entry) {
+    final story = entry.story!;
+    final named = story.thumbnailPart;
+    final part = story.parts.where((part) => part.id == named).firstOrNull ?? story.parts.first;
+    final asset = story.thumbnailAsset ?? _firstPicture(part.message.frames.first.root);
+    return asset == null ? null : entry.needs[asset];
+  }
+
+  static String? _firstPicture(Block block) {
+    final own = block.assetId;
+    if (own != null) return own;
+    for (final child in block.children) {
+      final found = _firstPicture(child);
+      if (found != null) return found;
+    }
+    return null;
+  }
+
+  /// The words of a story's header: the app's name and the story's label.
+  StoryTitle? _storyTitle(MessageRef ref) {
+    final catalog = manifest.catalog;
+    final entry = catalog?.entry(ref.messageId);
+    if (catalog == null || entry == null) return null;
+    final label = _storyLabel(entry, catalog);
+    if (label == null) return null;
+    final app = runtime.gate.current?.facts.name.trim() ?? '';
+    return (app: app, label: label, rtl: TextsFeature.rtlLanguage(_shownLanguage[entry.id]?.$1 ?? texts.language));
+  }
+
+  /// Opens a story that a trigger, "Show now" or another message's button brought ([force]: the last two),
+  /// once every picture of it is on the phone. [follow]: it counts no limit.
+  void _showStory(Entry entry, {required bool force, required bool follow, int tries = 0}) {
+    if (!runtime.stories.canShow()) {
+      // What it replaces is still leaving
+      if (force && tries < showTries) {
+        _later(() => _showStory(entry, force: force, follow: follow, tries: tries + 1), const Duration(milliseconds: 100));
+      }
+      return;
+    }
+    unawaited(Guard.async(GuardSite.present, null, () async {
+      if (!await _storyReady(entry)) return;
+      if (_openStories([entry], 0, force: force, fromCircle: false) && follow) _followOns.add(entry.id);
+    }));
+  }
+
+  /// Opens the story at [start] of [row] over the screen in front: from a tap on its circle ([fromCircle], the
+  /// rest of the row to move through), or by itself. Each part is drawn from the signed, verified story alone.
+  bool _openStories(List<Entry> row, int start, {required bool force, required bool fromCircle}) {
+    final catalog = manifest.catalog;
+    if (catalog == null) return false;
+    final id = row[start].id;
+    if (fromCircle) _fromCircle.add(id);
+    final opened = runtime.stories.show(StoryRequest(
+      [for (final entry in row) _storyOf(entry, catalog, force: force, fromCircle: fromCircle)],
+      start: start,
+      onClosed: (_) {
+        _fromCircle.remove(id);
+        _storyByTrigger = false;
+      },
+    ));
+    if (!opened) {
+      _fromCircle.remove(id);
+      if (MsgLog.on) MsgLog.d('$id: the story can\'t open now');
+      return false;
+    }
+    _storyByTrigger = !force && !fromCircle;
+    _forcedShow = force;
+    return true;
+  }
+
+  Story _storyOf(Entry entry, Catalog catalog, {required bool force, required bool fromCircle}) => Story(
+        entry.ref,
+        [
+          for (final part in entry.story!.parts)
+            StoryPart(part.id, () => _partRequest(entry, part), durationMs: part.seconds * 1000),
+        ],
+        seen: ledger.seen(seenKey(entry)),
+        // Asked again as it goes up: the screen may have turned quiet (a tap on a circle was asked for), and the
+        // story's time may be over
+        allowed: () => (force || fromCircle || _mayCover()) && _mayStay(entry.id, MsgClock.wallMs()),
+        label: _storyLabel(entry, catalog),
+      );
+
+  /// One part of the story [entry], as things are now (the language, the theme, the values), read from the
+  /// story's own signed text; null when it can't be drawn now (the story is then given up).
+  RenderRequest? _partRequest(Entry entry, ParsedPart part) {
+    final catalog = manifest.catalog;
+    if (catalog == null || !_inWindow(entry, catalog, MsgClock.wallMs())) return null;
+    if (entry.preview && !runtime.gate.isPaired) return null;
+    final choice = texts.choose(entry, catalog, _valuesFor(entry, catalog), catalog.goalsDone);
+    if (choice == null) return null;
+    _shownLanguage[entry.id] = (choice.language, choice.usedFallback);
+    return RenderRequest(
+      ref: entry.ref,
+      message: part.message,
+      texts: choice.texts,
+      policy: manifest.policyOf(entry),
+      assets: entry.message['assets'],
+      values: choice.values,
+      theme: theme.tokens,
+      rtl: choice.rtl,
+      goalsDone: catalog.goalsDone,
+      textScaleCap: catalog.textScaleCap,
+      look: '$_epoch:${theme.stamp}:${choice.language}:${entry.stamp}',
+      images: choice.images,
+      local: entry.localNames(catalog.variableMaxLength),
+    );
+  }
+
+  /// A part of a story came up: the first time in a showing it is the part's reach, reported free.
+  @override
+  void onStoryPart(MessageRef ref, int showId, String partId, int index, int count, bool first) {
+    if (!first) return;
+    events.add(MessageEvent(MessageEvent.storyPart, ref, atMs: MsgClock.wallMs(), slideId: partId));
+    final entry = manifest.catalog?.entry(ref.messageId);
+    if (!ref.preview || entry == null || !runtime.gate.isPaired) return;
+    MessagePictures.showLocalValues = runtime.gate.showsValues;
+    previews.askPart(ref.messageId, showId, Entry.text(entry.delivery['fingerprint']), _shownLanguage[ref.messageId]?.$1,
+        partId, index, count);
+  }
+
+  /// A story left the screen: watched to its end, or left on a part. Never a dismissal.
+  @override
+  void onStoryLeft(MessageRef ref, int showId, String? partId, int index, String reason, bool watched) {
+    _storiesLeft.add(showId);
+    if (_storiesLeft.length > 100) _storiesLeft.remove(_storiesLeft.first);
+    final now = MsgClock.wallMs();
+    events.add(watched
+        ? MessageEvent(MessageEvent.storyComplete, ref, atMs: now)
+        : MessageEvent(MessageEvent.storyClose, ref, atMs: now, slideId: partId));
+    if (ref.preview) previews.storyLeft(showId);
+  }
+
+  // ---------------------------------------------------------------------------------------------- the app's own values
+
+  /// The app's own variables: names and descriptions, never values.
+  List<(String, String?)> _variables = const [];
+
+  /// The report of the names on its way, so it isn't sent twice.
+  String? _variablesSending;
+
+  /// The most names an app may list, and the longest description.
+  static const int maxVariables = 200;
+  static const int _maxDescription = 200;
+
+  /// `ClikgateMessages.setLocalVariables`: the names (and what each holds) the app can give values for. Names
+  /// that aren't short code names are left out. Only these names are ever asked for; they are reported, with the
+  /// app's version, so the team can use them. Their values stay on the phone.
+  void setLocalVariables(List<(String, String?)> list) {
+    final names = <String>{};
+    final kept = <(String, String?)>[];
+    for (final (name, description) in list) {
+      if (!Entry.variableName.hasMatch(name)) {
+        if (MsgLog.on) MsgLog.d('a local variable was left out: its name is not a letter followed by letters, digits or _');
+        continue;
+      }
+      if (kept.length >= maxVariables || !names.add(name)) continue;
+      final about = description?.trim();
+      kept.add((
+        name,
+        about == null || about.isEmpty
+            ? null
+            : about.runes.length > _maxDescription
+                ? String.fromCharCodes(about.runes.take(_maxDescription))
+                : about,
+      ));
+    }
+    _variables = kept;
+    LocalValues.declared = names;
+    if (MsgLog.on) MsgLog.d('Local variables: names reported, values never sent');
+    if (!_started) return;
+    setup.changed();
+    unawaited(_reportVariables());
+    // A message on screen that uses one of them is drawn again, asking for it
+    runtime.invalidate();
+  }
+
+  List<Map<String, String>> _variablesJson() => [
+        for (final (name, description) in _variables) {'name': name, if (description != null) 'description': description},
+      ];
+
+  /// Sends the names and descriptions with the app's version, only when they differ from the ones Clikgate last
+  /// took for this SDK key and mode. Never a value: nothing here holds one.
+  Future<void> _reportVariables() async {
+    await Guard.async(GuardSite.background, null, () async {
+      final mode = runtime.gate.current;
+      final http = runtime.http;
+      if (!_ready || mode == null || http == null || _variables.isEmpty) return;
+      final version = appVersion;
+      final body = utf8.encode(jsonEncode({
+        'variables': _variablesJson(),
+        if (version != null && version.isNotEmpty) 'app_version': version.length > 50 ? version.substring(0, 50) : version,
+      }));
+      final digest = Bytes.hex(Sha256.of(body));
+      final file = '${mode.modeFolder}/variables.sent';
+      if (digest == _variablesSending || await runtime.files.readText(file, 256) == digest) return;
+      _variablesSending = digest;
+      try {
+        final answer = await http.call('POST', '${MessageHttp.prefix}variables', body: body, maxBytes: 4096);
+        if (answer != null && answer.status >= 200 && answer.status < 300) await runtime.files.writeText(file, digest);
+        if (MsgLog.on) MsgLog.d('Local variables: names reported, values never sent');
+      } finally {
+        _variablesSending = null;
+      }
+    });
+  }
+
   // ---------------------------------------------------------------------------------------------- report, tools
 
   /// What the app reports about itself.
@@ -1024,6 +1366,7 @@ class Features extends DisplayListener implements MessageSource, GateListener {
         'language': texts.language,
         'app_version': appVersion,
         'referral_invite': actions.invite != null,
+        'variables': _variablesJson(),
       };
 
   /// "Clear cache": the stored images and manifest go. With a test SDK key, suspected crashes are forgotten too,

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart' show BuildContext, Widget;
 
+import '../assets/gate.dart' show AssetNeed;
 import '../layout/model.dart';
 import '../layout/plan.dart';
 import '../layout/styles.dart';
@@ -72,14 +73,54 @@ class RenderRequest {
   final String look;
 }
 
-/// What a place shows: one message, or several as a carousel ("Show eligible messages as a carousel").
+/// What a place shows: one message, several as a carousel ("Show eligible messages as a carousel"), or the
+/// circles of its stories.
 class PlaceContent {
-  const PlaceContent(this.requests, {this.rotation});
+  const PlaceContent(this.requests, {this.rotation, this.stories});
 
   final List<RenderRequest> requests;
 
   /// How several messages rotate; null for a single message.
   final CarouselSettings? rotation;
+
+  /// The circles of the place's stories: a place that has stories to show shows them alone, and showing them
+  /// is no view of any message.
+  final StoryRow? stories;
+}
+
+/// One story's circle: the story, its label in the person's language, whether the person has opened it before,
+/// and its picture (stored and verified; null: the label's first letter is drawn).
+class StoryCircle {
+  const StoryCircle(this.ref, this.label, {this.seen = false, this.picture});
+
+  final MessageRef ref;
+  final String label;
+  final bool seen;
+  final AssetNeed? picture;
+}
+
+/// The circles of a place's stories, in the order they are shown (not seen first, then by priority). [open]
+/// opens the story of a circle, with the rest of the row to move through.
+class StoryRow {
+  const StoryRow(this.circles, {required this.open, this.theme, this.rtl = false, this.textScaleCap = 1.3});
+
+  /// A place shows at most this many stories.
+  static const int most = 8;
+
+  final List<StoryCircle> circles;
+  final void Function(int index) open;
+
+  /// The ring of a story not seen yet is in the theme's primary colour.
+  final MessageTheme? theme;
+  final bool rtl;
+
+  /// How far the labels may grow with the phone's text size (the organisation's setting).
+  final double textScaleCap;
+
+  /// What decides how the row looks: the same key, the same row.
+  String get key => '${[
+        for (final circle in circles) '${circle.ref.key}:${circle.seen}:${circle.label}:${circle.picture?.sha256}',
+      ].join('|')}~${theme?.light.first}/${theme?.dark.first}~$rtl~$textScaleCap';
 }
 
 /// Picks what each place shows. Decides audiences on the phone, schedules, limits, priority and language.

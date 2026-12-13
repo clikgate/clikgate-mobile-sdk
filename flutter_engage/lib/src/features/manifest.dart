@@ -55,7 +55,12 @@ class ManifestJob {
 
 /// One message whose signature check passed, with its layout read strictly.
 class ReadMessage {
-  ReadMessage(this.sealed, this.delivery, this.parsed, this.problem);
+  ReadMessage(this.sealed, this.delivery, this.parsed, this.problem, [this.story]);
+
+  /// A story's own layout (its label, picture and parts), read from the same signed text; null for any other
+  /// message. [parsed] then holds every part's frame, so everything that looks at a message's blocks (its
+  /// actions, pictures and words) looks at the whole story.
+  final ParsedStory? story;
 
   final Sealed sealed;
 
@@ -96,6 +101,23 @@ class ManifestRead {
 }
 
 final RegExp _messageId = RegExp(r'^iam_[0-9A-Za-z]{26}$');
+
+/// The format of a story: its parts are full-screen layouts, so it has no format of its own among the others.
+const String storyFormat = 'story';
+
+/// Every part of [story] as one full-screen layout of one frame a part: what the action check, the pictures and
+/// the words of a message look at.
+ParsedMessage storyLayout(ParsedStory story) => ParsedMessage(
+      MessageFormat.fullScreen,
+      [
+        for (final part in story.parts) ...part.message.frames,
+      ],
+      const Dismiss(true, false, true),
+      false,
+      null,
+      version: Limits.newestSchemaVersion,
+    );
+
 final RegExp _variantName = RegExp(r'^([a-z]|control)$');
 
 /// Reads one manifest: its revocation notices first, then each message's signature, then the layout of every
@@ -158,12 +180,22 @@ ManifestRead? readManifest(ManifestJob job) {
     final entry = messages[sealed.index] as Map<Object?, Object?>;
     final message = sealed.message;
     ParsedMessage? parsed;
+    ParsedStory? story;
     SkipReason? problem;
     try {
       final version = message['schema_version'];
-      if (version != null && version != Limits.schemaVersion) throw const Refused(SkipReason.schemaVersionUnsupported);
+      if (version != null && version != Limits.schemaVersion && version != Limits.newestSchemaVersion) {
+        throw const Refused(SkipReason.schemaVersionUnsupported);
+      }
       final format = message['format'];
-      parsed = LayoutParser.parse(format is String ? format : '', message['content']);
+      if (format == storyFormat) {
+        // Read here, from the text whose signature was just checked: the parts, the label, the buttons and the
+        // dates are one signed document, and nothing of a story is used unless all of it passed
+        story = LayoutParser.parseStory(message['content']);
+        parsed = storyLayout(story);
+      } else {
+        parsed = LayoutParser.parse(format is String ? format : '', message['content']);
+      }
     } on Refused catch (refusal) {
       problem = refusal.reason;
     } catch (_) {
@@ -177,6 +209,7 @@ ManifestRead? readManifest(ManifestJob job) {
       },
       parsed,
       problem,
+      story,
     ));
     read.signedBy[sealed.digest] = sealed.keyId;
     if (sealed.preview) read.previews++;
@@ -371,6 +404,9 @@ class ManifestClient {
         };
         final etag = _etag;
         if (catalog != null && etag != null) headers['If-None-Match'] = etag;
+        // The newest layout this package draws: taps on any block, stories and the app's own values come with
+        // version 2 (without it Clikgate sends version-1 copies, and no story)
+        headers['Clikgate-Layout-Schema'] = '${Limits.newestSchemaVersion}';
         final version = appVersion();
         final answer = await http.call(
           'GET',
@@ -552,6 +588,7 @@ class ManifestClient {
       ref: ref,
       message: message,
       parsed: parsed,
+      story: item.story,
       delivery: item.delivery,
       notBeforeMs: (sealed.notBefore ?? 0) * 1000,
       notAfterMs: (sealed.notAfter ?? 0) * 1000,

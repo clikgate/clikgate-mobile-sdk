@@ -7,6 +7,7 @@ import '../features/setup.dart';
 import '../host/overlay.dart';
 import '../place/place.dart';
 import '../runtime/runtime.dart';
+import '../runtime/values.dart';
 import '../safety/clock.dart';
 import '../safety/guard.dart';
 import 'setup.dart';
@@ -98,6 +99,42 @@ abstract final class ClikgateMessages {
   static void registerAction(String key, FutureOr<void> Function(Map<String, String> values) handler) =>
       _do(() => _features.actions.register(key, handler));
 
+  /// Names are shared with Clikgate; values stay on this device and are never sent to Clikgate.
+  ///
+  /// The variables your app can fill in messages and stories (`{{first_name}}`). Their names and descriptions
+  /// are reported with your app version, so your team can pick them in the editor; give the values with
+  /// [onMessageValues]. Call it once when your app starts; a later call replaces the list. A name is a letter
+  /// followed by up to 39 letters, digits or `_` (others are left out); at most 200.
+  ///
+  /// ```dart
+  /// ClikgateMessages.setLocalVariables([
+  ///   ClikgateLocalVariable('first_name', description: 'Customer first name'),
+  ///   ClikgateLocalVariable('balance', description: 'Wallet balance, like ₦12,400'),
+  /// ]);
+  /// ```
+  static void setLocalVariables(List<ClikgateLocalVariable> variables) => _do(() => _features
+      .setLocalVariables([for (final variable in variables) (variable.name, variable.description)]));
+
+  /// Names are shared with Clikgate; values stay on this device and are never sent to Clikgate.
+  ///
+  /// Gives the values of the variables you named with [setLocalVariables]. [values] is called just before a
+  /// message or a story part that uses one is drawn, with the names it uses ([needed]), and nowhere else; it
+  /// answers a value for each name it has now, matched by name (a name it leaves out, or a value that isn't
+  /// text, shows the message's fallback, and names you didn't list are ignored). It may be `async`: after
+  /// 300 ms the message shows with fallbacks and stays on time. A value is used for that one drawing and
+  /// nowhere else: it isn't stored, logged or sent, and is cut to 60 characters as plain text. If [values]
+  /// throws, fallbacks are used and your app carries on. Pictures your team asks for from a paired phone cover
+  /// the values, unless the phone was paired with "Pair and show my values". `null` takes it away.
+  ///
+  /// ```dart
+  /// ClikgateMessages.onMessageValues((needed) async => {
+  ///   'first_name': session.user?.firstName,
+  ///   'balance': formatNaira(await wallet.currentBalance()),
+  /// });
+  /// ```
+  static void onMessageValues(FutureOr<Map<String, Object?>?> Function(List<String> needed)? values) =>
+      _do(() => LocalValues.source = values == null ? null : (needed) => values(needed));
+
   /// Your app's pages as path patterns (`/product/:id`, `/offers/*`). With any registered, a button whose page
   /// matches none of them opens its fallback instead.
   static void registerPaths(List<String> patterns) => _do(() => _features.actions.registerPaths(patterns));
@@ -161,6 +198,24 @@ abstract final class ClikgateMessages {
 
   static set isDebugLogEnabled(bool enabled) => _do(() => _features.setDebug(enabled));
 }
+
+/// One of your app's own variables, for your team to use in messages and stories as `{{name}}` (for example
+/// `first_name`). Names are shared with Clikgate; values stay on this device and are never sent to Clikgate.
+/// [name]: a letter, then up to 39 letters, digits or `_`. [description] tells your team what it holds, in a few
+/// words; never put a value in it.
+class ClikgateLocalVariable {
+  const ClikgateLocalVariable(this.name, {this.description});
+
+  final String name;
+  final String? description;
+}
+
+/// The same as [ClikgateLocalVariable], under the name the documentation's short examples use.
+typedef LocalVariable = ClikgateLocalVariable;
+
+/// The same as [ClikgateMessages], under the name the documentation's short examples use
+/// (`Engage.setLocalVariables`, `Engage.onMessageValues`).
+typedef Engage = ClikgateMessages;
 
 /// Goes around your app once, near its root (for example in `MaterialApp.builder`). Bottom sheets, dialogs and
 /// full-screen messages are drawn in it, over the app, and never as a page of your navigator.

@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
-import 'dart:ui' show PlatformDispatcher;
+
+import 'package:flutter/widgets.dart' show WidgetsBinding;
 
 import '../assets/http.dart';
 import '../runtime/picture.dart';
@@ -10,6 +11,20 @@ import '../runtime/runtime.dart';
 import '../safety/clock.dart';
 import '../safety/guard.dart';
 import '../safety/log.dart';
+import 'rules.dart';
+
+/// What a story's preview gathers part by part: each part's checks, and the first picture taken.
+class _StoryChecks {
+  _StoryChecks(this.messageId, this.fingerprint, this.language, this.count);
+
+  final String messageId;
+  final String fingerprint;
+  final String? language;
+  final int count;
+  final Map<String, Map<String, bool>> parts = {};
+  MessagePicture? first;
+  bool done = false;
+}
 
 /// "Preview on my phone": a paired phone sends the dashboard a picture of the previewed message alone, with how
 /// it came out here (it fits, no text is cut off, every image is drawn) and what the phone is. Only from a
@@ -43,6 +58,61 @@ class PhonePreviews {
   /// The server said this phone may not send previews (it isn't paired): none for the rest of the launch.
   bool _refused = false;
 
+  /// The stories being previewed, by showing.
+  final Map<int, _StoryChecks> _stories = {};
+
+  /// Part [index] of [count] ([partId]) of the previewed story [messageId] came up in the showing [showId]: its
+  /// picture is taken and its checks kept. Once every part has been checked, or the story leaves early
+  /// ([storyLeft]), the first part's picture goes with the checks of each part; the story passes only when
+  /// every part was checked and passed.
+  void askPart(String messageId, int showId, String? fingerprint, String? language, String partId, int index, int count) {
+    if (fingerprint == null || !_fingerprint.hasMatch(fingerprint)) return;
+    if (_refused || _stale.contains(fingerprint) || !runtime.gate.isPaired) return;
+    final story = _stories[showId] ??= _StoryChecks(messageId, fingerprint, language, count);
+    _tryPart(story, showId, partId, index, 0, first);
+  }
+
+  /// The previewed story of the showing [showId] left the screen: what was checked of it is sent.
+  void storyLeft(int showId) {
+    final story = _stories.remove(showId);
+    if (story != null) unawaited(Guard.async(GuardSite.background, null, () => _finish(story)));
+  }
+
+  void _tryPart(_StoryChecks story, int showId, String partId, int index, int attempt, Duration wait) {
+    Guard.later(() {
+      unawaited(Guard.async(GuardSite.background, null, () async {
+        // Only while that part is the one up: a picture of another part says nothing of this one
+        final up = runtime.stories.shown.value;
+        if (story.done || up == null || up.showId != showId || up.part != index) return;
+        final picture = await MessagePictures.take(runtime, showId);
+        if (story.done) return;
+        if (picture == null) {
+          if (attempt + 1 < tries) _tryPart(story, showId, partId, index, attempt + 1, again);
+          return;
+        }
+        story.parts[partId] = _checks(picture);
+        story.first ??= picture;
+        if (story.parts.length < story.count) return;
+        _stories.remove(showId);
+        await _finish(story);
+      }));
+    }, wait);
+  }
+
+  Future<void> _finish(_StoryChecks story) async {
+    final picture = story.first;
+    if (story.done || picture == null) return;
+    story.done = true;
+    final passed = story.parts.length >= story.count && story.parts.values.every((checks) => !checks.containsValue(false));
+    await _send(story.messageId, story.fingerprint, story.language, picture, parts: story.parts, passed: passed);
+  }
+
+  static Map<String, bool> _checks(MessagePicture picture) => {
+        'fits': picture.fits,
+        'text_not_cut_off': picture.textNotCutOff,
+        'images_loaded': picture.imagesLoaded,
+      };
+
   /// The showing [showId] shows the preview [messageId], whose manifest entry carries [fingerprint], in
   /// [language]. Its picture is taken once the message has settled where it is.
   void ask(String messageId, int showId, String? fingerprint, String? language) {
@@ -65,12 +135,16 @@ class PhonePreviews {
     }, wait);
   }
 
-  Future<void> _send(String messageId, String fingerprint, String? language, MessagePicture picture) async {
+  /// Sends [picture] with its checks; for a story, with each part's checks ([parts]), the whole passing only when
+  /// [passed].
+  Future<void> _send(String messageId, String fingerprint, String? language, MessagePicture picture,
+      {Map<String, Map<String, bool>>? parts, bool passed = true}) async {
     final facts = runtime.gate.current?.facts;
     final http = runtime.http;
     if (facts == null || http == null || picture.png.length > maxBytes) return;
-    final views = PlatformDispatcher.instance.views;
+    final views = WidgetsBinding.instance.platformDispatcher.views;
     final screen = views.isEmpty ? picture.width : views.first.physicalSize.width / views.first.devicePixelRatio;
+    final window = views.isEmpty ? null : views.first.physicalSize;
     final system = clean(facts.system, '.', 40);
     final device = <String, Object?>{
       'model': clean(facts.model, '.,', 80) ?? (facts.platform == 'ios' ? 'iPhone' : 'Android'),
@@ -79,19 +153,22 @@ class PhonePreviews {
       'appearance': picture.dark ? 'dark' : 'light',
       'text_scale': picture.textScale.clamp(0.5, 4.0),
       if (language != null && language.length <= 35 && _language.hasMatch(language)) 'language': language,
+      // A phone or a tablet (its whole screen), and how it was held
+      'device_type': Rules.deviceType(),
+      'orientation': window != null && window.width > window.height ? 'landscape' : 'portrait',
     };
-    final key = '$messageId$fingerprint${jsonEncode(device)}';
+    final key = '$messageId$fingerprint${jsonEncode(device)}${parts?.keys.join(',') ?? ''}';
     if (_refused || _stale.contains(fingerprint) || !_sent.add(key)) return;
     final details = jsonEncode({
       'message_id': messageId,
       'fingerprint': fingerprint,
       'framework': 'flutter',
       'device': device,
-      'checks': {
-        'fits': picture.fits,
-        'text_not_cut_off': picture.textNotCutOff,
-        'images_loaded': picture.imagesLoaded,
-      },
+      'checks': passed ? _checks(picture) : const {'fits': false, 'text_not_cut_off': false, 'images_loaded': false},
+      if (parts != null)
+        'parts': [
+          for (final part in parts.entries) {'part_id': part.key, 'checks': part.value},
+        ],
     });
     final random = Random.secure();
     final boundary = 'clikgate${[for (var i = 0; i < 24; i++) random.nextInt(16).toRadixString(16)].join()}';

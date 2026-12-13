@@ -75,6 +75,10 @@ class Pairing {
   /// The pairing click that has had its turn in this launch.
   String? _dealt;
 
+  /// The last yes was "Pair and show my values": pictures this phone takes for the dashboard show the app's own
+  /// values (on this phone only; they are covered otherwise).
+  bool _showValues = false;
+
   static bool isPairingLink(String linkId) => _link.hasMatch(linkId);
   static bool isPairingClick(String clickId) => _click.hasMatch(clickId);
 
@@ -147,11 +151,14 @@ class Pairing {
       if (!answer.isCompleted) answer.complete(yes);
     }
 
-    if (!runtime.overlay.ask(_question(app, said, () => said(false)))) return Future<bool>.value(false);
+    if (!runtime.overlay.ask(_question(app, said, () => said(false), () => said(true)))) {
+      return Future<bool>.value(false);
+    }
     return answer.future;
   }
 
-  Question _question(String app, void Function(bool yes) onAnswer, void Function() onGone) {
+  /// The question for [app]: "Pair", "Pair and show my values" ([onValues]), or "Not now".
+  Question _question(String app, void Function(bool yes) onAnswer, void Function() onGone, void Function() onValues) {
     final words = runtime.words;
     final name = app.length > _maxName ? app.substring(0, _maxName) : app;
     return Question(
@@ -159,8 +166,16 @@ class Pairing {
       (words['pair_text'] ?? '').replaceAll('{app}', name),
       words['pair_yes'] ?? '',
       words['pair_no'] ?? '',
-      onAnswer,
+      (yes) {
+        _showValues = false;
+        onAnswer(yes);
+      },
       onGone: onGone,
+      more: words['pair_values'],
+      onMore: () {
+        _showValues = true;
+        onValues();
+      },
     );
   }
 
@@ -242,7 +257,7 @@ class Pairing {
     final question = _question(app, (yes) => _answered(clickId, linkId, yes), () {
       _dealt = null;
       if (runtime.ambient.inFront) appInFront();
-    });
+    }, () => _answered(clickId, linkId, true));
     // Nobody to ask while no host widget is on the screen, or a message is up: the click is looked at again
     if (runtime.overlay.ask(question)) _dealt = clickId;
   }
@@ -278,8 +293,9 @@ class Pairing {
     // No answer, or one that says "later": nothing is known about the code or the click
     if (answer == null || answer.status >= 500 || answer.status == 429 || answer.status == 408) return null;
     if (answer.status != 200 || !taken(answer.body, id)) return false;
-    // Paired once the pairing is kept: a phone that can't keep it couldn't take a preview
-    await gate.paired();
+    // Paired once the pairing is kept: a phone that can't keep it couldn't take a preview. The choice to show the
+    // app's own values in its pictures is kept with it
+    await gate.paired(showValues: _showValues);
     if (!gate.isPaired) return null;
     if (MsgLog.on) MsgLog.d('pairing: answered in ${(MsgClock.micros() - sent) ~/ 1000} ms');
     _tell(onPaired);
