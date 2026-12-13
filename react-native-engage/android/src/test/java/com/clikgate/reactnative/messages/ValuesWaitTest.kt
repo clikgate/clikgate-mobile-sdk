@@ -120,12 +120,24 @@ class ValuesWaitTest {
 
   @Test
   fun anAnswerThatCannotBeReadIsNothing() {
-    val wait = ValuesWait()
+    val wait = ValuesWait(waitMs = 10_000)
+    // What the answering thread (JavaScript's) gets back: true, never the exception
+    val taken = AtomicReference<Any?>()
     val given = wait.ask(needed) { ask, _ ->
-      assertTrue(wait.answer(ask) { throw IllegalArgumentException("not a map") })
+      thread {
+        taken.set(
+          try {
+            wait.answer(ask) { throw IllegalArgumentException("not a map") }
+          } catch (t: Throwable) {
+            t
+          },
+        )
+      }.join()
       true
     }
+    assertEquals(true, taken.get())
     assertEquals(emptyMap<String, String?>(), given)
+    assertEquals(0, wait.open)
   }
 
   @Test

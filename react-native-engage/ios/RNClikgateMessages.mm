@@ -211,10 +211,13 @@ RCT_EXPORT_MODULE(ClikgateMessages)
 - (void)setValuesSource:(BOOL)present
 {
   __weak RNClikgateMessages *weakSelf = self;
-  [[ClikgateValuesRN shared] listen:self
-                               send:present ? ^BOOL(NSInteger ask, NSArray<NSString *> *needed) {
-                                 return [weakSelf emitValues:ask needed:needed];
-                               } : nil];
+  BOOL (^send)(NSInteger, NSArray<NSString *> *) = nil;
+  if (present) {
+    send = ^BOOL(NSInteger ask, NSArray<NSString *> *needed) {
+      return [weakSelf emitValues:ask needed:needed];
+    };
+  }
+  [[ClikgateValuesRN shared] listen:self send:send];
 }
 
 /// JavaScript's answer to a question for values, taken at once on the JavaScript thread. Late, twice
