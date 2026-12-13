@@ -37,8 +37,39 @@ Clikgate Engage for React Native starts at 3.0.0. Versions 2.x under this packag
 - Carousel slide sizes and spacing: besides `full` and `peek`, slides can be `centered_peek` (the slide in front in
   the middle, a neighbour showing on each side), with carousel-wide `slide_gap`, `side_inset` and
   `slide_corner_radius`. Your team sets them in the dashboard and the native add-ons draw them: no code in your app.
+- **Stories.** A place can show a row of up to 8 story circles, sliding sideways: a ring in the theme's primary
+  colour until a story is opened, grey after; not seen first, then by priority; named for screen readers ("Story:
+  Offers, not seen"); shown only once every picture of every part is stored and checked; the place collapses when
+  there is none. A tap opens the story over the app: up to 10 parts, each 3 to 15 seconds, with a bar per part, the
+  app's name, the story's label and a close button; tap, hold, pull down and swipe sideways; next and back buttons
+  when animations are off or a screen reader is on. A story with a trigger opens by itself and follows the pop-up
+  limits and quiet screens. A story opens only while `<ClikgateOverlayHost />` is mounted: without it the circles
+  show, but a tap opens nothing. No code beyond a place (`<ClikgatePlace name="home_stories" />`) and the overlay
+  host. The native add-ons send the story events (`inapp_story_part_view`, `inapp_story_close`,
+  `inapp_story_complete`).
+- **Any block can take a tap.** Besides buttons, an image, an icon, a line of text, a card or box, or the whole
+  message can open something, up to four in a message, each named for screen readers, with a tap area of at least 44
+  points and a press effect. A custom action or a page of your app arrives exactly as a button's does (your
+  registered handler, `Clikgate.onDeepLink`). A tap this phone can't do leaves only that block without it; the
+  message still shows.
+- **Your app's own variables.** Names are shared with Clikgate; values stay on this device and are never sent to
+  Clikgate. `Engage.setLocalVariables([{ name: 'first_name', description: '…' }])` names them (the native add-ons
+  report the names and descriptions when they change, and with the app's report);
+  `Engage.onMessageValues(async (needed) => ({ … }))` gives the values just before a message is drawn (300 ms at
+  most, text only, 60 characters at most, never stored, logged or sent). A name left out, a value that isn't text,
+  an error or a late answer shows the fallback, and the message still shows on time. Messages write them
+  `{{first_name}}` or `{{first_name|there}}`. `Engage` is `ClikgateMessages` under a shorter name; new types
+  `ClikgateLocalVariable`, `ClikgateMessageValues` and `ClikgateMessageValuesAnswer`. An app that names no variables
+  makes no new call.
+- **Tablets and wide windows.** Messages can be meant for phones or tablets (a whole screen at least 600 points or dp
+  on its shorter side). On a wide window dialogs keep to 480, bottom sheets to 640, full-screen messages, stories,
+  banners and cards to a centred column of 600, following the window's size, not the device's. A place takes the
+  width your layout gives it: give it the full width.
+- **Preview on my phone** sends whether the device is a phone or a tablet and which way it is held, and for a story
+  the checks of each part. Pairing can be "Pair and show my values", so pictures taken on that phone show your app's
+  own values instead of covering them.
 - Expo config plugin `"plugins": ["@clikgate/react-native-engage"]`: no options, changes no file, warns when the New
   Architecture is off.
 - Size in an app (this package's own JavaScript and native glue; the native add-ons are measured by themselves):
-  Android arm64 132.8 KB, iOS arm64 125.6 KB; limit 150 KB. Of that the JavaScript is 51.1 KB as Hermes bytecode
-  (34.4 KB minified).
+  Android arm64 144.3 KB, iOS arm64 144.8 KB; limit 150 KB. Of that the JavaScript is 56.3 KB as Hermes bytecode
+  (38.5 KB minified).

@@ -1,8 +1,9 @@
 # Clikgate Engage for React Native — in-app messages
 
-`@clikgate/react-native-engage` shows the in-app messages your team creates in Clikgate: inline banners, cards and
-carousels in named places on your screens, and bottom sheets, dialogs and full-screen messages over your app. Each
-message is drawn natively, in your app's own font and colours.
+`@clikgate/react-native-engage` shows the in-app messages your team creates in Clikgate: inline banners, cards,
+carousels and rows of story circles in named places on your screens, and bottom sheets, dialogs, full-screen messages
+and stories over your app. Each message is drawn natively, in your app's own font and colours, and can greet the
+person with values your app fills in on the phone (section 7).
 
 It is an add-on to `@clikgate/react-native` (the Clikgate SDK for React Native, see [react-native.md](react-native.md)),
 which it needs. It is a thin layer over the native Clikgate Engage add-ons for Android and iOS:
@@ -10,7 +11,8 @@ which it needs. It is a thin layer over the native Clikgate Engage add-ons for A
 - the **native add-ons** fetch your organisation's messages, check each one's signature, store its images, lay it
   out and draw it with native views;
 - **this package** starts them, tells them about your app (its public signing keys, languages, screens, custom
-  actions and pages, theme), and gives each place on your screens the room its message needs.
+  actions and pages, theme, the names of its own variables), gives each place on your screens the room its message
+  needs, and passes your app's values to the native add-on when a message asks for them.
 
 Your app's JavaScript can't show, build or change a message. It can start and stop in-app messages, describe your
 app and give a place room.
@@ -19,7 +21,7 @@ Requirements:
 
 - React Native 0.76 or later with the **New Architecture** (as `@clikgate/react-native`).
 - `@clikgate/react-native` 2.1.8 or later, below 3.0.0, set up as its guide says.
-- Expo: SDK 52 or later with a development build or `npx expo prebuild`. Not Expo Go (section 13).
+- Expo: SDK 52 or later with a development build or `npx expo prebuild`. Not Expo Go (section 14).
 
 ## 1. Install
 
@@ -70,7 +72,7 @@ await ClikgateMessages.configure({
 | `language` | The language your app is in now. |
 | `actions` | Custom actions buttons can run, by key (section 6). |
 | `paths` | Pages your app opens by path: suggested to your team in the editor, and the list the phone checks (section 6). |
-| `theme` | Your colours, corner radius and font (section 8). |
+| `theme` | Your colours, corner radius and font (section 9). |
 | `checkIntervalSeconds` | How often, in seconds, the phone checks for changes while the app is in the foreground. Default 180, allowed 60 to 900 (below). |
 
 The options are typed as `ClikgateMessagesConfig`. `configure` resolves `true` when in-app messages may run in
@@ -132,8 +134,8 @@ Rules that always win over your setting, to save your users' data and battery:
 
 ## 3. The overlay host
 
-`<ClikgateOverlayHost />` lets messages show over your app: bottom sheets, dialogs, full-screen messages, and the
-preview of any message on a paired phone. Put it once in your root component, **next to** your navigation, not
+`<ClikgateOverlayHost />` lets messages show over your app: bottom sheets, dialogs, full-screen messages, **stories**,
+and the preview of any message on a paired phone. Put it once in your root component, **next to** your navigation, not
 around it:
 
 ```tsx
@@ -155,9 +157,13 @@ with native views and takes it away again; nothing of your app is changed. On An
 window of its own and stays above messages. On iOS messages show in a window above your app's, so above a `Modal`
 too.
 
-**No pop-up shows without it.** Leave the host out and your app gets inline messages in places only. Mount it only
-where pop-ups are welcome (after sign-in, outside a checkout) and they stay away everywhere else: when the host
-is taken out, a pop-up that is up leaves, and none comes until the host is back.
+**No pop-up and no story shows without it.** Leave the host out and your app gets inline messages in places only.
+Mount it only where pop-ups are welcome (after sign-in, outside a checkout) and they stay away everywhere else: when
+the host is taken out, a pop-up or a story that is up leaves, and none comes until the host is back.
+
+**Stories need it too.** Story circles show in a place whether the host is mounted or not, but a tap on a circle
+opens its story over your app through the host: while the host isn't mounted, a tap on a circle opens nothing.
+An app with a place for stories keeps the host mounted wherever that place can be seen.
 
 ## 4. Places
 
@@ -186,6 +192,10 @@ import { ClikgatePlace } from '@clikgate/react-native-engage';
   place opens to the message's height in one short move, or at once when the phone has animations off.
 - **Test ID.** `testID` goes on the place's view, for your UI tests. While in-app messages are off the place
   renders nothing, so it isn't there.
+- **Tablets and wide windows.** On a wide screen a message is at most 600 points wide (dp on Android), centred in
+  the place. Give the place the full width of the screen, with your usual side margins, and leave the centring to
+  the message. The place follows the window, not the device: split screen, a foldable opened or closed and turning
+  the phone redraw it at the new width.
 
 The props are typed as `ClikgatePlaceProps`.
 
@@ -202,6 +212,41 @@ Your team sets how a carousel looks in the dashboard; the native add-ons draw it
 
 Sizes are in dp on Android and points on iOS. Give the place the full width of the screen (no side margins) when the
 neighbours should reach its edges.
+
+### Stories
+
+A story is a short run of full-screen parts (up to 10) that people tap through. Your team makes it in the dashboard
+and the native add-ons draw it. Your app needs two things, and no code beyond them:
+
+1. **A place for the circles**, for example at the top of your home screen:
+
+   ```tsx
+   <ClikgatePlace name="home_stories" style={{ marginBottom: 12 }} />
+   ```
+
+2. **`<ClikgateOverlayHost />` mounted** (section 3). The circles show in the place without it, but **a story opens
+   only through the overlay host**: while it isn't mounted, a tap on a circle opens nothing.
+
+No call, no prop and no event of your own. A place for stories is a place like any other: give it a name your team
+will see, `screen` where the screen can be covered, and keep it out of the rows of a recycled list.
+
+In the place, the stories for it show as a row of up to 8 circles with their labels, sliding sideways when they
+don't all fit (also inside a vertical `ScrollView`): a ring in your theme's primary colour for a story not seen yet,
+a grey one once it was opened. Unseen stories come first, then by priority. Screen readers call each one "Story:
+Offers, not seen" (or "seen"). A place shows its circles only once every picture of the story is on the phone and
+checked. With no story to show, the place collapses and takes no room, as an empty place does.
+
+Each part shows for its own time (3 to 15 seconds) with a bar per part at the top, your app's name, the story's label
+and a close button. Tap the right side for the next part, the left side for the one before, hold to pause, pull down
+to close, swipe sideways for the next or previous story; Back on Android closes it. When the phone is set to remove
+animations, or a screen reader is on, parts wait to be moved on and next and back buttons show. A story with a
+trigger (app open, a screen, a goal, a link that opened the app) opens over the screen by itself instead, and
+follows the same limits and quiet screens as other pop-ups. Taking the overlay host out, or `setEnabled(false)`,
+closes a story that is up.
+
+A part's button, and any tappable block in it, runs its action as a button does (section 6). The native add-ons
+report what happens (one view per story opened, each part's views and taps, where a story was closed, and whether
+it was watched to the end); your JavaScript is told nothing and needs to be told nothing.
 
 ### Style rules
 
@@ -294,8 +339,9 @@ changed.
 
 ## 6. Custom actions and app pages
 
-**Custom actions** are buttons that run your own code (for example `open_kyc`). Your team picks the action in the
-editor; your handler runs just after the tap, with the values the message gives, as text. Its type is
+**Custom actions** are buttons that run your own code (for example `open_kyc`). Any tappable block can run one too
+(below). Your team picks the action in the editor; your handler runs just after the tap, with the values the message
+gives, as text. Its type is
 `ClikgateActionHandler`: `(values: Readonly<Record<string, string>>) => void | Promise<void>`.
 
 ```ts
@@ -337,7 +383,81 @@ once your app has registered any, a button whose page matches none of them opens
 your listener, because this version of your app doesn't know that page. Register none, and every page goes to
 your listener.
 
-## 7. Languages
+**Tappable blocks.** Besides buttons, your team can make an image, an icon, a line of text, a card or box, or the
+whole message tappable: up to four tappable things in a message, buttons included, each named for screen readers,
+with a tap area of at least 44 points and a press effect. A tap on one runs its action exactly as a button's: a custom
+action reaches the handler you registered, a page of your app reaches your `Clikgate.onDeepLink` listener, with the
+same checks. A block whose action this phone can't do is shown without it, and the rest of the message still shows.
+There is nothing to add to your code.
+
+## 7. App variables
+
+Names are shared with Clikgate; values stay on this device and are never sent to Clikgate.
+
+A message can greet the person by name or show a balance your app knows, written `{{first_name}}` or, with a
+fallback for that one use, `{{first_name|there}}`. Your app does two things: it names the variables it can fill,
+and it gives their values when a message asks for them.
+
+```ts
+import { Engage } from '@clikgate/react-native-engage';
+
+Engage.setLocalVariables([
+  { name: 'first_name', description: 'Customer first name' },
+  { name: 'balance', description: 'Wallet balance, like ₦12,400' },
+  { name: 'tier', description: 'Bronze, Silver or Gold' },
+]);
+
+Engage.onMessageValues(async (needed) => ({
+  first_name: session.user?.firstName,
+  balance: formatNaira(await wallet.currentBalance()),
+  tier: session.user?.tier,
+}));
+```
+
+`Engage` is `ClikgateMessages` under a shorter name: `ClikgateMessages.setLocalVariables` is the same call. A
+variable is a plain object (`ClikgateLocalVariable`: `name`, and a `description` if you like). The function
+(`ClikgateMessageValues`) may be plain or `async`; it gets the names it is asked for and answers an object of text
+by name (`ClikgateMessageValuesAnswer`).
+
+**Naming your variables** with `setLocalVariables`:
+
+- Call it once when your app starts, best before `configure`: the names then go with the start. After `configure`
+  works too. A later call replaces the list.
+- A name is a letter, then up to 39 letters, digits or `_` (`first_name`, `balance`), at most 200 of them. A name of
+  another form is left out, with one line in the log. A description (up to 200 characters) is for your team: never
+  put a value in it.
+- Only the names and descriptions are sent, by the native add-on, with your app version, and again only when they
+  change. Your team sees them in Settings › In-app messages › App variables, where it adds a sample value (for the
+  dashboard's previews) and a default fallback for each, and "Check my setup" lists them (section 11).
+
+**Giving the values** with `onMessageValues`:
+
+- Your function is called only when a message that uses one of your variables is about to be drawn, with only the
+  names that message uses. A message without your variables never calls it. Values are matched by name, so
+  adding or reordering variables never puts one where another should be; a name you didn't list is ignored.
+- Return a value for each name you have now, **as text**. A number is yours to format (`String(points)`,
+  `formatNaira(balance)`): a value that isn't text takes the fallback, and the log says so once.
+- **You have 300 ms.** A name left out, a value that isn't text, a function that throws or rejects, or an answer that
+  comes later shows the message's fallback, and the message still shows on time. Your function's error is never
+  printed (its message could hold a value) and never counts against in-app messages.
+- **Nobody signed in:** return nothing (`{}` or `undefined`), and the fallbacks show. There is nothing to clear on
+  sign-out.
+- **A value is used for that one drawing only.** It isn't stored, logged or sent to Clikgate. It fills words only
+  (text, headings, button labels, image descriptions), never a link or an action, as plain text cut to 60
+  characters at most (fewer when your Clikgate settings say so) with control characters removed. Pictures your team
+  asks for from a paired phone (section 10) cover the values, unless the phone was paired with "Pair and show my
+  values".
+- **Give the function at every start of your JavaScript.** It lives in your JavaScript: after a reload in
+  development it is gone until your startup code runs again, and messages show their fallbacks until then.
+  `onMessageValues(null)` takes it away.
+- **Keep it fast and free of side effects.** It can be called again before an earlier call has answered (two
+  messages getting ready at once, or a message asked for again), and after 8 calls without an answer it isn't
+  called again until one of them answers.
+
+Clikgate's own values (`{{campaign_name}}`, `{{reward_amount}}` and the others) are written the same way and filled
+by Clikgate, not by your function.
+
+## 8. Languages
 
 Pass your app's languages and its current language to `configure`, and tell the package when the language changes.
 With i18next:
@@ -354,7 +474,7 @@ i18n.on('languageChanged', (code) => ClikgateMessages.setLanguage(code));
 A message on screen is drawn again in the new language at once, or closes when it has no version in that language
 and no fallback.
 
-## 8. Your brand
+## 9. Your brand
 
 Give a theme, to `configure` or later to `setTheme`. Messages your team sets to "Match my app" use its colours,
 corner radius and appearance; every message uses its font:
@@ -405,7 +525,7 @@ The weight words are Thin or Hairline (100), ExtraLight or UltraLight (200), Lig
 File names are compared without regard to letter case, spaces, `-` and `_`. Italic files aren't used. When
 nothing is found, messages use the phone's own font.
 
-## 9. Previews and pairing
+## 10. Previews and pairing
 
 To see a message on your own phone ("Preview on my phone" in the dashboard), pair the phone. Pairing works in
 test builds and in the app from the store: what a paired phone may show is decided by the native add-on from each
@@ -455,7 +575,7 @@ off, and Clikgate is told, so the dashboard lists the phone no more (the phone i
 can't be reached). It answers nothing and never throws; before `configure` has answered it does nothing. Offer it
 on the same screen that pairs. To preview again, pair the phone again.
 
-## 10. Check my setup
+## 11. Check my setup
 
 ```ts
 const steps = await ClikgateMessages.checkSetup(); // [{ name, passed }]
@@ -483,9 +603,9 @@ failed; after repeated failures, the five checks of the build and then `healthy`
 
 While in-app messages run, the native add-on's steps follow: the theme, the places, the screens, every button's page
 and custom action in the messages this phone has, the languages and the font. With a test SDK key the result also
-appears in the dashboard.
+appears in the dashboard, with the names of the app variables your app gave `setLocalVariables` (never a value).
 
-## 11. The off switch
+## 12. The off switch
 
 ```ts
 ClikgateMessages.setEnabled(false);
@@ -501,7 +621,7 @@ ClikgateMessages.setEnabled(false);
 In-app messages can also be stopped from Clikgate's side, and the native add-ons stop by themselves when something
 is wrong on the phone. A place then simply closes.
 
-## 12. Status
+## 13. Status
 
 ```ts
 const { on, reason } = ClikgateMessages.status();
@@ -533,11 +653,12 @@ build too.
 
 `ClikgateMessages.version` and the exported `VERSION` are this package's version, for example `3.0.0`.
 
-## 13. Old architecture, Expo Go and the web
+## 14. Old architecture, Expo Go and the web
 
 On these, in-app messages stay off and nothing else changes:
 
-- **Old architecture.** `status().reason` is `old_architecture` and the log has one line. Your app runs as before.
+- **Old architecture.** `status().reason` is `old_architecture` and the log has one line. Your app runs as before;
+  `setLocalVariables` and `onMessageValues` only remember what they were given, and your function is never called.
 - **Expo Go.** Expo Go can't load this package's native code: `status().reason` is `not_linked`, with one line in
   the log. Use a development build to see messages.
 - **Web.** `status().reason` is `unsupported_platform`, with no line, so code shared with the web needs no check.
@@ -548,7 +669,7 @@ nothing. You don't need to wrap them in a check of your own.
 A JavaScript update delivered over the air is checked against the native code the app was built with. When they
 can't work together: `native_mismatch`, one line, messages off until the app is built again.
 
-## 14. The Expo config plugin
+## 15. The Expo config plugin
 
 ```json
 { "expo": { "plugins": ["@clikgate/react-native-engage"] } }
@@ -558,7 +679,7 @@ can't work together: `native_mismatch`, one line, messages off until the app is 
 - It changes no native file. Autolinking is all the native project needs.
 - It warns at prebuild when the app sets `newArchEnabled: false`, for the app or for one platform.
 
-## 15. How it is built to be safe
+## 16. How it is built to be safe
 
 - **Nothing runs until you ask.** Importing the package and mounting its components load no native module. Nothing
   is looked at until you call `configure`. On the phone the package keeps no file, no stored value and no thread of
@@ -584,7 +705,7 @@ can't work together: `native_mismatch`, one line, messages off until the app is 
 - **Versions are checked at run time.** The package checks the Clikgate SDK's version and that its native code and
   JavaScript can work together, and stays off with one line when they don't fit.
 
-## 16. Troubleshooting
+## 17. Troubleshooting
 
 Start with `ClikgateMessages.status().reason`:
 
@@ -610,9 +731,11 @@ Messages are on but one doesn't show:
 | No inline message | The place's `name` is exactly the one your team picked, and the place is on screen. |
 | No pop-up | `<ClikgateOverlayHost />` is mounted, and the screen is reported (section 5) with the name your team picked. Quiet screens never get pop-ups. |
 | A message with a button never shows | Its custom action is registered before `configure` (section 6). |
-| Wrong language | `setLanguage` is called when your app's language changes (section 7). |
+| Story circles show, but a tap on one opens nothing | `<ClikgateOverlayHost />` is mounted while the circles are on screen (sections 3 and 4). |
+| A message shows its fallback instead of your value | The name is in `setLocalVariables` exactly as the message writes it, `onMessageValues` was given at this start of your JavaScript, it answers within 300 ms, and the value is text, not a number (section 7). |
+| Wrong language | `setLanguage` is called when your app's language changes (section 8). |
 | An empty gap around a place | The parent uses `gap`: give the place margins instead (section 4). |
-| Scanning the dashboard's QR code doesn't ask to pair | Your app hands Clikgate links to the Clikgate SDK (the iOS and Android setup in [react-native.md](react-native.md)). For a person who opted out of tracking, pair with a code (section 9). |
+| Scanning the dashboard's QR code doesn't ask to pair | Your app hands Clikgate links to the Clikgate SDK (the iOS and Android setup in [react-native.md](react-native.md)). For a person who opted out of tracking, pair with a code (section 10). |
 
 `ClikgateMessages.setDebugLogEnabled(true)` explains in the device log why each message did or didn't show, with
 internal IDs only. The native add-ons keep it to test builds. `ClikgateMessages.clearCache()` deletes the stored
@@ -633,11 +756,16 @@ transformIgnorePatterns: [
 ],
 ```
 
-## 17. Example app
+## 18. Example app
 
-`react-native-engage/example` (bare React Native 0.86.3): a home screen and a wallet screen with three places
-(`home_top`, `home_bottom`, `wallet_banner`), the overlay host, a custom action (`open_wallet`), the language and
-off switches, pairing with a code from the dashboard, "Check my setup" and "Clear cache". Both packages are
+`react-native-engage/example` (bare React Native 0.86.3): a home screen and a wallet screen with places for stories
+(`home_stories`, and `wallet_stories` with `screen`) and for other messages (`home_top`, `home_bottom`,
+`wallet_banner`), the overlay host with a switch to take it out (to see a story close and the circles stay), a
+custom action (`open_wallet`), the language and off switches, pairing with a code from the dashboard, "Check my
+setup" and "Clear cache". Its app variables (`first_name`, `balance`, `tier`) are named before `configure` in
+`index.js`; the wallet screen's "App variables" panel signs a person in and out and sets how the function answers
+(at once, after 200 ms, after 500 ms, with an error, or with a number instead of text), so each case of section 7
+can be seen on a phone. Both packages are
 linked from this repository (`example/react-native.config.js`), and Metro resolves them from their sources
 (`example/metro.config.js`).
 
@@ -659,7 +787,7 @@ organisation's public keys separated by commas. Without `CLIKGATE_SIGNING_KEYS` 
 home screen says `no_signing_keys`. `CLIKGATE_API_BASE_URL` is only for running against another address of the
 Clikgate API.
 
-## 18. Development
+## 19. Development
 
 ```sh
 cd react-native-engage

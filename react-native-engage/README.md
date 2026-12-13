@@ -1,13 +1,14 @@
 # @clikgate/react-native-engage
 
 Clikgate Engage for React Native and Expo: in-app messages your team creates in Clikgate (banners, cards,
-carousels, bottom sheets, dialogs and full-screen messages), drawn natively by your app in its own font and
-colours.
+carousels, stories, bottom sheets, dialogs and full-screen messages), drawn natively by your app in its own font and
+colours, with your app's own values filled in on the phone.
 
 It is an add-on to [`@clikgate/react-native`](https://www.npmjs.com/package/@clikgate/react-native), which it needs:
 a thin layer over the native Clikgate Engage add-ons for Android and iOS. The native add-ons check each message,
 store its images, lay it out and draw it with native views. This package starts them, tells them about your app
-(its keys, languages, screens and custom actions) and gives each place on your screens the room its message needs.
+(its keys, languages, screens, custom actions and the names of its own variables), gives each place on your screens
+the room its message needs, and hands your app's values to the native add-on when a message asks for them.
 
 Integration guide: [docs/react-native-engage.md](https://github.com/clikgate/clikgate-mobile-sdk/blob/main/docs/react-native-engage.md).
 
@@ -64,7 +65,8 @@ navigation (not around it). It has no children and takes no space:
 </>
 ```
 
-No pop-up shows while it isn't mounted: leave it out for inline messages only.
+No pop-up and no story shows while it isn't mounted: leave it out for inline messages only. Story circles still
+show in a place without it, but a tap on one opens nothing, so an app with stories keeps the host mounted.
 
 **3. Add places** where your team can show inline messages. Give each one a name your team will see in the
 dashboard:
@@ -95,12 +97,66 @@ or from inside a screen, with `<ClikgateScreen name="wallet" />`.
 ClikgateMessages.registerAction('open_kyc', () => navigation.navigate('Kyc'));
 ```
 
-A message whose button names an action your app hasn't registered isn't shown.
+A message whose button names an action your app hasn't registered isn't shown. Any tappable block (an image, a
+card, a line of text, the whole message) can run a custom action too, exactly as a button does.
 
 A button can also open a page of your app by its path. It reaches your `Clikgate.onDeepLink` listener, on Android
 and on iOS. Pages you register (`paths` in `configure`, or `registerPaths`) are suggested to your team in the
 editor and are the list the phone checks: once you register any, a button whose page matches none of them opens
 its fallback instead. Register none, and every page goes to your listener.
+
+## Stories
+
+A place can show a row of story circles; a tap on one opens the story over your app. Add a place for them and keep
+the overlay host mounted. Nothing else:
+
+```tsx
+<ClikgatePlace name="home_stories" style={{ marginBottom: 12 }} />
+```
+
+and `<ClikgateOverlayHost />` once in your root component (step 2).
+
+**A story opens only through `<ClikgateOverlayHost />`.** Without it the circles show, but a tap opens nothing. The
+place collapses when there is no story to show. Keep it out of the rows of a recycled list, as every place. Story
+events, the seen state, the player's gestures and screen readers are the native add-ons': your JavaScript does
+nothing for them.
+
+## App variables
+
+Names are shared with Clikgate; values stay on this device and are never sent to Clikgate.
+
+```ts
+import { Engage } from '@clikgate/react-native-engage';
+
+Engage.setLocalVariables([
+  { name: 'first_name', description: 'Customer first name' },
+  { name: 'balance', description: 'Wallet balance, like ₦12,400' },
+  { name: 'tier', description: 'Bronze, Silver or Gold' },
+]);
+
+Engage.onMessageValues(async (needed) => ({
+  first_name: session.user?.firstName,
+  balance: formatNaira(await wallet.currentBalance()),
+  tier: session.user?.tier,
+}));
+```
+
+Messages write them `{{first_name}}` or `{{first_name|there}}`. `Engage` is `ClikgateMessages` under a shorter name.
+
+- Call `setLocalVariables` once at start, best before `configure` (the names then go with the start); a later call
+  replaces the list. Only names and descriptions are sent, by the native add-on, when they change.
+- `onMessageValues` is called only when a message that uses a variable is about to be drawn, with only that
+  message's names. Return text, within 300 ms. A name left out, a value that isn't text (format a number yourself),
+  a throw or a late answer shows the fallback, and the message still shows on time.
+- Nobody signed in: return nothing (`{}` or `undefined`). There is nothing to clear on sign-out.
+- Values aren't stored, logged or sent. Pictures for the dashboard from a paired phone cover them, unless the phone
+  was paired with "Pair and show my values".
+- Give the function at every start of your JavaScript: it is JavaScript state, gone after a reload in development
+  until your startup code runs again.
+- Keep it fast and free of side effects: it can be called again before an earlier call has answered, and after 8
+  calls without an answer it is left alone until one answers.
+
+The guide's "App variables" section has the details.
 
 ## Signing keys
 
@@ -242,6 +298,25 @@ on the web, none. Lines start with `[Clikgate Engage]`.
 - In a parent that spaces its children with `gap`, an empty place still counts as a child. Give the place margins
   instead.
 - Keep places out of the rows of a recycled list (`FlatList`, `SectionList` and similar). A list's header is fine.
+- On tablets a message is at most 600 points wide (dp on Android), centred in the place: give the place the full
+  width.
+
+## API
+
+| Name | What it is |
+|---|---|
+| `ClikgateMessages` (also `Engage`) | `configure`, `setLanguage`, `setScreen`, `setTheme`, `setEnabled`, `isEnabled`, `registerAction`, `registerPaths`, `setLocalVariables`, `onMessageValues`, `pair`, `unpair`, `checkSetup`, `clearCache`, `setDebugLogEnabled`, `status`, `version` |
+| `<ClikgatePlace name screen? />` | A place for inline messages and story circles (`ClikgatePlaceProps`). |
+| `<ClikgateOverlayHost />` | Lets pop-ups and stories show over your app. |
+| `<ClikgateScreen name />` | Reports a screen from inside it (`ClikgateScreenProps`). |
+| `ClikgateMessagesConfig` | The options of `configure`. |
+| `ClikgateMessageTheme`, `ClikgateMessageColors` | Your theme. |
+| `ClikgateActionHandler` | A custom action's handler. |
+| `ClikgateLocalVariable` | One of your app's variables: `{ name, description? }`. |
+| `ClikgateMessageValues` | Your function for `onMessageValues`: `(needed) => answer`, plain or `async`. |
+| `ClikgateMessageValuesAnswer` | What it answers: text by name, or nothing. |
+| `ClikgateMessagesStatus`, `ClikgateMessagesOffReason`, `ClikgateSetupStep` | What `status()` and `checkSetup()` answer. |
+| `VERSION` | This package's version. |
 
 ## How it is built to be safe
 
