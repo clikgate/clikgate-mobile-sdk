@@ -3,6 +3,28 @@
 
 ## Unreleased: In-app messages
 
+- **Stories.** A place can show a row of up to 8 story circles: a ring in the theme's primary colour until a story
+  is opened, grey after; unseen first, then by priority; named for VoiceOver ("Story: Offers, not seen"); shown only
+  once every picture of the story is stored and checked. A tap opens the story full screen: up to 10 parts, each 3
+  to 15 seconds, with progress bars, the app's name, the story's label and a close button, and next and back
+  buttons with Reduce Motion or VoiceOver on. A story with a trigger opens by itself and follows the pop-up limits
+  and quiet screens; a host that allows no pop-ups closes it. Events: one `inapp_view` per story opened,
+  `inapp_story_part_view`, `inapp_story_close` (with the part it was closed on) and `inapp_story_complete`; a tap
+  in a story names its part.
+- **Your app's own variables.** Names are shared with Clikgate; values stay on this device and are never sent to
+  Clikgate. `ClikgateMessages.setLocalVariables(_:)` reports names and descriptions (only when they change);
+  `ClikgateMessages.onMessageValues(_:)` (with a reply, or `async`) gives the values just before a message is
+  drawn, within 300 ms, else the fallbacks show. Messages write them `{{first_name}}` or `{{first_name|there}}`,
+  and Clikgate's own values the same way.
+- **Tablets.** Messages can be meant for phones or tablets (a screen at least 600 points on its shorter side).
+- **Any block can take a tap** (layout version 2; the manifest call says `Clikgate-Layout-Schema: 2`). A tap on the
+  whole message is reported with `button_id` `message`, and VoiceOver reads such a message as one button named
+  by its label.
+- **Preview on my phone** sends whether the device is a phone or a tablet and which way it is held, and for a
+  story the checks of each part. Pairing can be "Pair and show my values", so previews picture your app's own
+  values instead of grey boxes.
+- **Size.** With stories, the app's own variables, tap areas and wide-screen columns, Clikgate Engage adds 699.7 KB to
+  an app that has the Clikgate SDK (measured on its own, `-Osize`); the build holds it under 700 KB.
 - **Dark mode keeps buttons readable.** A primary colour given for light mode only also serves dark mode, and now
   the text on it goes with it: dark mode takes the light on-primary colour unless the app gives a dark primary or a
   dark on-primary (the neutral dark on-primary, made for the neutral dark primary, read at 3.6:1 on a brand green).
