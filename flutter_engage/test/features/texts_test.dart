@@ -268,6 +268,28 @@ void main() {
       }
     });
 
+    test('from layout version 2 a use in double braces is read whole: Clikgate\'s own filled, the app\'s left as written',
+        () {
+      String? twice(String name, String? use) => name == 'campaign_name' ? (use ?? 'A') : null;
+      String? once(String name) => name == 'reward_amount' ? '5' : null;
+      const cases = [
+        ('Join {{campaign_name}}', 'Join A'),
+        ('Join {{ campaign_name | our offer }}', 'Join  our offer '),
+        ('Hi {{first_name}} and {{first_name|there}}', 'Hi {{first_name}} and {{first_name|there}}'),
+        ('{reward_amount} for {{campaign_name}}', '5 for A'),
+        // Never read inside a use in double braces, so an app's name is never taken for one of the five
+        ('{{reward_amount_x}} {{campaign_name}}', '{{reward_amount_x}} A'),
+        ('{{bad name}} stays', '{{bad name}} stays'),
+      ];
+      for (final (text, shown) in cases) {
+        expect(TextsFeature.fill(text, once, twice: twice), shown, reason: text);
+      }
+      // One of the five with nothing to stand in for it: the message isn't shown
+      expect(TextsFeature.fill('{{reward_amount}}', once, twice: (name, use) => use), isNull);
+      // Version 1 reads single braces only, as before
+      expect(TextsFeature.fill('{{reward_amount}}', once), '{5}');
+    });
+
     test('verification.json: a value is used exactly when the vectors accept it, else the fallback', () {
       final cases = (signingVectors('verification')['placeholder_values'] as List<Object?>).cast<Map<String, Object?>>();
       expect(cases, hasLength(greaterThanOrEqualTo(226)));

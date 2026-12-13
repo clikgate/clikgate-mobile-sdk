@@ -154,6 +154,25 @@ void main() {
       ]);
     });
 
+    test('a story\'s reach, where it was left and that it was watched to its end carry ids only', () async {
+      final story = MessageRef(messageId(5), 2);
+      events.add(MessageEvent(MessageEvent.storyPart, story, atMs: t0, slideId: 'p1'));
+      events.add(MessageEvent(MessageEvent.storyClose, story, atMs: t0, slideId: 'p2'));
+      events.add(MessageEvent(MessageEvent.storyComplete, story, atMs: t0));
+      await events.flush();
+      final batch = server.batches.single;
+      for (final event in batch) {
+        expect(schema.containsAll(event.keys), isTrue);
+        event.remove('event_id');
+      }
+      final at = '2026-12-01T10:00:00.000Z';
+      expect(batch, [
+        {'type': 'inapp_story_part_view', 'message_id': messageId(5), 'occurred_at': at, 'preview': false, 'version': 2, 'slide_id': 'p1'},
+        {'type': 'inapp_story_close', 'message_id': messageId(5), 'occurred_at': at, 'preview': false, 'version': 2, 'slide_id': 'p2'},
+        {'type': 'inapp_story_complete', 'message_id': messageId(5), 'occurred_at': at, 'preview': false, 'version': 2},
+      ]);
+    });
+
     test('a preview\'s are marked as a preview\'s', () async {
       events.add(view(1, preview: true));
       await events.flush();

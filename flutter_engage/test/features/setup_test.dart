@@ -210,6 +210,23 @@ void main() {
       final again = SetupFeature(kit.runtime, facts: () => {'places': {'home_top': 'home', 'Bad': 'x'}});
       expect(again.report()['places'], body['places']);
       expect(again.report().containsKey('theme'), isFalse, reason: 'no theme given, none reported');
+      expect(again.report().containsKey('variables'), isFalse, reason: 'no variables listed, none reported');
+      // The app's own variables: names that are short code names, once each, with short descriptions only
+      final named = SetupFeature(kit.runtime, facts: () => {
+            'variables': [
+              {'name': 'first_name', 'description': 'Customer first name'},
+              {'name': 'first_name', 'description': 'twice'},
+              {'name': 'balance', 'description': 'x' * 201},
+              {'name': '1st', 'description': 'not a name'},
+              {'name': 'tier', 'value': 'Gold'},
+              'tier',
+            ],
+          });
+      expect(named.report()['variables'], [
+        {'name': 'first_name', 'description': 'Customer first name'},
+        {'name': 'balance'},
+        {'name': 'tier'},
+      ]);
     }, awake: false);
 
     messageTest('goes once for a change, a little later, and only when it differs from the one sent last', (tester, kit) async {

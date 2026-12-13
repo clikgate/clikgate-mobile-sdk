@@ -175,6 +175,77 @@ class Server {
       HttpAnswer(status, Uint8List.fromList(utf8.encode(jsonEncode(body))));
 }
 
+/// The place test stories are made for.
+const String storyPlace = 'home_stories';
+
+/// One part of a test story: a heading that says which part it is, and what else [children] holds.
+Map<String, Object?> storyPart(String id, {List<Map<String, Object?>> children = const [], int? seconds}) => {
+      'id': id,
+      'design_mode': 'custom',
+      'root': {
+        'id': '${id}_root',
+        'type': 'container',
+        'style': {'background': '#FFFFFF', 'padding': 16, 'spacing': 8},
+        'children': [
+          {'id': '${id}_title', 'type': 'heading', 'text': 't_$id'},
+          ...children,
+        ],
+      },
+      if (seconds != null) 'duration_seconds': seconds,
+    };
+
+/// The signed document of story [n]: [parts] (two plain ones when left out), shown in [place] or brought by
+/// [trigger], labelled [label].
+Map<String, Object?> storyDoc(
+  int n, {
+  String? place = storyPlace,
+  List<Map<String, Object?>>? parts,
+  String label = 'Offers',
+  Map<String, Object?>? trigger,
+  int version = 1,
+  Object? preview = false,
+  int? notAfter,
+  Map<String, Object?>? thumbnail,
+  Map<String, Object?> assets = const {},
+  Map<String, Object?> words = const {},
+}) {
+  final list = parts ?? [storyPart('p1'), storyPart('p2')];
+  return document(
+    id: messageId(n),
+    version: version,
+    preview: preview,
+    notAfter: notAfter,
+    message: {
+      'schema_version': 2,
+      'format': 'story',
+      'place_key': place,
+      'screen': null,
+      'trigger': trigger,
+      'schedule': <String, Object?>{},
+      'image_overrides': <String, Object?>{},
+      'default_language': 'en',
+      'language_fallback': 'default',
+      'pcm_falls_back_to_english': false,
+      'placeholder_fallbacks': <String, Object?>{},
+      'content': {
+        'schema_version': 2,
+        'story': {'label': 't_label', if (thumbnail != null) 'thumbnail': thumbnail},
+        'parts': list,
+      },
+      'translations': {
+        'en': {
+          't_label': label,
+          for (final part in list) 't_${part['id']}': '$label part ${part['id']}',
+          't_go': 'Go',
+          ...words,
+        },
+      },
+      'assets': assets,
+      'links': <String, Object?>{},
+    },
+  );
+}
+
 /// The signed message document for a card, banner or pop-up with the test card's layout and words.
 Map<String, Object?> messageDoc(
   int n, {

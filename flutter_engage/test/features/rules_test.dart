@@ -1,3 +1,6 @@
+import 'dart:ui' show Size;
+
+import 'package:clikgate_engage/src/features/contracts.dart' show RuleContext;
 import 'package:clikgate_engage/src/features/rules.dart';
 import 'package:clikgate_engage/src/safety/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -295,6 +298,34 @@ void main() {
       final en = {'type': 'app_language', 'values': ['en']};
       expect(hit({'match': 'all', 'conditions': ['x', 3, en]}), isTrue);
       expect(hit({'match': 'any', 'conditions': ['x', null]}), isFalse);
+    });
+  });
+
+  group('phone or tablet', () {
+    bool on(String device, Map<String, Object?> condition) => rules.conditions({
+          'conditions': [condition],
+        }, RuleContext(nowMs: 0, appLanguage: 'en', phoneLanguage: 'en', deviceType: device));
+
+    test('the condition matches the device it names, or the other one when negated', () {
+      final tablets = {'type': 'device', 'values': ['tablet']};
+      expect(on('tablet', tablets), isTrue);
+      expect(on('phone', tablets), isFalse);
+      expect(on('phone', {...tablets, 'negate': true}), isTrue);
+      expect(on('phone', {'type': 'device', 'values': ['phone', 'tablet']}), isTrue);
+      expect(on('phone', {'type': 'device', 'values': 'phone'}), isFalse, reason: 'values that aren\'t a list');
+      expect(on('tablet', {'type': 'device'}), isFalse);
+    });
+
+    test('a phone unless told otherwise', () {
+      expect(const RuleContext(nowMs: 0, appLanguage: 'en', phoneLanguage: 'en').deviceType, 'phone');
+    });
+
+    test('a tablet\'s screen is at least 600 logical pixels on its shorter side, held either way', () {
+      expect(Rules.deviceTypeOf(const Size(390, 844)), 'phone');
+      expect(Rules.deviceTypeOf(const Size(844, 390)), 'phone');
+      expect(Rules.deviceTypeOf(const Size(599.9, 1000)), 'phone');
+      expect(Rules.deviceTypeOf(const Size(600, 960)), 'tablet');
+      expect(Rules.deviceTypeOf(const Size(1366, 1024)), 'tablet');
     });
   });
 }

@@ -54,6 +54,45 @@ void main() {
   String? blocked(Entry e, {Catalog? m}) =>
       ledger.blocked(e, m ?? catalog(perDay: 50, perWeek: 200, perSession: 5), now, overlay: false);
 
+  group('stories seen', () {
+    test('are kept by id and version: a new version is a story not seen', () async {
+      expect(ledger.seen('iam_a:1'), isFalse);
+      ledger.saw('iam_a:1');
+      expect(ledger.seen('iam_a:1'), isTrue);
+      expect(ledger.seen('iam_a:2'), isFalse);
+      await ledger.save();
+      final again = Ledger(files);
+      await again.open(folder);
+      expect(again.seen('iam_a:1'), isTrue);
+      expect(again.seen('iam_a:2'), isFalse);
+    });
+
+    test('at most 200, the one opened longest ago going first', () async {
+      for (var i = 0; i < Ledger.keptStories + 5; i++) {
+        ledger.saw('iam_$i:1');
+      }
+      // Opened again: it is the newest now
+      ledger.saw('iam_5:1');
+      ledger.saw('iam_${Ledger.keptStories + 5}:1');
+      expect(ledger.seen('iam_0:1'), isFalse);
+      expect(ledger.seen('iam_5:1'), isTrue);
+      expect(ledger.seen('iam_${Ledger.keptStories + 5}:1'), isTrue);
+      await ledger.save();
+      final again = Ledger(files);
+      await again.open(folder);
+      expect(again.seen('iam_5:1'), isTrue);
+      expect(again.seen('iam_6:1'), isFalse);
+      final kept = (jsonDecode((await files.readText(file))!) as Map<Object?, Object?>)['s']! as List<Object?>;
+      expect(kept, hasLength(Ledger.keptStories));
+    });
+
+    test('a reset of the limits leaves what was seen', () {
+      ledger.saw('iam_a:1');
+      ledger.reset(now);
+      expect(ledger.seen('iam_a:1'), isTrue);
+    });
+  });
+
   group('limits', () {
     test('nothing seen: nothing held back', () {
       expect(ledger.blocked(a, catalog(), now, overlay: false), isNull);
