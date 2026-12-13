@@ -340,6 +340,8 @@ final class MsgSlide: @unchecked Sendable {
 /// afterwards (``keeping(_:assetIds:)`` makes a new one with fewer slides).
 final class MsgLayout: @unchecked Sendable {
     let format: MsgFormat
+    /// The layout version it was written in (2 brings block taps, stories and the app's own variables).
+    var schemaVersion = 1
     var mode = MsgDesignMode.matchApp
     var root: MsgBlock?
     var darkRoot: MsgBlock?
@@ -378,6 +380,7 @@ final class MsgLayout: @unchecked Sendable {
     /// The same layout with only `slides`, and the images those slides show.
     func keeping(_ slides: ContiguousArray<MsgSlide>, assetIds: [String]) -> MsgLayout {
         let copy = MsgLayout(format: format)
+        copy.schemaVersion = schemaVersion
         copy.mode = mode
         copy.root = root
         copy.darkRoot = darkRoot

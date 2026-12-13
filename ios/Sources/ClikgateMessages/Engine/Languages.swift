@@ -113,22 +113,53 @@ enum MsgLanguages {
     /// nil: the words are final already). A text that uses one of the app's own translation keys takes the app's
     /// words when the key resolves, else the typed text. Throws `text_missing` when a text the layout shows has no
     /// words, and ``MsgNoValue`` when a placeholder in them has no value.
-    /// `language`: the app's language to resolve its own keys in (nil: typed text only).
+    /// `language`: the app's language to resolve its own keys in (nil: typed text only). `listed`: the message's
+    /// signed `variables` (the fallback the team typed for each name).
     static func texts(for layout: MsgLayout, words: [String: String], values: [String: String]?, language: String?,
-                      bundle: Bundle = .main) throws -> [String: String] {
+                      listed: [String: Any]? = nil, bundle: Bundle = .main) throws -> [String: String] {
         let keys = translationKeys(layout)
         var out: [String: String] = [:]
         for id in layout.textIds + layout.altTextIds {
             if let key = keys[id], !key.isEmpty, let language = language, let own = appString(key, language: language, bundle: bundle), !own.isEmpty {
                 out[id] = own
             } else if let typed = words[id] {
-                out[id] = values == nil ? typed : try MsgActionSafety.fill(typed, values: values, encode: false)
+                out[id] = try values.map { try fill(typed, values: $0, listed: listed) } ?? typed
             } else if keys[id] != nil {
                 // A heading, text, badge or button without words isn't shown; a caption without words is empty
                 throw MsgSkipReason.textMissing
             }
         }
         return out
+    }
+
+    /// Clikgate's own values in words: `{name}`, and `{{name}}` or `{{name|fallback}}` as the editor writes them. A
+    /// double-brace use takes this person's value, else that use's own fallback, else the one the message lists
+    /// for the name (`listed`), else the message's signed words for it; with none of them the message isn't shown
+    /// (``MsgNoValue``). The app's own variables (any other name) are left as they are, for the phone to fill
+    /// just before drawing. The text is gone through once: what is put in is never read for placeholders again.
+    static func fill(_ text: String, values: [String: String], listed: [String: Any]?) throws -> String {
+        guard text.contains("{{") else { return try MsgActionSafety.fill(text, values: values, encode: false) }
+        let all = Array(text.unicodeScalars)
+        var out = "", start = 0, at = 0
+        func piece(_ from: Int, _ to: Int) throws -> String {
+            try MsgActionSafety.fill(String(String.UnicodeScalarView(all[from..<to])), values: values, encode: false)
+        }
+        while at < all.count {
+            guard let use = MsgVariables.use(all, at: at) else {
+                at += 1
+                continue
+            }
+            if MsgWords.has(use.name, in: MsgActionSafety.placeholderWords) {
+                let given = values[use.name] ?? ""
+                // (A value that isn't signed words was set apart as a piece of its own)
+                let value = given.hasPrefix("\u{2068}") ? given : (use.own ?? (listed?.at(use.name) as? [String: Any])?.at("fallback") as? String ?? given)
+                guard !value.isEmpty else { throw MsgNoValue() }
+                out += try piece(start, at) + value
+                start = use.end
+            }
+            at = use.end
+        }
+        return out + (try piece(start, all.count))
     }
 
     /// The app's own words for `key` in `language`, from its localized string files; nil when the app doesn't

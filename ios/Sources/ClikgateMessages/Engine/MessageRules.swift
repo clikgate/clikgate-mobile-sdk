@@ -25,7 +25,8 @@ enum MsgRules {
     }
 
     /// The audience's conditions the phone checks: app version, app language, phone language.
-    static func conditionsAllow(_ conditions: MsgConditions?, appVersion: String?, appLanguage: String, phoneLanguage: String) -> Bool {
+    static func conditionsAllow(_ conditions: MsgConditions?, appVersion: String?, appLanguage: String, phoneLanguage: String,
+                                device: String = "phone") -> Bool {
         guard let conditions = conditions, !conditions.items.isEmpty else { return true }
         var any = false, all = true
         for condition in conditions.items {
@@ -40,6 +41,8 @@ enum MsgRules {
                 }
             case "app_language": hit = languageMatches(appLanguage, condition.values)
             case "phone_language": hit = languageMatches(phoneLanguage, condition.values)
+            // A phone or a tablet (``MsgVariables/deviceType(width:height:)``)
+            case "device": hit = condition.values.has(device)
             default: known = false
             }
             // A condition the phone can't check never matches, negated or not
@@ -152,6 +155,8 @@ final class MsgLedger: @unchecked Sendable {
     /// Message id → the goal moment last used (seconds since 1970).
     private var goalMoments: [String: Any] = [:]
     private var arrivalClick: String?
+    /// The stories this person opened, as `id:version` (the newest last, 200 at most).
+    private var seen: [String] = []
     private var resetAt: Double = 0
     private var overlaysThisSession = 0
     private var shownThisSession: [String] = []
@@ -170,6 +175,7 @@ final class MsgLedger: @unchecked Sendable {
         tapped = MsgManifest.texts(saved.at("tapped"))
         goalMoments = r.object(saved, "goals") ?? [:]
         arrivalClick = r.string(saved, "arrival")
+        seen = MsgManifest.texts(saved.at("seen"))
         resetAt = r.number(saved, "reset_at") ?? 0
     }
 
@@ -177,7 +183,7 @@ final class MsgLedger: @unchecked Sendable {
     func save() {
         lock.lock()
         let body: [String: Any] = ["views": views, "tapped": tapped, "goals": goalMoments, "arrival": arrivalClick ?? NSNull(),
-                                   "reset_at": resetAt]
+                                   "reset_at": resetAt, "seen": seen]
         lock.unlock()
         MsgFile.write(body, to: file)
     }
@@ -188,6 +194,19 @@ final class MsgLedger: @unchecked Sendable {
         if times.count >= 1_000 { times.removeFirst(times.count - 999) }
         times.append(date.timeIntervalSince1970)
         views[id] = times
+    }
+
+    /// A story (`key`: `id:version`) was opened: its circle is grey from now on. A new version is new again.
+    func saw(_ key: String) {
+        lock.lock(); defer { lock.unlock() }
+        seen.removeAll { $0 == key }
+        seen.append(key)
+        if seen.count > 200 { seen.removeFirst(seen.count - 200) }
+    }
+
+    func hasSeen(_ key: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return seen.has(key)
     }
 
     func recordTap(_ id: String) {

@@ -17,6 +17,7 @@ enum MsgLayoutParser {
         r.only(json, isCarousel ? "schema_version design_mode root dark tap_action dismiss text_overflow carousel slides"
                                 : "schema_version design_mode root dark tap_action tap_label dismiss text_overflow")
         let layout = MsgLayout(format: format)
+        layout.schemaVersion = version
         let walker = Walker(r, layout)
         if isCarousel {
             let slides = r.list(json, "slides") ?? []
