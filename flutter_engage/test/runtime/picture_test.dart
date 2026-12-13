@@ -3,7 +3,12 @@ import 'dart:ui' as ui;
 
 import 'package:clikgate_engage/clikgate_engage.dart';
 import 'package:clikgate_engage/src/host/overlay.dart';
+import 'package:clikgate_engage/src/layout/parser.dart';
+import 'package:clikgate_engage/src/runtime/extensions.dart';
 import 'package:clikgate_engage/src/runtime/picture.dart';
+import 'package:clikgate_engage/src/runtime/values.dart';
+import 'package:clikgate_engage/src/safety/guard.dart';
+import 'package:clikgate_engage/src/trust/actions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -169,5 +174,53 @@ void main() {
     expect(width * height, lessThanOrEqualTo(MessagePictures.maxPixels));
     expect(width, lessThanOrEqualTo(MessagePictures.maxSide));
     expect(height, lessThanOrEqualTo(MessagePictures.maxSide));
+  });
+  messageTest('a text that holds a value the app gave is covered in the picture, unless the previewer chose to show it',
+      (tester, kit) async {
+    addTearDown(() {
+      LocalValues.reset();
+      MessagePictures.showLocalValues = false;
+    });
+    await pair(kit);
+    LocalValues.declared = {'first_name'};
+    LocalValues.source = (needed) => {'first_name': 'Ada'};
+    kit.source.places['home_top'] = one(RenderRequest(
+      ref: const MessageRef('iam_card', 1, preview: true),
+      message: LayoutParser.parse('inline_card', cardLayout()),
+      texts: const {'t_title': 'Hi {{first_name}}', 't_body': 'A short line of text.', 't_go': 'Got it'},
+      policy: const ActionPolicy(),
+      local: const LocalNames({'first_name': 'there'}),
+    ));
+    await tester.pumpWidget(red(kit, const [
+      Padding(padding: EdgeInsets.all(40), child: ClikgatePlace('home_top')),
+    ]));
+    await kit.settle();
+    // The frame is drawn 540 wide at three pixels to a logical one: 4.5 pixels to a design unit. One point in the
+    // heading's box and one in the text's box under it, each right of its words
+    const inHeading = Offset(300 * 4.5, 22 * 4.5);
+    const inBody = Offset(338 * 4.5, 62 * 4.5);
+    final covered = await take(tester, kit, 1);
+    final (_, _, hidden) = await read(tester, covered!.png, const [inHeading, inBody]);
+    expect(hidden, [0x9CA3AFFF, 0xFFFFFFFF], reason: 'the heading holds the app\'s value: one flat colour over its box');
+    MessagePictures.showLocalValues = true;
+    final shown = await take(tester, kit, 1);
+    final (_, _, open) = await read(tester, shown!.png, const [inHeading, inBody]);
+    expect(open, [0xFFFFFFFF, 0xFFFFFFFF]);
+    // A message without the app's values is never touched
+    MessagePictures.showLocalValues = false;
+    LocalValues.source = (needed) => const <Object?, Object?>{};
+    kit.source.places['home_top'] = one(RenderRequest(
+      ref: const MessageRef('iam_card', 1, preview: true),
+      message: LayoutParser.parse('inline_card', cardLayout()),
+      texts: const {'t_title': 'Hi {{first_name}}', 't_body': 'A short line of text.', 't_go': 'Got it'},
+      policy: const ActionPolicy(),
+      local: const LocalNames({'first_name': 'there'}),
+      look: 'again',
+    ));
+    kit.runtime.invalidate();
+    await kit.settle();
+    final plain = await take(tester, kit, 1);
+    final (_, _, fallback) = await read(tester, plain!.png, const [inHeading, inBody]);
+    expect(fallback, [0xFFFFFFFF, 0xFFFFFFFF], reason: 'a fallback is the organisation\'s own word, not a value');
   });
 }

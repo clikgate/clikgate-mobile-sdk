@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 
 import '../safety/clock.dart';
 import '../safety/guard.dart';
+import '../view/surface.dart' show RenderFromApp;
 import 'runtime.dart';
 
 /// A picture of one message as it is on the screen, with the three checks the dashboard asks of a preview.
@@ -36,6 +37,14 @@ abstract final class MessagePictures {
   static const int maxPixels = 4 * 1000 * 1000;
   static const int maxSide = 4096;
 
+  /// The person previewing chose to show the values this app gives on this phone ("Show my real values on this
+  /// phone only"). Until then every text that holds one is covered in a picture: a value the app gave for the
+  /// person never leaves the phone, not even as pixels.
+  static bool showLocalValues = false;
+
+  /// What covers such a text: one flat colour, nothing of what is under it (a blur could be undone).
+  static const int cover = 0xFF9CA3AF;
+
   /// Takes a picture of the showing [showId] (as `onShown` or `onRedrawn` named it). Only the message is in
   /// it: the picture is made from the message's own layer, which holds nothing of the app's screen or of what
   /// is dimmed behind a pop-up.
@@ -63,7 +72,35 @@ abstract final class MessagePictures {
       while ((size.width * ratio).ceil() * (size.height * ratio).ceil() > maxPixels) {
         ratio *= 0.995;
       }
-      return box.toImageSync(pixelRatio: ratio);
+      final taken = box.toImageSync(pixelRatio: ratio);
+      if (showLocalValues || !items.any((item) => item.fromApp.isNotEmpty)) return taken;
+      // The blocks whose words hold a value of the app's, covered where they lie in the picture
+      final covered = <ui.Rect>[];
+      void find(RenderObject node) {
+        if (node is RenderFromApp && node.hasSize) {
+          covered.add(MatrixUtils.transformRect(node.getTransformTo(box), ui.Offset.zero & node.size));
+        }
+        node.visitChildren(find);
+      }
+
+      try {
+        find(box);
+        final recorder = ui.PictureRecorder();
+        final canvas = ui.Canvas(recorder)..drawImage(taken, ui.Offset.zero, ui.Paint());
+        final paint = ui.Paint()..color = const ui.Color(cover);
+        for (final rect in covered) {
+          canvas.drawRect(
+              ui.Rect.fromLTRB(rect.left * ratio, rect.top * ratio, rect.right * ratio, rect.bottom * ratio).inflate(1), paint);
+        }
+        final picture = recorder.endRecording();
+        try {
+          return picture.toImageSync(taken.width, taken.height);
+        } finally {
+          picture.dispose();
+        }
+      } finally {
+        taken.dispose();
+      }
     });
     if (image == null) return null;
     try {
