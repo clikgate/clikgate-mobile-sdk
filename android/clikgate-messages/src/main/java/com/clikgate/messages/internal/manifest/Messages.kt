@@ -397,7 +397,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
      * dashboard sent it isn't (its waits have their own cap). Each message in the answer is checked before use.
      */
     fun fetch(counted: Boolean = true) {
-        if (!MessagesRuntime.active || !trusted) return
+        if (!MessagesRuntime.active || !trusted || Safety.tripped) return
         lastFetch = clock()
         Updates.fetching = true
         val headers = HashMap<String, String>()

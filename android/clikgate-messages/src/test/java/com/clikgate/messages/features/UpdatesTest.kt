@@ -899,4 +899,76 @@ internal class UpdatesTest : FeatureTest() {
         const val DAY = 86_400_000L
         val NONE = Any()
     }
+
+    /** The app goes away and comes back to the front. */
+    private fun awayAndBack() {
+        controller.pause().stop()
+        idle()
+        quiesce()
+        // (a screen that was stopped before is started again as the system does it)
+        controller.restart().resume()
+        controller.windowFocusChanged(true)
+        idle()
+        quiesce()
+    }
+
+    @Test
+    fun afterAnErrorFromClikgateTheWaitHoldsWhenTheAppComesBackOrTheNetworkChanges() {
+        fakeTicks()
+        startWithAMessage()
+        // Clikgate is having trouble: the check is answered with an error, and the next one waits 60 seconds
+        backend.versionStatus = 503
+        t += 3_600_000
+        checkNow()
+        assertEquals(60_000L, Updates.planned)
+        val calls = backend.versionCalls.get()
+        // The person leaves and comes back, again and again, and the network changes: none of it asks sooner
+        repeat(5) {
+            t += 5_000
+            awayAndBack()
+            state { Updates.reconnected() }
+            quiesce()
+        }
+        settle(300)
+        assertEquals("no check before the wait is over", calls, backend.versionCalls.get())
+        assertTrue("what is left of the 60 seconds is waited for: ${Updates.planned}", Updates.planned in 1L..35_000L)
+        // The wait is over while the app is away: the return checks at once
+        controller.pause().stop()
+        idle()
+        quiesce()
+        t += 60_000
+        controller.restart().resume()
+        controller.windowFocusChanged(true)
+        await(what = "the check once the wait is over") { backend.versionCalls.get() == calls + 1 }
+        quiesce()
+        assertEquals("a second failure waits 120 seconds", 120_000L, Updates.planned)
+        // And a return a moment later still waits
+        t += 20_000
+        awayAndBack()
+        state { Updates.reconnected() }
+        settle(300)
+        assertEquals(calls + 1, backend.versionCalls.get())
+    }
+
+    @Test
+    fun onceRepeatedErrorsHaveStoppedTheAddOnNothingMoreIsAskedFromThatMoment() {
+        fakeTicks()
+        startWithAMessage()
+        val checks = backend.versionCalls.get()
+        val manifests = backend.manifestCalls.get()
+        // Three failures of the add-on's own within ten minutes: it stops for this launch
+        repeat(Safety.BREAKER_FAILURES) { Safety.onFailure(null, com.clikgate.messages.internal.safety.SkipReason.INTERNAL_ERROR, expected = false) }
+        assertTrue(Safety.tripped)
+        // No screen has come to the front since. The timer goes off, the network changes, something asks for the manifest
+        t += 3_600_000
+        state { Updates.fire() }
+        state { Updates.reconnected() }
+        state { Updates.waitLoop() }
+        refetch()
+        quiesce()
+        settle(500)
+        assertEquals("no version check", checks, backend.versionCalls.get())
+        assertEquals("no manifest", manifests, backend.manifestCalls.get())
+        assertEquals("no timer is left waiting", -1L, state { Updates.pendingTickMs() })
+    }
 }

@@ -11,6 +11,7 @@ import com.clikgate.messages.internal.layout.IsoTime
 import com.clikgate.messages.internal.runtime.MessagesRuntime
 import com.clikgate.messages.internal.safety.MessageThreads
 import com.clikgate.messages.internal.safety.MsgLog
+import com.clikgate.messages.internal.safety.Safety
 import java.util.concurrent.ScheduledFuture
 import org.json.JSONObject
 
@@ -98,6 +99,9 @@ internal object Updates {
     /** When a call of the add-on last got an answer from Clikgate, and when a version check last did. Any thread. */
     @Volatile private var lastOk = NEVER
     private var lastCheck = NEVER
+    /** When a version check last failed, and whether Clikgate answered that one at all (written on the network thread). */
+    private var lastTry = NEVER
+    @Volatile private var answered = false
     private var failures = 0
     /** Manifest calls that failed in a row: they wait their own backoff, and only a manifest that comes resets it. */
     private var fetchFailures = 0
@@ -164,7 +168,8 @@ internal object Updates {
         false
     }
 
-    private val inFront: Boolean get() = enabled && MessagesRuntime.tracker.foreground && MessagesRuntime.active
+    /** Not once repeated errors have stopped the module for this launch: nothing more is asked from that moment. */
+    private val inFront: Boolean get() = enabled && MessagesRuntime.tracker.foreground && MessagesRuntime.active && !Safety.tripped
 
     /** The app opened (or the module woke) with a usable key: one check, before the manifest asked for at once. */
     fun start(context: Context) {
@@ -194,18 +199,28 @@ internal object Updates {
             return
         }
         if (!inFront) return
-        val since = ticks() - lastCheck
-        val eff = effectiveMs()
-        if (failures == 0 && since < eff) plan(eff - since) else check()
+        val left = retryIn()
+        if (left > 0) plan(left) else check()
         // A manifest that failed waits its own backoff again (the timer went with the app)
         if (fetchFailures > 0) retryManifest() else if (latest != seen && !fetching && !checking) later()
         waitLoop()
     }
 
-    /** The network came back while the app is in front: one check. */
+    /** The network came back while the app is in front: one check, unless one is not yet due again ([retryIn]). */
     fun reconnected() {
-        if (inFront && ticks() - lastCheck > RECENT_MS) check()
+        if (inFront && (if (failures == 0) ticks() - lastCheck > RECENT_MS else retryIn() <= 0)) check()
     }
+
+    /**
+     * How long until a check may be made for a return to the app or a change of network; 0 or less: now. After a
+     * check that Clikgate answered with an error, the wait after failures holds whatever brings the app back; after
+     * one that got no answer at all (no network), only a moment since it failed.
+     */
+    private fun retryIn(): Long = when {
+        failures == 0 -> lastCheck + effectiveMs()
+        answered -> lastTry + failedWait(failures)
+        else -> lastTry + RECENT_MS
+    } - ticks()
 
     /** Clikgate answered a call of the add-on (any thread). */
     fun ok() {
@@ -216,6 +231,7 @@ internal object Updates {
     fun check() {
         if (checking || !enabled || !MessagesRuntime.active) return
         checking = true
+        answered = false
         skipped = false
         // The next tick is planned before the call, so a fault while it is under way never stops the checks
         plan(0L)
@@ -244,6 +260,7 @@ internal object Updates {
         val ok = take(checks)
         if (!ok) MsgLog.d("60 version checks in the last hour: this one waits")
         val a = if (ok) MessagesRuntime.http.call("GET", MessageHttp.PREFIX + "version", null, h, MAX_ANSWER) else null
+        answered = a != null
         val o = read(a)
         val v = o?.optString("version")?.takeIf { it.isNotEmpty() && it.length <= 64 }
         if (v != null) latest = v
@@ -272,6 +289,8 @@ internal object Updates {
             if (latest != seen && !fetching && fetchFailures == 0) later()
         }
         plan(0L)
+        // From here the wait after a failure counts, whatever brings the app back before it is over
+        if (o == null) lastTry = ticks()
     }
 
     /** The next tick: after [delayMs], else after the interval (or the wait after failures). */
@@ -503,6 +522,8 @@ internal object Updates {
         checking = false
         lastOk = NEVER
         lastCheck = NEVER
+        lastTry = NEVER
+        answered = false
         failures = 0
         waiting = false
         waitFails = 0
