@@ -94,6 +94,10 @@ class ManifestRead {
   /// True when one of the app's keys signs for this mode.
   bool usable = false;
 
+  /// The manifest as it is stored when it holds values for this person alone (a first name can be among them):
+  /// without them. They are used from memory and never written to the phone. Null: it is stored as it came.
+  Uint8List? stored;
+
   /// How many of the accepted messages are previews signed for this phone.
   int previews = 0;
 
@@ -162,6 +166,13 @@ ManifestRead? readManifest(ManifestJob job) {
   })
     ..state = answer.state
     ..usable = answer.usable;
+  final own = decoded['values'];
+  if (own is Map<Object?, Object?> && own.isNotEmpty) {
+    read.stored = utf8.encode(jsonEncode({
+      for (final entry in decoded.entries)
+        if (entry.key != 'values') entry.key: entry.value,
+    }));
+  }
   for (final refusal in answer.refused) {
     // What the list says of a refused message is not to be trusted: only what a report may carry
     final id = refusal.id;
@@ -345,9 +356,12 @@ class ManifestClient {
       if (mode != _mode) return;
       if (read == null) return _forget(folder);
       usable = read.usable;
+      // A file an older version stored with values for this person in it is written again at once without them
+      if (read.stored != null) await _store(folder, read, body, null);
+      if (mode != _mode) return;
       final etag = meta['etag'];
       if (!read.active || await _accept(mode, read, fresh: false)) {
-        _etag = etag is String && etag.isNotEmpty ? etag : null;
+        _etag = etag is String && etag.isNotEmpty && read.stored == null ? etag : null;
       }
     });
   }
@@ -438,11 +452,20 @@ class ManifestClient {
         if (runtime.gate.current == null || mode != _mode) return;
         final files = runtime.files;
         final folder = mode.modeFolder;
-        await files.write('$folder/$bodyFile', answer.body);
-        await files.writeText('$folder/$metaFile', jsonEncode({'etag': answer.etag ?? ''}));
+        await _store(folder, read, answer.body, answer.etag);
         if (mode != _mode) return;
         if (!read.active || await _accept(mode, read, fresh: true)) _etag = answer.etag;
       });
+
+  /// Writes the manifest to the phone. What it holds for this person alone is left out, and with it the tag
+  /// that would have the next launch told "nothing new": that launch asks for the manifest whole, and the
+  /// values come with it.
+  Future<void> _store(String folder, ManifestRead read, Uint8List body, String? etag) async {
+    final files = runtime.files;
+    final own = read.stored;
+    await files.write('$folder/$bodyFile', own ?? body);
+    await files.writeText('$folder/$metaFile', jsonEncode({'etag': own == null ? etag ?? '' : ''}));
+  }
 
   void _answered() {
     final listener = onAnswer;
