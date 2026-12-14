@@ -368,7 +368,8 @@ internal class StoryHost(
         if (made != null && made.index == index && made.turn < 0) {
             // Made ahead: up at once when it is ready, else as soon as it is
             made.turn = p.turn
-            if (made.prepared != null) mount(p, made)
+            // It was set aside with nothing of it being drawn: noted as being drawn again before its views are built
+            if (made.prepared != null) pipeline.wake(made.session) { if (p.ahead === made && made.turn == p.turn) mount(p, made) }
             return
         }
         drop(p, made)
@@ -388,7 +389,8 @@ internal class StoryHost(
             if (input == null) return@onState slot.session.close()
             pipeline.prepare(slot.session, input) { prepared ->
                 slot.prepared = prepared
-                if (p.ahead === slot && p.arriving && slot.turn == p.turn) mount(p, slot)
+                // Made ahead: nothing of it is drawn until the story gets to it
+                if (p.arriving && slot.turn == p.turn) mount(p, slot) else pipeline.rest(slot.session)
             }
         }
     }
@@ -399,7 +401,6 @@ internal class StoryHost(
         val prepared = slot.prepared
         val plan = prepared?.plan?.frames?.firstOrNull()
         if (activity == null || prepared == null || plan == null || !usable(activity)) return end(p)
-        if (p.ahead === slot) p.ahead = null
         val each = p.story.parts[slot.index]
         val ctx = MountContext(slot.session, plan, prepared.input.env, prepared.input.texts, prepared.bitmaps) { action, block ->
             act(p, slot, action, ActionSource(slot.session, plan, block, activity, each.id))
@@ -430,6 +431,9 @@ internal class StoryHost(
         p.clock.start(StoryClock.duration(each.durationMs), p.startAt)
         p.startAt = 0L
         p.clock.resume(Pause.LOADING)
+        // Only now is it no longer the part on its way: one that is asked for while this one's views were being
+        // built gives this one up first, so never more than two parts hold pictures
+        p.ahead = null
         preload(p)
     }
 
@@ -461,7 +465,7 @@ internal class StoryHost(
         if (slot.dropped) return
         if (p.ahead === slot) p.ahead = null
         // The part that is up, or the one the story is waiting for: the story can't go on. A part made ahead that
-        // failed ends the story when the story gets to it (it is not tried twice)
+        // failed is got ready again when the story gets to it; what failed it the first time ends the story then
         if (p.current === slot || (p.arriving && slot.turn == p.turn)) end(p)
     }
 

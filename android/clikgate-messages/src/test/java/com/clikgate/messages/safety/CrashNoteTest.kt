@@ -114,4 +114,48 @@ internal class CrashNoteTest : MessageTest() {
         fourth.recover()
         assertFalse(fourth.safeMode())
     }
+
+    @Test
+    fun eachShowingOfAMessageHasItsOwnNoteAndTheEndOfOneLeavesTheOthers() {
+        resetModule()
+        val store = StateStore(file)
+        val sentinel = CrashSentinel(store) { now }
+        val ref = MessageRef("iam_story", 3)
+        // A story's first part is up; its second part is noted as it is about to be drawn
+        assertTrue(sentinel.arm(ref))
+        assertTrue(sentinel.arm(ref))
+        // The first part leaves the screen: the second is still being drawn, and still noted
+        sentinel.disarm(ref)
+        assertTrue("the showing that is still being drawn keeps its note", StateStore(file).json(CrashSentinel.K_ARMED)?.has(ref.key) == true)
+        assertEquals("a launch that ends now blames the message", listOf(ref.key), CrashSentinel(StateStore(file)) { now }.recover().map { it.key })
+        // In a launch where both end, nothing is left
+        assertTrue(sentinel.arm(ref))
+        assertTrue(sentinel.arm(ref))
+        sentinel.disarm(ref)
+        sentinel.disarm(ref)
+        sentinel.disarm(ref)
+        assertNull(StateStore(file).json(CrashSentinel.K_ARMED))
+        assertTrue(CrashSentinel(StateStore(file)) { now }.recover().isEmpty())
+    }
+
+    @Test
+    fun aNoteThatCouldNotBeWrittenIsNotKeptInMemoryEither() {
+        resetModule()
+        val store = StateStore(file)
+        val sentinel = CrashSentinel(store) { now }
+        assertTrue(store.put("enabled", true))
+        // The phone's storage can't be written for a moment (full): the file's temporary copy can't be made
+        val inTheWay = File(file.path + ".tmp")
+        assertTrue(inTheWay.mkdirs())
+        val ref = MessageRef("iam_never_drawn", 1)
+        assertFalse("the note couldn't be written: the message isn't drawn", sentinel.arm(ref))
+        assertNull("nothing of the note is left in memory", store.json(CrashSentinel.K_ARMED))
+        // Storage works again, and something else is saved: the note of a message that was never drawn isn't
+        assertTrue(inTheWay.deleteRecursively())
+        assertTrue(store.put("enabled", false))
+        assertNull(StateStore(file).json(CrashSentinel.K_ARMED))
+        val next = CrashSentinel(StateStore(file)) { now }
+        assertTrue("the next launch blames nothing", next.recover().isEmpty())
+        assertFalse(next.isBlocked(ref))
+    }
 }

@@ -1,5 +1,6 @@
 package com.clikgate.messages.internal.safety
 
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /** The message (and version) a piece of work belongs to. Internal ids only. */
@@ -47,6 +48,10 @@ internal class MessageSession(@JvmField val ref: MessageRef) {
     @Volatile
     @JvmField
     var failure: SkipReason? = null
+
+    /** True while the note that this showing is being drawn stands ([CrashSentinel]). */
+    @JvmField
+    val noted = AtomicBoolean()
 
     init {
         Safety.register(this)

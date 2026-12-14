@@ -112,12 +112,26 @@ internal class MessagePipeline(
         }, then)
     }
 
-    /** Notes the message as "being drawn" until it has been on screen for a moment, or has left it. */
+    /**
+     * Notes this showing of the message as "being drawn" until it has been on screen for a moment, or has left it.
+     * Once for a showing, however often it is prepared.
+     */
     private fun arm(session: MessageSession) {
         val sentinel: CrashSentinel = gate?.sentinel ?: return
-        val ref = session.ref
-        if (!sentinel.arm(ref)) throw Refused(SkipReason.INTERNAL_ERROR)
-        session.hold(Releasable { disarm(sentinel, ref) })
+        if (!session.noted.compareAndSet(false, true)) return
+        if (!sentinel.arm(session.ref)) {
+            session.noted.set(false)
+            throw Refused(SkipReason.INTERNAL_ERROR)
+        }
+        session.hold(Releasable { rest(session) })
+    }
+
+    /**
+     * Notes [session] again, off the main thread, and then runs [then] on it: for a showing that was made ahead
+     * and set aside ([rest]), now that its views are about to be built.
+     */
+    fun wake(session: MessageSession, then: () -> Unit) {
+        MessageThreads.background(GuardSite.PLAN, session, PREPARE_TIMEOUT_MS, { arm(session) }) { then() }
     }
 
     /**
@@ -125,13 +139,17 @@ internal class MessagePipeline(
      * is "being drawn" is removed. Main thread.
      */
     fun shown(session: MessageSession) {
-        val sentinel: CrashSentinel = gate?.sentinel ?: return
-        val ref = session.ref
-        MessageThreads.postMain({ disarm(sentinel, ref) }, CrashSentinel.SETTLE_MS)
+        MessageThreads.postMain({ rest(session) }, CrashSentinel.SETTLE_MS)
     }
 
-    /** Removes the note, off the main thread; a note that stayed would wrongly blame the message next launch. */
-    private fun disarm(sentinel: CrashSentinel, ref: MessageRef) {
+    /**
+     * Removes the note of this showing, off the main thread, if it still stands: a note that stayed would wrongly
+     * blame the message next launch. Also for a showing that is ready and set aside, with nothing of it being drawn.
+     */
+    fun rest(session: MessageSession) {
+        val sentinel: CrashSentinel = gate?.sentinel ?: return
+        if (!session.noted.compareAndSet(true, false)) return
+        val ref = session.ref
         MessageThreads.onWork({ MessageThreads.onState { sentinel.disarm(ref) } }) { sentinel.disarm(ref) }
     }
 
