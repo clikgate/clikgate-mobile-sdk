@@ -136,7 +136,7 @@ class CrashSentinel {
     _drawn[key] = ref;
     if (await _write()) return true;
     _drawn.remove(key);
-    _write();
+    await _write();
     return false;
   }
 
