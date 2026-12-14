@@ -552,14 +552,15 @@ class StoryHost {
     final state = runtime.overlay.host;
     final old = p._replacing;
     final allowed = p.story.allowed;
-    // The last moment to say no: the app may have moved on while the story was got ready
+    // The last moment to say no: the app may have moved on while the story was got ready, and a story that
+    // follows another of its row is asked like the first
     if (state == null ||
         !state.mounted ||
         runtime.overlay.busy ||
         !runtime.gate.mayShow ||
         !runtime.ambient.inFront ||
         (old == null && state.keyboardUp) ||
-        (old == null && allowed != null && !Guard.run<bool>(GuardSite.callback, p.session, false, allowed))) {
+        (allowed != null && !Guard.run<bool>(GuardSite.callback, p.session, false, allowed))) {
       if (p.session.alive) {
         p.reason = 'given_up';
         p.session.close();
