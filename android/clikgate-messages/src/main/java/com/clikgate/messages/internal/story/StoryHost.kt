@@ -59,8 +59,12 @@ internal class Story(
     @JvmField val parts: List<StoryPart>,
     /** The person has seen it before: it is not what opens by itself after another story. */
     @JvmField val seen: Boolean = false,
-    /** Main thread, as the story is about to come up: false gives it up, without a report (see the pop-up's). */
-    @JvmField val allowed: () -> Boolean = { true },
+    /**
+     * Main thread, as the story is about to come up, and again whenever what the phone holds has changed: false
+     * gives it up, without a report (see the pop-up's). [up]: the person is already in the story or in its row, so
+     * only whether its message still stands is asked, not whether the screen takes one now.
+     */
+    @JvmField val allowed: (up: Boolean) -> Boolean = { true },
 )
 
 /** The stories of one row, in the row's order, and the one to open. */
@@ -266,6 +270,15 @@ internal class StoryHost(
         preparing?.session?.close()
     }
 
+    /**
+     * What the phone holds has changed, or a start or an end has passed: the story that is up goes when its
+     * message may no longer be shown (stopped, removed, run out, or signed with a key that was revoked).
+     */
+    fun check() {
+        val p = current ?: return
+        if (!p.leaving && !Guard.main(GuardSite.CALLBACK, p.session, false) { p.story.allowed(true) }) dismiss(REASON_GONE)
+    }
+
     private fun usable(activity: Activity): Boolean =
         !activity.isFinishing && !activity.isDestroyed && activity.window != null &&
             !(Build.VERSION.SDK_INT >= 24 && activity.isInPictureInPictureMode)
@@ -418,6 +431,9 @@ internal class StoryHost(
         val old = p.current
         frame.setPart(surface, plan.widthPx, plan.heightPx, fill(p.story.parts[slot.index], plan, slot))
         p.current = slot
+        // Only now is it no longer the part on its way: one that is asked for while this one's views were being
+        // built gives this one up first, so never more than two parts hold pictures
+        p.ahead = null
         p.part = slot.index
         p.arriving = false
         // The part that was up: its views are out, so its pictures go back
@@ -431,9 +447,6 @@ internal class StoryHost(
         p.clock.start(StoryClock.duration(each.durationMs), p.startAt)
         p.startAt = 0L
         p.clock.resume(Pause.LOADING)
-        // Only now is it no longer the part on its way: one that is asked for while this one's views were being
-        // built gives this one up first, so never more than two parts hold pictures
-        p.ahead = null
         preload(p)
     }
 
@@ -532,9 +545,10 @@ internal class StoryHost(
         val activity = p.activity.get()
         val content = activity?.let { content(it) }
         val old = p.replacing
-        // The last moment to say no: the app's host for anything, the story's own moment for a new arrival
+        // The last moment to say no: the app's host for anything, the story's own for itself (one that follows
+        // another of its row, or comes back on a rebuilt screen, is asked only whether its message still stands)
         if (activity == null || content == null || !usable(activity) || tracker.current !== activity || !allowed() ||
-            (old == null && !p.again && !Guard.main(GuardSite.CALLBACK, p.session, false) { p.story.allowed() })
+            !Guard.main(GuardSite.CALLBACK, p.session, false) { p.story.allowed(old != null || p.again) }
         ) {
             end(p)
             return null

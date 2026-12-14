@@ -4,6 +4,7 @@ import android.view.View
 import android.view.ViewGroup
 import com.clikgate.messages.ClikgateMessagesHost
 import com.clikgate.messages.internal.runtime.MessagesRuntime
+import com.clikgate.messages.internal.safety.Safety
 import com.clikgate.messages.internal.story.StoryCirclesView
 import com.clikgate.messages.internal.story.StoryFrameView
 import com.clikgate.messages.testkit.Backend.Companion.entry
@@ -188,5 +189,74 @@ internal class StoriesTest : FeatureTest() {
         assertEquals(listOf("a", "b"), (0 until parts.length()).map { parts.getJSONObject(it).getString("part_id") })
         assertTrue(parts.getJSONObject(1).getJSONObject("checks").getBoolean("fits"))
         assertTrue(d.getJSONObject("checks").getBoolean("fits"))
+    }
+
+    private fun awaitGone(what: String) {
+        await(15_000, what) { frame() == null && !MessagesRuntime.storyShowing }
+        settle(300)
+        assertTrue("the person closed nothing", eventsMade("inapp_dismiss").isEmpty())
+    }
+
+    @Test
+    fun aStoryThatIsUpLeavesWhenItsMessageIsTakenOutOfWhatIsPublished() {
+        backend.publish(storyEntry(1), storyEntry(2, label = "Another"))
+        start()
+        circles(row()).first().performClick()
+        awaitStory()
+        val up = MessagesRuntime.stories.shown!!.messageId
+        // The team pauses or removes the story while somebody is watching it
+        val other = if (up == id(1)) 2 else 1
+        backend.publish(storyEntry(other, label = if (other == 2) "Another" else null), extra = obj("generated_at" to "2026-11-30T10:05:00Z"))
+        refetch()
+        awaitGone("the story to leave when it is no longer published")
+        assertTrue("it was stopped, it didn't fail", eventsMade("inapp_render_skipped").isEmpty())
+    }
+
+    @Test
+    fun aStoryThatIsUpLeavesWhenTheKeyThatSignedItIsRevoked() {
+        backend.signers = listOf(com.clikgate.messages.testkit.TestKeys.LIVE)
+        backend.publish(storyEntry(1))
+        start()
+        circles(row()).single().performClick()
+        awaitStory()
+        // The key is exposed and revoked: what it signed doesn't go on playing
+        backend.revoke(com.clikgate.messages.testkit.TestKeys.LIVE)
+        refetch()
+        awaitGone("the story to leave when its key is revoked")
+    }
+
+    @Test
+    fun aStoryThatIsUpLeavesAtTheEndItWasSignedFor() {
+        backend.publish(storyEntry(1, "schedule" to obj("ends_at" to "2026-05-28T21:00:00Z")))
+        start()
+        circles(row()).single().performClick()
+        awaitStory()
+        // Its end passes while it is up, with no word from the server (the tests' clock starts at 20:26:40 that day)
+        pass(40 * 60 * 1000L)
+        // (looked for at every answer of the server, at a tap, and when the app comes to the front)
+        refetch()
+        awaitGone("the story to leave at its end")
+    }
+
+    @Test
+    fun theStoryThatFollowsIsNotOpenedOnceItsMessageWasStopped() {
+        backend.publish(storyEntry(1, "priority" to "high", content = story(part("a"))), storyEntry(2, label = "Another"))
+        start()
+        circles(row()).first().performClick()
+        val f = awaitStory()
+        assertEquals(id(1), MessagesRuntime.stories.shown!!.messageId)
+        // The second story of the row is stopped while the first is watched; the first is still published. What the
+        // phone held of the row when it was opened must not bring the stopped story up
+        backend.publish(storyEntry(1, "priority" to "high", content = story(part("a"))), extra = obj("generated_at" to "2026-11-30T10:05:00Z"))
+        val calls = backend.manifestCalls.get()
+        refetch()
+        await(what = "the manifest") { backend.manifestCalls.get() > calls }
+        quiesce()
+        assertNotNull("the story that is still published stays", frame())
+        f.findViewWithTag<View>("\$story_next").performClick()
+        await(what = "the row to end") { frame() == null && !MessagesRuntime.storyShowing }
+        settle(500)
+        assertTrue("the stopped story was never shown", eventsMade("inapp_story_part_view").none { it.optString("message_id") == id(2) })
+        assertTrue(Safety.liveSessions().none { it.ref.messageId == id(2) })
     }
 }

@@ -610,6 +610,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     }
 
     private fun armClock(now: Long) {
+            // A story that is up is asked the same, as the version it was opened from
+            if (MessagesRuntime.storyShowing) MessagesRuntime.stories.check()
         momentTimer?.cancel(false)
         momentTimer = null
         // Not while the app is away: it looks again when it is back in front
@@ -1278,7 +1280,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             val parts = layout.parts.map { part -> StoryPart(part.id, part.durationMs) { w -> input(e, w, part.content) }.also { it.background = part.background } }
             // Asked again as it goes up: the screen may have turned quiet (a tap on a circle is asked for), and the
             // story may have been stopped meanwhile
-            val allowed = { (force || fromCircle || mayCover()) && mayStay(e, sched(), force) }
+            val allowed = { up: Boolean -> (up || force || fromCircle || mayCover()) && mayStay(e, sched(), force) }
             Story(e.ref, parts, ledger.seen(e.id + ":" + e.ref.version), allowed)
         }
         onMain {
