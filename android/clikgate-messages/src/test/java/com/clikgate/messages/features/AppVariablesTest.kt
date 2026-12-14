@@ -166,4 +166,66 @@ internal class AppVariablesTest : FeatureTest() {
         pairWith(android.content.DialogInterface.BUTTON_POSITIVE)
         assertFalse(com.clikgate.messages.internal.runtime.MessagePictures.showLocalValues)
     }
+
+    /** The app's function as an app may write it: it takes a moment, so messages prepared together meet in it. */
+    private fun slowValues() {
+        ClikgateMessages.onMessageValues(ClikgateMessageValues { needed ->
+            asked.add(needed)
+            Thread.sleep(60)
+            mapOf("first_name" to "Ada")
+        })
+    }
+
+    private fun hello(n: Int, place: String, word: String): JSONObject = entry(
+        id(n), "inline_card", v2(container("root", heading())), place, "schema_version" to 2,
+        "translations" to obj("en" to JSONObject(Layouts.TEXTS).put("heading", "$word {{first_name|there}}")),
+        "variables" to obj("first_name" to obj("source" to "app", "fallback" to "friend")),
+    )
+
+    @Test
+    fun everyMessageOfARotatingPlaceGetsTheAppsValues() {
+        slowValues()
+        backend.publish(hello(1, "home_top", "Hi"), hello(2, "home_top", "Welcome"), hello(3, "home_top", "Hello"), settings = obj("rotating_places" to Layouts.arr("home_top")))
+        val gate = java.util.concurrent.CountDownLatch(1)
+        backend.manifestGate = gate
+        start()
+        ClikgateMessages.setLocalVariables(listOf(ClikgateLocalVariable("first_name")))
+        gate.countDown()
+        await(what = "the three messages") { (place.getChildAt(0) as? CarouselView)?.count == 3 }
+        quiesce()
+        // The words each slide is drawn with (a slide far from the one in front has no views yet)
+        val carousel = place.getChildAt(0) as CarouselView
+        val shown = (0 until 3).map { carousel.slideAt(it)!!.ctx.texts["heading"] }
+        assertEquals("no message is left with its fallback", setOf("Hi ⁨Ada⁩", "Welcome ⁨Ada⁩", "Hello ⁨Ada⁩"), shown.toSet())
+        assertTrue("asked for the name, and never for anything else", asked.isNotEmpty() && asked.all { it == listOf("first_name") })
+    }
+
+    @Test
+    fun twoPlacesOnOneScreenBothGetTheAppsValues() {
+        slowValues()
+        backend.publish(hello(1, "home_top", "Hi"), hello(2, "home_mid", "Welcome"))
+        val gate = java.util.concurrent.CountDownLatch(1)
+        backend.manifestGate = gate
+        start()
+        val second = com.clikgate.messages.ClikgatePlaceView(controller.get())
+        second.placeKey = "home_mid"
+        (place.parent as android.widget.LinearLayout).addView(second, android.widget.LinearLayout.LayoutParams(-1, -2))
+        idle()
+        ClikgateMessages.setLocalVariables(listOf(ClikgateLocalVariable("first_name")))
+        fun said(view: android.view.View): String {
+            val out = StringBuilder()
+            fun walk(v: android.view.View) {
+                v.contentDescription?.let { out.append(it).append('|') }
+                if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+            }
+            walk(view)
+            return out.toString()
+        }
+        // The manifest comes now: both places draw their message in the same moment
+        gate.countDown()
+        await(what = "both places with their messages") { place.childCount == 1 && second.childCount == 1 && said(place).isNotEmpty() && said(second).isNotEmpty() }
+        quiesce()
+        assertTrue(said(place), "Hi ⁨Ada⁩" in said(place))
+        assertTrue("the second place is not left with the fallback: " + said(second), "Welcome ⁨Ada⁩" in said(second))
+    }
 }
