@@ -108,6 +108,66 @@ void main() {
       });
     });
 
+    test('in dark mode the text on a badge and on a filled button is the one that reads on the fill actually used', () {
+      double ratio(int a, int b) {
+        double glow(int argb) {
+          double part(int shift) {
+            final c = ((argb >> shift) & 0xFF) / 255;
+            return c <= 0.04045 ? c / 12.92 : math.pow((c + 0.055) / 1.055, 2.4).toDouble();
+          }
+
+          return 0.2126 * part(16) + 0.7152 * part(8) + 0.0722 * part(0) + 0.05;
+        }
+
+        final la = glow(a), lb = glow(b);
+        return math.max(la, lb) / math.min(la, lb);
+      }
+
+      final blocks = LayoutParser.parse(
+          'inline_card',
+          cardLayout(mode: 'match_app', children: [
+            {'id': 'badge', 'type': 'badge', 'text': 't_title'},
+            {'id': 'go', 'type': 'button', 'text': 't_go', 'action': {'type': 'close'}},
+            {'id': 'named', 'type': 'badge', 'text': 't_title', 'style': {'color': 'text', 'background': 'surface'}},
+          ])).frames.first.root.children;
+      // The fill and the text of the badge and of the button, as they are drawn
+      List<int> drawn(ClikgateMessageTheme theme, {bool dark = true}) {
+        final tokens = ThemeFeature(theme: theme, fontManifest: answers('[]')).tokens;
+        final badge = Styles.resolve(blocks[0], DesignMode.matchApp, false, dark, tokens);
+        final button = Styles.resolve(blocks[1], DesignMode.matchApp, false, dark, tokens);
+        return [badge.background, badge.color, button.background, button.color];
+      }
+
+      const dusk = MessageTheme.darkDefaults;
+      // Only a light primary: the badge is on the dark default accent, where white can't be read
+      var c = drawn(const ClikgateMessageTheme(light: ClikgateMessageColors(primary: Color(0xFF0A7D4F))));
+      expect(c, [dusk[4], dusk[5], 0xFF0A7D4F, 0xFFFFFFFF]);
+      expect(ratio(c[0], c[1]), greaterThanOrEqualTo(4.5), reason: 'the badge');
+      expect(ratio(c[2], c[3]), greaterThanOrEqualTo(4.5), reason: 'the button');
+      // A dark primary of its own, deep, and no on_primary for dark: the dark default text can't be read on it
+      c = drawn(const ClikgateMessageTheme(
+          light: ClikgateMessageColors(primary: Color(0xFF0A7D4F)), dark: ClikgateMessageColors(primary: Color(0xFF1E3A8A))));
+      expect(c.sublist(2), [0xFF1E3A8A, 0xFFFFFFFF]);
+      expect(ratio(c[2], c[3]), greaterThanOrEqualTo(4.5));
+      // The app's own light on_primary is the one weighed against the dark default, on each fill
+      c = drawn(const ClikgateMessageTheme(
+          light: ClikgateMessageColors(primary: Color(0xFF7C2D12), accent: Color(0xFFFFD54F), onPrimary: Color(0xFFFFF7ED))));
+      expect(c, [0xFFFFD54F, dusk[5], 0xFF7C2D12, 0xFFFFF7ED]);
+      expect(ratio(c[0], c[1]), greaterThanOrEqualTo(4.5));
+      expect(ratio(c[2], c[3]), greaterThanOrEqualTo(4.5));
+      // An on_primary given for dark is used as given, wherever it sits
+      c = drawn(const ClikgateMessageTheme(
+          light: ClikgateMessageColors(primary: Color(0xFF0A7D4F)), dark: ClikgateMessageColors(onPrimary: Color(0xFFF0FFF4))));
+      expect([c[1], c[3]], [0xFFF0FFF4, 0xFFF0FFF4]);
+      // Light mode is as it was: the on_primary, on both
+      c = drawn(const ClikgateMessageTheme(light: ClikgateMessageColors(primary: Color(0xFF0A7D4F))), dark: false);
+      expect(c, [MessageTheme.lightDefaults[4], 0xFFFFFFFF, 0xFF0A7D4F, 0xFFFFFFFF]);
+      // A colour the layout names is the layout's
+      final tokens = ThemeFeature(theme: const ClikgateMessageTheme(), fontManifest: answers('[]')).tokens;
+      final named = Styles.resolve(blocks[2], DesignMode.matchApp, false, true, tokens);
+      expect([named.background, named.color], [dusk[2], dusk[3]]);
+    });
+
     test('a light-only brand primary carries into dark with the text on it, readable at 4.5:1 at least', () {
       // The contrast ratio of two opaque colours (WCAG 2)
       double ratio(int a, int b) {
