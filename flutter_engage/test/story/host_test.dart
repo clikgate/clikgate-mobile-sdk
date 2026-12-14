@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:clikgate_engage/clikgate_engage.dart';
 import 'package:clikgate_engage/src/host/overlay.dart';
 import 'package:clikgate_engage/src/layout/engine.dart';
@@ -692,6 +694,77 @@ void main() {
     await tapStory(tester, 0.8);
     await tester.pump(const Duration(milliseconds: 1500));
     expect(kit.heard.of('viewed'), hasLength(1), reason: 'one view for the story, whatever its parts');
+    kit.runtime.stories.dismiss('close');
+    await arrive(tester);
+  });
+
+  storyTest('each part has its own note of being drawn: the part before leaving does not take it off', (tester, kit) async {
+    await tester.pumpWidget(kit.app(const [Text('the app')]));
+    await open(tester, kit, [storyOf('iam_s', 3)]);
+    expect(kit.noted, contains('iam_s'));
+    // On to part 2 while part 1's own note still stands: part 1 goes, and its note with it
+    await tapStory(tester, 0.8);
+    expect(partUp(tester), 'iam_s part 2');
+    expect(kit.noted, contains('iam_s'), reason: 'part 2 is in its first frames: an app that closed now must be known');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(kit.noted, contains('iam_s'));
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump();
+    expect(kit.noted, isEmpty, reason: 'part 2 has been up for a moment, and part 3 only waits');
+    kit.runtime.stories.dismiss('close');
+    await arrive(tester);
+  });
+
+  storyTest('a part made ahead is not noted while it waits, and is noted again as it comes up', (tester, kit) async {
+    final assets = await storedPicture(kit);
+    await tester.pumpWidget(kit.app(const [Text('the app')]));
+    // Part 2 takes long to get ready: the disk hangs from the moment it is made ahead (the second time it is asked for)
+    final disk = Completer<void>();
+    var asked = 0;
+    final second = partOf('iam_s', 2, assets: assets, texts: const {'t_alt': 'A picture'}, children: [
+      {'id': 'pic', 'type': 'image', 'asset_id': 'ias_01JFIXTURESQUARE0000000000', 'alt': 't_alt', 'style': {'width': 120, 'height': 120}},
+    ]);
+    final story = Story(const MessageRef('iam_s', 1), [
+      partOf('iam_s', 1),
+      StoryPart('p2', () {
+        if (++asked == 2) kit.files.stuck = disk.future;
+        return second.build();
+      }),
+    ]);
+    kit.runtime.storyChrome = TestChrome();
+    expect(kit.runtime.stories.show(StoryRequest([story])), isTrue);
+    await settleReal(tester, kit);
+    expect(partUp(tester), 'iam_s part 1');
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(asked, 2);
+    expect(kit.noted, isEmpty, reason: 'part 1 has been up for a moment');
+    // Part 1 stays up (a screen reader, a held finger) and part 2 gets ready behind it
+    final showing = kit.runtime.stories.shown.value!;
+    showing.clock.pause(Pause.hold);
+    kit.files.stuck = null;
+    disk.complete();
+    await settleReal(tester, kit);
+    await tester.pump(const Duration(seconds: 2));
+    expect(kit.runtime.stories.partsHeld, 2, reason: 'part 2 is ready');
+    expect(partUp(tester), 'iam_s part 1');
+    expect(kit.noted, isEmpty, reason: 'nothing of part 2 is being drawn: an app that closes now is not its doing');
+    showing.clock.resume(Pause.hold);
+    await tester.tap(find.bySemanticsLabel('Close story'), warnIfMissed: false);
+    await arrive(tester);
+  });
+
+  storyTest('a part that waited is noted from the moment it comes up until it has been up for a moment', (tester, kit) async {
+    kit.runtime.storyChrome = TestChrome();
+    await tester.pumpWidget(kit.app(const [Text('the app')]));
+    await open(tester, kit, [storyOf('iam_s', 2)]);
+    await tester.pump(const Duration(milliseconds: 1000));
+    expect(kit.noted, isEmpty);
+    await tapStory(tester, 0.8);
+    expect(partUp(tester), 'iam_s part 2');
+    expect(kit.noted, contains('iam_s'));
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.pump();
+    expect(kit.noted, isEmpty);
     kit.runtime.stories.dismiss('close');
     await arrive(tester);
   });

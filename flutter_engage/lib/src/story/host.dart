@@ -389,7 +389,12 @@ class StoryHost {
     if (made != null && made.index == index && made.turn < 0) {
       // Made ahead: up at once when it is ready, else as soon as it is
       made.turn = p._turn;
-      if (made.prepared != null) _arrive(p, made);
+      // It was set aside with nothing of it being drawn: noted as being drawn again before it goes up
+      if (made.prepared != null) {
+        unawaited(runtime.pipeline.wake(made.session).then((ok) {
+          if (ok && !made.dropped) Guard.call(GuardSite.present, made.session, () => _arrive(p, made));
+        }));
+      }
       return;
     }
     _drop(p, made);
@@ -407,7 +412,9 @@ class StoryHost {
       Guard.call(GuardSite.present, slot.session, () {
         if (prepared == null) return slot.session.close();
         slot.prepared = prepared;
-        if (identical(p._ahead, slot) && p._arriving && slot.turn == p._turn) _arrive(p, slot);
+        if (identical(p._ahead, slot) && p._arriving && slot.turn == p._turn) return _arrive(p, slot);
+        // Made ahead: nothing of it is drawn until the story gets to it
+        runtime.pipeline.rest(slot.session);
       });
     }));
   }

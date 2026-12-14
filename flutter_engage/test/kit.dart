@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -164,6 +165,14 @@ class Kit {
       await tester.pump();
     }
     return kit;
+  }
+
+  /// The messages noted on the disk as being drawn right now (what the next launch would blame if this one
+  /// ended here), as they are stored; empty when there is none.
+  String get noted {
+    final text = utf8.decode(files.files['/durable/clikgate_messages/state.json'] ?? const []);
+    final state = text.isEmpty ? const <String, Object?>{} : jsonDecode(text) as Map<String, Object?>;
+    return state['drawing'] == null ? '' : jsonEncode(state['drawing']);
   }
 
   /// Time that passes inside one piece of code (a slow painter): the clock moves, nothing else runs.
