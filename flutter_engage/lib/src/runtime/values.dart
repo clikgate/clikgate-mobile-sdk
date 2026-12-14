@@ -41,8 +41,10 @@ typedef LocalValueSource = FutureOr<Map<Object?, Object?>?> Function(List<String
 ///   [maxChars] characters at most, control characters and the marks that turn the direction of text are taken
 ///   out, and what was put in is never read again for names.
 /// - **Never in the way:** an answer that takes longer than [wait], isn't text, or a function that throws gives
-///   the fallback, and the message shows on time. While the app's function is still running from an earlier
-///   question, it isn't asked again.
+///   the fallback, and the message shows on time. The app's function is asked one question at a time: messages
+///   got ready in the same moment wait for the one that is out and are then asked for together, each getting the
+///   values for its own names. While the function is still running after its time ran out, it isn't asked again
+///   and messages show their fallbacks.
 abstract final class LocalValues {
   static const int maxChars = 60;
   static const Duration wait = Duration(milliseconds: 300);
@@ -53,8 +55,15 @@ abstract final class LocalValues {
   /// The app's function; null until the app gives one.
   static LocalValueSource? source;
 
-  /// The app's function is running.
-  static bool _asking = false;
+  /// A question is out: the app's function was asked and hasn't come back.
+  static bool _busy = false;
+
+  /// The question that is out ran out of time and the app's function hasn't come back: nothing waits for it.
+  static bool _late = false;
+
+  /// The messages that wait for the next question: the names they need, and where its answer goes.
+  static Set<String> _names = {};
+  static Completer<Map<Object?, Object?>?>? _next;
 
   /// The two marks that make what stands between them a piece of its own in a line of text.
   static final String _isolate = String.fromCharCode(0x2068);
@@ -80,23 +89,41 @@ abstract final class LocalValues {
       for (final name in used)
         if (declared.contains(name)) name,
     ];
-    final app = source;
     Map<Object?, Object?>? got;
-    if (ask.isNotEmpty && app != null && !_asking) {
-      _asking = true;
-      final answer = Completer<Map<Object?, Object?>?>();
-      final late = Guard.always(() {
-        if (!answer.isCompleted) answer.complete(null);
-      }, wait);
-      // The app's own code: whatever it does, the message doesn't wait past its time and nothing of it is kept
-      unawaited(Guard.quiet<Map<Object?, Object?>?>(() => app(List<String>.unmodifiable(ask))).then((value) {
-        _asking = false;
-        if (!answer.isCompleted) answer.complete(value);
-      }));
-      got = await answer.future;
-      late.cancel();
+    if (ask.isNotEmpty && source != null && !_late) {
+      _names.addAll(ask);
+      final next = _next ??= Completer<Map<Object?, Object?>?>();
+      if (!_busy) _ask();
+      got = await next.future;
     }
     return _put(texts, local, got, ask);
+  }
+
+  /// Asks the app once for everything that waits, and again when that question is over while anything waits.
+  static void _ask() {
+    final answer = _next;
+    final app = source;
+    if (answer == null) return;
+    final names = List<String>.unmodifiable(_names);
+    _next = null;
+    _names = {};
+    if (app == null) return answer.complete(null);
+    _busy = true;
+    final late = Guard.always(() {
+      // Still at it: what waits behind it shows without it, as does whatever comes until it is back
+      _late = true;
+      answer.complete(null);
+      _next?.complete(null);
+      _next = null;
+      _names = {};
+    }, wait);
+    // The app's own code: whatever it does, the message doesn't wait past its time and nothing of it is kept
+    unawaited(Guard.quiet<Map<Object?, Object?>?>(() => app(names)).then((value) {
+      late.cancel();
+      _busy = _late = false;
+      if (!answer.isCompleted) answer.complete(value);
+      _ask();
+    }));
   }
 
   static LocalTexts _put(Map<String, String> texts, LocalNames local, Map<Object?, Object?>? got, List<String> asked) {
@@ -115,7 +142,12 @@ abstract final class LocalValues {
         final signed = local.fallbacks[name];
         // Not one of this message's names: left as it is written
         if (signed == null) return match[0]!;
-        final value = got != null && asked.contains(name) ? clean(got[name], limit) : null;
+        Object? given;
+        try {
+          // The map is the app's own: one that fails when it is read is a value the app doesn't give
+          if (got != null && asked.contains(name)) given = got[name];
+        } catch (_) {}
+        final value = clean(given, limit);
         if (value == null) return match[2] ?? signed;
         fromApp.add(entry.key);
         // A piece of its own: a value in another script can't change the order of the words around it
@@ -156,6 +188,8 @@ abstract final class LocalValues {
   static void reset() {
     declared = const {};
     source = null;
-    _asking = false;
+    _busy = _late = false;
+    _names = {};
+    _next = null;
   }
 }

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:clikgate_engage/clikgate_engage.dart';
 import 'package:clikgate_engage/src/host/overlay.dart';
@@ -36,6 +37,24 @@ RenderRequest valued(
       policy: policy,
       local: LocalNames(fallbacks, limit: limit),
     );
+
+/// A map the app answers with that throws when a value is read from it.
+class _Failing extends MapBase<Object?, Object?> {
+  @override
+  Object? operator [](Object? key) => throw StateError('secret');
+
+  @override
+  void operator []=(Object? key, Object? value) {}
+
+  @override
+  void clear() {}
+
+  @override
+  Iterable<Object?> get keys => const ['first_name'];
+
+  @override
+  Object? remove(Object? key) => null;
+}
 
 /// The values the app's own function gives a message, on the phone, just before the message is drawn.
 void main() {
@@ -180,6 +199,63 @@ void main() {
       expect(asked, 2);
     });
 
+    testWidgets('messages got ready in the same moment all get the app\'s values, with one question out at a time',
+        (tester) async {
+      LocalValues.declared = {'first_name', 'balance'};
+      final asked = <List<String>>[];
+      var out = 0, most = 0;
+      LocalValues.source = (needed) async {
+        asked.add(needed);
+        most = ++out > most ? out : most;
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        out--;
+        return {'first_name': 'Ada', 'balance': '₦9'};
+      };
+      final got = <int, LocalTexts?>{};
+      unawaited(fill({'a': 'Hi {{first_name}}'}).then((filled) => got[1] = filled));
+      unawaited(fill({'a': 'Hello {{first_name}}'}).then((filled) => got[2] = filled));
+      unawaited(fill({'a': '{{balance}} for {{first_name}}'}).then((filled) => got[3] = filled));
+      await tester.pump(const Duration(milliseconds: 51));
+      expect(got[1]!.words['a'], 'Hi ${own('Ada')}');
+      expect(got.length, 1, reason: 'the others wait for their own question');
+      await tester.pump(const Duration(milliseconds: 51));
+      expect(got[2]!.words['a'], 'Hello ${own('Ada')}');
+      expect(got[3]!.words['a'], '${own('₦9')} for ${own('Ada')}');
+      expect(asked, [
+        ['first_name'],
+        ['first_name', 'balance'],
+      ], reason: 'those that waited are asked for together');
+      expect(most, 1);
+    });
+
+    testWidgets('messages that wait behind a question that runs out of time show their fallbacks with it', (tester) async {
+      LocalValues.declared = {'first_name'};
+      var asked = 0;
+      final slow = Completer<Map<Object?, Object?>?>();
+      LocalValues.source = (needed) {
+        asked++;
+        return slow.future;
+      };
+      final got = <int, LocalTexts?>{};
+      unawaited(fill({'a': '{{first_name}}'}).then((filled) => got[1] = filled));
+      unawaited(fill({'a': '{{first_name}}'}).then((filled) => got[2] = filled));
+      await tester.pump(const Duration(milliseconds: 301));
+      expect([got[1]!.words['a'], got[2]!.words['a']], ['friend', 'friend'], reason: 'both are on time');
+      slow.complete({'first_name': 'Ada'});
+      await tester.pump();
+      expect(asked, 1, reason: 'nothing waited any more when the function came back');
+    });
+
+    test('a map of the app\'s that fails when it is read gives the fallback and is no failure of the add-on', () async {
+      LocalValues.declared = {'first_name'};
+      LocalValues.source = (needed) => _Failing();
+      final session = MessageSession(const MessageRef('iam_v', 1));
+      final filled = await Guard.async(GuardSite.plan, session, () => fill({'a': 'Hi {{first_name}}'}));
+      expect(filled!.words['a'], 'Hi friend');
+      expect(session.alive, isTrue);
+      session.close();
+    });
+
     test('an answer within the time is used', () async {
       LocalValues.declared = {'first_name'};
       LocalValues.source = (needed) => Future<Map<Object?, Object?>?>.delayed(const Duration(milliseconds: 20), () => {'first_name': 'Ada'});
@@ -248,6 +324,19 @@ void main() {
       await kit.settle(const Duration(milliseconds: 600));
       expect(find.bySemanticsLabel('Hi there'), findsNWidgets(2));
       expect(kit.reports, isEmpty, reason: 'nothing failed: the message only went without the app\'s words');
+      await kit.settle(const Duration(seconds: 1));
+    });
+
+    messageTest('two places got ready in the same frame both show the app\'s value', (tester, kit) async {
+      LocalValues.declared = {'first_name', 'balance'};
+      LocalValues.source = (needed) => Future<Map<Object?, Object?>?>.delayed(
+          const Duration(milliseconds: 50), () => {'first_name': 'Ada', 'balance': '₦12,400'});
+      kit.source.places['home_top'] = one(valued('iam_v'));
+      kit.source.places['second'] = one(valued('iam_w', texts: const {'t_title': 'Welcome {{first_name|there}}', 't_body': 'B', 't_go': 'Go'}));
+      await tester.pumpWidget(kit.app(const [ClikgatePlace('home_top'), ClikgatePlace('second')]));
+      await kit.settle(const Duration(milliseconds: 600));
+      expect(spoken(tester), containsAll(<String>['Hi ${own('Ada')}', 'Welcome ${own('Ada')}']));
+      expect(spoken(tester).join('|'), isNot(contains('there')));
       await kit.settle(const Duration(seconds: 1));
     });
 
