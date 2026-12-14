@@ -610,13 +610,13 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             }
             val coming = MessagesRuntime.overlayPending
             if (coming != null && !mayStay(coming, at, forcedShow)) MessagesRuntime.overlay.cancelPending()
+            // A story that is up is asked the same, as the version it was opened from
+            if (MessagesRuntime.storyShowing) MessagesRuntime.stories.check()
         }
         watchClock(now)
     }
 
     private fun armClock(now: Long) {
-            // A story that is up is asked the same, as the version it was opened from
-            if (MessagesRuntime.storyShowing) MessagesRuntime.stories.check()
         momentTimer?.cancel(false)
         momentTimer = null
         // Not while the app is away: it looks again when it is back in front
@@ -873,10 +873,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         val m = manifest ?: return null
         val app = app ?: return null
         val parsed = e.parsed ?: return null
-        val chosen = Languages.choose(
-            appLanguage, e.translations.keys().asSequence().toList(), Entry.text(e.json, "default_language"), m.defaultLanguage,
-            e.json.optString("language_fallback") == "hide", e.json.optBoolean("pcm_falls_back_to_english"),
-        ) ?: run {
+        val chosen = language(e, m) ?: run {
             no(e, "no translation")
             return null
         }
@@ -916,7 +913,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         for (asset in assetIds(parsed)) {
             val need = e.needs[overrides?.optString(asset)?.ifEmpty { null } ?: asset] ?: e.needs[asset]
             if (need != null && MessagesRuntime.assets.ready(listOf(need))) {
-                images[asset] = ImageSource(MessagesRuntime.assetStore.file(need.sha256), need.sha256, need.width, need.height)
+                images[asset] = stored(need)
             } else {
                 // Stored once but gone or damaged now (the system cleared the cache): asked for again at once, not
                 // at the next change of the manifest
@@ -1246,14 +1243,20 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         return m.active
     }
 
+    /** The language [e] is shown in to this person (and whether it is a fallback); null when it has none for them. */
+    private fun language(e: Entry, m: Manifest) = Languages.choose(
+        appLanguage, e.translations.keys().asSequence().toList(), Entry.text(e.json, "default_language"), m.defaultLanguage,
+        e.json.optString("language_fallback") == "hide", e.json.optBoolean("pcm_falls_back_to_english"),
+    )
+
+    /** [need]'s picture as it is stored on the phone. */
+    private fun stored(need: AssetNeed) = ImageSource(MessagesRuntime.assetStore.file(need.sha256), need.sha256, need.width, need.height)
+
     /** A story's label in the language it is shown in; null when it has no words for it (it isn't shown). */
     private fun storyLabel(e: Entry): String? {
         val m = manifest ?: return null
         val layout = e.story ?: return null
-        val chosen = Languages.choose(
-            appLanguage, e.translations.keys().asSequence().toList(), Entry.text(e.json, "default_language"), m.defaultLanguage,
-            e.json.optString("language_fallback") == "hide", e.json.optBoolean("pcm_falls_back_to_english"),
-        ) ?: return null
+        val chosen = language(e, m) ?: return null
         return (e.translations.optJSONObject(chosen.first)?.opt(layout.labelId) as? String)?.trim()?.takeIf { it.isNotEmpty() }
     }
 
@@ -1266,7 +1269,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         } ?: return null
         val need = e.needs[asset] ?: return null
         if (!MessagesRuntime.assets.ready(listOf(need))) return null
-        return ImageSource(MessagesRuntime.assetStore.file(need.sha256), need.sha256, need.width, need.height)
+        return stored(need)
     }
 
     private fun firstImage(b: Block): String? {
