@@ -264,7 +264,7 @@ internal class ActivationGate(
         val reason = when {
             !enabledInCode -> OffReason.DISABLED_IN_CODE
             Safety.tripped -> OffReason.BREAKER
-            now < safeModeUntil && safeModeUntil - now <= CrashSentinel.SAFE_MODE_MS -> OffReason.SAFE_MODE
+            safe(now) -> OffReason.SAFE_MODE
             !core.configured -> OffReason.NOT_CONFIGURED
             !hasKeys() -> OffReason.NO_SIGNING_KEYS
             else -> null
@@ -284,10 +284,14 @@ internal class ActivationGate(
         checkAsleep(now)
     }
 
+    /** True while the module rests after the app closed twice with a message being drawn. */
+    private fun safe(now: Long): Boolean = now < safeModeUntil && safeModeUntil - now <= CrashSentinel.SAFE_MODE_MS
+
     /**
      * Once a launch, in front, asleep: asks Clikgate whether messages are on in this mode (one version call,
-     * counted against its hourly cap, only with a signing key for the mode). Never while the app's own switch or
-     * a known off switch of the server holds, nor while the core makes no calls. Not on a return to the front.
+     * counted against its hourly cap, only with a signing key for the mode). Never while the app's own switch
+     * (set in this launch, or remembered from an earlier one), the rest after suspected crashes or a known off
+     * switch of the server holds, nor while the core makes no calls. Not on a return to the front.
      */
     private fun checkAsleep(now: Long) {
         val check = asleepCheck ?: return
@@ -308,12 +312,24 @@ internal class ActivationGate(
             }
             if (!fits) return@context
             val mode = if (isTestKey(ctx.sdkKey)) MODE_TEST else MODE_LIVE
-            MessageThreads.onNetwork {
-                if (!check(mode)) return@onNetwork
-                MessageThreads.onMain {
-                    if (!enabledInCode) return@onMain
-                    publishedSaid = true
-                    evaluate()
+            MessageThreads.onState {
+                // What earlier launches left on the phone is read before any call: the app's switch, and the rest
+                store()?.let {
+                    remembered = it.boolean(K_ENABLED, true)
+                    safeModeUntil = it.long(CrashSentinel.K_SAFE_UNTIL)
+                }
+                if (!enabledInCode || safe(clock())) {
+                    // Not used up: from here on the switches themselves keep the module from asking
+                    checkedAsleep = false
+                    return@onState
+                }
+                MessageThreads.onNetwork {
+                    if (!check(mode)) return@onNetwork
+                    MessageThreads.onMain {
+                        if (!enabledInCode) return@onMain
+                        publishedSaid = true
+                        evaluate()
+                    }
                 }
             }
         }
@@ -386,6 +402,9 @@ internal class ActivationGate(
     private fun loadPairing(s: StateStore, fp: String): Boolean {
         val now = clock()
         if (pairedUntil > now && previewPhone != null) return true
+        // An earlier version kept a choice here to show the app's values in preview pictures. There is no such
+        // choice: pictures always cover them, and what was kept is deleted
+        if (s.string(K_OLD_CHOICE) != null) s.put(K_OLD_CHOICE, null)
         val until = s.long(K_PAIRED_UNTIL)
         val id = s.string(K_PREVIEW_ID)
         if (until <= now || until - now > PAIRING_MS || s.string(K_PAIRED_KEY) != fp || !MessageSeal.isPreviewId(id)) return false
@@ -401,9 +420,6 @@ internal class ActivationGate(
             if (current.pairedOnly && !pairedOnly) active = ActiveMode(current.mode, current.keyFingerprint, false)
             return
         }
-        // An earlier version kept a choice here to show the app's values in preview pictures. There is no such
-        // choice: pictures always cover them, and what was kept is deleted
-        if (s.string(K_OLD_CHOICE) != null) s.put(K_OLD_CHOICE, null)
         synchronized(this) {
             if (waking || clock().let { it < retryAt && retryAt - it <= RETRY_MS }) return
             waking = true
