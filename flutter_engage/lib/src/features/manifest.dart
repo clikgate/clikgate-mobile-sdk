@@ -296,6 +296,11 @@ class ManifestClient {
   /// is up to the version check: there is no timer here.
   bool ok = false;
 
+  /// The last time it was asked for, what the server holds was taken in: it said "nothing new", or its manifest
+  /// was read and accepted. An answer that couldn't be read is not: it is asked for again after the waits of a
+  /// failure, without waiting for the next change.
+  bool taken = false;
+
   /// False when none of the app's keys can sign for this mode: no call is made then (nothing could ever show).
   /// From the keys' names until a manifest was read, then from the signing check.
   bool usable = true;
@@ -336,7 +341,7 @@ class ManifestClient {
     _read = null;
     _etag = null;
     _state = null;
-    ok = false;
+    ok = taken = false;
     _fails = 0;
     usable = runtime.keysFit(mode.mode);
     return _serial(() async {
@@ -434,18 +439,21 @@ class ManifestClient {
         );
         if (mode != _mode) return;
         ok = answer != null && (answer.status == 200 || answer.status == 304);
-        if (ok) {
+        taken = answer?.status == 304;
+        if (taken) {
           _fails = 0;
-        } else {
-          if (_fails < 5) _fails++;
-          _failedAt = MsgClock.raw();
+        } else if (!ok) {
+          _failed();
         }
         // Whatever the server said (nothing new, or nothing at all): the clock may have ended something
         _answered();
         // Nothing new: the manifest this phone holds still stands (its messages were checked when it came)
         if (answer == null || answer.status != 200) return;
         final read = await _job(mode, answer.body, null);
-        if (read == null || mode != _mode) return;
+        if (mode != _mode) return;
+        // One that can't be read is a failure like no answer
+        if (read == null) return _failed();
+        _fails = 0;
         usable = read.usable;
         runtime.gate.manifestSays(read.active, Entry.text(read.json['reason']));
         // It said messages aren't available here: the add-on sleeps
@@ -454,8 +462,16 @@ class ManifestClient {
         final folder = mode.modeFolder;
         await _store(folder, read, answer.body, answer.etag);
         if (mode != _mode) return;
-        if (!read.active || await _accept(mode, read, fresh: true)) _etag = answer.etag;
+        if (!read.active || await _accept(mode, read, fresh: true)) {
+          _etag = answer.etag;
+          taken = true;
+        }
       });
+
+  void _failed() {
+    if (_fails < 5) _fails++;
+    _failedAt = MsgClock.raw();
+  }
 
   /// Writes the manifest to the phone. What it holds for this person alone is left out, and with it the tag
   /// that would have the next launch told "nothing new": that launch asks for the manifest whole, and the

@@ -242,6 +242,91 @@ void main() {
       await kit.end();
     });
 
+    testWidgets('after an error from Clikgate the wait holds, however often the app comes back to the front',
+        (tester) async {
+      final kit = await launched(tester);
+      kit.server.routes['version'] = (_) => Server.json({'error': 'unavailable'}, 503);
+      await kit.settle(const Duration(seconds: 185));
+      expect(versions(kit), 2, reason: 'the check that failed');
+      // A person flicking between apps during the outage
+      for (var i = 0; i < 8; i++) {
+        await leave(tester);
+        await kit.settle(const Duration(seconds: 3));
+        await comeBack(tester);
+        await kit.settle(const Duration(seconds: 3));
+      }
+      expect(versions(kit), 2, reason: 'not one call more before the 60 seconds are over');
+      await kit.settle(const Duration(seconds: 15));
+      expect(versions(kit), 3);
+      expect(gaps(kit, 'version').last, 60);
+      // Away over the whole wait: the try that was due is made on return, at once
+      await leave(tester);
+      await kit.settle(const Duration(minutes: 5));
+      expect(versions(kit), 3);
+      await comeBack(tester);
+      await kit.settle();
+      expect(versions(kit), 4);
+      await kit.end();
+    });
+
+    testWidgets('with no answer at all, coming back tries again at most once in 30 seconds', (tester) async {
+      final kit = await launched(tester);
+      kit.server.online = false;
+      await kit.settle(const Duration(seconds: 185));
+      expect(versions(kit), 2);
+      for (var i = 0; i < 4; i++) {
+        await leave(tester);
+        await kit.settle(const Duration(seconds: 2));
+        await comeBack(tester);
+        await kit.settle(const Duration(seconds: 2));
+      }
+      expect(versions(kit), 2);
+      await kit.settle(const Duration(seconds: 15));
+      expect(versions(kit), 3, reason: 'one try, 30 seconds after the one that got no answer');
+      await kit.end();
+    });
+
+    testWidgets('a manifest that could not be read is asked for again, without waiting for the next change',
+        (tester) async {
+      final kit = await launched(tester, (kit) => kit.server.publish(titled(1)));
+      expect(titles(tester), ['Title 1']);
+      // The new version's manifest arrives as something this package can't read
+      kit.server.routes['manifest'] = (_) => Server.json({'schema_version': 99, 'messages': <Object?>[]});
+      replace(kit, titled(1, version: 2, title: 'Title 1, edited'));
+      await kit.settle(const Duration(minutes: 4));
+      expect(manifests(kit), 2);
+      expect(titles(tester), ['Title 1'], reason: 'what the phone holds stays in use');
+      expect(kit.features.manifest.due, isFalse, reason: 'it waits like after a failure');
+      // Put right on the server, under the same version
+      kit.server.routes.remove('manifest');
+      await kit.settle(const Duration(minutes: 8));
+      expect(titles(tester), ['Title 1, edited']);
+      await kit.end();
+    });
+
+    testWidgets('a change seen just before the app left is fetched as soon as the app is back', (tester) async {
+      final kit = await launched(tester, (kit) => kit.server.publish(titled(1)));
+      await tester.pump(const Duration(seconds: 170));
+      kit.server.revise();
+      while (versions(kit) == 1) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      // The app leaves before the random wait is over, and is back within the interval
+      final fetched = manifests(kit);
+      if (fetched == 1) {
+        await leave(tester);
+        await kit.settle(const Duration(seconds: 40));
+        expect(manifests(kit), 1, reason: 'nothing is fetched while away');
+        await comeBack(tester);
+        await kit.settle(const Duration(seconds: 1));
+      }
+      expect(manifests(kit), 2, reason: 'not an interval later');
+      expect(versions(kit), 2, reason: 'and no check more for it');
+      await kit.settle(const Duration(seconds: 40));
+      expect(manifests(kit), 2, reason: 'fetched once');
+      await kit.end();
+    });
+
     testWidgets('the remote switch lengthens the interval, and never shortens it', (tester) async {
       final kit = HubKit.make(tester);
       kit.server.minInterval = 600;
