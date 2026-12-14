@@ -669,7 +669,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         val listed = m.entry(e.id) ?: return false
         if (listed.digest != e.digest && e.keyId !in m.signers) return false
         if (e.preview && !MessagesRuntime.gate.isPaired) return false
-        val asked = testKey && MessagesRuntime.gate.isPaired && m.showNow?.optString("message_id") == e.id
+        val asked = asked(e, m)
         if (!signed(e, asked)) return false
         val forced = force || e.preview || asked || (popUpId == e.id && popUpForced) || overrides.containsValue(e.id)
         val end = Entry.time(e.schedule, "ends_at")
@@ -859,10 +859,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     /** [showing]: the place that asks has [e] up, so the limits that count when a showing starts don't end this one. */
     private fun eligible(e: Entry, m: Manifest, now: Long, overlay: Boolean, showing: Boolean = false): Boolean {
         if (e.preview) return false
-        if (!signed(e, false)) return no(e, "outside the time it was signed for")
-        // The signed schedule (days, hours, start, end) allows it only when both clocks say so
-        if (!Rules.scheduled(e.schedule, now) || !Rules.scheduled(e.schedule, now - Updates.skew)) return no(e, "schedule")
-        if (!Rules.conditions(e.conditions, appVersion, appLanguage, phoneLanguage, Rules.deviceType())) return no(e, "not in audience")
+        if (!within(e, now)) return false
         ledger.blocked(e, m, now, overlay, showing)?.let { return no(e, it) }
         if (!Safety.mayShow(e.ref)) return no(e, "failed in this launch")
         return true
@@ -881,7 +878,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         // The time a message was signed for holds for every way it can come up: a preview too, which is never
         // shown at or after its end. The one exception is a published Test message that the dashboard asked this
         // paired test phone to show now
-        val asked = testKey && MessagesRuntime.gate.isPaired && m.showNow?.optString("message_id") == e.id
+        val asked = asked(e, m)
         if (!signed(e, asked)) {
             no(e, "outside the time it was signed for")
             return null
@@ -1218,11 +1215,11 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         }
         if (list.isEmpty()) return null
         val ordered = list.sortedWith(
-            compareBy<Entry> { ledger.seen(it.id + ":" + it.ref.version) }.thenByDescending { it.priority }.thenBy { it.id },
+            compareBy<Entry> { seen(it) }.thenByDescending { it.priority }.thenBy { it.id },
         ).take(StoryRow.MAX)
         val circles = ordered.mapNotNull { e ->
             val label = storyLabel(e) ?: return@mapNotNull null
-            StoryCircle(e.ref, label, thumbnail(e), ledger.seen(e.id + ":" + e.ref.version))
+            StoryCircle(e.ref, label, thumbnail(e), seen(e))
         }
         if (circles.isEmpty()) return null
         val shown = ordered.filter { e -> circles.any { it.ref === e.ref } }
@@ -1233,12 +1230,26 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         }
     }
 
+    /** Is [e] inside the time it was signed for and its schedule, and is this app and phone among those it is for? */
+    private fun within(e: Entry, now: Long): Boolean {
+        if (!signed(e, false)) return no(e, "outside the time it was signed for")
+        // The signed schedule (days, hours, start, end) allows it only when both clocks say so
+        if (!Rules.scheduled(e.schedule, now) || !Rules.scheduled(e.schedule, now - Updates.skew)) return no(e, "schedule")
+        if (!Rules.conditions(e.conditions, appVersion, appLanguage, phoneLanguage, Rules.deviceType())) return no(e, "not in audience")
+        return true
+    }
+
+    /** Has this person seen [e] as it is now? */
+    private fun seen(e: Entry): Boolean = ledger.seen(e.id + ":" + e.ref.version)
+
+    /** Did the dashboard ask this paired test phone to show the published Test message [e] now? */
+    private fun asked(e: Entry, m: Manifest): Boolean =
+        testKey && MessagesRuntime.gate.isPaired && m.showNow?.optString("message_id") == e.id
+
     /** What lets a story show now, besides its limits (a circle shows whatever they say). */
     private fun storyAllowed(e: Entry, m: Manifest, now: Long): Boolean {
         if (e.preview && !MessagesRuntime.gate.isPaired) return false
-        if (!signed(e, false)) return no(e, "outside the time it was signed for")
-        if (!Rules.scheduled(e.schedule, now) || !Rules.scheduled(e.schedule, now - Updates.skew)) return no(e, "schedule")
-        if (!Rules.conditions(e.conditions, appVersion, appLanguage, phoneLanguage, Rules.deviceType())) return no(e, "not in audience")
+        if (!within(e, now)) return false
         if (!Safety.mayShow(e.ref)) return no(e, "failed in this launch")
         return m.active
     }
@@ -1289,7 +1300,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             // Asked again as it goes up: the screen may have turned quiet (a tap on a circle is asked for), and the
             // story may have been stopped meanwhile
             val allowed = { up: Boolean -> (up || force || fromCircle || mayCover()) && mayStay(e, sched(), force) }
-            Story(e.ref, parts, ledger.seen(e.id + ":" + e.ref.version), allowed)
+            Story(e.ref, parts, seen(e), allowed)
         }
         onMain {
             Guard.mainDo(GuardSite.PRESENT, null) {

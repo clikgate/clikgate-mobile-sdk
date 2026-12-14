@@ -570,7 +570,6 @@ internal class ActivationGate(
      * because a code works only once. Not on the main thread.
      */
     fun canPair(): Boolean {
-        if (Safety.tripped) return false
         val s = store() ?: return false
         return hasKeys() && (codeSwitch ?: s.boolean(K_ENABLED, true)) && !Safety.tripped
     }
