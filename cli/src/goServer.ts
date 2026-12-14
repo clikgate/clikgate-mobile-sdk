@@ -12,8 +12,8 @@ export const GO_MIN_VERSION = '1.22';
 export const GO_INSTALL = `go get ${SERVER_SDK.go}`;
 export const GO_QUICK_START = [
   'client, err := clikgate.New()',
-  'err = client.Goal(ctx, "account_opened", clikgate.GoalOptions{Reference: "APP-55231"})',
   'defer client.Close(ctx)',
+  'err = client.Goal(ctx, "account_opened", clikgate.GoalOptions{Reference: "APP-55231"})',
 ] as const;
 
 export interface GoServer {

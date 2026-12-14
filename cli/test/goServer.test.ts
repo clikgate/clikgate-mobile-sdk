@@ -39,6 +39,9 @@ function expectGoGuide(text: string): void {
   expect(text).toContain('  client, err := clikgate.New()');
   expect(text).toContain('  err = client.Goal(ctx, "account_opened", clikgate.GoalOptions{Reference: "APP-55231"})');
   expect(text).toContain('  defer client.Close(ctx)');
+  // the same order as the Go README: New, defer Close, then Goal
+  expect(text.indexOf('  defer client.Close(ctx)')).toBeLessThan(text.indexOf('  err = client.Goal('));
+  expect(text.indexOf('  client, err := clikgate.New()')).toBeLessThan(text.indexOf('  defer client.Close(ctx)'));
   expect(text).toContain('CLIKGATE_API_KEY');
   expect(text).toContain('cg_live_… or cg_test_…');
   expect(text).toContain('Docs: https://clikgate.com/docs/sdks/go');
