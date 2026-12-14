@@ -1,3 +1,4 @@
+import * as path from 'node:path';
 import type { Options } from './args';
 import { setupCommand, setupSubcommand } from './command';
 import { API_KEY_ENV, API_KEY_PATH, API_KEYS_PAGE, APPS_MANAGE_LABEL, APPS_READ_LABEL, APPS_READ_SCOPE, APPS_SCOPE, DEFAULT_API_URL, EXIT, apiKeyProblem, maskApiKey } from './constants';
@@ -7,7 +8,8 @@ import { Exit } from './setup';
 import { runLocalChecksWithFacts, serverChecks, summarise, waitForFirstEvent, type Check, type DoctorReport, type ExpectedHosts } from './doctor';
 import { apiFix, fixCount, hostsFor, markFixable, planFileFixes, wantsPlayKey, type FixPlan, type ServerApp } from './doctorFix';
 import { loadProject, needsPlatforms, type Project } from './project/load';
-import { chooseProject, connect, type Deps, PLATFORM_LABEL } from './setup';
+import { chooseProject, connect, goServerOnly, printGoServer, type Deps, PLATFORM_LABEL } from './setup';
+import { describeGoServer, detectGoServer, GO_DOCS_URL, goNextSteps, goServerNote, type GoServer } from './goServer';
 import { paint, type UI } from './ui';
 import type { App, Clikgate } from './api/clikgate';
 import type { Candidate } from './detect';
@@ -265,8 +267,38 @@ export function printWhatsLeft(ui: UI, checks: Check[], r: Readiness): void {
   }
 }
 
+/**
+ * A Go server project (go.mod, no app project): one passing check and the Go SDK's install and quick start.
+ * Nothing to check, fix or certify, and nothing in the project is changed.
+ */
+function goServerDoctor(opts: Options, ui: UI, go: GoServer): { code: number; report: DoctorReport } {
+  const cwd = path.resolve(opts.cwd);
+  const check: Check = {
+    id: 'project.go_server',
+    group: 'project',
+    status: 'pass',
+    title: `Found ${describeGoServer(cwd, go)}`,
+    detail: 'doctor checks app projects; a Go server has nothing to check or fix here',
+    doc_url: GO_DOCS_URL,
+  };
+  const report = summarise(go.root, null, [check], goNextSteps());
+  const requireFails = Boolean(opts.require);
+  if (opts.json) {
+    process.stdout.write(JSON.stringify(report, null, 2) + '\n');
+  } else {
+    ui.out('Clikgate doctor: Go server project');
+    printGoServer(ui, opts, go);
+    if (opts.fix) ui.out('--fix: nothing to fix in a Go server project.');
+    if (requireFails) ui.out(paint(ui, 'red', `--require: ${opts.require!.map((c) => CELL_LABEL[c]).join(', ')} not ready: readiness is for app builds, and this folder has no app project.`));
+  }
+  return { code: requireFails ? EXIT.PROBLEMS : EXIT.OK, report };
+}
+
 export async function runDoctor(opts: Options, deps: Deps): Promise<{ code: number; report: DoctorReport }> {
   const { ui } = deps;
+  const goOnly = goServerOnly(opts);
+  if (goOnly) return goServerDoctor(opts, ui, goOnly);
+  const goAlso = detectGoServer(path.resolve(opts.cwd));
   const candidate = await chooseProject(opts, ui);
   let project = await loadProject(ui, candidate);
 
@@ -292,7 +324,10 @@ export async function runDoctor(opts: Options, deps: Deps): Promise<{ code: numb
   let plan = buildPlan(project, ev, opts);
   let done = finish(ev, project, plan, opts, canFix);
 
-  if (!opts.json) ui.out(`Clikgate doctor: ${PLATFORM_LABEL[candidate.platform]} project`);
+  if (!opts.json) {
+    ui.out(`Clikgate doctor: ${PLATFORM_LABEL[candidate.platform]} project`);
+    if (goAlso) ui.out(goServerNote(path.resolve(opts.cwd), goAlso));
+  }
   let fixed: { api: string[]; files: string[]; changedApps: Set<string> } | undefined;
   let printed = false;
   if (canFix) {
@@ -349,7 +384,7 @@ export async function runDoctor(opts: Options, deps: Deps): Promise<{ code: numb
     readiness = deriveReadiness(checks, ev.platforms, ev.usage);
   }
 
-  const report = summarise(project.root, candidate.platform, checks, ev.next);
+  const report = summarise(project.root, candidate.platform, checks, goAlso ? [...ev.next, goNextSteps()[0]] : ev.next);
   report.readiness = readiness;
   const required = opts.require ? requirementMet(readiness, opts.require, opts.strict) : undefined;
   if (opts.json) {
