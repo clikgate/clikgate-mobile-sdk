@@ -149,8 +149,8 @@ Messages write them `{{first_name}}` or `{{first_name|there}}`. `Engage` is `Cli
   message's names. Return text, within 300 ms. A name left out, a value that isn't text (format a number yourself),
   a throw or a late answer shows the fallback, and the message still shows on time.
 - Nobody signed in: return nothing (`{}` or `undefined`). There is nothing to clear on sign-out.
-- Values aren't stored, logged or sent. Pictures for the dashboard from a paired phone cover them, unless the phone
-  was paired with "Pair and show my values".
+- Values aren't stored, logged or sent. Pictures for the dashboard from a paired phone always cover
+  them, in texts and in button labels alike.
 - Give the function at every start of your JavaScript: it is JavaScript state, gone after a reload in development
   until your startup code runs again.
 - Keep it fast and free of side effects: it can be called again before an earlier call has answered, and after 8

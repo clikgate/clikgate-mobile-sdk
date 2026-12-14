@@ -37,7 +37,7 @@ set -euo pipefail
 # 538: what is measured (iOS 537.5 KB, Android 507.5 KB) with stories reached from the public API (the player, the
 # circles, the header and progress bars, story parts read from the manifest, their previews and events), taps on any
 # block and their tap areas, wide-window layout, the app's own variables (filled in by the app, names reported, the
-# cover in preview pictures), the device condition and the pairing choice. Before stories, taps and values: iOS
+# cover in preview pictures) and the device condition. Before stories, taps and values: iOS
 # 457.5 KB, Android 433.2 KB (limit 458)
 LIMIT_KB=538
 AIM_KB=350
