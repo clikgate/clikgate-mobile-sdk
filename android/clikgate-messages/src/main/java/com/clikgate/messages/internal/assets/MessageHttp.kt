@@ -59,12 +59,13 @@ internal class MessageHttp(
 
     /**
      * One call. [path] starts with `/v1/sdk/inapp/`. A [body] is sent as JSON unless [headers] name another
-     * `Content-Type`. Null when no call may be made (never once repeated errors have stopped the module for this
-     * launch), the network failed or the answer was larger than [maxBytes].
+     * `Content-Type`. Null when no call may be made (once repeated errors have stopped the module for this launch,
+     * none but the one that says the phone was unpaired), the network failed or the answer was larger than [maxBytes].
      */
     fun call(method: String, path: String, body: ByteArray?, headers: Map<String, String>, maxBytes: Int): Answer? {
         status = 0
-        if (!path.startsWith(PREFIX) || Safety.tripped) return null
+        // The one call that still goes out then: the person had this phone forgotten, and Clikgate is to hear of it
+        if (!path.startsWith(PREFIX) || (Safety.tripped && path != UNPAIR)) return null
         val ctx = context() ?: return null
         // For the whole call: a server that answers a little at a time must not hold the one network thread
         val deadline = Deadline.clock(callMs)
@@ -170,6 +171,7 @@ internal class MessageHttp(
 
     companion object {
         const val PREFIX = "/v1/sdk/inapp/"
+        const val UNPAIR = PREFIX + "unpair"
         private const val CONNECT_MS = 10_000
         private const val READ_MS = 15_000
         private const val CONTEXT_WAIT_MS = 5_000L
