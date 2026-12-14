@@ -224,4 +224,48 @@ internal class StoredStateTest : FeatureTest() {
         val header = backend.headers.first()["clikgate-app-languages"]!!
         assertEquals(100, header.split(',').size)
     }
+
+    @Test
+    fun whatIsForThisPersonAloneIsNeverWrittenToThePhoneAndComesAgainAtTheNextLaunch() {
+        val greeting = message(container("root", heading("h", "greeting"), text()))
+        val words = org.json.JSONObject(Layouts.TEXTS).put("greeting", "Sent by {first_name_of_referrer}")
+        val e = entry(
+            id(1), "inline_card", greeting, "home_top", "translations" to Layouts.obj("en" to words),
+            "placeholder_fallbacks" to Layouts.obj("first_name_of_referrer" to Layouts.obj("en" to "a friend")),
+        )
+        backend.publish(e, extra = Layouts.obj("values" to Layouts.obj("first_name_of_referrer" to "Adaeze")))
+        start()
+        awaitMessage()
+        assertEquals("Sent by " + piece("Adaeze"), surface().viewOf("h")!!.contentDescription)
+        await(what = "the manifest kept on the phone") { File(folder(), "manifest.body").isFile }
+        quiesce()
+        fun kept(): List<File> = listOf(app.noBackupFilesDir, app.filesDir, app.cacheDir).flatMap { it.walkTopDown().filter { f -> f.isFile }.toList() }
+        val stored = org.json.JSONObject(File(folder(), "manifest.body").readText())
+        assertFalse("the stored manifest holds no values", stored.has("values"))
+        assertEquals("its messages are all there", 1, stored.getJSONArray("messages").length())
+        for (f in kept()) assertFalse("${f.name} holds the referrer's name", String(f.readBytes(), Charsets.ISO_8859_1).contains("Adaeze"))
+        // The next launch: the message is asked for whole (never answered "nothing new"), so the name is shown again
+        val unchanged = backend.notModified.get()
+        closeApp()
+        start()
+        awaitMessage()
+        await(what = "the value again") { surface().viewOf("h")?.contentDescription == "Sent by " + piece("Adaeze") }
+        assertEquals("the manifest came whole", unchanged, backend.notModified.get())
+        quiesce()
+        for (f in kept()) assertFalse("${f.name} holds the referrer's name", String(f.readBytes(), Charsets.ISO_8859_1).contains("Adaeze"))
+    }
+
+    @Test
+    fun aManifestWithNothingForThisPersonIsStoredAsItCameAndAskedForAsNothingNew() {
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        start()
+        awaitMessage()
+        await(what = "the manifest kept on the phone") { File(folder(), "manifest.body").isFile }
+        quiesce()
+        val unchanged = backend.notModified.get()
+        closeApp()
+        start()
+        awaitMessage()
+        await(what = "the manifest asked for again") { backend.notModified.get() > unchanged }
+    }
 }

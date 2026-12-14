@@ -85,7 +85,7 @@ internal class Entry(
  * signed text. The manifest only says which messages there are for this phone, in which order and how often, the
  * organisation's settings and off switches, and the values for this person.
  */
-internal class Manifest(json: JSONObject) {
+internal class Manifest(@JvmField val json: JSONObject) {
     @JvmField val active: Boolean = json.optBoolean("active")
     @JvmField val reason: String? = Entry.text(json, "reason")
     @JvmField val settings: JSONObject = json.optJSONObject("settings") ?: JSONObject()

@@ -443,8 +443,13 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         if (m == null || body == null) return
         MessagesRuntime.gate.manifestSays(m.active, m.reason)
         etag = tag
-        write(File(dir ?: return, "manifest.body"), body)
-        write(File(dir ?: return, "manifest.meta"), JSONObject().put("etag", tag ?: "").toString().toByteArray())
+        // What is for this person alone (a referrer's first name can be among it) is used from memory and never
+        // written to the phone: the manifest is stored without it, and without the tag that would have the next
+        // launch told "nothing new", so that launch asks for the manifest whole and the values come with it
+        val own = m.values.isNotEmpty()
+        if (own) m.json.remove("values")
+        write(File(dir ?: return, "manifest.body"), if (own) m.json.toString().toByteArray() else body)
+        write(File(dir ?: return, "manifest.meta"), JSONObject().put("etag", if (own) "" else tag ?: "").toString().toByteArray())
         if (m.active) accept(m, null)
     }
 
