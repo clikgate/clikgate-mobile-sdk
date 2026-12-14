@@ -3,6 +3,7 @@ package com.clikgate.messages.features
 import com.clikgate.messages.ClikgateLocalVariable
 import com.clikgate.messages.ClikgateMessageValues
 import com.clikgate.messages.ClikgateMessages
+import com.clikgate.messages.internal.carousel.CarouselView
 import com.clikgate.messages.internal.view.MessageSurfaceView
 import com.clikgate.messages.testkit.Backend.Companion.entry
 import com.clikgate.messages.testkit.Backend.Companion.id
@@ -109,6 +110,36 @@ internal class AppVariablesTest : FeatureTest() {
         settle(500)
         val everything = backend.events.joinToString() + backend.reports.joinToString()
         assertFalse("Ada" in everything)
+    }
+
+    @Test
+    fun aShorterMessageOfARotatingPlaceKeepsItsValuesAtTheSharedHeight() {
+        ClikgateMessages.onMessageValues(ClikgateMessageValues { needed -> mapOf("first_name" to "Ada") })
+        val tall = message(container("root", heading(), text(), text("b2"), Layouts.button(), style = obj("padding" to 16, "spacing" to 8)))
+        backend.publish(greeting(), entry(id(2), "inline_card", tall, "home_top"), settings = obj("rotating_places" to Layouts.arr("home_top")))
+        val gate = java.util.concurrent.CountDownLatch(1)
+        backend.manifestGate = gate
+        start()
+        ClikgateMessages.setLocalVariables(listOf(ClikgateLocalVariable("first_name"), ClikgateLocalVariable("tier")))
+        gate.countDown()
+        await(what = "both messages") { (place.getChildAt(0) as? CarouselView)?.count == 2 }
+        val carousel = place.getChildAt(0) as CarouselView
+        val frames = (0 until 2).map { carousel.slideAt(it)!!.frame }
+        assertEquals("the shorter message was prepared again at the height of the taller", 1, frames.map { it.heightPx }.toSet().size)
+        val shown = (0 until 2).flatMap { carousel.slideAt(it)!!.ctx.texts.values }.joinToString("|") + "|" + drawn()
+        assertTrue(shown, "Hi ⁨Ada⁩" in shown)
+        assertFalse("no name is left as it was written: $shown", "{{" in shown || "first_name" in shown)
+    }
+
+    /** Every description in the place, whatever is in it. */
+    private fun drawn(): String {
+        val out = StringBuilder()
+        fun walk(v: android.view.View) {
+            v.contentDescription?.let { out.append(it).append('|') }
+            if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+        }
+        walk(place)
+        return out.toString()
     }
 
     /** Pairs as [pairPhone] does, with the answer [button] of the question. */

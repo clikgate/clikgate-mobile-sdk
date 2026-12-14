@@ -372,7 +372,8 @@ internal class PlaceController(private val view: ClikgatePlaceView) {
                     }
                 }
                 session.onHide = Runnable { once() }
-                val given = requests[i].input
+                // Once more at the shared height: with the words as they were filled in the first time
+                val given = ready[i]?.input ?: requests[i].input
                 val input = if (shared.isNaN()) given else RenderInput(given.format, given.content, given.texts, given.images, given.policy, given.env, shared)
                 pipeline.prepare(session, input) { prepared ->
                     ready[i] = prepared
