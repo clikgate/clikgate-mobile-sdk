@@ -969,7 +969,6 @@ class Features extends DisplayListener implements MessageSource, GateListener {
   void _picture(MessageRef ref, int showId, Entry? entry) {
     // A story is pictured part by part, as each comes up
     if (!ref.preview || entry == null || entry.story != null || !runtime.gate.isPaired) return;
-    MessagePictures.showLocalValues = runtime.gate.showsValues;
     previews.ask(ref.messageId, showId, Entry.text(entry.delivery['fingerprint']), _shownLanguage[ref.messageId]?.$1);
   }
 
@@ -1262,7 +1261,6 @@ class Features extends DisplayListener implements MessageSource, GateListener {
     events.add(MessageEvent(MessageEvent.storyPart, ref, atMs: MsgClock.wallMs(), slideId: partId));
     final entry = manifest.catalog?.entry(ref.messageId);
     if (!ref.preview || entry == null || !runtime.gate.isPaired) return;
-    MessagePictures.showLocalValues = runtime.gate.showsValues;
     previews.askPart(ref.messageId, showId, Entry.text(entry.delivery['fingerprint']), _shownLanguage[ref.messageId]?.$1,
         partId, index, count);
   }

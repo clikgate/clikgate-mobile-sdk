@@ -819,8 +819,8 @@ ClikgateMessages.onMessageValues { needed in
   value takes that use's fallback, then the one the message gives for the name.
 - **Clikgate's own values** (`{{campaign_name}}`, `{{reward_amount}}` and the others) are written the same way and
   filled by Clikgate. A message with one of them missing and no fallback is not shown.
-- **Preview on my phone** covers these values in its pictures unless the phone was paired with "Pair and show my
-  values".
+- **Preview on my phone** always covers these values in its pictures, in texts and in button labels alike. They
+  never leave the phone.
 
 ### Stories
 
@@ -896,8 +896,7 @@ ClikgateMessages.configure(checkInterval: 120)   // seconds; optional
   When the app has come to the front, the add-on asks the SDK which link brought the person (what
   `attributionMetadata()` says, read from memory) a few times over 25 seconds. For any other link, and for none,
   nothing happens at all. For a pairing link the phone asks first: "Pair this phone to preview drafts?", with your
-  app's name and what pairing does. A link never pairs a phone by itself: only "Pair" (or "Pair and show my values", which lets previews
-  picture your app's own values on that phone) sends the link's click to
+  app's name and what pairing does. A link never pairs a phone by itself: only "Pair" sends the link's click to
   Clikgate, with a preview ID the phone makes then. Whoever made the code then confirms the phone in the
   dashboard, which shows that it arrived, before anything is sent to it. One link is asked about once, also when
   the app is opened again later, unless Clikgate couldn't be reached. Nobody is asked on a phone that opted out or hasn't consented (the SDK names no link

@@ -123,8 +123,8 @@ abstract final class ClikgateMessages {
   /// text, shows the message's fallback, and names you didn't list are ignored). It may be `async`: after
   /// 300 ms the message shows with fallbacks and stays on time. A value is used for that one drawing and
   /// nowhere else: it isn't stored, logged or sent, and is cut to 60 characters as plain text. If [values]
-  /// throws, fallbacks are used and your app carries on. Pictures your team asks for from a paired phone cover
-  /// the values, unless the phone was paired with "Pair and show my values". `null` takes it away.
+  /// throws, fallbacks are used and your app carries on. Pictures your team asks for from a paired phone always
+  /// cover the values, in texts and in labels alike. `null` takes it away.
   ///
   /// ```dart
   /// ClikgateMessages.onMessageValues((needed) async => {

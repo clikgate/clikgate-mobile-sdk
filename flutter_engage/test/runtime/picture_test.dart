@@ -9,6 +9,7 @@ import 'package:clikgate_engage/src/runtime/picture.dart';
 import 'package:clikgate_engage/src/runtime/values.dart';
 import 'package:clikgate_engage/src/safety/guard.dart';
 import 'package:clikgate_engage/src/trust/actions.dart';
+import 'package:clikgate_engage/src/view/surface.dart' show RenderFromApp;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -175,52 +176,77 @@ void main() {
     expect(width, lessThanOrEqualTo(MessagePictures.maxSide));
     expect(height, lessThanOrEqualTo(MessagePictures.maxSide));
   });
-  messageTest('a text that holds a value the app gave is covered in the picture, unless the previewer chose to show it',
+  messageTest('a picture never holds a value the app gave: every text and every label with one is covered, always',
       (tester, kit) async {
-    addTearDown(() {
-      LocalValues.reset();
-      MessagePictures.showLocalValues = false;
-    });
+    addTearDown(LocalValues.reset);
     await pair(kit);
-    LocalValues.declared = {'first_name'};
-    LocalValues.source = (needed) => {'first_name': 'Ada'};
-    kit.source.places['home_top'] = one(RenderRequest(
-      ref: const MessageRef('iam_card', 1, preview: true),
-      message: LayoutParser.parse('inline_card', cardLayout()),
-      texts: const {'t_title': 'Hi {{first_name}}', 't_body': 'A short line of text.', 't_go': 'Got it'},
-      policy: const ActionPolicy(),
-      local: const LocalNames({'first_name': 'there'}),
-    ));
+    LocalValues.declared = {'first_name', 'balance'};
+    LocalValues.source = (needed) => {'first_name': 'Ada', 'balance': 'NGN 5,000'};
+    RenderRequest card(String look) => RenderRequest(
+          ref: const MessageRef('iam_card', 1, preview: true),
+          message: LayoutParser.parse(
+              'inline_card',
+              cardLayout(children: [
+                {'id': 'title', 'type': 'heading', 'text': 't_title'},
+                {'id': 'body', 'type': 'text', 'text': 't_body'},
+                {'id': 'bar', 'type': 'progress', 'goal_keys': ['g1', 'g2'], 'label': 't_bar'},
+                {'id': 'go', 'type': 'button', 'text': 't_go', 'action': {'type': 'close'}},
+              ])),
+          texts: const {
+            't_title': 'Hi {{first_name}}',
+            't_body': 'A short line of text.',
+            't_bar': 'You have {{balance}}',
+            't_go': 'Go on, {{first_name}}',
+          },
+          policy: const ActionPolicy(),
+          local: const LocalNames({'first_name': 'there', 'balance': 'a balance'}),
+          look: look,
+        );
+    kit.source.places['home_top'] = one(card('first'));
     await tester.pumpWidget(red(kit, const [
       Padding(padding: EdgeInsets.all(40), child: ClikgatePlace('home_top')),
     ]));
     await kit.settle();
-    // The frame is drawn 540 wide at three pixels to a logical one: 4.5 pixels to a design unit. One point in the
-    // heading's box and one in the text's box under it, each right of its words
-    const inHeading = Offset(300 * 4.5, 22 * 4.5);
+    expect(spoken(tester).join(' '), contains('Ada'), reason: 'on the phone the values show');
+
+    /// Where each block that holds a value of the app's lies in the picture, and a point of the plain text.
+    List<Rect> held() {
+      final box = kit.runtime.showings[1]!.boundary.currentContext!.findRenderObject()!;
+      final out = <Rect>[];
+      void find(RenderObject node) {
+        if (node is RenderFromApp) out.add(MatrixUtils.transformRect(node.getTransformTo(box), Offset.zero & node.size));
+        node.visitChildren(find);
+      }
+
+      find(box);
+      return out;
+    }
+
+    final blocks = held();
+    expect(blocks, hasLength(3), reason: 'the heading, the bar with its label, and the button with its label');
+    // Three pixels to a logical one. A point just inside each such block, and its middle
+    final points = [
+      for (final rect in blocks) ...[(rect.topLeft + const Offset(1, 1)) * 3, rect.center * 3],
+    ];
     const inBody = Offset(338 * 4.5, 62 * 4.5);
     final covered = await take(tester, kit, 1);
-    final (_, _, hidden) = await read(tester, covered!.png, const [inHeading, inBody]);
-    expect(hidden, [0x9CA3AFFF, 0xFFFFFFFF], reason: 'the heading holds the app\'s value: one flat colour over its box');
-    MessagePictures.showLocalValues = true;
-    final shown = await take(tester, kit, 1);
-    final (_, _, open) = await read(tester, shown!.png, const [inHeading, inBody]);
-    expect(open, [0xFFFFFFFF, 0xFFFFFFFF]);
+    final (_, _, hidden) = await read(tester, covered!.png, [...points, inBody]);
+    expect(hidden.sublist(0, points.length), everyElement(0x9CA3AFFF),
+        reason: 'one flat colour over each whole block: nothing of a value is in the picture, not even as pixels');
+    expect(hidden.last, 0xFFFFFFFF, reason: 'a text without a value is as it is');
+    // No stored state changes this: not what an older version kept of a phone paired to show its values
+    await kit.runtime.gate.state!.put('show_values', true);
+    final again = await take(tester, kit, 1);
+    final (_, _, still) = await read(tester, again!.png, points);
+    expect(still, everyElement(0x9CA3AFFF));
     // A message without the app's values is never touched
-    MessagePictures.showLocalValues = false;
     LocalValues.source = (needed) => const <Object?, Object?>{};
-    kit.source.places['home_top'] = one(RenderRequest(
-      ref: const MessageRef('iam_card', 1, preview: true),
-      message: LayoutParser.parse('inline_card', cardLayout()),
-      texts: const {'t_title': 'Hi {{first_name}}', 't_body': 'A short line of text.', 't_go': 'Got it'},
-      policy: const ActionPolicy(),
-      local: const LocalNames({'first_name': 'there'}),
-      look: 'again',
-    ));
+    kit.source.places['home_top'] = one(card('again'));
     kit.runtime.invalidate();
     await kit.settle();
+    expect(held(), isEmpty);
     final plain = await take(tester, kit, 1);
-    final (_, _, fallback) = await read(tester, plain!.png, const [inHeading, inBody]);
-    expect(fallback, [0xFFFFFFFF, 0xFFFFFFFF], reason: 'a fallback is the organisation\'s own word, not a value');
+    final (_, _, fallback) = await read(tester, plain!.png, [for (final rect in blocks) (rect.topLeft + const Offset(1, 1)) * 3]);
+    expect(fallback, isNot(contains(0x9CA3AFFF)), reason: 'a fallback is the organisation\'s own word, not a value');
   });
 }

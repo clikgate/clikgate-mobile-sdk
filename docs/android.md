@@ -715,8 +715,8 @@ ClikgateMessages.onMessageValues { needed -> mapOf("first_name" to user.firstNam
   gives for the name.
 - **Clikgate's own values** (`{{campaign_name}}`, `{{reward_amount}}` and the others) are written the same way and
   filled by Clikgate. A message with a value missing and no fallback is not shown.
-- **Preview on my phone** pictures these values as placeholders unless the phone was paired with "Pair and show my
-  values".
+- **Preview on my phone** always covers these values in its pictures, in texts and in button labels alike. They
+  never leave the phone.
 
 ### Stories
 
@@ -823,7 +823,7 @@ ClikgateMessages.checkInterval = 120.seconds   // import kotlin.time.Duration.Co
     SDK doesn't name the link that opened the app: pair with the code there.
   - **Pairing.** Give `pair` the code the dashboard shows, or the whole text of its QR code
     (`clikgate-pair:<code>`). The phone asks the person holding it first, on a small screen of the SDK's own:
-    "Pair this phone to preview drafts?", with your app's name and what pairing does. Only "Pair" (or "Pair and show my values", which lets previews picture your app's own values) sends the code;
+    "Pair this phone to preview drafts?", with your app's name and what pairing does. Only "Pair" sends the code;
     "Not now" sends nothing and leaves the code unspent. `pair` needs a screen of your app in front to ask on.
     A code works once and for ten minutes. With the code the phone sends its model
     (for the dashboard's "Pair this Pixel 8?") and a preview ID that it makes for itself from random bits for
