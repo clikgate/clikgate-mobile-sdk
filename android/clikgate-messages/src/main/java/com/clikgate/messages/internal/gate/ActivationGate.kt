@@ -1,6 +1,5 @@
 package com.clikgate.messages.internal.gate
 
-import com.clikgate.messages.internal.runtime.MessagePictures
 import com.clikgate.ClikgateRequestContext
 import com.clikgate.messages.internal.safety.CrashSentinel
 import com.clikgate.messages.internal.safety.MessageRef
@@ -392,7 +391,6 @@ internal class ActivationGate(
         if (until <= now || until - now > PAIRING_MS || s.string(K_PAIRED_KEY) != fp || !MessageSeal.isPreviewId(id)) return false
         previewPhone = id
         pairedUntil = until
-        MessagePictures.showLocalValues = s.boolean(K_SHOW_VALUES, false)
         return true
     }
 
@@ -403,6 +401,9 @@ internal class ActivationGate(
             if (current.pairedOnly && !pairedOnly) active = ActiveMode(current.mode, current.keyFingerprint, false)
             return
         }
+        // An earlier version kept a choice here to show the app's values in preview pictures. There is no such
+        // choice: pictures always cover them, and what was kept is deleted
+        if (s.string(K_OLD_CHOICE) != null) s.put(K_OLD_CHOICE, null)
         synchronized(this) {
             if (waking || clock().let { it < retryAt && retryAt - it <= RETRY_MS }) return
             waking = true
@@ -570,8 +571,7 @@ internal class ActivationGate(
         val until = clock() + PAIRING_MS
         val fp = fingerprint(sdkKey)
         val kept = s.edit { saved ->
-            // The person chose whether pictures taken on this phone may show the app's own values
-            saved.put(K_PAIRED_UNTIL, until).put(K_PREVIEW_ID, previewId).put(K_PAIRED_KEY, fp).put(K_SHOW_VALUES, PairingConfirm.showValues)
+            saved.put(K_PAIRED_UNTIL, until).put(K_PREVIEW_ID, previewId).put(K_PAIRED_KEY, fp)
             true
         }
         if (!kept) return false
@@ -580,7 +580,6 @@ internal class ActivationGate(
         if (now == null || now.keyFingerprint == fp) {
             previewPhone = previewId
             pairedUntil = until
-            MessagePictures.showLocalValues = PairingConfirm.showValues
         }
         for (l in listeners) l.onPaired()
         MessageThreads.onMain { if (enabledInCode && core.configured && active == null) wake(pairedOnly = true) }
@@ -597,7 +596,6 @@ internal class ActivationGate(
         val had = previewPhone ?: s.string(K_PREVIEW_ID)
         previewPhone = null
         pairedUntil = 0
-        MessagePictures.showLocalValues = false
         if (had == null && s.long(K_PAIRED_UNTIL) == 0L) return null
         s.edit { saved ->
             for (key in PAIRING_KEYS) saved.remove(key)
@@ -676,8 +674,9 @@ internal class ActivationGate(
         const val K_PREVIEW_ID = "preview_id"
         const val K_PAIRED_KEY = "paired_key"
         /** Pictures taken on this paired phone show the app's own values (the person chose so when pairing). */
-        const val K_SHOW_VALUES = "show_values"
-        private val PAIRING_KEYS = setOf(K_PAIRED_UNTIL, K_PREVIEW_ID, K_PAIRED_KEY, K_SHOW_VALUES)
+        /** Kept with a pairing by an earlier version of the add-on. Never used: removed when a pairing is looked for. */
+        private const val K_OLD_CHOICE = "show_values"
+        private val PAIRING_KEYS = setOf(K_PAIRED_UNTIL, K_PREVIEW_ID, K_PAIRED_KEY)
         /** The last click of a pairing link the person was asked about. */
         const val K_PAIR_CLICK = "pair_click"
 

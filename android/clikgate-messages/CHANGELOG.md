@@ -24,8 +24,8 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
   screens, dialogs keep to 480 dp, bottom sheets to 640 dp, full-screen messages, stories and inline messages to
   600 dp, centred.
 - **Preview on my phone** sends whether the device is a phone or a tablet and which way it is turned, and for a
-  story the checks of each part. Pairing can be "Pair and show my values", so previews picture your app's own
-  values instead of placeholders.
+  story the checks of each part. Pictures taken for a preview always cover the values your app fills in: they never
+  leave the phone.
 - **Dark mode keeps buttons readable.** A primary colour given for light mode only also serves dark mode, and now
   the text on it goes with it: dark mode takes the light on-primary colour unless the app gives a dark primary or a
   dark on-primary (the neutral dark on-primary, made for the neutral dark primary, read at 3.6:1 on a brand green).

@@ -9,7 +9,6 @@
     <string name="clikgate_msg_pair_text" translatable="false">%1$s will show drafts of in-app messages on this phone when its team sends them here from Clikgate. Nothing else changes. Pair only if you asked for this.</string>
     <string name="clikgate_msg_pair_yes" translatable="false">Pair</string>
     <string name="clikgate_msg_pair_no" translatable="false">Not now</string>
-    <string name="clikgate_msg_pair_values" translatable="false">Pair and show my values</string>
     <!-- {goal_progress} in a message: the goals reached of the message's goals, for example "2 of 3". -->
     <string name="clikgate_msg_goal_progress">%1$s of %2$s</string>
     <!-- What a screen reader hears for a countdown, after its label: the time left, for example "2 hours, 13 minutes

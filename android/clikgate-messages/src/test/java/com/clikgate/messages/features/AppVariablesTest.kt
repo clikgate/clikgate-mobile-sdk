@@ -142,29 +142,72 @@ internal class AppVariablesTest : FeatureTest() {
         return out.toString()
     }
 
-    /** Pairs as [pairPhone] does, with the answer [button] of the question. */
-    private fun pairWith(button: Int) {
-        var paired: Boolean? = null
-        ClikgateMessages.pair("ABC123") { paired = it }
-        await(what = "the pairing question") { pairingQuestion() != null }
-        pairingQuestion()!!.getButton(button).performClick()
-        await(what = "the pairing") { paired == true }
-        quiesce()
+    /** The picture the phone last sent for a preview, with every block that holds one of the app's values checked. */
+    private fun assertCovered(picture: ByteArray) {
+        val png = android.graphics.BitmapFactory.decodeByteArray(picture, 0, picture.size)
+        val veil = 0xFFB8B8B8.toInt()
+        val s = surface()
+        assertEquals(s.width, png.width)
+        // On the phone itself the values are there, for the person holding it
+        assertEquals("Hi ⁨Ada⁩", s.ctx!!.texts["heading"])
+        assertEquals("⁨Gold⁩ offers", s.ctx!!.texts["button"])
+        for (id in listOf("h", "btn")) {
+            val v = s.viewOf(id)!!
+            for (x in intArrayOf(v.left, (v.left + v.right) / 2, v.right - 1)) {
+                for (y in intArrayOf(v.top, (v.top + v.bottom) / 2, v.bottom - 1)) {
+                    assertEquals("$id holds a value of the app's and is covered at $x,$y", veil, png.getPixel(x, y))
+                }
+            }
+        }
+        val body = s.viewOf("b")!!
+        assertFalse("a text without one is drawn as ever", png.getPixel(body.left + 1, body.top + 1) == veil && png.getPixel(body.right - 2, body.bottom - 2) == veil)
     }
 
     @Test
-    fun aPhonePairedToShowItsValuesPicturesThemAndOnePairedPlainlyDoesNot() {
-        start(sdkKey = "cg_sdk_test_0123456789")
-        pairWith(android.content.DialogInterface.BUTTON_NEUTRAL)
-        assertTrue(com.clikgate.messages.internal.runtime.MessagePictures.showLocalValues)
-        // Kept with the pairing, as the app starts again
+    fun aPairedPhonesPreviewPictureNeverShowsTheAppsValuesInATextOrALabel() {
+        ClikgateMessages.onMessageValues(ClikgateMessageValues { needed -> mapOf("first_name" to "Ada", "tier" to "Gold") })
+        val key = "cg_sdk_test_0123456789"
+        start(sdkKey = key)
+        ClikgateMessages.setLocalVariables(listOf(ClikgateLocalVariable("first_name"), ClikgateLocalVariable("tier")))
+        // The question before pairing has two answers, "Pair" and "Not now": there is no way to ask for the values
+        var paired: Boolean? = null
+        ClikgateMessages.pair("ABC123") { paired = it }
+        await(what = "the pairing question") { pairingQuestion() != null }
+        val question = pairingQuestion()!!
+        val third = question.getButton(android.content.DialogInterface.BUTTON_NEUTRAL)
+        assertTrue("only Pair and Not now", third == null || third.visibility != android.view.View.VISIBLE || third.text.isNullOrEmpty())
+        question.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+        await(what = "the pairing") { paired == true }
+        quiesce()
+        // A draft with the app's values in a text and in a button's label, previewed on this phone
+        val texts = JSONObject(Layouts.TEXTS).put("heading", "Hi {{first_name|there}}").put("body", "Welcome back.").put("button", "{{tier|Member}} offers")
+        val draft = entry(
+            id(7), "inline_card", v2(container("root", heading(), text(), Layouts.button(), style = obj("padding" to 16, "spacing" to 8, "background" to "#FFFFFF"))),
+            "home_top", "schema_version" to 2, "preview" to true, "fingerprint" to "a".repeat(64), "translations" to obj("en" to texts),
+            "variables" to obj("first_name" to obj("source" to "app", "fallback" to "friend"), "tier" to obj("source" to "app", "fallback" to "a member")),
+        )
+        val shown = obj("show_now" to obj("message_id" to id(7), "mode" to "preview", "honour_rules" to false))
+        backend.publish(draft, extra = JSONObject(shown.toString()).put("generated_at", "2026-11-30T10:01:00Z"))
+        refetch()
+        awaitMessage()
+        await(15_000, "the phone preview") { backend.previews.isNotEmpty() }
+        assertCovered(backend.previews.last().picture)
+        // An earlier version of the add-on could keep a choice to show the values with the pairing. A phone that
+        // still has it from then: the choice counts for nothing, and is deleted
         closeApp()
-        start(sdkKey = "cg_sdk_test_0123456789")
-        assertTrue(com.clikgate.messages.internal.runtime.MessagePictures.showLocalValues)
-        ClikgateMessages.unpair()
-        await(what = "the unpairing") { !com.clikgate.messages.internal.runtime.MessagePictures.showLocalValues }
-        pairWith(android.content.DialogInterface.BUTTON_POSITIVE)
-        assertFalse(com.clikgate.messages.internal.runtime.MessagePictures.showLocalValues)
+        val state = java.io.File(app.noBackupFilesDir, "clikgate_messages/state.json")
+        state.writeText(JSONObject(state.readText()).put("show_values", true).toString())
+        val sent = backend.previews.size
+        ClikgateMessages.onMessageValues(ClikgateMessageValues { needed -> mapOf("first_name" to "Ada", "tier" to "Gold") })
+        start(sdkKey = key)
+        ClikgateMessages.setLocalVariables(listOf(ClikgateLocalVariable("first_name"), ClikgateLocalVariable("tier")))
+        awaitMessage()
+        await(15_000, "the phone preview of this launch") { backend.previews.size > sent }
+        assertCovered(backend.previews.last().picture)
+        quiesce()
+        assertFalse("nothing of the old choice is kept", JSONObject(state.readText()).has("show_values"))
+        val everything = backend.events.joinToString() + backend.reports.joinToString() + backend.previews.joinToString { it.details.toString() }
+        assertFalse("no value leaves the phone in words either", "Ada" in everything || "Gold" in everything)
     }
 
     /** The app's function as an app may write it: it takes a moment, so messages prepared together meet in it. */

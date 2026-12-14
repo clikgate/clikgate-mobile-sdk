@@ -47,14 +47,12 @@ internal object MessagePictures {
     const val MAX_PIXELS = 4_000_000
     const val MAX_SIDE = 4096
 
-    /** Main thread, while a picture is drawn: texts that hold a value the app filled in are covered. */
+    /**
+     * Main thread, while a picture is drawn: texts and labels that hold a value the app filled in are covered.
+     * Always, on every phone: what the app fills in never leaves the phone, in a picture either.
+     */
     @JvmField
     var veiled = false
-
-    /** The person previewing chose to see the values of this phone in its own pictures. Off unless they did. */
-    @Volatile
-    @JvmField
-    var showLocalValues = false
 
     /**
      * Draws the message [view] shows and checks it. [view] is what [DisplayListener.onShown] or
@@ -104,8 +102,8 @@ internal object MessagePictures {
             return null
         }
         try {
-            // What the app itself filled in stays on this phone: covered, unless the person previewing asked to see it
-            veiled = !showLocalValues
+            // What the app itself filled in stays on this phone: it is covered in every picture
+            veiled = true
             val canvas = Canvas(bitmap)
             canvas.scale(scale, scale)
             if (frame != null && box != null) {
@@ -159,7 +157,7 @@ internal object MessagePictures {
             return null
         }
         try {
-            veiled = !showLocalValues
+            veiled = true
             val canvas = Canvas(bitmap)
             canvas.scale(scale, scale)
             surface.draw(canvas)

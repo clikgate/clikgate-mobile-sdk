@@ -22,14 +22,6 @@ internal object PairingConfirm {
 
     private var up: Question? = null
 
-    /**
-     * The last "Pair" answer was "Pair and show my values": pictures this phone takes for the dashboard show the
-     * app's own values (on this phone only; they are covered otherwise).
-     */
-    @Volatile
-    @JvmField
-    var showValues = false
-
     /** True while the question is on screen. */
     val showing: Boolean get() = up != null
 
@@ -65,18 +57,7 @@ internal object PairingConfirm {
         val dialog = AlertDialog.Builder(activity)
             .setTitle(R.string.clikgate_msg_pair_title)
             .setMessage(words(activity))
-            .setPositiveButton(R.string.clikgate_msg_pair_yes) { _, _ ->
-                Guard.mainDo(GuardSite.CALLBACK, null) {
-                    showValues = false
-                    answer(true)
-                }
-            }
-            .setNeutralButton(R.string.clikgate_msg_pair_values) { _, _ ->
-                Guard.mainDo(GuardSite.CALLBACK, null) {
-                    showValues = true
-                    answer(true)
-                }
-            }
+            .setPositiveButton(R.string.clikgate_msg_pair_yes) { _, _ -> Guard.mainDo(GuardSite.CALLBACK, null) { answer(true) } }
             .setNegativeButton(R.string.clikgate_msg_pair_no) { _, _ -> Guard.mainDo(GuardSite.CALLBACK, null) { answer(false) } }
             .setOnCancelListener { Guard.mainDo(GuardSite.CALLBACK, null) { answer(false) } }
             // After a button or a cancel this changes nothing; alone, the question went with its screen
