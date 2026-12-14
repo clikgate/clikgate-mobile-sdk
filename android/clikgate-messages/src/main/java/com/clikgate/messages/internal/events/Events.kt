@@ -4,6 +4,7 @@ import com.clikgate.messages.internal.assets.MessageHttp
 import com.clikgate.messages.internal.safety.MessageRef
 import com.clikgate.messages.internal.safety.MessageThreads
 import com.clikgate.messages.internal.safety.MsgLog
+import com.clikgate.messages.internal.safety.Safety
 import com.clikgate.messages.internal.safety.SmallFiles
 import java.io.File
 import java.text.SimpleDateFormat
@@ -96,7 +97,8 @@ internal class EventQueue(private val http: () -> MessageHttp, private val onlin
     /** Sends what is waiting, a batch at a time, while the module may use the network. */
     fun flush() {
         dropOld()
-        if (sending || pending.isEmpty() || !online()) return
+        // Once repeated errors have stopped the module, what waits is kept for the next launch
+        if (sending || pending.isEmpty() || !online() || Safety.tripped) return
         sending = true
         val batch = ArrayList(pending.subList(0, minOf(BATCH, pending.size)))
         val ids = batch.mapTo(HashSet()) { it.optString("event_id") }

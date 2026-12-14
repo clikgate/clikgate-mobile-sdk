@@ -971,4 +971,115 @@ internal class UpdatesTest : FeatureTest() {
         assertEquals("no manifest", manifests, backend.manifestCalls.get())
         assertEquals("no timer is left waiting", -1L, state { Updates.pendingTickMs() })
     }
+
+    @Test
+    fun anErrorWithALongPageForABodyGetsTheFullWaitToo() {
+        fakeTicks()
+        startWithAMessage()
+        // What stands in front of Clikgate answers with its own error page, far longer than a version answer
+        backend.versionStatus = 503
+        backend.versionErrorBody = "<html>" + "x".repeat(4096) + "</html>"
+        t += 3_600_000
+        checkNow()
+        assertEquals(60_000L, Updates.planned)
+        val calls = backend.versionCalls.get()
+        repeat(9) {
+            t += 5_000
+            awayAndBack()
+            state { Updates.reconnected() }
+            quiesce()
+        }
+        settle(300)
+        assertEquals("an error is an answer, whatever came with it: no check in the 60 seconds", calls, backend.versionCalls.get())
+        assertEquals("what is left of them is waited for", 15_000L, Updates.planned)
+    }
+
+    @Test
+    fun afterACheckThatGotNoAnswerAReturnOrAChangeOfNetworkTriesAgainHalfAMinuteLaterAtTheSoonest() {
+        fakeTicks()
+        startWithAMessage()
+        // No answer at all: the connection closes on every check
+        backend.versionStatus = 0
+        t += 3_600_000
+        val first = backend.versionCalls.get()
+        checkNow()
+        settle(300)
+        val calls = backend.versionCalls.get()
+        // (the phone's own HTTP code may send a call a second time when the connection closes on it)
+        val each = calls - first
+        // The network comes back five seconds later: the check is made when the half minute is over, not dropped
+        // until the wait after failures ends, and not made now
+        t += 5_000
+        state { Updates.reconnected() }
+        quiesce()
+        assertEquals(calls, backend.versionCalls.get())
+        assertEquals("the rest of the half minute", 25_000L, Updates.planned)
+        // Returns and changes of network every five seconds, for a minute in all
+        repeat(11) {
+            t += 5_000
+            awayAndBack()
+            state { Updates.reconnected() }
+            quiesce()
+            settle(200)
+            quiesce()
+            if (it < 4) assertEquals("nothing in the first half minute", calls, backend.versionCalls.get())
+        }
+        val more = backend.versionCalls.get() - calls
+        assertTrue("one try per half minute at the most: $more", more in each..2 * each)
+    }
+
+    @Test
+    fun aModuleThatWakesAgainInALaunchKeepsTheWaitAfterAFailedCheck() {
+        fakeTicks()
+        startWithAMessage()
+        backend.versionStatus = 503
+        t += 3_600_000
+        checkNow()
+        assertEquals(60_000L, Updates.planned)
+        val calls = backend.versionCalls.get()
+        // The app turns in-app messages off and on again (or the mode changes): the module stops and starts
+        t += 5_000
+        state {
+            Updates.stop()
+            Updates.start(app)
+        }
+        quiesce()
+        settle(300)
+        assertEquals("no check before the wait is over", calls, backend.versionCalls.get())
+        assertEquals(55_000L, Updates.planned)
+    }
+
+    @Test
+    fun onceRepeatedErrorsHaveStoppedTheAddOnNoCallOfAnyKindIsMade() {
+        fakeTicks()
+        startWithAMessage()
+        quiesce()
+        settle(2_500)
+        quiesce()
+        repeat(Safety.BREAKER_FAILURES) { Safety.onFailure(null, com.clikgate.messages.internal.safety.SkipReason.INTERNAL_ERROR, expected = false) }
+        assertTrue(Safety.tripped)
+        quiesce()
+        val before = backend.calls.size
+        val pictures = backend.assetCalls.get()
+        // The report for "Check my setup", events, the call for an arrival, a picture: each is asked for, none goes out
+        ClikgateMessages.checkSetup { }
+        state { com.clikgate.messages.internal.manifest.Messages.report(JSONObject().put("asked", true)) }
+        val prefix = com.clikgate.messages.internal.assets.MessageHttp.PREFIX
+        val answers = java.util.concurrent.CopyOnWriteArrayList<Any?>()
+        val done = java.util.concurrent.CountDownLatch(1)
+        MessageThreads.onNetwork {
+            for (path in listOf("events", "arrival", "report", "variables")) {
+                answers.add(MessagesRuntime.http.call("POST", prefix + path, "{}".toByteArray(), emptyMap(), 16 * 1024))
+            }
+            answers.add(MessagesRuntime.http.download(prefix + "assets/" + "a".repeat(64)) { it.read() })
+            done.countDown()
+        }
+        assertTrue(done.await(10, java.util.concurrent.TimeUnit.SECONDS))
+        quiesce()
+        settle(2_500)
+        quiesce()
+        assertEquals("every call is refused before it is made", listOf<Any?>(null, null, null, null, null), answers.toList())
+        assertEquals("nothing reached Clikgate", before, backend.calls.size)
+        assertEquals("no picture was asked for", pictures, backend.assetCalls.get())
+    }
 }

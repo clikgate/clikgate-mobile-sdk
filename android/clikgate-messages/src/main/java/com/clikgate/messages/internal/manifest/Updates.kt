@@ -51,6 +51,8 @@ internal object Updates {
     /** The server's time is cached for up to 30 seconds on the way: a phone within a minute of it keeps its own clock. */
     private const val SKEW_MS = 60_000L
     private const val RECENT_MS = 10_000L
+    /** After a check that got no answer at all, a return to the app or a change of network tries again this much later at the soonest. */
+    private const val NO_ANSWER_MS = 30_000L
     private const val WAIT_READ_MS = 35_000
     private const val DEFER_TIMES = 30
     private const val MAX_ANSWER = 1024
@@ -99,7 +101,10 @@ internal object Updates {
     /** When a call of the add-on last got an answer from Clikgate, and when a version check last did. Any thread. */
     @Volatile private var lastOk = NEVER
     private var lastCheck = NEVER
-    /** When a version check last failed, and whether Clikgate answered that one at all (written on the network thread). */
+    /**
+     * When a version check last failed (state thread), and whether Clikgate answered that one at all, with an error
+     * or anything else (set false on the state thread as the check starts, written on the network thread by the call).
+     */
     private var lastTry = NEVER
     @Volatile private var answered = false
     private var failures = 0
@@ -176,7 +181,8 @@ internal object Updates {
         app = context
         enabled = true
         note()
-        if (inFront) check()
+        // A module that wakes again in a launch keeps the wait after failed checks
+        if (inFront) if (failures > 0) due() else check()
     }
 
     /** The module went to sleep, or has no key it could use: nothing more is asked. */
@@ -199,27 +205,36 @@ internal object Updates {
             return
         }
         if (!inFront) return
-        val left = retryIn()
-        if (left > 0) plan(left) else check()
+        due()
         // A manifest that failed waits its own backoff again (the timer went with the app)
         if (fetchFailures > 0) retryManifest() else if (latest != seen && !fetching && !checking) later()
         waitLoop()
     }
 
-    /** The network came back while the app is in front: one check, unless one is not yet due again ([retryIn]). */
+    /**
+     * The network came back while the app is in front: one check, unless one was answered a moment ago. After a
+     * failed check, the check is made when it is due again ([retryIn]), and waited for until then.
+     */
     fun reconnected() {
-        if (inFront && (if (failures == 0) ticks() - lastCheck > RECENT_MS else retryIn() <= 0)) check()
+        if (!inFront) return
+        if (failures > 0) due() else if (ticks() - lastCheck > RECENT_MS) check()
+    }
+
+    /** Checks now when a check is due, else waits for the moment it is. */
+    private fun due() {
+        val left = retryIn()
+        if (left > 0) plan(left) else check()
     }
 
     /**
      * How long until a check may be made for a return to the app or a change of network; 0 or less: now. After a
      * check that Clikgate answered with an error, the wait after failures holds whatever brings the app back; after
-     * one that got no answer at all (no network), only a moment since it failed.
+     * one that got no answer at all (no network), half a minute since it failed.
      */
     private fun retryIn(): Long = when {
         failures == 0 -> lastCheck + effectiveMs()
         answered -> lastTry + failedWait(failures)
-        else -> lastTry + RECENT_MS
+        else -> lastTry + NO_ANSWER_MS
     } - ticks()
 
     /** Clikgate answered a call of the add-on (any thread). */
@@ -260,7 +275,8 @@ internal object Updates {
         val ok = take(checks)
         if (!ok) MsgLog.d("60 version checks in the last hour: this one waits")
         val a = if (ok) MessagesRuntime.http.call("GET", MessageHttp.PREFIX + "version", null, h, MAX_ANSWER) else null
-        answered = a != null
+        // An answer too long to be read is an answer all the same: the wait after an error holds for it
+        answered = a != null || MessagesRuntime.http.status != 0
         val o = read(a)
         val v = o?.optString("version")?.takeIf { it.isNotEmpty() && it.length <= 64 }
         if (v != null) latest = v

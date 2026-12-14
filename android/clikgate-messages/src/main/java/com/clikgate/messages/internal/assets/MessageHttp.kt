@@ -4,6 +4,7 @@ import com.clikgate.ClikgateRequestContext
 import com.clikgate.messages.internal.gate.CoreAccess
 import com.clikgate.messages.internal.safety.Deadline
 import com.clikgate.messages.internal.safety.MessageThreads
+import com.clikgate.messages.internal.safety.Safety
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.HttpURLConnection
@@ -38,6 +39,9 @@ internal class MessageHttp(
         @JvmField val etag: String?,
     )
 
+    /** The status of the answer to the last [call]; 0 when none came. Read on the thread that made the call. */
+    @JvmField var status = 0
+
     /** The core's request context, or null when the core makes no calls now. Waits a few seconds at most. */
     fun context(): ClikgateRequestContext? {
         val latch = CountDownLatch(1)
@@ -55,10 +59,12 @@ internal class MessageHttp(
 
     /**
      * One call. [path] starts with `/v1/sdk/inapp/`. A [body] is sent as JSON unless [headers] name another
-     * `Content-Type`. Null when no call may be made, the network failed or the answer was larger than [maxBytes].
+     * `Content-Type`. Null when no call may be made (never once repeated errors have stopped the module for this
+     * launch), the network failed or the answer was larger than [maxBytes].
      */
     fun call(method: String, path: String, body: ByteArray?, headers: Map<String, String>, maxBytes: Int): Answer? {
-        if (!path.startsWith(PREFIX)) return null
+        status = 0
+        if (!path.startsWith(PREFIX) || Safety.tripped) return null
         val ctx = context() ?: return null
         // For the whole call: a server that answers a little at a time must not hold the one network thread
         val deadline = Deadline.clock(callMs)
@@ -80,6 +86,7 @@ internal class MessageHttp(
                 conn.outputStream.use { it.write(body) }
             }
             val status = conn.responseCode
+            this.status = status
             deadline.check()
             if (declared(conn) > maxBytes) return null
             val stream = if (status >= 400) conn.errorStream else conn.inputStream
@@ -98,7 +105,7 @@ internal class MessageHttp(
 
     /** Downloads `GET [path]` and hands the body to [block] as it arrives. Null when it couldn't start. */
     fun <T> download(path: String, block: (InputStream) -> T): T? {
-        if (!path.startsWith(PREFIX)) return null
+        if (!path.startsWith(PREFIX) || Safety.tripped) return null
         val ctx = context() ?: return null
         var conn: HttpURLConnection? = null
         var cut: Future<*>? = null
