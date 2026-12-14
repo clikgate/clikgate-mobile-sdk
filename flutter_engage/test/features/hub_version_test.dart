@@ -296,7 +296,7 @@ void main() {
       await kit.settle(const Duration(minutes: 4));
       expect(manifests(kit), 2);
       expect(titles(tester), ['Title 1'], reason: 'what the phone holds stays in use');
-      expect(kit.features.manifest.due, isFalse, reason: 'it waits like after a failure');
+      expect(kit.features.manifest.taken, isFalse);
       // Put right on the server, under the same version
       kit.server.routes.remove('manifest');
       await kit.settle(const Duration(minutes: 8));
