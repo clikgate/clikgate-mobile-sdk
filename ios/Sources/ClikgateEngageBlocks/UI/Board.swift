@@ -97,7 +97,7 @@ final class Board {
         var out: [Int] = []
         var depth = -1.0
         for (index, box) in surface.boxes.enumerated() {
-            let at = box.place[4]
+            let at = box[4]
             if depth >= 0, at <= depth { break }
             if depth < 0, box.block.word(0) == id { depth = at }
             if depth >= 0 { out.append(index) }
@@ -136,7 +136,7 @@ final class Board {
         let boxes = host.surface.boxes
         var cover = -1.0
         for (index, view) in host.blockViews.enumerated() where index < boxes.count {
-            let box = boxes[index], depth = box.place[4]
+            let box = boxes[index], depth = box[4]
             alphas[ObjectIdentifier(view)] = view.alpha
             if depth <= cover { cover = -1 }
             // What a cover, an option and a code hold is read with them, not on its own
@@ -214,7 +214,14 @@ final class Board {
     /// The Question and the question shown, for its `$text` part `id`.
     private func ask(of id: String) -> (Piece, Int)? {
         guard id.hasSuffix("$text"), let frame = frame, let state = frame.state, state.hasPrefix("question_"),
-              let index = Int(state.dropFirst(9)), let host = host else { return nil }
+              let host = host else { return nil }
+        // (Question n's state is `question_n`, n from 1)
+        var index = 0
+        for digit in state.utf8.dropFirst(9) {
+            guard digit >= 48, digit <= 57, index < 1_000 else { return nil }
+            index = index * 10 + Int(digit - 48)
+        }
+        guard state.utf8.count > 9 else { return nil }
         let owner = String(id.dropLast(5))
         for box in host.surface.boxes where box.block.word(0) == owner {
             if let piece = box.block.extra as? Piece, piece.type == Piece.question, index - 1 < piece.asks.count { return (piece, index - 1) }
@@ -267,13 +274,13 @@ final class Board {
     /// An option's box as chosen (`style`), or as it was made (nil).
     private func chosen(_ view: UIView, _ box: MsgBox, _ style: MsgStyle?) {
         let s = style ?? box.style
-        let numbers = s.numbers, colors = s.colors
         let layer = view.layer
-        if colors[N.fill] != -2 { layer.backgroundColor = Board.color(colors[N.fill]) }
-        layer.borderWidth = CGFloat(numbers[N.border])
-        layer.borderColor = Board.color(colors[N.edge])
-        let h = CGFloat(box.place[3]), w = CGFloat(box.place[2])
-        layer.cornerRadius = numbers[N.pill] == 1 ? h / 2 : min(CGFloat(numbers[N.radius]), w / 2, h / 2)
+        let fill = s.color(N.fill)
+        if fill != -2 { layer.backgroundColor = Board.color(fill) }
+        layer.borderWidth = CGFloat(s[N.border])
+        layer.borderColor = Board.color(s.color(N.edge))
+        let h = CGFloat(box[3]), w = CGFloat(box[2])
+        layer.cornerRadius = s[N.pill] == 1 ? h / 2 : min(CGFloat(s[N.radius]), w / 2, h / 2)
     }
 
     /// `0xRRGGBBAA` as a colour (nil for none).
@@ -390,12 +397,11 @@ final class Board {
         let gone = Board.inside(before, id)
         guard let first = gone.first else { return nil }
         let box = before.boxes[first]
-        let place = box.place
-        let rect = CGRect(x: place[0], y: place[1], width: place[2], height: place[3])
+        let rect = CGRect(x: box[0], y: box[1], width: box[2], height: box[3])
         // The clip: the block's box with the state container's corners
         let shape = gone.count > 1 ? before.boxes[gone[1]] : box
-        let numbers = shape.style.numbers
-        let radius = numbers[N.pill] == 1 ? rect.height / 2 : min(CGFloat(numbers[N.radius]), rect.width / 2, rect.height / 2)
+        let look = shape.style
+        let radius = look[N.pill] == 1 ? rect.height / 2 : min(CGFloat(look[N.radius]), rect.width / 2, rect.height / 2)
         // The cover's colours, for pieces that fly
         var colors: [CGColor] = []
         for index in gone {
@@ -460,9 +466,14 @@ final class Board {
     private func copy(_ box: MsgBox, _ piece: Piece) {
         guard let host = host else { return }
         let id = box.block.word(0) ?? ""
-        let marks: Set<UInt32> = [0x200E, 0x200F, 0x061C, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069]
+        // Without the marks that set the direction of text (they are never part of a code)
         var words = String.UnicodeScalarView()
-        for scalar in (host.words(box.block.word(1)) ?? "").unicodeScalars where !marks.contains(scalar.value) { words.append(scalar) }
+        for scalar in (host.words(box.block.word(1)) ?? "").unicodeScalars {
+            switch scalar.value {
+            case 0x200E, 0x200F, 0x061C, 0x202A...0x202E, 0x2066...0x2069: continue
+            default: words.append(scalar)
+            }
+        }
         Board.paste(String(words))
         if !copied {
             copied = true

@@ -124,7 +124,7 @@ enum Reader {
         /// The state being read: 0 none, 1 a cover, 2 a reward, 3 a thank-you.
         var within = 0
         var pictures = 0
-        var asks: Set<String> = []
+        var asks: [String] = []
     }
 
     private static let lock = NSLock()
@@ -175,7 +175,7 @@ enum Reader {
 
     /// Words a part draws: a message without them isn't shown.
     static func words(_ id: String?) -> MsgBlock {
-        MsgBlock.made("", Kind.text, nil, look: nil, raw: nil, words: [id], parts: [], row: 0)
+        made("", Kind.text, text: id)
     }
 
     static func read(_ json: [String: Any], _ w: MsgBlockReading, depth: Int, mode: Int, layered: Bool) -> MsgBlock? {
@@ -199,7 +199,7 @@ enum Reader {
             let text = w.text(json, "text", true)
             piece.copyId = w.text(json, "copy", true)
             piece.copiedId = w.text(json, "copied", true)
-            return MsgBlock.made(id, Kind.container, piece, look: nil, raw: raw, words: [text], parts: [words(piece.copyId), words(piece.copiedId)], row: 1)
+            return made(id, Kind.container, piece, raw: raw, text: text, parts: [words(piece.copyId), words(piece.copiedId)], row: 1)
         }
         // One in a message, and never inside a state of another
         if seen.within != 0 || seen.block { r.fail(.invalidLayout) }
@@ -220,7 +220,7 @@ enum Reader {
             guard let reward = state(json, Piece.revealed, 2, depth, w, seen) else { return nil }
             piece.closed = cover
             piece.revealed = reward
-            return MsgBlock.made(id, Kind.container, piece, look: nil, raw: raw, words: [nil, label], parts: [cover, reward], row: 0)
+            return made(id, Kind.container, piece, raw: raw, label: label, parts: [cover, reward])
         }
         r.only(json, "id type style tap questions submit next skip thanks styles")
         let raw = w.style(json, "style", match ? 0x80043 : 0x302FF, !match, layered, 15)
@@ -241,7 +241,7 @@ enum Reader {
                 break
             }
             let ask = Ask(id: qid, kind: kind, textId: w.text(q, "text", true) ?? "", required: flag(r, q, "required", true))
-            if !seen.asks.insert(ask.id).inserted { r.fail(.invalidLayout) }
+            if seen.asks.contains(ask.id) { r.fail(.invalidLayout) } else { seen.asks.append(ask.id) }
             holds.append(words(ask.textId))
             optional = optional || !ask.required
             switch kind {
@@ -262,7 +262,7 @@ enum Reader {
                 if !isNull(q, "placeholder") {
                     ask.hintId = w.text(q, "placeholder", true)
                     // A placeholder without words is an empty one (like a caption)
-                    holds.append(MsgBlock.made("", Kind.text, nil, look: nil, raw: nil, words: [nil, ask.hintId], parts: [], row: 0))
+                    holds.append(made("", Kind.text, label: ask.hintId))
                 }
             }
             asks.append(ask)
@@ -287,7 +287,10 @@ enum Reader {
             let styles = json["styles"] as? [String: Any] ?? [:]
             if !(json["styles"] is [String: Any]) { r.fail(.invalidLayout) }
             var read: [String: MsgRawStyle] = [:]
-            for part in styles.keys.sorted() {
+            // In the order of their names (the first thing wrong is the one reported)
+            var left = Array(styles.keys)
+            while let part = left.min() {
+                left.removeAll { $0 == part }
                 let reads: UInt32
                 switch part {
                 case "text": reads = words
@@ -302,12 +305,12 @@ enum Reader {
                 let style = w.style(styles, part, reads, true, false, part == "text" ? 18 : 15)
                 read[part] = style
                 // A part's picture fill is one of the message's pictures
-                if style.numbers[14] == 1 { holds.append(MsgBlock.made("", Kind.container, nil, look: nil, raw: style, words: [], parts: [], row: 0)) }
+                if style.number(14) == 1 { holds.append(made("", Kind.container, raw: style)) }
             }
             piece.styles = read
         }
         if !match, piece.styles == nil { piece.styles = [:] }
-        return MsgBlock.made(id, Kind.container, piece, look: nil, raw: raw, words: [], parts: holds, row: 0)
+        return made(id, Kind.container, piece, raw: raw, parts: holds)
     }
 
     /// A state's design: a container on its block's own nesting level.
@@ -341,7 +344,7 @@ enum Reader {
             seen.pictures += 1
             if seen.pictures > maxPictures { r.fail(.invalidLayout) }
             w.picture(asset ?? "", alt ?? "")
-            holds.append(MsgBlock.made("", Kind.image, nil, look: nil, raw: nil, words: [nil, nil, alt, asset], parts: [], row: 0))
+            holds.append(made("", Kind.image, alt: alt, asset: asset))
         } else if !isNull(o, "alt") {
             r.fail(.invalidLayout)
         }

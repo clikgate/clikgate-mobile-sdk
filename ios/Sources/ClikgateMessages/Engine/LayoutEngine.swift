@@ -86,25 +86,25 @@ struct MsgCaption: Sendable {
     /// The corner radius as drawn: half the height for a pill, never more than half a side.
     var radius: Double { style.isPill ? h / 2 : min(style.cornerRadius, w / 2, h / 2) }
 
-    /// For an add-on: x, y, w and h (set while the box is laid out), then its depth on a finished surface.
-    @_spi(ClikgateBlocks) public var place: [Double] {
-        get { [x, y, w, h, Double(depth)] }
+    /// For an add-on, by number: 0 x, 1 y, 2 w and 3 h (set while the box is laid out), then 4 its depth on a
+    /// finished surface (read only).
+    @_spi(ClikgateBlocks) public subscript(_ k: Int) -> Double {
+        get { k == 0 ? x : k == 1 ? y : k == 2 ? w : k == 3 ? h : Double(depth) }
         set {
-            guard newValue.count >= 4 else { return }
-            x = newValue[0]
-            y = newValue[1]
-            w = newValue[2]
-            h = newValue[3]
+            switch k {
+            case 0: x = newValue
+            case 1: y = newValue
+            case 2: w = newValue
+            case 3: h = newValue
+            default: break
+            }
         }
     }
 
     /// For an add-on: a progress bar's numbers (done, of how many).
-    @_spi(ClikgateBlocks) public var gauge: [Int] {
-        get { [progressDone, progressTotal] }
-        set {
-            progressDone = newValue.first ?? 0
-            progressTotal = newValue.last ?? 0
-        }
+    @_spi(ClikgateBlocks) public func gauge(_ done: Int, _ total: Int) {
+        progressDone = done
+        progressTotal = total
     }
 
     /// For an add-on: the boxes inside this one while it is laid out.

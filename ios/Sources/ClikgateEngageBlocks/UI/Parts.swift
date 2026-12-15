@@ -180,7 +180,7 @@ final class Field: UIView, UITextViewDelegate {
         ordinary.isAccessibilityElement = false
         ordinary.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         addSubview(ordinary)
-        let numbers = box.style.numbers
+        let numbers = box.style
         let ink = Board.color(box.style.color(N.ink)).map { UIColor(cgColor: $0) } ?? UIColor(white: 0.1, alpha: 1)
         let size = CGFloat(numbers[N.size] * piece.scale)
         let line = size * CGFloat(numbers[N.line])
@@ -214,7 +214,8 @@ final class Field: UIView, UITextViewDelegate {
         let ask = piece.ask
         hint.text = ask.flatMap { stage.host?.words($0.hintId) }
         addSubview(hint)
-        layout(numbers)
+        ready = true
+        setNeedsLayout()
         // Named by the question, with the placeholder and the limit
         text.accessibilityLabel = [ask.flatMap { stage.host?.words($0.textId) }, hint.text, Board.fill(stage.said[3], ask?.most ?? 0)]
             .compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: ", ")
@@ -223,16 +224,12 @@ final class Field: UIView, UITextViewDelegate {
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    private var numbers: [Double] = []
-
-    private func layout(_ numbers: [Double]) {
-        self.numbers = numbers
-        setNeedsLayout()
-    }
+    /// Everything is made: the placeholder can be placed.
+    private var ready = false
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        guard numbers.count > N.left else { return }
+        guard ready else { return }
         hint.isHidden = !text.text.isEmpty
         let inner = bounds.inset(by: text.textContainerInset)
         hint.frame = CGRect(x: inner.minX, y: inner.minY, width: inner.width, height: hint.sizeThatFits(inner.size).height)
@@ -260,8 +257,18 @@ final class Field: UIView, UITextViewDelegate {
         let current = (textView.text ?? "") as NSString
         guard range.location != NSNotFound, NSMaxRange(range) <= current.length else { return false }
         // At most the limit, in characters (code points); more is cut at the limit
-        let room = max(0, (piece.ask?.most ?? 0) - current.replacingCharacters(in: range, with: "").unicodeScalars.count)
-        if added.unicodeScalars.count > room { added = String(String.UnicodeScalarView(added.unicodeScalars.prefix(room))) }
+        var room = (piece.ask?.most ?? 0)
+        for _ in current.replacingCharacters(in: range, with: "").unicodeScalars { room -= 1 }
+        var kept = String.UnicodeScalarView(), cut = false
+        for scalar in added.unicodeScalars {
+            if room <= 0 {
+                cut = true
+                break
+            }
+            kept.append(scalar)
+            room -= 1
+        }
+        if cut { added = String(kept) }
         if added == words { return true }
         textView.text = current.replacingCharacters(in: range, with: added)
         let at = range.location + (added as NSString).length

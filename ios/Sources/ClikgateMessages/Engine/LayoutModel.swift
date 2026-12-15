@@ -207,17 +207,32 @@ struct MsgPosition: Sendable {
         return style
     }
 
-    /// What an add-on reads of a style, NaN where it isn't set: font size, weight, line height, letter spacing,
-    /// spacing, corner radius, width, height, opacity, align, text align (by number), size, corner (by the place of
-    /// the word), and 1 where a colour, a background, a border and padding are set.
-    @_spi(ClikgateBlocks) public var numbers: [Double] {
-        func number(_ value: Double?) -> Double { value ?? .nan }
-        func word(_ value: String?, _ words: String) -> Double { number(value.flatMap { MsgWords.index(of: $0, in: words) }.map(Double.init)) }
-        func set(_ value: Any?) -> Double { value == nil ? .nan : 1 }
-        return [number(fontSize), number(fontWeight.map(Double.init)), number(lineHeight), number(letterSpacing), number(spacing),
-                number(cornerRadius), number(width), number(height), number(opacity), number(align.map { Double($0.rawValue) }),
-                number(textAlign.map { Double($0.rawValue) }), word(size, "small medium large"), word(corner, "square rounded pill"),
-                set(color), set(background), set(borderWidth), set(padding)]
+    /// What an add-on reads of a style by number, NaN where it isn't set: 0 font size, 1 weight, 2 line height, 3
+    /// letter spacing, 4 spacing, 5 corner radius, 6 width, 7 height, 8 opacity, 9 align, 10 text align (by number),
+    /// 11 size, 12 corner (by the place of the word), and 1 where 13 a colour, 14 a background, 15 a border and 16
+    /// padding are set.
+    @_spi(ClikgateBlocks) public func number(_ k: Int) -> Double {
+        var value: Double?
+        switch k {
+        case 0: value = fontSize
+        case 1: value = fontWeight.map(Double.init)
+        case 2: value = lineHeight
+        case 3: value = letterSpacing
+        case 4: value = spacing
+        case 5: value = cornerRadius
+        case 6: value = width
+        case 7: value = height
+        case 8: value = opacity
+        case 9: value = align.map { Double($0.rawValue) }
+        case 10: value = textAlign.map { Double($0.rawValue) }
+        case 11: value = size.flatMap { MsgWords.index(of: $0, in: "small medium large") }.map(Double.init)
+        case 12: value = corner.flatMap { MsgWords.index(of: $0, in: "square rounded pill") }.map(Double.init)
+        case 13: value = color == nil ? nil : 1
+        case 14: value = background == nil ? nil : 1
+        case 15: value = borderWidth == nil ? nil : 1
+        default: value = padding == nil ? nil : 1
+        }
+        return value ?? .nan
     }
 }
 
@@ -272,25 +287,22 @@ struct MsgPosition: Sendable {
         self.kind = kind
     }
 
-    /// A block an add-on makes: of the kind numbered `kind`, with `words` (text, label, picture description,
-    /// picture, icon, button variant), its parts inside it, and `row` 1 for a row (2 to 4: a row whose children
-    /// are placed in the centre, at the end, spread).
-    @_spi(ClikgateBlocks) public static func made(_ id: String, _ kind: Int, _ extra: AnyObject?, look: MsgStyle?, raw: MsgRawStyle?,
-                                                 words: [String?], parts: [MsgBlock], row: Int) -> MsgBlock {
+    /// A block an add-on makes: of the kind numbered `kind`, with its words (text, label, picture description,
+    /// picture, icon, button variant), its parts inside it, and `row` 1 for a row (2 to 4: a row whose children are
+    /// placed in the centre, at the end, spread).
+    @_spi(ClikgateBlocks) public static func made(_ id: String, _ kind: Int, _ extra: AnyObject?, _ look: MsgStyle?, _ raw: MsgRawStyle?,
+                                                 _ text: String?, _ label: String?, _ alt: String?, _ asset: String?, _ icon: String?,
+                                                 _ variant: String?, _ parts: [MsgBlock], _ row: Int) -> MsgBlock {
         let block = MsgBlock(id: id, kind: MsgBlockKind(rawValue: kind) ?? .container)
         block.extra = extra
         block.look = look
         if let raw = raw { block.style = raw }
-        for (index, word) in words.enumerated() {
-            switch index {
-            case 0: block.textId = word
-            case 1: block.labelId = word
-            case 2: block.altId = word
-            case 3: block.assetId = word
-            case 4: block.iconName = word
-            default: block.variant = word ?? "primary"
-            }
-        }
+        block.textId = text
+        block.labelId = label
+        block.altId = alt
+        block.assetId = asset
+        block.iconName = icon
+        block.variant = variant ?? "primary"
         block.children = ContiguousArray(parts)
         if row > 0 {
             block.direction = .horizontal
@@ -303,9 +315,17 @@ struct MsgPosition: Sendable {
         return block
     }
 
-    /// Its id, then the words ``made(_:_:_:look:raw:words:parts:row:)`` takes, in that order.
+    /// Its id, then the words ``made(_:_:_:_:_:_:_:_:_:_:_:_:_:)`` takes, in that order.
     @_spi(ClikgateBlocks) public func word(_ index: Int) -> String? {
-        [id, textId, labelId, altId, assetId, iconName, variant][min(max(index, 0), 6)]
+        switch index {
+        case 0: return id
+        case 1: return textId
+        case 2: return labelId
+        case 3: return altId
+        case 4: return assetId
+        case 5: return iconName
+        default: return variant
+        }
     }
 
     /// The kind's number.

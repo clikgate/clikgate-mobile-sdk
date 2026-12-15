@@ -43,8 +43,8 @@ enum Times {
     static let dimmed = 0.4
 }
 
-/// Style numbers by place (``MsgStyle/numbers``), colours by place (``MsgStyle/colors``) and what a raw style says
-/// (``MsgRawStyle/numbers``).
+/// Style numbers by place (``MsgStyle/subscript(_:)``), colours by place (``MsgStyle/color(_:)``) and what a raw style
+/// says (``MsgRawStyle/number(_:)``).
 enum N {
     static let top = 0, right = 1, bottom = 2, left = 3, spacing = 4, radius = 5, border = 6, opacity = 7, width = 8, height = 9
     static let size = 10, weight = 11, line = 12, letter = 13, least = 14, icon = 15, align = 16, textAlign = 17, pill = 18
@@ -56,32 +56,20 @@ enum N {
 }
 
 extension MsgStyle {
-    subscript(_ k: Int) -> Double {
-        get { numbers[k] }
-        set {
-            var all = numbers
-            all[k] = newValue
-            numbers = all
-        }
-    }
-
-    func color(_ k: Int) -> Int { colors[k] }
-
-    func setColor(_ k: Int, _ value: Int) {
-        var all = colors
-        all[k] = value
-        colors = all
-    }
-
     /// Padding of `v` above and below and `h` at the sides.
     func pad(_ v: Double, _ h: Double) {
-        var all = numbers
-        all[N.top] = v
-        all[N.bottom] = v
-        all[N.left] = h
-        all[N.right] = h
-        numbers = all
+        self[N.top] = v
+        self[N.bottom] = v
+        self[N.left] = h
+        self[N.right] = h
     }
+}
+
+/// A block of the add-on's own (``MsgBlock/made(_:_:_:_:_:_:_:_:_:_:_:_:_:)`` with what it doesn't set left out).
+func made(_ id: String, _ kind: Int, _ extra: AnyObject? = nil, look: MsgStyle? = nil, raw: MsgRawStyle? = nil, text: String? = nil,
+          label: String? = nil, alt: String? = nil, asset: String? = nil, icon: String? = nil, variant: String? = nil, parts: [MsgBlock] = [],
+          row: Int = 0) -> MsgBlock {
+    MsgBlock.made(id, kind, extra, look, raw, text, label, alt, asset, icon, variant, parts, row)
 }
 
 /// The add-on as Clikgate Engage sees it.
@@ -169,8 +157,7 @@ final class AddOn: MsgBlockAddOn {
 
     /// Two boxes share more than 0.01 on both axes.
     private static func overlap(_ a: MsgBox, _ b: MsgBox) -> Bool {
-        let one = a.place, two = b.place
-        return min(one[0] + one[2], two[0] + two[2]) - max(one[0], two[0]) > 0.01 && min(one[1] + one[3], two[1] + two[3]) - max(one[1], two[1]) > 0.01
+        min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]) > 0.01 && min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]) > 0.01
     }
 
     func taps(_ surface: MsgSurfaceLayout, _ candidates: ContiguousArray<MsgBox>) -> Bool {
@@ -181,7 +168,7 @@ final class AddOn: MsgBlockAddOn {
         var parts = ContiguousArray<MsgBox>(), own = ContiguousArray<MsgBox>()
         let boxes = surface.boxes
         for (index, box) in boxes.enumerated() {
-            let depth = Int(box.place[4])
+            let depth = Int(box[4])
             if depth <= cover { cover = -1 }
             let piece = box.block.extra as? Piece
             if let piece = piece, piece.tap {
@@ -237,7 +224,7 @@ enum Lay {
             guard kind == Kind.text || kind == Kind.progress else { return nil }
             let height = style[N.height]
             let box = MsgBox(block, style, w: own(style, maxWidth, fixedWidth), h: fixedHeight ?? (height.isNaN ? 0 : height))
-            if let gauge = piece.gauge { box.gauge = [gauge.0, gauge.1] }
+            if let gauge = piece.gauge { box.gauge(gauge.0, gauge.1) }
             return box
         }
         let width = own(style, maxWidth, fixedWidth)
@@ -252,16 +239,10 @@ enum Lay {
 
     /// A state root in its block's box: it takes the box's height, and what it holds moves to the middle.
     private static func centre(_ item: MsgBox, _ height: Double) {
-        var place = item.place
-        let slack = height - place[3]
+        let slack = height - item[3]
         guard slack > 0 else { return }
-        for child in item.parts {
-            var at = child.place
-            at[1] += slack / 2
-            child.place = at
-        }
-        place[3] = height
-        item.place = place
+        for child in item.parts { child[1] += slack / 2 }
+        item[3] = height
     }
 
     /// As tall as the taller of its two states, in both.
@@ -269,9 +250,9 @@ enum Lay {
         guard let closed = piece.closed, let revealed = piece.revealed else { throw MsgSkipReason.invalidLayout }
         let cover = try pass.lay(closed, width, true)
         let reward = try pass.lay(revealed, width, true)
-        let out = MsgBox(block, style, w: width, h: max(cover.place[3], reward.place[3], least))
+        let out = MsgBox(block, style, w: width, h: max(cover[3], reward[3], least))
         let shown = pass.state == Piece.revealed ? reward : cover
-        centre(shown, out.place[3])
+        centre(shown, out[3])
         out.parts = [shown]
         return out
     }
@@ -280,51 +261,47 @@ enum Lay {
     private static func question(_ pass: MsgBlockLaying, _ piece: Piece, _ block: MsgBlock, _ style: MsgStyle, _ width: Double, _ least: Double) throws -> MsgBox {
         guard let thanksBlock = piece.thanks else { throw MsgSkipReason.invalidLayout }
         let at = max(0, piece.states().firstIndex(of: pass.state ?? "") ?? 0)
-        if piece.styles != nil, block.style.numbers[N.rSpacing].isNaN { style[N.spacing] = 12 }
+        if piece.styles != nil, block.style.number(N.rSpacing).isNaN { style[N.spacing] = 12 }
         var height = least
         var shown: MsgBox?
         for index in piece.asks.indices {
             let step = try step(pass, piece, block, style, width, index)
-            height = max(height, step.place[3])
+            height = max(height, step[3])
             if index == at { shown = step }
         }
-        let numbers = style.numbers
-        let inner = max(width - numbers[N.left] - numbers[N.right], 0)
+        let inner = max(width - style[N.left] - style[N.right], 0)
         let thanks = try pass.lay(thanksBlock, inner, false)
-        let pads = numbers[N.top] + numbers[N.bottom]
-        height = max(height, thanks.place[3] + pads)
+        let pads = style[N.top] + style[N.bottom]
+        height = max(height, thanks[3] + pads)
         let out = MsgBox(block, style, w: width, h: height)
         if let shown = shown {
             let parts = shown.parts
             let kept = parts.count - (piece.asks[at].required ? 1 : 2)
-            let drop = height - shown.place[3]
-            for (n, part) in parts.enumerated() where n >= kept {
-                var place = part.place
-                place[1] += drop
-                part.place = place
-            }
+            let drop = height - shown[3]
+            for n in max(kept, 0)..<parts.count { parts[n][1] += drop }
             out.parts = parts
         } else {
             centre(thanks, height - pads)
-            var place = thanks.place
-            place[0] = numbers[N.left]
-            place[1] = numbers[N.top]
-            thanks.place = place
+            thanks[0] = style[N.left]
+            thanks[1] = style[N.top]
             out.parts = [thanks]
         }
         return out
     }
 
     private static func probe(_ pass: MsgBlockLaying, _ kind: Int, _ raw: MsgRawStyle?, _ variant: String? = nil) throws -> MsgStyle {
-        try pass.style(MsgBlock.made("", kind, nil, look: nil, raw: raw, words: [nil, nil, nil, nil, nil, variant], parts: [], row: 0))
+        try pass.style(made("", kind, raw: raw, variant: variant))
     }
+
+    /// What a raw style says at `k` (NaN: not set, or no style).
+    private static func given(_ raw: MsgRawStyle?, _ k: Int) -> Double { raw?.number(k) ?? .nan }
 
     /// The box an option, a field and a code share where the design sets none: padding 12 and `side`, 12 between
     /// its parts, corners of 12.
-    private static func box(_ s: MsgStyle, _ raw: [Double], _ side: Double) {
-        if raw[N.rPadding].isNaN { s.pad(12, side) }
-        if raw[N.rSpacing].isNaN { s[N.spacing] = 12 }
-        if raw[N.rRadius].isNaN, raw[N.rCorner].isNaN { s[N.radius] = 12 }
+    private static func box(_ s: MsgStyle, _ raw: MsgRawStyle?, _ side: Double) {
+        if given(raw, N.rPadding).isNaN { s.pad(12, side) }
+        if given(raw, N.rSpacing).isNaN { s[N.spacing] = 12 }
+        if given(raw, N.rRadius).isNaN, given(raw, N.rCorner).isNaN { s[N.radius] = 12 }
     }
 
     /// The style of one part of a Question (a new one each time).
@@ -333,30 +310,29 @@ enum Lay {
         if let styles = piece.styles {
             // Custom design: the part's style over its defaults, on the block it is closest to
             let raw = styles[part]
-            let given = raw?.numbers ?? Array(repeating: Double.nan, count: 17)
             let s = try probe(pass, button != nil ? Kind.button : part == "progress" ? Kind.progress : Kind.text, raw, button)
             switch part {
             case "text":
-                if given[N.rSize].isNaN { s[N.size] = 18 }
-                if given[N.rWeight].isNaN { s[N.weight] = 600 }
-                if given[N.rLine].isNaN { s[N.line] = 1.3 }
+                if given(raw, N.rSize).isNaN { s[N.size] = 18 }
+                if given(raw, N.rWeight).isNaN { s[N.weight] = 600 }
+                if given(raw, N.rLine).isNaN { s[N.line] = 1.3 }
             case "option", "field":
-                if part == "option", given[N.rWeight].isNaN { s[N.weight] = 500 }
-                box(s, given, part == "option" ? 16 : 12)
-                if given[N.rBorder].isNaN {
+                if part == "option", given(raw, N.rWeight).isNaN { s[N.weight] = 500 }
+                box(s, raw, part == "option" ? 16 : 12)
+                if given(raw, N.rBorder).isNaN {
                     s[N.border] = 1
                     s.setColor(N.edge, N.faint)
                 }
                 if part == "option" { s[N.least] = 44 }
             case "rating":
-                if given[N.rColor].isNaN { s.setColor(N.ink, N.gold) }
+                if given(raw, N.rColor).isNaN { s.setColor(N.ink, N.gold) }
             default:
                 break
             }
             return s
         }
         // Match my app: by the block's size and the theme
-        let word = block.style.numbers[N.rWord]
+        let word = block.style.number(N.rWord)
         let size = word.isNaN ? 1 : Int(word)
         if let variant = button { return try probe(pass, Kind.button, MsgRawStyle.sized(size), variant) }
         if part == "progress" { return try probe(pass, Kind.progress, nil) }
@@ -369,48 +345,50 @@ enum Lay {
             s[N.weight] = 600
             s[N.line] = 1.3
         default:
-            var all = s.numbers
-            all[N.size] = 13 + 2 * Double(size)
-            all[N.radius] = try probe(pass, Kind.button, nil)[N.radius]
-            all[N.border] = 1
+            s[N.size] = 13 + 2 * Double(size)
+            s[N.radius] = try probe(pass, Kind.button, nil)[N.radius]
+            s[N.border] = 1
             var v = 12.0, h = 12.0
             if part == "option" {
-                v = [8.0, 12, 14][size]
+                v = size == 0 ? 8 : size == 1 ? 12 : 14
                 h = 12 + 4 * Double(size)
-                all[N.spacing] = 12
-                all[N.least] = 36 + 8 * Double(size)
+                s[N.spacing] = 12
+                s[N.least] = 36 + 8 * Double(size)
             }
-            all[N.top] = v
-            all[N.bottom] = v
-            all[N.left] = h
-            all[N.right] = h
-            s.numbers = all
+            s.pad(v, h)
             s.setColor(N.edge, try probe(pass, 7, nil).color(N.fill))
         }
         if part != "rating" { s.setColor(N.ink, try probe(pass, Kind.text, nil).color(N.ink)) }
         return s
     }
 
-    private static func part(_ id: String, _ kind: Int, _ look: MsgStyle, _ type: String?, _ of: MsgBlock, words: [String?] = [],
+    private static func part(_ id: String, _ kind: Int, _ look: MsgStyle, _ type: String?, _ of: MsgBlock, text: String? = nil,
+                             label: String? = nil, alt: String? = nil, asset: String? = nil, icon: String? = nil, variant: String? = nil,
                              parts: [MsgBlock] = [], row: Int = 0) -> MsgBlock {
         var extra: Piece?
         if let type = type {
             extra = Piece(type)
             extra?.of = of
         }
-        return MsgBlock.made(id, kind, extra, look: look, raw: nil, words: words, parts: parts, row: row)
+        return made(id, kind, extra, look: look, text: text, label: label, alt: alt, asset: asset, icon: icon, variant: variant, parts: parts, row: row)
     }
 
     /// A box `side` by `side` that keeps its size (a mark, a rating cell, an option's picture).
     private static func square(_ side: Double, _ color: Int = -1) -> MsgStyle {
         let s = MsgStyle()
-        var all = s.numbers
-        all[N.width] = side
-        all[N.height] = side
-        all[N.textAlign] = 0
-        s.numbers = all
+        s[N.width] = side
+        s[N.height] = side
+        s[N.textAlign] = 0
         if color >= 0 { s.setColor(N.ink, color) }
         return s
+    }
+
+    /// Copies the font size, weight, line height and letter spacing of `from`.
+    private static func font(_ s: MsgStyle, _ from: MsgStyle) {
+        s[N.size] = from[N.size]
+        s[N.weight] = from[N.weight]
+        s[N.line] = from[N.line]
+        s[N.letter] = from[N.letter]
     }
 
     /// Says which question, and which option or cell of it, a part is.
@@ -432,7 +410,10 @@ enum Lay {
         let alignment = style[N.align]
         let across = alignment.isNaN ? 0 : alignment
         let custom = piece.styles
-        func own(_ part: String) -> Double { custom?[part]?.numbers[N.rTextAlign] ?? .nan }
+        func own(_ part: String, _ otherwise: Double) -> Double {
+            let value = given(custom?[part], N.rTextAlign)
+            return value.isNaN ? otherwise : value
+        }
         var parts: [MsgBlock] = []
         if piece.asks.count > 1 {
             let bar = try look(pass, piece, block, "progress")
@@ -443,16 +424,14 @@ enum Lay {
             parts.append(made)
         }
         let text = try look(pass, piece, block, "text")
-        text[N.textAlign] = own("text").isNaN ? across : own("text")
-        parts.append(part(id + "$text", Kind.heading, text, nil, block, words: [ask.textId]))
+        text[N.textAlign] = own("text", across)
+        parts.append(part(id + "$text", Kind.heading, text, nil, block, text: ask.textId))
         switch ask.kind {
         case 0, 1:
             for (n, option) in ask.options.enumerated() {
                 let row = try look(pass, piece, block, "option")
-                var numbers = row.numbers
-                numbers[N.height] = numbers[N.least]
-                numbers[N.textAlign] = across
-                row.numbers = numbers
+                row[N.height] = row[N.least]
+                row[N.textAlign] = across
                 let ink = row.color(N.ink)
                 let oid = id + "$o$" + option.id
                 var inside: [MsgBlock] = []
@@ -463,29 +442,26 @@ enum Lay {
                     let style = MsgStyle()
                     style.setColor(N.ink, ink)
                     style[N.textAlign] = 0
-                    inside.append(part(oid + "$media", Kind.icon, style, nil, block, words: [nil, nil, nil, nil, icon]))
+                    inside.append(part(oid + "$media", Kind.icon, style, nil, block, icon: icon))
                 } else if let asset = option.assetId {
                     let picture = square(40)
                     picture[N.radius] = 8
-                    inside.append(part(oid + "$media", Kind.image, picture, nil, block, words: [nil, nil, option.altId, asset]))
+                    inside.append(part(oid + "$media", Kind.image, picture, nil, block, alt: option.altId, asset: asset))
                 }
                 let words = MsgStyle()
-                var all = words.numbers
-                for k in [N.size, N.weight, N.line, N.letter] { all[k] = numbers[k] }
-                all[N.textAlign] = own("option").isNaN ? 0 : own("option")
-                words.numbers = all
+                font(words, row)
+                words[N.textAlign] = own("option", 0)
                 words.setColor(N.ink, ink)
-                inside.append(part(oid + "$label", Kind.text, words, nil, block, words: [option.textId]))
+                inside.append(part(oid + "$label", Kind.text, words, nil, block, text: option.textId))
                 let made = part(oid, Kind.container, row, "option", block, parts: inside, row: 1)
                 let p = mark(made, ask, n, index, tap: true)
                 // How the row differs when chosen: the `selected` style over its own, or its words' colour around it
                 let chosen = try look(pass, piece, block, "option")
                 if let selected = custom?["selected"] {
-                    let given = selected.numbers
                     let drawn = try probe(pass, Kind.container, selected)
-                    if !given[N.rColor].isNaN { chosen.setColor(N.ink, drawn.color(N.ink)) }
-                    if !given[N.rFill].isNaN { chosen.fill(from: drawn) }
-                    if !given[N.rBorder].isNaN {
+                    if !selected.number(N.rColor).isNaN { chosen.setColor(N.ink, drawn.color(N.ink)) }
+                    if !selected.number(N.rFill).isNaN { chosen.fill(from: drawn) }
+                    if !selected.number(N.rBorder).isNaN {
                         chosen[N.border] = drawn[N.border]
                         chosen.setColor(N.edge, drawn.color(N.edge))
                     }
@@ -512,105 +488,84 @@ enum Lay {
             parts.append(made)
         default:
             let field = try look(pass, piece, block, "field")
-            var numbers = field.numbers
-            numbers[N.textAlign] = own("field").isNaN ? across : own("field")
+            field[N.textAlign] = own("field", across)
             // Three lines tall
-            numbers[N.height] = 3 * numbers[N.size] * pass.textScale * numbers[N.line] + numbers[N.top] + numbers[N.bottom]
-            field.numbers = numbers
-            let made = part(id + "$field", Kind.text, field, "field", block, words: [nil, ask.hintId])
+            field[N.height] = 3 * field[N.size] * pass.textScale * field[N.line] + field[N.top] + field[N.bottom]
+            let made = part(id + "$field", Kind.text, field, "field", block, label: ask.hintId)
             mark(made, ask, 0, index, tap: true).scale = pass.textScale
             parts.append(made)
         }
         let last = index == piece.asks.count - 1
-        let numbers = style.numbers
         let submitStyle = try look(pass, piece, block, "submit")
         // As wide as its space
-        submitStyle[N.width] = max(width - numbers[N.left] - numbers[N.right], 0)
-        let submit = part(id + "$submit", Kind.button, submitStyle, "button", block, words: [last ? piece.submitId : piece.nextId, nil, nil, nil, nil, "primary"])
+        submitStyle[N.width] = max(width - style[N.left] - style[N.right], 0)
+        let submit = part(id + "$submit", Kind.button, submitStyle, "button", block, text: last ? piece.submitId : piece.nextId, variant: "primary")
         mark(submit, ask, -1, index, tap: true)
         parts.append(submit)
         if !ask.required {
             let skipStyle = try look(pass, piece, block, "skip")
             skipStyle[N.align] = 1
-            let skip = part(id + "$skip", Kind.button, skipStyle, "button", block, words: [piece.skipId, nil, nil, nil, nil, "text"])
+            let skip = part(id + "$skip", Kind.button, skipStyle, "button", block, text: piece.skipId, variant: "text")
             mark(skip, ask, -2, index, tap: true)
             parts.append(skip)
         }
-        let column = MsgBlock.made(id, Kind.container, nil, look: nil, raw: nil, words: [], parts: parts, row: 0)
-        return try pass.container(column, style, width, nil)
+        return try pass.container(made(id, Kind.container, parts: parts), style, width, nil)
     }
 
     /// The code's words and, at the end of the same row, the word that copies them.
     private static func code(_ pass: MsgBlockLaying, _ piece: Piece, _ block: MsgBlock, _ style: MsgStyle, _ maxWidth: Double, _ fixedWidth: Double?,
                              _ fixedHeight: Double?) throws -> MsgBox {
-        let raw = block.style.numbers
-        var all = style.numbers
+        let raw = block.style
         if pass.modeNumber == 0 {
-            all[N.size] = 17
-            all[N.weight] = 700
-            all[N.line] = 1.25
-            all[N.letter] = 1
-            all[N.top] = 12
-            all[N.bottom] = 12
-            all[N.left] = 16
-            all[N.right] = 16
-            all[N.spacing] = 12
-            if raw[N.rCorner].isNaN { all[N.radius] = try probe(pass, Kind.button, nil)[N.radius] }
-            style.numbers = all
-            style.setColor(N.ink, try probe(pass, Kind.text, block.style).color(N.ink))
+            style[N.size] = 17
+            style[N.weight] = 700
+            style[N.line] = 1.25
+            style[N.letter] = 1
+            style.pad(12, 16)
+            style[N.spacing] = 12
+            if raw.number(N.rCorner).isNaN { style[N.radius] = try probe(pass, Kind.button, nil)[N.radius] }
+            style.setColor(N.ink, try probe(pass, Kind.text, raw).color(N.ink))
             if style.color(N.fill) == -1 {
                 style[N.border] = 1
                 style.setColor(N.edge, try probe(pass, 7, nil).color(N.fill))
             }
-            all = style.numbers
         } else {
             // The Custom design's defaults, under what the design sets
-            if raw[N.rSize].isNaN { all[N.size] = 17 }
-            if raw[N.rWeight].isNaN { all[N.weight] = 700 }
-            if raw[N.rLine].isNaN { all[N.line] = 1.25 }
-            if raw[N.rLetter].isNaN { all[N.letter] = 1 }
-            style.numbers = all
-            if raw[N.rColor].isNaN { style.setColor(N.ink, N.inkColor) }
-            if raw[N.rFill].isNaN { style.setColor(N.fill, N.badge) }
+            if raw.number(N.rSize).isNaN { style[N.size] = 17 }
+            if raw.number(N.rWeight).isNaN { style[N.weight] = 700 }
+            if raw.number(N.rLine).isNaN { style[N.line] = 1.25 }
+            if raw.number(N.rLetter).isNaN { style[N.letter] = 1 }
+            if raw.number(N.rColor).isNaN { style.setColor(N.ink, N.inkColor) }
+            if raw.number(N.rFill).isNaN { style.setColor(N.fill, N.badge) }
             box(style, raw, 16)
-            all = style.numbers
         }
         // Its `text_align` is its words', not its box's
-        piece.wordsAlign = raw[N.rTextAlign]
-        all[N.textAlign] = .nan
-        all[N.height] = 44
-        style.numbers = all
+        piece.wordsAlign = raw.number(N.rTextAlign)
+        style[N.textAlign] = .nan
+        style[N.height] = 44
         let ink = style.color(N.ink)
         let words = MsgStyle()
-        var numbers = words.numbers
-        for k in [N.size, N.weight, N.line, N.letter] { numbers[k] = all[k] }
-        numbers[N.textAlign] = piece.wordsAlign.isNaN ? 0 : piece.wordsAlign
-        words.numbers = numbers
+        font(words, style)
+        words[N.textAlign] = piece.wordsAlign.isNaN ? 0 : piece.wordsAlign
         words.setColor(N.ink, ink)
         let label = MsgStyle()
-        numbers = label.numbers
-        numbers[N.size] = 13
-        numbers[N.weight] = 600
-        numbers[N.line] = 1.25
-        numbers[N.textAlign] = 1
+        label[N.size] = 13
+        label[N.weight] = 600
+        label[N.line] = 1.25
+        label[N.textAlign] = 1
         // As wide as the wider of its two words, so "Copied" never moves a box
         let size = 13 * pass.textScale
-        numbers[N.width] = max(try pass.width(piece.copyId, size, 600), try pass.width(piece.copiedId, size, 600))
-        label.numbers = numbers
+        label[N.width] = max(try pass.width(piece.copyId, size, 600), try pass.width(piece.copiedId, size, 600))
         label.setColor(N.ink, ink)
         let id = block.word(0) ?? ""
-        let copy = part(id + "$copy", Kind.badge, label, "copy", block, words: [piece.copyId])
+        let copy = part(id + "$copy", Kind.badge, label, "copy", block, text: piece.copyId)
         let control = copy.extra as? Piece
         control?.scale = pass.textScale
         control?.copyId = piece.copyId
         control?.copiedId = piece.copiedId
-        let row = MsgBlock.made(id, Kind.container, nil, look: nil, raw: nil, words: [], parts: [
-            part(id + "$text", Kind.text, words, nil, block, words: [block.word(1)]),
-            copy,
-        ], row: 1)
+        let row = made(id, Kind.container, parts: [part(id + "$text", Kind.text, words, nil, block, text: block.word(1)), copy], row: 1)
         let laid = try pass.container(row, style, own(style, maxWidth, fixedWidth), fixedHeight)
-        let place = laid.place
-        let out = MsgBox(block, style, w: place[2], h: place[3])
+        let out = MsgBox(block, style, w: laid[2], h: laid[3])
         out.parts = laid.parts
         return out
     }
