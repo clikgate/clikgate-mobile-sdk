@@ -144,6 +144,36 @@ final class AppVariablesTests: XCTestCase {
         XCTAssertEqual(heading(undeclared), "Hi there, your balance", "no names declared: nothing is asked")
     }
 
+    func testAPlaceThatShowsItsMessagesAsACarouselFillsTheAppsValuesInEachSlide() throws {
+        let rotating: [String: Any] = ["settings": ["rotating_places": ["home_top"], "limits": ["per_day": 10, "per_week": 10, "overlays_per_session": 1],
+                                                    "default_language": "en"]]
+        var first = Self.card()
+        first["priority"] = "high"
+        let messages = [first, TestManifest.card(TestIds.make("iam_", "X"))]
+        /// The words of the first slide's heading.
+        func heading(_ rig: Rig) throws -> String {
+            wait(5, "the carousel", until: { rig.place.content is MsgCarouselView })
+            let carousel = try XCTUnwrap(rig.place.content as? MsgCarouselView)
+            XCTAssertEqual(carousel.pageCount, 2)
+            let slide = try XCTUnwrap(carousel.scroll.subviews.compactMap { $0 as? MsgSurfaceView }.first)
+            let box = slide.subviews.flatMap { [$0] + $0.subviews }.compactMap { $0 as? MsgBoxView }.first { $0.box.kind == .heading }
+            return try XCTUnwrap(box?.accessibilityLabel)
+        }
+        let rig = rig(messages, extra: rotating) { presenter in
+            presenter.setLocalVariables([("first_name", nil), ("balance", nil)])
+            presenter.setValueSource { _, reply in reply(["first_name": "Ada", "balance": "12,400"]) }
+        }
+        let words = try heading(rig)
+        XCTAssertTrue(words.contains("Ada") && words.contains("12,400"), words)
+        XCTAssertFalse(words.contains("{{"), words)
+        rig.presenter.runtime.hideAll()
+        // An app that gives no values: each name's own fallback, never the name in braces
+        let plain = self.rig(messages, extra: rotating)
+        let fallbacks = try heading(plain)
+        XCTAssertTrue(fallbacks.contains("Hi there, your balance"), fallbacks)
+        XCTAssertFalse(fallbacks.contains("{{"), fallbacks)
+    }
+
     func testAPairedPhonesPreviewPictureNeverHoldsARealValue() throws {
         let stage = Stage(self)
         stage.services.gate.setRemote(.unknown)

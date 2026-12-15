@@ -325,7 +325,7 @@ final class MsgManifest: @unchecked Sendable {
         let entry = MsgEntry(id: id, version: version, variant: r.string(signed, "variant"), format: format, layout: layout)
         entry.story = story
         // The app's own values its words may show: the names it was signed with, and their fallbacks
-        entry.local = MsgVariables.localNames(r.object(message, "variables"), limit: MsgLocalValues.maxCharacters)
+        MsgVariables.localNames(r.object(message, "variables"), limit: MsgLocalValues.maxCharacters, into: &entry.local)
         entry.placeKey = r.string(message, "place_key")
         entry.screen = r.string(message, "screen")
         let trigger = r.object(message, "trigger")

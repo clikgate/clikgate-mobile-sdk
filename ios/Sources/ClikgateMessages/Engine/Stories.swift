@@ -166,9 +166,9 @@ enum MsgVariables {
     }
 
     /// The names of the app's own values a message was signed with (its `variables`, `source` "app"), each with
-    /// the fallback the team typed. Names and fallbacks only: the values stay on the phone.
-    static func localNames(_ listed: [String: Any]?, limit: Int) -> MsgLocalNames {
-        var out = MsgLocalNames()
+    /// the fallback the team typed. Names and fallbacks only: the values stay on the phone. Added to `out`, where
+    /// the names of the messages shown beside it (a rotating place's slides) stay as they are.
+    static func localNames(_ listed: [String: Any]?, limit: Int, into out: inout MsgLocalNames) {
         out.limit = limit
         for (name, about) in listed ?? [:] {
             let about = about as? [String: Any]
@@ -177,7 +177,6 @@ enum MsgVariables {
             if let fallback = about?.at("fallback") as? String { out.fallbacks[name] = fallback }
         }
         out.names = MsgOrder.ascending(out.names)
-        return out
     }
 
     /// "tablet" when the shorter side of the whole screen is at least 600 points, else "phone". The screen, never
