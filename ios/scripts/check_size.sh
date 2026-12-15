@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Size budgets of the iOS SDK: core < 410 KB, Engage < 98 KB (95 KB before myLink and the token-only stats read; 80 KB
 # before share.link); and of the in-app messages add-on (Clikgate Engage: SPM product `ClikgateEngage`,
-# `pod 'ClikgateEngage'`, module `ClikgateMessages`) < 700 KB, measured on its own.
+# `pod 'ClikgateEngage'`, module `ClikgateMessages`) < 700 KB, measured on its own; and of the Question and Reveal
+# blocks, an add-on to that add-on (SPM product and module `ClikgateEngageBlocks`) < 80 KB, measured on its own too.
 #
 #   ios/scripts/check_size.sh
 #
@@ -33,12 +34,13 @@ TARGET="arm64-apple-ios13.0"
 CORE_BUDGET=$((410 * 1024))
 ENGAGE_BUDGET=$((98 * 1024))
 MESSAGES_BUDGET=$((700 * 1024))
+BLOCKS_BUDGET=$((80 * 1024))
 
 linked_bytes() { # $1 = object file
   size -m "$1" | awk '/Section/ && !/zerofill/ && !/__LD, __compact_unwind/ && !/__LLVM/ && !/__DWARF/ { gsub(/[():,]/, " "); s += $NF } END { print s + 0 }'
 }
 
-build() { # $1 = opt flag; sets CORE / ENGAGE / MESSAGES
+build() { # $1 = opt flag; sets CORE / ENGAGE / MESSAGES / BLOCKS
   local dir="$WORK/$1"
   mkdir -p "$dir"
   xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name Clikgate -parse-as-library -wmo "$1" -c \
@@ -48,10 +50,14 @@ build() { # $1 = opt flag; sets CORE / ENGAGE / MESSAGES
     -I "$dir" -emit-module -emit-module-path "$dir/ClikgateEngage.swiftmodule" -o "$dir/ClikgateEngage.o" \
     $(find "$IOS_DIR/Sources/ClikgateEngage" -name '*.swift' | sort)
   xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name ClikgateMessages -parse-as-library -wmo "$1" -c \
-    -I "$dir" -o "$dir/ClikgateMessages.o" $(find "$IOS_DIR/Sources/ClikgateMessages" -name '*.swift' | sort)
+    -I "$dir" -emit-module -emit-module-path "$dir/ClikgateMessages.swiftmodule" -o "$dir/ClikgateMessages.o" \
+    $(find "$IOS_DIR/Sources/ClikgateMessages" -name '*.swift' | sort)
+  xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name ClikgateEngageBlocks -parse-as-library -wmo "$1" -c \
+    -I "$dir" -o "$dir/ClikgateEngageBlocks.o" $(find "$IOS_DIR/Sources/ClikgateEngageBlocks" -name '*.swift' | sort)
   CORE=$(linked_bytes "$dir/Clikgate.o")
   ENGAGE=$(linked_bytes "$dir/ClikgateEngage.o")
   MESSAGES=$(linked_bytes "$dir/ClikgateMessages.o")
+  BLOCKS=$(linked_bytes "$dir/ClikgateEngageBlocks.o")
 }
 
 build_messages_whole() { # sets MESSAGES_WHOLE: the message module at -Osize with every internal declaration kept
@@ -64,10 +70,11 @@ build_messages_whole() { # sets MESSAGES_WHOLE: the message module at -Osize wit
 kb() { awk -v b="$1" 'BEGIN { printf "%.1f KB", b / 1024 }'; }
 
 build -O
-echo "-O     (info):   core $(kb "$CORE"), Engage $(kb "$ENGAGE"), in-app messages $(kb "$MESSAGES")"
+echo "-O     (info):   core $(kb "$CORE"), Engage $(kb "$ENGAGE"), in-app messages $(kb "$MESSAGES"), Question and Reveal blocks $(kb "$BLOCKS")"
 build -Osize
 echo "-Osize (budget): core $(kb "$CORE") (< 410 KB), Engage $(kb "$ENGAGE") (< 98 KB); in-app messages add-on $(kb "$MESSAGES") (< 700 KB)"
 echo "the add-on adds $(kb "$MESSAGES") to an app with the Clikgate SDK, which stays as it is"
+echo "-Osize (budget): the Question and Reveal blocks $(kb "$BLOCKS") (< 80 KB) on top of that, $BLOCKS bytes; in-app messages $MESSAGES bytes"
 build_messages_whole
 echo "in-app messages with every internal declaration kept: $(kb "$MESSAGES_WHOLE") (what ships is what the public API reaches)"
 
@@ -75,7 +82,8 @@ fail=0
 [ "$CORE" -lt "$CORE_BUDGET" ] || { echo "error: core iOS SDK is $(kb "$CORE"), budget 410 KB (a hard ceiling: trim, do not raise it)" >&2; fail=1; }
 [ "$ENGAGE" -lt "$ENGAGE_BUDGET" ] || { echo "error: ClikgateEngage is $(kb "$ENGAGE"), budget 98 KB" >&2; fail=1; }
 [ "$MESSAGES" -lt "$MESSAGES_BUDGET" ] || { echo "error: the in-app messages add-on is $(kb "$MESSAGES"), budget 700 KB" >&2; fail=1; }
+[ "$BLOCKS" -lt "$BLOCKS_BUDGET" ] || { echo "error: the Question and Reveal blocks are $(kb "$BLOCKS"), budget 80 KB (a hard ceiling: trim, do not raise it)" >&2; fail=1; }
 # More than 35 % of code that no public API reaches: the figure above would leave out parts that aren't wired up yet
 [ $((MESSAGES_WHOLE * 100)) -le $((MESSAGES * 135)) ] || { echo "error: the in-app message module holds code its public API doesn't reach ($(kb "$MESSAGES_WHOLE") with everything kept against $(kb "$MESSAGES") shipped): wire it up or remove it, so the size figure covers the whole module" >&2; fail=1; }
-[ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "iOS sizes (-Osize, arm64): core $(kb "$CORE"), Engage $(kb "$ENGAGE"), in-app messages add-on $(kb "$MESSAGES") (on top of the Clikgate SDK)" >> "$GITHUB_STEP_SUMMARY"
+[ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "iOS sizes (-Osize, arm64): core $(kb "$CORE"), Engage $(kb "$ENGAGE"), in-app messages add-on $(kb "$MESSAGES") (on top of the Clikgate SDK), Question and Reveal blocks $(kb "$BLOCKS") (on top of that)" >> "$GITHUB_STEP_SUMMARY"
 exit $fail
