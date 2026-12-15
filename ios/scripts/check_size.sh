@@ -33,7 +33,7 @@ SDK="$(xcrun -sdk iphoneos --show-sdk-path)"
 TARGET="arm64-apple-ios13.0"
 CORE_BUDGET=$((410 * 1024))
 ENGAGE_BUDGET=$((98 * 1024))
-# Both set by the maintainers at the sizes measured with the Question and Reveal blocks (736,746 and 135,850 bytes).
+# Both set by the maintainers at the sizes measured with the Question and Reveal blocks (736,746 and 135,907 bytes).
 MESSAGES_BUDGET=$((721 * 1024))
 BLOCKS_BUDGET=$((135 * 1024))
 
