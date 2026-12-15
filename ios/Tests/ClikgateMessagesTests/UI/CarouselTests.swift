@@ -39,6 +39,24 @@ final class CarouselTests: XCTestCase {
         XCTAssertEqual(carousel.currentPage, 7)
     }
 
+    func testFullSlidesOnAPlaceWiderThanTheColumnSnapToTheSlidesNotToThePlacesWidth() throws {
+        let stage = Stage(self, size: CGSize(width: 1_024, height: 768))
+        let (carousel, _, _) = try carousel(stage, slides: 3, width: 800)
+        // Slides 600 wide and 8 apart: a stop every 800 points (the system's paging) would cut the second slide off
+        XCTAssertFalse(carousel.scroll.isPagingEnabled)
+        var target = CGPoint(x: 500, y: 0)
+        carousel.scroll.contentOffset.x = 500
+        carousel.scrollViewWillEndDragging(carousel.scroll, withVelocity: .zero, targetContentOffset: &target)
+        XCTAssertEqual(target.x, 608, "the second slide, at its own place on the track")
+        carousel.scroll.contentOffset.x = 608
+        carousel.scrollViewWillEndDragging(carousel.scroll, withVelocity: CGPoint(x: 2, y: 0), targetContentOffset: &target)
+        XCTAssertEqual(target.x, 1_216, "a flick goes one slide on")
+        // The place becomes as narrow as a phone: a slide is the place's width again, and the system pages
+        carousel.frame.size.width = 358
+        carousel.layoutIfNeeded()
+        XCTAssertTrue(carousel.scroll.isPagingEnabled)
+    }
+
     func testEverySlideHasTheHeightOfTheTallest() throws {
         let stage = Stage(self)
         let (carousel, place, prepared) = try carousel(stage, slides: 4)

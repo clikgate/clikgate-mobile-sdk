@@ -99,7 +99,6 @@ final class MsgCarouselView: UIView {
         scroll.alwaysBounceVertical = false
         scroll.clipsToBounds = false
         scroll.contentInsetAdjustmentBehavior = .never
-        scroll.isPagingEnabled = settings.slideSize == .full
         scroll.decelerationRate = .fast
         scroll.isScrollEnabled = self.pageCount > 1
         addSubview(scroll)
@@ -136,6 +135,9 @@ final class MsgCarouselView: UIView {
         laidOutWidth = bounds.width
         scroll.delegate = nil   // moving the content while laying out is not a swipe
         scroll.frame = CGRect(x: 0, y: 0, width: bounds.width, height: slideHeight)
+        // The system's own paging stops once every width of the carousel: right only when that is how far apart the
+        // slides are. A full slide on a place wider than the column isn't; the carousel's own snapping serves it
+        scroll.isPagingEnabled = abs(stride - bounds.width) < 0.5
         // As large as the carousel for screen readers, and one point across for drawing (it draws nothing, and
         // holds no picture the size of the carousel)
         adjuster?.transform = CGAffineTransform(scaleX: bounds.width, y: bounds.height)
