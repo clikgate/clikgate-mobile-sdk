@@ -31,6 +31,12 @@
 # goes for the figure with the Compose layer in use (apps that already have Compose): printed, not held to a budget.
 # Both figures are written to clikgate-messages/build/reports/clikgate-messages-size.txt.
 #
+# The Question and Reveal blocks are a second, optional add-on (com.clikgate:clikgate-engage-blocks, code in
+# com.clikgate.messages.blocks). It is measured the same way, by itself: an app with the Clikgate SDK, Clikgate
+# Engage and the blocks, minus the same app without the blocks, plus the resources the blocks ship. What the blocks
+# alone reach inside Clikgate Engage counts as theirs, and Clikgate Engage's own figure is the app without them. The
+# check also fails if a class of the blocks is found in Clikgate Engage's own archive.
+#
 # It also prints the startup figures the add-on's unit tests measured (StartupTest), when they have run.
 #
 # Usage: android/scripts/check_size.sh [--no-build]
@@ -47,6 +53,8 @@ ENGAGE_BUDGET_KB=44
 # measured 304.1 KB). 305 KB until stories, their circles and header, app variables, tap areas and wide-screen
 # columns could be reached from the public API (measured 355.9 KB).
 MESSAGES_BUDGET_KB=356
+# The Question and Reveal blocks, by themselves
+BLOCKS_BUDGET_KB=40
 # The hooks for hosts in other frameworks, which a native Android app never calls (see above)
 HOOKS_CLASS=com.clikgate.messages.ClikgateMessagesHost
 AGP_BUILD_TOOLS=35.0.0 # AGP 8.9's default; update together with agp in gradle/libs.versions.toml
@@ -63,7 +71,7 @@ export ANDROID_HOME="$SDK"
 
 if [ "${1:-}" != "--no-build" ]; then
   ./gradlew :clikgate:assembleRelease :clikgate-messages:assembleRelease :clikgate-messages:copySizeClasspath \
-    :clikgate-messages:copyCoreSizeClasspath -q --console=plain
+    :clikgate-messages:copyCoreSizeClasspath :clikgate-engage-blocks:assembleRelease -q --console=plain
 fi
 
 BT="$SDK/build-tools/${BUILD_TOOLS:-$AGP_BUILD_TOOLS}"
@@ -193,6 +201,23 @@ app app-full-hooks "$WORK/app-full-hooks.pro" "${FULL_JARS[@]}" "$WORK/messages-
 # The Compose layer (com.clikgate.messages.compose) is used only by apps that already have Compose: the same app with
 # that layer kept as well (Compose itself is the app's own, and not counted).
 app app-full-compose "$WORK/app-full-compose.pro" "${FULL_JARS[@]}" "$WORK/messages-aar/classes.jar"
+# The Question and Reveal blocks: the app with Clikgate Engage, and the blocks added to it
+BLOCKS_AAR=clikgate-engage-blocks/build/outputs/aar/clikgate-engage-blocks-release.aar
+[ -f "$BLOCKS_AAR" ] || { echo "$BLOCKS_AAR not found (build :clikgate-engage-blocks:assembleRelease)"; exit 2; }
+mkdir -p "$WORK/blocks-aar"
+unzip -q -o "$BLOCKS_AAR" -d "$WORK/blocks-aar"
+{
+  cat "$WORK/app-full.pro"
+  printf -- '\n-keep public class com.clikgate.messages.blocks.* { public protected *; }\n'
+  cat clikgate-engage-blocks/consumer-rules.pro
+} > "$WORK/app-blocks.pro"
+app app-blocks "$WORK/app-blocks.pro" "${FULL_JARS[@]}" "$WORK/messages-aar/classes.jar" "$WORK/blocks-aar/classes.jar"
+blocks_res=0
+if [ -d "$WORK/blocks-aar/res" ]; then
+  blocks_res=$(find "$WORK/blocks-aar/res" -type f -exec cat {} + | wc -c | tr -d ' ')
+fi
+blocks_total=$(( $(cat "$WORK/app-blocks.app") - $(cat "$WORK/app-full.app") + blocks_res ))
+blocks_inside=$(unzip -l "$WORK/messages-aar/classes.jar" | grep -c 'com/clikgate/messages/blocks/' || true)
 core_app=$(cat "$WORK/app-core.app")
 messages_total=$(( $(cat "$WORK/app-full.app") - core_app + messages_res ))
 compose_total=$(( $(cat "$WORK/app-full-compose.app") - core_app + messages_res ))
@@ -204,8 +229,11 @@ printf "Clikgate Engage by itself in a native Android app: %s KB = its own class
 printf "Clikgate Engage by itself in a native Android app with its Compose layer in use: %s KB (apps that have Compose; printed, no budget is held against this figure)\n" "$(kb "$compose_total")"
 printf "Clikgate Engage by itself in an app made with React Native or Flutter: %s KB (the hooks for hosts in other frameworks kept as well: %s KB more; no budget is held against this figure)\n" \
   "$(kb "$hooks_total")" "$(kb "$(( hooks_total - messages_total ))")"
+printf "The Question and Reveal blocks by themselves in a native Android app: %s KB, of it resources %s KB (the app with Clikgate Engage and the blocks minus the same app without the blocks; budget %s KB)\n" \
+  "$(kb "$blocks_total")" "$(kb "$blocks_res")" "$BLOCKS_BUDGET_KB"
 mkdir -p clikgate-messages/build/reports
 {
+  printf "the Question and Reveal blocks, by themselves: %s KB (budget %s KB)\n" "$(kb "$blocks_total")" "$BLOCKS_BUDGET_KB"
   printf "native Android app: %s KB\n" "$(kb "$messages_total")"
   printf "native Android app with the Compose layer in use: %s KB\n" "$(kb "$compose_total")"
   printf "app made with React Native or Flutter (hooks kept): %s KB\n" "$(kb "$hooks_total")"
@@ -224,5 +252,7 @@ engage_kb=$(( $(cat "$WORK/engage.r8") / 1024 ))
 [ "$core_kb" -lt "$CORE_BUDGET_KB" ] || { echo "FAIL: core R8 dex ${core_kb} KB >= ${CORE_BUDGET_KB} KB"; fail=1; }
 [ "$engage_kb" -lt "$ENGAGE_BUDGET_KB" ] || { echo "FAIL: engage R8 dex ${engage_kb} KB >= ${ENGAGE_BUDGET_KB} KB"; fail=1; }
 [ "$messages_total" -le $(( MESSAGES_BUDGET_KB * 1024 )) ] || { echo "FAIL: Clikgate Engage by itself in a native Android app $(kb "$messages_total") KB > ${MESSAGES_BUDGET_KB} KB"; fail=1; }
-[ $fail -eq 0 ] && echo "Size budgets OK (Clikgate SDK: core < ${CORE_BUDGET_KB} KB, its Engage features < ${ENGAGE_BUDGET_KB} KB; Clikgate Engage, the add-on, by itself in a native Android app with its libraries <= ${MESSAGES_BUDGET_KB} KB; R8 dex with the public API an app calls kept)"
+[ "$blocks_total" -le $(( BLOCKS_BUDGET_KB * 1024 )) ] || { echo "FAIL: the Question and Reveal blocks by themselves $(kb "$blocks_total") KB > ${BLOCKS_BUDGET_KB} KB"; fail=1; }
+[ "$blocks_inside" -eq 0 ] || { echo "FAIL: Clikgate Engage's own archive holds $blocks_inside classes of the Question and Reveal blocks"; fail=1; }
+[ $fail -eq 0 ] && echo "Size budgets OK (Clikgate SDK: core < ${CORE_BUDGET_KB} KB, its Engage features < ${ENGAGE_BUDGET_KB} KB; Clikgate Engage, the add-on, by itself in a native Android app with its libraries <= ${MESSAGES_BUDGET_KB} KB; the Question and Reveal blocks by themselves <= ${BLOCKS_BUDGET_KB} KB; R8 dex with the public API an app calls kept)"
 exit $fail

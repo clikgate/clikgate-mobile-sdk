@@ -541,6 +541,39 @@ runs as if Clikgate Engage weren't there: nothing crashes, and every `ClikgateMe
 their Clikgate SDK is new enough. (The code is in the package `com.clikgate.messages`. The Engage features of
 section 6d, `com.clikgate.engage`, are part of the Clikgate SDK and have nothing to do with this package.)
 
+**Questions and rewards (optional).** Two blocks come in a package of their own, so apps that don't use them don't
+carry them: the **Question** block (up to three questions, one at a time: one choice, several choices, a rating of
+stars or faces, or a short answer) and the **Reveal** block (a reward under a cover that opens with a tap, with a
+code that is copied with a tap). Add the package next to Clikgate Engage, always in the same version, and install
+it once when the app starts:
+
+```kotlin
+dependencies {
+    implementation("com.clikgate:clikgate-engage:1.0.0")
+    implementation("com.clikgate:clikgate-engage-blocks:1.0.0")   // Question and Reveal blocks
+}
+```
+
+```kotlin
+class App : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        ClikgateEngageBlocks.install()   // com.clikgate.messages.blocks; any thread, before or after Clikgate starts
+    }
+}
+```
+
+From then on the app tells Clikgate it can draw the two blocks each time it asks for its messages, and only then is
+it sent messages that hold one. An app that never calls `install()` is never sent one, and nothing else about its
+messages changes; if a message with a block reaches it all the same, nothing of that message is shown and Clikgate
+is told why (`block_not_drawn`). `install()` returns `false`, and changes nothing, when the two packages aren't the
+same version. What the blocks report: `inapp_question_answered` (one event a question, sent only when the person
+taps the final Submit; a message closed before that sends nothing and asks again next time), `inapp_reveal` (once
+per person and message; a message revealed before opens revealed) and `inapp_code_copied`. Answers are your
+customers' own words: the SDK never writes them to Logcat and keeps them only until they are sent. Both blocks work
+with a hardware keyboard and with TalkBack, and with animations switched off on the phone a Reveal opens with one
+short fade.
+
 **One small check per app launch until you publish.** Until your organisation publishes its first message
 (separately for Test and Live keys), the message code downloads nothing and draws nothing. It makes one small
 check per app launch (a cold start with the app in front, not a return to it, and only when the app has a signing

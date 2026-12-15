@@ -6,6 +6,18 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
 
 ## 1.0.0 (unreleased): In-app messages
 
+- **Questions and rewards, as an add-on of their own.** Two new blocks, drawn by a second package,
+  `com.clikgate:clikgate-engage-blocks` (always the same version as Clikgate Engage). A **Question** asks up to
+  three questions, one at a time: one choice, several choices, a rating of stars or faces, or a short answer.
+  A **Reveal** hides a reward under a cover until it is tapped (flip, open, shine or burst; one short fade when the
+  phone has animations off), and its **code** is copied with a tap. Add the package and call
+  `ClikgateEngageBlocks.install()` once when the app starts. Only then does the app tell Clikgate it can draw the
+  two blocks, and only then is it sent messages that hold one. An app without the package is never sent one, and
+  nothing else about its messages changes; a message with a block that still reaches it is not shown, and reported
+  as `block_not_drawn`. New events: `inapp_question_answered` (one a question, sent only at the final Submit),
+  `inapp_reveal` (once per person and message) and `inapp_code_copied`. Answers are your customers' own words:
+  they are never logged and never stored on the phone after they are sent. Both blocks work with a keyboard and
+  with TalkBack.
 - **Stories.** A place can show a row of up to 8 story circles: a ring in the theme's primary colour until a
   story is opened, grey after; unseen first, then by priority; named for screen readers ("Story: Offers, not
   seen"). A tap opens the story full screen: up to 10 parts, each 3 to 15 seconds, with progress bars, the app's

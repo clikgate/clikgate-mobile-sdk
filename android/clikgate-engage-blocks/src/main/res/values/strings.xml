@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Question blocks: what a screen reader says, each part separated by |, # is a number: the step of several
+         questions, a question that must be answered, how many options may be chosen, how long a short answer may
+         be, and the five faces of a rating from the worst to the best. -->
+    <string name="clikgate_blocks_words">Question # of #|Required|Choose up to #|# characters at most|Very unhappy|Unhappy|Neutral|Happy|Very happy</string>
+</resources>

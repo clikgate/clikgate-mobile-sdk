@@ -13,6 +13,7 @@ Clikgate SDK API (`/v1/sdk/*` on `sdk.clikgate.com`).
 |---|---|---|---|---|
 | Android SDK (Kotlin, minSdk 21) | [`android/`](android) | Maven Central `com.clikgate:clikgate-android` | 2.1.8 | [docs/android.md](docs/android.md) |
 | Clikgate Engage for Android: in-app messages, an add-on to the Android SDK | [`android/clikgate-messages`](android/clikgate-messages) | Maven Central `com.clikgate:clikgate-engage` | 1.0.0 (not released yet) | [docs/android.md](docs/android.md) (section 6e) |
+| Clikgate Engage blocks for Android: the Question and Reveal blocks, an optional add-on to Clikgate Engage | [`android/clikgate-engage-blocks`](android/clikgate-engage-blocks) | Maven Central `com.clikgate:clikgate-engage-blocks` | 1.0.0 (not released yet) | [docs/android.md](docs/android.md) (section 6e) |
 | iOS SDK (Swift, iOS 13+) | [`ios/`](ios) | Swift Package Manager, CocoaPods `Clikgate`, XCFramework | 2.1.8 | [docs/ios.md](docs/ios.md) |
 | Flutter plugin | [`flutter/`](flutter) | pub.dev `clikgate_flutter` | 2.1.8 | [docs/flutter.md](docs/flutter.md), [iOS setup](docs/flutter_ios_setup.md) |
 | React Native | [`react-native/`](react-native) | npm `@clikgate/react-native` (+ Expo config plugin) | 2.1.8 | [docs/react-native.md](docs/react-native.md) |

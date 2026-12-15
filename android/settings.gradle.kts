@@ -25,5 +25,8 @@ include(":clikgate")
 val coreOnly = providers.gradleProperty("clikgate.coreOnly").orNull == "true"
 if (gradle.parent == null && !coreOnly) {
     include(":clikgate-messages")
+    // The Question and Reveal blocks (com.clikgate:clikgate-engage-blocks): an add-on to Clikgate Engage, which
+    // neither needs nor brings it.
+    include(":clikgate-engage-blocks")
     include(":sample")
 }

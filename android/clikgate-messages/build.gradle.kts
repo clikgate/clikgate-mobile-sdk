@@ -129,6 +129,14 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.mockwebserver)
     testImplementation(libs.androidx.test.core)
+    // The blocks add-on is tested here, on the renderer it extends and with the renderer's own tests (the layout
+    // suite, the real-font report). Only the tests: Clikgate Engage itself never depends on it
+    testImplementation(project(":clikgate-engage-blocks"))
+}
+
+// Those tests reach into the add-on as its own would
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().matching { it.name.contains("UnitTest") }.configureEach {
+    friendPaths.from(libraries.filter { it.path.contains("/clikgate-engage-blocks/") })
 }
 
 mavenPublishing {

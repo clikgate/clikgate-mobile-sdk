@@ -94,8 +94,10 @@ android_api() {
     # checkNoEngageDependency: no core source (outside com/clikgate/engage) references com.clikgate.engage.
     # checkNoForcedExtras: the add-on adds no Compose, image library, permission or component.
     # checkMessageSafetyRules: no web view, code loading, unguarded view, thread, log or network call of its own.
+    # checkBlockSafetyRules: the same for the Question and Reveal blocks (clikgate-engage-blocks).
     heavy ./gradlew apiCheck :clikgate:checkNoEngageDependency \
       :clikgate-messages:checkNoForcedExtras :clikgate-messages:checkMessageSafetyRules \
+      :clikgate-engage-blocks:checkBlockSafetyRules \
       :clikgate:testDebugUnitTest --tests com.clikgate.CoreBoundaryTest -q --console=plain
   fi
 }
