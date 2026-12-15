@@ -96,11 +96,7 @@ internal class MessageHttp(
         } catch (_: Throwable) {
             return null
         } finally {
-            cut?.cancel(false)
-            try {
-                conn?.disconnect()
-            } catch (_: Throwable) {
-            }
+            end(cut, conn)
         }
     }
 
@@ -119,11 +115,16 @@ internal class MessageHttp(
         } catch (_: Throwable) {
             return null
         } finally {
-            cut?.cancel(false)
-            try {
-                conn?.disconnect()
-            } catch (_: Throwable) {
-            }
+            end(cut, conn)
+        }
+    }
+
+    /** The call is over, however it went: its time limit is taken off and its connection closed. */
+    private fun end(cut: Future<*>?, conn: HttpURLConnection?) {
+        cut?.cancel(false)
+        try {
+            conn?.disconnect()
+        } catch (_: Throwable) {
         }
     }
 

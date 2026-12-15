@@ -1862,12 +1862,18 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         val hash = o.toString().hashCode().toString()
         if (check == null && store?.string("report") == hash) return
         if (check != null && testKey) o.put("setup_check", check)
+        send("report", o, hash, check == null)
+    }
+
+    /** Sends [o] to [path]. When Clikgate took it and [keep] says so, [hash] is remembered under the same name. */
+    private fun send(path: String, o: JSONObject, hash: String, keep: Boolean) {
         val body = o.toString().toByteArray(Charsets.UTF_8)
         MessageThreads.onNetwork {
-            val a = MessagesRuntime.http.call("POST", MSG + "report", body, emptyMap(), 16 * 1024)
+            val a = MessagesRuntime.http.call("POST", MSG + path, body, emptyMap(), 16 * 1024)
             if (a == null || a.status !in 200..299) return@onNetwork
-            Updates.ok()
-            if (check == null) MessageThreads.onState { store?.put("report", hash) }
+            // The report that was taken is an answer from Clikgate, for the timer too
+            if (path == "report") Updates.ok()
+            if (keep) MessageThreads.onState { store?.put(path, hash) }
         }
     }
 
@@ -1900,11 +1906,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         appVersion?.let { o.put("app_version", it.take(50)) }
         val hash = o.toString().hashCode().toString()
         if (store?.string("variables") == hash) return
-        val body = o.toString().toByteArray(Charsets.UTF_8)
-        MessageThreads.onNetwork {
-            val a = MessagesRuntime.http.call("POST", MSG + "variables", body, emptyMap(), 16 * 1024)
-            if (a != null && a.status in 200..299) MessageThreads.onState { store?.put("variables", hash) }
-        }
+        send("variables", o, hash, true)
     }
 
     /** "Check my setup": every step, checked on this phone. State thread. */

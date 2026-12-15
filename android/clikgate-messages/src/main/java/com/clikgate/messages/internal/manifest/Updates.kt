@@ -194,12 +194,9 @@ internal object Updates {
     /** The app came to the front (one check, unless one was answered within the interval) or went away. */
     fun foreground(front: Boolean) {
         if (!front) {
-            timer?.cancel(false)
-            backstop?.cancel(false)
+            unplan()
             fetchTimer?.cancel(false)
             waitTimer?.cancel(false)
-            timer = null
-            backstop = null
             fetchTimer = null
             waitTimer = null
             return
@@ -250,9 +247,7 @@ internal object Updates {
         skipped = false
         // The next tick is planned before the call, so a fault while it is under way never stops the checks
         plan(0L)
-        val h = HashMap<String, String>(2)
-        h["X-Clikgate-Check-Interval"] = appSeconds.toString()
-        MessageThreads.onNetwork(Job(LOST_CHECK), Job(CHECK, h))
+        MessageThreads.onNetwork(Job(LOST_CHECK), Job(CHECK, asking()))
     }
 
     /**
@@ -263,18 +258,25 @@ internal object Updates {
     fun asleepCheck(mode: String): Boolean {
         if (SigningKeys.read(MessagesRuntime.signingKeys).none { it.fits(mode) }) return false
         if (!take(checks)) return false
-        val h = HashMap<String, String>(2)
-        h["X-Clikgate-Check-Interval"] = appSeconds.toString()
-        val o = read(MessagesRuntime.http.call("GET", MessageHttp.PREFIX + "version", null, h, MAX_ANSWER)) ?: return false
+        val o = read(version(asking())) ?: return false
         ok()
         return o.optBoolean("active")
     }
+
+    /** What a version check sends along: the interval the app asked for. */
+    private fun asking(): Map<String, String> {
+        val h = HashMap<String, String>(2)
+        h["X-Clikgate-Check-Interval"] = appSeconds.toString()
+        return h
+    }
+
+    private fun version(h: Map<String, String>) = MessagesRuntime.http.call("GET", MessageHttp.PREFIX + "version", null, h, MAX_ANSWER)
 
     /** Network thread: the version call itself, counted against the hourly cap right here. */
     private fun versionCall(h: Map<String, String>) {
         val ok = take(checks)
         if (!ok) MsgLog.d("60 version checks in the last hour: this one waits")
-        val a = if (ok) MessagesRuntime.http.call("GET", MessageHttp.PREFIX + "version", null, h, MAX_ANSWER) else null
+        val a = if (ok) version(h) else null
         // An answer too long to be read is an answer all the same: the wait after an error holds for it
         answered = a != null || MessagesRuntime.http.status != 0
         val o = read(a)
@@ -311,15 +313,20 @@ internal object Updates {
 
     /** The next tick: after [delayMs], else after the interval (or the wait after failures). */
     private fun plan(delayMs: Long) {
-        timer?.cancel(false)
-        backstop?.cancel(false)
-        timer = null
-        backstop = null
+        unplan()
         if (!inFront) return
         val wait = if (delayMs > 0) delayMs else if (failures > 0) failedWait(failures) else effectiveMs()
         planned = wait
         timer = MessageThreads.onStateLater(wait, Job(FIRE))
         backstop = MessageThreads.onStateLater(wait + BACKSTOP_MS, Job(FIRE))
+    }
+
+    /** No tick is waiting any more. */
+    private fun unplan() {
+        timer?.cancel(false)
+        backstop?.cancel(false)
+        timer = null
+        backstop = null
     }
 
     /** Tests only: the tick planned now, in [ms]; -1 when none is. */

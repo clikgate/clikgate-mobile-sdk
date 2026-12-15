@@ -54,14 +54,15 @@ internal object PairingConfirm {
                 done(yes)
             }
         }
+        val say = { yes: Boolean? -> Guard.mainDo(GuardSite.CALLBACK, null) { answer(yes) } }
         val dialog = AlertDialog.Builder(activity)
             .setTitle(R.string.clikgate_msg_pair_title)
             .setMessage(words(activity))
-            .setPositiveButton(R.string.clikgate_msg_pair_yes) { _, _ -> Guard.mainDo(GuardSite.CALLBACK, null) { answer(true) } }
-            .setNegativeButton(R.string.clikgate_msg_pair_no) { _, _ -> Guard.mainDo(GuardSite.CALLBACK, null) { answer(false) } }
-            .setOnCancelListener { Guard.mainDo(GuardSite.CALLBACK, null) { answer(false) } }
+            .setPositiveButton(R.string.clikgate_msg_pair_yes) { _, _ -> say(true) }
+            .setNegativeButton(R.string.clikgate_msg_pair_no) { _, _ -> say(false) }
+            .setOnCancelListener { say(false) }
             // After a button or a cancel this changes nothing; alone, the question went with its screen
-            .setOnDismissListener { Guard.mainDo(GuardSite.CALLBACK, null) { answer(null) } }
+            .setOnDismissListener { say(null) }
             .create()
         dialog.show()
         up = Question(dialog, WeakReference(activity), answer)
