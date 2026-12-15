@@ -69,6 +69,12 @@ internal class Backend : AutoCloseable {
     @Volatile var versionStatus = 200
     /** The body sent with an error status of the version check (an error page of something on the way, say). */
     @Volatile var versionErrorBody: String? = null
+    /** That body is sent in chunks, with no length said ahead. */
+    @Volatile var versionChunked = false
+    /** What a version check is answered with in place of the usual answer, with status 200. */
+    @Volatile var versionBody: String? = null
+    /** While set, a version check is held (after it was counted) until this opens. */
+    @Volatile var versionGate: java.util.concurrent.CountDownLatch? = null
     val versionCalls = AtomicInteger()
     /** Each version check as it came (its request line and headers), and the answer it was given. */
     val versionRequests = CopyOnWriteArrayList<RecordedRequest>()
@@ -125,11 +131,15 @@ internal class Backend : AutoCloseable {
             path.startsWith("/v1/sdk/inapp/version") -> {
                 versionCalls.incrementAndGet()
                 versionRequests.add(r)
+                versionGate?.await(20, java.util.concurrent.TimeUnit.SECONDS)
                 val answer = if (versionStatus == 0) {
                     // No answer at all: the connection is closed on the call
                     MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)
                 } else if (versionStatus != 200) {
-                    MockResponse().setResponseCode(versionStatus).also { m -> versionErrorBody?.let { m.setBody(it) } }
+                    // An error page comes with its length, or (chunked) without saying how long it is
+                    MockResponse().setResponseCode(versionStatus).also { m -> versionErrorBody?.let { if (versionChunked) m.setChunkedBody(it, 512) else m.setBody(it) } }
+                } else if (versionBody != null) {
+                    MockResponse().setHeader("Content-Type", "application/json").setBody(versionBody!!)
                 } else {
                     // As the API answers: the version, the remote switch and its time, with as few headers as it can
                     val v = version(modeOf(r))

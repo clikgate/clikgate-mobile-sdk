@@ -39,9 +39,6 @@ internal class MessageHttp(
         @JvmField val etag: String?,
     )
 
-    /** The status of the answer to the last [call]; 0 when none came. Read on the thread that made the call. */
-    @JvmField var status = 0
-
     /** The core's request context, or null when the core makes no calls now. Waits a few seconds at most. */
     fun context(): ClikgateRequestContext? {
         val latch = CountDownLatch(1)
@@ -63,7 +60,6 @@ internal class MessageHttp(
      * none but the one that says the phone was unpaired), the network failed or the answer was larger than [maxBytes].
      */
     fun call(method: String, path: String, body: ByteArray?, headers: Map<String, String>, maxBytes: Int): Answer? {
-        status = 0
         // The one call that still goes out then: the person had this phone forgotten, and Clikgate is to hear of it
         if (!path.startsWith(PREFIX) || (Safety.tripped && path != UNPAIR)) return null
         val ctx = context() ?: return null
@@ -87,7 +83,6 @@ internal class MessageHttp(
                 conn.outputStream.use { it.write(body) }
             }
             val status = conn.responseCode
-            this.status = status
             deadline.check()
             if (declared(conn) > maxBytes) return null
             val stream = if (status >= 400) conn.errorStream else conn.inputStream

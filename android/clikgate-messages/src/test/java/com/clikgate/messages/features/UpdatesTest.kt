@@ -900,6 +900,11 @@ internal class UpdatesTest : FeatureTest() {
         val NONE = Any()
     }
 
+    private val phoneNetwork get() = shadowOf(app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager)
+
+    /** The phone itself has no network at all. */
+    private fun noNetwork() = phoneNetwork.setActiveNetworkInfo(null)
+
     /** The app goes away and comes back to the front. */
     private fun awayAndBack() {
         controller.pause().stop()
@@ -998,7 +1003,8 @@ internal class UpdatesTest : FeatureTest() {
     fun afterACheckThatGotNoAnswerAReturnOrAChangeOfNetworkTriesAgainHalfAMinuteLaterAtTheSoonest() {
         fakeTicks()
         startWithAMessage()
-        // No answer at all: the connection closes on every check
+        // The phone has no network (and what would answer closes the connection on every check)
+        noNetwork()
         backend.versionStatus = 0
         t += 3_600_000
         val first = backend.versionCalls.get()
@@ -1081,5 +1087,358 @@ internal class UpdatesTest : FeatureTest() {
         assertEquals("every call is refused before it is made", listOf<Any?>(null, null, null, null, null), answers.toList())
         assertEquals("nothing reached Clikgate", before, backend.calls.size)
         assertEquals("no picture was asked for", pictures, backend.assetCalls.get())
+    }
+
+    @Test
+    fun aCheckThatIsCutOffWhileThePhoneHasANetworkWaitsTheWholeLadderWhateverBringsTheAppBack() {
+        fakeTicks()
+        startWithAMessage()
+        // The phone is on Wi-Fi; Clikgate (or what stands in front of it) closes the connection on every check
+        backend.versionStatus = 0
+        val planned = ArrayList<Long>()
+        repeat(7) {
+            val before = backend.versionCalls.get()
+            t += 3_600_000
+            state { Updates.fire() }
+            await(what = "the check that gets no answer") { backend.versionCalls.get() > before }
+            quiesce()
+            settle(200)
+            quiesce()
+            planned.add(Updates.planned / 1000)
+        }
+        assertEquals(listOf(60L, 120L, 240L, 480L, 900L, 900L, 900L), planned)
+        // That is a server in trouble, not a phone without a network: no return and no change of network asks sooner
+        val calls = backend.versionCalls.get()
+        repeat(6) {
+            t += 10_000
+            awayAndBack()
+            state { Updates.reconnected() }
+            quiesce()
+        }
+        settle(300)
+        assertEquals(calls, backend.versionCalls.get())
+        assertEquals("what is left of the 900 seconds is waited for", 840_000L, Updates.planned)
+    }
+
+    @Test
+    fun anErrorWithALongPageSentInPiecesGetsTheFullWaitToo() {
+        fakeTicks()
+        startWithAMessage()
+        // The page comes without its length said ahead: it is found too long only while it is read
+        backend.versionStatus = 503
+        backend.versionErrorBody = "<html>" + "x".repeat(4096) + "</html>"
+        backend.versionChunked = true
+        t += 3_600_000
+        checkNow()
+        assertEquals(60_000L, Updates.planned)
+        val calls = backend.versionCalls.get()
+        repeat(9) {
+            t += 5_000
+            awayAndBack()
+            state { Updates.reconnected() }
+            quiesce()
+        }
+        settle(300)
+        assertEquals(calls, backend.versionCalls.get())
+        assertEquals(15_000L, Updates.planned)
+    }
+
+    @Test
+    fun aCheckWithNoNetworkStillWaitsAsLongAsClikgatesRemoteSwitchSays() {
+        fakeTicks()
+        startWithAMessage()
+        // Clikgate has told every phone to leave five minutes between checks
+        backend.minInterval = 300
+        t += 3_600_000
+        checkNow()
+        // Then the phone loses its network, and a check fails for that
+        noNetwork()
+        backend.versionStatus = 0
+        t += 3_600_000
+        checkNow()
+        settle(300)
+        quiesce()
+        val calls = backend.versionCalls.get()
+        repeat(9) {
+            t += 30_000
+            awayAndBack()
+            state { Updates.reconnected() }
+            quiesce()
+        }
+        settle(300)
+        assertEquals("no network is no reason to ask sooner than Clikgate said", calls, backend.versionCalls.get())
+        assertEquals("the rest of the five minutes", 30_000L, Updates.planned)
+    }
+
+    @Test
+    fun onA2GConnectionOrInDataSaverACheckThatGotNoAnswerWaitsTenMinutes() {
+        fakeTicks()
+        startWithAMessage()
+        fun mobile(subtype: Int) {
+            phoneNetwork.setActiveNetworkInfo(ShadowNetworkInfo.newInstance(NetworkInfo.DetailedState.CONNECTED, ConnectivityManager.TYPE_MOBILE, subtype, true, NetworkInfo.State.CONNECTED))
+            phoneNetwork.setDefaultNetworkActive(true)
+        }
+        // EDGE: checks run out of time often, and the network comes and goes
+        mobile(2)
+        backend.versionStatus = 0
+        t += 3_600_000
+        checkNow()
+        settle(300)
+        quiesce()
+        assertEquals(600_000L, Updates.planned)
+        var calls = backend.versionCalls.get()
+        repeat(9) {
+            t += 60_000
+            awayAndBack()
+            state { Updates.reconnected() }
+            quiesce()
+        }
+        settle(300)
+        assertEquals("nothing before the ten minutes of a 2G connection are over", calls, backend.versionCalls.get())
+        // Data Saver on 4G: the same
+        mobile(13)
+        phoneNetwork.setRestrictBackgroundStatus(ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED)
+        t += 3_600_000
+        checkNow()
+        settle(300)
+        quiesce()
+        calls = backend.versionCalls.get()
+        repeat(9) {
+            t += 60_000
+            awayAndBack()
+            state { Updates.reconnected() }
+            quiesce()
+        }
+        settle(300)
+        assertEquals("nor before Data Saver's", calls, backend.versionCalls.get())
+    }
+
+    @Test
+    fun aCheckThatWaitedItsTurnIsNotMadeOnceTheModuleHasStoppedAndCountsAsNoFailure() {
+        fakeTicks()
+        startWithAMessage()
+        quiesce()
+        t += 3_600_000
+        // The one network thread is busy with a slow call (a picture, say); a check and a manifest wait behind it
+        val hold = java.util.concurrent.CountDownLatch(1)
+        MessageThreads.onNetwork { hold.await(20, java.util.concurrent.TimeUnit.SECONDS) }
+        val checks = backend.versionCalls.get()
+        val manifests = backend.manifestCalls.get()
+        state {
+            Updates.check()
+            com.clikgate.messages.internal.manifest.Messages.fetch()
+            // The app turns in-app messages off, or the module sleeps
+            Updates.stop()
+        }
+        hold.countDown()
+        quiesce()
+        settle(500)
+        quiesce()
+        assertEquals("no version check goes out after the stop", checks, backend.versionCalls.get())
+        assertEquals("and no manifest", manifests, backend.manifestCalls.get())
+        // Nothing is left marked as under way and nothing counted as failed: started again, the check is made at once
+        state { Updates.start(app) }
+        await(what = "the check of the new start") { backend.versionCalls.get() == checks + 1 }
+        quiesce()
+        assertEquals("the usual interval, not a wait after a failure", 180_000L, Updates.planned)
+    }
+
+    @Test
+    fun aWaitThatWasOutWhenThePhoneWasUnpairedBringsNoManifest() {
+        backend.previewSession = false
+        backend.retryAfter = 15
+        startWithAMessage()
+        pairPhone()
+        await(what = "the wait") { backend.waitCalls.get() >= 1 }
+        // The dashboard's panel opens: the next wait is held by the server
+        backend.holdMs = 8_000L
+        backend.previewSession = true
+        await(20_000, "the wait held while the panel is open") { backend.waitCalls.get() >= 2 }
+        ClikgateMessages.unpair()
+        await(what = "the phone to forget its pairing") { !MessagesRuntime.gate.isPaired }
+        val manifests = backend.manifestCalls.get()
+        // What the wait was held for arrives after that: something for the phone that was paired
+        backend.publish(entry(id(1), "inline_card", card, "home_top"), entry(id(7), "inline_card", card, "home_top", "preview" to true, "fingerprint" to "b".repeat(64)))
+        settle(3_000)
+        assertEquals("a phone that is no longer paired fetches nothing the dashboard sent", manifests, backend.manifestCalls.get())
+    }
+
+    @Test
+    fun aCheckTheHourlyCapHeldBackKeepsTheWholeWaitWhateverAnotherCallGot() {
+        fakeTicks()
+        startWithAMessage()
+        repeat(100) {
+            state { Updates.check() }
+            quiesce()
+        }
+        assertEquals(60, backend.versionCalls.get())
+        assertEquals("the checks the cap held back wait as failed ones do", 900_000L, Updates.planned)
+        // Another call of the add-on gets no answer at all in between
+        backend.versionStatus = 0
+        val done = java.util.concurrent.CountDownLatch(1)
+        MessageThreads.onNetwork {
+            MessagesRuntime.http.call("GET", com.clikgate.messages.internal.assets.MessageHttp.PREFIX + "version", null, emptyMap(), 1024)
+            done.countDown()
+        }
+        assertTrue(done.await(20, java.util.concurrent.TimeUnit.SECONDS))
+        backend.versionStatus = 200
+        val calls = backend.versionCalls.get()
+        // One more check is held back by the cap; 40 seconds later the app comes back
+        state { Updates.check() }
+        quiesce()
+        t += 40_000
+        awayAndBack()
+        state { Updates.reconnected() }
+        quiesce()
+        assertEquals(calls, backend.versionCalls.get())
+        assertEquals("the rest of the wait, not a new try", 860_000L, Updates.planned)
+    }
+
+    @Test
+    fun aReturnOrAChangeOfNetworkWhileACheckIsOutMakesNoSecondCallAndTheNextTickIsPlanned() {
+        fakeTicks()
+        Updates.jitterForTests = { 0L }
+        startWithAMessage()
+        quiesce()
+        t += 3_600_000
+        val gate = java.util.concurrent.CountDownLatch(1)
+        backend.versionGate = gate
+        val before = backend.versionCalls.get()
+        state { Updates.check() }
+        await(what = "the check on its way") { backend.versionCalls.get() == before + 1 }
+        // The app goes away and comes back, and the network changes, while the answer is still to come
+        controller.pause().stop()
+        idle()
+        controller.restart().resume()
+        controller.windowFocusChanged(true)
+        idle()
+        repeat(3) { state { Updates.reconnected() } }
+        settle(500)
+        assertEquals("one check is out, and no other is made", before + 1, backend.versionCalls.get())
+        backend.versionGate = null
+        gate.countDown()
+        quiesce()
+        settle(300)
+        quiesce()
+        assertEquals(before + 1, backend.versionCalls.get())
+        assertEquals("the next tick is planned from the answer", 180_000L, Updates.planned)
+        assertTrue(state { Updates.pendingTickMs() } > 0)
+    }
+
+    @Test
+    fun aCheckThatCannotBeQueuedCountsAsFailedAndTheNextOneStillComes() {
+        fakeTicks()
+        startWithAMessage()
+        quiesce()
+        t += 3_600_000
+        // The network thread is held and its queue is filled to the brim
+        val hold = java.util.concurrent.CountDownLatch(1)
+        MessageThreads.onNetwork { hold.await(20, java.util.concurrent.TimeUnit.SECONDS) }
+        var queued = 0
+        while (queued < 500 && MessageThreads.onNetwork { }) queued++
+        assertTrue("the queue took $queued and then no more", queued in 1..499)
+        val before = backend.versionCalls.get()
+        state { Updates.check() }
+        await(what = "the check given up, and the next tick planned") { Updates.planned == 60_000L && state { Updates.pendingTickMs() } > 0 }
+        hold.countDown()
+        quiesce()
+        assertEquals(before, backend.versionCalls.get())
+        // Nothing is left marked as under way: the tick after the wait checks
+        t += 60_000
+        state { Updates.fire() }
+        await(what = "the next check") { backend.versionCalls.get() == before + 1 }
+        quiesce()
+        assertEquals(180_000L, Updates.planned)
+    }
+
+    @Test
+    fun anAnswerThatCannotBeUsedCountsAsAFailedCheckWithTheWholeWait() {
+        fakeTicks()
+        startWithAMessage()
+        val waits = ArrayList<Long>()
+        // Not JSON; JSON with no version; a version longer than any real one
+        for (body in listOf("<html>signed in?</html>", "{\"active\":true}", JSONObject().put("version", "v".repeat(65)).toString())) {
+            backend.versionBody = body
+            t += 3_600_000
+            checkNow()
+            waits.add(Updates.planned)
+        }
+        assertEquals(listOf(60_000L, 120_000L, 240_000L), waits)
+        val calls = backend.versionCalls.get()
+        t += 30_000
+        awayAndBack()
+        state { Updates.reconnected() }
+        quiesce()
+        settle(300)
+        assertEquals("the wait holds whatever brings the app back", calls, backend.versionCalls.get())
+        // A good answer is back to normal
+        backend.versionBody = null
+        t += 3_600_000
+        checkNow()
+        assertEquals(180_000L, Updates.planned)
+    }
+
+    @Test
+    fun whenTheTickAndTheOneBehindItAreBothDueOnlyOneCheckIsMade() {
+        fakeTicks()
+        startWithAMessage()
+        quiesce()
+        t += 3_600_000
+        val before = backend.versionCalls.get()
+        // The tick is due in a millisecond and the one behind it five seconds later; the state thread is held for
+        // longer than that, so both are due when it is free again
+        MessageThreads.onState {
+            Updates.tickSoonForTests()
+            Thread.sleep(5_400)
+        }
+        await(15_000, "the check") { backend.versionCalls.get() > before }
+        quiesce()
+        settle(1_000)
+        quiesce()
+        assertEquals(before + 1, backend.versionCalls.get())
+        assertEquals(180_000L, Updates.planned)
+    }
+
+    @Test
+    fun aModuleThatWakesAgainKeepsTheWaitOfTheVersionCheckAndOfTheManifest() {
+        // The manifest failed a moment ago (its retry is due in a minute), then the version check fails too
+        aFailedManifest()
+        backend.versionStatus = 503
+        t += 10_000
+        checkNow()
+        assertEquals(60_000L, Updates.planned)
+        val checks = backend.versionCalls.get()
+        val manifests = backend.manifestCalls.get()
+        // The app turns in-app messages off and on again: the module sleeps and wakes, as at a start
+        t += 5_000
+        ClikgateMessages.setEnabled(false)
+        await(what = "the module asleep") { !MessagesRuntime.active }
+        quiesce()
+        ClikgateMessages.setEnabled(true)
+        await(what = "the module awake") { MessagesRuntime.active }
+        quiesce()
+        settle(500)
+        quiesce()
+        assertEquals("no version check before its wait is over", checks, backend.versionCalls.get())
+        assertEquals("and no manifest before its own", manifests, backend.manifestCalls.get())
+        assertEquals(55_000L, Updates.planned)
+        assertTrue("the manifest's wait goes on: ${state { Updates.pendingFetchMs() }}", state { Updates.pendingFetchMs() } > 0)
+    }
+
+    @Test
+    fun aNetworkThatComesBackIsCheckedAfterASmallRandomWaitNotAtTheVeryMoment() {
+        fakeTicks()
+        startWithAMessage()
+        quiesce()
+        Updates.jitterForTests = { 120_000L }
+        val calls = backend.versionCalls.get()
+        // Long enough since the last answer that a returning network is checked
+        t += 20_000
+        state { Updates.reconnected() }
+        quiesce()
+        assertEquals("phones on one network don't all ask in the same second", calls, backend.versionCalls.get())
+        assertEquals("a sixth of the manifest's random wait", 20_001L, Updates.planned)
+        val left = state { Updates.pendingTickMs() }
+        assertTrue("the check is on its way: $left", left in 1..20_001)
     }
 }

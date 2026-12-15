@@ -313,7 +313,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         watchNetwork()
         // The app's open: one version check, then the manifest at once (a person's own audiences change too)
         Updates.start(app ?: return)
-        fetch()
+        // (a manifest that failed a moment ago, before the module slept and woke, keeps its own wait)
+        if (Updates.manifestDue()) fetch()
         // A preview phone waits for the dashboard's word once its manifest is in
         Updates.waitLoop()
         events.flush()
@@ -422,9 +423,10 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             // The version this manifest is at least as new as
             val asked = Updates.latest
             // At most 30 manifest calls an hour, counted right here, whatever asked for them
-            if (counted && !Updates.take(Updates.manifests)) {
+            // (the module was stopped while this waited its turn: no call, and no failure either)
+            if (!Updates.on() || (counted && !Updates.take(Updates.manifests))) {
                 // Not a failure: it is asked for again when the oldest call of the hour leaves it
-                MsgLog.d("30 manifest calls in the last hour: this one waits")
+                if (Updates.on()) MsgLog.d("30 manifest calls in the last hour: this one waits")
                 return@onNetwork MessageThreads.onState({ Updates.capped() }) { Updates.capped() }
             }
             val answer = MessagesRuntime.http.call("GET", MSG + path, null, headers, MAX_MANIFEST)
