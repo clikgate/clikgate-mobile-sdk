@@ -123,7 +123,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     /** The clock that only runs forward, whatever the phone's date is set to (replaced in tests). */
     @Volatile @JvmField var uptime: () -> Long = android.os.SystemClock::elapsedRealtime
     /** The languages the app declares in its locale config, read once a launch (replaced in tests). */
-    @Volatile @JvmField var localeConfig: (Context) -> List<String> = Languages::appLanguages
+    @Volatile @JvmField var localeConfig: (Context) -> List<String> = { Languages.appLanguages(it) }
 
     // ------------------------------------------------------------------------------- the screen in front (main thread)
     /** The name the app last gave each of its screens (activities), held weakly. */
@@ -225,7 +225,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         if (runtime.display == null) runtime.display = this
         if (runtime.overlayChrome == null) runtime.overlayChrome = Chrome
         if (runtime.carouselChrome == null) runtime.carouselChrome = Chrome
-        if (runtime.storyChrome == null) runtime.storyChrome = StoryHeader(::storyTitle)
+        if (runtime.storyChrome == null) runtime.storyChrome = StoryHeader { storyTitle(it) }
         if (runtime.storyListener == null) runtime.storyListener = StoryEvents
         Safety.setReporter(this)
         runtime.tracker.addListener(this)
@@ -727,7 +727,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
                 links[id] = LinkTarget(deep?.let { Entry.text(it, "path") }, data, Entry.text(link, "web_url"), true)
             }
         }
-        e.policy = ActionPolicy.read(settings, links, customKeys, ::ownsUri)
+        e.policy = ActionPolicy.read(settings, links, customKeys) { ownsUri(it) }
         try {
             if (story) {
                 val layout = StoryParser.read(e.content)
@@ -2102,7 +2102,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         everNamed = false
         declared = null
         resyncAt = 0
-        localeConfig = Languages::appLanguages
+        localeConfig = { Languages.appLanguages(it) }
         clickId = { Clikgate.attributionMetadata()["cg_click_id"] }
         clock = System::currentTimeMillis
         Fonts.faces = null
