@@ -11,8 +11,17 @@ import XCTest
 ///
 /// With `CLIKGATE_LAYOUT_REPORTS` set to a folder (xcodebuild passes `TEST_RUNNER_CLIKGATE_LAYOUT_REPORTS`), the
 /// reports are written there as `layout-report-ios-stand_in.json` and `layout-report-ios-system.json`.
+///
+/// The designs with a Question or a Reveal block are in the report of what draws them (``BlocksRealFontReportTests``,
+/// `layout-report-ios-blocks-….json`); Clikgate Engage alone draws neither.
 @MainActor
-final class RealFontReportTests: XCTestCase {
+class RealFontReportTests: XCTestCase {
+    /// True where the optional blocks are drawn (the blocks add-on's own report).
+    var blocks: Bool { false }
+
+    /// Puts a layout's block in `state` before it is laid out (only where the blocks are drawn).
+    func inState(_ layout: MsgLayout, _ state: String) {}
+
     private static let fonts = [
         "Inter-Regular.ttf": "40d692fce188e4471e2b3cba937be967878f631ad3ebbbdcd587687c7ebe0c82",
         "Inter-Bold.ttf": "288316099b1e0a47a4716d159098005eef7c0066921f34e3200393dbdb01947f",
@@ -37,11 +46,11 @@ final class RealFontReportTests: XCTestCase {
         for font in ["stand_in", "system"] {
             let report = try self.report(cases, standIn: font == "stand_in")
             let written = try XCTUnwrap(report["cases"] as? [[String: Any]])
-            XCTAssertEqual(written.count, 414, font)
+            XCTAssertEqual(written.count, blocks ? 577 : 414, font)
             guard let folder = folder else { continue }
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let data = try JSONSerialization.data(withJSONObject: report, options: [.sortedKeys])
-            try data.write(to: folder.appendingPathComponent("layout-report-ios-\(font).json"))
+            try data.write(to: folder.appendingPathComponent("layout-report-ios-\(blocks ? "blocks-" : "")\(font).json"))
         }
     }
 
@@ -58,7 +67,9 @@ final class RealFontReportTests: XCTestCase {
         var density = 2.0
         let out = NSMutableArray()
         for item in cases {
+            if item["state"] != nil, !blocks { continue }
             let parsed = try MsgLayoutParser.parse(item["layout"], format: item["format"] as? String ?? "")
+            if let state = item["state"] as? String { inState(parsed, state) }
             // (A picture the suite gives no size for takes the 16:9 shape of an unknown one: drawn from a 16:9 file)
             var sizes = item["images"] as? [String: [Int]] ?? [:]
             for asset in parsed.assetIds where sizes[asset] == nil { sizes[asset] = [1_600, 900] }
@@ -109,7 +120,8 @@ final class RealFontReportTests: XCTestCase {
         let content = view.subviews[0]
         let origin = content.convert(content.bounds, to: view).origin
         var boxes: [[String: Any]] = []
-        for (box, drawn) in zip(view.surface.boxes, content.subviews.compactMap { $0 as? MsgBoxView }) {
+        // (The view of each box, as the surface made it: an add-on's part is a view of its own kind)
+        for (box, drawn) in zip(view.surface.boxes, view.blockViews) {
             let rect = drawn.convert(drawn.bounds, to: view)
             var item: [String: Any] = [
                 "id": box.id, "x": box.x, "y": box.y, "w": box.w, "h": box.h,
