@@ -16,12 +16,16 @@ enum MsgFile {
         return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     }
 
+    /// `value` as JSON, or nil when it can't be written as that.
+    @inline(never)
+    static func data(_ value: Any) -> Data? { try? JSONSerialization.data(withJSONObject: value) }
+
     /// Writes `value` as JSON to `url` (its folder is made when missing): whole, in place of the old file. False
     /// when it couldn't (nothing else happens then).
     @inline(never)
     @discardableResult
     static func write(_ value: Any, to url: URL?) -> Bool {
-        guard let url = url, let data = try? JSONSerialization.data(withJSONObject: value) else { return false }
+        guard let url = url, let data = data(value) else { return false }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         return (try? data.write(to: url, options: .atomic)) != nil
     }

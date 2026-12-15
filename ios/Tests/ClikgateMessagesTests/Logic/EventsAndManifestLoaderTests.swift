@@ -231,6 +231,76 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         XCTAssertEqual(none.value.first?.skipped.first?.0.detail, "unknown_key")
     }
 
+    func testThisPersonsValuesAreUsedFromMemoryAndNeverWrittenToThePhone() throws {
+        let signer = TestSigner(), folder = TestFiles.folder(self)
+        let kept = folder.appendingPathComponent("signing-test.json"), stored = folder.appendingPathComponent("manifest.json")
+        let path = "v1/sdk/inapp/manifest"
+        let values = ["campaign_name": "Black Friday", "first_name_of_referrer": "Ngozi"]
+        let p = parts()
+        let (loader, got) = loader(p, signing: signer.signing(file: kept))
+        loader.restore(from: stored)
+        p.server.queue(path, signer.response(TestManifest.body([TestManifest.card()], extra: ["values": values]), etag: "W/\"7\""))
+        loader.fetch(facts)
+        drain(p.queue)
+        XCTAssertEqual(got.value.last?.values, values, "in use, from memory")
+        // What the phone kept: the manifest and its messages, without a value
+        let file = try XCTUnwrap(MsgFile.read(stored) as? [String: Any])
+        let body = try XCTUnwrap(file["manifest"] as? [String: Any])
+        XCTAssertEqual((body["messages"] as? [Any])?.count, 1)
+        XCTAssertNil(body["values"])
+        let text = String(decoding: try Data(contentsOf: stored), as: UTF8.self)
+        XCTAssertFalse(text.contains("Ngozi"))
+        XCTAssertFalse(text.contains("Black Friday"))
+        for item in try FileManager.default.subpathsOfDirectory(atPath: folder.path) {
+            guard let data = FileManager.default.contents(atPath: folder.appendingPathComponent(item).path) else { continue }
+            XCTAssertNil(data.range(of: Data("Ngozi".utf8)), item)
+        }
+        // Read again in the same launch (the app registered an action a message waited for): the values are there
+        loader.reread()
+        XCTAssertEqual(got.value.count, 2)
+        XCTAssertEqual(got.value.last?.values, values)
+        loader.fetch(facts)
+        drain(p.queue)
+        XCTAssertEqual(p.server.requests(path).last?.headers["If-None-Match"], "W/\"7\"", "and nothing is asked for whole because of it")
+        // The next launch, offline: the messages show, with the words they have for a person without values
+        let next = parts()
+        let (later, again) = self.loader(next, signing: signer.signing(file: kept))
+        later.restore(from: stored)
+        XCTAssertEqual(again.value.last?.entries.count, 1)
+        XCTAssertEqual(again.value.last?.values, [:])
+        // Its first answer brings the values back: the manifest is asked for whole, not "if it changed"
+        next.server.queue(path, signer.response(TestManifest.body([TestManifest.card()], extra: ["values": values]), etag: "W/\"7\""))
+        later.fetch(facts)
+        drain(next.queue)
+        XCTAssertNil(next.server.requests(path).last?.headers["If-None-Match"])
+        XCTAssertEqual(again.value.last?.values, values)
+        later.fetch(facts)
+        drain(next.queue)
+        XCTAssertEqual(next.server.requests(path).last?.headers["If-None-Match"], "W/\"7\"")
+        // A file an earlier build kept, as the answer came, values and all: it is taken off the phone unread
+        let old = folder.appendingPathComponent("old.json")
+        let answer = signer.response(TestManifest.body([TestManifest.card()], extra: ["values": values]))
+        XCTAssertTrue(MsgFile.write(["etag": "W/\"6\"", "body": answer.body.base64EncodedString()] as [String: Any], to: old))
+        let upgraded = parts()
+        let (after, none) = self.loader(upgraded, signing: signer.signing(file: kept))
+        after.restore(from: old)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: old.path), "no name stays on the phone")
+        XCTAssertTrue(none.value.isEmpty)
+        XCTAssertNil(after.currentETag, "the manifest is asked for whole")
+        // A manifest without values is kept as it came, and the next launch asks only whether it changed
+        let plain = parts(), other = folder.appendingPathComponent("plain.json")
+        let (first, _) = self.loader(plain, signing: signer.signing(file: kept))
+        first.restore(from: other)
+        plain.server.queue(path, signer.response(TestManifest.body([TestManifest.card()], extra: ["values": [String: String]()]), etag: "W/\"8\""))
+        first.fetch(facts)
+        drain(plain.queue)
+        let (second, _) = self.loader(plain, signing: signer.signing(file: kept))
+        second.restore(from: other)
+        second.fetch(facts)
+        drain(plain.queue)
+        XCTAssertEqual(plain.server.requests(path).last?.headers["If-None-Match"], "W/\"8\"")
+    }
+
     func testADamagedSigningFileShowsNothingThePhoneKeptUntilAFreshManifestWasChecked() throws {
         let signer = TestSigner(), folder = TestFiles.folder(self)
         let kept = folder.appendingPathComponent("signing-test.json"), stored = folder.appendingPathComponent("manifest.json")

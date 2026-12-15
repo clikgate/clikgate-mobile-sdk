@@ -23,8 +23,9 @@ final class MsgAppFacts: @unchecked Sendable {
 ///   the organisation's own signature, checked with the keys built into the app (``MsgSigning``); a message that
 ///   fails is left out and reported, and the others are used. The manifest can list, order or withhold signed
 ///   messages, never change one.
-/// - **Offline.** The last good manifest is kept on disk (per key mode) as it was received, and every message in
-///   it is checked again when it is read back, so stored messages show offline within their signed time.
+/// - **Offline.** The last good manifest is kept on disk (per key mode) as it was received, but for this person's
+///   values, which stay in memory; every message in it is checked again when it is read back, so stored messages
+///   show offline within their signed time.
 /// - **Languages in headers.** `Clikgate-App-Language`, `Clikgate-App-Languages` and `Clikgate-Phone-Language`;
 ///   never in the address, which reaches logs next to the installation id.
 ///
@@ -42,6 +43,11 @@ final class MsgManifestLoader: @unchecked Sendable {
     private var file: URL?
     private var inFlight = false
     private var checked: Date?
+    /// This person's values as the last answer had them: used from memory, never written to the phone. `whole`:
+    /// the manifest in use was read back without them, so it is asked for whole, not "if it changed".
+    /// (Work queue only.)
+    private var values: [String: String]?
+    private var whole = false
     /// When Clikgate last answered the manifest call (written on the work queue, read on the main thread).
     var lastCheck: Date? {
         lock.lock(); defer { lock.unlock() }
@@ -76,9 +82,12 @@ final class MsgManifestLoader: @unchecked Sendable {
         lock.unlock()
         let saved = MsgFile.read(url) as? [String: Any]
         // (While what the phone remembered is lost, the manifest is asked for again whole, not "if it changed")
-        guard let text = saved?.at("body") as? String, let body = Data(base64Encoded: text), read(body, stored: true), !signing.isDamaged else { return }
+        // (A file an earlier build wrote, which may hold this person's values, is deleted unread)
+        guard let kept = saved?.at("manifest") else { return forget() }
+        guard let body = MsgFile.data(kept), read(body, stored: true), !signing.isDamaged else { return }
         lock.lock()
         etag = saved?.at("etag") as? String
+        whole = values == nil && saved?.at("cut") as? Bool == true
         lock.unlock()
     }
 
@@ -110,7 +119,7 @@ final class MsgManifestLoader: @unchecked Sendable {
             lock.lock()
             guard !inFlight else { lock.unlock(); return }
             inFlight = true
-            let tag = etag
+            let tag = whole ? nil : etag
             lock.unlock()
             onFetch?(nil)
             var headers = ["Clikgate-App-Language": facts.language, "Clikgate-Phone-Language": facts.phoneLanguage,
@@ -149,11 +158,17 @@ final class MsgManifestLoader: @unchecked Sendable {
         case 200:
             guard read(response.body, stored: false) else { return false }
             let tag = response.etag
+            // What is for this person alone (a referrer's first name can be among it) is used from memory and never
+            // written to the phone: the manifest is kept without it, and the launch that reads it back asks for the
+            // manifest whole, so the values come with the answer
+            var object = MsgFile.object(response.body) ?? [:]
+            object["values"] = nil
+            let kept: [String: Any] = ["etag": tag ?? NSNull(), "manifest": object, "cut": values?.isEmpty == false]
             lock.lock()
             etag = tag
+            whole = false
             let target = file
             lock.unlock()
-            let kept: [String: Any] = ["etag": tag ?? NSNull(), "body": response.body.base64EncodedString()]
             MsgFile.write(kept, to: target)
         default:
             if response.status == 401 || response.status == 403, let code = response.errorCode { server.report(serverError: code) }
@@ -173,6 +188,8 @@ final class MsgManifestLoader: @unchecked Sendable {
             MsgDebugLog.note(nil, "manifest dropped: it can't be read; the last one stays")
             return false
         }
+        // This person's values, from memory: one read back in the launch that got them has them again
+        if !stored { values = manifest.values } else if let held = values { manifest.values = held }
         let written = signing.save()
         if !written {
             manifest.entries = MsgEntries()
