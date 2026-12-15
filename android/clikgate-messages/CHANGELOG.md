@@ -17,7 +17,7 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
   as `block_not_drawn`. New events: `inapp_question_answered` (one a question, sent only at the final Submit),
   `inapp_reveal` (once per person and message) and `inapp_code_copied`. Answers are your customers' own words:
   they are never logged and never stored on the phone after they are sent. Both blocks work with a keyboard and
-  with TalkBack.
+  with TalkBack. In a native Android app the blocks add 46.3 KB after R8; the build holds them to 50 KB at most.
 - **Stories.** A place can show a row of up to 8 story circles: a ring in the theme's primary colour until a
   story is opened, grey after; unseen first, then by priority; named for screen readers ("Story: Offers, not
   seen"). A tap opens the story full screen: up to 10 parts, each 3 to 15 seconds, with progress bars, the app's
@@ -48,9 +48,9 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
   (`Clikgate Engage 1.0.0 needs Clikgate SDK 2.1.8 or later; this app has …`); the rest of the app runs as it
   would without the add-on. It tells
   Clikgate its version and the Clikgate SDK's, so "Check my setup" can say which app has it and what to update.
-- **Size.** In a native Android app that already has the Clikgate SDK, Clikgate Engage adds 355.5 KB after R8;
-  the build holds a native app to 360 KB at most. When its Compose layer is used it is 361.6 KB, and in an app made
-  with React Native or Flutter, where the hooks for those packages are kept as well, 361.3 KB; those two figures
+- **Size.** In a native Android app that already has the Clikgate SDK, Clikgate Engage adds 356.3 KB after R8;
+  the build holds a native app to 360 KB at most. When its Compose layer is used it is 362.5 KB, and in an app made
+  with React Native or Flutter, where the hooks for those packages are kept as well, 362.1 KB; those two figures
   are measured and have no limit. A build that R8 shrinks doesn't
   carry the lines of the debug log.
 - **Updates without an app restart.** While the app is in front, the add-on asks Clikgate whether anything changed
