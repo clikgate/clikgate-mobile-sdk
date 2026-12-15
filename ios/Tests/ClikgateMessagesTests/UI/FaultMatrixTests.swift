@@ -1,6 +1,6 @@
 import UIKit
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// Fault injection at every guarded step, one step at a time, through the whole life of messages: a message's
 /// signature is checked, an image stored, a layout parsed and its actions checked, a card shown in a place and tapped, a carousel

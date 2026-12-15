@@ -1,5 +1,5 @@
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 final class GuardTests: XCTestCase {
     private var reports: SkipCollector!

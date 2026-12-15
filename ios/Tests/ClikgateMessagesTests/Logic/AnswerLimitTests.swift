@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// Answers with a body that never ends, a piece at a time, until the session stops asking.
 final class EndlessProtocol: URLProtocol {

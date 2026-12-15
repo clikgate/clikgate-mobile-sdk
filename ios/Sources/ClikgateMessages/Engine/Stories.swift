@@ -55,9 +55,10 @@ enum MsgStoryParser {
     /// The story, and one layout that stands for all of it: every part's words, pictures, goals and actions (what
     /// the action check, the image download and the asset gate go through).
     static func read(_ content: Any?) throws -> (MsgStoryLayout, MsgLayout) {
+        if MsgBlockHost.missing(content) != nil { throw MsgSkipReason.blockNotDrawn }
         let r = MsgReader()
         guard let json = content as? [String: Any], let version = r.int(json, "schema_version") else { throw MsgSkipReason.invalidLayout }
-        guard version == MsgLimits.supportedSchemaVersion else { throw MsgSkipReason.schemaVersionUnsupported }
+        guard version == 2 || version == 3 && MsgBlockHost.installed != nil else { throw MsgSkipReason.schemaVersionUnsupported }
         r.only(json, "schema_version story parts")
         let about = r.object(json, "story")
         r.only(about, "label thumbnail")
@@ -102,7 +103,7 @@ enum MsgStoryParser {
             try own.finish()
             var content: [String: Any] = ["schema_version": version]
             for key in ["design_mode", "root", "dark", "text_overflow"] { content[key] = node[key] }
-            let layout = try MsgLayoutParser.parse(content, format: "full_screen")
+            let layout = try MsgLayoutParser.parse(content, format: "full_screen", part: true)
             // One button a part
             if max(buttons(layout.root), buttons(layout.darkRoot)) > 1 { throw MsgSkipReason.limitExceeded }
             layout.background = background
@@ -110,6 +111,10 @@ enum MsgStoryParser {
             merge(layout, into: whole)
         }
         if let part = story.thumbnailPart, !story.parts.contains(where: { $0.id == part }) { throw MsgSkipReason.invalidLayout }
+        // A story holds at most one optional block, in whichever part, and never a reveal
+        if MsgBlockHost.installed?.check(story.parts.map { $0.layout }, format: MsgFormat.fullScreen.rawValue, story: true) == false {
+            throw MsgSkipReason.invalidLayout
+        }
         if let asset = story.thumbnailAsset, !whole.assetIds.has(asset) { whole.assetIds.append(asset) }
         whole.mode = story.parts[0].layout.mode
         whole.root = story.parts[0].layout.root

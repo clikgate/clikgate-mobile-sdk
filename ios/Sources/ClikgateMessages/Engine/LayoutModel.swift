@@ -173,7 +173,7 @@ struct MsgPosition: Sendable {
 ///
 /// A reference type: the parser fills one in and nothing changes it afterwards. Blocks without a style share
 /// ``none``.
-final class MsgRawStyle: @unchecked Sendable {
+@_spi(ClikgateBlocks) public final class MsgRawStyle: @unchecked Sendable {
     static let none = MsgRawStyle()
 
     var align: MsgAlign?
@@ -199,16 +199,36 @@ final class MsgRawStyle: @unchecked Sendable {
     var opacity: Double?
     var width: Double?
     var height: Double?
+
+    /// A style that says only `size` (0 small, 1 medium, 2 large): what an add-on's part takes its size from.
+    @_spi(ClikgateBlocks) public static func sized(_ size: Int) -> MsgRawStyle {
+        let style = MsgRawStyle()
+        style.size = MsgWords.word(size, in: "small medium large")
+        return style
+    }
+
+    /// What an add-on reads of a style, NaN where it isn't set: font size, weight, line height, letter spacing,
+    /// spacing, corner radius, width, height, opacity, align, text align (by number), size, corner (by the place of
+    /// the word), and 1 where a colour, a background, a border and padding are set.
+    @_spi(ClikgateBlocks) public var numbers: [Double] {
+        func number(_ value: Double?) -> Double { value ?? .nan }
+        func word(_ value: String?, _ words: String) -> Double { number(value.flatMap { MsgWords.index(of: $0, in: words) }.map(Double.init)) }
+        func set(_ value: Any?) -> Double { value == nil ? .nan : 1 }
+        return [number(fontSize), number(fontWeight.map(Double.init)), number(lineHeight), number(letterSpacing), number(spacing),
+                number(cornerRadius), number(width), number(height), number(opacity), number(align.map { Double($0.rawValue) }),
+                number(textAlign.map { Double($0.rawValue) }), word(size, "small medium large"), word(corner, "square rounded pill"),
+                set(color), set(background), set(borderWidth), set(padding)]
+    }
 }
 
 /// One building block. Fields a kind doesn't use stay at their defaults.
 ///
 /// A reference type on purpose: a block is filled in once by the parser and never changed afterwards, and it is
 /// passed around a lot (every box carries its block). Sharing one object keeps that cheap and small.
-final class MsgBlock: @unchecked Sendable {
+@_spi(ClikgateBlocks) public final class MsgBlock: @unchecked Sendable {
     let id: String
     let kind: MsgBlockKind
-    var style = MsgRawStyle.none
+    @_spi(ClikgateBlocks) public internal(set) var style = MsgRawStyle.none
     // container
     var direction = MsgDirection.vertical
     var children = ContiguousArray<MsgBlock>()
@@ -241,11 +261,57 @@ final class MsgBlock: @unchecked Sendable {
     var tapLabelId: String?
     /// The block doesn't dim while it is pressed.
     var plainPress = false
+    /// What the block is to the add-on that drew it (its block or one of the parts it is made of); nil for
+    /// Engage's own blocks.
+    @_spi(ClikgateBlocks) public internal(set) var extra: AnyObject?
+    /// A part an add-on made: its style, already decided.
+    var look: MsgStyle?
 
     init(id: String, kind: MsgBlockKind) {
         self.id = id
         self.kind = kind
     }
+
+    /// A block an add-on makes: of the kind numbered `kind`, with `words` (text, label, picture description,
+    /// picture, icon, button variant), its parts inside it, and `row` 1 for a row (2 to 4: a row whose children
+    /// are placed in the centre, at the end, spread).
+    @_spi(ClikgateBlocks) public static func made(_ id: String, _ kind: Int, _ extra: AnyObject?, look: MsgStyle?, raw: MsgRawStyle?,
+                                                 words: [String?], parts: [MsgBlock], row: Int) -> MsgBlock {
+        let block = MsgBlock(id: id, kind: MsgBlockKind(rawValue: kind) ?? .container)
+        block.extra = extra
+        block.look = look
+        if let raw = raw { block.style = raw }
+        for (index, word) in words.enumerated() {
+            switch index {
+            case 0: block.textId = word
+            case 1: block.labelId = word
+            case 2: block.altId = word
+            case 3: block.assetId = word
+            case 4: block.iconName = word
+            default: block.variant = word ?? "primary"
+            }
+        }
+        block.children = ContiguousArray(parts)
+        if row > 0 {
+            block.direction = .horizontal
+            if row > 1 {
+                let style = MsgRawStyle()
+                style.justify = row - 1
+                block.style = style
+            }
+        }
+        return block
+    }
+
+    /// Its id, then the words ``made(_:_:_:look:raw:words:parts:row:)`` takes, in that order.
+    @_spi(ClikgateBlocks) public func word(_ index: Int) -> String? {
+        [id, textId, labelId, altId, assetId, iconName, variant][min(max(index, 0), 6)]
+    }
+
+    /// The kind's number.
+    @_spi(ClikgateBlocks) public var number: Int { kind.rawValue }
+
+    @_spi(ClikgateBlocks) public var parts: ContiguousArray<MsgBlock> { children }
 }
 
 struct MsgDismissRules: Sendable {
@@ -338,7 +404,7 @@ final class MsgSlide: @unchecked Sendable {
 
 /// A whole, checked layout description. A reference type: the parser fills it in and nothing changes it
 /// afterwards (``keeping(_:assetIds:)`` makes a new one with fewer slides).
-final class MsgLayout: @unchecked Sendable {
+@_spi(ClikgateBlocks) public final class MsgLayout: @unchecked Sendable {
     let format: MsgFormat
     /// The layout version it was written in (2 brings block taps, stories and the app's own variables).
     var schemaVersion = 1
@@ -375,6 +441,22 @@ final class MsgLayout: @unchecked Sendable {
 
     init(format: MsgFormat) {
         self.format = format
+    }
+
+    /// A message with an add-on's block has taps of its own, and none on the whole message.
+    @_spi(ClikgateBlocks) public func dropWholeTap() {
+        tapAction = nil
+        tapLabelId = nil
+    }
+
+    /// What an add-on reads of a layout: its schema version, its design mode's number and its roots (each slide's
+    /// too).
+    @_spi(ClikgateBlocks) public var version: Int { schemaVersion }
+    @_spi(ClikgateBlocks) public var modeNumber: Int { mode.rawValue }
+    @_spi(ClikgateBlocks) public var trees: [MsgBlock?] {
+        var out = [root, darkRoot]
+        for slide in slides { out += [slide.root, slide.darkRoot] }
+        return out
     }
 
     /// The same layout with only `slides`, and the images those slides show.

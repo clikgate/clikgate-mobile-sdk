@@ -5,7 +5,7 @@ import Foundation
 /// ``code`` is the `reason` sent with an `inapp_render_skipped` event: lowercase letters, digits and `_`, at
 /// most 40 characters. The same codes are used on every platform, so a reason means the same thing in the
 /// dashboard whichever SDK reported it. Add a case here before using a new reason anywhere.
-enum MsgSkipReason: Int, Error, Sendable {
+@_spi(ClikgateBlocks) public enum MsgSkipReason: Int, Error, Sendable {
     // Content this SDK version doesn't understand. The message is left out; nothing is drawn.
     case schemaVersionUnsupported
     case invalidLayout
@@ -60,11 +60,14 @@ enum MsgSkipReason: Int, Error, Sendable {
     case circuitOpen
     case faultInjected
     case internalError
+    /// A question or a reveal, which only an app with the blocks add-on draws (the block's type is the detail).
+    /// Checked before anything else.
+    case blockNotDrawn
 
     /// The codes, in the order of the cases above.
     static let codes = """
         schema_version_unsupported invalid_layout unknown_block unknown_field unknown_style unknown_icon unknown_action limit_exceeded text_missing action_unsafe action_unavailable action_failed asset_missing asset_corrupt asset_store_full image_decode_failed \
-        image_too_large image_format_unsupported memory_low out_of_memory prepare_timeout layout_timeout layout_failed render_failed render_timeout host_unavailable signature_invalid previous_crash circuit_open fault_injected internal_error
+        image_too_large image_format_unsupported memory_low out_of_memory prepare_timeout layout_timeout layout_failed render_failed render_timeout host_unavailable signature_invalid previous_crash circuit_open fault_injected internal_error block_not_drawn
         """
 
     /// The `reason` as it is sent and logged.
@@ -96,6 +99,11 @@ final class MsgRef: @unchecked Sendable {
     let isPreview: Bool
     /// More about why it wasn't shown, where the reason alone doesn't say (which part of the signature check).
     var detail: String?
+    /// The flow grant that brought the message to this person (`fgr_…`), when one did.
+    var grant: String?
+
+    /// What this person's views, taps and answers of the message are counted under: the message, or this grant of it.
+    var counted: String { id + (grant ?? "") }
 
     init(id: String, version: Int? = nil, variant: String? = nil, placeKey: String? = nil, isPreview: Bool = false) {
         self.id = id

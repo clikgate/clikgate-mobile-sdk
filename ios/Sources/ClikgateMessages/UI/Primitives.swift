@@ -65,7 +65,7 @@ struct MsgTextRun {
 /// A block's box: background (colour, gradient or image), corner radius, border, shadow, opacity, and any text
 /// runs on top. Every block is one of these, positioned by the surface from the engine's numbers. Buttons use the
 /// control behaviour; everything else ignores touches.
-final class MsgBoxView: UIControl {
+final class MsgBoxView: UIControl, MsgBoxDrawing {
     private(set) var box: MsgBox
     private let image: MsgDecodedImage?
     private var fillLayer: CALayer?
@@ -155,6 +155,16 @@ final class MsgBoxView: UIControl {
         setNeedsDisplay()
     }
 
+    /// Its text in `color` (an add-on's part that is chosen), or in the colours it was made with (nil).
+    func recolor(_ color: CGColor?) {
+        if made.isEmpty { made = runs }
+        runs = made
+        if let color = color { for index in runs.indices { runs[index].color = color } }
+        setNeedsDisplay()
+    }
+
+    private var made: [MsgTextRun] = []
+
     /// A progress bar: a track and the filled part, `top` units down, filled from the start side (the right, right to
     /// left).
     /// (Drawn with the text, pill-shaped; the filled part at least as long as it is tall, and none at 0.)
@@ -176,7 +186,7 @@ final class MsgBoxView: UIControl {
 
     /// Sets where a button or a tappable block answers to touches (nil: it lost its tap to another one).
     func setReach(_ reach: CGRect?, around: CGRect) {
-        guard box.kind == .button || box.block.tap != nil else { return }
+        guard box.kind == .button || box.block.tap != nil || box.block.extra != nil else { return }
         self.reach = reach
         self.around = around
         if box.kind == .button || reach == nil { isUserInteractionEnabled = reach != nil }

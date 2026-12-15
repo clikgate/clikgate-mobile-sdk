@@ -1,6 +1,6 @@
 import UIKit
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// The phone's text size and light and dark: a message follows them while it is on screen, drawn again in the
 /// same showing, which counts nothing more.

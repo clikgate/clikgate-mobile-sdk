@@ -86,6 +86,8 @@ final class MsgSlot {
 @MainActor
 final class MsgPresenter {
     private static let instance = MsgPresenter(runtime: .shared, server: liveServer(), links: liveLinks())
+    /// The presenter started last: where the events of an add-on's block go.
+    static weak var live: MsgPresenter?
     /// The app's presenter (one check that it exists, not a copy of it in every caller).
     @inline(never)
     static var shared: MsgPresenter { instance }
@@ -238,6 +240,7 @@ final class MsgPresenter {
     func start() {
         guard !started else { return wake() }
         started = true
+        Self.live = self
         MsgBlocks.register(in: runtime.components) { [weak self] ref in self?.refresh(messageId: ref.id) }
         services.setStyles(Self.styles(theme))
         services.guardian.setReporter(events)
@@ -743,7 +746,7 @@ final class MsgPresenter {
         guard shown, let content = place.content else { return }
         slot.entryId = entry.id
         slot.pending = nil
-        ledger.markShown(entry.id)
+        ledger.markShown(entry.counted)
         if entry.isPreview { askPreview(entry, content, prepared, language: slot.choice?.key) }
         // The same message drawn again where it was (a new width, another language) is still the same showing.
         // So is the one a place of this name left, with these messages, less than five seconds ago, when its
@@ -1118,7 +1121,7 @@ final class MsgPresenter {
             if let close = MsgLanguages.word(1) { host.closeButton?.accessibilityLabel = close }
             // A link's message shows once: its moment is used up now that it is on screen
             if entry.trigger?.kind == MsgTrigger.linkOpen { self.arrival = nil }
-            self.ledger.markShown(entry.id)
+            self.ledger.markShown(entry.counted)
             var tracker: MsgViewTracker?
             if host.controller?.surface != nil, let card = host.controller?.card {
                 if entry.isPreview { self.askPreview(entry, card, prepared, language: choice?.key) }
@@ -1232,7 +1235,7 @@ final class MsgPresenter {
 
     /// A view of `entry` was counted: kept for the limits and sent.
     func counted(_ entry: MsgEntry, choice: MsgLanguages.Choice?, percent: Int, records: Bool = true) {
-        if records { ledger.recordView(entry.id, at: Date()) }
+        if records { ledger.recordView(entry.counted, at: Date()) }
         var fields: [String: Any] = ["visible_ms": 1_000, "visible_percent": percent]
         if let choice = choice {
             fields["language"] = choice.key
@@ -1290,7 +1293,7 @@ final class MsgPresenter {
             message = rotation.members[index].ref
         }
         // (A preview's tap isn't kept: "stop after a tap" is for the published message)
-        if !message.isPreview { ledger.recordTap(message.id) }
+        if !message.isPreview { ledger.recordTap(message.counted) }
         var fields: [String: Any] = ["action_type": action.type]
         // A tap on a story's part names the part
         if let part = storyShowing?.part(of: message.id) { fields["slide_id"] = part }

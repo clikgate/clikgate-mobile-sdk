@@ -1,5 +1,5 @@
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// Match my app styles from the app's theme, the weight rule, and which language version a person sees.
 final class ThemeAndLanguageTests: XCTestCase {

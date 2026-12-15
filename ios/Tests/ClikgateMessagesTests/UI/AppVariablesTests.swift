@@ -1,6 +1,6 @@
 import UIKit
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// The app's own variables end to end: names and descriptions are reported, values are asked for just before a
 /// message is drawn and never leave the phone, fallbacks cover the rest; a paired phone's pictures cover them.
@@ -83,7 +83,7 @@ final class AppVariablesTests: XCTestCase {
     func testTheManifestIsAskedForWithTheLayoutVersionThisSdkDraws() throws {
         let rig = rig([TestManifest.card()])
         wait(5, "the manifest call", until: { !rig.server.requests("v1/sdk/inapp/manifest").isEmpty })
-        XCTAssertEqual(rig.server.requests("v1/sdk/inapp/manifest").first?.headers["Clikgate-Layout-Schema"], "2")
+        XCTAssertEqual(rig.server.requests("v1/sdk/inapp/manifest").first?.headers["Clikgate-Layout-Schema"], "3")
     }
 
     func testTheAppsValuesFillTheWordsJustBeforeDrawingAndNeverLeaveThePhone() throws {

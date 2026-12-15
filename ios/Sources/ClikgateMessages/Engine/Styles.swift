@@ -11,7 +11,7 @@ enum MsgFill: Sendable {
 /// units: design units on the 360-unit frame, points for Match my app.
 ///
 /// A reference type: a resolver makes a new one for each block and nothing changes it afterwards.
-final class MsgStyle: @unchecked Sendable {
+@_spi(ClikgateBlocks) public final class MsgStyle: @unchecked Sendable {
     var padding = MsgEdges.zero
     var spacing = 0.0
     var background: MsgFill?
@@ -39,7 +39,67 @@ final class MsgStyle: @unchecked Sendable {
     /// The unfilled part of a progress bar.
     var track: MsgColor?
 
-    init() {}
+    @_spi(ClikgateBlocks) public init() {}
+
+    /// What an add-on reads and sets of a style, in this order: padding (top, right, bottom, left), spacing, corner
+    /// radius, border width, opacity, width and height (NaN: not set), font size, weight, line height, letter
+    /// spacing, least height, icon size, align and text align (by number; NaN: not set), and 1 for a pill.
+    @_spi(ClikgateBlocks) public var numbers: [Double] {
+        get {
+            [padding.top, padding.right, padding.bottom, padding.left, spacing, cornerRadius, borderWidth, opacity, width ?? .nan, height ?? .nan,
+             fontSize, Double(fontWeight), lineHeight, letterSpacing, minHeight, iconSize, align.map { Double($0.rawValue) } ?? .nan,
+             textAlign.map { Double($0.rawValue) } ?? .nan, isPill ? 1 : 0]
+        }
+        set {
+            guard newValue.count == 19 else { return }
+            func whole(_ value: Double) -> Int? { value.isNaN ? nil : Int(value) }
+            padding = MsgEdges(top: newValue[0], right: newValue[1], bottom: newValue[2], left: newValue[3])
+            spacing = newValue[4]
+            cornerRadius = newValue[5]
+            borderWidth = newValue[6]
+            opacity = newValue[7]
+            width = newValue[8].isNaN ? nil : newValue[8]
+            height = newValue[9].isNaN ? nil : newValue[9]
+            fontSize = newValue[10]
+            fontWeight = whole(newValue[11]) ?? 400
+            lineHeight = newValue[12]
+            letterSpacing = newValue[13]
+            minHeight = newValue[14]
+            iconSize = newValue[15]
+            align = whole(newValue[16]).flatMap(MsgAlign.init)
+            textAlign = whole(newValue[17]).flatMap(MsgAlign.init)
+            isPill = newValue[18] == 1
+        }
+    }
+
+    /// Its colour, border colour, track colour and background colour as `0xRRGGBBAA`: -1 for none, and a background
+    /// that isn't one colour reads -2 (set, -2 leaves it as it is).
+    @_spi(ClikgateBlocks) public var colors: [Int] {
+        get {
+            func number(_ color: MsgColor?) -> Int {
+                guard let color = color else { return -1 }
+                return Int(color.red) << 24 | Int(color.green) << 16 | Int(color.blue) << 8 | Int(color.alpha)
+            }
+            var fill = -1
+            if case .color(let color)? = background { fill = number(color) } else if background != nil { fill = -2 }
+            return [number(color), number(borderColor), number(track), fill]
+        }
+        set {
+            guard newValue.count == 4 else { return }
+            func made(_ value: Int) -> MsgColor? {
+                value < 0 ? nil : MsgColor(red: UInt8(value >> 24 & 255), green: UInt8(value >> 16 & 255), blue: UInt8(value >> 8 & 255), alpha: UInt8(value & 255))
+            }
+            color = made(newValue[0])
+            borderColor = made(newValue[1])
+            track = made(newValue[2])
+            if newValue[3] != -2 { background = made(newValue[3]).map(MsgFill.color) }
+        }
+    }
+
+    /// Takes the background of `other`, whatever it is.
+    @_spi(ClikgateBlocks) public func fill(from other: MsgStyle) {
+        background = other.background
+    }
 }
 
 /// Turns a block's raw style into numbers and colours.

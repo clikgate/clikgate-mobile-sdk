@@ -349,13 +349,19 @@ final class MsgStoryHost: MsgStoryControls {
         }
         guard shown == true else { return dismiss(MsgStoryEnd.gone) }
         let part = p.story.parts[index]
+        // A question holds the part's time from its first touch; the thank-you then gets the part's whole time
+        surface?.onHold = { [weak self] hold in
+            guard let self = self, self.playing === p, p.index == index else { return }
+            if !hold { self.clock.start(MsgStoryClock.duration(part.milliseconds)) }
+            if hold { self.clock.pause(MsgStoryPause.answering) } else { self.clock.resume(MsgStoryPause.answering) }
+        }
         p.index = index
         p.wanted = nil
         p.prepared = prepared
         let first = !p.seenParts.contains(index)
         if first { p.seenParts.append(index) }
         clock.start(MsgStoryClock.duration(part.milliseconds), elapsed: elapsed)
-        clock.resume(MsgStoryPause.loading)
+        clock.resume(MsgStoryPause.loading | MsgStoryPause.answering)
         listener?.storyPart(ref, show: p.show, partId: part.id, index: index, count: p.story.parts.count, first: first)
         UIAccessibility.post(notification: .screenChanged, argument: surface)
         // The window changed size while another story was being made ready: once more, for the size it has now

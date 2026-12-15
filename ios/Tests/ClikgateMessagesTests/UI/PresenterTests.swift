@@ -1,7 +1,7 @@
 import Clikgate
 import UIKit
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// The module end to end with a scripted server: a signed manifest arrives, images download, places fill, pop-up
 /// messages show at their moments, taps run their actions, views and taps become events, the language switches.

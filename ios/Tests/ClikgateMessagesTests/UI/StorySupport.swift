@@ -1,6 +1,6 @@
 import UIKit
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// A story player on a stage, with time the test moves by hand, and everything it says written down.
 @MainActor

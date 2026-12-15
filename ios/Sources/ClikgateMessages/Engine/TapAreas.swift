@@ -97,9 +97,21 @@ extension MsgSurfaceLayout {
     func resolveTaps(untappable: [String], prefix: String) {
         var candidates = ContiguousArray<MsgBox>()
         for box in boxes where box.kind == .button || (box.block.tap != nil && !untappable.has(prefix + box.id)) { candidates.append(box) }
-        let resolved = MsgTapAreas.resolve(candidates)
-        tapDropped = resolved.dropped
-        hits = MsgTapAreas.areas(resolved.kept, width: width, height: height, scale: scale)
+        // An add-on's block has taps of its own, and decides what else takes one around it
+        if MsgBlockHost.installed?.taps(self, candidates) == true { return }
+        settle(candidates, candidates, [])
+    }
+
+    /// Of `candidates`, the `eligible` ones that keep their tap (the others are dropped), and where those and
+    /// `parts` (boxes that take a tap that is never dropped or counted) each answer to touches.
+    @_spi(ClikgateBlocks) public func settle(_ candidates: ContiguousArray<MsgBox>, _ eligible: ContiguousArray<MsgBox>, _ parts: ContiguousArray<MsgBox>) {
+        let kept = MsgTapAreas.resolve(eligible).kept
+        var dropped: [String] = []
+        for box in candidates where !kept.contains(where: { $0 === box }) { dropped.append(box.id) }
+        tapDropped = dropped
+        var taking = ContiguousArray<MsgBox>()
+        for box in boxes where kept.contains(where: { $0 === box }) || parts.contains(where: { $0 === box }) { taking.append(box) }
+        hits = MsgTapAreas.areas(taking, width: width, height: height, scale: scale)
     }
 
     /// The tappable box whose area holds a point (layout units).

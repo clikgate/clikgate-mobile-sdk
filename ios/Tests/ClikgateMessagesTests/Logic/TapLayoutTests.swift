@@ -1,5 +1,5 @@
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// Taps on any block (layout version 2): how a `tap` is read, that it never hides a message, and what a tap whose
 /// action isn't allowed costs.

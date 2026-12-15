@@ -111,7 +111,17 @@ final class MsgEntry: @unchecked Sendable {
     }
 
     /// (A story shows over the screen, like a pop-up: its circles' place isn't its own)
-    var ref: MsgRef { MsgRef(id: id, version: version, variant: variant, placeKey: story == nil ? placeKey : nil, isPreview: isPreview) }
+    var ref: MsgRef {
+        let ref = MsgRef(id: id, version: version, variant: variant, placeKey: story == nil ? placeKey : nil, isPreview: isPreview)
+        ref.grant = grant
+        return ref
+    }
+
+    /// The flow grant it came with, when a flow granted it to this person.
+    var grant: String?
+
+    /// What this person's views, taps and answers of it are counted under: the message, or the grant it came with.
+    var counted: String { id + (grant ?? "") }
 
     /// The languages it has words in.
     var languages: [String] {
@@ -255,7 +265,8 @@ final class MsgManifest: @unchecked Sendable {
             } catch {
                 guard let listed = listed, failure >= 0 else { continue }
                 let ref = MsgRef(id: r.string(listed, "id") ?? "", version: r.int(listed, "version"), variant: r.string(listed, "variant"))
-                if signed == nil { ref.detail = MsgWords.word(failure, in: MsgSigning.details) }
+                // Which part of the signature check failed; or which block isn't drawn here
+                ref.detail = signed == nil ? MsgWords.word(failure, in: MsgSigning.details) : MsgBlockHost.missing((signed?["message"] as? [String: Any])?["content"])
                 manifest.skipped.append((ref, MsgSkipReason.from(error)))
             }
         }
@@ -297,6 +308,8 @@ final class MsgManifest: @unchecked Sendable {
     /// reached. What names the message and its layout are read strictly (the layout must parse with this SDK's
     /// schema version); the rest leniently.
     static func entry(_ signed: [String: Any], _ listed: [String: Any]?) throws -> MsgEntry {
+        // First of all, a block this app doesn't draw: nothing of the message is shown, and the block is named
+        if MsgBlockHost.missing((signed["message"] as? [String: Any])?["content"]) != nil { throw MsgSkipReason.blockNotDrawn }
         let strict = MsgReader()
         guard let message = strict.object(signed, "message"), let id = strict.string(signed, "message_id"), MsgPattern.isId(id, prefix: "iam_"),
               let version = strict.int(signed, "version"), let formatName = strict.string(message, "format"),
@@ -378,6 +391,10 @@ final class MsgManifest: @unchecked Sendable {
         entry.isPreview = r.object(signed, "preview") != nil
         if let start = r.number(signed, "not_before") { entry.notBefore = Date(timeIntervalSince1970: start) }
         if let end = r.number(signed, "not_after") { entry.notAfter = Date(timeIntervalSince1970: end) }
+        // A message a flow granted this person: until the grant ends, and counted for that grant
+        let grant = r.object(listed, "grant")
+        entry.grant = r.string(grant, "id")
+        if let until = r.date(grant, "ends_at"), until < entry.notAfter ?? until.addingTimeInterval(1) { entry.notAfter = until }
         entry.stamp = (version &* 2 &+ (entry.isPreview ? 1 : 0)) ^ (entry.variant ?? "").hashValue
         return entry
     }

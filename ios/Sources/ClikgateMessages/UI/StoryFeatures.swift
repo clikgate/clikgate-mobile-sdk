@@ -244,7 +244,7 @@ extension MsgPresenter: MsgStoryListener {
             leaveAtEnd(entry)
             if !entry.isPreview {
                 ledger.saw(storyKey(entry))
-                ledger.markShown(entry.id)
+                ledger.markShown(entry.counted)
                 saveLedger()
                 refreshAll()
             }

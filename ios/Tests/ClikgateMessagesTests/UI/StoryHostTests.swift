@@ -1,6 +1,6 @@
 import UIKit
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// The story player: opening behind the same checks as every message, time, touches, what holds time still,
 /// memory, window sizes and closing.

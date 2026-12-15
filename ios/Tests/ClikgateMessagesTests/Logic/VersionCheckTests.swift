@@ -1,5 +1,5 @@
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// The version check: how often (180 seconds by default, 60 to 900, only longer by Clikgate's switch, 600 in Low Data
 /// Mode), skipped after other traffic, never in the background, at most 60 an hour, growing waits after failures, a

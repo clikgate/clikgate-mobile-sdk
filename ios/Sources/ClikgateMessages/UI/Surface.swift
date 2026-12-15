@@ -120,12 +120,19 @@ struct MsgPlainComponent: MsgBlockComponent {
 /// so positions, proportions and line breaks are the same on every screen. There is no Auto Layout and nothing
 /// measures itself: every frame is a number the engine worked out off the main thread.
 @MainActor
-final class MsgSurfaceView: UIView {
-    let surface: MsgSurfaceLayout
+final class MsgSurfaceView: UIView, MsgSurfaceDrawing {
+    /// What is drawn: the surface of the message, or of the state its add-on's block is in now.
+    private(set) var surface: MsgSurfaceLayout
     let message: MsgRef
-    private let content = UIView()
+    /// Holds the views of the boxes, at the size of the layout.
+    let content = UIView()
     /// The view of each box, in the order of the surface's boxes.
-    private var blockViews = ContiguousArray<UIView>()
+    private(set) var blockViews = ContiguousArray<UIView>()
+    private let context: MsgSurfaceContext
+    private let components: MsgComponents
+    /// In a story, holds the part's time (true) from the first touch of a question, and starts it again (false) once
+    /// the thank-you is up.
+    var onHold: ((Bool) -> Void)?
     private let screenScale: CGFloat
     private(set) var scale: CGFloat
     /// What stands before the surface's text ids in the message's words.
@@ -170,20 +177,29 @@ final class MsgSurfaceView: UIView {
         screenScale = CGFloat(prepared.screenScale)
         scale = CGFloat(surface.scale)
         prefix = index < prepared.layout.slides.count ? prepared.layout.slides[index].prefix : ""
+        context = MsgSurfaceContext(prepared: prepared, surfaceIndex: index, fonts: fonts, onTap: onTap)
+        self.components = components
         // As wide as its space (a design frame narrower than that is centred in it)
         super.init(frame: CGRect(origin: .zero, size: MsgGeometry.clean(CGSize(width: prepared.env.width, height: surface.pointHeight))))
         clipsToBounds = true
         content.bounds = try MsgGeometry.frame(x: 0, y: 0, w: surface.width, h: surface.height)
         addSubview(content)
+        try build()
+        applyScale()
+    }
 
-        let context = MsgSurfaceContext(prepared: prepared, surfaceIndex: index, fonts: fonts, onTap: onTap)
+    /// The views of the surface's boxes.
+    private func build() throws {
+        let prepared = context.prepared, components = components, context = context
+        let stage = MsgBlockHost.installed as? MsgBlockStage
         for box in surface.boxes {
-            let component = components.component(for: box.kind)
             try MsgFault.hit(.componentMake)
             var frame = try MsgGeometry.frame(x: box.x, y: box.y, w: box.w, h: box.h)
             if MsgFault.shouldCorrupt(.componentMake) { frame.origin.x = .nan }
             guard frame.origin.x.isFinite, frame.origin.y.isFinite else { throw MsgSkipReason.layoutFailed }
-            let view = try component.makeView(box, context)
+            let make = { try components.component(for: box.kind).makeView(box, context) }
+            // A box of an add-on's block: its view is the add-on's
+            let view = try (box.block.extra == nil ? nil : stage?.view(box, self, make)) ?? make()
             view.frame = frame
             content.addSubview(view)
             blockViews.append(view)
@@ -192,8 +208,40 @@ final class MsgSurfaceView: UIView {
                 (view as? MsgBoxView)?.makeTappable(label: box.block.tapLabelId.flatMap { prepared.env.texts[context.prefix + $0] })
             }
         }
+        stage?.built(self)
+    }
+
+    /// Shows `other`, the same message with its add-on's block in another state, in place of what is shown: the same
+    /// frame, new views for its boxes.
+    func show(_ other: MsgSurfaceLayout) throws {
+        for view in blockViews { view.removeFromSuperview() }
+        blockViews.removeAll()
+        surface = other
+        try build()
         applyScale()
     }
+
+    /// The words of a text id, as they are shown.
+    func words(_ id: String?) -> String? { id.flatMap { context.prepared.env.texts[prefix + $0] } }
+
+    /// An event of the add-on's block, with `fields`; `remember` 1 keeps that the message was revealed, 2 that its
+    /// question was answered (by the grant it came with, else by the message). A preview leaves nothing behind.
+    func record(_ type: String, _ fields: [String: Any], remember: Int) {
+        guard let presenter = MsgPresenter.live else { return }
+        presenter.events.add(type, message: message, fields: fields)
+        if remember > 0, !message.isPreview {
+            presenter.ledger.saw(remember == 1 ? "r:" + message.id : "q:" + message.counted)
+            presenter.saveLedger()
+        }
+    }
+
+    /// True when the message was revealed before on this phone (`kind` 1) or its question answered (2).
+    func remembers(_ kind: Int) -> Bool {
+        MsgPresenter.live?.ledger.hasSeen(kind == 1 ? "r:" + message.id : "q:" + message.counted) == true
+    }
+
+    /// True for a preview: what it does counts for nothing, and it is tried again from the start.
+    var isPreview: Bool { message.isPreview }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }

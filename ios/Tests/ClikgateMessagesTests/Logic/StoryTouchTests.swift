@@ -1,5 +1,5 @@
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// What one finger on a story means: tap on, tap back, hold, pull down, swipe sideways.
 @MainActor

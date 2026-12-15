@@ -1,5 +1,5 @@
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 final class ActionSafetyTests: XCTestCase {
     private let link = TestIds.make("lnk_", "A")

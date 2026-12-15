@@ -1,6 +1,6 @@
 import UIKit
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// Taps on any block as they are drawn and touched, and the cover over the app's own values in a picture for the
 /// dashboard.

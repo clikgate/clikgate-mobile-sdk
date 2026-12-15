@@ -1,5 +1,5 @@
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// The event queue (offline, sent once, 7-day drop) and the manifest loader (ETag, every message's own signature,
 /// languages in headers, kept for offline use).

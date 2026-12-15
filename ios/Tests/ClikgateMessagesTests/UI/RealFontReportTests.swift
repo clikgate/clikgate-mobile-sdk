@@ -1,7 +1,7 @@
 import CryptoKit
 import UIKit
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// The real-font report of the shared layout rules: every case and variant of the conformance suite laid out with the
 /// system's own text engine (CoreText) and drawn by the real views, once with the stand-in font (Inter 4.1, the two

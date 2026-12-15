@@ -1,6 +1,6 @@
 import UIKit
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// Stories end to end with a scripted server: a row of circles in a place, each opening its story over the app,
 /// the header, what is counted and sent, triggers, the pop-up switch, phone previews and the device condition.

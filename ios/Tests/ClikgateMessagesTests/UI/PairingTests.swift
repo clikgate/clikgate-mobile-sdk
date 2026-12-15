@@ -1,6 +1,6 @@
 import UIKit
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// Pairing a phone with the dashboard, and ending a pairing. Nothing pairs a phone but its user: whether the code
 /// was typed, scanned or came as a link, the phone asks first, and pairs on yes. The dashboard's pairing link is a
