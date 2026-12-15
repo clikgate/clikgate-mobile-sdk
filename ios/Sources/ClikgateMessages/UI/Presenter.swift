@@ -463,6 +463,7 @@ final class MsgPresenter {
             let listed = manifest.entry(shown.entry.id)
             if listed == nil || manifest.revokes && listed?.stamp != shown.entry.stamp { shown.host.dismiss(.hostGone) }
         }
+        storyCheck()
         if let reset = manifest.limitsResetAt { ledger.reset(at: reset) }
         runtime.actionPolicy = manifest.policy(schemes: MsgRuntime.appSchemes(), customKeys: customKeys.value)
         unfilled.removeAll()
@@ -819,6 +820,7 @@ final class MsgPresenter {
         if let shown = overlay, (shown.entry.notAfter?.timeIntervalSinceNow ?? 1) <= 0 || shown.entry.isPreview && !pairedNow {
             shown.host.dismiss(.hostGone)
         }
+        storyCheck()
     }
 
     /// True when the message `id` is past its signed end: a tap on it does nothing, and it is taken down.

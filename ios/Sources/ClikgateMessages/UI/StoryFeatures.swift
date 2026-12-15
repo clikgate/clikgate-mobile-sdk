@@ -9,6 +9,8 @@ final class MsgStoryShowing {
     /// It counts against the pop-ups of the session (a trigger opened it).
     let counts: Bool
     var show = -1
+    /// The story that is up.
+    var up: MsgEntry?
     var current: String?
     var partId: String?
     var tracker: MsgViewTracker?
@@ -186,6 +188,13 @@ extension MsgPresenter: MsgStoryListener {
         }
     }
 
+    /// The story that is up is looked at again (another manifest came, an end may have passed, it just came up):
+    /// it stays while what let it show still does (it is listed and signed, its end hasn't come, a preview is on a
+    /// phone that is still paired). Else it closes, as a pop-up does. (One listed in another version closes at its next part.)
+    func storyCheck() {
+        if let entry = storyShowing?.up, !storyAllowed(entry) { runtime.storyHost?.dismiss(MsgStoryEnd.gone) }
+    }
+
     /// The player, set up for this presenter the first time a story opens.
     private func installStories() -> MsgStoryHost {
         let host = runtime.stories
@@ -220,6 +229,7 @@ extension MsgPresenter: MsgStoryListener {
 
     func storyPart(_ story: MsgRef, show: Int, partId: String, index: Int, count: Int, first: Bool) {
         guard let showing = storyShowing, let entry = showing.row.first(where: { $0.id == story.id }) else { return }
+        showing.up = entry
         showing.current = story.id
         showing.partId = partId
         if show != showing.show {
@@ -231,6 +241,7 @@ extension MsgPresenter: MsgStoryListener {
                 showing.tracker = track(view, entry: entry, choice: choice(entry), overlay: true, showing: MsgShowing(id: entry.id))
             }
             if firstStory, showing.counts { ledger.recordOverlay() }
+            leaveAtEnd(entry)
             if !entry.isPreview {
                 ledger.saw(storyKey(entry))
                 ledger.markShown(entry.id)

@@ -288,6 +288,28 @@ final class StoriesFeatureTests: XCTestCase {
         XCTAssertEqual(events(rig, "inapp_tap").first?["button_id"] as? String, "message", "a whole-message tap is named")
     }
 
+    func testAStoryThatIsUpClosesWhenItsMessageIsWithdrawnAndAtItsSignedEnd() throws {
+        // Parts of fifteen seconds: within this test nothing moves on by itself
+        let long = S.story([S.part("a", seconds: 15), S.part("b", seconds: 15)])
+        let rig = rig([S.message(content: long)])
+        openFirst(rig)
+        spin(0.5)
+        // The story is withdrawn in the dashboard: the next manifest no longer lists it
+        rig.server.always("v1/sdk/inapp/manifest", TestSigner().response(TestManifest.body([]), etag: "W/\"2\""))
+        rig.presenter.fetch()
+        wait(4, "the withdrawn story closed", until: { !self.host(rig).isOpen })
+        XCTAssertEqual(events(rig, "inapp_story_part_view").count, 1, "its next part never came up")
+        rig.presenter.runtime.hideAll()
+        // A story open when its signed end comes
+        let end = Int(Date().timeIntervalSince1970) + 4
+        let ending = self.rig([S.message(content: long, extra: ["not_after": end])])
+        openFirst(ending)
+        XCTAssertLessThan(Date().timeIntervalSince1970, Double(end), "it opened before its end")
+        wait(8, "the story closed at its end", until: { !self.host(ending).isOpen })
+        XCTAssertGreaterThanOrEqual(Date().timeIntervalSince1970, Double(end))
+        XCTAssertLessThan(Date().timeIntervalSince1970, Double(end) + 3, "at its end, not at its next part")
+    }
+
     // MARK: Preview on my phone
 
     func testAStoryPreviewedOnAPairedPhoneSendsThePhonesKindItsOrientationAndEachPartsChecks() throws {
