@@ -6,6 +6,8 @@ import PackageDescription
 //   leaderboards, promo codes, share helpers).
 // - `ClikgateEngage`: the in-app messages add-on, installed separately on top of the Clikgate SDK. Its module is
 //   `ClikgateMessages` (apps `import ClikgateMessages`).
+// - `ClikgateEngageBlocks`: the Question and Reveal blocks of in-app messages, an add-on to `ClikgateEngage` (apps
+//   `import ClikgateEngageBlocks` and call `ClikgateEngageBlocks.install()`). It has its own size budget (< 80 KB).
 //
 // Three modules:
 // - `Clikgate`: the core SDK. It never depends on the other two.
@@ -21,6 +23,7 @@ let package = Package(
     products: [
         .library(name: "Clikgate", targets: ["Clikgate", "ClikgateEngage"]),
         .library(name: "ClikgateEngage", targets: ["ClikgateMessages"]),
+        .library(name: "ClikgateEngageBlocks", targets: ["ClikgateEngageBlocks"]),
     ],
     targets: [
         .target(
@@ -42,6 +45,12 @@ let package = Package(
             resources: [.copy("Resources/PrivacyInfo.xcprivacy")],
             swiftSettings: [.enableExperimentalFeature("StrictConcurrency")]
         ),
+        .target(
+            name: "ClikgateEngageBlocks",
+            dependencies: ["ClikgateMessages"],
+            path: "Sources/ClikgateEngageBlocks",
+            swiftSettings: [.enableExperimentalFeature("StrictConcurrency")]
+        ),
         .testTarget(
             name: "ClikgateTests",
             dependencies: ["Clikgate"],
@@ -56,7 +65,7 @@ let package = Package(
         ),
         .testTarget(
             name: "ClikgateMessagesTests",
-            dependencies: ["ClikgateMessages", "Clikgate"],
+            dependencies: ["ClikgateMessages", "ClikgateEngageBlocks", "Clikgate"],
             path: "Tests/ClikgateMessagesTests",
             resources: [.copy("Fixtures")],
             swiftSettings: [.enableExperimentalFeature("StrictConcurrency")]
