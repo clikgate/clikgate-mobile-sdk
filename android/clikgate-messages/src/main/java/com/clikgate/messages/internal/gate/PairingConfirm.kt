@@ -60,9 +60,9 @@ internal object PairingConfirm {
             .setMessage(words(activity))
             .setPositiveButton(R.string.clikgate_msg_pair_yes) { _, _ -> say(true) }
             .setNegativeButton(R.string.clikgate_msg_pair_no) { _, _ -> say(false) }
-            .setOnCancelListener { say(false) }
+            .setOnCancelListener { Guard.mainDo(GuardSite.CALLBACK, null) { answer(false) } }
             // After a button or a cancel this changes nothing; alone, the question went with its screen
-            .setOnDismissListener { say(null) }
+            .setOnDismissListener { Guard.mainDo(GuardSite.CALLBACK, null) { answer(null) } }
             .create()
         dialog.show()
         up = Question(dialog, WeakReference(activity), answer)
