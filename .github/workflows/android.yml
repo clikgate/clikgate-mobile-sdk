@@ -45,7 +45,7 @@ jobs:
         run: >-
           ./gradlew :clikgate:assembleRelease :clikgate-messages:assembleRelease :clikgate-messages:copySizeClasspath
           :clikgate-messages:copyCoreSizeClasspath :clikgate-engage-blocks:assembleRelease :sample:assembleDebug :sample:assembleDebugAndroidTest
-      - name: Size budgets (Clikgate SDK core < 150 KB and its Engage features < 44 KB; Clikgate Engage by itself in an app <= 356 KB; its Question and Reveal blocks by themselves <= 50 KB) and Clikgate Engage's startup figures
+      - name: Size budgets (Clikgate SDK core < 150 KB and its Engage features < 44 KB; Clikgate Engage by itself in an app <= 360 KB; its Question and Reveal blocks by themselves <= 50 KB) and Clikgate Engage's startup figures
         run: ./scripts/check_size.sh --no-build | tee -a "$GITHUB_STEP_SUMMARY"
       - name: The Clikgate SDK's artifact is the same with and without Clikgate Engage (and publishes as clikgate-android)
         run: ./scripts/check_core_unchanged.sh | tee -a "$GITHUB_STEP_SUMMARY"

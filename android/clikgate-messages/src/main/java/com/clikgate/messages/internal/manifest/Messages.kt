@@ -124,7 +124,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     /** The clock that only runs forward, whatever the phone's date is set to (replaced in tests). */
     @Volatile @JvmField var uptime: () -> Long = android.os.SystemClock::elapsedRealtime
     /** The languages the app declares in its locale config, read once a launch (replaced in tests). */
-    @Volatile @JvmField var localeConfig: (Context) -> List<String> = Languages::appLanguages
+    @Volatile @JvmField var localeConfig: (Context) -> List<String> = { Languages.appLanguages(it) }
 
     // ------------------------------------------------------------------------------- the screen in front (main thread)
     /** The name the app last gave each of its screens (activities), held weakly. */
@@ -226,7 +226,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         if (runtime.display == null) runtime.display = this
         if (runtime.overlayChrome == null) runtime.overlayChrome = Chrome
         if (runtime.carouselChrome == null) runtime.carouselChrome = Chrome
-        if (runtime.storyChrome == null) runtime.storyChrome = StoryHeader(::storyTitle)
+        if (runtime.storyChrome == null) runtime.storyChrome = StoryHeader { storyTitle(it) }
         if (runtime.storyListener == null) runtime.storyListener = StoryEvents
         Safety.setReporter(this)
         runtime.tracker.addListener(this)
@@ -314,7 +314,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         watchNetwork()
         // The app's open: one version check, then the manifest at once (a person's own audiences change too)
         Updates.start(app ?: return)
-        fetch()
+        // (a manifest that failed a moment ago, before the module slept and woke, keeps its own wait)
+        if (Updates.manifestDue()) fetch()
         // A preview phone waits for the dashboard's word once its manifest is in
         Updates.waitLoop()
         events.flush()
@@ -425,9 +426,10 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             // The version this manifest is at least as new as
             val asked = Updates.latest
             // At most 30 manifest calls an hour, counted right here, whatever asked for them
-            if (counted && !Updates.take(Updates.manifests)) {
+            // (the module was stopped while this waited its turn: no call, and no failure either)
+            if (!Updates.on() || (counted && !Updates.take(Updates.manifests))) {
                 // Not a failure: it is asked for again when the oldest call of the hour leaves it
-                MsgLog.d("30 manifest calls in the last hour: this one waits")
+                if (Updates.on()) MsgLog.d("30 manifest calls in the last hour: this one waits")
                 return@onNetwork MessageThreads.onState({ Updates.capped() }) { Updates.capped() }
             }
             val answer = MessagesRuntime.http.call("GET", MSG + path, null, headers, MAX_MANIFEST)
@@ -741,7 +743,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
                 links[id] = LinkTarget(deep?.let { Entry.text(it, "path") }, data, Entry.text(link, "web_url"), true)
             }
         }
-        e.policy = ActionPolicy.read(settings, links, customKeys, ::ownsUri)
+        e.policy = ActionPolicy.read(settings, links, customKeys) { ownsUri(it) }
         try {
             if (story) {
                 val layout = StoryParser.read(e.content)
@@ -2117,7 +2119,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         everNamed = false
         declared = null
         resyncAt = 0
-        localeConfig = Languages::appLanguages
+        localeConfig = { Languages.appLanguages(it) }
         clickId = { Clikgate.attributionMetadata()["cg_click_id"] }
         clock = System::currentTimeMillis
         Fonts.faces = null

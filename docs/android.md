@@ -572,7 +572,7 @@ taps the final Submit; a message closed before that sends nothing and asks again
 per person and message; a message revealed before opens revealed) and `inapp_code_copied`. Answers are your
 customers' own words: the SDK never writes them to Logcat and keeps them only until they are sent. Both blocks work
 with a hardware keyboard and with TalkBack, and with animations switched off on the phone a Reveal opens with one
-short fade. In a native Android app that already has Clikgate Engage the blocks add 46.2 KB after R8; our build
+short fade. In a native Android app that already has Clikgate Engage the blocks add 46.3 KB after R8; our build
 keeps them at or under 50 KB.
 
 **One small check per app launch until you publish.** Until your organisation publishes its first message
@@ -586,9 +586,9 @@ paired doesn't have, and which isn't made by looking. You can also switch
 messages off yourself with `ClikgateMessages.setEnabled(false)` (any time, from any thread; remembered across
 launches). Deep links, attribution, goals and referrals are never affected.
 
-**Size.** In a native Android app that already has the Clikgate SDK, Clikgate Engage adds 355.9 KB after R8; our
-build keeps it at or under 356 KB in a native app. With its Compose layer in use it is 362.4 KB, and in an app made with
-React Native or Flutter, which also keeps the hooks those packages call, 361.9 KB; those two figures are measured
+**Size.** In a native Android app that already has the Clikgate SDK, Clikgate Engage adds 356.3 KB after R8; our
+build keeps it at or under 360 KB in a native app. With its Compose layer in use it is 362.5 KB, and in an app made with
+React Native or Flutter, which also keeps the hooks those packages call, 362.1 KB; those two figures are measured
 and have no limit.
 
 **Only messages your organisation signed.** Before a message can be published, your organisation's own signing

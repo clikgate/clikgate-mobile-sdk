@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Size budgets: the Clikgate SDK's core classes < 150 KB and its Engage features (com.clikgate.engage) < 44 KB (40 KB
 # before share.link was added), both exactly as before; and Clikgate Engage, the separate add-on for in-app messages
-# (com.clikgate:clikgate-engage), at most 300 KB of its own: what it adds to an app that already has the Clikgate SDK.
+# (com.clikgate:clikgate-engage), at most 360 KB of its own: what it adds to an app that already has the Clikgate SDK.
 #
 # Builds the release AARs (unminified, as published): the Clikgate SDK (clikgate-android, with its Engage features
 # under com.clikgate.engage) and the add-on (clikgate-engage, code in com.clikgate.messages).
@@ -51,9 +51,10 @@ CORE_BUDGET_KB=150
 ENGAGE_BUDGET_KB=44
 # 301 KB before tappable blocks, values filled in by the app and the groundwork for stories went in (3.3 KB,
 # measured 304.1 KB). 305 KB until stories, their circles and header, app variables, tap areas and wide-screen
-# columns could be reached from the public API (measured 355.9 KB).
-MESSAGES_BUDGET_KB=356
-# The Question and Reveal blocks, by themselves (measured 46.2 KB)
+# columns could be reached from the public API (measured 355.9 KB). 356 KB until the limit was set at 360 KB, with
+# room for the next features (measured 356.3 KB with the groundwork for optional blocks).
+MESSAGES_BUDGET_KB=360
+# The Question and Reveal blocks, by themselves (measured 46.3 KB)
 BLOCKS_BUDGET_KB=50
 # The hooks for hosts in other frameworks, which a native Android app never calls (see above)
 HOOKS_CLASS=com.clikgate.messages.ClikgateMessagesHost

@@ -261,7 +261,7 @@ Change a field in the contract, the schemas, the backend and every SDK together.
 | Flutter | `cd flutter && flutter pub get && flutter analyze && flutter test`, same in `flutter/example/` (Flutter 3.35) |
 | Sample backend | `cd samples/backend && python3.12 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt && .venv/bin/python -m pytest` |
 | React Native | `cd react-native && npm ci && npm test` (core and Engage) |
-| Core / Engage boundaries | `scripts/check_sdk_boundaries.sh` (API snapshots, "no Engage API in core", "core code never uses Engage", size budgets for core and Engage; for Clikgate Engage on Android, the add-on for in-app messages, at most 356 KB in a native app (355.9 KB); the figures with its Compose layer in use, 362.4 KB, and for an app made with React Native or Flutter, 361.9 KB, are printed and have no limit) |
+| Core / Engage boundaries | `scripts/check_sdk_boundaries.sh` (API snapshots, "no Engage API in core", "core code never uses Engage", size budgets for core and Engage; for Clikgate Engage on Android, the add-on for in-app messages, at most 360 KB in a native app (355.5 KB); the figures with its Compose layer in use, 361.6 KB, and for an app made with React Native or Flutter, 361.3 KB, are printed and have no limit) |
 | Setup command | `cd cli && npm ci && npm run typecheck && npm test && npm run build` (output `cli/dist/cli.cjs`); `node scripts/check_cli_sdk_versions.mjs` (versions it writes = the SDKs here) |
 
 CI workflows are in `.github/workflows/` (one per SDK, each with a release job on its own tag

@@ -70,7 +70,7 @@ internal class MessageSurfaceView(context: Context, frame: FramePlan) : GuardedG
         val owners = owner ?: return
         for (i in 0 until childCount) {
             val child = getChildAt(i)
-            val block = (child.layoutParams as Box).block
+            val block = (child.layoutParams as Box?)!!.block
             if (owners[block.block.id] == tapId) child.alpha = if (down) block.opacity * PRESSED else block.opacity
         }
     }
@@ -128,7 +128,7 @@ internal class MessageSurfaceView(context: Context, frame: FramePlan) : GuardedG
     override fun measureGuarded(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         for (i in 0 until childCount) {
             val child = getChildAt(i)
-            val box = child.layoutParams as Box
+            val box = (child.layoutParams as Box?)!!
             child.measure(
                 MeasureSpec.makeMeasureSpec(box.block.widthPx, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(box.block.heightPx, MeasureSpec.EXACTLY),
@@ -140,7 +140,7 @@ internal class MessageSurfaceView(context: Context, frame: FramePlan) : GuardedG
     override fun layoutGuarded(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         for (i in 0 until childCount) {
             val child = getChildAt(i)
-            val b = (child.layoutParams as Box).block
+            val b = (child.layoutParams as Box?)!!.block
             child.layout(b.left, b.top, b.right, b.bottom)
         }
     }
@@ -181,7 +181,7 @@ internal class MessageSurfaceView(context: Context, frame: FramePlan) : GuardedG
     private fun near(x: Float, y: Float): View? {
         for (i in 0 until childCount) {
             val c = getChildAt(i)
-            if (!c.isClickable || !tappable((c.layoutParams as Box).block)) continue
+            if (!c.isClickable || !tappable((c.layoutParams as Box?)!!.block)) continue
             // On a button or a tappable block itself: the touch is its own, as ever
             if (x >= c.left && x < c.right && y >= c.top && y < c.bottom) return null
         }
@@ -193,7 +193,7 @@ internal class MessageSurfaceView(context: Context, frame: FramePlan) : GuardedG
             for (area in frame.hitAreas) {
                 if (ux < area.x || ux >= area.x + area.w || uy < area.y || uy >= area.y + area.h) continue
                 val c = viewOf(area.id) ?: break
-                if (c.isClickable && tappable((c.layoutParams as Box).block)) return c
+                if (c.isClickable && tappable((c.layoutParams as Box?)!!.block)) return c
                 break
             }
         }
@@ -202,7 +202,7 @@ internal class MessageSurfaceView(context: Context, frame: FramePlan) : GuardedG
         var nearest = Float.MAX_VALUE
         for (i in 0 until childCount) {
             val c = getChildAt(i)
-            if (!c.isClickable || !tappable((c.layoutParams as Box).block)) continue
+            if (!c.isClickable || !tappable((c.layoutParams as Box?)!!.block)) continue
             val dx = maxOf(0f, (least - c.width) / 2f)
             val dy = maxOf(0f, (least - c.height) / 2f)
             if (x < c.left - dx || x >= c.right + dx || y < c.top - dy || y >= c.bottom + dy) continue

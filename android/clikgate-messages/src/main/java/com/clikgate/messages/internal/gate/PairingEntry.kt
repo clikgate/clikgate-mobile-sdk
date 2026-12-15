@@ -58,7 +58,7 @@ internal object PairingEntry {
                     }
                 }
                 .setNegativeButton(android.R.string.cancel) { _, _ -> no() }
-                .setOnCancelListener { no() }
+                .setOnCancelListener { Guard.mainDo(GuardSite.CALLBACK, null) { answer(false) } }
                 .create()
             dialog.show()
             true

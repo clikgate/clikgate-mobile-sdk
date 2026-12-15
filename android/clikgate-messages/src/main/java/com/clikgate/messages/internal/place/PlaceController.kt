@@ -596,7 +596,7 @@ internal class PlaceController(private val view: ClikgatePlaceView) {
         tellHeight(target, true)
         val a = ValueAnimator.ofInt(height, target)
         a.duration = MOVE_MS
-        a.addUpdateListener { Guard.mainDo(GuardSite.ANIMATION, null) { setHeight(it.animatedValue as Int) } }
+        a.addUpdateListener { Guard.mainDo(GuardSite.ANIMATION, null) { setHeight((it.animatedValue as Int?)!!) } }
         a.addListener(object : android.animation.AnimatorListenerAdapter() {
             override fun onAnimationEnd(animation: android.animation.Animator) {
                 Guard.mainDo(GuardSite.ANIMATION, null) {
