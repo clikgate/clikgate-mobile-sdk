@@ -340,8 +340,9 @@ final class MsgRuntime {
         storyHost?.dismiss(MsgStoryEnd.gone, animated: false)
     }
 
-    /// A message was drawn and the app is still running: a few seconds later, clear the crash note.
-    private func drawn() {
+    /// A message was drawn (or made ready for later, as a story's next part is) and the app is still running: a
+    /// few seconds later, clear the crash note.
+    func drawn() {
         guard !settleScheduled else { return }
         settleScheduled = true
         let sentinel = services.sentinel, queue = services.queue

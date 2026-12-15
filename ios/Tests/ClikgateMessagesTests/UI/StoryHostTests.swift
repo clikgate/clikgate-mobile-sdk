@@ -578,6 +578,50 @@ final class StoryHostTests: XCTestCase {
         XCTAssertEqual(s.closed, [])
     }
 
+    // MARK: The crash note
+
+    /// True while the note "a message is being drawn" stands on the phone.
+    private func noted(_ s: StoryStage) -> Bool {
+        let file = s.stage.folder.appendingPathComponent("state").appendingPathComponent("drawing.json")
+        return (MsgFile.read(file) as? [String: Any])?["drawing"] as? Bool == true
+    }
+
+    func testAPartMadeAheadIsDrawnUnderACrashNoteOfItsOwn() {
+        let s = StoryStage(self)
+        XCTAssertTrue(s.open([s.story("A", [s.part("p0"), s.part("p1")])]))
+        wait(10, "the story to open") { s.host.isOpen }
+        wait(10, "the next part to be ready") { s.host.holdsAhead }
+        wait(10, "the note to stand") { self.noted(s) }
+        // The first part is up and the app kept running: its note is cleared, while the next part waits
+        wait(10, "the note to be cleared") { !self.noted(s) }
+        spin(0.5)
+        XCTAssertTrue(s.host.holdsAhead)
+        let before = s.asked.count
+        s.tap(s.free(0.8))
+        XCTAssertEqual(s.host.position?.part, 1, "it was ready")
+        XCTAssertEqual(s.asked.count, before, "nothing was prepared at the tap")
+        XCTAssertTrue(noted(s), "what is drawn now is drawn under a note")
+        wait(10, "that note to be cleared too") { !self.noted(s) }
+    }
+
+    func testAPartMadeAheadLongAfterTheOneBeforeItCameUpLeavesNoCrashNoteStanding() {
+        let s = StoryStage(self)
+        // The next part takes its time (a slow phone, large pictures): it is ready after the first part's note was cleared
+        let quick = s.part("p1")
+        let slow = MsgStoryPart(id: "p1", milliseconds: 0) { width, pictures, done in
+            if pictures { MsgMain.after(4) { quick.prepare(width, pictures, done) } } else { quick.prepare(width, pictures, done) }
+        }
+        XCTAssertTrue(s.open([s.story("A", [s.part("p0", milliseconds: 60_000), slow])]))
+        wait(10, "the story to open") { s.host.isOpen }
+        wait(10, "the first part's note to be cleared") { s.host.position?.part == 0 && !self.noted(s) }
+        wait(10, "the next part to be ready") { s.host.holdsAhead }
+        XCTAssertTrue(noted(s), "it was made under a note")
+        // Nothing draws it while the person reads the part before it: the note doesn't stand all that time
+        wait(6, "the note to be cleared") { !self.noted(s) }
+        XCTAssertEqual(s.host.position?.part, 0)
+        XCTAssertTrue(s.host.holdsAhead)
+    }
+
     // MARK: Memory
 
     func testOnlyThePartThatIsUpAndTheNextOneHoldPictures() {

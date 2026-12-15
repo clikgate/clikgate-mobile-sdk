@@ -378,6 +378,8 @@ final class MsgStoryHost: MsgStoryControls {
         p.aheadAsk += 1
         if let ahead = p.ahead, ahead.index == index, abs(ahead.width - p.width) < 0.5 {
             p.ahead = nil
+            // Made a while ago: the crash note it was made under may be cleared, and it is drawn under one
+            services.sentinel.willDraw()
             return arrive(p, index, ahead.prepared, elapsed: elapsed)
         }
         p.ahead = nil
@@ -397,6 +399,8 @@ final class MsgStoryHost: MsgStoryControls {
         p.story.parts[next].prepare(width, true) { [weak self] got in
             guard let self = self, self.playing === p, p.aheadAsk == ask, !p.leaving, !self.lean, let got = got else { return }
             p.ahead = (next, width, got)
+            // (The crash note it was made under doesn't stand while it waits for its turn)
+            self.runtime?.drawn()
         }
     }
 
