@@ -1,4 +1,5 @@
 import XCTest
+@testable import ClikgateEngageBlocks
 @_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// Match my app styles from the app's theme, the weight rule, and which language version a person sees.
@@ -12,6 +13,9 @@ final class ThemeAndLanguageTests: XCTestCase {
         let cases = try XCTUnwrap((TestFiles.json("layout_conformance.json") as? [String: Any])?["cases"] as? [[String: Any]])
         var compared = 0
         for item in cases {
+            // (A Question or a Reveal is laid out by its add-on, with the same theme)
+            MsgBlockHost.installed = item["state"] == nil ? nil : AddOn.shared
+            defer { MsgBlockHost.installed = nil }
             let layout = try MsgLayoutParser.parse(item["layout"], format: item["format"] as? String ?? "")
             for dark in [false, true] {
                 var env = MsgLayoutEnvironment(width: 360)

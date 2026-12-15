@@ -60,7 +60,10 @@ final class BlocksFlowTests: XCTestCase {
         let stage = stage ?? Stage(self)
         stage.services.gate.setRemote(.unknown)
         let server = FakeServer(), signer = TestSigner()
-        server.always("v1/sdk/inapp/manifest", signer.response(TestManifest.body(messages)))
+        // (Limits that would let the message show again: only the blocks' own rules keep it away)
+        let settings: [String: Any] = ["limits": ["per_day": 10, "per_week": 10, "overlays_per_session": 5], "default_language": "en",
+                                       "text_scale_cap": 1.3]
+        server.always("v1/sdk/inapp/manifest", signer.response(TestManifest.body(messages, extra: ["settings": settings])))
         let presenter = MsgPresenter(runtime: stage.runtime, server: server, links: PresenterTests.FakeLinks(),
                                      stateRoot: stage.folder.appendingPathComponent("state"))
         presenter.assetFetcher = PresenterTests.FakeFetcher([])
@@ -239,7 +242,13 @@ final class BlocksFlowTests: XCTestCase {
         XCTAssertFalse(field.textView(field.text, shouldChangeTextIn: NSRange(location: 0, length: 0), replacementText: "\n"))
         wait(5, "the answers", until: { self.answers(rig).count == 3 })
         XCTAssertEqual(answers(rig)[2]["text"] as? String, "zebra crossing 0803")
-        // On the phone the answer is nowhere once it is sent: not in the module's files
+        // Never in the debug log; and once it is sent, nowhere on the phone: not in the module's files
+        XCTAssertFalse(MsgDebugLog.recent.joined().contains("zebra"))
+        rig.server.always("v1/sdk/inapp/events", MsgHTTPResponse(status: 200))
+        rig.presenter.events.flush()
+        wait(5, "the answers sent", until: { rig.presenter.events.waiting.isEmpty })
+        XCTAssertTrue(rig.server.requests("v1/sdk/inapp/events").contains { String(data: $0.body ?? Data(), encoding: .utf8)?.contains("zebra") == true })
+        rig.presenter.events.save()
         rig.presenter.saveLedger()
         rig.stage.drain(self)
         var kept = Data()
@@ -332,7 +341,8 @@ final class BlocksFlowTests: XCTestCase {
         XCTAssertNil(view(again, "cover_text"))
         XCTAssertEqual((view(again, "shop") as? UIControl)?.isEnabled, true)
         spin(0.3)
-        XCTAssertEqual(events(again, "inapp_reveal").count, 0)
+        // (the first one is still waiting to be sent: no second one is added)
+        XCTAssertEqual(events(again, "inapp_reveal").count, 1)
     }
 
     func testEveryAnimationEndsOnTimeWithoutBlockingTheApp() throws {

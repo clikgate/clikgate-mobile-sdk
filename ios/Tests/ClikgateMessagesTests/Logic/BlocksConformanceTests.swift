@@ -87,16 +87,21 @@ final class BlocksConformanceTests: LayoutConformanceTests {
         XCTAssertGreaterThanOrEqual(tally.boxes + tally.hitAreas, 30)
     }
 
-    /// Layout version 3 is read only where the blocks are drawn; a newer one never is.
+    /// Layout version 3 is read only where the blocks are drawn, and only for a layout with one of them; a newer one
+    /// never is.
     func testLayoutVersionThreeIsReadOnlyWithTheBlocks() throws {
-        func layout(_ version: Int) -> [String: Any] {
-            ["schema_version": version, "design_mode": "custom", "root": ["id": "r", "type": "container", "children": [["id": "t", "type": "text", "text": "t"]]]]
-        }
-        XCTAssertNoThrow(try MsgLayoutParser.parse(layout(3), format: "inline_card"))
-        XCTAssertEqual(thrown { _ = try MsgLayoutParser.parse(layout(4), format: "inline_card") }, .schemaVersionUnsupported)
+        let cases = try XCTUnwrap(suite()["cases"] as? [[String: Any]])
+        var reveal = try XCTUnwrap(cases.first { $0["name"] as? String == "reveal_card_closed" }?["layout"] as? [String: Any])
+        XCTAssertNoThrow(try MsgLayoutParser.parse(reveal, format: "inline_card"))
+        let plain: [String: Any] = ["schema_version": 3, "design_mode": "custom",
+                                    "root": ["id": "r", "type": "container", "children": [["id": "t", "type": "text", "text": "t"]]]]
+        XCTAssertEqual(thrown { _ = try MsgLayoutParser.parse(plain, format: "inline_card") }, .invalidLayout)
+        reveal["schema_version"] = 4
+        XCTAssertEqual(thrown { _ = try MsgLayoutParser.parse(reveal, format: "inline_card") }, .schemaVersionUnsupported)
+        reveal["schema_version"] = 3
         MsgBlockHost.installed = nil
-        XCTAssertEqual(thrown { _ = try MsgLayoutParser.parse(layout(3), format: "inline_card") }, .schemaVersionUnsupported)
-        XCTAssertNoThrow(try MsgLayoutParser.parse(layout(2), format: "inline_card"))
+        XCTAssertEqual(thrown { _ = try MsgLayoutParser.parse(plain, format: "inline_card") }, .schemaVersionUnsupported)
+        XCTAssertEqual(thrown { _ = try MsgLayoutParser.parse(reveal, format: "inline_card") }, .blockNotDrawn)
     }
 
     func testTheNumbersOfTheBlocksAreTheSuites() throws {

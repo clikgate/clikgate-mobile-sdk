@@ -1,4 +1,5 @@
 import XCTest
+@testable import ClikgateEngageBlocks
 @_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 final class LayoutParserTests: XCTestCase {
@@ -417,7 +418,16 @@ final class LayoutParserTests: XCTestCase {
     func testEveryConformanceFixtureParses() throws {
         let cases = try XCTUnwrap((TestFiles.json("layout_conformance.json") as? [String: Any])?["cases"] as? [[String: Any]])
         for item in cases {
-            XCTAssertNoThrow(try MsgLayoutParser.parse(item["layout"], format: item["format"] as? String ?? ""), item["name"] as? String ?? "")
+            let name = item["name"] as? String ?? ""
+            if item["state"] != nil {
+                // A Question or a Reveal: refused, first of all, unless its add-on draws it
+                XCTAssertThrowsError(try MsgLayoutParser.parse(item["layout"], format: item["format"] as? String ?? ""), name) {
+                    XCTAssertEqual($0 as? MsgSkipReason, .blockNotDrawn, name)
+                }
+                MsgBlockHost.installed = AddOn.shared
+            }
+            defer { MsgBlockHost.installed = nil }
+            XCTAssertNoThrow(try MsgLayoutParser.parse(item["layout"], format: item["format"] as? String ?? ""), name)
         }
     }
 }
