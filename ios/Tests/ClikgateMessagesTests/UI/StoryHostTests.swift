@@ -336,6 +336,46 @@ final class StoryHostTests: XCTestCase {
         wait(5, "the story to close") { t.closed == ["back"] }
     }
 
+    func testASwipeBackFromTheLeadingEdgeGoesToTheStoryBeforeWhenThereIsOne() {
+        let s = StoryStage(self)
+        XCTAssertTrue(s.open([s.story("A", [s.part("a0")]), s.story("B", [s.part("b0")])], start: 1))
+        wait(10, "the story to open") { s.host.isOpen }
+        let y = s.size.height / 2
+        s.drag(from: CGPoint(x: 5, y: y), to: CGPoint(x: 140, y: y))
+        s.waitPart(self, 0, 0)
+        XCTAssertEqual(s.closed, [], "the row stays up")
+        XCTAssertEqual(s.log.suffix(2), ["left 1/0 previous -", "part 0/0 first"])
+        // At the first story there is none before it: the same swipe is the way out
+        s.drag(from: CGPoint(x: 5, y: y), to: CGPoint(x: 140, y: y))
+        wait(5, "the story to close") { s.closed == ["back"] }
+    }
+
+    func testOnlyASwipeBackFromTheLeadingEdgeClosesNotAPullAHoldOrASwipeOnThatDriftedSideways() {
+        let s = StoryStage(self)
+        s.openThree(self)
+        let h = s.size.height
+        // A pull down that starts at the edge and drifts sideways, let go before a quarter of the height
+        s.drag(from: CGPoint(x: 5, y: h * 0.3), to: CGPoint(x: 90, y: h * 0.3 + 120), milliseconds: 800)
+        spin(0.3)
+        XCTAssertEqual(s.closed, [])
+        // Upward (the part's own content would scroll) with the same drift
+        s.drag(from: CGPoint(x: 5, y: h * 0.7), to: CGPoint(x: 90, y: h * 0.7 - 200), milliseconds: 800)
+        spin(0.05)
+        XCTAssertEqual(s.closed, [])
+        // A hold that wanders off sideways
+        s.host.touchBegan(CGPoint(x: 5, y: h / 2))
+        s.time.advance(300)
+        s.host.touchMoved(CGPoint(x: 60, y: h / 2))
+        s.host.touchMoved(CGPoint(x: 120, y: h / 2))
+        s.time.advance(300)
+        s.host.touchEnded(CGPoint(x: 120, y: h / 2))
+        spin(0.05)
+        XCTAssertEqual(s.closed, [])
+        // A swipe on to the next story (there is none: the row ends), not "back"
+        s.drag(from: CGPoint(x: 5, y: h / 2), to: CGPoint(x: -100, y: h / 2))
+        wait(5, "the row to end") { s.closed == ["end"] }
+    }
+
     // MARK: Buttons and tappable blocks
 
     func testAButtonRunsItsCheckedActionAndTheStoryCloses() throws {

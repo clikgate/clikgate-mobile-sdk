@@ -184,7 +184,8 @@ final class MsgStoryHost: MsgStoryControls {
     private var shows = 0
     private var sceneToken: NSObjectProtocol?
     private weak var pressed: MsgBoxView?
-    private var edgeStart: CGPoint?
+    /// The finger that is down came in from the leading edge.
+    private var fromEdge = false
 
     init(runtime: MsgRuntime, now: @escaping () -> Int = { Int(DispatchTime.now().uptimeNanoseconds / 1_000_000) },
          after: @escaping (Double, @escaping @MainActor @Sendable () -> Void) -> Void = { MsgMain.after($0, $1) }) {
@@ -485,8 +486,8 @@ final class MsgStoryHost: MsgStoryControls {
         touch.width = Double(bounds.width)
         touch.height = Double(bounds.height)
         touch.isRTL = controller.isRTL
-        // From the leading edge: the way back
-        edgeStart = (touch.isRTL ? point.x > bounds.width - 20 : point.x < 20) ? point : nil
+        // From the leading edge: a swipe back with no story before this one is the way out
+        fromEdge = touch.isRTL ? point.x > bounds.width - 20 : point.x < 20
         let control = controller.surface.flatMap { $0.tappable(at: controller.view.convert(point, to: $0)) }
         pressed = control
         control?.isHighlighted = true
@@ -498,17 +499,10 @@ final class MsgStoryHost: MsgStoryControls {
     }
 
     func touchEnded(_ point: CGPoint) {
-        if let start = edgeStart, (touch?.isRTL == true ? start.x - point.x : point.x - start.x) > CGFloat(MsgStoryTouch.sidePoints) {
-            touch?.cancel()
-            edgeStart = nil
-            return dismiss(MsgStoryEnd.back)
-        }
-        edgeStart = nil
         touch?.up(Double(point.x), Double(point.y), at: now())
     }
 
     func touchCancelled() {
-        edgeStart = nil
         touch?.cancel()
     }
 
@@ -536,7 +530,8 @@ final class MsgStoryHost: MsgStoryControls {
             dismiss(MsgStoryEnd.swipe)
         case .side(let forward):
             if !forward {
-                if p.at > 0 { switchTo(p, p.at - 1, MsgStoryEnd.previous) }
+                // (What the touch rules call a swipe back, and nothing else: not a pull, a hold or a scroll that drifted)
+                if p.at > 0 { switchTo(p, p.at - 1, MsgStoryEnd.previous) } else if fromEdge { dismiss(MsgStoryEnd.back) }
             } else if p.at + 1 < p.request.stories.count {
                 switchTo(p, p.at + 1, MsgStoryEnd.next)
             } else {
