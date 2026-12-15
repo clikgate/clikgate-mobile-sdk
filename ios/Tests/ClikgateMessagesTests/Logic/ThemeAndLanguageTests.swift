@@ -96,6 +96,67 @@ final class ThemeAndLanguageTests: XCTestCase {
         XCTAssertEqual(theme.color("on_primary", isDark: false).hex, "#FFFFFF")
     }
 
+    func testTheTextOnABadgeOrAButtonInDarkModeIsTheOneThatReadsOnWhatItSitsOn() throws {
+        func ratio(_ a: MsgColor, _ b: MsgColor) -> Double {
+            func luminance(_ c: MsgColor) -> Double {
+                func channel(_ v: UInt8) -> Double {
+                    let x = Double(v) / 255
+                    return x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4)
+                }
+                return 0.2126 * channel(c.red) + 0.7152 * channel(c.green) + 0.0722 * channel(c.blue)
+            }
+            let la = luminance(a), lb = luminance(b)
+            return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+        }
+        /// The fill and the text of a block of `kind`, as Match my app draws it.
+        func drawn(_ theme: MsgTheme, _ kind: MsgBlockKind, dark: Bool) throws -> (fill: MsgColor, text: MsgColor) {
+            let style = try MsgThemeStyles(theme: theme).style(for: MsgBlock(id: "b", kind: kind), mode: .matchApp, isRoot: false, isDark: dark)
+            let fill: MsgColor? = style.background.flatMap { if case .color(let c) = $0 { return c } else { return nil } }
+            return (try XCTUnwrap(fill), try XCTUnwrap(style.color))
+        }
+        let green = try XCTUnwrap(MsgColor(hex: "#0A7D4F")), white = try XCTUnwrap(MsgColor(hex: "#FFFFFF"))
+        // An app that gives its primary alone: a badge sits on the accent, which keeps its dark default
+        var theme = MsgTheme()
+        theme.set("primary", light: green, dark: nil)
+        var badge = try drawn(theme, .badge, dark: true)
+        XCTAssertEqual(badge.fill.hex, "#FBBF24")
+        XCTAssertEqual(badge.text.hex, "#0B1220", "not the white that reads on the primary")
+        XCTAssertGreaterThanOrEqual(ratio(badge.fill, badge.text), 4.5)
+        var button = try drawn(theme, .button, dark: true)
+        XCTAssertEqual(button.fill, green)
+        XCTAssertEqual(button.text, white)
+        XCTAssertGreaterThanOrEqual(ratio(button.fill, button.text), 4.5)
+        // A primary with a dark version that is still a dark colour, and the app's plain white on it
+        let navy = try XCTUnwrap(MsgColor(hex: "#1E3A8A")), blue = try XCTUnwrap(MsgColor(hex: "#1E40AF"))
+        theme = MsgTheme()
+        theme.set("primary", light: navy, dark: blue)
+        theme.set("on_primary", light: white, dark: nil)
+        button = try drawn(theme, .button, dark: true)
+        XCTAssertEqual(button.fill, blue)
+        XCTAssertEqual(button.text, white, "not the dark default, which can't be read on it")
+        XCTAssertGreaterThanOrEqual(ratio(button.fill, button.text), 4.5)
+        // A pale dark primary takes the dark default
+        let mint = try XCTUnwrap(MsgColor(hex: "#6EE7B7"))
+        theme = MsgTheme()
+        theme.set("primary", light: green, dark: mint)
+        button = try drawn(theme, .button, dark: true)
+        XCTAssertEqual(button.text.hex, "#0B1220")
+        // The app's own on_primary for dark mode is used as given, on a badge too
+        let pale = try XCTUnwrap(MsgColor(hex: "#F0FFF4"))
+        theme.set("on_primary", light: nil, dark: pale)
+        XCTAssertEqual(try drawn(theme, .button, dark: true).text, pale)
+        XCTAssertEqual(try drawn(theme, .badge, dark: true).text, pale)
+        // Light mode is the app's on_primary, whatever it sits on
+        theme = MsgTheme()
+        theme.set("primary", light: green, dark: nil)
+        badge = try drawn(theme, .badge, dark: false)
+        XCTAssertEqual(badge.text, white)
+        XCTAssertEqual(try drawn(theme, .button, dark: false).text, white)
+        // Untouched: the neutral defaults in dark mode
+        XCTAssertEqual(try drawn(MsgTheme(), .badge, dark: true).text.hex, "#0B1220")
+        XCTAssertEqual(try drawn(MsgTheme(), .button, dark: true).text.hex, "#0B1220")
+    }
+
     func testWeightsResolveToOnesTheAppHasWithThePublishedRule() {
         let have = [300, 400, 700]
         XCTAssertEqual(MsgTheme.resolveWeight(700, available: have), 700)
