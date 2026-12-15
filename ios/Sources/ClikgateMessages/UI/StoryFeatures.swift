@@ -13,8 +13,6 @@ final class MsgStoryShowing {
     var partId: String?
     var tracker: MsgViewTracker?
     var followOn: MsgEntry?
-    /// The part prepared last, by part id: what a phone preview takes its picture of.
-    var prepared: [String: MsgPrepared] = [:]
     /// A story previewed on a paired phone: what its parts came out as.
     var preview: MsgStoryPreview?
 
@@ -167,11 +165,9 @@ extension MsgPresenter: MsgStoryListener {
             for part in entry.story?.parts ?? [] {
                 parts.append(MsgStoryPart(id: part.id, milliseconds: part.milliseconds) { [weak self] width, pictures, done in
                     // From the message as it is listed now: one withdrawn or changed meanwhile isn't drawn
-                    guard let self = self, let listed = self.manifest?.entry(entry.id), listed.stamp == entry.stamp else { return done(nil) }
-                    self.prepare(entry, layout: part.layout, width: width, anchor: host.controller?.view, decodes: pictures) { [weak self] prepared, _ in
-                        if pictures, let prepared = prepared { self?.storyShowing?.prepared[part.id] = prepared }
-                        done(prepared)
-                    }
+                    guard let self = self, self.manifest?.entry(entry.id)?.stamp == entry.stamp else { return done(nil) }
+                    // (Nothing here keeps what comes back: the player alone holds the part that is up and the next)
+                    self.prepare(entry, layout: part.layout, width: width, anchor: host.controller?.view, decodes: pictures) { prepared, _ in done(prepared) }
                 })
             }
             stories.append(MsgStory(ref: entry.ref, parts: parts, seen: ledger.hasSeen(storyKey(entry))))
@@ -270,8 +266,8 @@ extension MsgPresenter: MsgStoryListener {
         MsgMain.after(0.6) { [weak self, weak showing] in
             guard let self = self, let showing = showing, let preview = showing.preview, preview.id == entry.id, !preview.sent,
                   self.services.signing.isPaired, self.previews["refused"] == nil, self.previews["stale " + fingerprint] == nil,
-                  showing.part(of: entry.id) == partId, let surface = self.runtime.storyHost?.currentSurface, let window = surface.window,
-                  let prepared = showing.prepared[partId] else { return }
+                  showing.part(of: entry.id) == partId, let host = self.runtime.storyHost, let surface = host.currentSurface,
+                  let window = surface.window, let prepared = host.currentPrepared else { return }
             if preview.look == nil { preview.look = self.previewLook(entry, fingerprint, window, prepared.env, self.choice(entry)?.key) }
             let first = preview.png == nil && preview.parts.isEmpty
             self.runtime.picture(of: surface, prepared) { [weak self] png, fits, textWhole, imagesLoaded in

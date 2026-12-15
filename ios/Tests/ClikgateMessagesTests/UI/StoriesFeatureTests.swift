@@ -17,13 +17,13 @@ final class StoriesFeatureTests: XCTestCase {
     typealias S = StoryAndVariableTests
 
     private func rig(_ messages: [[String: Any]], extra: [String: Any] = [:], picture: Data? = nil, device: String = "phone",
-                     moves: Bool = false, links: MsgLinkSource = PresenterTests.FakeLinks()) -> Rig {
+                     moves: Bool = false, links: MsgLinkSource = PresenterTests.FakeLinks(), pictures: [Data] = []) -> Rig {
         let stage = Stage(self)
         stage.services.gate.setRemote(.unknown)
         let server = FakeServer(), signer = TestSigner()
         server.always("v1/sdk/inapp/manifest", signer.response(TestManifest.body(messages, extra: extra)))
         let presenter = MsgPresenter(runtime: stage.runtime, server: server, links: links, stateRoot: stage.folder.appendingPathComponent("state"))
-        presenter.assetFetcher = PresenterTests.FakeFetcher(picture.map { [$0] } ?? [])
+        presenter.assetFetcher = PresenterTests.FakeFetcher(picture.map { [$0] } ?? pictures)
         presenter.languageOverride = "en"
         presenter.events.flushDelay = 60
         presenter.deviceType = device
@@ -191,6 +191,47 @@ final class StoriesFeatureTests: XCTestCase {
         XCTAssertEqual(tap["button_id"] as? String, "b0_a")
         XCTAssertEqual(tap["slide_id"] as? String, "a")
         wait(5, "the story to close", until: { !self.host(rig).isBusy })
+    }
+
+    // MARK: Memory
+
+    func testAStoryOfFullScreenPicturesHoldsThePicturesOfTwoPartsAtMostToItsLastPart() throws {
+        var parts: [[String: Any]] = [], assets: [[String: Any]] = [], pictures: [Data] = []
+        for index in 0..<5 {
+            // (Each part its own picture: no two parts share a decoded one)
+            let picture = TestImages.data(width: 720 + index * 16, height: 1_280)
+            let sha = MsgDigest.sha256Hex(picture), asset = TestIds.make("ias_", "P\(index)")
+            var part = S.part("p\(index)")
+            part["root"] = ["id": "r\(index)", "type": "container", "children": [["id": "img\(index)", "type": "image", "asset_id": asset, "alt": "t_title"]]]
+            parts.append(part)
+            pictures.append(picture)
+            assets.append(["asset_id": asset, "width": 360, "height": 640, "variants": [
+                "1x": ["sha256": sha, "bytes": picture.count], "2x": ["sha256": sha, "bytes": picture.count], "3x": ["sha256": sha, "bytes": picture.count],
+            ]])
+        }
+        let rig = rig([S.message(content: S.story(parts), extra: ["assets": assets])], pictures: pictures)
+        let budget = rig.stage.services.budget, decoder = rig.stage.services.decoder
+        XCTAssertFalse(host(rig).lean)
+        autoreleasepool { openFirst(rig) }
+        wait(10, "the second part made ready ahead", until: { self.host(rig).holdsAhead })
+        // What the part that is up and the next one take together (the decoder's own spare copies let go of)
+        decoder.dropRecent()
+        let two = budget.usedBytes
+        XCTAssertGreaterThan(two, 0)
+        for index in 1..<5 {
+            autoreleasepool {
+                host(rig).next()
+                wait(10, "part \(index)", until: { self.host(rig).position?.part == index })
+            }
+            if index < 4 { wait(10, "part \(index + 1) made ready ahead", until: { self.host(rig).holdsAhead }) }
+            wait(5, "the parts gone by to give their pictures back at part \(index)", until: {
+                decoder.dropRecent()
+                return budget.usedBytes <= two + two / 8
+            })
+        }
+        XCTAssertEqual(host(rig).position?.part, 4, "the last part came up")
+        XCTAssertTrue(host(rig).isOpen)
+        XCTAssertEqual(rig.stage.reports.count, 0)
     }
 
     // MARK: By itself

@@ -207,6 +207,8 @@ final class MsgStoryHost: MsgStoryControls {
     /// True from the moment a story is taken until it is gone.
     var isBusy: Bool { playing != nil || candidate != nil }
     var isOpen: Bool { playing != nil }
+    /// The part that is up, as it was prepared (what a phone preview takes its picture of).
+    var currentPrepared: MsgPrepared? { playing?.prepared }
     /// The story of the row and its part that are up.
     var position: (story: Int, part: Int)? { playing.map { ($0.at, $0.index) } }
     var holdsAhead: Bool { playing?.ahead != nil }
