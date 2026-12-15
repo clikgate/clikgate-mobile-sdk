@@ -43,6 +43,7 @@ import com.clikgate.messages.internal.host.OverlayHost
 import com.clikgate.messages.internal.host.OverlayRequest
 import com.clikgate.messages.internal.host.ScreenListener
 import com.clikgate.messages.internal.layout.Block
+import com.clikgate.messages.internal.layout.BlockAddOn
 import com.clikgate.messages.internal.layout.CarouselSettings
 import com.clikgate.messages.internal.layout.ImageSource
 import com.clikgate.messages.internal.layout.LayoutParser
@@ -151,8 +152,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     @Volatile private var testKey = false
     @Volatile private var manifest: Manifest? = null
     private var etag: String? = null
-    private var ledger = Ledger(null)
-    private val events = EventQueue({ MessagesRuntime.http }, { MessagesRuntime.active && trusted }, { clock() })
+    @JvmField var ledger = Ledger(null)
+    @JvmField val events = EventQueue({ MessagesRuntime.http }, { MessagesRuntime.active && trusted }, { clock() })
     private val theme = AppTheme()
     private var lastFetch = 0L
     /** The placeholder values each message on show was filled with (its own, checked ones), for its buttons. */
@@ -408,6 +409,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         if (manifest != null) etag?.let { headers["If-None-Match"] = it }
         // The newest layout this build draws: block taps, stories and variables come with version 2
         headers["Clikgate-Layout-Schema"] = Limits.SCHEMA_VERSION.toString()
+        // And the optional blocks the app can draw, from what is installed now: nothing without the blocks add-on
+        BlockAddOn.installed?.let { headers["Clikgate-Layout-Blocks"] = it.names }
         // Which Clikgate Engage this is, and the oldest Clikgate SDK it works with (for "Check my setup"). In an app
         // made with another framework, beside them: the package that wraps the add-on there, which is what that
         // app's developer installs and updates, and the oldest version of the framework's SDK package it needs
@@ -709,9 +712,22 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         customKeys: Set<String>, density: Float, low: Boolean, out: ArrayList<Entry>, story: Boolean = false,
     ): SkipReason? {
         val message = sealed.message
+        // L87: first of all, a block this app doesn't draw: nothing of the message is shown, and the block is named
+        message.optJSONObject("content")?.let(BlockAddOn::missing)?.let {
+            Safety.note(ref, SkipReason.BLOCK_NOT_DRAWN, it)
+            return null
+        }
         if (format == null) return SkipReason.INVALID_LAYOUT
         if (message.optInt("schema_version", 1) !in 1..Limits.SCHEMA_VERSION) return SkipReason.SCHEMA_VERSION_UNSUPPORTED
-        val e = Entry(message, delivery, ref, format, sealed.notAfterMs, sealed.digest.hashCode(), sealed.notBeforeMs)
+        // A message a flow granted this person: until the grant ends, and counted for that grant
+        val grant = delivery.optJSONObject("grant")
+        var end = sealed.notAfterMs
+        if (grant != null) {
+            ref.grant = Entry.text(grant, "id")
+            val until = Entry.time(grant, "ends_at")
+            if (until > 0 && (end == 0L || until < end)) end = until
+        }
+        val e = Entry(message, delivery, ref, format, end, sealed.digest.hashCode(), sealed.notBeforeMs)
         e.digest = sealed.digest
         e.keyId = sealed.keyId
         // A Clikgate link opens what the message itself says it opens (as it was when the message was signed)
@@ -838,7 +854,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         // drawn again where they are
         val requests = ArrayList<RenderRequest>()
         for (e in chosen) {
-            val ref = if (e.ref.placeKey == placeKey) e.ref else MessageRef(e.id, e.ref.version, e.ref.variant, placeKey, e.preview)
+            val ref = if (e.ref.placeKey == placeKey) e.ref else MessageRef(e.id, e.ref.version, e.ref.variant, placeKey, e.preview).also { it.grant = e.ref.grant }
             input(e, availableWidthPx)?.let { requests.add(RenderRequest(ref, it, "$epoch:$appLanguage:${e.stamp}")) }
         }
         if (requests.isEmpty()) return null
@@ -848,7 +864,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
 
     /** The highest priority first, then the one shown least to this person, then the lowest id. */
     private fun pick(list: List<Entry>, count: Int): List<Entry> =
-        list.sortedWith(compareByDescending<Entry> { it.priority }.thenBy { ledger.count(it.id) }.thenBy { it.id }).take(count)
+        list.sortedWith(compareByDescending<Entry> { it.priority }.thenBy { ledger.count(it.ref.counted) }.thenBy { it.id }).take(count)
 
     /** Why not, in the debug log. */
     private fun no(e: Entry, why: String): Boolean {
@@ -935,6 +951,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             column, density, RenderEnvironment.textScale(context, m.textScaleCap),
             RenderEnvironment.matchTextScale(context), Languages.rtl(lang), dark(context), clock(), m.goalsDone,
         )
+        BlockAddOn.installed?.opens(e, content, ledger)
         return RenderInput(e.format, content, texts, images, e.policy, env, local = localNames(e, m))
     }
 
@@ -1627,7 +1644,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             events.add("inapp_tap", ref, fields)
             // A preview's tap counts for nothing: "stop after a tap" is about the published message
             if (!ref.preview) {
-                ledger.tap(ref.messageId)
+                ledger.tap(ref.counted)
                 saveLedger()
             }
             MessagesRuntime.invalidate()
@@ -1657,7 +1674,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             if (overlay && !tapped && once(overlaysCounted, showId) && ref.messageId !in followOns) ledger.overlays++
             if (overlay) used(ref.messageId)
             // A preview leaves no trace in what the phone remembers of the message
-            if (!ref.preview) ledger.markShown(ref.messageId)
+            if (!ref.preview) ledger.markShown(ref.counted)
         }
         watching[showId] = WeakReference(view)
         mains[showId] = ref.messageId
@@ -1809,7 +1826,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         events.add("inapp_view", ref, fields)
         // Previews and follow-ons count no limit
         if (!ref.preview && !followOns.remove(id)) {
-            ledger.view(id, clock())
+            ledger.view(ref.counted, clock())
             saveLedger()
         }
     }
@@ -1997,7 +2014,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     /** True when [path] is one the app registered (or it registered none: then every path goes to its listener). */
     override fun knowsPath(path: String): Boolean = paths.isEmpty() || AppPaths.known(path, paths)
 
-    private fun saveLedger() {
+    fun saveLedger() {
         write(File(dir ?: return, "ledger.json"), ledger.json().toString().toByteArray())
     }
 

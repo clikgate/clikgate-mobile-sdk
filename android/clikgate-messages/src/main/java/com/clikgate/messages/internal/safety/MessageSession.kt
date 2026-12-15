@@ -12,6 +12,13 @@ internal class MessageRef(
     @JvmField val preview: Boolean = false,
 ) {
     val key: String get() = "$messageId:$version"
+
+    /** The flow grant that brought the message to this person (`fgr_…`), when one did. */
+    @JvmField
+    var grant: String? = null
+
+    /** What this person's views and taps of the message are counted under: the message, or this grant of it. */
+    val counted: String get() = grant?.let { messageId + it } ?: messageId
 }
 
 /** Something a session holds that must be given back when the message leaves the screen (a bitmap, a timer). */

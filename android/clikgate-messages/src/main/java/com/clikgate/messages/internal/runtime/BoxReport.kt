@@ -130,7 +130,7 @@ internal object BoxReport {
         for (p in frame.blocks) {
             r.set(p.left.toFloat(), p.top.toFloat(), p.right.toFloat(), p.bottom.toFloat())
             if (!toRoot(surface, root, r)) return ArrayList()
-            out.add(ReportedBox(p.block.id, p.block.kind.wire, r.left / density, r.top / density, r.width() / density, r.height() / density, p, scale))
+            out.add(ReportedBox(p.block.id, p.block.extra?.type ?: p.block.kind.wire, r.left / density, r.top / density, r.width() / density, r.height() / density, p, scale))
         }
         return out
     }

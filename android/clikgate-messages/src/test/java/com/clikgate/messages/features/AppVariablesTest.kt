@@ -62,7 +62,7 @@ internal class AppVariablesTest : FeatureTest() {
         start()
         await(what = "the manifest") { backend.manifestCalls.get() > 0 }
         val call = backend.calls.first { it.first.startsWith("/v1/sdk/inapp/manifest") }
-        assertEquals("2", call.second.entries.firstOrNull { it.key.equals("Clikgate-Layout-Schema", true) }?.value)
+        assertEquals("3", call.second.entries.firstOrNull { it.key.equals("Clikgate-Layout-Schema", true) }?.value)
     }
 
     @Test

@@ -5,6 +5,7 @@ import com.clikgate.messages.internal.gate.ActivationGate
 import com.clikgate.messages.internal.image.ImageMemory
 import com.clikgate.messages.internal.image.MessageImages
 import com.clikgate.messages.internal.layout.BlockKind
+import com.clikgate.messages.internal.layout.FramePlan
 import com.clikgate.messages.internal.layout.LayoutEngine
 import com.clikgate.messages.internal.layout.MessagePlan
 import com.clikgate.messages.internal.layout.RenderInput
@@ -85,31 +86,40 @@ internal class MessagePipeline(
             if (plan.frames.isEmpty()) return@work Prepared(session, input, plan, bitmaps)
             val images = MessageImages(session, memory)
             for (frame in plan.frames) {
-                for (placed in frame.blocks) {
-                    val block = placed.block
-                    val asset = block.assetId
-                    if (block.kind == BlockKind.IMAGE && asset != null) {
-                        val source = input.images[asset] ?: throw Refused(SkipReason.ASSET_MISSING)
-                        bitmaps[block.id] = images.load(
-                            source.file, source.sha256, placed.widthPx, placed.heightPx, block.cover, Deadline(Deadline.DECODE_MS),
-                        )
-                    }
-                    val fill = placed.style.backgroundImage
-                    if (fill != null) {
-                        val source = input.images[fill] ?: throw Refused(SkipReason.ASSET_MISSING)
-                        bitmaps[block.id + BACKGROUND] = images.load(
-                            source.file, source.sha256, placed.widthPx, placed.heightPx, true, Deadline(Deadline.DECODE_MS),
-                        )
-                    }
-                    // What else the block's view needs made ahead (the picture of a shadow on older phones)
-                    engine.components.of(block.kind)?.prepare(placed, frame)?.let { (name, picture) ->
-                        images.adopt(block.id + name, picture)?.let { bitmaps[block.id + name] = it }
-                    }
+                pictures(frame, input, images, bitmaps)
+                // L88: the other states of the frame's block are ready before it is shown, each with its own pictures
+                frame.states?.values?.forEach { other ->
+                    if (other !== frame) other.pictures = HashMap<String, Bitmap>().also { pictures(other, input, images, it) }
                 }
             }
             arm(session)
             Prepared(session, input, plan, bitmaps)
         }, then)
+    }
+
+    /** Decodes the pictures of [frame] at the size they are shown, and makes what its blocks need made ahead. */
+    private fun pictures(frame: FramePlan, input: RenderInput, images: MessageImages, bitmaps: HashMap<String, Bitmap>) {
+        for (placed in frame.blocks) {
+            val block = placed.block
+            val asset = block.assetId
+            if (block.kind == BlockKind.IMAGE && asset != null) {
+                val source = input.images[asset] ?: throw Refused(SkipReason.ASSET_MISSING)
+                bitmaps[block.id] = images.load(
+                    source.file, source.sha256, placed.widthPx, placed.heightPx, block.cover, Deadline(Deadline.DECODE_MS),
+                )
+            }
+            val fill = placed.style.backgroundImage
+            if (fill != null) {
+                val source = input.images[fill] ?: throw Refused(SkipReason.ASSET_MISSING)
+                bitmaps[block.id + BACKGROUND] = images.load(
+                    source.file, source.sha256, placed.widthPx, placed.heightPx, true, Deadline(Deadline.DECODE_MS),
+                )
+            }
+            // What else the block's view needs made ahead (the picture of a shadow on older phones)
+            engine.components.of(block)?.prepare(placed, frame)?.let { (name, picture) ->
+                images.adopt(block.id + name, picture)?.let { bitmaps[block.id + name] = it }
+            }
+        }
     }
 
     /**

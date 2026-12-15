@@ -74,6 +74,8 @@ internal class EventQueue(private val http: () -> MessageHttp, private val onlin
         if (ref.version >= 1) e.put("version", ref.version)
         ref.variant?.let { e.put("variant", it) }
         ref.placeKey?.let { if (!e.has("place_key")) e.put("place_key", it) }
+        // Which grant of a flow the message came with (not on a slide's or a story's own events)
+        ref.grant?.let { if (!type.startsWith("inapp_s")) e.put("grant_id", it) }
         pending.add(e)
         while (pending.size > MAX_KEPT) pending.removeAt(0)
         MsgLog.d("${ref.messageId}: $type")

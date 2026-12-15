@@ -420,6 +420,15 @@ internal class StoryHost(
         }
         // A countdown that hides at its end: the part is laid out again, its time kept
         ctx.onCountdownEnd = Runnable { if (p.current === slot && !p.arriving) go(p, slot.index, p.clock.elapsedMs) }
+        // L95: a question holds the part's time from its first touch; the thank-you then gets the part's whole time
+        ctx.onHold = { hold ->
+            if (p.current === slot) {
+                if (hold) p.clock.pause(Pause.ANSWERING) else {
+                    p.clock.start(p.clock.durationMs)
+                    p.clock.resume(Pause.ANSWERING)
+                }
+            }
+        }
         mounter.mount(activity, plan, ctx) { surface -> arrive(p, slot, surface) }
         // Its views failed to build, or its screen went meanwhile: the slot's own end says so (see lost)
     }

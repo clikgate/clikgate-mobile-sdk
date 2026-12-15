@@ -21,8 +21,12 @@ import com.clikgate.messages.internal.safety.MessageThreads
  * weights, nothing a layout could make slow. Children are painted in the plan's order (no elevation: a shadow is
  * painted by the block itself), and may paint outside their box (shadows).
  */
-internal class MessageSurfaceView(context: Context, @JvmField val frame: FramePlan) : GuardedGroup(context) {
-    private class Box(val block: PlacedBlock) : LayoutParams(block.widthPx, block.heightPx)
+internal class MessageSurfaceView(context: Context, frame: FramePlan) : GuardedGroup(context) {
+    class Box(@JvmField val block: PlacedBlock) : LayoutParams(block.widthPx, block.heightPx)
+
+    /** The frame the views show. It only ever changes to the same frame in another state of its block (L88). */
+    @JvmField
+    var frame: FramePlan = frame
 
     /** What the frame's views were built with (its pictures, how it is drawn). Null until the frame is mounted. */
     @JvmField
@@ -32,7 +36,8 @@ internal class MessageSurfaceView(context: Context, @JvmField val frame: FramePl
      * For each block inside a tappable block, that block's id (and for the tappable block, its own). Null when the
      * frame has no tappable block: a frame without one is built and behaves exactly as before there were any.
      */
-    private val owner: Map<String, String>? = owners(frame)
+    @JvmField
+    var owner: Map<String, String>? = owners(frame)
 
     init {
         clipChildren = false
@@ -41,7 +46,7 @@ internal class MessageSurfaceView(context: Context, @JvmField val frame: FramePl
         tag = frame.rootId
     }
 
-    private fun owners(frame: FramePlan): Map<String, String>? {
+    fun owners(frame: FramePlan): Map<String, String>? {
         var out: HashMap<String, String>? = null
         var tap: PlacedBlock? = null
         // The plan lists a box, then everything inside it, then what follows it
@@ -55,7 +60,7 @@ internal class MessageSurfaceView(context: Context, @JvmField val frame: FramePl
 
     /** True for a block that takes a tap of its own: a button, or a tappable block. */
     private fun tappable(block: PlacedBlock): Boolean =
-        block.block.kind == BlockKind.BUTTON || owner?.get(block.block.id) == block.block.id
+        block.block.kind == BlockKind.BUTTON || block.block.extra != null || owner?.get(block.block.id) == block.block.id
 
     /**
      * A tappable block and everything inside it dim while a finger is on it, and come back when it lets go.
@@ -102,7 +107,7 @@ internal class MessageSurfaceView(context: Context, @JvmField val frame: FramePl
     }
 
     /** Adds [view] as the view of [block]. Main thread. */
-    fun addBlock(view: View, block: PlacedBlock) {
+    fun addBlock(view: View, block: PlacedBlock, at: Int = -1) {
         // Painting order is the plan's order: nothing may lift a view above its neighbours
         view.elevation = 0f
         view.translationZ = 0f
@@ -111,7 +116,7 @@ internal class MessageSurfaceView(context: Context, @JvmField val frame: FramePl
         view.tag = block.block.id
         // What is inside a tappable block is that block for a screen reader, which reads its name
         owner?.get(block.block.id)?.let { if (it != block.block.id) view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
-        addView(view, Box(block))
+        addView(view, at, Box(block))
     }
 
     /** The view of the block with [blockId], if it has one. */
@@ -255,10 +260,11 @@ internal class Mounter(private val components: BlockComponents) {
             }
         }
 
-    private fun add(context: Context, surface: MessageSurfaceView, block: PlacedBlock, ctx: MountContext): Boolean {
+    /** Builds the view of [block] and puts it [at] its place among the frame's views (-1: after them all). */
+    fun add(context: Context, surface: MessageSurfaceView, block: PlacedBlock, ctx: MountContext, at: Int = -1): Boolean {
         val session = ctx.session
         if (!session.alive) return false
-        val component = components.of(block.block.kind) ?: return true
+        val component = components.of(block.block) ?: return true
         var view = Guard.main(GuardSite.CREATE_VIEW, session, null) { component.createView(context, block, ctx) }
         if (!session.alive) return false
         val tap = if (block.block.kind != BlockKind.BUTTON) ctx.frame.actions[block.block.id] else null
@@ -266,7 +272,7 @@ internal class Mounter(private val components: BlockComponents) {
             view = Guard.main(GuardSite.BIND_VIEW, session, null) { tappable(context, view, surface, block, tap, ctx) }
             if (!session.alive) return false
         }
-        if (view != null) return Guard.mainDo(GuardSite.MOUNT, session) { surface.addBlock(view, block) }
+        if (view != null) return Guard.mainDo(GuardSite.MOUNT, session) { surface.addBlock(view, block, at) }
         return true
     }
 

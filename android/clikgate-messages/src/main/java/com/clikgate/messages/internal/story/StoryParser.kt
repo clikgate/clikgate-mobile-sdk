@@ -3,7 +3,7 @@ package com.clikgate.messages.internal.story
 import com.clikgate.messages.internal.layout.BlockKind
 import com.clikgate.messages.internal.layout.Block
 import com.clikgate.messages.internal.layout.LayoutParser
-import com.clikgate.messages.internal.layout.Limits
+import com.clikgate.messages.internal.layout.BlockAddOn
 import com.clikgate.messages.internal.layout.MessageFormat
 import com.clikgate.messages.internal.layout.ParsedFrame
 import com.clikgate.messages.internal.layout.ParsedMessage
@@ -52,7 +52,7 @@ internal object StoryParser {
 
     fun read(content: JSONObject): StoryLayout {
         val version = (content.opt("schema_version") as? Number)?.toDouble() ?: bad()
-        if (version != Limits.SCHEMA_VERSION.toDouble()) throw Refused(SkipReason.SCHEMA_VERSION_UNSUPPORTED)
+        if (version != 2.0 && (version != 3.0 || BlockAddOn.installed == null)) throw Refused(SkipReason.SCHEMA_VERSION_UNSUPPORTED)
         LayoutParser.onlyKeys(content, TOP)
         val story = content.opt("story") as? JSONObject ?: bad()
         LayoutParser.onlyKeys(story, STORY)
@@ -79,9 +79,11 @@ internal object StoryParser {
             LayoutParser.onlyKeys(node, PART)
             val id = LayoutParser.id(node.opt("id"))
             if (!ids.add(id)) bad()
-            val layout = JSONObject().put("schema_version", Limits.SCHEMA_VERSION)
+            val layout = JSONObject().put("schema_version", version.toInt())
             for (key in arrayOf("design_mode", "root", "dark", "text_overflow")) if (node.has(key)) layout.put(key, node.opt(key))
-            val parsed = LayoutParser.parse(MessageFormat.FULL_SCREEN, layout)
+            val parsed = LayoutParser.parse(MessageFormat.FULL_SCREEN, layout, true)
+            // A part without the story's optional block is a version 2 layout by itself
+            if (parsed.block == null) layout.put("schema_version", 2)
             val frame = parsed.frames.single()
             if (maxOf(buttons(frame.root), buttons(frame.darkRoot)) > MAX_BUTTONS) throw Refused(SkipReason.LIMIT_EXCEEDED)
             val seconds = if (node.isNull("duration_seconds")) 0 else {
@@ -94,7 +96,10 @@ internal object StoryParser {
             frames.add(ParsedFrame(id, frame.mode, frame.root, frame.darkRoot, null, false, 0, 0, null, background))
         }
         if (from != null && from !in ids) bad()
-        val all = ParsedMessage(MessageFormat.FULL_SCREEN, frames, parts[0].parsed.dismiss, false, null).also { it.version = Limits.SCHEMA_VERSION }
+        val all = ParsedMessage(MessageFormat.FULL_SCREEN, frames, parts[0].parsed.dismiss, false, null).also { it.version = version.toInt() }
+        // L88: a story holds at most one optional block, in whichever part, and never a reveal
+        BlockAddOn.installed?.check(MessageFormat.FULL_SCREEN, all, true)
+        if (version == 3.0 && all.block == null) bad()
         return StoryLayout(label, asset, from, parts, all)
     }
 
