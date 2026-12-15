@@ -21,8 +21,7 @@
   whole message is reported with `button_id` `message`, and VoiceOver reads such a message as one button named
   by its label.
 - **Preview on my phone** sends whether the device is a phone or a tablet and which way it is held, and for a
-  story the checks of each part. Pairing can be "Pair and show my values", so previews picture your app's own
-  values instead of grey boxes.
+  story the checks of each part. A preview's picture always covers your app's own values with grey boxes.
 - **Size.** With stories, the app's own variables, tap areas and wide-screen columns, Clikgate Engage adds 699.7 KB to
   an app that has the Clikgate SDK (measured on its own, `-Osize`); the build holds it under 700 KB.
 - **Dark mode keeps buttons readable.** A primary colour given for light mode only also serves dark mode, and now

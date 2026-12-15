@@ -3,25 +3,9 @@ import XCTest
 @testable import ClikgateMessages
 
 /// The app's own variables end to end: names and descriptions are reported, values are asked for just before a
-/// message is drawn and never leave the phone, fallbacks cover the rest; the pairing's "show my values" choice.
+/// message is drawn and never leave the phone, fallbacks cover the rest; a paired phone's pictures cover them.
 @MainActor
 final class AppVariablesTests: XCTestCase {
-    /// Pairs, saying "Pair and show my values" when `values`.
-    final class ValueLinks: MsgLinkSource {
-        let values: Bool
-        init(values: Bool) { self.values = values }
-        var pairedToShowValues: Bool { values }
-        func latestClickId() -> String? { nil }
-        func latestLinkId() -> String? { nil }
-        func confirmPairing(_ completion: @escaping @MainActor (Bool) -> Void) -> Bool {
-            completion(true)
-            return true
-        }
-        func shareReferral(programId: String?, completion: @escaping @MainActor (Bool) -> Void) { completion(true) }
-        func open(_ url: URL, completion: @escaping @MainActor (Bool) -> Void) { completion(true) }
-        func browse(_ url: URL) -> Bool { false }
-    }
-
     final class Asked: @unchecked Sendable {
         private let lock = NSLock()
         private var list: [[String]] = []
@@ -54,11 +38,12 @@ final class AppVariablesTests: XCTestCase {
         return card
     }
 
-    private func rig(_ messages: [[String: Any]], links: MsgLinkSource = PresenterTests.FakeLinks(), start: ((MsgPresenter) -> Void)? = nil) -> Rig {
+    private func rig(_ messages: [[String: Any]], extra: [String: Any] = [:], links: MsgLinkSource = PresenterTests.FakeLinks(),
+                     start: ((MsgPresenter) -> Void)? = nil) -> Rig {
         let stage = Stage(self)
         stage.services.gate.setRemote(.unknown)
         let server = FakeServer(), signer = TestSigner()
-        server.always("v1/sdk/inapp/manifest", signer.response(TestManifest.body(messages)))
+        server.always("v1/sdk/inapp/manifest", signer.response(TestManifest.body(messages, extra: extra)))
         server.always("v1/sdk/inapp/variables", MsgHTTPResponse(status: 200))
         server.always("v1/sdk/inapp/report", MsgHTTPResponse(status: 200))
         server.always("v1/sdk/inapp/pair", MsgHTTPResponse(status: 200))
@@ -159,24 +144,83 @@ final class AppVariablesTests: XCTestCase {
         XCTAssertEqual(heading(undeclared), "Hi there, your balance", "no names declared: nothing is asked")
     }
 
-    func testAPhonePairedToShowItsValuesKeepsTheChoiceUntilItIsUnpaired() throws {
-        let plain = rig([TestManifest.card()], links: ValueLinks(values: false))
-        wait(5, "the manifest", until: { plain.presenter.manifest != nil })
+    func testAPairedPhonesPreviewPictureNeverHoldsARealValue() throws {
+        let stage = Stage(self)
+        stage.services.gate.setRemote(.unknown)
+        let server = FakeServer(), signer = TestSigner()
+        let mark = String(repeating: "c", count: 64)
+        server.always("v1/sdk/inapp/manifest", signer.response(TestManifest.body([])))
+        server.always("v1/sdk/inapp/pair", MsgHTTPResponse(status: 200))
+        server.always("v1/sdk/inapp/previews", MsgHTTPResponse(status: 201))
+        server.onRequest = { [weak server] request in
+            guard request.path == "v1/sdk/inapp/pair", let phone = (request.json as? [String: Any])?["preview_id"] as? String else { return }
+            var draft = Self.card()
+            draft["preview"] = phone
+            draft["fingerprint"] = mark
+            server?.always("v1/sdk/inapp/manifest", signer.response(TestManifest.body([draft]), etag: "W/\"2\""))
+        }
+        let presenter = MsgPresenter(runtime: stage.runtime, server: server, links: PresenterTests.FakeLinks(),
+                                     stateRoot: stage.folder.appendingPathComponent("state"))
+        presenter.assetFetcher = PresenterTests.FakeFetcher([])
+        presenter.languageOverride = "en"
+        presenter.events.flushDelay = 60
+        presenter.setLocalVariables([("first_name", nil), ("balance", nil)])
+        presenter.setValueSource { _, reply in reply(["first_name": "Ada", "balance": "12,400"]) }
+        let place = MsgPlaceView(frame: CGRect(x: 0, y: 80, width: 390, height: 0))
+        stage.root.view.addSubview(place)
+        place.onHeightChange = { [weak place] height, _ in place?.frame.size.height = height }
+        let slot = MsgSlot(key: "home_top")
+        slot.place = place
+        addTeardownBlock { @MainActor in presenter.runtime.hideAll() }
+        presenter.start()
+        presenter.register(slot)
+        wait(5, "the manifest", until: { presenter.manifest != nil })
         var paired: Bool?
-        plain.presenter.pair("clikgate-pair:ABC123") { paired = $0 }
-        wait(5, "pairing", until: { paired != nil })
-        XCTAssertFalse(plain.stage.runtime.showsLocalValues, "pictures cover the app's values")
-
-        let shown = rig([TestManifest.card()], links: ValueLinks(values: true))
-        wait(5, "the manifest", until: { shown.presenter.manifest != nil })
-        paired = nil
-        shown.presenter.pair("clikgate-pair:ABC123") { paired = $0 }
+        presenter.pair("clikgate-pair:ABC123") { paired = $0 }
         wait(5, "pairing", until: { paired != nil })
         XCTAssertEqual(paired, true)
-        XCTAssertTrue(shown.stage.runtime.showsLocalValues)
-        XCTAssertTrue(shown.stage.services.signing.showsValues, "kept with the pairing")
-        shown.presenter.unpair()
-        XCTAssertFalse(shown.stage.runtime.showsLocalValues)
-        XCTAssertFalse(shown.stage.services.signing.showsValues, "and forgotten with it")
+        presenter.fetch()
+        wait(8, "the draft", until: { place.content != nil })
+        // The person holding the phone reads their own values
+        let surface = try XCTUnwrap(place.content as? MsgSurfaceView)
+        let heading = try XCTUnwrap(surface.subviews.flatMap { [$0] + $0.subviews }.compactMap { $0 as? MsgBoxView }.first { $0.box.kind == .heading })
+        XCTAssertTrue(heading.accessibilityLabel?.contains("Ada") == true)
+        wait(15, "the preview's picture", until: { !server.requests("v1/sdk/inapp/previews").isEmpty })
+        // The picture that went to Clikgate has the cover's grey over every pixel of the words that hold them
+        let body = try XCTUnwrap(server.requests("v1/sdk/inapp/previews").first?.body)
+        let start = try XCTUnwrap(body.range(of: Data([0x89, 0x50, 0x4E, 0x47]))).lowerBound
+        let end = try XCTUnwrap(body.range(of: Data([0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82]), in: start..<body.count)).upperBound
+        let image = try XCTUnwrap(UIImage(data: body.subdata(in: start..<end)))
+        let shown = UIImageView(image: image)
+        shown.frame = CGRect(origin: .zero, size: surface.bounds.size)
+        let sent = shown.bitmap()
+        let covered = heading.convert(heading.bounds, to: surface)
+        var y = covered.minY + 2
+        while y < covered.maxY - 2 {
+            var x = covered.minX + 2
+            while x < covered.maxX - 2 {
+                let p = pixel(sent, x: Int(x), y: Int(y))
+                XCTAssertTrue(p.r == p.g && p.g == p.b && p.r > 100 && p.r < 160, "(\(x), \(y)): \(p)")
+                x += 3
+            }
+            y += 3
+        }
+        // And nothing else the phone sent holds one
+        let all = self.text(of: server, presenter)
+        XCTAssertFalse(all.contains("Ada"))
+        XCTAssertFalse(all.contains("12,400"))
+        // No way to uncover them is offered, and none is kept
+        XCTAssertEqual(MsgLiveLinks.question { _ in }.actions.count, 2)
+    }
+
+    private func text(of server: FakeServer, _ presenter: MsgPresenter) -> String {
+        var out = ""
+        for request in server.requests {
+            out += request.path + String(describing: request.query) + String(describing: request.headers)
+            if let json = request.json, let data = try? JSONSerialization.data(withJSONObject: json) { out += String(decoding: data, as: UTF8.self) }
+            if let body = request.body { out += String(decoding: body, as: UTF8.self) }
+        }
+        if let data = try? JSONSerialization.data(withJSONObject: presenter.events.waiting) { out += String(decoding: data, as: UTF8.self) }
+        return out
     }
 }

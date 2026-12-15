@@ -128,10 +128,14 @@ final class TapAndValuesTests: XCTestCase {
         return shown.bitmap()
     }
 
-    func testAPictureForTheDashboardCoversTheWordsThatHoldTheAppsValuesUnlessThePersonChoseToShowThem() throws {
+    func testAPictureForTheDashboardAlwaysCoversTheWordsThatHoldTheAppsValues() throws {
         let stage = Stage(self)
-        stage.services.signing.use(file: stage.folder.appendingPathComponent("signing.json"), test: true)
-        stage.services.signing.setPaired(true)
+        // A phone that an earlier build paired with "show my values" kept beside the pairing: the pairing stands,
+        // the choice counts for nothing
+        let file = stage.folder.appendingPathComponent("signing.json")
+        XCTAssertTrue(MsgFile.write(["#": MsgPairCode.newPreviewId(), "#+": Date().timeIntervalSince1970 + 3_600, "#v": true] as [String: Any], to: file))
+        stage.services.signing.use(file: file, test: true)
+        XCTAssertTrue(stage.services.signing.isPaired)
         let (surface, prepared) = try surface(stage, content())
         prepared.localTextIds = ["t_title"]
         let heading = try view(surface, "h"), body = try view(surface, "b")
@@ -148,10 +152,43 @@ final class TapAndValuesTests: XCTestCase {
         let live = surface.bitmap()
         let corner = pixel(live, x: Int(covered.maxX - 2), y: Int(covered.maxY - 2))
         XCTAssertTrue(corner.r > 240, "\(corner)")
-        // The person holding the phone chose to show them
-        stage.runtime.showsLocalValues = true
-        let plain = try picture(stage, of: surface, prepared)
-        let shown = pixel(plain, x: Int(covered.maxX - 2), y: Int(covered.maxY - 2))
-        XCTAssertTrue(shown.r > 240, "\(shown)")
+        // The old choice is taken off the phone the next time the pairing is written
+        stage.services.signing.setPaired(true, id: MsgPairCode.newPreviewId())
+        XCTAssertTrue(stage.services.signing.save())
+        let kept = try XCTUnwrap(MsgFile.read(file) as? [String: Any])
+        XCTAssertNotNil(kept["#"])
+        XCTAssertNil(kept["#v"])
+    }
+
+    func testAPictureForTheDashboardCoversACountdownsAndAProgressBarsLabelThatHoldsAnAppsValue() throws {
+        let stage = Stage(self)
+        stage.services.signing.use(file: stage.folder.appendingPathComponent("signing.json"), test: true)
+        stage.services.signing.setPaired(true)
+        let content: [String: Any] = ["schema_version": 2, "design_mode": "custom",
+            "root": ["id": "root", "type": "container", "style": ["padding": 16, "spacing": 30, "background": "#FFFFFF"], "children": [
+                ["id": "ends", "type": "countdown", "to": "2099-01-01T00:00:00Z", "label": "t_title"],
+                ["id": "done", "type": "progress", "goal_keys": ["first_deposit"], "label": "t_go"],
+                ["id": "b", "type": "text", "text": "t_body"],
+            ]]]
+        let (surface, prepared) = try surface(stage, content)
+        prepared.localTextIds = ["t_title", "t_go"]
+        let veiled = try picture(stage, of: surface, prepared)
+        for id in ["ends", "done"] {
+            let block = try view(surface, id)
+            let covered = block.convert(block.bounds, to: surface)
+            XCTAssertGreaterThan(covered.height, 4, id)
+            // Every pixel of the block that draws the label is the cover's grey
+            for point in [CGPoint(x: covered.minX + 1, y: covered.minY + 1), CGPoint(x: covered.midX, y: covered.midY), CGPoint(x: covered.maxX - 2, y: covered.maxY - 2)] {
+                let p = pixel(veiled, x: Int(point.x), y: Int(point.y))
+                XCTAssertTrue(p.r == p.g && p.g == p.b && p.r > 100 && p.r < 160, "\(id) \(point): \(p)")
+            }
+        }
+        // A label without a value of the app's is as drawn
+        prepared.localTextIds = ["t_go"]
+        let partly = try picture(stage, of: surface, prepared)
+        let ends = try view(surface, "ends")
+        let open = ends.convert(ends.bounds, to: surface)
+        let corner = pixel(partly, x: Int(open.maxX - 2), y: Int(open.maxY - 2))
+        XCTAssertFalse(corner.r == corner.g && corner.g == corner.b && corner.r > 100 && corner.r < 160, "\(corner)")
     }
 }

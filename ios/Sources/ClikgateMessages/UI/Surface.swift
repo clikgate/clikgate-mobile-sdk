@@ -261,11 +261,13 @@ final class MsgSurfaceView: UIView {
         return nil
     }
 
-    /// Where the texts named in `ids` are drawn, in `view`: what a picture for the dashboard covers.
+    /// Where the texts named in `ids` are drawn, in `view`: what a picture for the dashboard covers. A block's
+    /// label (a countdown's, a progress bar's) is drawn in the block's own view, and covered with it.
     func rects(ofTexts ids: [String], in view: UIView) -> [CGRect] {
         var out: [CGRect] = []
         for (index, drawn) in blockViews.enumerated() where index < surface.boxes.count {
-            if let id = surface.boxes[index].block.textId, ids.has(prefix + id) { out.append(drawn.convert(drawn.bounds, to: view)) }
+            let block = surface.boxes[index].block
+            if let id = block.textId ?? block.labelId, ids.has(prefix + id) { out.append(drawn.convert(drawn.bounds, to: view)) }
         }
         return out
     }

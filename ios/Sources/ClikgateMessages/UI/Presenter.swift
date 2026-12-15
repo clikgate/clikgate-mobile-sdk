@@ -21,16 +21,10 @@ protocol MsgLinkSource: AnyObject {
     /// pairing does. `completion`: yes or no. False, and `completion` is never called, when no screen of the app
     /// is in front to ask on.
     func confirmPairing(_ completion: @escaping @MainActor (Bool) -> Void) -> Bool
-    /// The last yes was "Pair and show my values".
-    var pairedToShowValues: Bool { get }
     func shareReferral(programId: String?, completion: @escaping @MainActor (Bool) -> Void)
     func open(_ url: URL, completion: @escaping @MainActor (Bool) -> Void)
     /// Shows a web page in the in-app browser, over the app. False when there is nowhere to show it.
     func browse(_ url: URL) -> Bool
-}
-
-extension MsgLinkSource {
-    var pairedToShowValues: Bool { false }
 }
 
 /// Where a prepared message goes: one object handed through the preparation instead of a closure per caller.
@@ -307,7 +301,6 @@ final class MsgPresenter {
                 self.mode = mode
                 // Paired in an earlier launch: a preview phone still, which looks for its previews as often
                 if signing.isPaired {
-                    self.runtime.showsLocalValues = signing.showsValues
                     self.services.gate.setPaired(true)
                     self.pairedNow = true
                     self.checker.pair(signing.pairedId)
@@ -1558,9 +1551,7 @@ final class MsgPresenter {
                     // phone arrived)
                     if link != nil, status < 500, status != 429, status != 408 { _ = self.services.signing.isOpen(code, take: true) }
                     if paired {
-                        let values = self.links.pairedToShowValues
-                        self.services.signing.setPaired(true, id: id, values: values)
-                        self.runtime.showsLocalValues = values
+                        self.services.signing.setPaired(true, id: id)
                         self.services.gate.setPaired(true)
                         self.pairedNow = true
                         self.wake()
@@ -1583,7 +1574,6 @@ final class MsgPresenter {
         let signing = services.signing
         guard let id = signing.pairedId else { return }
         signing.setPaired(false)
-        runtime.showsLocalValues = false
         services.gate.setPaired(false)
         pairedNow = false
         forced.removeAll()
