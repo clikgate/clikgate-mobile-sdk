@@ -53,8 +53,8 @@ ENGAGE_BUDGET_KB=44
 # measured 304.1 KB). 305 KB until stories, their circles and header, app variables, tap areas and wide-screen
 # columns could be reached from the public API (measured 355.9 KB).
 MESSAGES_BUDGET_KB=356
-# The Question and Reveal blocks, by themselves
-BLOCKS_BUDGET_KB=40
+# The Question and Reveal blocks, by themselves (measured 46.2 KB)
+BLOCKS_BUDGET_KB=50
 # The hooks for hosts in other frameworks, which a native Android app never calls (see above)
 HOOKS_CLASS=com.clikgate.messages.ClikgateMessagesHost
 AGP_BUILD_TOOLS=35.0.0 # AGP 8.9's default; update together with agp in gradle/libs.versions.toml

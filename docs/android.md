@@ -572,7 +572,8 @@ taps the final Submit; a message closed before that sends nothing and asks again
 per person and message; a message revealed before opens revealed) and `inapp_code_copied`. Answers are your
 customers' own words: the SDK never writes them to Logcat and keeps them only until they are sent. Both blocks work
 with a hardware keyboard and with TalkBack, and with animations switched off on the phone a Reveal opens with one
-short fade.
+short fade. In a native Android app that already has Clikgate Engage the blocks add 46.2 KB after R8; our build
+keeps them at or under 50 KB.
 
 **One small check per app launch until you publish.** Until your organisation publishes its first message
 (separately for Test and Live keys), the message code downloads nothing and draws nothing. It makes one small
