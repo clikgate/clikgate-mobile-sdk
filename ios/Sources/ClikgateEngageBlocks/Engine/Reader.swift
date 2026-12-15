@@ -65,6 +65,8 @@ final class Piece {
     // A code
     var copyId: String?
     var copiedId: String?
+    /// The one-line width of the copied word (a code's copy control).
+    var wide = 0.0
 
     // A part
     /// The Question or the code it is a part of.

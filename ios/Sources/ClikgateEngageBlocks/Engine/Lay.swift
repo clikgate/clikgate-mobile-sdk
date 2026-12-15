@@ -555,7 +555,8 @@ enum Lay {
         label[N.textAlign] = 1
         // As wide as the wider of its two words, so "Copied" never moves a box
         let size = 13 * pass.textScale
-        label[N.width] = max(try pass.width(piece.copyId, size, 600), try pass.width(piece.copiedId, size, 600))
+        let copied = try pass.width(piece.copiedId, size, 600)
+        label[N.width] = max(try pass.width(piece.copyId, size, 600), copied)
         label.setColor(N.ink, ink)
         let id = block.word(0) ?? ""
         let copy = part(id + "$copy", Kind.badge, label, "copy", block, text: piece.copyId)
@@ -563,6 +564,7 @@ enum Lay {
         control?.scale = pass.textScale
         control?.copyId = piece.copyId
         control?.copiedId = piece.copiedId
+        control?.wide = copied
         let row = made(id, Kind.container, parts: [part(id + "$text", Kind.text, words, nil, block, text: block.word(1)), copy], row: 1)
         let laid = try pass.container(row, style, own(style, maxWidth, fixedWidth), fixedHeight)
         let out = MsgBox(block, style, w: laid[2], h: laid[3])
