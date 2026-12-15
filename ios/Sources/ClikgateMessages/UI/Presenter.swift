@@ -371,7 +371,9 @@ final class MsgPresenter {
             wake()
             // (No wait runs while the app is away: what ended meanwhile leaves now)
             endsReached()
-            if was { checker.foreground(cold: false) }
+            // Still asleep with the key's mode known: the launch's one check, unless it was made (a process started
+            // in the background makes it here, the first time it is in front)
+            if was { checker.foreground(cold: false) } else if !booted, mode != nil { checker.foreground(cold: true) }
             watchArrivals()
             watchPairing()
             if !appOpenDone, manifest != nil { scheduleAppOpen() }

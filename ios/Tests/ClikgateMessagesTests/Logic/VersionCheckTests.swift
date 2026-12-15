@@ -11,9 +11,21 @@ final class VersionCheckTests: XCTestCase {
         var sent: [(path: String, headers: [String: String], body: Data?)] = []
         var answers: [String: [MsgHTTPResponse?]] = [:]
         var otherwise: [String: MsgHTTPResponse] = [:]
+        /// While true, an answer waits here until the test lets it arrive.
+        var holds = false
+        var held: [@Sendable () -> Void] = []
+        func arrive() {
+            let now = held
+            held = []
+            for item in now { item() }
+        }
         func send(_ path: String, method: String, query: [String: String], headers: [String: String], body: Data?,
                   completion: @escaping @Sendable (MsgHTTPResponse?) -> Void) {
             sent.append((path, headers, body))
+            if holds {
+                let answer = otherwise[path]
+                return held.append { completion(answer) }
+            }
             if var list = answers[path], !list.isEmpty {
                 let answer = list.removeFirst()
                 answers[path] = list
@@ -701,6 +713,56 @@ final class VersionCheckTests: XCTestCase {
         asleep(MsgGate(host: FakeHost(activated: false), breaker: MsgBreaker(), signing: signing)).foreground(cold: true)
         XCTAssertEqual(server.count(Self.version), 0)
         XCTAssertEqual(box.changes, 0)
+    }
+
+    func testAsleepAnActiveAnswerThatComesAfterTheAppLeftTheFrontStillWakesTheModule() {
+        let gate = MsgGate(host: FakeHost(activated: false), breaker: MsgBreaker())
+        let check = asleep(gate)
+        server.otherwise[Self.version] = active(true)
+        server.holds = true
+        check.foreground(cold: true)
+        XCTAssertEqual(server.count(Self.version), 1)
+        // A Face ID or permission question right at the launch: the app is no longer active when the answer comes
+        check.background()
+        server.arrive()
+        XCTAssertTrue(gate.mayUseNetwork, "the answer wasn't lost")
+        XCTAssertEqual(box.changes, 1)
+        check.background()
+        check.foreground(cold: true)
+        XCTAssertEqual(box.changes, 1, "taken up once")
+    }
+
+    func testAsleepAnActiveAnswerThatComesAfterTheAppIsBackWakesTheModuleThen() {
+        let gate = MsgGate(host: FakeHost(activated: false), breaker: MsgBreaker())
+        let check = asleep(gate)
+        server.otherwise[Self.version] = active(true)
+        server.holds = true
+        check.foreground(cold: true)
+        check.background()
+        check.foreground(cold: true)
+        XCTAssertEqual(server.count(Self.version), 1, "the launch's one check is on its way: none beside it")
+        XCTAssertFalse(gate.mayUseNetwork)
+        server.arrive()
+        XCTAssertTrue(gate.mayUseNetwork)
+        XCTAssertEqual(box.changes, 1)
+    }
+
+    func testAsleepAnInactiveAnswerThatComesWhileTheAppIsAwayLeavesItAsleepWithNoMoreCalls() {
+        let gate = MsgGate(host: FakeHost(activated: false), breaker: MsgBreaker())
+        let check = asleep(gate)
+        server.otherwise[Self.version] = active(false)
+        server.holds = true
+        check.foreground(cold: true)
+        check.background()
+        server.arrive()
+        server.holds = false
+        for _ in 0..<3 {
+            check.foreground(cold: true)
+            check.background()
+        }
+        XCTAssertFalse(gate.mayUseNetwork)
+        XCTAssertEqual(box.changes, 0)
+        XCTAssertEqual(server.count(Self.version), 1, "one call for the launch")
     }
 
     func testAModuleWokenByClikgateStaysAwakeWhenThePhoneIsUnpaired() {

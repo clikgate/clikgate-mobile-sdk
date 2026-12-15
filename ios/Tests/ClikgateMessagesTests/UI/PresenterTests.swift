@@ -591,6 +591,43 @@ final class PresenterTests: XCTestCase {
         XCTAssertNil(asleep.place.content)
     }
 
+    func testAnAsleepAppStartedInTheBackgroundMakesItsOneCheckTheFirstTimeItIsInFront() {
+        let rig = self.rig([TestManifest.card()], start: false)
+        rig.stage.host.set(MsgGate.featureKey, false)
+        // The system started the app for a silent push: it isn't in front
+        NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
+        rig.presenter.start()
+        rig.presenter.register(rig.slot)
+        spin(0.5)
+        XCTAssertTrue(rig.server.requests.isEmpty, "nothing is asked in the background")
+        // The person opens it
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        wait(5, "the launch's one check", until: { rig.server.requests(MsgVersionCheck.path).count == 1 })
+        spin(0.3)
+        for _ in 0..<2 {
+            NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
+            NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+            spin(0.3)
+        }
+        XCTAssertEqual(rig.server.requests.map { $0.path }, [MsgVersionCheck.path], "one check for the launch, and nothing else while asleep")
+    }
+
+    func testAnAsleepAppThatLeftTheFrontWhileItsOneCheckWasOnItsWayWakesWhenItIsBack() {
+        let rig = self.rig([TestManifest.card()], start: false)
+        rig.stage.host.set(MsgGate.featureKey, false)
+        let active = #"{"version":"v1","active":true,"min_interval_seconds":null,"server_time":"2030-01-01T00:00:00Z"}"#
+        rig.server.always(MsgVersionCheck.path, MsgHTTPResponse(status: 200, body: Data(active.utf8)))
+        rig.server.delays[MsgVersionCheck.path] = 0.5
+        rig.presenter.start()
+        rig.presenter.register(rig.slot)
+        wait(5, "the launch's one check", until: { rig.server.requests(MsgVersionCheck.path).count == 1 })
+        // A Face ID question right at the launch: the app isn't active when the answer comes
+        NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
+        spin(1)
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        wait(8, "the first published message", until: { rig.place.content != nil })
+    }
+
     // MARK: Overlays
 
     func testABottomSheetShowsOnAppOpenOncePerSessionAndNeverOnAQuietScreen() throws {
