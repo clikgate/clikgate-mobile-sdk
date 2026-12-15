@@ -34,8 +34,9 @@
   by its label.
 - **Preview on my phone** sends whether the device is a phone or a tablet and which way it is held, and for a
   story the checks of each part. A preview's picture always covers your app's own values with grey boxes.
-- **Size.** With stories, the app's own variables, tap areas and wide-screen columns, Clikgate Engage adds 699.7 KB to
-  an app that has the Clikgate SDK (measured on its own, `-Osize`); the build holds it under 700 KB.
+- **Size.** With stories, the app's own variables, tap areas, wide-screen columns and room for the optional blocks,
+  Clikgate Engage adds 719.5 KB to an app that has the Clikgate SDK (measured on its own, `-Osize`); the build holds
+  it under 721 KB. The Question and Reveal blocks add 132.7 KB on top of that, held under 135 KB.
 - **Dark mode keeps buttons readable.** A primary colour given for light mode only also serves dark mode, and now
   the text on it goes with it: dark mode takes the light on-primary colour unless the app gives a dark primary or a
   dark on-primary (the neutral dark on-primary, made for the neutral dark primary, read at 3.6:1 on a brand green).

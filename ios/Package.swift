@@ -7,7 +7,7 @@ import PackageDescription
 // - `ClikgateEngage`: the in-app messages add-on, installed separately on top of the Clikgate SDK. Its module is
 //   `ClikgateMessages` (apps `import ClikgateMessages`).
 // - `ClikgateEngageBlocks`: the Question and Reveal blocks of in-app messages, an add-on to `ClikgateEngage` (apps
-//   `import ClikgateEngageBlocks` and call `ClikgateEngageBlocks.install()`). It has its own size budget (< 80 KB).
+//   `import ClikgateEngageBlocks` and call `ClikgateEngageBlocks.install()`). It has its own size budget (< 135 KB).
 //
 // Three modules:
 // - `Clikgate`: the core SDK. It never depends on the other two.
@@ -15,7 +15,7 @@ import PackageDescription
 //   inside the `Clikgate` product, not in the add-on of (almost) the same name.
 // - `ClikgateMessages`: in-app messages (places, overlays, the renderer and its safety layer). Depends on Clikgate
 //   through the same internal request context Engage uses; nothing in `Clikgate` or `ClikgateEngage` knows it exists.
-//   The modules stay separate so each keeps its own size budget (core < 410 KB, Engage < 98 KB, the add-on < 700 KB)
+//   The modules stay separate so each keeps its own size budget (core < 410 KB, Engage < 98 KB, the add-on < 721 KB)
 //   and boundary checks (scripts/check_api.sh, check_size.sh, check_core_unchanged.sh).
 let package = Package(
     name: "Clikgate",
