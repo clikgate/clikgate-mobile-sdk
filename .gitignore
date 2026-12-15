@@ -31,3 +31,6 @@ DECISIONS.md
 PROGRESS.md
 __pycache__/
 *.pyc
+
+# MaxMind GeoLite databases are licensed files; never commit them
+*.mmdb
