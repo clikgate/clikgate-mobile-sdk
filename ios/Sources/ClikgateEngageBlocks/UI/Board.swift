@@ -157,7 +157,7 @@ final class Board {
             let top = piece.of == nil
             if cover < 0, piece.tap || top && (piece.type == Piece.code || index + 1 < boxes.count && boxes[index + 1].block === piece.closed) {
                 cover = depth
-                (view as? MsgBoxDrawing)?.onTap = { [weak self] _ in self?.tap(box, piece, view) }
+                (view as? MsgBoxDrawing)?.onTap = { [weak self, weak view] _ in if let view = view { self?.tap(box, piece, view) } }
             }
             label(view, box, piece, id)
         }
