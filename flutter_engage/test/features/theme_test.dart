@@ -168,6 +168,64 @@ void main() {
       expect([named.background, named.color], [dusk[2], dusk[3]]);
     });
 
+    test('the dark-mode text on a badge and a button follows the same cases as every other platform', () {
+      double ratio(int a, int b) {
+        double glow(int argb) {
+          double part(int shift) {
+            final c = ((argb >> shift) & 0xFF) / 255;
+            return c <= 0.04045 ? c / 12.92 : math.pow((c + 0.055) / 1.055, 2.4).toDouble();
+          }
+
+          return 0.2126 * part(16) + 0.7152 * part(8) + 0.0722 * part(0) + 0.05;
+        }
+
+        final la = glow(a), lb = glow(b);
+        return math.max(la, lb) / math.min(la, lb);
+      }
+
+      final blocks = LayoutParser.parse(
+          'inline_card',
+          cardLayout(mode: 'match_app', children: [
+            {'id': 'badge', 'type': 'badge', 'text': 't_title'},
+            {'id': 'go', 'type': 'button', 'text': 't_go', 'action': {'type': 'close'}},
+          ])).frames.first.root.children;
+      // The fill and the text of the badge, then of the button, as they are drawn
+      List<int> drawn(ClikgateMessageTheme theme, {bool dark = true}) {
+        final tokens = ThemeFeature(theme: theme, fontManifest: answers('[]')).tokens;
+        final badge = Styles.resolve(blocks[0], DesignMode.matchApp, false, dark, tokens);
+        final button = Styles.resolve(blocks[1], DesignMode.matchApp, false, dark, tokens);
+        return [badge.background, badge.color, button.background, button.color];
+      }
+
+      const green = Color(0xFF0A7D4F), mint = Color(0xFF6EE7B7);
+      // An app that gives its primary alone: a badge sits on the accent, which keeps its dark default
+      var c = drawn(const ClikgateMessageTheme(light: ClikgateMessageColors(primary: green)));
+      expect(c, [0xFFFBBF24, 0xFF0B1220, 0xFF0A7D4F, 0xFFFFFFFF]);
+      expect(ratio(c[0], c[1]), greaterThanOrEqualTo(4.5));
+      expect(ratio(c[2], c[3]), greaterThanOrEqualTo(4.5));
+      // A primary with a dark version that is still a dark colour, and the app's plain white on it
+      c = drawn(const ClikgateMessageTheme(
+          light: ClikgateMessageColors(primary: Color(0xFF1E3A8A), onPrimary: Color(0xFFFFFFFF)),
+          dark: ClikgateMessageColors(primary: Color(0xFF1E40AF))));
+      expect(c.sublist(2), [0xFF1E40AF, 0xFFFFFFFF], reason: 'not the dark default, which can\'t be read on it');
+      expect(ratio(c[2], c[3]), greaterThanOrEqualTo(4.5));
+      // A pale dark primary takes the dark default
+      c = drawn(const ClikgateMessageTheme(
+          light: ClikgateMessageColors(primary: green), dark: ClikgateMessageColors(primary: mint)));
+      expect(c[3], 0xFF0B1220);
+      // The app's own on_primary for dark mode is used as given, on a badge too
+      c = drawn(const ClikgateMessageTheme(
+          light: ClikgateMessageColors(primary: green),
+          dark: ClikgateMessageColors(primary: mint, onPrimary: Color(0xFFF0FFF4))));
+      expect([c[1], c[3]], [0xFFF0FFF4, 0xFFF0FFF4]);
+      // Light mode is the app's on_primary, whatever it sits on
+      c = drawn(const ClikgateMessageTheme(light: ClikgateMessageColors(primary: green)), dark: false);
+      expect([c[1], c[3]], [0xFFFFFFFF, 0xFFFFFFFF]);
+      // Untouched: the neutral defaults in dark mode
+      c = drawn(const ClikgateMessageTheme());
+      expect([c[1], c[3]], [0xFF0B1220, 0xFF0B1220]);
+    });
+
     test('a light-only brand primary carries into dark with the text on it, readable at 4.5:1 at least', () {
       // The contrast ratio of two opaque colours (WCAG 2)
       double ratio(int a, int b) {

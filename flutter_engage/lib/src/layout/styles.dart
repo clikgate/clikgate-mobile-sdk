@@ -35,13 +35,15 @@ final class MessageTheme {
   /// The text on a button or a badge filled with [fill] (ARGB): the on_primary. In dark mode, unless the app gave
   /// one for dark, it is decided by what it sits on (a badge is on the accent, not the primary; a primary may
   /// have a dark version of its own): of the app's on_primary and the dark default, the one that reads better
-  /// there by the contrast ratio of two opaque colours, as WCAG 2 has it.
+  /// there.
   int textOn(int fill, bool isDark) {
     final own = light[5];
     if (!isDark || darkOnPrimary) return isDark ? dark[5] : own;
-    final other = darkDefaults[5];
-    final on = _glow(fill), a = _glow(own), b = _glow(other);
-    return (a > on ? a / on : on / a) >= (b > on ? b / on : on / b) ? own : other;
+    // By the contrast ratio of two opaque colours, as WCAG 2 has it: with `a` for the app's colour, 0.0561 for the
+    // dark default and `on` for what they sit on, the lighter of the two reads at least as well as the darker
+    // exactly when on * on <= a * 0.0561
+    final on = _glow(fill), a = _glow(own);
+    return (on * on <= a * 0.0561) == (a >= 0.0561) ? own : darkDefaults[5];
   }
 
   /// A colour's relative luminance, and the 0.05 a contrast ratio adds to it.
