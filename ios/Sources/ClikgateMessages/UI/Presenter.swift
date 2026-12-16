@@ -167,6 +167,9 @@ final class MsgPresenter {
         return out
     }
     private let customKeys = MsgSharedList()
+    /// The names reports on their way to `v1/sdk/inapp/variables` (``reportVariables()``), by what they hold
+    /// (work queue).
+    let variablesSending = MsgSharedList()
     /// Downloads message images (tests put a fake in).
     var assetFetcher: MsgAssetFetching = MsgLiveCoreHost().assetFetcher()
     /// Made when the module starts (tests put their fetcher in before).

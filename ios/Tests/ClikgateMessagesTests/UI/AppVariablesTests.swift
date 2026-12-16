@@ -132,6 +132,24 @@ final class AppVariablesTests: XCTestCase {
         MsgDebugLog.isEnabled = false
     }
 
+    /// Two reports close together, the first one's names still on their way: the names are sent once, not twice.
+    func testNamesOnTheirWayAreNotSentAgain() throws {
+        let rig = rig([Self.card()]) { presenter in presenter.setLocalVariables([("first_name", nil)]) }
+        wait(6, "the names", until: { !rig.server.requests("v1/sdk/inapp/variables").isEmpty })
+        let before = rig.server.requests("v1/sdk/inapp/variables").count
+        rig.server.delays["v1/sdk/inapp/variables"] = 1
+        rig.presenter.setLocalVariables([("first_name", nil), ("balance", nil)])
+        rig.presenter.report(setupCheck: nil, completion: nil)
+        rig.presenter.report(setupCheck: nil, completion: nil)
+        wait(5, "the new names", until: { rig.server.requests("v1/sdk/inapp/variables").count > before })
+        spin(0.3)
+        XCTAssertEqual(rig.server.requests("v1/sdk/inapp/variables").count, before + 1, "sent once while on its way")
+        spin(1)
+        rig.presenter.report(setupCheck: nil, completion: nil)
+        spin(0.5)
+        XCTAssertEqual(rig.server.requests("v1/sdk/inapp/variables").count, before + 1, "and not again once taken")
+    }
+
     func testFallbacksCoverAnAppThatGivesNothingOrIsTooSlow() throws {
         let slow = rig([Self.card()]) { presenter in
             presenter.setLocalVariables([("first_name", nil), ("balance", nil)])

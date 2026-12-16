@@ -374,14 +374,18 @@ extension MsgPresenter: MsgStoryListener {
         if let version = appVersion { made["app_version"] = version.cut(50) }
         let sent = MsgLoose(made)
         let file = stateRoot.appendingPathComponent(mode, isDirectory: true).appendingPathComponent("variables.json")
-        let server = self.server
-        services.queue.async {
+        let server = self.server, sending = variablesSending, queue = services.queue
+        queue.async {
             let body = sent.value
             guard let data = try? JSONSerialization.data(withJSONObject: body, options: .sortedKeys) else { return }
             let hash = MsgDigest.sha256Hex(data)
-            guard (MsgFile.read(file) as? [String: Any])?.at("sent") as? String != hash else { return }
+            // (Nor while the same names are on their way: a second report before the answer would send them twice)
+            guard (MsgFile.read(file) as? [String: Any])?.at("sent") as? String != hash,
+                  !sending.value.has(hash) else { return }
+            sending.value.append(hash)
             server.post("v1/sdk/inapp/variables", json: body) { response in
                 if response?.isSuccess == true { MsgFile.write(["sent": hash], to: file) }
+                queue.async { sending.value.removeAll { $0 == hash } }
             }
         }
     }
