@@ -37,9 +37,10 @@
 - **Size.** With stories, the app's own variables, tap areas, wide-screen columns and room for the optional blocks,
   Clikgate Engage adds 719.5 KB to an app that has the Clikgate SDK (measured on its own, `-Osize`); the build holds
   it under 721 KB. The Question and Reveal blocks add 132.7 KB on top of that, held under 135 KB.
-- **Dark mode keeps buttons readable.** A primary colour given for light mode only also serves dark mode, and now
-  the text on it goes with it: dark mode takes the light on-primary colour unless the app gives a dark primary or a
-  dark on-primary (the neutral dark on-primary, made for the neutral dark primary, read at 3.6:1 on a brand green).
+- **Dark mode keeps badges and buttons readable.** A primary colour given for light mode only also serves dark
+  mode. In dark mode the text on a badge or a filled button is decided by what it sits on (the primary for a button,
+  the accent for a badge): of the app's on-primary colour and the neutral dark one (`#0B1220`), the one with the
+  better contrast there. A dark on-primary the app gives is used as given, and light mode is unchanged.
 - **Updates without an app restart:** in the foreground the add-on asks Clikgate whether anything changed (a few
   hundred bytes) on return to the front, on reconnect and every `checkInterval` seconds
   (`ClikgateMessages.configure(checkInterval:)`: 180 by default, 60 to 900, clamped with a debug log line), and
