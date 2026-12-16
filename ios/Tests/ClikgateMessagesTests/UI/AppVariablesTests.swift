@@ -175,6 +175,10 @@ final class AppVariablesTests: XCTestCase {
     }
 
     func testAPairedPhonesPreviewPictureNeverHoldsARealValue() throws {
+        // The module's own notes, kept for this test only: a draft that never comes says what happened instead
+        MsgDebugLog.isEnabled = true
+        MsgDebugLog.clear()
+        addTeardownBlock { MsgDebugLog.isEnabled = false; MsgDebugLog.clear() }
         let stage = Stage(self)
         stage.services.gate.setRemote(.unknown)
         let server = FakeServer(), signer = TestSigner()
@@ -211,6 +215,10 @@ final class AppVariablesTests: XCTestCase {
         XCTAssertEqual(paired, true)
         presenter.fetch()
         wait(8, "the draft", until: { place.content != nil })
+        if place.content == nil {
+            XCTFail("no draft: requests \(server.requests.map { $0.path }), \(presenter.manifest?.entries.count ?? -1) messages, "
+                    + "notes:\n" + MsgDebugLog.recent.joined(separator: "\n"))
+        }
         // The person holding the phone reads their own values
         let surface = try XCTUnwrap(place.content as? MsgSurfaceView)
         let heading = try XCTUnwrap(surface.subviews.flatMap { [$0] + $0.subviews }.compactMap { $0 as? MsgBoxView }.first { $0.box.kind == .heading })

@@ -132,6 +132,25 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         XCTAssertEqual(Set(p.server.requests.map { $0.path }), ["v1/sdk/inapp/manifest"], "no keys are ever asked for")
     }
 
+    /// A check asked for while one is on its way (a phone that just paired, say) isn't lost: the one on its way may
+    /// have been answered before what changed, so the manifest is asked for once more when it is back.
+    func testACheckAskedForWhileOneIsOnItsWayIsMadeWhenItIsBack() throws {
+        let p = parts()
+        let signer = TestSigner()
+        let (loader, got) = loader(p, signing: signer.signing())
+        p.server.delays["v1/sdk/inapp/manifest"] = 0.3
+        p.server.queue("v1/sdk/inapp/manifest", signer.response(TestManifest.body([]), etag: "W/\"1\""))
+        p.server.queue("v1/sdk/inapp/manifest", signer.response(TestManifest.body([TestManifest.card()]), etag: "W/\"2\""))
+        loader.fetch(facts)
+        drain(p.queue, 0.1)
+        XCTAssertEqual(p.server.requests("v1/sdk/inapp/manifest").count, 1, "the first is on its way")
+        loader.fetch(facts)
+        loader.fetch(facts)
+        drain(p.queue, 1.2)
+        XCTAssertEqual(p.server.requests("v1/sdk/inapp/manifest").count, 2, "asked once more, once")
+        XCTAssertEqual(got.value.last?.entries.count, 1, "what changed meanwhile arrives")
+    }
+
     func testTheManifestItselfIsTrustedForNothingAMessageSays() throws {
         // Whoever serves the manifest can change anything in it. What a message is, says and opens comes from the
         // text the organisation signed, so a changed copy beside it changes nothing, and a changed signed text

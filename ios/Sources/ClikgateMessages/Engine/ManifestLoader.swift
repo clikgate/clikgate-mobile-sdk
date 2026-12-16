@@ -42,6 +42,8 @@ final class MsgManifestLoader: @unchecked Sendable {
     private var etag: String?
     private var file: URL?
     private var inFlight = false
+    /// Asked for while one was on its way: asked again once that one is back (it may predate what changed).
+    private var again: MsgAppFacts?
     private var checked: Date?
     /// This person's values as the last answer had them: used from memory, never written to the phone. `whole`:
     /// the manifest in use was read back without them, so it is asked for whole, not "if it changed".
@@ -117,7 +119,10 @@ final class MsgManifestLoader: @unchecked Sendable {
         queue.async { [self] in
             guard gate.mayUseNetwork else { return }
             lock.lock()
-            guard !inFlight else { lock.unlock(); return }
+            guard !inFlight else {
+                again = facts
+                return lock.unlock()
+            }
             inFlight = true
             let tag = whole ? nil : etag
             lock.unlock()
@@ -138,8 +143,11 @@ final class MsgManifestLoader: @unchecked Sendable {
                     let kept = received(response)
                     lock.lock()
                     inFlight = false
+                    let next = again
+                    again = nil
                     lock.unlock()
                     onFetch?(kept)
+                    if let next = next { fetch(next) }
                 }
             }
         }
