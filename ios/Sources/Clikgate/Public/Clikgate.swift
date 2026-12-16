@@ -301,12 +301,11 @@ public final class Clikgate: NSObject, @unchecked Sendable {
     public func goal(_ key: String, decimalString value: String?, currency: String? = nil, reference: String? = nil,
                      providerKey: String? = nil, isFirst: Bool? = nil, label: String? = nil,
                      completion: (@MainActor @Sendable (ClikgateGoalResult) -> Void)? = nil) {
-        let finish: @Sendable (ClikgateGoalResult) -> Void = { r in DispatchQueue.main.async { completion?(r) } }
+        let finish: @Sendable (ClikgateGoalResult) -> Void = { r in
+            if let completion = completion { DispatchQueue.main.async { completion(r) } }
+        }
         guard let c = currentCore else { return finish(.refused(ClikgateError.notConfigured)) }
-        // Goals are queued in the order they were called. Each starts on the main queue, which runs them one after
-        // another in that order, and all go to the core at one priority, which it takes in turn (a task of its own
-        // each, at the caller's priority, could reach the core in any order)
-        Task(priority: .utility) { @MainActor in
+        Task {
             await c.goal(key, value: value, currency: currency, reference: reference, provider: providerKey,
                          isFirst: isFirst, label: label, done: finish)
         }

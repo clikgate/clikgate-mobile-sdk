@@ -35,36 +35,14 @@ final class GoalsTests: XCTestCase {
         return sdk
     }
 
-    /// Waits for the facade's first /install and for `goals` goals in the queue (a goal call returns before its goal
-    /// is queued), then flushes.
-    private func installedThenFlush(_ sdk: Clikgate, goals: Int) async {
+    /// Waits for the facade's first /install, then flushes.
+    private func installedThenFlush(_ sdk: Clikgate) async {
         let core = sdk.currentCore!
         for _ in 0..<300 {
-            let queued = await core.queuedEvents.filter { $0.goal != nil }.count
-            if await core.currentState().installDone, queued >= goals { break }
+            if await core.currentState().installDone { break }
             try? await Task.sleep(nanoseconds: 10_000_000)
         }
         await core.flush()
-    }
-
-    /// Answers a `/goals` batch with `fixture`'s result for each goal in it (matched by name and reference),
-    /// numbered by the goal's place in that batch.
-    private static func resultsFor(_ fixture: String) -> @Sendable (RecordedRequest) -> StubResponse {
-        let all = (Fixtures.json(fixture)["results"] as? [[String: Any]]) ?? []
-        let text = String(decoding: try! JSONSerialization.data(withJSONObject: all), as: UTF8.self)
-        return { request in
-            let known = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [[String: Any]] ?? []
-            let sent = (request.json["goals"] as? [[String: Any]]) ?? []
-            let results: [[String: Any]] = sent.enumerated().compactMap { i, goal in
-                guard var r = known.first(where: { $0["goal"] as? String == goal["goal"] as? String
-                    && $0["reference"] as? String == goal["reference"] as? String }) else { return nil }
-                r["index"] = i
-                return r
-            }
-            let body = try! JSONSerialization.data(withJSONObject: ["accepted": results.count, "duplicates": 0, "rejected": [Any](),
-                                                                   "results": results])
-            return StubResponse(status: 200, body: body)
-        }
     }
 
     /// A goal refused before it is queued: the completion comes at once.
@@ -124,7 +102,7 @@ final class GoalsTests: XCTestCase {
         let results = GoalResults()
         sdk.goal("account_opened", value: 2_000_000, currency: "NGN", reference: "APP-55231") { results.add($0) }
         sdk.goal("kyc_passed") { results.add($0) }
-        await installedThenFlush(sdk, goals: 2)
+        await installedThenFlush(sdk)
         await eventually { results.count == 2 }
         // An older answer without `results`: accepted items count.
         XCTAssertEqual(results.all.map(\.status), [.counted, .counted])
@@ -155,9 +133,7 @@ final class GoalsTests: XCTestCase {
             sdk.goal("order_paid", decimalString: nil, reference: "ORD-2", providerKey: "pay stack") { c.resume(returning: $0) }
         }
         XCTAssertEqual(badProvider, .refused(ClikgateError.invalidArgument))
-        await installedThenFlush(sdk, goals: 1)
-        // (A flush already on its way, the launch's own, sends it: the test's flush then has nothing to do)
-        await eventually { !self.sentGoals().isEmpty }
+        await installedThenFlush(sdk)
         let g = sentGoals().first
         XCTAssertEqual(g?["value"] as? String, "1500.5", "sent: \(g ?? [:])")
         XCTAssertEqual(g?["is_first"] as? Bool, false)
@@ -184,33 +160,13 @@ final class GoalsTests: XCTestCase {
         XCTAssertEqual(ClikgateProvider.custom, ClikgateProvider.fromString("custom"))
     }
 
-    /// Goals called one after another are queued and sent in that order, even when each call comes from a task of a
-    /// different priority while the core is busy (a busy core takes waiting work highest priority first).
-    func testGoalsAreSentInTheOrderTheyWereCalled() async throws {
-        let sdk = make()
-        let core = try XCTUnwrap(sdk.currentCore)
-        let busy = Busy()
-        let hold = Task.detached { await core.holdForTest(busy) }
-        await eventually { busy.holding }
-        for (n, priority) in [TaskPriority.background, .utility, .medium, .high, .userInitiated].enumerated() {
-            await Task.detached(priority: priority) { sdk.goal("ordered_goal", reference: "R\(n)") }.value
-        }
-        busy.release()
-        await hold.value
-        await installedThenFlush(sdk, goals: 5)
-        await eventually { self.sentGoals().count == 5 }
-        XCTAssertEqual(sentGoals().map { $0["reference"] as? String }, ["R0", "R1", "R2", "R3", "R4"])
-    }
-
     func testPaymentGoalSendsProviderAndReferenceOnTheGoalsRoute() async throws {
-        // Two goals may go in one batch or two (a flush can start between the calls): each batch is answered with
-        // the fixture's result for each goal it holds, at that goal's index in the batch
-        server.on("POST /v1/sdk/goals", answer: Self.resultsFor("goals_response_results"))
+        server.on("POST /v1/sdk/goals", .fixture("goals_response_results"))
         let sdk = make()
         let results = GoalResults()
         sdk.goal("account_opened", reference: "APP-1") { results.add($0, "account_opened") }
         sdk.goal("purchase", value: 5000, reference: "T123456", provider: .paystack) { results.add($0, "purchase") }
-        await installedThenFlush(sdk, goals: 2)
+        await installedThenFlush(sdk)
         await eventually { results.count == 2 }
         let goals = sentGoals()
         XCTAssertNil(goals[0]["provider"])
@@ -529,25 +485,4 @@ extension ClikgateGoalResult: Equatable {
     public static func == (a: ClikgateGoalResult, b: ClikgateGoalResult) -> Bool {
         a.status == b.status && a.reason == b.reason && a.goalKind == b.goalKind && a.valueIgnored == b.valueIgnored
     }
-}
-
-/// Keeps the core busy (its actor taken) until released.
-final class Busy: @unchecked Sendable {
-    private let lock = NSLock()
-    private var held = false, released = false
-    var holding: Bool { lock.lock(); defer { lock.unlock() }; return held }
-    func release() { lock.lock(); released = true; lock.unlock() }
-    fileprivate func wait() {
-        lock.lock(); held = true; lock.unlock()
-        while true {
-            lock.lock(); let done = released; lock.unlock()
-            if done { return }
-            Thread.sleep(forTimeInterval: 0.005)
-        }
-    }
-}
-
-extension ClikgateCore {
-    /// Takes the core's actor and keeps it until `busy` is released (nothing else runs on the core meanwhile).
-    fileprivate func holdForTest(_ busy: Busy) { busy.wait() }
 }

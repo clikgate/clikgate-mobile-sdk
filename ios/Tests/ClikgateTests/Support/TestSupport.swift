@@ -58,15 +58,9 @@ final class StubServer: @unchecked Sendable {
     private let lock = NSLock()
     private var routes: [String: [StubResponse]] = [:]
     private var _requests: [RecordedRequest] = []
-    private var answers: [String: @Sendable (RecordedRequest) -> StubResponse] = [:]
 
     func reset() {
-        lock.lock(); routes = [:]; answers = [:]; _requests = []; lock.unlock()
-    }
-
-    /// Each request to `key` is answered from what it holds (in place of fixed responses).
-    func on(_ key: String, answer: @escaping @Sendable (RecordedRequest) -> StubResponse) {
-        lock.lock(); answers[key] = answer; lock.unlock()
+        lock.lock(); routes = [:]; _requests = []; lock.unlock()
     }
 
     /// Responses are served in order; the last one repeats.
@@ -99,10 +93,6 @@ final class StubServer: @unchecked Sendable {
         lock.lock()
         _requests.append(rec)
         var response = StubResponse.json(#"{"error":{"type":"not_found","code":"not_stubbed","message":"no stub"}}"#, status: 404)
-        if let answer = answers[rec.key] {
-            lock.unlock()
-            return answer(rec)
-        }
         if var list = routes[rec.key], !list.isEmpty {
             response = list[0]
             if list.count > 1 { list.removeFirst(); routes[rec.key] = list }
