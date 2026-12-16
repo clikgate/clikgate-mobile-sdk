@@ -7,6 +7,7 @@ import 'package:clikgate_engage/src/layout/parser.dart';
 import 'package:clikgate_engage/src/runtime/extensions.dart';
 import 'package:clikgate_engage/src/runtime/pipeline.dart';
 import 'package:clikgate_engage/src/runtime/values.dart';
+import 'package:clikgate_engage/src/safety/clock.dart' show GuardSite;
 import 'package:clikgate_engage/src/safety/guard.dart';
 import 'package:clikgate_engage/src/trust/actions.dart';
 import 'package:flutter/material.dart';

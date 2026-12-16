@@ -458,7 +458,6 @@ class ManifestClient {
         runtime.gate.manifestSays(read.active, Entry.text(read.json['reason']));
         // It said messages aren't available here: the add-on sleeps
         if (runtime.gate.current == null || mode != _mode) return;
-        final files = runtime.files;
         final folder = mode.modeFolder;
         await _store(folder, read, answer.body, answer.etag);
         if (mode != _mode) return;

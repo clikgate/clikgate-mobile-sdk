@@ -7,7 +7,6 @@ import '../gate/gate.dart';
 import '../host/overlay.dart';
 import '../layout/model.dart';
 import '../runtime/extensions.dart';
-import '../runtime/picture.dart';
 import '../runtime/runtime.dart';
 import '../runtime/values.dart';
 import '../safety/clock.dart';
@@ -152,7 +151,7 @@ class Features extends DisplayListener implements MessageSource, GateListener {
   final Map<String, (String, bool)> _shownLanguage = {};
 
   /// The stories of the row that is open (or was last), each with the stamp of the message it was opened from.
-  Map<String, String> _storyRow = const {};
+  Map<String, String> _openRow = const {};
   final Map<String, int> _offsets = {};
   final Set<String> _offsetsAsked = {};
 
@@ -755,7 +754,7 @@ class Features extends DisplayListener implements MessageSource, GateListener {
 
   /// May the story [id] of the row that is open be shown at [now]: it is still what the phone holds, as it was
   /// when the row opened, and in its time?
-  bool _storyStands(String id, int now) => manifest.catalog?.entry(id)?.stamp == _storyRow[id] && _mayStay(id, now);
+  bool _storyStands(String id, int now) => manifest.catalog?.entry(id)?.stamp == _openRow[id] && _mayStay(id, now);
 
   /// What the dashboard asked this phone to show now ("Preview on my phone", "Show now"). Only a phone paired
   /// with the dashboard is ever told what to show: in a test build a preview or a published Test message, in
@@ -1210,8 +1209,8 @@ class Features extends DisplayListener implements MessageSource, GateListener {
     if (catalog == null) return false;
     final id = row[start].id;
     if (fromCircle) _fromCircle.add(id);
-    final before = _storyRow;
-    _storyRow = {for (final entry in row) entry.id: entry.stamp};
+    final before = _openRow;
+    _openRow = {for (final entry in row) entry.id: entry.stamp};
     final opened = runtime.stories.show(StoryRequest(
       [for (final entry in row) _storyOf(entry, catalog, force: force, fromCircle: fromCircle)],
       start: start,
@@ -1221,7 +1220,7 @@ class Features extends DisplayListener implements MessageSource, GateListener {
       },
     ));
     if (!opened) {
-      _storyRow = before;
+      _openRow = before;
       _fromCircle.remove(id);
       if (MsgLog.on) MsgLog.d('$id: the story can\'t open now');
       return false;
