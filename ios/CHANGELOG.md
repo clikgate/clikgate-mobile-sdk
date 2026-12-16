@@ -179,7 +179,12 @@
 - A message for people who opened the app from a link shows only in that visit, while the server's time for it
   lasts (counted on the phone from the server's answer). A place that shows several messages as one carousel shows
   each message's image in the language chosen for it.
-- No new permissions, no web views in the app's process, no third-party image libraries. The core SDK is unchanged.
+- A check for messages asked for while one is on its way (a phone that has just paired, say) is made once that one
+  is back, so a preview published meanwhile is not missed. Your app's variable names are sent once when two reports
+  come close together.
+- Goals are sent in the order `goal()` was called, also when the calls come from tasks of different priorities.
+- No new permissions, no web views in the app's process, no third-party image libraries. In the core SDK only the
+  order of goals changed.
 
 ## 2.1.8: Default referral programme, "already referred"
 
