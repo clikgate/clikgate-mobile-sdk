@@ -38,9 +38,10 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
 - **Preview on my phone** sends whether the device is a phone or a tablet and which way it is turned, and for a
   story the checks of each part. Pictures taken for a preview always cover the values your app fills in: they never
   leave the phone.
-- **Dark mode keeps buttons readable.** A primary colour given for light mode only also serves dark mode, and now
-  the text on it goes with it: dark mode takes the light on-primary colour unless the app gives a dark primary or a
-  dark on-primary (the neutral dark on-primary, made for the neutral dark primary, read at 3.6:1 on a brand green).
+- **Dark mode keeps badges and buttons readable.** A primary colour given for light mode only also serves dark
+  mode. In dark mode the text on a badge or a filled button is decided by what it sits on (the primary for a button,
+  the accent for a badge): of the app's on-primary colour and the neutral dark one (`#0B1220`), the one with the
+  better contrast there. A dark on-primary the app gives is used as given, and light mode is unchanged.
 - **A package of its own.** Add `implementation("com.clikgate:clikgate-engage:1.0.0")` next to
   `com.clikgate:clikgate-android`. The Clikgate SDK is the same with and without it, byte for byte. This release
   works with Clikgate SDK 2.1.8 and later, below 3.0.0: its dependency names 2.1.8, so Gradle brings an older
