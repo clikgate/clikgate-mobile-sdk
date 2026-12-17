@@ -18,6 +18,7 @@ Clikgate SDK API (`/v1/sdk/*` on `sdk.clikgate.com`).
 | Clikgate Engage blocks for iOS: the Question and Reveal blocks, an optional add-on to Clikgate Engage | [`ios/Sources/ClikgateEngageBlocks`](ios/Sources/ClikgateEngageBlocks) | Swift Package Manager `ClikgateEngageBlocks`, CocoaPods `ClikgateEngageBlocks` | 1.0.0 (not released yet) | [docs/ios.md](docs/ios.md) (section 7c) |
 | Flutter plugin | [`flutter/`](flutter) | pub.dev `clikgate_flutter` | 2.1.8 | [docs/flutter.md](docs/flutter.md), [iOS setup](docs/flutter_ios_setup.md) |
 | React Native | [`react-native/`](react-native) | npm `@clikgate/react-native` (+ Expo config plugin) | 2.1.8 | [docs/react-native.md](docs/react-native.md) |
+| Clikgate Engage blocks for React Native: the Question and Reveal blocks, an optional add-on to `@clikgate/react-native-engage` (a bridge over the native blocks add-ons) | [`react-native-engage-blocks/`](react-native-engage-blocks) | npm `@clikgate/react-native-engage-blocks` | 3.0.0 (not released yet) | [docs/react-native-engage.md](docs/react-native-engage.md) (section 4) |
 | Setup command (TypeScript, Node 18+, **MIT**) | [`cli/`](cli) | npm `@clikgate/setup` (`npx @clikgate/setup`, bin `clikgate-setup`) | 2.1.6 | [docs/SETUP_COMMAND.md](docs/SETUP_COMMAND.md) |
 
 These are the **core SDKs**: only what must happen on the device (deep links, attribution,

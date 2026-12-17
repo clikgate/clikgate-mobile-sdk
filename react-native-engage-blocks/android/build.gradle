@@ -1,0 +1,68 @@
+// Android side of @clikgate/react-native-engage-blocks: one TurboModule over the native blocks add-on
+// (com.clikgate:clikgate-engage-blocks), which reads and draws the Question and Reveal blocks of in-app messages.
+// Nothing here draws.
+//
+// The add-on is always the version of the native Clikgate Engage that @clikgate/react-native-engage uses (its
+// install() answers false with any other), so both packages read the same `clikgate.engageVersion` override and
+// have the same default. `clikgate.useMavenLocal=true` (set for @clikgate/react-native-engage) also serves this
+// add-on from Maven local.
+
+buildscript {
+  ext.ClikgateEngageBlocksRN = [
+    kotlinVersion: "2.1.20",
+    minSdkVersion: 24,
+    compileSdkVersion: 36
+  ]
+
+  ext.clikgateEngageBlocksRnExt = { prop ->
+    return rootProject.ext.has(prop) ? rootProject.ext.get(prop) : ClikgateEngageBlocksRN[prop]
+  }
+
+  repositories {
+    google()
+    mavenCentral()
+  }
+
+  dependencies {
+    // Only used when this project is built on its own; inside an app, the app's AGP and
+    // Kotlin Gradle plugin are used.
+    classpath "com.android.tools.build:gradle:8.12.0"
+    // noinspection DifferentKotlinGradleVersion
+    classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:${clikgateEngageBlocksRnExt('kotlinVersion')}"
+  }
+}
+
+def clikgateEngageVersion = project.findProperty("clikgate.engageVersion") ?: "1.0.0"
+
+apply plugin: "com.android.library"
+
+if (project.extensions.findByName("kotlin") == null) {
+  apply plugin: "kotlin-android"
+}
+
+apply plugin: "com.facebook.react"
+
+repositories {
+  google()
+  mavenCentral()
+}
+
+android {
+  namespace "com.clikgate.reactnative.blocks"
+
+  compileSdkVersion clikgateEngageBlocksRnExt("compileSdkVersion")
+
+  defaultConfig {
+    minSdkVersion clikgateEngageBlocksRnExt("minSdkVersion")
+  }
+
+  compileOptions {
+    sourceCompatibility JavaVersion.VERSION_17
+    targetCompatibility JavaVersion.VERSION_17
+  }
+}
+
+dependencies {
+  implementation "com.facebook.react:react-android"
+  implementation "com.clikgate:clikgate-engage-blocks:${clikgateEngageVersion}"
+}

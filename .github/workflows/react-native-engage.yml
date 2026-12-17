@@ -15,6 +15,7 @@ on:
     branches: [main]
     paths:
       - "react-native-engage/**"
+      - "react-native-engage-blocks/**"
       - "react-native/**"
       - "android/**"
       - "ios/**"
@@ -24,6 +25,7 @@ on:
   pull_request:
     paths:
       - "react-native-engage/**"
+      - "react-native-engage-blocks/**"
       - "react-native/**"
       - "android/**"
       - "ios/**"
@@ -81,6 +83,38 @@ jobs:
           npm run build
           npm pack --dry-run
       # Nothing internal or left over from debugging ships in the package
+      - name: Scan the package
+        run: python3 ../scripts/scan_release_packages.py --npm .
+
+  # @clikgate/react-native-engage-blocks: the Question and Reveal blocks, an optional add-on drawn by the native
+  # blocks add-ons. Its own JavaScript and native glue may be at most 5 KB in an app.
+  blocks-js:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: react-native-engage-blocks
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: react-native-engage-blocks/package-lock.json
+      - name: Install
+        run: npm ci --ignore-scripts
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+      - name: Unit tests (installBlocks, public API, versions in step with Clikgate Engage)
+        run: npm test -- --ci
+      - name: JavaScript size and startup
+        run: npm run check:js
+      - name: Build and pack dry run
+        run: |
+          npm run build
+          npm pack --dry-run
       - name: Scan the package
         run: python3 ../scripts/scan_release_packages.py --npm .
 

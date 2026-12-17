@@ -38,6 +38,11 @@ Expo: add the plugin, then build again (`npx expo prebuild` or a development bui
 The plugin takes no options and changes no file. It warns at prebuild when your app switches the New Architecture
 off, because in-app messages then stay off.
 
+Questions and rewards (the Question and Reveal blocks) are an optional add-on of their own:
+[`@clikgate/react-native-engage-blocks`](https://www.npmjs.com/package/@clikgate/react-native-engage-blocks), in
+the same version as this package, with one call, `installBlocks()`. Apps without it carry none of the blocks' code
+and are never sent messages that hold one.
+
 ## Set up in five steps
 
 **1. Start in-app messages** with your organisation's public signing keys, once, after `Clikgate.configure`:
