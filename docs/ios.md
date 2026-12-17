@@ -1019,14 +1019,15 @@ ClikgateMessages.configure(checkInterval: 120)   // seconds; optional
 - No new permissions, no web views in your app's process (web pages open in the system's in-app browser, which
   the SDK already uses for links), no third-party image libraries.
 
-## 8. Push tokens and uninstall tracking
+## 8. Push tokens, uninstall tracking and pushes Clikgate sends
 
 1. Turn on uninstall tracking in the dashboard (Settings › Features) and add your APNs key (.p8) under
    Connect › Apps › your app › Push credentials.
 2. **Signing & Capabilities → Push Notifications** (the `aps-environment` entitlement; `npx @clikgate/setup`
    adds it). Background Modes → Remote notifications is not needed: the check reads APNs' reply, not delivery.
 3. Keep the one forward line. Users don't have to allow notifications: with `automaticPushToken` (default
-   `true`) the SDK calls `registerForRemoteNotifications()` on every launch while uninstall tracking is on, tracking
+   `true`) the SDK calls `registerForRemoteNotifications()` on every launch while uninstall tracking (or Clikgate-sent
+   push, below) is on, tracking
    isn't opted out, the SDK version isn't blocked and consent allows it. It never asks for notification permission
    and never shows anything. A debug log says when it registered; if no token has reached the SDK by the next
    launch, a warning names the missing forward line or the missing Push Notifications capability.
@@ -1058,6 +1059,48 @@ Tokens are re-sent whenever they change. A token you pass to `setPushToken` alwa
 the device as registered. Users still see no notifications without permission. To control push registration
 timing yourself, set `ClikgateOptions(automaticPushToken: false)`, call `registerForRemoteNotifications()` when you
 choose, and keep forwarding the token with `setPushToken`.
+
+### Pushes Clikgate sends for your flows
+
+When the app has **Send flow push messages** on (Connect › Apps › your app › Push credentials), a flow's push step
+is sent by Clikgate with your APNs key. The SDK sends the device's push token only while that switch or uninstall
+tracking is on (`/v1/sdk/config` says so); with both off it sends no token. Asking for notification permission
+stays with your app: the SDK never asks.
+
+- **Permission and opt-out.** With the token the SDK sends the notification permission (`allowed`, `provisional` or
+  `denied`, read at launch and on each return to the foreground) and your app's own push opt-out. Clikgate never
+  sends a flow push to a device that is `denied` or opted out:
+
+  ```swift
+  Clikgate.shared.setPushOptOut(true)   // the person turned marketing push off in your app's settings
+  ```
+
+- **Opens.** Pass every notification the person opens; the SDK reports Clikgate's own and ignores the rest:
+
+  ```swift
+  func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                              withCompletionHandler completionHandler: @escaping () -> Void) {
+      Clikgate.shared.handlePushOpened(response.notification.request.content.userInfo)
+      // ... your own handling (a flow push's deep link, when it has one, is `cg.l` in userInfo)
+      completionHandler()
+  }
+  ```
+
+- **Images.** A flow push with an image needs a Notification Service Extension. Add one (File › New › Target ›
+  Notification Service Extension), add the `ClikgateNotificationService` product (SPM) or
+  `pod 'ClikgateNotificationService'` to that target only, and make its class a subclass:
+
+  ```swift
+  import ClikgateNotificationService
+  class NotificationService: ClikgateNotificationService {}
+  ```
+
+  Already have an extension? Call `ClikgateNotificationService.attachImage(to: request) { contentHandler($0) }` in
+  its `didReceive`. Other pushes pass through unchanged. The helper stands alone (it doesn't need the Clikgate SDK
+  and sends nothing).
+
+Clikgate's flow pushes carry `cg.t == "fp"`, `cg.d` (the delivery ID), and `cg.l` / `cg.i` when the step has a deep
+link or an image. `handleRemoteNotification` and `isClikgateMessage` stay false for them: they are meant to be shown.
 
 ## 9. Privacy
 

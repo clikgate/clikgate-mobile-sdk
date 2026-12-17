@@ -1,3 +1,10 @@
+## Unreleased: Pushes Clikgate sends for your flows
+
+- New `Clikgate.setPushOptOut(bool)` and `Clikgate.handlePushOpened(data)` (pass `RemoteMessage.data` of an opened
+  push; true for a Clikgate flow push). The native SDKs send the push token only while the app uses device tokens,
+  with the notification permission and the opt-out, and report opens. On Android, taps on pushes the system showed
+  are reported without a call. `ClikgateFake` records both (`pushOptOut`, `openedPushes`).
+
 ## 2.1.8: Default referral programme, "already referred"
 
 - `engage.referrals.myLink` never makes the app wait, even the first time: `Clikgate.identifyUser` now brings the signed-in customer's referral links with its answer (servers that send them) and the native SDK saves them on the phone, under each programme ID and, for the default programme, under the key `createLink()` without a programme ID uses. A `myLink` call made while that identify is on its way waits for it instead of sending a request of its own. A link that still isn't saved, and the background refresh (at most once a minute), use the lighter link read without counts. With a verified identity, the identify answer replaces the saved links, so links removed on the server go away; an answer for an unverified identity only adds links. `createLink` with a saved link answers at once and refreshes it the same way (a read, at most once a minute). `myStats` is unchanged. `ClikgateFake` answers the link read too.

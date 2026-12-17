@@ -488,7 +488,7 @@ Google's on-device conversion measurement info to Clikgate when the app links Go
 SDK reads the pasteboard once on first launch, only when your Clikgate app setting enables it; iOS 16+
 then shows "“<App>” would like to paste from “<App>”" (Allow Paste / Don't Allow).
 
-## 6. Push token and uninstall tracking
+## 6. Push token, uninstall tracking and pushes Clikgate sends
 
 1. Turn on uninstall tracking in the dashboard (Settings › Features) and add the app's push credentials
    (Connect › Apps › your app › Push credentials: an APNs key `.p8` for iOS, a Firebase service account JSON for Android).
@@ -497,8 +497,9 @@ then shows "“<App>” would like to paste from “<App>”" (Allow Paste / Don
    (section 7).
 3. Android: nothing in the app, when Firebase Messaging (`@react-native-firebase/messaging`) is in the app.
 
-Users don't have to allow notifications. With `automaticPushToken` (default `true`), while uninstall tracking is
-on, tracking isn't opted out, the SDK version isn't blocked and consent allows it, the native SDK gets a push token
+Users don't have to allow notifications. With `automaticPushToken` (default `true`), while uninstall tracking (or
+Clikgate-sent push, below) is on, tracking isn't opted out, the SDK version isn't blocked and consent allows it, the
+native SDK gets a push token
 on every launch: on iOS it calls `registerForRemoteNotifications()` and the token arrives in your AppDelegate; on
 Android it fetches the FCM token when Firebase Messaging is in the app. It never asks for notification permission
 and never shows anything. A token you pass to `Clikgate.setPushToken` always wins.
@@ -547,6 +548,30 @@ the device as registered. Users still see no notifications without permission. T
 timing yourself, pass `automaticPushToken: false` to `Clikgate.configure` and call `setPushToken` (an FCM token, or
 the hex APNs token with `{ provider: 'apns' }`) when you choose; on iOS keep forwarding the token after your own
 `registerForRemoteNotifications()`.
+
+### Pushes Clikgate sends for your flows
+
+When the app has **Send flow push messages** on (Connect › Apps › your app › Push credentials), a flow's push step
+is sent by Clikgate. The SDK sends the push token only while that switch or uninstall tracking is on; with both off
+it sends no token. Asking for notification permission stays with your app: the SDK never asks. With the token the
+native SDK sends the notification permission and your app's own push opt-out; Clikgate never sends a flow push to a
+device that has notifications off or is opted out.
+
+```ts
+await Clikgate.setPushOptOut(true); // the person turned marketing push off in your app's settings
+
+// Opens: pass every push the person opens; Clikgate's own are reported, the rest ignored.
+messaging().onNotificationOpenedApp((m) => Clikgate.handlePushOpened(m.data));
+const initial = await messaging().getInitialNotification(); // after Clikgate.configure
+if (initial) await Clikgate.handlePushOpened(initial.data);
+```
+
+Handling notification taps natively on iOS instead? Call `ClikgateRN.handlePushOpened(userInfo)` in
+`userNotificationCenter(_:didReceive:withCompletionHandler:)`; a tap that started the app is kept until JavaScript
+configures the SDK. On Android, taps on pushes the system showed while the app was in the background are reported
+without any call. For images on iOS, add a Notification Service Extension with the `ClikgateNotificationService` pod
+(see the iOS guide, section 8). Clikgate's flow pushes carry `cg.t == "fp"` (APNs) or `cg_t == "fp"` (FCM data);
+`isClikgateMessage` stays false for them: they are meant to be shown.
 
 ## 7. Expo config plugin
 
