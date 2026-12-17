@@ -9,8 +9,8 @@ export type Platform = 'flutter' | 'react-native' | 'expo' | 'android' | 'ios';
 export const PLATFORMS: Platform[] = ['flutter', 'react-native', 'expo', 'android', 'ios'];
 
 /** Website servers the `website` command recognises. */
-export type WebsiteServer = 'nextjs' | 'express' | 'laravel' | 'django' | 'spring-boot' | 'aspnet-core' | 'wordpress' | 'shopify';
-export const WEBSITE_SERVERS: WebsiteServer[] = ['nextjs', 'express', 'laravel', 'django', 'spring-boot', 'aspnet-core', 'wordpress', 'shopify'];
+export type WebsiteServer = 'nextjs' | 'express' | 'laravel' | 'django' | 'spring-boot' | 'aspnet-core' | 'go' | 'wordpress' | 'shopify';
+export const WEBSITE_SERVERS: WebsiteServer[] = ['nextjs', 'express', 'laravel', 'django', 'spring-boot', 'aspnet-core', 'go', 'wordpress', 'shopify'];
 
 export interface Options {
   command: 'setup' | 'doctor' | 'website' | 'signing';
@@ -303,7 +303,7 @@ Options
   --api-url <url>    for Clikgate's own development
   --no-install       don't run the package manager (you run it yourself)
   --no-wait          doctor: don't wait for the first event from your app
-  --website-server <nextjs|express|laravel|django|spring-boot|aspnet-core|wordpress|shopify|none>
+  --website-server <nextjs|express|laravel|django|spring-boot|aspnet-core|go|wordpress|shopify|none>
                      website: skip detection and the "own server" question (none: no route)
   --web-key <cgw_test_…>   website: the publishable web key for a new script tag
   --no-color, --verbose, --version, --help

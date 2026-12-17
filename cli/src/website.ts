@@ -34,6 +34,7 @@ export const SERVER_LABEL: Record<WebsiteServer, string> = {
   django: 'Django',
   'spring-boot': 'Spring Boot',
   'aspnet-core': 'ASP.NET Core',
+  go: 'Go',
   wordpress: 'WordPress',
   shopify: 'Shopify theme',
 };
@@ -112,6 +113,7 @@ export function detectWebsiteIn(dir: string): WebsiteCandidate[] {
   }
   const web = csprojFiles(dir).find((f) => /Sdk\s*=\s*"Microsoft\.NET\.Sdk\.Web"/.test(readIfExists(path.join(dir, f)) ?? ''));
   if (web) add('aspnet-core', `${web} uses Microsoft.NET.Sdk.Web`);
+  if (exists(path.join(dir, 'go.mod'))) add('go', 'go.mod');
   return out;
 }
 
@@ -234,6 +236,7 @@ function installStep(pb: PlanBuilder, server: WebsiteServer, ctx: KeepContext, p
     django: `pip install ${SERVER_SDK.python}`,
     'spring-boot': `add the dependency ${SERVER_SDK.springBoot} to pom.xml or build.gradle`,
     'aspnet-core': `dotnet add package ${SERVER_SDK.dotnet}`,
+    go: `go get ${SERVER_SDK.go}`,
   };
   const c = cmd[server as keyof typeof cmd];
   pb.manual(
@@ -448,6 +451,22 @@ function planSpring(pb: PlanBuilder, ctx: KeepContext): KeepResult {
   return 'added';
 }
 
+// Go: always a manual step. Go servers mount routes in many shapes (net/http, chi, gorilla/mux, Gin, Echo), so the
+// setup command never edits Go files; it prints the handler for the person to mount.
+
+function planGo(pb: PlanBuilder): KeepResult {
+  const snippet = [
+    `// import "${SERVER_SDK.go}"; client is your clikgate.New() client`,
+    'keep, err := client.ClickIDs.KeepHandler(clikgate.KeepOptions{}) // the cookie lasts 30 days by default',
+    'if err != nil {',
+    '\tlog.Fatal(err)',
+    '}',
+    `mux.Handle("${KEEP}", keep)`,
+  ].join('\n');
+  pb.manual(MANUAL_KEEP, `The setup command doesn't change Go files. Mount the Clikgate keep handler at ${KEEP} on the server that serves your website (with chi or gorilla/mux: r.Handle("${KEEP}", keep)), and set CLIKGATE_API_KEY on your server (never in the page):`, snippet);
+  return 'manual';
+}
+
 // ASP.NET Core: app.MapClikgateKeep("/cg/keep"); in Program.cs
 
 function planAspNet(pb: PlanBuilder): KeepResult {
@@ -482,6 +501,8 @@ function serverDependencyPresent(server: WebsiteServer, pb: PlanBuilder, root: s
       return ['pom.xml', 'build.gradle', 'build.gradle.kts'].some((f) => has(pb.current(f), 'clikgate-spring-boot-starter'));
     case 'aspnet-core':
       return csprojFiles(root).some((f) => has(pb.current(f), `"${SERVER_SDK.dotnet}"`));
+    case 'go':
+      return /^\s*(require\s+)?github\.com\/clikgate\/clikgate-go\s/m.test(pb.current('go.mod') ?? '');
     default:
       return false;
   }
@@ -495,6 +516,7 @@ export function planKeepRoute(pb: PlanBuilder, server: KeepServer, ctx: KeepCont
     : server === 'laravel' ? planLaravel(pb)
     : server === 'django' ? planDjango(pb, ctx)
     : server === 'spring-boot' ? planSpring(pb, ctx)
+    : server === 'go' ? planGo(pb)
     : planAspNet(pb);
   installStep(pb, server, ctx, serverDependencyPresent(server, pb, ctx.root));
   return r;
@@ -547,6 +569,8 @@ const LAYOUTS: Record<WebsiteServer | 'none', string[]> = {
   django: ['templates/base.html', 'templates/layout.html'],
   'spring-boot': ['src/main/resources/templates/layout.html', 'src/main/resources/static/index.html'],
   'aspnet-core': ['Pages/Shared/_Layout.cshtml', 'Views/Shared/_Layout.cshtml'],
+  // Go templates live anywhere (html/template, templ, embed.FS): the tag is a manual step, and no Go project file is changed.
+  go: [],
   wordpress: [],
   shopify: [],
 };
@@ -656,7 +680,7 @@ async function askServer(opts: Options, ui: UI): Promise<KeepServer | 'none' | '
     return 'none';
   }
   if (!(await ui.confirm(OWN_SERVER_QUESTION, false))) return 'none';
-  const options: (KeepServer | 'other')[] = ['nextjs', 'express', 'laravel', 'django', 'spring-boot', 'aspnet-core', 'other'];
+  const options: (KeepServer | 'other')[] = ['nextjs', 'express', 'laravel', 'django', 'spring-boot', 'aspnet-core', 'go', 'other'];
   const [i] = await ui.choose(
     'Which framework does it use?',
     options.map((o) => (o === 'other' ? 'Something else' : SERVER_LABEL[o]))
@@ -719,11 +743,17 @@ export async function runWebsite(opts: Options, deps: Deps): Promise<number> {
     keep = planKeepRoute(pb, server, { root, packageManager: detectPackageManager(root) });
   }
   let endpoint = keep === 'added' || keep === 'present';
-  if (keep === 'manual' && !opts.yes && !opts.dryRun && ui.interactive) {
+  // In a Go project no file is changed, so the attribute is never added for you either.
+  if (keep === 'manual' && server !== 'go' && !opts.yes && !opts.dryRun && ui.interactive) {
     endpoint = await ui.confirm(`Has your server already got the ${KEEP} route (so the script tag can use it)?`, false);
   }
   if (keep === 'manual' && !endpoint) {
-    pb.manual('Script tag', `Once the ${KEEP} route is live on your server, add ${ENDPOINT_ATTR} to the Clikgate script tag (run this command again to do it).`);
+    pb.manual(
+      'Script tag',
+      server === 'go'
+        ? `Once the ${KEEP} route is live on your server, add ${ENDPOINT_ATTR} to the Clikgate script tag.`
+        : `Once the ${KEEP} route is live on your server, add ${ENDPOINT_ATTR} to the Clikgate script tag (run this command again to do it).`
+    );
   }
   planScriptTag(pb, { server: server === 'other' ? 'none' : server, endpoint, webKey: key.key, existing });
   if (key.placeholder && !existing.length) {
