@@ -124,23 +124,37 @@ class CrashSentinel {
     return until is int && until > now && until - now <= liveBlockMs;
   }
 
-  /// Notes [ref] as being drawn. The note is on the disk when this completes; false when it couldn't be written
-  /// (the message is then not drawn).
-  Future<bool> arm(MessageRef ref) {
-    final notes = store.map(_notes);
-    notes[ref.key] = ref.version;
-    return store.put(_notes, notes);
+  /// The showings being drawn in this launch, each with its message. What is stored is the messages among them.
+  final Map<Object, MessageRef> _drawn = {};
+
+  /// Notes one showing of [ref] as being drawn. Each [showing] has a note of its own: a story's next part, or a
+  /// message drawn again, is noted while the one before it is still up, and the end of that one leaves the
+  /// newer note standing. The note is on the disk when this completes; false when it couldn't be written (the
+  /// message is then not drawn, and nothing of the note is kept, in memory either).
+  Future<bool> arm(MessageRef ref, [Object? showing]) async {
+    final key = showing ?? ref.key;
+    _drawn[key] = ref;
+    if (await _write()) return true;
+    _drawn.remove(key);
+    await _write();
+    return false;
   }
 
-  void disarm(MessageRef ref) {
-    final notes = store.map(_notes);
-    if (notes.remove(ref.key) != null) store.put(_notes, notes.isEmpty ? null : notes);
+  /// One showing of [ref] has been on screen for a moment, has left, or is set aside with nothing of it drawn.
+  void disarm(MessageRef ref, [Object? showing]) {
+    if (_drawn.remove(showing ?? ref.key) != null) _write();
   }
 
   /// The app left the front: nothing is being drawn any more, so no note stays behind for a launch the system
   /// ends later for reasons of its own.
   void disarmAll() {
+    _drawn.clear();
     if (store.map(_notes).isNotEmpty) store.put(_notes, null);
+  }
+
+  Future<bool> _write() {
+    final notes = {for (final ref in _drawn.values) ref.key: ref.version};
+    return store.put(_notes, notes.isEmpty ? null : notes);
   }
 
   /// "Clear cache": nothing is held against any message or this phone any more.

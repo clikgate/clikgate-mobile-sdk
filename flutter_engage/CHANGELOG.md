@@ -58,9 +58,10 @@ Clikgate Engage is the add-on for in-app messages: `clikgate_engage`, next to th
 - **On screen:** a withdrawn message fades out of its place (at once with animations off); an open pop-up isn't
   changed under the person, and a new version shows from the next display; withdrawal and revocation still close
   it.
-- **Dark mode keeps buttons readable.** A primary colour given for light mode only also serves dark mode, and now
-  the text on it goes with it: dark mode takes the light on-primary colour unless the app gives a dark primary or a
-  dark on-primary (the neutral dark on-primary, made for the neutral dark primary, read at 3.6:1 on a brand green).
+- **Dark mode keeps badges and buttons readable.** A primary colour given for light mode only also serves dark
+  mode. In dark mode the text on a badge or a filled button is decided by what it sits on (the primary for a button,
+  the accent for a badge): of the app's on-primary colour and the neutral dark one (`#0B1220`), the one with the
+  better contrast there. A dark on-primary the app gives is used as given, and light mode is unchanged.
 - **The preview note** for a banner, card or carousel on a preview phone is a small card at the bottom of the
   screen, inside the safe area, in the app's colours and font, light or dark, and in a text style of its own (under
   a `MaterialApp` it was a dark box over the whole screen with underlined words). It reads "This message appears on

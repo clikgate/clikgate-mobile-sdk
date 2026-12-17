@@ -315,6 +315,64 @@ void main() {
       await kit.end();
     });
 
+    testWidgets('a story that is up leaves when its message is taken out of what is published', (tester) async {
+      final kit = await _launched(tester, (kit) {
+        kit.server.publish(storyDoc(1, label: 'A', parts: [storyPart('a1', seconds: 15), storyPart('a2', seconds: 15)]));
+        kit.server.publish(storyDoc(2, label: 'B'));
+      });
+      await _tapCircle(tester, kit, 'A');
+      expect(kit.runtime.stories.current?.messageId, messageId(1));
+      // Something else changes: the story stays, and goes on
+      kit.server.messages.removeWhere((entry) => entry['id'] == messageId(2));
+      kit.server.revise();
+      await kit.refresh();
+      expect(kit.runtime.stories.current?.messageId, messageId(1), reason: 'its own message is as it was');
+      // The team stops it while the person watches
+      kit.server.messages.clear();
+      kit.server.revise();
+      await kit.refresh();
+      await kit.settle();
+      expect(kit.runtime.stories.showing, isFalse);
+      expect(partUp(tester), isNull);
+      await kit.end();
+    });
+
+    testWidgets('a story that is up leaves when a new version of it is published', (tester) async {
+      final kit = await _launched(tester, (kit) {
+        kit.server.publish(storyDoc(1, label: 'A', parts: [storyPart('a1', seconds: 15), storyPart('a2', seconds: 15)]));
+      });
+      await _tapCircle(tester, kit, 'A');
+      expect(kit.runtime.stories.current?.messageId, messageId(1));
+      kit.server.messages.clear();
+      kit.server.publish(storyDoc(1, label: 'A', version: 2, parts: [storyPart('a1', seconds: 15), storyPart('a3', seconds: 15)]));
+      await kit.refresh();
+      await kit.settle();
+      expect(kit.runtime.stories.showing, isFalse, reason: 'no part of the old version is drawn beside the new one');
+      expect(circles(tester), ['Story: A, not seen']);
+      await kit.end();
+    });
+
+    testWidgets('the story that follows is not opened once its message was taken out of what is published',
+        (tester) async {
+      final kit = await _launched(tester, (kit) {
+        kit.server.publish(storyDoc(1, label: 'A', parts: [storyPart('a1', seconds: 3)]), delivery: {'priority': 'high'});
+        kit.server.publish(storyDoc(2, label: 'B', parts: [storyPart('b1', seconds: 3)]));
+      });
+      await _tapCircle(tester, kit, 'A');
+      expect(kit.runtime.stories.current?.messageId, messageId(1));
+      kit.server.messages.removeWhere((entry) => entry['id'] == messageId(2));
+      kit.server.revise();
+      await kit.refresh();
+      expect(kit.runtime.stories.current?.messageId, messageId(1));
+      await tester.pump(const Duration(seconds: 3));
+      await kit.settle();
+      expect(kit.runtime.stories.showing, isFalse, reason: 'the row has ended: the story after this one is no more');
+      expect(partUp(tester), isNull);
+      await _flush(kit);
+      expect(kit.server.eventsOf('inapp_view'), [messageId(1)]);
+      await kit.end();
+    });
+
     testWidgets('has a header with the app\'s name and the story\'s label, and a close button of 44 or more',
         (tester) async {
       final kit = await _launched(tester, (kit) => kit.server.publish(storyDoc(1, label: 'Offers')), appName: 'Wallet');

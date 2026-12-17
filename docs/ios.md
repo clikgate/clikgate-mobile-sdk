@@ -842,8 +842,8 @@ ClikgateMessages.onMessageValues { needed in
   value takes that use's fallback, then the one the message gives for the name.
 - **Clikgate's own values** (`{{campaign_name}}`, `{{reward_amount}}` and the others) are written the same way and
   filled by Clikgate. A message with one of them missing and no fallback is not shown.
-- **Preview on my phone** covers these values in its pictures unless the phone was paired with "Pair and show my
-  values".
+- **Preview on my phone** always covers these values in its pictures, in texts and in button labels alike. They
+  never leave the phone.
 
 ### Stories
 

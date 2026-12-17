@@ -94,6 +94,10 @@ class ManifestRead {
   /// True when one of the app's keys signs for this mode.
   bool usable = false;
 
+  /// The manifest as it is stored when it holds values for this person alone (a first name can be among them):
+  /// without them. They are used from memory and never written to the phone. Null: it is stored as it came.
+  Uint8List? stored;
+
   /// How many of the accepted messages are previews signed for this phone.
   int previews = 0;
 
@@ -162,6 +166,13 @@ ManifestRead? readManifest(ManifestJob job) {
   })
     ..state = answer.state
     ..usable = answer.usable;
+  final own = decoded['values'];
+  if (own is Map<Object?, Object?> && own.isNotEmpty) {
+    read.stored = utf8.encode(jsonEncode({
+      for (final entry in decoded.entries)
+        if (entry.key != 'values') entry.key: entry.value,
+    }));
+  }
   for (final refusal in answer.refused) {
     // What the list says of a refused message is not to be trusted: only what a report may carry
     final id = refusal.id;
@@ -285,6 +296,11 @@ class ManifestClient {
   /// is up to the version check: there is no timer here.
   bool ok = false;
 
+  /// The last time it was asked for, what the server holds was taken in: it said "nothing new", or its manifest
+  /// was read and accepted. An answer that couldn't be read is not: it is asked for again after the waits of a
+  /// failure, without waiting for the next change.
+  bool taken = false;
+
   /// False when none of the app's keys can sign for this mode: no call is made then (nothing could ever show).
   /// From the keys' names until a manifest was read, then from the signing check.
   bool usable = true;
@@ -325,7 +341,7 @@ class ManifestClient {
     _read = null;
     _etag = null;
     _state = null;
-    ok = false;
+    ok = taken = false;
     _fails = 0;
     usable = runtime.keysFit(mode.mode);
     return _serial(() async {
@@ -345,9 +361,12 @@ class ManifestClient {
       if (mode != _mode) return;
       if (read == null) return _forget(folder);
       usable = read.usable;
+      // A file an older version stored with values for this person in it is written again at once without them
+      if (read.stored != null) await _store(folder, read, body, null);
+      if (mode != _mode) return;
       final etag = meta['etag'];
       if (!read.active || await _accept(mode, read, fresh: false)) {
-        _etag = etag is String && etag.isNotEmpty ? etag : null;
+        _etag = etag is String && etag.isNotEmpty && read.stored == null ? etag : null;
       }
     });
   }
@@ -420,29 +439,48 @@ class ManifestClient {
         );
         if (mode != _mode) return;
         ok = answer != null && (answer.status == 200 || answer.status == 304);
-        if (ok) {
+        taken = answer?.status == 304;
+        if (taken) {
           _fails = 0;
-        } else {
-          if (_fails < 5) _fails++;
-          _failedAt = MsgClock.raw();
+        } else if (!ok) {
+          _failed();
         }
         // Whatever the server said (nothing new, or nothing at all): the clock may have ended something
         _answered();
         // Nothing new: the manifest this phone holds still stands (its messages were checked when it came)
         if (answer == null || answer.status != 200) return;
         final read = await _job(mode, answer.body, null);
-        if (read == null || mode != _mode) return;
+        if (mode != _mode) return;
+        // One that can't be read is a failure like no answer
+        if (read == null) return _failed();
+        _fails = 0;
         usable = read.usable;
         runtime.gate.manifestSays(read.active, Entry.text(read.json['reason']));
         // It said messages aren't available here: the add-on sleeps
         if (runtime.gate.current == null || mode != _mode) return;
-        final files = runtime.files;
         final folder = mode.modeFolder;
-        await files.write('$folder/$bodyFile', answer.body);
-        await files.writeText('$folder/$metaFile', jsonEncode({'etag': answer.etag ?? ''}));
+        await _store(folder, read, answer.body, answer.etag);
         if (mode != _mode) return;
-        if (!read.active || await _accept(mode, read, fresh: true)) _etag = answer.etag;
+        if (!read.active || await _accept(mode, read, fresh: true)) {
+          _etag = answer.etag;
+          taken = true;
+        }
       });
+
+  void _failed() {
+    if (_fails < 5) _fails++;
+    _failedAt = MsgClock.raw();
+  }
+
+  /// Writes the manifest to the phone. What it holds for this person alone is left out, and with it the tag
+  /// that would have the next launch told "nothing new": that launch asks for the manifest whole, and the
+  /// values come with it.
+  Future<void> _store(String folder, ManifestRead read, Uint8List body, String? etag) async {
+    final files = runtime.files;
+    final own = read.stored;
+    await files.write('$folder/$bodyFile', own ?? body);
+    await files.writeText('$folder/$metaFile', jsonEncode({'etag': own == null ? etag ?? '' : ''}));
+  }
 
   void _answered() {
     final listener = onAnswer;

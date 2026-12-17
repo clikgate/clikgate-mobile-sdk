@@ -700,9 +700,7 @@ off.
 
    - **The QR code.** The dashboard's QR code is a Clikgate link: scanned on the phone, it opens your app like any
      of your links. The add-on then asks on the phone, "Pair this phone to preview drafts?", with your app's name,
-     and pairs only when the person taps "Pair", or "Pair and show my values" (pictures taken on this phone for the
-     dashboard then show your app's own values instead of covering them) ("Not now" pairs nothing, and that link
-     isn't asked about again).
+     and pairs only when the person taps "Pair" ("Not now" pairs nothing, and that link isn't asked about again).
      Your app needs no code for this, only the deep link setup of §3 (the app passes Clikgate links to the Clikgate
      SDK) and the host widget of step 2, where the question is shown.
    - **A code.** Your app takes the code the dashboard shows on a screen of its own and hands it over. If your
@@ -793,8 +791,8 @@ some examples use.)
   logged or sent. A name without a value takes that use's fallback, then the one the message gives for the name.
 - **Clikgate's own values** (`{{campaign_name}}`, `{{reward_amount}}` and the others) are written the same way and
   filled by Clikgate's values for this person. A message with one of them missing and no fallback is not shown.
-- **Preview on my phone** covers these values in its pictures, unless the phone was paired with "Pair and show my
-  values".
+- **Preview on my phone** always covers these values in its pictures, in texts and in button labels alike. They
+  never leave the phone.
 
 ### Stories
 

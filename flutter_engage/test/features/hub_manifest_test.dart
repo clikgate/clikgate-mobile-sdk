@@ -119,6 +119,66 @@ void main() {
     });
   });
 
+  group('what is for this person alone', () {
+    String body(HubKit kit) => utf8.decode(kit.files.files.entries.firstWhere((file) => file.key.endsWith('/manifest.json')).value);
+    String meta(HubKit kit) => utf8.decode(kit.files.files.entries.firstWhere((file) => file.key.endsWith('/manifest.meta')).value);
+    bool onDisk(HubKit kit, String text) => kit.files.files.values.any((bytes) => latin1.decode(bytes).contains(text));
+
+    testWidgets('is never written to the phone: it is used from memory, and comes again at the next launch', (tester) async {
+      final kit = HubKit.make(tester);
+      kit.server.manifest['values'] = <String, Object?>{'first_name_of_referrer': 'Ngozichukwu'};
+      kit.server.publish(messageDoc(1));
+      await shown(tester, again: kit);
+      expect(find.byType(MessageSurface), findsOneWidget);
+      expect(kit.features.manifest.catalog!.values['first_name_of_referrer'], 'Ngozichukwu', reason: 'in memory it is there');
+      expect(onDisk(kit, 'Ngozichukwu'), isFalse, reason: 'in no file of the add-on');
+      expect(body(kit), isNot(contains('"values"')));
+      expect(body(kit), contains(messageId(1)), reason: 'the rest of the manifest is stored');
+      // In this launch nothing new is nothing new: what is in memory stands
+      await kit.refresh();
+      expect(kit.server.calls('manifest').last.headers.containsKey('If-None-Match'), isTrue);
+      expect(kit.features.manifest.catalog!.values['first_name_of_referrer'], 'Ngozichukwu');
+      await kit.end();
+      // The next launch shows what was stored at once, and asks for the manifest whole
+      await shown(tester, again: kit);
+      expect(find.byType(MessageSurface), findsOneWidget);
+      expect(kit.server.calls('manifest').last.headers.containsKey('If-None-Match'), isFalse);
+      expect(kit.features.manifest.catalog!.values['first_name_of_referrer'], 'Ngozichukwu');
+      expect(onDisk(kit, 'Ngozichukwu'), isFalse);
+      await kit.end();
+    });
+
+    testWidgets('a manifest with nothing for this person is stored as it came and asked for as nothing new', (tester) async {
+      final kit = HubKit.make(tester);
+      kit.server.publish(messageDoc(1));
+      await shown(tester, again: kit);
+      expect(body(kit), contains('"values"'));
+      expect(meta(kit), contains('"m${kit.server.revision}'));
+      await kit.end();
+      await shown(tester, again: kit);
+      expect(kit.server.calls('manifest').last.headers['If-None-Match'], '"m${kit.server.revision}"');
+      await kit.end();
+    });
+
+    testWidgets('a file an older version stored with a name in it is written again at once without it', (tester) async {
+      final kit = HubKit.make(tester);
+      kit.server.publish(messageDoc(1));
+      await shown(tester, again: kit);
+      await kit.end();
+      // As an older version left it: the values in the file, and the tag beside it
+      final path = kit.files.files.keys.firstWhere((path) => path.endsWith('/manifest.json'));
+      final old = (jsonDecode(body(kit)) as Map<String, Object?>)..['values'] = {'first_name_of_referrer': 'Ngozichukwu'};
+      kit.files.files[path] = Uint8List.fromList(utf8.encode(jsonEncode(old)));
+      expect(onDisk(kit, 'Ngozichukwu'), isTrue);
+      await shown(tester, again: kit, online: false);
+      expect(find.byType(MessageSurface), findsOneWidget, reason: 'what was stored still shows');
+      expect(onDisk(kit, 'Ngozichukwu'), isFalse, reason: 'with no word from the network');
+      expect(body(kit), isNot(contains('"values"')));
+      expect(meta(kit), isNot(contains('"m')));
+      await kit.end();
+    });
+  });
+
   group('the signing state', () {
     testWidgets('that can\'t be written: nothing new is shown, what was seen stays, what was dropped goes', (tester) async {
       final kit = HubKit.make(tester);

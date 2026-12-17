@@ -480,8 +480,7 @@ by name (`ClikgateMessageValuesAnswer`).
 - **A value is used for that one drawing only.** It isn't stored, logged or sent to Clikgate. It fills words only
   (text, headings, button labels, image descriptions), never a link or an action, as plain text cut to 60
   characters at most (fewer when your Clikgate settings say so) with control characters removed. Pictures your team
-  asks for from a paired phone (section 10) cover the values, unless the phone was paired with "Pair and show my
-  values".
+  asks for from a paired phone (section 10) always cover the values, in texts and in button labels alike.
 - **Give the function at every start of your JavaScript.** It lives in your JavaScript: after a reload in
   development it is gone until your startup code runs again, and messages show their fallbacks until then.
   `onMessageValues(null)` takes it away.

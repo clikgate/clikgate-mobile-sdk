@@ -188,6 +188,16 @@ class CalmNotifier<T> extends ValueNotifier<T> {
 
 /// For the add-on's own widget states: nothing is changed after the widget is gone, and nothing in the middle
 /// of a frame.
+/// [GuardedState.update]'s checks, compiled once rather than in each state that uses the mixin: true when the
+/// change may be made now; inside a frame's build, layout or paint [again] runs when the frame ends.
+@pragma('vm:never-inline')
+bool _mayUpdate(State<StatefulWidget> state, void Function() again) {
+  if (!state.mounted) return false;
+  if (SchedulerBinding.instance.schedulerPhase != SchedulerPhase.persistentCallbacks) return true;
+  SchedulerBinding.instance.addPostFrameCallback((_) => again());
+  return false;
+}
+
 mixin GuardedState<T extends StatefulWidget> on State<T> {
   /// Runs [body] inside the guard. For everything the framework calls on a state outside a build: the steps of
   /// its life, listeners, callbacks after a frame. An error in it is counted and goes no further.
@@ -196,13 +206,8 @@ mixin GuardedState<T extends StatefulWidget> on State<T> {
   /// Runs [change] and rebuilds, when the widget is still there. Inside a frame's build, layout or paint it
   /// waits for the frame to end; after `dispose` it does nothing.
   void update(void Function() change) {
-    if (!mounted) return;
-    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
-      SchedulerBinding.instance.addPostFrameCallback((_) => update(change));
-      return;
-    }
     // ignore: invalid_use_of_protected_member
-    setState(change);
+    if (_mayUpdate(this, () => update(change))) setState(change);
   }
 
   /// A build that can't break the app: when [build] fails, nothing is shown in its place.

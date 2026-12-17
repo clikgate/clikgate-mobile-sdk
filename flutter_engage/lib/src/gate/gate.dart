@@ -175,9 +175,6 @@ class ActivationGate {
   static const String _preview = 'preview_id';
   static const String _pairClick = 'pair_click';
 
-  /// The person paired this phone with "Pair and show my values".
-  static const String _showValues = 'show_values';
-
   /// A pairing that is in use is renewed at most this often.
   static const int renewMs = 24 * 60 * 60 * 1000;
 
@@ -206,10 +203,6 @@ class ActivationGate {
     final id = state?[_preview];
     return isPaired && id is String ? id : null;
   }
-
-  /// True on a preview phone the person paired with "Pair and show my values": pictures it takes for the
-  /// dashboard show the app's own values, which are covered otherwise.
-  bool get showsValues => isPaired && state?[_showValues] == true;
 
   void addListener(GateListener listener) => _listeners.add(listener);
 
@@ -301,6 +294,8 @@ class ActivationGate {
     } else {
       _remembered = store[_enabled] != false;
     }
+    // What an older version kept of how a phone was paired is of no use: it is deleted, unread
+    if (store['show_values'] != null) await store.put('show_values', null);
     final until = store.number(_paired);
     final now = MsgClock.wallMs();
     // A date far ahead is a phone whose date was set back, not a pairing
@@ -317,7 +312,6 @@ class ActivationGate {
     _pairedUntil = 0;
     store.put(_paired, null);
     store.put(_preview, null);
-    store.put(_showValues, null);
   }
 
   Future<void> _wake(bool pairedOnly) async {
@@ -478,12 +472,9 @@ class ActivationGate {
 
   /// The dashboard confirmed this phone as a preview phone (or a preview was just shown on it): it stays awake
   /// for previews, in a test build and in the store app alike, for [pairingMs] from now.
-  ///
-  /// [showValues]: the person chose "Pair and show my values"; kept with the pairing, and forgotten with it.
-  Future<void> paired({bool showValues = false}) async {
+  Future<void> paired() async {
     if (!await _open() || state![_preview] is! String) return;
     _pairedUntil = MsgClock.wallMs() + pairingMs;
-    await state!.put(_showValues, showValues ? true : null);
     await state!.put(_paired, _pairedUntil);
     if (enabledInCode && _active == null) await _wake(true);
   }
@@ -494,7 +485,6 @@ class ActivationGate {
     _pairedUntil = 0;
     state?.put(_paired, null);
     state?.put(_preview, null);
-    state?.put(_showValues, null);
     final now = _active;
     if (now != null && now.pairedOnly) _sleep(OffReason.notPublished);
   }

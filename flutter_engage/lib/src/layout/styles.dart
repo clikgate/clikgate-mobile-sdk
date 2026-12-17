@@ -1,3 +1,5 @@
+import 'dart:math' show pow;
+
 import 'model.dart';
 
 /// The app's look as "Match my app" messages use it: its colours by token for light and dark, and its corner
@@ -25,6 +27,34 @@ final class MessageTheme {
   final List<int> light;
   final List<int> dark;
   final double cornerRadius;
+
+  /// The app gave an on_primary for dark mode: it is used as given. Without one, the text on a filled button or
+  /// a badge in dark mode is decided by what it sits on ([textOn]).
+  bool darkOnPrimary = false;
+
+  /// The text on a button or a badge filled with [fill] (ARGB): the on_primary. In dark mode, unless the app gave
+  /// one for dark, it is decided by what it sits on (a badge is on the accent, not the primary; a primary may
+  /// have a dark version of its own): of the app's on_primary and the dark default, the one that reads better
+  /// there.
+  int textOn(int fill, bool isDark) {
+    final own = light[5];
+    if (!isDark || darkOnPrimary) return isDark ? dark[5] : own;
+    // By the contrast ratio of two opaque colours, as WCAG 2 has it: with `a` for the app's colour, 0.0561 for the
+    // dark default and `on` for what they sit on, the lighter of the two reads at least as well as the darker
+    // exactly when on * on <= a * 0.0561
+    final on = _glow(fill), a = _glow(own);
+    return (on * on <= a * 0.0561) == (a >= 0.0561) ? own : darkDefaults[5];
+  }
+
+  /// A colour's relative luminance, and the 0.05 a contrast ratio adds to it.
+  static double _glow(int argb) {
+    double part(int shift) {
+      final x = ((argb >> shift) & 0xFF) / 255;
+      return x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4).toDouble();
+    }
+
+    return 0.2126 * part(16) + 0.7152 * part(8) + 0.0722 * part(0) + 0.05;
+  }
 
   /// Sets a token's colour. Without [darkArgb], a brand colour (primary, secondary, accent) serves dark mode
   /// too, and the neutral default stays for the others (surface and text must differ in dark mode). A token
@@ -135,7 +165,7 @@ abstract final class Styles {
   /// The style of [block] in [mode]. [root] is true for a frame's outermost container; [dark] picks the theme's
   /// dark colours ("Match my app"; an exact design has its own dark tree).
   static ResolvedStyle resolve(Block block, DesignMode mode, bool root, bool dark, MessageTheme theme) =>
-      mode == DesignMode.matchApp ? _match(block, root, dark ? theme.dark : theme.light, theme.cornerRadius) : _exact(block);
+      mode == DesignMode.matchApp ? _match(block, root, dark, theme) : _exact(block);
 
   /// Custom design and Image banners: the published defaults, then every value the layout sets.
   static ResolvedStyle _exact(Block block) {
@@ -227,8 +257,10 @@ abstract final class Styles {
     return s;
   }
 
-  /// "Match my app": every size and colour comes from the app's theme ([palette] is its light or dark colours).
-  static ResolvedStyle _match(Block block, bool root, List<int> palette, double themeRadius) {
+  /// "Match my app": every size and colour comes from the app's theme, its light or its [dark] colours.
+  static ResolvedStyle _match(Block block, bool root, bool dark, MessageTheme theme) {
+    final palette = dark ? theme.dark : theme.light;
+    final themeRadius = theme.cornerRadius;
     final raw = block.style;
     final kind = block.kind;
     final step = raw.size < 0 ? 1 : raw.size;
@@ -236,6 +268,8 @@ abstract final class Styles {
     // The colour and the fill the layout names (tokens), else what the block takes by default
     int color(int fallback) => _named(palette, raw.color, fallback);
     int fill(int fallback) => _named(palette, raw.background, fallback);
+    // The text on a fill: the colour the layout names, else the one that reads on that fill
+    int on(int back) => ColorValue.tokenOf(raw.color) < 0 ? theme.textOn(back, dark) : color(_onPrimary);
     final s = ResolvedStyle();
     final corner = raw.corner >= 0 ? raw.corner : (root || kind == BlockKind.button ? 1 : 0);
     s.cornerRadius = corner == 1 ? themeRadius : 0;
@@ -258,7 +292,7 @@ abstract final class Styles {
         s._pad(4, 8, 4, 8);
         s.pill = true;
         s.background = fill(_accent);
-        s.color = color(_onPrimary);
+        s.color = on(s.background);
       case BlockKind.button:
         s._font(_textSizes[step], 600, 1.25);
         s.minHeight = _buttonHeights[step];
@@ -269,7 +303,7 @@ abstract final class Styles {
           s._pad(8, 20, 8, 20);
           if (block.variant == 0) {
             s.background = fill(_primary);
-            s.color = color(_onPrimary);
+            s.color = on(s.background);
           } else {
             s.borderWidth = 1;
             s.borderColor = palette[_primary];

@@ -141,6 +141,7 @@ abstract final class Guard {
   /// returned. Also times the outermost call: one that holds the isolate for [MainBudget.hardMicros] or more
   /// takes its message down, so it can't block a frame again. The one exception is a call that carried out a
   /// tap ([GuardSite.action]): what a tap sets off is the app's own code.
+  @pragma('vm:never-inline')
   static T run<T>(GuardSite site, MessageSession? session, T fallback, T Function() block) {
     final outer = _depth++ == 0;
     if (outer) _start = MsgClock.micros();
@@ -162,6 +163,7 @@ abstract final class Guard {
   }
 
   /// [run] for calls with no result. False when the call failed.
+  @pragma('vm:never-inline')
   static bool call(GuardSite site, MessageSession? session, void Function() block) => run(site, session, false, () {
         block();
         return true;
@@ -220,6 +222,7 @@ abstract final class Guard {
   /// Work that waits (a download, a file, another isolate): [body] runs in a zone of its own, so an error in
   /// any of its steps, also one nobody awaits, ends [session] instead of reaching the app's error handlers.
   /// Completes with null when it failed.
+  @pragma('vm:never-inline')
   static Future<T?> async<T>(GuardSite site, MessageSession? session, Future<T> Function() body) {
     final done = Completer<T?>();
     runZonedGuarded(() {
@@ -238,6 +241,7 @@ abstract final class Guard {
   /// of its own, and whatever it throws, in any of its steps, gives null and goes no further. Nothing of it is
   /// logged or counted (what it threw may hold what the app keeps to itself), and it is never held against a
   /// message. Completes once, with what [body] gave or with null.
+  @pragma('vm:never-inline')
   static Future<T?> quiet<T>(FutureOr<T> Function() body) {
     final done = Completer<T?>();
     void give(T? value) {
@@ -252,16 +256,19 @@ abstract final class Guard {
 
   /// Runs [task] on a later turn of the isolate (after [delay]), guarded. For anything that must not happen
   /// inside the call that asked for it: taking widgets out, telling listeners.
+  @pragma('vm:never-inline')
   static Timer later(void Function() task, [Duration delay = Duration.zero, MessageSession? session]) =>
       Timer(delay, () => call(GuardSite.timer, session, task));
 
   /// A timer for what must happen whatever else goes wrong: taking a dead message's widgets out, closing a
   /// pop-up that is leaving, giving memory back. [task] runs as it is and is never skipped.
+  @pragma('vm:never-inline')
   static Timer always(void Function() task, [Duration delay = Duration.zero]) => Timer(delay, () => release(task));
 
   /// Runs [body], which gives things back (listeners, timers, held messages) or takes widgets out. It is never
   /// skipped and never fails: whatever goes wrong inside it is counted and goes no further, and nothing it does
   /// is ever asked for again because of that.
+  @pragma('vm:never-inline')
   static void release(void Function() body) {
     try {
       body();

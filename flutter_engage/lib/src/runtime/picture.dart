@@ -37,12 +37,9 @@ abstract final class MessagePictures {
   static const int maxPixels = 4 * 1000 * 1000;
   static const int maxSide = 4096;
 
-  /// The person previewing chose to show the values this app gives on this phone ("Show my real values on this
-  /// phone only"). Until then every text that holds one is covered in a picture: a value the app gave for the
-  /// person never leaves the phone, not even as pixels.
-  static bool showLocalValues = false;
-
-  /// What covers such a text: one flat colour, nothing of what is under it (a blur could be undone).
+  /// What covers every text and label that holds a value the app gave for the person, in every picture: one
+  /// flat colour, nothing of what is under it (a blur could be undone). Such a value never leaves the phone, not
+  /// even as pixels.
   static const int cover = 0xFF9CA3AF;
 
   /// Takes a picture of the showing [showId] (as `onShown` or `onRedrawn` named it). Only the message is in
@@ -73,7 +70,7 @@ abstract final class MessagePictures {
         ratio *= 0.995;
       }
       final taken = box.toImageSync(pixelRatio: ratio);
-      if (showLocalValues || !items.any((item) => item.fromApp.isNotEmpty)) return taken;
+      if (!items.any((item) => item.fromApp.isNotEmpty)) return taken;
       // The blocks whose words hold a value of the app's, covered where they lie in the picture
       final covered = <ui.Rect>[];
       void find(RenderObject node) {

@@ -415,21 +415,27 @@ class MessagePipeline {
       frames.add(PreparedFrame(frame, ready.actions[frame.slideId] ?? const {}, ready.taps[frame.slideId], drawings));
     }
 
-    // Noted as "being drawn" until it has been on screen for a moment, or has left
-    final sentinel = runtime.gate.sentinel;
-    if (sentinel != null) {
-      if (!await sentinel.arm(session.ref)) throw const Refused(SkipReason.internalError);
-      session.hold(() => sentinel.disarm(session.ref));
-    }
+    // This showing is noted as "being drawn" until it has been on screen for a moment, or has left
+    if (!await _note(session)) throw const Refused(SkipReason.internalError);
+    session.hold(() => rest(session));
     return Prepared(session, request, around, plan, frames, loaded, ready.fromApp);
   }
 
+  Future<bool> _note(MessageSession session) async => await runtime.gate.sentinel?.arm(session.ref, session) ?? true;
+
+  /// Notes [session] as being drawn again: it was made ahead and set aside ([rest]), and is about to go on
+  /// the screen. False when it can't be (the session has then ended).
+  Future<bool> wake(MessageSession session) => Guard.async<bool>(GuardSite.plan, session, () async {
+        if (!await _note(session)) throw const Refused(SkipReason.internalError);
+        return session.alive;
+      }).then((ok) => ok ?? false);
+
+  /// Takes the note of [session] off: it has left, or it is ready and set aside with nothing of it being drawn.
+  void rest(MessageSession session) => runtime.gate.sentinel?.disarm(session.ref, session);
+
   /// The message's widgets are on screen. Once it has stayed there for a moment, the note that it is "being
   /// drawn" is removed.
-  void shown(MessageSession session) {
-    final sentinel = runtime.gate.sentinel;
-    if (sentinel != null) Guard.later(() => sentinel.disarm(session.ref), CrashSentinel.settle);
-  }
+  void shown(MessageSession session) => Guard.later(() => rest(session), CrashSentinel.settle);
 
   static Future<void> _turn() => Future<void>.delayed(Duration.zero);
 }
