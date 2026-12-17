@@ -45,7 +45,7 @@ Options
   --api-url <url>    for Clikgate's own development
   --no-install       don't run the package manager (you run it yourself)
   --no-wait          doctor: don't wait for the first event from your app
-  --website-server <nextjs|express|laravel|django|spring-boot|aspnet-core|wordpress|shopify|none>
+  --website-server <nextjs|express|laravel|django|spring-boot|aspnet-core|go|wordpress|shopify|none>
                      website: skip detection and the "own server" question (none: no route)
   --web-key <cgw_test_…>   website: the publishable web key for a new script tag
   --no-color, --verbose, --version, --help
@@ -181,12 +181,13 @@ browser's limit.
   for a new tag.
 - **Server detection** from the project's files: Next.js and Express (`package.json`), Laravel (`composer.json`
   requiring `laravel/framework`, or `artisan`), Django (`manage.py`, or `django` in `requirements.txt`,
-  `pyproject.toml` or `Pipfile`), Spring Boot, ASP.NET Core (`*.csproj`), WordPress (`wp-config.php` or
+  `pyproject.toml` or `Pipfile`), Spring Boot, ASP.NET Core (`*.csproj`), Go (`go.mod`), WordPress (`wp-config.php` or
   `wp-content/`) and Shopify themes (`config/settings_schema.json` with `layout/theme.liquid`). When it can't tell,
   it asks "Does your website have its own server?".
 - **Keep route:** added for Next.js, Express, Laravel, Django, Spring Boot and ASP.NET Core, using the server SDK's
-  keep route. WordPress and Shopify get no route: the Clikgate plugin and app keep the click ID themselves.
-- `--website-server <nextjs|express|laravel|django|spring-boot|aspnet-core|wordpress|shopify|none>` skips detection
+  keep route. For Go the command changes no files: it shows the `client.ClickIDs.KeepHandler` lines to mount at
+  `/cg/keep`. WordPress and Shopify get no route: the Clikgate plugin and app keep the click ID themselves.
+- `--website-server <nextjs|express|laravel|django|spring-boot|aspnet-core|go|wordpress|shopify|none>` skips detection
   and the question (`none`: script only, no route).
 - As everywhere else, every edit is shown as a diff first; `--dry-run` and `--yes` work the same way.
 

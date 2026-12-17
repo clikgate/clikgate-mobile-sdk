@@ -38,7 +38,7 @@ identity_token = base64url_nopad(HMAC_SHA256(identity_secret, "<customer_user_id
 ```
 
 With a Clikgate server SDK this is one line: Node `createIdentityToken`, Python `create_identity_token`, PHP
-`\Clikgate\IdentityToken::create`, Java / .NET `IdentityTokens.create` / `Create` (they read
+`\Clikgate\IdentityToken::create`, Java / .NET `IdentityTokens.create` / `Create`, Go `CreateIdentityToken` (they read
 `CLIKGATE_IDENTITY_SECRET`, or `CLIKGATE_IDENTITY_SECRETS` for several apps). The secret stays on the server; the app
 never makes tokens. Without tokens (identity Path B), the app sends its `getInstallationId()` with the sign-in request
 and the server calls the server SDK's `identifyUser({appId, installationId, customerId, label?})`. Guide:
