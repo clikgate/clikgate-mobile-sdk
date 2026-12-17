@@ -189,7 +189,7 @@ class ClikgateModule(reactContext: ReactApplicationContext) :
   }
 
   override fun setPushOptOut(args: ReadableMap, promise: Promise) = guard(promise) {
-    if (!args.hasKey("optOut") || args.isNull("optOut")) return@guard invalid(promise, "optOut is required", "optOut")
+    if (!args.isType("optOut", ReadableType.Boolean)) return@guard invalid(promise, "optOut is required", "optOut")
     Clikgate.setPushOptOut(args.getBoolean("optOut"))
     promise.resolve(null)
   }
