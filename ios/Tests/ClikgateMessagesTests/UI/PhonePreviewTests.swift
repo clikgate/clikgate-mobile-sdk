@@ -1,6 +1,6 @@
 import UIKit
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// "Preview on my phone": a paired phone sends the dashboard a picture of the previewed message alone, with its
 /// checks and what the phone is; once per look, only when the dashboard is paired with the phone (a test build or

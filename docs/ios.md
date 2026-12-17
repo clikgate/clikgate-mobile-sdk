@@ -642,6 +642,29 @@ same package version. The add-on doesn't check the version again when the app st
 next to a Clikgate SDK outside that range by other means (a copied framework, for example). The dashboard shows which
 apps have the add-on, with which SDK.
 
+**Questions and rewards (optional).** Two blocks come in an add-on of their own, so apps that don't use them don't
+carry them: the **Question** block (up to three questions, one at a time: one choice, several choices, a rating of
+stars or faces, or a short answer) and the **Reveal** block (a reward under a cover that opens with a tap, with a
+code that is copied with a tap). Add it next to Clikgate Engage, always in the same version: with Swift Package
+Manager also link the **`ClikgateEngageBlocks`** product; with CocoaPods add `pod 'ClikgateEngageBlocks', '1.0.0'`.
+Install it once when the app starts:
+
+```swift
+import ClikgateEngageBlocks
+
+ClikgateEngageBlocks.install()   // any thread, before or after Clikgate starts
+```
+
+From then on the app tells Clikgate it can draw the two blocks each time it asks for its messages, and only then is
+it sent messages that hold one. An app that never calls `install()` is never sent one, and nothing else about its
+messages changes; if a message with a block reaches it all the same, nothing of that message is shown and Clikgate
+is told why (`block_not_drawn`). `install()` returns `false`, and changes nothing, when the add-on and Clikgate Engage
+aren't the same version. What the blocks report: `inapp_question_answered` (one event a question, sent only when the
+person taps the final Submit; a message closed before that sends nothing and asks again next time), `inapp_reveal`
+(once per person and message; a message revealed before opens revealed) and `inapp_code_copied`. Answers are your
+customers' own words: the SDK never logs them and keeps them only until they are sent. Both blocks work with
+VoiceOver (a rating is one adjustable control), and with Reduce Motion on a Reveal opens with one short fade.
+
 **Nothing happens until you publish.** Until your organisation publishes its first message (separately for Test and
 Live keys), the message code downloads nothing and draws nothing. Its only network call is one small check per app
 launch (in the foreground, with a signing key for the key mode), so an organisation's first message shows at the
@@ -896,8 +919,7 @@ ClikgateMessages.configure(checkInterval: 120)   // seconds; optional
   When the app has come to the front, the add-on asks the SDK which link brought the person (what
   `attributionMetadata()` says, read from memory) a few times over 25 seconds. For any other link, and for none,
   nothing happens at all. For a pairing link the phone asks first: "Pair this phone to preview drafts?", with your
-  app's name and what pairing does. A link never pairs a phone by itself: only "Pair" (or "Pair and show my values", which lets previews
-  picture your app's own values on that phone) sends the link's click to
+  app's name and what pairing does. A link never pairs a phone by itself: only "Pair" sends the link's click to
   Clikgate, with a preview ID the phone makes then. Whoever made the code then confirms the phone in the
   dashboard, which shows that it arrived, before anything is sent to it. One link is asked about once, also when
   the app is opened again later, unless Clikgate couldn't be reached. Nobody is asked on a phone that opted out or hasn't consented (the SDK names no link

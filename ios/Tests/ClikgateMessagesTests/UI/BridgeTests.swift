@@ -1,7 +1,7 @@
 @_spi(ClikgateEngage) import Clikgate
 import UIKit
 import XCTest
-@_spi(ClikgateWrapper) @testable import ClikgateMessages
+@_spi(ClikgateWrapper) @_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// What a message call says about who is asking.
 final class BridgeTests: XCTestCase {

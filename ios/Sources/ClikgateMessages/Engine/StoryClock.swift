@@ -16,6 +16,8 @@ enum MsgStoryPause {
     static let drag = 32
     /// The keyboard is up.
     static let keyboard = 64
+    /// A question of the part is being answered.
+    static let answering = 128
 }
 
 /// The time of the part that is up: one timer at most, and none while anything holds it.

@@ -1,7 +1,7 @@
 import CoreText
 import UIKit
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// What happens inside a box when it is drawn (nothing here moves a box): the frame's scale and place, label lines,
 /// countdown digits, the progress fill, a pop-up taller than its space, and the widths each format gets.

@@ -1,5 +1,5 @@
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// The paths an app lists as the ones it opens. A listed path is the path itself, or a pattern: `:name` or `{name}`
 /// stands for any one segment, and a last segment `*` for whatever follows. A path is matched as the dashboard

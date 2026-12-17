@@ -7,11 +7,15 @@ import Foundation
 /// block, field, style, icon or action, a newer schema version, or a limit passed means the whole message is
 /// skipped with a reason. Nothing is ever drawn from content that was only partly understood.
 enum MsgLayoutParser {
-    static func parse(_ content: Any?, format formatName: String) throws -> MsgLayout {
+    /// `part`: the layout is one part of a story (the story's rules are checked once all its parts are read).
+    static func parse(_ content: Any?, format formatName: String, part: Bool = false) throws -> MsgLayout {
         try MsgFault.hit(.parse)
+        // Before everything else, a block that isn't drawn here
+        if MsgBlockHost.missing(content) != nil { throw MsgSkipReason.blockNotDrawn }
         let r = MsgReader()
         guard let json = content as? [String: Any], let version = r.int(json, "schema_version") else { throw MsgSkipReason.invalidLayout }
-        guard version >= 1, version <= MsgLimits.supportedSchemaVersion else { throw MsgSkipReason.schemaVersionUnsupported }
+        // (Version 3 is written only for a layout with an optional block, which only an add-on reads)
+        guard version >= 1, version <= (MsgBlockHost.installed == nil ? 2 : 3) else { throw MsgSkipReason.schemaVersionUnsupported }
         guard let format = MsgFormat(name: formatName) else { throw MsgSkipReason.invalidLayout }
         let isCarousel = format == .inlineCarousel
         r.only(json, isCarousel ? "schema_version design_mode root dark tap_action dismiss text_overflow carousel slides"
@@ -51,6 +55,7 @@ enum MsgLayoutParser {
                                          swipe: r.bool(dismiss, "swipe") ?? (format == .bottomSheet))
         layout.shrinksText = r.word(json, "text_overflow", "wrap shrink", else: .invalidLayout) == 1
         try r.finish()
+        if !part, MsgBlockHost.installed?.check([layout], format: format.rawValue, story: false) == false { throw MsgSkipReason.invalidLayout }
         return layout
     }
 
@@ -89,11 +94,15 @@ enum MsgLayoutParser {
 
 /// Walks one layout. Everything is read through the reader, which keeps the first thing wrong; a walk that is
 /// already wrong stops going deeper.
-private final class Walker {
+private final class Walker: MsgBlockReading {
     private let r: MsgReader
     private let layout: MsgLayout
     private var blockIds: [String] = []
-    private var blocks = 0, buttons = 0, images = 0
+    private var blocks = 0, images = 0
+    private(set) var buttons = 0
+    private(set) var trees = 0
+    /// The design mode of the tree being read.
+    private var mode = MsgDesignMode.matchApp
 
     /// What each kind of block may carry besides `id`, `type` and `style`, in the order of the kinds.
     private static let blockKeys = """
@@ -133,6 +142,8 @@ private final class Walker {
         blocks = 0
         buttons = 0
         images = 0
+        trees += 1
+        self.mode = mode
         let root = block(object, depth: 1, mode: mode, layeredParent: false)
         if blocks > MsgLimits.maxBlocks || buttons > MsgLimits.maxButtons || images > maxImages { r.fail(.limitExceeded) }
         if mode == .imageBanner, images < 1 { r.fail(.invalidLayout) }
@@ -194,20 +205,23 @@ private final class Walker {
             return nil
         }
         guard let index = MsgWords.index(of: name, in: MsgBlockKind.words), let kind = MsgBlockKind(rawValue: index) else {
+            // A block of an add-on, read by it
+            if let made = MsgBlockHost.installed?.read(json, self, depth: depth, mode: mode.rawValue, layered: layeredParent) { return made }
             r.fail(.unknownBlock)
             return nil
         }
         r.only(json, (kind == .button || kind == .spacer || kind == .divider ? "id type style" : "id type style tap")
                      + Self.blockKeys.components(separatedBy: "|")[index])
-        guard let id = r.string(json, "id"), MsgPattern.isBlockId(id), !blockIds.has(id) else {
-            r.fail(.invalidLayout)
-            return nil
-        }
-        blockIds.append(id)
+        guard let id = id(json) else { return nil }
         if mode == .imageBanner, kind != .container, kind != .image, kind != .button, kind != .spacer { r.fail(.invalidLayout) }
         let block = MsgBlock(id: id, kind: kind)
         if kind == .container { block.direction = r.pick(json, "direction", "vertical horizontal layered", else: .invalidLayout) ?? .vertical }
-        if let raw = r.object(json, "style") { block.style = style(raw, block, custom: mode != .matchApp, layeredParent: layeredParent) }
+        // (A container's row by its direction: vertical, horizontal, layered; then the other kinds; Match my app after)
+        if let raw = r.object(json, "style") {
+            let row = kind == .container ? block.direction.rawValue : index + 2
+            block.style = style(raw, Self.styleMasks[row + (mode != .matchApp ? 0 : 13)], custom: mode != .matchApp, layeredParent: layeredParent,
+                                size: MsgDesignFrameStyles.defaults(block).fontSize)
+        }
         if let raw = json.at("tap") { tap(raw, block) }
         switch kind {
         case .container:
@@ -320,6 +334,34 @@ private final class Walker {
         Self.add(label, to: &layout.altTextIds)
     }
 
+    // MARK: What an add-on reads with
+
+    var reader: MsgReader { r }
+
+    func id(_ json: [String: Any]) -> String? {
+        guard let id = r.string(json, "id"), MsgPattern.isBlockId(id), !blockIds.has(id) else {
+            r.fail(.invalidLayout)
+            return nil
+        }
+        blockIds.append(id)
+        return id
+    }
+
+    func text(_ json: [String: Any], _ key: String, _ required: Bool) -> String? { textId(json, key, required: required) }
+
+    func style(_ json: [String: Any], _ key: String, _ reads: UInt32, _ custom: Bool, _ layered: Bool, _ size: Double) -> MsgRawStyle {
+        guard let raw = r.object(json, key) else { return MsgRawStyle() }
+        return style(raw, reads, custom: custom, layeredParent: layered, size: size)
+    }
+
+    func tree(_ json: [String: Any], _ depth: Int) -> MsgBlock? { block(json, depth: depth, mode: mode, layeredParent: false) }
+
+    func picture(_ asset: String, _ alt: String) {
+        if !MsgPattern.isId(asset, prefix: "ias_") || !MsgPattern.isTextId(alt) { r.fail(.invalidLayout) }
+        Self.add(asset, to: &layout.assetIds)
+        Self.add(alt, to: &layout.altTextIds)
+    }
+
     func textId(_ json: [String: Any], _ key: String, required: Bool) -> String? {
         guard let id = r.string(json, key) else {
             if required { r.fail(.invalidLayout) }
@@ -334,14 +376,13 @@ private final class Walker {
 
     /// A style. A key that isn't a style of this design mode (or isn't a field of a border, a shadow, a position, a
     /// gradient or a colour stop) is `unknown_style`; a known key with a value it can't have is `invalid_layout`.
-    private func style(_ json: [String: Any], _ block: MsgBlock, custom: Bool, layeredParent: Bool) -> MsgRawStyle {
+    /// `reads`: the style keys the block reads (bit n: the nth of the style words); `size`: the font size letter spacing
+    /// is held to when the style sets none.
+    private func style(_ json: [String: Any], _ reads: UInt32, custom: Bool, layeredParent: Bool, size: Double) -> MsgRawStyle {
         let style = MsgRawStyle()
         let unknown = Self.unknown, wrong = MsgSkipReason.invalidLayout
         // The font is always the app's own; no font key exists, so any is refused with the other keys the block doesn't
         // read. `justify` is for rows only, and a layered container has no padding or spacing
-        // (A container's row by its direction: vertical, horizontal, layered; then the other kinds)
-        let row = block.kind == .container ? block.direction.rawValue : block.kind.rawValue + 2
-        let reads = Self.styleMasks[row + (custom ? 0 : 13)]
         for key in json.keys where !(MsgWords.index(of: key, in: Self.styleWords).map { reads >> $0 & 1 == 1 } ?? false) { r.fail(unknown) }
         style.align = r.pick(json, "align", "start center end", else: wrong)
         style.justify = r.word(json, "justify", "start center end between", else: wrong) ?? 0
@@ -364,7 +405,7 @@ private final class Walker {
         style.width = r.number(json, "width", 1, 2_000, else: wrong)
         style.height = r.number(json, "height", 1, 2_000, else: wrong)
         // Letters never overlap: at least −0.1 × the block's font size
-        if custom, let spacing = style.letterSpacing, spacing < -0.1 * (style.fontSize ?? MsgDesignFrameStyles.defaults(block).fontSize) { r.fail(wrong) }
+        if custom, let spacing = style.letterSpacing, spacing < -0.1 * (style.fontSize ?? size) { r.fail(wrong) }
         if r.value(json, "padding") != nil { style.padding = padding(json.at("padding")) }
         if let border = r.object(json, "border") {
             r.only(border, "width color", else: unknown)

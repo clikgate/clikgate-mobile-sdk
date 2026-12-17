@@ -1,7 +1,7 @@
 import ImageIO
 import UIKit
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// The block components, and golden screenshots of every block and design mode: each layout is drawn by the real
 /// components at 2x and compared with the reviewed picture in `Fixtures/goldens/<platform>`. Run with

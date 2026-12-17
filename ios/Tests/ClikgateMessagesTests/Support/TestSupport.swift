@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 // Shared by the tests that run on a Mac (Logic) and the ones that need the simulator (UI). Nothing here uses UIKit.
 

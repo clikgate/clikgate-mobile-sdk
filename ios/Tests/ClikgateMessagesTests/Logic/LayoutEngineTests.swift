@@ -1,5 +1,5 @@
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 final class LayoutEngineTests: XCTestCase {
     private let engine = MsgLayoutEngine(measurer: HalfEmMeasurer(), styles: ReferenceStyles())

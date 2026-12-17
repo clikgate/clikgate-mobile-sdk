@@ -41,7 +41,7 @@ extension ClikgateMessages {
     /// message uses; call `reply` once with a value for each name you have now (plain text, cut to 60 characters).
     /// A name left out, or no reply within 300 ms, shows the message's fallback. A value is used for that one
     /// drawing and nowhere else: it isn't stored, logged or sent. Pictures your team asks for from a paired phone
-    /// cover it, unless the phone was paired with "Pair and show my values".
+    /// always cover it.
     ///
     /// ```swift
     /// ClikgateMessages.onMessageValues { needed, reply in

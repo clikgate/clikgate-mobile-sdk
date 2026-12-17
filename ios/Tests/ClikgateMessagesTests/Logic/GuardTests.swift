@@ -1,5 +1,5 @@
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 final class GuardTests: XCTestCase {
     private var reports: SkipCollector!
@@ -36,7 +36,7 @@ final class GuardTests: XCTestCase {
                       "asset_missing", "asset_corrupt", "asset_store_full", "image_decode_failed", "image_too_large",
                       "image_format_unsupported", "memory_low", "out_of_memory", "prepare_timeout", "layout_timeout", "layout_failed",
                       "render_failed", "render_timeout", "host_unavailable", "signature_invalid", "previous_crash", "circuit_open",
-                      "internal_error"]
+                      "internal_error", "block_not_drawn"]
         XCTAssertEqual(Set(MsgSkipReason.allCases.map { $0.code }), Set(shared + ["fault_injected"]))
         // Each case has the code its name says
         XCTAssertEqual(MsgSkipReason.schemaVersionUnsupported.code, "schema_version_unsupported")

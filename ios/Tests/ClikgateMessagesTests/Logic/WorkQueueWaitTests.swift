@@ -1,5 +1,5 @@
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// The wait before work is given up on counts the work's own time, not the time it waited behind other work.
 final class WorkQueueWaitTests: XCTestCase {

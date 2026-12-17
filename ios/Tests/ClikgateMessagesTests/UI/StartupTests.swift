@@ -1,6 +1,6 @@
 import UIKit
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// The module's share of the app's start: at most 20 ms on the main thread, measured here on the drawing half
 /// (the runtime, a place, the overlay host) in the two states an app can start in.

@@ -1,6 +1,6 @@
 import CryptoKit
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// The shared vectors of message signing (`shared/signing` at the root of the repository, one copy for every app
 /// SDK): the same files every server SDK's signing code and every app SDK's check is held to, so an organisation's

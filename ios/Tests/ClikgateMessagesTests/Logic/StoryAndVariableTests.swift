@@ -1,5 +1,5 @@
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// Stories as they are signed and read, the app's own variables as a message names them, Clikgate's values in
 /// double braces, the device condition and the seen state.

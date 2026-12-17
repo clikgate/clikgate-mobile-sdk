@@ -1,6 +1,6 @@
 import UIKit
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// What is touched is at least 44 points across: a button, a message that is tapped as a whole, the close button.
 /// No box moves for it: only where a touch counts grows.

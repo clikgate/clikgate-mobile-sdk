@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// A server the test scripts: it records every request and answers with what the test queued for its path.
 final class FakeServer: MsgServer, @unchecked Sendable {
@@ -190,7 +190,7 @@ struct TestSigner {
         "screen", "trigger", "schedule", "default_language", "language_fallback", "pcm_falls_back_to_english",
     ]
     /// What Clikgate decides at delivery, beside the signed text.
-    private static let deliveryKeys = ["priority", "limits", "device_conditions", "follow_on_only", "starts_later", "goal_reached_at", "fingerprint"]
+    private static let deliveryKeys = ["priority", "limits", "device_conditions", "follow_on_only", "starts_later", "goal_reached_at", "fingerprint", "grant"]
 
     /// The document the organisation signs for `message` (a test's flat message). `not_after` and `apps` are taken
     /// from the message when it has them. A test writes a preview as `"preview": true` (for the tests' phone) or

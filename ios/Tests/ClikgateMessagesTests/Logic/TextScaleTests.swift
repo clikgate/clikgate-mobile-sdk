@@ -1,5 +1,5 @@
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// Text grows with the phone's text size setting: a Match my app message up to 2.0, a message on the design frame up
 /// to the organisation's cap (held to 1.15 to 1.3), slide by slide in a carousel; never below 1.0.

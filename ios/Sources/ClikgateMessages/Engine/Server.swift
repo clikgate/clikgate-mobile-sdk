@@ -41,7 +41,7 @@ extension MsgServer {
     }
 
     func post(_ path: String, json: [String: Any], completion: @escaping @Sendable (MsgHTTPResponse?) -> Void) {
-        guard let body = try? JSONSerialization.data(withJSONObject: json) else { return completion(nil) }
+        guard let body = MsgFile.data(json) else { return completion(nil) }
         send(path, method: "POST", query: [:], headers: ["Content-Type": "application/json"], body: body, completion: completion)
     }
 }

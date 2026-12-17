@@ -1,5 +1,5 @@
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 final class GateTests: XCTestCase {
     private func gate(activated: Bool = true, plist: Bool = true, sentinel: MsgCrashSentinel? = nil)
