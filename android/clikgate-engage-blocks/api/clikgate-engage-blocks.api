@@ -1,0 +1,5 @@
+public final class com/clikgate/messages/blocks/ClikgateEngageBlocks {
+	public static final field INSTANCE Lcom/clikgate/messages/blocks/ClikgateEngageBlocks;
+	public static final fun install ()Z
+}
+

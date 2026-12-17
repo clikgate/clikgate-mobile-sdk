@@ -41,7 +41,7 @@ struct MsgCaption: Sendable {
 /// layout units from the surface's top-left corner.
 ///
 /// A reference type: the engine fills one in for each block and nothing changes it afterwards.
-final class MsgBox: @unchecked Sendable {
+@_spi(ClikgateBlocks) public final class MsgBox: @unchecked Sendable {
     let id: String
     let kind: MsgBlockKind
     /// From the surface's top-left corner once the surface is finished (from the parent's corner before that).
@@ -51,9 +51,9 @@ final class MsgBox: @unchecked Sendable {
     var z = 0
     /// The block's own opacity multiplied by its ancestors'.
     var opacity = 1.0
-    let style: MsgStyle
+    @_spi(ClikgateBlocks) public let style: MsgStyle
     /// The block as the layout describes it (its action, text ids, image fit).
-    let block: MsgBlock
+    @_spi(ClikgateBlocks) public let block: MsgBlock
 
     // Text (heading, text, badge, button)
     var text: MsgTextLines?
@@ -74,7 +74,7 @@ final class MsgBox: @unchecked Sendable {
     /// this is empty.
     fileprivate var children = ContiguousArray<MsgBox>()
 
-    init(_ block: MsgBlock, _ style: MsgStyle, w: Double, h: Double) {
+    @_spi(ClikgateBlocks) public init(_ block: MsgBlock, _ style: MsgStyle, w: Double, h: Double) {
         id = block.id
         kind = block.kind
         self.w = w
@@ -85,6 +85,33 @@ final class MsgBox: @unchecked Sendable {
 
     /// The corner radius as drawn: half the height for a pill, never more than half a side.
     var radius: Double { style.isPill ? h / 2 : min(style.cornerRadius, w / 2, h / 2) }
+
+    /// For an add-on, by number: 0 x, 1 y, 2 w and 3 h (set while the box is laid out), then 4 its depth on a
+    /// finished surface (read only).
+    @_spi(ClikgateBlocks) public subscript(_ k: Int) -> Double {
+        get { k == 0 ? x : k == 1 ? y : k == 2 ? w : k == 3 ? h : Double(depth) }
+        set {
+            switch k {
+            case 0: x = newValue
+            case 1: y = newValue
+            case 2: w = newValue
+            case 3: h = newValue
+            default: break
+            }
+        }
+    }
+
+    /// For an add-on: a progress bar's numbers (done, of how many).
+    @_spi(ClikgateBlocks) public func gauge(_ done: Int, _ total: Int) {
+        progressDone = done
+        progressTotal = total
+    }
+
+    /// For an add-on: the boxes inside this one while it is laid out.
+    @_spi(ClikgateBlocks) public var parts: ContiguousArray<MsgBox> {
+        get { children }
+        set { children = newValue }
+    }
 }
 
 /// The surfaces of a message. (A list of objects that is never handed to Objective-C: its own kind of list, which
@@ -92,7 +119,7 @@ final class MsgBox: @unchecked Sendable {
 typealias MsgSurfaces = ContiguousArray<MsgSurfaceLayout>
 
 /// One finished surface: a message, or one carousel slide. A reference type, filled in once by the engine.
-final class MsgSurfaceLayout: @unchecked Sendable {
+@_spi(ClikgateBlocks) public final class MsgSurfaceLayout: @unchecked Sendable {
     let slideId: String?
     let mode: MsgDesignMode
     /// The surface in layout units.
@@ -104,7 +131,7 @@ final class MsgSurfaceLayout: @unchecked Sendable {
     /// What the font sizes of this surface were multiplied by.
     let textScale: Double
     /// In paint order (a parent before its children; layered children by `z`).
-    let boxes: ContiguousArray<MsgBox>
+    @_spi(ClikgateBlocks) public let boxes: ContiguousArray<MsgBox>
     let rootId: String
     /// A carousel slide's own background colour.
     let background: MsgColor?
@@ -188,10 +215,15 @@ struct MsgLayoutEngine: Sendable {
         }
         let pass = Pass(engine: self, env: env, mode: layout.mode, shrinks: layout.shrinksText, deadline: deadline)
         if layout.format.isInline { pass.most = MsgLimits.columnWidth }
-        let surface = try pass.surface(root, slideId: nil, background: layout.background, fixedHeight: nil)
-        try Self.check(surface)
-        surface.resolveTaps(untappable: env.untappable, prefix: "")
-        return [surface]
+        let one = { (state: String?) throws -> MsgSurfaceLayout in
+            pass.state = state
+            let surface = try pass.surface(root, slideId: nil, background: layout.background, fixedHeight: nil)
+            try Self.check(surface)
+            surface.resolveTaps(untappable: env.untappable, prefix: "")
+            return surface
+        }
+        // A message with an add-on's block is laid out in every state of the block, and must fit in each
+        return [try MsgBlockHost.installed?.plan(layout, one) ?? one(nil)]
     }
 
     private func carousel(_ layout: MsgLayout, env: MsgLayoutEnvironment, deadline: MsgDeadline) throws -> MsgSurfaces {
@@ -277,7 +309,7 @@ struct MsgLayoutEngine: Sendable {
 }
 
 /// One surface being laid out, and what it is laid out with.
-private final class Pass {
+private final class Pass: MsgBlockLaying {
     let engine: MsgLayoutEngine
     let env: MsgLayoutEnvironment
     let mode: MsgDesignMode
@@ -290,6 +322,8 @@ private final class Pass {
     var prefix = ""
     /// The widest Match my app is laid out (an inline message's column in a wide place).
     var most = Double.infinity
+    /// The state an add-on's block is laid out in (nil: its first).
+    var state: String?
     /// The root last laid out, and its surface.
     private(set) var root: MsgBlock?
     private(set) var made: MsgSurfaceLayout?
@@ -336,7 +370,8 @@ private final class Pass {
                      isRoot: Bool = false, depth: Int) throws -> MsgBox {
         try deadline.check()
         try MsgFault.hit(.style)
-        let style = try engine.styles.style(for: block, mode: mode, isRoot: isRoot, isDark: env.isDark)
+        let style = try block.look ?? engine.styles.style(for: block, mode: mode, isRoot: isRoot, isDark: env.isDark)
+        if block.extra != nil, let box = try MsgBlockHost.installed?.lay(block, self, style, maxWidth, fixedWidth, fixedHeight) { return box }
         var fixedHeight = fixedHeight
         if fixedHeight == nil, let height = style.height, block.kind.isText || block.kind.isLabel { fixedHeight = height }
         let ownWidth = style.width.map { min($0, maxWidth) } ?? maxWidth
@@ -422,7 +457,7 @@ private final class Pass {
 
     /// A text block, an image, a container, a countdown or a progress bar without a width of its own stretches.
     private func isFlexible(_ block: MsgBlock) -> Bool {
-        if block.style.width != nil { return false }
+        if block.style.width ?? block.look?.width != nil { return false }
         switch block.kind {
         case .heading, .text, .container, .progress, .countdown, .image: return true
         default: return false
@@ -501,6 +536,28 @@ private final class Pass {
             x += item.w + (index < count - 1 ? style.spacing + extra : 0)
         }
         return innerHeight
+    }
+
+    // MARK: What an add-on lays out with
+
+    var modeNumber: Int { mode.rawValue }
+
+    func lay(_ block: MsgBlock, _ width: Double, _ root: Bool) throws -> MsgBox {
+        try lay(block, maxWidth: width, parent: .vertical, fixedWidth: width, fixedHeight: nil, isRoot: root, depth: 1)
+    }
+
+    func container(_ block: MsgBlock, _ style: MsgStyle, _ width: Double, _ height: Double?) throws -> MsgBox {
+        try container(block, style, width, height, depth: 1)
+    }
+
+    func style(_ block: MsgBlock) throws -> MsgStyle {
+        try engine.styles.style(for: block, mode: mode, isRoot: false, isDark: env.isDark)
+    }
+
+    func width(_ textId: String?, _ size: Double, _ weight: Int) throws -> Double {
+        let style = MsgStyle()
+        style.fontWeight = weight
+        return try natural(words(textId), style, size: size)
     }
 
     // MARK: Text

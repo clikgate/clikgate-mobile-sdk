@@ -44,7 +44,7 @@ enum MsgJSON {
 ///
 /// A **lenient** reader is for content where a field this SDK doesn't understand takes its default instead: a
 /// field of the wrong type is simply absent, and nothing is ever wrong.
-final class MsgReader {
+@_spi(ClikgateBlocks) public final class MsgReader {
     private(set) var reason: MsgSkipReason?
     /// What a value of the wrong type is reported as.
     var wrongType = MsgSkipReason.invalidLayout
@@ -54,10 +54,10 @@ final class MsgReader {
         self.lenient = lenient
     }
 
-    var isBroken: Bool { reason != nil }
+    @_spi(ClikgateBlocks) public var isBroken: Bool { reason != nil }
 
     @inline(never)
-    func fail(_ why: MsgSkipReason) {
+    @_spi(ClikgateBlocks) public func fail(_ why: MsgSkipReason) {
         if reason == nil, !lenient { reason = why }
     }
 
@@ -68,7 +68,7 @@ final class MsgReader {
 
     /// The field's value: nil when absent, `null`, or after something went wrong.
     @inline(never)
-    func value(_ object: [String: Any]?, _ key: String) -> Any? {
+    @_spi(ClikgateBlocks) public func value(_ object: [String: Any]?, _ key: String) -> Any? {
         guard reason == nil, let found = object?[key], !(found is NSNull) else { return nil }
         return found
     }
@@ -76,14 +76,14 @@ final class MsgReader {
     /// Refuses any key outside the space-separated `keys` (content this SDK version doesn't know is never
     /// half-drawn).
     @inline(never)
-    func only(_ object: [String: Any]?, _ keys: String, else why: MsgSkipReason = .unknownField) {
+    @_spi(ClikgateBlocks) public func only(_ object: [String: Any]?, _ keys: String, else why: MsgSkipReason = .unknownField) {
         guard reason == nil, let object = object else { return }
         let allowed = keys.components(separatedBy: " ")
         for key in object.keys where !allowed.has(key) { return fail(why) }
     }
 
     @inline(never)
-    func string(_ object: [String: Any]?, _ key: String) -> String? {
+    @_spi(ClikgateBlocks) public func string(_ object: [String: Any]?, _ key: String) -> String? {
         guard let found = value(object, key) else { return nil }
         guard let text = found as? String else {
             fail(wrongType)
@@ -93,7 +93,7 @@ final class MsgReader {
     }
 
     @inline(never)
-    func bool(_ object: [String: Any]?, _ key: String) -> Bool? {
+    @_spi(ClikgateBlocks) public func bool(_ object: [String: Any]?, _ key: String) -> Bool? {
         guard let found = value(object, key) else { return nil }
         guard let number = found as? NSNumber, MsgJSON.isBool(number) else {
             fail(wrongType)
@@ -104,7 +104,7 @@ final class MsgReader {
 
     /// A finite number (never a boolean, never NaN or infinity).
     @inline(never)
-    func number(_ object: [String: Any]?, _ key: String) -> Double? {
+    @_spi(ClikgateBlocks) public func number(_ object: [String: Any]?, _ key: String) -> Double? {
         guard let found = value(object, key) else { return nil }
         guard let number = MsgJSON.number(found) else {
             fail(wrongType)
@@ -145,7 +145,7 @@ final class MsgReader {
     }
 
     @inline(never)
-    func list(_ object: [String: Any]?, _ key: String) -> [Any]? {
+    @_spi(ClikgateBlocks) public func list(_ object: [String: Any]?, _ key: String) -> [Any]? {
         guard let found = value(object, key) else { return nil }
         guard let items = found as? [Any] else {
             fail(wrongType)

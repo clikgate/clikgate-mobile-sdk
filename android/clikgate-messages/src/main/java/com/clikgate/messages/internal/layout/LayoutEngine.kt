@@ -32,7 +32,8 @@ internal class RenderInput(
     @JvmField val local: com.clikgate.messages.internal.runtime.LocalNames? = null,
 ) {
     /** The same message with other words. */
-    fun withTexts(words: Map<String, String>): RenderInput = RenderInput(format, content, words, images, policy, env, sharedHeight, null)
+    fun withTexts(words: Map<String, String>): RenderInput =
+        RenderInput(format, content, words, images, policy, env, sharedHeight, null)
 
     /**
      * What decides how this is drawn besides the layout itself: its words, its pictures, the direction, light or
@@ -87,7 +88,7 @@ private fun ended(node: Any?, now: Long): Int {
  * Hard limits on top of the parser's: every size must be a real number, a frame is at most
  * [Limits.MAX_FRAME_HEIGHT] units tall, and the shared limits of L9 on pictures, texts, lines and box edges.
  */
-internal class LayoutEngine(@JvmField val components: BlockComponents, private val styles: StyleResolver) {
+internal class LayoutEngine(@JvmField val components: BlockComponents, @JvmField val styles: StyleResolver) {
 
     /**
      * Plans [input]. Work thread, inside the guard. Throws [Refused] (the message isn't shown, with the reason)
@@ -104,6 +105,11 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
         }
         Guard.at(GuardSite.PARSE)
         val parsed = LayoutParser.parse(input.format, input.content)
+        // L88: a message with an optional block is planned in every state of it, in order, and must fit in each
+        return BlockAddOn.installed?.plan(input, parsed) { plan(input, deadline, parsed, it) } ?: plan(input, deadline, parsed, null)
+    }
+
+    private fun plan(input: RenderInput, deadline: Deadline, parsed: ParsedMessage, state: String?): MessagePlan {
         val carousel = parsed.format == MessageFormat.INLINE_CAROUSEL
         // L5: a peeking carousel's slides are narrower than the place, so a neighbour shows at the side
         var env = if (carousel) input.env.withWidth(slideWidth(input.env.availableWidthPx, parsed.carousel, input.env.density)) else input.env
@@ -154,6 +160,7 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
                 throw e
             }
             val ctx = MeasureContext(frame.mode, env, texts, input.images, parsed.shrinkText, deadline)
+            ctx.state = state
             val work = FrameWork(frame, root, ctx, actions, tap)
             work.untappable = untappable
             work.lay(deadline)
@@ -163,7 +170,7 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
         if (laid.size == 1 && env.availableWidthPx != input.env.availableWidthPx) {
             env = input.env
             val w = laid[0]
-            laid[0] = FrameWork(w.frame, w.root, MeasureContext(w.frame.mode, env, texts, input.images, parsed.shrinkText, deadline), w.actions, w.tap)
+            laid[0] = FrameWork(w.frame, w.root, MeasureContext(w.frame.mode, env, texts, input.images, parsed.shrinkText, deadline).also { it.state = state }, w.actions, w.tap)
             laid[0].untappable = w.untappable
             laid[0].lay(deadline)
         }
@@ -225,17 +232,17 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
         for (child in block.children) refuseInput(child, texts, images)
     }
 
-    private class Laid(@JvmField val block: Block, @JvmField val style: ResolvedStyle, @JvmField var w: Double, @JvmField var h: Double) {
+    class Laid(@JvmField val block: Block, @JvmField val style: ResolvedStyle, @JvmField var w: Double, @JvmField var h: Double) {
         @JvmField var children: ArrayList<Child>? = null
         @JvmField var payload: Any? = null
         @JvmField var text: TextInfo? = null
         @JvmField var z = 0
     }
 
-    private class Child(@JvmField val laid: Laid, @JvmField val dx: Double, @JvmField val dy: Double)
+    class Child(@JvmField val laid: Laid, @JvmField val dx: Double, @JvmField val dy: Double)
 
     /** The layout of one frame. */
-    private inner class FrameWork(
+    inner class FrameWork(
         val frame: ParsedFrame,
         val root: Block,
         val ctx: MeasureContext,
@@ -244,7 +251,7 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
     ) {
         lateinit var top: Laid
         var untappable: Map<String, SkipReason> = emptyMap()
-        private val mode = frame.mode
+        @JvmField val mode = frame.mode
         private val env = ctx.env
         private val frameWidth = env.frameWidth(mode)
 
@@ -259,16 +266,18 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
             if (top.h > Limits.MAX_FRAME_HEIGHT) throw Refused(SkipReason.FRAME_TOO_TALL)
         }
 
-        private fun styleOf(block: Block, root: Boolean): ResolvedStyle {
+        fun styleOf(block: Block, root: Boolean): ResolvedStyle {
+            block.look?.let { return it }
             Guard.at(GuardSite.STYLE)
             return styles.resolve(block, mode, root, env)
         }
 
-        private fun lay(block: Block, maxW: Double, parent: Direction, fixedW: Double, fixedH: Double, root: Boolean): Laid {
+        fun lay(block: Block, maxW: Double, parent: Direction, fixedW: Double, fixedH: Double, root: Boolean): Laid {
             ctx.deadline.check()
             val style = styleOf(block, root)
+            block.extra?.lay(this, block, style, maxW, fixedW, fixedH)?.let { return it }
             if (block.kind == BlockKind.CONTAINER) return container(block, style, maxW, fixedW, fixedH)
-            val component = components.of(block.kind) ?: throw Refused(SkipReason.UNKNOWN_BLOCK)
+            val component = components.of(block) ?: throw Refused(SkipReason.UNKNOWN_BLOCK)
             Guard.at(GuardSite.MEASURE)
             val m = component.measure(block, style, Space(maxW, fixedW, fixedH, parent), ctx)
             if (!(m.width >= 0.0) || !(m.height >= 0.0) || m.width > MAX_UNITS || m.height > MAX_UNITS) {
@@ -291,7 +300,7 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
         }
 
         /** L21: a container's width, its children and its height (a minimum: content never overflows). */
-        private fun container(block: Block, style: ResolvedStyle, maxW: Double, fixedW: Double, fixedH: Double): Laid {
+        fun container(block: Block, style: ResolvedStyle, maxW: Double, fixedW: Double, fixedH: Double): Laid {
             val width = if (fixedW.isNaN()) ownWidth(style, maxW) else fixedW
             val inner = maxOf(0.0, width - style.padLeft - style.padRight)
             val kids = block.children.filter { visible(it) }
@@ -428,19 +437,27 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
             val startY = if (mode == DesignMode.IMAGE_BANNER) (frameHeight - top.h) / 2.0 else 0.0
             flatten(top, 0.0, startY, 0, 1f, scale, out)
             // L82: of the boxes that take a tap, the ones that keep it; L83 to L85: where each answers to taps
-            val candidates = ArrayList<TapAreas.Area>()
-            for (b in out) if (actions.containsKey(b.block.id)) candidates.add(TapAreas.Area(b.block.id, b.x, b.y, b.w, b.h))
-            val kept = TapAreas.resolve(candidates)
-            val keep = if (kept.size == candidates.size) actions else actions.filterKeys { id -> kept.any { it.id == id } }
+            // L94: an add-on's block has taps of its own, and nothing else on its frame is a tap on the whole of it
+            val own = BlockAddOn.installed?.taps(out, actions)
+            var candidates = own?.candidates
+            if (candidates == null) {
+                candidates = ArrayList()
+                for (b in out) if (actions.containsKey(b.block.id)) candidates.add(TapAreas.Area(b.block.id, b.x, b.y, b.w, b.h))
+            }
+            val kept = own?.kept ?: TapAreas.resolve(candidates)
+            val keep = if (own == null && kept.size == candidates.size) actions else actions.filterKeys { id -> kept.any { it.id == id } }
+            val whole = if (own == null) tap else null
             return FramePlan(
                 index, frame.slideId, mode, root.id, frameWidth, frameHeight, scale,
                 px(frameWidth * scale), px(frameHeight * scale),
-                out, keep, tap, frame.background, frame.banner,
+                out, keep, whole, frame.background, frame.banner,
             ).also {
                 it.untappable = untappable
-                it.hitAreas = TapAreas.areas(kept, frameWidth, frameHeight, env.scale(mode))
+                it.hitAreas = TapAreas.areas(own?.taking ?: kept, frameWidth, frameHeight, env.scale(mode))
                 if (kept.size != candidates.size) it.tapDropped = candidates.filter { c -> kept.none { k -> k.id == c.id } }.map { c -> c.id }
-                if (tap != null) it.tapLabel = frame.tapLabelId
+                if (whole != null) it.tapLabel = frame.tapLabelId
+                if (own != null) it.dimmed = own.dimmed
+                it.state = ctx.state
             }
         }
 
@@ -451,7 +468,8 @@ internal class LayoutEngine(@JvmField val components: BlockComponents, private v
         private fun px(value: Double): Int = Math.round(value).toInt()
 
         private fun flatten(item: Laid, x: Double, y: Double, depth: Int, opacity: Float, scale: Double, out: ArrayList<PlacedBlock>) {
-            if (out.size > Limits.MAX_BLOCKS) throw Refused(SkipReason.LIMIT_EXCEEDED)
+            // (an add-on's block makes parts of its own, which no limit counts)
+            if (out.size > Limits.MAX_BLOCKS && BlockAddOn.installed == null) throw Refused(SkipReason.LIMIT_EXCEEDED)
             val alpha = opacity * item.style.opacity
             // L62: mirrored on the frame for right-to-left
             val boxX = if (env.rtl) frameWidth - x - item.w else x

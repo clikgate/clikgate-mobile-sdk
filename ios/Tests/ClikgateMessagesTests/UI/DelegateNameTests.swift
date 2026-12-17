@@ -1,6 +1,6 @@
 import UIKit
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// UIKit and the URL loading system ask a delegate, by name, whether it answers to each call. The module's
 /// delegates answer to a handful of calls each and don't name the delegate protocols (which would put those

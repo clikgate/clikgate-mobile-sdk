@@ -250,4 +250,59 @@ internal class LocalValuesTest : MessageTest() {
         session.close()
         idle()
     }
+
+    @Test
+    fun messagesPreparedInTheSameMomentAllGetTheAppsValuesWithOneQuestionOutAtATime() {
+        LocalValues.declared = setOf("first_name", "balance", "tier")
+        val inside = java.util.concurrent.atomic.AtomicInteger()
+        val most = java.util.concurrent.atomic.AtomicInteger()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        LocalValues.source = LocalValueSource { needed, reply ->
+            most.accumulateAndGet(inside.incrementAndGet()) { a, b -> maxOf(a, b) }
+            asked.add(needed)
+            entered.countDown()
+            // The first question takes a moment, as an app's own code may
+            if (asked.size == 1) release.await(5, TimeUnit.SECONDS)
+            Thread.sleep(20)
+            inside.decrementAndGet()
+            reply(mapOf("first_name" to "Ada", "balance" to "₦5", "tier" to "Gold"))
+        }
+        val out = List(3) { AtomicReference<RenderInput>() }
+        val done = CountDownLatch(3)
+        fun fill(i: Int, texts: Map<String, String>) {
+            val input = input(texts)
+            LocalValues.fill(input, input.local!!, { done.countDown() }) {
+                out[i].set(it)
+                done.countDown()
+            }
+        }
+        // A rotating place prepares its messages in one go; a second place on the screen does at the same moment
+        fill(0, mapOf("heading" to "Hi {first_name}"))
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        fill(1, mapOf("heading" to "Hi {first_name}", "body" to "{balance}"))
+        fill(2, mapOf("heading" to "{tier} member"))
+        release.countDown()
+        assertTrue("every message got its texts", done.await(5, TimeUnit.SECONDS))
+        assertEquals("Hi ⁨Ada⁩", out[0].get().texts["heading"])
+        assertEquals("the second message is not left with its fallback", "Hi ⁨Ada⁩", out[1].get().texts["heading"])
+        assertEquals("⁨₦5⁩", out[1].get().texts["body"])
+        assertEquals("⁨Gold⁩ member", out[2].get().texts["heading"])
+        assertEquals("the app's function was never running twice at once", 1, most.get())
+        assertEquals("those that came while a question was out share the next", listOf(listOf("first_name"), listOf("first_name", "balance", "tier")), asked.toList())
+    }
+
+    @Test
+    fun aMapOfTheAppsThatFailsWhenReadGivesFallbacksAndCountsAsNoFailureOfTheAddOn() {
+        LocalValues.declared = setOf("first_name")
+        val failing = object : java.util.AbstractMap<String, String>() {
+            override val entries: MutableSet<MutableMap.MutableEntry<String, String>> get() = throw IllegalStateException("the app's own")
+            override fun get(key: String): String? = throw IllegalStateException("the app's own")
+        }
+        answer(failing)
+        com.clikgate.messages.internal.safety.Guard.faults = null
+        val before = com.clikgate.messages.internal.safety.Safety.tripped
+        repeat(4) { assertEquals("Hi there", filled(input(mapOf("heading" to "Hi {first_name}"))).texts["heading"]) }
+        assertFalse("the app's own failure doesn't stop the add-on", !before && com.clikgate.messages.internal.safety.Safety.tripped)
+    }
 }

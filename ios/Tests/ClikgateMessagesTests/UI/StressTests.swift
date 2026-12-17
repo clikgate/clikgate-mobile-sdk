@@ -1,6 +1,6 @@
 import UIKit
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// The failures a guard can't catch: a frozen screen, memory that only grows, views that outlive their screen.
 /// Each test drives the real path (prepare in the background, build on the main thread, show, take down) many

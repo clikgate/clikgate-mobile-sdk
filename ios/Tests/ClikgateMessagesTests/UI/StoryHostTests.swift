@@ -1,6 +1,6 @@
 import UIKit
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// The story player: opening behind the same checks as every message, time, touches, what holds time still,
 /// memory, window sizes and closing.
@@ -336,6 +336,46 @@ final class StoryHostTests: XCTestCase {
         wait(5, "the story to close") { t.closed == ["back"] }
     }
 
+    func testASwipeBackFromTheLeadingEdgeGoesToTheStoryBeforeWhenThereIsOne() {
+        let s = StoryStage(self)
+        XCTAssertTrue(s.open([s.story("A", [s.part("a0")]), s.story("B", [s.part("b0")])], start: 1))
+        wait(10, "the story to open") { s.host.isOpen }
+        let y = s.size.height / 2
+        s.drag(from: CGPoint(x: 5, y: y), to: CGPoint(x: 140, y: y))
+        s.waitPart(self, 0, 0)
+        XCTAssertEqual(s.closed, [], "the row stays up")
+        XCTAssertEqual(s.log.suffix(2), ["left 1/0 previous -", "part 0/0 first"])
+        // At the first story there is none before it: the same swipe is the way out
+        s.drag(from: CGPoint(x: 5, y: y), to: CGPoint(x: 140, y: y))
+        wait(5, "the story to close") { s.closed == ["back"] }
+    }
+
+    func testOnlyASwipeBackFromTheLeadingEdgeClosesNotAPullAHoldOrASwipeOnThatDriftedSideways() {
+        let s = StoryStage(self)
+        s.openThree(self)
+        let h = s.size.height
+        // A pull down that starts at the edge and drifts sideways, let go before a quarter of the height
+        s.drag(from: CGPoint(x: 5, y: h * 0.3), to: CGPoint(x: 90, y: h * 0.3 + 120), milliseconds: 800)
+        spin(0.3)
+        XCTAssertEqual(s.closed, [])
+        // Upward (the part's own content would scroll) with the same drift
+        s.drag(from: CGPoint(x: 5, y: h * 0.7), to: CGPoint(x: 90, y: h * 0.7 - 200), milliseconds: 800)
+        spin(0.05)
+        XCTAssertEqual(s.closed, [])
+        // A hold that wanders off sideways
+        s.host.touchBegan(CGPoint(x: 5, y: h / 2))
+        s.time.advance(300)
+        s.host.touchMoved(CGPoint(x: 60, y: h / 2))
+        s.host.touchMoved(CGPoint(x: 120, y: h / 2))
+        s.time.advance(300)
+        s.host.touchEnded(CGPoint(x: 120, y: h / 2))
+        spin(0.05)
+        XCTAssertEqual(s.closed, [])
+        // A swipe on to the next story (there is none: the row ends), not "back"
+        s.drag(from: CGPoint(x: 5, y: h / 2), to: CGPoint(x: -100, y: h / 2))
+        wait(5, "the row to end") { s.closed == ["end"] }
+    }
+
     // MARK: Buttons and tappable blocks
 
     func testAButtonRunsItsCheckedActionAndTheStoryCloses() throws {
@@ -536,6 +576,50 @@ final class StoryHostTests: XCTestCase {
         s.drag(from: CGPoint(x: 195, y: 40), to: CGPoint(x: 195, y: 160), milliseconds: 600)
         XCTAssertEqual(s.controller.frameView.transform.ty, 0, "the content scrolls; the story stays")
         XCTAssertEqual(s.closed, [])
+    }
+
+    // MARK: The crash note
+
+    /// True while the note "a message is being drawn" stands on the phone.
+    private func noted(_ s: StoryStage) -> Bool {
+        let file = s.stage.folder.appendingPathComponent("state").appendingPathComponent("drawing.json")
+        return (MsgFile.read(file) as? [String: Any])?["drawing"] as? Bool == true
+    }
+
+    func testAPartMadeAheadIsDrawnUnderACrashNoteOfItsOwn() {
+        let s = StoryStage(self)
+        XCTAssertTrue(s.open([s.story("A", [s.part("p0"), s.part("p1")])]))
+        wait(10, "the story to open") { s.host.isOpen }
+        wait(10, "the next part to be ready") { s.host.holdsAhead }
+        wait(10, "the note to stand") { self.noted(s) }
+        // The first part is up and the app kept running: its note is cleared, while the next part waits
+        wait(10, "the note to be cleared") { !self.noted(s) }
+        spin(0.5)
+        XCTAssertTrue(s.host.holdsAhead)
+        let before = s.asked.count
+        s.tap(s.free(0.8))
+        XCTAssertEqual(s.host.position?.part, 1, "it was ready")
+        XCTAssertEqual(s.asked.count, before, "nothing was prepared at the tap")
+        XCTAssertTrue(noted(s), "what is drawn now is drawn under a note")
+        wait(10, "that note to be cleared too") { !self.noted(s) }
+    }
+
+    func testAPartMadeAheadLongAfterTheOneBeforeItCameUpLeavesNoCrashNoteStanding() {
+        let s = StoryStage(self)
+        // The next part takes its time (a slow phone, large pictures): it is ready after the first part's note was cleared
+        let quick = s.part("p1")
+        let slow = MsgStoryPart(id: "p1", milliseconds: 0) { width, pictures, done in
+            if pictures { MsgMain.after(4) { quick.prepare(width, pictures, done) } } else { quick.prepare(width, pictures, done) }
+        }
+        XCTAssertTrue(s.open([s.story("A", [s.part("p0", milliseconds: 60_000), slow])]))
+        wait(10, "the story to open") { s.host.isOpen }
+        wait(10, "the first part's note to be cleared") { s.host.position?.part == 0 && !self.noted(s) }
+        wait(10, "the next part to be ready") { s.host.holdsAhead }
+        XCTAssertTrue(noted(s), "it was made under a note")
+        // Nothing draws it while the person reads the part before it: the note doesn't stand all that time
+        wait(6, "the note to be cleared") { !self.noted(s) }
+        XCTAssertEqual(s.host.position?.part, 0)
+        XCTAssertTrue(s.host.holdsAhead)
     }
 
     // MARK: Memory

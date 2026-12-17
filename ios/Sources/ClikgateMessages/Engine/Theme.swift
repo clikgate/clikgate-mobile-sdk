@@ -6,6 +6,7 @@ import Foundation
 /// Colours start from a neutral palette (the same one the dashboard's previews use); every colour the app gives
 /// replaces its token. A brand colour (primary, secondary, accent) given only once is used in dark mode too, and a
 /// primary used that way takes the light on_primary along unless dark mode has its own primary or on_primary.
+/// The text on a button or a badge in dark mode is decided by what it sits on (``text(on:isDark:)``).
 struct MsgTheme: Sendable {
     enum Appearance: Int, Sendable {
         case light, dark, system
@@ -75,6 +76,31 @@ struct MsgTheme: Sendable {
         return index < palette.count ? palette[index] : MsgDesignFrameStyles.ink
     }
 
+    /// The text on a button or a badge filled with `fill`: the on_primary. In dark mode, unless the app gave one
+    /// for dark, it is decided by what it sits on (a badge is on the accent, not the primary; a primary may have
+    /// a dark version of its own): of the app's on_primary and the dark default, the one that reads better there.
+    func text(on fill: MsgColor, isDark: Bool) -> MsgColor {
+        let own = light[5], other = MsgColor(red: 0x0B, green: 0x12, blue: 0x20)
+        guard isDark, darkOnPrimary == nil else { return isDark ? dark[5] : own }
+        // (By the contrast ratio of two opaque colours, as WCAG 2 has it: with `a` for the app's colour, 0.0561
+        // for the dark default and `on` for what they sit on, the lighter of the two reads at least as well as the
+        // darker exactly when on * on <= a * 0.0561)
+        let on = Self.glow(fill), a = Self.glow(own)
+        return (on * on <= a * 0.0561) == (a >= 0.0561) ? own : other
+    }
+
+    /// A colour's relative luminance, and the 0.05 a contrast ratio adds to it.
+    @inline(never)
+    private static func glow(_ c: MsgColor) -> Double {
+        0.2126 * part(c.red) + 0.7152 * part(c.green) + 0.0722 * part(c.blue) + 0.05
+    }
+
+    @inline(never)
+    private static func part(_ value: UInt8) -> Double {
+        let x = Double(value) / 255
+        return x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4)
+    }
+
     /// The weight drawn for `wanted`: the exact weight when the app has it; above 500 the next heavier, then the
     /// next lighter; below 400 the next lighter, then the next heavier; otherwise the closest. The same rule the
     /// dashboard's previews follow, so the phone never substitutes a weight the preview didn't show.
@@ -137,8 +163,9 @@ struct MsgThemeStyles: MsgStyleResolving {
             style.lineHeight = 1.25
             style.padding = MsgEdges(top: 4, right: 8, bottom: 4, left: 8)
             style.isPill = true
-            style.background = .color(color(fill ?? "accent"))
-            style.color = color(token ?? "on_primary")
+            let back = color(fill ?? "accent")
+            style.background = .color(back)
+            style.color = token.map(color) ?? theme.text(on: back, isDark: isDark)
         case .button:
             style.fontSize = Self.textSizes[step]
             style.fontWeight = 600
@@ -153,8 +180,9 @@ struct MsgThemeStyles: MsgStyleResolving {
             case "text":
                 style.color = color(token ?? "primary")
             default:
-                style.background = .color(color(fill ?? "primary"))
-                style.color = color(token ?? "on_primary")
+                let back = color(fill ?? "primary")
+                style.background = .color(back)
+                style.color = token.map(color) ?? theme.text(on: back, isDark: isDark)
             }
         case .icon:
             style.iconSize = MsgDesignFrameStyles.iconSizes[size] ?? 24

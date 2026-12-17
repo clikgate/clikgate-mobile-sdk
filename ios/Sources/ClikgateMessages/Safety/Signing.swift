@@ -185,11 +185,8 @@ final class MsgSigning: @unchecked Sendable {
     /// sends its picture of one, or is asked to show a message now. The phone stays a preview phone, with this
     /// ID, for ``pairingSeconds`` after it was paired or last took a preview, or until it is paired again: the
     /// pairing is written with the next ``save()``.
-    /// `values`: the phone's person chose "Pair and show my values" (pictures for the dashboard show the app's own
-    /// values); kept with the pairing and forgotten with it.
-    func setPaired(_ value: Bool, id: String = "", values: Bool = false, now: Date = Date()) {
+    func setPaired(_ value: Bool, id: String = "", now: Date = Date()) {
         lock.lock()
-        kept[pairKey + "v"] = value && values ? true : nil
         previewId = value ? id : nil
         pairedUntil = now.timeIntervalSince1970 + Self.pairingSeconds
         keepPairing()
@@ -200,13 +197,9 @@ final class MsgSigning: @unchecked Sendable {
     private func keepPairing() {
         kept[pairKey] = previewId
         kept[pairKey + "+"] = pairedUntil
+        // (What an earlier build kept beside the pairing, a choice that no longer exists: taken out, never read)
+        kept[pairKey + "v"] = nil
         changed = true
-    }
-
-    /// The paired phone's person chose to show the app's own values in pictures for the dashboard.
-    var showsValues: Bool {
-        lock.lock(); defer { lock.unlock() }
-        return previewId != nil && kept[pairKey + "v"] as? Bool == true
     }
 
     /// The phone's preview ID while it is paired.

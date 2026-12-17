@@ -50,6 +50,8 @@ final class MsgVersionCheck: MsgServer, @unchecked Sendable {
     private var calls: [Double] = [], waits: [Double] = [], fetches: [Double] = []
     /// `arm`: advanced when a manifest request goes out or fails, so an ask armed before either is let go.
     private var failures = 0, waitFailures = 0, fetchFailures = 0, turn = 0, arm = 0
+    /// The launch's one check while asleep was made.
+    private var probed = false
 
     init(_ inner: MsgServer, gate: MsgGate, guardian: MsgGuard) {
         self.inner = inner
@@ -128,6 +130,9 @@ final class MsgVersionCheck: MsgServer, @unchecked Sendable {
     /// The app left the front: nothing more is asked until it is back (a manifest owed is asked for then).
     func background() {
         lock.lock()
+        // (The launch's one check while asleep is on its way, and a Face ID or permission question right at the
+        // launch took the app from the front: its answer is read all the same, or an "active" would be lost)
+        if asleep { return lock.unlock() }
         front = false
         turn += 1
         if fetchFailures == 0, nextFetch.isFinite { nextFetch = 0 }
@@ -143,9 +148,12 @@ final class MsgVersionCheck: MsgServer, @unchecked Sendable {
     private func start(_ how: Int) {
         let shut = !gate.mayUseNetwork
         lock.lock()
+        // Asleep, with the launch's one check made already
+        if shut, how == 2, probed { return lock.unlock() }
         asleep = how == 2 && shut
         front = true
         turn += 1
+        if asleep { probed = true }
         let mine = turn, wait = max(interval, floorLocked), floor = floorLocked, ago = since(checkedUp, checkedDate)
         lock.unlock()
         if how == 2 || how == 1 && ago >= wait || how == 3 && ago >= floor { check(mine) } else { schedule(mine, max(0, wait - ago)) }

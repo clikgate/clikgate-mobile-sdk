@@ -1,5 +1,5 @@
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// A story part's time: how long, what holds it, and that nothing is left running.
 @MainActor

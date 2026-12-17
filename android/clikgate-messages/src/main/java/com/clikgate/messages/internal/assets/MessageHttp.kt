@@ -4,6 +4,7 @@ import com.clikgate.ClikgateRequestContext
 import com.clikgate.messages.internal.gate.CoreAccess
 import com.clikgate.messages.internal.safety.Deadline
 import com.clikgate.messages.internal.safety.MessageThreads
+import com.clikgate.messages.internal.safety.Safety
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.HttpURLConnection
@@ -55,10 +56,12 @@ internal class MessageHttp(
 
     /**
      * One call. [path] starts with `/v1/sdk/inapp/`. A [body] is sent as JSON unless [headers] name another
-     * `Content-Type`. Null when no call may be made, the network failed or the answer was larger than [maxBytes].
+     * `Content-Type`. Null when no call may be made (once repeated errors have stopped the module for this launch,
+     * none but the one that says the phone was unpaired), the network failed or the answer was larger than [maxBytes].
      */
     fun call(method: String, path: String, body: ByteArray?, headers: Map<String, String>, maxBytes: Int): Answer? {
-        if (!path.startsWith(PREFIX)) return null
+        // The one call that still goes out then: the person had this phone forgotten, and Clikgate is to hear of it
+        if (!path.startsWith(PREFIX) || (Safety.tripped && path != UNPAIR)) return null
         val ctx = context() ?: return null
         // For the whole call: a server that answers a little at a time must not hold the one network thread
         val deadline = Deadline.clock(callMs)
@@ -88,17 +91,13 @@ internal class MessageHttp(
         } catch (_: Throwable) {
             return null
         } finally {
-            cut?.cancel(false)
-            try {
-                conn?.disconnect()
-            } catch (_: Throwable) {
-            }
+            end(cut, conn)
         }
     }
 
     /** Downloads `GET [path]` and hands the body to [block] as it arrives. Null when it couldn't start. */
     fun <T> download(path: String, block: (InputStream) -> T): T? {
-        if (!path.startsWith(PREFIX)) return null
+        if (!path.startsWith(PREFIX) || Safety.tripped) return null
         val ctx = context() ?: return null
         var conn: HttpURLConnection? = null
         var cut: Future<*>? = null
@@ -111,11 +110,16 @@ internal class MessageHttp(
         } catch (_: Throwable) {
             return null
         } finally {
-            cut?.cancel(false)
-            try {
-                conn?.disconnect()
-            } catch (_: Throwable) {
-            }
+            end(cut, conn)
+        }
+    }
+
+    /** The call is over, however it went: its time limit is taken off and its connection closed. */
+    private fun end(cut: Future<*>?, conn: HttpURLConnection?) {
+        cut?.cancel(false)
+        try {
+            conn?.disconnect()
+        } catch (_: Throwable) {
         }
     }
 
@@ -163,6 +167,7 @@ internal class MessageHttp(
 
     companion object {
         const val PREFIX = "/v1/sdk/inapp/"
+        const val UNPAIR = PREFIX + "unpair"
         private const val CONNECT_MS = 10_000
         private const val READ_MS = 15_000
         private const val CONTEXT_WAIT_MS = 5_000L

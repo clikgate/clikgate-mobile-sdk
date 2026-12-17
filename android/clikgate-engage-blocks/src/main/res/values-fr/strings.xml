@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clikgate_blocks_words">Question # sur #|Obligatoire|Choisissez jusqu\'à #|# caractères au maximum|Très mécontent|Mécontent|Neutre|Content|Très content</string>
+</resources>

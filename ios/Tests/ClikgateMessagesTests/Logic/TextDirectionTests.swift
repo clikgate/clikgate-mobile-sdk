@@ -1,6 +1,6 @@
 import CoreText
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// The direction a text is set in: every paragraph from its first strong character, whatever the app's, the
 /// phone's or the language's direction, and a value filled into the text kept apart as a piece of its own, also

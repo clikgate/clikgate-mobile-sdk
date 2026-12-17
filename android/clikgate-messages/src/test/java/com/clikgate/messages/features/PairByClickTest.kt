@@ -416,6 +416,31 @@ internal class PairByClickTest : FeatureTest() {
     }
 
     @Test
+    fun unpairingTellsClikgateEvenOnceRepeatedErrorsHaveStoppedTheAddOn() {
+        startAsleep(opened = pairing)
+        open()
+        awaitQuestion().getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+        await(what = "the phone to be a preview phone") { MessagesRuntime.gate.isPaired }
+        await(what = "the add-on to wake for previews") { MessagesRuntime.active }
+        quiesce()
+        val had = MessagesRuntime.gate.previewId!!
+        // The add-on stops for this launch: no call of its own goes out any more
+        repeat(Safety.BREAKER_FAILURES) { Safety.onFailure(null, com.clikgate.messages.internal.safety.SkipReason.INTERNAL_ERROR, expected = false) }
+        assertTrue(Safety.tripped)
+        quiesce()
+        val before = backend.calls.size
+        // But the person has the phone forgotten: that is theirs to ask, and Clikgate hears of it
+        ClikgateMessages.unpair()
+        await(what = "the phone to forget its pairing") { !MessagesRuntime.gate.isPaired }
+        await(what = "the call that says so") { backend.unpairings.size == 1 }
+        assertEquals(had, backend.unpairings.single().getString("preview_id"))
+        quiesce()
+        settle(2_500)
+        quiesce()
+        assertEquals("and it is the only call made", before + 1, backend.calls.size)
+    }
+
+    @Test
     fun unpairingForgetsThePhoneAndTellsClikgate() {
         startAsleep(opened = pairing)
         open()

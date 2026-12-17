@@ -59,8 +59,12 @@ internal class Story(
     @JvmField val parts: List<StoryPart>,
     /** The person has seen it before: it is not what opens by itself after another story. */
     @JvmField val seen: Boolean = false,
-    /** Main thread, as the story is about to come up: false gives it up, without a report (see the pop-up's). */
-    @JvmField val allowed: () -> Boolean = { true },
+    /**
+     * Main thread, as the story is about to come up, and again whenever what the phone holds has changed: false
+     * gives it up, without a report (see the pop-up's). [up]: the person is already in the story or in its row, so
+     * only whether its message still stands is asked, not whether the screen takes one now.
+     */
+    @JvmField val allowed: (up: Boolean) -> Boolean = { true },
 )
 
 /** The stories of one row, in the row's order, and the one to open. */
@@ -266,6 +270,15 @@ internal class StoryHost(
         preparing?.session?.close()
     }
 
+    /**
+     * What the phone holds has changed, or a start or an end has passed: the story that is up goes when its
+     * message may no longer be shown (stopped, removed, run out, or signed with a key that was revoked).
+     */
+    fun check() {
+        val p = current ?: return
+        if (!p.leaving && !Guard.main(GuardSite.CALLBACK, p.session, false) { p.story.allowed(true) }) dismiss(REASON_GONE)
+    }
+
     private fun usable(activity: Activity): Boolean =
         !activity.isFinishing && !activity.isDestroyed && activity.window != null &&
             !(Build.VERSION.SDK_INT >= 24 && activity.isInPictureInPictureMode)
@@ -368,7 +381,8 @@ internal class StoryHost(
         if (made != null && made.index == index && made.turn < 0) {
             // Made ahead: up at once when it is ready, else as soon as it is
             made.turn = p.turn
-            if (made.prepared != null) mount(p, made)
+            // It was set aside with nothing of it being drawn: noted as being drawn again before its views are built
+            if (made.prepared != null) pipeline.wake(made.session) { if (p.ahead === made && made.turn == p.turn) mount(p, made) }
             return
         }
         drop(p, made)
@@ -388,7 +402,8 @@ internal class StoryHost(
             if (input == null) return@onState slot.session.close()
             pipeline.prepare(slot.session, input) { prepared ->
                 slot.prepared = prepared
-                if (p.ahead === slot && p.arriving && slot.turn == p.turn) mount(p, slot)
+                // Made ahead: nothing of it is drawn until the story gets to it
+                if (p.arriving && slot.turn == p.turn) mount(p, slot) else pipeline.rest(slot.session)
             }
         }
     }
@@ -399,13 +414,21 @@ internal class StoryHost(
         val prepared = slot.prepared
         val plan = prepared?.plan?.frames?.firstOrNull()
         if (activity == null || prepared == null || plan == null || !usable(activity)) return end(p)
-        if (p.ahead === slot) p.ahead = null
         val each = p.story.parts[slot.index]
         val ctx = MountContext(slot.session, plan, prepared.input.env, prepared.input.texts, prepared.bitmaps) { action, block ->
             act(p, slot, action, ActionSource(slot.session, plan, block, activity, each.id))
         }
         // A countdown that hides at its end: the part is laid out again, its time kept
         ctx.onCountdownEnd = Runnable { if (p.current === slot && !p.arriving) go(p, slot.index, p.clock.elapsedMs) }
+        // L95: a question holds the part's time from its first touch; the thank-you then gets the part's whole time
+        ctx.onHold = { hold ->
+            if (p.current === slot) {
+                if (hold) p.clock.pause(Pause.ANSWERING) else {
+                    p.clock.start(p.clock.durationMs)
+                    p.clock.resume(Pause.ANSWERING)
+                }
+            }
+        }
         mounter.mount(activity, plan, ctx) { surface -> arrive(p, slot, surface) }
         // Its views failed to build, or its screen went meanwhile: the slot's own end says so (see lost)
     }
@@ -417,6 +440,9 @@ internal class StoryHost(
         val old = p.current
         frame.setPart(surface, plan.widthPx, plan.heightPx, fill(p.story.parts[slot.index], plan, slot))
         p.current = slot
+        // Only now is it no longer the part on its way: one that is asked for while this one's views were being
+        // built gives this one up first, so never more than two parts hold pictures
+        p.ahead = null
         p.part = slot.index
         p.arriving = false
         // The part that was up: its views are out, so its pictures go back
@@ -461,7 +487,7 @@ internal class StoryHost(
         if (slot.dropped) return
         if (p.ahead === slot) p.ahead = null
         // The part that is up, or the one the story is waiting for: the story can't go on. A part made ahead that
-        // failed ends the story when the story gets to it (it is not tried twice)
+        // failed is got ready again when the story gets to it; what failed it the first time ends the story then
         if (p.current === slot || (p.arriving && slot.turn == p.turn)) end(p)
     }
 
@@ -528,9 +554,10 @@ internal class StoryHost(
         val activity = p.activity.get()
         val content = activity?.let { content(it) }
         val old = p.replacing
-        // The last moment to say no: the app's host for anything, the story's own moment for a new arrival
+        // The last moment to say no: the app's host for anything, the story's own for itself (one that follows
+        // another of its row, or comes back on a rebuilt screen, is asked only whether its message still stands)
         if (activity == null || content == null || !usable(activity) || tracker.current !== activity || !allowed() ||
-            (old == null && !p.again && !Guard.main(GuardSite.CALLBACK, p.session, false) { p.story.allowed() })
+            !Guard.main(GuardSite.CALLBACK, p.session, false) { p.story.allowed(old != null || p.again) }
         ) {
             end(p)
             return null

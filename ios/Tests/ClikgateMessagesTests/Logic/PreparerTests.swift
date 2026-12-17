@@ -1,5 +1,5 @@
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// The off-main half of showing a message, end to end: the asset gate, the layout engine and image decoding.
 final class PreparerTests: XCTestCase {

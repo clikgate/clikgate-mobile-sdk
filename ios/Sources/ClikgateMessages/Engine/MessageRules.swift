@@ -95,7 +95,7 @@ enum MsgRules {
                 if entry.priority > current.priority { best = entry }
                 continue
             }
-            let left = shown(entry.id), right = shown(current.id)
+            let left = shown(entry.counted), right = shown(current.counted)
             if left != right {
                 if left < right { best = entry }
             } else if entry.id < current.id {
@@ -303,9 +303,13 @@ final class MsgLedger: @unchecked Sendable {
     /// Why `entry` may not start showing now, or nil when it may. `inSession`: it is already showing in this
     /// session (an inline message coming back to a screen isn't a new showing).
     func block(_ entry: MsgEntry, settings: MsgManifestSettings, now: Date, overlay: Bool) -> String? {
-        if entry.limits.stopAfterTap, wasTapped(entry.id) { return "tapped_before" }
-        if let most = entry.limits.maxPerPerson, viewCount(entry.id) >= most { return "limit_reached" }
-        if wasShownThisSession(entry.id), !overlay { return nil }
+        // With a grant of a flow, views and taps are counted for that grant, and it is shown once unless told
+        let key = entry.counted
+        if entry.limits.stopAfterTap, wasTapped(key) { return "tapped_before" }
+        if let most = entry.limits.maxPerPerson ?? (entry.grant == nil ? nil : 1), viewCount(key) >= most { return "limit_reached" }
+        // A question this person answered isn't asked again
+        if hasSeen("q:" + key) { return "answered" }
+        if wasShownThisSession(key), !overlay { return nil }
         let perDay = entry.limits.perDay ?? settings.perDay, perWeek = entry.limits.perWeek ?? settings.perWeek
         if viewsOfAll(within: 86_400, now: now) >= perDay { return "daily_limit_reached" }
         if viewsOfAll(within: 7 * 86_400, now: now) >= perWeek { return "weekly_limit_reached" }

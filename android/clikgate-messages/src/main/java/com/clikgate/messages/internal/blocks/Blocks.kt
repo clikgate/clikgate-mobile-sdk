@@ -71,14 +71,14 @@ internal object Blocks : BlockComponent {
     /** L35 to L37: an image's, icon's or divider's own `width` or `height` of 0 counts as not set. */
     private fun nonZero(value: Double, other: Double): Double = if (value.isNaN() || value == 0.0) other else value
 
-    private fun words(text: String, width: Double, size: Double, weight: Int, lh: Double, spacing: Double, ctx: MeasureContext): Words {
+    fun words(text: String, width: Double, size: Double, weight: Int, lh: Double, spacing: Double, ctx: MeasureContext): Words {
         val meter = Fonts.Meter(weight, size, spacing)
         val laid = TextBreaker.breakLines(text, width, ctx.deadline) { meter.width(it) }
         return Words(laid.lines, laid.widths, size, weight, size * lh, laid.rtl)
     }
 
     /** L33: a label's one-line width: its widest paragraph, each without break spaces at either end. */
-    private fun natural(text: String, weight: Int, size: Double, spacing: Double): Double {
+    fun natural(text: String, weight: Int, size: Double, spacing: Double): Double {
         val meter = Fonts.Meter(weight, size, spacing)
         var widest = 0.0
         for (p in text.split('\n')) widest = maxOf(widest, meter.width(TextRules.trim(p)))

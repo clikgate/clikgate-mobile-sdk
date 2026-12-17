@@ -52,7 +52,7 @@ jobs:
         working-directory: ios
         run: ./scripts/check_api.sh
 
-      - name: Size budgets (core < 410 KB, Engage < 98 KB; the in-app messages add-on < 619 KB)
+      - name: Size budgets (core < 410 KB, Engage < 98 KB; the in-app messages add-on < 721 KB, its Question and Reveal blocks < 135 KB)
         working-directory: ios
         run: ./scripts/check_size.sh
 
@@ -84,6 +84,7 @@ jobs:
           pod lib lint Clikgate.podspec --allow-warnings --platforms=ios
           pod lib lint ClikgateEngage.podspec --include-podspecs=Clikgate.podspec --allow-warnings --platforms=ios
           pod lib lint ClikgateNotificationService.podspec --allow-warnings --platforms=ios
+          pod lib lint ClikgateEngageBlocks.podspec --include-podspecs='{Clikgate,ClikgateEngage}.podspec' --allow-warnings --platforms=ios
 
       # Also the add-on's ClikgateMessages.xcframework (named after its module: ClikgateEngage.xcframework is the
       # SDK's own Engage helpers)
@@ -214,6 +215,10 @@ jobs:
             || { echo "MsgAddOn.version != $VERSION"; exit 1; }
           grep -q "s.version          = '$VERSION'" ios/ClikgateEngage.podspec \
             || { echo "ClikgateEngage.podspec version != $VERSION"; exit 1; }
+          grep -q "s.version          = '$VERSION'" ios/ClikgateEngageBlocks.podspec \
+            || { echo "ClikgateEngageBlocks.podspec version != $VERSION"; exit 1; }
+          grep -q "static let version = \"$VERSION\"" ios/Sources/ClikgateEngageBlocks/UI/Install.swift \
+            || { echo "ClikgateEngageBlocks.version != $VERSION"; exit 1; }
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
       # The add-on's binary is ClikgateMessages.xcframework, named after its module: ClikgateEngage.xcframework is
@@ -226,7 +231,9 @@ jobs:
       - name: Package and scan the add-on's CocoaPods source zip and XCFramework
         run: |
           (cd ios && zip -qry "../ClikgateEngage-ios-${VERSION}.zip" ClikgateEngage.podspec Sources/ClikgateMessages LICENSE)
-          python3 scripts/scan_release_packages.py "ClikgateEngage-ios-${VERSION}.zip" "ios/build/xcframework/ClikgateMessages-${VERSION}.xcframework.zip"
+          (cd ios && zip -qry "../ClikgateEngageBlocks-ios-${VERSION}.zip" ClikgateEngageBlocks.podspec Sources/ClikgateEngageBlocks LICENSE)
+          python3 scripts/scan_release_packages.py "ClikgateEngage-ios-${VERSION}.zip" "ClikgateEngageBlocks-ios-${VERSION}.zip" \
+            "ios/build/xcframework/ClikgateMessages-${VERSION}.xcframework.zip"
 
       - name: GitHub release
         env:
@@ -234,10 +241,13 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" --title "Clikgate Engage for iOS $VERSION" \
             --notes "Clikgate Engage (in-app messages) for iOS $VERSION" "ClikgateEngage-ios-${VERSION}.zip" \
+            "ClikgateEngageBlocks-ios-${VERSION}.zip" \
             "ios/build/xcframework/ClikgateMessages-${VERSION}.xcframework.zip" \
             "ios/build/xcframework/ClikgateMessages-${VERSION}.xcframework.zip.sha256"
 
       - name: CocoaPods trunk push
         env:
           COCOAPODS_TRUNK_TOKEN: ${{ secrets.COCOAPODS_TRUNK_TOKEN }}
-        run: pod trunk push ios/ClikgateEngage.podspec --allow-warnings
+        run: |
+          pod trunk push ios/ClikgateEngage.podspec --allow-warnings
+          pod trunk push ios/ClikgateEngageBlocks.podspec --allow-warnings --synchronous

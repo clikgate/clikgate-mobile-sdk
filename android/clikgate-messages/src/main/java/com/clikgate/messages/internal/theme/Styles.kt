@@ -9,6 +9,7 @@ import com.clikgate.messages.internal.layout.RenderEnvironment
 import com.clikgate.messages.internal.layout.ResolvedStyle
 import com.clikgate.messages.internal.layout.StyleResolver
 import java.util.WeakHashMap
+import kotlin.math.pow
 
 /**
  * The app's palette for "Match my app": its colours on top of a neutral default, light and dark, its corner radius
@@ -23,6 +24,8 @@ internal class AppTheme {
     @JvmField var corner = 12f
     /** 0 light, 1 dark, 2 the phone's setting. */
     @JvmField var appearance = 2
+    /** The app gave an on_primary for dark mode: it is used as given ([textOn]). */
+    @JvmField var darkOnPrimary = false
 
     /**
      * The app's [colors] (and [darkColors]) by token. The brand colours stay in dark mode unless given there, and a
@@ -38,7 +41,32 @@ internal class AppTheme {
             if (i == 0 || i == 1 || i == 4) dark[i] = argb
         }
         for ((token, argb) in darkColors) TOKENS.indexOf(token).let { if (it >= 0) dark[it] = argb }
-        if ("primary" in colors && "primary" !in darkColors && "on_primary" !in darkColors) dark[5] = light[5]
+        darkOnPrimary = "on_primary" in darkColors
+        if ("primary" in colors && "primary" !in darkColors && !darkOnPrimary) dark[5] = light[5]
+    }
+
+    /**
+     * The text on a button or a badge filled with [fill]: the on_primary. In dark mode, unless the app gave one for
+     * dark, it is decided by what it sits on (a badge is on the accent, not the primary; a primary may have a dark
+     * version of its own): of the app's on_primary and the dark default, the one that reads better there.
+     */
+    fun textOn(fill: Int, isDark: Boolean): Int {
+        val own = light[5]
+        if (!isDark || darkOnPrimary) return if (isDark) dark[5] else own
+        // By the contrast ratio of two opaque colours, as WCAG 2 has it: with a for the app's colour, 0.0561 for the
+        // dark default and on for what they sit on, the lighter of the two reads at least as well as the darker
+        // exactly when on * on <= a * 0.0561
+        val on = glow(fill)
+        val a = glow(own)
+        return if ((on * on <= a * 0.0561) == (a >= 0.0561)) own else DARK_ON_PRIMARY
+    }
+
+    /** A colour's relative luminance, and the 0.05 a contrast ratio adds to it. */
+    private fun glow(argb: Int): Double = 0.2126 * part(argb shr 16) + 0.7152 * part(argb shr 8) + 0.0722 * part(argb) + 0.05
+
+    private fun part(value: Int): Double {
+        val x = (value and 0xFF) / 255.0
+        return if (x <= 0.04045) x / 12.92 else ((x + 0.055) / 1.055).pow(2.4)
     }
 
     fun color(token: String?, isDark: Boolean): Int {
@@ -219,10 +247,10 @@ internal class Styles(private val theme: () -> AppTheme) : StyleResolver {
                 s.color = c(token ?: if (emphasis == 0) "muted" else "text")
             }
             BlockKind.BADGE -> {
-                text(s, doubleArrayOf(11.0, 12.0, 13.0)[size], 600, 1.25, c(token ?: "on_primary"))
+                s.background = fill("accent")
+                text(s, doubleArrayOf(11.0, 12.0, 13.0)[size], 600, 1.25, if (token != null) c(token) else t.textOn(s.background, dark))
                 pad(s, 4.0, 8.0)
                 s.pill = true
-                s.background = fill("accent")
             }
             BlockKind.BUTTON -> {
                 text(s, doubleArrayOf(13.0, 15.0, 17.0)[size], 600, 1.25, 0)
@@ -231,7 +259,7 @@ internal class Styles(private val theme: () -> AppTheme) : StyleResolver {
                 when (block.variant) {
                     0 -> {
                         s.background = fill("primary")
-                        s.color = c(token ?: "on_primary")
+                        s.color = if (token != null) c(token) else t.textOn(s.background, dark)
                     }
                     1 -> {
                         s.borderWidth = 1f

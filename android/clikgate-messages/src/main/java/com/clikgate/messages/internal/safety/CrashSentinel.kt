@@ -92,22 +92,26 @@ internal class CrashSentinel(private val store: StateStore, private val clock: (
         }
     }
 
-    /** Before [ref]'s views are built. False when the note couldn't be written (then the message isn't drawn). */
-    fun arm(ref: MessageRef): Boolean = store.edit { state ->
-        val armed = state.optJSONObject(K_ARMED) ?: JSONObject().also { state.put(K_ARMED, it) }
-        armed.put(ref.key, clock())
-        true
+    /**
+     * Before the views of one showing of [ref] are built. Each showing has a note of its own, counted under the
+     * message: a story's next part, or a message drawn again, is noted while the one before it is still up, and
+     * the end of that one leaves the newer note standing. False when the note couldn't be written (then the
+     * message isn't drawn, and nothing of the note is kept, in memory either).
+     */
+    fun arm(ref: MessageRef): Boolean = count(ref, 1, true) || !count(ref, -1, false)
+
+    /** One showing of [ref] has been on screen for a moment, or has left it. */
+    fun disarm(ref: MessageRef) {
+        count(ref, -1, true)
     }
 
-    /** [ref] has been on screen for a moment, or has left it. */
-    fun disarm(ref: MessageRef) {
-        store.edit { state ->
-            val armed = state.optJSONObject(K_ARMED) ?: return@edit false
-            if (!armed.has(ref.key)) return@edit false
-            armed.remove(ref.key)
-            if (armed.length() == 0) state.remove(K_ARMED)
-            true
-        }
+    /** Adds [by] to the showings of [ref] that are being drawn; [save] false changes what is in memory only. */
+    private fun count(ref: MessageRef, by: Int, save: Boolean): Boolean = store.edit { state ->
+        val armed = state.optJSONObject(K_ARMED) ?: JSONObject()
+        val had = armed.optInt(ref.key)
+        if (had + by > 0) armed.put(ref.key, had + by) else armed.remove(ref.key)
+        if (armed.length() > 0) state.put(K_ARMED, armed) else state.remove(K_ARMED)
+        save && had + by >= 0
     }
 
     companion object {

@@ -239,6 +239,10 @@ internal class MeasureContext(
 ) {
     /** Text sizes are multiplied by this; padding, spacing and positions are not. */
     val textScale: Double get() = env.textScale(mode)
+
+    /** L88: the state the message's optional block is laid out in; null for a message without one. */
+    @JvmField
+    var state: String? = null
 }
 
 /** What building a block's view may use. Main thread. */
@@ -255,6 +259,13 @@ internal class MountContext(
     /** L40: told once when a countdown that hides at its end ends while it is shown: the message is laid out again. */
     @JvmField
     var onCountdownEnd: Runnable? = null
+
+    /**
+     * L95: in a story, holds the part's time (true) from the first touch of a question, and starts it again from
+     * the beginning (false) once the thank-you is up. Null anywhere else.
+     */
+    @JvmField
+    var onHold: ((Boolean) -> Unit)? = null
 }
 
 /**
@@ -294,6 +305,9 @@ internal class BlockComponents {
     }
 
     fun of(kind: BlockKind): BlockComponent? = byKind[kind.ordinal]
+
+    /** The component of [block]: an add-on's own for one of its blocks. */
+    fun of(block: Block): BlockComponent? = block.extra ?: byKind[block.kind.ordinal]
 
     /** Tests only. */
     fun clear() = byKind.fill(null)

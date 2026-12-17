@@ -184,7 +184,8 @@ final class MsgStoryHost: MsgStoryControls {
     private var shows = 0
     private var sceneToken: NSObjectProtocol?
     private weak var pressed: MsgBoxView?
-    private var edgeStart: CGPoint?
+    /// The finger that is down came in from the leading edge.
+    private var fromEdge = false
 
     init(runtime: MsgRuntime, now: @escaping () -> Int = { Int(DispatchTime.now().uptimeNanoseconds / 1_000_000) },
          after: @escaping (Double, @escaping @MainActor @Sendable () -> Void) -> Void = { MsgMain.after($0, $1) }) {
@@ -207,6 +208,8 @@ final class MsgStoryHost: MsgStoryControls {
     /// True from the moment a story is taken until it is gone.
     var isBusy: Bool { playing != nil || candidate != nil }
     var isOpen: Bool { playing != nil }
+    /// The part that is up, as it was prepared (what a phone preview takes its picture of).
+    var currentPrepared: MsgPrepared? { playing?.prepared }
     /// The story of the row and its part that are up.
     var position: (story: Int, part: Int)? { playing.map { ($0.at, $0.index) } }
     var holdsAhead: Bool { playing?.ahead != nil }
@@ -346,13 +349,19 @@ final class MsgStoryHost: MsgStoryControls {
         }
         guard shown == true else { return dismiss(MsgStoryEnd.gone) }
         let part = p.story.parts[index]
+        // A question holds the part's time from its first touch; the thank-you then gets the part's whole time
+        surface?.onHold = { [weak self] hold in
+            guard let self = self, self.playing === p, p.index == index else { return }
+            if !hold { self.clock.start(MsgStoryClock.duration(part.milliseconds)) }
+            if hold { self.clock.pause(MsgStoryPause.answering) } else { self.clock.resume(MsgStoryPause.answering) }
+        }
         p.index = index
         p.wanted = nil
         p.prepared = prepared
         let first = !p.seenParts.contains(index)
         if first { p.seenParts.append(index) }
         clock.start(MsgStoryClock.duration(part.milliseconds), elapsed: elapsed)
-        clock.resume(MsgStoryPause.loading)
+        clock.resume(MsgStoryPause.loading | MsgStoryPause.answering)
         listener?.storyPart(ref, show: p.show, partId: part.id, index: index, count: p.story.parts.count, first: first)
         UIAccessibility.post(notification: .screenChanged, argument: surface)
         // The window changed size while another story was being made ready: once more, for the size it has now
@@ -375,6 +384,8 @@ final class MsgStoryHost: MsgStoryControls {
         p.aheadAsk += 1
         if let ahead = p.ahead, ahead.index == index, abs(ahead.width - p.width) < 0.5 {
             p.ahead = nil
+            // Made a while ago: the crash note it was made under may be cleared, and it is drawn under one
+            services.sentinel.willDraw()
             return arrive(p, index, ahead.prepared, elapsed: elapsed)
         }
         p.ahead = nil
@@ -394,6 +405,8 @@ final class MsgStoryHost: MsgStoryControls {
         p.story.parts[next].prepare(width, true) { [weak self] got in
             guard let self = self, self.playing === p, p.aheadAsk == ask, !p.leaving, !self.lean, let got = got else { return }
             p.ahead = (next, width, got)
+            // (The crash note it was made under doesn't stand while it waits for its turn)
+            self.runtime?.drawn()
         }
     }
 
@@ -483,8 +496,8 @@ final class MsgStoryHost: MsgStoryControls {
         touch.width = Double(bounds.width)
         touch.height = Double(bounds.height)
         touch.isRTL = controller.isRTL
-        // From the leading edge: the way back
-        edgeStart = (touch.isRTL ? point.x > bounds.width - 20 : point.x < 20) ? point : nil
+        // From the leading edge: a swipe back with no story before this one is the way out
+        fromEdge = touch.isRTL ? point.x > bounds.width - 20 : point.x < 20
         let control = controller.surface.flatMap { $0.tappable(at: controller.view.convert(point, to: $0)) }
         pressed = control
         control?.isHighlighted = true
@@ -496,17 +509,10 @@ final class MsgStoryHost: MsgStoryControls {
     }
 
     func touchEnded(_ point: CGPoint) {
-        if let start = edgeStart, (touch?.isRTL == true ? start.x - point.x : point.x - start.x) > CGFloat(MsgStoryTouch.sidePoints) {
-            touch?.cancel()
-            edgeStart = nil
-            return dismiss(MsgStoryEnd.back)
-        }
-        edgeStart = nil
         touch?.up(Double(point.x), Double(point.y), at: now())
     }
 
     func touchCancelled() {
-        edgeStart = nil
         touch?.cancel()
     }
 
@@ -534,7 +540,8 @@ final class MsgStoryHost: MsgStoryControls {
             dismiss(MsgStoryEnd.swipe)
         case .side(let forward):
             if !forward {
-                if p.at > 0 { switchTo(p, p.at - 1, MsgStoryEnd.previous) }
+                // (What the touch rules call a swipe back, and nothing else: not a pull, a hold or a scroll that drifted)
+                if p.at > 0 { switchTo(p, p.at - 1, MsgStoryEnd.previous) } else if fromEdge { dismiss(MsgStoryEnd.back) }
             } else if p.at + 1 < p.request.stories.count {
                 switchTo(p, p.at + 1, MsgStoryEnd.next)
             } else {

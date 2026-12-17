@@ -1,6 +1,6 @@
 import CoreText
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 #if canImport(UIKit)
 import UIKit
 #elseif canImport(AppKit)

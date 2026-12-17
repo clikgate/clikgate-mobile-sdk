@@ -189,6 +189,12 @@ internal class Block(
     @JvmField var pressEffect: Boolean = true
     /** A `tap` was there and couldn't be read whole: the block is drawn without it. */
     @JvmField var tapIgnored: Boolean = false
+
+    // a block of an add-on
+    /** How the block is measured, laid out and drawn; null for Engage's own blocks. */
+    @JvmField var extra: BlockExtra? = null
+    /** The block's style, already decided (a part an add-on makes itself); null: the design mode decides it. */
+    @JvmField var look: ResolvedStyle? = null
 }
 
 /** How an overlay message can be closed. */
@@ -247,14 +253,17 @@ internal class ParsedMessage(
     @JvmField val shrinkText: Boolean,
     @JvmField val carousel: CarouselSettings?,
 ) {
-    /** The layout's schema version (1 or 2). */
+    /** The layout's schema version (1 to 3). */
     @JvmField var version: Int = 1
+
+    /** The message's optional block (a question or a reveal), when it has one and an add-on read it. */
+    @JvmField var block: Block? = null
 }
 
 /** The limits of a layout, the same as the dashboard and the API enforce. */
 internal object Limits {
-    /** The newest layout schema version read (version 1 is read too). */
-    const val SCHEMA_VERSION = 2
+    /** The newest layout schema version read (every version before it is read too). */
+    const val SCHEMA_VERSION = 3
     const val MAX_BLOCKS = 30
     const val MAX_DEPTH = 3
     const val MAX_BUTTONS = 2

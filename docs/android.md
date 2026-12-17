@@ -541,6 +541,40 @@ runs as if Clikgate Engage weren't there: nothing crashes, and every `ClikgateMe
 their Clikgate SDK is new enough. (The code is in the package `com.clikgate.messages`. The Engage features of
 section 6d, `com.clikgate.engage`, are part of the Clikgate SDK and have nothing to do with this package.)
 
+**Questions and rewards (optional).** Two blocks come in a package of their own, so apps that don't use them don't
+carry them: the **Question** block (up to three questions, one at a time: one choice, several choices, a rating of
+stars or faces, or a short answer) and the **Reveal** block (a reward under a cover that opens with a tap, with a
+code that is copied with a tap). Add the package next to Clikgate Engage, always in the same version, and install
+it once when the app starts:
+
+```kotlin
+dependencies {
+    implementation("com.clikgate:clikgate-engage:1.0.0")
+    implementation("com.clikgate:clikgate-engage-blocks:1.0.0")   // Question and Reveal blocks
+}
+```
+
+```kotlin
+class App : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        ClikgateEngageBlocks.install()   // com.clikgate.messages.blocks; any thread, before or after Clikgate starts
+    }
+}
+```
+
+From then on the app tells Clikgate it can draw the two blocks each time it asks for its messages, and only then is
+it sent messages that hold one. An app that never calls `install()` is never sent one, and nothing else about its
+messages changes; if a message with a block reaches it all the same, nothing of that message is shown and Clikgate
+is told why (`block_not_drawn`). `install()` returns `false`, and changes nothing, when the two packages aren't the
+same version. What the blocks report: `inapp_question_answered` (one event a question, sent only when the person
+taps the final Submit; a message closed before that sends nothing and asks again next time), `inapp_reveal` (once
+per person and message; a message revealed before opens revealed) and `inapp_code_copied`. Answers are your
+customers' own words: the SDK never writes them to Logcat and keeps them only until they are sent. Both blocks work
+with a hardware keyboard and with TalkBack, and with animations switched off on the phone a Reveal opens with one
+short fade. In a native Android app that already has Clikgate Engage the blocks add 46.3 KB after R8; our build
+keeps them at or under 50 KB.
+
 **One small check per app launch until you publish.** Until your organisation publishes its first message
 (separately for Test and Live keys), the message code downloads nothing and draws nothing. It makes one small
 check per app launch (a cold start with the app in front, not a return to it, and only when the app has a signing
@@ -552,9 +586,9 @@ paired doesn't have, and which isn't made by looking. You can also switch
 messages off yourself with `ClikgateMessages.setEnabled(false)` (any time, from any thread; remembered across
 launches). Deep links, attribution, goals and referrals are never affected.
 
-**Size.** In a native Android app that already has the Clikgate SDK, Clikgate Engage adds 355.9 KB after R8; our
-build keeps it at or under 356 KB in a native app. With its Compose layer in use it is 362.4 KB, and in an app made with
-React Native or Flutter, which also keeps the hooks those packages call, 361.9 KB; those two figures are measured
+**Size.** In a native Android app that already has the Clikgate SDK, Clikgate Engage adds 356.3 KB after R8; our
+build keeps it at or under 360 KB in a native app. With its Compose layer in use it is 362.5 KB, and in an app made with
+React Native or Flutter, which also keeps the hooks those packages call, 362.1 KB; those two figures are measured
 and have no limit.
 
 **Only messages your organisation signed.** Before a message can be published, your organisation's own signing
@@ -715,8 +749,8 @@ ClikgateMessages.onMessageValues { needed -> mapOf("first_name" to user.firstNam
   gives for the name.
 - **Clikgate's own values** (`{{campaign_name}}`, `{{reward_amount}}` and the others) are written the same way and
   filled by Clikgate. A message with a value missing and no fallback is not shown.
-- **Preview on my phone** pictures these values as placeholders unless the phone was paired with "Pair and show my
-  values".
+- **Preview on my phone** always covers these values in its pictures, in texts and in button labels alike. They
+  never leave the phone.
 
 ### Stories
 
@@ -823,7 +857,7 @@ ClikgateMessages.checkInterval = 120.seconds   // import kotlin.time.Duration.Co
     SDK doesn't name the link that opened the app: pair with the code there.
   - **Pairing.** Give `pair` the code the dashboard shows, or the whole text of its QR code
     (`clikgate-pair:<code>`). The phone asks the person holding it first, on a small screen of the SDK's own:
-    "Pair this phone to preview drafts?", with your app's name and what pairing does. Only "Pair" (or "Pair and show my values", which lets previews picture your app's own values) sends the code;
+    "Pair this phone to preview drafts?", with your app's name and what pairing does. Only "Pair" sends the code;
     "Not now" sends nothing and leaves the code unspent. `pair` needs a screen of your app in front to ask on.
     A code works once and for ten minutes. With the code the phone sends its model
     (for the dashboard's "Pair this Pixel 8?") and a preview ID that it makes for itself from random bits for

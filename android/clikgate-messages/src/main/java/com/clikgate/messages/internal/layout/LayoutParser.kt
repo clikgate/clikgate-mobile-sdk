@@ -18,7 +18,6 @@ internal object LayoutParser {
     // The keys and words each part may have, as texts with a space around each entry ([has])
     private const val TOP = " schema_version design_mode root dark tap_action tap_label dismiss text_overflow "
     private const val TOP_CAROUSEL = " schema_version design_mode root dark tap_action dismiss text_overflow carousel slides "
-    /** A story part (schema version 2): a full-screen layout of its own, with its time and colour around it. */
     /** A block's `tap` (schema version 2). */
     private const val TAP = " action label press_effect "
     private const val SLIDE = " id design_mode layout root dark tap_action starts_at ends_at hide_when_goal background "
@@ -32,7 +31,7 @@ internal object LayoutParser {
     private const val TOKENS = " primary secondary surface text accent on_primary muted "
 
     /** The fixed icon set every SDK draws with its own vectors. */
-    private const val ICON_NAMES = " arrow_right bell calendar check clock close gift heart info lock megaphone phone shield " +
+    const val ICON_NAMES = " arrow_right bell calendar check clock close gift heart info lock megaphone phone shield " +
         "shopping_bag star tag ticket trophy user users wallet warning "
     val ICONS: Set<String> get() = ICON_NAMES.trim().split(' ').toSet()
 
@@ -43,7 +42,7 @@ internal object LayoutParser {
     private const val STOP = " color at "
 
     /** [key] is one of the entries of [table]. */
-    private fun has(table: String, key: String): Boolean = key.indexOf(' ') < 0 && table.indexOf(" $key ") >= 0
+    fun has(table: String, key: String): Boolean = key.indexOf(' ') < 0 && table.indexOf(" $key ") >= 0
 
     /** The fields a block of [kind] may have. */
     private fun keys(kind: BlockKind): String = (if (kind == BlockKind.BUTTON) " id type style " else " id type style tap tap_action tap_label ") + when (kind) {
@@ -81,23 +80,29 @@ internal object LayoutParser {
         }
     }
 
-    private fun bad(): Nothing = throw Refused(SkipReason.INVALID_LAYOUT)
+    fun bad(): Nothing = throw Refused(SkipReason.INVALID_LAYOUT)
     /** A field this SDK doesn't know (a newer layout): nothing of the message is drawn. */
     private fun unknownField(): Nothing = throw Refused(SkipReason.UNKNOWN_FIELD)
     private fun tooMuch(): Nothing = throw Refused(SkipReason.LIMIT_EXCEEDED)
 
-    private class Counts {
+    class Counts {
         var blocks = 0
         var buttons = 0
         var images = 0
         /** Blocks with a tap of their own (buttons are counted apart). */
         var taps = 0
         val ids = HashSet<String>()
+        /** What an add-on keeps while it reads a tree. */
+        var extra: Any? = null
     }
 
-    fun parse(format: MessageFormat, content: JSONObject): ParsedMessage {
+    /** [part]: the layout is one part of a story. */
+    fun parse(format: MessageFormat, content: JSONObject, part: Boolean = false): ParsedMessage {
+        // L87: before everything else, a block that isn't drawn here
+        if (BlockAddOn.missing(content) != null) throw Refused(SkipReason.BLOCK_NOT_DRAWN)
         val version = (content.opt("schema_version") as? Number)?.toDouble() ?: bad()
-        if (version != 1.0 && version != Limits.SCHEMA_VERSION.toDouble()) throw Refused(SkipReason.SCHEMA_VERSION_UNSUPPORTED)
+        // (version 3 is written only for a layout with an optional block, which only an add-on reads)
+        if (version != 1.0 && version != 2.0 && (version != 3.0 || BlockAddOn.installed == null)) throw Refused(SkipReason.SCHEMA_VERSION_UNSUPPORTED)
         val carousel = format == MessageFormat.INLINE_CAROUSEL
         onlyKeys(content, if (carousel) TOP_CAROUSEL else TOP)
 
@@ -129,7 +134,10 @@ internal object LayoutParser {
         }
         val overflow = if (content.has("text_overflow")) content.opt("text_overflow") else "wrap"
         if (overflow != "shrink" && overflow != "wrap") bad()
-        return ParsedMessage(format, frames, dismiss(format, content.opt("dismiss")), overflow == "shrink", settings).also { it.version = version.toInt() }
+        return ParsedMessage(format, frames, dismiss(format, content.opt("dismiss")), overflow == "shrink", settings).also {
+            it.version = version.toInt()
+            BlockAddOn.installed?.check(format, it, part)
+        }
     }
 
     // ------------------------------------------------------------------------------------------------ frames
@@ -257,9 +265,10 @@ internal object LayoutParser {
     // ------------------------------------------------------------------------------------------------ blocks
 
     /** [inTap]: the block is inside a tappable one, where nothing else may take a tap. */
-    private fun block(node: JSONObject, depth: Int, mode: DesignMode, counts: Counts, layered: Boolean, inTap: Boolean): Block {
+    fun block(node: JSONObject, depth: Int, mode: DesignMode, counts: Counts, layered: Boolean, inTap: Boolean): Block {
         if (++counts.blocks > Limits.MAX_BLOCKS) tooMuch()
-        val kind = BlockKind.of(node.opt("type") as? String) ?: throw Refused(SkipReason.UNKNOWN_BLOCK)
+        val kind = BlockKind.of(node.opt("type") as? String)
+            ?: return BlockAddOn.installed?.parse(node, depth, mode, counts, layered, inTap) ?: throw Refused(SkipReason.UNKNOWN_BLOCK)
         onlyKeys(node, keys(kind))
         val id = id(node.opt("id"))
         if (!counts.ids.add(id)) bad()
@@ -274,7 +283,7 @@ internal object LayoutParser {
             "layered" -> if (mode == DesignMode.MATCH_APP) bad() else Direction.LAYERED
             else -> bad()
         }
-        val block = Block(id, kind, style(node.opt("style"), mode, layered, kind, direction))
+        val block = Block(id, kind, style(node.opt("style"), mode, layered, reads(kind, mode == DesignMode.MATCH_APP), direction, defaultSize(kind)))
         if (kind != BlockKind.BUTTON && node.has("tap")) {
             // L82: a `tap` never refuses a message. One this version can't read whole leaves the block untappable
             if (node.has("tap_action") || node.has("tap_label")) bad()
@@ -380,11 +389,14 @@ internal object LayoutParser {
 
     // ------------------------------------------------------------------------------------------------ styles
 
-    private fun style(value: Any?, mode: DesignMode, layered: Boolean, kind: BlockKind, direction: Direction): RawStyle {
+    /**
+     * [reads]: the style keys the block reads (L13), each with a space before and after it; [size]: the font size of
+     * a Custom block that sets none (L11).
+     */
+    fun style(value: Any?, mode: DesignMode, layered: Boolean, reads: String, direction: Direction, size: Double = 15.0): RawStyle {
         if (value == null || value == JSONObject.NULL) return RawStyle.EMPTY
         val o = value as? JSONObject ?: bad()
         val allowed = if (mode == DesignMode.MATCH_APP) MATCH_STYLE else CUSTOM_STYLE
-        val reads = reads(kind, mode == DesignMode.MATCH_APP)
         val exact = mode != DesignMode.MATCH_APP
         val s = RawStyle()
         val names = o.keys()
@@ -449,11 +461,10 @@ internal object LayoutParser {
             }
         }
         // L9: letters never overlap: letter spacing is at least -0.1 x the block's font size (its default when not set)
-        if (exact && s.letterSpacing < -0.1 * (if (s.fontSize.isNaN()) defaultSize(kind) else s.fontSize)) bad()
+        if (exact && s.letterSpacing < -0.1 * (if (s.fontSize.isNaN()) size else s.fontSize)) bad()
         return s
     }
 
-    /** L13: one, two or four numbers in CSS order (top, right, bottom, left). */
     /** L11: the font size of a Custom block that sets none. */
     private fun defaultSize(kind: BlockKind): Double = when (kind) {
         BlockKind.HEADING -> 22.0
@@ -462,6 +473,7 @@ internal object LayoutParser {
         else -> 15.0
     }
 
+    /** L13: one, two or four numbers in CSS order (top, right, bottom, left). */
     private fun padding(v: Any?): DoubleArray {
         if (v is JSONArray) {
             val n = v.length()

@@ -17,6 +17,12 @@
 //                     named clikgate_engage, a package.json named @clikgate/react-native-engage, a podspec named
 //                     ClikgateEngage, a gradle.properties with POM_ARTIFACT_ID=clikgate-engage). Until a package
 //                     is in this repository it is reported as not checked, never as matching.
+//   cli ENGAGE.*      the optional Question and Reveal blocks add-ons, which are always the version of their Engage
+//                     and need exactly it: pod ClikgateEngageBlocks s.version = ENGAGE.ios.version;
+//                     @clikgate/react-native-engage-blocks version and its @clikgate/react-native-engage peer =
+//                     ENGAGE.reactNative.minimum, its pod's ClikgateEngageBlocks dependency = ENGAGE.ios.version and
+//                     its android/build.gradle default add-on version = ENGAGE.android.version. (Android's
+//                     clikgate-engage-blocks takes ENGAGE_VERSION_NAME from clikgate-messages, so it can't drift.)
 //
 // Usage: node scripts/check_cli_sdk_versions.mjs   (Node 18+, no dependencies)
 // When an SDK version changes, update cli/src/constants.ts (and the CLI's snapshots, docs and
@@ -162,6 +168,39 @@ if (engage.android) {
     engageChecked.push(`${engage.android.artifact} ${prop('ENGAGE_VERSION_NAME')}`);
   }
 }
+// The Question and Reveal blocks add-ons: the version of their Engage, and exactly that one
+const blocksChecked = [];
+if (engage.ios) {
+  const where = find('*.podspec', (t) => /^\s*s\.name\s*=\s*'ClikgateEngageBlocks'/m.test(t));
+  if (where) {
+    expect('Engage blocks iOS version', engage.ios.version, match(read(where), /^\s*s\.version\s*=\s*'([^']+)'/m, where), `${where} s.version`);
+    blocksChecked.push(where);
+  }
+}
+if (engage.reactNative) {
+  const where = find('package.json', (t) => {
+    try {
+      return JSON.parse(t).name === '@clikgate/react-native-engage-blocks';
+    } catch {
+      return false;
+    }
+  });
+  if (where) {
+    const pkg = JSON.parse(read(where));
+    expect('Engage blocks React Native version', engage.reactNative.minimum, pkg.version, `${where} version`);
+    expect('Engage blocks React Native peer', engage.reactNative.minimum, pkg.peerDependencies?.[engage.reactNative.package], `${where} peerDependencies["${engage.reactNative.package}"]`);
+    const dir = path.dirname(where);
+    const spec = tracked.find((f) => path.dirname(f) === dir && f.endsWith('.podspec'));
+    if (spec && engage.ios) {
+      expect('Engage blocks React Native pod dependency', engage.ios.version, match(read(spec), /dependency\s+"ClikgateEngageBlocks",\s*"([^"]+)"/, spec), `${spec} ClikgateEngageBlocks dependency`);
+    }
+    const gradle = `${dir}/android/build.gradle`;
+    if (tracked.includes(gradle) && engage.android) {
+      expect('Engage blocks React Native Android add-on', engage.android.version, match(read(gradle), /clikgate\.engageVersion"\)\s*\?:\s*"([^"]+)"/, gradle), `${gradle} default clikgate.engageVersion`);
+    }
+    blocksChecked.push(where);
+  }
+}
 expect('CLI version', cliVersion, JSON.parse(read('cli/package.json')).version, 'cli/package.json version');
 
 // `dart run clikgate_flutter` downloads the setup command binaries by version and checks them against the
@@ -203,5 +242,6 @@ if (errors.length) {
 console.log(
   `cli/src/constants.ts matches the SDKs: android ${sdk.android.version}, ios ${sdk.ios.version}, flutter ${sdk.flutter.minimum}, react-native ${sdk.reactNative.minimum} (cli ${cliVersion}).` +
     ` Flutter setup command ${setupVersion}: ${entries} checksums (binaries and .gz), ${files ? `${files} match cli/dist/bin` : 'binaries not built here (not checked)'}.` +
-    ` Engage: ${engageChecked.length ? `${engageChecked.join(', ')} match` : 'none in this repository'}${engageMissing.length ? `; not in this repository yet, not checked: ${engageMissing.join(', ')}` : ''}.`,
+    ` Engage: ${engageChecked.length ? `${engageChecked.join(', ')} match` : 'none in this repository'}${engageMissing.length ? `; not in this repository yet, not checked: ${engageMissing.join(', ')}` : ''}.` +
+    ` Blocks add-ons: ${blocksChecked.length ? `${blocksChecked.join(', ')} match their Engage` : 'none in this repository'}.`,
 );

@@ -59,7 +59,11 @@ internal class FakeCore(
     @Volatile var feature: Boolean = false,
     /** Null: the core says no call may be made (opted out, consent, a refused key). */
     @Volatile var sdkKey: String? = "cg_sdk_live_0123456789",
-    @Volatile var apiBaseUrl: String = "https://sdk.clikgate.com",
+    /**
+     * Where the module's calls go. A test that gives no backend of its own gets a closed port of this machine: its
+     * calls fail at once, as with no network, and nothing ever leaves the machine.
+     */
+    @Volatile var apiBaseUrl: String = "http://127.0.0.1:1",
     /** What the Clikgate SDK's calls say its version is (`android/2.1.8`; a wrapper's own version when wrapped). */
     @Volatile var sdkVersion: String = "android/test",
     /** Under a Flutter or React Native package: the native SDK's version, which then travels separately. */

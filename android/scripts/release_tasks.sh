@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Which of the two Android artifacts still have to go to Maven Central, as the Gradle tasks that publish them.
+# Which of the Android artifacts still have to go to Maven Central, as the Gradle tasks that publish them.
 #
 # The Clikgate SDK (com.clikgate:clikgate-android, VERSION_NAME in gradle.properties) and Clikgate Engage, the
 # add-on for in-app messages (com.clikgate:clikgate-engage, ENGAGE_VERSION_NAME in clikgate-messages/gradle.properties),
-# have their own versions and are released when each changes. A version that is on Maven Central can't be sent
-# again, so only the ones that aren't there yet are published, and both in one Gradle run: the publishing plugin
-# then makes one deployment of them (a release of both counts once).
+# have their own versions and are released when each changes. Clikgate Engage's Question and Reveal blocks
+# (com.clikgate:clikgate-engage-blocks) always have Clikgate Engage's version and go out with it. A version that is on Maven Central can't be sent
+# again, so only the ones that aren't there yet are published, and all in one Gradle run: the publishing plugin
+# then makes one deployment of them (a release of all of them counts once).
 #
-# Prints the tasks on one line (nothing when both versions are published already). Fails when Maven Central can't
+# Prints the tasks on one line (nothing when every version is published already). Fails when Maven Central can't
 # be asked, so that a network error is never taken for "not published".
 #
 # Usage: android/scripts/release_tasks.sh
@@ -41,5 +42,10 @@ if published clikgate-engage "$ENGAGE_VERSION"; then
   echo "com.clikgate:clikgate-engage:$ENGAGE_VERSION is on Maven Central" >&2
 else
   tasks+=(":clikgate-messages:publishToMavenCentral")
+fi
+if published clikgate-engage-blocks "$ENGAGE_VERSION"; then
+  echo "com.clikgate:clikgate-engage-blocks:$ENGAGE_VERSION is on Maven Central" >&2
+else
+  tasks+=(":clikgate-engage-blocks:publishToMavenCentral")
 fi
 echo "${tasks[*]-}"

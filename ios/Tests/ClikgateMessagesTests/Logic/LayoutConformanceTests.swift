@@ -1,23 +1,47 @@
 import CryptoKit
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// The engine against the shared conformance suite every Clikgate renderer passes (`Fixtures/layout_conformance.json`,
 /// an unchanged copy of the reference engine's suite): the same layouts, the same text measure (half an em per
 /// character), every case in every variant (width, text setting and cap, direction, appearance), every frame and
 /// every box field compared within the suite's own tolerances; every layout the suite refuses refused; every row
 /// of its tables; its limits at their edges; and the rotating places.
-final class LayoutConformanceTests: XCTestCase {
-    private let engine = MsgLayoutEngine(measurer: HalfEmMeasurer(), styles: ReferenceStyles())
-    private static let sha256 = "e3d99586b1c29d94a5acc8a7405b57a67c424a3e180a660652574a1a9e466af8"
+///
+/// Clikgate Engage by itself draws none of the suite's optional blocks (a Question, a Reveal): it passes by refusing
+/// every layout that holds one, with `block_not_drawn`. The add-on that draws them runs the same tests with them drawn.
+class LayoutConformanceTests: XCTestCase {
+    let engine = MsgLayoutEngine(measurer: HalfEmMeasurer(), styles: ReferenceStyles())
+    private static let sha256 = "50ad49075921113c9b58c7a50ecaaa50417d5bc1fb28654847eb50e64f023dcb"
 
-    private func suite() throws -> [String: Any] {
+    /// True where the optional blocks are drawn.
+    var blocks: Bool { false }
+
+    /// Runs `work` as the renderer of a case that draws only the optional blocks `names` (nil: what is drawn here).
+    func drawing<T>(_ names: [String]?, _ work: () throws -> T) rethrows -> T { try work() }
+
+    /// The type of a box as the suite names it.
+    func type(_ box: MsgBox) -> String { box.kind.name }
+
+    /// What waits on a surface (only a block's buttons ever do).
+    func dimmed(_ surface: MsgSurfaceLayout) -> [String] { [] }
+
+    /// Puts the block of a layout into a state before it is laid out (a design with a block is in the suite once for
+    /// each state of it).
+    func inState(_ layout: MsgLayout, _ state: String) {}
+
+    override func setUp() {
+        super.setUp()
+        MsgBlockHost.installed = nil
+    }
+
+    func suite() throws -> [String: Any] {
         try XCTUnwrap(TestFiles.json("layout_conformance.json") as? [String: Any])
     }
 
-    private func number(_ any: Any?) -> Double { (any as? NSNumber)?.doubleValue ?? .nan }
+    func number(_ any: Any?) -> Double { (any as? NSNumber)?.doubleValue ?? .nan }
 
-    private func thrown(_ work: () throws -> Void) -> MsgSkipReason? {
+    func thrown(_ work: () throws -> Void) -> MsgSkipReason? {
         do { try work(); return nil } catch { return error as? MsgSkipReason ?? .internalError }
     }
 
@@ -25,7 +49,7 @@ final class LayoutConformanceTests: XCTestCase {
         let data = try TestFiles.fixture("layout_conformance.json")
         XCTAssertEqual(SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(), Self.sha256)
         let suite = try suite()
-        XCTAssertEqual(suite["engine"] as? String, "1.5.0")
+        XCTAssertEqual(suite["engine"] as? String, "1.6.0")
         XCTAssertEqual(suite["measure"] as? String, "half_em")
         let limits = try XCTUnwrap(suite["limits"] as? [String: Any])
         XCTAssertEqual(number(limits["frame_height"]), MsgLimits.maxSurfaceHeight)
@@ -39,7 +63,7 @@ final class LayoutConformanceTests: XCTestCase {
     // MARK: Cases
 
     /// What the comparisons found: counts, and the largest difference of a number from the suite's.
-    private final class Tally {
+    final class Tally {
         var cases = 0, variants = 0, frames = 0, boxes = 0, rotations = 0, hitAreas = 0
         var largest = 0.0, largestAt = ""
 
@@ -51,7 +75,7 @@ final class LayoutConformanceTests: XCTestCase {
         }
     }
 
-    private func env(_ item: [String: Any], _ variant: [String: Any], width: Double) throws -> MsgLayoutEnvironment {
+    func env(_ item: [String: Any], _ variant: [String: Any], width: Double) throws -> MsgLayoutEnvironment {
         var env = MsgLayoutEnvironment(width: width)
         env.now = try XCTUnwrap(MsgJSON.date(item["clock"] as? String ?? ""))
         env.goalsDone = item["goals_done"] as? [String] ?? []
@@ -64,11 +88,11 @@ final class LayoutConformanceTests: XCTestCase {
     }
 
     /// The slides shown now (dates and goals), every picture ready; nil when none is left.
-    private func shown(_ layout: MsgLayout, _ env: MsgLayoutEnvironment) -> MsgLayout? {
+    func shown(_ layout: MsgLayout, _ env: MsgLayoutEnvironment) -> MsgLayout? {
         MsgRules.slides(of: layout, now: env.now, goalsDone: env.goalsDone, ready: layout.assetIds)
     }
 
-    private func compare(_ surfaces: MsgSurfaces, _ frames: [[String: Any]], tolerance: [String: Any], label: String, tally: Tally) {
+    func compare(_ surfaces: MsgSurfaces, _ frames: [[String: Any]], tolerance: [String: Any], label: String, tally: Tally) {
         let box = number(tolerance["box"]), opacity = number(tolerance["opacity"]), shrink = number(tolerance["shrink"])
         XCTAssertEqual(surfaces.count, frames.count, "\(label) frames")
         for (surface, frame) in zip(surfaces, frames) {
@@ -88,7 +112,7 @@ final class LayoutConformanceTests: XCTestCase {
                 tally.boxes += 1
                 let here = "\(at) box \(ours.id)"
                 XCTAssertEqual(ours.id, theirs[0] as? String, here)
-                XCTAssertEqual(ours.kind.name, theirs[1] as? String, here)
+                XCTAssertEqual(type(ours), theirs[1] as? String, here)
                 for (index, value) in [(2, ours.x), (3, ours.y), (4, ours.w), (5, ours.h)] {
                     XCTAssertEqual(value, number(theirs[index]), accuracy: box, "\(here) [\(index)]")
                     tally.note(abs(value - number(theirs[index])), "\(here) [\(index)]")
@@ -121,6 +145,7 @@ final class LayoutConformanceTests: XCTestCase {
                 }
             }
             XCTAssertEqual(surface.tapDropped, frame["tap_dropped"] as? [String] ?? [], "\(at) taps dropped")
+            XCTAssertEqual(dimmed(surface), frame["dimmed"] as? [String] ?? [], "\(at) waiting")
         }
     }
 
@@ -128,11 +153,22 @@ final class LayoutConformanceTests: XCTestCase {
         let suite = try suite()
         let tolerance = try XCTUnwrap(suite["tolerance"] as? [String: Any])
         let tally = Tally()
+        var notDrawn = 0
         for item in try XCTUnwrap(suite["cases"] as? [[String: Any]]) {
-            tally.cases += 1
             let name = item["name"] as? String ?? "?"
             let width = number(item["frame_width"])
+            if let state = item["state"] as? String, !blocks {
+                // A design with a block that isn't drawn here is refused whole, in every state of it
+                for _ in item["variants"] as? [[String: Any]] ?? [] {
+                    notDrawn += 1
+                    XCTAssertEqual(thrown { _ = try MsgLayoutParser.parse(item["layout"], format: item["format"] as? String ?? "") }, .blockNotDrawn,
+                                   "\(name) \(state)")
+                }
+                continue
+            }
+            tally.cases += 1
             let parsed = try MsgLayoutParser.parse(item["layout"], format: item["format"] as? String ?? "")
+            if let state = item["state"] as? String { inState(parsed, state) }
             for variant in item["variants"] as? [[String: Any]] ?? [] {
                 tally.variants += 1
                 var env = try env(item, variant, width: width)
@@ -166,13 +202,15 @@ final class LayoutConformanceTests: XCTestCase {
                         tolerance: tolerance, label: label, tally: tally)
             }
         }
-        // The suite's own numbers: 76 layouts at their widths in 414 cases, 2 rotation cases, 3,384 boxes, 541 hit areas
-        XCTAssertEqual(tally.cases, 76)
-        XCTAssertEqual(tally.variants, 414)
+        // The suite's own numbers: 76 layouts at their widths in 414 cases, 2 rotation cases, 3,384 boxes, 541 hit areas;
+        // and 28 more of a Question or a Reveal in one of its states, in 163 cases, which are refused unless drawn
+        XCTAssertEqual(tally.cases, blocks ? 104 : 76)
+        XCTAssertEqual(tally.variants, blocks ? 577 : 414)
+        XCTAssertEqual(notDrawn, blocks ? 0 : 163)
         XCTAssertEqual(tally.rotations, 2)
-        XCTAssertEqual(tally.frames, 554)
-        XCTAssertEqual(tally.boxes, 3_384)
-        XCTAssertEqual(tally.hitAreas, 541)
+        XCTAssertEqual(tally.frames, blocks ? 717 : 554)
+        XCTAssertEqual(tally.boxes, blocks ? 4_831 : 3_384)
+        XCTAssertEqual(tally.hitAreas, blocks ? 1_001 : 541)
         XCTAssertLessThanOrEqual(tally.largest, number(tolerance["box"]))
         print("conformance: \(tally.cases) layouts, \(tally.variants) cases, \(tally.rotations) rotations, \(tally.frames) frames, "
               + "\(tally.boxes) boxes; largest difference \(tally.largest) at \(tally.largestAt)")
@@ -215,7 +253,7 @@ final class LayoutConformanceTests: XCTestCase {
     ]
 
     /// Nil when laid out; else whether it was refused while it was read, and the reason.
-    private func refusal(_ item: [String: Any], width: Double = 360, setting: Double = 1, direction: String = "ltr") -> (parsing: Bool, reason: MsgSkipReason)? {
+    func refusal(_ item: [String: Any], width: Double = 360, setting: Double = 1, direction: String = "ltr") -> (parsing: Bool, reason: MsgSkipReason)? {
         var env = MsgLayoutEnvironment(width: width)
         env.texts = item["texts"] as? [String: String] ?? [:]
         env.textScale = setting
@@ -237,14 +275,22 @@ final class LayoutConformanceTests: XCTestCase {
         var compared = 0
         for item in refused {
             let name = item["name"] as? String ?? "?", reason = item["reason"] as? String ?? "?"
-            guard let found = refusal(item, width: number(item["frame_width"]), setting: number(item["text_setting"]),
-                                      direction: item["direction"] as? String ?? "ltr") else {
+            // The optional blocks the renderer of the case draws (not given: what is drawn here)
+            guard let found = drawing(item["blocks"] as? [String], { refusal(item, width: number(item["frame_width"]), setting: number(item["text_setting"]),
+                                                                            direction: item["direction"] as? String ?? "ltr") }) else {
                 XCTFail("\(name) was laid out; the suite refuses it (\(reason))")
                 continue
             }
             compared += 1
             print("refused: \(name) \(reason) -> \(found.parsing ? "read" : "layout") \(found.reason.code)")
-            if let wanted = Self.reasons[reason] {
+            if !blocks, Self.holdsBlock(item["layout"]) {
+                // One that holds a block that isn't drawn here is refused for that before anything else
+                XCTAssertTrue(found.parsing, name)
+                XCTAssertEqual(found.reason, .blockNotDrawn, name)
+            } else if reason == "block_not_drawn" {
+                XCTAssertTrue(found.parsing, name)
+                XCTAssertEqual(found.reason, .blockNotDrawn, name)
+            } else if let wanted = Self.reasons[reason] {
                 XCTAssertFalse(found.parsing, name)
                 XCTAssertEqual(found.reason, wanted, name)
             } else {
@@ -252,10 +298,40 @@ final class LayoutConformanceTests: XCTestCase {
                 XCTAssertTrue(found.parsing, "\(name) is refused when it is read (\(found.reason.code))")
             }
         }
-        XCTAssertEqual(compared, 37)
+        XCTAssertEqual(compared, 87)
         // Right to left only: the same layout left to right is laid out
         let rtl = try XCTUnwrap(refused.first { $0["name"] as? String == "box_out_of_bounds_rtl" })
         XCTAssertNil(refusal(rtl, direction: "ltr")?.reason)
+    }
+
+    /// Any object anywhere in `node` whose type is `question` or `reveal`.
+    static func holdsBlock(_ node: Any?) -> Bool {
+        if let object = node as? [String: Any] {
+            return ["question", "reveal"].contains(object["type"] as? String ?? "") || object.values.contains { holdsBlock($0) }
+        }
+        return (node as? [Any])?.contains { holdsBlock($0) } ?? false
+    }
+
+    /// `block_not_drawn` comes before every other reason, whatever else is wrong with the layout.
+    func testALayoutWithABlockThatIsNotDrawnIsRefusedForThatFirst() throws {
+        let rows = try XCTUnwrap(table("blocks_not_drawn") as? [[String: Any]])
+        XCTAssertEqual(rows.count, 4)
+        var checked = 0
+        for row in rows {
+            let drawn = row["blocks"] as? [String] ?? []
+            // A renderer that draws none of them is this one as it is; one that draws some is the add-on's to show
+            if !blocks, !drawn.isEmpty { continue }
+            checked += 1
+            let found = drawing(drawn) { refusal(["layout": row["layout"] as Any, "texts": row["texts"] as Any, "format": row["format"] as Any]) }
+            let want = row["reason"] as? String ?? "?"
+            if want == "invalid_layout" {
+                XCTAssertEqual(found?.parsing, true, "drawing \(drawn)")
+                XCTAssertNotEqual(found?.reason, .blockNotDrawn, "drawing \(drawn)")
+            } else {
+                XCTAssertEqual(found?.reason.code, want, "drawing \(drawn)")
+            }
+        }
+        XCTAssertGreaterThanOrEqual(checked, 1)
     }
 
     func testTheLimitsAtTheirEdges() throws {
@@ -276,7 +352,7 @@ final class LayoutConformanceTests: XCTestCase {
 
     // MARK: Tables
 
-    private func table(_ name: String) throws -> Any {
+    func table(_ name: String) throws -> Any {
         try XCTUnwrap((suite()["tables"] as? [String: Any])?[name])
     }
 

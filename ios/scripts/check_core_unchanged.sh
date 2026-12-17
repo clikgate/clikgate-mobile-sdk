@@ -13,6 +13,8 @@
 #    targets as it did, and they depend on nothing new. The add-on is apart: the `ClikgateEngage` product holds
 #    only the message module, and ClikgateEngage.podspec (module `ClikgateMessages`) only its sources, depending on
 #    the `Clikgate` pod. With CocoaPods the add-on compiles as its own module against the `Clikgate` pod's one module.
+#    The blocks add-on is apart too: the `ClikgateEngageBlocks` product holds only its own module, which depends on
+#    the message module alone, and ClikgateEngageBlocks.podspec only its sources, on the same version of the add-on.
 #
 # On main itself the base is the commit before, so steps 1 and 2 show what the last commit did to the core.
 set -euo pipefail
@@ -120,10 +122,11 @@ else
   fail=1
 fi
 git -C "$REPO" show "$BASE:ios/Package.swift" > "$WORK/base.Package.swift" 2>/dev/null || : > "$WORK/base.Package.swift"
-python3 - "$IOS_DIR/Package.swift" "$WORK/base.Package.swift" "$IOS_DIR/ClikgateEngage.podspec" <<'PY' || fail=1
+python3 - "$IOS_DIR/Package.swift" "$WORK/base.Package.swift" "$IOS_DIR/ClikgateEngage.podspec" "$IOS_DIR/ClikgateEngageBlocks.podspec" <<'PY' || fail=1
 import re, sys
 pkg, base = open(sys.argv[1]).read(), open(sys.argv[2]).read()
 addon = open(sys.argv[3]).read()
+blocks = open(sys.argv[4]).read()
 
 def products(text):
     return {m.group(1): re.findall(r'"([^"]+)"', m.group(2))
@@ -141,13 +144,23 @@ for name in ("Clikgate", "ClikgateEngage"):
         sys.exit(f"error: Package.swift: the {name} target changed")
 if now.get("ClikgateEngage") != ["ClikgateMessages"]:
     sys.exit("error: Package.swift: the ClikgateEngage product (the add-on) must hold the ClikgateMessages target only")
-if set(now) != {"Clikgate", "ClikgateEngage"}:
-    sys.exit(f"error: Package.swift: two products, Clikgate and the ClikgateEngage add-on (found {sorted(now)})")
+if set(now) != {"Clikgate", "ClikgateEngage", "ClikgateEngageBlocks"}:
+    sys.exit(f"error: Package.swift: three products, Clikgate, the ClikgateEngage add-on and its blocks (found {sorted(now)})")
+if now.get("ClikgateEngageBlocks") != ["ClikgateEngageBlocks"]:
+    sys.exit("error: Package.swift: the ClikgateEngageBlocks product must hold the ClikgateEngageBlocks target only")
+if 'dependencies: ["ClikgateMessages"]' not in (target(pkg, "ClikgateEngageBlocks") or ""):
+    sys.exit("error: Package.swift: the ClikgateEngageBlocks target depends on the message module only")
+if ("s.module_name      = 'ClikgateEngageBlocks'" not in blocks or "s.dependency 'ClikgateEngage', s.version.to_s" not in blocks
+        or re.findall(r"s\.dependency", blocks) != ["s.dependency"]):
+    sys.exit("error: ClikgateEngageBlocks.podspec: module ClikgateEngageBlocks, depending on the same version of ClikgateEngage only")
+if re.findall(r"source_files\s*=\s*(.*)", blocks) != ["'Sources/ClikgateEngageBlocks/**/*.swift'"] or ".subspec" in blocks:
+    sys.exit("error: ClikgateEngageBlocks.podspec: the blocks module's sources only")
 if "s.module_name      = 'ClikgateMessages'" not in addon or not re.search(r"s\.dependency 'Clikgate', '>= [0-9.]+', '< [0-9.]+'", addon):
     sys.exit("error: ClikgateEngage.podspec: module ClikgateMessages, depending on a range of the Clikgate pod")
 if re.findall(r"source_files\s*=\s*(.*)", addon) != ["'Sources/ClikgateMessages/**/*.swift'"] or ".subspec" in addon:
     sys.exit("error: ClikgateEngage.podspec: the message module's sources only")
-print("packaging: the Clikgate product and pod as they were; the ClikgateEngage add-on holds the message module only")
+print("packaging: the Clikgate product and pod as they were; the ClikgateEngage add-on holds the message module only,"
+      " and its blocks add-on the blocks module only")
 PY
 
 [ $fail = 0 ] && echo "The Clikgate SDK is unchanged."

@@ -5,6 +5,7 @@ import com.clikgate.messages.internal.blocks.Blocks
 import com.clikgate.messages.internal.blocks.Fonts
 import com.clikgate.messages.internal.blocks.Words
 import com.clikgate.messages.internal.gate.ActionPolicy
+import com.clikgate.messages.internal.layout.BlockAddOn
 import com.clikgate.messages.internal.layout.BlockComponents
 import com.clikgate.messages.internal.layout.DesignMode
 import com.clikgate.messages.internal.layout.FramePlan
@@ -46,7 +47,7 @@ import org.robolectric.RobolectricTestRunner
  * 1 unit (L74).
  */
 @RunWith(RobolectricTestRunner::class)
-internal class RealFontLayoutTest : MessageTest() {
+internal open class RealFontLayoutTest : MessageTest() {
 
     /** A phone: its screen width (dp) and its density. */
     private class Phone(val name: String, val widthDp: Float, val density: Float)
@@ -72,6 +73,8 @@ internal class RealFontLayoutTest : MessageTest() {
         var variants = 0
         for (i in 0 until cases.length()) {
             val case = LayoutConformanceTest.asTheReferenceHasThem(cases.getJSONObject(i))
+            // L87: a design with a Question or a Reveal block is drawn only where the blocks add-on is installed
+            if (case.has("state") && BlockAddOn.installed == null) continue
             val name = case.getString("name")
             val format = MessageFormat.of(case.getString("format"))!!
             val list = case.getJSONArray("variants")
@@ -202,7 +205,9 @@ internal class RealFontLayoutTest : MessageTest() {
             val size = sizes.getJSONArray(key)
             images[key] = ImageSource(File("unused"), "0".repeat(64), size.getDouble(0).toFloat(), size.getDouble(1).toFloat())
         }
-        return RenderInput(format, case.getJSONObject("layout"), texts, images, ActionPolicy(), env)
+        return RenderInput(format, case.getJSONObject("layout"), texts, images, ActionPolicy(), env).also {
+            if (case.has("state")) LayoutConformanceTest.inState?.invoke(it, case.getString("state"))
+        }
     }
 
     /** [frame]'s views, measured and laid out as a screen would. */

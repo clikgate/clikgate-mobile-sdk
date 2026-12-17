@@ -248,6 +248,41 @@ A part's button, and any tappable block in it, runs its action as a button does 
 report what happens (one view per story opened, each part's views and taps, where a story was closed, and whether
 it was watched to the end); your JavaScript is told nothing and needs to be told nothing.
 
+### Questions and rewards (optional)
+
+Two blocks come in a package of their own, `@clikgate/react-native-engage-blocks`, so apps that don't use them don't
+carry them: the **Question** block (up to three questions, one at a time: one choice, several choices, a rating of
+stars or faces, or a short answer) and the **Reveal** block (a reward under a cover that opens with a tap, with a
+code that is copied with a tap). The native blocks add-ons draw them, like the rest of a message. Add the package
+next to this one, always in the same version, and install the blocks once when your JavaScript starts:
+
+```sh
+npm install @clikgate/react-native-engage-blocks@3.0.0
+cd ios && pod install
+```
+
+```ts
+import { installBlocks } from '@clikgate/react-native-engage-blocks';
+
+installBlocks(); // before or after ClikgateMessages.configure
+```
+
+Autolinking brings the native add-ons (`com.clikgate:clikgate-engage-blocks` and the pod `ClikgateEngageBlocks`);
+Expo needs no plugin entry for it, only a new development build. From then on the app tells Clikgate it can draw the
+two blocks each time it asks for its messages, and only then is it sent messages that hold one. An app that never
+calls `installBlocks()` is never sent one, and nothing else about its messages changes; if a message with a block
+reaches it all the same, nothing of that message is shown and Clikgate is told why (`block_not_drawn`).
+
+`installBlocks()` returns `true` once the blocks are installed. It returns `false`, never throws, and changes nothing
+where the native add-ons aren't in the build (the web, Expo Go, an app not rebuilt since the package was added) or
+aren't the same version as Clikgate Engage; a development build then writes one warning. What the blocks report:
+`inapp_question_answered` (one event a question, sent only when the person taps the final Submit; a message closed
+before that sends nothing and asks again next time), `inapp_reveal` (once per person and message; a message
+revealed before opens revealed) and `inapp_code_copied`. Your JavaScript is told nothing and needs to be told
+nothing. Answers are your customers' own words: the native add-ons never log them and keep them only until they are
+sent. The package's own JavaScript and native glue take at most 5 KB of an app; the native add-ons are measured by
+themselves (Android at most 50 KB after R8, iOS at most 135 KB).
+
 ### Style rules
 
 - Give the place the width the message should have, and its side margins. Leave its height to the message:
@@ -797,6 +832,14 @@ npm run typecheck
 npm run lint
 npm run check:js          # the JavaScript's own share (minified, and as Hermes bytecode) and what importing the package costs
 npm run build             # lib/ (bob) + plugin/build
+```
+
+The Question and Reveal blocks package has the same checks:
+
+```sh
+cd react-native-engage-blocks
+npm test && npm run typecheck && npm run lint
+npm run check:js          # its JavaScript's own share (1 KB) and that importing it runs nothing native
 ```
 
 The package's own size in an app may be at most 150 KB: its JavaScript plus its native glue (the native add-ons

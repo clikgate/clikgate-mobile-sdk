@@ -1,6 +1,6 @@
 import UIKit
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// Everything a drawing test needs: services with a private folder, a runtime of its own, and a window.
 @MainActor

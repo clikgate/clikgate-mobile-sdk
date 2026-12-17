@@ -139,7 +139,10 @@ struct MsgPreparer: Sendable {
         var index = 0
         for surface in surfaces {
             let pixels = surface.scale * screen
-            for box in surface.boxes {
+            // The other states of an add-on's block are ready before it is shown, with their pictures
+            var boxes = surface.boxes
+            for other in MsgBlockHost.installed?.states(surface) ?? [] where other !== surface { boxes += other.boxes }
+            for box in boxes where prepared.image(surface: index, blockId: box.id) == nil {
                 var assetId = box.kind == .image ? box.block.assetId : nil
                 var cover = box.block.fit == .cover
                 if case .image(let background)? = box.style.background {

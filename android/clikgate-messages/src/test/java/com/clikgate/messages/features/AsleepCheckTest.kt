@@ -139,4 +139,44 @@ internal class AsleepCheckTest : FeatureTest() {
         assertEquals("/v1/sdk/inapp/version", paths().first())
         assertEquals(1, backend.versionCalls.get())
     }
+
+    @Test
+    fun aSwitchTheAppTurnedOffInAnEarlierLaunchMeansNoCheckInTheNext() {
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        // The app switched in-app messages off once, in an earlier launch, and never says so again
+        launch(switchedOff = true)
+        settle(500)
+        closeApp()
+        launchCheck()
+        launch()
+        settle(1_500)
+        assertTrue("an app that was promised no calls gets none: ${paths()}", paths().isEmpty())
+        assertFalse(MessagesRuntime.active)
+        // Switched on again, the next launch checks as ever
+        ClikgateMessages.setEnabled(true)
+        quiesce()
+        closeApp()
+        launchCheck()
+        launch()
+        await(what = "the check, now that the switch is on") { backend.versionCalls.get() >= 1 }
+    }
+
+    @Test
+    fun whileTheAddOnRestsAfterSuspectedCrashesNoCheckIsMade() {
+        backend.publish(entry(id(1), "inline_card", card, "home_top"))
+        // What two launches that ended with a message being drawn leave on the phone: the add-on rests for a day
+        val state = java.io.File(app.noBackupFilesDir, "clikgate_messages/state.json")
+        state.parentFile!!.mkdirs()
+        state.writeText(org.json.JSONObject().put("safe_until", MessagesRuntime.clock() + 60 * 60 * 1000L).toString())
+        launch()
+        settle(1_500)
+        assertTrue("no call while the add-on rests: ${paths()}", paths().isEmpty())
+        assertFalse(MessagesRuntime.active)
+        // Once the day is over, a launch checks again
+        closeApp()
+        now += 25 * 60 * 60 * 1000L
+        launchCheck()
+        launch()
+        await(what = "the check after the rest") { backend.versionCalls.get() >= 1 }
+    }
 }

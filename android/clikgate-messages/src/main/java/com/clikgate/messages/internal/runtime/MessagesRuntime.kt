@@ -118,8 +118,8 @@ internal object MessagesRuntime {
         { clock() },
         hasKeys = { signingKeys.isNotEmpty() },
     ).also {
-        it.onSdkTooOld = ::tellSdkTooOld
-        it.asleepCheck = com.clikgate.messages.internal.manifest.Updates::asleepCheck
+        it.onSdkTooOld = { tellSdkTooOld(it) }
+        it.asleepCheck = { mode -> com.clikgate.messages.internal.manifest.Updates.asleepCheck(mode) }
         it.front = { tracker.foreground }
     }
 
