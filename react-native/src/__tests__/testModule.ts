@@ -14,6 +14,8 @@ export function createMockModule() {
     identifyUser: jest.fn((_args: object) => Promise.resolve(null)),
     setTrackingEnabled: jest.fn((_args: object) => Promise.resolve(null)),
     setPushToken: jest.fn((_args: object) => Promise.resolve(null)),
+    setPushOptOut: jest.fn((_args: object) => Promise.resolve(null)),
+    handlePushOpened: jest.fn((_args: object) => Promise.resolve(true)),
     handleUrl: jest.fn((_args: object) => Promise.resolve(true)),
     referralsApplyCode: jest.fn((_args: object) => Promise.resolve<object>({})),
     referralsReferredBy: jest.fn((_args: object) =>

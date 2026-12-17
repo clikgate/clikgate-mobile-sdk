@@ -166,6 +166,18 @@ public final class ClikgateRNImpl: NSObject {
         resolve(nil)
     }
 
+    @objc public func setPushOptOut(_ args: NSDictionary, resolve: @escaping Resolve, reject: @escaping Reject) {
+        guard Self.requireConfigured(reject) else { return }
+        guard let optOut = args["optOut"] as? Bool else { Self.invalid(reject, "optOut is required", param: "optOut"); return }
+        Clikgate.shared.setPushOptOut(optOut)
+        resolve(nil)
+    }
+
+    @objc public func handlePushOpened(_ args: NSDictionary, resolve: @escaping Resolve, reject: @escaping Reject) {
+        guard Self.requireConfigured(reject) else { return }
+        resolve(Clikgate.shared.handlePushOpened(args["data"] as? [AnyHashable: Any] ?? [:]))
+    }
+
     @objc public func referralsApplyCode(_ args: NSDictionary, resolve: @escaping Resolve, reject: @escaping Reject) {
         guard Self.requireConfigured(reject) else { return }
         guard let programId = args["programId"] as? String else { Self.invalid(reject, "programId is required", param: "programId"); return }

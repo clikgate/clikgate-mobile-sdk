@@ -33,6 +33,7 @@ public final class ClikgateRN: NSObject {
     private static var lastURL: String?
     private static var lastURLAt: Date = .distantPast
     private static var pendingPushToken: (token: String, provider: String)?
+    private static var pendingPushOpened: [AnyHashable: Any]?
 
     /// Custom-scheme (and Universal Link) URLs. Returns true for Clikgate links once the SDK is
     /// configured; URLs received before `Clikgate.configure` (cold start) are kept by the SDK and
@@ -95,13 +96,32 @@ public final class ClikgateRN: NSObject {
         if configured { Clikgate.shared.setPushToken(token, provider: provider) }
     }
 
+    /// From `userNotificationCenter(_:didReceive:withCompletionHandler:)` in the app delegate, with
+    /// `response.notification.request.content.userInfo`, for apps that handle notification taps natively.
+    /// A tap that started the app arrives before JavaScript configured the SDK: it is reported right after.
+    /// True for a push Clikgate sent for a flow.
+    @discardableResult @objc(handlePushOpened:)
+    public static func handlePushOpened(_ userInfo: [AnyHashable: Any]) -> Bool {
+        lock.lock()
+        let configured = Clikgate.shared.isConfigured
+        // Kept only for a Clikgate flow push (`cg.t` / `cg_t` is "fp"); the SDK reads it once configured
+        let cg = userInfo["cg"] as? [AnyHashable: Any]
+        let flowPush = ((cg?["t"] ?? userInfo["cg_t"]) as? String) == "fp"
+        if !configured && flowPush { pendingPushOpened = userInfo }
+        lock.unlock()
+        return configured ? Clikgate.shared.handlePushOpened(userInfo) : flowPush
+    }
+
     /// Called by the module right after `Clikgate.configure`.
     static func didConfigure() {
         lock.lock()
         let pending = pendingPushToken
         pendingPushToken = nil
+        let opened = pendingPushOpened
+        pendingPushOpened = nil
         lock.unlock()
         if let p = pending { Clikgate.shared.setPushToken(p.token, provider: p.provider) }
+        if let o = opened { Clikgate.shared.handlePushOpened(o) }
     }
 
     /// Called for `RCTOpenURLNotification` (posted by `RCTLinkingManager`).

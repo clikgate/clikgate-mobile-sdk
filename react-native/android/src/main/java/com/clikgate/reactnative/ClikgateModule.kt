@@ -188,6 +188,16 @@ class ClikgateModule(reactContext: ReactApplicationContext) :
     promise.resolve(null)
   }
 
+  override fun setPushOptOut(args: ReadableMap, promise: Promise) = guard(promise) {
+    if (!args.hasKey("optOut") || args.isNull("optOut")) return@guard invalid(promise, "optOut is required", "optOut")
+    Clikgate.setPushOptOut(args.getBoolean("optOut"))
+    promise.resolve(null)
+  }
+
+  override fun handlePushOpened(args: ReadableMap, promise: Promise) = guard(promise) {
+    promise.resolve(Clikgate.handlePushOpened(args.getMap("data")?.toHashMap()))
+  }
+
   override fun handleUrl(args: ReadableMap, promise: Promise) = guard(promise) {
     val url = args.string("url") ?: return@guard invalid(promise, "url is required", "url")
     promise.resolve(Clikgate.handleUrl(url))

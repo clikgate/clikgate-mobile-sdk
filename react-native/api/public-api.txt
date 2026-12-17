@@ -20,6 +20,7 @@ Clikgate.getInstallationHeader
 Clikgate.getInstallationId
 Clikgate.getRequestContext
 Clikgate.goal
+Clikgate.handlePushOpened
 Clikgate.handleUrl
 Clikgate.identifyUser
 Clikgate.isClikgateMessage
@@ -32,6 +33,7 @@ Clikgate.referrals
 Clikgate.reportServerError
 Clikgate.setConsent
 Clikgate.setConsentRegion
+Clikgate.setPushOptOut
 Clikgate.setPushToken
 Clikgate.setTrackingEnabled
 Clikgate.referrals.applyCode
