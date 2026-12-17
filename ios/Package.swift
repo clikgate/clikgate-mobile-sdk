@@ -1,11 +1,13 @@
 // swift-tools-version:5.9
 import PackageDescription
 
-// Two products:
+// Three products:
 // - `Clikgate`: the Clikgate SDK, as it always was: the core SDK and its Engage features (referral link and stats,
 //   leaderboards, promo codes, share helpers).
 // - `ClikgateEngage`: the in-app messages add-on, installed separately on top of the Clikgate SDK. Its module is
 //   `ClikgateMessages` (apps `import ClikgateMessages`).
+// - `ClikgateNotificationService`: for the app's Notification Service Extension, so pushes Clikgate sends for flows
+//   can show their image. Stands alone: it depends on nothing (an extension doesn't need the Clikgate SDK).
 //
 // Three modules:
 // - `Clikgate`: the core SDK. It never depends on the other two.
@@ -21,6 +23,7 @@ let package = Package(
     products: [
         .library(name: "Clikgate", targets: ["Clikgate", "ClikgateEngage"]),
         .library(name: "ClikgateEngage", targets: ["ClikgateMessages"]),
+        .library(name: "ClikgateNotificationService", targets: ["ClikgateNotificationService"]),
     ],
     targets: [
         .target(
@@ -42,6 +45,11 @@ let package = Package(
             resources: [.copy("Resources/PrivacyInfo.xcprivacy")],
             swiftSettings: [.enableExperimentalFeature("StrictConcurrency")]
         ),
+        .target(
+            name: "ClikgateNotificationService",
+            path: "Sources/ClikgateNotificationService",
+            swiftSettings: [.enableExperimentalFeature("StrictConcurrency")]
+        ),
         .testTarget(
             name: "ClikgateTests",
             dependencies: ["Clikgate"],
@@ -59,6 +67,12 @@ let package = Package(
             dependencies: ["ClikgateMessages", "Clikgate"],
             path: "Tests/ClikgateMessagesTests",
             resources: [.copy("Fixtures")],
+            swiftSettings: [.enableExperimentalFeature("StrictConcurrency")]
+        ),
+        .testTarget(
+            name: "ClikgateNotificationServiceTests",
+            dependencies: ["ClikgateNotificationService"],
+            path: "Tests/ClikgateNotificationServiceTests",
             swiftSettings: [.enableExperimentalFeature("StrictConcurrency")]
         ),
     ]

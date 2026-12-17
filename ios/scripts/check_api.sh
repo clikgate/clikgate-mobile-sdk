@@ -39,6 +39,8 @@ xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name ClikgateEngage -parse-as
   -emit-module -emit-module-path "$WORK/ClikgateEngage.swiftmodule" $(find "$IOS_DIR/Sources/ClikgateEngage" -name '*.swift' | sort)
 xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name ClikgateMessages -parse-as-library -I "$WORK" \
   -emit-module -emit-module-path "$WORK/ClikgateMessages.swiftmodule" $(find "$IOS_DIR/Sources/ClikgateMessages" -name '*.swift' | sort)
+xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name ClikgateNotificationService -parse-as-library \
+  -emit-module -emit-module-path "$WORK/ClikgateNotificationService.swiftmodule" $(find "$IOS_DIR/Sources/ClikgateNotificationService" -name '*.swift' | sort)
 
 listing() { # $1 = module
   local out="$WORK/sg-$1"
@@ -83,6 +85,7 @@ check_snapshot() { # $1 = module
 check_snapshot Clikgate
 check_snapshot ClikgateEngage
 check_snapshot ClikgateMessages
+check_snapshot ClikgateNotificationService
 
 echo "==> Core boundary"
 FORBIDDEN='leaderboard|createLink|myStats|ReferralLink|ReferralStats|redeem|Redemption|RedeemedCode|share(?!d)|whatsapp|identitySignal|identity_signal|MyRank|hostedPage'
@@ -110,6 +113,10 @@ fi
 if grep -rnE '^\s*(@[_A-Za-z()]+\s+)*import\s+ClikgateMessages' "$IOS_DIR/Sources/ClikgateEngage"; then
   echo "error: Sources/ClikgateEngage imports ClikgateMessages" >&2; fail=1
 fi
+# The notification service helper runs in an app extension: it stands alone (no Clikgate module, no UIApplication)
+if grep -rnE '^\s*(@[_A-Za-z()]+\s+)*import\s+(Clikgate|UIKit)' "$IOS_DIR/Sources/ClikgateNotificationService"; then
+  echo "error: Sources/ClikgateNotificationService imports a Clikgate module or UIKit" >&2; fail=1
+fi
 python3 - "$IOS_DIR/Package.swift" "$IOS_DIR/Clikgate.podspec" "$IOS_DIR/ClikgateEngage.podspec" <<'PY' || fail=1
 import re, sys
 pkg = open(sys.argv[1]).read()
@@ -118,10 +125,11 @@ if not m or "dependencies" in m.group(1):
     sys.exit("error: Package.swift: the Clikgate target must have no dependencies")
 products = {p.group(1): re.findall(r'"([^"]+)"', p.group(2))
             for p in re.finditer(r'\.library\(\s*name:\s*"([^"]+)",\s*targets:\s*\[([^\]]*)\]', pkg)}
-wanted = {"Clikgate": ["Clikgate", "ClikgateEngage"], "ClikgateEngage": ["ClikgateMessages"]}
+wanted = {"Clikgate": ["Clikgate", "ClikgateEngage"], "ClikgateEngage": ["ClikgateMessages"],
+          "ClikgateNotificationService": ["ClikgateNotificationService"]}
 if products != wanted:
     sys.exit(f"error: Package.swift: the Clikgate product holds Clikgate and ClikgateEngage; the ClikgateEngage add-on holds "
-             f"ClikgateMessages only; nothing else (found {products})")
+             f"ClikgateMessages only; ClikgateNotificationService holds itself; nothing else (found {products})")
 pod = open(sys.argv[2]).read()
 if re.search(r"\.subspec\s", pod):
     sys.exit("error: Clikgate.podspec: one pod, no subspecs (Engage ships in the default pod)")

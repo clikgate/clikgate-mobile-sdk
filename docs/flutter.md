@@ -945,7 +945,7 @@ did or didn't show, with internal ids and reason codes only. Then look for:
   animations switched off, pop-up messages appear and leave without motion. A carousel tells a screen reader which
   slide it is on.
 
-## 6. Push token and uninstall tracking
+## 6. Push token, uninstall tracking and pushes Clikgate sends
 
 1. Turn on uninstall tracking in the dashboard (Settings › Features) and add the app's push credentials
    (Connect › Apps › your app › Push credentials: APNs key `.p8` for iOS, Firebase service account JSON for Android).
@@ -953,8 +953,8 @@ did or didn't show, with internal ids and reason codes only. Then look for:
    No AppDelegate code: the plugin is an application delegate and passes the APNs token to the SDK itself.
 3. Android: nothing, when `firebase_messaging` (Firebase Messaging) is in the app.
 
-Users don't have to allow notifications. With `automaticPushToken` (default `true`), while uninstall tracking is
-on, tracking isn't opted out, the SDK version isn't blocked and consent allows it, the SDK gets a push token on
+Users don't have to allow notifications. With `automaticPushToken` (default `true`), while uninstall tracking (or
+Clikgate-sent push, below) is on, tracking isn't opted out, the SDK version isn't blocked and consent allows it, the SDK gets a push token on
 every launch: on iOS it calls `registerForRemoteNotifications()` and the plugin receives the token through
 Flutter's official app-delegate callback (no swizzling; `firebase_messaging` gets the same callback, so both keep
 working); on Android it fetches the FCM token when Firebase Messaging is in the app. It never asks for notification
@@ -987,6 +987,28 @@ Clikgate's silent uninstall checks (`{"cg": "uc"}`) must never produce a notific
 the device as registered. Users still see no notifications without permission. To control push registration
 timing yourself, pass `automaticPushToken: false` to `configure` and call `setPushToken` (FCM token, or the hex
 APNs token with `provider: PushProvider.apns`) when you choose.
+
+### Pushes Clikgate sends for your flows
+
+When the app has **Send flow push messages** on (Connect › Apps › your app › Push credentials), a flow's push step
+is sent by Clikgate. The SDK sends the push token only while that switch or uninstall tracking is on; with both off
+it sends no token. Asking for notification permission stays with your app: the SDK never asks. With the token the
+native SDK sends the notification permission and your app's own push opt-out; Clikgate never sends a flow push to a
+device that has notifications off or is opted out.
+
+```dart
+await Clikgate.setPushOptOut(true);   // the person turned marketing push off in your app's settings
+
+// Opens: pass every push the person opens; Clikgate's own are reported, the rest ignored.
+FirebaseMessaging.onMessageOpenedApp.listen((m) => Clikgate.handlePushOpened(m.data));
+final initial = await FirebaseMessaging.instance.getInitialMessage();   // after Clikgate.configure
+if (initial != null) await Clikgate.handlePushOpened(initial.data);
+```
+
+On Android, taps on pushes the system showed while the app was in the background are reported without this (the
+plugin hands the launch intent to the SDK). For images on iOS, add a Notification Service Extension with the
+`ClikgateNotificationService` pod (see the iOS guide, section 8). Clikgate's flow pushes carry `cg.t == "fp"`
+(APNs) or `cg_t == "fp"` (FCM data); `isClikgateMessage` stays false for them: they are meant to be shown.
 
 ## 7. Android setup
 

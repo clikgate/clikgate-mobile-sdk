@@ -62,6 +62,8 @@ internal class Deps(
     val pushTokens: PushTokenSource? = null,
     /** In-app browser for unmatched shared-domain links (null in tests that don't need it). */
     val browser: BrowserOpener? = null,
+    /** The notification permission, `allowed` or `denied` (null in tests that don't need it: not sent). */
+    val notifications: (() -> String?)? = null,
 ) {
     companion object {
         @Suppress("UNUSED_PARAMETER")
@@ -75,6 +77,9 @@ internal class Deps(
             firebase = ReflectionFirebaseBridge(context),
             pushTokens = ReflectionPushTokenSource(),
             browser = CustomTabsOpener(context),
+            notifications = {
+                if (androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()) "allowed" else "denied"
+            },
         )
     }
 }
@@ -163,6 +168,11 @@ internal class Core(
     private var autoPushTokenChecked = false
     /** `setPushToken` was called this launch: the automatic token never overrides it. */
     private var manualPushToken = false
+    /** The notification permission, read on each return to the foreground. */
+    private var pushPermission: String? = null
+    /** The delivery ID of an opened Clikgate push, sent by the next [pump]. */
+    private var pendingPushOpen: String? = null
+    private var pushOpenInFlight = false
     private var identifyInFlight = false
     private var identifySeq = 0
     private var identifyFailedSeq = -1
@@ -387,6 +397,7 @@ internal class Core(
             maybeFetchAutomaticPushToken()
             maybeSendPushToken()
         }
+        if (pendingPushOpen != null && !pushOpenInFlight && allows("push")) sendPushOpened()
         openPending?.let { cold ->
             if (!openInFlight && allows("open")) {
                 // With Firebase forwarding, the first /open of a process waits (≤ 2 s) for the app instance id.
@@ -875,7 +886,7 @@ internal class Core(
         installRequestBuilt = true
         val sentUrl = body.str("launch_url")
         val sentConsent = !optedOut
-        val sentPushHash = body.optJSONObject("push")?.let { hash(it.optString("provider") + it.optString("token")) }
+        val sentPushHash = body.optJSONObject("push")?.let(::pushHash)
         var sentAttestation = body.has("attestation")
         // Attestation challenges are single use and expire after 5 minutes: retries go without
         // it (the weekly /attest re-attestation covers the installation later).
@@ -1182,6 +1193,7 @@ internal class Core(
 
     private fun foregroundAt(now: Long) {
         foreground = true
+        if (pushTokensOn()) pushPermission = deps.notifications?.invoke()
         if (!seenFirstForeground) {
             seenFirstForeground = true
             if (installDoneAtLaunch) openPending = true
@@ -1761,6 +1773,35 @@ internal class Core(
         storePushToken(token, provider)
     }
 
+    fun setPushOptOut(optOut: Boolean) = runSerial {
+        storage.pushOptOut = optOut
+        pushFailedHash = null
+        pump()
+    }
+
+    /** An opened Clikgate push: reported by the next [pump], now when the SDK may send. */
+    fun pushOpened(deliveryId: String) = runSerial {
+        pendingPushOpen = deliveryId
+        pump()
+    }
+
+    private fun sendPushOpened() {
+        val id = pendingPushOpen ?: return
+        pendingPushOpen = null
+        pushOpenInFlight = true
+        send(ApiRequest("POST", "/v1/sdk/push/opened", JSONObject().put("delivery_id", id)), maxAttempts = 5) {
+            pushOpenInFlight = false
+            pump()
+        }
+    }
+
+    /**
+     * The app uses device tokens: Clikgate sends its flow pushes or checks for uninstalls (`push_tokens`; servers
+     * before it say `uninstall_tracking`). Off, the token is neither sent nor fetched.
+     */
+    private fun pushTokensOn(): Boolean =
+        featureConfig.features?.get("push_tokens") ?: isFeatureEnabled(ClikgateFeatures.UNINSTALL_TRACKING)
+
     private fun storePushToken(token: String?, provider: PushProvider) {
         if (token.isNullOrEmpty()) {
             storage.pushToken = null
@@ -1774,13 +1815,13 @@ internal class Core(
     }
 
     /**
-     * `automaticPushToken`: once per launch, when uninstall tracking is on (cached config counts),
+     * `automaticPushToken`: once per launch, when the app uses device tokens (cached config counts),
      * fetch the app's FCM token and store it like `setPushToken(token, FCM)`. Called from [pump]
      * after the opt-out, consent and version-policy gates passed.
      */
     private fun maybeFetchAutomaticPushToken() {
         if (autoPushTokenChecked || manualPushToken || !options.automaticPushToken || blocked) return
-        if (!isFeatureEnabled(ClikgateFeatures.UNINSTALL_TRACKING)) return
+        if (!pushTokensOn()) return
         autoPushTokenChecked = true
         val source = deps.pushTokens ?: return
         if (!source.isAvailable()) {
@@ -1796,15 +1837,26 @@ internal class Core(
     }
 
     private fun currentPushJson(): JSONObject? {
+        if (!pushTokensOn()) {
+            // Off: forget what was sent, so the token goes again once it's back on
+            if (storage.pushSentHash != null) storage.pushSentHash = null
+            return null
+        }
         val token = storage.pushToken ?: return null
         val provider = storage.pushProvider ?: return null
         return JSONObject().put("provider", provider).put("token", token).put("apns_environment", JSONObject.NULL)
+            .putOpt("notifications", pushPermission).putOpt("opt_out", storage.pushOptOut)
     }
+
+    /** The token alone hashes as before (an upgrade sends nothing new); the preferences change it. */
+    private fun pushHash(push: JSONObject): String =
+        hash(push.optString("provider") + push.optString("token") + push.optString("notifications") +
+            (if (push.has("opt_out")) (if (push.getBoolean("opt_out")) "1" else "0") else ""))
 
     private fun maybeSendPushToken() {
         if (pushInFlight) return
         val push = currentPushJson() ?: return
-        val h = hash(push.getString("provider") + push.getString("token"))
+        val h = pushHash(push)
         if (h == storage.pushSentHash || h == pushFailedHash) return
         pushInFlight = true
         send(ApiRequest("POST", "/v1/sdk/push-token", JSONObject(push.toString()).put("consent", consentBody())), maxAttempts = 5) { r ->
@@ -2062,7 +2114,7 @@ internal class Core(
         val latch = CountDownLatch(1)
         var idle = false
         runSerial {
-            idle = !installInFlight && !flushInFlight && !openInFlight && !pushInFlight &&
+            idle = !installInFlight && !flushInFlight && !openInFlight && !pushInFlight && !pushOpenInFlight &&
                 !identifyInFlight && !optOutInFlight && !configInFlight
             latch.countDown()
         }

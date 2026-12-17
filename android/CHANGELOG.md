@@ -1,6 +1,21 @@
 # Changelog — Clikgate Android SDK
 
 
+## Unreleased: Pushes Clikgate sends for your flows
+
+- **The push token follows `push_tokens`.** `/v1/sdk/config`'s `features.push_tokens` says whether the app uses
+  device tokens (Clikgate sends its flow pushes, or checks for uninstalls); servers without it are read through
+  `uninstall_tracking` as before. While it is off the SDK sends no token and doesn't fetch the automatic one; when
+  it comes back on the token is sent again.
+- **Permission and opt-out.** The token goes with whether notifications are allowed (`notifications`: `allowed` or
+  `denied`, read each time the app comes to the foreground, never asked for) and the app's own push opt-out, new
+  `Clikgate.setPushOptOut(Boolean)`. Either changing sends the token again; the token alone is recognised as
+  already sent, so upgrading sends nothing new.
+- **Opens.** `Clikgate.handleIntent` now also reports a tap on a Clikgate flow push the system showed
+  (`cg_t == "fp"` in the intent's extras, once per intent). New `Clikgate.handlePushOpened(data)` /
+  `handlePushOpened(extras)` for notifications the app shows itself. The open is sent (`POST /v1/sdk/push/opened`,
+  with the SDK's usual retries) once the install is done and consent allows.
+
 ## 2.1.8: Default referral programme, "already referred"
 
 - `ClikgateEngage.referrals.myLink` never makes the app wait, even the first time: `Clikgate.identifyUser` now

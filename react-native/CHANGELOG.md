@@ -1,6 +1,14 @@
 # Changelog
 
 
+## Unreleased: Pushes Clikgate sends for your flows
+
+- New `Clikgate.setPushOptOut(optOut)` and `Clikgate.handlePushOpened(data)` (pass `remoteMessage.data` of an
+  opened push; resolves true for a Clikgate flow push), and `ClikgateRN.handlePushOpened(_:)` for apps that handle
+  notification taps natively on iOS (a tap that started the app is kept until JavaScript configures the SDK). The
+  native SDKs send the push token only while the app uses device tokens, with the notification permission and the
+  opt-out, and report opens. On Android, taps on pushes the system showed are reported without a call.
+
 ## 2.1.8: Default referral programme, "already referred"
 
 - `engage.referrals.myLink` never makes the app wait, even the first time: `Clikgate.identifyUser` now brings the

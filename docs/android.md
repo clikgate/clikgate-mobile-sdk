@@ -964,7 +964,7 @@ ClikgateMessages.checkInterval = 120.seconds   // import kotlin.time.Duration.Co
   backups.
 - No new permissions, no web views, no third-party image libraries; Compose is used only when your app has it.
 
-## 7. Push token and uninstall tracking
+## 7. Push token, uninstall tracking and pushes Clikgate sends
 
 Turn on uninstall tracking in the dashboard (Settings › Features) and upload your FCM credentials
 (Connect › Apps › your app › Push credentials). If the app ships
@@ -974,7 +974,8 @@ dependency) and sends it when it changed, which also picks up rotated tokens. Us
 allow notifications: the SDK never asks for notification permission and never shows anything.
 Without Firebase Messaging in the app nothing happens (one debug log).
 
-The automatic token is used only while uninstall tracking is on for the app (cached config counts),
+The automatic token is used only while uninstall tracking or Clikgate-sent push (below) is on for the app (cached
+config counts),
 tracking isn't opted out, the SDK version isn't blocked and consent allows tracking; it is
 re-checked when consent or opt-out changes to allowed. A token you pass to `setPushToken` in the same
 launch always wins.
@@ -1014,6 +1015,34 @@ without Firebase build cleanly. The token is sent only when it changed. Clikgate
 data-only messages (`{"cg": "uc"}`, normal priority, TTL 0); they never show a notification and
 need no notification permission. Uninstalls are detected only for installs that registered a token
 and only after you upload FCM credentials in Clikgate.
+
+### Pushes Clikgate sends for your flows
+
+When the app has **Send flow push messages** on (Connect › Apps › your app › Push credentials), a flow's push step
+is sent by Clikgate with your Firebase credentials. The SDK sends the FCM token only while that switch or uninstall
+tracking is on (`/v1/sdk/config` says so); with both off it sends no token. Asking for notification permission
+(`POST_NOTIFICATIONS` on Android 13+) stays with your app: the SDK never asks.
+
+- **Permission and opt-out.** With the token the SDK sends whether notifications are allowed (read each time the
+  app comes to the foreground) and your app's own push opt-out. Clikgate never sends a flow push to a device with
+  notifications off or opted out:
+
+  ```kotlin
+  Clikgate.setPushOptOut(true)   // the person turned marketing push off in your app's settings
+  ```
+
+- **Opens.** A tap on a push the system showed while the app was in the background opens your launcher activity
+  with the push's data; `Clikgate.handleIntent` (which you already call in `onCreate` / `onNewIntent`) reports it.
+  When you show the notification yourself (the app was in the foreground), put `message.data` in its intent's
+  extras, or call:
+
+  ```kotlin
+  Clikgate.handlePushOpened(message.data)   // true for Clikgate's flow pushes, false (and nothing sent) otherwise
+  ```
+
+Clikgate's flow pushes are FCM notification messages whose data has `cg_t = "fp"`, `cg_d` (the delivery ID), and
+`cg_l` when the step has a deep link; the image is the notification's own image. `isClikgateMessage` stays false
+for them: they are meant to be shown.
 
 ## 8. Privacy and opt-out
 

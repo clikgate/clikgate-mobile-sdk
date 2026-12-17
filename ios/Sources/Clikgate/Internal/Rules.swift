@@ -128,6 +128,13 @@ enum RemoteNotification {
         if let d = cg as? [AnyHashable: Any] { return (d["t"] as? String) == "uc" }
         return false
     }
+
+    /// The delivery ID of a push Clikgate sent for a flow: APNs `cg.t == "fp"` → `cg.d`, FCM data `cg_t` → `cg_d`.
+    static func deliveryId(_ userInfo: [AnyHashable: Any]) -> String? {
+        let cg = userInfo["cg"] as? [AnyHashable: Any]
+        guard ((cg?["t"] ?? userInfo["cg_t"]) as? String) == "fp" else { return nil }
+        return (cg?["d"] ?? userInfo["cg_d"]) as? String
+    }
 }
 
 enum EventValidation {

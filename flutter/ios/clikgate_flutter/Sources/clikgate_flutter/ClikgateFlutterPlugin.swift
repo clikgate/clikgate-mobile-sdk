@@ -195,6 +195,14 @@ public final class ClikgateFlutterPlugin: NSObject, FlutterPlugin, FlutterStream
             sdk.setPushToken(provider == "apns" ? token.lowercased() : token, provider: provider)
             result(nil)
 
+        case "setPushOptOut":
+            guard let optOut = args["optOut"] as? Bool else { result(Self.invalidArgument("optOut is required", param: "optOut")); return }
+            sdk.setPushOptOut(optOut)
+            result(nil)
+
+        case "handlePushOpened":
+            result(sdk.handlePushOpened(args["data"] as? [AnyHashable: Any] ?? [:]))
+
         case "referrals.applyCode":
             guard let programId = args["programId"] as? String else { result(Self.invalidArgument("programId is required", param: "programId")); return }
             guard let code = args["code"] as? String else { result(Self.invalidArgument("code is required", param: "code")); return }

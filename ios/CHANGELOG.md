@@ -1,6 +1,23 @@
 # Changelog — Clikgate iOS SDK
 
 
+## Unreleased: Pushes Clikgate sends for your flows
+
+- **The push token follows `push_tokens`.** `/v1/sdk/config`'s `features.push_tokens` says whether the app uses
+  device tokens (Clikgate sends its flow pushes, or checks for uninstalls); servers without it are read through
+  `uninstall_tracking` as before. While it is off the SDK sends no token and doesn't register for one; when it
+  comes back on the token is sent again.
+- **Permission and opt-out.** The token goes with the notification permission (`notifications`: `allowed`,
+  `provisional`, `denied`; read at launch and on each return to the foreground, never asked for) and the app's own
+  push opt-out, new `Clikgate.shared.setPushOptOut(_:)`. Either changing sends the token again; the token alone is
+  recognised as already sent, so upgrading sends nothing new.
+- **Opens.** New `Clikgate.shared.handlePushOpened(_:)`: pass the `userInfo` of each notification opened; for a
+  Clikgate flow push (`cg.t == "fp"`, or `cg_t` through Firebase) it reports the open (`POST /v1/sdk/push/opened`,
+  sent with the SDK's usual retries once the install is done and consent allows) and returns true.
+- **Images.** New product and pod `ClikgateNotificationService` for the app's Notification Service Extension:
+  subclass `ClikgateNotificationService`, or call `attachImage(to:completion:)`. It stands alone (no Clikgate SDK
+  needed, nothing sent) and leaves every other push unchanged.
+
 ## Unreleased: In-app messages
 
 - **Stories.** A place can show a row of up to 8 story circles: a ring in the theme's primary colour until a story

@@ -155,6 +155,7 @@ internal class TestEnv {
     var firebase: com.clikgate.internal.FirebaseAnalyticsBridge? = null
     var browser: com.clikgate.internal.BrowserOpener? = null
     var pushTokens: com.clikgate.internal.PushTokenSource? = null
+    var notifications: (() -> String?)? = null
     val storage = Storage(context)
     val queue = EventQueue(context)
 
@@ -173,6 +174,7 @@ internal class TestEnv {
         appInstanceIdWaitMs = 500,
         pushTokens = pushTokens,
         browser = browser,
+        notifications = notifications,
     )
 
     fun options(vararg domains: String = arrayOf("inv.myapp.com")) =

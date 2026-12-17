@@ -168,6 +168,23 @@ describe('method and argument mapping', () => {
     ]);
   });
 
+  it('setPushOptOut and handlePushOpened pass through to the native SDK', async () => {
+    await Clikgate.setPushOptOut(true);
+    expect(mockModule.setPushOptOut.mock.calls).toEqual([[{ optOut: true }]]);
+
+    await expect(Clikgate.handlePushOpened(null)).resolves.toBe(false);
+    await expect(Clikgate.handlePushOpened({})).resolves.toBe(false);
+    expect(mockModule.handlePushOpened).not.toHaveBeenCalled();
+
+    const data = { cg_t: 'fp', cg_d: 'pdl_01JABCDEFGHJKMNPQRSTVWXYZ0' };
+    await expect(Clikgate.handlePushOpened(data)).resolves.toBe(true);
+    expect(mockModule.handlePushOpened.mock.calls).toEqual([[{ data }]]);
+    mockModule.handlePushOpened.mockResolvedValueOnce(false);
+    await expect(Clikgate.handlePushOpened({ type: 'chat' })).resolves.toBe(
+      false
+    );
+  });
+
   it('handleUrl', async () => {
     mockModule.handleUrl.mockResolvedValueOnce(false);
     await expect(Clikgate.handleUrl('https://inv.myapp.com/x')).resolves.toBe(

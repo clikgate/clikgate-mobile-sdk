@@ -115,6 +115,10 @@ PUSH = obj(
         "provider": {"enum": ["apns", "fcm"]},
         "token": {"type": "string", "minLength": 1, "maxLength": 4096},
         "apns_environment": {"enum": ["production", "sandbox", None]},
+        # The device's notification permission and the app's own push opt-out (`setPushOptOut`). Sent only when
+        # known; left out means unchanged. Clikgate never sends a flow push to a `denied` or opted-out device.
+        "notifications": {"enum": ["allowed", "provisional", "denied"]},
+        "opt_out": {"type": "boolean"},
     },
     ["provider", "token"],
     additional=False,
@@ -301,6 +305,9 @@ SCHEMAS: dict[str, dict] = {
                     "probabilistic_matching": {"type": "boolean"},
                     "apple_search_ads": {"type": "boolean"},
                     "uninstall_tracking": {"type": "boolean"},
+                    # Register the device's push token (Clikgate sends the app's flow pushes, or checks for
+                    # uninstalls with its keys). Older servers omit it: SDKs then read `uninstall_tracking`.
+                    "push_tokens": {"type": "boolean"},
                     "collect_advertising_id": {"type": "boolean"},
                     "restricted_mode": {"type": "boolean"},
                     "attestation": obj(
@@ -618,6 +625,10 @@ SCHEMAS: dict[str, dict] = {
     ),
     "push_token_request": obj({**PUSH["properties"], "consent": nullable(CONSENT)}, ["provider", "token"], additional=False),
     "opt_out_request": obj({"opt_out": {"type": "boolean"}}, ["opt_out"], additional=False),
+    # POST /v1/sdk/push/opened: the person opened a push Clikgate sent (`cg.d` / `cg_d` of the payload)
+    "push_opened_request": obj(
+        {"delivery_id": {"type": "string", "pattern": r"^pdl_[0-9A-Z]{26}$"}}, ["delivery_id"], additional=False
+    ),
     "attest_challenge_response": obj(
         {"challenge": {"type": "string"}, "nonce": {"type": "string"}, "expires_at": TIMESTAMP},
         ["challenge", "nonce", "expires_at"],
@@ -1146,6 +1157,14 @@ FIXTURES: dict[str, dict] = {
     # Each SDK keeps the same list in one place and its tests compare it with this file.
     "shared_link_domains": {"shared_link_domains": SHARED_LINK_DOMAINS},
     "push_app_message": {"type": "chat", "body": "hi"},
+    # A flow push Clikgate sent: APNs userInfo (`cg.t == "fp"`, `cg.d` delivery ID, `cg.l` deep link, `cg.i` image)
+    # and the FCM data map (the same keys as `cg_*`)
+    "push_apns_flow": {
+        "aps": {"alert": {"title": "Your basket", "body": "Still thinking it over?"}, "sound": "default", "mutable-content": 1},
+        "cg": {"t": "fp", "d": "pdl_01JABCDEFGHJKMNPQRSTVWXYZ0", "l": "myapp://basket", "i": "https://cdn.example.com/basket.png"},
+    },
+    "push_fcm_flow": {"cg_t": "fp", "cg_d": "pdl_01JABCDEFGHJKMNPQRSTVWXYZ0", "cg_l": "myapp://basket"},
+    "push_opened_request": {"delivery_id": "pdl_01JABCDEFGHJKMNPQRSTVWXYZ0"},
 }
 
 # A pre-Part-3 server: `/config` without `link_domains` (SDKs fall back to the configured linkDomains).
@@ -1394,6 +1413,7 @@ FIXTURE_SCHEMA = {
     "open_request": "open_request",
     "resolve_request": "resolve_request",
     "consent_request": "consent_request",
+    "push_opened_request": "push_opened_request",
     "consent_response": "consent_response",
     "install_ping_request": "install_ping_request",
     "install_ping_response": "install_ping_response",

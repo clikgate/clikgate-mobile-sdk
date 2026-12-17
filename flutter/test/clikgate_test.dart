@@ -133,6 +133,22 @@ void main() {
       expect(calls[1].arguments, {'token': 'a1b2c3d4', 'provider': 'apns'});
     });
 
+    test('setPushOptOut and handlePushOpened pass through to the native SDK', () async {
+      await Clikgate.setPushOptOut(true);
+      expect(calls.single.method, 'setPushOptOut');
+      expect(calls.single.arguments, {'optOut': true});
+
+      expect(await Clikgate.handlePushOpened(null), isFalse);
+      expect(await Clikgate.handlePushOpened({}), isFalse);
+      expect(calls, hasLength(1), reason: 'nothing to report: no channel call');
+
+      handlers['handlePushOpened'] = (c) => ((c.arguments as Map)['data'] as Map)['cg_t'] == 'fp';
+      const data = {'cg_t': 'fp', 'cg_d': 'pdl_01JABCDEFGHJKMNPQRSTVWXYZ0'};
+      expect(await Clikgate.handlePushOpened(data), isTrue);
+      expect(calls.last.arguments, {'data': data});
+      expect(await Clikgate.handlePushOpened({'type': 'chat'}), isFalse);
+    });
+
     test('handleUrl and sdkVersion', () async {
       handlers['handleUrl'] = (c) =>
           (c.arguments as Map)['url'].toString().contains('inv.myapp.com');

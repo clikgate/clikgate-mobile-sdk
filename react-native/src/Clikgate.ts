@@ -271,7 +271,8 @@ export const Clikgate = {
   },
 
   /**
-   * Registers the push token used for uninstall checks. A null or empty token is ignored
+   * Registers the device's push token, used when Clikgate sends the app's flow pushes or checks
+   * for uninstalls (the SDK sends it only then). A null or empty token is ignored
    * (e.g. `messaging().getToken()` failed). For `apns` pass the hex device token.
    */
   async setPushToken(
@@ -280,6 +281,30 @@ export const Clikgate = {
   ): Promise<void> {
     if (token == null || token.length === 0) return;
     await invoke<void>('setPushToken', { token, provider: options.provider });
+  },
+
+  /**
+   * The person turned the app's marketing push off (`true`) or back on (`false`) in the app's
+   * own settings. Clikgate never sends a flow push to a device that is opted out. Kept on the
+   * device and sent with the push token.
+   */
+  async setPushOptOut(optOut: boolean): Promise<void> {
+    await invoke<void>('setPushOptOut', { optOut: optOut === true });
+  },
+
+  /**
+   * Call when the person opens a notification, with the push's data (for example
+   * `remoteMessage.data` from `messaging().onNotificationOpenedApp` and
+   * `getInitialNotification()`). For a push Clikgate sent for a flow, the native SDK reports
+   * that it was opened and this resolves true; for any other push it does nothing and resolves
+   * false. On Android, taps on pushes the system showed while the app was in the background are
+   * reported without this call.
+   */
+  async handlePushOpened(
+    data: { [key: string]: unknown } | null | undefined
+  ): Promise<boolean> {
+    if (data == null || Object.keys(data).length === 0) return false;
+    return (await invoke<boolean>('handlePushOpened', { data })) === true;
   },
 
   /**

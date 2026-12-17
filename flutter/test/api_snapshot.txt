@@ -12,6 +12,8 @@ class Clikgate
   static Future<ClikgateInstallationHeader?> getInstallationHeader()
   static Future<void> setTrackingEnabled(bool enabled)
   static Future<void> setPushToken(String? token, {required PushProvider provider})
+  static Future<void> setPushOptOut(bool optOut)
+  static Future<bool> handlePushOpened(Map<String, dynamic>? data)
   static bool isClikgateMessage(Map<String, dynamic>? data)
   static Future<bool> handleUrl(String url)
   static Future<void> setConsent({ConsentState? analytics, ConsentState? attribution, ConsentState? adUserData, ConsentState? adPersonalization,})

@@ -377,7 +377,7 @@ public final class Clikgate: NSObject, @unchecked Sendable {
         Task { await c.setTrackingEnabled(enabled) }
     }
 
-    // MARK: - Push / uninstall tracking
+    // MARK: - Push
 
     /// APNs device token from `application(_:didRegisterForRemoteNotificationsWithDeviceToken:)`.
     @objc(setPushTokenWithDeviceToken:)
@@ -403,6 +403,24 @@ public final class Clikgate: NSObject, @unchecked Sendable {
     @objc(handleRemoteNotification:)
     public func handleRemoteNotification(_ userInfo: [AnyHashable: Any]) -> Bool {
         RemoteNotification.isClikgateMessage(userInfo)
+    }
+
+    /// Call with `response.notification.request.content.userInfo` from
+    /// `userNotificationCenter(_:didReceive:withCompletionHandler:)`. For a push Clikgate sent for a flow, reports
+    /// that it was opened and returns true; for any other push it does nothing and returns false.
+    @discardableResult @objc(handlePushOpened:)
+    public func handlePushOpened(_ userInfo: [AnyHashable: Any]) -> Bool {
+        guard let id = RemoteNotification.deliveryId(userInfo) else { return false }
+        guard let c = currentCore else { logger.warning("handlePushOpened called before configure"); return true }
+        Task { await c.pushOpened(id) }
+        return true
+    }
+
+    /// The person turned the app's marketing push off (`true`) or back on (`false`) in the app's own settings.
+    /// Clikgate never sends a flow push to a device that is opted out. Kept on the device and sent with the token.
+    @objc public func setPushOptOut(_ optOut: Bool) {
+        guard let c = currentCore else { logger.warning("setPushOptOut called before configure"); return }
+        Task { await c.setPushOptOut(optOut) }
     }
 
     /// Pure check usable anywhere (notification service extensions, before configure).

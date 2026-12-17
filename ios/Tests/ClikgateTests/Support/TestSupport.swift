@@ -400,10 +400,17 @@ final class FakeBrowser: BrowserPresenting, @unchecked Sendable {
     var external: [URL] { lock.lock(); defer { lock.unlock() }; return _external }
 }
 
-/// Counts `registerForRemoteNotifications()` calls.
+/// Counts `registerForRemoteNotifications()` calls and answers the notification permission.
 final class FakeRemoteNotifications: RemoteNotificationRegistering, @unchecked Sendable {
     private let lock = NSLock()
     private var _calls = 0
     @MainActor func register() { lock.lock(); _calls += 1; lock.unlock() }
     var calls: Int { lock.lock(); defer { lock.unlock() }; return _calls }
+    /// What `permission()` answers (nil: the app hasn't asked yet).
+    var permissionValue: String? {
+        get { lock.lock(); defer { lock.unlock() }; return _permission }
+        set { lock.lock(); _permission = newValue; lock.unlock() }
+    }
+    private var _permission: String?
+    func permission() async -> String? { permissionValue }
 }

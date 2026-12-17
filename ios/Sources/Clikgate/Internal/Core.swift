@@ -41,6 +41,10 @@ actor ClikgateCore {
     private var odmEnabled = false
     private var versionPolicyLogged = false
     private var autoPushDone = false
+    /// The device's notification permission, read at launch and on each return to the foreground.
+    private var pushPermission: String?
+    /// The delivery ID of an opened Clikgate push, sent by the next `flush()`.
+    private var pendingPushOpen: String?
     /// Test SDK key (`cg_sdk_test_`): goal results get one clear log line; handled deep links are reported.
     let testMode: Bool
     /// `goal()` completions by queue id, settled when Clikgate answers (in memory only).
@@ -95,6 +99,7 @@ actor ClikgateCore {
         await refreshConfig()
         applyVersionPolicy()
         updateSnapshot()
+        await refreshPushPermission()
 
         guard await consentAllowsProgress() else {
             if startTimers && !launchedInBackground { startForegroundTimer() }
@@ -196,6 +201,7 @@ actor ClikgateCore {
             return
         }
         let now = deps.clock.now()
+        await refreshPushPermission()
         if pendingColdOpen {
             pendingColdOpen = false
             await sendOpen(coldStart: true)
@@ -410,7 +416,7 @@ actor ClikgateCore {
         }
         var push: PushPayload?
         var pushHash: String?
-        if tracking, let p = currentPushPayload() { push = p; pushHash = PushTokens.hash(provider: p.provider, token: p.token) }
+        if tracking, let p = currentPushPayload() { push = p; pushHash = p.hash }
         let restricted = config.features.restrictedMode
         var req = InstallRequest(
             installationId: state.installationId ?? deps.uuid(),
@@ -691,7 +697,7 @@ actor ClikgateCore {
         switch result {
         case .success:
             state.lastOpenAt = deps.clock.now()
-            if let p = push { state.lastPushHash = PushTokens.hash(provider: p.provider, token: p.token) }
+            if let p = push { state.lastPushHash = p.hash }
             if clickIds != nil && state.pendingOpenClickIds == clickIds { state.pendingOpenClickIds = nil }
             if let id = instanceId { state.lastAppInstanceIdSent = id }
             save()
@@ -916,6 +922,10 @@ actor ClikgateCore {
         await sendConsentIfPending()
         if state.identifyPending && callAllowed("identify") { await sendIdentify() }
         if callAllowed("push_token") { await sendPushTokenIfChanged() }
+        if let id = pendingPushOpen {
+            pendingPushOpen = nil
+            _ = await call("POST", "v1/sdk/push/opened", body: encode(["delivery_id": id]), retry: .attempts(5))
+        }
 
         while queue.count > 0 {
             if attributionOff() {
@@ -1058,10 +1068,22 @@ actor ClikgateCore {
 
     // MARK: - Push
 
+    /// The app uses device tokens: Clikgate sends its flow pushes or checks for uninstalls (`push_tokens`; servers
+    /// before it say `uninstall_tracking`). Off, the token is neither sent nor registered for.
+    private var pushTokensOn: Bool { config.switches?["push_tokens"] ?? config.features.uninstallTracking }
+
     private func currentPushPayload() -> PushPayload? {
+        // Off: forget what was sent, so the token goes again once it's back on
+        guard pushTokensOn else { state.lastPushHash = nil; return nil }
         guard let token = state.pushToken, let provider = state.pushProvider else { return nil }
-        guard PushTokens.hash(provider: provider, token: token) != state.lastPushHash else { return nil }
-        return PushPayload(provider: provider, token: token, apnsEnvironment: provider == "apns" ? (state.pushApnsEnvironment ?? "production") : nil)
+        let p = PushPayload(provider: provider, token: token,
+                            apnsEnvironment: provider == "apns" ? (state.pushApnsEnvironment ?? "production") : nil,
+                            notifications: pushPermission, optOut: state.pushOptOut)
+        return p.hash != state.lastPushHash ? p : nil
+    }
+
+    private func refreshPushPermission() async {
+        if pushTokensOn { pushPermission = await deps.remoteNotifications.permission() }
     }
 
     func setPushToken(_ token: String, provider: String) async {
@@ -1069,14 +1091,29 @@ actor ClikgateCore {
         state.pushToken = token
         state.pushProvider = provider
         state.pushApnsEnvironment = provider == "apns" ? deps.apnsEnvironment() : nil
+        await pushChanged()
+    }
+
+    func setPushOptOut(_ optOut: Bool) async {
+        state.pushOptOut = optOut
+        await pushChanged()
+    }
+
+    private func pushChanged() async {
         save()
         if state.installDone && isActive && gate == .allowed { await sendPushTokenIfChanged() }
     }
 
-    /// `automaticPushToken`: once per launch, when uninstall tracking is on and tracking/consent allow the push
+    /// An opened Clikgate push: reported by the next flush, now when the SDK may send.
+    func pushOpened(_ deliveryId: String) async {
+        pendingPushOpen = deliveryId
+        await flush()
+    }
+
+    /// `automaticPushToken`: once per launch, when the app uses device tokens and tracking/consent allow the push
     /// token. The token itself comes back through `setPushToken`, so a manual token is never overwritten.
     func registerForPushIfNeeded() async {
-        guard options.automaticPushToken, !autoPushDone, config.features.uninstallTracking, isActive,
+        guard options.automaticPushToken, !autoPushDone, pushTokensOn, isActive,
               gate == .allowed, callAllowed("push_token") else { return }
         autoPushDone = true
         if state.autoPushRegistered {
@@ -1086,7 +1123,7 @@ actor ClikgateCore {
         } else {
             state.autoPushRegistered = true
             save()
-            logger.debug("Registered for remote notifications for uninstall checks; forward the token with setPushToken(deviceToken:)")
+            logger.debug("Registered for remote notifications; forward the token with setPushToken(deviceToken:)")
         }
         let r = deps.remoteNotifications
         await MainActor.run { r.register() }
@@ -1098,7 +1135,7 @@ actor ClikgateCore {
         body["consent"] = state.consent.json()
         let result = await call("POST", "v1/sdk/push-token", body: encode(body), retry: .attempts(5))
         if case .success = result, state.pushToken == p.token, state.pushProvider == p.provider {
-            state.lastPushHash = PushTokens.hash(provider: p.provider, token: p.token)
+            state.lastPushHash = p.hash
             save()
         }
     }
