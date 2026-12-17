@@ -5,6 +5,7 @@
 //
 //   cli SDK.android   GROUP / POM_ARTIFACT_ID / VERSION_NAME     android/gradle.properties
 //   cli SDK.ios       s.name / s.version (podConstraint ~> x.y)  ios/Clikgate.podspec
+//                     (and ios/ClikgateNotificationService.podspec s.version equals it: same release zip)
 //   cli SDK.flutter   name / version (constraint ^x.y.z)         flutter/pubspec.yaml
 //   cli SDK.reactNative name / version (constraint ^x.y.z)       react-native/package.json
 //   cli CLI_VERSION                                              cli/package.json version
@@ -80,6 +81,12 @@ if (sdk.ios) {
   expect('iOS pod', sdk.ios.pod, name, `${where} s.name`);
   expect('iOS version', sdk.ios.version, version, `${where} s.version`);
   expect('iOS pod constraint', sdk.ios.podConstraint, `~> ${version.split('.').slice(0, 2).join('.')}`, `${where} s.version (as ~> major.minor)`);
+  // The notification service helper ships in the Clikgate pod's release zip, so it always has its version
+  const nse = 'ios/ClikgateNotificationService.podspec';
+  if (fs.existsSync(path.join(root, nse))) {
+    const nseVersion = match(read(nse), /^\s*s\.version\s*=\s*'([^']+)'/m, nse);
+    if (nseVersion !== version) errors.push(`${nse} s.version is ${nseVersion}, ${where} s.version is ${version}: keep them equal`);
+  }
 }
 if (sdk.flutter) {
   const where = 'flutter/pubspec.yaml';

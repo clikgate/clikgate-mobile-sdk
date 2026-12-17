@@ -2,6 +2,7 @@ import Foundation
 import Security
 import UIKit
 import SafariServices
+import UserNotifications
 #if canImport(AdServices)
 import AdServices
 #endif
@@ -316,6 +317,16 @@ struct SystemRemoteNotifications: RemoteNotificationRegistering {
     @MainActor func register() {
         guard !Bundle.main.bundlePath.hasSuffix(".appex") else { return }
         UIApplication.shared.registerForRemoteNotifications()
+    }
+
+    func permission() async -> String? {
+        await withCheckedContinuation { c in
+            UNUserNotificationCenter.current().getNotificationSettings {
+                // notDetermined 0, denied 1, authorized 2, provisional 3, ephemeral 4
+                let r = $0.authorizationStatus.rawValue
+                c.resume(returning: r == 0 ? nil : r == 1 ? "denied" : r == 2 ? "allowed" : "provisional")
+            }
+        }
     }
 }
 

@@ -1,0 +1,16 @@
+{
+  "aps": {
+    "alert": {
+      "title": "Your basket",
+      "body": "Still thinking it over?"
+    },
+    "sound": "default",
+    "mutable-content": 1
+  },
+  "cg": {
+    "t": "fp",
+    "d": "pdl_01JABCDEFGHJKMNPQRSTVWXYZ0",
+    "l": "myapp://basket",
+    "i": "https://cdn.example.com/basket.png"
+  }
+}

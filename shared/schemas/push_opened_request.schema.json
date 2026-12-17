@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sdk.clikgate.com/schemas/push_opened_request.schema.json",
+  "title": "push_opened_request",
+  "type": "object",
+  "properties": {
+    "delivery_id": {
+      "type": "string",
+      "pattern": "^pdl_[0-9A-Z]{26}$"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "delivery_id"
+  ]
+}

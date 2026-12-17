@@ -29,6 +29,7 @@
   "open_request": "open_request",
   "resolve_request": "resolve_request",
   "consent_request": "consent_request",
+  "push_opened_request": "push_opened_request",
   "consent_response": "consent_response",
   "install_ping_request": "install_ping_request",
   "install_ping_response": "install_ping_response",

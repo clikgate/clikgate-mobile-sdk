@@ -153,9 +153,21 @@ struct PushPayload: Sendable {
     var provider: String
     var token: String
     var apnsEnvironment: String?
+    /// The device's notification permission (`allowed`, `provisional`, `denied`); nil when not known yet.
+    var notifications: String?
+    /// The app's own push opt-out (`setPushOptOut`); nil when the app never set it.
+    var optOut: Bool?
 
     var json: JSONObject {
-        ["provider": provider, "token": token, "apns_environment": apnsEnvironment ?? NSNull()]
+        var j: JSONObject = ["provider": provider, "token": token, "apns_environment": apnsEnvironment ?? NSNull()]
+        j["notifications"] = notifications
+        j["opt_out"] = optOut
+        return j
+    }
+
+    /// What the server last acknowledged (the token alone hashes as before, so an upgrade sends nothing new).
+    var hash: String {
+        PushTokens.hash(provider: provider, token: token + (notifications ?? "") + (optOut.map { $0 ? "1" : "0" } ?? ""))
     }
 }
 

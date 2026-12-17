@@ -28,7 +28,7 @@ Pod::Spec.new do |s|
   # with CocoaPods. Paths are relative to ios/ (the podspec's directory, and the root of the release zip).
   s.source_files     = 'Sources/Clikgate/**/*.swift', 'Sources/ClikgateEngage/**/*.swift'
   s.resource_bundles = { 'Clikgate_Privacy' => ['Sources/Clikgate/Resources/PrivacyInfo.xcprivacy'] }
-  s.frameworks       = 'Foundation', 'UIKit', 'Security', 'StoreKit', 'CryptoKit', 'SafariServices'
+  s.frameworks       = 'Foundation', 'UIKit', 'Security', 'StoreKit', 'CryptoKit', 'SafariServices', 'UserNotifications'
   s.weak_frameworks  = 'AdServices', 'AdAttributionKit', 'AppTrackingTransparency', 'DeviceCheck'
 
   # Release builds of the pod optimise for size (budgets, measured per source folder: core < 410 KB, Engage < 95 KB).

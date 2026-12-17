@@ -33,6 +33,9 @@ TARGET="arm64-apple-ios13.0"
 CORE_BUDGET=$((410 * 1024))
 ENGAGE_BUDGET=$((98 * 1024))
 MESSAGES_BUDGET=$((700 * 1024))
+# The notification service helper (product and pod ClikgateNotificationService) lives in the app's extension, not in
+# the app: its own budget
+NSE_BUDGET=$((10 * 1024))
 
 linked_bytes() { # $1 = object file
   size -m "$1" | awk '/Section/ && !/zerofill/ && !/__LD, __compact_unwind/ && !/__LLVM/ && !/__DWARF/ { gsub(/[():,]/, " "); s += $NF } END { print s + 0 }'
@@ -52,6 +55,10 @@ build() { # $1 = opt flag; sets CORE / ENGAGE / MESSAGES
   CORE=$(linked_bytes "$dir/Clikgate.o")
   ENGAGE=$(linked_bytes "$dir/ClikgateEngage.o")
   MESSAGES=$(linked_bytes "$dir/ClikgateMessages.o")
+  xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name ClikgateNotificationService -parse-as-library -wmo "$1" \
+    -application-extension -c -o "$dir/ClikgateNotificationService.o" \
+    $(find "$IOS_DIR/Sources/ClikgateNotificationService" -name '*.swift' | sort)
+  NSE=$(linked_bytes "$dir/ClikgateNotificationService.o")
 }
 
 build_messages_whole() { # sets MESSAGES_WHOLE: the message module at -Osize with every internal declaration kept
@@ -68,12 +75,14 @@ echo "-O     (info):   core $(kb "$CORE"), Engage $(kb "$ENGAGE"), in-app messag
 build -Osize
 echo "-Osize (budget): core $(kb "$CORE") (< 410 KB), Engage $(kb "$ENGAGE") (< 98 KB); in-app messages add-on $(kb "$MESSAGES") (< 700 KB)"
 echo "the add-on adds $(kb "$MESSAGES") to an app with the Clikgate SDK, which stays as it is"
+echo "notification service helper (in the app's extension): $(kb "$NSE") (< 10 KB)"
 build_messages_whole
 echo "in-app messages with every internal declaration kept: $(kb "$MESSAGES_WHOLE") (what ships is what the public API reaches)"
 
 fail=0
 [ "$CORE" -lt "$CORE_BUDGET" ] || { echo "error: core iOS SDK is $(kb "$CORE"), budget 410 KB (a hard ceiling: trim, do not raise it)" >&2; fail=1; }
 [ "$ENGAGE" -lt "$ENGAGE_BUDGET" ] || { echo "error: ClikgateEngage is $(kb "$ENGAGE"), budget 98 KB" >&2; fail=1; }
+[ "$NSE" -lt "$NSE_BUDGET" ] || { echo "error: the notification service helper is $(kb "$NSE"), budget 10 KB" >&2; fail=1; }
 [ "$MESSAGES" -lt "$MESSAGES_BUDGET" ] || { echo "error: the in-app messages add-on is $(kb "$MESSAGES"), budget 700 KB" >&2; fail=1; }
 # More than 35 % of code that no public API reaches: the figure above would leave out parts that aren't wired up yet
 [ $((MESSAGES_WHOLE * 100)) -le $((MESSAGES * 135)) ] || { echo "error: the in-app message module holds code its public API doesn't reach ($(kb "$MESSAGES_WHOLE") with everything kept against $(kb "$MESSAGES") shipped): wire it up or remove it, so the size figure covers the whole module" >&2; fail=1; }

@@ -197,6 +197,16 @@
                 "sandbox",
                 null
               ]
+            },
+            "notifications": {
+              "enum": [
+                "allowed",
+                "provisional",
+                "denied"
+              ]
+            },
+            "opt_out": {
+              "type": "boolean"
             }
           },
           "additionalProperties": false,

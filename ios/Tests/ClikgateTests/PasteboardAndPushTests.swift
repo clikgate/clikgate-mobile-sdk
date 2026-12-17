@@ -272,6 +272,104 @@ final class PushTests: XCTestCase {
         XCTAssertNil(server.requests("POST /v1/sdk/open").first?.json["push"])
     }
 
+    private func stubConfig(_ features: [String: Any]) {
+        var c = Fixtures.json("config_response")
+        var f = c["features"] as! [String: Any]
+        for (k, v) in features { f[k] = v }
+        c["features"] = f
+        server.on("GET /v1/sdk/config", StubResponse(status: 200, body: try! JSONSerialization.data(withJSONObject: c)))
+    }
+
+    func testPushTokensOffSendsNoTokenAndSendsItOnceBackOn() async throws {
+        stubHappyPath(); stubConfig(["push_tokens": false, "uninstall_tracking": true])
+        let core = h.makeCore()
+        await core.setPushToken("a1b2c3d4", provider: "apns")
+        await core.start(startTimers: false)
+        XCTAssertNil(server.requests("POST /v1/sdk/install").first?.json["push"], "push_tokens wins over uninstall_tracking")
+        await core.setPushToken("e5f6a7b8", provider: "apns")
+        XCTAssertTrue(server.requests("POST /v1/sdk/push-token").isEmpty)
+
+        stubConfig(["push_tokens": true, "uninstall_tracking": false])
+        await core.refreshConfig(force: true)
+        await core.flush()
+        let sent = server.requests("POST /v1/sdk/push-token")
+        XCTAssertEqual(sent.count, 1)
+        XCTAssertEqual(sent.first?.json["token"] as? String, "e5f6a7b8")
+    }
+
+    func testOlderServerWithoutPushTokensReadsUninstallTracking() async {
+        stubHappyPath(); stubConfig(["uninstall_tracking": false])
+        let core = h.makeCore()
+        await core.start(startTimers: false)
+        await core.setPushToken("fcm-token-123", provider: "fcm")
+        XCTAssertTrue(server.requests("POST /v1/sdk/push-token").isEmpty)
+    }
+
+    func testPermissionAndOptOutGoWithTheTokenAndResendOnlyWhenChanged() async throws {
+        stubHappyPath()
+        h.remoteNotifications.permissionValue = "provisional"
+        let core = h.makeCore()
+        await core.setPushToken("a1b2c3d4", provider: "apns")
+        await core.start(startTimers: false)
+        let push = try XCTUnwrap(server.requests("POST /v1/sdk/install").first?.json["push"] as? [String: Any])
+        XCTAssertEqual(push["notifications"] as? String, "provisional")
+        XCTAssertNil(push["opt_out"], "left out until the app sets it")
+
+        await core.setPushOptOut(true)
+        await core.setPushOptOut(true)
+        var sent = server.requests("POST /v1/sdk/push-token")
+        XCTAssertEqual(sent.count, 1)
+        XCTAssertEqual(sent[0].json["opt_out"] as? Bool, true)
+        XCTAssertEqual(sent[0].json["notifications"] as? String, "provisional")
+        XCTAssertEqual(sent[0].json["token"] as? String, "a1b2c3d4")
+
+        // The person turns notifications off in Settings and comes back: the next foreground sends it
+        h.remoteNotifications.permissionValue = "denied"
+        await core.appWillEnterForeground(startTimers: false)
+        sent = server.requests("POST /v1/sdk/push-token")
+        XCTAssertEqual(sent.count, 2)
+        XCTAssertEqual(sent[1].json["notifications"] as? String, "denied")
+    }
+
+    func testTokenAloneHashesAsBefore() {
+        let p = PushPayload(provider: "apns", token: "a1b2c3d4", apnsEnvironment: "production")
+        XCTAssertEqual(p.hash, PushTokens.hash(provider: "apns", token: "a1b2c3d4"), "an upgrade doesn't resend the token")
+        XCTAssertNil(p.json["notifications"])
+        XCTAssertNil(p.json["opt_out"])
+    }
+
+    func testFlowPushDeliveryId() {
+        XCTAssertEqual(RemoteNotification.deliveryId(Fixtures.json("push_apns_flow")), "pdl_01JABCDEFGHJKMNPQRSTVWXYZ0")
+        XCTAssertEqual(RemoteNotification.deliveryId(Fixtures.json("push_fcm_flow")), "pdl_01JABCDEFGHJKMNPQRSTVWXYZ0")
+        XCTAssertNil(RemoteNotification.deliveryId(Fixtures.json("push_apns_uninstall_check")))
+        XCTAssertNil(RemoteNotification.deliveryId(Fixtures.json("push_fcm_uninstall_check")))
+        XCTAssertNil(RemoteNotification.deliveryId(Fixtures.json("push_app_message")))
+        XCTAssertNil(RemoteNotification.deliveryId(["cg": ["t": "uc", "d": "pdl_x"]]))
+        XCTAssertFalse(Clikgate.shared.handlePushOpened(Fixtures.json("push_app_message")))
+        XCTAssertFalse(Clikgate.isClikgateMessage(Fixtures.json("push_apns_flow")), "a flow push is shown, not swallowed")
+    }
+
+    func testPushOpenedIsReported() async throws {
+        stubHappyPath()
+        server.on("POST /v1/sdk/push/opened", .ok)
+        let core = h.makeCore()
+        await core.start(startTimers: false)
+        await core.pushOpened("pdl_01JABCDEFGHJKMNPQRSTVWXYZ0")
+        let sent = server.requests("POST /v1/sdk/push/opened")
+        XCTAssertEqual(sent.count, 1)
+        XCTAssertEqual(sent[0].json as NSDictionary, Fixtures.json("push_opened_request") as NSDictionary)
+    }
+
+    func testPushOpenedBeforeInstallWaitsForIt() async throws {
+        stubHappyPath()
+        server.on("POST /v1/sdk/push/opened", .ok)
+        let core = h.makeCore()
+        await core.pushOpened("pdl_01JABCDEFGHJKMNPQRSTVWXYZ0")
+        XCTAssertTrue(server.requests("POST /v1/sdk/push/opened").isEmpty)
+        await core.start(startTimers: false)
+        XCTAssertEqual(server.requests("POST /v1/sdk/push/opened").count, 1)
+    }
+
     func testRemoteNotificationRecognition() {
         let apns = Fixtures.json("push_apns_uninstall_check")
         let fcm = Fixtures.json("push_fcm_uninstall_check")
