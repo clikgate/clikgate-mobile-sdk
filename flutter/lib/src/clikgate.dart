@@ -281,7 +281,8 @@ class Clikgate {
   static Future<void> setTrackingEnabled(bool enabled) =>
       ClikgateChannels.invoke<void>('setTrackingEnabled', {'enabled': enabled});
 
-  /// Registers the push token used for uninstall checks. A null or empty
+  /// Registers the device's push token, used when Clikgate sends the app's flow
+  /// pushes or checks for uninstalls (the SDK sends it only then). A null or empty
   /// token is ignored (e.g. `FirebaseMessaging.instance.getToken()` failed).
   /// For [PushProvider.apns] pass the hex device token. Not needed with
   /// `automaticPushToken` (the default); a token passed here always wins, and
@@ -291,6 +292,24 @@ class Clikgate {
     if (token == null || token.isEmpty) return;
     await ClikgateChannels.invoke<void>(
         'setPushToken', {'token': token, 'provider': provider.name});
+  }
+
+  /// The person turned the app's marketing push off (`true`) or back on
+  /// (`false`) in the app's own settings. Clikgate never sends a flow push to a
+  /// device that is opted out. Kept on the device and sent with the push token.
+  static Future<void> setPushOptOut(bool optOut) =>
+      ClikgateChannels.invoke<void>('setPushOptOut', {'optOut': optOut});
+
+  /// Call when the person opens a notification, with the push's data (for
+  /// example `RemoteMessage.data` from `FirebaseMessaging.onMessageOpenedApp`
+  /// and `getInitialMessage()`, or the payload of a notification you showed).
+  /// For a push Clikgate sent for a flow, the native SDK reports that it was
+  /// opened and this returns true; for any other push it does nothing and
+  /// returns false. On Android, taps on pushes the system showed while the app
+  /// was in the background are reported without this call.
+  static Future<bool> handlePushOpened(Map<String, dynamic>? data) async {
+    if (data == null || data.isEmpty) return false;
+    return await ClikgateChannels.invoke<bool>('handlePushOpened', {'data': data}) ?? false;
   }
 
   /// True for Clikgate's silent uninstall-check pushes (FCM `data["cg"] == "uc"`,
