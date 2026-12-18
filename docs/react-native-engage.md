@@ -31,7 +31,7 @@ cd ios && pod install
 ```
 
 Autolinking adds the Android library and the pod `clikgate-react-native-engage`, which bring the native Clikgate
-Engage add-ons. Nothing in your Android or iOS project has to change: the add-on needs no permission, no manifest
+Engage add-ons (on iOS the pod carries the add-on itself: CocoaPods fetches nothing else for it). Nothing in your Android or iOS project has to change: the add-on needs no permission, no manifest
 entry and no Info.plist key.
 
 **Expo**: add the config plugin to `app.json` (or `app.config.*`), then make a new development build or run
@@ -267,7 +267,8 @@ import { installBlocks } from '@clikgate/react-native-engage-blocks';
 installBlocks(); // before or after ClikgateMessages.configure
 ```
 
-Autolinking brings the native add-ons (`com.clikgate:clikgate-engage-blocks` and the pod `ClikgateEngageBlocks`);
+Autolinking brings the native add-ons (`com.clikgate:clikgate-engage-blocks`, and on iOS the package's own pod, which
+carries the blocks add-on);
 Expo needs no plugin entry for it, only a new development build. From then on the app tells Clikgate it can draw the
 two blocks each time it asks for its messages, and only then is it sent messages that hold one. An app that never
 calls `installBlocks()` is never sent one, and nothing else about its messages changes; if a message with a block
@@ -812,7 +813,7 @@ npx react-native start --reset-cache
 (cd ../../android && ./gradlew :clikgate:publishToMavenLocal :clikgate-messages:publishToMavenLocal)
 (cd android && ./gradlew installDebug)
 
-# iOS (the Clikgate and ClikgateEngage pods come from ../../../ios)
+# iOS (the packages' pods carry the native SDK and the add-on, from their ios/BundledSDK)
 npm run pods && npx react-native run-ios
 ```
 
@@ -859,7 +860,7 @@ cp app/build/outputs/mapping/release/mapping.txt "$OUT/without.txt"
   --without "$OUT/without.apk" --without-mapping "$OUT/without.txt"
 
 # iOS: a Release build for a device with the linker's map (the command is at the top of the script),
-# then, in react-native-engage:
+# then, in react-native-engage (the add-on's files from ios/BundledSDK are reported apart and not counted):
 scripts/measure_glue_ios.py example/ios/build/linkmap.txt
 
 # Then, in react-native-engage, with the numbers they print:

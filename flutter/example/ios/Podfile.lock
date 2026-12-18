@@ -1,7 +1,5 @@
 PODS:
-  - Clikgate (2.1.8)
   - clikgate_flutter (2.1.8):
-    - Clikgate (~> 2.1.8)
     - Flutter
   - Firebase/CoreOnly (12.2.0):
     - FirebaseCore (~> 12.2.0)
@@ -78,7 +76,6 @@ PODS:
     - Flutter
 
 DEPENDENCIES:
-  - Clikgate (from `../../../ios`)
   - clikgate_flutter (from `.symlinks/plugins/clikgate_flutter/ios`)
   - firebase_core (from `.symlinks/plugins/firebase_core/ios`)
   - firebase_messaging (from `.symlinks/plugins/firebase_messaging/ios`)
@@ -100,8 +97,6 @@ SPEC REPOS:
     - PromisesObjC
 
 EXTERNAL SOURCES:
-  Clikgate:
-    :path: "../../../ios"
   clikgate_flutter:
     :path: ".symlinks/plugins/clikgate_flutter/ios"
   firebase_core:
@@ -118,7 +113,6 @@ EXTERNAL SOURCES:
     :path: ".symlinks/plugins/share_plus/ios"
 
 SPEC CHECKSUMS:
-  Clikgate: fa881dfc2cecb7a1d1fe126d4055951897261e53
   clikgate_flutter: c8ea90807186c216946fa28a8aae7da8042f8c6a
   Firebase: 26f6f8d460603af3df970ad505b16b15f5e2e9a1
   firebase_core: dfc4bd142bee4bc53a5d482397ca322c2dd3165d

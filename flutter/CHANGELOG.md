@@ -1,5 +1,10 @@
 ## Unreleased: Pushes Clikgate sends for your flows
 
+- iOS with CocoaPods: the plugin's pod now carries the native Clikgate iOS SDK, at the version the plugin is released
+  with, instead of depending on the `Clikgate` pod (CocoaPods' public pod repository no longer takes new versions).
+  Nothing to do for most apps; remove a `pod 'Clikgate'` line from the Podfile if you added one. Native code in
+  Runner that calls the SDK imports `clikgate_flutter` with CocoaPods (`Clikgate` with Swift Package Manager; see
+  the iOS setup guide for one import that builds with both).
 - New `Clikgate.setPushOptOut(bool)` and `Clikgate.handlePushOpened(data)` (pass `RemoteMessage.data` of an opened
   push; true for a Clikgate flow push). The native SDKs send the push token only while the app uses device tokens,
   with the notification permission and the opt-out, and report opens. On Android, taps on pushes the system showed

@@ -8,10 +8,13 @@ iOS 13+, in Swift, with no third-party dependencies. Build with Xcode 26 or newe
 **Swift Package Manager:** add `https://github.com/clikgate/clikgate-ios-sdk` and link the `Clikgate` product. It
 includes the Engage features for apps without a backend (imports below).
 
-**CocoaPods:** `pod 'Clikgate', '~> 2.1'` (core and Engage).
+**CocoaPods:** use Swift Package Manager for 2.1.8 and later. CocoaPods' public pod repository stopped taking new
+versions in December 2026, so the newest `Clikgate` pod is 2.1.7 and the in-app messages add-on isn't there. Swift
+Package Manager works next to CocoaPods in the same project: remove `pod 'Clikgate'`, run `pod install`, then add
+the package above. (Flutter and React Native apps have nothing to do: the plugin and the packages carry the SDK.)
 
 **In-app messages** are a separate add-on, **Clikgate Engage**, installed on top of the SDK (which it leaves exactly
-as it is): link the `ClikgateEngage` product of the same package, or add `pod 'ClikgateEngage', '~> 1.0'`, and
+as it is): link the `ClikgateEngage` product of the same package and
 `import ClikgateMessages`. It needs Clikgate SDK 2.1.8 or later. The Engage helpers below (referral links, stats,
 leaderboards, codes, sharing) stay part of the SDK itself. In-app messages are messages your marketing team creates
 in Clikgate and your app draws natively, in named places and over your screens. Every message carries your

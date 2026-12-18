@@ -85,6 +85,11 @@ jobs:
       # Nothing internal or left over from debugging ships in the package
       - name: Scan the package
         run: python3 ../scripts/scan_release_packages.py --npm .
+      # CocoaPods builds the native Clikgate Engage add-on from ios/BundledSDK: the same as ios/Sources, and shipped
+      - name: Bundled add-on matches ios/Sources and is in the package
+        run: |
+          python3 ../scripts/bundle_ios_sdk.py --check react-native-engage
+          npm pack --dry-run --json --ignore-scripts | python3 ../scripts/bundle_ios_sdk.py --expect-in-npm-pack react-native-engage
 
   # @clikgate/react-native-engage-blocks: the Question and Reveal blocks, an optional add-on drawn by the native
   # blocks add-ons. Its own JavaScript and native glue may be at most 5 KB in an app.
@@ -117,6 +122,10 @@ jobs:
           npm pack --dry-run
       - name: Scan the package
         run: python3 ../scripts/scan_release_packages.py --npm .
+      - name: Bundled blocks add-on matches ios/Sources and is in the package
+        run: |
+          python3 ../scripts/bundle_ios_sdk.py --check react-native-engage-blocks
+          npm pack --dry-run --json --ignore-scripts | python3 ../scripts/bundle_ios_sdk.py --expect-in-npm-pack react-native-engage-blocks
 
   android:
     runs-on: ubuntu-latest
@@ -211,11 +220,18 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm ci --prefix example
-      - name: Pod install (the Clikgate and ClikgateEngage pods from ../../../ios)
+      # With the blocks package too (CLIKGATE_WITH_BLOCKS=1), so the simulator build compiles its glue and the blocks
+      # add-on it carries. The packages' pods carry the native SDK and add-ons: CocoaPods takes no Clikgate pod.
+      - name: Pod install (with the blocks package)
         working-directory: react-native-engage/example/ios
         env:
           LANG: en_US.UTF-8
+          CLIKGATE_WITH_BLOCKS: "1"
         run: pod install
+      - name: No Clikgate pod in the CocoaPods install
+        run: |
+          python3 scripts/bundle_ios_sdk.py --check-podfile-lock react-native-engage/example/ios/Podfile.lock \
+            clikgate-react-native clikgate-react-native-engage clikgate-react-native-engage-blocks
       # Compiles the Objective-C++ and Swift glue against React Native's headers, the generated spec and the add-on
       - name: Build example for the iOS simulator
         working-directory: react-native-engage/example/ios
@@ -227,6 +243,12 @@ jobs:
             # The compiler errors, which the last lines of the log don't show.
             grep -E "error:" -A4 "$RUNNER_TEMP/xcodebuild.log" | head -150; tail -20 "$RUNNER_TEMP/xcodebuild.log"; exit 1; }
           tail -50 "$RUNNER_TEMP/xcodebuild.log"
+      # The size is measured without the blocks package (its glue would count as this package's)
+      - name: Pod install (without the blocks package)
+        working-directory: react-native-engage/example/ios
+        env:
+          LANG: en_US.UTF-8
+        run: pod install
       # A release build for a device, with the linker's map: what the package's pod and the code generated for
       # it are in the app's binary after unused code was dropped
       - name: Build example for a device, release, with the linker's map

@@ -1,0 +1,25 @@
+# The Flutter plugin and the React Native packages carry the native iOS SDK's sources for CocoaPods (each package's
+# ios/BundledSDK, written by scripts/bundle_ios_sdk.py from ios/Sources). Fails when a copy differs from what the
+# script writes from this commit's ios/Sources: change ios/Sources, then run the script and commit both.
+# Runs on every push and pull request, with no path filter.
+name: Bundled iOS SDK
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: The checks find what they should, and only that
+        run: python3 scripts/bundle_ios_sdk.py --self-test
+      - name: Each package's copy matches ios/Sources
+        run: python3 scripts/bundle_ios_sdk.py --check

@@ -34,14 +34,16 @@ test('the native blocks add-ons are the version of the native Clikgate Engage th
     'com.clikgate:clikgate-engage-blocks:${clikgateEngageVersion}'
   );
 
-  const engagePod = read(
-    '../react-native-engage/clikgate-react-native-engage.podspec'
-  );
-  const engageIos = /dependency "ClikgateEngage", "~> ([\d.]+)"/.exec(
-    engagePod
+  // CocoaPods: both add-ons are bundled in the packages' pods (scripts/bundle_ios_sdk.py writes ios/BundledSDK)
+  const engageIos = /^ClikgateEngage ([\d.]+)$/m.exec(
+    read('../react-native-engage/ios/BundledSDK/VERSION')
   )?.[1];
+  expect(engageIos).toBeDefined();
+  expect(
+    /^ClikgateEngageBlocks ([\d.]+)$/m.exec(read('ios/BundledSDK/VERSION'))?.[1]
+  ).toBe(engageIos);
   const blocksPod = read('clikgate-react-native-engage-blocks.podspec');
   expect(
-    /dependency "ClikgateEngageBlocks", "([\d.]+)"/.exec(blocksPod)?.[1]
-  ).toBe(engageIos);
+    /dependency "clikgate-react-native-engage", "([\d.]+)"/.exec(blocksPod)?.[1]
+  ).toBe(pkg.version);
 });

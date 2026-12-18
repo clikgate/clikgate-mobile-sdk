@@ -1388,7 +1388,7 @@ describe('the app’s own variables and values', () => {
 });
 
 describe('the native packages this bridge is built on', () => {
-  it('Gradle and CocoaPods ask for the same release line of the add-on', () => {
+  it('Gradle asks for the release line of the add-on the pod carries', () => {
     const gradle = read('android', 'build.gradle');
     const version =
       /findProperty\("clikgate\.engageVersion"\) \?: "(\d+)\.(\d+)\.(\d+)"/.exec(
@@ -1397,10 +1397,13 @@ describe('the native packages this bridge is built on', () => {
     expect(gradle).toContain(
       'implementation "com.clikgate:clikgate-engage:${clikgateEngageVersion}"'
     );
-    const podspec = read('clikgate-react-native-engage.podspec');
-    expect(podspec).toContain(
-      `s.dependency "ClikgateEngage", "~> ${version[1]}.${version[2]}.${version[3]}"`
+    // CocoaPods: the add-on is bundled in this package's pod (scripts/bundle_ios_sdk.py writes ios/BundledSDK)
+    expect(read('ios', 'BundledSDK', 'VERSION')).toMatch(
+      new RegExp(`^ClikgateEngage ${version[1]}\\.${version[2]}\\.${version[3]}\\n`)
     );
+    const podspec = read('clikgate-react-native-engage.podspec');
+    expect(podspec).not.toContain('s.dependency "ClikgateEngage"');
+    expect(podspec).toContain('s.dependency "clikgate-react-native"');
     expect(podspec).toContain('s.version      = package["version"]');
   });
 

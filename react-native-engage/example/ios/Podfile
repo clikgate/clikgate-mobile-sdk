@@ -14,18 +14,11 @@ if linkage != nil
   use_frameworks! :linkage => linkage.to_sym
 end
 
-# This repository's ios folder, where the native Clikgate SDK and the Clikgate Engage add-on are
-# built from. CLIKGATE_IOS_DIR names another checkout of it.
-clikgate_ios = ENV['CLIKGATE_IOS_DIR'] || '../../../ios'
-
 target 'ClikgateEngageExample' do
   config = use_native_modules!
 
-  # Monorepo: build the native Clikgate SDK and the Clikgate Engage add-on from source. Apps using
-  # the published packages don't need these lines: the packages' podspecs depend on the `Clikgate`
-  # and `ClikgateEngage` pods from CocoaPods trunk.
-  pod 'Clikgate', :path => clikgate_ios
-  pod 'ClikgateEngage', :path => clikgate_ios
+  # Nothing for Clikgate: the packages' pods carry the native Clikgate SDK and the Clikgate Engage
+  # add-on (their ios/BundledSDK folders).
 
   use_react_native!(
     :path => config[:reactNativePath],

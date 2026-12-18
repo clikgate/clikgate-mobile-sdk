@@ -1,6 +1,8 @@
 import Foundation
 import UIKit
+#if !CLIKGATE_BUNDLED_SDK // CocoaPods: the SDK is compiled into this module (BundledSDK)
 @_spi(ClikgateWrapper) @_spi(ClikgateEngage) import Clikgate
+#endif
 
 /// Swift implementation behind the `Clikgate` TurboModule (RNClikgate.mm). Implements
 /// the bridge protocol over the native Clikgate iOS SDK; no attribution or referral logic.

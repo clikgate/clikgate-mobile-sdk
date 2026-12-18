@@ -1,4 +1,6 @@
+#if !CLIKGATE_BUNDLED_SDK // CocoaPods: the add-on is compiled into this module (BundledSDK)
 import ClikgateMessages
+#endif
 import Foundation
 import UIKit
 

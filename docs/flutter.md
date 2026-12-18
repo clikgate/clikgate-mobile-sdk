@@ -434,7 +434,7 @@ Rules:
 each app Clikgate knows gets its own version of the link (a short ending so Clikgate knows where you shared it), other apps get the plain link, and the share is recorded as a share count (the app and the link; no personal data, never a click). They use the native SDK's Engage share menu (the plugin's
 `com.clikgate/engage` channel, over `com.clikgate.engage` on Android and `ClikgateEngage` on iOS; everything else stays Dart),
 so the behaviour is the [Android](android.md) and [iOS](ios.md) one. With CocoaPods nothing extra is
-needed; the monorepo example substitutes the native SDK from `../../../android` (see Native SDK dependency below).
+needed (the plugin's pod carries the native iOS SDK); the monorepo example substitutes the native SDK from `../../../android` (see Native SDK dependency below).
 
 Share helper setup:
 

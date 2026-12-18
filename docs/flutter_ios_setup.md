@@ -19,22 +19,16 @@ Requirements:
 
 ## 1. Podfile
 
-Nothing to add: `clikgate_flutter.podspec` depends on the `Clikgate` pod (`~> 2.1.8`, which includes the Engage features) from CocoaPods
-trunk. Set the platform to at least what your other plugins need:
+Nothing to add: the plugin's pod carries the native Clikgate iOS SDK (with the Engage features), at the version the
+plugin was released with, so CocoaPods fetches nothing else for Clikgate. Set the platform to at least what your
+other plugins need:
 
 ```ruby
 platform :ios, '15.0'   # 13.0 is enough for Clikgate alone
 ```
 
-Developing against a local checkout of the SDK (as `flutter/example` does in this repository):
-
-```ruby
-target 'Runner' do
-  use_frameworks!
-  pod 'Clikgate', :path => '../../../ios'   # path to clikgate-mobile-sdk/ios
-  flutter_install_all_ios_pods File.dirname(File.realpath(__FILE__))
-end
-```
+If your Podfile has a `pod 'Clikgate'` line from an earlier version, remove it: the plugin no longer needs the pod,
+and the two would put the SDK in the app twice.
 
 With Swift Package Manager enabled, the plugin's `ios/clikgate_flutter/Package.swift` depends on
 `https://github.com/clikgate/clikgate-ios-sdk` (or on `../../../ios` inside the monorepo).
@@ -102,7 +96,11 @@ Flutter 3.35 apps use `FlutterAppDelegate` without scenes, so nothing more is ne
 `UISceneDelegate`, forward the scene callbacks yourself:
 
 ```swift
-import Clikgate
+#if canImport(Clikgate)
+import Clikgate          // Swift Package Manager
+#else
+import clikgate_flutter  // CocoaPods: the native SDK is part of the plugin's module
+#endif
 
 class SceneDelegate: FlutterSceneDelegate {   // FlutterSceneDelegate (3.35) doesn't implement these
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
@@ -118,7 +116,8 @@ class SceneDelegate: FlutterSceneDelegate {   // FlutterSceneDelegate (3.35) doe
 }
 ```
 
-(`import Clikgate` works in Runner because the plugin's pod depends on it.)
+(With CocoaPods the native SDK is compiled into the plugin's own module, `clikgate_flutter`; with Swift Package
+Manager it is the `Clikgate` module. The import above works with both.)
 
 ## 6. iOS-only options
 
@@ -170,5 +169,7 @@ Info.plist entry; when WhatsApp isn't installed the system share sheet is shown 
 
 ## 8. Releasing
 
-The published plugin's podspec depends on `Clikgate ~> 2.1.8` from trunk, so release the iOS SDK
-(`ios-v<version>` tag → CocoaPods trunk + SPM mirror) **before** publishing a plugin version that needs it.
+The plugin carries the native iOS SDK for CocoaPods in `ios/BundledSDK`, a copy of `ios/Sources` written by
+`scripts/bundle_ios_sdk.py` (CI fails when it differs). After changing `ios/Sources`, run the script and commit the
+copy with the change. Swift Package Manager apps get the SDK from the SPM mirror, so release the iOS SDK
+(`ios-v<version>` tag → SPM mirror) **before** publishing a plugin version whose `Package.swift` needs it.

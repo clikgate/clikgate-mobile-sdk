@@ -1,6 +1,8 @@
 import Flutter
 import UIKit
+#if !CLIKGATE_BUNDLED_SDK // CocoaPods: the SDK is compiled into this module (BundledSDK)
 @_spi(ClikgateWrapper) @_spi(ClikgateEngage) import Clikgate
+#endif
 
 /// iOS side of `clikgate_flutter`: implements the platform channel over the native Clikgate SDK.
 /// No attribution or referral logic lives here.
