@@ -11,7 +11,8 @@ every package needs because the SDK's modules are compiled into the package's ow
 
   - `import` lines of SDK modules that are now the package's own module, or another package's module, are changed;
   - the Objective-C name of the `Clikgate` class gets the package's prefix, so an app that also links the Clikgate
-    Swift package has no two Objective-C classes of one name.
+    Swift package has no two Objective-C classes of one name. The push module's `ClikgatePushExtras` gets it too, in
+    both places it is written: where the class is declared, and where the core looks it up by name.
 
 Every rewrite must match exactly as often as expected, so a change to the SDK's sources that a rewrite no longer fits
 stops this script instead of shipping a copy that differs silently.
@@ -65,22 +66,31 @@ def _objc_class_name(prefix: str) -> Rewrite:
     return Rewrite(r"^@objc\(Clikgate\)$", f"@objc({prefix})", 1)
 
 
-# The SDK's Engage helpers import the core only when they are a module of their own (Swift Package Manager); a pod
-# compiles both into one module with CLIKGATE_POD_SINGLE_MODULE set, as each package's podspec does.
+def _push_extras_name(name: str) -> tuple[Rewrite, Rewrite]:
+    """The core finds the push module's class by its Objective-C name. With two different names nothing fails to build:
+    the push opt-out and the notification permission just stop going with the push token. So one name for both."""
+    return (
+        Rewrite(r'NSClassFromString\("ClikgatePushExtras"\)', f'NSClassFromString("{name}")', 1),
+        Rewrite(r"^@objc\(ClikgatePushExtras\)$", f"@objc({name})", 1),
+    )
+
+
+# The SDK's Engage helpers and its push module import the core only when they are modules of their own (Swift Package
+# Manager); a pod compiles them all into one module with CLIKGATE_POD_SINGLE_MODULE set, as each package's podspec does.
 TARGETS: dict[str, Target] = {
     "flutter": Target(
         package="flutter",
         ios_dir="flutter/ios",
-        modules=("Clikgate", "ClikgateEngage"),
+        modules=("Clikgate", "ClikgateEngage", "ClikgatePush"),
         podspec="ios/Clikgate.podspec",
-        rewrites=(_objc_class_name("ClikgateFlutterSDK"),),
+        rewrites=(_objc_class_name("ClikgateFlutterSDK"), *_push_extras_name("ClikgateFlutterPushExtras")),
     ),
     "react-native": Target(
         package="react-native",
         ios_dir="react-native/ios",
-        modules=("Clikgate", "ClikgateEngage"),
+        modules=("Clikgate", "ClikgateEngage", "ClikgatePush"),
         podspec="ios/Clikgate.podspec",
-        rewrites=(_objc_class_name("ClikgateReactNativeSDK"),),
+        rewrites=(_objc_class_name("ClikgateReactNativeSDK"), *_push_extras_name("ClikgateReactNativePushExtras")),
     ),
     # The in-app messages add-on, compiled into @clikgate/react-native-engage's module. It reaches the SDK (and its
     # Engage helpers) in @clikgate/react-native's module.
@@ -277,6 +287,20 @@ EXTERNAL SOURCES:
 """
 
 
+def push_extras_problems(bundle: Path) -> list[str]:
+    """Whether the copy's core looks for the very Objective-C name its push module has, and not the SDK's own."""
+    text = "\n".join(p.read_text() for p in sorted(bundle.rglob("*.swift")))
+    wanted = re.findall(r'NSClassFromString\("(\w*PushExtras)"\)', text)
+    declared = re.findall(r"^@objc\((\w*PushExtras)\)", text, re.M)
+    if len(wanted) != 1 or len(declared) != 1:
+        return [f"the core looks up {wanted}, the push module declares {declared}: expected one of each"]
+    if wanted != declared:
+        return [f"the core looks up {wanted[0]}, the push module is {declared[0]}"]
+    if wanted[0] == "ClikgatePushExtras":
+        return ["the push module has no name of its own"]
+    return []
+
+
 def self_test() -> int:
     failures = []
     with tempfile.TemporaryDirectory() as tmp:
@@ -303,6 +327,31 @@ def self_test() -> int:
                 failures.append(f"{target.package}: a rewrite that matches nothing was not refused")
             except BundleError:
                 pass
+    names = set()
+    for package in ("flutter", "react-native"):
+        target = TARGETS[package]
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp) / BUNDLE_DIR
+            write_bundle(target, bundle)
+            failures += [f"{package}: {p}" for p in push_extras_problems(bundle)]
+            push = bundle / "ClikgatePush" / "ClikgatePush.swift"
+            text = push.read_text()
+            names.update(re.findall(r"^@objc\((\w*PushExtras)\)", text, re.M))
+            push.write_text(re.sub(r"^@objc\(\w*PushExtras\)", "@objc(OtherPushExtras)", text, flags=re.M))
+            if not push_extras_problems(bundle):
+                failures.append(f"{package}: two different names of the push module's class were not found")
+        # With either of the two places gone from the sources, the copy is refused
+        for rule in _push_extras_name("X"):
+            changed = Target(target.package, target.ios_dir, target.modules, target.podspec,
+                             (Rewrite(rule.pattern, "", 1),) + target.rewrites)
+            with tempfile.TemporaryDirectory() as tmp:
+                try:
+                    write_bundle(changed, Path(tmp) / BUNDLE_DIR)
+                    failures.append(f"{package}: a missing push module name was not refused ({rule.pattern})")
+                except BundleError:
+                    pass
+    if len(names) != 2:
+        failures.append(f"the Flutter and React Native copies share a push module name: {sorted(names)}")
     if failures:
         print("bundle_ios_sdk self-test failed:")
         for f in failures:

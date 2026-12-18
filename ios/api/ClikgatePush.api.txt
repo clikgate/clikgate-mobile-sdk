@@ -1,0 +1,2 @@
+Clikgate Clikgate.handlePushOpened(_:): @discardableResult @objc(handlePushOpened:) func handlePushOpened(_ userInfo: [AnyHashable : Any]) -> Bool
+Clikgate Clikgate.setPushOptOut(_:): @objc func setPushOptOut(_ optOut: Bool)

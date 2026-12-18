@@ -13,12 +13,8 @@ final class PersistedState: @unchecked Sendable {
     var pushToken: String?
     var pushProvider: String?
     var pushApnsEnvironment: String?
-    /// `PushPayload.hash` of the last token (and push preferences) the server acknowledged.
+    /// sha256(provider + token) of the last token the server acknowledged.
     var lastPushHash: String?
-    /// `setPushOptOut`: the app's own push opt-out; nil until the app sets it.
-    var pushOptOut: Bool?
-    /// The delivery IDs of the last opened pushes reported (20), so a repeat is never sent again.
-    var pushOpens: [String] = []
     /// `automaticPushToken` registered on an earlier launch (for the missing-token warning).
     var autoPushRegistered = false
     var customerUserId: String?
@@ -89,8 +85,6 @@ final class PersistedState: @unchecked Sendable {
         pushProvider = j.str("push_provider")
         pushApnsEnvironment = j.str("push_apns_environment")
         lastPushHash = j.str("last_push_hash")
-        pushOptOut = j.bool("push_opt_out")
-        pushOpens = j.strings("recent_push_opens")
         autoPushRegistered = j.bool("auto_push_registered") ?? false
         customerUserId = j.str("customer_user_id")
         identityToken = j.str("identity_token")
@@ -146,8 +140,6 @@ final class PersistedState: @unchecked Sendable {
         b.set("push_provider", pushProvider)
         b.set("push_apns_environment", pushApnsEnvironment)
         b.set("last_push_hash", lastPushHash)
-        b.set("push_opt_out", pushOptOut)
-        b.set("recent_push_opens", pushOpens)
         b.set("auto_push_registered", autoPushRegistered)
         b.set("customer_user_id", customerUserId)
         b.set("identity_token", identityToken)

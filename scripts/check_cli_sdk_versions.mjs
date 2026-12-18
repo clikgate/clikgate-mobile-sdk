@@ -28,6 +28,8 @@
 //                     ClikgateEngage = ENGAGE.ios.version in react-native-engage/, ClikgateEngageBlocks =
 //                     ENGAGE.ios.version in react-native-engage-blocks/, whose pod needs exactly
 //                     @clikgate/react-native-engage's pod at ENGAGE.reactNative.minimum.
+//   flutter/ios/clikgate_flutter/Package.swift   the Clikgate Swift package it needs from = SDK.ios.version (the plugin
+//                     calls the native SDK of its own release; an older one may lack a product or a call)
 //
 // Usage: node scripts/check_cli_sdk_versions.mjs   (Node 18+, no dependencies)
 // When an SDK version changes, update cli/src/constants.ts (and the CLI's snapshots, docs and
@@ -217,6 +219,8 @@ const bundled = (dir, pod, version) => {
 };
 if (sdk.ios) {
   bundled('flutter', 'Clikgate', sdk.ios.version);
+  const flutterSpm = 'flutter/ios/clikgate_flutter/Package.swift';
+  expect('Clikgate Swift package of the Flutter plugin', sdk.ios.version, match(read(flutterSpm), /clikgate-ios-sdk\.git", from: "([^"]+)"/, flutterSpm), `${flutterSpm} from`);
   bundled('react-native', 'Clikgate', sdk.ios.version);
 }
 if (engage.ios) {

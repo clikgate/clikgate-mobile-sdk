@@ -2,6 +2,9 @@ import Flutter
 import UIKit
 #if !CLIKGATE_BUNDLED_SDK // CocoaPods: the SDK is compiled into this module (BundledSDK)
 @_spi(ClikgateWrapper) @_spi(ClikgateEngage) import Clikgate
+#if canImport(ClikgatePush)
+import ClikgatePush // Swift Package Manager: handlePushOpened and setPushOptOut are a module of their own
+#endif
 #endif
 
 /// iOS side of `clikgate_flutter`: implements the platform channel over the native Clikgate SDK.

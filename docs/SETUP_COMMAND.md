@@ -173,7 +173,7 @@ The command writes the dependency into the manifest itself, so the diff shows it
   (`sdk.version`) when the app has the Clikgate pod and not the Swift package.
 - An existing, older constraint is never rewritten: setup lists it as a manual step ("Update clikgate_flutter … to ^2.1.0") and doctor warns (`sdk.version`, minimum 2.1.0 for Flutter, React Native, Android and iOS).
 - The SDKs' `platformDomainBrowserFallback` option (default on) is never written.
-  - Native iOS: it prints the Xcode "Add Package Dependencies" steps for `https://github.com/clikgate/clikgate-ios-sdk` (from the current SDK version) as a manual step, with or without a Podfile. It doesn't edit Swift package references in `project.pbxproj`: they are several linked objects, and a partial edit breaks the project.
+  - Native iOS: it prints the Xcode "Add Package Dependencies" steps for `https://github.com/clikgate/clikgate-ios-sdk` (from the current SDK version) as a manual step, with or without a Podfile. The step names the `ClikgatePush` product for apps Clikgate sends flow pushes for; an app whose Swift code already calls `handlePushOpened` or `setPushOptOut` without that product gets a step of its own to add it. It doesn't edit Swift package references in `project.pbxproj`: they are several linked objects, and a partial edit breaks the project.
 
 ## Websites: `npx @clikgate/setup website`
 

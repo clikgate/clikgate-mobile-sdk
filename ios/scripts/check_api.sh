@@ -43,6 +43,8 @@ xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name ClikgateMessages -parse-
   -emit-module -emit-module-path "$WORK/ClikgateMessages.swiftmodule" $(find "$IOS_DIR/Sources/ClikgateMessages" -name '*.swift' | sort)
 xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name ClikgateNotificationService -parse-as-library \
   -emit-module -emit-module-path "$WORK/ClikgateNotificationService.swiftmodule" $(find "$IOS_DIR/Sources/ClikgateNotificationService" -name '*.swift' | sort)
+xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name ClikgatePush -parse-as-library -I "$WORK" \
+  -emit-module -emit-module-path "$WORK/ClikgatePush.swiftmodule" $(find "$IOS_DIR/Sources/ClikgatePush" -name '*.swift' | sort)
 xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name ClikgateEngageBlocks -parse-as-library -I "$WORK" \
   -emit-module -emit-module-path "$WORK/ClikgateEngageBlocks.swiftmodule" $(find "$IOS_DIR/Sources/ClikgateEngageBlocks" -name '*.swift' | sort)
 
@@ -90,6 +92,7 @@ check_snapshot Clikgate
 check_snapshot ClikgateEngage
 check_snapshot ClikgateMessages
 check_snapshot ClikgateNotificationService
+check_snapshot ClikgatePush
 check_snapshot ClikgateEngageBlocks
 
 echo "==> Core boundary"
@@ -112,11 +115,14 @@ else
   echo "core public API has no leaderboard / referral-stats / link-creation / code / share / identity-signal API"
 fi
 
-if grep -rnE '^\s*(@[_A-Za-z()]+\s+)*import\s+(ClikgateEngage|ClikgateMessages)' "$IOS_DIR/Sources/Clikgate"; then
-  echo "error: Sources/Clikgate imports ClikgateEngage or ClikgateMessages" >&2; fail=1
+if grep -rnE '^\s*(@[_A-Za-z()]+\s+)*import\s+(ClikgateEngage|ClikgateMessages|ClikgatePush)' "$IOS_DIR/Sources/Clikgate"; then
+  echo "error: Sources/Clikgate imports ClikgateEngage, ClikgateMessages or ClikgatePush" >&2; fail=1
 fi
 if grep -rnE '^\s*(@[_A-Za-z()]+\s+)*import\s+ClikgateMessages' "$IOS_DIR/Sources/ClikgateEngage"; then
   echo "error: Sources/ClikgateEngage imports ClikgateMessages" >&2; fail=1
+fi
+if grep -rnE '^\s*(@[_A-Za-z()]+\s+)*import\s+Clikgate[A-Z]' "$IOS_DIR/Sources/ClikgatePush"; then
+  echo "error: Sources/ClikgatePush imports another Clikgate module than the core" >&2; fail=1
 fi
 # The notification service helper runs in an app extension: it stands alone (no Clikgate module, no UIApplication)
 if grep -rnE '^\s*(@[_A-Za-z()]+\s+)*import\s+(Clikgate|UIKit)' "$IOS_DIR/Sources/ClikgateNotificationService"; then
@@ -134,10 +140,11 @@ if not m or "dependencies" in m.group(1):
 products = {p.group(1): re.findall(r'"([^"]+)"', p.group(2))
             for p in re.finditer(r'\.library\(\s*name:\s*"([^"]+)",\s*targets:\s*\[([^\]]*)\]', pkg)}
 wanted = {"Clikgate": ["Clikgate", "ClikgateEngage"], "ClikgateEngage": ["ClikgateMessages"],
-          "ClikgateNotificationService": ["ClikgateNotificationService"], "ClikgateEngageBlocks": ["ClikgateEngageBlocks"]}
+          "ClikgateNotificationService": ["ClikgateNotificationService"], "ClikgatePush": ["ClikgatePush"],
+          "ClikgateEngageBlocks": ["ClikgateEngageBlocks"]}
 if products != wanted:
     sys.exit(f"error: Package.swift: the Clikgate product holds Clikgate and ClikgateEngage; the ClikgateEngage add-on holds "
-             f"ClikgateMessages only; ClikgateNotificationService holds itself; the blocks add-on holds ClikgateEngageBlocks "
+             f"ClikgateMessages only; ClikgateNotificationService and ClikgatePush hold themselves; the blocks add-on holds ClikgateEngageBlocks "
              f"only; nothing else (found {products})")
 m = re.search(r'\.target\(\s*name:\s*"ClikgateEngageBlocks",(.*?)\n\s*\),', pkg, re.S)
 if not m or re.findall(r'dependencies:\s*\[([^\]]*)\]', m.group(1)) != ['"ClikgateMessages"']:

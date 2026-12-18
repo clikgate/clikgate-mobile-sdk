@@ -2,7 +2,6 @@ import Foundation
 import Security
 import UIKit
 import SafariServices
-import UserNotifications
 #if canImport(AdServices)
 import AdServices
 #endif
@@ -317,29 +316,6 @@ struct SystemRemoteNotifications: RemoteNotificationRegistering {
     @MainActor func register() {
         guard !Bundle.main.bundlePath.hasSuffix(".appex") else { return }
         UIApplication.shared.registerForRemoteNotifications()
-    }
-
-    func permission() async -> String? {
-        // In an app or its extension only: elsewhere (a logic test without a host app) the center raises
-        guard Bundle.main.bundleURL.pathExtension.hasPrefix("app") else { return nil }
-        return await Self.answer(within: 1) { done in
-            UNUserNotificationCenter.current().getNotificationSettings {
-                // notDetermined 0, denied 1, authorized 2, provisional 3, ephemeral 4
-                let r = $0.authorizationStatus.rawValue
-                done(r == 0 ? nil : r == 1 ? "denied" : r == 2 ? "allowed" : "provisional")
-            }
-        }
-    }
-
-    /// `read`'s answer, or nil when none came within `seconds`: a system service that doesn't answer can't stall
-    /// `start()` or a return to the foreground.
-    static func answer(within seconds: Double, _ read: (@escaping @Sendable (String?) -> Void) -> Void) async -> String? {
-        let once = ResumeOnce<String?>()
-        return await withCheckedContinuation { c in
-            once.set(c)
-            read { once.resume($0) }
-            DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { once.resume(nil) }
-        }
     }
 }
 

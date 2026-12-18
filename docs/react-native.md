@@ -573,8 +573,9 @@ Handling notification taps natively on iOS instead? Call `ClikgateRN.handlePushO
 configures the SDK. On Android, taps on pushes the system showed while the app was in the background are reported
 without any call; passing the same push to `handlePushOpened` as well is fine, each push is reported once.
 `handlePushOpened` and `setPushOptOut` never reject, so a bare listener is safe; an open passed before `configure`
-is reported right after it. For images on iOS, add a Notification Service Extension with the `ClikgateNotificationService` pod
-(see the iOS guide, section 8). Clikgate's flow pushes carry `cg.t == "fp"` (APNs) or `cg_t == "fp"` (FCM data);
+is reported right after it. For images on iOS, add a Notification Service Extension with the `ClikgateNotificationService`
+product of the Clikgate Swift package, also in apps that use CocoaPods (see the iOS guide, section 8). The calls above
+need nothing added: the package's pod carries them. Clikgate's flow pushes carry `cg.t == "fp"` (APNs) or `cg_t == "fp"` (FCM data);
 `isClikgateMessage` stays false for them: they are meant to be shown.
 
 ## 7. Expo config plugin

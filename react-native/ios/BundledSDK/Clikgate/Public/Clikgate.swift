@@ -38,7 +38,6 @@ public final class Clikgate: NSObject, @unchecked Sendable {
     private var preRegion: (value: String?, set: Bool) = (nil, false)
     private var preFirebase: ClikgateFirebaseForwardingOptions?
     private var preODM = false
-    private var preOptOut: Bool?
 
     /// Use `Clikgate.shared`. (Internal so tests can create isolated instances.)
     override init() {
@@ -85,13 +84,13 @@ public final class Clikgate: NSObject, @unchecked Sendable {
         core = c
         let early = preConfigureURLs
         preConfigureURLs = []
-        let consent = preConsent, region = preRegion, firebase = preFirebase, odm = preODM, optOut = preOptOut
-        preConsent = nil; preRegion = (nil, false); preFirebase = nil; preODM = false; preOptOut = nil
+        let consent = preConsent, region = preRegion, firebase = preFirebase, odm = preODM
+        preConsent = nil; preRegion = (nil, false); preFirebase = nil; preODM = false
         lock.unlock()
 
         let inBackground = Self.isApplicationInBackground()
         Task {
-            await c.prepare(consent: consent, region: region, firebase: firebase, odm: odm, optOut: optOut)
+            await c.prepare(consent: consent, region: region, firebase: firebase, odm: odm)
             await c.start(launchedInBackground: inBackground, startTimers: startTimers)
         }
         if startTimers { observeLifecycle(c) }
@@ -406,27 +405,11 @@ public final class Clikgate: NSObject, @unchecked Sendable {
         RemoteNotification.isClikgateMessage(userInfo)
     }
 
-    /// Call with `response.notification.request.content.userInfo` from
-    /// `userNotificationCenter(_:didReceive:withCompletionHandler:)`. For a push Clikgate sent for a flow, reports
-    /// that it was opened and returns true; for any other push it does nothing and returns false. Each push is
-    /// reported once, however often this is called with it.
-    @discardableResult @objc(handlePushOpened:)
-    public func handlePushOpened(_ userInfo: [AnyHashable: Any]) -> Bool {
-        guard let id = RemoteNotification.deliveryId(userInfo) else { return false }
-        guard let c = currentCore else { logger.warning("handlePushOpened called before configure"); return true }
-        Task { await c.pushOpened(id) }
-        return true
-    }
-
-    /// The person turned the app's marketing push off (`true`) or back on (`false`) in the app's own settings.
-    /// Clikgate never sends a flow push to a device that is opted out. Kept on the device and sent with the token.
-    /// Called before configure, the last value is applied when it runs.
-    @objc public func setPushOptOut(_ optOut: Bool) {
-        lock.lock()
-        let c = core
-        if c == nil { preOptOut = optOut }
-        lock.unlock()
-        if let c = c { Task { await c.setPushOptOut(optOut) } }
+    /// The `ClikgatePush` module's notification permission and push opt-out (a JSON object) when the app links it,
+    /// sent with the push token. (Found by its Objective-C name, so the core never depends on it.)
+    static func pushExtras() -> NSDictionary? {
+        let c: AnyObject? = NSClassFromString("ClikgateReactNativePushExtras")
+        return c?.perform(NSSelectorFromString("extras"))?.takeUnretainedValue() as? NSDictionary
     }
 
     /// Pure check usable anywhere (notification service extensions, before configure).

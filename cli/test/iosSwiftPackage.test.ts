@@ -102,6 +102,35 @@ describe('native iOS: Swift Package Manager only', () => {
     expect(ui.text).toContain('remove this line');
   });
 
+  it('the Swift package step names the push library; no step of its own for an app without the push calls', async () => {
+    for (const fixture of ['ios-uikit', 'ios-swiftui']) {
+      const ui = await setup(copyFixture(fixture));
+      expect(ui.text).toContain('If Clikgate sends pushes for your flows, add the ClikgatePush library too');
+      expect(ui.text).not.toContain('Add ClikgatePush');
+    }
+  });
+
+  it.each(['Clikgate.shared.handlePushOpened(info)', 'Clikgate.shared.setPushOptOut(true)'])(
+    'an app that calls %s: the push library has a step of its own until the project has it',
+    async (call) => {
+      const dir = copyFixture('ios-uikit');
+      const pbxproj = path.join(dir, 'UIKitApp.xcodeproj', 'project.pbxproj');
+      const delegate = [...snapshotTree(dir).keys()].find((f) => f.endsWith('AppDelegate.swift'))!;
+      fs.appendFileSync(path.join(dir, delegate), `\nfunc pushCall(_ info: [AnyHashable: Any]) { ${call} }\n`);
+      addClikgateSwiftPackage(pbxproj);
+      let ui = await setup(dir);
+      expect(ui.text).toContain('Add ClikgatePush');
+      expect(ui.text).toContain(`add the ClikgatePush library from the Clikgate Swift package (${SPM}`);
+      expect(ui.text).toContain('`import ClikgatePush` in the files that call them');
+
+      fs.writeFileSync(pbxproj, fs.readFileSync(pbxproj, 'utf8').replace('/* End XCBuildConfiguration section */', '/* End XCBuildConfiguration section */\n\t\tC1 /* ClikgatePush */ = {\n\t\t\tisa = XCSwiftPackageProductDependency;\n\t\t\tproductName = ClikgatePush;\n\t\t};'));
+      expect(fs.readFileSync(pbxproj, 'utf8')).toContain('productName = ClikgatePush;');
+      ui = await setup(dir);
+      expect(ui.text).not.toContain('Add ClikgatePush');
+      expect(ui.text).toContain('ClikgatePush Swift package product');
+    }
+  );
+
   it('in-app messages: the add-on is asked for from the Swift package, never as a pod', async () => {
     const dir = copyFixture('ios-uikit');
     const before = podfile(dir);

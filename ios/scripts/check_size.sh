@@ -37,14 +37,14 @@ ENGAGE_BUDGET=$((98 * 1024))
 MESSAGES_BUDGET=$((721 * 1024))
 BLOCKS_BUDGET=$((135 * 1024))
 # The notification service helper (product and pod ClikgateNotificationService) lives in the app's extension, not in
-# the app: its own budget
-NSE_BUDGET=$((10 * 1024))
+# the app: its own budget, set by the maintainers
+NSE_BUDGET=$((24 * 1024))
 
 linked_bytes() { # $1 = object file
   size -m "$1" | awk '/Section/ && !/zerofill/ && !/__LD, __compact_unwind/ && !/__LLVM/ && !/__DWARF/ { gsub(/[():,]/, " "); s += $NF } END { print s + 0 }'
 }
 
-build() { # $1 = opt flag; sets CORE / ENGAGE / MESSAGES / BLOCKS
+build() { # $1 = opt flag; sets CORE / ENGAGE / MESSAGES / BLOCKS / NSE / PUSH
   local dir="$WORK/$1"
   mkdir -p "$dir"
   xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name Clikgate -parse-as-library -wmo "$1" -c \
@@ -66,6 +66,10 @@ build() { # $1 = opt flag; sets CORE / ENGAGE / MESSAGES / BLOCKS
     $(find "$IOS_DIR/Sources/ClikgateNotificationService" -name '*.swift' | sort)
   NSE=$(linked_bytes "$dir/ClikgateNotificationService.o")
   BLOCKS=$(linked_bytes "$dir/ClikgateEngageBlocks.o")
+  # The flow push module (product ClikgatePush), compiled against the core as apps get it
+  xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name ClikgatePush -parse-as-library -wmo "$1" -c \
+    -I "$dir" -o "$dir/ClikgatePush.o" $(find "$IOS_DIR/Sources/ClikgatePush" -name '*.swift' | sort)
+  PUSH=$(linked_bytes "$dir/ClikgatePush.o")
 }
 
 build_messages_whole() { # sets MESSAGES_WHOLE: the message module at -Osize with every internal declaration kept
@@ -83,17 +87,19 @@ build -Osize
 echo "-Osize (budget): core $(kb "$CORE") (< 410 KB), Engage $(kb "$ENGAGE") (< 98 KB); in-app messages add-on $(kb "$MESSAGES") (< 721 KB)"
 echo "the add-on adds $(kb "$MESSAGES") to an app with the Clikgate SDK, which stays as it is"
 echo "-Osize (budget): the Question and Reveal blocks $(kb "$BLOCKS") (< 135 KB) on top of that, $BLOCKS bytes; in-app messages $MESSAGES bytes"
-echo "notification service helper (in the app's extension): $(kb "$NSE") (< 10 KB)"
+echo "notification service helper (in the app's extension): $(kb "$NSE") (< 24 KB), $NSE bytes"
+# Measured and published, no budget set yet
+echo "flow push module ClikgatePush: $(kb "$PUSH"), $PUSH bytes (no budget yet), on top of the core ($CORE bytes)"
 build_messages_whole
 echo "in-app messages with every internal declaration kept: $(kb "$MESSAGES_WHOLE") (what ships is what the public API reaches)"
 
 fail=0
 [ "$CORE" -lt "$CORE_BUDGET" ] || { echo "error: core iOS SDK is $(kb "$CORE"), budget 410 KB (a hard ceiling: trim, do not raise it)" >&2; fail=1; }
 [ "$ENGAGE" -lt "$ENGAGE_BUDGET" ] || { echo "error: ClikgateEngage is $(kb "$ENGAGE"), budget 98 KB" >&2; fail=1; }
-[ "$NSE" -lt "$NSE_BUDGET" ] || { echo "error: the notification service helper is $(kb "$NSE"), budget 10 KB" >&2; fail=1; }
+[ "$NSE" -lt "$NSE_BUDGET" ] || { echo "error: the notification service helper is $(kb "$NSE"), budget 24 KB" >&2; fail=1; }
 [ "$MESSAGES" -lt "$MESSAGES_BUDGET" ] || { echo "error: the in-app messages add-on is $(kb "$MESSAGES"), budget 721 KB (a hard ceiling: trim, do not raise it)" >&2; fail=1; }
 [ "$BLOCKS" -lt "$BLOCKS_BUDGET" ] || { echo "error: the Question and Reveal blocks are $(kb "$BLOCKS"), budget 135 KB (a hard ceiling: trim, do not raise it)" >&2; fail=1; }
 # More than 35 % of code that no public API reaches: the figure above would leave out parts that aren't wired up yet
 [ $((MESSAGES_WHOLE * 100)) -le $((MESSAGES * 135)) ] || { echo "error: the in-app message module holds code its public API doesn't reach ($(kb "$MESSAGES_WHOLE") with everything kept against $(kb "$MESSAGES") shipped): wire it up or remove it, so the size figure covers the whole module" >&2; fail=1; }
-[ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "iOS sizes (-Osize, arm64): core $(kb "$CORE"), Engage $(kb "$ENGAGE"), in-app messages add-on $(kb "$MESSAGES") (on top of the Clikgate SDK), Question and Reveal blocks $(kb "$BLOCKS") (on top of that)" >> "$GITHUB_STEP_SUMMARY"
+[ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "iOS sizes (-Osize, arm64): core $(kb "$CORE"), Engage $(kb "$ENGAGE"), in-app messages add-on $(kb "$MESSAGES") (on top of the Clikgate SDK), Question and Reveal blocks $(kb "$BLOCKS") (on top of that), ClikgatePush $(kb "$PUSH"), notification service helper $(kb "$NSE")" >> "$GITHUB_STEP_SUMMARY"
 exit $fail

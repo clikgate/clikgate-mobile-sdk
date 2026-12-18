@@ -92,6 +92,37 @@ jobs:
       - name: No Clikgate pod in the CocoaPods install
         run: python3 scripts/bundle_ios_sdk.py --check-podfile-lock flutter/example/ios/Podfile.lock clikgate_flutter
 
+  # The same example with Swift Package Manager, as apps that turned it on build it: the plugin's Package.swift, with the
+  # native SDK's products from ios/ (the job above builds the plugin's pod).
+  ios-swift-package:
+    if: vars.RELEASE_WITHOUT_MACOS != 'true'
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode 26
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)" && xcodebuild -version
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Build example for the iOS simulator with Swift Package Manager
+        working-directory: flutter/example
+        run: |
+          flutter config --enable-swift-package-manager
+          flutter build ios --simulator --debug --no-codesign
+      - name: The plugin came from its Swift package, with the push module, and not from CocoaPods
+        working-directory: flutter/example
+        run: |
+          grep -n "clikgate_flutter" ios/Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage/Package.swift
+          if [ -f ios/Pods/Manifest.lock ] && grep -iE "^  - \"?clikgate" ios/Pods/Manifest.lock; then
+            echo "CocoaPods installed a Clikgate pod"; exit 1; fi
+          find build/ios/iphonesimulator/Runner.app -type f \( -name "Runner*" -o -name "*.dylib" -o -path "*.framework/*" \) \
+            -exec nm {} + > "$RUNNER_TEMP/symbols.txt" 2>/dev/null || true
+          for class in Clikgate ClikgatePushExtras; do
+            grep -E " [SsDd] _OBJC_CLASS_\\\$_$class\$" "$RUNNER_TEMP/symbols.txt" || { echo "the app has no class $class"; exit 1; }
+          done
+
   # Runs example/integration_test on an Android emulator against a sandbox backend.
   # Configure repository variable CLIKGATE_API_BASE_URL and secrets CLIKGATE_SDK_KEY,
   # CLIKGATE_PROGRAM_ID (the tests skip themselves when the URL is empty).
@@ -136,7 +167,8 @@ jobs:
       !cancelled() && vars.PUBLIC_SDK_RELEASES_ENABLED == 'true' && startsWith(github.ref, 'refs/tags/flutter-v')
       && needs.dart.result == 'success' && needs.android.result == 'success'
       && (needs.ios.result == 'success' || (needs.ios.result == 'skipped' && vars.RELEASE_WITHOUT_MACOS == 'true'))
-    needs: [dart, android, ios]
+      && (needs.ios-swift-package.result == 'success' || (needs.ios-swift-package.result == 'skipped' && vars.RELEASE_WITHOUT_MACOS == 'true'))
+    needs: [dart, android, ios, ios-swift-package]
     runs-on: ubuntu-latest
     environment: pub-dev
     permissions:

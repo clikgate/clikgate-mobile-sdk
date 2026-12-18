@@ -61,7 +61,7 @@ export const SDK = {
   flutter: { package: 'clikgate_flutter', constraint: '^2.1.8', minimum: '2.1.8' },
   reactNative: { package: '@clikgate/react-native', constraint: '^2.1.8', minimum: '2.1.8' },
   android: { group: 'com.clikgate', artifact: 'clikgate-android', version: '2.1.8' },
-  ios: { pod: 'Clikgate', podConstraint: '~> 2.1', spm: 'https://github.com/clikgate/clikgate-ios-sdk', version: '2.1.8' },
+  ios: { pod: 'Clikgate', podConstraint: '~> 2.1', spm: 'https://github.com/clikgate/clikgate-ios-sdk', version: '2.1.8', pushProduct: 'ClikgatePush' },
 } as const;
 
 /**

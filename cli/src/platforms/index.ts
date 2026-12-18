@@ -344,6 +344,16 @@ function planIosPods(pb: PlanBuilder, ctx: PlanContext, ios: IosProject): void {
   }
 }
 
+/** `handlePushOpened` and `setPushOptOut` are in a product of their own: without it, an app that calls them doesn't build. */
+function planIosPush(pb: PlanBuilder, ios: IosProject, swift: string[]): void {
+  if (!swift.some((f) => /\.(handlePushOpened|setPushOptOut)\s*\(/.test(read(f)))) return;
+  if (read(ios.pbxproj).includes(`productName = ${SDK.ios.pushProduct};`)) return pb.done(`${SDK.ios.pushProduct} Swift package product`);
+  pb.manual(
+    `Add ${SDK.ios.pushProduct}`,
+    `The app calls \`handlePushOpened\` or \`setPushOptOut\`, which are in a library of their own. In Xcode: select the ${ios.target} target › General › Frameworks, Libraries, and Embedded Content › +, add the ${SDK.ios.pushProduct} library from the Clikgate Swift package (${SDK.ios.spm}; add the package first if it isn't in the project), and \`import ${SDK.ios.pushProduct}\` in the files that call them.`
+  );
+}
+
 function planIos(pb: PlanBuilder, ctx: PlanContext): void {
   const ios = ctx.ios!;
   planIosPods(pb, ctx, ios);
@@ -351,13 +361,14 @@ function planIos(pb: PlanBuilder, ctx: PlanContext): void {
   else
     pb.manual(
       'Add the Clikgate Swift package',
-      `In Xcode: File › Add Package Dependencies…, enter ${SDK.ios.spm}, choose "Up to Next Major Version" from ${SDK.ios.version}, and add the Clikgate library to the ${ios.target} target.${ios.podfile ? ' Use Swift Package Manager even though the app uses CocoaPods: CocoaPods has the Clikgate SDK only up to 2.1.7.' : ''} (The setup command doesn't edit Swift package references in project.pbxproj: Xcode writes several linked objects for them and a partial edit would break the project.)`
+      `In Xcode: File › Add Package Dependencies…, enter ${SDK.ios.spm}, choose "Up to Next Major Version" from ${SDK.ios.version}, and add the Clikgate library to the ${ios.target} target. If Clikgate sends pushes for your flows, add the ${SDK.ios.pushProduct} library too: \`handlePushOpened\` and \`setPushOptOut\` are in it (\`import ${SDK.ios.pushProduct}\`).${ios.podfile ? ' Use Swift Package Manager even though the app uses CocoaPods: CocoaPods has the Clikgate SDK only up to 2.1.7.' : ''} (The setup command doesn't edit Swift package references in project.pbxproj: Xcode writes several linked objects for them and a partial edit would break the project.)`
     );
+  const swift = targetSwiftFiles(ios);
+  planIosPush(pb, ios, swift);
   planEngage(pb, ctx);
   nativeLinks(pb, ctx, false);
   uriScheme(pb, ctx);
 
-  const swift = targetSwiftFiles(ios);
   const swiftUI = swift.find((f) => /@main\s+struct\s+\w+\s*:\s*(SwiftUI\.)?App\b/.test(read(f)));
   const appDelegate = swift.find((f) => /class\s+\w+\s*:[^{]*UIApplicationDelegate/.test(read(f)));
   const sceneDelegate = swift.find((f) => /class\s+\w+\s*:[^{]*UIWindowSceneDelegate/.test(read(f)));
