@@ -20,7 +20,10 @@ jobs:
     runs-on: macos-15 # has Xcode 26.x (selected below); macos-26 runners got no capacity in Nov 2026
     timeout-minutes: 45
     steps:
+      # Full history: the check that the SDK is unchanged by the add-on compares against where this branch left main
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Select Xcode 26
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)" && xcodebuild -version
       - name: Pick an iPhone simulator on the newest iOS runtime of this image
