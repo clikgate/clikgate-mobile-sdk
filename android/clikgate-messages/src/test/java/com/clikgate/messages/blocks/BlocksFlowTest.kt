@@ -495,17 +495,16 @@ internal class BlocksFlowTest : FeatureTest() {
     }
 
     /** This thread's CPU time, in nanoseconds (the wall clock where the JVM can't tell). */
-    private fun workNanos(): Long {
-        val cpu = runCatching { threadCpuTime.invoke(threads) as Long }.getOrDefault(-1L)
-        return if (cpu >= 0) cpu else System.nanoTime()
-    }
+    private fun workNanos(): Long = CPU_TIME?.invoke(THREADS) as Long? ?: System.nanoTime()
 
     private companion object {
-        // By name: unit tests compile against android.jar, which has no java.lang.management; the JVM they run on does
-        private val threads: Any? = Class.forName("java.lang.management.ManagementFactory").getMethod("getThreadMXBean").invoke(null)
-        private val threadCpuTime = Class.forName("java.lang.management.ThreadMXBean").getMethod("getCurrentThreadCpuTime")
-
         /** How much slower than this machine a low-end phone's main thread is taken to be. */
         const val LOW_END = 8
+
+        // By name: Android's own class library, which the tests compile against, has no java.lang.management
+        private val THREADS_TYPE = Class.forName("java.lang.management.ThreadMXBean")
+        val THREADS: Any = Class.forName("java.lang.management.ManagementFactory").getMethod("getThreadMXBean").invoke(null)!!
+        val CPU_TIME: java.lang.reflect.Method? = THREADS_TYPE.getMethod("getCurrentThreadCpuTime")
+            .takeIf { THREADS_TYPE.getMethod("isCurrentThreadCpuTimeSupported").invoke(THREADS) == true }
     }
 }
