@@ -47,8 +47,8 @@ actor ClikgateCore {
     private var pushOpens: [String] = []
     /// A push token on its way (one at a time), and the one Clikgate refused for good in this launch.
     private var pushSending = false, pushRefused: String?
-    /// When each push call (`o` opened, at most 30; `t` token, 20) was sent in the last hour.
-    private var pushSends: [String: [Date]] = [:]
+    /// Push calls (opened, at most 30; token, 20) sent since `pushHour` began.
+    private var pushHour = Date.distantPast, pushSends = [0, 0]
     /// Test SDK key (`cg_sdk_test_`): goal results get one clear log line; handled deep links are reported.
     let testMode: Bool
     /// `goal()` completions by queue id, settled when Clikgate answers (in memory only).
@@ -930,8 +930,9 @@ actor ClikgateCore {
         // After the goals, and an open that arrived meanwhile too; a long `Retry-After` drops the open
         while !pushOpens.isEmpty {
             let id = pushOpens.removeFirst()
-            guard pushBudget("o", 30) else { continue }
-            state.pushOpens = Array((state.pushOpens + [id]).suffix(20))
+            guard pushBudget(0, 30) else { continue }
+            state.pushOpens.append(id)
+            if state.pushOpens.count > 20 { state.pushOpens.removeFirst() }
             save()
             _ = await call("POST", "v1/sdk/push/opened", body: encode(["delivery_id": id]), retry: .attempts(5), maxRetryDelay: 300)
         }
@@ -1098,11 +1099,13 @@ actor ClikgateCore {
         if pushTokensOn, let p = await deps.remoteNotifications.permission() { pushPermission = p }
     }
 
-    /// At most `most` of a push call in any hour, counted when sent: a loop in the app can't run away.
-    private func pushBudget(_ k: String, _ most: Int) -> Bool {
-        let now = deps.clock.now(), recent = (pushSends[k] ?? []).filter { now.timeIntervalSince($0) < 3600 }
-        pushSends[k] = recent.count < most ? recent + [now] : recent
-        return recent.count < most
+    /// At most `most` of a push call (`i`: 0 opened, 1 token) an hour, counted when sent: a loop in the app can't
+    /// run away. (A clock set back starts a new hour.)
+    private func pushBudget(_ i: Int, _ most: Int) -> Bool {
+        let now = deps.clock.now(), age = now.timeIntervalSince(pushHour)
+        if age >= 3600 || age < 0 { pushHour = now; pushSends = [0, 0] }
+        pushSends[i] += 1
+        return pushSends[i] <= most
     }
 
     func setPushToken(_ token: String, provider: String) async {
@@ -1156,7 +1159,7 @@ actor ClikgateCore {
     /// One at a time; what changed meanwhile goes when it is back (the newest only). One Clikgate refused for good
     /// isn't sent again in this launch.
     private func sendPushTokenIfChanged() async {
-        guard !pushSending, let p = currentPushPayload(), p.hash != pushRefused, pushBudget("t", 20) else { return }
+        guard !pushSending, let p = currentPushPayload(), p.hash != pushRefused, pushBudget(1, 20) else { return }
         var body = p.json
         body["consent"] = state.consent.json()
         pushSending = true
