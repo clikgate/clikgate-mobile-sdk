@@ -73,6 +73,15 @@ CLI_ALLOWED_LINES = {
 }
 VENDOR_MARKER = re.compile(r"^// (node_modules|src)/")
 
+# Clikgate Engage for Flutter refuses plain http except to the phone itself (its loopback address or the name
+# localhost), so a developer can point apiBaseUrl at a server on their own machine. The rule has to name localhost
+# to allow it; it names no host of ours. Exactly these two lines of that one file pass the "internal host" rule
+# (the doc line and the check); the same word anywhere else, in this file or any other, is still a finding.
+LOOPBACK_ALLOWED = {
+    ("pub:flutter_engage/lib/src/assets/transport.dart", "/// - `https` only. Plain `http` goes only to the phone itself, by its loopback address or the name `localhost`: a"),
+    ("pub:flutter_engage/lib/src/assets/transport.dart", "(host == 'localhost' || host == 'localhost.' || (InternetAddress.tryParse(host)?.isLoopback ?? false)));"),
+}
+
 # SwiftUI requires every `UIViewRepresentable` to have a type named `Coordinator` (it is the protocol's associated
 # type), and a compiled binary keeps that name in its reflection data whether or not the code uses one. It is the
 # system's word, not ours, and it can't be renamed or left out. So the "staff only" rule lets the exact word
@@ -181,6 +190,8 @@ def is_compiled(data: bytes) -> bool:
 def scan_text(where: str, text: str, binary: bool, compiled: bool = False) -> None:
     """`binary`: the printable strings of a file that isn't text. `compiled`: that file is compiled code."""
     for no, line in enumerate(text.splitlines(), 1):
+        if not binary and (where, line.strip()) in LOOPBACK_ALLOWED:
+            continue
         for rule, pat, in_binary in RULES:
             if binary and not in_binary:
                 continue
@@ -363,6 +374,10 @@ def self_test() -> int:
         return found
 
     staff = "staff only"
+    host = "internal host"
+    transport = "pub:flutter_engage/lib/src/assets/transport.dart"
+    loopback_lines = sorted(line for where, line in LOOPBACK_ALLOWED if where == transport)
+    loopback = ("\n".join("    " + line for line in loopback_lines) + "\n").encode()
     binary = "ClikgateMessages.framework/ClikgateMessages"
     cases: list[tuple[str, str, bytes, set[str]]] = [
         # The word is still caught in sources, docs and every other text file
@@ -399,6 +414,11 @@ def self_test() -> int:
         ("the word beside another finding of the rule", binary, macho + b"\x00Coordinator for staff\x00", {staff}),
         ("every other word of the rule in a binary", binary, static_library({"ClikgateMessages.o": macho + b"\x00staff console\x00"}), {staff}),
         ("the other rules in a binary", binary, macho + b"\x00TODO remove this\x00", {"note"}),
+        # The loopback exception: those exact lines of that one file only
+        ("the allowed loopback lines", transport, loopback, set()),
+        ("the allowed loopback lines in another file", "pub:flutter_engage/lib/src/other.dart", loopback, {host}),
+        ("another localhost line in the same file", transport, b"const api = 'http://localhost:8000';\n", {host}),
+        ("an allowed line with more on it", transport, loopback_lines[0].encode() + b" localhost:8000\n", {host}),
     ]
     fails = []
     for what, name, data, expected in cases:
