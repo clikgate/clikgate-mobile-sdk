@@ -146,7 +146,7 @@ https://clikgate.com/docs/identify-users
 
 - **Path A, identity token (the default):** the business's server makes the token with the server SDK
   (`createIdentityToken` in Node, `create_identity_token` in Python, `\Clikgate\IdentityToken::create` in PHP,
-  `IdentityTokens.create` / `Create` in Java / .NET; secret `CLIKGATE_IDENTITY_SECRET`, or `CLIKGATE_IDENTITY_SECRETS`
+  `IdentityTokens.create` / `Create` in Java / .NET, `CreateIdentityToken` in Go; secret `CLIKGATE_IDENTITY_SECRET`, or `CLIKGATE_IDENTITY_SECRETS`
   for several apps, server only) and returns it in the sign-in and "current user" responses; the app calls
   `identifyUser(customerId, identityToken)` after sign-in and at app open, and clears it on sign-out
   (`customerId = null`). Tokens are never made in the app.

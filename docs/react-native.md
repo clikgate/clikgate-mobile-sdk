@@ -157,7 +157,7 @@ https://clikgate.com/docs/identify-users
 
 **Path A: identity token (the default).** Your server makes the token in one line with the server SDK (Node
 `createIdentityToken`, Python `create_identity_token`, PHP `\Clikgate\IdentityToken::create`, Java / .NET
-`IdentityTokens.create` / `Create`; the secret is `CLIKGATE_IDENTITY_SECRET`, or `CLIKGATE_IDENTITY_SECRETS` for
+`IdentityTokens.create` / `Create`, Go `CreateIdentityToken`; the secret is `CLIKGATE_IDENTITY_SECRET`, or `CLIKGATE_IDENTITY_SECRETS` for
 several apps, on the server only) and returns it in the sign-in response and the "current user" response the app
 already calls at open. The app passes the newest token:
 

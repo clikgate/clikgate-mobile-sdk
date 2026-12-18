@@ -27,6 +27,7 @@ import {
   isTestHost,
 } from './constants';
 import { detect, detectPackageManager, type Candidate } from './detect';
+import { describeGoServer, detectGoServer, goGuideLines, goServerNote, type GoServer } from './goServer';
 import { chooseWebsite, describeDownloadLink, ensureDownloadLinks, saveWebsite } from './downloadLink';
 import type { DownloadLink } from './api/clikgate';
 import { runLocalChecks, serverChecks, waitForFirstEvent, type Check } from './doctor';
@@ -114,6 +115,32 @@ export async function chooseProject(opts: Options, ui: UI): Promise<Candidate> {
     found.map((c) => `${PLATFORM_LABEL[c.platform]}  ${rel(root, c.root) || '.'}`)
   );
   return found[i];
+}
+
+/** A Go server (go.mod) and no app project, without --platform: the command only shows the Go SDK's guidance. */
+export function goServerOnly(opts: Options): GoServer | undefined {
+  if (opts.platform) return undefined;
+  const root = path.resolve(opts.cwd);
+  if (!exists(root) || detect(root).length) return undefined;
+  return detectGoServer(root);
+}
+
+/** What setup and doctor print for a Go server project. Nothing in the project is read beyond go.mod or changed. */
+export function printGoServer(ui: UI, opts: Options, go: GoServer): void {
+  const cwd = path.resolve(opts.cwd);
+  ui.out(`Found ${describeGoServer(cwd, go)}.`);
+  ui.out('The setup command sets up Flutter, React Native, Expo, Android and iOS app projects and websites. In a Go server project it changes nothing: add the Clikgate Go SDK yourself.');
+  ui.out('');
+  for (const l of goGuideLines()) ui.out(l);
+  ui.out('');
+  ui.out(`If this server serves a website, run ${setupSubcommand('website')} for the web script and the /cg/keep route.`);
+}
+
+/** The one-line note for a folder that has an app project and a Go server. */
+export function printGoServerNote(ui: UI, opts: Options): void {
+  const cwd = path.resolve(opts.cwd);
+  const go = detectGoServer(cwd);
+  if (go) ui.out(goServerNote(cwd, go));
 }
 
 // ----------------------------------------------------------------------------- signed-in work
@@ -433,10 +460,16 @@ interface ManualNote {
 
 export async function runSetup(opts: Options, deps: Deps): Promise<number> {
   const { ui } = deps;
+  const goOnly = goServerOnly(opts);
+  if (goOnly) {
+    printGoServer(ui, opts, goOnly);
+    return EXIT.OK;
+  }
   const candidate = await chooseProject(opts, ui);
   const project = await loadProject(ui, candidate);
   const root = project.root;
   ui.out(`Found ${/^[AEIOU]/.test(PLATFORM_LABEL[candidate.platform]) || candidate.platform === 'ios' ? 'an' : 'a'} ${PLATFORM_LABEL[candidate.platform]} project${root !== path.resolve(opts.cwd) ? ` in ${rel(path.resolve(opts.cwd), root)}` : ''}.`);
+  printGoServerNote(ui, opts);
   const manual: ManualNote[] = [];
 
   // Offline mode: the test key and domains come from flags.

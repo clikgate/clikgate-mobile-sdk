@@ -102,12 +102,12 @@ describe('"Does your website have its own server?"', () => {
   });
   it('"Something else" → manual route step, and no attribute unless the route already exists', async () => {
     const dir = site({ 'index.html': HTML });
-    const ui = new ScriptedUI([[/own server/, true], [/Which framework/, [6]], [/already got the \/cg\/keep route/, false], [/Apply\?/, true]], true);
+    const ui = new ScriptedUI([[/own server/, true], [/Which framework/, [7]], [/already got the \/cg\/keep route/, false], [/Apply\?/, true]], true);
     expect((await run(dir, [], ui)).code).toBe(0);
     expect(read(dir, 'index.html')).toContain(TAG);
     expect(ui.text).toContain('Keep route: Add a POST /cg/keep route');
     const yes = site({ 'index.html': HTML });
-    const ui2 = new ScriptedUI([[/own server/, true], [/Which framework/, [6]], [/already got the \/cg\/keep route/, true], [/Apply\?/, true]], true);
+    const ui2 = new ScriptedUI([[/own server/, true], [/Which framework/, [7]], [/already got the \/cg\/keep route/, true], [/Apply\?/, true]], true);
     expect((await run(yes, [], ui2)).code).toBe(0);
     expect(read(yes, 'index.html')).toContain(TAG_WITH_ENDPOINT);
   });
@@ -116,7 +116,7 @@ describe('"Does your website have its own server?"', () => {
     const { code, ui } = await run(dir, ['--yes']);
     expect(code).toBe(0);
     expect(ui.asked).not.toContain(OWN_SERVER_QUESTION);
-    expect(ui.text).toContain('run again with --website-server <nextjs|express|laravel|django|spring-boot|aspnet-core>');
+    expect(ui.text).toContain('run again with --website-server <nextjs|express|laravel|django|spring-boot|aspnet-core|go>');
     expect(read(dir, 'index.html')).toContain(TAG);
     expect(read(dir, 'index.html')).not.toContain('data-server-endpoint');
   });

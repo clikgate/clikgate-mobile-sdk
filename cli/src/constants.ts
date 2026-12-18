@@ -134,6 +134,7 @@ export const SERVER_SDK = {
   laravel: 'clikgate/clikgate-laravel',
   springBoot: 'com.clikgate:clikgate-spring-boot-starter',
   dotnet: 'Clikgate.AspNetCore',
+  go: 'github.com/clikgate/clikgate-go',
 } as const;
 
 /**
