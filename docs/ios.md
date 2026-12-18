@@ -1089,15 +1089,23 @@ is sent by Clikgate with your APNs key. The SDK sends the device's push token on
 tracking is on (`/v1/sdk/config` says so); with both off it sends no token. Asking for notification permission
 stays with your app: the SDK never asks.
 
+Opened pushes, the opt-out and the permission are in a small module of their own, so apps that don't use Clikgate's
+pushes don't carry it. With Swift Package Manager, add the `ClikgatePush` product of the same package to the app target
+and `import ClikgatePush` where you make the two calls below; there is nothing to start. (The `Clikgate` pod includes
+them: `import Clikgate` is enough there.)
+
 - **Permission and opt-out.** With the token the SDK sends the notification permission (`allowed`, `provisional` or
-  `denied`, read at launch and on each return to the foreground) and your app's own push opt-out. Clikgate never
+  `denied`, read at launch and each time the app is active again) and your app's own push opt-out. Clikgate never
   sends a flow push to a device that is `denied` or opted out:
 
   ```swift
+  import ClikgatePush
+
   Clikgate.shared.setPushOptOut(true)   // the person turned marketing push off in your app's settings
   ```
 
-- **Opens.** Pass every notification the person opens; the SDK reports Clikgate's own and ignores the rest:
+- **Opens.** Pass every notification the person opens; the SDK reports Clikgate's own, each once, and ignores the rest.
+  Opens passed before `configure` or before the first install has finished are reported after it:
 
   ```swift
   func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,

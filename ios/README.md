@@ -23,6 +23,11 @@ it is in the foreground the add-on asks Clikgate whether anything changed every 
 (`ClikgateMessages.configure(checkInterval:)`, 60 to 900 seconds; values outside are clamped), at least every 600
 seconds in Low Data Mode, never in the background and at most 60 times an hour, and only then fetches the messages.
 
+**Pushes Clikgate sends for your flows:** link the `ClikgatePush` product of the same package to the app target and
+`import ClikgatePush` for `Clikgate.shared.handlePushOpened(_:)` and `setPushOptOut(_:)` (the `Clikgate` pod includes
+them), and the `ClikgateNotificationService` product to a Notification Service Extension for images: see section 8 of
+the guide.
+
 ### Engage imports (SPM and CocoaPods)
 
 Swift Package Manager and the XCFramework ship the Engage features as their own module, `ClikgateEngage`; the

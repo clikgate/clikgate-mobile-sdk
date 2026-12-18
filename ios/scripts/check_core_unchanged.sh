@@ -15,6 +15,8 @@
 #    the `Clikgate` pod. With CocoaPods the add-on compiles as its own module against the `Clikgate` pod's one module.
 #    The blocks add-on is apart too: the `ClikgateEngageBlocks` product holds only its own module, which depends on
 #    the message module alone, and ClikgateEngageBlocks.podspec only its sources, on the same version of the add-on.
+#    So are the `ClikgatePush` product (its module depends on the core alone) and `ClikgateNotificationService` (on
+#    nothing).
 #
 # On main itself the base is the commit before, so steps 1 and 2 show what the last commit did to the core.
 set -euo pipefail
@@ -144,8 +146,14 @@ for name in ("Clikgate", "ClikgateEngage"):
         sys.exit(f"error: Package.swift: the {name} target changed")
 if now.get("ClikgateEngage") != ["ClikgateMessages"]:
     sys.exit("error: Package.swift: the ClikgateEngage product (the add-on) must hold the ClikgateMessages target only")
-if set(now) != {"Clikgate", "ClikgateEngage", "ClikgateEngageBlocks"}:
-    sys.exit(f"error: Package.swift: three products, Clikgate, the ClikgateEngage add-on and its blocks (found {sorted(now)})")
+if set(now) != {"Clikgate", "ClikgateEngage", "ClikgateEngageBlocks", "ClikgatePush", "ClikgateNotificationService"}:
+    sys.exit(f"error: Package.swift: five products, Clikgate, the ClikgateEngage add-on, its blocks, ClikgatePush and "
+             f"ClikgateNotificationService (found {sorted(now)})")
+for name, deps in (("ClikgatePush", ['"Clikgate"']), ("ClikgateNotificationService", [])):
+    if now.get(name) != [name]:
+        sys.exit(f"error: Package.swift: the {name} product must hold the {name} target only")
+    if re.findall(r"dependencies:\s*\[([^\]]*)\]", target(pkg, name) or "") != deps:
+        sys.exit(f"error: Package.swift: the {name} target depends on {deps or 'nothing'} only")
 if now.get("ClikgateEngageBlocks") != ["ClikgateEngageBlocks"]:
     sys.exit("error: Package.swift: the ClikgateEngageBlocks product must hold the ClikgateEngageBlocks target only")
 if 'dependencies: ["ClikgateMessages"]' not in (target(pkg, "ClikgateEngageBlocks") or ""):

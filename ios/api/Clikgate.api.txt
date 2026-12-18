@@ -10,7 +10,6 @@ Clikgate.getConsent(): func getConsent() -> ClikgateConsent
 Clikgate.goal(_:decimalString:currency:reference:providerKey:isFirst:label:completion:): func goal(_ key: String, decimalString value: String?, currency: String? = nil, reference: String? = nil, providerKey: String? = nil, isFirst: Bool? = nil, label: String? = nil, completion: (@MainActor (ClikgateGoalResult) -> Void)? = nil)
 Clikgate.goal(_:value:currency:reference:provider:isFirst:label:completion:): func goal(_ key: String, value: Decimal? = nil, currency: String? = nil, reference: String? = nil, provider: ClikgateProvider? = nil, isFirst: Bool? = nil, label: String? = nil, completion: (@MainActor (ClikgateGoalResult) -> Void)? = nil)
 Clikgate.handle(url:): @discardableResult @objc(handleURL:) func handle(url: URL) -> Bool
-Clikgate.handlePushOpened(_:): @discardableResult @objc(handlePushOpened:) func handlePushOpened(_ userInfo: [AnyHashable : Any]) -> Bool
 Clikgate.handleRemoteNotification(_:): @objc(handleRemoteNotification:) func handleRemoteNotification(_ userInfo: [AnyHashable : Any]) -> Bool
 Clikgate.identifyUser(label:customerId:identityToken:): func identifyUser(label: String? = nil, customerId: String? = "\u{0}", identityToken: String? = nil)
 Clikgate.installationHeader(): func installationHeader() async -> (name: String, value: String)?
@@ -24,7 +23,6 @@ Clikgate.removeDeepLinkHandler(): func removeDeepLinkHandler()
 Clikgate.sdkVersion: static let sdkVersion: String
 Clikgate.setConsent(analytics:attribution:adUserData:adPersonalization:): func setConsent(analytics: ClikgateConsentState? = nil, attribution: ClikgateConsentState? = nil, adUserData: ClikgateConsentState? = nil, adPersonalization: ClikgateConsentState? = nil)
 Clikgate.setConsentRegion(_:): func setConsentRegion(_ region: String?)
-Clikgate.setPushOptOut(_:): @objc func setPushOptOut(_ optOut: Bool)
 Clikgate.setPushToken(deviceToken:): @objc(setPushTokenWithDeviceToken:) func setPushToken(deviceToken: Data)
 Clikgate.setPushToken(fcmToken:): @objc(setPushTokenWithFcmToken:) func setPushToken(fcmToken: String)
 Clikgate.setTrackingEnabled(_:): func setTrackingEnabled(_ enabled: Bool)

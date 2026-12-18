@@ -400,17 +400,35 @@ final class FakeBrowser: BrowserPresenting, @unchecked Sendable {
     var external: [URL] { lock.lock(); defer { lock.unlock() }; return _external }
 }
 
-/// Counts `registerForRemoteNotifications()` calls and answers the notification permission.
+/// Counts `registerForRemoteNotifications()` calls.
 final class FakeRemoteNotifications: RemoteNotificationRegistering, @unchecked Sendable {
     private let lock = NSLock()
     private var _calls = 0
     @MainActor func register() { lock.lock(); _calls += 1; lock.unlock() }
     var calls: Int { lock.lock(); defer { lock.unlock() }; return _calls }
-    /// What `permission()` answers (nil: the app hasn't asked yet).
-    var permissionValue: String? {
-        get { lock.lock(); defer { lock.unlock() }; return _permission }
-        set { lock.lock(); _permission = newValue; lock.unlock() }
+}
+
+/// Stands in for the `ClikgatePush` module, which the core finds by this Objective-C name (this target doesn't link it).
+@objc(ClikgatePushExtras)
+final class FakePushExtras: NSObject {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var known: (notifications: String?, optOut: Bool?) = (nil, nil)
+
+    /// What the module knows (nil: not known yet).
+    static func set(notifications: String? = nil, optOut: Bool? = nil) {
+        lock.lock(); known = (notifications, optOut); lock.unlock()
     }
-    private var _permission: String?
-    func permission() async -> String? { permissionValue }
+    static var optOut: Bool? { lock.lock(); defer { lock.unlock() }; return known.optOut }
+
+    @objc static func extras() -> NSDictionary? {
+        lock.lock()
+        let (n, o) = known
+        lock.unlock()
+        guard n != nil || o != nil else { return nil }
+        let d = NSMutableDictionary()
+        d["notifications"] = n
+        d["opt_out"] = o
+        d["tag"] = (n ?? "") + (o.map { $0 ? "1" : "0" } ?? "")
+        return d
+    }
 }

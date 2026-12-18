@@ -153,22 +153,18 @@ struct PushPayload: Sendable {
     var provider: String
     var token: String
     var apnsEnvironment: String?
-    /// The device's notification permission (`allowed`, `provisional`, `denied`); nil when not known yet.
-    var notifications: String?
-    /// The app's own push opt-out (`setPushOptOut`); nil when the app never set it.
-    var optOut: Bool?
 
+    /// With the `ClikgatePush` module's notification permission and push opt-out (`Clikgate.pushExtras()`).
     var json: JSONObject {
+        let x = Clikgate.pushExtras()
         var j: JSONObject = ["provider": provider, "token": token, "apns_environment": apnsEnvironment ?? NSNull()]
-        j["notifications"] = notifications
-        j["opt_out"] = optOut
+        j["notifications"] = x?["notifications"]
+        j["opt_out"] = x?["opt_out"]
         return j
     }
 
-    /// What the server last acknowledged (the token alone hashes as before, so an upgrade sends nothing new).
-    var hash: String {
-        PushTokens.hash(provider: provider, token: token + (notifications ?? "") + (optOut.map { $0 ? "1" : "0" } ?? ""))
-    }
+    /// What the server last acknowledged: the module's `tag` of them added (the token alone hashes as before).
+    var hash: String { PushTokens.hash(provider: provider, token: token + ((Clikgate.pushExtras()?["tag"] as? String) ?? "")) }
 }
 
 struct AttestationPayload: Sendable {

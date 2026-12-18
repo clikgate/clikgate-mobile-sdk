@@ -79,12 +79,6 @@ protocol BackgroundTaskRunning: Sendable {
 protocol RemoteNotificationRegistering: Sendable {
     /// `UIApplication.registerForRemoteNotifications()` (no permission prompt); no-op in app extensions.
     @MainActor func register()
-    /// The notification permission: `allowed`, `provisional` or `denied`; nil before the app asked. Never prompts.
-    func permission() async -> String?
-}
-
-extension RemoteNotificationRegistering {
-    func permission() async -> String? { nil }
 }
 
 struct ClikgateDependencies: Sendable {
@@ -115,7 +109,7 @@ struct ClikgateDependencies: Sendable {
     var vendorId: @Sendable () async -> String? = { await SystemDeviceInfo.identifierForVendor() }
     /// In-app browser for unmatched shared-domain links (SFSafariViewController).
     var browser: BrowserPresenting = SystemBrowser()
-    /// APNs registration (`automaticPushToken`) and the notification permission.
+    /// APNs registration for uninstall checks (`automaticPushToken`).
     var remoteNotifications: RemoteNotificationRegistering = SystemRemoteNotifications()
     /// When the app arrived on the phone, how it was installed, and Apple's signed app record.
     var installFacts: AppInstallFactsProviding = SystemAppInstallFacts()

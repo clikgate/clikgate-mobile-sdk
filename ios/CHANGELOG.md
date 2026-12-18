@@ -7,26 +7,28 @@
   device tokens (Clikgate sends its flow pushes, or checks for uninstalls); servers without it are read through
   `uninstall_tracking` as before. While it is off the SDK sends no token and doesn't register for one; when it
   comes back on the token is sent again.
-- **Permission and opt-out.** The token goes with the notification permission (`notifications`: `allowed`,
-  `provisional`, `denied`; read at launch and on each return to the foreground, never asked for) and the app's own
-  push opt-out, new `Clikgate.shared.setPushOptOut(_:)`. Either changing sends the token again; the token alone is
-  recognised as already sent, so upgrading sends nothing new.
-- **Opens.** New `Clikgate.shared.handlePushOpened(_:)`: pass the `userInfo` of each notification opened; for a
-  Clikgate flow push (`cg.t == "fp"`, or `cg_t` through Firebase) it reports the open (`POST /v1/sdk/push/opened`,
-  sent with the SDK's usual retries once the install is done and consent allows) and returns true.
+- **New product `ClikgatePush`** (Swift Package Manager; the `Clikgate` pod includes it), so the core SDK stays the size
+  it was: add it to the app target and `import ClikgatePush` for the two calls below. Without it, the token goes alone.
+- **Permission and opt-out.** With `ClikgatePush`, the token goes with the notification permission (`notifications`:
+  `allowed`, `provisional`, `denied`; read at launch and each time the app is active again, never asked for) and the
+  app's own push opt-out, new `Clikgate.shared.setPushOptOut(_:)`. Either changing sends the token again; the token
+  alone is recognised as already sent, so upgrading sends nothing new.
+- **Opens.** New `Clikgate.shared.handlePushOpened(_:)`, in `ClikgatePush`: pass the `userInfo` of each notification
+  opened; for a Clikgate flow push (`cg.t == "fp"`, or `cg_t` through Firebase) it reports the open
+  (`POST /v1/sdk/push/opened`, up to 5 attempts, once the install is done and consent allows) and returns true.
 - **Images.** New product and pod `ClikgateNotificationService` for the app's Notification Service Extension:
   subclass `ClikgateNotificationService`, or call `attachImage(to:completion:)`. It stands alone (no Clikgate SDK
   needed, nothing sent) and leaves every other push unchanged. The image has a session of its own: never in Low Data
   Mode, at most 5 MB, 10 seconds without a byte or 20 in all, JPEG, PNG, GIF, WebP or HEIC only; the download stops
   when the extension's time runs out (`attachImage` now returns it, to cancel).
 - **Limits on the push calls.** An opened push is reported once (delivery IDs `pdl_` + 26 characters; the last 20
-  are remembered on the phone; up to 5 wait for the install), after the goals of a flush, at most 30 an hour. One
-  push token at a time is on its way (what changed meanwhile goes when it is back), an unchanged token or opt-out
-  sends nothing, one Clikgate refuses for good isn't sent again in the launch, and at most 20 go an hour. Both give
-  up when the server asks for a wait over 5 minutes. A server-asked wait is never shorter than the usual one, so
-  `Retry-After: 0` doesn't retry at once. `setPushOptOut` before `configure` is kept and applied by it. The
-  permission read gives up after a second (the last value is kept), so it can never hold up the launch. The core
-  has no Low Data Mode rule for these small calls.
+  are remembered on the phone), one at a time, at most 30 an hour; up to 5 wait for `configure` and the install. One
+  push token at a time is on its way (what changed meanwhile goes when it is back), a token, permission or opt-out
+  Clikgate already has isn't sent again, one it refuses for good isn't sent again in the launch, and at most 20 go an
+  hour. Both give up when the server asks for a wait over 5 minutes. A server-asked wait is never shorter than the
+  usual one, so `Retry-After: 0` doesn't retry at once. `setPushOptOut` before `configure` is kept. The permission read
+  gives up after a second (the last value is kept) and never holds up the launch. There is no Low Data Mode rule for
+  these small calls.
 
 ## Unreleased: In-app messages
 
