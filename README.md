@@ -264,10 +264,34 @@ Change a field in the contract, the schemas, the backend and every SDK together.
 | Setup command | `cd cli && npm ci && npm run typecheck && npm test && npm run build` (output `cli/dist/cli.cjs`); `node scripts/check_cli_sdk_versions.mjs` (versions it writes = the SDKs here) |
 
 CI workflows are in `.github/workflows/` (one per SDK, each with a release job on its own tag
-prefix: `android-v*`, `ios-v*`, `flutter-v*`, `react-native-v*`; plus `sdk-boundaries.yml` running `scripts/check_sdk_boundaries.sh`, and `cli.yml` /
+prefix: `android-v*`, `ios-v*`, `flutter-v*`, `react-native-v*`, and for the Engage add-ons
+`flutter-engage-v*` (`flutter-engage.yml`) and `react-native-engage-v*` (`react-native-engage.yml`); plus `sdk-boundaries.yml` running `scripts/check_sdk_boundaries.sh`, and `cli.yml` /
 `cli-release.yml` for the setup command on `cli-v*`, npm trusted publishing). Every package is
 published from these jobs: the current versions are in the table at the top, and each package's
 `CHANGELOG.md` has the history.
+
+### Publishing the Engage add-ons
+
+A tag runs the package's checks (tests, release scan, size limits) and then its release job, which publishes with
+no stored token. The tag must equal the package's version. Release the Clikgate SDK and native Engage versions the
+package needs first, and run `node scripts/check_cli_sdk_versions.mjs` (the release job runs it too).
+
+- `clikgate_engage` (`flutter_engage/`): tag `flutter-engage-v<version>`; pub.dev automated publishing (GitHub OIDC),
+  GitHub environment `pub-dev`.
+- `@clikgate/react-native-engage` (`react-native-engage/`): tag `react-native-engage-v<version>`; npm trusted
+  publishing with provenance, GitHub environment `npm`. With `RELEASE_WITHOUT_MACOS=true` the iOS size is measured on
+  a Mac before tagging ([React Native Engage, Development](docs/react-native-engage.md)).
+
+One-time owner setup:
+
+- pub.dev › clikgate_engage › Admin › Automated publishing › Enable publishing from GitHub Actions:
+  repository: `clikgate/clikgate-mobile-sdk` · tag pattern: `flutter-engage-v{{version}}` · if "Require GitHub
+  Actions environment" is ticked (as for clikgate_flutter, if it is there), environment: `pub-dev`.
+- npmjs.com › @clikgate/react-native-engage › Settings › Trusted publisher › GitHub Actions must name exactly:
+  organisation/user: `clikgate` · repository: `clikgate-mobile-sdk` · workflow: `react-native-engage.yml` ·
+  environment: `npm`.
+
+Both jobs run only while the repository variable `PUBLIC_SDK_RELEASES_ENABLED` is `true`.
 
 ## Licence
 

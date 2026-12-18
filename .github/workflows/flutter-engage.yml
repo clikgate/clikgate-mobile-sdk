@@ -2,11 +2,13 @@ name: Clikgate Engage for Flutter (in-app messages)
 
 # The add-on for in-app messages, clikgate_engage (flutter_engage/), next to the unchanged Clikgate SDK
 # (clikgate_flutter, flutter/). Same checks locally: scripts/check_sdk_boundaries.sh --only flutter-engage
+# A tag flutter-engage-v<version> runs the same checks and then publishes the package to pub.dev (the release job).
 
 on:
   push:
     branches: [main]
     paths: ["flutter_engage/**", "flutter/**", "shared/signing/**", ".github/workflows/flutter-engage.yml"]
+    tags: ["flutter-engage-v*"]
   pull_request:
     paths: ["flutter_engage/**", "flutter/**", "shared/signing/**", ".github/workflows/flutter-engage.yml"]
 
@@ -45,3 +47,44 @@ jobs:
         run: python3 scripts/scan_release_packages.py --pub flutter_engage
       - name: Size as an app gets it (limit 456 KB of compressed download)
         run: flutter_engage/tool/check_size.sh
+
+  # Publishes clikgate_engage to pub.dev on flutter-engage-v* tags using pub.dev automated publishing
+  # (GitHub OIDC; enable it in the package admin page with tag pattern `flutter-engage-v{{version}}`).
+  # Release the clikgate_flutter version the add-on needs (pubspec.yaml) first.
+  # Public releases are gated: no published version may include the removed track() API.
+  # This job runs only when the repository variable PUBLIC_SDK_RELEASES_ENABLED is set to 'true' (unset = paused).
+  release:
+    if: >-
+      !cancelled() && vars.PUBLIC_SDK_RELEASES_ENABLED == 'true' && startsWith(github.ref, 'refs/tags/flutter-engage-v')
+      && needs.dart.result == 'success'
+    needs: [dart] # tests, safety rules, release scan and the size limit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: pub-dev
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Check tag matches pubspec version
+        working-directory: flutter_engage
+        run: |
+          version="$(grep '^version:' pubspec.yaml | awk '{print $2}')"
+          test "flutter-engage-v$version" = "${GITHUB_REF_NAME}" || { echo "Tag ${GITHUB_REF_NAME} != flutter-engage-v$version"; exit 1; }
+      - name: No removed app-event API
+        run: node scripts/check_no_track.mjs
+      - name: The setup command writes this version (cli/src/constants.ts)
+        run: node scripts/check_cli_sdk_versions.mjs
+      # Nothing internal ships (TODO/FIXME, internal docs or hosts, staff references, debug code).
+      - name: Scan the package
+        run: python3 scripts/scan_release_packages.py --pub flutter_engage
+      - name: Publish
+        working-directory: flutter_engage
+        run: flutter pub publish --force

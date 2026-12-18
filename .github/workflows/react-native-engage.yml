@@ -7,8 +7,9 @@ name: React Native Engage package
 #
 # The package's own size in an app may be at most 150 KB. It is measured from release builds of the example on
 # both platforms (the android and ios jobs), and each job fails over the limit and when a part wasn't measured.
-# No release job yet: before a release, the sizes are measured on both platforms and written into the changelog
-# by the size check itself (node scripts/check_size.mjs … --write-changelog), never by hand.
+# Before a release, the sizes are measured on both platforms and written into the changelog by the size check
+# itself (node scripts/check_size.mjs … --write-changelog), never by hand. A tag react-native-engage-v<version>
+# runs the same checks and then publishes the package to npm (the release job).
 
 on:
   push:
@@ -21,6 +22,7 @@ on:
       - "shared/signing/**"
       - "scripts/scan_release_packages.py"
       - ".github/workflows/react-native-engage.yml"
+    tags: ["react-native-engage-v*"]
   pull_request:
     paths:
       - "react-native-engage/**"
@@ -234,3 +236,53 @@ jobs:
       - name: Values hub
         working-directory: react-native-engage
         run: scripts/check_ios_values.sh
+
+  # Publishes @clikgate/react-native-engage to npm on react-native-engage-v* tags (npm provenance via GitHub
+  # OIDC). npm trusted publishing: on npmjs.com, @clikgate/react-native-engage → Settings → Trusted publishing →
+  # GitHub Actions, repository clikgate/clikgate-mobile-sdk, workflow react-native-engage.yml, environment npm.
+  # No token. Release @clikgate/react-native, com.clikgate:clikgate-engage and the ClikgateEngage pod with the
+  # versions the package needs first.
+  # Public releases are gated: no published version may include the removed track() API.
+  # This job runs only when the repository variable PUBLIC_SDK_RELEASES_ENABLED is set to 'true' (unset = paused).
+  release:
+    if: >-
+      !cancelled() && vars.PUBLIC_SDK_RELEASES_ENABLED == 'true' && startsWith(github.ref, 'refs/tags/react-native-engage-v')
+      && needs.js.result == 'success' && needs.android.result == 'success'
+      && ((needs.ios.result == 'success' && needs.ios-glue.result == 'success')
+        || (needs.ios.result == 'skipped' && needs.ios-glue.result == 'skipped' && vars.RELEASE_WITHOUT_MACOS == 'true'))
+    needs: [js, android, ios, ios-glue] # the size limit is checked in android and ios
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: react-native-engage
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          registry-url: https://registry.npmjs.org
+      # Trusted publishing needs npm >= 11.5.1 (same pin as cli-release.yml).
+      - name: npm with trusted-publishing support
+        run: npm install --global npm@11.21.0 && npm --version
+      - name: Check tag matches package.json version
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          test "react-native-engage-v$version" = "${GITHUB_REF_NAME}" || { echo "Tag ${GITHUB_REF_NAME} != react-native-engage-v$version"; exit 1; }
+      - name: No removed app-event API
+        run: node ../scripts/check_no_track.mjs
+      - name: The setup command writes this version (cli/src/constants.ts)
+        run: node ../scripts/check_cli_sdk_versions.mjs
+      # --ignore-scripts, as in js: the Clikgate SDK is linked from this checkout (file:../react-native)
+      - run: npm ci --ignore-scripts
+      - name: Build (lib + plugin)
+        run: npm run build
+      # Nothing internal ships (TODO/FIXME, internal docs or hosts, staff references, debug code).
+      - name: Scan the package
+        run: python3 ../scripts/scan_release_packages.py --npm .
+      - name: Publish
+        run: npm publish --provenance --access public
