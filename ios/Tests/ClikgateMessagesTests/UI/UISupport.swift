@@ -165,23 +165,46 @@ struct ThreadRunningClock: MsgClock {
     }
 }
 
+/// Watches the main thread from a thread of its own: it asks the main thread to answer, again and again, and keeps the
+/// longest time the main thread held such an answer up. That time is what the main thread spent running (its own
+/// processor time while the answer waited) and what it spent blocked waiting for something (a lock, a semaphore):
+/// the two ways code holds it. Time it was ready to run but the machine gave its processors to something else (a busy
+/// test runner, once for 0.7 s in the middle of one round) is not code holding it, and isn't counted; the longest
+/// time by the clock is kept too, for the log.
 final class StallMonitor: @unchecked Sendable {
     private let lock = NSLock()
     private var longest = 0.0
+    private var longestByClock = 0.0
     private var running = true
     private let interval: Double
 
+    /// Must be made on the main thread (it watches the thread it is made on).
     init(interval: Double = 0.005) {
         self.interval = interval
+        let main = mach_thread_self()
         let thread = Thread { [weak self] in
             while let self = self, self.isRunning {
                 let asked = DispatchTime.now().uptimeNanoseconds
+                let ranBefore = StallMonitor.sample(main)?.ranMilliseconds ?? 0
                 let answered = DispatchSemaphore(value: 0)
                 DispatchQueue.main.async { answered.signal() }
-                answered.wait()
-                let took = Double(DispatchTime.now().uptimeNanoseconds - asked) / 1_000_000
+                // While no answer came: every millisecond, whether the main thread is blocked waiting. A wait counts
+                // between two looks that both found it waiting (a main thread that was idle when asked is woken at
+                // once, and from then on it is ready to run, not waiting)
+                var waited = 0.0, lastLook = asked, lastWaiting = false
+                while answered.wait(timeout: .now() + .milliseconds(1)) == .timedOut {
+                    let now = DispatchTime.now().uptimeNanoseconds
+                    let waiting = StallMonitor.sample(main)?.waiting ?? false
+                    if waiting, lastWaiting { waited += Double(now - lastLook) / 1_000_000 }
+                    lastWaiting = waiting
+                    lastLook = now
+                }
+                let byClock = Double(DispatchTime.now().uptimeNanoseconds - asked) / 1_000_000
+                let ran = max(0, (StallMonitor.sample(main)?.ranMilliseconds ?? ranBefore) - ranBefore)
+                let held = min(byClock, ran + waited)
                 self.lock.lock()
-                if took > self.longest { self.longest = took }
+                if held > self.longest { self.longest = held }
+                if byClock > self.longestByClock { self.longestByClock = byClock }
                 self.lock.unlock()
                 Thread.sleep(forTimeInterval: self.interval)
             }
@@ -190,15 +213,34 @@ final class StallMonitor: @unchecked Sendable {
         thread.start()
     }
 
+    /// The processor time `thread` has run, in milliseconds, and whether it is blocked waiting now.
+    private static func sample(_ thread: thread_act_t) -> (ranMilliseconds: Double, waiting: Bool)? {
+        var info = thread_basic_info()
+        var count = mach_msg_type_number_t(MemoryLayout<thread_basic_info>.size / MemoryLayout<integer_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { thread_info(thread, thread_flavor_t(THREAD_BASIC_INFO), $0, &count) }
+        }
+        guard result == KERN_SUCCESS else { return nil }
+        let seconds = Double(info.user_time.seconds) + Double(info.system_time.seconds)
+        let micro = Double(info.user_time.microseconds) + Double(info.system_time.microseconds)
+        return (seconds * 1_000 + micro / 1_000, info.run_state == TH_STATE_WAITING)
+    }
+
     private var isRunning: Bool {
         lock.lock(); defer { lock.unlock() }
         return running
     }
 
-    /// The longest block of the main thread seen so far, in milliseconds.
+    /// The longest the main thread was held (running or blocked) while an answer waited, in milliseconds.
     var longestMilliseconds: Double {
         lock.lock(); defer { lock.unlock() }
         return longest
+    }
+
+    /// The longest an answer took by the clock, in milliseconds (with the time the machine was busy elsewhere).
+    var longestByClockMilliseconds: Double {
+        lock.lock(); defer { lock.unlock() }
+        return longestByClock
     }
 
     func stop() {

@@ -11,7 +11,7 @@ final class StressTests: XCTestCase {
     private func assertNoFreeze(_ stage: Stage, _ monitor: StallMonitor, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
         monitor.stop()
         let own = stage.services.guardian.longestMainThreadMilliseconds
-        print("STALL \(what): longest piece of message work on the main thread \(String(format: "%.1f", own)) ms; longest main-thread stall \(String(format: "%.1f", monitor.longestMilliseconds)) ms")
+        print("STALL \(what): longest piece of message work on the main thread \(String(format: "%.1f", own)) ms; longest main-thread stall \(String(format: "%.1f", monitor.longestMilliseconds)) ms (\(String(format: "%.1f", monitor.longestByClockMilliseconds)) ms by the clock)")
         XCTAssertLessThan(own, MsgLimits.mainThreadMilliseconds, "\(what): message work held the main thread", file: file, line: line)
         XCTAssertLessThan(monitor.longestMilliseconds, MsgLimits.mainThreadMilliseconds, "\(what): the main thread was blocked", file: file, line: line)
     }
@@ -348,7 +348,7 @@ final class StoryStressTests: XCTestCase {
         XCTAssertEqual(s.closed.count, 50)
         monitor.stop()
         let own = s.stage.services.guardian.longestMainThreadMilliseconds
-        print("STALL 50 stories: longest piece of message work on the main thread \(String(format: "%.1f", own)) ms; longest main-thread stall \(String(format: "%.1f", monitor.longestMilliseconds)) ms")
+        print("STALL 50 stories: longest piece of message work on the main thread \(String(format: "%.1f", own)) ms; longest main-thread stall \(String(format: "%.1f", monitor.longestMilliseconds)) ms (\(String(format: "%.1f", monitor.longestByClockMilliseconds)) ms by the clock)")
         XCTAssertLessThan(own, MsgLimits.mainThreadMilliseconds, "message work held the main thread")
         XCTAssertLessThan(monitor.longestMilliseconds, MsgLimits.mainThreadMilliseconds, "the main thread was blocked")
         s.stage.services.decoder.dropRecent()
@@ -427,7 +427,7 @@ final class StoryStressTests: XCTestCase {
         }
         wait(10, "the row to end") { s.closed == ["end"] }
         monitor.stop()
-        print("STALL story taps: \(taps) taps; longest piece of message work on the main thread \(String(format: "%.1f", s.stage.services.guardian.longestMainThreadMilliseconds)) ms; longest main-thread stall \(String(format: "%.1f", monitor.longestMilliseconds)) ms")
+        print("STALL story taps: \(taps) taps; longest piece of message work on the main thread \(String(format: "%.1f", s.stage.services.guardian.longestMainThreadMilliseconds)) ms; longest main-thread stall \(String(format: "%.1f", monitor.longestMilliseconds)) ms (\(String(format: "%.1f", monitor.longestByClockMilliseconds)) ms by the clock)")
         XCTAssertLessThan(s.stage.services.guardian.longestMainThreadMilliseconds, MsgLimits.mainThreadMilliseconds)
         XCTAssertLessThan(monitor.longestMilliseconds, MsgLimits.mainThreadMilliseconds)
         XCTAssertEqual(s.log.filter { $0.hasPrefix("left") }, ["left 0/9 next watched", "left 1/9 next watched", "left 2/9 next watched", "left 3/9 end watched"],
