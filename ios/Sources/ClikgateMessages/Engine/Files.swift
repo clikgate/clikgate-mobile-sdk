@@ -16,9 +16,12 @@ enum MsgFile {
         return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     }
 
-    /// `value` as JSON, or nil when it can't be written as that.
+    /// `value` as JSON, or nil when it can't be written as that (a value that isn't an object or a list would raise
+    /// an Objective-C exception, which `try?` doesn't catch).
     @inline(never)
-    static func data(_ value: Any) -> Data? { try? JSONSerialization.data(withJSONObject: value) }
+    static func data(_ value: Any) -> Data? {
+        JSONSerialization.isValidJSONObject(value) ? try? JSONSerialization.data(withJSONObject: value) : nil
+    }
 
     /// Writes `value` as JSON to `url` (its folder is made when missing): whole, in place of the old file. False
     /// when it couldn't (nothing else happens then).

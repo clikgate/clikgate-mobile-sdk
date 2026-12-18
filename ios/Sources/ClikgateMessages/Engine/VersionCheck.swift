@@ -8,7 +8,8 @@ import Foundation
 ///   when that is longer, and at least every 600 seconds in Low Data Mode. A turn is skipped when any request
 ///   succeeded within that time, but never twice in a row.
 /// - **Foreground only:** ``background()`` cancels the timer, a random wait and the preview wait.
-/// - **At most** 60 version calls and 240 preview waits in any hour, however they are asked for.
+/// - **At most** 60 version calls, 240 preview waits and 30 manifests in any hour, however they are asked for (a
+///   paired phone's manifests follow its preview waits, as with Android).
 /// - **A failure** waits 60, 120, 240, 480, then 900 seconds (never less than the Low Data floor or Clikgate's
 ///   minimum); nothing shows, and the stored manifest stays.
 /// - **A changed version** has the manifest asked for after a random wait of up to 30 seconds.
@@ -24,7 +25,7 @@ import Foundation
 /// The caps count on a clock that only moves forward; "within the interval" also counts time asleep. Clikgate's
 /// time is the phone's date moved by the difference its last answer showed (one more than a day off is ignored).
 final class MsgVersionCheck: MsgServer, @unchecked Sendable {
-    static let path = "v1/sdk/inapp/version", waitPath = "v1/sdk/inapp/preview/wait"
+    static let path = "v1/sdk/inapp/version", waitPath = "v1/sdk/inapp/preview/wait", manifestPath = "v1/sdk/inapp/manifest"
     /// The guarded step of the timer and of reading an answer. (Not in `MsgSite.extra`: the fault walk draws
     /// messages and never runs the timer; `VersionCheckTests` injects its faults.)
     static let site = MsgSite("version.check")
@@ -50,8 +51,8 @@ final class MsgVersionCheck: MsgServer, @unchecked Sendable {
     private var calls: [Double] = [], waits: [Double] = [], fetches: [Double] = []
     /// `arm`: advanced when a manifest request goes out or fails, so an ask armed before either is let go.
     private var failures = 0, waitFailures = 0, fetchFailures = 0, turn = 0, arm = 0
-    /// The launch's one check while asleep was made.
-    private var probed = false
+    /// The launch's one check while asleep was made. `paid`: the manifest request an owed manifest counted already.
+    private var probed = false, paid = false
 
     init(_ inner: MsgServer, gate: MsgGate, guardian: MsgGuard) {
         self.inner = inner
@@ -253,7 +254,7 @@ final class MsgVersionCheck: MsgServer, @unchecked Sendable {
         let delay = wait ?? jitter ?? Double(arc4random_uniform(31))
         lock.lock()
         let go = front && turn == mine && seen != nil && seen != applied && time >= nextFetch && take(&fetches, 30)
-        if go { nextFetch = time + delay + 1 }
+        if go { nextFetch = time + delay + 1; paid = true }
         let token = arm
         lock.unlock()
         guard go else { return }
@@ -283,6 +284,16 @@ final class MsgVersionCheck: MsgServer, @unchecked Sendable {
         nextFetch = kept ? time : time + wait
         lock.unlock()
         if !kept { after(wait) { [weak self] in self?.owe(mine, 0) } }
+    }
+
+    /// The manifest is wanted again, whole as the version is the same (the blocks add-on was installed): true when
+    /// it may be asked for now (none failed and is waiting, or one is on its way, which keeps it); else it is owed,
+    /// and asked for when its wait is over.
+    func askAgain() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if nextFetch == .infinity || time >= nextFetch { return true }
+        applied = nil
+        return false
     }
 
     // MARK: Previews
@@ -318,11 +329,12 @@ final class MsgVersionCheck: MsgServer, @unchecked Sendable {
 
     // MARK: The module's server
 
-    /// Every request of the module. A version call or preview wait past its hourly cap, or while the module may not
-    /// use the network, isn't made (nil, as offline). A success of any is noted.
+    /// Every request of the module. A version call, preview wait or manifest past its hourly cap, or while the
+    /// module may not use the network, isn't made (nil, as offline). A success of any is noted.
     func send(_ path: String, method: String, query: [String: String], headers: [String: String], body: Data?,
               completion: @escaping @Sendable (MsgHTTPResponse?) -> Void) {
         if path == Self.path || path == Self.waitPath, !allowed(path == Self.path) { return completion(nil) }
+        if path == Self.manifestPath, !manifestAllowed() { return completion(nil) }
         inner.send(path, method: method, query: query, headers: headers, body: body, completion: noting(completion))
     }
 
@@ -332,6 +344,15 @@ final class MsgVersionCheck: MsgServer, @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         guard gate.mayUseNetwork || asleep && version && gate.networkBlock == .notActivated else { return false }
         return version ? take(&calls, 60) : take(&waits, 240)
+    }
+
+    /// The manifest: at most 30 an hour, whoever asks (one an owed manifest counted already isn't counted again; a
+    /// paired phone's are bounded by its preview waits).
+    @inline(never)
+    private func manifestAllowed() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if paid { paid = false; return true }
+        return previewId != nil || take(&fetches, 30)
     }
 
     /// Takes one of at most `most` in the last hour of `list` (under the lock).

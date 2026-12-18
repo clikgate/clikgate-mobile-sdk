@@ -514,6 +514,52 @@ final class VersionCheckTests: XCTestCase {
         XCTAssertEqual(box.changes, 30)
     }
 
+    /// Not only the owed manifest: whoever asks for it (a language switch, the blocks add-on, a request kept while one
+    /// was on its way), it is asked for at most 30 times an hour. A paired phone's follow its preview waits.
+    func testTheManifestIsAskedForAtMost30TimesAnHourWhoeverAsks() {
+        let check = make()
+        let manifest = MsgVersionCheck.manifestPath
+        func ask() { check.send(manifest, method: "GET", query: [:], headers: [:], body: nil) { _ in } }
+        for _ in 0..<100 { ask() }
+        XCTAssertEqual(server.count(manifest), 30)
+        seconds(3_600)
+        ask()
+        XCTAssertEqual(server.count(manifest), 31, "an hour later")
+        // The owed manifest's own count is not taken twice
+        server.otherwise[Self.version] = answer("v0")
+        opened(check)
+        server.answers[Self.version] = [answer("v1")]
+        seconds(200)
+        timers.runAll()
+        timers.runAll()
+        XCTAssertEqual(box.changes, 1)
+        for _ in 0..<30 { ask() }
+        XCTAssertEqual(server.count(manifest), 31 + 29, "the owed manifest's request counted once, not twice")
+        check.pair("pv_1")
+        for _ in 0..<40 { ask() }
+        XCTAssertEqual(server.count(manifest), 60 + 40, "a paired phone: bounded by its preview waits")
+    }
+
+    /// Installing the blocks add-on asks for the manifest again: at once unless one failed and is waiting, when it is
+    /// owed and asked for after that wait.
+    func testTheBlocksAddOnsAskWaitsAfterAFailedManifest() {
+        let check = make()
+        server.otherwise[Self.version] = answer("v1")
+        opened(check)
+        XCTAssertTrue(check.askAgain(), "nothing failed")
+        check.fetched(nil)
+        XCTAssertTrue(check.askAgain(), "one on its way keeps it")
+        check.fetched(false)
+        XCTAssertFalse(check.askAgain(), "waits after a failure")
+        let before = box.changes
+        timers.runAll()
+        XCTAssertEqual(box.changes, before, "not before the wait")
+        seconds(60)
+        timers.runAll()
+        timers.runAll()
+        XCTAssertEqual(box.changes, before + 1, "owed, and asked for once the wait is over")
+    }
+
     func testInLowDataModeAFailureOrAReconnectNeverChecksSoonerThan600Seconds() {
         let check = make()
         check.setLowData(true)

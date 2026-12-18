@@ -74,8 +74,14 @@ import Foundation
 }
 
 @_spi(ClikgateBlocks) public enum MsgBlockHost {
-    /// The add-on, once the app has installed it.
-    public nonisolated(unsafe) static var installed: MsgBlockAddOn?
+    /// The add-on, once the app has installed it. Behind a lock: it is installed from any thread while the work
+    /// queue and the main thread read it.
+    public static var installed: MsgBlockAddOn? {
+        get { lock.lock(); defer { lock.unlock() }; return held }
+        set { lock.lock(); held = newValue; lock.unlock() }
+    }
+    static let lock = NSLock()
+    nonisolated(unsafe) static var held: MsgBlockAddOn?
 
     /// The optional block in `content` that isn't drawn here, `question` before `reveal`; nil when there is none.
     /// Any object anywhere whose type is one of the two counts, wherever it sits.

@@ -151,6 +151,38 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         XCTAssertEqual(got.value.last?.entries.count, 1, "what changed meanwhile arrives")
     }
 
+    /// After a request that failed, the one asked for meanwhile isn't made at once: the version check's wait after a
+    /// failure comes first (the manifest is still owed there).
+    func testAfterAFailedRequestTheOneAskedForMeanwhileWaits() throws {
+        let p = parts()
+        let (loader, got) = loader(p, signing: TestSigner().signing())
+        p.server.delays["v1/sdk/inapp/manifest"] = 0.3
+        p.server.queue("v1/sdk/inapp/manifest", MsgHTTPResponse(status: 503))
+        loader.fetch(facts)
+        drain(p.queue, 0.1)
+        loader.fetch(facts)
+        drain(p.queue, 1.2)
+        XCTAssertEqual(p.server.requests("v1/sdk/inapp/manifest").count, 1, "not again at once")
+        XCTAssertTrue(got.value.isEmpty)
+    }
+
+    /// A kept file whose manifest is valid JSON but not an object (damaged) never raises an Objective-C exception at
+    /// launch: it is deleted, and the manifest is asked for whole.
+    func testAKeptManifestThatIsNotAnObjectIsDeletedWithoutACrash() throws {
+        for value in ["\"x\"", "5", "null", "true", "[1]"] {
+            let folder = TestFiles.folder(self), url = folder.appendingPathComponent("manifest.json")
+            try Data("{\"etag\": \"W/1\", \"manifest\": \(value)}".utf8).write(to: url)
+            let (loader, got) = loader(parts(), signing: TestSigner().signing())
+            loader.restore(from: url)
+            XCTAssertTrue(got.value.isEmpty, value)
+            XCTAssertNil(loader.currentETag, value)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), value)
+        }
+        for value in ["x", 5, NSNull(), true] as [Any] { XCTAssertNil(MsgFile.data(value), "\(value)") }
+        XCTAssertNotNil(MsgFile.data(["a": 1]))
+        XCTAssertNotNil(MsgFile.data([1]))
+    }
+
     func testTheManifestItselfIsTrustedForNothingAMessageSays() throws {
         // Whoever serves the manifest can change anything in it. What a message is, says and opens comes from the
         // text the organisation signed, so a changed copy beside it changes nothing, and a changed signed text

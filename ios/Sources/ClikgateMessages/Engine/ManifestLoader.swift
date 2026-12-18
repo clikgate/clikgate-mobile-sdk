@@ -85,7 +85,8 @@ final class MsgManifestLoader: @unchecked Sendable {
         let saved = MsgFile.read(url) as? [String: Any]
         // (While what the phone remembered is lost, the manifest is asked for again whole, not "if it changed")
         // (A file an earlier build wrote, which may hold this person's values, is deleted unread)
-        guard let kept = saved?.at("manifest") else { return forget() }
+        // (And one whose manifest isn't an object: damaged)
+        guard let kept = saved?.at("manifest") as? [String: Any] else { return forget() }
         guard let body = MsgFile.data(kept), read(body, stored: true), !signing.isDamaged else { return }
         lock.lock()
         etag = saved?.at("etag") as? String
@@ -138,7 +139,7 @@ final class MsgManifestLoader: @unchecked Sendable {
             if let names = MsgBlockHost.installed?.names { headers["Clikgate-Layout-Blocks"] = names }
             var query: [String: String] = [:]
             if let version = facts.appVersion { query["app_version"] = version.cut(50) }
-            server.get("v1/sdk/inapp/manifest", query: query, headers: headers) { [self] response in
+            server.get(MsgVersionCheck.manifestPath, query: query, headers: headers) { [self] response in
                 queue.async { [self] in
                     let kept = received(response)
                     lock.lock()
@@ -147,7 +148,8 @@ final class MsgManifestLoader: @unchecked Sendable {
                     again = nil
                     lock.unlock()
                     onFetch?(kept)
-                    if let next = next { fetch(next) }
+                    // After a failure, the checker's wait comes first (the manifest is still owed)
+                    if kept, let next = next { fetch(next) }
                 }
             }
         }
