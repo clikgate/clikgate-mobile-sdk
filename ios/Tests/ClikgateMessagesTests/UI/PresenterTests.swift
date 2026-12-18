@@ -347,10 +347,14 @@ final class PresenterTests: XCTestCase {
     func testABannerUnderAPopUpIsNotCountedWhileThePopUpIsUpAndEachIsCountedFromItsOwnView() throws {
         let card = TestIds.make("iam_", "C"), sheet = TestIds.make("iam_", "O")
         let rig = rig([TestManifest.card(), TestManifest.overlay(format: "full_screen")], extra: roomy)
-        rig.presenter.setScreen("home")
+        // The banner's place counts on the home screen only, and the app shows another screen until the pop-up is up:
+        // the banner can't be counted before then, however long the pop-up takes to be ready on a busy machine
+        rig.slot.screenOnly = "home"
+        rig.presenter.setScreen("start")
         wait(5, "the banner", until: { rig.place.content != nil })
         wait(5, "the full-screen message over it", until: { rig.presenter.isOverlayShowing })
         XCTAssertEqual(viewed(rig), [], "the test needs both up before either is counted")
+        rig.presenter.setScreen("home")
         // The pop-up is counted from its own view. The banner is under it, and isn't, however long
         wait(4, "the pop-up's view", until: { self.viewed(rig) == [sheet] })
         spin(MsgViewTracker.arrivalSeconds + MsgViewTracker.seconds + 0.5)

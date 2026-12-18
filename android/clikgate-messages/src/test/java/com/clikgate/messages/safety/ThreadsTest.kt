@@ -117,22 +117,31 @@ internal class ThreadsTest : MessageTest() {
         val s = session()
         val release = CountDownLatch(1)
         val delivered = AtomicInteger()
-        MessageThreads.background(GuardSite.PLAN, s, 60, {
-            // Ignores the interrupt, like code stuck in a system call
-            while (release.count > 0) try { release.await() } catch (_: InterruptedException) { }
-            "late"
-        }) { delivered.incrementAndGet() }
-        await(what = "the timeout") { !s.alive }
-        assertEquals(listOf(SkipReason.PREPARE_TIMEOUT), reasons.toList())
-        // The phone was too busy, not the message broken: it may be tried again later
-        var now = System.currentTimeMillis()
-        Safety.clock = { now }
-        assertFalse(Safety.mayShow(s.ref))
-        now += Safety.MEMORY_PAUSE_MS + 1
-        assertTrue(Safety.mayShow(s.ref))
-        release.countDown()
-        settle()
-        assertEquals(0, delivered.get())
+        try {
+            MessageThreads.background(GuardSite.PLAN, s, 60, {
+                // Ignores the interrupt, like code stuck in a system call
+                while (release.count > 0) try { release.await() } catch (_: InterruptedException) { }
+                "late"
+            }) { delivered.incrementAndGet() }
+            // The session is dead the moment it fails; the report is made just after that, on the thread that
+            // found the timeout. So the wait is for the report, and the session must be dead by then.
+            await(what = "the timeout to be reported") { reasons.isNotEmpty() }
+            assertFalse(s.alive)
+            assertEquals(listOf(SkipReason.PREPARE_TIMEOUT), reasons.toList())
+            // The phone was too busy, not the message broken: it may be tried again later
+            var now = System.currentTimeMillis()
+            Safety.clock = { now }
+            assertFalse(Safety.mayShow(s.ref))
+            now += Safety.MEMORY_PAUSE_MS + 1
+            assertTrue(Safety.mayShow(s.ref))
+            release.countDown()
+            // The late work has returned and whatever it could have put on the main thread has run
+            quiesce()
+            assertEquals(0, delivered.get())
+        } finally {
+            // Never leave a work thread stuck behind for the tests that come after this one
+            release.countDown()
+        }
     }
 
     @Test

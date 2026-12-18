@@ -20,7 +20,10 @@ jobs:
     runs-on: macos-15 # has Xcode 26.x (selected below); macos-26 runners got no capacity in Nov 2026
     timeout-minutes: 45
     steps:
+      # Full history: the check that the SDK is unchanged by the add-on compares against where this branch left main
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Select Xcode 26
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)" && xcodebuild -version
       - name: Pick an iPhone simulator on the newest iOS runtime of this image
@@ -28,14 +31,21 @@ jobs:
           id=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | test("SimRuntime.iOS-")) | {rt: (.key | capture("iOS-(?<v>[0-9-]+)").v | split("-") | map(tonumber)), d: .value[]} | select(.d.name | startswith("iPhone"))] | sort_by(.rt) | last | .d.udid')
           test -n "$id" && test "$id" != null || { xcrun simctl list devices available; exit 1; }
           echo "SIMULATOR=platform=iOS Simulator,id=$id" >> "$GITHUB_ENV"
+          echo "SIMULATOR_ID=$id" >> "$GITHUB_ENV"
           xcrun simctl list devices available | grep "$id"
+
+      # Booted before the build, and waited for: a simulator that xcodebuild boots itself is still setting itself up
+      # (its first start on this machine) while the first test classes run, and their waits run out
+      - name: Boot the simulator and wait until it has started
+        run: xcrun simctl bootstatus "$SIMULATOR_ID" -b
 
       - name: Unit tests, core + Engage + in-app messages (simulator)
         working-directory: ios
         run: |
           set -o pipefail
           mkdir -p build
-          xcodebuild test -scheme Clikgate-Package -destination "$SIMULATOR" -derivedDataPath build/dd | tee build/test.log | grep -E "Executed|error:|TEST (SUCC|FAIL)"
+          TEST_RUNNER_CLIKGATE_GOLDEN_OUT="$PWD/build/golden-drawn" \
+            xcodebuild test -scheme Clikgate-Package -destination "$SIMULATOR" -derivedDataPath build/dd | tee build/test.log | grep -E "Executed|error:|TEST (SUCC|FAIL)"
 
       # The module's platform-neutral code (guard, gate, action check, image store, layout engine) on the Mac itself
       - name: In-app messages, platform-neutral tests (no simulator)
@@ -98,6 +108,7 @@ jobs:
           name: ios-sdk
           path: |
             ios/build/test.log
+            ios/build/golden-drawn/*.png
             ios/build/xcframework/*.zip
             ios/build/xcframework/*.sha256
 
