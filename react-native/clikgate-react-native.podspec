@@ -21,7 +21,8 @@ Pod::Spec.new do |s|
   s.private_header_files = "ios/**/*.h"
   s.swift_version = "5.9"
 
-  s.dependency "Clikgate", "~> 2.1.8"
+  # CocoaPods trunk takes no new versions since 2026-12-02: the newest Clikgate pod is 2.1.7 (2.1.8 is on Swift Package Manager)
+  s.dependency "Clikgate", "~> 2.1.7"
 
   install_modules_dependencies(s)
 end

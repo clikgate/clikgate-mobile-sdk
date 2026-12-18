@@ -364,7 +364,7 @@ public final class ClikgateFlutterPlugin: NSObject, FlutterPlugin, FlutterStream
             "referrerId": r.referrerId,
             "referrerDisplayName": nullable(r.referrerDisplayName),
             "createdAt": nullable(r.createdAtRaw),
-            "winningReferralId": nullable(r.winningReferralId),
+            "winningReferralId": nullable(winningReferralId(r)),
         ]
     }
 
@@ -382,6 +382,12 @@ public final class ClikgateFlutterPlugin: NSObject, FlutterPlugin, FlutterStream
     }
 
     private static func nullable(_ v: Any?) -> Any { v ?? NSNull() }
+
+    /// `winningReferralId` from iOS SDK 2.1.8 on. Read by name so the bridge also builds on 2.1.7, the newest
+    /// Clikgate pod (CocoaPods trunk takes no new versions); nil there.
+    private static func winningReferralId(_ r: Any) -> String? {
+        Mirror(reflecting: r).children.first { $0.label == "winningReferralId" }?.value as? String
+    }
 
     // MARK: - Errors
 

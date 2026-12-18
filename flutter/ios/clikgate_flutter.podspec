@@ -19,7 +19,8 @@ attribution, events, referrals and push-token registration for uninstall trackin
   s.source_files     = 'clikgate_flutter/Sources/clikgate_flutter/**/*.swift'
   s.resource_bundles = { 'clikgate_flutter_privacy' => ['clikgate_flutter/Sources/clikgate_flutter/PrivacyInfo.xcprivacy'] }
   s.dependency 'Flutter'
-  s.dependency 'Clikgate', '~> 2.1.8'
+  # CocoaPods trunk takes no new versions since 2026-12-02: the newest Clikgate pod is 2.1.7 (2.1.8 is on Swift Package Manager)
+  s.dependency 'Clikgate', '~> 2.1.7'
   s.platform = :ios, '13.0'
 
   # Flutter.framework does not contain a i386 slice.

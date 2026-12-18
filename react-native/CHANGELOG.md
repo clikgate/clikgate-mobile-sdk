@@ -3,6 +3,7 @@
 
 ## 2.1.8: Default referral programme, "already referred"
 
+- iOS with CocoaPods uses the Clikgate pod 2.1.7: CocoaPods takes no new versions since 2 December 2026, so the iOS SDK 2.1.8 is published only through Swift Package Manager. On iOS the referral links saved from `identifyUser`, `createLink()` without a programme ID and `winningReferralId` need the iOS SDK 2.1.8, which a later version of this package brings without CocoaPods; everything else in this release works on both.
 - `engage.referrals.myLink` never makes the app wait, even the first time: `Clikgate.identifyUser` now brings the
   signed-in customer's referral links with its answer (servers that send them) and the native SDK saves them on the
   phone, under each programme ID and, for the default programme, under the key `createLink()` without a programme
