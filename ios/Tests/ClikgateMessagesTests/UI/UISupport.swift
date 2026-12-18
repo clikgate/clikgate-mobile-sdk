@@ -21,7 +21,8 @@ final class Stage {
         Stage.prepareProcess()
         MsgFault.disarmAll()
         folder = TestFiles.folder(test)
-        services = MsgServices(host: host, assetDirectory: folder.appendingPathComponent("assets"), stateDirectory: folder.appendingPathComponent("state"))
+        services = MsgServices(host: host, assetDirectory: folder.appendingPathComponent("assets"), stateDirectory: folder.appendingPathComponent("state"),
+                               clock: ThreadRunningClock())
             .withKeys()
         services.gate.setRemote(.active)
         services.guardian.setReporter(reports)
@@ -148,6 +149,22 @@ final class Stage {
 }
 
 /// Watches the main thread from another one: the longest time the main thread took to answer.
+/// The time the calling thread has itself run, as the clock of the module's time limits in drawing tests. A limit
+/// then counts the message work, not the time a busy test machine kept the thread waiting for a processor (a runner
+/// under load made layouts "time out" that took a few milliseconds of work). Each limit is read on the thread that
+/// set it: the guard times one call on the main thread, and a deadline lives in one piece of work on the work queue.
+/// The tests of the limits themselves give their own clocks, and a component that must hold the main thread too long
+/// keeps it busy rather than asleep.
+struct ThreadRunningClock: MsgClock {
+    func nowNanos() -> UInt64 { clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) }
+
+    /// Keeps the calling thread busy until it has run for `seconds`.
+    static func busy(_ seconds: Double) {
+        let clock = ThreadRunningClock(), end = clock.nowNanos() + UInt64(seconds * 1_000_000_000)
+        while clock.nowNanos() < end {}
+    }
+}
+
 final class StallMonitor: @unchecked Sendable {
     private let lock = NSLock()
     private var longest = 0.0

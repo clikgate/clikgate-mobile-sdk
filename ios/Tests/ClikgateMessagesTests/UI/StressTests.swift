@@ -270,7 +270,7 @@ final class StressTests: XCTestCase {
     func testTheWatchdogSwitchesTheModuleOffWhenDrawingBlocksTheMainThread() throws {
         struct Slow: MsgBlockComponent {
             func makeView(_ box: MsgBox, _ context: MsgSurfaceContext) throws -> UIView {
-                Thread.sleep(forTimeInterval: 0.11)   // a component that holds the main thread: never acceptable
+                ThreadRunningClock.busy(0.11)   // a component that holds the main thread: never acceptable
                 return UIView()
             }
         }

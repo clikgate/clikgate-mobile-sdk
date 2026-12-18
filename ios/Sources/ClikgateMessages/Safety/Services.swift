@@ -24,10 +24,11 @@ final class MsgServices: @unchecked Sendable {
     private var started = false
 
     /// `stateDirectory`: where the crash note lives (Application Support, so clearing the cache doesn't lose it).
+    /// `clock`: what the guard's main-thread limit and the work queue's limits count on (tests give their own).
     init(host: MsgCoreHost, assetDirectory: URL = MsgAssetStore.defaultDirectory(), stateDirectory: URL = MsgServices.defaultStateDirectory(),
-         enabledInInfoPlist: Bool = MsgGate.enabledInInfoPlist()) {
-        guardian = MsgGuard(breaker: breaker)
-        queue = MsgWorkQueue(guardian: guardian)
+         enabledInInfoPlist: Bool = MsgGate.enabledInInfoPlist(), clock: MsgClock = MsgSystemClock()) {
+        guardian = MsgGuard(breaker: breaker, clock: clock)
+        queue = MsgWorkQueue(guardian: guardian, clock: clock)
         sentinel = MsgCrashSentinel(directory: stateDirectory)
         gate = MsgGate(host: host, breaker: breaker, sentinel: sentinel, signing: signing, enabledInInfoPlist: enabledInInfoPlist)
         store = MsgAssetStore(directory: assetDirectory, freeBytes: { MsgAssetStore.volumeFreeBytes(assetDirectory) })
