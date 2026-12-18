@@ -46,7 +46,8 @@ Clikgate Engage is the add-on for in-app messages: `clikgate_engage`, next to th
   debug line, reported to "Check my setup"; Clikgate's remote switch can only lengthen it. A check is skipped
   after other Clikgate traffic within the interval, never runs in the background, is capped at 60 an hour where
   calls are made, and retries a failure after 60, 120, 240, 480, then 900 seconds, showing nothing. A manifest
-  that keeps failing waits 60, 120, 240, 480, then 900 seconds, and at most 30 manifests are asked for in an
+  that keeps failing (no answer, one that can't be read, or one that fails while it is taken in) waits 60, 120,
+  240, 480, then 900 seconds, only a manifest taken in resets the wait, and at most 30 manifests are asked for in an
   hour (one the cap refuses is not a failure). With no key that fits the build's mode, no call is made. An engine
   with no lifecycle state yet counts as away unless it has a screen to draw on. This package doesn't read Data
   Saver, Low Data Mode or 2G, nor hear a network come back, so neither changes the check here. Schedules follow Clikgate's `server_time` when the phone's date is more than a minute

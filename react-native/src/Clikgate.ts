@@ -32,6 +32,47 @@ import { VERSION } from './version';
 
 let hub = new DeepLinkHub(subscribeToNativeDeepLinks);
 
+/** The one open passed to `handlePushOpened` before `configure` on a platform that can't take it yet (iOS). */
+let pendingPushOpen: { [key: string]: unknown } | null = null;
+
+/** `Clikgate.handlePushOpened`: never rejects. */
+async function reportPushOpened(
+  data: { [key: string]: unknown } | null | undefined
+): Promise<boolean> {
+  try {
+    if (
+      data == null ||
+      typeof data !== 'object' ||
+      Object.keys(data).length === 0
+    )
+      return false;
+    return (await invoke<boolean>('handlePushOpened', { data })) === true;
+  } catch (e) {
+    // iOS before configure: the latest flow push is kept and reported once configure is done
+    if (
+      e instanceof ClikgateError &&
+      e.code === ClikgateError.notConfigured &&
+      data != null &&
+      isFlowPush(data)
+    ) {
+      pendingPushOpen = data;
+      return true;
+    }
+    // Called from listeners nothing awaits: a rejection here would be an unhandled one
+    return false;
+  }
+}
+
+/** A push Clikgate sent for a flow: FCM data `cg_t == "fp"`, or APNs `cg.t == "fp"`. */
+function isFlowPush(data: { [key: string]: unknown }): boolean {
+  const cg = data.cg;
+  const t =
+    cg != null && typeof cg === 'object'
+      ? ((cg as { t?: unknown }).t ?? data.cg_t)
+      : data.cg_t;
+  return t === 'fp';
+}
+
 /**
  * The decimal string sent for a goal value (`2000000` → `'2000000'`; strings are trimmed and
  * validated natively). NaN, infinity, numbers JavaScript prints with an exponent (`1e21`,
@@ -111,6 +152,10 @@ export const Clikgate = {
         : null,
       wrapperVersion: VERSION,
     });
+    // An open that came before configure (on iOS the module can't take it yet): reported now
+    const opened = pendingPushOpen;
+    pendingPushOpen = null;
+    if (opened != null) reportPushOpened(opened);
   },
 
   /**
@@ -286,10 +331,15 @@ export const Clikgate = {
   /**
    * The person turned the app's marketing push off (`true`) or back on (`false`) in the app's
    * own settings. Clikgate never sends a flow push to a device that is opted out. Kept on the
-   * device and sent with the push token.
+   * device and sent with the push token. Never rejects: a call the native SDK can't take (on iOS,
+   * before `configure`) is dropped, so call it after `configure`.
    */
   async setPushOptOut(optOut: boolean): Promise<void> {
-    await invoke<void>('setPushOptOut', { optOut: optOut === true });
+    try {
+      await invoke<void>('setPushOptOut', { optOut: optOut === true });
+    } catch {
+      // Called from listeners nothing awaits: a rejection here would be an unhandled one
+    }
   },
 
   /**
@@ -298,13 +348,14 @@ export const Clikgate = {
    * `getInitialNotification()`). For a push Clikgate sent for a flow, the native SDK reports
    * that it was opened and this resolves true; for any other push it does nothing and resolves
    * false. On Android, taps on pushes the system showed while the app was in the background are
-   * reported without this call.
+   * reported without this call, and each push is reported once however often it is passed here.
+   * One open passed before `configure` is reported right after it. Never rejects: false when it
+   * can't be passed on (no native module, data that isn't an object).
    */
   async handlePushOpened(
     data: { [key: string]: unknown } | null | undefined
   ): Promise<boolean> {
-    if (data == null || Object.keys(data).length === 0) return false;
-    return (await invoke<boolean>('handlePushOpened', { data })) === true;
+    return reportPushOpened(data);
   },
 
   /**
@@ -460,6 +511,7 @@ export const Clikgate = {
 
 /** @internal Test hook: drops listeners/buffered links and re-subscribes lazily. */
 export function resetClikgateForTesting(): void {
+  pendingPushOpen = null;
   hub.dispose();
   hub = new DeepLinkHub(subscribeToNativeDeepLinks);
 }

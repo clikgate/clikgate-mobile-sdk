@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -147,6 +148,55 @@ void main() {
       expect(await Clikgate.handlePushOpened(data), isTrue);
       expect(calls.last.arguments, {'data': data});
       expect(await Clikgate.handlePushOpened({'type': 'chat'}), isFalse);
+    });
+
+    test('handlePushOpened and setPushOptOut never throw: errors give false', () async {
+      const data = {'cg_t': 'fp', 'cg_d': 'pdl_01JABCDEFGHJKMNPQRSTVWXYZ0'};
+      // A channel error
+      handlers['handlePushOpened'] = (_) => throw PlatformException(code: 'internal_error', message: 'boom');
+      handlers['setPushOptOut'] = (_) => throw PlatformException(code: 'internal_error', message: 'boom');
+      expect(await Clikgate.handlePushOpened(data), isFalse);
+      await Clikgate.setPushOptOut(true);
+      // A value the standard codec can't carry
+      expect(await Clikgate.handlePushOpened({'cg_t': 'fp', 'when': DateTime(2026)}), isFalse);
+      // No plugin at all
+      messenger.setMockMethodCallHandler(methods, null);
+      expect(await Clikgate.handlePushOpened(data), isFalse);
+      await Clikgate.setPushOptOut(false);
+      // A bare listener, as the docs show, leaves no unhandled error behind
+      final errors = <Object>[];
+      await runZonedGuarded(() async {
+        unawaited(Clikgate.handlePushOpened(data));
+        unawaited(Clikgate.setPushOptOut(true));
+        await Future<void>.delayed(Duration.zero);
+      }, (e, _) => errors.add(e));
+      expect(errors, isEmpty);
+    });
+
+    test('an open passed before configure (iOS answers not_configured) is reported once, right after it', () async {
+      messenger.setMockStreamHandler(events, MockStreamHandler.inline(onListen: (_, __) {}));
+      var configured = false;
+      handlers['handlePushOpened'] = (c) {
+        if (!configured) throw PlatformException(code: 'not_configured', message: 'Call Clikgate.configure first.');
+        return true;
+      };
+      handlers['configure'] = (_) {
+        configured = true;
+        return null;
+      };
+      const flow = {'cg_t': 'fp', 'cg_d': 'pdl_01JABCDEFGHJKMNPQRSTVWXYZ0'};
+      expect(await Clikgate.handlePushOpened({'type': 'chat'}), isFalse, reason: 'not a flow push: not kept');
+      expect(await Clikgate.handlePushOpened(flow), isTrue);
+      await Clikgate.configure(sdkKey: 'cg_sdk_test');
+      await Future<void>.delayed(Duration.zero);
+      final opened = calls.where((c) => c.method == 'handlePushOpened').toList();
+      expect(opened, hasLength(3));
+      expect(opened.last.arguments, {'data': flow});
+      expect(calls.indexWhere((c) => c.method == 'configure'), lessThan(calls.lastIndexWhere((c) => c.method == 'handlePushOpened')));
+      // Kept once: a second configure reports nothing again
+      await Clikgate.configure(sdkKey: 'cg_sdk_test');
+      await Future<void>.delayed(Duration.zero);
+      expect(calls.where((c) => c.method == 'handlePushOpened'), hasLength(3));
     });
 
     test('handleUrl and sdkVersion', () async {

@@ -7,7 +7,12 @@
   opened push; resolves true for a Clikgate flow push), and `ClikgateRN.handlePushOpened(_:)` for apps that handle
   notification taps natively on iOS (a tap that started the app is kept until JavaScript configures the SDK). The
   native SDKs send the push token only while the app uses device tokens, with the notification permission and the
-  opt-out, and report opens. On Android, taps on pushes the system showed are reported without a call.
+  opt-out, and report opens. On Android, taps on pushes the system showed are reported without a call, and each push
+  is reported once even when it is also passed to `handlePushOpened`.
+- `handlePushOpened` and `setPushOptOut` never reject (false for an open that can't be passed on), so a bare
+  `onNotificationOpenedApp` listener leaves no unhandled rejection. An open passed to `Clikgate.handlePushOpened`
+  before `configure` (on iOS the module can't take it yet) is kept, the latest one, and reported right after
+  `configure`.
 
 ## 2.1.8: Default referral programme, "already referred"
 

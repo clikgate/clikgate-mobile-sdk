@@ -3,7 +3,11 @@
 - New `Clikgate.setPushOptOut(bool)` and `Clikgate.handlePushOpened(data)` (pass `RemoteMessage.data` of an opened
   push; true for a Clikgate flow push). The native SDKs send the push token only while the app uses device tokens,
   with the notification permission and the opt-out, and report opens. On Android, taps on pushes the system showed
-  are reported without a call. `ClikgateFake` records both (`pushOptOut`, `openedPushes`).
+  are reported without a call, and each push is reported once even when it is also passed to `handlePushOpened`.
+  `ClikgateFake` records both (`pushOptOut`, `openedPushes`).
+- `handlePushOpened` and `setPushOptOut` never throw (false for an open that can't be passed on), so a bare
+  `onMessageOpenedApp.listen` leaves no unhandled error. An open passed before `configure` (on iOS the plugin can't
+  take it yet) is kept, the latest one, and reported right after `configure`.
 
 ## 2.1.8: Default referral programme, "already referred"
 

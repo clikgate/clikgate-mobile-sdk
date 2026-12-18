@@ -305,7 +305,7 @@ class ManifestClient {
   /// From the keys' names until a manifest was read, then from the signing check.
   bool usable = true;
 
-  /// Failures in a row, and when the last one was (on [MsgClock.raw]). Only a manifest that came resets them.
+  /// Failures in a row, and when the last one was (on [MsgClock.raw]). Only a manifest taken in resets them.
   int _fails = 0;
   int _failedAt = 0;
 
@@ -449,21 +449,28 @@ class ManifestClient {
         _answered();
         // Nothing new: the manifest this phone holds still stands (its messages were checked when it came)
         if (answer == null || answer.status != 200) return;
-        final read = await _job(mode, answer.body, null);
-        if (mode != _mode) return;
-        // One that can't be read is a failure like no answer
-        if (read == null) return _failed();
-        _fails = 0;
-        usable = read.usable;
-        runtime.gate.manifestSays(read.active, Entry.text(read.json['reason']));
-        // It said messages aren't available here: the add-on sleeps
-        if (runtime.gate.current == null || mode != _mode) return;
-        final folder = mode.modeFolder;
-        await _store(folder, read, answer.body, answer.etag);
-        if (mode != _mode) return;
-        if (!read.active || await _accept(mode, read, fresh: true)) {
-          _etag = answer.etag;
-          taken = true;
+        // A manifest that came counts as a success only once it is taken in. Every other way out of here, one that
+        // can't be read and a throw in storing or accepting it included, is a failure and waits like one; a job
+        // that finds the add-on asleep or on another key since leaves the new state alone
+        var done = false;
+        try {
+          final read = await _job(mode, answer.body, null);
+          if (mode != _mode || read == null) return;
+          usable = read.usable;
+          runtime.gate.manifestSays(read.active, Entry.text(read.json['reason']));
+          // It said messages aren't available here: the add-on sleeps
+          if (runtime.gate.current == null || mode != _mode) return;
+          final folder = mode.modeFolder;
+          await _store(folder, read, answer.body, answer.etag);
+          if (mode != _mode) return;
+          if (!read.active || await _accept(mode, read, fresh: true)) {
+            _etag = answer.etag;
+            taken = true;
+            _fails = 0;
+            done = true;
+          }
+        } finally {
+          if (!done && mode == _mode) _failed();
         }
       });
 

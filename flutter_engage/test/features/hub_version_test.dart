@@ -1,5 +1,6 @@
 import 'package:clikgate_engage/clikgate_engage.dart';
 import 'package:clikgate_engage/src/assets/http.dart';
+import 'package:clikgate_engage/src/features/manifest.dart';
 import 'package:clikgate_engage/src/place/place.dart';
 import 'package:clikgate_engage/src/safety/clock.dart';
 import 'package:clikgate_engage/src/view/surface.dart';
@@ -301,6 +302,56 @@ void main() {
       kit.server.routes.remove('manifest');
       await kit.settle(const Duration(minutes: 8));
       expect(titles(tester), ['Title 1, edited']);
+      await kit.end();
+    });
+
+    testWidgets('a manifest that throws while it is taken in is a failure: it waits 60, then 120 s, and is not taken',
+        (tester) async {
+      final kit = await launched(tester, (kit) => kit.server.publish(titled(1)));
+      final mode = kit.runtime.gate.current!;
+      var throws = false;
+      var told = 0;
+      // A manifest client like the add-on's own, whose taking in fails on every manifest that comes
+      final client = ManifestClient(
+        kit.runtime,
+        languages: () => ('en', const ['en'], 'en'),
+        appVersion: () => null,
+        customKeys: () => const [],
+        canInvite: () => false,
+        onCatalog: (catalog, {required fresh}) {
+          told++;
+          if (throws) throw StateError('a fault while the manifest is taken in');
+        },
+      );
+      await client.open(mode);
+      await kit.settle();
+      throws = true;
+      replace(kit, titled(1, version: 2, title: 'Title 1, edited'));
+      final before = manifests(kit);
+      await client.fetch();
+      await kit.settle();
+      expect(manifests(kit), before + 1);
+      expect(told, greaterThanOrEqualTo(2), reason: 'it got as far as the catalog');
+      expect(client.taken, isFalse);
+      expect(client.due, isFalse, reason: 'a failure waits, it is not asked for at every check');
+      await kit.settle(const Duration(seconds: 55));
+      expect(client.due, isFalse);
+      await kit.settle(const Duration(seconds: 6));
+      expect(client.due, isTrue, reason: '60 s after the first failure');
+      await client.fetch();
+      await kit.settle();
+      expect(client.due, isFalse);
+      await kit.settle(const Duration(seconds: 115));
+      expect(client.due, isFalse, reason: 'the second wait is 120 s');
+      await kit.settle(const Duration(seconds: 6));
+      expect(client.due, isTrue);
+      // Put right: the manifest is taken, and only that resets the waits
+      throws = false;
+      await client.fetch();
+      await kit.settle();
+      expect(client.taken, isTrue);
+      expect(client.due, isTrue);
+      expect(tester.takeException(), isNull, reason: 'the app never sees it');
       await kit.end();
     });
 
