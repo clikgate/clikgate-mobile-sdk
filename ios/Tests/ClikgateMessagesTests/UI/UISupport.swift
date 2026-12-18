@@ -175,6 +175,7 @@ final class StallMonitor: @unchecked Sendable {
     private let lock = NSLock()
     private var longest = 0.0
     private var longestByClock = 0.0
+    private var worst = "nothing held it"
     private var running = true
     private let interval: Double
 
@@ -195,6 +196,9 @@ final class StallMonitor: @unchecked Sendable {
                 while answered.wait(timeout: .now() + .milliseconds(1)) == .timedOut {
                     let now = DispatchTime.now().uptimeNanoseconds
                     let waiting = StallMonitor.sample(main)?.waiting ?? false
+                    // The answer may have come while this thread itself wasn't running, and the main thread gone
+                    // back to sleep: then this look says nothing about the wait for it
+                    if answered.wait(timeout: .now()) == .success { break }
                     if waiting, lastWaiting { waited += Double(now - lastLook) / 1_000_000 }
                     lastWaiting = waiting
                     lastLook = now
@@ -203,7 +207,10 @@ final class StallMonitor: @unchecked Sendable {
                 let ran = max(0, (StallMonitor.sample(main)?.ranMilliseconds ?? ranBefore) - ranBefore)
                 let held = min(byClock, ran + waited)
                 self.lock.lock()
-                if held > self.longest { self.longest = held }
+                if held > self.longest {
+                    self.longest = held
+                    self.worst = String(format: "%.1f ms running, %.1f ms blocked waiting, %.1f ms by the clock", ran, waited, byClock)
+                }
                 if byClock > self.longestByClock { self.longestByClock = byClock }
                 self.lock.unlock()
                 Thread.sleep(forTimeInterval: self.interval)
@@ -235,6 +242,12 @@ final class StallMonitor: @unchecked Sendable {
     var longestMilliseconds: Double {
         lock.lock(); defer { lock.unlock() }
         return longest
+    }
+
+    /// What the longest hold was made of, for a failure's message.
+    var longestHold: String {
+        lock.lock(); defer { lock.unlock() }
+        return worst
     }
 
     /// The longest an answer took by the clock, in milliseconds (with the time the machine was busy elsewhere).

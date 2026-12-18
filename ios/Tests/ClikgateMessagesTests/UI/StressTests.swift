@@ -13,7 +13,7 @@ final class StressTests: XCTestCase {
         let own = stage.services.guardian.longestMainThreadMilliseconds
         print("STALL \(what): longest piece of message work on the main thread \(String(format: "%.1f", own)) ms; longest main-thread stall \(String(format: "%.1f", monitor.longestMilliseconds)) ms (\(String(format: "%.1f", monitor.longestByClockMilliseconds)) ms by the clock)")
         XCTAssertLessThan(own, MsgLimits.mainThreadMilliseconds, "\(what): message work held the main thread", file: file, line: line)
-        XCTAssertLessThan(monitor.longestMilliseconds, MsgLimits.mainThreadMilliseconds, "\(what): the main thread was blocked", file: file, line: line)
+        XCTAssertLessThan(monitor.longestMilliseconds, MsgLimits.mainThreadMilliseconds, "\(what): the main thread was blocked (\(monitor.longestHold))", file: file, line: line)
     }
 
     func testOpeningAndClosingOverlaysAHundredTimesLeaksNothing() throws {
@@ -350,7 +350,7 @@ final class StoryStressTests: XCTestCase {
         let own = s.stage.services.guardian.longestMainThreadMilliseconds
         print("STALL 50 stories: longest piece of message work on the main thread \(String(format: "%.1f", own)) ms; longest main-thread stall \(String(format: "%.1f", monitor.longestMilliseconds)) ms (\(String(format: "%.1f", monitor.longestByClockMilliseconds)) ms by the clock)")
         XCTAssertLessThan(own, MsgLimits.mainThreadMilliseconds, "message work held the main thread")
-        XCTAssertLessThan(monitor.longestMilliseconds, MsgLimits.mainThreadMilliseconds, "the main thread was blocked")
+        XCTAssertLessThan(monitor.longestMilliseconds, MsgLimits.mainThreadMilliseconds, "the main thread was blocked (\(monitor.longestHold))")
         s.stage.services.decoder.dropRecent()
         wait(5, "every story window, screen and part to be released") {
             autoreleasepool { windows.allObjects.isEmpty && controllers.allObjects.isEmpty && surfaces.allObjects.isEmpty }
@@ -399,7 +399,7 @@ final class StoryStressTests: XCTestCase {
         monitor.stop()
         XCTAssertEqual(s.log, ["part 0/0 first"])
         XCTAssertLessThan(s.stage.services.guardian.longestMainThreadMilliseconds, MsgLimits.mainThreadMilliseconds)
-        XCTAssertLessThan(monitor.longestMilliseconds, MsgLimits.mainThreadMilliseconds)
+        XCTAssertLessThan(monitor.longestMilliseconds, MsgLimits.mainThreadMilliseconds, monitor.longestHold)
         // In front again, it goes on and moves to the next part when its time is up
         wait(6, "the part's time to run out") { s.host.position?.part == 1 }
         XCTAssertEqual(s.closed, [])
@@ -429,7 +429,7 @@ final class StoryStressTests: XCTestCase {
         monitor.stop()
         print("STALL story taps: \(taps) taps; longest piece of message work on the main thread \(String(format: "%.1f", s.stage.services.guardian.longestMainThreadMilliseconds)) ms; longest main-thread stall \(String(format: "%.1f", monitor.longestMilliseconds)) ms (\(String(format: "%.1f", monitor.longestByClockMilliseconds)) ms by the clock)")
         XCTAssertLessThan(s.stage.services.guardian.longestMainThreadMilliseconds, MsgLimits.mainThreadMilliseconds)
-        XCTAssertLessThan(monitor.longestMilliseconds, MsgLimits.mainThreadMilliseconds)
+        XCTAssertLessThan(monitor.longestMilliseconds, MsgLimits.mainThreadMilliseconds, monitor.longestHold)
         XCTAssertEqual(s.log.filter { $0.hasPrefix("left") }, ["left 0/9 next watched", "left 1/9 next watched", "left 2/9 next watched", "left 3/9 end watched"],
                        "each story was left at its end, for the next one")
         XCTAssertEqual(s.stage.reports.count, 0)
