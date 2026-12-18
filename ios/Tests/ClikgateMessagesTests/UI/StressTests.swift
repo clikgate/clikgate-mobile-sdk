@@ -74,6 +74,10 @@ final class StressTests: XCTestCase {
                 if round % 10 == 0 { spin(0.01) }
                 place.clear(animated: round % 9 == 0)
             }
+            // The main thread gets a turn after every round, as it does between two of an app's screens: the watch
+            // on it then times one showing and clearing, never a run of rounds the test makes it do without a break
+            // (ten of them took as long as 150 ms on a busy machine, with no piece of message work over 10 ms)
+            spin(0.001)
         }
         wait(5, "the place to be empty") { place.isEmpty && place.subviews.isEmpty }
         assertNoFreeze(stage, monitor, "200 inline messages")

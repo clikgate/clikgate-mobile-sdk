@@ -185,6 +185,13 @@ final class BlockAndGoldenTests: XCTestCase {
             }
         }
         let share = Double(differing) / Double(drawn.width * drawn.height)
+        // With `CLIKGATE_GOLDEN_OUT` set to a folder (xcodebuild passes `TEST_RUNNER_CLIKGATE_GOLDEN_OUT`), what was
+        // drawn where it differs too much is written there, to be compared with the golden by a person
+        if share > 0.015, let out = ProcessInfo.processInfo.environment["CLIKGATE_GOLDEN_OUT"], !out.isEmpty {
+            let folder = URL(fileURLWithPath: out)
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try? Self.png(drawn).write(to: folder.appendingPathComponent(name + ".drawn.png"))
+        }
         XCTAssertLessThanOrEqual(share, 0.015, "\(name): \(String(format: "%.2f", share * 100)) % of pixels differ", file: file, line: line)
     }
 
