@@ -545,7 +545,8 @@ public object Clikgate {
      * Call when the person opens a notification you showed for a push (with the `RemoteMessage.data` you showed it
      * from). For a push Clikgate sent for a flow (`cg_t == "fp"`), reports that it was opened and returns true; for
      * any other push it does nothing and returns false. Pushes the system showed while the app was in the
-     * background open the app with their data in the intent: [handleIntent] reports those.
+     * background open the app with their data in the intent: [handleIntent] reports those. Each push is reported
+     * once, however often it is passed here or to [handleIntent].
      */
     @JvmStatic
     public fun handlePushOpened(data: Map<String, *>?): Boolean {
@@ -554,11 +555,16 @@ public object Clikgate {
         return true
     }
 
-    /** [handlePushOpened] for an intent extras bundle. */
+    /** [handlePushOpened] for an intent extras bundle. False, and nothing thrown, for a bundle that can't be read. */
     @JvmStatic
     public fun handlePushOpened(extras: Bundle?): Boolean {
         if (extras == null) return false
-        return handlePushOpened(mapOf("cg_t" to extras.getString("cg_t"), "cg_d" to extras.getString("cg_d")))
+        val data = try {
+            mapOf("cg_t" to extras.getString("cg_t"), "cg_d" to extras.getString("cg_d"))
+        } catch (_: Exception) {
+            return false // a bundle the app can't unparcel
+        }
+        return handlePushOpened(data)
     }
 
     /** The delivery ID of a push Clikgate sent for a flow: FCM data `cg_t == "fp"` → `cg_d` (APNs-style `cg.t` / `cg.d` too). */
@@ -566,15 +572,19 @@ public object Clikgate {
         if (data == null) return null
         val cg = data["cg"] as? Map<*, *>
         if ((cg?.get("t") ?: data["cg_t"]) != "fp") return null
-        return (cg?.get("d") ?: data["cg_d"]) as? String
+        return ((cg?.get("d") ?: data["cg_d"]) as? String)?.takeIf { Core.PUSH_DELIVERY_ID.matches(it) }
     }
 
     /** [isClikgateMessage] for an intent extras bundle. */
     @JvmStatic
     public fun isClikgateMessage(extras: Bundle?): Boolean {
         if (extras == null) return false
-        @Suppress("DEPRECATION")
-        val cg = extras.get("cg") ?: return false
+        val cg = try {
+            @Suppress("DEPRECATION")
+            extras.get("cg")
+        } catch (_: Exception) {
+            null // a bundle the app can't unparcel
+        } ?: return false
         return isClikgateMessage(mapOf("cg" to cg))
     }
 

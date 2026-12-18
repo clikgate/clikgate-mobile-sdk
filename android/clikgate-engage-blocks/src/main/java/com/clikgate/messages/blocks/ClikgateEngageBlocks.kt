@@ -2,7 +2,7 @@ package com.clikgate.messages.blocks
 
 import com.clikgate.messages.internal.gate.Compatibility
 import com.clikgate.messages.internal.layout.BlockAddOn
-import com.clikgate.messages.internal.manifest.Messages
+import com.clikgate.messages.internal.manifest.Updates
 import com.clikgate.messages.internal.runtime.MessagesRuntime
 import com.clikgate.messages.internal.safety.MessageThreads
 
@@ -30,8 +30,9 @@ public object ClikgateEngageBlocks {
         } else {
             if (BlockAddOn.installed == null) {
                 BlockAddOn.installed = AddOn
-                // Messages the app already holds were asked for without the blocks: ask once more
-                if (MessagesRuntime.active) MessageThreads.onState { Messages.fetch(false) }
+                // Messages the app already holds were asked for without the blocks: ask once more, within the
+                // manifest's hourly cap and its wait after failures
+                if (MessagesRuntime.active) MessageThreads.onState { Updates.askAgain() }
             }
             true
         }

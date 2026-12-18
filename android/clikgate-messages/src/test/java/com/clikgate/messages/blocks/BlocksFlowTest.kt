@@ -11,6 +11,7 @@ import android.widget.TextView
 import com.clikgate.messages.internal.blocks.BlockView
 import com.clikgate.messages.internal.layout.BlockAddOn
 import com.clikgate.messages.internal.manifest.Messages
+import com.clikgate.messages.internal.manifest.Updates
 import com.clikgate.messages.internal.safety.MessageThreads
 import com.clikgate.messages.layout.LayoutConformanceTest
 import com.clikgate.messages.testkit.Backend
@@ -113,6 +114,48 @@ internal class BlocksFlowTest : FeatureTest() {
         assertEquals("question,reveal", again.entries.first { it.key.equals("Clikgate-Layout-Blocks", true) }.value)
         // A second call changes nothing
         assertTrue(ClikgateEngageBlocks.install())
+    }
+
+    /** The add-on installed when the app already made its 30 manifest calls of the hour: it asks for no 31st. */
+    @Test
+    fun installingTheAddOnAtTheHourlyManifestCapAsksForNoMore() {
+        Updates.ticksForTests = { 50_000_000L }
+        backend.publish(Backend.entry(id, "inline_card", com.clikgate.messages.testkit.Layouts.card(), "home_top"))
+        start()
+        awaitMessage()
+        quiesce()
+        while (backend.manifestCalls.get() < 30) {
+            MessageThreads.onState { Messages.fetch() }
+            quiesce()
+        }
+        assertEquals(30, backend.manifestCalls.get())
+        assertTrue(ClikgateEngageBlocks.install())
+        quiesce()
+        Thread.sleep(300)
+        quiesce()
+        assertEquals("held back by the cap like any other", 30, backend.manifestCalls.get())
+    }
+
+    /** The add-on installed while the manifest waits after a failure: the wait goes on, no call is made. */
+    @Test
+    fun installingTheAddOnWhileTheManifestWaitsAfterAFailureAsksForNothing() {
+        Updates.ticksForTests = { 50_000_000L }
+        backend.publish(Backend.entry(id, "inline_card", com.clikgate.messages.testkit.Layouts.card(), "home_top"))
+        start()
+        awaitMessage()
+        quiesce()
+        // The next manifest can't be read: it failed, and its retry waits a minute
+        backend.manifest.put("schema_version", 2)
+        val before = backend.manifestCalls.get()
+        MessageThreads.onState { Messages.fetch() }
+        await(what = "the failing manifest") { backend.manifestCalls.get() > before }
+        quiesce()
+        val calls = backend.manifestCalls.get()
+        assertTrue(ClikgateEngageBlocks.install())
+        quiesce()
+        Thread.sleep(300)
+        quiesce()
+        assertEquals("the manifest's wait after a failure holds", calls, backend.manifestCalls.get())
     }
 
     @Test

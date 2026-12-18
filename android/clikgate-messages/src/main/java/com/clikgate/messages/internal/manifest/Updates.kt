@@ -99,6 +99,8 @@ internal object Updates {
     @Volatile @JvmField var latest: String? = null
     private var seen: String? = null
     @JvmField var fetching = false
+    /** The manifest on its way was asked for without something the app can draw now: one more is owed after it. */
+    private var owed = false
     private var checking = false
     /** When a call of the add-on last got an answer from Clikgate, and when a version check last did. Any thread. */
     @Volatile private var lastOk = NEVER
@@ -399,6 +401,8 @@ internal object Updates {
     /** A manifest call ended: [ok] when Clikgate answered it, for the version [asked] (read when it was made). */
     fun fetched(ok: Boolean, asked: String?) {
         fetching = false
+        val again = owed
+        owed = false
         if (!ok) {
             // Its own backoff (60, 120, 240, 480, then 900 s): a version answer in between doesn't ask again
             fetchFailures++
@@ -411,7 +415,21 @@ internal object Updates {
         fetchTimer = null
         lastOk = ticks()
         if (asked != null) seen = asked
-        if (latest != seen) later()
+        if (latest != seen || again) later()
+    }
+
+    /**
+     * What the phone holds was asked for without something the app can draw now (the blocks add-on came while the
+     * app runs): the manifest is asked for again by the timer's rules (state thread). Counted against the 30 an
+     * hour, not while its wait after failures runs, not while one is on its way (one more comes after it), and only
+     * with the app in front.
+     */
+    fun askAgain() {
+        if (fetching) {
+            owed = true
+            return
+        }
+        if (inFront && manifestDue()) Messages.fetch()
     }
 
     /** May the manifest be asked for now? Not while its wait after failures runs: that wait goes on instead. */
@@ -436,6 +454,7 @@ internal object Updates {
      */
     fun capped() {
         fetching = false
+        owed = false
         fetchAt(HOUR_MS + synchronized(manifests) { manifests[manifests[manifests.size - 1].toInt()] })
     }
 
@@ -585,6 +604,7 @@ internal object Updates {
         latest = null
         seen = null
         fetching = false
+        owed = false
         checking = false
         lastOk = NEVER
         lastCheck = NEVER
