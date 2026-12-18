@@ -23,9 +23,9 @@
   when the extension's time runs out (`attachImage` now returns it, to cancel).
 - **Limits on the push calls.** An opened push is reported once (delivery IDs `pdl_` + 26 characters; the last 20
   are remembered on the phone), one at a time, at most 30 an hour; up to 5 wait for `configure` and the install. One
-  push token at a time is on its way (what changed meanwhile goes when it is back), a token, permission or opt-out
-  Clikgate already has isn't sent again, one it refuses for good isn't sent again in the launch, and at most 20 go an
-  hour. Both give up when the server asks for a wait over 5 minutes. A server-asked wait is never shorter than the
+  push token at a time is on its way (what changed meanwhile goes when it is back, also when it was set back to what it
+  was), an unchanged token, permission or opt-out isn't sent again, one Clikgate refuses for good isn't sent again in the
+  launch, and at most 20 go an hour. An open's retries stop when tracking is turned off or the SDK key is refused. Both give up when the server asks for a wait over 5 minutes. A server-asked wait is never shorter than the
   usual one, so `Retry-After: 0` doesn't retry at once. `setPushOptOut` before `configure` is kept. The permission read
   gives up after a second (the last value is kept) and never holds up the launch. There is no Low Data Mode rule for
   these small calls.

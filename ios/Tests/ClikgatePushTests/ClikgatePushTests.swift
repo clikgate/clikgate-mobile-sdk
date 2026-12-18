@@ -7,9 +7,9 @@ private final class World: @unchecked Sendable {
     private let lock = NSLock()
     private var _requests: [URLRequest] = [], _sleeps: [Double] = [], _reported: [String] = []
     private var _changes = 0, _now = Date(timeIntervalSince1970: 1_760_954_400)
-    private var _gate: ClikgateError?, _permission: String?, _status = 200, _headers: [String: String] = [:]
+    private var _gate: ClikgateError?, _identity: String?, _permission: String?, _status = 200, _headers: [String: String] = [:]
     private var _body = #"{"ok": true}"#, _delay = 0.0, _installs: ClikgateError?? = .none, _active: (@Sendable () -> Void)?
-    private var _inFlight = 0, _most = 0
+    private var _inFlight = 0, _most = 0, _running = 0, _held = 0, _onSleep: (@Sendable () -> Void)?
 
     let file = FileManager.default.temporaryDirectory.appendingPathComponent("push-\(UUID().uuidString)/push.json")
 
@@ -27,12 +27,18 @@ private final class World: @unchecked Sendable {
     var mostAtOnce: Int { sync { _most } }
     /// Why the core isn't ready; nil when it is.
     var gate: ClikgateError? { get { sync { _gate } } set { sync { _gate = newValue } } }
+    /// The signed-in customer's identity token.
+    var identity: String? { get { sync { _identity } } set { sync { _identity = newValue } } }
     var permission: String? { get { sync { _permission } } set { sync { _permission = newValue } } }
 
     func advance(_ s: Double) { sync { _now = _now.addingTimeInterval(s) } }
     func answer(_ status: Int, _ body: String = "{}", headers: [String: String] = [:], delay: Double = 0) {
         sync { _status = status; _body = body; _headers = headers; _delay = delay }
     }
+    /// All the work the module started is done, or waits for the install: without a new call nothing more happens.
+    var idle: Bool { sync { _running == _held } }
+    /// Runs while the module waits before another attempt.
+    var onSleep: (@Sendable () -> Void)? { get { sync { _onSleep } } set { sync { _onSleep = newValue } } }
     /// The app is active again.
     func activate() { sync { _active }?() }
 
@@ -53,7 +59,7 @@ private final class World: @unchecked Sendable {
                 if let e = gate { throw e }
                 return ClikgateRequestContext(installationId: "11111111-1111-4111-8111-111111111111", sdkKey: "cg_sdk_test",
                                               environment: "sandbox", apiBaseUrl: URL(string: "https://sdk.example.com")!,
-                                              identityToken: nil, customerUserId: nil, sdkVersion: "ios/0.0.0", nativeSdkVersion: nil)
+                                              identityToken: identity, customerUserId: nil, sdkVersion: "ios/0.0.0", nativeSdkVersion: nil)
             },
             transport: { [self] r in
                 let (status, body, headers, delay) = began(r)
@@ -64,13 +70,74 @@ private final class World: @unchecked Sendable {
             },
             report: { [self] c in sync { _reported.append(c) } },
             changed: { [self] in sync { _changes += 1 } },
-            installed: installed,
+            installed: { [self] in
+                sync { _held += 1 }
+                await installed()
+                sync { _held -= 1 }
+            },
             permission: { [self] in permission },
-            sleep: { [self] s in sync { _sleeps.append(s); _now = _now.addingTimeInterval(s) } },
+            sleep: { [self] s in
+                sync { _sleeps.append(s); _now = _now.addingTimeInterval(s) }
+                onSleep?()
+            },
             now: { [self] in sync { _now } },
             jitter: { 0 },
-            observe: { [self] f in sync { _active = f } }))
+            observe: { [self] f in sync { _active = f } },
+            run: { [self] work in
+                sync { _running += 1 }
+                Task {
+                    await work()
+                    sync { _running -= 1 }
+                }
+            }))
     }
+}
+
+/// Clikgate's server for the live module and core: answers everything and keeps what it was sent.
+private final class LiveServer: URLProtocol {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var got: [(String, [String: Any])] = []
+
+    static func bodies(_ path: String) -> [[String: Any]] {
+        lock.lock(); defer { lock.unlock() }
+        return got.filter { $0.0 == path }.map { $0.1 }
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        guard let url = request.url else { return }
+        // URLSession hands the body over as a stream
+        var body = request.httpBody ?? Data()
+        if let s = request.httpBodyStream {
+            s.open()
+            var buffer = [UInt8](repeating: 0, count: 4_096)
+            while case let n = s.read(&buffer, maxLength: buffer.count), n > 0 { body.append(contentsOf: buffer[0..<n]) }
+            s.close()
+        }
+        Self.lock.lock()
+        Self.got.append((url.path, (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]))
+        Self.lock.unlock()
+        let fixture = ["/v1/sdk/config": "config_response", "/v1/sdk/install": "install_response_organic"][url.path]
+        let root = (0..<4).reduce(URL(fileURLWithPath: #filePath)) { u, _ in u.deletingLastPathComponent() }
+        let answer = fixture.flatMap { try? Data(contentsOf: root.appendingPathComponent("shared/fixtures/\($0).json")) }
+        let http = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+                                   headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: answer ?? Data(#"{"ok": true}"#.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
+private final class MemoryKeychain: KeychainStoring, @unchecked Sendable {
+    private let lock = NSLock()
+    private var id: String?, marker: String?
+    func readInstallationId() -> String? { lock.lock(); defer { lock.unlock() }; return id }
+    func writeInstallationId(_ id: String) { lock.lock(); self.id = id; lock.unlock() }
+    func readDeviceMarker() -> String? { lock.lock(); defer { lock.unlock() }; return marker }
+    func writeDeviceMarker(_ id: String) { lock.lock(); marker = id; lock.unlock() }
 }
 
 final class ClikgatePushTests: XCTestCase {
@@ -78,6 +145,11 @@ final class ClikgatePushTests: XCTestCase {
     private let id = "pdl_01JABCDEFGHJKMNPQRSTVWXYZ0"
     private func delivery(_ n: Int) -> String { "pdl_01JABCDEFGHJKMNPQRSTVWX" + String(format: "%03d", n) }
 
+    /// The tests of the live module write its real file in the test host's container: not left for the next run.
+    override class func tearDown() {
+        try? FileManager.default.removeItem(at: PushModule.defaultFile())
+        super.tearDown()
+    }
     override func setUp() { super.setUp(); world = World() }
     override func tearDown() {
         try? FileManager.default.removeItem(at: world.file.deletingLastPathComponent())
@@ -92,8 +164,10 @@ final class ClikgatePushTests: XCTestCase {
             try? await Task.sleep(nanoseconds: 5_000_000)
         }
     }
-    /// Long enough for a send that must not happen.
-    private func settle() async { try? await Task.sleep(nanoseconds: 150_000_000) }
+    /// Waits for all the work the module started: a send that must not happen would have been made by then.
+    private func settle(file: StaticString = #filePath, line: UInt = #line) async {
+        await eventually("(work still running)", timeout: 30, file: file, line: line) { world.idle }
+    }
 
     private func fixture(_ name: String) -> [String: Any] {
         let root = (0..<4).reduce(URL(fileURLWithPath: #filePath)) { u, _ in u.deletingLastPathComponent() }
@@ -246,7 +320,56 @@ final class ClikgatePushTests: XCTestCase {
         XCTAssertEqual(world.requests.count, 6)
     }
 
+    func testARetryStopsWhenTrackingWasTurnedOffOrTheKeyRefused() async {
+        world.answer(503)
+        let w = world!
+        for (n, code) in [ClikgateError.optedOut, ClikgateError.invalidSdkKey, ClikgateError.sdkDisabled].enumerated() {
+            world.gate = nil
+            // While the module waits before its second attempt
+            world.onSleep = { w.gate = World.error(code) }
+            world.launch().opened(delivery(n))
+            await eventually { world.sleeps.count == n + 1 }
+            await settle()
+            XCTAssertEqual(world.requests.count, n + 1, "\(code): nothing sent after it")
+        }
+    }
+
+    func testARetryCarriesTheContextOfItsOwnMoment() async {
+        world.answer(503)
+        world.identity = "token-1"
+        let w = world!
+        world.onSleep = { w.identity = nil }
+        world.launch().opened(id)
+        await eventually { world.requests.count == 5 }
+        XCTAssertEqual(world.requests.map { $0.value(forHTTPHeaderField: "Clikgate-Identity-Token") },
+                       ["token-1", nil, nil, nil, nil], "signed out meanwhile")
+    }
+
     // MARK: Opt-out and permission
+
+    func testAValueSetBackNeverHasAnEarlierTagAlsoAfterARelaunch() throws {
+        var tags: [String] = []
+        for _ in 0..<3 {
+            let m = world.launch()
+            for v in [true, false, true, false] {
+                m.setOptOut(v)
+                tags.append(try XCTUnwrap(m.extras()?["tag"] as? String))
+            }
+            XCTAssertEqual(world.launch().extras()?["tag"] as? String, tags.last, "no change, no other tag")
+        }
+        XCTAssertEqual(Set(tags).count, tags.count, "\(tags)")
+    }
+
+    func testAPermissionSetBackHasAnotherTag() async {
+        let m = world.launch()
+        var tags: Set<String> = []
+        for p in ["allowed", "denied", "allowed"] {
+            world.permission = p
+            await m.refreshPermission()
+            tags.insert(m.extras()?["tag"] as? String ?? "")
+        }
+        XCTAssertEqual(tags.count, 3)
+    }
 
     func testNothingKnownLeavesTheTokenAlone() {
         XCTAssertNil(world.launch().extras(), "the token alone goes as before")
@@ -310,6 +433,50 @@ final class ClikgatePushTests: XCTestCase {
         Clikgate.shared.setPushOptOut(false)
         XCTAssertEqual(on.json["opt_out"] as? Bool, false)
         XCTAssertNotEqual(on.hash, hash, "a change sends the token again")
+    }
+
+    func testAnOptOutFlippedAndFlippedBackAroundARequestIsNotTakenForTheOneSent() {
+        let p = PushPayload(provider: "apns", token: "a1b2c3d4", apnsEnvironment: "production")
+        Clikgate.shared.setPushOptOut(true)
+        let sent = p.hash                       // the core reads the hash of "opted out" …
+        Clikgate.shared.setPushOptOut(false)
+        XCTAssertEqual(p.json["opt_out"] as? Bool, false)   // … the body already says "not opted out" …
+        Clikgate.shared.setPushOptOut(true)     // … and the person is opted out again before the answer
+        XCTAssertNotEqual(p.hash, sent, "the server holds the other value: the core sends again")
+    }
+
+    /// The module as an app runs it (`Host.live`) with a configured core: only the network is a stand-in.
+    func testTheLiveModuleTellsTheCoreOfAChangeAndReportsAnOpen() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("clikgate-live-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var deps = ClikgateDependencies.live()
+        let network = URLSessionConfiguration.ephemeral
+        network.protocolClasses = [LiveServer.self]
+        deps.transport = URLSessionTransport(session: URLSession(configuration: network))
+        deps.keychain = MemoryKeychain()
+        deps.storageDirectory = dir
+        deps.apnsEnvironment = { "sandbox" }
+        PushModule.configuration.protocolClasses = [LiveServer.self]   // before the module's first request
+        Clikgate.shared.configure(sdkKey: "cg_sdk_test", options: ClikgateOptions(logLevel: .none, automaticPushToken: false),
+                                  deps: deps, startTimers: false)
+        await eventually("install") { LiveServer.bodies("/v1/sdk/install").count == 1 }
+
+        // Awaited: when it returns the core has nothing left to send, so only the module's signal can make it send
+        let core = try XCTUnwrap(Clikgate.shared.currentCore)
+        _ = try await Clikgate.shared.requestContext()
+        await core.setPushToken("a1b2c3d4", provider: "apns")
+        let before = LiveServer.bodies("/v1/sdk/push-token").count
+        let optOut = !(Clikgate.pushExtras()?["opt_out"] as? Bool ?? false)
+        Clikgate.shared.setPushOptOut(optOut)
+        await eventually("the opt-out, at once") { LiveServer.bodies("/v1/sdk/push-token").count == before + 1 }
+        let sent = try XCTUnwrap(LiveServer.bodies("/v1/sdk/push-token").last)
+        XCTAssertEqual(sent["opt_out"] as? Bool, optOut)
+        XCTAssertEqual(sent["token"] as? String, "a1b2c3d4")
+
+        let delivery = "pdl_" + String(UUID().uuidString.filter { $0 != "-" }.prefix(26))
+        XCTAssertTrue(Clikgate.shared.handlePushOpened(["cg": ["t": "fp", "d": delivery]]))
+        await eventually("the open") { !LiveServer.bodies("/v1/sdk/push/opened").isEmpty }
+        XCTAssertEqual(LiveServer.bodies("/v1/sdk/push/opened").compactMap { $0["delivery_id"] as? String }, [delivery])
     }
 
     func testTheModulesFileIsKeptOutOfBackups() throws {
