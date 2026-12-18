@@ -799,7 +799,7 @@ final class SignedMessageTests: XCTestCase {
         XCTAssertEqual(rig.place.content?.previewMarks.count, 0, "a preview carries no mark")
         XCTAssertEqual(rig.presenter.manifest?.showNow, draftId)
         XCTAssertFalse(rig.presenter.isOverlayShowing, "the published message still isn't shown on request")
-        XCTAssertTrue(events(rig, "inapp_render_skipped").isEmpty)
+        XCTAssertTrue(events(rig, "inapp_render_skipped").isEmpty, "\(events(rig, "inapp_render_skipped"))")
 
         // The same draft signed for another phone is nothing on this one
         let other = draft(["preview": "pvw_another0123456789abcdefg"])
@@ -930,7 +930,7 @@ final class SignedMessageTests: XCTestCase {
         wait(5, "the card", until: { rig.slot.showing == id })
         // Nothing was tapped: nothing to report
         rig.presenter.actionFailed("open_kyc")
-        XCTAssertTrue(events(rig, "inapp_render_skipped").isEmpty)
+        XCTAssertTrue(events(rig, "inapp_render_skipped").isEmpty, "\(events(rig, "inapp_render_skipped"))")
         buttons(in: rig.place.content).first?.fire()
         // The wrapper's own handler threw after the tap
         rig.presenter.actionFailed("another")

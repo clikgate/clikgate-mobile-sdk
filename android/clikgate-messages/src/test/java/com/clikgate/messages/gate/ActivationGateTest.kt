@@ -17,7 +17,9 @@ import com.clikgate.messages.internal.safety.StateStore
 import com.clikgate.messages.testkit.FakeCore
 import com.clikgate.messages.testkit.MessageTest
 import java.io.File
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -32,6 +34,18 @@ internal class ActivationGateTest : MessageTest() {
     private var now = 1_800_000_000_000L
     private val events = CopyOnWriteArrayList<String>()
     private val file: File get() = File(app.noBackupFilesDir, "gate-test/state.json")
+
+    /**
+     * What is saved in the gate's file, read on the state thread, where the gate writes it. Read from the test's
+     * own thread while the state thread puts a new file in its place, the file can come out half one and half the
+     * other, and a store that can't read its file counts it as empty and deletes it: the very note a test waits
+     * for would be gone.
+     */
+    private fun <T> saved(read: (StateStore) -> T): T? {
+        val result = CompletableFuture<T?>()
+        MessageThreads.onState({ result.complete(null) }) { result.complete(read(StateStore(file))) }
+        return result.get(10, TimeUnit.SECONDS)
+    }
 
     private fun gate(core: FakeCore, store: StateStore? = StateStore(file)): ActivationGate =
         ActivationGate(core, { store }, { now }).also { g ->
@@ -493,7 +507,7 @@ internal class ActivationGateTest : MessageTest() {
         now += 80 * day
         assertTrue(g.isPaired)
         MessageThreads.onState { g.previewTaken() }
-        await { StateStore(file).long(ActivationGate.K_PAIRED_UNTIL) == now + ActivationGate.PAIRING_MS }
+        await { saved { it.long(ActivationGate.K_PAIRED_UNTIL) } == now + ActivationGate.PAIRING_MS }
         now += 80 * day
         assertTrue("160 days after pairing, 80 after its last preview", g.isPaired)
         // ...also in a new launch
@@ -598,7 +612,7 @@ internal class ActivationGateTest : MessageTest() {
         first.evaluate()
         await { first.isActive }
         MessageThreads.onState { first.sentinel!!.arm(MessageRef("iam_a", 2)) }
-        await { StateStore(file).json(CrashSentinel.K_ARMED) != null }
+        await(what = "the note to be written") { saved { it.json(CrashSentinel.K_ARMED) } != null }
 
         // Launch 2: A is blocked on this phone and reported once; other messages still show
         Safety.resetForTests()
@@ -612,7 +626,7 @@ internal class ActivationGateTest : MessageTest() {
         assertTrue(second.notBlocked(MessageRef("iam_b", 1)))
         // ...and the app dies again, drawing B
         MessageThreads.onState { second.sentinel!!.arm(MessageRef("iam_b", 1)) }
-        await { StateStore(file).json(CrashSentinel.K_ARMED) != null }
+        await(what = "the note to be written") { saved { it.json(CrashSentinel.K_ARMED) } != null }
 
         // Launch 3: twice within a day: the module is off on this phone
         Safety.resetForTests()
@@ -645,7 +659,7 @@ internal class ActivationGateTest : MessageTest() {
         first.evaluate()
         await { first.isActive }
         MessageThreads.onState { first.sentinel!!.arm(MessageRef("iam_a", 1)) }
-        await { StateStore(file).json(CrashSentinel.K_ARMED) != null }
+        await(what = "the note to be written") { saved { it.json(CrashSentinel.K_ARMED) } != null }
         Safety.resetForTests()
         val second = gate(core)
         second.evaluate()

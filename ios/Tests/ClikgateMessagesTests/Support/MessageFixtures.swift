@@ -19,6 +19,7 @@ final class FakeServer: MsgServer, @unchecked Sendable {
     private var answers: [String: [MsgHTTPResponse?]] = [:]
     private var fixed: [String: MsgHTTPResponse] = [:]
     private var log: [Request] = []
+    private var inFlight = 0
     var modeName: String? = "test-abc123"
     /// How often the key's mode was asked for.
     private(set) var modeAsked = 0
@@ -60,9 +61,19 @@ final class FakeServer: MsgServer, @unchecked Sendable {
             answer = fixed[path]
         }
         let delay = delays[path] ?? 0
+        inFlight += 1
         lock.unlock()
         let sent = answer
-        DispatchQueue.global().asyncAfter(deadline: .now() + delay) { completion(sent) }
+        DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [self] in
+            completion(sent)
+            lock.lock(); inFlight -= 1; lock.unlock()
+        }
+    }
+
+    /// Answers given to the module that haven't reached it yet (each is counted until its completion returned).
+    var answering: Int {
+        lock.lock(); defer { lock.unlock() }
+        return inFlight
     }
 
     func report(serverError code: String) {

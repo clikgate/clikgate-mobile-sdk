@@ -125,7 +125,15 @@ final class AppVariablesTests: XCTestCase {
         XCTAssertEqual(listed.map { $0["description"] as? String }, ["Customer first name", "Wallet balance"])
         wait(6, "the setup report", until: { !rig.server.requests("v1/sdk/inapp/report").isEmpty })
         XCTAssertNotNil((rig.server.requests("v1/sdk/inapp/report").first?.json as? [String: Any])?["variables"])
+        // What was sent is remembered when Clikgate's answer arrives, a moment after the call went out: the next
+        // report is made once it is, and the phone has then decided (on its work queue) whether to send them again
+        let remembered = rig.stage.folder.appendingPathComponent("state").appendingPathComponent(try XCTUnwrap(rig.server.modeName))
+            .appendingPathComponent("variables.json")
+        wait(6, "the names remembered as sent", until: { FileManager.default.fileExists(atPath: remembered.path) })
         rig.presenter.report(setupCheck: nil, completion: nil)
+        let decided = expectation(description: "the work queue has taken the report")
+        rig.stage.services.queue.async { decided.fulfill() }
+        wait(for: [decided], timeout: 10)
         spin(1)
         XCTAssertEqual(rig.server.requests("v1/sdk/inapp/variables").count, 1, "sent again only when they change")
 
