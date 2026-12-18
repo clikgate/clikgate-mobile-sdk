@@ -3,7 +3,8 @@ import XCTest
 @_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// The add-on is installed from any thread (React Native's JavaScript thread, say) while the work queue and the main
-/// thread read it. Run under the thread sanitizer, this shows the race the lock closes.
+/// thread read it. Run under the thread sanitizer, this shows the race the lock closes. (Simulator only: it installs
+/// through the drawing code.)
 final class BlockHostTests: XCTestCase {
     override func tearDown() {
         MsgBlockHost.installed = nil

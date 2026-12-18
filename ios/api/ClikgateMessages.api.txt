@@ -863,7 +863,7 @@ SwiftUICore View.clikgateScreen(_:): @MainActor func clikgateScreen(_ name: Stri
 [spi] MsgBlockAddOn.taps(_:_:): func taps(_ surface: MsgSurfaceLayout, _ candidates: ContiguousArray<MsgBox>) -> Bool
 [spi] MsgBlockAddOn: protocol MsgBlockAddOn : AnyObject
 [spi] MsgBlockHost.install(_:builtFor:): static func install(_ addOn: any MsgBlockAddOn, builtFor version: String) -> Bool
-[spi] MsgBlockHost.installed: nonisolated(unsafe) static var installed: (any MsgBlockAddOn)?
+[spi] MsgBlockHost.installed: static var installed: (any MsgBlockAddOn)? { get set }
 [spi] MsgBlockHost: enum MsgBlockHost
 [spi] MsgBlockLaying.container(_:_:_:_:): func container(_ block: MsgBlock, _ style: MsgStyle, _ width: Double, _ height: Double?) throws -> MsgBox
 [spi] MsgBlockLaying.lay(_:_:_:): func lay(_ block: MsgBlock, _ width: Double, _ root: Bool) throws -> MsgBox

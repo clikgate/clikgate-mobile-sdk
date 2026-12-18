@@ -333,26 +333,22 @@ final class MsgVersionCheck: MsgServer, @unchecked Sendable {
     /// module may not use the network, isn't made (nil, as offline). A success of any is noted.
     func send(_ path: String, method: String, query: [String: String], headers: [String: String], body: Data?,
               completion: @escaping @Sendable (MsgHTTPResponse?) -> Void) {
-        if path == Self.path || path == Self.waitPath, !allowed(path == Self.path) { return completion(nil) }
-        if path == Self.manifestPath, !manifestAllowed() { return completion(nil) }
+        if path == Self.path || path == Self.waitPath || path == Self.manifestPath, !allowed(path) { return completion(nil) }
         inner.send(path, method: method, query: query, headers: headers, body: body, completion: noting(completion))
     }
 
-    /// Counts a version call (`version`) or preview wait in the last hour, at most 60 and 240.
+    /// Counts a version call or preview wait in the last hour, at most 60 and 240; and a manifest, at most 30 whoever
+    /// asks (one an owed manifest counted already isn't counted again; a paired phone's follow its preview waits).
     @inline(never)
-    private func allowed(_ version: Bool) -> Bool {
+    private func allowed(_ path: String) -> Bool {
         lock.lock(); defer { lock.unlock() }
+        if path == Self.manifestPath {
+            if paid { paid = false; return true }
+            return previewId != nil || take(&fetches, 30)
+        }
+        let version = path == Self.path
         guard gate.mayUseNetwork || asleep && version && gate.networkBlock == .notActivated else { return false }
         return version ? take(&calls, 60) : take(&waits, 240)
-    }
-
-    /// The manifest: at most 30 an hour, whoever asks (one an owed manifest counted already isn't counted again; a
-    /// paired phone's are bounded by its preview waits).
-    @inline(never)
-    private func manifestAllowed() -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        if paid { paid = false; return true }
-        return previewId != nil || take(&fetches, 30)
     }
 
     /// Takes one of at most `most` in the last hour of `list` (under the lock).

@@ -89,15 +89,17 @@ open class ClikgateNotificationService: UNNotificationServiceExtension {
             return nil
         }
         return loader.load(url) { file in
-            if let file = file {
-                if let attachment = try? UNNotificationAttachment(identifier: "clikgate-image", url: file) {
-                    content.attachments = [attachment]
-                } else {
-                    // Refused (not an image after all, say): nothing is left behind
-                    try? FileManager.default.removeItem(at: file)
-                }
-            }
+            if let file = file { attach(file, to: content) }
             completion(content)
+        }
+    }
+
+    /// Attaches the image in `file`; when iOS refuses it (too large for an attachment, say) nothing is left behind.
+    static func attach(_ file: URL, to content: UNMutableNotificationContent) {
+        if let attachment = try? UNNotificationAttachment(identifier: "clikgate-image", url: file) {
+            content.attachments = [attachment]
+        } else {
+            try? FileManager.default.removeItem(at: file)
         }
     }
 }

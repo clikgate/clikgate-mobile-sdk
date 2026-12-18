@@ -113,7 +113,6 @@ final class ClikgateNotificationServiceTests: XCTestCase {
             ("not found", ImageStub.Answer(status: 404, type: "image/png", body: png)),
             ("said to be over 5 MB", ImageStub.Answer(status: 200, type: "image/png", body: png, length: 6_000_000)),
             ("over 5 MB, its size not said", ImageStub.Answer(status: 200, type: "image/png", body: Data(count: 5_000_001), length: -1)),
-            ("refused by iOS", ImageStub.Answer(status: 200, type: "image/png", body: Data("not a png".utf8))),
         ]
         for (name, answer) in cases {
             ImageStub.answer = answer
@@ -122,6 +121,18 @@ final class ClikgateNotificationServiceTests: XCTestCase {
             XCTAssertEqual(content?.attachments.count, 0, name)
         }
         XCTAssertEqual(imageFiles(), before, "nothing is left in the temporary folder")
+    }
+
+    func testAnImageIOSRefusesLeavesNoFileBehind() throws {
+        // Over iOS's 10 MB for an image attachment (the download itself stops at 5 MB)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        var big = png
+        big.append(Data(count: 11_000_000))
+        try big.write(to: file)
+        let content = UNMutableNotificationContent()
+        ClikgateNotificationService.attach(file, to: content)
+        XCTAssertEqual(content.attachments.count, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
     }
 
     func testADownloadThatNeverAnswersShowsThePushAsItCame() {
