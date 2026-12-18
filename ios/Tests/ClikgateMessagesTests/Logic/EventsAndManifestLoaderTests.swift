@@ -11,14 +11,41 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         return (FakeServer(), guardian, MsgWorkQueue(guardian: guardian), MsgGate(host: host, breaker: breaker), host)
     }
 
-    private func drain(_ queue: MsgWorkQueue, _ seconds: Double = 0.3) {
-        let end = Date().addingTimeInterval(seconds)
-        while Date() < end {
+    /// Lets the work queue run for a moment, and on until no answer of `server` is still on its way and the work
+    /// queue has taken in the last of them: on a busy machine an answer can arrive after any fixed moment.
+    private func drain(_ queue: MsgWorkQueue, _ server: FakeServer, _ seconds: Double = 0.3) {
+        func turn() {
             let done = expectation(description: "drained")
             queue.async { done.fulfill() }
             wait(for: [done], timeout: 5)
+        }
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            turn()
             Thread.sleep(forTimeInterval: 0.02)
         }
+        let latest = Date().addingTimeInterval(10)
+        while server.answering > 0, Date() < latest {
+            turn()
+            Thread.sleep(forTimeInterval: 0.005)
+        }
+        XCTAssertEqual(server.answering, 0, "an answer still on its way after 10 s")
+        // (An answer hands its work to the queue before it counts as given)
+        turn()
+    }
+
+    /// Drains until `server` was sent at least `batches` batches of events and `skipped` skipped renders. Events go
+    /// out a moment after they are added, from a timer on another thread, which a drain alone doesn't wait for.
+    private func drainUntilSent(_ server: FakeServer, _ queue: MsgWorkQueue, batches: Int = 0, skipped: Int = 0) {
+        func skips() -> Int {
+            server.requests("v1/sdk/inapp/events").flatMap { (($0.json as? [String: Any])?["events"] as? [[String: Any]]) ?? [] }
+                .filter { $0["type"] as? String == "inapp_render_skipped" }.count
+        }
+        let latest = Date().addingTimeInterval(10)
+        while server.requests("v1/sdk/inapp/events").count < batches || skips() < skipped, Date() < latest {
+            drain(queue, server, 0.02)
+        }
+        drain(queue, server)
     }
 
     private let message = MsgRef(id: TestIds.make("iam_", "E"), version: 3, variant: "b", placeKey: "home_top")
@@ -35,7 +62,7 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         events.use(file: folder.appendingPathComponent("events.json"))
         events.add("inapp_view", message: message, fields: ["visible_ms": 1_000, "visible_percent": 80])
         events.add("not_ours", message: MsgRef(id: "probe"))
-        drain(p.queue)
+        drainUntilSent(p.server, p.queue, batches: 1)
         let first = try XCTUnwrap(p.server.requests("v1/sdk/inapp/events").first?.json as? [String: Any])
         let sent = try XCTUnwrap((first["events"] as? [[String: Any]])?.first)
         XCTAssertEqual(sent["type"] as? String, "inapp_view")
@@ -48,7 +75,7 @@ final class EventsAndManifestLoaderTests: XCTestCase {
                                         "visible_ms", "visible_percent"], "ids and facts only")
         XCTAssertEqual(events.count, 1, "kept after a failed send")
         events.flush()
-        drain(p.queue)
+        drain(p.queue, p.server)
         XCTAssertEqual(events.count, 0)
         let ids = p.server.requests("v1/sdk/inapp/events").compactMap { (($0.json as? [String: Any])?["events"] as? [[String: Any]])?.first?["event_id"] as? String }
         XCTAssertEqual(Set(ids).count, 1, "the same event id each time it is sent")
@@ -64,10 +91,10 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         events.add("inapp_tap", message: message, fields: ["button_id": "go"])
         let fresh = MsgEventQueue(server: p.server, queue: p.queue, gate: p.gate)
         fresh.add("inapp_dismiss", message: message, fields: ["reason": "close_button"])
-        drain(p.queue)
+        drain(p.queue, p.server)
         events.save()
         fresh.use(file: file)
-        drain(p.queue)
+        drain(p.queue, p.server)
         XCTAssertEqual(fresh.waiting.map { $0["type"] as? String }, ["inapp_dismiss"], "the 8-day-old tap was dropped")
         XCTAssertTrue(p.server.requests.isEmpty, "nothing sent before the module is activated")
     }
@@ -80,7 +107,7 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         p.guardian.setReporter(events)
         p.guardian.failed(.assetMissing, message: message, site: .assetRead)
         p.guardian.failed(.assetMissing, message: message, site: .assetRead)
-        drain(p.queue)
+        drainUntilSent(p.server, p.queue, batches: 1)
         XCTAssertEqual(p.server.requests("v1/sdk/inapp/events").count, 1, "once per message, version and reason")
         XCTAssertEqual(events.count, 0, "a refused batch is never sent again")
         let sent = ((p.server.requests.first?.json as? [String: Any])?["events"] as? [[String: Any]])?.first
@@ -101,6 +128,10 @@ final class EventsAndManifestLoaderTests: XCTestCase {
 
     private let facts = MsgAppFacts(appVersion: "3.4.0", language: "yo-NG", languages: ["en", "yo", "pcm"], phoneLanguage: "en-NG")
 
+    /// Lets the work queue run for `seconds` only, while answers may still be on their way (what is checked while a
+    /// request is).
+    private func running(_ queue: MsgWorkQueue, _ seconds: Double) { drain(queue, FakeServer(), seconds) }
+
     /// The skipped renders the server was sent (reason and detail of each).
     private func skips(_ p: Parts) -> [[String: Any]] {
         p.server.requests("v1/sdk/inapp/events").flatMap { (($0.json as? [String: Any])?["events"] as? [[String: Any]]) ?? [] }
@@ -114,12 +145,12 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         p.server.queue("v1/sdk/inapp/manifest", signer.response(TestManifest.body([TestManifest.card()]), etag: "W/\"abc\""))
         p.server.queue("v1/sdk/inapp/manifest", MsgHTTPResponse(status: 304))
         loader.fetch(facts)
-        drain(p.queue)
+        drain(p.queue, p.server)
         XCTAssertEqual(got.value.count, 1)
         XCTAssertEqual(got.value.first?.entries.count, 1)
         XCTAssertTrue(p.gate.mayDraw, "an active manifest opens the gate")
         loader.fetch(facts)
-        drain(p.queue)
+        drain(p.queue, p.server)
         XCTAssertEqual(got.value.count, 1, "304: nothing new")
         let requests = p.server.requests("v1/sdk/inapp/manifest")
         XCTAssertEqual(requests.count, 2)
@@ -142,11 +173,11 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         p.server.queue("v1/sdk/inapp/manifest", signer.response(TestManifest.body([]), etag: "W/\"1\""))
         p.server.queue("v1/sdk/inapp/manifest", signer.response(TestManifest.body([TestManifest.card()]), etag: "W/\"2\""))
         loader.fetch(facts)
-        drain(p.queue, 0.1)
+        running(p.queue, 0.1)
         XCTAssertEqual(p.server.requests("v1/sdk/inapp/manifest").count, 1, "the first is on its way")
         loader.fetch(facts)
         loader.fetch(facts)
-        drain(p.queue, 1.2)
+        drain(p.queue, p.server, 1.2)
         XCTAssertEqual(p.server.requests("v1/sdk/inapp/manifest").count, 2, "asked once more, once")
         XCTAssertEqual(got.value.last?.entries.count, 1, "what changed meanwhile arrives")
     }
@@ -159,9 +190,9 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         p.server.delays["v1/sdk/inapp/manifest"] = 0.3
         p.server.queue("v1/sdk/inapp/manifest", MsgHTTPResponse(status: 503))
         loader.fetch(facts)
-        drain(p.queue, 0.1)
+        running(p.queue, 0.1)
         loader.fetch(facts)
-        drain(p.queue, 1.2)
+        drain(p.queue, p.server, 1.2)
         XCTAssertEqual(p.server.requests("v1/sdk/inapp/manifest").count, 1, "not again at once")
         XCTAssertTrue(got.value.isEmpty)
     }
@@ -210,7 +241,7 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         let body = try JSONSerialization.data(withJSONObject: TestManifest.body([first, second, TestManifest.card(unsigned)]))
         p.server.queue("v1/sdk/inapp/manifest", MsgHTTPResponse(status: 200, etag: "W/\"1\"", body: body))
         loader.fetch(facts)
-        drain(p.queue)
+        drain(p.queue, p.server)
         let manifest = try XCTUnwrap(got.value.first)
         XCTAssertEqual(manifest.entries.map { $0.id }, [good], "the other two are left out; the rest of the manifest is used")
         let entry = try XCTUnwrap(manifest.entries.first)
@@ -220,6 +251,7 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         XCTAssertEqual(manifest.skipped.map { $0.0.id }, [forged, unsigned])
         XCTAssertEqual(manifest.skipped.map { $0.1 }, [.signatureInvalid, .signatureInvalid])
         XCTAssertEqual(manifest.skipped.map { $0.0.detail }, ["bad_signature", "malformed"])
+        drainUntilSent(p.server, p.queue, skipped: 2)
         let sent = skips(p)
         XCTAssertEqual(sent.compactMap { $0["reason"] as? String }, ["signature_invalid", "signature_invalid"])
         XCTAssertEqual(Set(sent.compactMap { $0["detail"] as? String }), ["bad_signature", "malformed"])
@@ -239,8 +271,9 @@ final class EventsAndManifestLoaderTests: XCTestCase {
             p.server.queue("v1/sdk/inapp/manifest", MsgHTTPResponse(status: 200, etag: etag,
                                                                     body: try JSONSerialization.data(withJSONObject: TestManifest.body([entry]))))
             loader.fetch(facts)
-            drain(p.queue)
+            drain(p.queue, p.server)
         }
+        drainUntilSent(p.server, p.queue, skipped: 1)
         XCTAssertEqual(skips(p).compactMap { $0["detail"] as? String }, ["unknown_key"], "three manifests, one report")
         // The same message failing in another way is another report
         var changed = signer.entry(TestManifest.card())
@@ -248,7 +281,7 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         p.server.queue("v1/sdk/inapp/manifest", MsgHTTPResponse(status: 200, etag: "W/\"4\"",
                                                                 body: try JSONSerialization.data(withJSONObject: TestManifest.body([changed]))))
         loader.fetch(facts)
-        drain(p.queue)
+        drainUntilSent(p.server, p.queue, skipped: 2)
         XCTAssertEqual(skips(p).compactMap { $0["detail"] as? String }, ["unknown_key", "malformed"])
     }
 
@@ -259,13 +292,13 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         let kept = folder.appendingPathComponent("signing-test.json")
         let (loader, got) = loader(p, signing: signer.signing(file: kept))
         loader.fetch(facts)
-        drain(p.queue)
+        drain(p.queue, p.server)
         XCTAssertTrue(p.server.requests.isEmpty)
         p.host.set(MsgGate.featureKey, true)
         loader.restore(from: folder.appendingPathComponent("manifest.json"))
         p.server.queue("v1/sdk/inapp/manifest", signer.response(TestManifest.body([TestManifest.card()])))
         loader.fetch(facts)
-        drain(p.queue)
+        drain(p.queue, p.server)
         XCTAssertEqual(got.value.count, 1)
         // A later launch, offline: every message of the kept manifest is checked again, and used
         let (offline, again) = self.loader(parts(), signing: signer.signing(file: kept))
@@ -292,7 +325,7 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         loader.restore(from: stored)
         p.server.queue(path, signer.response(TestManifest.body([TestManifest.card()], extra: ["values": values]), etag: "W/\"7\""))
         loader.fetch(facts)
-        drain(p.queue)
+        drain(p.queue, p.server)
         XCTAssertEqual(got.value.last?.values, values, "in use, from memory")
         // What the phone kept: the manifest and its messages, without a value
         let file = try XCTUnwrap(MsgFile.read(stored) as? [String: Any])
@@ -311,7 +344,7 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         XCTAssertEqual(got.value.count, 2)
         XCTAssertEqual(got.value.last?.values, values)
         loader.fetch(facts)
-        drain(p.queue)
+        drain(p.queue, p.server)
         XCTAssertEqual(p.server.requests(path).last?.headers["If-None-Match"], "W/\"7\"", "and nothing is asked for whole because of it")
         // The next launch, offline: the messages show, with the words they have for a person without values
         let next = parts()
@@ -322,11 +355,11 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         // Its first answer brings the values back: the manifest is asked for whole, not "if it changed"
         next.server.queue(path, signer.response(TestManifest.body([TestManifest.card()], extra: ["values": values]), etag: "W/\"7\""))
         later.fetch(facts)
-        drain(next.queue)
+        drain(next.queue, next.server)
         XCTAssertNil(next.server.requests(path).last?.headers["If-None-Match"])
         XCTAssertEqual(again.value.last?.values, values)
         later.fetch(facts)
-        drain(next.queue)
+        drain(next.queue, next.server)
         XCTAssertEqual(next.server.requests(path).last?.headers["If-None-Match"], "W/\"7\"")
         // A file an earlier build kept, as the answer came, values and all: it is taken off the phone unread
         let old = folder.appendingPathComponent("old.json")
@@ -344,11 +377,11 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         first.restore(from: other)
         plain.server.queue(path, signer.response(TestManifest.body([TestManifest.card()], extra: ["values": [String: String]()]), etag: "W/\"8\""))
         first.fetch(facts)
-        drain(plain.queue)
+        drain(plain.queue, plain.server)
         let (second, _) = self.loader(plain, signing: signer.signing(file: kept))
         second.restore(from: other)
         second.fetch(facts)
-        drain(plain.queue)
+        drain(plain.queue, plain.server)
         XCTAssertEqual(plain.server.requests(path).last?.headers["If-None-Match"], "W/\"8\"")
     }
 
@@ -361,7 +394,7 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         loader.restore(from: stored)
         p.server.queue("v1/sdk/inapp/manifest", signer.response(TestManifest.body([TestManifest.card(extra: ["version": 3])])))
         loader.fetch(facts)
-        drain(p.queue)
+        drain(p.queue, p.server)
         XCTAssertEqual(got.value.last?.entries.count, 1)
         XCTAssertNotNil(MsgFile.read(kept) as? [String: Any])
 
@@ -392,7 +425,7 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         // A manifest from the network is checked as on a new phone, and from then on the phone remembers again
         again.server.queue("v1/sdk/inapp/manifest", signer.response(TestManifest.body([TestManifest.card(extra: ["version": 3])]), etag: "W/\"2\""))
         offline.fetch(facts)
-        drain(again.queue)
+        drain(again.queue, again.server)
         XCTAssertNil(again.server.requests("v1/sdk/inapp/manifest").last?.headers["If-None-Match"])
         XCTAssertEqual(shown.value.last?.entries.count, 1)
         XCTAssertFalse(damaged.isDamaged)
@@ -455,7 +488,7 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         let card = TestManifest.card()
         p.server.queue("v1/sdk/inapp/manifest", signer.response(TestManifest.body([card])))
         loader.fetch(facts)
-        drain(p.queue)
+        drain(p.queue, p.server)
         XCTAssertEqual(got.value.last?.entries.count, 1)
         XCTAssertTrue(FileManager.default.fileExists(atPath: stored.path))
         XCTAssertNotNil(MsgFile.read(kept))
@@ -468,7 +501,7 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         p.server.queue("v1/sdk/inapp/manifest",
                        signer.response(TestManifest.body([card], extra: ["revocations": [signer.notice(revoking: signer.live)]]), etag: "W/\"2\""))
         loader.fetch(facts)
-        drain(p.queue)
+        drain(p.queue, p.server)
         XCTAssertEqual(got.value.count, 2)
         XCTAssertEqual(got.value.last?.entries.count, 0)
         XCTAssertFalse(FileManager.default.fileExists(atPath: stored.path), "the kept manifest is gone")
@@ -512,9 +545,9 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         p.server.queue("v1/sdk/inapp/manifest", signer.response(TestManifest.body(messages(2))))
         p.server.queue("v1/sdk/inapp/manifest", signer.response(TestManifest.body(messages(201)), etag: "W/\"2\""))
         loader.fetch(facts)
-        drain(p.queue)
+        drain(p.queue, p.server)
         loader.fetch(facts)
-        drain(p.queue)
+        drain(p.queue, p.server)
         XCTAssertEqual(got.value.count, 1)
         XCTAssertEqual(got.value.last?.entries.count, 2)
         XCTAssertEqual(loader.currentETag, "W/\"1\"")
@@ -533,7 +566,7 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         loader.restore(from: file)
         p.server.queue("v1/sdk/inapp/manifest", signer.response(TestManifest.body([ending, staying])))
         loader.fetch(facts)
-        drain(p.queue)
+        drain(p.queue, p.server)
         XCTAssertEqual(got.value.first?.entries.count, 2)
         XCTAssertEqual(got.value.first?.entries.first?.notAfter, Date(timeIntervalSince1970: 1_800_003_600))
 
@@ -546,7 +579,7 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         q.server.always("v1/sdk/inapp/events", MsgHTTPResponse(status: 200))
         let (offline, again) = self.loader(q, signing: signer.signing(file: kept), now: { clock.value })
         offline.restore(from: file)
-        drain(q.queue)
+        drain(q.queue, q.server)
         XCTAssertEqual(again.value.first?.entries.map { $0.id }, [TestIds.make("iam_", "S")])
         XCTAssertEqual(again.value.first?.skipped.count, 0)
         XCTAssertTrue(skips(q).isEmpty)
@@ -554,7 +587,7 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         // The same manifest from the network at that time: the server sent a message past its signed end
         q.server.queue("v1/sdk/inapp/manifest", signer.response(TestManifest.body([ending, staying]), etag: "W/\"2\""))
         offline.fetch(facts)
-        drain(q.queue)
+        drainUntilSent(q.server, q.queue, skipped: 1)
         XCTAssertEqual(again.value.last?.entries.map { $0.id }, [TestIds.make("iam_", "S")])
         XCTAssertEqual(again.value.last?.skipped.first?.0.detail, "expired")
         XCTAssertEqual(skips(q).compactMap { $0["detail"] as? String }, ["expired"])
@@ -572,7 +605,7 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         loader.restore(from: folder.appendingPathComponent("manifest.json"))
         p.server.queue("v1/sdk/inapp/manifest", signer.response(TestManifest.body([TestManifest.card()])))
         loader.fetch(facts)
-        drain(p.queue)
+        drain(p.queue, p.server)
         XCTAssertEqual(got.value.count, 1)
         XCTAssertEqual(got.value.first?.entries.count, 0)
         XCTAssertTrue(p.gate.mayDraw, "its settings and switches are used")
@@ -580,7 +613,7 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("manifest.json").path), "and not kept")
         p.server.queue("v1/sdk/inapp/manifest", signer.response(["schema_version": 1, "active": false, "reason": "paused"], etag: "W/\"2\""))
         loader.fetch(facts)
-        drain(p.queue)
+        drain(p.queue, p.server)
         XCTAssertEqual(got.value.last?.active, false)
         XCTAssertFalse(p.gate.mayDraw, "Pause all reaches the phone whatever its disk does")
     }
@@ -596,7 +629,7 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         var manifest = TestManifest.body([signer.entry(main), signer.entry(both, by: [signer.live, signer.backup])])
         p.server.queue("v1/sdk/inapp/manifest", signer.response(manifest))
         loader.fetch(facts)
-        drain(p.queue)
+        drain(p.queue, p.server)
         XCTAssertEqual(got.value.last?.entries.count, 2)
 
         // The organisation revokes its main key: the message signed only with it is gone, the one the backup
@@ -604,7 +637,7 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         manifest["revocations"] = [signer.notice(revoking: signer.live)]
         p.server.queue("v1/sdk/inapp/manifest", signer.response(manifest, etag: "W/\"2\""))
         loader.fetch(facts)
-        drain(p.queue)
+        drain(p.queue, p.server)
         XCTAssertEqual(got.value.last?.entries.map { $0.id }, [TestIds.make("iam_", "B")])
         XCTAssertEqual(got.value.last?.skipped.first?.0.detail, "key_revoked")
 
@@ -616,7 +649,7 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         XCTAssertEqual(again.value.last?.entries.map { $0.id }, [TestIds.make("iam_", "B")])
         p.server.queue("v1/sdk/inapp/manifest", signer.response(manifest, etag: "W/\"3\""))
         loader.fetch(facts)
-        drain(p.queue)
+        drain(p.queue, p.server)
         XCTAssertEqual(got.value.last?.entries.map { $0.id }, [TestIds.make("iam_", "B")])
     }
 }

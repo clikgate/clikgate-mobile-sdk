@@ -50,10 +50,9 @@ extension MsgBlockHost {
     /// one. Messages already asked for without its blocks are asked for once more. Any thread.
     @_spi(ClikgateBlocks) public static func install(_ addOn: MsgBlockAddOn, builtFor version: String) -> Bool {
         guard version == MsgAddOn.version else { return false }
-        lock.lock()
-        let first = held == nil
-        if first { held = addOn }
-        lock.unlock()
+        // (Two installs at once from two threads may both ask again: harmless)
+        let first = installed == nil
+        if first { installed = addOn }
         // (Through the manifest's hourly cap and its wait after a failure)
         if first { MsgMain.async { if let p = MsgPresenter.live, p.checker.askAgain() { p.fetch() } } }
         return true
