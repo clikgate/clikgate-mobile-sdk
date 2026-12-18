@@ -1399,7 +1399,9 @@ describe('the native packages this bridge is built on', () => {
     );
     // CocoaPods: the add-on is bundled in this package's pod (scripts/bundle_ios_sdk.py writes ios/BundledSDK)
     expect(read('ios', 'BundledSDK', 'VERSION')).toMatch(
-      new RegExp(`^ClikgateEngage ${version[1]}\\.${version[2]}\\.${version[3]}\\n`)
+      new RegExp(
+        `^ClikgateEngage ${version[1]}\\.${version[2]}\\.${version[3]}\\n`
+      )
     );
     const podspec = read('clikgate-react-native-engage.podspec');
     expect(podspec).not.toContain('s.dependency "ClikgateEngage"');

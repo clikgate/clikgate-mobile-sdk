@@ -34,7 +34,11 @@ module.exports = {
       ? { [engage.name]: linked(path.join(__dirname, '..')) }
       : {}),
     ...(withBlocks
-      ? { [blocks.name]: linked(path.join(__dirname, '..', '..', 'react-native-engage-blocks')) }
+      ? {
+          [blocks.name]: linked(
+            path.join(__dirname, '..', '..', 'react-native-engage-blocks')
+          ),
+        }
       : {}),
   },
 };
