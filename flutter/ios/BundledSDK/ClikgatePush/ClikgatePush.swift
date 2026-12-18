@@ -132,15 +132,18 @@ final class PushModule: @unchecked Sendable {
 
     private func changed() {
         // Past the cap, the newest goes with the core's next flush anyway (its token hash includes the tag)
-        if locked({ tick(&changes, Self.changeCap) }) { host.changed() }
+        let ok = locked { () -> Bool in
+            newHour()
+            changes += 1
+            return changes <= Self.changeCap
+        }
+        if ok { host.changed() }
     }
 
-    /// Counts one in the hour that began at `hour` (a clock set back starts a new hour). Under the lock.
-    private func tick(_ count: inout Int, _ most: Int) -> Bool {
+    /// Starts a new hour when the last one is over (or the clock was set back). Under the lock.
+    private func newHour() {
         let now = host.now(), age = now.timeIntervalSince(hour)
         if age >= 3600 || age < 0 { hour = now; opens = 0; changes = 0 }
-        count += 1
-        return count <= most
     }
 
     // MARK: Opened pushes
@@ -193,7 +196,9 @@ final class PushModule: @unchecked Sendable {
     private func take() -> String? {
         locked {
             let id = waiting.removeFirst()
-            guard tick(&opens, Self.openCap) else { return nil }
+            newHour()
+            opens += 1
+            guard opens <= Self.openCap else { return nil }
             recent.append(id)
             if recent.count > Self.kept { recent.removeFirst() }
             persist()

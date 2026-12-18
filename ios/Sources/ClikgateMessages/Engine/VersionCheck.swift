@@ -333,20 +333,22 @@ final class MsgVersionCheck: MsgServer, @unchecked Sendable {
     /// module may not use the network, isn't made (nil, as offline). A success of any is noted.
     func send(_ path: String, method: String, query: [String: String], headers: [String: String], body: Data?,
               completion: @escaping @Sendable (MsgHTTPResponse?) -> Void) {
-        if path == Self.path || path == Self.waitPath || path == Self.manifestPath, !allowed(path) { return completion(nil) }
+        guard allowed(path) else { return completion(nil) }
         inner.send(path, method: method, query: query, headers: headers, body: body, completion: noting(completion))
     }
 
     /// Counts a version call or preview wait in the last hour, at most 60 and 240; and a manifest, at most 30 whoever
-    /// asks (one an owed manifest counted already isn't counted again; a paired phone's follow its preview waits).
+    /// asks (one an owed manifest counted already isn't counted again; a paired phone's follow its preview waits). Any other
+    /// request may go.
     @inline(never)
     private func allowed(_ path: String) -> Bool {
         lock.lock(); defer { lock.unlock() }
-        if path == Self.manifestPath {
-            if paid { paid = false; return true }
-            return previewId != nil || take(&fetches, 30)
-        }
         let version = path == Self.path
+        guard version || path == Self.waitPath else {
+            if path != Self.manifestPath || previewId != nil && !paid { return true }
+            defer { paid = false }
+            return paid || take(&fetches, 30)
+        }
         guard gate.mayUseNetwork || asleep && version && gate.networkBlock == .notActivated else { return false }
         return version ? take(&calls, 60) : take(&waits, 240)
     }

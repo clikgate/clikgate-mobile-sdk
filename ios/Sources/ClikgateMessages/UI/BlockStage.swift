@@ -51,10 +51,11 @@ extension MsgBlockHost {
     @_spi(ClikgateBlocks) public static func install(_ addOn: MsgBlockAddOn, builtFor version: String) -> Bool {
         guard version == MsgAddOn.version else { return false }
         // (Two installs at once from two threads may both ask again: harmless)
-        let first = installed == nil
-        if first { installed = addOn }
-        // (Through the manifest's hourly cap and its wait after a failure)
-        if first { MsgMain.async { if let p = MsgPresenter.live, p.checker.askAgain() { p.fetch() } } }
+        if installed == nil {
+            installed = addOn
+            // (Through the manifest's hourly cap and its wait after a failure)
+            MsgMain.async { if let p = MsgPresenter.live, p.checker.askAgain() { p.fetch() } }
+        }
         return true
     }
 }
