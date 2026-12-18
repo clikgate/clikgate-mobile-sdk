@@ -43,8 +43,12 @@ actor ClikgateCore {
     private var autoPushDone = false
     /// The device's notification permission, read at launch and on each return to the foreground.
     private var pushPermission: String?
-    /// The delivery ID of an opened Clikgate push, sent by the next `flush()`.
-    private var pendingPushOpen: String?
+    /// Opened Clikgate pushes not reported yet, sent by the next `flush()` (in memory only).
+    private var pushOpens: [String] = []
+    /// A push token on its way (one at a time), and the one Clikgate refused for good in this launch.
+    private var pushSending = false, pushRefused: String?
+    /// When each push call (`o` opened, at most 30; `t` token, 20) was sent in the last hour.
+    private var pushSends: [String: [Date]] = [:]
     /// Test SDK key (`cg_sdk_test_`): goal results get one clear log line; handled deep links are reported.
     let testMode: Bool
     /// `goal()` completions by queue id, settled when Clikgate answers (in memory only).
@@ -922,11 +926,18 @@ actor ClikgateCore {
         await sendConsentIfPending()
         if state.identifyPending && callAllowed("identify") { await sendIdentify() }
         if callAllowed("push_token") { await sendPushTokenIfChanged() }
-        if let id = pendingPushOpen {
-            pendingPushOpen = nil
-            _ = await call("POST", "v1/sdk/push/opened", body: encode(["delivery_id": id]), retry: .attempts(5))
+        await sendGoals()
+        // After the goals, and an open that arrived meanwhile too; a long `Retry-After` drops the open
+        while !pushOpens.isEmpty {
+            let id = pushOpens.removeFirst()
+            guard pushBudget("o", 30) else { continue }
+            state.pushOpens = Array((state.pushOpens + [id]).suffix(20))
+            save()
+            _ = await call("POST", "v1/sdk/push/opened", body: encode(["delivery_id": id]), retry: .attempts(5), maxRetryDelay: 300)
         }
+    }
 
+    private func sendGoals() async {
         while queue.count > 0 {
             if attributionOff() {
                 // Deep-link-only mode: what was queued before the config said so is dropped, no network.
@@ -1082,12 +1093,20 @@ actor ClikgateCore {
         return p.hash != state.lastPushHash ? p : nil
     }
 
+    /// No answer (not asked yet, or none in time) keeps what was known.
     private func refreshPushPermission() async {
-        if pushTokensOn { pushPermission = await deps.remoteNotifications.permission() }
+        if pushTokensOn, let p = await deps.remoteNotifications.permission() { pushPermission = p }
+    }
+
+    /// At most `most` of a push call in any hour, counted when sent: a loop in the app can't run away.
+    private func pushBudget(_ k: String, _ most: Int) -> Bool {
+        let now = deps.clock.now(), recent = (pushSends[k] ?? []).filter { now.timeIntervalSince($0) < 3600 }
+        pushSends[k] = recent.count < most ? recent + [now] : recent
+        return recent.count < most
     }
 
     func setPushToken(_ token: String, provider: String) async {
-        guard !token.isEmpty else { return }
+        guard !token.isEmpty, token != state.pushToken || provider != state.pushProvider else { return }
         state.pushToken = token
         state.pushProvider = provider
         state.pushApnsEnvironment = provider == "apns" ? deps.apnsEnvironment() : nil
@@ -1095,6 +1114,7 @@ actor ClikgateCore {
     }
 
     func setPushOptOut(_ optOut: Bool) async {
+        guard state.pushOptOut != optOut else { return }
         state.pushOptOut = optOut
         await pushChanged()
     }
@@ -1105,8 +1125,12 @@ actor ClikgateCore {
     }
 
     /// An opened Clikgate push: reported by the next flush, now when the SDK may send.
+    /// A delivery ID as Clikgate makes them, reported once (the last 20 are remembered across launches); up to 5
+    /// wait for the next send window.
     func pushOpened(_ deliveryId: String) async {
-        pendingPushOpen = deliveryId
+        guard deliveryId.range(of: "^pdl_[0-9A-Z]{26}$", options: .regularExpression) != nil, pushOpens.count < 5,
+              !state.pushOpens.contains(deliveryId), !pushOpens.contains(deliveryId) else { return }
+        pushOpens.append(deliveryId)
         await flush()
     }
 
@@ -1129,15 +1153,22 @@ actor ClikgateCore {
         await MainActor.run { r.register() }
     }
 
+    /// One at a time; what changed meanwhile goes when it is back (the newest only). One Clikgate refused for good
+    /// isn't sent again in this launch.
     private func sendPushTokenIfChanged() async {
-        guard let p = currentPushPayload() else { return }
+        guard !pushSending, let p = currentPushPayload(), p.hash != pushRefused, pushBudget("t", 20) else { return }
         var body = p.json
         body["consent"] = state.consent.json()
-        let result = await call("POST", "v1/sdk/push-token", body: encode(body), retry: .attempts(5))
-        if case .success = result, state.pushToken == p.token, state.pushProvider == p.provider {
-            state.lastPushHash = p.hash
-            save()
+        pushSending = true
+        let result = await call("POST", "v1/sdk/push-token", body: encode(body), retry: .attempts(5), maxRetryDelay: 300)
+        pushSending = false
+        switch result {
+        case .success:
+            if state.pushToken == p.token, state.pushProvider == p.provider { state.lastPushHash = p.hash; save() }
+        case .failure(let f):
+            if (f.error.status ?? 500) < 500, !APIClient.isRetryable(f) { pushRefused = p.hash }
         }
+        if let n = currentPushPayload(), n.hash != p.hash { await sendPushTokenIfChanged() }
     }
 
     // MARK: - Opt-out
@@ -1713,7 +1744,10 @@ extension ClikgateCore {
     /// Applies the consent, Firebase and measurement calls the app made before `configure` (the core hasn't started yet, so
     /// nothing is sent here) and publishes the persisted consent to the facade's snapshot.
     func prepare(consent: (ClikgateConsentState?, ClikgateConsentState?, ClikgateConsentState?, ClikgateConsentState?)?,
-                 region: (value: String?, set: Bool), firebase: ClikgateFirebaseForwardingOptions?, odm: Bool) {
+                 region: (value: String?, set: Bool), firebase: ClikgateFirebaseForwardingOptions?, odm: Bool,
+                 optOut: Bool? = nil) {
+        // `setPushOptOut` before configure: goes with the launch's first token or install/open
+        if let o = optOut { state.pushOptOut = o }
         if let x = consent {
             var c = state.consent
             if let v = x.0 { c.analytics = v }
@@ -1731,7 +1765,7 @@ extension ClikgateCore {
             state.consent.region = region.value
             state.consentRecordPending = true
         }
-        if consent != nil || region.set { save() }
+        if consent != nil || region.set || optOut != nil { save() }
         if let f = firebase { firebaseOptions = f }
         if odm { odmEnabled = true }
         updateSnapshot()

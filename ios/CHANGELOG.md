@@ -16,10 +16,24 @@
   sent with the SDK's usual retries once the install is done and consent allows) and returns true.
 - **Images.** New product and pod `ClikgateNotificationService` for the app's Notification Service Extension:
   subclass `ClikgateNotificationService`, or call `attachImage(to:completion:)`. It stands alone (no Clikgate SDK
-  needed, nothing sent) and leaves every other push unchanged.
+  needed, nothing sent) and leaves every other push unchanged. The image has a session of its own: never in Low Data
+  Mode, at most 5 MB, 10 seconds without a byte or 20 in all, JPEG, PNG, GIF, WebP or HEIC only; the download stops
+  when the extension's time runs out (`attachImage` now returns it, to cancel).
+- **Limits on the push calls.** An opened push is reported once (delivery IDs `pdl_` + 26 characters; the last 20
+  are remembered on the phone; up to 5 wait for the install), after the goals of a flush, at most 30 an hour. One
+  push token at a time is on its way (what changed meanwhile goes when it is back), an unchanged token or opt-out
+  sends nothing, one Clikgate refuses for good isn't sent again in the launch, and at most 20 go an hour. Both give
+  up when the server asks for a wait over 5 minutes. A server-asked wait is never shorter than the usual one, so
+  `Retry-After: 0` doesn't retry at once. `setPushOptOut` before `configure` is kept and applied by it. The
+  permission read gives up after a second (the last value is kept), so it can never hold up the launch. The core
+  has no Low Data Mode rule for these small calls.
 
 ## Unreleased: In-app messages
 
+- **Safer by design.** The manifest is asked for at most 30 times an hour whoever asks (a paired phone's follow its
+  preview waits), and a request kept while one was on its way waits for the usual wait when that one failed.
+  Installing the blocks add-on from any thread is safe while messages are read, and a damaged kept manifest is
+  deleted instead of stopping the app.
 - **Questions and rewards, as an add-on of their own.** Two new blocks, drawn by a second add-on,
   `ClikgateEngageBlocks` (Swift Package Manager product and pod; always the same version as Clikgate Engage). A
   **Question** asks up to three questions, one at a time: one choice, several choices, a rating of stars or faces, or

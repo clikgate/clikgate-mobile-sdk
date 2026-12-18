@@ -1,5 +1,5 @@
 import XCTest
-import ClikgateNotificationService
+@testable import ClikgateNotificationService
 
 final class ClikgateNotificationServiceTests: XCTestCase {
     private func fixture(_ name: String) -> [String: Any] {
@@ -46,4 +46,149 @@ final class ClikgateNotificationServiceTests: XCTestCase {
         XCTAssertEqual(shown?.title, "Your basket")
         XCTAssertEqual(shown?.attachments.count, 0)
     }
+
+    // MARK: The download
+
+    private let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")!
+
+    override func setUp() { super.setUp(); ImageStub.reset() }
+
+    private func loader(timeout: Double = 10) -> ImageLoader {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [ImageStub.self]
+        return ImageLoader(configuration, timeout: timeout)
+    }
+
+    private func request(_ image: String = "https://cdn.example.com/basket.png") -> UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        content.title = "Your basket"
+        content.userInfo = ["cg": ["t": "fp", "d": "pdl_01JABCDEFGHJKMNPQRSTVWXYZ0", "i": image]]
+        return UNNotificationRequest(identifier: "1", content: content, trigger: nil)
+    }
+
+    /// Runs the download and returns what is shown, checking `completion` comes exactly once.
+    private func shown(_ loader: ImageLoader, _ request: UNNotificationRequest, seconds: Double = 5) -> UNNotificationContent? {
+        let done = expectation(description: "shown")
+        let box = ShownBox()
+        ClikgateNotificationService.attachImage(to: request, loader: loader) { box.add($0); done.fulfill() }
+        wait(for: [done], timeout: seconds)
+        Thread.sleep(forTimeInterval: 0.2)
+        XCTAssertEqual(box.count, 1, "completion runs once")
+        return box.first
+    }
+
+    private func imageFiles() -> Set<String> {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: NSTemporaryDirectory())) ?? []
+        return Set(names.filter { ImageLoader.types.values.contains(($0 as NSString).pathExtension) })
+    }
+
+    func testTheImageHasASessionOfItsOwnThatHoldsBackInLowDataMode() {
+        let session = ImageLoader.shared.session!
+        XCTAssertFalse(session === URLSession.shared)
+        let c = session.configuration
+        XCTAssertFalse(c.allowsConstrainedNetworkAccess, "Low Data Mode: the push shows without its image")
+        XCTAssertTrue(c.allowsExpensiveNetworkAccess, "mobile data without Low Data Mode: downloaded")
+        XCTAssertFalse(c.waitsForConnectivity)
+        XCTAssertEqual(c.timeoutIntervalForRequest, 10)
+        XCTAssertEqual(c.timeoutIntervalForResource, 20)
+        XCTAssertNil(c.httpCookieStorage)
+        XCTAssertNil(c.urlCache)
+        XCTAssertEqual(ImageLoader.maxBytes, 5_000_000)
+    }
+
+    func testAnImageIsAttached() {
+        ImageStub.answer = ImageStub.Answer(status: 200, type: "image/png", body: png)
+        let content = shown(loader(), request())
+        XCTAssertEqual(content?.title, "Your basket")
+        XCTAssertEqual(content?.attachments.count, 1)
+        XCTAssertEqual(content?.attachments.first?.url.pathExtension, "png")
+    }
+
+    func testAPushIsShownAsItCameWhenTheImageIsNotOneToShow() {
+        let before = imageFiles()
+        let cases: [(String, ImageStub.Answer)] = [
+            ("not an image", ImageStub.Answer(status: 200, type: "text/html", body: Data("<html>".utf8))),
+            ("an image type iOS doesn't show", ImageStub.Answer(status: 200, type: "image/svg+xml", body: Data("<svg/>".utf8))),
+            ("a type with a slash in its name", ImageStub.Answer(status: 200, type: "image/png/../../x", body: png)),
+            ("not found", ImageStub.Answer(status: 404, type: "image/png", body: png)),
+            ("said to be over 5 MB", ImageStub.Answer(status: 200, type: "image/png", body: png, length: 6_000_000)),
+            ("over 5 MB, its size not said", ImageStub.Answer(status: 200, type: "image/png", body: Data(count: 5_000_001), length: -1)),
+            ("refused by iOS", ImageStub.Answer(status: 200, type: "image/png", body: Data("not a png".utf8))),
+        ]
+        for (name, answer) in cases {
+            ImageStub.answer = answer
+            let content = shown(loader(), request())
+            XCTAssertEqual(content?.title, "Your basket", name)
+            XCTAssertEqual(content?.attachments.count, 0, name)
+        }
+        XCTAssertEqual(imageFiles(), before, "nothing is left in the temporary folder")
+    }
+
+    func testADownloadThatNeverAnswersShowsThePushAsItCame() {
+        ImageStub.answer = ImageStub.Answer(status: 200, type: "image/png", body: png, never: true)
+        let content = shown(loader(timeout: 0.5), request(), seconds: 5)
+        XCTAssertEqual(content?.attachments.count, 0)
+    }
+
+    func testWhenTheExtensionsTimeRunsOutThePushIsShownOnceAndTheDownloadStops() {
+        ImageStub.answer = ImageStub.Answer(status: 200, type: "image/png", body: png, never: true)
+        let service = ClikgateNotificationService()
+        service.loader = loader()
+        let box = ShownBox()
+        service.didReceive(request()) { box.add($0) }
+        Thread.sleep(forTimeInterval: 0.2)
+        service.serviceExtensionTimeWillExpire()
+        service.serviceExtensionTimeWillExpire()
+        Thread.sleep(forTimeInterval: 0.5)
+        XCTAssertEqual(box.count, 1, "handed to the system once")
+        XCTAssertEqual(box.first?.attachments.count, 0)
+        XCTAssertTrue(ImageStub.stopped, "the download is cancelled")
+    }
+}
+
+final class ShownBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [UNNotificationContent] = []
+    func add(_ c: UNNotificationContent) { lock.lock(); items.append(c); lock.unlock() }
+    var count: Int { lock.lock(); defer { lock.unlock() }; return items.count }
+    var first: UNNotificationContent? { lock.lock(); defer { lock.unlock() }; return items.first }
+}
+
+/// Answers every image request the same way.
+final class ImageStub: URLProtocol, @unchecked Sendable {
+    struct Answer {
+        var status: Int
+        var type: String
+        var body: Data
+        /// The Content-Length header: nil the body's, below 0 none.
+        var length: Int? = nil
+        /// Never answers (until the request is stopped).
+        var never = false
+    }
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var _answer = Answer(status: 404, type: "text/plain", body: Data())
+    nonisolated(unsafe) private static var _stopped = false
+    static var answer: Answer {
+        get { lock.lock(); defer { lock.unlock() }; return _answer }
+        set { lock.lock(); _answer = newValue; lock.unlock() }
+    }
+    static var stopped: Bool { lock.lock(); defer { lock.unlock() }; return _stopped }
+    static func reset() { lock.lock(); _stopped = false; lock.unlock() }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let a = Self.answer
+        if a.never { return }
+        var headers = ["Content-Type": a.type]
+        if (a.length ?? 0) >= 0 { headers["Content-Length"] = String(a.length ?? a.body.count) }
+        let response = HTTPURLResponse(url: request.url!, statusCode: a.status, httpVersion: "HTTP/1.1", headerFields: headers)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: a.body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() { Self.lock.lock(); Self._stopped = true; Self.lock.unlock() }
 }

@@ -370,6 +370,197 @@ final class PushTests: XCTestCase {
         XCTAssertEqual(server.requests("POST /v1/sdk/push/opened").count, 1)
     }
 
+    // MARK: Caps, one at a time, waits (Release 4 review)
+
+    private let id = "pdl_01JABCDEFGHJKMNPQRSTVWXYZ0"
+    private func delivery(_ n: Int) -> String { "pdl_01JABCDEFGHJKMNPQRSTVWX" + String(format: "%03d", n) }
+
+    func testTheSameOpenedPushIsReportedOnceAcrossLaunches() async throws {
+        stubHappyPath()
+        server.on("POST /v1/sdk/push/opened", .ok)
+        let core = h.makeCore()
+        await core.start(startTimers: false)
+        for _ in 0..<100 { await core.pushOpened(id) }
+        let same = id
+        await withTaskGroup(of: Void.self) { g in for _ in 0..<50 { g.addTask { await core.pushOpened(same) } } }
+        XCTAssertEqual(server.requests("POST /v1/sdk/push/opened").count, 1)
+        // The app reports it again after a relaunch (React Native's getInitialNotification, say)
+        let next = h.makeCore()
+        await next.start(startTimers: false)
+        await next.pushOpened(id)
+        XCTAssertEqual(server.requests("POST /v1/sdk/push/opened").count, 1, "remembered on the phone")
+    }
+
+    func testAnOpenedPushWithAMalformedDeliveryIdIsNotSent() async {
+        stubHappyPath()
+        server.on("POST /v1/sdk/push/opened", .ok)
+        let core = h.makeCore()
+        await core.start(startTimers: false)
+        for bad in ["pdl_x", "pdl_01jabcdefghjkmnpqrstvwxyz0", "pdl_01JABCDEFGHJKMNPQRSTVWXYZ01", "abc_01JABCDEFGHJKMNPQRSTVWXYZ0", ""] {
+            await core.pushOpened(bad)
+        }
+        XCTAssertTrue(server.requests("POST /v1/sdk/push/opened").isEmpty)
+    }
+
+    func testOpenedPushesStayWithinThirtyAnHour() async {
+        stubHappyPath()
+        server.on("POST /v1/sdk/push/opened", .ok)
+        let core = h.makeCore()
+        await core.start(startTimers: false)
+        for n in 0..<40 { await core.pushOpened(delivery(n)) }
+        XCTAssertEqual(server.requests("POST /v1/sdk/push/opened").count, 30)
+        h.clock.advance(3_600)
+        await core.pushOpened(delivery(40))
+        XCTAssertEqual(server.requests("POST /v1/sdk/push/opened").count, 31, "an hour later")
+    }
+
+    func testAtMostFiveOpensWaitForTheInstall() async {
+        stubHappyPath()
+        server.on("POST /v1/sdk/push/opened", .ok)
+        let core = h.makeCore()
+        for n in 0..<8 { await core.pushOpened(delivery(n)) }
+        await core.start(startTimers: false)
+        XCTAssertEqual(server.requests("POST /v1/sdk/push/opened").count, 5)
+    }
+
+    func testAnOptOutSetBeforeConfigureIsAppliedByIt() async throws {
+        stubHappyPath()
+        let sdk = Clikgate()
+        sdk.setPushOptOut(true)
+        sdk.setPushOptOut(false)
+        sdk.setPushOptOut(true)
+        sdk.configure(sdkKey: "cg_sdk_test", options: ClikgateOptions(linkDomains: ["inv.myapp.com"], logLevel: .none),
+                      deps: h.deps(), startTimers: false)
+        let core = try XCTUnwrap(sdk.currentCore)
+        for _ in 0..<200 {
+            if await core.state.pushOptOut != nil { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        let kept = await core.state.pushOptOut
+        XCTAssertEqual(kept, true, "the last value")
+    }
+
+    func testOnePushTokenSendAtATimeAndTheNewestWhenItIsBack() async {
+        stubHappyPath()
+        let core = h.makeCore()
+        await core.start(startTimers: false)
+        var slow = StubResponse.ok
+        slow.delay = 0.3
+        server.on("POST /v1/sdk/push-token", slow)
+        await withTaskGroup(of: Void.self) { g in for _ in 0..<20 { g.addTask { await core.setPushToken("a1b2c3d4", provider: "apns") } } }
+        XCTAssertEqual(server.requests("POST /v1/sdk/push-token").count, 1, "the same token, asked for at once")
+        await withTaskGroup(of: Void.self) { g in
+            for i in 0..<100 { g.addTask { await core.setPushOptOut(i % 2 == 0) } }
+        }
+        let sent = server.requests("POST /v1/sdk/push-token")
+        XCTAssertLessThanOrEqual(sent.count, 3, "one on its way, then the newest")
+        let last = await core.state.pushOptOut
+        XCTAssertEqual(sent.last?.json["opt_out"] as? Bool, last)
+    }
+
+    func testPushTokenSendsStayWithinTwentyAnHour() async {
+        stubHappyPath()
+        let core = h.makeCore()
+        await core.start(startTimers: false)
+        await core.setPushToken("a1b2c3d4", provider: "apns")
+        for i in 0..<40 { await core.setPushOptOut(i % 2 == 0) }
+        XCTAssertEqual(server.requests("POST /v1/sdk/push-token").count, 20)
+        h.clock.advance(3_600)
+        await core.flush()
+        XCTAssertEqual(server.requests("POST /v1/sdk/push-token").count, 21, "the newest goes an hour later")
+    }
+
+    func testARefusedPushTokenIsNotSentAgainInTheLaunch() async {
+        stubHappyPath()
+        server.on("POST /v1/sdk/push-token", .json(#"{"error":{"code":"validation_error","message":"bad token"}}"#, status: 422))
+        let core = h.makeCore()
+        await core.start(startTimers: false)
+        await core.setPushToken("a1b2c3d4", provider: "apns")
+        for _ in 0..<3 { await core.flush() }
+        await core.appWillEnterForeground(startTimers: false)
+        XCTAssertEqual(server.requests("POST /v1/sdk/push-token").count, 1)
+        await core.setPushToken("e5f6a7b8", provider: "apns")
+        XCTAssertEqual(server.requests("POST /v1/sdk/push-token").count, 2, "a new token is sent")
+    }
+
+    func testAnOpenThatArrivesWhileAFlushSendsGoalsIsStillReported() async throws {
+        stubHappyPath()
+        server.on("POST /v1/sdk/push/opened", .ok)
+        let core = h.makeCore()
+        await core.start(startTimers: false)
+        var slow = StubResponse.fixture("goals_response")
+        slow.delay = 0.4
+        server.on("POST /v1/sdk/goals", slow)
+        await core.goal("purchase", value: nil, currency: nil, reference: "ORD-1", isFirst: nil)
+        let flushing = Task { await core.flush() }
+        try await Task.sleep(nanoseconds: 150_000_000)
+        await core.pushOpened(id)
+        await core.pushOpened(delivery(1))
+        await flushing.value
+        await eventually { self.server.requests("POST /v1/sdk/push/opened").count >= 2 }
+        let opened = server.requests("POST /v1/sdk/push/opened").map { $0.json["delivery_id"] as? String }
+        XCTAssertEqual(opened, [id, delivery(1)], "both, neither overwritten")
+    }
+
+    func testTwoOpensBeforeTheInstallAreBothReported() async {
+        stubHappyPath()
+        server.on("POST /v1/sdk/push/opened", .ok)
+        let core = h.makeCore()
+        await core.pushOpened(id)
+        await core.pushOpened(delivery(1))
+        await core.start(startTimers: false)
+        XCTAssertEqual(server.requests("POST /v1/sdk/push/opened").count, 2)
+    }
+
+    func testALongRetryAfterDropsTheOpenAndGoalsGoFirst() async {
+        stubHappyPath()
+        let core = h.makeCore()
+        await core.start(startTimers: false)
+        server.on("POST /v1/sdk/push/opened", StubResponse(status: 429, body: Data(#"{"error":{"code":"rate_limited","message":"x"}}"#.utf8),
+                                                         headers: ["Retry-After": "3600"]))
+        await core.goal("purchase", value: nil, currency: nil, reference: "ORD-2", isFirst: nil)
+        await core.pushOpened(id)
+        XCTAssertEqual(server.requests("POST /v1/sdk/push/opened").count, 1, "dropped, not waited for")
+        XCTAssertFalse(h.clock.sleeps.contains { $0 > 60 })
+        let paths = server.requests.map { $0.path }
+        XCTAssertLessThan(paths.firstIndex(of: "/v1/sdk/goals") ?? .max, paths.firstIndex(of: "/v1/sdk/push/opened") ?? -1)
+        await core.flush()
+        XCTAssertEqual(server.requests("POST /v1/sdk/push/opened").count, 1, "not sent again")
+    }
+
+    func testARetryAfterOfZeroWaitsTheUsualBackoffAndAFailingOpenStopsAtFiveAttempts() async {
+        stubHappyPath()
+        let core = h.makeCore()
+        await core.start(startTimers: false)
+        server.on("POST /v1/sdk/push/opened", StubResponse(status: 503, body: Data(#"{"error":{"code":"server_error","message":"x"}}"#.utf8),
+                                                         headers: ["Retry-After": "0"]))
+        let before = h.clock.sleeps.count
+        await core.pushOpened(id)
+        XCTAssertEqual(server.requests("POST /v1/sdk/push/opened").count, 5)
+        let waits = h.clock.sleeps.dropFirst(before)
+        XCTAssertEqual(Array(waits), [1, 2, 4, 8], "never shorter than the usual wait")
+        await core.flush()
+        XCTAssertEqual(server.requests("POST /v1/sdk/push/opened").count, 5, "dropped after its attempts")
+    }
+
+    func testAPermissionReadThatNeverAnswersCannotStallTheLaunch() async {
+        let started = Date()
+        let never = await SystemRemoteNotifications.answer(within: 0.2) { _ in }
+        XCTAssertNil(never)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 2)
+        let soon = await SystemRemoteNotifications.answer(within: 5) { $0("allowed") }
+        XCTAssertEqual(soon, "allowed")
+        // No answer keeps what was known: the token isn't sent again for it
+        stubHappyPath()
+        h.remoteNotifications.permissionValue = "allowed"
+        let core = h.makeCore()
+        await core.setPushToken("a1b2c3d4", provider: "apns")
+        await core.start(startTimers: false)
+        h.remoteNotifications.permissionValue = nil
+        await core.appWillEnterForeground(startTimers: false)
+        XCTAssertTrue(server.requests("POST /v1/sdk/push-token").isEmpty)
+    }
+
     func testRemoteNotificationRecognition() {
         let apns = Fixtures.json("push_apns_uninstall_check")
         let fcm = Fixtures.json("push_fcm_uninstall_check")
