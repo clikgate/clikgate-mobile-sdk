@@ -34,10 +34,6 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         turn()
     }
 
-    /// Lets the work queue run for `seconds` only, while answers may still be on their way (what is checked while a
-    /// request is).
-    private func running(_ queue: MsgWorkQueue, _ seconds: Double) { drain(queue, FakeServer(), seconds) }
-
     /// Drains until `server` was sent at least `batches` batches of events and `skipped` skipped renders. Events go
     /// out a moment after they are added, from a timer on another thread, which a drain alone doesn't wait for.
     private func drainUntilSent(_ server: FakeServer, _ queue: MsgWorkQueue, batches: Int = 0, skipped: Int = 0) {
@@ -131,6 +127,10 @@ final class EventsAndManifestLoaderTests: XCTestCase {
     }
 
     private let facts = MsgAppFacts(appVersion: "3.4.0", language: "yo-NG", languages: ["en", "yo", "pcm"], phoneLanguage: "en-NG")
+
+    /// Lets the work queue run for `seconds` only, while answers may still be on their way (what is checked while a
+    /// request is).
+    private func running(_ queue: MsgWorkQueue, _ seconds: Double) { drain(queue, FakeServer(), seconds) }
 
     /// The skipped renders the server was sent (reason and detail of each).
     private func skips(_ p: Parts) -> [[String: Any]] {
