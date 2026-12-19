@@ -312,7 +312,10 @@ class ConsentAndVersionPolicyTest {
         SchemaCheck.assertValid("open_request", open)
         assertEquals("G1", open.getJSONObject("google_click_ids").getString("gclid"))
         assertEquals("deep_link", open.getJSONObject("google_click_ids").getString("source"))
-        // Sent once: the next open has none.
+        // Sent once: the next open has none. The first open's answer has to be in first (lastOpenAt is this clock's time
+        // only then): the fake server lists a request before it answers, and a foreground while an open is still out
+        // joins that open instead of sending its own.
+        eventually(message = "the first open's answer") { env.storage.lastOpenAt == now.get() }
         env.core().onBackground()
         now.addAndGet(31L * 60 * 1000)
         env.core().onForeground()
