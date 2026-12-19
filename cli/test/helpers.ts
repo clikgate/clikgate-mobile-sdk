@@ -103,3 +103,25 @@ export class ScriptedUI implements UI {
 }
 
 export const OFFLINE = ['--sdk-key', 'cg_sdk_test_abc123', '--domain', 'acme.ciz.to,go.acme.com', '--yes', '--no-install'];
+
+/** What Xcode writes when the Clikgate Swift package is added (the part the setup and doctor look for). */
+export function addClikgateSwiftPackage(pbxproj: string): void {
+  const text = fs.readFileSync(pbxproj, 'utf8');
+  const anchor = '/* Begin XCBuildConfiguration section */';
+  if (!text.includes(anchor)) throw new Error(`${pbxproj} has no ${anchor}`);
+  const section = [
+    '/* Begin XCRemoteSwiftPackageReference section */',
+    '\t\tAA00000000000000000000C1 /* XCRemoteSwiftPackageReference "clikgate-ios-sdk" */ = {',
+    '\t\t\tisa = XCRemoteSwiftPackageReference;',
+    '\t\t\trepositoryURL = "https://github.com/clikgate/clikgate-ios-sdk";',
+    '\t\t\trequirement = {',
+    '\t\t\t\tkind = upToNextMajorVersion;',
+    '\t\t\t\tminimumVersion = 2.1.8;',
+    '\t\t\t};',
+    '\t\t};',
+    '/* End XCRemoteSwiftPackageReference section */',
+    '',
+    '',
+  ].join('\n');
+  fs.writeFileSync(pbxproj, text.replace(anchor, section + anchor));
+}

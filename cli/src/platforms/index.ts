@@ -307,9 +307,31 @@ function planAndroid(pb: PlanBuilder, ctx: PlanContext): void {
 
 // ---------------------------------------------------------------------------------- Native iOS
 
+const IOS_PACKAGE = SDK.ios.spm.replace('https://', '');
+
+/** True when the Xcode project already has the Clikgate Swift package (any product of it). */
+function hasIosSwiftPackage(ios: IosProject): boolean {
+  return read(ios.pbxproj).includes(IOS_PACKAGE);
+}
+
+/** The lines of a Podfile that add a pod of the Clikgate iOS SDK. */
+function clikgatePodLines(podfile: string): string[] {
+  return [...podfile.matchAll(/^[ \t]*(pod\s+['"]Clikgate(?:Engage|EngageBlocks|NotificationService)?(?:\/\w+)?['"][^\n#]*)/gm)].map((m) => m[1].trim());
+}
+
 function planIos(pb: PlanBuilder, ctx: PlanContext): void {
   const ios = ctx.ios!;
-  if (ios.podfile) {
+  if (hasIosSwiftPackage(ios)) {
+    pb.done('Clikgate Swift package');
+    const podRel = ios.podfile ? rel(ctx.root, ios.podfile) : '';
+    const pods = podRel ? clikgatePodLines(pb.current(podRel)!) : [];
+    if (pods.length) {
+      pb.manual(
+        'Remove the Clikgate pod',
+        `The app has the Clikgate Swift package, and ${podRel} still has ${pods.join('; ')}. Remove that from ${podRel} and run \`pod install\`: the app must not have the SDK twice.`
+      );
+    }
+  } else if (ios.podfile) {
     const podRel = rel(ctx.root, ios.podfile);
     const text = pb.current(podRel)!;
     if (/pod\s+['"]Clikgate['"/]/.test(text)) pb.done(`pod '${SDK.ios.pod}'`);
@@ -323,13 +345,10 @@ function planIos(pb: PlanBuilder, ctx: PlanContext): void {
       } else pb.manual('Add the Clikgate pod', `Add pod '${SDK.ios.pod}', '${SDK.ios.podConstraint}' to the ${ios.target} target in ${podRel}.`);
     }
   } else {
-    const pbx = read(ios.pbxproj);
-    if (pbx.includes(SDK.ios.spm.replace('https://', ''))) pb.done('Clikgate Swift package');
-    else
-      pb.manual(
-        'Add the Clikgate Swift package',
-        `In Xcode: File › Add Package Dependencies…, enter ${SDK.ios.spm}, choose "Up to Next Major Version" from ${SDK.ios.version}, and add the Clikgate library to the ${ios.target} target. (The setup command doesn't edit Swift package references in project.pbxproj: Xcode writes several linked objects for them and a partial edit would break the project.)`
-      );
+    pb.manual(
+      'Add the Clikgate Swift package',
+      `In Xcode: File › Add Package Dependencies…, enter ${SDK.ios.spm}, choose "Up to Next Major Version" from ${SDK.ios.version}, and add the Clikgate library to the ${ios.target} target. (The setup command doesn't edit Swift package references in project.pbxproj: Xcode writes several linked objects for them and a partial edit would break the project.)`
+    );
   }
   planEngage(pb, ctx);
   nativeLinks(pb, ctx, false);
@@ -359,7 +378,6 @@ function planIos(pb: PlanBuilder, ctx: PlanContext): void {
 // ------------------------------------------------------------------- Clikgate Engage (in-app messages)
 
 const ENGAGE_COORD = `${ENGAGE.android.group}:${ENGAGE.android.artifact}`;
-const ENGAGE_POD = new RegExp(`pod\\s+['"]${ENGAGE.ios.pod}['"/]`);
 
 /** True when the project already depends on the Clikgate Engage package. */
 export function hasEngageDependency(root: string, platform: Platform, android?: AndroidModule, ios?: IosProject): boolean {
@@ -370,7 +388,8 @@ export function hasEngageDependency(root: string, platform: Platform, android?: 
   }
   if (platform === 'android') return Boolean(android && (file(android.buildFile).includes(ENGAGE_COORD) || (android.catalog && file(android.catalog).includes(`"${ENGAGE.android.artifact}"`))));
   if (!ios) return false;
-  return ios.podfile ? ENGAGE_POD.test(file(ios.podfile)) : file(ios.pbxproj).includes(`productName = ${ENGAGE.ios.product};`);
+  // Swift Package Manager only, also in apps with a Podfile: CocoaPods has no pod of the add-on
+  return file(ios.pbxproj).includes(`productName = ${ENGAGE.ios.product};`);
 }
 
 /** Adds the Clikgate Engage package next to the Clikgate SDK, and says how to build the signing keys into the app. */
@@ -404,32 +423,21 @@ function planEngage(pb: PlanBuilder, ctx: PlanContext): void {
       const coord = `${ENGAGE_COORD}:${ENGAGE.android.version}`;
       pb.change(buildRel, addGradleDependency(build, mod.kotlinDsl ? `implementation("${coord}")` : `implementation '${coord}'`), `add ${coord} (${label})`);
     }
-  } else if (ctx.ios?.podfile) {
-    const podRel = rel(ctx.root, ctx.ios.podfile);
-    const text = pb.current(podRel)!;
-    const line = `pod '${ENGAGE.ios.pod}', '${ENGAGE.ios.podConstraint}'`;
-    if (ENGAGE_POD.test(text)) pb.done(`pod '${ENGAGE.ios.pod}'`);
-    else {
-      // Next to the Clikgate pod: inside the setup's own block when it wrote that one
-      const core = /^([ \t]*)pod\s+['"]Clikgate['"][^\n]*\n/m.exec(text);
-      const target = new RegExp(`^([ \\t]*)target\\s+['"]${ctx.ios.target}['"]\\s+do[ \\t]*\\n`, 'm').exec(text);
-      if (core) {
-        const at = core.index + core[0].length;
-        const inBlock = /^[ \t]*# clikgate-setup:end/.test(text.slice(at));
-        const insert = inBlock ? `${core[1]}${line}\n` : `${core[1]}# clikgate-setup:start\n${core[1]}${line}\n${core[1]}# clikgate-setup:end\n`;
-        pb.change(podRel, text.slice(0, at) + insert + text.slice(at), `add ${line} (${label})`);
-      } else if (target) {
-        const indent = `${target[1]}  `;
-        const at = target.index + target[0].length;
-        pb.change(podRel, text.slice(0, at) + `${indent}# clikgate-setup:start\n${indent}${line}\n${indent}# clikgate-setup:end\n` + text.slice(at), `add ${line} (${label})`);
-      } else pb.manual(`Add the ${ENGAGE.ios.pod} pod`, `Add ${line} to the ${ctx.ios.target} target in ${podRel}.`);
-    }
   } else if (ctx.ios) {
     if (read(ctx.ios.pbxproj).includes(`productName = ${ENGAGE.ios.product};`)) pb.done(`${ENGAGE.ios.product} Swift package product`);
-    else {
+    else if (ctx.ios.podfile && !hasIosSwiftPackage(ctx.ios)) {
+      // The add-on brings the Clikgate SDK of its own package: with the pod as well, the app would have the SDK twice
+      const podRel = rel(ctx.root, ctx.ios.podfile);
+      const pods = clikgatePodLines(pb.current(podRel)!);
+      const remove = pods.length ? ` 1. Remove ${pods.join('; ')} from ${podRel} and run \`pod install\`. 2.` : '';
       pb.manual(
         `Add ${ENGAGE.ios.product}`,
-        `In Xcode: select the ${ctx.ios.target} target › General › Frameworks, Libraries, and Embedded Content › +, and add the ${ENGAGE.ios.product} library from the Clikgate package (${SDK.ios.spm}, from ${ENGAGE.ios.version}). Its Swift module is ${ENGAGE.ios.module}.`
+        `In-app messages come with Swift Package Manager only, together with the Clikgate SDK, so the app takes both from the Swift package instead of CocoaPods (your other pods stay).${remove} In Xcode: File › Add Package Dependencies…, enter ${SDK.ios.spm}, choose "Up to Next Major Version" from ${SDK.ios.version}, and add the ${SDK.ios.pod} and ${ENGAGE.ios.product} libraries to the ${ctx.ios.target} target. Its Swift module is ${ENGAGE.ios.module}.`
+      );
+    } else {
+      pb.manual(
+        `Add ${ENGAGE.ios.product}`,
+        `In Xcode: select the ${ctx.ios.target} target › General › Frameworks, Libraries, and Embedded Content › +, and add the ${ENGAGE.ios.product} library from the Clikgate package (${SDK.ios.spm}, from ${SDK.ios.version}). Its Swift module is ${ENGAGE.ios.module}.`
       );
     }
   }
