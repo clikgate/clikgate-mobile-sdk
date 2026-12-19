@@ -460,6 +460,9 @@ final class ClikgatePushTests: XCTestCase {
         Clikgate.shared.configure(sdkKey: "cg_sdk_test", options: ClikgateOptions(logLevel: .none, automaticPushToken: false),
                                   deps: deps, startTimers: false)
         await eventually("install") { LiveServer.bodies("/v1/sdk/install").count == 1 }
+        // The server has it; the core has the answer a moment later
+        let latest = Date().addingTimeInterval(30)
+        while (try? await Clikgate.shared.requestContext()) == nil, Date() < latest { try? await Task.sleep(nanoseconds: 5_000_000) }
 
         // Awaited: when it returns the core has nothing left to send, so only the module's signal can make it send
         let core = try XCTUnwrap(Clikgate.shared.currentCore)

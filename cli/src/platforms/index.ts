@@ -307,64 +307,72 @@ function planAndroid(pb: PlanBuilder, ctx: PlanContext): void {
 
 // ---------------------------------------------------------------------------------- Native iOS
 
-/**
- * The native iOS SDK's own pods. CocoaPods' public pod repository stopped taking new versions, so the newest
- * `Clikgate` pod there is 2.1.7 and the in-app messages add-on was never there: native iOS apps get the SDK with
- * Swift Package Manager only, which works next to CocoaPods in the same project.
- */
-const IOS_PODS = ['Clikgate', 'ClikgateEngage', 'ClikgateEngageBlocks', 'ClikgateNotificationService'];
-const IOS_POD_LINE = new RegExp(`^[ \\t]*pod\\s+['"](${IOS_PODS.join('|')})(?:/[A-Za-z]+)?['"][^\\n]*(?:\\n|$)`, 'gm');
+const IOS_PACKAGE = SDK.ios.spm.replace('https://', '');
 
 /** True when the Xcode project already has the Clikgate Swift package (any product of it). */
-export function hasIosSwiftPackage(ios: IosProject): boolean {
-  return read(ios.pbxproj).includes(SDK.ios.spm.replace('https://', ''));
+function hasIosSwiftPackage(ios: IosProject): boolean {
+  return read(ios.pbxproj).includes(IOS_PACKAGE);
 }
 
-/** The pods of the native iOS SDK in a Podfile: what the setup itself once wrote (removed), and lines of the app's own. */
-function planIosPods(pb: PlanBuilder, ctx: PlanContext, ios: IosProject): void {
-  if (!ios.podfile) return;
-  const podRel = rel(ctx.root, ios.podfile);
-  const text = pb.current(podRel)!;
-  // The setup's own block (an earlier version wrote `pod 'Clikgate'` and `pod 'ClikgateEngage'` there): taken out
-  // whole when it holds nothing but those pods
-  const block = /^[ \t]*# clikgate-setup:start\n((?:[ \t]*pod\s+['"][^'"]+['"][^\n]*\n)+)[ \t]*# clikgate-setup:end[ \t]*\n?/m;
-  let after = text;
-  const found = block.exec(after);
-  if (found && found[1].replace(IOS_POD_LINE, '') === '') after = after.slice(0, found.index) + after.slice(found.index + found[0].length);
-  if (after !== text) {
-    pb.change(podRel, after, `remove the Clikgate pods (CocoaPods has Clikgate only up to 2.1.7; the Swift package replaces them)`);
-    pb.reminder(`Run \`pod install\` in ${rel(ctx.root, ios.srcRoot) || '.'} after removing the Clikgate pods, so the old pod leaves the project.`);
-  }
-  const left = [...after.matchAll(IOS_POD_LINE)].map((m) => m[0].trim());
-  if (left.length) {
-    pb.manual(
-      'Remove the Clikgate pods',
-      `${podRel} has ${left.join('; ')}. CocoaPods has the Clikgate SDK only up to 2.1.7 and none of its add-ons: remove ${left.length === 1 ? 'this line' : 'these lines'}, run \`pod install\`, and add the Clikgate Swift package instead (next step). Swift Package Manager works next to CocoaPods in the same project.`
-    );
-  }
+/** The lines of a Podfile that add a pod of the Clikgate iOS SDK. */
+function clikgatePodLines(podfile: string): string[] {
+  return [...podfile.matchAll(/^[ \t]*(pod\s+['"]Clikgate(?:Engage|EngageBlocks|NotificationService)?(?:\/\w+)?['"][^\n#]*)/gm)].map((m) => m[1].trim());
 }
 
-/** `handlePushOpened` and `setPushOptOut` are in a product of their own: without it, an app that calls them doesn't build. */
-function planIosPush(pb: PlanBuilder, ios: IosProject, swift: string[]): void {
+/**
+ * `handlePushOpened` and `setPushOptOut` are in a product of their own, and in no pod on CocoaPods: without it, an app
+ * that calls them doesn't build.
+ */
+function planIosPushProduct(pb: PlanBuilder, ctx: PlanContext, swift: string[]): void {
+  const ios = ctx.ios!;
+  const name = SDK.ios.pushProduct;
   if (!swift.some((f) => /\.(handlePushOpened|setPushOptOut)\s*\(/.test(read(f)))) return;
-  if (read(ios.pbxproj).includes(`productName = ${SDK.ios.pushProduct};`)) return pb.done(`${SDK.ios.pushProduct} Swift package product`);
-  pb.manual(
-    `Add ${SDK.ios.pushProduct}`,
-    `The app calls \`handlePushOpened\` or \`setPushOptOut\`, which are in a library of their own. In Xcode: select the ${ios.target} target › General › Frameworks, Libraries, and Embedded Content › +, add the ${SDK.ios.pushProduct} library from the Clikgate Swift package (${SDK.ios.spm}; add the package first if it isn't in the project), and \`import ${SDK.ios.pushProduct}\` in the files that call them.`
-  );
+  if (read(ios.pbxproj).includes(`productName = ${name};`)) return pb.done(`${name} Swift package product`);
+  const why = `The app calls \`handlePushOpened\` or \`setPushOptOut\`, which are in a library of their own.`;
+  const use = `, and \`import ${name}\` in the files that call them.`;
+  if (hasIosSwiftPackage(ios) || !ios.podfile) {
+    return pb.manual(`Add ${name}`, `${why} In Xcode: select the ${ios.target} target › General › Frameworks, Libraries, and Embedded Content › +, add the ${name} library from the Clikgate package (${SDK.ios.spm}, from ${SDK.ios.version})${use}`);
+  }
+  // The product brings the Clikgate SDK of its own package: with the pod as well, the app would have the SDK twice
+  const podRel = rel(ctx.root, ios.podfile);
+  const pods = clikgatePodLines(pb.current(podRel)!);
+  const remove = pods.length ? ` 1. Remove ${pods.join('; ')} from ${podRel} and run \`pod install\`. 2.` : '';
+  pb.manual(`Add ${name}`, `${why} It comes with Swift Package Manager, together with the Clikgate SDK, so the app takes both from the Swift package instead of CocoaPods (your other pods stay).${remove} In Xcode: File › Add Package Dependencies…, enter ${SDK.ios.spm}, choose "Up to Next Major Version" from ${SDK.ios.version}, add the ${SDK.ios.pod} and ${name} libraries to the ${ios.target} target${use}`);
 }
 
 function planIos(pb: PlanBuilder, ctx: PlanContext): void {
   const ios = ctx.ios!;
-  planIosPods(pb, ctx, ios);
-  if (hasIosSwiftPackage(ios)) pb.done('Clikgate Swift package');
-  else
+  if (hasIosSwiftPackage(ios)) {
+    pb.done('Clikgate Swift package');
+    const podRel = ios.podfile ? rel(ctx.root, ios.podfile) : '';
+    const pods = podRel ? clikgatePodLines(pb.current(podRel)!) : [];
+    if (pods.length) {
+      pb.manual(
+        'Remove the Clikgate pod',
+        `The app has the Clikgate Swift package, and ${podRel} still has ${pods.join('; ')}. Remove that from ${podRel} and run \`pod install\`: the app must not have the SDK twice.`
+      );
+    }
+  } else if (ios.podfile) {
+    const podRel = rel(ctx.root, ios.podfile);
+    const text = pb.current(podRel)!;
+    if (/pod\s+['"]Clikgate['"/]/.test(text)) pb.done(`pod '${SDK.ios.pod}'`);
+    else {
+      const t = new RegExp(`^([ \\t]*)target\\s+['"]${ios.target}['"]\\s+do[ \\t]*$`, 'm').exec(text);
+      if (t) {
+        const indent = t[1] + '  ';
+        const at = t.index + t[0].length;
+        const block = `\n${indent}# clikgate-setup:start\n${indent}pod '${SDK.ios.pod}', '${SDK.ios.podConstraint}'\n${indent}# clikgate-setup:end`;
+        pb.change(podRel, text.slice(0, at) + block + text.slice(at), `add pod '${SDK.ios.pod}', '${SDK.ios.podConstraint}'`);
+      } else pb.manual('Add the Clikgate pod', `Add pod '${SDK.ios.pod}', '${SDK.ios.podConstraint}' to the ${ios.target} target in ${podRel}.`);
+    }
+  } else {
     pb.manual(
       'Add the Clikgate Swift package',
-      `In Xcode: File › Add Package Dependencies…, enter ${SDK.ios.spm}, choose "Up to Next Major Version" from ${SDK.ios.version}, and add the Clikgate library to the ${ios.target} target. If Clikgate sends pushes for your flows, add the ${SDK.ios.pushProduct} library too: \`handlePushOpened\` and \`setPushOptOut\` are in it (\`import ${SDK.ios.pushProduct}\`).${ios.podfile ? ' Use Swift Package Manager even though the app uses CocoaPods: CocoaPods has the Clikgate SDK only up to 2.1.7.' : ''} (The setup command doesn't edit Swift package references in project.pbxproj: Xcode writes several linked objects for them and a partial edit would break the project.)`
+      `In Xcode: File › Add Package Dependencies…, enter ${SDK.ios.spm}, choose "Up to Next Major Version" from ${SDK.ios.version}, and add the Clikgate library to the ${ios.target} target. If Clikgate sends pushes for your flows, add the ${SDK.ios.pushProduct} library too: \`handlePushOpened\` and \`setPushOptOut\` are in it (\`import ${SDK.ios.pushProduct}\`). (The setup command doesn't edit Swift package references in project.pbxproj: Xcode writes several linked objects for them and a partial edit would break the project.)`
     );
+  }
   const swift = targetSwiftFiles(ios);
-  planIosPush(pb, ios, swift);
+  planIosPushProduct(pb, ctx, swift);
   planEngage(pb, ctx);
   nativeLinks(pb, ctx, false);
   uriScheme(pb, ctx);
@@ -402,7 +410,7 @@ export function hasEngageDependency(root: string, platform: Platform, android?: 
   }
   if (platform === 'android') return Boolean(android && (file(android.buildFile).includes(ENGAGE_COORD) || (android.catalog && file(android.catalog).includes(`"${ENGAGE.android.artifact}"`))));
   if (!ios) return false;
-  // Swift Package Manager only: the add-on was never on CocoaPods' public pod repository
+  // Swift Package Manager only, also in apps with a Podfile: CocoaPods has no pod of the add-on
   return file(ios.pbxproj).includes(`productName = ${ENGAGE.ios.product};`);
 }
 
@@ -439,10 +447,19 @@ function planEngage(pb: PlanBuilder, ctx: PlanContext): void {
     }
   } else if (ctx.ios) {
     if (read(ctx.ios.pbxproj).includes(`productName = ${ENGAGE.ios.product};`)) pb.done(`${ENGAGE.ios.product} Swift package product`);
-    else {
+    else if (ctx.ios.podfile && !hasIosSwiftPackage(ctx.ios)) {
+      // The add-on brings the Clikgate SDK of its own package: with the pod as well, the app would have the SDK twice
+      const podRel = rel(ctx.root, ctx.ios.podfile);
+      const pods = clikgatePodLines(pb.current(podRel)!);
+      const remove = pods.length ? ` 1. Remove ${pods.join('; ')} from ${podRel} and run \`pod install\`. 2.` : '';
       pb.manual(
         `Add ${ENGAGE.ios.product}`,
-        `In Xcode: select the ${ctx.ios.target} target › General › Frameworks, Libraries, and Embedded Content › +, and add the ${ENGAGE.ios.product} library from the Clikgate Swift package (${SDK.ios.spm}, from ${SDK.ios.version}; add the package first if it isn't in the project). Its Swift module is ${ENGAGE.ios.module}. It comes with Swift Package Manager only, also in apps that use CocoaPods.`
+        `In-app messages come with Swift Package Manager only, together with the Clikgate SDK, so the app takes both from the Swift package instead of CocoaPods (your other pods stay).${remove} In Xcode: File › Add Package Dependencies…, enter ${SDK.ios.spm}, choose "Up to Next Major Version" from ${SDK.ios.version}, and add the ${SDK.ios.pod} and ${ENGAGE.ios.product} libraries to the ${ctx.ios.target} target. Its Swift module is ${ENGAGE.ios.module}.`
+      );
+    } else {
+      pb.manual(
+        `Add ${ENGAGE.ios.product}`,
+        `In Xcode: select the ${ctx.ios.target} target › General › Frameworks, Libraries, and Embedded Content › +, and add the ${ENGAGE.ios.product} library from the Clikgate package (${SDK.ios.spm}, from ${SDK.ios.version}). Its Swift module is ${ENGAGE.ios.module}.`
       );
     }
   }

@@ -8,8 +8,8 @@
 #   3. core code never uses Engage (imports; iOS also: one SPM product / one pod ship both, and the in-app
 #      messages add-on, Clikgate Engage, is its own SPM product and pod on top);
 #   4. size budgets: core Android < 150 KB, Engage Android < 44 KB, core iOS < 410 KB,
-#      Engage iOS < 98 KB, the iOS in-app messages add-on < 721 KB, the Android in-app messages add-on
-#      (Clikgate Engage) at most 300 KB in a native Android app (the figure with its Compose layer in use is
+#      Engage iOS < 98 KB, the iOS in-app messages add-on < 721 KB, the iOS flow push module ClikgatePush
+#      < 44 KB, the Android in-app messages add-on (Clikgate Engage) at most 300 KB in a native Android app (the figure with its Compose layer in use is
 #      printed only, no budget) (methods: android/scripts/check_size.sh and ios/scripts/check_size.sh;
 #      Flutter's add-on: item 7);
 #   4a. iOS in-app messages: the safety rules of the module's source (ios/scripts/check_messages_safety.sh), the

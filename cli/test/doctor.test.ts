@@ -4,7 +4,7 @@ import Ajv2020 from 'ajv/dist/2020';
 import { describe, expect, it, vi } from 'vitest';
 import { serverChecks, type DoctorReport } from '../src/doctor';
 import { main } from '../src/index';
-import { OFFLINE, ScriptedUI, addClikgateSwiftPackage, copyFixture } from './helpers';
+import { OFFLINE, ScriptedUI, copyFixture } from './helpers';
 
 const schema = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'schema', 'doctor-report.schema.json'), 'utf8'));
 const validate = new Ajv2020({ strict: true, allErrors: true }).compile(schema);
@@ -37,8 +37,6 @@ describe('doctor --json', () => {
   it('reports a clean setup with the documented schema and exit 0', async () => {
     for (const fixture of ['flutter', 'react-native', 'expo-router', 'android-compose', 'ios-uikit']) {
       const dir = await setUp(fixture);
-      // Native iOS: the setup asks for the Clikgate Swift package, which only Xcode adds; this is what Xcode writes
-      if (fixture === 'ios-uikit') addClikgateSwiftPackage(path.join(dir, 'UIKitApp.xcodeproj', 'project.pbxproj'));
       const { code, report } = await doctorJson(dir, ['--domain', 'acme.ciz.to,go.acme.com']);
       expect(validate(report), JSON.stringify(validate.errors)).toBe(true);
       expect(report.ok, JSON.stringify(report.checks.filter((c) => c.status === 'fail'))).toBe(true);

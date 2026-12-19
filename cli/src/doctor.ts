@@ -199,8 +199,8 @@ function localChecks(input: DoctorInput): { checks: Check[]; liveHostsFound: Set
   // ---- SDK dependency and version
   let constraint: string | undefined;
   let hasDep = false;
+  let iosPod = false;
   let depLabel = '';
-  let iosPodOnly = false;
   if (platform === 'flutter') {
     depLabel = SDK.flutter.package;
     constraint = dependencyConstraint(read(path.join(root, 'pubspec.yaml')), SDK.flutter.package);
@@ -221,31 +221,22 @@ function localChecks(input: DoctorInput): { checks: Check[]; liveHostsFound: Set
     depLabel = SDK.ios.pod;
     const pod = input.ios.podfile ? read(input.ios.podfile) : '';
     const pm = /pod\s+['"]Clikgate(?:\/[A-Za-z]+)?['"]\s*(?:,\s*['"]([^'"]+)['"])?/.exec(pod);
-    const spm = read(input.ios.pbxproj).includes(SDK.ios.spm.replace('https://', ''));
+    const spm = read(input.ios.pbxproj).includes('clikgate-ios-sdk');
     hasDep = Boolean(pm) || spm;
-    // CocoaPods has the Clikgate SDK only up to 2.1.7: a pod without the Swift package is stuck there
-    iosPodOnly = Boolean(pm) && !spm;
-    constraint = spm ? undefined : pm?.[1];
+    iosPod = Boolean(pm) && !spm;
+    constraint = iosPod ? pm?.[1] : undefined;
   }
-  const minimum = platform === 'flutter' ? SDK.flutter.minimum : platform === 'react-native' || platform === 'expo' ? SDK.reactNative.minimum : platform === 'android' ? SDK.android.version : SDK.ios.version;
+  const minimum = platform === 'flutter' ? SDK.flutter.minimum : platform === 'react-native' || platform === 'expo' ? SDK.reactNative.minimum : platform === 'android' ? SDK.android.version : iosPod ? SDK.ios.podConstraint : SDK.ios.version;
   if (!hasDep) {
     const fix =
-      platform === 'ios'
-        ? `Add the Clikgate Swift package in Xcode: File › Add Package Dependencies…, ${SDK.ios.spm}, from ${SDK.ios.version}${input.ios?.podfile ? ' (Swift Package Manager also in apps that use CocoaPods)' : ''}.`
+      platform === 'ios' && !input.ios?.podfile
+        ? `Add the Clikgate Swift package in Xcode: File › Add Package Dependencies…, ${SDK.ios.spm}, from ${SDK.ios.version}.`
         : 'Run `' + setupCommand() + '` to add it.';
     add({ id: 'sdk.dependency', status: 'fail', title: `${depLabel} dependency`, detail: 'not found', fix, doc_url: DOC('what-gets-changed') });
   } else {
     add({ id: 'sdk.dependency', status: 'pass', title: `${depLabel} dependency`, detail: constraint ?? 'found' });
     const ok = versionAtLeast(constraint, minimum);
-    if (iosPodOnly)
-      add({
-        id: 'sdk.version',
-        status: 'warn',
-        title: 'Clikgate pod (CocoaPods)',
-        detail: `CocoaPods has the Clikgate SDK only up to 2.1.7; ${SDK.ios.version} and later come with Swift Package Manager`,
-        fix: `Remove pod '${SDK.ios.pod}' from the Podfile, run \`pod install\`, then in Xcode: File › Add Package Dependencies…, ${SDK.ios.spm}, from ${SDK.ios.version}.`,
-      });
-    else if (ok === false) add({ id: 'sdk.version', status: 'warn', title: `SDK version ${constraint}`, detail: `below the minimum ${minimum}`, fix: `Update ${depLabel} to ${minimum} or newer.` });
+    if (ok === false) add({ id: 'sdk.version', status: 'warn', title: `SDK version ${constraint}`, detail: `below the minimum ${minimum}`, fix: iosPod ? `Update the ${depLabel} pod to ${minimum}, the last version on CocoaPods.` : `Update ${depLabel} to ${minimum} or newer.` });
   }
 
   // ---- Start-up code and key

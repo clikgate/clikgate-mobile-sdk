@@ -141,8 +141,9 @@ wrote and reports it as already set up (an older constraint than `SDK.flutter.mi
    Clikgate SDK. In a terminal setup asks "Do you want in-app messages?" (default no) and adds the package only on
    yes: `clikgate_engage` (Flutter), `@clikgate/react-native-engage` (React Native and Expo),
    `com.clikgate:clikgate-engage` (Android, as a plain coordinate also when the project uses a version catalog),
-   or, for native iOS, a manual step to add the `ClikgateEngage` product of the Clikgate Swift package (Swift module
-   `ClikgateMessages`; Swift Package Manager only, also in apps that use CocoaPods). It then adds a
+   or, on iOS, a manual step to add the `ClikgateEngage` product of the Clikgate Swift package (Swift module
+   `ClikgateMessages`; CocoaPods has no pod of it). The product brings the Clikgate SDK of the same package, so in an
+   app with a Podfile the step first removes the Clikgate pod and then adds both libraries. It then adds a
    manual step for the signing keys, with the app line: `import ClikgateMessages` and
    `ClikgateMessages.configure(signingKeys: […])` on iOS, `ClikgateMessages.setSigningKeys(listOf(…))` on Android.
    `--in-app-messages` / `--no-in-app-messages` answer without asking; `--yes` and non-interactive runs mean no.
@@ -165,15 +166,10 @@ The command writes the dependency into the manifest itself, so the diff shows it
 - `pubspec.yaml`: `clikgate_flutter: ^2.1.0`, then `flutter pub get`;
 - `package.json`: `@clikgate/react-native: ^2.1.0`, in alphabetical position, then `<pm> install`. Expo uses the same path (`npx expo install` adds nothing for packages outside Expo's bundled list);
 - Gradle: `implementation("com.clikgate:clikgate-android:2.1.0")` (Kotlin DSL), `implementation 'com.clikgate:clikgate-android:2.1.0'` (Groovy), or a version-catalog entry `clikgate-android` plus `implementation(libs.clikgate.android)`;
-- Native iOS: Swift Package Manager only, also in apps that use CocoaPods. CocoaPods' public pod repository stopped
-  taking new versions, so it has the `Clikgate` pod only up to 2.1.7 and never had the in-app messages add-on. The
-  command never writes a Clikgate pod. Pod lines an earlier version of it wrote (inside its own
-  `# clikgate-setup:start` / `# clikgate-setup:end` block) are taken out, with a reminder to run `pod install`;
-  Clikgate pod lines the app wrote itself are left alone, with a manual step to remove them. `doctor` warns
-  (`sdk.version`) when the app has the Clikgate pod and not the Swift package.
+- Podfile: `pod 'Clikgate', '2.1.7'` in the app target, the last version on CocoaPods (its public pod repository takes no new ones). Not when the project has the Clikgate Swift package: a Clikgate pod still there is then a manual step to remove. `doctor` expects at least 2.1.7 of a pod.
 - An existing, older constraint is never rewritten: setup lists it as a manual step ("Update clikgate_flutter … to ^2.1.0") and doctor warns (`sdk.version`, minimum 2.1.0 for Flutter, React Native, Android and iOS).
 - The SDKs' `platformDomainBrowserFallback` option (default on) is never written.
-  - Native iOS: it prints the Xcode "Add Package Dependencies" steps for `https://github.com/clikgate/clikgate-ios-sdk` (from the current SDK version) as a manual step, with or without a Podfile. The step names the `ClikgatePush` product for apps Clikgate sends flow pushes for; an app whose Swift code already calls `handlePushOpened` or `setPushOptOut` without that product gets a step of its own to add it. It doesn't edit Swift package references in `project.pbxproj`: they are several linked objects, and a partial edit breaks the project.
+  - Without a Podfile it prints the Xcode "Add Package Dependencies" steps for `https://github.com/clikgate/clikgate-ios-sdk` (from the current SDK version) as a manual step. The step names the `ClikgatePush` product for apps Clikgate sends flow pushes for; an app whose Swift code already calls `handlePushOpened` or `setPushOptOut` without that product gets a step of its own to add it, with or without a Podfile (the 2.1.7 pod has neither call, so the step moves the SDK from the pod to the Swift package). It doesn't edit Swift package references in `project.pbxproj`: they are several linked objects, and a partial edit breaks the project.
 
 ## Websites: `npx @clikgate/setup website`
 
@@ -385,13 +381,14 @@ jobs:
 | `SDK.*` | Must equal |
 |---|---|
 | `android` `group` / `artifact` / `version` | `android/gradle.properties` `GROUP` / `POM_ARTIFACT_ID` / `VERSION_NAME` |
-| `ios` `pod` / `version` / `podConstraint` (`~> major.minor`) | `ios/Clikgate.podspec` `s.name` / `s.version` |
+| `ios` `pod` / `version` | `ios/Clikgate.podspec` `s.name` / `s.version` |
+| `ios` `podConstraint` | `2.1.7`, the last Clikgate pod on CocoaPods |
 | `flutter` `package` / `minimum` / `constraint` (`^version`) | `flutter/pubspec.yaml` `name` / `version` |
 | `reactNative` `package` / `minimum` / `constraint` (`^version`) | `react-native/package.json` `name` / `version` |
 
 `ENGAGE` holds the same fields for the Clikgate Engage add-on (in-app messages): `clikgate_engage`,
-`@clikgate/react-native-engage`, `com.clikgate:clikgate-engage`, `ClikgateEngage` (the Swift package product, Swift
-module `ClikgateMessages`; `pod` names the native add-on's podspec, which the command doesn't write into Podfiles). The check finds each Engage package's manifest among the tracked files by its
+`@clikgate/react-native-engage`, `com.clikgate:clikgate-engage`, and for iOS the Swift package product `ClikgateEngage` with its
+module `ClikgateMessages` (compared with `ios/Package.swift`; no pod fields). The check finds each Engage package's manifest among the tracked files by its
 name (a `pubspec.yaml`, `package.json`, podspec or `gradle.properties` with that name) and compares it the same
 way. Until a package is in this repository it is reported as not checked. The versions are 1.0.0, the planned
 first release: set them to the real versions when the Engage packages are released.

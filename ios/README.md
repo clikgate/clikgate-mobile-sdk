@@ -8,14 +8,16 @@ iOS 13+, in Swift, with no third-party dependencies. Build with Xcode 26 or newe
 **Swift Package Manager:** add `https://github.com/clikgate/clikgate-ios-sdk` and link the `Clikgate` product. It
 includes the Engage features for apps without a backend (imports below).
 
-**CocoaPods:** use Swift Package Manager for 2.1.8 and later. CocoaPods' public pod repository stopped taking new
-versions in December 2026, so the newest `Clikgate` pod is 2.1.7 and the in-app messages add-on isn't there. Swift
-Package Manager works next to CocoaPods in the same project: remove `pod 'Clikgate'`, run `pod install`, then add
-the package above. (Flutter and React Native apps have nothing to do: the plugin and the packages carry the SDK.)
+**XCFrameworks:** every module is also a binary on the GitHub releases of
+[clikgate-mobile-sdk](https://github.com/clikgate/clikgate-mobile-sdk/releases); the guide lists which needs which.
+
+**CocoaPods:** `pod 'Clikgate', '2.1.7'` (core and Engage) is the last version there: CocoaPods' central repository takes
+no new ones. Later versions, in-app messages and the push features below need Swift Package Manager or the XCFrameworks.
+Swift Package Manager works next to CocoaPods in the same project. (Flutter and React Native apps have nothing to do:
+the plugin and the packages carry the SDK.)
 
 **In-app messages** are a separate add-on, **Clikgate Engage**, installed on top of the SDK (which it leaves exactly
-as it is): link the `ClikgateEngage` product of the same package and
-`import ClikgateMessages`. It needs Clikgate SDK 2.1.8 or later. The Engage helpers below (referral links, stats,
+as it is): link the `ClikgateEngage` product of the same package and `import ClikgateMessages`. It needs Clikgate SDK 2.1.8 or later. The Engage helpers below (referral links, stats,
 leaderboards, codes, sharing) stay part of the SDK itself. In-app messages are messages your marketing team creates
 in Clikgate and your app draws natively, in named places and over your screens. Every message carries your
 organisation's own signature, and the app shows only what one of the public keys you build into it signed. Until your
@@ -27,8 +29,7 @@ it is in the foreground the add-on asks Clikgate whether anything changed every 
 seconds in Low Data Mode, never in the background and at most 60 times an hour, and only then fetches the messages.
 
 **Pushes Clikgate sends for your flows:** link the `ClikgatePush` product of the same package to the app target and
-`import ClikgatePush` for `Clikgate.shared.handlePushOpened(_:)` and `setPushOptOut(_:)` (the old
-`Clikgate` pod, 2.1.7, has neither), and the `ClikgateNotificationService` product to a Notification Service Extension for images: see section 8 of
+`import ClikgatePush` for `Clikgate.shared.handlePushOpened(_:)` and `setPushOptOut(_:)`, and the `ClikgateNotificationService` product to a Notification Service Extension for images: see section 8 of
 the guide.
 
 ### Engage imports (SPM and CocoaPods)

@@ -1,3 +1,14 @@
+--- a/Podfile
++++ b/Podfile
+@@ -3,4 +3,7 @@
+ 
+ target 'UIKitApp' do
++  # clikgate-setup:start
++  pod 'Clikgate', '2.1.7'
++  # clikgate-setup:end
+   # Comment the next line if you don't want to use dynamic frameworks
+   use_frameworks!
+
 --- a/UIKitApp.xcodeproj/project.pbxproj
 +++ b/UIKitApp.xcodeproj/project.pbxproj
 @@ -274,4 +274,5 @@

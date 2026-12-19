@@ -21,27 +21,42 @@ helpers are part of the Clikgate SDK itself; the in-app messages add-on is insta
 `Sources`, `LICENSE` and `ios/README.md` from this repository) from version `2.1.8`, and link the `Clikgate` product. It contains two modules: `Clikgate` (core) and
 `ClikgateEngage` (the Engage features, section 7b; `import ClikgateEngage` only if you use them).
 
-**CocoaPods: use Swift Package Manager for 2.1.8 and later.** CocoaPods' public pod repository (trunk) stopped
-taking new versions in December 2026, so the newest `Clikgate` pod there is 2.1.7 and the in-app messages add-on
-(`ClikgateEngage`, `ClikgateEngageBlocks`) was never published there. An app that uses CocoaPods for other
-dependencies can still add Clikgate with Swift Package Manager: Xcode resolves both in the same project. Move to it
-like this:
+**CocoaPods** (version 2.1.7 and earlier only)
+
+```ruby
+platform :ios, '13.0'
+pod 'Clikgate', '2.1.7'   # core and the Engage features
+```
+
+CocoaPods' central repository is read-only and takes no new versions, so 2.1.7 is the last one there. Later versions, the
+in-app messages (section 7c) and the flow push features (section 8) come with Swift Package Manager or as XCFrameworks.
+An app that uses CocoaPods for its other dependencies can still take Clikgate with Swift Package Manager: Xcode
+resolves both in the same project. To move:
 
 1. Remove `pod 'Clikgate'` (and `pod 'ClikgateNotificationService'`, if you have it) from the Podfile and run
    `pod install`.
-2. In Xcode, add the package `https://github.com/clikgate/clikgate-ios-sdk` from version `2.1.8` and link the
-   `Clikgate` product to the app target (`ClikgateNotificationService` to the extension, if you have one).
-3. Code that uses the Engage features now also needs `import ClikgateEngage` (the import in section 7b builds with
-   both).
+2. In Xcode, add the package above and link the `Clikgate` product to the app target.
+3. Code that uses the Engage features now also needs `import ClikgateEngage`.
 
-The 2.1.7 pod keeps working for apps that stay on it: `pod 'Clikgate', '~> 2.1'` resolves to it, and it gets no
-fixes. Flutter and React Native apps have nothing to do: the Flutter plugin and the React Native packages carry the
-native SDK themselves.
+With CocoaPods the core and the Engage sources are compiled into the one `Clikgate` module, so Engage
+code uses `import Clikgate`; with SPM it is `import ClikgateEngage`. For code that builds with both, use the
+import in section 7b. Flutter and React Native apps have nothing to do: the Flutter plugin and the React Native
+packages carry the native SDK themselves.
 
 **XCFramework**: download `Clikgate-<version>.xcframework.zip` from the GitHub release (or build it with
 `ios/scripts/build_xcframework.sh`) and embed it. It's a static framework that includes `PrivacyInfo.xcprivacy`.
-For the Engage features, also add `ClikgateEngage-<version>.xcframework.zip` (Engage code only; it needs
-`Clikgate.xcframework` next to it) and `import ClikgateEngage`. Both are built from the one package.
+Every other module is a static framework of its own, built from the same package; add the ones you use:
+
+| XCFramework | For | Needs next to it | GitHub release |
+|---|---|---|---|
+| `Clikgate` | the SDK | nothing | `ios-v<version>` |
+| `ClikgateEngage` | the Engage features (section 7b) | `Clikgate` | `ios-v<version>` |
+| `ClikgatePush` | opened flow pushes and the push opt-out (section 8) | `Clikgate` | `ios-v<version>` |
+| `ClikgateNotificationService` | images in flow pushes, in the Notification Service Extension only (section 8) | nothing | `ios-v<version>` |
+| `ClikgateMessages` | in-app messages (section 7c) | `Clikgate`, `ClikgateEngage` | `ios-engage-v<version>` |
+| `ClikgateEngageBlocks` | the Question and Reveal blocks (section 7c) | `ClikgateMessages` of the same version | `ios-engage-v<version>` |
+
+Each file is named `<XCFramework>-<version>.xcframework.zip`.
 
 ## 2. Configure
 
@@ -630,7 +645,6 @@ the phone and checked.
 (which stays exactly as it is, Engage helpers of section 7b included):
 
 - **Swift Package Manager:** from the same package, also link the **`ClikgateEngage`** product.
-- **CocoaPods:** not available (section 1). Use Swift Package Manager.
 - **XCFramework:** add `ClikgateMessages-<version>.xcframework.zip` from the add-on's GitHub release
   (`ios-engage-v<version>`) next to `Clikgate.xcframework` and `ClikgateEngage.xcframework`. It is named after its
   module, because `ClikgateEngage.xcframework` is already the SDK's own Engage helpers.
@@ -642,8 +656,8 @@ import Clikgate
 import ClikgateMessages
 ```
 
-Clikgate Engage 1.0 works with Clikgate SDK 2.1.8 or later (before 3.0). The package managers hold your app to that:
-Swift Package Manager because the add-on and the SDK come from the same package version. The add-on doesn't check the version again when the app starts, so don't put an Engage build
+Clikgate Engage 1.0 works with Clikgate SDK 2.1.8 or later (before 3.0). Swift Package Manager holds your app to
+that, because the add-on and the SDK come from the same package version. The add-on doesn't check the version again when the app starts, so don't put an Engage build
 next to a Clikgate SDK outside that range by other means (a copied framework, for example). The dashboard shows which
 apps have the add-on, with which SDK.
 
@@ -651,7 +665,8 @@ apps have the add-on, with which SDK.
 carry them: the **Question** block (up to three questions, one at a time: one choice, several choices, a rating of
 stars or faces, or a short answer) and the **Reveal** block (a reward under a cover that opens with a tap, with a
 code that is copied with a tap). Add it next to Clikgate Engage, always in the same version: with Swift Package
-Manager also link the **`ClikgateEngageBlocks`** product.
+Manager also link the **`ClikgateEngageBlocks`** product; as a binary, add `ClikgateEngageBlocks.xcframework` from the
+same GitHub release as `ClikgateMessages.xcframework`.
 Install it once when the app starts:
 
 ```swift
@@ -1096,8 +1111,9 @@ stays with your app: the SDK never asks.
 
 Opened pushes, the opt-out and the permission are in a small module of their own, so apps that don't use Clikgate's
 pushes don't carry it. With Swift Package Manager, add the `ClikgatePush` product of the same package to the app target
-and `import ClikgatePush` where you make the two calls below; there is nothing to start. (The old
-`Clikgate` pod, 2.1.7, has neither call: section 1 has the steps to move to Swift Package Manager.)
+and `import ClikgatePush` where you make the two calls below; there is nothing to start. As a binary, add
+`ClikgatePush.xcframework` next to `Clikgate.xcframework`. An app that uses the binary and makes neither call also needs
+`-ObjC` in **Other Linker Flags**, or the notification permission isn't sent.
 
 - **Permission and opt-out.** With the token the SDK sends the notification permission (`allowed`, `provisional` or
   `denied`, read at launch and each time the app is active again) and your app's own push opt-out. Clikgate never
@@ -1122,8 +1138,8 @@ and `import ClikgatePush` where you make the two calls below; there is nothing t
   ```
 
 - **Images.** A flow push with an image needs a Notification Service Extension. Add one (File › New › Target ›
-  Notification Service Extension), add the `ClikgateNotificationService` product (SPM) to that target only, and
-  make its class a subclass:
+  Notification Service Extension), add the `ClikgateNotificationService` product (SPM) or
+  `ClikgateNotificationService.xcframework` to that target only, and make its class a subclass:
 
   ```swift
   import ClikgateNotificationService
@@ -1176,7 +1192,8 @@ xcodebuild test -scheme Clikgate-Package -destination 'platform=iOS Simulator,na
 xcodebuild test -scheme Clikgate-Package -destination 'platform=macOS,variant=Mac Catalyst'
 ./scripts/check_api.sh                  # public-API snapshots + core/Engage boundary (--update to accept)
 ./scripts/check_size.sh                 # size budgets: core < 410 KB, Engage < 95 KB
-./scripts/build_xcframework.sh          # build/xcframework/{Clikgate,ClikgateEngage}.xcframework + size report
+./scripts/build_xcframework.sh          # build/xcframework/<Module>.xcframework for every module + size report
+./scripts/check_xcframework.sh          # builds an app and an extension with them
 pod lib lint Clikgate.podspec --allow-warnings
 ```
 

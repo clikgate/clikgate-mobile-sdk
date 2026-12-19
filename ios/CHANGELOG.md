@@ -21,6 +21,8 @@
   needed, nothing sent) and leaves every other push unchanged. The image has a session of its own: never in Low Data
   Mode, at most 5 MB, 10 seconds without a byte or 20 in all, JPEG, PNG, GIF, WebP or HEIC only; the download stops
   when the extension's time runs out (`attachImage` now returns it, to cancel).
+- **XCFrameworks of every module.** `ClikgatePush`, `ClikgateNotificationService` and, with the in-app messages,
+  `ClikgateEngageBlocks` are now also binaries on the GitHub releases.
 - **Limits on the push calls.** An opened push is reported once (delivery IDs `pdl_` + 26 characters; the last 20
   are remembered on the phone), one at a time, at most 30 an hour; up to 5 wait for `configure` and the install. One
   push token at a time is on its way (what changed meanwhile goes when it is back, also when it was set back to what it

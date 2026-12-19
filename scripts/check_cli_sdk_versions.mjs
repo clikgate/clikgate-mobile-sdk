@@ -4,7 +4,8 @@
 // from the SDKs in this repository:
 //
 //   cli SDK.android   GROUP / POM_ARTIFACT_ID / VERSION_NAME     android/gradle.properties
-//   cli SDK.ios       s.name / s.version (podConstraint ~> x.y)  ios/Clikgate.podspec
+//   cli SDK.ios       s.name / s.version                         ios/Clikgate.podspec
+//                     podConstraint: exactly 2.1.7, the last Clikgate pod on CocoaPods, which takes no new versions
 //                     (and ios/ClikgateNotificationService.podspec s.version equals it: same release zip)
 //   cli SDK.flutter   name / version (constraint ^x.y.z)         flutter/pubspec.yaml
 //   cli SDK.reactNative name / version (constraint ^x.y.z)       react-native/package.json
@@ -15,7 +16,8 @@
 //   cli ENGAGE.*      the Clikgate Engage add-on (in-app messages), the same fields as SDK, against the Engage
 //                     package's own manifest, found among the tracked files by its package name (a pubspec.yaml
 //                     named clikgate_engage, a package.json named @clikgate/react-native-engage, a podspec named
-//                     ClikgateEngage, a gradle.properties with POM_ARTIFACT_ID=clikgate-engage). Until a package
+//                     ClikgateEngage, a gradle.properties with POM_ARTIFACT_ID=clikgate-engage). ENGAGE.ios has no
+//                     pod fields (CocoaPods has no pod of it): its product and module are those of ios/Package.swift. Until a package
 //                     is in this repository it is reported as not checked, never as matching.
 //   cli ENGAGE.*      the optional Question and Reveal blocks add-ons, which are always the version of their Engage
 //                     and need exactly it: pod ClikgateEngageBlocks s.version = ENGAGE.ios.version;
@@ -40,6 +42,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+// CocoaPods' public pod repository is read-only: this is the newest Clikgate pod an app can install, for good
+const LAST_POD = '2.1.7';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
@@ -93,7 +98,7 @@ if (sdk.ios) {
   const version = match(spec, /^\s*s\.version\s*=\s*'([^']+)'/m, where);
   expect('iOS pod', sdk.ios.pod, name, `${where} s.name`);
   expect('iOS version', sdk.ios.version, version, `${where} s.version`);
-  expect('iOS pod constraint', sdk.ios.podConstraint, `~> ${version.split('.').slice(0, 2).join('.')}`, `${where} s.version (as ~> major.minor)`);
+  expect('iOS pod constraint', sdk.ios.podConstraint, LAST_POD, 'CocoaPods (its last Clikgate pod)');
   // The notification service helper ships in the Clikgate pod's release zip, so it always has its version
   const nse = 'ios/ClikgateNotificationService.podspec';
   if (fs.existsSync(path.join(root, nse))) {
@@ -154,13 +159,17 @@ if (engage.reactNative) {
   }
 }
 if (engage.ios) {
-  const where = find('*.podspec', (t) => new RegExp(`^\\s*s\\.name\\s*=\\s*'${engage.ios.pod}'`, 'm').test(t));
-  if (!where) engageMissing.push(`pod ${engage.ios.pod}`);
+  const where = find('*.podspec', (t) => new RegExp(`^\\s*s\\.name\\s*=\\s*'${engage.ios.product}'`, 'm').test(t));
+  if (!where) engageMissing.push(engage.ios.product);
   else {
     const version = match(read(where), /^\s*s\.version\s*=\s*'([^']+)'/m, where);
     expect('Engage iOS version', engage.ios.version, version, `${where} s.version`);
-    expect('Engage iOS pod constraint', engage.ios.podConstraint, `~> ${version.split('.').slice(0, 2).join('.')}`, `${where} s.version (as ~> major.minor)`);
-    engageChecked.push(`${engage.ios.pod} ${version}`);
+    for (const k of ['pod', 'podConstraint']) {
+      if (engage.ios[k] !== undefined) errors.push(`cli/src/constants.ts: ENGAGE.ios.${k} is set, but CocoaPods has no pod of ${engage.ios.product}: it installs with Swift Package Manager only`);
+    }
+    const spm = 'ios/Package.swift';
+    expect('Engage iOS module', engage.ios.module, match(read(spm), new RegExp(`\\.library\\(name: "${engage.ios.product}", targets: \\["([^"]+)"\\]\\)`), spm), `${spm} library ${engage.ios.product}`);
+    engageChecked.push(`${engage.ios.product} ${version}`);
   }
 }
 if (engage.android) {

@@ -25,6 +25,9 @@ final class FakeServer: MsgServer, @unchecked Sendable {
     private(set) var modeAsked = 0
     /// Seconds an answer to a path takes to arrive (none: at once).
     var delays: [String: Double] = [:]
+    /// Paths whose answers don't reach the module until ``release(_:)``, and the answers kept back.
+    private var holding: Set<String> = []
+    private var held: [String: [@Sendable () -> Void]] = [:]
     private(set) var reportedErrors: [String] = []
     /// The other side's doing: called with each request before it is answered, so that what a request changes
     /// there (a phone that pairs gets its drafts signed for the preview ID it sent) is in the answers that follow.
@@ -39,6 +42,33 @@ final class FakeServer: MsgServer, @unchecked Sendable {
         lock.lock(); fixed[path] = response; lock.unlock()
     }
 
+    /// Requests to `path` are recorded, and their answers kept back until ``release(_:)``.
+    func hold(_ path: String) {
+        lock.lock(); holding.insert(path); lock.unlock()
+    }
+
+    /// Gives the module the answers kept back; from now on `path` is answered as usual.
+    func release(_ path: String) {
+        lock.lock()
+        holding.remove(path)
+        let answers = held.removeValue(forKey: path) ?? []
+        lock.unlock()
+        answers.forEach { $0() }
+    }
+
+    /// `completion`, called only once `path` isn't held.
+    private func released(_ path: String, _ completion: @escaping @Sendable (MsgHTTPResponse?) -> Void) -> @Sendable (MsgHTTPResponse?) -> Void {
+        { [self] response in
+            lock.lock()
+            if holding.contains(path) {
+                held[path, default: []].append { completion(response) }
+                return lock.unlock()
+            }
+            lock.unlock()
+            completion(response)
+        }
+    }
+
     var requests: [Request] {
         lock.lock(); defer { lock.unlock() }
         return log
@@ -48,6 +78,7 @@ final class FakeServer: MsgServer, @unchecked Sendable {
 
     func send(_ path: String, method: String, query: [String: String], headers: [String: String], body: Data?,
               completion: @escaping @Sendable (MsgHTTPResponse?) -> Void) {
+        let completion = released(path, completion)
         let request = Request(path: path, method: method, query: query, headers: headers,
                               json: body.flatMap { try? JSONSerialization.jsonObject(with: $0) }, body: body)
         onRequest?(request)

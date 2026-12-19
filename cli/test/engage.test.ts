@@ -28,8 +28,14 @@ describe.each(FIXTURE_NAMES)('in-app messages on %s', (fixture) => {
     } else if (fixture.startsWith('android-')) {
       const builds = filesNamed(root, /^build\.gradle(\.kts)?$/).filter((t) => t.includes('com.clikgate:clikgate-'));
       expect(builds.some((t) => t.includes(`${ENGAGE.android.group}:${ENGAGE.android.artifact}:${ENGAGE.android.version}`))).toBe(true);
-    } else if (fixture === 'ios-uikit' || fixture === 'ios-swiftui') {
-      // Swift Package Manager only, also with a Podfile: the add-on was never on CocoaPods' public pod repository
+    } else if (fixture === 'ios-uikit') {
+      // The add-on has no pod: the Podfile gets the Clikgate pod only, and the Swift package is a step
+      expect(fs.readFileSync(path.join(root, 'Podfile'), 'utf8')).toMatch(/# clikgate-setup:start\n\s+pod 'Clikgate', '2\.1\.7'\n\s+# clikgate-setup:end/);
+      for (const [f, text] of snapshotTree(root)) expect([f, /pod\s+['"]ClikgateEngage/.test(text)]).toEqual([f, false]);
+      expect(ui.text).toContain('Add ClikgateEngage');
+      expect(ui.text).toContain("1. Remove pod 'Clikgate', '2.1.7' from Podfile and run `pod install`. 2. In Xcode: File › Add Package Dependencies…");
+      expect(ui.text).toContain('add the Clikgate and ClikgateEngage libraries to the UIKitApp target. Its Swift module is ClikgateMessages.');
+    } else if (fixture === 'ios-swiftui') {
       expect(ui.text).toContain('Add ClikgateEngage');
       expect(ui.text).toContain('Its Swift module is ClikgateMessages.');
     } else {

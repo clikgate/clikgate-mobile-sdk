@@ -2,7 +2,8 @@
 # Size budgets of the iOS SDK: core < 410 KB, Engage < 98 KB (95 KB before myLink and the token-only stats read; 80 KB
 # before share.link); and of the in-app messages add-on (Clikgate Engage: SPM product `ClikgateEngage`,
 # `pod 'ClikgateEngage'`, module `ClikgateMessages`) < 721 KB, measured on its own; and of the Question and Reveal
-# blocks, an add-on to that add-on (SPM product and module `ClikgateEngageBlocks`) < 135 KB, measured on its own too.
+# blocks, an add-on to that add-on (SPM product and module `ClikgateEngageBlocks`) < 135 KB, measured on its own too;
+# and of the flow push module (SPM product and module `ClikgatePush`) < 44 KB, measured on its own too.
 #
 #   ios/scripts/check_size.sh
 #
@@ -39,6 +40,8 @@ BLOCKS_BUDGET=$((135 * 1024))
 # The notification service helper (product and pod ClikgateNotificationService) lives in the app's extension, not in
 # the app: its own budget, set by the maintainers
 NSE_BUDGET=$((24 * 1024))
+# The flow push module (product ClikgatePush): its own budget, set by the maintainers (41,063 bytes when it was set)
+PUSH_BUDGET=$((44 * 1024))
 
 linked_bytes() { # $1 = object file
   size -m "$1" | awk '/Section/ && !/zerofill/ && !/__LD, __compact_unwind/ && !/__LLVM/ && !/__DWARF/ { gsub(/[():,]/, " "); s += $NF } END { print s + 0 }'
@@ -88,8 +91,7 @@ echo "-Osize (budget): core $(kb "$CORE") (< 410 KB), Engage $(kb "$ENGAGE") (< 
 echo "the add-on adds $(kb "$MESSAGES") to an app with the Clikgate SDK, which stays as it is"
 echo "-Osize (budget): the Question and Reveal blocks $(kb "$BLOCKS") (< 135 KB) on top of that, $BLOCKS bytes; in-app messages $MESSAGES bytes"
 echo "notification service helper (in the app's extension): $(kb "$NSE") (< 24 KB), $NSE bytes"
-# Measured and published, no budget set yet
-echo "flow push module ClikgatePush: $(kb "$PUSH"), $PUSH bytes (no budget yet), on top of the core ($CORE bytes)"
+echo "flow push module ClikgatePush: $(kb "$PUSH") (< 44 KB), $PUSH bytes, on top of the core ($CORE bytes)"
 build_messages_whole
 echo "in-app messages with every internal declaration kept: $(kb "$MESSAGES_WHOLE") (what ships is what the public API reaches)"
 
@@ -97,6 +99,7 @@ fail=0
 [ "$CORE" -lt "$CORE_BUDGET" ] || { echo "error: core iOS SDK is $(kb "$CORE"), budget 410 KB (a hard ceiling: trim, do not raise it)" >&2; fail=1; }
 [ "$ENGAGE" -lt "$ENGAGE_BUDGET" ] || { echo "error: ClikgateEngage is $(kb "$ENGAGE"), budget 98 KB" >&2; fail=1; }
 [ "$NSE" -lt "$NSE_BUDGET" ] || { echo "error: the notification service helper is $(kb "$NSE"), budget 24 KB" >&2; fail=1; }
+[ "$PUSH" -lt "$PUSH_BUDGET" ] || { echo "error: the flow push module ClikgatePush is $(kb "$PUSH"), budget 44 KB" >&2; fail=1; }
 [ "$MESSAGES" -lt "$MESSAGES_BUDGET" ] || { echo "error: the in-app messages add-on is $(kb "$MESSAGES"), budget 721 KB (a hard ceiling: trim, do not raise it)" >&2; fail=1; }
 [ "$BLOCKS" -lt "$BLOCKS_BUDGET" ] || { echo "error: the Question and Reveal blocks are $(kb "$BLOCKS"), budget 135 KB (a hard ceiling: trim, do not raise it)" >&2; fail=1; }
 # More than 35 % of code that no public API reaches: the figure above would leave out parts that aren't wired up yet
