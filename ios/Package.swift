@@ -24,8 +24,8 @@ import PackageDescription
 //   at run time, so an app without it is as it was.
 // - `ClikgateNotificationService`: the Notification Service Extension helper. Depends on nothing.
 //   The modules stay separate so each keeps its own size budget (core < 410 KB, Engage < 98 KB, the add-on < 721 KB,
-//   the blocks < 135 KB, the notification service helper < 24 KB) and boundary checks (scripts/check_api.sh,
-//   check_size.sh, check_core_unchanged.sh).
+//   the blocks < 135 KB, the notification service helper < 24 KB, ClikgatePush < 44 KB) and boundary checks
+//   (scripts/check_api.sh, check_size.sh, check_core_unchanged.sh).
 let package = Package(
     name: "Clikgate",
     platforms: [.iOS(.v13)],
