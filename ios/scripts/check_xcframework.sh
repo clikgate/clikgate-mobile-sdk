@@ -8,8 +8,9 @@
 #   1. an app with Clikgate only;
 #   2. an app with Clikgate and ClikgatePush;
 #   3. an app with everything an app target may link, the Question and Reveal blocks included;
-#   4. a Notification Service Extension with ClikgateNotificationService only, extension-safe APIs only.
-# Run on the simulator, 2 and 3 also check what only shows at run time: the core finds the push module by name, and the
+#   4. an app with ClikgatePush that calls nothing of it, linked with -ObjC as the guide says;
+#   5. a Notification Service Extension with ClikgateNotificationService only, extension-safe APIs only.
+# Run on the simulator, 2 to 4 also check what only shows at run time: the core finds the push module by name, and the
 # blocks are accepted by the in-app messages they were built with.
 set -euo pipefail
 
@@ -18,7 +19,7 @@ OUT="$(cd "${1:-$IOS_DIR/build/xcframework}" && pwd)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/clikgate-consumer.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
-mkdir -p "$WORK/core" "$WORK/push" "$WORK/all" "$WORK/extension"
+mkdir -p "$WORK/core" "$WORK/push" "$WORK/all" "$WORK/quiet" "$WORK/extension"
 cat > "$WORK/core/main.swift" <<'SWIFT'
 import Clikgate
 
@@ -37,6 +38,15 @@ let found: AnyObject? = NSClassFromString("ClikgatePushExtras")
 let extras = found?.perform(NSSelectorFromString("extras"))?.takeUnretainedValue() as? NSDictionary
 precondition(extras?["opt_out"] as? Bool == true, "the push module isn't found by its name")
 print("ClikgatePush: found, opt-out kept")
+SWIFT
+cat > "$WORK/quiet/main.swift" <<'SWIFT'
+import Clikgate
+import ClikgatePush
+import Foundation
+
+precondition(Clikgate.shared.isFeatureEnabled("referrals"))
+precondition(NSClassFromString("ClikgatePushExtras") != nil, "the push module isn't linked")
+print("ClikgatePush: linked with -ObjC, without a call")
 SWIFT
 cat > "$WORK/all/main.swift" <<'SWIFT'
 import Clikgate
@@ -88,9 +98,11 @@ for where in device simulator; do
   build core $where Clikgate
   build push $where Clikgate ClikgatePush
   build all $where Clikgate ClikgateEngage ClikgateMessages ClikgateEngageBlocks ClikgatePush
+  FLAGS="-Xlinker -ObjC" build quiet $where Clikgate ClikgatePush
   FLAGS="-emit-library -application-extension" build extension $where ClikgateNotificationService
 done
 run core
 run push
 run all
+run quiet
 echo "The XCFrameworks build into an app and an extension${SIMULATOR_ID:+, and run}."
