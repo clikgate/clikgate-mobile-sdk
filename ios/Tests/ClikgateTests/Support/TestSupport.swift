@@ -413,22 +413,27 @@ final class FakeRemoteNotifications: RemoteNotificationRegistering, @unchecked S
 final class FakePushExtras: NSObject {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var known: (notifications: String?, optOut: Bool?) = (nil, nil)
+    /// As in the module: raised by every change, part of the tag.
+    nonisolated(unsafe) private static var revision = 0
 
     /// What the module knows (nil: not known yet).
     static func set(notifications: String? = nil, optOut: Bool? = nil) {
-        lock.lock(); known = (notifications, optOut); lock.unlock()
+        lock.lock()
+        if known != (notifications, optOut) { revision += 1 }
+        known = (notifications, optOut)
+        lock.unlock()
     }
     static var optOut: Bool? { lock.lock(); defer { lock.unlock() }; return known.optOut }
 
     @objc static func extras() -> NSDictionary? {
         lock.lock()
-        let (n, o) = known
+        let (n, o) = known, rev = revision
         lock.unlock()
         guard n != nil || o != nil else { return nil }
         let d = NSMutableDictionary()
         d["notifications"] = n
         d["opt_out"] = o
-        d["tag"] = (n ?? "") + (o.map { $0 ? "1" : "0" } ?? "")
+        d["tag"] = (n ?? "") + (o.map { $0 ? "1" : "0" } ?? "") + ".\(rev)"
         return d
     }
 }

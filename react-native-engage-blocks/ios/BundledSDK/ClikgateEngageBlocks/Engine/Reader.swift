@@ -129,16 +129,20 @@ enum Reader {
         var asks: [String] = []
     }
 
+    /// Read and written under the lock.
+    private final class Seens: @unchecked Sendable {
+        let table = NSMapTable<AnyObject, Seen>.weakToStrongObjects()
+    }
     private static let lock = NSLock()
-    private static let seens = NSMapTable<AnyObject, Seen>.weakToStrongObjects()
+    private static let seens = Seens()
 
     private static func seen(_ reader: MsgBlockReading) -> Seen {
         lock.lock()
         defer { lock.unlock() }
-        if let seen = seens.object(forKey: reader), seen.tree == reader.trees { return seen }
+        if let seen = seens.table.object(forKey: reader), seen.tree == reader.trees { return seen }
         let seen = Seen()
         seen.tree = reader.trees
-        seens.setObject(seen, forKey: reader)
+        seens.table.setObject(seen, forKey: reader)
         return seen
     }
 

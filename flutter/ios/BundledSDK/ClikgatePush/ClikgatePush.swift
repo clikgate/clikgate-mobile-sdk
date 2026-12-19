@@ -33,8 +33,8 @@ extension Clikgate {
 /// What the core sends with the push token, found by the core through the Objective-C runtime.
 @objc(ClikgateFlutterPushExtras)
 final class ClikgatePushExtras: NSObject {
-    /// `notifications` and `opt_out` (each when known) and `tag`, which changes whenever they do; nil when neither is
-    /// known, so the token alone goes as before.
+    /// `notifications` and `opt_out` (each when known) and `tag`, another one after every change of them; nil when
+    /// neither is known, so the token alone goes as before.
     @objc static func extras() -> NSDictionary? { PushModule.live.extras() }
 }
 
@@ -58,6 +58,8 @@ final class PushModule: @unchecked Sendable {
         var jitter: @Sendable () -> Double
         /// Starts the foreground observer; called once, on first use.
         var observe: @Sendable (@escaping @Sendable () -> Void) -> Void
+        /// Starts work nobody waits for.
+        var run: @Sendable (@escaping @Sendable () async -> Void) -> Void
 
         init(context: @escaping @Sendable () async throws -> ClikgateRequestContext,
              transport: @escaping @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse),
@@ -65,10 +67,11 @@ final class PushModule: @unchecked Sendable {
              installed: @escaping @Sendable () async -> Void, permission: @escaping @Sendable () async -> String?,
              sleep: @escaping @Sendable (Double) async -> Void, now: @escaping @Sendable () -> Date,
              jitter: @escaping @Sendable () -> Double,
-             observe: @escaping @Sendable (@escaping @Sendable () -> Void) -> Void) {
+             observe: @escaping @Sendable (@escaping @Sendable () -> Void) -> Void,
+             run: @escaping @Sendable (@escaping @Sendable () async -> Void) -> Void) {
             self.context = context; self.transport = transport; self.report = report; self.changed = changed
             self.installed = installed; self.permission = permission; self.sleep = sleep; self.now = now
-            self.jitter = jitter; self.observe = observe
+            self.jitter = jitter; self.observe = observe; self.run = run
         }
     }
 
@@ -84,6 +87,8 @@ final class PushModule: @unchecked Sendable {
     private let host: Host
     private var loaded = false, started = false, sending = false
     private var optOut: Bool?, notifications: String?, recent: [String] = []
+    /// Raised by every change of the two and kept, so a value set back has another tag than the first time.
+    private var revision = 0
     private var waiting: [String] = []
     private var hour = Date.distantPast, opens = 0, changes = 0
 
@@ -98,6 +103,7 @@ final class PushModule: @unchecked Sendable {
         let new = locked { () -> Bool in
             guard optOut != value else { return false }
             optOut = value
+            revision += 1
             persist()
             return true
         }
@@ -106,15 +112,16 @@ final class PushModule: @unchecked Sendable {
     }
 
     func extras() -> NSDictionary? {
-        let (n, o, ready) = locked { (notifications, optOut, !waiting.isEmpty && !sending) }
+        let (n, o, rev, ready) = locked { (notifications, optOut, revision, !waiting.isEmpty && !sending) }
         start()
         // The core asks when it starts: opens from before `configure` go now
-        if ready { Task { await self.send() } }
+        if ready { host.run { await self.send() } }
         guard n != nil || o != nil else { return nil }
         let d = NSMutableDictionary()
         d["notifications"] = n
         d["opt_out"] = o
-        d["tag"] = (n ?? "") + (o.map { $0 ? "1" : "0" } ?? "")
+        // Never the same again after a change: the core may read it, send the value changed meanwhile, and find it back
+        d["tag"] = (n ?? "") + (o.map { $0 ? "1" : "0" } ?? "") + ".\(rev)"
         return d
     }
 
@@ -124,6 +131,7 @@ final class PushModule: @unchecked Sendable {
         let new = locked { () -> Bool in
             guard notifications != p else { return false }
             notifications = p
+            revision += 1
             persist()
             return true
         }
@@ -164,7 +172,7 @@ final class PushModule: @unchecked Sendable {
             return true
         }
         start()
-        if add { Task { await self.send() } }
+        if add { host.run { await self.send() } }
     }
 
     /// Sends what waits, one at a time. Stops (keeping them) while the core isn't ready; before the first install it
@@ -207,16 +215,17 @@ final class PushModule: @unchecked Sendable {
     }
 
     /// `POST /v1/sdk/push/opened`, 5 attempts with the core's backoff; a `Retry-After` is waited for (never less than
-    /// the usual wait) unless it's over 5 minutes, which drops the open.
+    /// the usual wait) unless it's over 5 minutes, which drops the open. The core is asked again before each attempt.
     func post(_ id: String, _ ctx: ClikgateRequestContext) async {
-        var req = URLRequest(url: ctx.apiBaseUrl.appendingPathComponent("v1/sdk/push/opened"))
-        req.httpMethod = "POST"
-        req.timeoutInterval = 10
-        for (k, v) in ctx.headers { req.setValue(v, forHTTPHeaderField: k) }
-        req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONSerialization.data(withJSONObject: ["delivery_id": id])
+        var ctx = ctx
         for attempt in 1...5 {
+            var req = URLRequest(url: ctx.apiBaseUrl.appendingPathComponent("v1/sdk/push/opened"))
+            req.httpMethod = "POST"
+            req.timeoutInterval = 10
+            for (k, v) in ctx.headers { req.setValue(v, forHTTPHeaderField: k) }
+            req.setValue("application/json", forHTTPHeaderField: "Accept")
+            req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try? JSONSerialization.data(withJSONObject: ["delivery_id": id])
             var retryAfter: Double?
             if let (data, http) = try? await host.transport(req) {
                 let s = http.statusCode
@@ -236,6 +245,9 @@ final class PushModule: @unchecked Sendable {
             let wait = retryAfter.map { max($0 * (1 + 0.25 * abs(host.jitter())), usual) } ?? usual
             guard wait <= 300 else { return }
             await host.sleep(wait)
+            // Tracking turned off, consent withdrawn or the key refused meanwhile: no further request
+            guard let next = try? await host.context() else { return }
+            ctx = next
         }
     }
 
@@ -247,16 +259,14 @@ final class PushModule: @unchecked Sendable {
             defer { started = true }
             return !started
         }) else { return }
-        host.observe { [self] in
-            Task {
+        let refresh: @Sendable () -> Void = { [self] in
+            host.run {
                 await self.refreshPermission()
                 await self.send()
             }
         }
-        Task {
-            await self.refreshPermission()
-            await self.send()
-        }
+        host.observe(refresh)
+        refresh()
     }
 
     /// Runs `body` under the lock, with the saved state read.
@@ -275,12 +285,13 @@ final class PushModule: @unchecked Sendable {
               let j = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return }
         optOut = j["opt_out"] as? Bool
         notifications = j["notifications"] as? String
+        revision = (j["revision"] as? Int) ?? 0
         recent = (j["recent_push_opens"] as? [String]) ?? []
     }
 
     /// Under the lock.
     private func persist() {
-        var j: [String: Any] = ["recent_push_opens": recent]
+        var j: [String: Any] = ["recent_push_opens": recent, "revision": revision]
         j["opt_out"] = optOut
         j["notifications"] = notifications
         guard let d = try? JSONSerialization.data(withJSONObject: j) else { return }
@@ -368,15 +379,17 @@ extension PushModule.Host {
         observe: { run in
             _ = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil,
                                                        queue: nil) { _ in run() }
-        }
+        },
+        run: { work in Task { await work() } }
     )
 }
 
 extension PushModule {
-    static let session: URLSession = {
+    static let session = URLSession(configuration: configuration)
+    static let configuration: URLSessionConfiguration = {
         let c = URLSessionConfiguration.ephemeral
         c.httpCookieStorage = nil
         c.urlCache = nil
-        return URLSession(configuration: c)
+        return c
     }()
 }

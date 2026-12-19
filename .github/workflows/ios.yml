@@ -72,36 +72,6 @@ jobs:
           git fetch --no-tags --depth=200 origin main || true
           ./scripts/check_core_unchanged.sh
 
-      - name: In-app messages startup budget (release build, at most 20 ms)
-        working-directory: ios
-        run: ./scripts/check_startup.sh
-
-      - name: Build for devices (generic iOS)
-        working-directory: ios
-        run: |
-          xcodebuild build -scheme Clikgate -destination "generic/platform=iOS" -derivedDataPath build/dd -quiet
-
-      - name: Sample app (simulator, unsigned)
-        working-directory: ios/Sample
-        run: |
-          xcodebuild build -project ClikgateSample.xcodeproj -scheme ClikgateSample \
-            -destination "generic/platform=iOS Simulator" -derivedDataPath ../build/sample \
-            CODE_SIGNING_ALLOWED=NO -quiet
-
-      - name: CocoaPods lint (the Clikgate pod, the Clikgate Engage add-on on top of it, the notification service helper)
-        working-directory: ios
-        run: |
-          pod lib lint Clikgate.podspec --allow-warnings --platforms=ios
-          pod lib lint ClikgateEngage.podspec --include-podspecs=Clikgate.podspec --allow-warnings --platforms=ios
-          pod lib lint ClikgateNotificationService.podspec --allow-warnings --platforms=ios
-          pod lib lint ClikgateEngageBlocks.podspec --include-podspecs='{Clikgate,ClikgateEngage}.podspec' --allow-warnings --platforms=ios
-
-      # Also the add-on's ClikgateMessages.xcframework (named after its module: ClikgateEngage.xcframework is the
-      # SDK's own Engage helpers)
-      - name: XCFrameworks (Clikgate + ClikgateEngage, and the add-on's ClikgateMessages) + size report
-        working-directory: ios
-        run: ./scripts/build_xcframework.sh build/xcframework
-
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -112,6 +82,59 @@ jobs:
             ios/build/xcframework/*.zip
             ios/build/xcframework/*.sha256
 
+  # What the SDK is built into, beside the tests: a job of its own, so these are checked too when a check of the
+  # sources is red (a release that changes the Clikgate SDK itself). Both jobs have to pass for a release.
+  packages:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode 26
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)" && xcodebuild -version
+
+      - name: In-app messages startup budget (release build, at most 20 ms)
+        if: ${{ !cancelled() }}
+        working-directory: ios
+        run: ./scripts/check_startup.sh
+
+      - name: Build for devices (generic iOS)
+        if: ${{ !cancelled() }}
+        working-directory: ios
+        run: |
+          xcodebuild build -scheme Clikgate -destination "generic/platform=iOS" -derivedDataPath build/dd -quiet
+
+      - name: Sample app (simulator, unsigned)
+        if: ${{ !cancelled() }}
+        working-directory: ios/Sample
+        run: |
+          xcodebuild build -project ClikgateSample.xcodeproj -scheme ClikgateSample \
+            -destination "generic/platform=iOS Simulator" -derivedDataPath ../build/sample \
+            CODE_SIGNING_ALLOWED=NO -quiet
+
+      - name: CocoaPods lint (the Clikgate pod, the Clikgate Engage add-on on top of it, the notification service helper)
+        if: ${{ !cancelled() }}
+        working-directory: ios
+        run: |
+          pod lib lint Clikgate.podspec --allow-warnings --platforms=ios
+          pod lib lint ClikgateEngage.podspec --include-podspecs=Clikgate.podspec --allow-warnings --platforms=ios
+          pod lib lint ClikgateNotificationService.podspec --allow-warnings --platforms=ios
+          pod lib lint ClikgateEngageBlocks.podspec --include-podspecs='{Clikgate,ClikgateEngage}.podspec' --allow-warnings --platforms=ios
+
+      # Also the add-on's ClikgateMessages.xcframework (named after its module: ClikgateEngage.xcframework is the
+      # SDK's own Engage helpers)
+      - name: XCFrameworks (Clikgate + ClikgateEngage, and the add-on's ClikgateMessages) + size report
+        if: ${{ !cancelled() }}
+        working-directory: ios
+        run: ./scripts/build_xcframework.sh build/xcframework
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-packages
+          path: |
+            ios/build/xcframework/*.zip
+            ios/build/xcframework/*.sha256
+
   # Configured, not yet exercised. Needs secrets:
   #   COCOAPODS_TRUNK_TOKEN  — `pod trunk me` session token of an owner of the Clikgate pod
   #   SPM_MIRROR_TOKEN       — token with push access to clikgate/clikgate-ios-sdk (the SPM mirror)
@@ -119,7 +142,7 @@ jobs:
   # This job runs only when the repository variable PUBLIC_SDK_RELEASES_ENABLED is set to 'true' (unset = paused).
   release:
     if: vars.PUBLIC_SDK_RELEASES_ENABLED == 'true' && startsWith(github.ref, 'refs/tags/ios-v')
-    needs: test
+    needs: [test, packages]
     runs-on: macos-15 # has Xcode 26.x (selected below); macos-26 runners got no capacity in Nov 2026
     timeout-minutes: 45
     permissions:
@@ -209,7 +232,7 @@ jobs:
   # product of the same package, published with the SDK's own releases above.) Same secrets and gate as above.
   release-engage:
     if: vars.PUBLIC_SDK_RELEASES_ENABLED == 'true' && startsWith(github.ref, 'refs/tags/ios-engage-v')
-    needs: test
+    needs: [test, packages]
     runs-on: macos-15
     timeout-minutes: 30
     permissions:
