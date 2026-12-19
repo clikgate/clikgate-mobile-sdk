@@ -133,8 +133,8 @@ jobs:
             ios/build/xcframework/*.zip
             ios/build/xcframework/*.sha256
 
-  # Configured, not yet exercised. Needs secrets:
-  #   COCOAPODS_TRUNK_TOKEN  — `pod trunk me` session token of an owner of the Clikgate pod
+  # Publishes the GitHub release and the Swift package (the SPM mirror). Nothing goes to CocoaPods: its public pod
+  # repository takes no new versions, so the Clikgate pod there stays at 2.1.7. Needs the secret:
   #   SPM_MIRROR_TOKEN       — token with push access to clikgate/clikgate-ios-sdk (the SPM mirror)
   # Public releases are gated: no published version may include the removed track() API.
   # This job runs only when the repository variable PUBLIC_SDK_RELEASES_ENABLED is set to 'true' (unset = paused).
@@ -223,17 +223,9 @@ jobs:
           git push "https://x-access-token:${SPM_MIRROR_TOKEN}@github.com/clikgate/clikgate-ios-sdk.git" main --force
           git push "https://x-access-token:${SPM_MIRROR_TOKEN}@github.com/clikgate/clikgate-ios-sdk.git" "$VERSION"
 
-      - name: CocoaPods trunk push
-        env:
-          COCOAPODS_TRUNK_TOKEN: ${{ secrets.COCOAPODS_TRUNK_TOKEN }}
-        run: |
-          pod trunk push ios/Clikgate.podspec --allow-warnings
-          # The notification service helper ships in the same source zip, with the same version
-          pod trunk push ios/ClikgateNotificationService.podspec --allow-warnings
-
-  # The in-app messages add-on, Clikgate Engage, has its own version and tag (`ios-engage-v<version>`) and its own
-  # pod, which depends on a range of the Clikgate pod. (With Swift Package Manager it is the `ClikgateEngage`
-  # product of the same package, published with the SDK's own releases above.) Same secrets and gate as above.
+  # The in-app messages add-on, Clikgate Engage, has its own version and tag (`ios-engage-v<version>`). Its
+  # release holds the XCFrameworks and source zips. (With Swift Package Manager it is the `ClikgateEngage` product of
+  # the same package, published with the SDK's own releases above.) Same gate as above; needs no secret.
   release-engage:
     if: vars.PUBLIC_SDK_RELEASES_ENABLED == 'true' && startsWith(github.ref, 'refs/tags/ios-engage-v')
     needs: [test, packages]
@@ -287,10 +279,3 @@ jobs:
             "ios/build/xcframework/ClikgateMessages-${VERSION}.xcframework.zip.sha256" \
             "ios/build/xcframework/ClikgateEngageBlocks-${VERSION}.xcframework.zip" \
             "ios/build/xcframework/ClikgateEngageBlocks-${VERSION}.xcframework.zip.sha256"
-
-      - name: CocoaPods trunk push
-        env:
-          COCOAPODS_TRUNK_TOKEN: ${{ secrets.COCOAPODS_TRUNK_TOKEN }}
-        run: |
-          pod trunk push ios/ClikgateEngage.podspec --allow-warnings
-          pod trunk push ios/ClikgateEngageBlocks.podspec --allow-warnings --synchronous
