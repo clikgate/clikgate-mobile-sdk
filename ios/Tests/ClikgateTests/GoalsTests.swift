@@ -124,7 +124,9 @@ final class GoalsTests: XCTestCase {
 
     func testWrapperStringValues() async {
         let sdk = make()
-        sdk.goal("order_paid", decimalString: "1500.50", currency: "USD", reference: "ORD-1", providerKey: " Stripe ", isFirst: false)
+        // The goal reaches the SDK's queue a moment after the call (from a task of its own): its answer says it was sent
+        let answered = GoalResults()
+        sdk.goal("order_paid", decimalString: "1500.50", currency: "USD", reference: "ORD-1", providerKey: " Stripe ", isFirst: false) { answered.add($0) }
         let bad: ClikgateGoalResult = await withCheckedContinuation { c in
             sdk.goal("order_paid", decimalString: "12.3e4") { c.resume(returning: $0) }
         }
@@ -134,6 +136,7 @@ final class GoalsTests: XCTestCase {
         }
         XCTAssertEqual(badProvider, .refused(ClikgateError.invalidArgument))
         await installedThenFlush(sdk)
+        await eventually(timeout: 10) { answered.count == 1 }
         let g = sentGoals().first
         XCTAssertEqual(g?["value"] as? String, "1500.5", "sent: \(g ?? [:])")
         XCTAssertEqual(g?["is_first"] as? Bool, false)

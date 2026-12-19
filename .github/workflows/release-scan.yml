@@ -30,6 +30,8 @@ jobs:
         run: python3 scripts/generate_share_targets.py --check
       - name: The scan's one exception is as narrow as it says (SwiftUI's type name, in compiled code only)
         run: python3 scripts/scan_release_packages.py --self-test
+      - name: Publishing an iOS release can be run again, and never changes a published version
+        run: python3 scripts/publish_ios_release.py self-test
 
   android:
     runs-on: ubuntu-latest

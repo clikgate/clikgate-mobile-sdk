@@ -1,16 +1,24 @@
-## Unreleased: Pushes Clikgate sends for your flows
+## 2.2.0 (unreleased): Pushes Clikgate sends for your flows
 
+- iOS with CocoaPods: the plugin's pod now carries the native Clikgate iOS SDK, at the version the plugin is released
+  with, instead of depending on the `Clikgate` pod (CocoaPods' public pod repository no longer takes new versions).
+  Nothing to do for most apps; remove a `pod 'Clikgate'` line from the Podfile if you added one. Native code in
+  Runner that calls the SDK imports `clikgate_flutter` with CocoaPods (`Clikgate` with Swift Package Manager; see
+  the iOS setup guide for one import that builds with both).
 - New `Clikgate.setPushOptOut(bool)` and `Clikgate.handlePushOpened(data)` (pass `RemoteMessage.data` of an opened
   push; true for a Clikgate flow push). The native SDKs send the push token only while the app uses device tokens,
   with the notification permission and the opt-out, and report opens. On Android, taps on pushes the system showed
   are reported without a call, and each push is reported once even when it is also passed to `handlePushOpened`.
-  `ClikgateFake` records both (`pushOptOut`, `openedPushes`).
+  `ClikgateFake` records both (`pushOptOut`, `openedPushes`). Nothing to add to the app on iOS, with CocoaPods or
+  Swift Package Manager: the plugin brings the native SDK's push module.
 - `handlePushOpened` and `setPushOptOut` never throw (false for an open that can't be passed on), so a bare
   `onMessageOpenedApp.listen` leaves no unhandled error. An open passed before `configure` (on iOS the plugin can't
   take it yet) is kept, the latest one, and reported right after `configure`.
+- `dart run clikgate_flutter:setup` runs setup command 2.2.0. Native SDKs 2.2.0. Nothing removed or renamed.
 
 ## 2.1.8: Default referral programme, "already referred"
 
+- iOS with CocoaPods uses the Clikgate pod 2.1.7: CocoaPods takes no new versions since 2 December 2026, so the iOS SDK 2.1.8 is published only through Swift Package Manager. On iOS the referral links saved from `identifyUser`, `createLink()` without a programme ID and `winningReferralId` need the iOS SDK 2.1.8, which a later version of this package brings without CocoaPods; everything else in this release works on both.
 - `engage.referrals.myLink` never makes the app wait, even the first time: `Clikgate.identifyUser` now brings the signed-in customer's referral links with its answer (servers that send them) and the native SDK saves them on the phone, under each programme ID and, for the default programme, under the key `createLink()` without a programme ID uses. A `myLink` call made while that identify is on its way waits for it instead of sending a request of its own. A link that still isn't saved, and the background refresh (at most once a minute), use the lighter link read without counts. With a verified identity, the identify answer replaces the saved links, so links removed on the server go away; an answer for an unverified identity only adds links. `createLink` with a saved link answers at once and refreshes it the same way (a read, at most once a minute). `myStats` is unchanged. `ClikgateFake` answers the link read too.
 - `engage.referrals.createLink()` takes an optional `programId`. Without it, the link is for the app's default referral programme, or the organisation's default when the app has none of its own, so an app can share referral links with no programme ID in its code. That link is saved on the phone under its own key and never mixed with the link of a programme named by ID. `myStats` and `myLink` still need a `programId`: the stats read names one programme.
 - New error codes `ClikgateEngageErrors.noDestination` (409: the organisation has no website or app yet, so a link has nowhere to send people) and `ClikgateEngageErrors.planFeatureUnavailable` (403: the organisation's plan doesn't include referrals; `feature` is `referrals`). `program_not_found` when there is no default programme.

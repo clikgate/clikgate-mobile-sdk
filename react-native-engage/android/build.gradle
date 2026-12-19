@@ -35,7 +35,7 @@ buildscript {
   }
 }
 
-def clikgateEngageVersion = project.findProperty("clikgate.engageVersion") ?: "1.0.0"
+def clikgateEngageVersion = project.findProperty("clikgate.engageVersion") ?: "1.1.0"
 
 apply plugin: "com.android.library"
 

@@ -24,7 +24,7 @@ final class BridgeTests: XCTestCase {
                 // The manifest call also says which Clikgate Engage asks, and the oldest Clikgate SDK it works with
                 var wanted = expected
                 if path == "v1/sdk/inapp/manifest" {
-                    wanted["Clikgate-Engage-Version"] = "1.0.0"
+                    wanted["Clikgate-Engage-Version"] = "1.1.0"
                     wanted["Clikgate-Engage-Requires-SDK"] = "2.1.8"
                 }
                 for method in ["GET", "POST"] {

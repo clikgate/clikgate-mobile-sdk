@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'ClikgateEngageBlocks'
-  s.version          = '1.0.0'
+  s.version          = '1.1.0'
   s.summary          = 'Question and Reveal blocks for the in-app messages of Clikgate Engage.'
   s.description      = <<-DESC
     An add-on to Clikgate Engage: in-app messages that ask a short question (choices, a rating or a short

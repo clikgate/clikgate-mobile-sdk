@@ -1,8 +1,11 @@
 # Changelog
 
 
-## Unreleased: Pushes Clikgate sends for your flows
+## 2.2.0 (unreleased): Pushes Clikgate sends for your flows
 
+- iOS: the package's pod now carries the native Clikgate iOS SDK, at the version the package is released with,
+  instead of depending on the `Clikgate` pod (CocoaPods' public pod repository no longer takes new versions).
+  Nothing to do; remove a `pod 'Clikgate'` line from the Podfile if you added one.
 - New `Clikgate.setPushOptOut(optOut)` and `Clikgate.handlePushOpened(data)` (pass `remoteMessage.data` of an
   opened push; resolves true for a Clikgate flow push), and `ClikgateRN.handlePushOpened(_:)` for apps that handle
   notification taps natively on iOS (a tap that started the app is kept until JavaScript configures the SDK). The
@@ -13,9 +16,11 @@
   `onNotificationOpenedApp` listener leaves no unhandled rejection. An open passed to `Clikgate.handlePushOpened`
   before `configure` (on iOS the module can't take it yet) is kept, the latest one, and reported right after
   `configure`.
+- Native SDKs 2.2.0. Nothing removed or renamed.
 
 ## 2.1.8: Default referral programme, "already referred"
 
+- iOS with CocoaPods uses the Clikgate pod 2.1.7: CocoaPods takes no new versions since 2 December 2026, so the iOS SDK 2.1.8 is published only through Swift Package Manager. On iOS the referral links saved from `identifyUser`, `createLink()` without a programme ID and `winningReferralId` need the iOS SDK 2.1.8, which a later version of this package brings without CocoaPods; everything else in this release works on both.
 - `engage.referrals.myLink` never makes the app wait, even the first time: `Clikgate.identifyUser` now brings the
   signed-in customer's referral links with its answer (servers that send them) and the native SDK saves them on the
   phone, under each programme ID and, for the default programme, under the key `createLink()` without a programme

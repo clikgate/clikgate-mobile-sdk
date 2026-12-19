@@ -2,10 +2,11 @@ require "json"
 
 package = JSON.parse(File.read(File.join(__dir__, "package.json")))
 
-# iOS side of @clikgate/react-native-engage-blocks: one TurboModule over the native blocks add-on (pod
-# `ClikgateEngageBlocks`), which reads and draws the Question and Reveal blocks of in-app messages. Nothing here
-# draws. The add-on is always the version of the Clikgate Engage pod that @clikgate/react-native-engage uses, and
-# depends on exactly that version.
+# iOS side of @clikgate/react-native-engage-blocks: one TurboModule over the native blocks add-on, which reads and
+# draws the Question and Reveal blocks of in-app messages. Nothing here draws. The blocks add-on is part of this pod:
+# its sources are in ios/BundledSDK (an exact copy, at the version in ios/BundledSDK/VERSION), compiled into this
+# pod's module on the Clikgate Engage add-on that @clikgate/react-native-engage's pod carries. It is always that
+# add-on's version, so this pod depends on exactly the same version of @clikgate/react-native-engage.
 Pod::Spec.new do |s|
   s.name         = "clikgate-react-native-engage-blocks"
   s.module_name  = "ClikgateReactNativeEngageBlocks"
@@ -22,7 +23,17 @@ Pod::Spec.new do |s|
   s.private_header_files = "ios/**/*.h"
   s.swift_version = "5.9"
 
-  s.dependency "ClikgateEngageBlocks", "1.0.0"
+  s.dependency "clikgate-react-native-engage", "3.0.0"
+
+  s.frameworks = "Foundation", "UIKit", "CoreGraphics", "QuartzCore"
+
+  # CLIKGATE_BUNDLED_SDK: the glue doesn't import the blocks add-on, which is in this module. Release builds optimise
+  # for size, as the add-on's own pod does. Set before install_modules_dependencies, which adds to these settings.
+  s.pod_target_xcconfig = {
+    "DEFINES_MODULE" => "YES",
+    "SWIFT_ACTIVE_COMPILATION_CONDITIONS" => "$(inherited) CLIKGATE_BUNDLED_SDK",
+    "SWIFT_OPTIMIZATION_LEVEL[config=Release]" => "-Osize",
+  }
 
   install_modules_dependencies(s)
 end

@@ -20,8 +20,6 @@ target 'ClikgateExample' do
   # Monorepo: build the native Clikgate SDK from source (../../../ios). Apps using the published
   # package don't need this line; clikgate-react-native.podspec depends on the `Clikgate` pod
   # from CocoaPods trunk.
-  pod 'Clikgate', :path => '../../../ios'
-
   use_react_native!(
     :path => config[:reactNativePath],
     # An absolute path to your application root.

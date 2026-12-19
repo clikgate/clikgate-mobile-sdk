@@ -319,6 +319,27 @@ function clikgatePodLines(podfile: string): string[] {
   return [...podfile.matchAll(/^[ \t]*(pod\s+['"]Clikgate(?:Engage|EngageBlocks|NotificationService)?(?:\/\w+)?['"][^\n#]*)/gm)].map((m) => m[1].trim());
 }
 
+/**
+ * `handlePushOpened` and `setPushOptOut` are in a product of their own, and in no pod on CocoaPods: without it, an app
+ * that calls them doesn't build.
+ */
+function planIosPushProduct(pb: PlanBuilder, ctx: PlanContext, swift: string[]): void {
+  const ios = ctx.ios!;
+  const name = SDK.ios.pushProduct;
+  if (!swift.some((f) => /\.(handlePushOpened|setPushOptOut)\s*\(/.test(read(f)))) return;
+  if (read(ios.pbxproj).includes(`productName = ${name};`)) return pb.done(`${name} Swift package product`);
+  const why = `The app calls \`handlePushOpened\` or \`setPushOptOut\`, which are in a library of their own.`;
+  const use = `, and \`import ${name}\` in the files that call them.`;
+  if (hasIosSwiftPackage(ios) || !ios.podfile) {
+    return pb.manual(`Add ${name}`, `${why} In Xcode: select the ${ios.target} target › General › Frameworks, Libraries, and Embedded Content › +, add the ${name} library from the Clikgate package (${SDK.ios.spm}, from ${SDK.ios.version})${use}`);
+  }
+  // The product brings the Clikgate SDK of its own package: with the pod as well, the app would have the SDK twice
+  const podRel = rel(ctx.root, ios.podfile);
+  const pods = clikgatePodLines(pb.current(podRel)!);
+  const remove = pods.length ? ` 1. Remove ${pods.join('; ')} from ${podRel} and run \`pod install\`. 2.` : '';
+  pb.manual(`Add ${name}`, `${why} It comes with Swift Package Manager, together with the Clikgate SDK, so the app takes both from the Swift package instead of CocoaPods (your other pods stay).${remove} In Xcode: File › Add Package Dependencies…, enter ${SDK.ios.spm}, choose "Up to Next Major Version" from ${SDK.ios.version}, add the ${SDK.ios.pod} and ${name} libraries to the ${ios.target} target${use}`);
+}
+
 function planIos(pb: PlanBuilder, ctx: PlanContext): void {
   const ios = ctx.ios!;
   if (hasIosSwiftPackage(ios)) {
@@ -347,14 +368,15 @@ function planIos(pb: PlanBuilder, ctx: PlanContext): void {
   } else {
     pb.manual(
       'Add the Clikgate Swift package',
-      `In Xcode: File › Add Package Dependencies…, enter ${SDK.ios.spm}, choose "Up to Next Major Version" from ${SDK.ios.version}, and add the Clikgate library to the ${ios.target} target. (The setup command doesn't edit Swift package references in project.pbxproj: Xcode writes several linked objects for them and a partial edit would break the project.)`
+      `In Xcode: File › Add Package Dependencies…, enter ${SDK.ios.spm}, choose "Up to Next Major Version" from ${SDK.ios.version}, and add the Clikgate library to the ${ios.target} target. If Clikgate sends pushes for your flows, add the ${SDK.ios.pushProduct} library too: \`handlePushOpened\` and \`setPushOptOut\` are in it (\`import ${SDK.ios.pushProduct}\`). (The setup command doesn't edit Swift package references in project.pbxproj: Xcode writes several linked objects for them and a partial edit would break the project.)`
     );
   }
+  const swift = targetSwiftFiles(ios);
+  planIosPushProduct(pb, ctx, swift);
   planEngage(pb, ctx);
   nativeLinks(pb, ctx, false);
   uriScheme(pb, ctx);
 
-  const swift = targetSwiftFiles(ios);
   const swiftUI = swift.find((f) => /@main\s+struct\s+\w+\s*:\s*(SwiftUI\.)?App\b/.test(read(f)));
   const appDelegate = swift.find((f) => /class\s+\w+\s*:[^{]*UIApplicationDelegate/.test(read(f)));
   const sceneDelegate = swift.find((f) => /class\s+\w+\s*:[^{]*UIWindowSceneDelegate/.test(read(f)));

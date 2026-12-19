@@ -43,7 +43,7 @@ By hand: add the dependency and follow the sections below (configure, deep links
 
 ```yaml
 dependencies:
-  clikgate_flutter: ^2.1.8
+  clikgate_flutter: ^2.2.0
 ```
 
 ## 2. Configure
@@ -434,7 +434,7 @@ Rules:
 each app Clikgate knows gets its own version of the link (a short ending so Clikgate knows where you shared it), other apps get the plain link, and the share is recorded as a share count (the app and the link; no personal data, never a click). They use the native SDK's Engage share menu (the plugin's
 `com.clikgate/engage` channel, over `com.clikgate.engage` on Android and `ClikgateEngage` on iOS; everything else stays Dart),
 so the behaviour is the [Android](android.md) and [iOS](ios.md) one. With CocoaPods nothing extra is
-needed; the monorepo example substitutes the native SDK from `../../../android` (see Native SDK dependency below).
+needed (the plugin's pod carries the native iOS SDK); the monorepo example substitutes the native SDK from `../../../android` (see Native SDK dependency below).
 
 Share helper setup:
 
@@ -499,13 +499,13 @@ of `clikgate_flutter` and have nothing to do with this package.)
 
 ```yaml
 dependencies:
-  clikgate_flutter: ^2.1.8
-  clikgate_engage: ^3.0.0   # in-app messages
+  clikgate_flutter: ^2.2.0
+  clikgate_engage: ^3.0.1   # in-app messages
 ```
 
-Clikgate Engage has its own versions, and each release works with a range of Clikgate SDK versions: 3.0.0 with
+Clikgate Engage has its own versions, and each release works with a range of Clikgate SDK versions: 3.0.1 with
 `clikgate_flutter` 2.1.8 and later, below 3.0.0. pub keeps your app inside that range. If an override puts another
-version in the app, Clikgate Engage doesn't start and writes one line to the log, for example `Clikgate Engage 3.0.0
+version in the app, Clikgate Engage doesn't start and writes one line to the log, for example `Clikgate Engage 3.0.1
 needs Clikgate SDK 2.1.8 or later; this app has 2.1.6. In-app messages are off.` Your app runs as if the add-on
 weren't there: nothing crashes, and every `ClikgateMessages` call does nothing. The dashboard shows which of your
 apps have Clikgate Engage, in which version, and whether their Clikgate SDK is new enough.
@@ -1006,8 +1006,9 @@ if (initial != null) await Clikgate.handlePushOpened(initial.data);
 On Android, taps on pushes the system showed while the app was in the background are reported without this (the
 plugin hands the launch intent to the SDK); passing the same push to `handlePushOpened` as well is fine, each push is
 reported once. `handlePushOpened` and `setPushOptOut` never throw, so a bare listener is safe; an open passed before
-`configure` is reported right after it. For images on iOS, add a Notification Service Extension with the
-`ClikgateNotificationService` pod (see the iOS guide, section 8). Clikgate's flow pushes carry `cg.t == "fp"`
+`configure` is reported right after it. Nothing to add on iOS for these calls, with CocoaPods or Swift Package
+Manager. For images on iOS, add a Notification Service Extension with the `ClikgateNotificationService` product of
+the Clikgate Swift package, also in apps that use CocoaPods (see the iOS guide, section 8). Clikgate's flow pushes carry `cg.t == "fp"`
 (APNs) or `cg_t == "fp"` (FCM data); `isClikgateMessage` stays false for them: they are meant to be shown.
 
 ## 7. Android setup

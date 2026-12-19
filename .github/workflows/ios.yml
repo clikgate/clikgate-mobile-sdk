@@ -20,7 +20,10 @@ jobs:
     runs-on: macos-15 # has Xcode 26.x (selected below); macos-26 runners got no capacity in Nov 2026
     timeout-minutes: 45
     steps:
+      # Full history: the check that the SDK is unchanged by the add-on compares against where this branch left main
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Select Xcode 26
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)" && xcodebuild -version
       - name: Pick an iPhone simulator on the newest iOS runtime of this image
@@ -28,14 +31,21 @@ jobs:
           id=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | test("SimRuntime.iOS-")) | {rt: (.key | capture("iOS-(?<v>[0-9-]+)").v | split("-") | map(tonumber)), d: .value[]} | select(.d.name | startswith("iPhone"))] | sort_by(.rt) | last | .d.udid')
           test -n "$id" && test "$id" != null || { xcrun simctl list devices available; exit 1; }
           echo "SIMULATOR=platform=iOS Simulator,id=$id" >> "$GITHUB_ENV"
+          echo "SIMULATOR_ID=$id" >> "$GITHUB_ENV"
           xcrun simctl list devices available | grep "$id"
+
+      # Booted before the build, and waited for: a simulator that xcodebuild boots itself is still setting itself up
+      # (its first start on this machine) while the first test classes run, and their waits run out
+      - name: Boot the simulator and wait until it has started
+        run: xcrun simctl bootstatus "$SIMULATOR_ID" -b
 
       - name: Unit tests, core + Engage + in-app messages (simulator)
         working-directory: ios
         run: |
           set -o pipefail
           mkdir -p build
-          xcodebuild test -scheme Clikgate-Package -destination "$SIMULATOR" -derivedDataPath build/dd | tee build/test.log | grep -E "Executed|error:|TEST (SUCC|FAIL)"
+          TEST_RUNNER_CLIKGATE_GOLDEN_OUT="$PWD/build/golden-drawn" \
+            xcodebuild test -scheme Clikgate-Package -destination "$SIMULATOR" -derivedDataPath build/dd | tee build/test.log | grep -E "Executed|error:|TEST (SUCC|FAIL)"
 
       # The module's platform-neutral code (guard, gate, action check, image store, layout engine) on the Mac itself
       - name: In-app messages, platform-neutral tests (no simulator)
@@ -68,6 +78,7 @@ jobs:
           name: ios-sdk
           path: |
             ios/build/test.log
+            ios/build/golden-drawn/*.png
             ios/build/xcframework/*.zip
             ios/build/xcframework/*.sha256
 
@@ -138,13 +149,14 @@ jobs:
   #   SPM_MIRROR_TOKEN       — token with push access to clikgate/clikgate-ios-sdk (the SPM mirror)
   # Public releases are gated: no published version may include the removed track() API.
   # This job runs only when the repository variable PUBLIC_SDK_RELEASES_ENABLED is set to 'true' (unset = paused).
-  release:
+  # A release is built and scanned here, the SPM mirror included, before `release` publishes any of it. Two jobs, so that
+  # "Re-run failed jobs" after a broken-off publish goes on with the same files (an XCFramework zip isn't the same
+  # bytes when it is built again).
+  release-build:
     if: vars.PUBLIC_SDK_RELEASES_ENABLED == 'true' && startsWith(github.ref, 'refs/tags/ios-v')
     needs: [test, packages]
     runs-on: macos-15 # has Xcode 26.x (selected below); macos-26 runners got no capacity in Nov 2026
     timeout-minutes: 45
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -184,21 +196,6 @@ jobs:
       - name: Scan the release packages
         run: python3 scripts/scan_release_packages.py "Clikgate-ios-${VERSION}.zip" ios/build/xcframework/*.xcframework.zip
 
-      - name: GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "$GITHUB_REF_NAME" --title "iOS SDK $VERSION" --notes "Clikgate iOS SDK $VERSION" \
-            "Clikgate-ios-${VERSION}.zip" \
-            "ios/build/xcframework/Clikgate-${VERSION}.xcframework.zip" \
-            "ios/build/xcframework/Clikgate-${VERSION}.xcframework.zip.sha256" \
-            "ios/build/xcframework/ClikgateEngage-${VERSION}.xcframework.zip" \
-            "ios/build/xcframework/ClikgateEngage-${VERSION}.xcframework.zip.sha256" \
-            "ios/build/xcframework/ClikgatePush-${VERSION}.xcframework.zip" \
-            "ios/build/xcframework/ClikgatePush-${VERSION}.xcframework.zip.sha256" \
-            "ios/build/xcframework/ClikgateNotificationService-${VERSION}.xcframework.zip" \
-            "ios/build/xcframework/ClikgateNotificationService-${VERSION}.xcframework.zip.sha256"
-
       # Swift Package Manager needs Package.swift at a repository root and a plain semver tag, so the
       # package is published to a mirror repository (clikgate/clikgate-ios-sdk) tagged "$VERSION". The mirror
       # gets only what SPM needs (scripts/spm_mirror.py: Package.swift without test targets, Sources, LICENSE,
@@ -206,33 +203,71 @@ jobs:
       - name: Assemble and scan the SPM mirror
         run: |
           python3 scripts/spm_mirror.py "$RUNNER_TEMP/spm-mirror"
-          (cd "$RUNNER_TEMP/spm-mirror" && swift package dump-package > /dev/null)
           python3 scripts/scan_release_packages.py "$RUNNER_TEMP/spm-mirror"
+          mkdir release-files
+          COPYFILE_DISABLE=1 tar -cf release-files/spm-mirror.tar -C "$RUNNER_TEMP" spm-mirror
+          (cd "$RUNNER_TEMP/spm-mirror" && swift package dump-package > /dev/null)
 
-      - name: Publish SPM mirror
-        env:
-          SPM_MIRROR_TOKEN: ${{ secrets.SPM_MIRROR_TOKEN }}
-        working-directory: ${{ runner.temp }}/spm-mirror
+      - name: Collect the release files
         run: |
-          git init -q -b main
-          git config user.name "clikgate-release-bot"
-          git config user.email "dev@clikgate.com"
-          git add -A
-          git commit -q -m "Clikgate iOS SDK $VERSION"
-          git tag "$VERSION"
-          git push "https://x-access-token:${SPM_MIRROR_TOKEN}@github.com/clikgate/clikgate-ios-sdk.git" main --force
-          git push "https://x-access-token:${SPM_MIRROR_TOKEN}@github.com/clikgate/clikgate-ios-sdk.git" "$VERSION"
+          mkdir release-files/github
+          cp "Clikgate-ios-${VERSION}.zip" release-files/github/
+          for name in Clikgate ClikgateEngage ClikgatePush ClikgateNotificationService; do
+            cp "ios/build/xcframework/$name-${VERSION}.xcframework.zip" \
+               "ios/build/xcframework/$name-${VERSION}.xcframework.zip.sha256" release-files/github/
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-release-files
+          path: release-files
+          if-no-files-found: error
+          overwrite: true
+
+  # Each step leaves alone what is already published with the same content, and fails when the content differs
+  # (scripts/publish_ios_release.py). The GitHub release is a draft until the mirror has the version.
+  release:
+    needs: release-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      GIT_TERMINAL_PROMPT: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-release-files
+          path: release-files
+      - name: Unpack the SPM mirror
+        run: |
+          echo "VERSION=${GITHUB_REF_NAME#ios-v}" >> "$GITHUB_ENV"
+          tar -xf release-files/spm-mirror.tar -C "$RUNNER_TEMP"
+      - name: Check that the mirror can take this version
+        env:
+          MIRROR_URL: https://x-access-token:${{ secrets.SPM_MIRROR_TOKEN }}@github.com/clikgate/clikgate-ios-sdk.git
+        run: python3 scripts/publish_ios_release.py check-mirror "$VERSION" "$RUNNER_TEMP/spm-mirror"
+      - name: Draft the GitHub release
+        run: |
+          python3 scripts/publish_ios_release.py draft "$GITHUB_REF_NAME" "iOS SDK $VERSION" "Clikgate iOS SDK $VERSION" \
+            release-files/github/*
+      - name: Publish the SPM mirror (main and the tag together)
+        env:
+          MIRROR_URL: https://x-access-token:${{ secrets.SPM_MIRROR_TOKEN }}@github.com/clikgate/clikgate-ios-sdk.git
+        run: python3 scripts/publish_ios_release.py mirror "$VERSION" "$RUNNER_TEMP/spm-mirror"
+      - name: Make the GitHub release public
+        run: python3 scripts/publish_ios_release.py public "$GITHUB_REF_NAME" release-files/github/*
 
   # The in-app messages add-on, Clikgate Engage, has its own version and tag (`ios-engage-v<version>`). Its
   # release holds the XCFrameworks and source zips. (With Swift Package Manager it is the `ClikgateEngage` product of
   # the same package, published with the SDK's own releases above.) Same gate as above; needs no secret.
-  release-engage:
+  release-engage-build:
     if: vars.PUBLIC_SDK_RELEASES_ENABLED == 'true' && startsWith(github.ref, 'refs/tags/ios-engage-v')
     needs: [test, packages]
     runs-on: macos-15
     timeout-minutes: 30
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode
@@ -268,14 +303,39 @@ jobs:
             "ios/build/xcframework/ClikgateMessages-${VERSION}.xcframework.zip" \
             "ios/build/xcframework/ClikgateEngageBlocks-${VERSION}.xcframework.zip"
 
-      - name: GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Collect the release files
         run: |
-          gh release create "$GITHUB_REF_NAME" --title "Clikgate Engage for iOS $VERSION" \
-            --notes "Clikgate Engage (in-app messages) for iOS $VERSION" "ClikgateEngage-ios-${VERSION}.zip" \
-            "ClikgateEngageBlocks-ios-${VERSION}.zip" \
-            "ios/build/xcframework/ClikgateMessages-${VERSION}.xcframework.zip" \
-            "ios/build/xcframework/ClikgateMessages-${VERSION}.xcframework.zip.sha256" \
-            "ios/build/xcframework/ClikgateEngageBlocks-${VERSION}.xcframework.zip" \
-            "ios/build/xcframework/ClikgateEngageBlocks-${VERSION}.xcframework.zip.sha256"
+          mkdir release-files
+          cp "ClikgateEngage-ios-${VERSION}.zip" "ClikgateEngageBlocks-ios-${VERSION}.zip" release-files/
+          for name in ClikgateMessages ClikgateEngageBlocks; do
+            cp "ios/build/xcframework/$name-${VERSION}.xcframework.zip" \
+               "ios/build/xcframework/$name-${VERSION}.xcframework.zip.sha256" release-files/
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-engage-release-files
+          path: release-files
+          if-no-files-found: error
+          overwrite: true
+
+  release-engage:
+    needs: release-engage-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-engage-release-files
+          path: release-files
+      - name: GitHub release (a draft until it has all its files)
+        run: |
+          VERSION="${GITHUB_REF_NAME#ios-engage-v}"
+          python3 scripts/publish_ios_release.py draft "$GITHUB_REF_NAME" "Clikgate Engage for iOS $VERSION" \
+            "Clikgate Engage (in-app messages) for iOS $VERSION" release-files/*
+          python3 scripts/publish_ios_release.py public "$GITHUB_REF_NAME" release-files/*

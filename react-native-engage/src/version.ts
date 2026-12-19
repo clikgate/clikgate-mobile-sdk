@@ -7,7 +7,7 @@ export const VERSION = '3.0.0';
  * says the same (a unit test keeps them equal). With any other version in the app, in-app messages
  * stay off and one line in the log says why.
  */
-export const CLIKGATE_SDK_MIN = '2.1.8';
+export const CLIKGATE_SDK_MIN = '2.2.0';
 export const CLIKGATE_SDK_BELOW = '3.0.0';
 
 /**

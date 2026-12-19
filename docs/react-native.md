@@ -26,7 +26,9 @@ cd ios && pod install
 ```
 
 Autolinking adds the Android module (depends on `com.clikgate:clikgate-android` from Maven Central) and
-the pod `clikgate-react-native` (depends on the `Clikgate` pod from CocoaPods trunk).
+the pod `clikgate-react-native`, which carries the native Clikgate iOS SDK at the version the package was released
+with: CocoaPods fetches nothing else for Clikgate. If your Podfile has a `pod 'Clikgate'` line from an earlier
+version, remove it.
 
 **Expo**: add the config plugin, then `npx expo prebuild` (section 7).
 
@@ -429,7 +431,7 @@ Rules:
 `share.referralLink(link, {message?, app?})`: each app Clikgate knows gets its own version of the link (a short ending so Clikgate knows where you shared it), other apps get the plain link, and the share is recorded as a share count (the app and the link; no personal data, never a click). They go through the package's
 `ClikgateEngage` TurboModule (`shareLink`, plus `savedLink` / `saveLink` for the referral link the native SDK keeps
 for the signed-in customer, so `createLink` without `displayName` answers at once, offline too; over the native SDK's Engage features: `com.clikgate.engage` on
-Android, `ClikgateEngage` in the `Clikgate` pod on iOS); without the native module they fail with
+Android, `ClikgateEngage` in the package's pod on iOS); without the native module they fail with
 `share_unavailable`. Behaviour as on [Android](android.md) and [iOS](ios.md).
 
 **Share helpers.** `share.system({text, title?})` uses React Native `Share`. `share.whatsApp({text})`
@@ -571,8 +573,9 @@ Handling notification taps natively on iOS instead? Call `ClikgateRN.handlePushO
 configures the SDK. On Android, taps on pushes the system showed while the app was in the background are reported
 without any call; passing the same push to `handlePushOpened` as well is fine, each push is reported once.
 `handlePushOpened` and `setPushOptOut` never reject, so a bare listener is safe; an open passed before `configure`
-is reported right after it. For images on iOS, add a Notification Service Extension with the `ClikgateNotificationService` pod
-(see the iOS guide, section 8). Clikgate's flow pushes carry `cg.t == "fp"` (APNs) or `cg_t == "fp"` (FCM data);
+is reported right after it. For images on iOS, add a Notification Service Extension with the `ClikgateNotificationService`
+product of the Clikgate Swift package, also in apps that use CocoaPods (see the iOS guide, section 8). The calls above
+need nothing added: the package's pod carries them. Clikgate's flow pushes carry `cg.t == "fp"` (APNs) or `cg_t == "fp"` (FCM data);
 `isClikgateMessage` stays false for them: they are meant to be shown.
 
 ## 7. Expo config plugin

@@ -17,8 +17,8 @@ in-app messages doesn't add it, and pays nothing for it.
 
 ```yaml
 dependencies:
-  clikgate_flutter: ^2.1.8
-  clikgate_engage: ^3.0.0
+  clikgate_flutter: ^2.2.0
+  clikgate_engage: ^3.0.1
 ```
 
 Versions of this package start at 3.0.0. `clikgate_engage` 2.0.0 was an earlier package (referral links,
@@ -26,7 +26,7 @@ leaderboards, promo codes and share helpers); those are part of `clikgate_flutte
 (`import 'package:clikgate_flutter/engage.dart'`).
 
 pub keeps your app on a Clikgate SDK version this release works with. If an override puts another one in the app,
-Engage doesn't start and writes one line to the log (`Clikgate Engage 3.0.0 needs Clikgate SDK 2.1.8 or later; this
+Engage doesn't start and writes one line to the log (`Clikgate Engage 3.0.1 needs Clikgate SDK 2.1.8 or later; this
 app has …`). It never crashes the app.
 
 ## Set up

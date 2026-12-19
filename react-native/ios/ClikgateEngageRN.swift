@@ -1,10 +1,12 @@
 import Foundation
 import UIKit
-#if canImport(ClikgateEngage)
+#if CLIKGATE_BUNDLED_SDK
+// CocoaPods: the SDK, with its Engage helpers, is compiled into this module (BundledSDK)
+#elseif canImport(ClikgateEngage)
 @_spi(ClikgateEngage) import Clikgate
 import ClikgateEngage
 #else
-@_spi(ClikgateEngage) import Clikgate // CocoaPods: the Engage sources are compiled into the Clikgate module
+@_spi(ClikgateEngage) import Clikgate // the Clikgate pod: the Engage sources are compiled into the Clikgate module
 #endif
 
 /// `shareLink` for the `ClikgateEngage` TurboModule: forwards to the native SDK's Engage features,

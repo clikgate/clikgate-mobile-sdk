@@ -45,7 +45,7 @@ describe('in-app messages in an iOS app with a Podfile', () => {
     const text = await setup(dir, ['--in-app-messages']);
     expect(podfile(dir)).toBe(before);
     expect(text).toContain("1. Remove pod 'Clikgate', '~> 2.1' from Podfile and run `pod install`. 2. In Xcode");
-    expect(text).toContain(`enter ${SPM}, choose "Up to Next Major Version" from 2.1.8, and add the Clikgate and ClikgateEngage libraries to the UIKitApp target`);
+    expect(text).toContain(`enter ${SPM}, choose "Up to Next Major Version" from 2.2.0, and add the Clikgate and ClikgateEngage libraries to the UIKitApp target`);
   });
 
   it('with the Swift package in the project: only the product is asked for, and no pod is written', async () => {
@@ -54,7 +54,7 @@ describe('in-app messages in an iOS app with a Podfile', () => {
     const before = podfile(dir);
     const text = await setup(dir, ['--in-app-messages']);
     expect(podfile(dir)).toBe(before);
-    expect(text).toContain(`add the ClikgateEngage library from the Clikgate package (${SPM}, from 2.1.8)`);
+    expect(text).toContain(`add the ClikgateEngage library from the Clikgate package (${SPM}, from 2.2.0)`);
     expect(text).not.toMatch(/Remove (the Clikgate pod|pod 'Clikgate)/);
   });
 

@@ -15,7 +15,9 @@ void main() {
 
   test('native dependencies require the same minor version', () {
     final minor = Clikgate.pluginVersion.split('.').take(2).join('.');
-    expect(File('ios/clikgate_flutter.podspec').readAsStringSync(), contains("'Clikgate', '~> $minor."));
+    // CocoaPods: the native iOS SDK is bundled in the plugin's pod (scripts/bundle_ios_sdk.py writes ios/BundledSDK)
+    expect(File('ios/BundledSDK/VERSION').readAsStringSync(), startsWith('Clikgate $minor.'));
+    expect(File('ios/clikgate_flutter.podspec').readAsStringSync(), isNot(contains("s.dependency 'Clikgate'")));
     expect(File('android/build.gradle').readAsStringSync(), contains('?: "$minor.'));
   });
 }

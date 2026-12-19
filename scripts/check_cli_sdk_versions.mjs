@@ -25,6 +25,13 @@
 //                     ENGAGE.reactNative.minimum, its pod's ClikgateEngageBlocks dependency = ENGAGE.ios.version and
 //                     its android/build.gradle default add-on version = ENGAGE.android.version. (Android's
 //                     clikgate-engage-blocks takes ENGAGE_VERSION_NAME from clikgate-messages, so it can't drift.)
+//   bundled iOS SDK   the native iOS sources the Flutter and React Native pods carry (ios/BundledSDK/VERSION, written
+//                     by scripts/bundle_ios_sdk.py): Clikgate = SDK.ios.version in flutter/ and react-native/,
+//                     ClikgateEngage = ENGAGE.ios.version in react-native-engage/, ClikgateEngageBlocks =
+//                     ENGAGE.ios.version in react-native-engage-blocks/, whose pod needs exactly
+//                     @clikgate/react-native-engage's pod at ENGAGE.reactNative.minimum.
+//   flutter/ios/clikgate_flutter/Package.swift   the Clikgate Swift package it needs from = SDK.ios.version (the plugin
+//                     calls the native SDK of its own release; an older one may lack a product or a call)
 //
 // Usage: node scripts/check_cli_sdk_versions.mjs   (Node 18+, no dependencies)
 // When an SDK version changes, update cli/src/constants.ts (and the CLI's snapshots, docs and
@@ -201,7 +208,7 @@ if (engage.reactNative) {
     const dir = path.dirname(where);
     const spec = tracked.find((f) => path.dirname(f) === dir && f.endsWith('.podspec'));
     if (spec && engage.ios) {
-      expect('Engage blocks React Native pod dependency', engage.ios.version, match(read(spec), /dependency\s+"ClikgateEngageBlocks",\s*"([^"]+)"/, spec), `${spec} ClikgateEngageBlocks dependency`);
+      expect('Engage blocks React Native pod dependency', engage.reactNative.minimum, match(read(spec), /dependency\s+"clikgate-react-native-engage",\s*"([^"]+)"/, spec), `${spec} clikgate-react-native-engage dependency`);
     }
     const gradle = `${dir}/android/build.gradle`;
     if (tracked.includes(gradle) && engage.android) {
@@ -209,6 +216,25 @@ if (engage.reactNative) {
     }
     blocksChecked.push(where);
   }
+}
+// The native iOS SDK bundled in the Flutter and React Native pods: the version each was copied from
+const bundled = (dir, pod, version) => {
+  const where = `${dir}/ios/BundledSDK/VERSION`;
+  if (!tracked.includes(where) && !fs.existsSync(path.join(root, where))) {
+    errors.push(`${where} is missing: run scripts/bundle_ios_sdk.py`);
+    return;
+  }
+  expect(`Bundled ${pod} in ${dir}`, version, match(read(where), new RegExp(`^${pod} (\\S+)$`, 'm'), where), `${where} (run scripts/bundle_ios_sdk.py)`);
+};
+if (sdk.ios) {
+  bundled('flutter', 'Clikgate', sdk.ios.version);
+  const flutterSpm = 'flutter/ios/clikgate_flutter/Package.swift';
+  expect('Clikgate Swift package of the Flutter plugin', sdk.ios.version, match(read(flutterSpm), /clikgate-ios-sdk\.git", from: "([^"]+)"/, flutterSpm), `${flutterSpm} from`);
+  bundled('react-native', 'Clikgate', sdk.ios.version);
+}
+if (engage.ios) {
+  bundled('react-native-engage', 'ClikgateEngage', engage.ios.version);
+  bundled('react-native-engage-blocks', 'ClikgateEngageBlocks', engage.ios.version);
 }
 expect('CLI version', cliVersion, JSON.parse(read('cli/package.json')).version, 'cli/package.json version');
 

@@ -5,7 +5,7 @@
 
 import type { Platform } from './args';
 
-export const CLI_VERSION = '2.1.6';
+export const CLI_VERSION = '2.2.0';
 
 export const DEFAULT_API_URL = 'https://api.clikgate.com';
 export const DASHBOARD_URL = 'https://app.clikgate.com';
@@ -58,10 +58,10 @@ export const MARKER_START = 'clikgate-setup:start';
 export const MARKER_END = 'clikgate-setup:end';
 
 export const SDK = {
-  flutter: { package: 'clikgate_flutter', constraint: '^2.1.8', minimum: '2.1.8' },
-  reactNative: { package: '@clikgate/react-native', constraint: '^2.1.8', minimum: '2.1.8' },
-  android: { group: 'com.clikgate', artifact: 'clikgate-android', version: '2.1.8' },
-  ios: { pod: 'Clikgate', podConstraint: '2.1.7', spm: 'https://github.com/clikgate/clikgate-ios-sdk', version: '2.1.8' },
+  flutter: { package: 'clikgate_flutter', constraint: '^2.2.0', minimum: '2.2.0' },
+  reactNative: { package: '@clikgate/react-native', constraint: '^2.2.0', minimum: '2.2.0' },
+  android: { group: 'com.clikgate', artifact: 'clikgate-android', version: '2.2.0' },
+  ios: { pod: 'Clikgate', podConstraint: '2.1.7', spm: 'https://github.com/clikgate/clikgate-ios-sdk', version: '2.2.0', pushProduct: 'ClikgatePush' },
 } as const;
 
 /**
@@ -72,10 +72,10 @@ export const SDK = {
  * There is no pod of it on CocoaPods, so iOS apps get it with Swift Package Manager only.
  */
 export const ENGAGE = {
-  flutter: { package: 'clikgate_engage', constraint: '^3.0.0', minimum: '3.0.0' },
+  flutter: { package: 'clikgate_engage', constraint: '^3.0.1', minimum: '3.0.1' },
   reactNative: { package: '@clikgate/react-native-engage', constraint: '^3.0.0', minimum: '3.0.0' },
-  android: { group: 'com.clikgate', artifact: 'clikgate-engage', version: '1.0.0' },
-  ios: { product: 'ClikgateEngage', module: 'ClikgateMessages', version: '1.0.0' },
+  android: { group: 'com.clikgate', artifact: 'clikgate-engage', version: '1.1.0' },
+  ios: { product: 'ClikgateEngage', module: 'ClikgateMessages', version: '1.1.0' },
 } as const;
 
 /**

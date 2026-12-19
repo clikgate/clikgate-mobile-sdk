@@ -1,4 +1,6 @@
+#if !CLIKGATE_BUNDLED_SDK // CocoaPods: the blocks are compiled into this module (BundledSDK)
 import ClikgateEngageBlocks
+#endif
 import Foundation
 
 /// Swift behind the `ClikgateEngageBlocks` TurboModule (RNClikgateEngageBlocks.mm): the native add-on's

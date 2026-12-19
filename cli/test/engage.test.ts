@@ -24,7 +24,7 @@ describe.each(FIXTURE_NAMES)('in-app messages on %s', (fixture) => {
     expect(await main(['--cwd', dir, ...OFFLINE, '--in-app-messages'], { ui }), ui.text).toBe(0);
     const root = projectRoot(fixture, dir);
     if (fixture === 'flutter') {
-      expect(fs.readFileSync(path.join(root, 'pubspec.yaml'), 'utf8')).toMatch(/^\s+clikgate_engage: \^3\.0\.0$/m);
+      expect(fs.readFileSync(path.join(root, 'pubspec.yaml'), 'utf8')).toMatch(/^\s+clikgate_engage: \^3\.0\.1$/m);
     } else if (fixture.startsWith('android-')) {
       const builds = filesNamed(root, /^build\.gradle(\.kts)?$/).filter((t) => t.includes('com.clikgate:clikgate-'));
       expect(builds.some((t) => t.includes(`${ENGAGE.android.group}:${ENGAGE.android.artifact}:${ENGAGE.android.version}`))).toBe(true);
@@ -76,7 +76,7 @@ describe('the in-app messages question', () => {
     ]);
     expect(await main(['--cwd', dir, ...offline], { ui }), ui.text).toBe(0);
     expect(ui.asked.filter((q) => /Do you want in-app messages/.test(q))).toHaveLength(1);
-    expect(fs.readFileSync(path.join(dir, 'pubspec.yaml'), 'utf8')).toContain('clikgate_engage: ^3.0.0');
+    expect(fs.readFileSync(path.join(dir, 'pubspec.yaml'), 'utf8')).toContain('clikgate_engage: ^3.0.1');
   });
 
   it('no keeps the project without it; --no-in-app-messages and --yes never ask', async () => {

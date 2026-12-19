@@ -11,15 +11,15 @@ Clikgate SDK API (`/v1/sdk/*` on `sdk.clikgate.com`).
 
 | Package | Path | Distribution | Current version | Guide |
 |---|---|---|---|---|
-| Android SDK (Kotlin, minSdk 21) | [`android/`](android) | Maven Central `com.clikgate:clikgate-android` | 2.1.8 | [docs/android.md](docs/android.md) |
-| Clikgate Engage for Android: in-app messages, an add-on to the Android SDK | [`android/clikgate-messages`](android/clikgate-messages) | Maven Central `com.clikgate:clikgate-engage` | 1.0.0 (not released yet) | [docs/android.md](docs/android.md) (section 6e) |
-| Clikgate Engage blocks for Android: the Question and Reveal blocks, an optional add-on to Clikgate Engage | [`android/clikgate-engage-blocks`](android/clikgate-engage-blocks) | Maven Central `com.clikgate:clikgate-engage-blocks` | 1.0.0 (not released yet) | [docs/android.md](docs/android.md) (section 6e) |
-| iOS SDK (Swift, iOS 13+) | [`ios/`](ios) | Swift Package Manager, XCFrameworks (CocoaPods `Clikgate` up to 2.1.7) | 2.1.8 | [docs/ios.md](docs/ios.md) |
-| Clikgate Engage blocks for iOS: the Question and Reveal blocks, an optional add-on to Clikgate Engage | [`ios/Sources/ClikgateEngageBlocks`](ios/Sources/ClikgateEngageBlocks) | Swift Package Manager `ClikgateEngageBlocks`, XCFramework | 1.0.0 (not released yet) | [docs/ios.md](docs/ios.md) (section 7c) |
-| Flutter plugin | [`flutter/`](flutter) | pub.dev `clikgate_flutter` | 2.1.8 | [docs/flutter.md](docs/flutter.md), [iOS setup](docs/flutter_ios_setup.md) |
-| React Native | [`react-native/`](react-native) | npm `@clikgate/react-native` (+ Expo config plugin) | 2.1.8 | [docs/react-native.md](docs/react-native.md) |
+| Android SDK (Kotlin, minSdk 21) | [`android/`](android) | Maven Central `com.clikgate:clikgate-android` | 2.2.0 | [docs/android.md](docs/android.md) |
+| Clikgate Engage for Android: in-app messages, an add-on to the Android SDK | [`android/clikgate-messages`](android/clikgate-messages) | Maven Central `com.clikgate:clikgate-engage` | 1.1.0 | [docs/android.md](docs/android.md) (section 6e) |
+| Clikgate Engage blocks for Android: the Question and Reveal blocks, an optional add-on to Clikgate Engage | [`android/clikgate-engage-blocks`](android/clikgate-engage-blocks) | Maven Central `com.clikgate:clikgate-engage-blocks` | 1.1.0 (not released yet) | [docs/android.md](docs/android.md) (section 6e) |
+| iOS SDK (Swift, iOS 13+) | [`ios/`](ios) | Swift Package Manager, XCFrameworks (CocoaPods `Clikgate` up to 2.1.7) | 2.2.0 | [docs/ios.md](docs/ios.md) |
+| Clikgate Engage blocks for iOS: the Question and Reveal blocks, an optional add-on to Clikgate Engage | [`ios/Sources/ClikgateEngageBlocks`](ios/Sources/ClikgateEngageBlocks) | Swift Package Manager `ClikgateEngageBlocks`, XCFramework | 1.1.0 (not released yet) | [docs/ios.md](docs/ios.md) (section 7c) |
+| Flutter plugin | [`flutter/`](flutter) | pub.dev `clikgate_flutter` (its pod carries the iOS SDK) | 2.2.0 | [docs/flutter.md](docs/flutter.md), [iOS setup](docs/flutter_ios_setup.md) |
+| React Native | [`react-native/`](react-native) | npm `@clikgate/react-native` (+ Expo config plugin; its pod carries the iOS SDK) | 2.2.0 | [docs/react-native.md](docs/react-native.md) |
 | Clikgate Engage blocks for React Native: the Question and Reveal blocks, an optional add-on to `@clikgate/react-native-engage` (a bridge over the native blocks add-ons) | [`react-native-engage-blocks/`](react-native-engage-blocks) | npm `@clikgate/react-native-engage-blocks` | 3.0.0 (not released yet) | [docs/react-native-engage.md](docs/react-native-engage.md) (section 4) |
-| Setup command (TypeScript, Node 18+, **MIT**) | [`cli/`](cli) | npm `@clikgate/setup` (`npx @clikgate/setup`, bin `clikgate-setup`) | 2.1.6 | [docs/SETUP_COMMAND.md](docs/SETUP_COMMAND.md) |
+| Setup command (TypeScript, Node 18+, **MIT**) | [`cli/`](cli) | npm `@clikgate/setup` (`npx @clikgate/setup`, bin `clikgate-setup`) | 2.2.0 | [docs/SETUP_COMMAND.md](docs/SETUP_COMMAND.md) |
 
 These are the **core SDKs**: only what must happen on the device (deep links, attribution,
 goals, identifyUser and the installation ID, apply code / referred-by, push token / uninstall checks, feature switches). The
@@ -267,10 +267,34 @@ Change a field in the contract, the schemas, the backend and every SDK together.
 | Setup command | `cd cli && npm ci && npm run typecheck && npm test && npm run build` (output `cli/dist/cli.cjs`); `node scripts/check_cli_sdk_versions.mjs` (versions it writes = the SDKs here) |
 
 CI workflows are in `.github/workflows/` (one per SDK, each with a release job on its own tag
-prefix: `android-v*`, `ios-v*`, `flutter-v*`, `react-native-v*`; plus `sdk-boundaries.yml` running `scripts/check_sdk_boundaries.sh`, and `cli.yml` /
+prefix: `android-v*`, `ios-v*`, `flutter-v*`, `react-native-v*`, and for the Engage add-ons
+`flutter-engage-v*` (`flutter-engage.yml`) and `react-native-engage-v*` (`react-native-engage.yml`); plus `sdk-boundaries.yml` running `scripts/check_sdk_boundaries.sh`, and `cli.yml` /
 `cli-release.yml` for the setup command on `cli-v*`, npm trusted publishing). Every package is
 published from these jobs: the current versions are in the table at the top, and each package's
 `CHANGELOG.md` has the history.
+
+### Publishing the Engage add-ons
+
+A tag runs the package's checks (tests, release scan, size limits) and then its release job, which publishes with
+no stored token. The tag must equal the package's version. Release the Clikgate SDK and native Engage versions the
+package needs first, and run `node scripts/check_cli_sdk_versions.mjs` (the release job runs it too).
+
+- `clikgate_engage` (`flutter_engage/`): tag `flutter-engage-v<version>`; pub.dev automated publishing (GitHub OIDC),
+  GitHub environment `pub-dev`.
+- `@clikgate/react-native-engage` (`react-native-engage/`): tag `react-native-engage-v<version>`; npm trusted
+  publishing with provenance, GitHub environment `npm`. With `RELEASE_WITHOUT_MACOS=true` the iOS size is measured on
+  a Mac before tagging ([React Native Engage, Development](docs/react-native-engage.md)).
+
+One-time owner setup:
+
+- pub.dev › clikgate_engage › Admin › Automated publishing › Enable publishing from GitHub Actions:
+  repository: `clikgate/clikgate-mobile-sdk` · tag pattern: `flutter-engage-v{{version}}` · if "Require GitHub
+  Actions environment" is ticked (as for clikgate_flutter, if it is there), environment: `pub-dev`.
+- npmjs.com › @clikgate/react-native-engage › Settings › Trusted publisher › GitHub Actions must name exactly:
+  organisation/user: `clikgate` · repository: `clikgate-mobile-sdk` · workflow: `react-native-engage.yml` ·
+  environment: `npm`.
+
+Both jobs run only while the repository variable `PUBLIC_SDK_RELEASES_ENABLED` is `true`.
 
 ## Licence
 

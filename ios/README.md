@@ -13,6 +13,8 @@ includes the Engage features for apps without a backend (imports below).
 
 **CocoaPods:** `pod 'Clikgate', '2.1.7'` (core and Engage) is the last version there: CocoaPods' central repository takes
 no new ones. Later versions, in-app messages and the push features below need Swift Package Manager or the XCFrameworks.
+Swift Package Manager works next to CocoaPods in the same project. (Flutter and React Native apps have nothing to do:
+the plugin and the packages carry the SDK.)
 
 **In-app messages** are a separate add-on, **Clikgate Engage**, installed on top of the SDK (which it leaves exactly
 as it is): link the `ClikgateEngage` product of the same package and `import ClikgateMessages`. It needs Clikgate SDK 2.1.8 or later. The Engage helpers below (referral links, stats,

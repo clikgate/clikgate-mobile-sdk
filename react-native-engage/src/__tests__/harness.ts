@@ -139,7 +139,7 @@ export function launch(options: LaunchOptions = {}): App {
       { virtual: true }
     );
   } else {
-    const version = 'sdk' in options ? options.sdk : '2.1.8';
+    const version = 'sdk' in options ? options.sdk : '2.2.0';
     jest.doMock(
       '@clikgate/react-native',
       () =>

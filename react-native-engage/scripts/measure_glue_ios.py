@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """What @clikgate/react-native-engage's own native code adds to an iOS app, in bytes.
 
-The native Clikgate Engage add-on it is built on (pod ClikgateEngage) has a budget of its own and
-is not counted here. What is counted, from the linker's map of a release build of the example app
+The native Clikgate Engage add-on it is built on has a budget of its own and is not counted here.
+With CocoaPods the add-on is compiled into this package's pod, from ios/BundledSDK (scripts/
+bundle_ios_sdk.py at the root of the repository writes it); the objects of those files are reported
+as `bundled_bytes` and are not part of the total. What is counted, from the linker's map of a release build of the example app
 for arm64 (so after unused code was dropped):
 
   glue       the objects of this package's pod (the module, the place's view and the Swift
@@ -26,6 +28,7 @@ and give the total to scripts/check_size.mjs (--ios-native).
 """
 import collections
 import json
+import pathlib
 import re
 import sys
 
@@ -33,6 +36,18 @@ GLUE = re.compile(r'clikgate[-_]react[-_]native[-_]engage|ClikgateReactNativeEng
 GENERATED = re.compile(r'ClikgatePlaceView|NativeClikgateMessages|RNClikgateMessagesSpec')
 SYMBOL = re.compile(r'^0x[0-9A-Fa-f]+\s+0x([0-9A-Fa-f]+)\s+\[\s*(\d+)\]\s+(.*)$')
 OBJECT = re.compile(r'^\[\s*(\d+)\]\s+(.*)$')
+STEM = re.compile(r'([^/()]+)\.o\)?$')
+PACKAGE_IOS = pathlib.Path(__file__).resolve().parent.parent / 'ios'
+
+
+def bundled_stems():
+    """The names (without .swift) of the add-on's files in ios/BundledSDK; none is also a file of the glue."""
+    bundled = {p.stem for p in (PACKAGE_IOS / 'BundledSDK').rglob('*.swift')}
+    glue = {p.stem for p in PACKAGE_IOS.glob('*.*') if p.suffix in ('.swift', '.mm', '.m')}
+    if bundled & glue:
+        sys.stderr.write(f'measure_glue_ios: files of the glue and of the bundled add-on share names: {sorted(bundled & glue)}\n')
+        sys.exit(2)
+    return bundled
 
 
 def read(path):
@@ -72,10 +87,14 @@ def main():
         sys.stderr.write(f'measure_glue_ios: {args[0]} is not a linker map with symbols\n')
         sys.exit(2)
 
-    glue, generated = {}, {}
+    bundled_names = bundled_stems()
+    glue, generated, bundled = {}, {}, {}
     for index, path in objects.items():
         name = re.sub(r'^.*/', '', path)
-        if GLUE.search(path):
+        stem = STEM.search(name)
+        if GLUE.search(path) and stem and stem.group(1) in bundled_names:
+            bundled[name] = bundled.get(name, 0) + sizes[index]
+        elif GLUE.search(path):
             glue[name] = glue.get(name, 0) + sizes[index]
         elif 'ReactCodegen' in path and any(GENERATED.search(symbol) for symbol in names[index]):
             generated[name] = generated.get(name, 0) + sizes[index]
@@ -88,6 +107,7 @@ def main():
         'glue_bytes': sum(glue.values()),
         'generated_bytes': sum(generated.values()),
         'total_bytes': total,
+        'bundled_bytes': sum(bundled.values()),
         'glue_objects': dict(sorted(glue.items(), key=lambda item: -item[1])),
         'generated_objects': dict(sorted(generated.items(), key=lambda item: -item[1])),
     }
@@ -100,6 +120,7 @@ def main():
     print('Generated for its module and view:'.ljust(40) + f"{report['generated_bytes']:7d} bytes ({report['generated_bytes'] / 1024:.1f} KB)")
     for name, size in report['generated_objects'].items():
         print(f'    {size:7d}  {name}')
+    print('The bundled add-on (not counted):'.ljust(40) + f"{report['bundled_bytes']:7d} bytes ({report['bundled_bytes'] / 1024:.1f} KB)")
     print('Native glue on iOS:'.ljust(40) + f'{total:7d} bytes ({total / 1024:.1f} KB)')
     print(f'For scripts/check_size.mjs: --ios-native {total}')
 

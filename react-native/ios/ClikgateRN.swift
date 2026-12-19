@@ -1,6 +1,11 @@
 import Foundation
 import UIKit
+#if !CLIKGATE_BUNDLED_SDK // CocoaPods: the SDK is compiled into this module (BundledSDK)
 @_spi(ClikgateWrapper) import Clikgate
+#if canImport(ClikgatePush)
+import ClikgatePush // handlePushOpened and setPushOptOut, where the SDK's modules are separate
+#endif
+#endif
 
 /// App delegate helpers for React Native apps (which own their AppDelegate).
 ///

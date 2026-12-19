@@ -1,7 +1,5 @@
 PODS:
-  - Clikgate (2.1.8)
-  - clikgate-react-native (2.1.8):
-    - Clikgate (~> 2.1.8)
+  - clikgate-react-native (2.2.0):
     - hermes-engine
     - RCTRequired
     - RCTTypeSafety
@@ -1919,7 +1917,6 @@ PODS:
   - Yoga (0.0.0)
 
 DEPENDENCIES:
-  - Clikgate (from `../../../ios`)
   - clikgate-react-native (from `../..`)
   - FBLazyVector (from `../node_modules/react-native/Libraries/FBLazyVector`)
   - hermes-engine (from `../node_modules/react-native/sdks/hermes-engine/hermes-engine.podspec`)
@@ -2000,8 +1997,6 @@ DEPENDENCIES:
   - Yoga (from `../node_modules/react-native/ReactCommon/yoga`)
 
 EXTERNAL SOURCES:
-  Clikgate:
-    :path: "../../../ios"
   clikgate-react-native:
     :path: "../.."
   FBLazyVector:
@@ -2159,7 +2154,6 @@ EXTERNAL SOURCES:
     :path: "../node_modules/react-native/ReactCommon/yoga"
 
 SPEC CHECKSUMS:
-  Clikgate: fa881dfc2cecb7a1d1fe126d4055951897261e53
   clikgate-react-native: fd53ad1ec1be43cd15656f9d06563b4552f63057
   FBLazyVector: 2138c6c2ab66c31bf5754dc18097fbc498a49c7f
   hermes-engine: 63c5db7d529c36335fada6582fd293ae2a105d77
