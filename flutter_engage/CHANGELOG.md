@@ -4,7 +4,7 @@ Clikgate Engage is the add-on for in-app messages: `clikgate_engage`, next to th
 (`clikgate_flutter`), which it needs and never changes. It has its own versions. The Clikgate SDK's changes are in
 [../flutter/CHANGELOG.md](../flutter/CHANGELOG.md).
 
-## 3.0.1: Safer retries, readable dark mode (unreleased)
+## 3.0.1: Safer retries, readable dark mode
 
 - **Retries.** A manifest that can't be read, or that fails while it is taken in, now waits like one that got no
   answer (60, 120, 240, 480, then 900 seconds). Only a manifest taken in resets the wait.

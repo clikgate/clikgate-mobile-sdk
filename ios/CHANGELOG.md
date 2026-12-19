@@ -1,7 +1,7 @@
 # Changelog — Clikgate iOS SDK
 
 
-## 2.2.0 (unreleased): Pushes Clikgate sends for your flows
+## 2.2.0: Pushes Clikgate sends for your flows
 
 - **The push token follows `push_tokens`.** `/v1/sdk/config`'s `features.push_tokens` says whether the app uses
   device tokens (Clikgate sends its flow pushes, or checks for uninstalls); servers without it are read through
@@ -32,7 +32,7 @@
   gives up after a second (the last value is kept) and never holds up the launch. There is no Low Data Mode rule for
   these small calls.
 
-## Clikgate Engage 1.1.0 (unreleased): Questions and rewards
+## Clikgate Engage 1.1.0: Questions and rewards
 
 In the Swift package from 2.2.0.
 

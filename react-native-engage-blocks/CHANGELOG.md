@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.0.0 (unreleased)
+## 3.0.0
 
 - First release: the Question and Reveal blocks of in-app messages for React Native and Expo, an optional add-on to
   `@clikgate/react-native-engage` 3.0.0. `installBlocks()` installs the native blocks add-ons

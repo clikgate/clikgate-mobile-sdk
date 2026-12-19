@@ -1,4 +1,4 @@
-## 2.2.0 (unreleased): Pushes Clikgate sends for your flows
+## 2.2.0: Pushes Clikgate sends for your flows
 
 - iOS with CocoaPods: the plugin's pod now carries the native Clikgate iOS SDK, at the version the plugin is released
   with, instead of depending on the `Clikgate` pod (CocoaPods' public pod repository no longer takes new versions).

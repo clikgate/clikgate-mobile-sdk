@@ -4,7 +4,7 @@ Clikgate Engage is the add-on for in-app messages: `com.clikgate:clikgate-engage
 (`com.clikgate:clikgate-android`), which it needs and never changes. It has its own versions. The Clikgate SDK's
 changes are in [../CHANGELOG.md](../CHANGELOG.md).
 
-## 1.1.0 (unreleased): Questions and rewards
+## 1.1.0: Questions and rewards
 
 - **Questions and rewards, as an add-on of their own.** Two new blocks, drawn by a second package,
   `com.clikgate:clikgate-engage-blocks` (always the same version as Clikgate Engage). A **Question** asks up to

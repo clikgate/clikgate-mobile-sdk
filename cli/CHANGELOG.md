@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.2.0 (unreleased)
+## 2.2.0
 
 - **The Clikgate pod is 2.1.7.** CocoaPods' public pod repository takes no new versions, so in iOS apps with a Podfile setup writes `pod 'Clikgate', '2.1.7'`, the last one there. Later versions and in-app messages come with Swift Package Manager. An app that has the Clikgate Swift package gets no pod, also with a Podfile, and setup says to remove a Clikgate pod that is still there. `doctor` compares a pod with 2.1.7 and no longer asks for a pod version that doesn't exist. The Swift package step names the `ClikgatePush` product for apps Clikgate sends flow pushes for, and an app that calls `handlePushOpened` or `setPushOptOut` without it is told to add it.
 - **Go server projects.** In a folder with a `go.mod` and no app project, setup and `doctor` now say they found a Go server project and print the Clikgate Go SDK's install (`go get github.com/clikgate/clikgate-go`, Go 1.22 or later), a three-line quick start and the docs link, instead of "No app project found". They change nothing in a Go project. `doctor --json` reports it with `project.platform: null`, one passing `project.go_server` check and the install and quick start as `next_steps`. In a monorepo with an app and a Go server, the app is set up as before, with a one-line note about the Go SDK. `website` recognises a Go server (`go.mod`, `--website-server go`): it prints the `go get` line, the keep handler to mount at `/cg/keep` and the script tag, and changes no files.
