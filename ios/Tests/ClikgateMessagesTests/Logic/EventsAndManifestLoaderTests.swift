@@ -169,7 +169,7 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         let p = parts()
         let signer = TestSigner()
         let (loader, got) = loader(p, signing: signer.signing())
-        p.server.delays["v1/sdk/inapp/manifest"] = 0.3
+        p.server.hold("v1/sdk/inapp/manifest")
         p.server.queue("v1/sdk/inapp/manifest", signer.response(TestManifest.body([]), etag: "W/\"1\""))
         p.server.queue("v1/sdk/inapp/manifest", signer.response(TestManifest.body([TestManifest.card()]), etag: "W/\"2\""))
         loader.fetch(facts)
@@ -177,6 +177,10 @@ final class EventsAndManifestLoaderTests: XCTestCase {
         XCTAssertEqual(p.server.requests("v1/sdk/inapp/manifest").count, 1, "the first is on its way")
         loader.fetch(facts)
         loader.fetch(facts)
+        running(p.queue, 0)   // both asked for; only now is the first answered
+        p.server.release("v1/sdk/inapp/manifest")
+        let latest = Date().addingTimeInterval(10)
+        while p.server.requests("v1/sdk/inapp/manifest").count < 2, Date() < latest { running(p.queue, 0.02) }
         drain(p.queue, p.server, 1.2)
         XCTAssertEqual(p.server.requests("v1/sdk/inapp/manifest").count, 2, "asked once more, once")
         XCTAssertEqual(got.value.last?.entries.count, 1, "what changed meanwhile arrives")
@@ -187,11 +191,13 @@ final class EventsAndManifestLoaderTests: XCTestCase {
     func testAfterAFailedRequestTheOneAskedForMeanwhileWaits() throws {
         let p = parts()
         let (loader, got) = loader(p, signing: TestSigner().signing())
-        p.server.delays["v1/sdk/inapp/manifest"] = 0.3
+        p.server.hold("v1/sdk/inapp/manifest")
         p.server.queue("v1/sdk/inapp/manifest", MsgHTTPResponse(status: 503))
         loader.fetch(facts)
         running(p.queue, 0.1)
         loader.fetch(facts)
+        running(p.queue, 0)   // asked for; only now does the first fail
+        p.server.release("v1/sdk/inapp/manifest")
         drain(p.queue, p.server, 1.2)
         XCTAssertEqual(p.server.requests("v1/sdk/inapp/manifest").count, 1, "not again at once")
         XCTAssertTrue(got.value.isEmpty)

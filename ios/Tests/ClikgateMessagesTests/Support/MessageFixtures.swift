@@ -25,6 +25,9 @@ final class FakeServer: MsgServer, @unchecked Sendable {
     private(set) var modeAsked = 0
     /// Seconds an answer to a path takes to arrive (none: at once).
     var delays: [String: Double] = [:]
+    /// Paths whose answers stay on their way until ``release(_:)``, and the answers kept back.
+    private var holding: Set<String> = []
+    private var held: [String: [() -> Void]] = [:]
     private(set) var reportedErrors: [String] = []
     /// The other side's doing: called with each request before it is answered, so that what a request changes
     /// there (a phone that pairs gets its drafts signed for the preview ID it sent) is in the answers that follow.
@@ -37,6 +40,20 @@ final class FakeServer: MsgServer, @unchecked Sendable {
 
     func always(_ path: String, _ response: MsgHTTPResponse) {
         lock.lock(); fixed[path] = response; lock.unlock()
+    }
+
+    /// Requests to `path` are recorded, and their answers kept back until ``release(_:)``.
+    func hold(_ path: String) {
+        lock.lock(); holding.insert(path); lock.unlock()
+    }
+
+    /// Gives the answers kept back; from now on `path` is answered as usual.
+    func release(_ path: String) {
+        lock.lock()
+        holding.remove(path)
+        let answers = held.removeValue(forKey: path) ?? []
+        lock.unlock()
+        answers.forEach { $0() }
     }
 
     var requests: [Request] {
@@ -62,12 +79,19 @@ final class FakeServer: MsgServer, @unchecked Sendable {
         }
         let delay = delays[path] ?? 0
         inFlight += 1
-        lock.unlock()
         let sent = answer
-        DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [self] in
-            completion(sent)
-            lock.lock(); inFlight -= 1; lock.unlock()
+        let give = { [self] in
+            DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [self] in
+                completion(sent)
+                lock.lock(); inFlight -= 1; lock.unlock()
+            }
         }
+        if holding.contains(path) {
+            held[path, default: []].append(give)
+            return lock.unlock()
+        }
+        lock.unlock()
+        give()
     }
 
     /// Answers given to the module that haven't reached it yet (each is counted until its completion returned).
