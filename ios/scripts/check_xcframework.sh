@@ -98,7 +98,9 @@ for where in device simulator; do
   build core $where Clikgate
   build push $where Clikgate ClikgatePush
   build all $where Clikgate ClikgateEngage ClikgateMessages ClikgateEngageBlocks ClikgatePush
-  FLAGS="-Xlinker -ObjC" build quiet $where Clikgate ClikgatePush
+  # (Xcode names each framework added to the target on the linker's command line; -ObjC covers only those, not one the
+  # linker finds through an import)
+  FLAGS="-Xlinker -ObjC -framework ClikgatePush" build quiet $where Clikgate ClikgatePush
   FLAGS="-emit-library -application-extension" build extension $where ClikgateNotificationService
 done
 run core
