@@ -1,6 +1,6 @@
 name: clikgate_engage
 description: "Clikgate Engage for Flutter: in-app messages your marketing team creates in Clikgate, drawn with Flutter widgets in your app's own font and colours. An add-on to clikgate_flutter."
-version: 3.0.0
+version: 3.0.1
 homepage: https://clikgate.com
 repository: https://github.com/clikgate/clikgate-mobile-sdk/tree/main/flutter_engage
 issue_tracker: https://github.com/clikgate/clikgate-mobile-sdk/issues

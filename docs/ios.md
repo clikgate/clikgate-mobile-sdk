@@ -18,7 +18,7 @@ helpers are part of the Clikgate SDK itself; the in-app messages add-on is insta
 ## 1. Install
 
 **Swift Package Manager**: add `https://github.com/clikgate/clikgate-ios-sdk` (the SPM mirror: `Package.swift`,
-`Sources`, `LICENSE` and `ios/README.md` from this repository) from version `2.1.8`, and link the `Clikgate` product. It contains two modules: `Clikgate` (core) and
+`Sources`, `LICENSE` and `ios/README.md` from this repository) from version `2.2.0`, and link the `Clikgate` product. It contains two modules: `Clikgate` (core) and
 `ClikgateEngage` (the Engage features, section 7b; `import ClikgateEngage` only if you use them).
 
 **CocoaPods** (version 2.1.7 and earlier only)
@@ -656,7 +656,7 @@ import Clikgate
 import ClikgateMessages
 ```
 
-Clikgate Engage 1.0 works with Clikgate SDK 2.1.8 or later (before 3.0). Swift Package Manager holds your app to
+Clikgate Engage 1.1 works with Clikgate SDK 2.1.8 or later (before 3.0). Swift Package Manager holds your app to
 that, because the add-on and the SDK come from the same package version. The add-on doesn't check the version again when the app starts, so don't put an Engage build
 next to a Clikgate SDK outside that range by other means (a copied framework, for example). The dashboard shows which
 apps have the add-on, with which SDK.

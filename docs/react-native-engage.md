@@ -20,7 +20,7 @@ app and give a place room.
 Requirements:
 
 - React Native 0.76 or later with the **New Architecture** (as `@clikgate/react-native`).
-- `@clikgate/react-native` 2.1.8 or later, below 3.0.0, set up as its guide says.
+- `@clikgate/react-native` 2.2.0 or later, below 3.0.0, set up as its guide says.
 - Expo: SDK 52 or later with a development build or `npx expo prebuild`. Not Expo Go (section 14).
 
 ## 1. Install
@@ -625,7 +625,7 @@ own, in the order it checks them when you call `configure`:
 | `react_native_platform` | The app runs on Android or iOS. |
 | `new_architecture` | The app runs React Native's New Architecture. |
 | `engage_native_code` | The native code of this package is in the build. |
-| `clikgate_sdk` | `@clikgate/react-native` is installed, 2.1.8 or later and below 3.0.0. |
+| `clikgate_sdk` | `@clikgate/react-native` is installed, 2.2.0 or later and below 3.0.0. |
 | `engage_bridge` | The native code in the build and this JavaScript can work together. |
 | `signing_keys` | `configure` was given a public signing key. |
 | `engage_started` | `configure` was called and the native add-on started. |
@@ -671,7 +671,7 @@ The answer is typed as `ClikgateMessagesStatus`. `on` is `true` while in-app mes
 | `old_architecture` | The app runs React Native's old architecture. |
 | `not_linked` | The native code of this package isn't in the build. |
 | `sdk_missing` | `@clikgate/react-native` couldn't be loaded. A bare React Native app doesn't build without it, so this is seen in tests, and in apps whose bundler lets a missing package through. |
-| `sdk_too_old` | `@clikgate/react-native` is older than 2.1.8. |
+| `sdk_too_old` | `@clikgate/react-native` is older than 2.2.0. |
 | `sdk_too_new` | `@clikgate/react-native` is 3.0.0 or later. |
 | `native_mismatch` | The native code in the app can't work with this JavaScript: it was built from a release of this package that this JavaScript can't talk to. |
 | `not_configured` | `configure` hasn't been called, or hasn't answered yet. |
@@ -750,7 +750,7 @@ Start with `ClikgateMessages.status().reason`:
 | `old_architecture` | Switch the New Architecture on (`newArchEnabled=true` in `android/gradle.properties`, `RCT_NEW_ARCH_ENABLED=1` for `pod install`, or remove `newArchEnabled: false` from your Expo config), then rebuild. |
 | `not_linked` | Rebuild the app after installing (`cd ios && pod install` first). Expo: use a development build or `npx expo prebuild`, not Expo Go. |
 | `sdk_missing` | Install `@clikgate/react-native` and set it up, then rebuild. |
-| `sdk_too_old` | Update `@clikgate/react-native` to 2.1.8 or later, then rebuild. |
+| `sdk_too_old` | Update `@clikgate/react-native` to 2.2.0 or later, then rebuild. |
 | `sdk_too_new` | Update `@clikgate/react-native-engage` to a release that supports your Clikgate SDK. |
 | `native_mismatch` | Build the app again, so its native code and JavaScript come from the same release of this package. An over-the-air update can't change native code. |
 | `not_configured` | Call `ClikgateMessages.configure` at start, after `Clikgate.configure`, and wait for it. |

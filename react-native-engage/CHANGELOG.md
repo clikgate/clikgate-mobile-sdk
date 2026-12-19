@@ -9,7 +9,7 @@ Clikgate Engage for React Native starts at 3.0.0. Versions 2.x under this packag
 - iOS: the package's pod carries the native Clikgate Engage add-on itself, on the Clikgate iOS SDK that
   `@clikgate/react-native`'s pod carries. No other pod is fetched for it.
 - First release: in-app messages your team creates in Clikgate, drawn natively by the native Clikgate Engage add-ons
-  for Android and iOS. An add-on to `@clikgate/react-native` 2.1.8 or later; React Native 0.76+ with the New
+  for Android and iOS. An add-on to `@clikgate/react-native` 2.2.0 or later; React Native 0.76+ with the New
   Architecture, Expo SDK 52+ with a development build or prebuild.
 - `ClikgateMessages`: `configure` (public signing keys, languages, custom actions, app pages, theme), `setLanguage`,
   `setScreen`, `setTheme`, `setEnabled`, `isEnabled`, `registerAction`, `registerPaths`, `pair`, `unpair`,

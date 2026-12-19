@@ -1,7 +1,7 @@
 # Changelog — Clikgate Android SDK
 
 
-## Unreleased: Pushes Clikgate sends for your flows
+## 2.2.0 (unreleased): Pushes Clikgate sends for your flows
 
 - **The push token follows `push_tokens`.** `/v1/sdk/config`'s `features.push_tokens` says whether the app uses
   device tokens (Clikgate sends its flow pushes, or checks for uninstalls); servers without it are read through

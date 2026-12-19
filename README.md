@@ -11,15 +11,15 @@ Clikgate SDK API (`/v1/sdk/*` on `sdk.clikgate.com`).
 
 | Package | Path | Distribution | Current version | Guide |
 |---|---|---|---|---|
-| Android SDK (Kotlin, minSdk 21) | [`android/`](android) | Maven Central `com.clikgate:clikgate-android` | 2.1.8 | [docs/android.md](docs/android.md) |
-| Clikgate Engage for Android: in-app messages, an add-on to the Android SDK | [`android/clikgate-messages`](android/clikgate-messages) | Maven Central `com.clikgate:clikgate-engage` | 1.0.0 (not released yet) | [docs/android.md](docs/android.md) (section 6e) |
-| Clikgate Engage blocks for Android: the Question and Reveal blocks, an optional add-on to Clikgate Engage | [`android/clikgate-engage-blocks`](android/clikgate-engage-blocks) | Maven Central `com.clikgate:clikgate-engage-blocks` | 1.0.0 (not released yet) | [docs/android.md](docs/android.md) (section 6e) |
-| iOS SDK (Swift, iOS 13+) | [`ios/`](ios) | Swift Package Manager, XCFrameworks (CocoaPods `Clikgate` up to 2.1.7) | 2.1.8 | [docs/ios.md](docs/ios.md) |
-| Clikgate Engage blocks for iOS: the Question and Reveal blocks, an optional add-on to Clikgate Engage | [`ios/Sources/ClikgateEngageBlocks`](ios/Sources/ClikgateEngageBlocks) | Swift Package Manager `ClikgateEngageBlocks`, XCFramework | 1.0.0 (not released yet) | [docs/ios.md](docs/ios.md) (section 7c) |
-| Flutter plugin | [`flutter/`](flutter) | pub.dev `clikgate_flutter` (its pod carries the iOS SDK) | 2.1.8 | [docs/flutter.md](docs/flutter.md), [iOS setup](docs/flutter_ios_setup.md) |
-| React Native | [`react-native/`](react-native) | npm `@clikgate/react-native` (+ Expo config plugin; its pod carries the iOS SDK) | 2.1.8 | [docs/react-native.md](docs/react-native.md) |
+| Android SDK (Kotlin, minSdk 21) | [`android/`](android) | Maven Central `com.clikgate:clikgate-android` | 2.2.0 | [docs/android.md](docs/android.md) |
+| Clikgate Engage for Android: in-app messages, an add-on to the Android SDK | [`android/clikgate-messages`](android/clikgate-messages) | Maven Central `com.clikgate:clikgate-engage` | 1.1.0 | [docs/android.md](docs/android.md) (section 6e) |
+| Clikgate Engage blocks for Android: the Question and Reveal blocks, an optional add-on to Clikgate Engage | [`android/clikgate-engage-blocks`](android/clikgate-engage-blocks) | Maven Central `com.clikgate:clikgate-engage-blocks` | 1.1.0 (not released yet) | [docs/android.md](docs/android.md) (section 6e) |
+| iOS SDK (Swift, iOS 13+) | [`ios/`](ios) | Swift Package Manager, XCFrameworks (CocoaPods `Clikgate` up to 2.1.7) | 2.2.0 | [docs/ios.md](docs/ios.md) |
+| Clikgate Engage blocks for iOS: the Question and Reveal blocks, an optional add-on to Clikgate Engage | [`ios/Sources/ClikgateEngageBlocks`](ios/Sources/ClikgateEngageBlocks) | Swift Package Manager `ClikgateEngageBlocks`, XCFramework | 1.1.0 (not released yet) | [docs/ios.md](docs/ios.md) (section 7c) |
+| Flutter plugin | [`flutter/`](flutter) | pub.dev `clikgate_flutter` (its pod carries the iOS SDK) | 2.2.0 | [docs/flutter.md](docs/flutter.md), [iOS setup](docs/flutter_ios_setup.md) |
+| React Native | [`react-native/`](react-native) | npm `@clikgate/react-native` (+ Expo config plugin; its pod carries the iOS SDK) | 2.2.0 | [docs/react-native.md](docs/react-native.md) |
 | Clikgate Engage blocks for React Native: the Question and Reveal blocks, an optional add-on to `@clikgate/react-native-engage` (a bridge over the native blocks add-ons) | [`react-native-engage-blocks/`](react-native-engage-blocks) | npm `@clikgate/react-native-engage-blocks` | 3.0.0 (not released yet) | [docs/react-native-engage.md](docs/react-native-engage.md) (section 4) |
-| Setup command (TypeScript, Node 18+, **MIT**) | [`cli/`](cli) | npm `@clikgate/setup` (`npx @clikgate/setup`, bin `clikgate-setup`) | 2.1.6 | [docs/SETUP_COMMAND.md](docs/SETUP_COMMAND.md) |
+| Setup command (TypeScript, Node 18+, **MIT**) | [`cli/`](cli) | npm `@clikgate/setup` (`npx @clikgate/setup`, bin `clikgate-setup`) | 2.2.0 | [docs/SETUP_COMMAND.md](docs/SETUP_COMMAND.md) |
 
 These are the **core SDKs**: only what must happen on the device (deep links, attribution,
 goals, identifyUser and the installation ID, apply code / referred-by, push token / uninstall checks, feature switches). The

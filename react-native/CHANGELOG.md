@@ -1,7 +1,7 @@
 # Changelog
 
 
-## Unreleased: Pushes Clikgate sends for your flows
+## 2.2.0 (unreleased): Pushes Clikgate sends for your flows
 
 - iOS: the package's pod now carries the native Clikgate iOS SDK, at the version the package is released with,
   instead of depending on the `Clikgate` pod (CocoaPods' public pod repository no longer takes new versions).
@@ -16,6 +16,7 @@
   `onNotificationOpenedApp` listener leaves no unhandled rejection. An open passed to `Clikgate.handlePushOpened`
   before `configure` (on iOS the module can't take it yet) is kept, the latest one, and reported right after
   `configure`.
+- Native SDKs 2.2.0. Nothing removed or renamed.
 
 ## 2.1.8: Default referral programme, "already referred"
 

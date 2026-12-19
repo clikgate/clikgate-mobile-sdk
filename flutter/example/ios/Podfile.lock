@@ -1,5 +1,5 @@
 PODS:
-  - clikgate_flutter (2.1.8):
+  - clikgate_flutter (2.2.0):
     - Flutter
   - Firebase/CoreOnly (12.2.0):
     - FirebaseCore (~> 12.2.0)

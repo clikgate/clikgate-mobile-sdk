@@ -1,7 +1,7 @@
 Pod::Spec.new do |s|
   s.name             = 'ClikgateNotificationService'
   # Always the Clikgate pod's version: it ships in the same release zip (scripts/check_cli_sdk_versions.mjs checks it)
-  s.version          = '2.1.8'
+  s.version          = '2.2.0'
   s.summary          = 'Shows the image of pushes Clikgate sends for your flows, from a Notification Service Extension.'
   s.description      = <<-DESC
     For the app's Notification Service Extension: make its principal class a subclass of

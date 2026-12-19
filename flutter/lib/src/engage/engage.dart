@@ -73,7 +73,7 @@ class ClikgateEngage {
   final EngageClient _client;
 
   /// Version of this package.
-  static const String version = '2.1.8';
+  static const String version = '2.2.0';
 
   /// Referrer side: the user's link and stats (feature `referrals`).
   final EngageReferrals referrals;

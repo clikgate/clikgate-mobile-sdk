@@ -24,7 +24,7 @@ Pod::Spec.new do |s|
   s.private_header_files = "ios/**/*.h"
   s.swift_version = "5.9"
 
-  s.dependency "clikgate-react-native", ">= 2.1.8", "< 3.0"
+  s.dependency "clikgate-react-native", ">= 2.2.0", "< 3.0"
 
   s.resource_bundles = { "ClikgateReactNativeEngage_SDKPrivacy" => ["ios/BundledSDK/ClikgateMessages/Resources/PrivacyInfo.xcprivacy"] }
   s.frameworks       = "Foundation", "UIKit", "CoreGraphics", "CoreText", "ImageIO", "QuartzCore", "CryptoKit", "SafariServices"

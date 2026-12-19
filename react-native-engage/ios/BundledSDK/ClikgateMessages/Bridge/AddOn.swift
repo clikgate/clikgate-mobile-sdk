@@ -7,7 +7,7 @@ import Foundation
 /// setup report and the manifest call.
 enum MsgAddOn {
     /// This add-on's version (`ClikgateEngage.podspec`).
-    static let version = "1.0.0"
+    static let version = "1.1.0"
     /// The first Clikgate SDK version it works with (the podspec's range starts there and ends before 3.0).
     static let firstSDK = "2.1.8"
     /// The Clikgate SDK in the app.

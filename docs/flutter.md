@@ -43,7 +43,7 @@ By hand: add the dependency and follow the sections below (configure, deep links
 
 ```yaml
 dependencies:
-  clikgate_flutter: ^2.1.8
+  clikgate_flutter: ^2.2.0
 ```
 
 ## 2. Configure
@@ -499,13 +499,13 @@ of `clikgate_flutter` and have nothing to do with this package.)
 
 ```yaml
 dependencies:
-  clikgate_flutter: ^2.1.8
-  clikgate_engage: ^3.0.0   # in-app messages
+  clikgate_flutter: ^2.2.0
+  clikgate_engage: ^3.0.1   # in-app messages
 ```
 
-Clikgate Engage has its own versions, and each release works with a range of Clikgate SDK versions: 3.0.0 with
+Clikgate Engage has its own versions, and each release works with a range of Clikgate SDK versions: 3.0.1 with
 `clikgate_flutter` 2.1.8 and later, below 3.0.0. pub keeps your app inside that range. If an override puts another
-version in the app, Clikgate Engage doesn't start and writes one line to the log, for example `Clikgate Engage 3.0.0
+version in the app, Clikgate Engage doesn't start and writes one line to the log, for example `Clikgate Engage 3.0.1
 needs Clikgate SDK 2.1.8 or later; this app has 2.1.6. In-app messages are off.` Your app runs as if the add-on
 weren't there: nothing crashes, and every `ClikgateMessages` call does nothing. The dashboard shows which of your
 apps have Clikgate Engage, in which version, and whether their Clikgate SDK is new enough.

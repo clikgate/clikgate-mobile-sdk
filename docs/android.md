@@ -18,7 +18,7 @@ promo codes and share helpers are **not** in it:
 // app/build.gradle.kts
 dependencies {
     // Includes the Engage features (com.clikgate.engage) for apps without a backend; R8 drops them if unused.
-    implementation("com.clikgate:clikgate-android:2.1.8")
+    implementation("com.clikgate:clikgate-android:2.2.0")
     // Optional, only if you enable Play Integrity attestation:
     // implementation("com.google.android.play:integrity:1.6.0")
 }
@@ -526,16 +526,16 @@ SDK. The Clikgate SDK itself is the same with or without it:
 
 ```kotlin
 dependencies {
-    implementation("com.clikgate:clikgate-android:2.1.8")
-    implementation("com.clikgate:clikgate-engage:1.0.0")   // in-app messages
+    implementation("com.clikgate:clikgate-android:2.2.0")
+    implementation("com.clikgate:clikgate-engage:1.1.0")   // in-app messages
 }
 ```
 
-Clikgate Engage has its own version, and each release works with a range of Clikgate SDK versions: 1.0.0 with
+Clikgate Engage has its own version, and each release works with a range of Clikgate SDK versions: 1.1.0 with
 `clikgate-android` 2.1.8 and later, below 3.0.0. Its dependency names the lower end, so Gradle brings an older
 Clikgate SDK up to it. If your app holds the Clikgate SDK at a version outside the range (a forced or strict
 version), Clikgate Engage doesn't start and writes one line to Logcat (tag `ClikgateMessages`), for example
-`Clikgate Engage 1.0.0 needs Clikgate SDK 2.1.8 or later; this app has 2.1.6. In-app messages are off.` Your app
+`Clikgate Engage 1.1.0 needs Clikgate SDK 2.1.8 or later; this app has 2.1.6. In-app messages are off.` Your app
 runs as if Clikgate Engage weren't there: nothing crashes, and every `ClikgateMessages` call simply does nothing.
 "Check my setup" in the dashboard shows which of your apps have Clikgate Engage, in which version, and whether
 their Clikgate SDK is new enough. (The code is in the package `com.clikgate.messages`. The Engage features of
@@ -549,8 +549,8 @@ it once when the app starts:
 
 ```kotlin
 dependencies {
-    implementation("com.clikgate:clikgate-engage:1.0.0")
-    implementation("com.clikgate:clikgate-engage-blocks:1.0.0")   // Question and Reveal blocks
+    implementation("com.clikgate:clikgate-engage:1.1.0")
+    implementation("com.clikgate:clikgate-engage-blocks:1.1.0")   // Question and Reveal blocks
 }
 ```
 

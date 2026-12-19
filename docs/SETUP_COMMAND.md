@@ -390,8 +390,7 @@ jobs:
 `@clikgate/react-native-engage`, `com.clikgate:clikgate-engage`, and for iOS the Swift package product `ClikgateEngage` with its
 module `ClikgateMessages` (compared with `ios/Package.swift`; no pod fields). The check finds each Engage package's manifest among the tracked files by its
 name (a `pubspec.yaml`, `package.json`, podspec or `gradle.properties` with that name) and compares it the same
-way. Until a package is in this repository it is reported as not checked. The versions are 1.0.0, the planned
-first release: set them to the real versions when the Engage packages are released.
+way. Until a package is in this repository it is reported as not checked.
 
 `node scripts/check_cli_sdk_versions.mjs` (or `cd cli && npm run check:sdk-versions`) fails when they drift; it also checks `CLI_VERSION` against `cli/package.json` and against the Flutter runner's `setup_binaries.g.dart` (version, and the checksums when the binaries are built). CI runs it (`cli.yml` › `sdk-versions`, and before every `cli-release.yml` publish). So an SDK release that bumps a version bumps `cli/src/constants.ts`, the CLI's snapshots (`cd cli && npm run test:update`, then review), this page, and the CLI changelog in the same change. The AI guides in [clikgate/clikgate-sdks](https://github.com/clikgate/clikgate-sdks) (`ai-guides/versions.json`) are checked against the same constants there.
 

@@ -4,6 +4,16 @@ Clikgate Engage is the add-on for in-app messages: `clikgate_engage`, next to th
 (`clikgate_flutter`), which it needs and never changes. It has its own versions. The Clikgate SDK's changes are in
 [../flutter/CHANGELOG.md](../flutter/CHANGELOG.md).
 
+## 3.0.1 (unreleased): Safer retries, readable dark mode
+
+- **Retries.** A manifest that can't be read, or that fails while it is taken in, now waits like one that got no
+  answer (60, 120, 240, 480, then 900 seconds). Only a manifest taken in resets the wait.
+- **Dark mode keeps badges and buttons readable.** In dark mode the text on a badge or a filled button is now decided
+  by what it sits on (the primary colour for a button, the accent for a badge): of the app's on-primary colour and the
+  neutral dark one (`#0B1220`), the one with the better contrast there. A dark on-primary the app gives is used as
+  given, and light mode is unchanged.
+- Nothing added to or removed from the API. Works with `clikgate_flutter` 2.1.8 and later, below 3.0.0.
+
 ## 3.0.0: In-app messages
 
 - **Stories.** A place can show a row of up to 8 story circles, sliding sideways: a ring in the theme's primary
@@ -46,8 +56,7 @@ Clikgate Engage is the add-on for in-app messages: `clikgate_engage`, next to th
   debug line, reported to "Check my setup"; Clikgate's remote switch can only lengthen it. A check is skipped
   after other Clikgate traffic within the interval, never runs in the background, is capped at 60 an hour where
   calls are made, and retries a failure after 60, 120, 240, 480, then 900 seconds, showing nothing. A manifest
-  that keeps failing (no answer, one that can't be read, or one that fails while it is taken in) waits 60, 120,
-  240, 480, then 900 seconds, only a manifest taken in resets the wait, and at most 30 manifests are asked for in an
+  that keeps failing waits 60, 120, 240, 480, then 900 seconds, and at most 30 manifests are asked for in an
   hour (one the cap refuses is not a failure). With no key that fits the build's mode, no call is made. An engine
   with no lifecycle state yet counts as away unless it has a screen to draw on. This package doesn't read Data
   Saver, Low Data Mode or 2G, nor hear a network come back, so neither changes the check here. Schedules follow Clikgate's `server_time` when the phone's date is more than a minute
@@ -59,10 +68,9 @@ Clikgate Engage is the add-on for in-app messages: `clikgate_engage`, next to th
 - **On screen:** a withdrawn message fades out of its place (at once with animations off); an open pop-up isn't
   changed under the person, and a new version shows from the next display; withdrawal and revocation still close
   it.
-- **Dark mode keeps badges and buttons readable.** A primary colour given for light mode only also serves dark
-  mode. In dark mode the text on a badge or a filled button is decided by what it sits on (the primary for a button,
-  the accent for a badge): of the app's on-primary colour and the neutral dark one (`#0B1220`), the one with the
-  better contrast there. A dark on-primary the app gives is used as given, and light mode is unchanged.
+- **Dark mode keeps buttons readable.** A primary colour given for light mode only also serves dark mode, and now
+  the text on it goes with it: dark mode takes the light on-primary colour unless the app gives a dark primary or a
+  dark on-primary (the neutral dark on-primary, made for the neutral dark primary, read at 3.6:1 on a brand green).
 - **The preview note** for a banner, card or carousel on a preview phone is a small card at the bottom of the
   screen, inside the safe area, in the app's colours and font, light or dark, and in a text style of its own (under
   a `MaterialApp` it was a dark box over the whole screen with underlined words). It reads "This message appears on

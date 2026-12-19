@@ -15,7 +15,7 @@ Integration guide: [docs/react-native-engage.md](https://github.com/clikgate/cli
 ## Requirements
 
 - React Native 0.76 or later with the **New Architecture**, as `@clikgate/react-native`.
-- `@clikgate/react-native` 2.1.8 or later (below 3.0.0), set up as its own guide says.
+- `@clikgate/react-native` 2.2.0 or later (below 3.0.0), set up as its own guide says.
 - Expo: SDK 52 or later, with a development build or `npx expo prebuild`. Expo Go can't load native code, so
   in-app messages stay off there.
 
@@ -282,7 +282,7 @@ Deep links, attribution, goals and referrals are never affected.
 | `old_architecture` | The app runs React Native's old architecture. |
 | `not_linked` | The native code of this package isn't in the build (Expo Go, or not rebuilt after install). |
 | `sdk_missing` | `@clikgate/react-native` couldn't be loaded. A bare React Native app doesn't build without it, so this is seen in tests, and in apps whose bundler lets a missing package through. |
-| `sdk_too_old` | `@clikgate/react-native` is older than 2.1.8. |
+| `sdk_too_old` | `@clikgate/react-native` is older than 2.2.0. |
 | `sdk_too_new` | `@clikgate/react-native` is 3.0.0 or later. |
 | `native_mismatch` | The native code in the app can't work with this JavaScript: rebuild the app. |
 | `not_configured` | `ClikgateMessages.configure` hasn't been called, or hasn't answered yet. |

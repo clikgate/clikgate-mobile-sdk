@@ -78,7 +78,7 @@ describe('SDK keys in config files (--dart-define-from-file, .env)', () => {
     const dir = copyFixture('flutter');
     fs.appendFileSync(path.join(dir, 'pubspec.yaml'), '');
     const pubspec = fs.readFileSync(path.join(dir, 'pubspec.yaml'), 'utf8');
-    if (!/clikgate_flutter/.test(pubspec)) fs.writeFileSync(path.join(dir, 'pubspec.yaml'), pubspec.replace(/dependencies:\n/, 'dependencies:\n  clikgate_flutter: ^2.1.8\n'));
+    if (!/clikgate_flutter/.test(pubspec)) fs.writeFileSync(path.join(dir, 'pubspec.yaml'), pubspec.replace(/dependencies:\n/, 'dependencies:\n  clikgate_flutter: ^2.2.0\n'));
     const mainDart = path.join(dir, 'lib/main.dart');
     fs.writeFileSync(
       mainDart,

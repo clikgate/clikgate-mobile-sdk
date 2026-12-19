@@ -116,7 +116,7 @@ export function addClikgateSwiftPackage(pbxproj: string): void {
     '\t\t\trepositoryURL = "https://github.com/clikgate/clikgate-ios-sdk";',
     '\t\t\trequirement = {',
     '\t\t\t\tkind = upToNextMajorVersion;',
-    '\t\t\t\tminimumVersion = 2.1.8;',
+    '\t\t\t\tminimumVersion = 2.2.0;',
     '\t\t\t};',
     '\t\t};',
     '/* End XCRemoteSwiftPackageReference section */',

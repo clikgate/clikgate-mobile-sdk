@@ -13,7 +13,7 @@ let monorepoSDK = URL(fileURLWithPath: Context.packageDirectory).resolvingSymlin
 let useMonorepo = FileManager.default.fileExists(atPath: monorepoSDK + "/Package.swift")
 let clikgateSDK: Package.Dependency = useMonorepo
     ? .package(path: monorepoSDK)
-    : .package(url: "https://github.com/clikgate/clikgate-ios-sdk.git", from: "2.1.8")
+    : .package(url: "https://github.com/clikgate/clikgate-ios-sdk.git", from: "2.2.0")
 // SwiftPM identifies a package by its directory / repository name.
 let clikgatePackageIdentity = useMonorepo ? "ios" : "clikgate-ios-sdk"
 

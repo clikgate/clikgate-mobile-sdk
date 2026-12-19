@@ -19,5 +19,5 @@ public enum ClikgateEngageBlocks {
     }
 
     /// The add-on's version: the version of the Clikgate Engage it was made for.
-    public static let version = "1.0.0"
+    public static let version = "1.1.0"
 }

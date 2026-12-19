@@ -4,7 +4,7 @@ Clikgate Engage is the add-on for in-app messages: `com.clikgate:clikgate-engage
 (`com.clikgate:clikgate-android`), which it needs and never changes. It has its own versions. The Clikgate SDK's
 changes are in [../CHANGELOG.md](../CHANGELOG.md).
 
-## 1.0.0 (unreleased): In-app messages
+## 1.1.0 (unreleased): Questions and rewards
 
 - **Questions and rewards, as an add-on of their own.** Two new blocks, drawn by a second package,
   `com.clikgate:clikgate-engage-blocks` (always the same version as Clikgate Engage). A **Question** asks up to
@@ -18,6 +18,19 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
   `inapp_reveal` (once per person and message) and `inapp_code_copied`. Answers are your customers' own words:
   they are never logged and never stored on the phone after they are sent. Both blocks work with a keyboard and
   with TalkBack. In a native Android app the blocks add 46.3 KB after R8; the build holds them to 50 KB at most.
+- **Previews keep your app's values on the phone.** Pictures taken for a preview always cover the values your app fills
+  in.
+- **Dark mode keeps badges and buttons readable.** In dark mode the text on a badge or a filled button is now decided
+  by what it sits on (the primary colour for a button, the accent for a badge): of the app's on-primary colour and the
+  neutral dark one (`#0B1220`), the one with the better contrast there. A dark on-primary the app gives is used as
+  given, and light mode is unchanged.
+- **Size.** In a native Android app that already has the Clikgate SDK, Clikgate Engage adds 356.3 KB after R8; the
+  build holds a native app to 360 KB at most. When its Compose layer is used it is 362.5 KB, and in an app made with
+  React Native or Flutter 362.1 KB.
+- Works with Clikgate SDK 2.1.8 and later, below 3.0.0, as 1.0.0 does.
+
+## 1.0.0: In-app messages
+
 - **Stories.** A place can show a row of up to 8 story circles: a ring in the theme's primary colour until a
   story is opened, grey after; unseen first, then by priority; named for screen readers ("Story: Offers, not
   seen"). A tap opens the story full screen: up to 10 parts, each 3 to 15 seconds, with progress bars, the app's
@@ -36,12 +49,11 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
   screens, dialogs keep to 480 dp, bottom sheets to 640 dp, full-screen messages, stories and inline messages to
   600 dp, centred.
 - **Preview on my phone** sends whether the device is a phone or a tablet and which way it is turned, and for a
-  story the checks of each part. Pictures taken for a preview always cover the values your app fills in: they never
-  leave the phone.
-- **Dark mode keeps badges and buttons readable.** A primary colour given for light mode only also serves dark
-  mode. In dark mode the text on a badge or a filled button is decided by what it sits on (the primary for a button,
-  the accent for a badge): of the app's on-primary colour and the neutral dark one (`#0B1220`), the one with the
-  better contrast there. A dark on-primary the app gives is used as given, and light mode is unchanged.
+  story the checks of each part. Pairing can be "Pair and show my values", so previews picture your app's own
+  values instead of placeholders.
+- **Dark mode keeps buttons readable.** A primary colour given for light mode only also serves dark mode, and now
+  the text on it goes with it: dark mode takes the light on-primary colour unless the app gives a dark primary or a
+  dark on-primary (the neutral dark on-primary, made for the neutral dark primary, read at 3.6:1 on a brand green).
 - **A package of its own.** Add `implementation("com.clikgate:clikgate-engage:1.0.0")` next to
   `com.clikgate:clikgate-android`. The Clikgate SDK is the same with and without it, byte for byte. This release
   works with Clikgate SDK 2.1.8 and later, below 3.0.0: its dependency names 2.1.8, so Gradle brings an older
@@ -49,9 +61,9 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
   (`Clikgate Engage 1.0.0 needs Clikgate SDK 2.1.8 or later; this app has …`); the rest of the app runs as it
   would without the add-on. It tells
   Clikgate its version and the Clikgate SDK's, so "Check my setup" can say which app has it and what to update.
-- **Size.** In a native Android app that already has the Clikgate SDK, Clikgate Engage adds 356.3 KB after R8;
-  the build holds a native app to 360 KB at most. When its Compose layer is used it is 362.5 KB, and in an app made
-  with React Native or Flutter, where the hooks for those packages are kept as well, 362.1 KB; those two figures
+- **Size.** In a native Android app that already has the Clikgate SDK, Clikgate Engage adds 355.9 KB after R8;
+  the build holds a native app to 356 KB at most. When its Compose layer is used it is 362.4 KB, and in an app made
+  with React Native or Flutter, where the hooks for those packages are kept as well, 361.9 KB; those two figures
   are measured and have no limit. A build that R8 shrinks doesn't
   carry the lines of the debug log.
 - **Updates without an app restart.** While the app is in front, the add-on asks Clikgate whether anything changed

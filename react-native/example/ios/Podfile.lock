@@ -1,5 +1,5 @@
 PODS:
-  - clikgate-react-native (2.1.8):
+  - clikgate-react-native (2.2.0):
     - hermes-engine
     - RCTRequired
     - RCTTypeSafety

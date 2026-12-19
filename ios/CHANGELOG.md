@@ -1,7 +1,7 @@
 # Changelog — Clikgate iOS SDK
 
 
-## Unreleased: Pushes Clikgate sends for your flows
+## 2.2.0 (unreleased): Pushes Clikgate sends for your flows
 
 - **The push token follows `push_tokens`.** `/v1/sdk/config`'s `features.push_tokens` says whether the app uses
   device tokens (Clikgate sends its flow pushes, or checks for uninstalls); servers without it are read through
@@ -32,12 +32,10 @@
   gives up after a second (the last value is kept) and never holds up the launch. There is no Low Data Mode rule for
   these small calls.
 
-## Unreleased: In-app messages
+## Clikgate Engage 1.1.0 (unreleased): Questions and rewards
 
-- **Safer by design.** The manifest is asked for at most 30 times an hour whoever asks (a paired phone's follow its
-  preview waits), and a request kept while one was on its way waits for the usual wait when that one failed.
-  Installing the blocks add-on from any thread is safe while messages are read, and a damaged kept manifest is
-  deleted instead of stopping the app.
+In the Swift package from 2.2.0.
+
 - **Questions and rewards, as an add-on of their own.** Two new blocks, drawn by a second add-on,
   `ClikgateEngageBlocks` (Swift Package Manager product and pod; always the same version as Clikgate Engage). A
   **Question** asks up to three questions, one at a time: one choice, several choices, a rating of stars or faces, or
@@ -50,6 +48,25 @@
   message) and `inapp_code_copied`. Answers are your customers' own words: they are never logged and never stored on
   the phone. Messages a flow grants a person are counted for that grant (`grant_id`) and shown once. The manifest
   call says `Clikgate-Layout-Schema: 3`.
+- **Safer by design.** The manifest is asked for at most 30 times an hour whoever asks (a paired phone's follow its
+  preview waits), and a request kept while one was on its way waits for the usual wait when that one failed.
+  Installing the blocks add-on from any thread is safe while messages are read, and a damaged kept manifest is
+  deleted instead of stopping the app.
+- **Previews keep your app's values on the phone.** A preview's picture always covers them with grey boxes.
+- **Dark mode keeps badges and buttons readable.** In dark mode the text on a badge or a filled button is now decided
+  by what it sits on (the primary colour for a button, the accent for a badge): of the app's on-primary colour and the
+  neutral dark one (`#0B1220`), the one with the better contrast there. A dark on-primary the app gives is used as
+  given, and light mode is unchanged.
+- A check for messages asked for while one is on its way (a phone that has just paired, say) is made once that one
+  is back, so a preview published meanwhile is not missed. Your app's variable names are sent once when two reports
+  come close together.
+- **Size.** Clikgate Engage adds 719.5 KB to an app that has the Clikgate SDK (measured on its own, `-Osize`); the
+  build holds it under 721 KB. The Question and Reveal blocks add 132.7 KB on top of that, held under 135 KB.
+
+## Clikgate Engage 1.0.0: In-app messages
+
+In the Swift package since 2.1.8.
+
 - **Stories.** A place can show a row of up to 8 story circles: a ring in the theme's primary colour until a story
   is opened, grey after; unseen first, then by priority; named for VoiceOver ("Story: Offers, not seen"); shown only
   once every picture of the story is stored and checked. A tap opens the story full screen: up to 10 parts, each 3
@@ -68,14 +85,13 @@
   whole message is reported with `button_id` `message`, and VoiceOver reads such a message as one button named
   by its label.
 - **Preview on my phone** sends whether the device is a phone or a tablet and which way it is held, and for a
-  story the checks of each part. A preview's picture always covers your app's own values with grey boxes.
-- **Size.** With stories, the app's own variables, tap areas, wide-screen columns and room for the optional blocks,
-  Clikgate Engage adds 719.5 KB to an app that has the Clikgate SDK (measured on its own, `-Osize`); the build holds
-  it under 721 KB. The Question and Reveal blocks add 132.7 KB on top of that, held under 135 KB.
-- **Dark mode keeps badges and buttons readable.** A primary colour given for light mode only also serves dark
-  mode. In dark mode the text on a badge or a filled button is decided by what it sits on (the primary for a button,
-  the accent for a badge): of the app's on-primary colour and the neutral dark one (`#0B1220`), the one with the
-  better contrast there. A dark on-primary the app gives is used as given, and light mode is unchanged.
+  story the checks of each part. Pairing can be "Pair and show my values", so previews picture your app's own
+  values instead of grey boxes.
+- **Size.** With stories, the app's own variables, tap areas and wide-screen columns, Clikgate Engage adds 699.7 KB to
+  an app that has the Clikgate SDK (measured on its own, `-Osize`); the build holds it under 700 KB.
+- **Dark mode keeps buttons readable.** A primary colour given for light mode only also serves dark mode, and now
+  the text on it goes with it: dark mode takes the light on-primary colour unless the app gives a dark primary or a
+  dark on-primary (the neutral dark on-primary, made for the neutral dark primary, read at 3.6:1 on a brand green).
 - **Updates without an app restart:** in the foreground the add-on asks Clikgate whether anything changed (a few
   hundred bytes) on return to the front, on reconnect and every `checkInterval` seconds
   (`ClikgateMessages.configure(checkInterval:)`: 180 by default, 60 to 900, clamped with a debug log line), and
@@ -215,9 +231,6 @@
 - A message for people who opened the app from a link shows only in that visit, while the server's time for it
   lasts (counted on the phone from the server's answer). A place that shows several messages as one carousel shows
   each message's image in the language chosen for it.
-- A check for messages asked for while one is on its way (a phone that has just paired, say) is made once that one
-  is back, so a preview published meanwhile is not missed. Your app's variable names are sent once when two reports
-  come close together.
 - No new permissions, no web views in the app's process, no third-party image libraries. The core SDK is unchanged.
 
 ## 2.1.8: Default referral programme, "already referred"

@@ -12,7 +12,7 @@ import UIKit
 @objc(Clikgate)
 public final class Clikgate: NSObject, @unchecked Sendable {
     /// The native SDK version.
-    public static let sdkVersion = "2.1.8"
+    public static let sdkVersion = "2.2.0"
 
     @objc public static let shared = Clikgate()
 

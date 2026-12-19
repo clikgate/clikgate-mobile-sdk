@@ -1,4 +1,4 @@
-## Unreleased: Pushes Clikgate sends for your flows
+## 2.2.0 (unreleased): Pushes Clikgate sends for your flows
 
 - iOS with CocoaPods: the plugin's pod now carries the native Clikgate iOS SDK, at the version the plugin is released
   with, instead of depending on the `Clikgate` pod (CocoaPods' public pod repository no longer takes new versions).
@@ -14,6 +14,7 @@
 - `handlePushOpened` and `setPushOptOut` never throw (false for an open that can't be passed on), so a bare
   `onMessageOpenedApp.listen` leaves no unhandled error. An open passed before `configure` (on iOS the plugin can't
   take it yet) is kept, the latest one, and reported right after `configure`.
+- `dart run clikgate_flutter:setup` runs setup command 2.2.0. Native SDKs 2.2.0. Nothing removed or renamed.
 
 ## 2.1.8: Default referral programme, "already referred"
 

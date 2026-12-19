@@ -26,7 +26,7 @@ void main() {
       final asked = kit.server.calls('manifest').single;
       // The app said no language of its own: the phone's
       expect(asked.headers['Clikgate-App-Language'], 'en-US');
-      expect(asked.headers['Clikgate-Engage-Version'], '3.0.0');
+      expect(asked.headers['Clikgate-Engage-Version'], '3.0.1');
       expect(asked.headers.containsKey('If-None-Match'), isFalse);
       // The view goes out a moment later, with what it was shown in
       await kit.settle(const Duration(seconds: 4));
