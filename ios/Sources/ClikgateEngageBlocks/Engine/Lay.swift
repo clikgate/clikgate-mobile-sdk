@@ -3,8 +3,8 @@ import Foundation
 
 /// What a message's block is doing while the message is on screen: the state it shows and the answers so far. It
 /// lives with the message's layout, so a message laid out again (the screen turned, a countdown ended) carries on
-/// where it was; nothing of it is ever stored.
-final class Live {
+/// where it was; nothing of it is ever stored. Changed on the main thread only, once the message is shown.
+final class Live: @unchecked Sendable {
     /// The state shown; nil: the block's first.
     var state: String?
     /// By question: the options chosen (one bit each) or the rating; the words typed; skipped. Main thread.
