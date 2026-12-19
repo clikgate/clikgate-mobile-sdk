@@ -110,11 +110,20 @@ jobs:
           pod lib lint ClikgateEngageBlocks.podspec --include-podspecs='{Clikgate,ClikgateEngage}.podspec' --allow-warnings --platforms=ios
 
       # Also the add-on's ClikgateMessages.xcframework (named after its module: ClikgateEngage.xcframework is the
-      # SDK's own Engage helpers)
-      - name: XCFrameworks (Clikgate + ClikgateEngage, and the add-on's ClikgateMessages) + size report
+      # SDK's own Engage helpers) and the optional modules: push, the notification service helper, the blocks
+      - name: XCFrameworks (every module) + size report
         if: ${{ !cancelled() }}
         working-directory: ios
         run: ./scripts/build_xcframework.sh build/xcframework
+
+      - name: XCFrameworks in an app and an extension (device and simulator builds, run on a simulator)
+        if: ${{ !cancelled() }}
+        working-directory: ios
+        run: |
+          id=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | test("SimRuntime.iOS-")) | {rt: (.key | capture("iOS-(?<v>[0-9-]+)").v | split("-") | map(tonumber)), d: .value[]} | select(.d.name | startswith("iPhone"))] | sort_by(.rt) | last | .d.udid')
+          test -n "$id" && test "$id" != null
+          xcrun simctl bootstatus "$id" -b
+          SIMULATOR_ID="$id" ./scripts/check_xcframework.sh build/xcframework
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -158,9 +167,11 @@ jobs:
             || { echo "ClikgateNotificationService.podspec version != $VERSION"; exit 1; }
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
-      - name: Build XCFrameworks (Clikgate + ClikgateEngage)
+      - name: Build XCFrameworks (Clikgate, ClikgateEngage, ClikgatePush, ClikgateNotificationService)
         working-directory: ios
-        run: ./scripts/build_xcframework.sh build/xcframework
+        run: |
+          ./scripts/build_xcframework.sh build/xcframework
+          ./scripts/check_xcframework.sh build/xcframework
 
       # CocoaPods source: the podspec lives in ios/, so the pod is shipped as a zip of ios/
       # (file patterns are relative to the zip root). See Clikgate.podspec.
@@ -182,7 +193,11 @@ jobs:
             "ios/build/xcframework/Clikgate-${VERSION}.xcframework.zip" \
             "ios/build/xcframework/Clikgate-${VERSION}.xcframework.zip.sha256" \
             "ios/build/xcframework/ClikgateEngage-${VERSION}.xcframework.zip" \
-            "ios/build/xcframework/ClikgateEngage-${VERSION}.xcframework.zip.sha256"
+            "ios/build/xcframework/ClikgateEngage-${VERSION}.xcframework.zip.sha256" \
+            "ios/build/xcframework/ClikgatePush-${VERSION}.xcframework.zip" \
+            "ios/build/xcframework/ClikgatePush-${VERSION}.xcframework.zip.sha256" \
+            "ios/build/xcframework/ClikgateNotificationService-${VERSION}.xcframework.zip" \
+            "ios/build/xcframework/ClikgateNotificationService-${VERSION}.xcframework.zip.sha256"
 
       # Swift Package Manager needs Package.swift at a repository root and a plain semver tag, so the
       # package is published to a mirror repository (clikgate/clikgate-ios-sdk) tagged "$VERSION". The mirror
@@ -246,17 +261,20 @@ jobs:
 
       # The add-on's binary is ClikgateMessages.xcframework, named after its module: ClikgateEngage.xcframework is
       # already the Engage helpers of the Clikgate SDK. Binary installs add it next to Clikgate.xcframework and
-      # ClikgateEngage.xcframework.
-      - name: Build XCFrameworks (the add-on's ClikgateMessages among them)
+      # ClikgateEngage.xcframework; the Question and Reveal blocks' ClikgateEngageBlocks.xcframework goes next to it.
+      - name: Build XCFrameworks (the add-on's ClikgateMessages and ClikgateEngageBlocks among them)
         working-directory: ios
-        run: ./scripts/build_xcframework.sh build/xcframework
+        run: |
+          ./scripts/build_xcframework.sh build/xcframework
+          ./scripts/check_xcframework.sh build/xcframework
 
-      - name: Package and scan the add-on's CocoaPods source zip and XCFramework
+      - name: Package and scan the add-on's CocoaPods source zips and XCFrameworks
         run: |
           (cd ios && zip -qry "../ClikgateEngage-ios-${VERSION}.zip" ClikgateEngage.podspec Sources/ClikgateMessages LICENSE)
           (cd ios && zip -qry "../ClikgateEngageBlocks-ios-${VERSION}.zip" ClikgateEngageBlocks.podspec Sources/ClikgateEngageBlocks LICENSE)
           python3 scripts/scan_release_packages.py "ClikgateEngage-ios-${VERSION}.zip" "ClikgateEngageBlocks-ios-${VERSION}.zip" \
-            "ios/build/xcframework/ClikgateMessages-${VERSION}.xcframework.zip"
+            "ios/build/xcframework/ClikgateMessages-${VERSION}.xcframework.zip" \
+            "ios/build/xcframework/ClikgateEngageBlocks-${VERSION}.xcframework.zip"
 
       - name: GitHub release
         env:
@@ -266,7 +284,9 @@ jobs:
             --notes "Clikgate Engage (in-app messages) for iOS $VERSION" "ClikgateEngage-ios-${VERSION}.zip" \
             "ClikgateEngageBlocks-ios-${VERSION}.zip" \
             "ios/build/xcframework/ClikgateMessages-${VERSION}.xcframework.zip" \
-            "ios/build/xcframework/ClikgateMessages-${VERSION}.xcframework.zip.sha256"
+            "ios/build/xcframework/ClikgateMessages-${VERSION}.xcframework.zip.sha256" \
+            "ios/build/xcframework/ClikgateEngageBlocks-${VERSION}.xcframework.zip" \
+            "ios/build/xcframework/ClikgateEngageBlocks-${VERSION}.xcframework.zip.sha256"
 
       - name: CocoaPods trunk push
         env:
