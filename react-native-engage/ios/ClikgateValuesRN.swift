@@ -1,4 +1,6 @@
+#if !CLIKGATE_BUNDLED_SDK // CocoaPods: the add-on is compiled into this module (BundledSDK)
 import ClikgateMessages
+#endif
 import Foundation
 
 /// The app's own values, for the life of the process: the way from the Clikgate Engage add-on's question

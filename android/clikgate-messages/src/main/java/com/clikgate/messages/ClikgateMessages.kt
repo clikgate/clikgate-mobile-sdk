@@ -234,8 +234,8 @@ public object ClikgateMessages {
      * Gives the values of the variables you named with [setLocalVariables]. [values] is asked off the main thread,
      * only when a message that uses one is about to be drawn, and only for the names that message uses. A value is
      * used for that one drawing and nowhere else: it isn't stored, logged or sent. If it throws or takes longer than
-     * 300 ms, the message shows its fallback. Pictures your team asks for from a paired phone show placeholders in
-     * their place, unless the phone was paired with "Pair and show my values".
+     * 300 ms, the message shows its fallback. Pictures your team asks for from a paired phone always show placeholders
+     * in their place.
      */
     @JvmStatic
     public fun onMessageValues(values: ClikgateMessageValues) {
@@ -271,7 +271,10 @@ public object ClikgateMessages {
             if (!MessagesRuntime.active) {
                 // Off because the Clikgate SDK in the app isn't a version this add-on works with, or for another reason
                 val versionFits = MessagesRuntime.gate.offReason != OffReason.SDK_VERSION
-                return@run done(linkedMapOf("sdk_version" to versionFits, "activated" to false))
+                val steps = LinkedHashMap<String, Boolean>()
+                steps["sdk_version"] = versionFits
+                steps["activated"] = false
+                return@run done(steps)
             }
             MessageThreads.onState {
                 val steps = Messages.setupCheck()

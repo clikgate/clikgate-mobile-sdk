@@ -22,6 +22,16 @@
         null
       ]
     },
+    "notifications": {
+      "enum": [
+        "allowed",
+        "provisional",
+        "denied"
+      ]
+    },
+    "opt_out": {
+      "type": "boolean"
+    },
     "consent": {
       "anyOf": [
         {

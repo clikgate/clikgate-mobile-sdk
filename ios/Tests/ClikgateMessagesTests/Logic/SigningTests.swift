@@ -1,6 +1,6 @@
 import CryptoKit
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// The check of every message's signature: the organisation's own keys, built into the app, and nothing else.
 final class SigningTests: XCTestCase {

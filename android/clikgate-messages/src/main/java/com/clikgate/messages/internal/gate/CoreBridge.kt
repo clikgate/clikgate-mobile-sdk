@@ -42,10 +42,7 @@ internal object CoreBridge {
     fun deliver(path: String, data: Map<String, Any?>, url: String? = null): Boolean {
         if (failed) return false
         return try {
-            val target = dispatcher ?: Clikgate::class.java.getDeclaredField("dispatcher").let { f ->
-                f.isAccessible = true
-                f.get(Clikgate)
-            }.also { dispatcher = it }
+            val target = target()
             val method = dispatch ?: target!!.javaClass.getMethod("dispatch", Any::class.java).also { dispatch = it }
             if (!listening(target!!)) return false
             method.invoke(target, ClikgateDeepLink(url, path, data, false, null, MATCH_TYPE, null, null))
@@ -89,21 +86,21 @@ internal object CoreBridge {
      * when that can't be told). For the setup check.
      */
     fun hasListener(): Boolean = try {
-        val target = dispatcher ?: Clikgate::class.java.getDeclaredField("dispatcher").let { f ->
-            f.isAccessible = true
-            f.get(Clikgate)
-        }.also { dispatcher = it }
+        val target = target()
         target != null && listening(target)
     } catch (_: Throwable) {
         false
     }
 
+    /** The core's dispatcher, looked for once. Throws when the core has none by that name. */
+    private fun target(): Any? = dispatcher ?: Clikgate::class.java.getDeclaredField("dispatcher").let { f ->
+        f.isAccessible = true
+        f.get(Clikgate)
+    }.also { dispatcher = it }
+
     /** True when the dispatcher can be reached (the test that pins this to the core). */
     fun available(): Boolean = try {
-        Clikgate::class.java.getDeclaredField("dispatcher").let { f ->
-            f.isAccessible = true
-            f.get(Clikgate)!!.javaClass.getMethod("dispatch", Any::class.java)
-        }
+        target()!!.javaClass.getMethod("dispatch", Any::class.java)
         true
     } catch (_: Throwable) {
         false

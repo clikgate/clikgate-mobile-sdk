@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'Clikgate'
-  s.version          = '2.1.8'
+  s.version          = '2.2.0'
   s.summary          = 'Clikgate iOS SDK: deep links, deferred deep links, install attribution, referrals, uninstall tracking and Engage features.'
   s.description      = <<-DESC
     The Clikgate SDK handles Universal Links and custom-scheme links, deferred deep links
@@ -25,10 +25,10 @@ Pod::Spec.new do |s|
   # One pod (since 2.1.0): the core SDK and its Engage features. CocoaPods compiles both source folders into
   # the single `Clikgate` module (SPM keeps a separate `ClikgateEngage` module in the same product); the
   # condition below makes the Engage sources skip their `import Clikgate`. App code uses `import Clikgate`
-  # with CocoaPods. Paths are relative to ios/ (the podspec's directory, and the root of the release zip).
-  s.source_files     = 'Sources/Clikgate/**/*.swift', 'Sources/ClikgateEngage/**/*.swift'
+  # with CocoaPods. The flow push calls (SPM product `ClikgatePush`) are in this pod too. Paths are relative to ios/ (the podspec's directory, and the root of the release zip).
+  s.source_files     = 'Sources/Clikgate/**/*.swift', 'Sources/ClikgateEngage/**/*.swift', 'Sources/ClikgatePush/**/*.swift'
   s.resource_bundles = { 'Clikgate_Privacy' => ['Sources/Clikgate/Resources/PrivacyInfo.xcprivacy'] }
-  s.frameworks       = 'Foundation', 'UIKit', 'Security', 'StoreKit', 'CryptoKit', 'SafariServices'
+  s.frameworks       = 'Foundation', 'UIKit', 'Security', 'StoreKit', 'CryptoKit', 'SafariServices', 'UserNotifications'
   s.weak_frameworks  = 'AdServices', 'AdAttributionKit', 'AppTrackingTransparency', 'DeviceCheck'
 
   # Release builds of the pod optimise for size (budgets, measured per source folder: core < 410 KB, Engage < 95 KB).

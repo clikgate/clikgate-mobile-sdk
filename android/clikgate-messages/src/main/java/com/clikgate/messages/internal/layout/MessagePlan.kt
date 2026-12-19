@@ -73,6 +73,22 @@ internal class FramePlan(
     /** What a screen reader calls a tap on the whole frame, when the layout names it. */
     @JvmField
     var tapLabel: String? = null
+
+    /** L88: the frame in every state of its optional block, by the state's name (this one among them); else null. */
+    @JvmField
+    var states: Map<String, FramePlan>? = null
+
+    /** The state this frame is in, when it has states. */
+    @JvmField
+    var state: String? = null
+
+    /** L94: the boxes that can't be used yet, by id: drawn at 0.4 of their opacity, taking no tap. */
+    @JvmField
+    var dimmed: List<String> = emptyList()
+
+    /** The decoded pictures of a state that isn't the one first shown (the first one's are the message's own). */
+    @JvmField
+    var pictures: Map<String, android.graphics.Bitmap>? = null
 }
 
 /** A whole message, planned. */

@@ -386,6 +386,48 @@ void main() {
       expect(Safety.mayShow(const MessageRef('iam_fine', 1)), isTrue);
     });
 
+    test('each showing of a message has a note of its own: the end of one leaves the other standing', () async {
+      core.on = true;
+      final reports = collectReports();
+      final first = gate();
+      await first.evaluate();
+      const ref = MessageRef('iam_story', 2);
+      final one = Object(), two = Object();
+      await first.sentinel!.arm(ref, one);
+      await first.sentinel!.arm(ref, two);
+      first.sentinel!.disarm(ref, one);
+      first.sentinel!.disarm(ref, one);
+      await pumpEventQueue();
+      final second = gate();
+      await second.evaluate();
+      expect(reports, ['iam_story:2:previous_crash'], reason: 'the second showing was still being drawn');
+      second.sentinel!.forgive();
+      await second.sentinel!.arm(ref, one);
+      await second.sentinel!.arm(ref, two);
+      second.sentinel!.disarm(ref, one);
+      second.sentinel!.disarm(ref, two);
+      await pumpEventQueue();
+      reports.clear();
+      await gate().evaluate();
+      expect(reports, isEmpty);
+    });
+
+    test('a note that could not be written is not kept in memory either, so no later write puts it on the disk', () async {
+      core.on = true;
+      final reports = collectReports();
+      final first = gate();
+      await first.evaluate();
+      files.failWrites = true;
+      expect(await first.sentinel!.arm(const MessageRef('iam_unlucky', 1)), isFalse);
+      files.failWrites = false;
+      // Something else is written later in the launch
+      await first.state!.put('anything', 1);
+      final second = gate();
+      await second.evaluate();
+      expect(reports, isEmpty, reason: 'the message was never drawn');
+      expect(second.sentinel!.isBlocked(const MessageRef('iam_unlucky', 1)), isFalse);
+    });
+
     test('a test key keeps a message away for ten minutes only; "Clear cache" forgives everything', () async {
       core.on = true;
       core.sdkKey = 'cg_sdk_test_xyz';

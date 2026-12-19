@@ -135,7 +135,7 @@ void main() {
       final body = sentReports(kit).single;
       expect(body.keys.toSet().difference(reportFields), isEmpty);
       expect(body.containsKey('setup_check'), isFalse);
-      expect(body['engage_version'], '3.0.0');
+      expect(body['engage_version'], '3.0.1');
       expect(body['clikgate_sdk_version'], '2.1.8');
       expect(body['clikgate_sdk_native_version'], '2.1.8');
       expect(body['requires_clikgate_sdk'], '2.1.8');

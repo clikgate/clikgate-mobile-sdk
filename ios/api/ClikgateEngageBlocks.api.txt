@@ -1,0 +1,3 @@
+ClikgateEngageBlocks.install(): @discardableResult static func install() -> Bool
+ClikgateEngageBlocks.version: static let version: String
+ClikgateEngageBlocks: enum ClikgateEngageBlocks

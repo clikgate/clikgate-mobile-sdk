@@ -62,6 +62,8 @@ internal class Deps(
     val pushTokens: PushTokenSource? = null,
     /** In-app browser for unmatched shared-domain links (null in tests that don't need it). */
     val browser: BrowserOpener? = null,
+    /** The notification permission, `allowed` or `denied` (null in tests that don't need it: not sent). */
+    val notifications: (() -> String?)? = null,
 ) {
     companion object {
         @Suppress("UNUSED_PARAMETER")
@@ -75,6 +77,9 @@ internal class Deps(
             firebase = ReflectionFirebaseBridge(context),
             pushTokens = ReflectionPushTokenSource(),
             browser = CustomTabsOpener(context),
+            notifications = {
+                if (androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()) "allowed" else "denied"
+            },
         )
     }
 }
@@ -163,6 +168,13 @@ internal class Core(
     private var autoPushTokenChecked = false
     /** `setPushToken` was called this launch: the automatic token never overrides it. */
     private var manualPushToken = false
+    /** The notification permission: read when a token body is first built, and again on each return to the foreground. */
+    private var pushPermission: String? = null
+    /** Delivery IDs of opened Clikgate pushes, sent one at a time by [pump] (at most [MAX_PENDING_PUSH_OPENS]). */
+    private val pendingPushOpens = ArrayDeque<String>()
+    /** When the opens of the last hour were taken: at most [PUSH_OPENS_PER_HOUR] (in memory, for this launch). */
+    private val pushOpenTimes = ArrayDeque<Long>()
+    private var pushOpenInFlight = false
     private var identifyInFlight = false
     private var identifySeq = 0
     private var identifyFailedSeq = -1
@@ -284,7 +296,9 @@ internal class Core(
             runSerial {
                 if (r is ApiResult.Failure) {
                     applyGlobalError(r.error)
-                    val delay = r.retryAfterMs?.let(deps.backoff::withJitter) ?: deps.backoff.delayMs(attempt)
+                    // A server-asked wait is never shorter than the normal backoff (`Retry-After: 0` doesn't retry at once)
+                    val backoff = deps.backoff.delayMs(attempt)
+                    val delay = r.retryAfterMs?.let { maxOf(deps.backoff.withJitter(it), backoff) } ?: backoff
                     if (r.retryable && attempt + 1 < maxAttempts && delay <= maxRetryDelayMs && !invalidKey && !serial.isShutdown) {
                         Log.d("${req.path.substringBefore('?')} failed (${r.error.code}); retry in ${delay} ms")
                         val next = forRetry(req)
@@ -387,6 +401,7 @@ internal class Core(
             maybeFetchAutomaticPushToken()
             maybeSendPushToken()
         }
+        if (pendingPushOpens.isNotEmpty() && !pushOpenInFlight && allows("push")) sendPushOpened()
         openPending?.let { cold ->
             if (!openInFlight && allows("open")) {
                 // With Firebase forwarding, the first /open of a process waits (≤ 2 s) for the app instance id.
@@ -875,7 +890,7 @@ internal class Core(
         installRequestBuilt = true
         val sentUrl = body.str("launch_url")
         val sentConsent = !optedOut
-        val sentPushHash = body.optJSONObject("push")?.let { hash(it.optString("provider") + it.optString("token")) }
+        val sentPushHash = body.optJSONObject("push")?.let(::pushHash)
         var sentAttestation = body.has("attestation")
         // Attestation challenges are single use and expire after 5 minutes: retries go without
         // it (the weekly /attest re-attestation covers the installation later).
@@ -1182,6 +1197,7 @@ internal class Core(
 
     private fun foregroundAt(now: Long) {
         foreground = true
+        if (pushTokensOn()) readPushPermission()
         if (!seenFirstForeground) {
             seenFirstForeground = true
             if (installDoneAtLaunch) openPending = true
@@ -1761,12 +1777,60 @@ internal class Core(
         storePushToken(token, provider)
     }
 
+    fun setPushOptOut(optOut: Boolean) = runSerial {
+        // Unchanged: nothing to send, and a send that failed this launch isn't tried again for it
+        if (storage.pushOptOut == optOut) return@runSerial
+        storage.pushOptOut = optOut
+        pushFailedHash = null
+        pump()
+    }
+
+    /**
+     * An opened Clikgate push: reported by the next [pump], now when the SDK may send. Each delivery ID is reported
+     * once (the last [RECENT_PUSH_OPENS] are kept across launches), a malformed one never, and at most
+     * [PUSH_OPENS_PER_HOUR] in an hour: an app that reports the same open twice, or in a loop, costs one call.
+     */
+    fun pushOpened(deliveryId: String) = runSerial {
+        if (!PUSH_DELIVERY_ID.matches(deliveryId)) return@runSerial
+        val recent = storage.recentPushOpens?.split(',')?.filter { it.isNotEmpty() } ?: emptyList()
+        if (deliveryId in recent || deliveryId in pendingPushOpens) return@runSerial
+        val now = deps.clock()
+        while (pushOpenTimes.isNotEmpty() && now - pushOpenTimes.first() >= TimeUnit.HOURS.toMillis(1)) pushOpenTimes.removeFirst()
+        if (pushOpenTimes.size >= PUSH_OPENS_PER_HOUR) {
+            Log.d("$PUSH_OPENS_PER_HOUR push opens reported in the last hour: this one isn't")
+            return@runSerial
+        }
+        pushOpenTimes.addLast(now)
+        storage.recentPushOpens = (recent + deliveryId).takeLast(RECENT_PUSH_OPENS).joinToString(",")
+        if (pendingPushOpens.size >= MAX_PENDING_PUSH_OPENS) pendingPushOpens.removeFirst()
+        pendingPushOpens.addLast(deliveryId)
+        pump()
+    }
+
+    private fun sendPushOpened() {
+        val id = pendingPushOpens.removeFirstOrNull() ?: return
+        pushOpenInFlight = true
+        send(ApiRequest("POST", "/v1/sdk/push/opened", JSONObject().put("delivery_id", id)), maxAttempts = 5, maxRetryDelayMs = MAX_PUSH_RETRY_DELAY_MS) {
+            pushOpenInFlight = false
+            pump()
+        }
+    }
+
+    /**
+     * The app uses device tokens: Clikgate sends its flow pushes or checks for uninstalls (`push_tokens`; servers
+     * before it say `uninstall_tracking`). Off, the token is neither sent nor fetched.
+     */
+    private fun pushTokensOn(): Boolean =
+        featureConfig.features?.get("push_tokens") ?: isFeatureEnabled(ClikgateFeatures.UNINSTALL_TRACKING)
+
     private fun storePushToken(token: String?, provider: PushProvider) {
         if (token.isNullOrEmpty()) {
             storage.pushToken = null
             storage.pushProvider = null
             return
         }
+        // Unchanged: nothing to send, and a send that failed this launch isn't tried again for it
+        if (token == storage.pushToken && provider.wireName == storage.pushProvider) return
         storage.pushToken = token
         storage.pushProvider = provider.wireName
         pushFailedHash = null
@@ -1774,13 +1838,13 @@ internal class Core(
     }
 
     /**
-     * `automaticPushToken`: once per launch, when uninstall tracking is on (cached config counts),
+     * `automaticPushToken`: once per launch, when the app uses device tokens (cached config counts),
      * fetch the app's FCM token and store it like `setPushToken(token, FCM)`. Called from [pump]
      * after the opt-out, consent and version-policy gates passed.
      */
     private fun maybeFetchAutomaticPushToken() {
         if (autoPushTokenChecked || manualPushToken || !options.automaticPushToken || blocked) return
-        if (!isFeatureEnabled(ClikgateFeatures.UNINSTALL_TRACKING)) return
+        if (!pushTokensOn()) return
         autoPushTokenChecked = true
         val source = deps.pushTokens ?: return
         if (!source.isAvailable()) {
@@ -1796,18 +1860,45 @@ internal class Core(
     }
 
     private fun currentPushJson(): JSONObject? {
+        if (!pushTokensOn()) {
+            // Off: forget what was sent, so the token goes again once it's back on
+            if (storage.pushSentHash != null) storage.pushSentHash = null
+            return null
+        }
         val token = storage.pushToken ?: return null
         val provider = storage.pushProvider ?: return null
+        // The permission is known before the first body of a launch is built (also in a process started in the
+        // background), so the hash matches the one sent last launch and nothing is sent again
         return JSONObject().put("provider", provider).put("token", token).put("apns_environment", JSONObject.NULL)
+            .putOpt("notifications", pushPermission ?: readPushPermission()).putOpt("opt_out", storage.pushOptOut)
     }
+
+    /**
+     * Reads the notification permission (a binder call that can throw) into [pushPermission]. A read that fails
+     * keeps the value read before, so it neither stops the work of this foreground nor changes the hash.
+     */
+    private fun readPushPermission(): String? {
+        val read = try {
+            deps.notifications?.invoke()
+        } catch (_: Throwable) {
+            null
+        }
+        if (read != null) pushPermission = read
+        return pushPermission
+    }
+
+    /** The token alone hashes as before (an upgrade sends nothing new); the preferences change it. */
+    private fun pushHash(push: JSONObject): String =
+        hash(push.optString("provider") + push.optString("token") + push.optString("notifications") +
+            (if (push.has("opt_out")) (if (push.getBoolean("opt_out")) "1" else "0") else ""))
 
     private fun maybeSendPushToken() {
         if (pushInFlight) return
         val push = currentPushJson() ?: return
-        val h = hash(push.getString("provider") + push.getString("token"))
+        val h = pushHash(push)
         if (h == storage.pushSentHash || h == pushFailedHash) return
         pushInFlight = true
-        send(ApiRequest("POST", "/v1/sdk/push-token", JSONObject(push.toString()).put("consent", consentBody())), maxAttempts = 5) { r ->
+        send(ApiRequest("POST", "/v1/sdk/push-token", JSONObject(push.toString()).put("consent", consentBody())), maxAttempts = 5, maxRetryDelayMs = MAX_PUSH_RETRY_DELAY_MS) { r ->
             pushInFlight = false
             if (r is ApiResult.Success) storage.pushSentHash = h else pushFailedHash = h
             pump()
@@ -2062,7 +2153,7 @@ internal class Core(
         val latch = CountDownLatch(1)
         var idle = false
         runSerial {
-            idle = !installInFlight && !flushInFlight && !openInFlight && !pushInFlight &&
+            idle = !installInFlight && !flushInFlight && !openInFlight && !pushInFlight && !pushOpenInFlight &&
                 !identifyInFlight && !optOutInFlight && !configInFlight
             latch.countDown()
         }
@@ -2074,6 +2165,14 @@ internal class Core(
         private const val CONFIG_TTL_MS = 60 * 60 * 1000L
         private const val MAX_INSTALL_POLLS = 3
         private const val INSTALLATION_ID_WAIT_MS = 5_000L
+        /** A push's delivery ID as Clikgate makes it; anything else isn't reported (the server refuses it anyway). */
+        internal val PUSH_DELIVERY_ID = Regex("^pdl_[0-9A-Z]{26}$")
+        /** Opened pushes remembered across launches, so the same open is reported once. */
+        private const val RECENT_PUSH_OPENS = 20
+        private const val PUSH_OPENS_PER_HOUR = 30
+        private const val MAX_PENDING_PUSH_OPENS = 5
+        /** The token and open calls don't wait longer than this for a server-asked retry: they give up instead. */
+        private const val MAX_PUSH_RETRY_DELAY_MS = 5 * 60 * 1000L
 
         fun hash(s: String): String =
             MessageDigest.getInstance("SHA-256").digest(s.toByteArray(Charsets.UTF_8))

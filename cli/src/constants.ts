@@ -5,7 +5,7 @@
 
 import type { Platform } from './args';
 
-export const CLI_VERSION = '2.1.6';
+export const CLI_VERSION = '2.2.0';
 
 export const DEFAULT_API_URL = 'https://api.clikgate.com';
 export const DASHBOARD_URL = 'https://app.clikgate.com';
@@ -58,10 +58,10 @@ export const MARKER_START = 'clikgate-setup:start';
 export const MARKER_END = 'clikgate-setup:end';
 
 export const SDK = {
-  flutter: { package: 'clikgate_flutter', constraint: '^2.1.8', minimum: '2.1.8' },
-  reactNative: { package: '@clikgate/react-native', constraint: '^2.1.8', minimum: '2.1.8' },
-  android: { group: 'com.clikgate', artifact: 'clikgate-android', version: '2.1.8' },
-  ios: { pod: 'Clikgate', podConstraint: '~> 2.1', spm: 'https://github.com/clikgate/clikgate-ios-sdk', version: '2.1.8' },
+  flutter: { package: 'clikgate_flutter', constraint: '^2.2.0', minimum: '2.2.0' },
+  reactNative: { package: '@clikgate/react-native', constraint: '^2.2.0', minimum: '2.2.0' },
+  android: { group: 'com.clikgate', artifact: 'clikgate-android', version: '2.2.0' },
+  ios: { pod: 'Clikgate', podConstraint: '2.1.7', spm: 'https://github.com/clikgate/clikgate-ios-sdk', version: '2.2.0', pushProduct: 'ClikgatePush' },
 } as const;
 
 /**
@@ -69,12 +69,13 @@ export const SDK = {
  * person wants in-app messages. Tracked like SDK above: scripts/check_cli_sdk_versions.mjs compares each entry with
  * the Engage package's own manifest in this repository (found by its package name). The iOS product is
  * `ClikgateEngage` in the same Swift package as Clikgate; its Swift module is `ClikgateMessages`.
+ * There is no pod of it on CocoaPods, so iOS apps get it with Swift Package Manager only.
  */
 export const ENGAGE = {
-  flutter: { package: 'clikgate_engage', constraint: '^3.0.0', minimum: '3.0.0' },
+  flutter: { package: 'clikgate_engage', constraint: '^3.0.1', minimum: '3.0.1' },
   reactNative: { package: '@clikgate/react-native-engage', constraint: '^3.0.0', minimum: '3.0.0' },
-  android: { group: 'com.clikgate', artifact: 'clikgate-engage', version: '1.0.0' },
-  ios: { pod: 'ClikgateEngage', podConstraint: '~> 1.0', product: 'ClikgateEngage', module: 'ClikgateMessages', version: '1.0.0' },
+  android: { group: 'com.clikgate', artifact: 'clikgate-engage', version: '1.1.0' },
+  ios: { product: 'ClikgateEngage', module: 'ClikgateMessages', version: '1.1.0' },
 } as const;
 
 /**
@@ -160,7 +161,7 @@ export const SIGNING_DOCS_URL = 'https://clikgate.com/docs/in-app-messages/signi
 export function signingKeysSnippets(keys: string[]): { platform: Platform | 'flutter-react-native'; label: string; lines: string[] }[] {
   const list = keys.map((k) => `"${k}"`).join(', ');
   return [
-    { platform: 'ios', label: `iOS (${ENGAGE.ios.pod})`, lines: [`import ${ENGAGE.ios.module}`, `${ENGAGE.ios.module}.configure(signingKeys: [${list}])`] },
+    { platform: 'ios', label: `iOS (${ENGAGE.ios.product})`, lines: [`import ${ENGAGE.ios.module}`, `${ENGAGE.ios.module}.configure(signingKeys: [${list}])`] },
     { platform: 'android', label: `Android (${ENGAGE.android.group}:${ENGAGE.android.artifact})`, lines: [`ClikgateMessages.setSigningKeys(listOf(${list}))`] },
     {
       platform: 'flutter-react-native',

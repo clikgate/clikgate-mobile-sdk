@@ -3,6 +3,7 @@ package com.clikgate.messages.internal.manifest
 import com.clikgate.messages.internal.runtime.LocalValues
 import com.clikgate.messages.internal.assets.AssetNeed
 import com.clikgate.messages.internal.gate.ActionPolicy
+import com.clikgate.messages.internal.layout.BlockAddOn
 import com.clikgate.messages.internal.layout.IsoTime
 import com.clikgate.messages.internal.layout.MessageFormat
 import com.clikgate.messages.internal.layout.ParsedMessage
@@ -85,7 +86,7 @@ internal class Entry(
  * signed text. The manifest only says which messages there are for this phone, in which order and how often, the
  * organisation's settings and off switches, and the values for this person.
  */
-internal class Manifest(json: JSONObject) {
+internal class Manifest(@JvmField val json: JSONObject) {
     @JvmField val active: Boolean = json.optBoolean("active")
     @JvmField val reason: String? = Entry.text(json, "reason")
     @JvmField val settings: JSONObject = json.optJSONObject("settings") ?: JSONObject()
@@ -380,13 +381,16 @@ internal class Ledger(private val saved: JSONObject?) {
     fun blocked(e: Entry, m: Manifest, now: Long, overlay: Boolean, showing: Boolean = false): String? {
         val l = e.limits
         if (!showing) {
-            if (l.optBoolean("stop_after_tap") && e.id in tapped) return "tapped before"
-            val most = l.optInt("max_per_person", 0)
-            if (most > 0 && count(e.id) >= most) return "limit reached"
+            // With a grant of a flow, views and taps are counted for that grant, and it is shown once unless told
+            val key = e.ref.counted
+            if (l.optBoolean("stop_after_tap") && key in tapped) return "tapped before"
+            val most = l.optInt("max_per_person", if (e.ref.grant != null) 1 else 0)
+            if (most > 0 && count(key) >= most) return "limit reached"
+            if (BlockAddOn.installed?.answered(e, this) == true) return "answered"
         }
         if (l.optBoolean("stop_after_goal") && Entry.text(l, "goal_key")?.let { it in m.goalsDone } == true) return "goal reached"
         // An inline message already showing in this session keeps its place
-        if (!overlay && shownThisSession(e.id)) return null
+        if (!overlay && shownThisSession(e.ref.counted)) return null
         if (all(DAY_MS, now) >= l.optInt("per_day", m.perDay)) return "daily limit reached"
         if (all(7 * DAY_MS, now) >= l.optInt("per_week", m.perWeek)) return "weekly limit reached"
         if (overlay && overlays >= m.perSession) return "session limit reached"

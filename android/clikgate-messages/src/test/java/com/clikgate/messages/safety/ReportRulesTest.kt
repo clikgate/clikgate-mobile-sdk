@@ -43,7 +43,7 @@ internal class ReportRulesTest : MessageTest() {
         val codes = SkipReason.values().map { it.code }
         assertEquals(
             listOf(
-                "schema_version_unsupported", "unknown_block", "unknown_field", "unknown_style", "unknown_icon",
+                "schema_version_unsupported", "unknown_block", "block_not_drawn", "unknown_field", "unknown_style", "unknown_icon",
                 "unknown_action", "invalid_layout", "limit_exceeded", "image_size", "text_too_long", "too_many_lines",
                 "frame_too_tall", "box_out_of_bounds", "text_missing", "action_unsafe",
                 "action_unavailable", "action_failed", "asset_missing", "asset_corrupt", "asset_store_full",

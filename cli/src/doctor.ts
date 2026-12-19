@@ -199,6 +199,7 @@ function localChecks(input: DoctorInput): { checks: Check[]; liveHostsFound: Set
   // ---- SDK dependency and version
   let constraint: string | undefined;
   let hasDep = false;
+  let iosPod = false;
   let depLabel = '';
   if (platform === 'flutter') {
     depLabel = SDK.flutter.package;
@@ -222,9 +223,10 @@ function localChecks(input: DoctorInput): { checks: Check[]; liveHostsFound: Set
     const pm = /pod\s+['"]Clikgate(?:\/[A-Za-z]+)?['"]\s*(?:,\s*['"]([^'"]+)['"])?/.exec(pod);
     const spm = read(input.ios.pbxproj).includes('clikgate-ios-sdk');
     hasDep = Boolean(pm) || spm;
-    constraint = pm?.[1] ?? (spm ? undefined : undefined);
+    iosPod = Boolean(pm) && !spm;
+    constraint = iosPod ? pm?.[1] : undefined;
   }
-  const minimum = platform === 'flutter' ? SDK.flutter.minimum : platform === 'react-native' || platform === 'expo' ? SDK.reactNative.minimum : platform === 'android' ? SDK.android.version : SDK.ios.version;
+  const minimum = platform === 'flutter' ? SDK.flutter.minimum : platform === 'react-native' || platform === 'expo' ? SDK.reactNative.minimum : platform === 'android' ? SDK.android.version : iosPod ? SDK.ios.podConstraint : SDK.ios.version;
   if (!hasDep) {
     const fix =
       platform === 'ios' && !input.ios?.podfile
@@ -234,7 +236,7 @@ function localChecks(input: DoctorInput): { checks: Check[]; liveHostsFound: Set
   } else {
     add({ id: 'sdk.dependency', status: 'pass', title: `${depLabel} dependency`, detail: constraint ?? 'found' });
     const ok = versionAtLeast(constraint, minimum);
-    if (ok === false) add({ id: 'sdk.version', status: 'warn', title: `SDK version ${constraint}`, detail: `below the minimum ${minimum}`, fix: `Update ${depLabel} to ${minimum} or newer.` });
+    if (ok === false) add({ id: 'sdk.version', status: 'warn', title: `SDK version ${constraint}`, detail: `below the minimum ${minimum}`, fix: iosPod ? `Update the ${depLabel} pod to ${minimum}, the last version on CocoaPods.` : `Update ${depLabel} to ${minimum} or newer.` });
   }
 
   // ---- Start-up code and key

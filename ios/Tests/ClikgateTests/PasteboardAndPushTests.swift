@@ -216,7 +216,7 @@ final class PushTests: XCTestCase {
     let server = StubServer.shared
 
     override func setUp() { super.setUp(); server.reset(); h = Harness() }
-    override func tearDown() { h.cleanUp(); super.tearDown() }
+    override func tearDown() { FakePushExtras.set(); h.cleanUp(); super.tearDown() }
 
     func testDeviceTokenHex() {
         XCTAssertEqual(PushTokens.hex(Data([0xa1, 0xb2, 0xc3, 0xd4])), "a1b2c3d4")
@@ -272,7 +272,192 @@ final class PushTests: XCTestCase {
         XCTAssertNil(server.requests("POST /v1/sdk/open").first?.json["push"])
     }
 
+    private func stubConfig(_ features: [String: Any]) {
+        var c = Fixtures.json("config_response")
+        var f = c["features"] as! [String: Any]
+        for (k, v) in features { f[k] = v }
+        c["features"] = f
+        server.on("GET /v1/sdk/config", StubResponse(status: 200, body: try! JSONSerialization.data(withJSONObject: c)))
+    }
+
+    func testPushTokensOffSendsNoTokenAndSendsItOnceBackOn() async throws {
+        stubHappyPath(); stubConfig(["push_tokens": false, "uninstall_tracking": true])
+        let core = h.makeCore()
+        await core.setPushToken("a1b2c3d4", provider: "apns")
+        await core.start(startTimers: false)
+        XCTAssertNil(server.requests("POST /v1/sdk/install").first?.json["push"], "push_tokens wins over uninstall_tracking")
+        await core.setPushToken("e5f6a7b8", provider: "apns")
+        XCTAssertTrue(server.requests("POST /v1/sdk/push-token").isEmpty)
+
+        stubConfig(["push_tokens": true, "uninstall_tracking": false])
+        await core.refreshConfig(force: true)
+        await core.flush()
+        let sent = server.requests("POST /v1/sdk/push-token")
+        XCTAssertEqual(sent.count, 1)
+        XCTAssertEqual(sent.first?.json["token"] as? String, "e5f6a7b8")
+    }
+
+    func testOlderServerWithoutPushTokensReadsUninstallTracking() async {
+        stubHappyPath(); stubConfig(["uninstall_tracking": false])
+        let core = h.makeCore()
+        await core.start(startTimers: false)
+        await core.setPushToken("fcm-token-123", provider: "fcm")
+        XCTAssertTrue(server.requests("POST /v1/sdk/push-token").isEmpty)
+    }
+
+    /// What `ClikgatePush` does when the permission or opt-out changed.
+    private func extrasChanged(_ core: ClikgateCore) async {
+        await core.reportServerError(code: "push_extras_changed", feature: nil)
+    }
+
+    func testPermissionAndOptOutGoWithTheTokenAndResendOnlyWhenChanged() async throws {
+        stubHappyPath()
+        FakePushExtras.set(notifications: "provisional")
+        let core = h.makeCore()
+        await core.setPushToken("a1b2c3d4", provider: "apns")
+        await core.start(startTimers: false)
+        let push = try XCTUnwrap(server.requests("POST /v1/sdk/install").first?.json["push"] as? [String: Any])
+        XCTAssertEqual(push["notifications"] as? String, "provisional")
+        XCTAssertNil(push["opt_out"], "left out until the app sets it")
+
+        FakePushExtras.set(notifications: "provisional", optOut: true)
+        await extrasChanged(core)
+        await extrasChanged(core)
+        var sent = server.requests("POST /v1/sdk/push-token")
+        XCTAssertEqual(sent.count, 1)
+        XCTAssertEqual(sent.first?.json["opt_out"] as? Bool, true)
+        XCTAssertEqual(sent.first?.json["notifications"] as? String, "provisional")
+        XCTAssertEqual(sent.first?.json["token"] as? String, "a1b2c3d4")
+        XCTAssertNil(sent.first?.json["tag"], "only for the core")
+
+        // The person turns notifications off in Settings and comes back
+        FakePushExtras.set(notifications: "denied", optOut: true)
+        await core.appWillEnterForeground(startTimers: false)
+        sent = server.requests("POST /v1/sdk/push-token")
+        XCTAssertEqual(sent.count, 2)
+        XCTAssertEqual(sent.last?.json["notifications"] as? String, "denied")
+    }
+
+    func testAChangeWhileTheOpenIsOnItsWayIsSentAfterIt() async throws {
+        stubHappyPath()
+        await h.makeCore().start(startTimers: false)
+        let core = h.makeCore()
+        await core.setPushToken("a1b2c3d4", provider: "apns")
+        var slow = StubResponse.ok
+        slow.delay = 0.3
+        server.on("POST /v1/sdk/open", slow)
+        let starting = Task { await core.start(startTimers: false) }
+        await eventually { !self.server.requests("POST /v1/sdk/open").isEmpty }
+        FakePushExtras.set(optOut: true)
+        await starting.value
+        await core.flush()
+        XCTAssertEqual(server.requests("POST /v1/sdk/push-token").last?.json["opt_out"] as? Bool, true,
+                       "the open's answer acknowledges what it carried, not the change")
+    }
+
+    func testTokenAloneHashesAsBefore() {
+        let p = PushPayload(provider: "apns", token: "a1b2c3d4", apnsEnvironment: "production")
+        XCTAssertEqual(p.hash, PushTokens.hash(provider: "apns", token: "a1b2c3d4"), "an upgrade doesn't resend the token")
+        XCTAssertNil(p.json["notifications"])
+        XCTAssertNil(p.json["opt_out"])
+    }
+
+    // MARK: Caps, one at a time, waits (Release 4 review)
+
+    func testOnePushTokenSendAtATimeAndTheNewestWhenItIsBack() async {
+        stubHappyPath()
+        let core = h.makeCore()
+        await core.start(startTimers: false)
+        var slow = StubResponse.ok
+        slow.delay = 0.3
+        server.on("POST /v1/sdk/push-token", slow)
+        await withTaskGroup(of: Void.self) { g in for _ in 0..<20 { g.addTask { await core.setPushToken("a1b2c3d4", provider: "apns") } } }
+        XCTAssertEqual(server.requests("POST /v1/sdk/push-token").count, 1, "the same token, asked for at once")
+        await withTaskGroup(of: Void.self) { g in
+            for i in 0..<100 {
+                g.addTask {
+                    FakePushExtras.set(optOut: i % 2 == 0)
+                    await core.reportServerError(code: "push_extras_changed", feature: nil)
+                }
+            }
+        }
+        let sent = server.requests("POST /v1/sdk/push-token")
+        XCTAssertLessThanOrEqual(sent.count, 3, "one on its way, then the newest")
+        XCTAssertEqual(sent.last?.json["opt_out"] as? Bool, FakePushExtras.optOut)
+    }
+
+    func testPushTokenSendsStayWithinTwentyAnHour() async {
+        stubHappyPath()
+        let core = h.makeCore()
+        await core.start(startTimers: false)
+        await core.setPushToken("a1b2c3d4", provider: "apns")
+        for i in 0..<40 {
+            FakePushExtras.set(optOut: i % 2 == 0)
+            await extrasChanged(core)
+        }
+        XCTAssertEqual(server.requests("POST /v1/sdk/push-token").count, 20)
+        h.clock.advance(3_600)
+        await core.flush()
+        XCTAssertEqual(server.requests("POST /v1/sdk/push-token").count, 21, "the newest goes an hour later")
+    }
+
+    func testARefusedPushTokenIsNotSentAgainInTheLaunch() async {
+        stubHappyPath()
+        server.on("POST /v1/sdk/push-token", .json(#"{"error":{"code":"validation_error","message":"bad token"}}"#, status: 422))
+        let core = h.makeCore()
+        await core.start(startTimers: false)
+        await core.setPushToken("a1b2c3d4", provider: "apns")
+        for _ in 0..<3 { await core.flush() }
+        await core.appWillEnterForeground(startTimers: false)
+        XCTAssertEqual(server.requests("POST /v1/sdk/push-token").count, 1)
+        await core.setPushToken("e5f6a7b8", provider: "apns")
+        XCTAssertEqual(server.requests("POST /v1/sdk/push-token").count, 2, "a new token is sent")
+    }
+
+    func testATokenThatArrivesWhileAFlushSendsGoalsIsSentAtOnce() async throws {
+        stubHappyPath()
+        let core = h.makeCore()
+        await core.start(startTimers: false)
+        var slow = StubResponse.fixture("goals_response")
+        slow.delay = 0.4
+        server.on("POST /v1/sdk/goals", slow)
+        await core.goal("purchase", value: nil, currency: nil, reference: "ORD-1", isFirst: nil)
+        let flushing = Task { await core.flush() }
+        await eventually { !self.server.requests("POST /v1/sdk/goals").isEmpty }
+        await core.setPushToken("a1b2c3d4", provider: "apns")
+        XCTAssertEqual(server.requests("POST /v1/sdk/push-token").count, 1, "not lost until the next flush")
+        await flushing.value
+    }
+
+    func testALongRetryAfterGivesUpOnTheTokenUntilTheNextFlushAndGoalsStillGo() async {
+        stubHappyPath()
+        let core = h.makeCore()
+        await core.start(startTimers: false)
+        server.on("POST /v1/sdk/push-token", StubResponse(status: 429, body: Data(#"{"error":{"code":"rate_limited","message":"x"}}"#.utf8),
+                                                        headers: ["Retry-After": "3600"]))
+        await core.setPushToken("a1b2c3d4", provider: "apns")
+        XCTAssertEqual(server.requests("POST /v1/sdk/push-token").count, 1, "not waited for")
+        await core.goal("purchase", value: nil, currency: nil, reference: "ORD-2", isFirst: nil)
+        await core.flush()
+        XCTAssertEqual(server.requests("POST /v1/sdk/push-token").count, 2, "the next flush tries again")
+        XCTAssertFalse(server.requests("POST /v1/sdk/goals").isEmpty)
+        XCTAssertFalse(h.clock.sleeps.contains { $0 > 60 })
+    }
+
+    func testARetryAfterOfZeroWaitsTheUsualBackoffAndAFailingTokenStopsAtFiveAttempts() async {
+        stubHappyPath()
+        let core = h.makeCore()
+        await core.start(startTimers: false)
+        server.on("POST /v1/sdk/push-token", StubResponse(status: 503, body: Data(#"{"error":{"code":"server_error","message":"x"}}"#.utf8),
+                                                        headers: ["Retry-After": "0"]))
+        let before = h.clock.sleeps.count
+        await core.setPushToken("a1b2c3d4", provider: "apns")
+        XCTAssertEqual(server.requests("POST /v1/sdk/push-token").count, 5)
+        XCTAssertEqual(Array(h.clock.sleeps.dropFirst(before)), [1, 2, 4, 8], "never shorter than the usual wait")
+    }
+
     func testRemoteNotificationRecognition() {
+        XCTAssertFalse(Clikgate.isClikgateMessage(Fixtures.json("push_apns_flow")), "a flow push is shown, not swallowed")
         let apns = Fixtures.json("push_apns_uninstall_check")
         let fcm = Fixtures.json("push_fcm_uninstall_check")
         let app = Fixtures.json("push_app_message")

@@ -2,9 +2,8 @@ package com.clikgate.messages.internal.runtime
 
 import com.clikgate.messages.internal.layout.RenderInput
 import com.clikgate.messages.internal.safety.MessageThreads
-import java.util.concurrent.Future
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The names in a message's texts that the app itself gives values for, as the signed message lists them, and what
@@ -41,8 +40,8 @@ internal fun interface LocalValueSource {
  *   layout, which is never touched. A value is cut to [MAX_CHARS] characters, control characters are taken out,
  *   and what was put in is never read again for names.
  * - **Never in the way:** an answer that takes longer than [WAIT_MS], isn't text, or a function that throws gives
- *   the fallback, and the message shows on time. While the app's function is still running from an earlier
- *   question, it isn't asked again.
+ *   the fallback, and the message shows on time. The app's function is asked one question at a time; while it
+ *   is still running after its time ran out, it isn't asked again and messages show their fallbacks.
  */
 internal object LocalValues {
     const val MAX_CHARS = 60
@@ -59,44 +58,102 @@ internal object LocalValues {
     @JvmField
     var source: LocalValueSource? = null
 
-    /** The app's function is running. */
-    private val asking = AtomicBoolean()
+    /** A message waiting for the app's values: its texts, the names to ask for, and where the answer goes. */
+    private class Ask(
+        @JvmField val input: RenderInput,
+        @JvmField val local: LocalNames,
+        @JvmField val names: List<String>,
+        @JvmField val lost: () -> Unit,
+        @JvmField val then: (RenderInput) -> Unit,
+    )
+
+    /** The messages waiting for the next question. Also the lock for [busy] and [late]. */
+    private val waiting = ArrayList<Ask>()
+
+    /** A question is out: the app's function was asked and hasn't both answered (or run out of time) and come back. */
+    private var busy = false
+
+    /** The question that is out ran out of time and the app's function hasn't come back: nothing waits for it. */
+    private var late = false
 
     /**
      * Fills [local]'s names in [input]'s texts and hands the result to [then], on the state thread (or at once,
      * on the calling thread, when the texts hold none of them). [lost] runs instead when the work can't go on.
+     *
+     * One question is out at a time, so the app's function never holds more than one thread. Messages that are
+     * prepared in the same moment (the messages of a rotating place, two places on one screen) share a question:
+     * those that come while one is out are asked together in the next, each for its own names.
      */
     fun fill(input: RenderInput, local: LocalNames, lost: () -> Unit, then: (RenderInput) -> Unit) {
         val used = LinkedHashSet<String>()
         for (words in input.texts.values) scan(words, local, null, null, used)
         if (used.isEmpty()) return then(input)
         val known = declared
-        val ask = used.filter { it in known }
-        val app = source
-        if (ask.isEmpty() || app == null || !asking.compareAndSet(false, true)) return then(put(input, local, null, ask))
-        val settled = AtomicBoolean()
-        val timer = AtomicReference<Future<*>?>()
-        val finish = { got: Map<*, *>? ->
-            if (settled.compareAndSet(false, true)) {
-                timer.get()?.cancel(false)
-                MessageThreads.onState(lost) { then(put(input, local, got, ask)) }
+        val ask = Ask(input, local, used.filter { it in known }, lost, then)
+        var first = false
+        val wait: Boolean
+        synchronized(waiting) {
+            wait = ask.names.isNotEmpty() && source != null && !late
+            if (wait) {
+                waiting.add(ask)
+                first = !busy
+                busy = true
             }
         }
-        val wait = MessageThreads.onStateLater(WAIT_MS) { finish(null) }
-        timer.set(wait)
-        val queued = wait != null && MessageThreads.onWork({ asking.set(false) }) {
+        if (!wait) return then(put(input, local, null, ask.names))
+        if (first) next()
+    }
+
+    /** Asks the app once for everything that is waiting. Runs again when that question is over, while any waits. */
+    private fun next() {
+        val batch: List<Ask>
+        synchronized(waiting) {
+            late = false
+            batch = ArrayList(waiting)
+            waiting.clear()
+            busy = batch.isNotEmpty()
+        }
+        if (batch.isEmpty()) return
+        val names = LinkedHashSet<String>()
+        for (ask in batch) names.addAll(ask.names)
+        // Two ends: the answer (or the time running out), and the app's function coming back
+        val open = AtomicInteger(2)
+        val step = { if (open.decrementAndGet() == 0) next() }
+        val settled = AtomicBoolean()
+        val finish = { got: Map<*, *>?, timeOut: Boolean ->
+            // Once: whichever of the answer and the time running out comes first
+            if (settled.compareAndSet(false, true)) {
+                var all = batch
+                if (timeOut) {
+                    synchronized(waiting) {
+                        // The app's function is still at it: what waits behind it shows without it, as does
+                        // whatever comes until it is back
+                        if (open.get() == 2) {
+                            late = true
+                            all = batch + waiting
+                            waiting.clear()
+                        }
+                    }
+                }
+                for (ask in all) MessageThreads.onState(ask.lost) { ask.then(put(ask.input, ask.local, got, ask.names)) }
+                step()
+            }
+        }
+        val app = source
+        val wait = MessageThreads.onStateLater(WAIT_MS) { finish(null, true) }
+        val queued = app != null && wait != null && MessageThreads.onWork({ step() }) {
             try {
-                app.values(ask) { answer -> finish(answer) }
+                app.values(names.toList()) { answer -> finish(answer, false) }
             } catch (_: Throwable) {
                 // The app's own function failed: its words are not ours to log, and the message shows without them
-                finish(null)
+                finish(null, false)
             } finally {
-                asking.set(false)
+                step()
             }
         }
         if (!queued) {
-            if (wait == null) asking.set(false)
-            finish(null)
+            finish(null, false)
+            if (app == null || wait == null) step()
         }
     }
 
@@ -104,7 +161,17 @@ internal object LocalValues {
     private fun put(input: RenderInput, local: LocalNames, got: Map<*, *>?, asked: List<String>): RenderInput {
         val limit = local.limit.coerceIn(1, MAX_CHARS)
         val values = HashMap<String, String>()
-        if (got != null) for (name in asked) clean(got[name], limit)?.let { values[name] = it }
+        if (got != null) {
+            for (name in asked) {
+                // The map is the app's own: one that fails when it is read is a value the app doesn't give
+                val value = try {
+                    got[name]
+                } catch (_: Throwable) {
+                    null
+                }
+                clean(value, limit)?.let { values[name] = it }
+            }
+        }
         val out = HashMap<String, String>(input.texts.size)
         val fromApp = HashSet<String>()
         val text = StringBuilder()
@@ -220,6 +287,10 @@ internal object LocalValues {
     fun resetForTests() {
         declared = emptySet()
         source = null
-        asking.set(false)
+        synchronized(waiting) {
+            waiting.clear()
+            busy = false
+            late = false
+        }
     }
 }

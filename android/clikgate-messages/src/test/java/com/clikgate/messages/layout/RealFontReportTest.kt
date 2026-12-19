@@ -11,6 +11,7 @@ import com.clikgate.messages.internal.layout.BlockKind
 import com.clikgate.messages.internal.layout.FramePlan
 import com.clikgate.messages.internal.layout.MessageFormat
 import com.clikgate.messages.internal.layout.MountContext
+import com.clikgate.messages.internal.layout.PlacedBlock
 import com.clikgate.messages.internal.layout.RenderInput
 import com.clikgate.messages.internal.safety.Deadline
 import com.clikgate.messages.internal.safety.MainBudget
@@ -41,7 +42,16 @@ import org.robolectric.RobolectricTestRunner
  * from the frame's top-left.
  */
 @RunWith(RobolectricTestRunner::class)
-internal class RealFontReportTest : MessageTest() {
+internal open class RealFontReportTest : MessageTest() {
+
+    /** True where the optional blocks are drawn (the blocks add-on's own report); Clikgate Engage alone draws none. */
+    protected open val blocks: Boolean get() = false
+
+    /** L70 (1.6.0): the texts of the states a frame's block doesn't show; none without such a block. */
+    protected open fun otherStates(frame: FramePlan, scale: Double): JSONObject? = null
+
+    /** What a box of an optional block reports besides. */
+    protected open fun more(placed: PlacedBlock, box: JSONObject) {}
 
     @After
     fun systemFontAgain() {
@@ -75,8 +85,12 @@ internal class RealFontReportTest : MessageTest() {
         val out = JSONArray()
         val problems = ArrayList<String>()
         var boxes = 0
+        var wanted = 0
         for (i in 0 until cases.length()) {
             val case = LayoutConformanceTest.asTheReferenceHasThem(cases.getJSONObject(i))
+            // L87: the designs with a Question or a Reveal block are in the report of what draws them
+            if (case.has("state") && !blocks) continue
+            wanted += case.getJSONArray("variants").length()
             val format = MessageFormat.of(case.getString("format"))!!
             val variants = case.getJSONArray("variants")
             for (v in 0 until variants.length()) {
@@ -86,13 +100,16 @@ internal class RealFontReportTest : MessageTest() {
                     case, format, variant.getDouble("text_setting"), variant.getDouble("text_cap"),
                     variant.getString("direction") == "rtl", variant.getString("appearance") == "dark", DENSITY,
                 )
+                if (case.has("state")) LayoutConformanceTest.inState?.invoke(input, case.getString("state"))
                 val frames = JSONArray()
                 try {
                     val plan = LayoutConformanceTest.engine().plan(input, Deadline(60_000))
                     for (frame in plan.frames) {
                         val drawn = draw(frame, input)
                         if (drawn == null) problems.add("$label frame ${frame.index}: its views couldn't be built")
-                        frames.put(JSONObject().put("slide_id", frame.slideId ?: JSONObject.NULL).put("boxes", boxes(frame, drawn, input)))
+                        val entry = JSONObject().put("slide_id", frame.slideId ?: JSONObject.NULL).put("boxes", boxes(frame, drawn, input))
+                        otherStates(frame, input.env.textScale(frame.mode))?.let { entry.put("other_states", it) }
+                        frames.put(entry)
                         boxes += frame.blocks.size
                     }
                 } catch (e: Refused) {
@@ -107,12 +124,13 @@ internal class RealFontReportTest : MessageTest() {
             }
         }
         val report = JSONObject().put("platform", "android").put("font", font).put("density", DENSITY.toDouble()).put("cases", out)
-        val file = File("build/reports/layout/real-font-$font.json")
+        val file = File("build/reports/layout/real-font-${if (blocks) "blocks-" else ""}$font.json")
         file.parentFile!!.mkdirs()
         file.writeText(report.toString(1))
         println("REAL FONT REPORT $font: ${out.length()} cases, $boxes boxes, ${problems.size} problems: ${file.absolutePath}")
         // L74: every case and variant of the suite, every box drawn
-        assertEquals(LayoutConformanceTest.cases().let { c -> (0 until c.length()).sumOf { c.getJSONObject(it).getJSONArray("variants").length() } }, out.length())
+        assertEquals(wanted, out.length())
+        assertTrue("$wanted cases", wanted >= if (blocks) 577 else 414)
         assertTrue("$boxes boxes", boxes >= 2_000)
         assertTrue(problems.joinToString("\n"), problems.isEmpty())
     }
@@ -121,15 +139,7 @@ internal class RealFontReportTest : MessageTest() {
         val list = JSONArray()
         val scale = input.env.textScale(frame.mode)
         for (placed in frame.blocks) {
-            val box = JSONObject().put("id", placed.block.id).put("x", placed.x).put("y", placed.y).put("w", placed.w).put("h", placed.h)
-            val kind = placed.block.kind
-            val words = placed.payload as? Words
-            if (words != null && kind in TEXT_BEARING) {
-                box.put("lines", JSONArray(words.lines)).put("line_widths", JSONArray(words.widths.toList()))
-                val styled = placed.style.fontSize * scale
-                box.put("shrink", if (styled > 0.0) words.size / styled else 1.0)
-            }
-            placed.text?.let { if (it.fontSize > 0.0) box.put("font_size", it.fontSize) }
+            val box = facts(placed, scale).put("x", placed.x).put("y", placed.y).put("w", placed.w).put("h", placed.h)
             (placed.payload as? Gauge)?.caption?.let { box.put("caption_lines", JSONArray(it.lines)).put("caption_widths", JSONArray(it.widths.toList())) }
             // The view as it was laid out; a block drawn by its container (no view of its own) at its planned pixels
             val view: View? = surface?.viewOf(placed.block.id)
@@ -141,6 +151,20 @@ internal class RealFontReportTest : MessageTest() {
             list.put(box.put("drawn", drawn))
         }
         return list
+    }
+
+    /** The text facts of [placed]: its id, and for a box that lists lines, the lines, their widths and their size. */
+    protected fun facts(placed: PlacedBlock, scale: Double): JSONObject {
+        val box = JSONObject().put("id", placed.block.id)
+        val words = placed.payload as? Words
+        if (words != null && placed.block.kind in TEXT_BEARING) {
+            box.put("lines", JSONArray(words.lines)).put("line_widths", JSONArray(words.widths.toList()))
+            val styled = placed.style.fontSize * scale
+            box.put("shrink", if (styled > 0.0) words.size / styled else 1.0)
+        }
+        placed.text?.let { if (it.fontSize > 0.0) box.put("font_size", it.fontSize) }
+        more(placed, box)
+        return box
     }
 
     /** [frame]'s views, measured and laid out as a screen would. */

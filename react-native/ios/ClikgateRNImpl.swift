@@ -1,6 +1,11 @@
 import Foundation
 import UIKit
+#if !CLIKGATE_BUNDLED_SDK // CocoaPods: the SDK is compiled into this module (BundledSDK)
 @_spi(ClikgateWrapper) @_spi(ClikgateEngage) import Clikgate
+#if canImport(ClikgatePush)
+import ClikgatePush // handlePushOpened and setPushOptOut, where the SDK's modules are separate
+#endif
+#endif
 
 /// Swift implementation behind the `Clikgate` TurboModule (RNClikgate.mm). Implements
 /// the bridge protocol over the native Clikgate iOS SDK; no attribution or referral logic.
@@ -166,6 +171,18 @@ public final class ClikgateRNImpl: NSObject {
         resolve(nil)
     }
 
+    @objc public func setPushOptOut(_ args: NSDictionary, resolve: @escaping Resolve, reject: @escaping Reject) {
+        guard Self.requireConfigured(reject) else { return }
+        guard let optOut = args["optOut"] as? Bool else { Self.invalid(reject, "optOut is required", param: "optOut"); return }
+        Clikgate.shared.setPushOptOut(optOut)
+        resolve(nil)
+    }
+
+    @objc public func handlePushOpened(_ args: NSDictionary, resolve: @escaping Resolve, reject: @escaping Reject) {
+        guard Self.requireConfigured(reject) else { return }
+        resolve(Clikgate.shared.handlePushOpened(args["data"] as? [AnyHashable: Any] ?? [:]))
+    }
+
     @objc public func referralsApplyCode(_ args: NSDictionary, resolve: @escaping Resolve, reject: @escaping Reject) {
         guard Self.requireConfigured(reject) else { return }
         guard let programId = args["programId"] as? String else { Self.invalid(reject, "programId is required", param: "programId"); return }
@@ -315,7 +332,7 @@ public final class ClikgateRNImpl: NSObject {
             "referrerId": r.referrerId,
             "referrerDisplayName": nullable(r.referrerDisplayName),
             "createdAt": nullable(r.createdAtRaw),
-            "winningReferralId": nullable(winningReferralId(r)),
+            "winningReferralId": nullable(r.winningReferralId),
         ]
     }
 
@@ -333,12 +350,6 @@ public final class ClikgateRNImpl: NSObject {
     }
 
     private static func nullable(_ v: Any?) -> Any { v ?? NSNull() }
-
-    /// `winningReferralId` from iOS SDK 2.1.8 on. Read by name so the bridge also builds on 2.1.7, the newest
-    /// Clikgate pod (CocoaPods trunk takes no new versions); nil there.
-    private static func winningReferralId(_ r: Any) -> String? {
-        Mirror(reflecting: r).children.first { $0.label == "winningReferralId" }?.value as? String
-    }
 
     // MARK: - Errors
 

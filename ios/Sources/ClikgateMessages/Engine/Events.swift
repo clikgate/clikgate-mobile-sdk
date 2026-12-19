@@ -74,6 +74,8 @@ final class MsgEventQueue: MsgSkipReporting, @unchecked Sendable {
         if let version = message.version, version >= 1 { event["version"] = version }
         if let variant = message.variant { event["variant"] = variant }
         if let place = message.placeKey { event["place_key"] = place }
+        // Which grant of a flow the message came with (not on a slide's or a story's own events)
+        if let grant = message.grant, !type.hasPrefix("inapp_s") { event["grant_id"] = grant }
         for (key, value) in fields { event[key] = value }
         lock.lock()
         pending.append(event)

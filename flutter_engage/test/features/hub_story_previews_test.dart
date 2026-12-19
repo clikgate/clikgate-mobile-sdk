@@ -1,15 +1,13 @@
 import 'dart:convert';
 
 import 'package:clikgate_engage/clikgate_engage.dart';
-import 'package:clikgate_engage/src/runtime/picture.dart';
 import 'package:clikgate_engage/src/safety/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'hub_kit.dart';
 
-/// "Preview on my phone" for stories, what every preview says of the phone, and pairing with "Pair and show my
-/// values".
+/// "Preview on my phone" for stories, what every preview says of the phone, and the question before pairing.
 void main() {
   const page = [ClikgatePlace('home_top'), Text('the app')];
   final fingerprint = 'cd' * 32;
@@ -21,6 +19,8 @@ void main() {
     return (jsonDecode(details) as Map<Object?, Object?>).cast<String, Object?>();
   }
 
+  String stateOf(HubKit kit) => utf8.decode(kit.files.files['/durable/clikgate_messages/state.json'] ?? const []);
+
   /// Lets work that needs real time (a picture being made) arrive, with frames in between.
   Future<void> settleReal(WidgetTester tester, HubKit kit, {int rounds = 8}) async {
     for (var i = 0; i < rounds; i++) {
@@ -30,60 +30,54 @@ void main() {
     await kit.settle();
   }
 
-  /// Pairs the phone with the person's answer: "Pair and show my values" when [values], else "Pair".
-  Future<void> pair(WidgetTester tester, HubKit kit, {bool values = false}) async {
+  /// Pairs the phone with the person's answer "Pair".
+  Future<void> pair(WidgetTester tester, HubKit kit) async {
     final taken = ClikgateMessages.pair('K7P2QX');
     await kit.settle();
-    expect(kit.runtime.overlay.asked.value?.more, 'Pair and show my values');
-    kit.runtime.overlay.answer(true, more: values);
+    kit.runtime.overlay.answer(true);
     await kit.settle();
     expect(await taken, isTrue);
     expect(kit.runtime.gate.isPaired, isTrue);
   }
 
-  Future<HubKit> started(WidgetTester tester, {bool values = false}) async {
+  Future<HubKit> started(WidgetTester tester) async {
     final kit = HubKit.make(tester);
     await kit.launch();
     await tester.pumpWidget(kit.app(page));
     await kit.settle();
-    await pair(tester, kit, values: values);
+    await pair(tester, kit);
     return kit;
   }
 
   group('pairing', () {
-    testWidgets('the question offers "Pair and show my values", read as a button of its own', (tester) async {
+    testWidgets('the question offers "Pair" and "Not now" and nothing else', (tester) async {
       final kit = HubKit.make(tester);
       await kit.launch();
       await tester.pumpWidget(kit.app(page));
       await kit.settle();
       final taken = ClikgateMessages.pair('K7P2QX');
       await kit.settle();
-      expect(spoken(tester), containsAll(<String>['Not now', 'Pair and show my values', 'Pair']));
-      final button = tester.getSize(find.bySemanticsLabel('Pair and show my values'));
-      expect(button.height, greaterThanOrEqualTo(44));
-      await tester.tap(find.bySemanticsLabel('Pair and show my values'));
+      expect(spoken(tester), containsAll(<String>['Not now', 'Pair']));
+      expect(spoken(tester).join('|').toLowerCase(), isNot(contains('values')));
+      expect(kit.runtime.words.values.join('|').toLowerCase(), isNot(contains('show my values')));
+      await tester.tap(find.bySemanticsLabel('Pair'));
       await kit.settle();
       expect(await taken, isTrue);
-      expect(kit.runtime.gate.showsValues, isTrue);
+      expect(stateOf(kit), isNot(contains('show_values')), reason: 'nothing is kept of how the phone was paired');
       await kit.end();
     });
 
-    testWidgets('"Pair and show my values" is kept with the pairing, across launches, and forgotten with it',
+    testWidgets('what an older version kept of a phone paired to show its values is deleted at the next start',
         (tester) async {
-      final kit = await started(tester, values: true);
-      expect(kit.runtime.gate.showsValues, isTrue);
+      final kit = await started(tester);
+      await kit.runtime.gate.state!.put('show_values', true);
+      expect(stateOf(kit), contains('"show_values":true'));
       await kit.end();
       await kit.launch();
       await tester.pumpWidget(kit.app(page));
       await kit.settle();
-      expect(kit.runtime.gate.isPaired, isTrue);
-      expect(kit.runtime.gate.showsValues, isTrue);
-      await ClikgateMessages.unpair();
-      await kit.settle();
-      expect(kit.runtime.gate.showsValues, isFalse);
-      // Paired again with "Pair": the values stay covered
-      await pair(tester, kit);
-      expect(kit.runtime.gate.showsValues, isFalse);
+      expect(kit.runtime.gate.isPaired, isTrue, reason: 'the pairing itself stays');
+      expect(stateOf(kit), isNot(contains('show_values')));
       await kit.end();
     });
   });
@@ -106,12 +100,11 @@ void main() {
       expect(device['device_type'], 'phone');
       // The test's window is wider than it is tall
       expect(device['orientation'], 'landscape');
-      expect(MessagePictures.showLocalValues, isFalse, reason: 'paired with "Pair": values are covered');
       await kit.end();
     });
 
     testWidgets('of a story checks every part, and passes only when every one was checked and passed', (tester) async {
-      final kit = await started(tester, values: true);
+      final kit = await started(tester);
       kit.server.publish(
         storyDoc(1,
             place: null,
@@ -140,7 +133,6 @@ void main() {
       expect(details['checks'], {'fits': true, 'text_not_cut_off': true, 'images_loaded': true});
       final device = details['device']! as Map<Object?, Object?>;
       expect(device.keys, containsAll(<String>['device_type', 'orientation']));
-      expect(MessagePictures.showLocalValues, isTrue, reason: 'paired with "Pair and show my values"');
       // A preview's seen state is never kept, and its view is never counted
       expect(kit.features.ledger.seen('${messageId(1)}:1'), isFalse);
       kit.runtime.stories.dismiss('close');

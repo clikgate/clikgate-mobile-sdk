@@ -43,7 +43,7 @@ By hand: add the dependency and follow the sections below (configure, deep links
 
 ```yaml
 dependencies:
-  clikgate_flutter: ^2.1.8
+  clikgate_flutter: ^2.2.0
 ```
 
 ## 2. Configure
@@ -434,7 +434,7 @@ Rules:
 each app Clikgate knows gets its own version of the link (a short ending so Clikgate knows where you shared it), other apps get the plain link, and the share is recorded as a share count (the app and the link; no personal data, never a click). They use the native SDK's Engage share menu (the plugin's
 `com.clikgate/engage` channel, over `com.clikgate.engage` on Android and `ClikgateEngage` on iOS; everything else stays Dart),
 so the behaviour is the [Android](android.md) and [iOS](ios.md) one. With CocoaPods nothing extra is
-needed; the monorepo example substitutes the native SDK from `../../../android` (see Native SDK dependency below).
+needed (the plugin's pod carries the native iOS SDK); the monorepo example substitutes the native SDK from `../../../android` (see Native SDK dependency below).
 
 Share helper setup:
 
@@ -499,13 +499,13 @@ of `clikgate_flutter` and have nothing to do with this package.)
 
 ```yaml
 dependencies:
-  clikgate_flutter: ^2.1.8
-  clikgate_engage: ^3.0.0   # in-app messages
+  clikgate_flutter: ^2.2.0
+  clikgate_engage: ^3.0.1   # in-app messages
 ```
 
-Clikgate Engage has its own versions, and each release works with a range of Clikgate SDK versions: 3.0.0 with
+Clikgate Engage has its own versions, and each release works with a range of Clikgate SDK versions: 3.0.1 with
 `clikgate_flutter` 2.1.8 and later, below 3.0.0. pub keeps your app inside that range. If an override puts another
-version in the app, Clikgate Engage doesn't start and writes one line to the log, for example `Clikgate Engage 3.0.0
+version in the app, Clikgate Engage doesn't start and writes one line to the log, for example `Clikgate Engage 3.0.1
 needs Clikgate SDK 2.1.8 or later; this app has 2.1.6. In-app messages are off.` Your app runs as if the add-on
 weren't there: nothing crashes, and every `ClikgateMessages` call does nothing. The dashboard shows which of your
 apps have Clikgate Engage, in which version, and whether their Clikgate SDK is new enough.
@@ -700,9 +700,7 @@ off.
 
    - **The QR code.** The dashboard's QR code is a Clikgate link: scanned on the phone, it opens your app like any
      of your links. The add-on then asks on the phone, "Pair this phone to preview drafts?", with your app's name,
-     and pairs only when the person taps "Pair", or "Pair and show my values" (pictures taken on this phone for the
-     dashboard then show your app's own values instead of covering them) ("Not now" pairs nothing, and that link
-     isn't asked about again).
+     and pairs only when the person taps "Pair" ("Not now" pairs nothing, and that link isn't asked about again).
      Your app needs no code for this, only the deep link setup of §3 (the app passes Clikgate links to the Clikgate
      SDK) and the host widget of step 2, where the question is shown.
    - **A code.** Your app takes the code the dashboard shows on a screen of its own and hands it over. If your
@@ -793,8 +791,8 @@ some examples use.)
   logged or sent. A name without a value takes that use's fallback, then the one the message gives for the name.
 - **Clikgate's own values** (`{{campaign_name}}`, `{{reward_amount}}` and the others) are written the same way and
   filled by Clikgate's values for this person. A message with one of them missing and no fallback is not shown.
-- **Preview on my phone** covers these values in its pictures, unless the phone was paired with "Pair and show my
-  values".
+- **Preview on my phone** always covers these values in its pictures, in texts and in button labels alike. They
+  never leave the phone.
 
 ### Stories
 
@@ -945,7 +943,7 @@ did or didn't show, with internal ids and reason codes only. Then look for:
   animations switched off, pop-up messages appear and leave without motion. A carousel tells a screen reader which
   slide it is on.
 
-## 6. Push token and uninstall tracking
+## 6. Push token, uninstall tracking and pushes Clikgate sends
 
 1. Turn on uninstall tracking in the dashboard (Settings › Features) and add the app's push credentials
    (Connect › Apps › your app › Push credentials: APNs key `.p8` for iOS, Firebase service account JSON for Android).
@@ -953,8 +951,8 @@ did or didn't show, with internal ids and reason codes only. Then look for:
    No AppDelegate code: the plugin is an application delegate and passes the APNs token to the SDK itself.
 3. Android: nothing, when `firebase_messaging` (Firebase Messaging) is in the app.
 
-Users don't have to allow notifications. With `automaticPushToken` (default `true`), while uninstall tracking is
-on, tracking isn't opted out, the SDK version isn't blocked and consent allows it, the SDK gets a push token on
+Users don't have to allow notifications. With `automaticPushToken` (default `true`), while uninstall tracking (or
+Clikgate-sent push, below) is on, tracking isn't opted out, the SDK version isn't blocked and consent allows it, the SDK gets a push token on
 every launch: on iOS it calls `registerForRemoteNotifications()` and the plugin receives the token through
 Flutter's official app-delegate callback (no swizzling; `firebase_messaging` gets the same callback, so both keep
 working); on Android it fetches the FCM token when Firebase Messaging is in the app. It never asks for notification
@@ -987,6 +985,31 @@ Clikgate's silent uninstall checks (`{"cg": "uc"}`) must never produce a notific
 the device as registered. Users still see no notifications without permission. To control push registration
 timing yourself, pass `automaticPushToken: false` to `configure` and call `setPushToken` (FCM token, or the hex
 APNs token with `provider: PushProvider.apns`) when you choose.
+
+### Pushes Clikgate sends for your flows
+
+When the app has **Send flow push messages** on (Connect › Apps › your app › Push credentials), a flow's push step
+is sent by Clikgate. The SDK sends the push token only while that switch or uninstall tracking is on; with both off
+it sends no token. Asking for notification permission stays with your app: the SDK never asks. With the token the
+native SDK sends the notification permission and your app's own push opt-out; Clikgate never sends a flow push to a
+device that has notifications off or is opted out.
+
+```dart
+await Clikgate.setPushOptOut(true);   // the person turned marketing push off in your app's settings
+
+// Opens: pass every push the person opens; Clikgate's own are reported, the rest ignored.
+FirebaseMessaging.onMessageOpenedApp.listen((m) => Clikgate.handlePushOpened(m.data));
+final initial = await FirebaseMessaging.instance.getInitialMessage();   // after Clikgate.configure
+if (initial != null) await Clikgate.handlePushOpened(initial.data);
+```
+
+On Android, taps on pushes the system showed while the app was in the background are reported without this (the
+plugin hands the launch intent to the SDK); passing the same push to `handlePushOpened` as well is fine, each push is
+reported once. `handlePushOpened` and `setPushOptOut` never throw, so a bare listener is safe; an open passed before
+`configure` is reported right after it. Nothing to add on iOS for these calls, with CocoaPods or Swift Package
+Manager. For images on iOS, add a Notification Service Extension with the `ClikgateNotificationService` product of
+the Clikgate Swift package, also in apps that use CocoaPods (see the iOS guide, section 8). Clikgate's flow pushes carry `cg.t == "fp"`
+(APNs) or `cg_t == "fp"` (FCM data); `isClikgateMessage` stays false for them: they are meant to be shown.
 
 ## 7. Android setup
 

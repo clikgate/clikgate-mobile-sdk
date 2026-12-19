@@ -18,7 +18,7 @@ promo codes and share helpers are **not** in it:
 // app/build.gradle.kts
 dependencies {
     // Includes the Engage features (com.clikgate.engage) for apps without a backend; R8 drops them if unused.
-    implementation("com.clikgate:clikgate-android:2.1.8")
+    implementation("com.clikgate:clikgate-android:2.2.0")
     // Optional, only if you enable Play Integrity attestation:
     // implementation("com.google.android.play:integrity:1.6.0")
 }
@@ -526,20 +526,54 @@ SDK. The Clikgate SDK itself is the same with or without it:
 
 ```kotlin
 dependencies {
-    implementation("com.clikgate:clikgate-android:2.1.8")
-    implementation("com.clikgate:clikgate-engage:1.0.0")   // in-app messages
+    implementation("com.clikgate:clikgate-android:2.2.0")
+    implementation("com.clikgate:clikgate-engage:1.1.0")   // in-app messages
 }
 ```
 
-Clikgate Engage has its own version, and each release works with a range of Clikgate SDK versions: 1.0.0 with
+Clikgate Engage has its own version, and each release works with a range of Clikgate SDK versions: 1.1.0 with
 `clikgate-android` 2.1.8 and later, below 3.0.0. Its dependency names the lower end, so Gradle brings an older
 Clikgate SDK up to it. If your app holds the Clikgate SDK at a version outside the range (a forced or strict
 version), Clikgate Engage doesn't start and writes one line to Logcat (tag `ClikgateMessages`), for example
-`Clikgate Engage 1.0.0 needs Clikgate SDK 2.1.8 or later; this app has 2.1.6. In-app messages are off.` Your app
+`Clikgate Engage 1.1.0 needs Clikgate SDK 2.1.8 or later; this app has 2.1.6. In-app messages are off.` Your app
 runs as if Clikgate Engage weren't there: nothing crashes, and every `ClikgateMessages` call simply does nothing.
 "Check my setup" in the dashboard shows which of your apps have Clikgate Engage, in which version, and whether
 their Clikgate SDK is new enough. (The code is in the package `com.clikgate.messages`. The Engage features of
 section 6d, `com.clikgate.engage`, are part of the Clikgate SDK and have nothing to do with this package.)
+
+**Questions and rewards (optional).** Two blocks come in a package of their own, so apps that don't use them don't
+carry them: the **Question** block (up to three questions, one at a time: one choice, several choices, a rating of
+stars or faces, or a short answer) and the **Reveal** block (a reward under a cover that opens with a tap, with a
+code that is copied with a tap). Add the package next to Clikgate Engage, always in the same version, and install
+it once when the app starts:
+
+```kotlin
+dependencies {
+    implementation("com.clikgate:clikgate-engage:1.1.0")
+    implementation("com.clikgate:clikgate-engage-blocks:1.1.0")   // Question and Reveal blocks
+}
+```
+
+```kotlin
+class App : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        ClikgateEngageBlocks.install()   // com.clikgate.messages.blocks; any thread, before or after Clikgate starts
+    }
+}
+```
+
+From then on the app tells Clikgate it can draw the two blocks each time it asks for its messages, and only then is
+it sent messages that hold one. An app that never calls `install()` is never sent one, and nothing else about its
+messages changes; if a message with a block reaches it all the same, nothing of that message is shown and Clikgate
+is told why (`block_not_drawn`). `install()` returns `false`, and changes nothing, when the two packages aren't the
+same version. What the blocks report: `inapp_question_answered` (one event a question, sent only when the person
+taps the final Submit; a message closed before that sends nothing and asks again next time), `inapp_reveal` (once
+per person and message; a message revealed before opens revealed) and `inapp_code_copied`. Answers are your
+customers' own words: the SDK never writes them to Logcat and keeps them only until they are sent. Both blocks work
+with a hardware keyboard and with TalkBack, and with animations switched off on the phone a Reveal opens with one
+short fade. In a native Android app that already has Clikgate Engage the blocks add 46.3 KB after R8; our build
+keeps them at or under 50 KB.
 
 **One small check per app launch until you publish.** Until your organisation publishes its first message
 (separately for Test and Live keys), the message code downloads nothing and draws nothing. It makes one small
@@ -552,9 +586,9 @@ paired doesn't have, and which isn't made by looking. You can also switch
 messages off yourself with `ClikgateMessages.setEnabled(false)` (any time, from any thread; remembered across
 launches). Deep links, attribution, goals and referrals are never affected.
 
-**Size.** In a native Android app that already has the Clikgate SDK, Clikgate Engage adds 355.9 KB after R8; our
-build keeps it at or under 356 KB in a native app. With its Compose layer in use it is 362.4 KB, and in an app made with
-React Native or Flutter, which also keeps the hooks those packages call, 361.9 KB; those two figures are measured
+**Size.** In a native Android app that already has the Clikgate SDK, Clikgate Engage adds 356.3 KB after R8; our
+build keeps it at or under 360 KB in a native app. With its Compose layer in use it is 362.5 KB, and in an app made with
+React Native or Flutter, which also keeps the hooks those packages call, 362.1 KB; those two figures are measured
 and have no limit.
 
 **Only messages your organisation signed.** Before a message can be published, your organisation's own signing
@@ -715,8 +749,8 @@ ClikgateMessages.onMessageValues { needed -> mapOf("first_name" to user.firstNam
   gives for the name.
 - **Clikgate's own values** (`{{campaign_name}}`, `{{reward_amount}}` and the others) are written the same way and
   filled by Clikgate. A message with a value missing and no fallback is not shown.
-- **Preview on my phone** pictures these values as placeholders unless the phone was paired with "Pair and show my
-  values".
+- **Preview on my phone** always covers these values in its pictures, in texts and in button labels alike. They
+  never leave the phone.
 
 ### Stories
 
@@ -823,7 +857,7 @@ ClikgateMessages.checkInterval = 120.seconds   // import kotlin.time.Duration.Co
     SDK doesn't name the link that opened the app: pair with the code there.
   - **Pairing.** Give `pair` the code the dashboard shows, or the whole text of its QR code
     (`clikgate-pair:<code>`). The phone asks the person holding it first, on a small screen of the SDK's own:
-    "Pair this phone to preview drafts?", with your app's name and what pairing does. Only "Pair" (or "Pair and show my values", which lets previews picture your app's own values) sends the code;
+    "Pair this phone to preview drafts?", with your app's name and what pairing does. Only "Pair" sends the code;
     "Not now" sends nothing and leaves the code unspent. `pair` needs a screen of your app in front to ask on.
     A code works once and for ten minutes. With the code the phone sends its model
     (for the dashboard's "Pair this Pixel 8?") and a preview ID that it makes for itself from random bits for
@@ -964,7 +998,7 @@ ClikgateMessages.checkInterval = 120.seconds   // import kotlin.time.Duration.Co
   backups.
 - No new permissions, no web views, no third-party image libraries; Compose is used only when your app has it.
 
-## 7. Push token and uninstall tracking
+## 7. Push token, uninstall tracking and pushes Clikgate sends
 
 Turn on uninstall tracking in the dashboard (Settings › Features) and upload your FCM credentials
 (Connect › Apps › your app › Push credentials). If the app ships
@@ -974,7 +1008,8 @@ dependency) and sends it when it changed, which also picks up rotated tokens. Us
 allow notifications: the SDK never asks for notification permission and never shows anything.
 Without Firebase Messaging in the app nothing happens (one debug log).
 
-The automatic token is used only while uninstall tracking is on for the app (cached config counts),
+The automatic token is used only while uninstall tracking or Clikgate-sent push (below) is on for the app (cached
+config counts),
 tracking isn't opted out, the SDK version isn't blocked and consent allows tracking; it is
 re-checked when consent or opt-out changes to allowed. A token you pass to `setPushToken` in the same
 launch always wins.
@@ -1014,6 +1049,34 @@ without Firebase build cleanly. The token is sent only when it changed. Clikgate
 data-only messages (`{"cg": "uc"}`, normal priority, TTL 0); they never show a notification and
 need no notification permission. Uninstalls are detected only for installs that registered a token
 and only after you upload FCM credentials in Clikgate.
+
+### Pushes Clikgate sends for your flows
+
+When the app has **Send flow push messages** on (Connect › Apps › your app › Push credentials), a flow's push step
+is sent by Clikgate with your Firebase credentials. The SDK sends the FCM token only while that switch or uninstall
+tracking is on (`/v1/sdk/config` says so); with both off it sends no token. Asking for notification permission
+(`POST_NOTIFICATIONS` on Android 13+) stays with your app: the SDK never asks.
+
+- **Permission and opt-out.** With the token the SDK sends whether notifications are allowed (read each time the
+  app comes to the foreground) and your app's own push opt-out. Clikgate never sends a flow push to a device with
+  notifications off or opted out:
+
+  ```kotlin
+  Clikgate.setPushOptOut(true)   // the person turned marketing push off in your app's settings
+  ```
+
+- **Opens.** A tap on a push the system showed while the app was in the background opens your launcher activity
+  with the push's data; `Clikgate.handleIntent` (which you already call in `onCreate` / `onNewIntent`) reports it.
+  When you show the notification yourself (the app was in the foreground), put `message.data` in its intent's
+  extras, or call:
+
+  ```kotlin
+  Clikgate.handlePushOpened(message.data)   // true for Clikgate's flow pushes, false (and nothing sent) otherwise
+  ```
+
+Clikgate's flow pushes are FCM notification messages whose data has `cg_t = "fp"`, `cg_d` (the delivery ID), and
+`cg_l` when the step has a deep link; the image is the notification's own image. `isClikgateMessage` stays false
+for them: they are meant to be shown.
 
 ## 8. Privacy and opt-out
 

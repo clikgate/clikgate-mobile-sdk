@@ -55,6 +55,8 @@ final class MsgRotation: @unchecked Sendable {
         // Asset id → the file it shows in its member's language (the carousel's own language is "und")
         var images: [String: Any] = [:]
         var stamp = 0
+        // The app's own values the slides' words may show: every member's names, filled when the carousel is drawn
+        var local = MsgLocalNames()
         for (index, entry) in entries.enumerated() where kept.count < most {
             let choice = choices[index], own = entry.layout
             guard entry.format == .inlineBanner || entry.format == .inlineCard, own.assetIds.count <= 1, let root = own.root,
@@ -86,6 +88,7 @@ final class MsgRotation: @unchecked Sendable {
             kept.append(entry)
             keptChoices.append(choice)
             stamp = stamp &* 31 &+ entry.stamp
+            MsgVariables.localNames(entry.raw.at("variables") as? [String: Any], limit: entry.local.limit, into: &local)
         }
         guard kept.count >= 2 else { return nil }
         let entry = MsgEntry(id: idPrefix + key, version: 1, variant: nil, format: .inlineCarousel, layout: layout)
@@ -93,6 +96,7 @@ final class MsgRotation: @unchecked Sendable {
         entry.priority = kept[0].priority
         entry.raw = ["translations": ["und": words], "image_overrides": ["und": images], "assets": assets]
         entry.defaultLanguage = "und"
+        entry.local = local
         // (Another version of a member makes another carousel, which is drawn again where it is)
         entry.stamp = stamp
         return MsgRotation(key: key, members: kept, choices: keptChoices, entry: entry)

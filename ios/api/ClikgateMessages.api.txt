@@ -832,6 +832,10 @@ ClikgatePlaceView: @MainActor final class ClikgatePlaceView
 ClikgateSetupStep.name: let name: String
 ClikgateSetupStep.passed: let passed: Bool
 ClikgateSetupStep: struct ClikgateSetupStep
+MsgSkipReason.!=(_:_:): static func != (lhs: Self, rhs: Self) -> Bool
+MsgSkipReason.hash(into:): func hash(into hasher: inout Hasher)
+MsgSkipReason.hashValue: var hashValue: Int { get }
+MsgSkipReason.localizedDescription: var localizedDescription: String { get }
 SwiftUICore View.clikgateMessages(): @MainActor func clikgateMessages() -> some View
 SwiftUICore View.clikgateScreen(_:): @MainActor func clikgateScreen(_ name: String) -> some View
 [spi] ClikgateMessages.actionFailed(_:): @MainActor static func actionFailed(_ key: String)
@@ -843,3 +847,122 @@ SwiftUICore View.clikgateScreen(_:): @MainActor func clikgateScreen(_ name: Stri
 [spi] ClikgatePlaceView.fail(_:): @MainActor func fail(_ reason: String = "render_failed")
 [spi] ClikgatePlaceView.keepShowing(): @MainActor func keepShowing()
 [spi] ClikgatePlaceView.onHeight(_:): @MainActor func onHeight(_ listener: ((CGFloat, Bool) -> Void)?)
+[spi] MsgBlock.extra: var extra: AnyObject? { get }
+[spi] MsgBlock.made(_:_:_:_:_:_:_:_:_:_:_:_:_:): static func made(_ id: String, _ kind: Int, _ extra: AnyObject?, _ look: MsgStyle?, _ raw: MsgRawStyle?, _ text: String?, _ label: String?, _ alt: String?, _ asset: String?, _ icon: String?, _ variant: String?, _ parts: [MsgBlock], _ row: Int) -> MsgBlock
+[spi] MsgBlock.number: var number: Int { get }
+[spi] MsgBlock.parts: var parts: ContiguousArray<MsgBlock> { get }
+[spi] MsgBlock.style: var style: MsgRawStyle { get }
+[spi] MsgBlock.word(_:): func word(_ index: Int) -> String?
+[spi] MsgBlock: final class MsgBlock
+[spi] MsgBlockAddOn.check(_:format:story:): func check(_ layouts: [MsgLayout], format: Int, story: Bool) -> Bool
+[spi] MsgBlockAddOn.lay(_:_:_:_:_:_:): func lay(_ block: MsgBlock, _ pass: any MsgBlockLaying, _ style: MsgStyle, _ maxWidth: Double, _ fixedWidth: Double?, _ fixedHeight: Double?) throws -> MsgBox?
+[spi] MsgBlockAddOn.names: var names: String { get }
+[spi] MsgBlockAddOn.plan(_:_:): func plan(_ layout: MsgLayout, _ one: (String) throws -> MsgSurfaceLayout) throws -> MsgSurfaceLayout?
+[spi] MsgBlockAddOn.read(_:_:depth:mode:layered:): func read(_ json: [String : Any], _ reader: any MsgBlockReading, depth: Int, mode: Int, layered: Bool) -> MsgBlock?
+[spi] MsgBlockAddOn.states(_:): func states(_ surface: MsgSurfaceLayout) -> [MsgSurfaceLayout]
+[spi] MsgBlockAddOn.taps(_:_:): func taps(_ surface: MsgSurfaceLayout, _ candidates: ContiguousArray<MsgBox>) -> Bool
+[spi] MsgBlockAddOn: protocol MsgBlockAddOn : AnyObject
+[spi] MsgBlockHost.install(_:builtFor:): static func install(_ addOn: any MsgBlockAddOn, builtFor version: String) -> Bool
+[spi] MsgBlockHost.installed: static var installed: (any MsgBlockAddOn)? { get set }
+[spi] MsgBlockHost: enum MsgBlockHost
+[spi] MsgBlockLaying.container(_:_:_:_:): func container(_ block: MsgBlock, _ style: MsgStyle, _ width: Double, _ height: Double?) throws -> MsgBox
+[spi] MsgBlockLaying.lay(_:_:_:): func lay(_ block: MsgBlock, _ width: Double, _ root: Bool) throws -> MsgBox
+[spi] MsgBlockLaying.modeNumber: var modeNumber: Int { get }
+[spi] MsgBlockLaying.state: var state: String? { get }
+[spi] MsgBlockLaying.style(_:): func style(_ block: MsgBlock) throws -> MsgStyle
+[spi] MsgBlockLaying.textScale: var textScale: Double { get }
+[spi] MsgBlockLaying.width(_:_:_:): func width(_ textId: String?, _ size: Double, _ weight: Int) throws -> Double
+[spi] MsgBlockLaying: protocol MsgBlockLaying : AnyObject
+[spi] MsgBlockReading.buttons: var buttons: Int { get }
+[spi] MsgBlockReading.id(_:): func id(_ json: [String : Any]) -> String?
+[spi] MsgBlockReading.picture(_:_:): func picture(_ asset: String, _ alt: String)
+[spi] MsgBlockReading.reader: var reader: MsgReader { get }
+[spi] MsgBlockReading.style(_:_:_:_:_:_:): func style(_ json: [String : Any], _ key: String, _ reads: UInt32, _ custom: Bool, _ layered: Bool, _ size: Double) -> MsgRawStyle
+[spi] MsgBlockReading.text(_:_:_:): func text(_ json: [String : Any], _ key: String, _ required: Bool) -> String?
+[spi] MsgBlockReading.tree(_:_:): func tree(_ json: [String : Any], _ depth: Int) -> MsgBlock?
+[spi] MsgBlockReading.trees: var trees: Int { get }
+[spi] MsgBlockReading: protocol MsgBlockReading : AnyObject
+[spi] MsgBlockStage.built(_:): @MainActor func built(_ surface: any MsgSurfaceDrawing)
+[spi] MsgBlockStage.view(_:_:_:): @MainActor func view(_ box: MsgBox, _ surface: any MsgSurfaceDrawing, _ ordinary: () throws -> UIView) throws -> UIView?
+[spi] MsgBlockStage: @MainActor protocol MsgBlockStage : AnyObject
+[spi] MsgBox.block: let block: MsgBlock
+[spi] MsgBox.gauge(_:_:): func gauge(_ done: Int, _ total: Int)
+[spi] MsgBox.init(_:_:w:h:): init(_ block: MsgBlock, _ style: MsgStyle, w: Double, h: Double)
+[spi] MsgBox.parts: var parts: ContiguousArray<MsgBox> { get set }
+[spi] MsgBox.style: let style: MsgStyle
+[spi] MsgBox.subscript(_:): subscript(k: Int) -> Double { get set }
+[spi] MsgBox: final class MsgBox
+[spi] MsgBoxDrawing.box: @MainActor var box: MsgBox { get }
+[spi] MsgBoxDrawing.onTap: @MainActor var onTap: ((MsgBox) -> Void)? { get set }
+[spi] MsgBoxDrawing.recolor(_:): @MainActor func recolor(_ color: CGColor?)
+[spi] MsgBoxDrawing: @MainActor protocol MsgBoxDrawing : AnyObject
+[spi] MsgLayout.dropWholeTap(): func dropWholeTap()
+[spi] MsgLayout.modeNumber: var modeNumber: Int { get }
+[spi] MsgLayout.trees: var trees: [MsgBlock?] { get }
+[spi] MsgLayout.version: var version: Int { get }
+[spi] MsgLayout: final class MsgLayout
+[spi] MsgRawStyle.number(_:): func number(_ k: Int) -> Double
+[spi] MsgRawStyle.sized(_:): static func sized(_ size: Int) -> MsgRawStyle
+[spi] MsgRawStyle: final class MsgRawStyle
+[spi] MsgReader.bool(_:_:): func bool(_ object: [String : Any]?, _ key: String) -> Bool?
+[spi] MsgReader.fail(_:): func fail(_ why: MsgSkipReason)
+[spi] MsgReader.isBroken: var isBroken: Bool { get }
+[spi] MsgReader.list(_:_:): func list(_ object: [String : Any]?, _ key: String) -> [Any]?
+[spi] MsgReader.number(_:_:): func number(_ object: [String : Any]?, _ key: String) -> Double?
+[spi] MsgReader.only(_:_:else:): func only(_ object: [String : Any]?, _ keys: String, else why: MsgSkipReason = .unknownField)
+[spi] MsgReader.string(_:_:): func string(_ object: [String : Any]?, _ key: String) -> String?
+[spi] MsgReader.value(_:_:): func value(_ object: [String : Any]?, _ key: String) -> Any?
+[spi] MsgReader: final class MsgReader
+[spi] MsgSkipReason.actionFailed: case actionFailed
+[spi] MsgSkipReason.actionUnavailable: case actionUnavailable
+[spi] MsgSkipReason.actionUnsafe: case actionUnsafe
+[spi] MsgSkipReason.assetCorrupt: case assetCorrupt
+[spi] MsgSkipReason.assetMissing: case assetMissing
+[spi] MsgSkipReason.assetStoreFull: case assetStoreFull
+[spi] MsgSkipReason.blockNotDrawn: case blockNotDrawn
+[spi] MsgSkipReason.circuitOpen: case circuitOpen
+[spi] MsgSkipReason.faultInjected: case faultInjected
+[spi] MsgSkipReason.hostUnavailable: case hostUnavailable
+[spi] MsgSkipReason.imageDecodeFailed: case imageDecodeFailed
+[spi] MsgSkipReason.imageFormatUnsupported: case imageFormatUnsupported
+[spi] MsgSkipReason.imageTooLarge: case imageTooLarge
+[spi] MsgSkipReason.init(rawValue:): init?(rawValue: Int)
+[spi] MsgSkipReason.internalError: case internalError
+[spi] MsgSkipReason.invalidLayout: case invalidLayout
+[spi] MsgSkipReason.layoutFailed: case layoutFailed
+[spi] MsgSkipReason.layoutTimeout: case layoutTimeout
+[spi] MsgSkipReason.limitExceeded: case limitExceeded
+[spi] MsgSkipReason.memoryLow: case memoryLow
+[spi] MsgSkipReason.outOfMemory: case outOfMemory
+[spi] MsgSkipReason.prepareTimeout: case prepareTimeout
+[spi] MsgSkipReason.previousCrash: case previousCrash
+[spi] MsgSkipReason.renderFailed: case renderFailed
+[spi] MsgSkipReason.renderTimeout: case renderTimeout
+[spi] MsgSkipReason.schemaVersionUnsupported: case schemaVersionUnsupported
+[spi] MsgSkipReason.signatureInvalid: case signatureInvalid
+[spi] MsgSkipReason.textMissing: case textMissing
+[spi] MsgSkipReason.unknownAction: case unknownAction
+[spi] MsgSkipReason.unknownBlock: case unknownBlock
+[spi] MsgSkipReason.unknownField: case unknownField
+[spi] MsgSkipReason.unknownIcon: case unknownIcon
+[spi] MsgSkipReason.unknownStyle: case unknownStyle
+[spi] MsgSkipReason: enum MsgSkipReason
+[spi] MsgStyle.color(_:): func color(_ k: Int) -> Int
+[spi] MsgStyle.fill(from:): func fill(from other: MsgStyle)
+[spi] MsgStyle.init(): init()
+[spi] MsgStyle.setColor(_:_:): func setColor(_ k: Int, _ value: Int)
+[spi] MsgStyle.subscript(_:): subscript(k: Int) -> Double { get set }
+[spi] MsgStyle: final class MsgStyle
+[spi] MsgSurfaceDrawing.blockViews: @MainActor var blockViews: ContiguousArray<UIView> { get }
+[spi] MsgSurfaceDrawing.content: @MainActor var content: UIView { get }
+[spi] MsgSurfaceDrawing.isPreview: @MainActor var isPreview: Bool { get }
+[spi] MsgSurfaceDrawing.onHold: @MainActor var onHold: ((Bool) -> Void)? { get }
+[spi] MsgSurfaceDrawing.record(_:_:remember:): @MainActor func record(_ type: String, _ fields: [String : Any], remember: Int)
+[spi] MsgSurfaceDrawing.remembers(_:): @MainActor func remembers(_ kind: Int) -> Bool
+[spi] MsgSurfaceDrawing.show(_:): @MainActor func show(_ other: MsgSurfaceLayout) throws
+[spi] MsgSurfaceDrawing.surface: @MainActor var surface: MsgSurfaceLayout { get }
+[spi] MsgSurfaceDrawing.words(_:): @MainActor func words(_ id: String?) -> String?
+[spi] MsgSurfaceDrawing: @MainActor protocol MsgSurfaceDrawing : AnyObject
+[spi] MsgSurfaceLayout.boxes: let boxes: ContiguousArray<MsgBox>
+[spi] MsgSurfaceLayout.settle(_:_:_:): func settle(_ candidates: ContiguousArray<MsgBox>, _ eligible: ContiguousArray<MsgBox>, _ parts: ContiguousArray<MsgBox>)
+[spi] MsgSurfaceLayout: final class MsgSurfaceLayout

@@ -491,6 +491,27 @@ void main() {
     expect(kit.reports, ['iam_pop:host_unavailable']);
   });
 
+  messageTest('a pop-up drawn again is noted as being drawn until the new drawing has been up for a moment',
+      (tester, kit) async {
+    await tester.pumpWidget(kit.app(const [Text('the app')]));
+    kit.runtime.overlay.show(pop('iam_pop', 'bottom_sheet'));
+    await kit.settle(const Duration(milliseconds: 600));
+    expect(kit.noted, isEmpty);
+    kit.runtime.overlay.redraw(requestOf('iam_pop', format: 'bottom_sheet', texts: {...cardTexts, 't_title': 'Kaabo'}));
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 1));
+    }
+    expect(find.bySemanticsLabel('Kaabo'), findsOneWidget);
+    expect(kit.noted, contains('iam_pop'), reason: 'the first drawing going does not take the note of the second');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(kit.noted, contains('iam_pop'));
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump();
+    expect(kit.noted, isEmpty);
+    kit.runtime.overlay.dismiss('close');
+    await kit.settle();
+  });
+
   messageTest('a pop-up is drawn again in place for another language, and for a new width: the same showing',
       (tester, kit) async {
     await tester.pumpWidget(kit.app(const [Text('the app')]));

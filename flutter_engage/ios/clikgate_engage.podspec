@@ -5,7 +5,7 @@
 #
 Pod::Spec.new do |s|
   s.name             = 'clikgate_engage'
-  s.version          = '3.0.0'
+  s.version          = '3.0.1'
   s.summary          = 'Clikgate Engage for Flutter (iOS side): in-app messages drawn with Flutter widgets.'
   s.description      = <<-DESC
 The iOS side of the clikgate_engage Flutter plugin. It tells the Dart add-on what the app is to the phone

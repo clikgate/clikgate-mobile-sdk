@@ -1,0 +1,5 @@
+ClikgateNotificationService.attachImage(to:completion:): @discardableResult static func attachImage(to request: UNNotificationRequest, completion: @escaping (UNNotificationContent) -> Void) -> URLSessionTask?
+ClikgateNotificationService.didReceive(_:withContentHandler:): override func didReceive(_ request: UNNotificationRequest, withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void)
+ClikgateNotificationService.imageURL(_:): static func imageURL(_ userInfo: [AnyHashable : Any]) -> URL?
+ClikgateNotificationService.serviceExtensionTimeWillExpire(): override func serviceExtensionTimeWillExpire()
+ClikgateNotificationService: class ClikgateNotificationService

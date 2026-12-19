@@ -15,7 +15,7 @@ Integration guide: [docs/react-native-engage.md](https://github.com/clikgate/cli
 ## Requirements
 
 - React Native 0.76 or later with the **New Architecture**, as `@clikgate/react-native`.
-- `@clikgate/react-native` 2.1.8 or later (below 3.0.0), set up as its own guide says.
+- `@clikgate/react-native` 2.2.0 or later (below 3.0.0), set up as its own guide says.
 - Expo: SDK 52 or later, with a development build or `npx expo prebuild`. Expo Go can't load native code, so
   in-app messages stay off there.
 
@@ -37,6 +37,11 @@ Expo: add the plugin, then build again (`npx expo prebuild` or a development bui
 
 The plugin takes no options and changes no file. It warns at prebuild when your app switches the New Architecture
 off, because in-app messages then stay off.
+
+Questions and rewards (the Question and Reveal blocks) are an optional add-on of their own:
+[`@clikgate/react-native-engage-blocks`](https://www.npmjs.com/package/@clikgate/react-native-engage-blocks), in
+the same version as this package, with one call, `installBlocks()`. Apps without it carry none of the blocks' code
+and are never sent messages that hold one.
 
 ## Set up in five steps
 
@@ -149,8 +154,8 @@ Messages write them `{{first_name}}` or `{{first_name|there}}`. `Engage` is `Cli
   message's names. Return text, within 300 ms. A name left out, a value that isn't text (format a number yourself),
   a throw or a late answer shows the fallback, and the message still shows on time.
 - Nobody signed in: return nothing (`{}` or `undefined`). There is nothing to clear on sign-out.
-- Values aren't stored, logged or sent. Pictures for the dashboard from a paired phone cover them, unless the phone
-  was paired with "Pair and show my values".
+- Values aren't stored, logged or sent. Pictures for the dashboard from a paired phone always cover
+  them, in texts and in button labels alike.
 - Give the function at every start of your JavaScript: it is JavaScript state, gone after a reload in development
   until your startup code runs again.
 - Keep it fast and free of side effects: it can be called again before an earlier call has answered, and after 8
@@ -277,7 +282,7 @@ Deep links, attribution, goals and referrals are never affected.
 | `old_architecture` | The app runs React Native's old architecture. |
 | `not_linked` | The native code of this package isn't in the build (Expo Go, or not rebuilt after install). |
 | `sdk_missing` | `@clikgate/react-native` couldn't be loaded. A bare React Native app doesn't build without it, so this is seen in tests, and in apps whose bundler lets a missing package through. |
-| `sdk_too_old` | `@clikgate/react-native` is older than 2.1.8. |
+| `sdk_too_old` | `@clikgate/react-native` is older than 2.2.0. |
 | `sdk_too_new` | `@clikgate/react-native` is 3.0.0 or later. |
 | `native_mismatch` | The native code in the app can't work with this JavaScript: rebuild the app. |
 | `not_configured` | `ClikgateMessages.configure` hasn't been called, or hasn't answered yet. |

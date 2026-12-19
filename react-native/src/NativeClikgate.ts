@@ -23,6 +23,8 @@ export interface Spec extends TurboModule {
   identifyUser(args: UnsafeObject): Promise<void>;
   setTrackingEnabled(args: UnsafeObject): Promise<void>;
   setPushToken(args: UnsafeObject): Promise<void>;
+  setPushOptOut(args: UnsafeObject): Promise<void>;
+  handlePushOpened(args: UnsafeObject): Promise<boolean>;
   handleUrl(args: UnsafeObject): Promise<boolean>;
   referralsApplyCode(args: UnsafeObject): Promise<UnsafeObject>;
   referralsReferredBy(args: UnsafeObject): Promise<UnsafeObject>;

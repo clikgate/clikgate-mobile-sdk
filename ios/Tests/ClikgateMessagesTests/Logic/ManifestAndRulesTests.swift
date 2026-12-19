@@ -1,5 +1,5 @@
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// Reading manifests, and the rules the phone applies itself: schedule, phone conditions, quiet screens, priority,
 /// carousel slides and the limits kept on the phone.

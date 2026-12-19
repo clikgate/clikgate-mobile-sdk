@@ -17,8 +17,8 @@ in-app messages doesn't add it, and pays nothing for it.
 
 ```yaml
 dependencies:
-  clikgate_flutter: ^2.1.8
-  clikgate_engage: ^3.0.0
+  clikgate_flutter: ^2.2.0
+  clikgate_engage: ^3.0.1
 ```
 
 Versions of this package start at 3.0.0. `clikgate_engage` 2.0.0 was an earlier package (referral links,
@@ -26,7 +26,7 @@ leaderboards, promo codes and share helpers); those are part of `clikgate_flutte
 (`import 'package:clikgate_flutter/engage.dart'`).
 
 pub keeps your app on a Clikgate SDK version this release works with. If an override puts another one in the app,
-Engage doesn't start and writes one line to the log (`Clikgate Engage 3.0.0 needs Clikgate SDK 2.1.8 or later; this
+Engage doesn't start and writes one line to the log (`Clikgate Engage 3.0.1 needs Clikgate SDK 2.1.8 or later; this
 app has …`). It never crashes the app.
 
 ## Set up
@@ -175,9 +175,8 @@ build or in the app from the store. Two ways to pair one:
 - **The QR code.** The dashboard's QR code is a Clikgate link: scanned on the phone, it opens your app like any of
   your links. The add-on then asks on the phone, "Pair this phone to preview drafts?", with your app's name, and
   pairs only when the person taps "Pair". Your app needs no code for this, only what it already does to pass its
-  links to the Clikgate SDK (and the host widget of step 3, where the question is shown). "Pair and show my values"
-  pairs too, and lets the pictures this phone takes for the dashboard show your app's own values instead of
-  covering them.
+  links to the Clikgate SDK (and the host widget of step 3, where the question is shown). The pictures a paired phone
+  takes for the dashboard always cover your app's own values: they never leave the phone.
 - **A code.** Your app takes the code the dashboard shows on a screen of its own and hands it over. If your app
   scans the QR code itself, hand over the text it read (the pairing link): `pair` takes the code out of it. The
   add-on then asks on the phone the same question, over your app, and sends the code only when the person taps

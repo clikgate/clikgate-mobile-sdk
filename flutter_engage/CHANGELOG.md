@@ -4,6 +4,16 @@ Clikgate Engage is the add-on for in-app messages: `clikgate_engage`, next to th
 (`clikgate_flutter`), which it needs and never changes. It has its own versions. The Clikgate SDK's changes are in
 [../flutter/CHANGELOG.md](../flutter/CHANGELOG.md).
 
+## 3.0.1: Safer retries, readable dark mode (unreleased)
+
+- **Retries.** A manifest that can't be read, or that fails while it is taken in, now waits like one that got no
+  answer (60, 120, 240, 480, then 900 seconds). Only a manifest taken in resets the wait.
+- **Dark mode keeps badges and buttons readable.** In dark mode the text on a badge or a filled button is now decided
+  by what it sits on (the primary colour for a button, the accent for a badge): of the app's on-primary colour and the
+  neutral dark one (`#0B1220`), the one with the better contrast there. A dark on-primary the app gives is used as
+  given, and light mode is unchanged.
+- Nothing added to or removed from the API. Works with `clikgate_flutter` 2.1.8 and later, below 3.0.0.
+
 ## 3.0.0: In-app messages
 
 - **Stories.** A place can show a row of up to 8 story circles, sliding sideways: a ring in the theme's primary

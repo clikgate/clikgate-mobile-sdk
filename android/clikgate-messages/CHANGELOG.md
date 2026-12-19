@@ -4,7 +4,32 @@ Clikgate Engage is the add-on for in-app messages: `com.clikgate:clikgate-engage
 (`com.clikgate:clikgate-android`), which it needs and never changes. It has its own versions. The Clikgate SDK's
 changes are in [../CHANGELOG.md](../CHANGELOG.md).
 
-## 1.0.0 (unreleased): In-app messages
+## 1.1.0 (unreleased): Questions and rewards
+
+- **Questions and rewards, as an add-on of their own.** Two new blocks, drawn by a second package,
+  `com.clikgate:clikgate-engage-blocks` (always the same version as Clikgate Engage). A **Question** asks up to
+  three questions, one at a time: one choice, several choices, a rating of stars or faces, or a short answer.
+  A **Reveal** hides a reward under a cover until it is tapped (flip, open, shine or burst; one short fade when the
+  phone has animations off), and its **code** is copied with a tap. Add the package and call
+  `ClikgateEngageBlocks.install()` once when the app starts. Only then does the app tell Clikgate it can draw the
+  two blocks, and only then is it sent messages that hold one. An app without the package is never sent one, and
+  nothing else about its messages changes; a message with a block that still reaches it is not shown, and reported
+  as `block_not_drawn`. New events: `inapp_question_answered` (one a question, sent only at the final Submit),
+  `inapp_reveal` (once per person and message) and `inapp_code_copied`. Answers are your customers' own words:
+  they are never logged and never stored on the phone after they are sent. Both blocks work with a keyboard and
+  with TalkBack. In a native Android app the blocks add 46.3 KB after R8; the build holds them to 50 KB at most.
+- **Previews keep your app's values on the phone.** Pictures taken for a preview always cover the values your app fills
+  in.
+- **Dark mode keeps badges and buttons readable.** In dark mode the text on a badge or a filled button is now decided
+  by what it sits on (the primary colour for a button, the accent for a badge): of the app's on-primary colour and the
+  neutral dark one (`#0B1220`), the one with the better contrast there. A dark on-primary the app gives is used as
+  given, and light mode is unchanged.
+- **Size.** In a native Android app that already has the Clikgate SDK, Clikgate Engage adds 356.3 KB after R8; the
+  build holds a native app to 360 KB at most. When its Compose layer is used it is 362.5 KB, and in an app made with
+  React Native or Flutter 362.1 KB.
+- Works with Clikgate SDK 2.1.8 and later, below 3.0.0, as 1.0.0 does.
+
+## 1.0.0: In-app messages
 
 - **Stories.** A place can show a row of up to 8 story circles: a ring in the theme's primary colour until a
   story is opened, grey after; unseen first, then by priority; named for screen readers ("Story: Offers, not

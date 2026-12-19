@@ -115,6 +115,10 @@ PUSH = obj(
         "provider": {"enum": ["apns", "fcm"]},
         "token": {"type": "string", "minLength": 1, "maxLength": 4096},
         "apns_environment": {"enum": ["production", "sandbox", None]},
+        # The device's notification permission and the app's own push opt-out (`setPushOptOut`). Sent only when
+        # known; left out means unchanged. Clikgate never sends a flow push to a `denied` or opted-out device.
+        "notifications": {"enum": ["allowed", "provisional", "denied"]},
+        "opt_out": {"type": "boolean"},
     },
     ["provider", "token"],
     additional=False,
@@ -301,6 +305,9 @@ SCHEMAS: dict[str, dict] = {
                     "probabilistic_matching": {"type": "boolean"},
                     "apple_search_ads": {"type": "boolean"},
                     "uninstall_tracking": {"type": "boolean"},
+                    # Register the device's push token (Clikgate sends the app's flow pushes, or checks for
+                    # uninstalls with its keys). Older servers omit it: SDKs then read `uninstall_tracking`.
+                    "push_tokens": {"type": "boolean"},
                     "collect_advertising_id": {"type": "boolean"},
                     "restricted_mode": {"type": "boolean"},
                     "attestation": obj(
@@ -618,6 +625,10 @@ SCHEMAS: dict[str, dict] = {
     ),
     "push_token_request": obj({**PUSH["properties"], "consent": nullable(CONSENT)}, ["provider", "token"], additional=False),
     "opt_out_request": obj({"opt_out": {"type": "boolean"}}, ["opt_out"], additional=False),
+    # POST /v1/sdk/push/opened: the person opened a push Clikgate sent (`cg.d` / `cg_d` of the payload)
+    "push_opened_request": obj(
+        {"delivery_id": {"type": "string", "pattern": r"^pdl_[0-9A-Z]{26}$"}}, ["delivery_id"], additional=False
+    ),
     "attest_challenge_response": obj(
         {"challenge": {"type": "string"}, "nonce": {"type": "string"}, "expires_at": TIMESTAMP},
         ["challenge", "nonce", "expires_at"],
@@ -891,7 +902,7 @@ FIXTURES: dict[str, dict] = {
     "install_request_android": {
         "installation_id": "6a1f0c2e-4b7d-4c1a-9e2f-0d3b5a7c9e11",
         "app_version": "3.4.1",
-        "sdk_version": "2.1.8",
+        "sdk_version": "2.2.0",
         "platform": "android",
         "os_version": "14",
         "device_model": "Pixel 8",
@@ -927,7 +938,7 @@ FIXTURES: dict[str, dict] = {
         "installation_id": "b8c2d4e6-1a3c-4e5f-8a7b-9c0d1e2f3a4b",
         "keychain_previous_installation_id": None,
         "app_version": "3.4.1",
-        "sdk_version": "2.1.8",
+        "sdk_version": "2.2.0",
         "platform": "ios",
         "os_version": "18.1",
         "device_model": "iPhone15,2",
@@ -1146,6 +1157,14 @@ FIXTURES: dict[str, dict] = {
     # Each SDK keeps the same list in one place and its tests compare it with this file.
     "shared_link_domains": {"shared_link_domains": SHARED_LINK_DOMAINS},
     "push_app_message": {"type": "chat", "body": "hi"},
+    # A flow push Clikgate sent: APNs userInfo (`cg.t == "fp"`, `cg.d` delivery ID, `cg.l` deep link, `cg.i` image)
+    # and the FCM data map (the same keys as `cg_*`)
+    "push_apns_flow": {
+        "aps": {"alert": {"title": "Your basket", "body": "Still thinking it over?"}, "sound": "default", "mutable-content": 1},
+        "cg": {"t": "fp", "d": "pdl_01JABCDEFGHJKMNPQRSTVWXYZ0", "l": "myapp://basket", "i": "https://cdn.example.com/basket.png"},
+    },
+    "push_fcm_flow": {"cg_t": "fp", "cg_d": "pdl_01JABCDEFGHJKMNPQRSTVWXYZ0", "cg_l": "myapp://basket"},
+    "push_opened_request": {"delivery_id": "pdl_01JABCDEFGHJKMNPQRSTVWXYZ0"},
 }
 
 # A pre-Part-3 server: `/config` without `link_domains` (SDKs fall back to the configured linkDomains).
@@ -1192,7 +1211,7 @@ FIXTURES["install_request_ios_signals"] = {
 FIXTURES["install_request_opted_out"] = {
     "installation_id": FIXTURES["install_request_android"]["installation_id"],
     "app_version": "3.4.1",
-    "sdk_version": "2.1.8",
+    "sdk_version": "2.2.0",
     "platform": "android",
     "consent": {
         "analytics": "denied",
@@ -1278,7 +1297,7 @@ FIXTURES["consent_response"] = {"ok": True}
 FIXTURES["install_ping_request"] = {
     "platform": "android",
     "app_version": "3.4.1",
-    "sdk_version": "2.1.8",
+    "sdk_version": "2.2.0",
     "consent": {"analytics": "unknown", "attribution": "denied", "ad_user_data": "denied", "ad_personalization": "denied", "region": "DE", "updated_at": "2026-10-20T10:05:00Z"},
 }
 FIXTURES["install_ping_response"] = {"ok": True}
@@ -1394,6 +1413,7 @@ FIXTURE_SCHEMA = {
     "open_request": "open_request",
     "resolve_request": "resolve_request",
     "consent_request": "consent_request",
+    "push_opened_request": "push_opened_request",
     "consent_response": "consent_response",
     "install_ping_request": "install_ping_request",
     "install_ping_response": "install_ping_response",
@@ -1413,7 +1433,7 @@ FIXTURE_SCHEMA = {
 # ---- existing-user fixtures ----
 FIXTURES["install_request_android_existing"] = {
     **FIXTURES["install_request_android"],
-    "sdk_version": "2.1.8",
+    "sdk_version": "2.2.0",
     "install_channel": "store",
     "debuggable": False,
     "preinstalled": False,
@@ -1428,7 +1448,7 @@ FIXTURES["install_request_android_existing"] = {
 }
 FIXTURES["install_request_ios_existing"] = {
     **{k: v for k, v in FIXTURES["install_request_ios"].items() if k not in ("pasteboard_token", "pasteboard_outcome")},
-    "sdk_version": "2.1.8",
+    "sdk_version": "2.2.0",
     "keychain_previous_installation_id": "0f6b8a2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c",
     "keychain_restored_from_other_device": True,
     "install_channel": "app_store",
@@ -1439,7 +1459,7 @@ FIXTURES["install_request_ios_existing"] = {
 # Tracking consent denied: no dates, only whether the app was installed before the start date.
 FIXTURES["install_request_android_consent_denied"] = {
     **FIXTURES["install_request_opted_out"],
-    "sdk_version": "2.1.8",
+    "sdk_version": "2.2.0",
     "install_channel": "store",
     "installer_package": "com.android.vending",
     "debuggable": False,

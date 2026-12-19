@@ -1,5 +1,5 @@
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// The app's own values in a message's words: asked for just before drawing, plain text only, never kept.
 final class LocalValuesTests: XCTestCase {

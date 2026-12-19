@@ -1,7 +1,71 @@
 # Changelog — Clikgate iOS SDK
 
 
-## Unreleased: In-app messages
+## 2.2.0 (unreleased): Pushes Clikgate sends for your flows
+
+- **The push token follows `push_tokens`.** `/v1/sdk/config`'s `features.push_tokens` says whether the app uses
+  device tokens (Clikgate sends its flow pushes, or checks for uninstalls); servers without it are read through
+  `uninstall_tracking` as before. While it is off the SDK sends no token and doesn't register for one; when it
+  comes back on the token is sent again.
+- **New product `ClikgatePush`** (Swift Package Manager), so the core SDK stays the size
+  it was: add it to the app target and `import ClikgatePush` for the two calls below. Without it, the token goes alone.
+- **Permission and opt-out.** With `ClikgatePush`, the token goes with the notification permission (`notifications`:
+  `allowed`, `provisional`, `denied`; read at launch and each time the app is active again, never asked for) and the
+  app's own push opt-out, new `Clikgate.shared.setPushOptOut(_:)`. Either changing sends the token again; the token
+  alone is recognised as already sent, so upgrading sends nothing new.
+- **Opens.** New `Clikgate.shared.handlePushOpened(_:)`, in `ClikgatePush`: pass the `userInfo` of each notification
+  opened; for a Clikgate flow push (`cg.t == "fp"`, or `cg_t` through Firebase) it reports the open
+  (`POST /v1/sdk/push/opened`, up to 5 attempts, once the install is done and consent allows) and returns true.
+- **Images.** New product and pod `ClikgateNotificationService` for the app's Notification Service Extension:
+  subclass `ClikgateNotificationService`, or call `attachImage(to:completion:)`. It stands alone (no Clikgate SDK
+  needed, nothing sent) and leaves every other push unchanged. The image has a session of its own: never in Low Data
+  Mode, at most 5 MB, 10 seconds without a byte or 20 in all, JPEG, PNG, GIF, WebP or HEIC only; the download stops
+  when the extension's time runs out (`attachImage` now returns it, to cancel).
+- **XCFrameworks of every module.** `ClikgatePush`, `ClikgateNotificationService` and, with the in-app messages,
+  `ClikgateEngageBlocks` are now also binaries on the GitHub releases.
+- **Limits on the push calls.** An opened push is reported once (delivery IDs `pdl_` + 26 characters; the last 20
+  are remembered on the phone), one at a time, at most 30 an hour; up to 5 wait for `configure` and the install. One
+  push token at a time is on its way (what changed meanwhile goes when it is back, also when it was set back to what it
+  was), an unchanged token, permission or opt-out isn't sent again, one Clikgate refuses for good isn't sent again in the
+  launch, and at most 20 go an hour. An open's retries stop when tracking is turned off or the SDK key is refused. Both give up when the server asks for a wait over 5 minutes. A server-asked wait is never shorter than the
+  usual one, so `Retry-After: 0` doesn't retry at once. `setPushOptOut` before `configure` is kept. The permission read
+  gives up after a second (the last value is kept) and never holds up the launch. There is no Low Data Mode rule for
+  these small calls.
+
+## Clikgate Engage 1.1.0 (unreleased): Questions and rewards
+
+In the Swift package from 2.2.0.
+
+- **Questions and rewards, as an add-on of their own.** Two new blocks, drawn by a second add-on,
+  `ClikgateEngageBlocks` (Swift Package Manager product and pod; always the same version as Clikgate Engage). A
+  **Question** asks up to three questions, one at a time: one choice, several choices, a rating of stars or faces, or
+  a short answer. A **Reveal** hides a reward under a cover until it is tapped (flip, open, shine or burst; one short
+  fade with Reduce Motion on), and its **code** is copied with a tap. Call `ClikgateEngageBlocks.install()` once when
+  the app starts. Only then does the app tell Clikgate it can draw the two blocks (`Clikgate-Layout-Blocks`), and only
+  then is it sent messages that hold one. An app without it is never sent one, and nothing else about its messages
+  changes; a message with a block that still reaches it is not shown, and reported as `block_not_drawn`. New events:
+  `inapp_question_answered` (one a question, sent only at the final Submit), `inapp_reveal` (once per person and
+  message) and `inapp_code_copied`. Answers are your customers' own words: they are never logged and never stored on
+  the phone. Messages a flow grants a person are counted for that grant (`grant_id`) and shown once. The manifest
+  call says `Clikgate-Layout-Schema: 3`.
+- **Safer by design.** The manifest is asked for at most 30 times an hour whoever asks (a paired phone's follow its
+  preview waits), and a request kept while one was on its way waits for the usual wait when that one failed.
+  Installing the blocks add-on from any thread is safe while messages are read, and a damaged kept manifest is
+  deleted instead of stopping the app.
+- **Previews keep your app's values on the phone.** A preview's picture always covers them with grey boxes.
+- **Dark mode keeps badges and buttons readable.** In dark mode the text on a badge or a filled button is now decided
+  by what it sits on (the primary colour for a button, the accent for a badge): of the app's on-primary colour and the
+  neutral dark one (`#0B1220`), the one with the better contrast there. A dark on-primary the app gives is used as
+  given, and light mode is unchanged.
+- A check for messages asked for while one is on its way (a phone that has just paired, say) is made once that one
+  is back, so a preview published meanwhile is not missed. Your app's variable names are sent once when two reports
+  come close together.
+- **Size.** Clikgate Engage adds 719.5 KB to an app that has the Clikgate SDK (measured on its own, `-Osize`); the
+  build holds it under 721 KB. The Question and Reveal blocks add 132.7 KB on top of that, held under 135 KB.
+
+## Clikgate Engage 1.0.0: In-app messages
+
+In the Swift package since 2.1.8.
 
 - **Stories.** A place can show a row of up to 8 story circles: a ring in the theme's primary colour until a story
   is opened, grey after; unseen first, then by priority; named for VoiceOver ("Story: Offers, not seen"); shown only

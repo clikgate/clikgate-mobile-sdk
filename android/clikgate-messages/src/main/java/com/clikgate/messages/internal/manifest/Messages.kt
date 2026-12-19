@@ -43,6 +43,7 @@ import com.clikgate.messages.internal.host.OverlayHost
 import com.clikgate.messages.internal.host.OverlayRequest
 import com.clikgate.messages.internal.host.ScreenListener
 import com.clikgate.messages.internal.layout.Block
+import com.clikgate.messages.internal.layout.BlockAddOn
 import com.clikgate.messages.internal.layout.CarouselSettings
 import com.clikgate.messages.internal.layout.ImageSource
 import com.clikgate.messages.internal.layout.LayoutParser
@@ -123,7 +124,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     /** The clock that only runs forward, whatever the phone's date is set to (replaced in tests). */
     @Volatile @JvmField var uptime: () -> Long = android.os.SystemClock::elapsedRealtime
     /** The languages the app declares in its locale config, read once a launch (replaced in tests). */
-    @Volatile @JvmField var localeConfig: (Context) -> List<String> = Languages::appLanguages
+    @Volatile @JvmField var localeConfig: (Context) -> List<String> = { Languages.appLanguages(it) }
 
     // ------------------------------------------------------------------------------- the screen in front (main thread)
     /** The name the app last gave each of its screens (activities), held weakly. */
@@ -151,8 +152,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     @Volatile private var testKey = false
     @Volatile private var manifest: Manifest? = null
     private var etag: String? = null
-    private var ledger = Ledger(null)
-    private val events = EventQueue({ MessagesRuntime.http }, { MessagesRuntime.active && trusted }, { clock() })
+    @JvmField var ledger = Ledger(null)
+    @JvmField val events = EventQueue({ MessagesRuntime.http }, { MessagesRuntime.active && trusted }, { clock() })
     private val theme = AppTheme()
     private var lastFetch = 0L
     /** The placeholder values each message on show was filled with (its own, checked ones), for its buttons. */
@@ -225,7 +226,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         if (runtime.display == null) runtime.display = this
         if (runtime.overlayChrome == null) runtime.overlayChrome = Chrome
         if (runtime.carouselChrome == null) runtime.carouselChrome = Chrome
-        if (runtime.storyChrome == null) runtime.storyChrome = StoryHeader(::storyTitle)
+        if (runtime.storyChrome == null) runtime.storyChrome = StoryHeader { storyTitle(it) }
         if (runtime.storyListener == null) runtime.storyListener = StoryEvents
         Safety.setReporter(this)
         runtime.tracker.addListener(this)
@@ -313,7 +314,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         watchNetwork()
         // The app's open: one version check, then the manifest at once (a person's own audiences change too)
         Updates.start(app ?: return)
-        fetch()
+        // (a manifest that failed a moment ago, before the module slept and woke, keeps its own wait)
+        if (Updates.manifestDue()) fetch()
         // A preview phone waits for the dashboard's word once its manifest is in
         Updates.waitLoop()
         events.flush()
@@ -397,7 +399,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
      * dashboard sent it isn't (its waits have their own cap). Each message in the answer is checked before use.
      */
     fun fetch(counted: Boolean = true) {
-        if (!MessagesRuntime.active || !trusted) return
+        if (!MessagesRuntime.active || !trusted || Safety.tripped) return
         lastFetch = clock()
         Updates.fetching = true
         val headers = HashMap<String, String>()
@@ -408,6 +410,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         if (manifest != null) etag?.let { headers["If-None-Match"] = it }
         // The newest layout this build draws: block taps, stories and variables come with version 2
         headers["Clikgate-Layout-Schema"] = Limits.SCHEMA_VERSION.toString()
+        // And the optional blocks the app can draw, from what is installed now: nothing without the blocks add-on
+        BlockAddOn.installed?.let { headers["Clikgate-Layout-Blocks"] = it.names }
         // Which Clikgate Engage this is, and the oldest Clikgate SDK it works with (for "Check my setup"). In an app
         // made with another framework, beside them: the package that wraps the add-on there, which is what that
         // app's developer installs and updates, and the oldest version of the framework's SDK package it needs
@@ -422,9 +426,10 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             // The version this manifest is at least as new as
             val asked = Updates.latest
             // At most 30 manifest calls an hour, counted right here, whatever asked for them
-            if (counted && !Updates.take(Updates.manifests)) {
+            // (the module was stopped while this waited its turn: no call, and no failure either)
+            if (!Updates.on() || (counted && !Updates.take(Updates.manifests))) {
                 // Not a failure: it is asked for again when the oldest call of the hour leaves it
-                MsgLog.d("30 manifest calls in the last hour: this one waits")
+                if (Updates.on()) MsgLog.d("30 manifest calls in the last hour: this one waits")
                 return@onNetwork MessageThreads.onState({ Updates.capped() }) { Updates.capped() }
             }
             val answer = MessagesRuntime.http.call("GET", MSG + path, null, headers, MAX_MANIFEST)
@@ -443,8 +448,13 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         if (m == null || body == null) return
         MessagesRuntime.gate.manifestSays(m.active, m.reason)
         etag = tag
-        write(File(dir ?: return, "manifest.body"), body)
-        write(File(dir ?: return, "manifest.meta"), JSONObject().put("etag", tag ?: "").toString().toByteArray())
+        // What is for this person alone (a referrer's first name can be among it) is used from memory and never
+        // written to the phone: the manifest is stored without it, and without the tag that would have the next
+        // launch told "nothing new", so that launch asks for the manifest whole and the values come with it
+        val own = m.values.isNotEmpty()
+        if (own) m.json.remove("values")
+        write(File(dir ?: return, "manifest.body"), if (own) m.json.toString().toByteArray() else body)
+        write(File(dir ?: return, "manifest.meta"), JSONObject().put("etag", if (own) "" else tag ?: "").toString().toByteArray())
         if (m.active) accept(m, null)
     }
 
@@ -605,6 +615,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             }
             val coming = MessagesRuntime.overlayPending
             if (coming != null && !mayStay(coming, at, forcedShow)) MessagesRuntime.overlay.cancelPending()
+            // A story that is up is asked the same, as the version it was opened from
+            if (MessagesRuntime.storyShowing) MessagesRuntime.stories.check()
         }
         watchClock(now)
     }
@@ -662,7 +674,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         val listed = m.entry(e.id) ?: return false
         if (listed.digest != e.digest && e.keyId !in m.signers) return false
         if (e.preview && !MessagesRuntime.gate.isPaired) return false
-        val asked = testKey && MessagesRuntime.gate.isPaired && m.showNow?.optString("message_id") == e.id
+        val asked = asked(e, m)
         if (!signed(e, asked)) return false
         val forced = force || e.preview || asked || (popUpId == e.id && popUpForced) || overrides.containsValue(e.id)
         val end = Entry.time(e.schedule, "ends_at")
@@ -702,9 +714,22 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         customKeys: Set<String>, density: Float, low: Boolean, out: ArrayList<Entry>, story: Boolean = false,
     ): SkipReason? {
         val message = sealed.message
+        // L87: first of all, a block this app doesn't draw: nothing of the message is shown, and the block is named
+        message.optJSONObject("content")?.let(BlockAddOn::missing)?.let {
+            Safety.note(ref, SkipReason.BLOCK_NOT_DRAWN, it)
+            return null
+        }
         if (format == null) return SkipReason.INVALID_LAYOUT
         if (message.optInt("schema_version", 1) !in 1..Limits.SCHEMA_VERSION) return SkipReason.SCHEMA_VERSION_UNSUPPORTED
-        val e = Entry(message, delivery, ref, format, sealed.notAfterMs, sealed.digest.hashCode(), sealed.notBeforeMs)
+        // A message a flow granted this person: until the grant ends, and counted for that grant
+        val grant = delivery.optJSONObject("grant")
+        var end = sealed.notAfterMs
+        if (grant != null) {
+            ref.grant = Entry.text(grant, "id")
+            val until = Entry.time(grant, "ends_at")
+            if (until > 0 && (end == 0L || until < end)) end = until
+        }
+        val e = Entry(message, delivery, ref, format, end, sealed.digest.hashCode(), sealed.notBeforeMs)
         e.digest = sealed.digest
         e.keyId = sealed.keyId
         // A Clikgate link opens what the message itself says it opens (as it was when the message was signed)
@@ -718,7 +743,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
                 links[id] = LinkTarget(deep?.let { Entry.text(it, "path") }, data, Entry.text(link, "web_url"), true)
             }
         }
-        e.policy = ActionPolicy.read(settings, links, customKeys, ::ownsUri)
+        e.policy = ActionPolicy.read(settings, links, customKeys) { ownsUri(it) }
         try {
             if (story) {
                 val layout = StoryParser.read(e.content)
@@ -831,7 +856,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         // drawn again where they are
         val requests = ArrayList<RenderRequest>()
         for (e in chosen) {
-            val ref = if (e.ref.placeKey == placeKey) e.ref else MessageRef(e.id, e.ref.version, e.ref.variant, placeKey, e.preview)
+            val ref = if (e.ref.placeKey == placeKey) e.ref else MessageRef(e.id, e.ref.version, e.ref.variant, placeKey, e.preview).also { it.grant = e.ref.grant }
             input(e, availableWidthPx)?.let { requests.add(RenderRequest(ref, it, "$epoch:$appLanguage:${e.stamp}")) }
         }
         if (requests.isEmpty()) return null
@@ -841,7 +866,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
 
     /** The highest priority first, then the one shown least to this person, then the lowest id. */
     private fun pick(list: List<Entry>, count: Int): List<Entry> =
-        list.sortedWith(compareByDescending<Entry> { it.priority }.thenBy { ledger.count(it.id) }.thenBy { it.id }).take(count)
+        list.sortedWith(compareByDescending<Entry> { it.priority }.thenBy { ledger.count(it.ref.counted) }.thenBy { it.id }).take(count)
 
     /** Why not, in the debug log. */
     private fun no(e: Entry, why: String): Boolean {
@@ -852,10 +877,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     /** [showing]: the place that asks has [e] up, so the limits that count when a showing starts don't end this one. */
     private fun eligible(e: Entry, m: Manifest, now: Long, overlay: Boolean, showing: Boolean = false): Boolean {
         if (e.preview) return false
-        if (!signed(e, false)) return no(e, "outside the time it was signed for")
-        // The signed schedule (days, hours, start, end) allows it only when both clocks say so
-        if (!Rules.scheduled(e.schedule, now) || !Rules.scheduled(e.schedule, now - Updates.skew)) return no(e, "schedule")
-        if (!Rules.conditions(e.conditions, appVersion, appLanguage, phoneLanguage, Rules.deviceType())) return no(e, "not in audience")
+        if (!within(e, now)) return false
         ledger.blocked(e, m, now, overlay, showing)?.let { return no(e, it) }
         if (!Safety.mayShow(e.ref)) return no(e, "failed in this launch")
         return true
@@ -866,10 +888,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         val m = manifest ?: return null
         val app = app ?: return null
         val parsed = e.parsed ?: return null
-        val chosen = Languages.choose(
-            appLanguage, e.translations.keys().asSequence().toList(), Entry.text(e.json, "default_language"), m.defaultLanguage,
-            e.json.optString("language_fallback") == "hide", e.json.optBoolean("pcm_falls_back_to_english"),
-        ) ?: run {
+        val chosen = language(e, m) ?: run {
             no(e, "no translation")
             return null
         }
@@ -877,7 +896,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         // The time a message was signed for holds for every way it can come up: a preview too, which is never
         // shown at or after its end. The one exception is a published Test message that the dashboard asked this
         // paired test phone to show now
-        val asked = testKey && MessagesRuntime.gate.isPaired && m.showNow?.optString("message_id") == e.id
+        val asked = asked(e, m)
         if (!signed(e, asked)) {
             no(e, "outside the time it was signed for")
             return null
@@ -909,7 +928,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         for (asset in assetIds(parsed)) {
             val need = e.needs[overrides?.optString(asset)?.ifEmpty { null } ?: asset] ?: e.needs[asset]
             if (need != null && MessagesRuntime.assets.ready(listOf(need))) {
-                images[asset] = ImageSource(MessagesRuntime.assetStore.file(need.sha256), need.sha256, need.width, need.height)
+                images[asset] = stored(need)
             } else {
                 // Stored once but gone or damaged now (the system cleared the cache): asked for again at once, not
                 // at the next change of the manifest
@@ -934,6 +953,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             column, density, RenderEnvironment.textScale(context, m.textScaleCap),
             RenderEnvironment.matchTextScale(context), Languages.rtl(lang), dark(context), clock(), m.goalsDone,
         )
+        BlockAddOn.installed?.opens(e, content, ledger)
         return RenderInput(e.format, content, texts, images, e.policy, env, local = localNames(e, m))
     }
 
@@ -1214,11 +1234,11 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         }
         if (list.isEmpty()) return null
         val ordered = list.sortedWith(
-            compareBy<Entry> { ledger.seen(it.id + ":" + it.ref.version) }.thenByDescending { it.priority }.thenBy { it.id },
+            compareBy<Entry> { seen(it) }.thenByDescending { it.priority }.thenBy { it.id },
         ).take(StoryRow.MAX)
         val circles = ordered.mapNotNull { e ->
             val label = storyLabel(e) ?: return@mapNotNull null
-            StoryCircle(e.ref, label, thumbnail(e), ledger.seen(e.id + ":" + e.ref.version))
+            StoryCircle(e.ref, label, thumbnail(e), seen(e))
         }
         if (circles.isEmpty()) return null
         val shown = ordered.filter { e -> circles.any { it.ref === e.ref } }
@@ -1229,24 +1249,44 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         }
     }
 
+    /** Is [e] inside the time it was signed for and its schedule, and is this app and phone among those it is for? */
+    private fun within(e: Entry, now: Long): Boolean {
+        if (!signed(e, false)) return no(e, "outside the time it was signed for")
+        // The signed schedule (days, hours, start, end) allows it only when both clocks say so
+        if (!Rules.scheduled(e.schedule, now) || !Rules.scheduled(e.schedule, now - Updates.skew)) return no(e, "schedule")
+        if (!Rules.conditions(e.conditions, appVersion, appLanguage, phoneLanguage, Rules.deviceType())) return no(e, "not in audience")
+        return true
+    }
+
+    /** Has this person seen [e] as it is now? */
+    private fun seen(e: Entry): Boolean = ledger.seen(e.id + ":" + e.ref.version)
+
+    /** Did the dashboard ask this paired test phone to show the published Test message [e] now? */
+    private fun asked(e: Entry, m: Manifest): Boolean =
+        testKey && MessagesRuntime.gate.isPaired && m.showNow?.optString("message_id") == e.id
+
     /** What lets a story show now, besides its limits (a circle shows whatever they say). */
     private fun storyAllowed(e: Entry, m: Manifest, now: Long): Boolean {
         if (e.preview && !MessagesRuntime.gate.isPaired) return false
-        if (!signed(e, false)) return no(e, "outside the time it was signed for")
-        if (!Rules.scheduled(e.schedule, now) || !Rules.scheduled(e.schedule, now - Updates.skew)) return no(e, "schedule")
-        if (!Rules.conditions(e.conditions, appVersion, appLanguage, phoneLanguage, Rules.deviceType())) return no(e, "not in audience")
+        if (!within(e, now)) return false
         if (!Safety.mayShow(e.ref)) return no(e, "failed in this launch")
         return m.active
     }
+
+    /** The language [e] is shown in to this person (and whether it is a fallback); null when it has none for them. */
+    private fun language(e: Entry, m: Manifest) = Languages.choose(
+        appLanguage, e.translations.keys().asSequence().toList(), Entry.text(e.json, "default_language"), m.defaultLanguage,
+        e.json.optString("language_fallback") == "hide", e.json.optBoolean("pcm_falls_back_to_english"),
+    )
+
+    /** [need]'s picture as it is stored on the phone. */
+    private fun stored(need: AssetNeed) = ImageSource(MessagesRuntime.assetStore.file(need.sha256), need.sha256, need.width, need.height)
 
     /** A story's label in the language it is shown in; null when it has no words for it (it isn't shown). */
     private fun storyLabel(e: Entry): String? {
         val m = manifest ?: return null
         val layout = e.story ?: return null
-        val chosen = Languages.choose(
-            appLanguage, e.translations.keys().asSequence().toList(), Entry.text(e.json, "default_language"), m.defaultLanguage,
-            e.json.optString("language_fallback") == "hide", e.json.optBoolean("pcm_falls_back_to_english"),
-        ) ?: return null
+        val chosen = language(e, m) ?: return null
         return (e.translations.optJSONObject(chosen.first)?.opt(layout.labelId) as? String)?.trim()?.takeIf { it.isNotEmpty() }
     }
 
@@ -1259,7 +1299,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         } ?: return null
         val need = e.needs[asset] ?: return null
         if (!MessagesRuntime.assets.ready(listOf(need))) return null
-        return ImageSource(MessagesRuntime.assetStore.file(need.sha256), need.sha256, need.width, need.height)
+        return stored(need)
     }
 
     private fun firstImage(b: Block): String? {
@@ -1278,8 +1318,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             val parts = layout.parts.map { part -> StoryPart(part.id, part.durationMs) { w -> input(e, w, part.content) }.also { it.background = part.background } }
             // Asked again as it goes up: the screen may have turned quiet (a tap on a circle is asked for), and the
             // story may have been stopped meanwhile
-            val allowed = { (force || fromCircle || mayCover()) && mayStay(e, sched(), force) }
-            Story(e.ref, parts, ledger.seen(e.id + ":" + e.ref.version), allowed)
+            val allowed = { up: Boolean -> (up || force || fromCircle || mayCover()) && mayStay(e, sched(), force) }
+            Story(e.ref, parts, seen(e), allowed)
         }
         onMain {
             Guard.mainDo(GuardSite.PRESENT, null) {
@@ -1606,7 +1646,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             events.add("inapp_tap", ref, fields)
             // A preview's tap counts for nothing: "stop after a tap" is about the published message
             if (!ref.preview) {
-                ledger.tap(ref.messageId)
+                ledger.tap(ref.counted)
                 saveLedger()
             }
             MessagesRuntime.invalidate()
@@ -1636,7 +1676,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             if (overlay && !tapped && once(overlaysCounted, showId) && ref.messageId !in followOns) ledger.overlays++
             if (overlay) used(ref.messageId)
             // A preview leaves no trace in what the phone remembers of the message
-            if (!ref.preview) ledger.markShown(ref.messageId)
+            if (!ref.preview) ledger.markShown(ref.counted)
         }
         watching[showId] = WeakReference(view)
         mains[showId] = ref.messageId
@@ -1788,7 +1828,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         events.add("inapp_view", ref, fields)
         // Previews and follow-ons count no limit
         if (!ref.preview && !followOns.remove(id)) {
-            ledger.view(id, clock())
+            ledger.view(ref.counted, clock())
             saveLedger()
         }
     }
@@ -1841,12 +1881,18 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         val hash = o.toString().hashCode().toString()
         if (check == null && store?.string("report") == hash) return
         if (check != null && testKey) o.put("setup_check", check)
+        send("report", o, hash, check == null)
+    }
+
+    /** Sends [o] to [path]. When Clikgate took it and [keep] says so, [hash] is remembered under the same name. */
+    private fun send(path: String, o: JSONObject, hash: String, keep: Boolean) {
         val body = o.toString().toByteArray(Charsets.UTF_8)
         MessageThreads.onNetwork {
-            val a = MessagesRuntime.http.call("POST", MSG + "report", body, emptyMap(), 16 * 1024)
+            val a = MessagesRuntime.http.call("POST", MSG + path, body, emptyMap(), 16 * 1024)
             if (a == null || a.status !in 200..299) return@onNetwork
-            Updates.ok()
-            if (check == null) MessageThreads.onState { store?.put("report", hash) }
+            // The report that was taken is an answer from Clikgate, for the timer too
+            if (path == "report") Updates.ok()
+            if (keep) MessageThreads.onState { store?.put(path, hash) }
         }
     }
 
@@ -1879,11 +1925,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         appVersion?.let { o.put("app_version", it.take(50)) }
         val hash = o.toString().hashCode().toString()
         if (store?.string("variables") == hash) return
-        val body = o.toString().toByteArray(Charsets.UTF_8)
-        MessageThreads.onNetwork {
-            val a = MessagesRuntime.http.call("POST", MSG + "variables", body, emptyMap(), 16 * 1024)
-            if (a != null && a.status in 200..299) MessageThreads.onState { store?.put("variables", hash) }
-        }
+        send("variables", o, hash, true)
     }
 
     /** "Check my setup": every step, checked on this phone. State thread. */
@@ -1974,7 +2016,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     /** True when [path] is one the app registered (or it registered none: then every path goes to its listener). */
     override fun knowsPath(path: String): Boolean = paths.isEmpty() || AppPaths.known(path, paths)
 
-    private fun saveLedger() {
+    fun saveLedger() {
         write(File(dir ?: return, "ledger.json"), ledger.json().toString().toByteArray())
     }
 
@@ -2077,7 +2119,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         everNamed = false
         declared = null
         resyncAt = 0
-        localeConfig = Languages::appLanguages
+        localeConfig = { Languages.appLanguages(it) }
         clickId = { Clikgate.attributionMetadata()["cg_click_id"] }
         clock = System::currentTimeMillis
         Fonts.faces = null

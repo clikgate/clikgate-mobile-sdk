@@ -21,16 +21,10 @@ protocol MsgLinkSource: AnyObject {
     /// pairing does. `completion`: yes or no. False, and `completion` is never called, when no screen of the app
     /// is in front to ask on.
     func confirmPairing(_ completion: @escaping @MainActor (Bool) -> Void) -> Bool
-    /// The last yes was "Pair and show my values".
-    var pairedToShowValues: Bool { get }
     func shareReferral(programId: String?, completion: @escaping @MainActor (Bool) -> Void)
     func open(_ url: URL, completion: @escaping @MainActor (Bool) -> Void)
     /// Shows a web page in the in-app browser, over the app. False when there is nowhere to show it.
     func browse(_ url: URL) -> Bool
-}
-
-extension MsgLinkSource {
-    var pairedToShowValues: Bool { false }
 }
 
 /// Where a prepared message goes: one object handed through the preparation instead of a closure per caller.
@@ -92,6 +86,8 @@ final class MsgSlot {
 @MainActor
 final class MsgPresenter {
     private static let instance = MsgPresenter(runtime: .shared, server: liveServer(), links: liveLinks())
+    /// The presenter started last: where the events of an add-on's block go.
+    static weak var live: MsgPresenter?
     /// The app's presenter (one check that it exists, not a copy of it in every caller).
     @inline(never)
     static var shared: MsgPresenter { instance }
@@ -171,6 +167,9 @@ final class MsgPresenter {
         return out
     }
     private let customKeys = MsgSharedList()
+    /// The names reports on their way to `v1/sdk/inapp/variables` (``reportVariables()``), by what they hold
+    /// (work queue).
+    let variablesSending = MsgSharedList()
     /// Downloads message images (tests put a fake in).
     var assetFetcher: MsgAssetFetching = MsgLiveCoreHost().assetFetcher()
     /// Made when the module starts (tests put their fetcher in before).
@@ -244,6 +243,7 @@ final class MsgPresenter {
     func start() {
         guard !started else { return wake() }
         started = true
+        Self.live = self
         MsgBlocks.register(in: runtime.components) { [weak self] ref in self?.refresh(messageId: ref.id) }
         services.setStyles(Self.styles(theme))
         services.guardian.setReporter(events)
@@ -307,7 +307,6 @@ final class MsgPresenter {
                 self.mode = mode
                 // Paired in an earlier launch: a preview phone still, which looks for its previews as often
                 if signing.isPaired {
-                    self.runtime.showsLocalValues = signing.showsValues
                     self.services.gate.setPaired(true)
                     self.pairedNow = true
                     self.checker.pair(signing.pairedId)
@@ -378,7 +377,9 @@ final class MsgPresenter {
             wake()
             // (No wait runs while the app is away: what ended meanwhile leaves now)
             endsReached()
-            if was { checker.foreground(cold: false) }
+            // Still asleep with the key's mode known: the launch's one check, unless it was made (a process started
+            // in the background makes it here, the first time it is in front)
+            if was { checker.foreground(cold: false) } else if !booted, mode != nil { checker.foreground(cold: true) }
             watchArrivals()
             watchPairing()
             if !appOpenDone, manifest != nil { scheduleAppOpen() }
@@ -463,6 +464,7 @@ final class MsgPresenter {
             let listed = manifest.entry(shown.entry.id)
             if listed == nil || manifest.revokes && listed?.stamp != shown.entry.stamp { shown.host.dismiss(.hostGone) }
         }
+        storyCheck()
         if let reset = manifest.limitsResetAt { ledger.reset(at: reset) }
         runtime.actionPolicy = manifest.policy(schemes: MsgRuntime.appSchemes(), customKeys: customKeys.value)
         unfilled.removeAll()
@@ -747,7 +749,7 @@ final class MsgPresenter {
         guard shown, let content = place.content else { return }
         slot.entryId = entry.id
         slot.pending = nil
-        ledger.markShown(entry.id)
+        ledger.markShown(entry.counted)
         if entry.isPreview { askPreview(entry, content, prepared, language: slot.choice?.key) }
         // The same message drawn again where it was (a new width, another language) is still the same showing.
         // So is the one a place of this name left, with these messages, less than five seconds ago, when its
@@ -819,6 +821,7 @@ final class MsgPresenter {
         if let shown = overlay, (shown.entry.notAfter?.timeIntervalSinceNow ?? 1) <= 0 || shown.entry.isPreview && !pairedNow {
             shown.host.dismiss(.hostGone)
         }
+        storyCheck()
     }
 
     /// True when the message `id` is past its signed end: a tap on it does nothing, and it is taken down.
@@ -1121,7 +1124,7 @@ final class MsgPresenter {
             if let close = MsgLanguages.word(1) { host.closeButton?.accessibilityLabel = close }
             // A link's message shows once: its moment is used up now that it is on screen
             if entry.trigger?.kind == MsgTrigger.linkOpen { self.arrival = nil }
-            self.ledger.markShown(entry.id)
+            self.ledger.markShown(entry.counted)
             var tracker: MsgViewTracker?
             if host.controller?.surface != nil, let card = host.controller?.card {
                 if entry.isPreview { self.askPreview(entry, card, prepared, language: choice?.key) }
@@ -1235,7 +1238,7 @@ final class MsgPresenter {
 
     /// A view of `entry` was counted: kept for the limits and sent.
     func counted(_ entry: MsgEntry, choice: MsgLanguages.Choice?, percent: Int, records: Bool = true) {
-        if records { ledger.recordView(entry.id, at: Date()) }
+        if records { ledger.recordView(entry.counted, at: Date()) }
         var fields: [String: Any] = ["visible_ms": 1_000, "visible_percent": percent]
         if let choice = choice {
             fields["language"] = choice.key
@@ -1293,7 +1296,7 @@ final class MsgPresenter {
             message = rotation.members[index].ref
         }
         // (A preview's tap isn't kept: "stop after a tap" is for the published message)
-        if !message.isPreview { ledger.recordTap(message.id) }
+        if !message.isPreview { ledger.recordTap(message.counted) }
         var fields: [String: Any] = ["action_type": action.type]
         // A tap on a story's part names the part
         if let part = storyShowing?.part(of: message.id) { fields["slide_id"] = part }
@@ -1556,9 +1559,7 @@ final class MsgPresenter {
                     // phone arrived)
                     if link != nil, status < 500, status != 429, status != 408 { _ = self.services.signing.isOpen(code, take: true) }
                     if paired {
-                        let values = self.links.pairedToShowValues
-                        self.services.signing.setPaired(true, id: id, values: values)
-                        self.runtime.showsLocalValues = values
+                        self.services.signing.setPaired(true, id: id)
                         self.services.gate.setPaired(true)
                         self.pairedNow = true
                         self.wake()
@@ -1581,7 +1582,6 @@ final class MsgPresenter {
         let signing = services.signing
         guard let id = signing.pairedId else { return }
         signing.setPaired(false)
-        runtime.showsLocalValues = false
         services.gate.setPaired(false)
         pairedNow = false
         forced.removeAll()

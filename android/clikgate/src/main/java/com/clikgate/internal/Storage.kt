@@ -56,10 +56,20 @@ internal class Storage(context: Context) {
         get() = prefs.getString(K_PUSH_PROVIDER, null)
         set(v) = put(K_PUSH_PROVIDER, v)
 
-    /** SHA-256 of provider + token of the last successful send. */
+    /** SHA-256 of provider + token (+ the push preferences, when sent) of the last successful send. */
     var pushSentHash: String?
         get() = prefs.getString(K_PUSH_SENT_HASH, null)
         set(v) = put(K_PUSH_SENT_HASH, v)
+
+    /** `setPushOptOut`: the app's own push opt-out; null until the app sets it. */
+    var pushOptOut: Boolean?
+        get() = if (prefs.contains(K_PUSH_OPT_OUT)) prefs.getBoolean(K_PUSH_OPT_OUT, false) else null
+        set(v) = if (v == null) prefs.edit().remove(K_PUSH_OPT_OUT).apply() else prefs.edit().putBoolean(K_PUSH_OPT_OUT, v).apply()
+
+    /** The delivery IDs of the last opened pushes reported, comma-separated, oldest first. */
+    var recentPushOpens: String?
+        get() = prefs.getString(K_RECENT_PUSH_OPENS, null)
+        set(v) = put(K_RECENT_PUSH_OPENS, v)
 
     var customerUserId: String?
         get() = prefs.getString(K_USER_ID, null)
@@ -164,6 +174,8 @@ internal class Storage(context: Context) {
         private const val K_PUSH_TOKEN = "push_token"
         private const val K_PUSH_PROVIDER = "push_provider"
         private const val K_PUSH_SENT_HASH = "push_sent_hash"
+        private const val K_PUSH_OPT_OUT = "push_opt_out"
+        private const val K_RECENT_PUSH_OPENS = "recent_push_opens"
         private const val K_USER_ID = "customer_user_id"
         private const val K_IDENTITY_TOKEN = "identity_token"
         private const val K_IDENTIFY_PENDING = "identify_pending"

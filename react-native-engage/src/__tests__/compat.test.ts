@@ -77,18 +77,18 @@ describe('reading versions', () => {
 describe('the Clikgate SDK this release works with', () => {
   it('works with every version from the first one up to the next major', () => {
     expect(sdkProblem(CLIKGATE_SDK_MIN)).toBeNull();
-    expect(sdkProblem('2.1.9')).toBeNull();
-    expect(sdkProblem('2.2.0')).toBeNull();
+    expect(sdkProblem('2.2.1')).toBeNull();
+    expect(sdkProblem('2.3.0')).toBeNull();
     expect(sdkProblem('2.99.0')).toBeNull();
-    expect(sdkProblem('2.1.8-beta.2')).toBeNull();
+    expect(sdkProblem('2.2.0-beta.2')).toBeNull();
   });
 
   it('says in one line that an older SDK is too old, with both versions', () => {
-    const problem = sdkProblem('2.1.7');
+    const problem = sdkProblem('2.1.8');
     expect(problem?.reason).toBe('sdk_too_old');
     expect(problem?.line).toBe(
       `Clikgate Engage ${VERSION} needs the Clikgate SDK (@clikgate/react-native) ${CLIKGATE_SDK_MIN} or later; ` +
-        'this app has 2.1.7. In-app messages are off.'
+        'this app has 2.1.8. In-app messages are off.'
     );
   });
 

@@ -5,6 +5,7 @@ import android.view.View
 import com.clikgate.messages.internal.host.OverlayRequest
 import com.clikgate.messages.internal.layout.MessageFormat
 import com.clikgate.messages.internal.runtime.MessagesRuntime
+import com.clikgate.messages.internal.safety.CrashSentinel
 import com.clikgate.messages.internal.safety.MessageRef
 import com.clikgate.messages.internal.safety.Safety
 import com.clikgate.messages.internal.story.Pause
@@ -19,6 +20,7 @@ import com.clikgate.messages.testkit.Layouts.message
 import com.clikgate.messages.testkit.Layouts.obj
 import com.clikgate.messages.testkit.Layouts.text
 import com.clikgate.messages.testkit.Rig
+import com.clikgate.messages.testkit.TestHooks
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -511,5 +513,132 @@ internal class StoryHostTest : StoryRig() {
         assertNull(frame(later))
         assertTrue("given up without a report", reports.isEmpty() && events.isEmpty())
         assertNotNull(later)
+    }
+
+    /** The messages noted as "being drawn" in what the phone has saved, as the next launch would read them. */
+    private fun noted(): Set<String> {
+        val file = java.io.File(app.noBackupFilesDir, "clikgate_messages/state.json")
+        val armed = try {
+            org.json.JSONObject(file.readText()).optJSONObject("armed")
+        } catch (_: Throwable) {
+            null
+        }
+        return armed?.keys()?.asSequence()?.toSet() ?: emptySet()
+    }
+
+    /** Waits, without letting the main thread's time pass, until the saved notes are [wanted] and stay so. */
+    private fun awaitNoted(wanted: Set<String>, what: String) {
+        val end = System.nanoTime() + 10_000_000_000L
+        var same = 0
+        while (same < 20) {
+            idle()
+            same = if (noted() == wanted) same + 1 else 0
+            if (System.nanoTime() > end) org.junit.Assert.fail("$what: the notes are ${noted()}, not $wanted")
+            Thread.sleep(5)
+        }
+    }
+
+    /** Waits for [done] while the main thread's own time stands still (what waits for a later moment keeps waiting). */
+    private fun awaitStill(what: String, done: () -> Boolean) {
+        val end = System.nanoTime() + 10_000_000_000L
+        while (true) {
+            idle()
+            if (done()) return
+            if (System.nanoTime() > end) org.junit.Assert.fail("timed out waiting for $what")
+            Thread.sleep(2)
+        }
+    }
+
+    @Test
+    fun everyPartIsNotedAsBeingDrawnUntilItHasBeenUpForAMomentAndAPartMadeAheadIsNot() {
+        start()
+        val activity = screen()
+        val story = story(0, parts = 3)
+        val key = story.ref.key
+        val frame = open(activity, story)
+        // The first part has been up for a moment, and the second is made ahead: nothing is being drawn
+        advance(CrashSentinel.SETTLE_MS + 50)
+        await(what = "the next part made ahead") { host.partsHeld == 2 }
+        awaitNoted(emptySet(), "with the first part settled and the second only made ahead")
+        // The second part comes up: it is noted while its first frames are drawn, though the first part has left
+        tap(frame, 0.9f)
+        awaitStill("the second part") { host.part == 1 }
+        awaitNoted(setOf(key), "as the second part is first drawn")
+        advance(CrashSentinel.SETTLE_MS + 50)
+        awaitNoted(emptySet(), "once the second part has been up for a moment")
+        // The same for a part drawn again (the window changed its size)
+        frame.onConfigured?.invoke()
+        awaitStill("the part drawn again") { !loading() }
+        awaitNoted(setOf(key), "as the part is drawn again")
+        advance(CrashSentinel.SETTLE_MS + 50)
+        awaitNoted(emptySet(), "once it has been up for a moment again")
+        host.dismiss("close")
+        await(what = "the story to close") { !host.showing }
+        awaitNoted(emptySet(), "after the story")
+    }
+
+    @Test
+    fun aPartMadeAheadLongAfterTheOneInFrontCameUpLeavesNoNoteStanding() {
+        start()
+        val activity = screen()
+        // The second part takes its time to get ready (a slow phone, large pictures)
+        val builds = AtomicInteger()
+        val slow = java.util.concurrent.CountDownLatch(1)
+        val second = StoryPart("b", 0) { width ->
+            // Built once before the story opens, then when it is made ahead
+            if (builds.incrementAndGet() == 2) slow.await(10, java.util.concurrent.TimeUnit.SECONDS)
+            Rig.input(plain, MessageFormat.FULL_SCREEN, env = Rig.env(widthPx = width))
+        }
+        val story = Story(MessageRef(id(0), 1), listOf(part("a", seconds = 15), second))
+        open(activity, story)
+        advance(CrashSentinel.SETTLE_MS + 50)
+        awaitNoted(emptySet(), "with the first part settled")
+        slow.countDown()
+        awaitStill("the second part made ahead") { host.partsHeld == 2 }
+        // Nothing is being drawn: a process that ends now (the app is swiped away, the system takes its memory)
+        // must not be blamed on the story
+        awaitNoted(emptySet(), "with the first part settled and the second made ahead late")
+        assertEquals(0, host.part)
+    }
+
+    @Test
+    fun goingOnTwiceWhileAPartsViewsAreBuiltNeverHasThreePartsHoldPictures() {
+        start()
+        val activity = screen()
+        val memory = MessagesRuntime.memory
+        val parts = List(5) { part("p$it", content = withPicture, images = picture("pic$it", it)) }
+        open(activity, Story(MessageRef(id(0), 1), parts))
+        await(what = "the next part made ahead") { host.partsHeld == 2 }
+        assertEquals(2, memory.count)
+        // Views that take longer than a slice of the main thread's time each: a part's views are built over several turns
+        TestHooks.slowCreateMs = 8
+        val main = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+        val built = TestHooks.created.get()
+        controls!!.next()
+        val end = System.nanoTime() + 10_000_000_000L
+        while (TestHooks.created.get() == built) {
+            assertTrue("the second part's views are being built", System.nanoTime() < end)
+            main.runOneTask()
+            Thread.sleep(1)
+        }
+        assertEquals("still on its way", 0, host.part)
+        // And on again, at once
+        controls!!.next()
+        // The third part is got ready off the main thread, while nothing more happens on it
+        var most = memory.count
+        var calm = 0
+        while (calm < 40) {
+            most = maxOf(most, memory.count)
+            calm = if (com.clikgate.messages.internal.safety.MessageThreads.quietForTests()) calm + 1 else 0
+            Thread.sleep(5)
+            assertTrue(System.nanoTime() < end)
+        }
+        TestHooks.slowCreateMs = 0
+        awaitPart(2)
+        most = maxOf(most, memory.count)
+        assertTrue("never more than two parts' pictures: $most", most <= 2)
+        await(what = "the part after it made ahead") { host.partsHeld == 2 }
+        assertEquals(2, memory.count)
+        assertTrue(reports.isEmpty())
     }
 }

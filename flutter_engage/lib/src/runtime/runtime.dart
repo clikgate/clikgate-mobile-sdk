@@ -127,7 +127,6 @@ class MessagesRuntime implements GateListener {
         'Clikgate. Nothing else changes. Pair only if you asked for this.',
     'pair_yes': 'Pair',
     'pair_no': 'Not now',
-    'pair_values': 'Pair and show my values',
     'preview_place': 'This message appears on {screen} ({place})',
     'preview_place_only': 'This message appears in {place}',
     'preview_show': 'Show it here',

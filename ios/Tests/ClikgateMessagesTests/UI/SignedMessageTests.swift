@@ -1,7 +1,7 @@
 import Combine
 import UIKit
 import XCTest
-@_spi(ClikgateWrapper) @testable import ClikgateMessages
+@_spi(ClikgateWrapper) @_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// Signed messages through the whole module: what a message says and opens comes from its signed text; the values
 /// that fill its placeholders are only ever what their placeholder is for; and a test phone's tools (Show now, a

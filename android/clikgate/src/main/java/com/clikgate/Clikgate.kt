@@ -38,6 +38,7 @@ public object Clikgate {
     public const val sdkVersion: String = BuildConfig.SDK_VERSION
 
     private const val HANDLED_EXTRA = "com.clikgate.handled"
+    private const val PUSH_HANDLED_EXTRA = "com.clikgate.push_handled"
     private const val MAX_PRE_CONFIGURE_ACTIONS = 100
 
     private val lock = Any()
@@ -160,12 +161,14 @@ public object Clikgate {
      * Hands the SDK the intent the activity was started with. Call from `onCreate` and
      * `onNewIntent`. Returns true when the intent carries a Clikgate link (App Link on a
      * Clikgate domain, or your custom scheme with `cg_click_id`); the result is delivered to
-     * [onDeepLink]. Each intent is handled once.
+     * [onDeepLink]. Each intent is handled once. An intent from a tap on a push Clikgate sent for a flow
+     * is reported as opened.
      */
     @JvmStatic
     public fun handleIntent(activity: Activity?, intent: Intent?): Boolean {
-        val data = intent?.data ?: return false
-        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return false
+        if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return false
+        reportPushOpen(intent)
+        val data = intent.data ?: return false
         if (activity != null) CustomTabsOpener.currentActivity = java.lang.ref.WeakReference(activity)
         val alreadyHandled = try {
             intent.getBooleanExtra(HANDLED_EXTRA, false)
@@ -186,6 +189,17 @@ public object Clikgate {
         if (alreadyHandled) return isClikgate
         intent.putExtra(HANDLED_EXTRA, true)
         return c.handleUrl(data.toString())
+    }
+
+    /** A tap on a Clikgate push the system showed opens the app with the push's data as extras: reported once. */
+    private fun reportPushOpen(intent: Intent) {
+        val id = try {
+            intent.getStringExtra("cg_d")?.takeIf { intent.getStringExtra("cg_t") == "fp" && !intent.getBooleanExtra(PUSH_HANDLED_EXTRA, false) }
+        } catch (_: Exception) {
+            null // a bundle the app can't unparcel
+        } ?: return
+        intent.putExtra(PUSH_HANDLED_EXTRA, true)
+        withCore { it.pushOpened(id) }
     }
 
     /** Handles a URL received some other way (e.g. a QR code). Same rules as [handleIntent]. */
@@ -485,7 +499,7 @@ public object Clikgate {
     @JvmStatic
     public fun attributionMetadata(): Map<String, String> = core?.attributionMetadata() ?: emptyMap()
 
-    // ---------------------------------------------------------------- push / uninstall
+    // ---------------------------------------------------------------- push
 
     /**
      * Registers the push token used for uninstall checks (e.g. from
@@ -518,12 +532,59 @@ public object Clikgate {
         }
     }
 
+    /**
+     * The person turned the app's marketing push off (`true`) or back on (`false`) in the app's own settings.
+     * Clikgate never sends a flow push to a device that is opted out. Kept on the device and sent with the token.
+     */
+    @JvmStatic
+    public fun setPushOptOut(optOut: Boolean) {
+        withCore { it.setPushOptOut(optOut) }
+    }
+
+    /**
+     * Call when the person opens a notification you showed for a push (with the `RemoteMessage.data` you showed it
+     * from). For a push Clikgate sent for a flow (`cg_t == "fp"`), reports that it was opened and returns true; for
+     * any other push it does nothing and returns false. Pushes the system showed while the app was in the
+     * background open the app with their data in the intent: [handleIntent] reports those. Each push is reported
+     * once, however often it is passed here or to [handleIntent].
+     */
+    @JvmStatic
+    public fun handlePushOpened(data: Map<String, *>?): Boolean {
+        val id = pushDeliveryId(data) ?: return false
+        withCore { it.pushOpened(id) }
+        return true
+    }
+
+    /** [handlePushOpened] for an intent extras bundle. False, and nothing thrown, for a bundle that can't be read. */
+    @JvmStatic
+    public fun handlePushOpened(extras: Bundle?): Boolean {
+        if (extras == null) return false
+        val data = try {
+            mapOf("cg_t" to extras.getString("cg_t"), "cg_d" to extras.getString("cg_d"))
+        } catch (_: Exception) {
+            return false // a bundle the app can't unparcel
+        }
+        return handlePushOpened(data)
+    }
+
+    /** The delivery ID of a push Clikgate sent for a flow: FCM data `cg_t == "fp"` → `cg_d` (APNs-style `cg.t` / `cg.d` too). */
+    internal fun pushDeliveryId(data: Map<String, *>?): String? {
+        if (data == null) return null
+        val cg = data["cg"] as? Map<*, *>
+        if ((cg?.get("t") ?: data["cg_t"]) != "fp") return null
+        return ((cg?.get("d") ?: data["cg_d"]) as? String)?.takeIf { Core.PUSH_DELIVERY_ID.matches(it) }
+    }
+
     /** [isClikgateMessage] for an intent extras bundle. */
     @JvmStatic
     public fun isClikgateMessage(extras: Bundle?): Boolean {
         if (extras == null) return false
-        @Suppress("DEPRECATION")
-        val cg = extras.get("cg") ?: return false
+        val cg = try {
+            @Suppress("DEPRECATION")
+            extras.get("cg")
+        } catch (_: Exception) {
+            null // a bundle the app can't unparcel
+        } ?: return false
         return isClikgateMessage(mapOf("cg" to cg))
     }
 

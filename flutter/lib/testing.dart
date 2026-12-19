@@ -289,6 +289,12 @@ class ClikgateFake {
   /// The push token from `Clikgate.setPushToken`, or null.
   String? get pushToken => _pushToken;
 
+  /// The value of the last `Clikgate.setPushOptOut`, or null before it.
+  bool? get pushOptOut => _pushOptOut;
+
+  /// The delivery IDs of the Clikgate pushes passed to `Clikgate.handlePushOpened`.
+  final List<String> openedPushes = [];
+
   // ------------------------------------------------------------------ deep links
 
   /// Delivers a deep link on `Clikgate.onDeepLink`, as if the phone opened [url] (or, with
@@ -327,6 +333,7 @@ class ClikgateFake {
   String? _identityToken;
   bool _trackingEnabled = true;
   String? _pushToken;
+  bool? _pushOptOut;
   final Map<String, String> _consent = {};
   String? _consentRegion;
   bool _installed = false;
@@ -446,6 +453,16 @@ class ClikgateFake {
       case 'setPushToken':
         _pushToken = a['token'] as String?;
         return null;
+      case 'setPushOptOut':
+        _pushOptOut = a['optOut'] as bool?;
+        return null;
+      case 'handlePushOpened':
+        // As the native SDKs read it: APNs `cg.t == "fp"` → `cg.d`, FCM data `cg_t` → `cg_d`
+        final data = (a['data'] as Map?) ?? const {};
+        final cg = data['cg'] is Map ? data['cg'] as Map : null;
+        final id = (cg?['t'] ?? data['cg_t']) == 'fp' ? (cg?['d'] ?? data['cg_d']) : null;
+        if (id is String) openedPushes.add(id);
+        return id is String;
       case 'handleUrl':
         final url = a['url'] as String? ?? '';
         final host = Uri.tryParse(url)?.host ?? '';

@@ -152,6 +152,12 @@ class ClikgateFlutterPlugin :
                     Clikgate.setPushToken(token, provider)
                     result.success(null)
                 }
+                "setPushOptOut" -> {
+                    val optOut = call.argument<Boolean>("optOut") ?: return invalid(result, "optOut is required", "optOut")
+                    Clikgate.setPushOptOut(optOut)
+                    result.success(null)
+                }
+                "handlePushOpened" -> result.success(Clikgate.handlePushOpened(call.argument<Map<String, Any?>>("data")))
                 "handleUrl" -> {
                     val url = call.argument<String>("url") ?: return invalid(result, "url is required", "url")
                     result.success(Clikgate.handleUrl(url))

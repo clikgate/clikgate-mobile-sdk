@@ -12,7 +12,7 @@ import UIKit
 @objc(Clikgate)
 public final class Clikgate: NSObject, @unchecked Sendable {
     /// The native SDK version.
-    public static let sdkVersion = "2.1.8"
+    public static let sdkVersion = "2.2.0"
 
     @objc public static let shared = Clikgate()
 
@@ -377,7 +377,7 @@ public final class Clikgate: NSObject, @unchecked Sendable {
         Task { await c.setTrackingEnabled(enabled) }
     }
 
-    // MARK: - Push / uninstall tracking
+    // MARK: - Push
 
     /// APNs device token from `application(_:didRegisterForRemoteNotificationsWithDeviceToken:)`.
     @objc(setPushTokenWithDeviceToken:)
@@ -403,6 +403,13 @@ public final class Clikgate: NSObject, @unchecked Sendable {
     @objc(handleRemoteNotification:)
     public func handleRemoteNotification(_ userInfo: [AnyHashable: Any]) -> Bool {
         RemoteNotification.isClikgateMessage(userInfo)
+    }
+
+    /// The `ClikgatePush` module's notification permission and push opt-out (a JSON object) when the app links it,
+    /// sent with the push token. (Found by its Objective-C name, so the core never depends on it.)
+    static func pushExtras() -> NSDictionary? {
+        let c: AnyObject? = NSClassFromString("ClikgatePushExtras")
+        return c?.perform(NSSelectorFromString("extras"))?.takeUnretainedValue() as? NSDictionary
     }
 
     /// Pure check usable anywhere (notification service extensions, before configure).

@@ -154,9 +154,17 @@ struct PushPayload: Sendable {
     var token: String
     var apnsEnvironment: String?
 
+    /// With the `ClikgatePush` module's notification permission and push opt-out (`Clikgate.pushExtras()`).
     var json: JSONObject {
-        ["provider": provider, "token": token, "apns_environment": apnsEnvironment ?? NSNull()]
+        let x = Clikgate.pushExtras()
+        var j: JSONObject = ["provider": provider, "token": token, "apns_environment": apnsEnvironment ?? NSNull()]
+        j["notifications"] = x?["notifications"]
+        j["opt_out"] = x?["opt_out"]
+        return j
     }
+
+    /// What the server last acknowledged: the module's `tag` of them added (the token alone hashes as before).
+    var hash: String { PushTokens.hash(provider: provider, token: token + ((Clikgate.pushExtras()?["tag"] as? String) ?? "")) }
 }
 
 struct AttestationPayload: Sendable {

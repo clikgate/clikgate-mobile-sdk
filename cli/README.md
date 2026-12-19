@@ -17,7 +17,7 @@ What it does:
 - configures app links: your app's link subdomain (`yourapp.ciz.to`) and custom domains in every build, the test subdomain `yourapp.dev.ciz.to` in **debug builds only**, never a shared domain (`ciz.to`, `ciz.ng`, `dev.ciz.to`);
 - sends your app's signing details to Clikgate: your debug signing key goes to the app's **test keys** (listed only on `yourapp.dev.ciz.to`), the Play App Signing key to the live keys;
 - prepares team testing: a debug build with its own app ID (`applicationIdSuffix ".debug"`, or a different Debug bundle ID) is added to the app's test build IDs, and it asks where teammates get your test build;
-- asks "Do you want in-app messages?" and only on yes adds the Clikgate Engage package next to the Clikgate SDK (`clikgate_engage`, `@clikgate/react-native-engage`, `com.clikgate:clikgate-engage`, `pod 'ClikgateEngage'` or the `ClikgateEngage` Swift package product), with the step for your signing keys (`--in-app-messages` / `--no-in-app-messages` answer without asking);
+- asks "Do you want in-app messages?" and only on yes adds the Clikgate Engage package next to the Clikgate SDK (`clikgate_engage`, `@clikgate/react-native-engage`, `com.clikgate:clikgate-engage`, or on iOS the step to add the `ClikgateEngage` Swift package product), with the step for your signing keys (`--in-app-messages` / `--no-in-app-messages` answer without asking);
 - checks that events arrive.
 
 Every file change is shown as a diff before anything is written. It uses only your **test** SDK key and never handles live keys.

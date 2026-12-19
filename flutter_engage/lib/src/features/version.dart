@@ -18,8 +18,11 @@ import 'manifest.dart';
 ///   couldn't, and every interval while the app is in front;
 /// - a tick is skipped while any call to Clikgate succeeded within the interval (events, the manifest, images),
 ///   but never twice in a row: steady traffic still gets a check at least every second interval;
-/// - never while the app is away: the timers and a manifest still waiting for its random wait are dropped;
-/// - a failure waits 60, 120, 240, 480, then 900 seconds, and shows nothing: the stored manifest stays in use;
+/// - never while the app is away: the timers are dropped, and a manifest still waiting for its random wait is
+///   fetched when the app is back;
+/// - a failure waits 60, 120, 240, 480, then 900 seconds, and shows nothing: the stored manifest stays in use.
+///   After an error from Clikgate the wait holds when the app comes back to the front or the network changes;
+///   with no answer at all, one try in 30 seconds;
 /// - the interval is the app's `checkInterval` (60 to 900 seconds, default 180), or Clikgate's remote switch
 ///   when that is longer; at least 600 seconds while the phone saves data ([saving]). This package doesn't read
 ///   Data Saver, Low Data Mode or 2G, so [saving] answers false in an app;
@@ -60,6 +63,14 @@ class VersionCheck {
   int _okAt = _never;
   int _okWall = _never;
   int _fails = 0;
+
+  /// After a failure: when the next try may be made, on [MsgClock.raw].
+  int _retryAt = 0;
+
+  /// The version a manifest is still to be fetched for (its random wait was cut short by the app leaving), and
+  /// the one a fetch is under way for.
+  String? _owed;
+  String? _asking;
   bool _on = false;
   bool _busy = false;
   bool _waiting = false;
@@ -95,8 +106,9 @@ class VersionCheck {
     _okAt = _never;
     _okWall = _never;
     _fails = 0;
+    _owed = null;
     runtime.calls.onBack = () {
-      if (_fails > 0) _check();
+      if (_on && _fails > 0) _again(0);
     };
     front();
   }
@@ -105,13 +117,30 @@ class VersionCheck {
   void front() {
     if (!runtime.ambient.inFront || runtime.http == null) return;
     _on = true;
-    final left = effective * _second - max<int>(MsgClock.raw() - _okAt, (MsgClock.wallMs() - _okWall) * 1000);
-    if (left <= 0 || _fails > 0) {
-      _check();
-    } else {
-      _arm(left);
-    }
+    // A change that was seen before the app left is fetched now
+    final owed = _owed;
+    if (owed != null) _fetch(owed);
+    _again(effective * _second - max<int>(MsgClock.raw() - _okAt, (MsgClock.wallMs() - _okWall) * 1000));
     preview();
+  }
+
+  /// A check now when none is to be waited for: [left] microseconds, or after a failure the rest of its wait.
+  void _again(int left) {
+    final wait = _fails > 0 ? _retryAt - MsgClock.raw() : left;
+    wait <= 0 ? _check() : _arm(wait);
+  }
+
+  /// Fetches the manifest for [version], and notes the version once that manifest was taken in.
+  void _fetch(String version) {
+    final turn = _turn;
+    _owed = null;
+    _asking = version;
+    unawaited(Guard.async(GuardSite.background, null, () async {
+      await manifest.fetch();
+      if (manifest.taken && turn == _turn) _version = version;
+    }).whenComplete(() {
+      if (_asking == version) _asking = null;
+    }));
   }
 
   /// The app left the front, or the add-on sleeps: nothing is asked for until it is back.
@@ -167,7 +196,9 @@ class VersionCheck {
       final version = json?['version'];
       if (version is! String) {
         // 60, 120, 240, 480, then 900 seconds; back to normal after the next success
-        _arm(min(60 << _fails, 900) * _second);
+        final wait = min(60 << _fails, 900) * _second;
+        _arm(wait);
+        _retryAt = MsgClock.raw() + (answer == null ? min(wait, 30 * _second) : wait);
         if (_fails < 5) _fails++;
         return true;
       }
@@ -182,18 +213,14 @@ class VersionCheck {
       // A time that can't be read is no time at all (never 1970)
       if (ms > 0 && MsgClock.serverTime(ms)) moved?.call();
       // A manifest that keeps failing waits 60, 120, 240, 480, then 900 seconds between tries
-      if ((version != _version || !manifest.ok) && manifest.due) {
+      if ((version != _version || !manifest.taken) && version != _asking && manifest.due) {
         // The manifest that was just asked for at the app's opening is already this version's
-        if (_version == null && manifest.ok) {
+        if (_version == null && manifest.taken) {
           _version = version;
         } else {
           _soon?.cancel();
-          _soon = Guard.later(
-              () => Guard.async(GuardSite.background, null, () async {
-                    await manifest.fetch();
-                    if (manifest.ok && turn == _turn) _version = version;
-                  }),
-              Duration(milliseconds: Random.secure().nextInt(30001)));
+          _owed = version;
+          _soon = Guard.later(() => _fetch(version), Duration(milliseconds: Random.secure().nextInt(30001)));
         }
       }
       _arm(effective * _second);

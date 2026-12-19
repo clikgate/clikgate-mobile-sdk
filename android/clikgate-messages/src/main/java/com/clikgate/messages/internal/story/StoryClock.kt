@@ -15,6 +15,8 @@ internal object Pause {
     /** The story is being pulled down. */
     const val DRAG = 32
     const val KEYBOARD = 64
+    /** A question of the part is being answered. */
+    const val ANSWERING = 128
 }
 
 /**

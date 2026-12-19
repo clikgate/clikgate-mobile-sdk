@@ -39,9 +39,6 @@ final class MsgRuntime {
         storyHost = host
         return host
     }
-    /// A paired test phone's person chose to show the app's own values in pictures for the dashboard. Without it
-    /// every text that holds one is covered.
-    var showsLocalValues = false
     private let places = NSHashTable<MsgPlaceView>.weakObjects()
     private var settleScheduled = false
 
@@ -300,8 +297,8 @@ final class MsgRuntime {
             UIGraphicsBeginImageContextWithOptions(size, false, min(screen > 0 ? screen : 1, most))
             if let context = UIGraphicsGetCurrentContext() {
                 view.layer.render(in: context)
-                // A text that holds one of the app's own values is covered, unless this phone's person chose to show them
-                if !showsLocalValues, !prepared.localTextIds.isEmpty {
+                // A text that holds one of the app's own values is covered, always: no value leaves the phone in a picture
+                if !prepared.localTextIds.isEmpty {
                     context.setFillColor(UIColor.gray.cgColor)
                     for rect in Self.localRects(view, prepared.localTextIds, in: view) { context.fill(rect) }
                 }
@@ -340,8 +337,9 @@ final class MsgRuntime {
         storyHost?.dismiss(MsgStoryEnd.gone, animated: false)
     }
 
-    /// A message was drawn and the app is still running: a few seconds later, clear the crash note.
-    private func drawn() {
+    /// A message was drawn (or made ready for later, as a story's next part is) and the app is still running: a
+    /// few seconds later, clear the crash note.
+    func drawn() {
         guard !settleScheduled else { return }
         settleScheduled = true
         let sentinel = services.sentinel, queue = services.queue

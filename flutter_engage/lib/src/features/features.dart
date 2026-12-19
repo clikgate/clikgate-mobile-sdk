@@ -7,7 +7,6 @@ import '../gate/gate.dart';
 import '../host/overlay.dart';
 import '../layout/model.dart';
 import '../runtime/extensions.dart';
-import '../runtime/picture.dart';
 import '../runtime/runtime.dart';
 import '../runtime/values.dart';
 import '../safety/clock.dart';
@@ -150,6 +149,9 @@ class Features extends DisplayListener implements MessageSource, GateListener {
   final Map<int, (String, Set<String>)> _up = {};
   final Set<int> _overlaysCounted = {};
   final Map<String, (String, bool)> _shownLanguage = {};
+
+  /// The stories of the row that is open (or was last), each with the stamp of the message it was opened from.
+  Map<String, String> _openRow = const {};
   final Map<String, int> _offsets = {};
   final Set<String> _offsetsAsked = {};
 
@@ -322,6 +324,7 @@ class Features extends DisplayListener implements MessageSource, GateListener {
     if (fresh) _showNow(catalog);
     runtime.invalidate();
     _popUpAgain(catalog, fresh && catalog.showNow?['message_id'] == _popUpId);
+    _storyAgain(now);
     _consider(_Moment.manifest);
     setup.changed();
     _watchClock(now);
@@ -384,9 +387,7 @@ class Features extends DisplayListener implements MessageSource, GateListener {
       if (MsgLog.on) MsgLog.d('$up: its time is over: taken off the screen');
       if (runtime.overlay.up?.session.ref.messageId == up) runtime.overlay.dismiss('gone');
     }
-    // A story whose time is over goes the same way
-    final story = runtime.stories.current;
-    if (story != null && !_mayStay(story.messageId, now)) runtime.stories.dismiss(StoryHost.gone);
+    _storyAgain(now);
     _watchClock(now);
   }
 
@@ -744,6 +745,17 @@ class Features extends DisplayListener implements MessageSource, GateListener {
     }));
   }
 
+  /// The story that is up, after the messages changed or a time passed: it goes like a pop-up when it left the
+  /// manifest, was revoked or changed, or its time is over.
+  void _storyAgain(int now) {
+    final story = runtime.stories.current;
+    if (story != null && !_storyStands(story.messageId, now)) runtime.stories.dismiss(StoryHost.gone);
+  }
+
+  /// May the story [id] of the row that is open be shown at [now]: it is still what the phone holds, as it was
+  /// when the row opened, and in its time?
+  bool _storyStands(String id, int now) => manifest.catalog?.entry(id)?.stamp == _openRow[id] && _mayStay(id, now);
+
   /// What the dashboard asked this phone to show now ("Preview on my phone", "Show now"). Only a phone paired
   /// with the dashboard is ever told what to show: in a test build a preview or a published Test message, in
   /// the app from the store a preview alone (which was signed for this very phone). On any other phone the
@@ -969,7 +981,6 @@ class Features extends DisplayListener implements MessageSource, GateListener {
   void _picture(MessageRef ref, int showId, Entry? entry) {
     // A story is pictured part by part, as each comes up
     if (!ref.preview || entry == null || entry.story != null || !runtime.gate.isPaired) return;
-    MessagePictures.showLocalValues = runtime.gate.showsValues;
     previews.ask(ref.messageId, showId, Entry.text(entry.delivery['fingerprint']), _shownLanguage[ref.messageId]?.$1);
   }
 
@@ -1198,6 +1209,8 @@ class Features extends DisplayListener implements MessageSource, GateListener {
     if (catalog == null) return false;
     final id = row[start].id;
     if (fromCircle) _fromCircle.add(id);
+    final before = _openRow;
+    _openRow = {for (final entry in row) entry.id: entry.stamp};
     final opened = runtime.stories.show(StoryRequest(
       [for (final entry in row) _storyOf(entry, catalog, force: force, fromCircle: fromCircle)],
       start: start,
@@ -1207,6 +1220,7 @@ class Features extends DisplayListener implements MessageSource, GateListener {
       },
     ));
     if (!opened) {
+      _openRow = before;
       _fromCircle.remove(id);
       if (MsgLog.on) MsgLog.d('$id: the story can\'t open now');
       return false;
@@ -1223,9 +1237,9 @@ class Features extends DisplayListener implements MessageSource, GateListener {
             StoryPart(part.id, () => _partRequest(entry, part), durationMs: part.seconds * 1000),
         ],
         seen: ledger.seen(seenKey(entry)),
-        // Asked again as it goes up: the screen may have turned quiet (a tap on a circle was asked for), and the
-        // story's time may be over
-        allowed: () => (force || fromCircle || _mayCover()) && _mayStay(entry.id, MsgClock.wallMs()),
+        // Asked again as it goes up, each story of a row as its turn comes: the screen may have turned quiet (a
+        // tap on a circle was asked for), and the story may have been stopped, changed or run out since
+        allowed: () => (force || fromCircle || _mayCover()) && _storyStands(entry.id, MsgClock.wallMs()),
         label: _storyLabel(entry, catalog),
       );
 
@@ -1233,8 +1247,8 @@ class Features extends DisplayListener implements MessageSource, GateListener {
   /// story's own signed text; null when it can't be drawn now (the story is then given up).
   RenderRequest? _partRequest(Entry entry, ParsedPart part) {
     final catalog = manifest.catalog;
-    if (catalog == null || !_inWindow(entry, catalog, MsgClock.wallMs())) return null;
-    if (entry.preview && !runtime.gate.isPaired) return null;
+    // Looked up again for every part: what the phone holds may have changed since the row was opened
+    if (catalog == null || !_storyStands(entry.id, MsgClock.wallMs())) return null;
     final choice = texts.choose(entry, catalog, _valuesFor(entry, catalog), catalog.goalsDone);
     if (choice == null) return null;
     _shownLanguage[entry.id] = (choice.language, choice.usedFallback);
@@ -1262,7 +1276,6 @@ class Features extends DisplayListener implements MessageSource, GateListener {
     events.add(MessageEvent(MessageEvent.storyPart, ref, atMs: MsgClock.wallMs(), slideId: partId));
     final entry = manifest.catalog?.entry(ref.messageId);
     if (!ref.preview || entry == null || !runtime.gate.isPaired) return;
-    MessagePictures.showLocalValues = runtime.gate.showsValues;
     previews.askPart(ref.messageId, showId, Entry.text(entry.delivery['fingerprint']), _shownLanguage[ref.messageId]?.$1,
         partId, index, count);
   }

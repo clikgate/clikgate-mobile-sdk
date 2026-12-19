@@ -1,6 +1,5 @@
 package com.clikgate.messages.internal.gate
 
-import com.clikgate.messages.internal.runtime.MessagePictures
 import com.clikgate.ClikgateRequestContext
 import com.clikgate.messages.internal.safety.CrashSentinel
 import com.clikgate.messages.internal.safety.MessageRef
@@ -265,7 +264,7 @@ internal class ActivationGate(
         val reason = when {
             !enabledInCode -> OffReason.DISABLED_IN_CODE
             Safety.tripped -> OffReason.BREAKER
-            now < safeModeUntil && safeModeUntil - now <= CrashSentinel.SAFE_MODE_MS -> OffReason.SAFE_MODE
+            safe(now) -> OffReason.SAFE_MODE
             !core.configured -> OffReason.NOT_CONFIGURED
             !hasKeys() -> OffReason.NO_SIGNING_KEYS
             else -> null
@@ -285,10 +284,14 @@ internal class ActivationGate(
         checkAsleep(now)
     }
 
+    /** True while the module rests after the app closed twice with a message being drawn. */
+    private fun safe(now: Long): Boolean = now < safeModeUntil && safeModeUntil - now <= CrashSentinel.SAFE_MODE_MS
+
     /**
      * Once a launch, in front, asleep: asks Clikgate whether messages are on in this mode (one version call,
-     * counted against its hourly cap, only with a signing key for the mode). Never while the app's own switch or
-     * a known off switch of the server holds, nor while the core makes no calls. Not on a return to the front.
+     * counted against its hourly cap, only with a signing key for the mode). Never while the app's own switch
+     * (set in this launch, or remembered from an earlier one), the rest after suspected crashes or a known off
+     * switch of the server holds, nor while the core makes no calls. Not on a return to the front.
      */
     private fun checkAsleep(now: Long) {
         val check = asleepCheck ?: return
@@ -309,12 +312,24 @@ internal class ActivationGate(
             }
             if (!fits) return@context
             val mode = if (isTestKey(ctx.sdkKey)) MODE_TEST else MODE_LIVE
-            MessageThreads.onNetwork {
-                if (!check(mode)) return@onNetwork
-                MessageThreads.onMain {
-                    if (!enabledInCode) return@onMain
-                    publishedSaid = true
-                    evaluate()
+            MessageThreads.onState {
+                // What earlier launches left on the phone is read before any call: the app's switch, and the rest
+                store()?.let {
+                    remembered = it.boolean(K_ENABLED, true)
+                    safeModeUntil = it.long(CrashSentinel.K_SAFE_UNTIL)
+                }
+                if (!enabledInCode || safe(clock())) {
+                    // Not used up: from here on the switches themselves keep the module from asking
+                    checkedAsleep = false
+                    return@onState
+                }
+                MessageThreads.onNetwork {
+                    if (!check(mode)) return@onNetwork
+                    MessageThreads.onMain {
+                        if (!enabledInCode) return@onMain
+                        publishedSaid = true
+                        evaluate()
+                    }
                 }
             }
         }
@@ -387,12 +402,14 @@ internal class ActivationGate(
     private fun loadPairing(s: StateStore, fp: String): Boolean {
         val now = clock()
         if (pairedUntil > now && previewPhone != null) return true
+        // An earlier version kept a choice here to show the app's values in preview pictures. There is no such
+        // choice: pictures always cover them, and what was kept is deleted
+        if (s.string(K_OLD_CHOICE) != null) s.put(K_OLD_CHOICE, null)
         val until = s.long(K_PAIRED_UNTIL)
         val id = s.string(K_PREVIEW_ID)
         if (until <= now || until - now > PAIRING_MS || s.string(K_PAIRED_KEY) != fp || !MessageSeal.isPreviewId(id)) return false
         previewPhone = id
         pairedUntil = until
-        MessagePictures.showLocalValues = s.boolean(K_SHOW_VALUES, false)
         return true
     }
 
@@ -553,7 +570,6 @@ internal class ActivationGate(
      * because a code works only once. Not on the main thread.
      */
     fun canPair(): Boolean {
-        if (Safety.tripped) return false
         val s = store() ?: return false
         return hasKeys() && (codeSwitch ?: s.boolean(K_ENABLED, true)) && !Safety.tripped
     }
@@ -570,8 +586,7 @@ internal class ActivationGate(
         val until = clock() + PAIRING_MS
         val fp = fingerprint(sdkKey)
         val kept = s.edit { saved ->
-            // The person chose whether pictures taken on this phone may show the app's own values
-            saved.put(K_PAIRED_UNTIL, until).put(K_PREVIEW_ID, previewId).put(K_PAIRED_KEY, fp).put(K_SHOW_VALUES, PairingConfirm.showValues)
+            saved.put(K_PAIRED_UNTIL, until).put(K_PREVIEW_ID, previewId).put(K_PAIRED_KEY, fp)
             true
         }
         if (!kept) return false
@@ -580,7 +595,6 @@ internal class ActivationGate(
         if (now == null || now.keyFingerprint == fp) {
             previewPhone = previewId
             pairedUntil = until
-            MessagePictures.showLocalValues = PairingConfirm.showValues
         }
         for (l in listeners) l.onPaired()
         MessageThreads.onMain { if (enabledInCode && core.configured && active == null) wake(pairedOnly = true) }
@@ -597,7 +611,6 @@ internal class ActivationGate(
         val had = previewPhone ?: s.string(K_PREVIEW_ID)
         previewPhone = null
         pairedUntil = 0
-        MessagePictures.showLocalValues = false
         if (had == null && s.long(K_PAIRED_UNTIL) == 0L) return null
         s.edit { saved ->
             for (key in PAIRING_KEYS) saved.remove(key)
@@ -676,8 +689,9 @@ internal class ActivationGate(
         const val K_PREVIEW_ID = "preview_id"
         const val K_PAIRED_KEY = "paired_key"
         /** Pictures taken on this paired phone show the app's own values (the person chose so when pairing). */
-        const val K_SHOW_VALUES = "show_values"
-        private val PAIRING_KEYS = setOf(K_PAIRED_UNTIL, K_PREVIEW_ID, K_PAIRED_KEY, K_SHOW_VALUES)
+        /** Kept with a pairing by an earlier version of the add-on. Never used: removed when a pairing is looked for. */
+        private const val K_OLD_CHOICE = "show_values"
+        private val PAIRING_KEYS = setOf(K_PAIRED_UNTIL, K_PREVIEW_ID, K_PAIRED_KEY)
         /** The last click of a pairing link the person was asked about. */
         const val K_PAIR_CLICK = "pair_click"
 

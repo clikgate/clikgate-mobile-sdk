@@ -219,6 +219,7 @@ class ThemeFeature implements ThemePart {
     // A primary that serves dark mode too takes the text on it along (the dark default on_primary is made for
     // the dark default primary, and on a brand colour it can be unreadable), unless dark mode has its own
     if (light[0] != null && dark[0] == null && dark[5] == null) tokens.dark[5] = tokens.light[5];
+    tokens.darkOnPrimary = dark[5] != null;
     return tokens;
   }
 

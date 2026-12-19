@@ -1,6 +1,29 @@
 # Changelog — Clikgate Android SDK
 
 
+## 2.2.0 (unreleased): Pushes Clikgate sends for your flows
+
+- **The push token follows `push_tokens`.** `/v1/sdk/config`'s `features.push_tokens` says whether the app uses
+  device tokens (Clikgate sends its flow pushes, or checks for uninstalls); servers without it are read through
+  `uninstall_tracking` as before. While it is off the SDK sends no token and doesn't fetch the automatic one; when
+  it comes back on the token is sent again.
+- **Permission and opt-out.** The token goes with whether notifications are allowed (`notifications`: `allowed` or
+  `denied`, read when the token is first sent in a launch and each time the app comes to the foreground, never asked
+  for) and the app's own push opt-out, new `Clikgate.setPushOptOut(Boolean)`. Either changing sends the token again;
+  setting the same value, or the same token, sends nothing. After an upgrade the token is sent once, with the
+  permission; after that a launch where nothing changed sends nothing, also when the app is started in the
+  background.
+- **Opens.** `Clikgate.handleIntent` now also reports a tap on a Clikgate flow push the system showed
+  (`cg_t == "fp"` in the intent's extras, once per intent). New `Clikgate.handlePushOpened(data)` /
+  `handlePushOpened(extras)` for notifications the app shows itself. The open is sent (`POST /v1/sdk/push/opened`,
+  with the SDK's usual retries) once the install is done and consent allows. Each push is reported once, even when
+  both `handleIntent` and `handlePushOpened` see it or the app restarts (the last 20 delivery IDs are kept), a
+  malformed delivery ID never, and at most 30 opens an hour. `handlePushOpened(extras)` returns false for a bundle
+  it can't read instead of throwing.
+- **Retries.** A server-asked wait (`Retry-After`, `retry_after_ms`) is never shorter than the SDK's own backoff, so
+  a wait of 0 doesn't retry at once. The token and open calls give up a retry the server asks to wait more than 5
+  minutes for; the token is sent again at the next launch.
+
 ## 2.1.8: Default referral programme, "already referred"
 
 - `ClikgateEngage.referrals.myLink` never makes the app wait, even the first time: `Clikgate.identifyUser` now

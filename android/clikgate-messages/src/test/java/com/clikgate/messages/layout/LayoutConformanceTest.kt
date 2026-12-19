@@ -47,20 +47,29 @@ import org.robolectric.annotation.Config
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(shadows = [HalfEmPaint::class])
-internal class LayoutConformanceTest : MessageTest() {
+internal open class LayoutConformanceTest : MessageTest() {
+
+    /**
+     * True where the optional blocks of section 10 are drawn. Clikgate Engage by itself draws none: it passes the
+     * suite by refusing every layout that holds one (L87). The blocks add-on runs the same tests with them drawn.
+     */
+    protected open val blocks: Boolean get() = false
+
+    /** Runs [work] as the renderer of a case that draws only the optional blocks [names] (null: what is drawn here). */
+    protected open fun drawing(names: List<String>?, work: () -> String?): String? = work()
 
     /** The largest difference from the suite of any x, y, w, h, font size or frame value (L65 allows 0.002). */
     private var largest = 0.0
     private var largestAt = ""
-    private val differences = ArrayList<String>()
-    private var compared = 0
-    private var matched = 0
+    protected val differences = ArrayList<String>()
+    protected var compared = 0
+    protected var matched = 0
 
     @Test
     fun theSuiteIsTheOneEveryPlatformRuns() {
         val hash = MessageDigest.getInstance("SHA-256").digest(resource()).joinToString("") { "%02x".format(it) }
         assertEquals(SUITE_SHA256, hash)
-        assertEquals("1.5.0", suite().getString("engine"))
+        assertEquals("1.6.0", suite().getString("engine"))
     }
 
     @Test
@@ -69,14 +78,27 @@ internal class LayoutConformanceTest : MessageTest() {
         var expected = 0
         var areas = 0
         var variants = 0
+        var notDrawn = 0
         val cases = suite.getJSONArray("cases")
         for (i in 0 until cases.length()) {
             val case = cases.getJSONObject(i)
             val list = case.getJSONArray("variants")
             for (v in 0 until list.length()) {
                 val variant = list.getJSONObject(v)
-                variants++
                 val label = label(case, variant)
+                if (case.has("state") && !blocks) {
+                    // L87: a design with a block that isn't drawn here is refused whole, in every state of it
+                    notDrawn++
+                    val got = try {
+                        plan(case, variant)
+                        "laid out"
+                    } catch (e: Refused) {
+                        e.reason.code
+                    }
+                    if (got != "block_not_drawn") differences.add("$label: $got, and its block isn't drawn here")
+                    continue
+                }
+                variants++
                 val frames = variant.getJSONArray("frames")
                 expected += boxes(frames)
                 areas += hitAreas(frames)
@@ -108,8 +130,12 @@ internal class LayoutConformanceTest : MessageTest() {
         println("LAYOUT CONFORMANCE: $matched of $compared boxes and hit areas match ($expected in the suite, $variants cases)")
         println("LAYOUT CONFORMANCE: largest difference ${String.format(java.util.Locale.ROOT, "%.3e", largest)} ($largestAt)")
         for (d in differences) println("DIFF $d")
+        println("LAYOUT CONFORMANCE: $notDrawn cases refused for a block that isn't drawn here")
         assertTrue("$variants cases: at least 247 expected", variants >= 247)
         assertTrue("$expected boxes: at least 2,246 expected", expected >= 2246)
+        // 1.6.0: 163 cases hold a Question or a Reveal block
+        assertEquals(if (blocks) 0 else 163, notDrawn)
+        if (blocks) assertTrue("$variants cases: at least 577 expected", variants >= 577)
         if (differences.isNotEmpty() || compared < expected) {
             fail("$matched of $expected boxes match; ${differences.size} differences:\n" + differences.joinToString("\n"))
         }
@@ -145,15 +171,25 @@ internal class LayoutConformanceTest : MessageTest() {
             val name = case.getString("name")
             val reason = case.getString("reason")
             val format = MessageFormat.of(case.getString("format"))!!
-            val got = try {
-                engine().plan(input(case, format, case.getDouble("text_setting"), 1.3, case.getString("direction") == "rtl", false), Deadline(60_000))
-                null
-            } catch (e: Refused) {
-                e.reason.code
+            // The optional blocks the renderer of the case draws (not given: what is drawn here)
+            val drawn = case.optJSONArray("blocks")?.let { b -> (0 until b.length()).map { b.getString(it) } }
+            var parser = false
+            val got = drawing(drawn) {
+                parser = parserRefuses(case, format)
+                try {
+                    engine().plan(input(case, format, case.getDouble("text_setting"), 1.3, case.getString("direction") == "rtl", false), Deadline(60_000))
+                    null
+                } catch (e: Refused) {
+                    e.reason.code
+                }
             }
             // A layout the API refuses is refused by the parser, with Android's own reason; the shared limits of L9
-            // by their names
-            val ok = if (reason == "invalid_layout") got != null && parserRefuses(case, format) else got == reason
+            // by their names. L87: one that holds a block that isn't drawn here is refused for that before anything else
+            val ok = when {
+                !blocks && holdsBlock(case.getJSONObject("layout")) -> got == "block_not_drawn"
+                reason == "invalid_layout" -> got != null && parser
+                else -> got == reason
+            }
             println("REFUSED $name: ${got ?: "laid out"} (suite: $reason)")
             if (!ok) wrong.add("$name: ${got ?: "laid out"}, the suite says $reason")
         }
@@ -366,6 +402,47 @@ internal class LayoutConformanceTest : MessageTest() {
         if (wrong.isNotEmpty()) fail(wrong.joinToString("\n"))
     }
 
+    @Test
+    fun aLayoutWithABlockThatIsNotDrawnIsRefusedForThatFirst() {
+        // L87: `block_not_drawn` comes before every other reason, whatever else is wrong with the layout
+        val rows = suite().getJSONObject("tables").getJSONArray("blocks_not_drawn")
+        assertTrue(rows.length() >= 4)
+        val wrong = ArrayList<String>()
+        var checked = 0
+        for (i in 0 until rows.length()) {
+            val row = rows.getJSONObject(i)
+            val drawn = row.getJSONArray("blocks").let { b -> (0 until b.length()).map { b.getString(it) } }
+            // A renderer that draws none of them is this one as it is; one that draws some is the add-on's to show
+            if (!blocks && drawn.isNotEmpty()) continue
+            checked++
+            val case = JSONObject().put("layout", row.getJSONObject("layout")).put("texts", row.getJSONObject("texts"))
+                .put("images", JSONObject()).put("frame_width", 360).put("clock", "2026-01-01T00:00:00Z").put("goals_done", JSONArray())
+            val format = MessageFormat.of(row.getString("format"))!!
+            var parser = false
+            val got = drawing(drawn) {
+                parser = parserRefuses(case, format)
+                try {
+                    engine().plan(input(case, format, 1.0, 1.3, false, false), Deadline(60_000))
+                    null
+                } catch (e: Refused) {
+                    e.reason.code
+                }
+            }
+            val want = row.getString("reason")
+            val ok = if (want == "invalid_layout") got != null && got != "block_not_drawn" && parser else got == want
+            if (!ok) wrong.add("drawing $drawn: ${got ?: "laid out"}, the suite says $want")
+        }
+        assertTrue(checked >= 1)
+        if (wrong.isNotEmpty()) fail(wrong.joinToString("\n"))
+    }
+
+    /** L87: any object anywhere in [node] whose type is `question` or `reveal`. */
+    private fun holdsBlock(node: Any?): Boolean = when (node) {
+        is JSONObject -> node.opt("type") == "question" || node.opt("type") == "reveal" || node.keys().asSequence().any { holdsBlock(node.opt(it)) }
+        is JSONArray -> (0 until node.length()).any { holdsBlock(node.opt(it)) }
+        else -> false
+    }
+
     private fun hitAreas(frames: JSONArray): Int = (0 until frames.length()).sumOf { frames.getJSONObject(it).optJSONArray("hit_areas")?.length() ?: 0 }
 
     private fun boxes(frames: JSONArray): Int = (0 until frames.length()).sumOf { frames.getJSONObject(it).getJSONArray("boxes").length() }
@@ -385,7 +462,7 @@ internal class LayoutConformanceTest : MessageTest() {
         }
     }
 
-    private fun compareFrames(label: String, got: List<FramePlan>, plan: MessagePlan?, frames: JSONArray, ids: List<String>?) {
+    protected fun compareFrames(label: String, got: List<FramePlan>, plan: MessagePlan?, frames: JSONArray, ids: List<String>?) {
         if (got.size != frames.length()) differences.add("$label: ${got.size} frames, the suite has ${frames.length()}")
         for (f in 0 until minOf(got.size, frames.length())) {
             val frame = got[f]
@@ -418,6 +495,9 @@ internal class LayoutConformanceTest : MessageTest() {
             }
             val dropped = want.optJSONArray("tap_dropped")?.let { d -> (0 until d.length()).map { d.getString(it) } } ?: emptyList()
             if (frame.tapDropped != dropped) differences.add("$at: taps left out ${frame.tapDropped}, the suite has $dropped")
+            // L94: what waits
+            val dimmed = want.optJSONArray("dimmed")?.let { d -> (0 until d.length()).map { d.getString(it) } } ?: emptyList()
+            if (frame.dimmed != dimmed) differences.add("$at: waiting ${frame.dimmed}, the suite has $dimmed")
             val boxes = want.getJSONArray("boxes")
             if (frame.blocks.size != boxes.length()) {
                 differences.add("$at: ${frame.blocks.size} boxes (${frame.blocks.joinToString { it.block.id }}), the suite has ${boxes.length()}")
@@ -444,7 +524,7 @@ internal class LayoutConformanceTest : MessageTest() {
             if (value != expected) out.add("$field $value (suite $expected)")
         }
         same("id", got.block.id, want.getString(0))
-        same("type", got.block.kind.wire, want.getString(1))
+        same("type", got.block.extra?.type ?: got.block.kind.wire, want.getString(1))
         number("x", got.x, 2)
         number("y", got.y, 3)
         number("w", got.w, 4)
@@ -473,7 +553,7 @@ internal class LayoutConformanceTest : MessageTest() {
 
     companion object {
         /** The suite the other platforms hold, by its SHA-256. */
-        const val SUITE_SHA256 = "e3d99586b1c29d94a5acc8a7405b57a67c424a3e180a660652574a1a9e466af8"
+        const val SUITE_SHA256 = "50ad49075921113c9b58c7a50ecaaa50417d5bc1fb28654847eb50e64f023dcb"
 
         private fun resource(): ByteArray {
             val stream = LayoutConformanceTest::class.java.classLoader!!.getResourceAsStream("layout/layout_conformance.json")
@@ -527,13 +607,19 @@ internal class LayoutConformanceTest : MessageTest() {
             return RenderInput(format, layout, texts, images, ActionPolicy(customKeys = keys), env, sharedHeight)
         }
 
-        fun plan(case: JSONObject, variant: JSONObject, density: Float = 1f): MessagePlan = engine().plan(
-            input(
+        fun plan(case: JSONObject, variant: JSONObject, density: Float = 1f): MessagePlan {
+            val input = input(
                 asTheReferenceHasThem(case), MessageFormat.of(case.getString("format"))!!, variant.getDouble("text_setting"), variant.getDouble("text_cap"),
                 variant.getString("direction") == "rtl", variant.getString("appearance") == "dark", density,
-            ),
-            Deadline(60_000),
-        )
+            )
+            // L88: a design with a Question or a Reveal block is in the suite once for each state of the block
+            if (case.has("state")) inState?.invoke(input, case.getString("state"))
+            return engine().plan(input, Deadline(60_000))
+        }
+
+        /** Puts the block of a message into a state before it is laid out; set by the tests of what draws the blocks. */
+        @JvmField
+        var inState: ((RenderInput, String) -> Unit)? = null
 
         /**
          * A phone shows a message only with all its pictures (it waits with `asset_missing` before layout), where

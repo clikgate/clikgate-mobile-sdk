@@ -54,6 +54,8 @@ public final class com/clikgate/Clikgate {
 	public static final fun goalFromWrapper (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Boolean;Lcom/clikgate/GoalResultListener;Ljava/lang/String;)Lcom/clikgate/ClikgateError;
 	public static synthetic fun goalFromWrapper$default (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Boolean;Lcom/clikgate/GoalResultListener;Ljava/lang/String;ILjava/lang/Object;)Lcom/clikgate/ClikgateError;
 	public static final fun handleIntent (Landroid/app/Activity;Landroid/content/Intent;)Z
+	public static final fun handlePushOpened (Landroid/os/Bundle;)Z
+	public static final fun handlePushOpened (Ljava/util/Map;)Z
 	public static final fun handleUrl (Landroid/net/Uri;)Z
 	public static final fun handleUrl (Ljava/lang/String;)Z
 	public static final fun identifyUser ()V
@@ -79,6 +81,7 @@ public final class com/clikgate/Clikgate {
 	public static final fun setConsent (Lcom/clikgate/ConsentState;Lcom/clikgate/ConsentState;Lcom/clikgate/ConsentState;Lcom/clikgate/ConsentState;)V
 	public static synthetic fun setConsent$default (Lcom/clikgate/ConsentState;Lcom/clikgate/ConsentState;Lcom/clikgate/ConsentState;Lcom/clikgate/ConsentState;ILjava/lang/Object;)V
 	public static final fun setConsentRegion (Ljava/lang/String;)V
+	public static final fun setPushOptOut (Z)V
 	public static final fun setPushToken (Ljava/lang/String;)V
 	public static final fun setPushToken (Ljava/lang/String;Lcom/clikgate/PushProvider;)V
 	public static synthetic fun setPushToken$default (Ljava/lang/String;Lcom/clikgate/PushProvider;ILjava/lang/Object;)V

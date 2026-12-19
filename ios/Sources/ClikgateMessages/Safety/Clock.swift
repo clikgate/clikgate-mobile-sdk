@@ -77,8 +77,9 @@ enum MsgLimits {
     static let maxLines = 200
     static let minSlides = 2
     static let maxSlides = 8
-    /// The newest layout description this SDK reads (it reads every one from 1 up to this).
-    static let supportedSchemaVersion = 2
+    /// The newest layout description this SDK asks for. Version 3 is written only for a layout with an optional block
+    /// (a question or a reveal), which only an add-on reads: without one, 1 and 2 are read.
+    static let supportedSchemaVersion = 3
     /// The form of the list of messages itself.
     static let manifestSchemaVersion = 1
     static let designWidth = 360.0

@@ -38,14 +38,14 @@ jobs:
       - name: Public API snapshots (binary-compatibility-validator) + core code never uses Engage
         run: ./gradlew apiCheck :clikgate:checkNoEngageDependency
       - name: Clikgate Engage rules (no Compose, image library, permission or component added; no web views, code loading or unguarded views)
-        run: ./gradlew :clikgate-messages:checkNoForcedExtras :clikgate-messages:checkMessageSafetyRules
+        run: ./gradlew :clikgate-messages:checkNoForcedExtras :clikgate-messages:checkMessageSafetyRules :clikgate-engage-blocks:checkBlockSafetyRules
       - name: Lint
-        run: ./gradlew :clikgate:lintRelease :clikgate-messages:lintRelease
+        run: ./gradlew :clikgate:lintRelease :clikgate-messages:lintRelease :clikgate-engage-blocks:lintRelease
       - name: Build AARs, sample app and instrumented tests
         run: >-
           ./gradlew :clikgate:assembleRelease :clikgate-messages:assembleRelease :clikgate-messages:copySizeClasspath
-          :clikgate-messages:copyCoreSizeClasspath :sample:assembleDebug :sample:assembleDebugAndroidTest
-      - name: Size budgets (Clikgate SDK core < 150 KB and its Engage features < 44 KB; Clikgate Engage by itself in an app <= 300 KB) and Clikgate Engage's startup figures
+          :clikgate-messages:copyCoreSizeClasspath :clikgate-engage-blocks:assembleRelease :sample:assembleDebug :sample:assembleDebugAndroidTest
+      - name: Size budgets (Clikgate SDK core < 150 KB and its Engage features < 44 KB; Clikgate Engage by itself in an app <= 360 KB; its Question and Reveal blocks by themselves <= 50 KB) and Clikgate Engage's startup figures
         run: ./scripts/check_size.sh --no-build | tee -a "$GITHUB_STEP_SUMMARY"
       - name: The Clikgate SDK's artifact is the same with and without Clikgate Engage (and publishes as clikgate-android)
         run: ./scripts/check_core_unchanged.sh | tee -a "$GITHUB_STEP_SUMMARY"
@@ -58,12 +58,14 @@ jobs:
             android/clikgate/build/outputs/aar/
             android/clikgate-messages/build/reports/
             android/clikgate-messages/build/outputs/aar/
+            android/clikgate-engage-blocks/build/outputs/aar/
 
   # Publishes to Maven Central (Central Portal):
   #   - the Clikgate SDK, com.clikgate:clikgate-android (with its Engage features), on android-v<VERSION_NAME> tags;
-  #   - Clikgate Engage, the add-on for in-app messages, com.clikgate:clikgate-engage, on
+  #   - Clikgate Engage, the add-on for in-app messages, com.clikgate:clikgate-engage, and with it its Question and
+  #     Reveal blocks, com.clikgate:clikgate-engage-blocks (always the same version), on
   #     android-engage-v<ENGAGE_VERSION_NAME> tags.
-  # The two have their own versions. Either tag publishes every one of the two whose version isn't on Maven Central
+  # The two have their own versions. Either tag publishes every artifact whose version isn't on Maven Central
   # yet, in one Gradle run, so a release of both is one deployment (scripts/release_tasks.sh); when both tags are
   # pushed, the second run finds nothing left and does nothing.
   # Secrets: MAVEN_CENTRAL_USERNAME / MAVEN_CENTRAL_PASSWORD (Central Portal user token),
@@ -102,16 +104,19 @@ jobs:
       - name: Scan the release packages
         run: |
           ./gradlew :clikgate:assembleRelease :clikgate:releaseSourcesJar \
-            :clikgate-messages:assembleRelease :clikgate-messages:releaseSourcesJar
+            :clikgate-messages:assembleRelease :clikgate-messages:releaseSourcesJar \
+            :clikgate-engage-blocks:assembleRelease :clikgate-engage-blocks:releaseSourcesJar
           python3 ../scripts/scan_release_packages.py clikgate/build/outputs/aar/clikgate-release.aar \
             clikgate/build/libs/clikgate-sources.jar \
             clikgate-messages/build/outputs/aar/clikgate-messages-release.aar \
-            clikgate-messages/build/libs/clikgate-messages-sources.jar
+            clikgate-messages/build/libs/clikgate-messages-sources.jar \
+            clikgate-engage-blocks/build/outputs/aar/clikgate-engage-blocks-release.aar \
+            clikgate-engage-blocks/build/libs/clikgate-engage-blocks-sources.jar
       - name: Publish to Maven Central (what isn't there yet, as one deployment)
         run: |
           tasks="$(./scripts/release_tasks.sh)"
           if [ -z "$tasks" ]; then
-            echo "Both versions are on Maven Central already: nothing to publish." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "Every version is on Maven Central already: nothing to publish." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           echo "Publishing: $tasks" | tee -a "$GITHUB_STEP_SUMMARY"

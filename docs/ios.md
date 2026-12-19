@@ -18,24 +18,45 @@ helpers are part of the Clikgate SDK itself; the in-app messages add-on is insta
 ## 1. Install
 
 **Swift Package Manager**: add `https://github.com/clikgate/clikgate-ios-sdk` (the SPM mirror: `Package.swift`,
-`Sources`, `LICENSE` and `ios/README.md` from this repository) from version `2.1.8`, and link the `Clikgate` product. It contains two modules: `Clikgate` (core) and
+`Sources`, `LICENSE` and `ios/README.md` from this repository) from version `2.2.0`, and link the `Clikgate` product. It contains two modules: `Clikgate` (core) and
 `ClikgateEngage` (the Engage features, section 7b; `import ClikgateEngage` only if you use them).
 
-**CocoaPods**
+**CocoaPods** (version 2.1.7 and earlier only)
 
 ```ruby
 platform :ios, '13.0'
-pod 'Clikgate', '~> 2.1'   # core and the Engage features
+pod 'Clikgate', '2.1.7'   # core and the Engage features
 ```
+
+CocoaPods' central repository is read-only and takes no new versions, so 2.1.7 is the last one there. Later versions, the
+in-app messages (section 7c) and the flow push features (section 8) come with Swift Package Manager or as XCFrameworks.
+An app that uses CocoaPods for its other dependencies can still take Clikgate with Swift Package Manager: Xcode
+resolves both in the same project. To move:
+
+1. Remove `pod 'Clikgate'` (and `pod 'ClikgateNotificationService'`, if you have it) from the Podfile and run
+   `pod install`.
+2. In Xcode, add the package above and link the `Clikgate` product to the app target.
+3. Code that uses the Engage features now also needs `import ClikgateEngage`.
 
 With CocoaPods the core and the Engage sources are compiled into the one `Clikgate` module, so Engage
 code uses `import Clikgate`; with SPM it is `import ClikgateEngage`. For code that builds with both, use the
-import in section 7b.
+import in section 7b. Flutter and React Native apps have nothing to do: the Flutter plugin and the React Native
+packages carry the native SDK themselves.
 
 **XCFramework**: download `Clikgate-<version>.xcframework.zip` from the GitHub release (or build it with
 `ios/scripts/build_xcframework.sh`) and embed it. It's a static framework that includes `PrivacyInfo.xcprivacy`.
-For the Engage features, also add `ClikgateEngage-<version>.xcframework.zip` (Engage code only; it needs
-`Clikgate.xcframework` next to it) and `import ClikgateEngage`. Both are built from the one package.
+Every other module is a static framework of its own, built from the same package; add the ones you use:
+
+| XCFramework | For | Needs next to it | GitHub release |
+|---|---|---|---|
+| `Clikgate` | the SDK | nothing | `ios-v<version>` |
+| `ClikgateEngage` | the Engage features (section 7b) | `Clikgate` | `ios-v<version>` |
+| `ClikgatePush` | opened flow pushes and the push opt-out (section 8) | `Clikgate` | `ios-v<version>` |
+| `ClikgateNotificationService` | images in flow pushes, in the Notification Service Extension only (section 8) | nothing | `ios-v<version>` |
+| `ClikgateMessages` | in-app messages (section 7c) | `Clikgate`, `ClikgateEngage` | `ios-engage-v<version>` |
+| `ClikgateEngageBlocks` | the Question and Reveal blocks (section 7c) | `ClikgateMessages` of the same version | `ios-engage-v<version>` |
+
+Each file is named `<XCFramework>-<version>.xcframework.zip`.
 
 ## 2. Configure
 
@@ -624,7 +645,6 @@ the phone and checked.
 (which stays exactly as it is, Engage helpers of section 7b included):
 
 - **Swift Package Manager:** from the same package, also link the **`ClikgateEngage`** product.
-- **CocoaPods:** add `pod 'ClikgateEngage', '~> 1.0'` next to `pod 'Clikgate'`.
 - **XCFramework:** add `ClikgateMessages-<version>.xcframework.zip` from the add-on's GitHub release
   (`ios-engage-v<version>`) next to `Clikgate.xcframework` and `ClikgateEngage.xcframework`. It is named after its
   module, because `ClikgateEngage.xcframework` is already the SDK's own Engage helpers.
@@ -636,11 +656,34 @@ import Clikgate
 import ClikgateMessages
 ```
 
-Clikgate Engage 1.0 works with Clikgate SDK 2.1.8 or later (before 3.0). The package managers hold your app to that:
-CocoaPods by the add-on's dependency range, and Swift Package Manager because the add-on and the SDK come from the
-same package version. The add-on doesn't check the version again when the app starts, so don't put an Engage build
+Clikgate Engage 1.1 works with Clikgate SDK 2.1.8 or later (before 3.0). Swift Package Manager holds your app to
+that, because the add-on and the SDK come from the same package version. The add-on doesn't check the version again when the app starts, so don't put an Engage build
 next to a Clikgate SDK outside that range by other means (a copied framework, for example). The dashboard shows which
 apps have the add-on, with which SDK.
+
+**Questions and rewards (optional).** Two blocks come in an add-on of their own, so apps that don't use them don't
+carry them: the **Question** block (up to three questions, one at a time: one choice, several choices, a rating of
+stars or faces, or a short answer) and the **Reveal** block (a reward under a cover that opens with a tap, with a
+code that is copied with a tap). Add it next to Clikgate Engage, always in the same version: with Swift Package
+Manager also link the **`ClikgateEngageBlocks`** product; as a binary, add `ClikgateEngageBlocks.xcframework` from the
+same GitHub release as `ClikgateMessages.xcframework`.
+Install it once when the app starts:
+
+```swift
+import ClikgateEngageBlocks
+
+ClikgateEngageBlocks.install()   // any thread, before or after Clikgate starts
+```
+
+From then on the app tells Clikgate it can draw the two blocks each time it asks for its messages, and only then is
+it sent messages that hold one. An app that never calls `install()` is never sent one, and nothing else about its
+messages changes; if a message with a block reaches it all the same, nothing of that message is shown and Clikgate
+is told why (`block_not_drawn`). `install()` returns `false`, and changes nothing, when the add-on and Clikgate Engage
+aren't the same version. What the blocks report: `inapp_question_answered` (one event a question, sent only when the
+person taps the final Submit; a message closed before that sends nothing and asks again next time), `inapp_reveal`
+(once per person and message; a message revealed before opens revealed) and `inapp_code_copied`. Answers are your
+customers' own words: the SDK never logs them and keeps them only until they are sent. Both blocks work with
+VoiceOver (a rating is one adjustable control), and with Reduce Motion on a Reveal opens with one short fade.
 
 **Nothing happens until you publish.** Until your organisation publishes its first message (separately for Test and
 Live keys), the message code downloads nothing and draws nothing. Its only network call is one small check per app
@@ -819,8 +862,8 @@ ClikgateMessages.onMessageValues { needed in
   value takes that use's fallback, then the one the message gives for the name.
 - **Clikgate's own values** (`{{campaign_name}}`, `{{reward_amount}}` and the others) are written the same way and
   filled by Clikgate. A message with one of them missing and no fallback is not shown.
-- **Preview on my phone** covers these values in its pictures unless the phone was paired with "Pair and show my
-  values".
+- **Preview on my phone** always covers these values in its pictures, in texts and in button labels alike. They
+  never leave the phone.
 
 ### Stories
 
@@ -896,8 +939,7 @@ ClikgateMessages.configure(checkInterval: 120)   // seconds; optional
   When the app has come to the front, the add-on asks the SDK which link brought the person (what
   `attributionMetadata()` says, read from memory) a few times over 25 seconds. For any other link, and for none,
   nothing happens at all. For a pairing link the phone asks first: "Pair this phone to preview drafts?", with your
-  app's name and what pairing does. A link never pairs a phone by itself: only "Pair" (or "Pair and show my values", which lets previews
-  picture your app's own values on that phone) sends the link's click to
+  app's name and what pairing does. A link never pairs a phone by itself: only "Pair" sends the link's click to
   Clikgate, with a preview ID the phone makes then. Whoever made the code then confirms the phone in the
   dashboard, which shows that it arrived, before anything is sent to it. One link is asked about once, also when
   the app is opened again later, unless Clikgate couldn't be reached. Nobody is asked on a phone that opted out or hasn't consented (the SDK names no link
@@ -1019,14 +1061,15 @@ ClikgateMessages.configure(checkInterval: 120)   // seconds; optional
 - No new permissions, no web views in your app's process (web pages open in the system's in-app browser, which
   the SDK already uses for links), no third-party image libraries.
 
-## 8. Push tokens and uninstall tracking
+## 8. Push tokens, uninstall tracking and pushes Clikgate sends
 
 1. Turn on uninstall tracking in the dashboard (Settings › Features) and add your APNs key (.p8) under
    Connect › Apps › your app › Push credentials.
 2. **Signing & Capabilities → Push Notifications** (the `aps-environment` entitlement; `npx @clikgate/setup`
    adds it). Background Modes → Remote notifications is not needed: the check reads APNs' reply, not delivery.
 3. Keep the one forward line. Users don't have to allow notifications: with `automaticPushToken` (default
-   `true`) the SDK calls `registerForRemoteNotifications()` on every launch while uninstall tracking is on, tracking
+   `true`) the SDK calls `registerForRemoteNotifications()` on every launch while uninstall tracking (or Clikgate-sent
+   push, below) is on, tracking
    isn't opted out, the SDK version isn't blocked and consent allows it. It never asks for notification permission
    and never shows anything. A debug log says when it registered; if no token has reached the SDK by the next
    launch, a warning names the missing forward line or the missing Push Notifications capability.
@@ -1058,6 +1101,57 @@ Tokens are re-sent whenever they change. A token you pass to `setPushToken` alwa
 the device as registered. Users still see no notifications without permission. To control push registration
 timing yourself, set `ClikgateOptions(automaticPushToken: false)`, call `registerForRemoteNotifications()` when you
 choose, and keep forwarding the token with `setPushToken`.
+
+### Pushes Clikgate sends for your flows
+
+When the app has **Send flow push messages** on (Connect › Apps › your app › Push credentials), a flow's push step
+is sent by Clikgate with your APNs key. The SDK sends the device's push token only while that switch or uninstall
+tracking is on (`/v1/sdk/config` says so); with both off it sends no token. Asking for notification permission
+stays with your app: the SDK never asks.
+
+Opened pushes, the opt-out and the permission are in a small module of their own, so apps that don't use Clikgate's
+pushes don't carry it. With Swift Package Manager, add the `ClikgatePush` product of the same package to the app target
+and `import ClikgatePush` where you make the two calls below; there is nothing to start. As a binary, add
+`ClikgatePush.xcframework` next to `Clikgate.xcframework`. An app that uses the binary and makes neither call also needs
+`-ObjC` in **Other Linker Flags**, or the notification permission isn't sent.
+
+- **Permission and opt-out.** With the token the SDK sends the notification permission (`allowed`, `provisional` or
+  `denied`, read at launch and each time the app is active again) and your app's own push opt-out. Clikgate never
+  sends a flow push to a device that is `denied` or opted out:
+
+  ```swift
+  import ClikgatePush
+
+  Clikgate.shared.setPushOptOut(true)   // the person turned marketing push off in your app's settings
+  ```
+
+- **Opens.** Pass every notification the person opens; the SDK reports Clikgate's own, each once, and ignores the rest.
+  Opens passed before `configure` or before the first install has finished are reported after it:
+
+  ```swift
+  func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                              withCompletionHandler completionHandler: @escaping () -> Void) {
+      Clikgate.shared.handlePushOpened(response.notification.request.content.userInfo)
+      // ... your own handling (a flow push's deep link, when it has one, is `cg.l` in userInfo)
+      completionHandler()
+  }
+  ```
+
+- **Images.** A flow push with an image needs a Notification Service Extension. Add one (File › New › Target ›
+  Notification Service Extension), add the `ClikgateNotificationService` product (SPM) or
+  `ClikgateNotificationService.xcframework` to that target only, and make its class a subclass:
+
+  ```swift
+  import ClikgateNotificationService
+  class NotificationService: ClikgateNotificationService {}
+  ```
+
+  Already have an extension? Call `ClikgateNotificationService.attachImage(to: request) { contentHandler($0) }` in
+  its `didReceive`. Other pushes pass through unchanged. The helper stands alone (it doesn't need the Clikgate SDK
+  and sends nothing).
+
+Clikgate's flow pushes carry `cg.t == "fp"`, `cg.d` (the delivery ID), and `cg.l` / `cg.i` when the step has a deep
+link or an image. `handleRemoteNotification` and `isClikgateMessage` stay false for them: they are meant to be shown.
 
 ## 9. Privacy
 
@@ -1098,14 +1192,15 @@ xcodebuild test -scheme Clikgate-Package -destination 'platform=iOS Simulator,na
 xcodebuild test -scheme Clikgate-Package -destination 'platform=macOS,variant=Mac Catalyst'
 ./scripts/check_api.sh                  # public-API snapshots + core/Engage boundary (--update to accept)
 ./scripts/check_size.sh                 # size budgets: core < 410 KB, Engage < 95 KB
-./scripts/build_xcframework.sh          # build/xcframework/{Clikgate,ClikgateEngage}.xcframework + size report
+./scripts/build_xcframework.sh          # build/xcframework/<Module>.xcframework for every module + size report
+./scripts/check_xcframework.sh          # builds an app and an extension with them
 pod lib lint Clikgate.podspec --allow-warnings
 ```
 
 ## 11. Removing the SDK
 
 1. Remove the dependency: the `Clikgate` package product (Xcode › Package Dependencies), or
-   `pod 'Clikgate'` and run `pod install`, or the XCFrameworks.
+   `pod 'Clikgate'` (2.1.7 and earlier) and run `pod install`, or the XCFrameworks.
 2. Remove `Clikgate.configure(...)` and every `Clikgate.shared…` / `ClikgateEngage…` call (deep-link handler,
    `handle(url:)`, `continue(userActivity:)`, `goal`, `identifyUser`, consent, Firebase forwarding,
    `attributionMetadata`, `ClikgatePasteControl`).

@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'ClikgateEngage'
-  s.version          = '1.0.0'
+  s.version          = '1.1.0'
   s.summary          = 'Clikgate Engage: in-app messages for apps that use the Clikgate iOS SDK.'
   s.description      = <<-DESC
     An add-on to the Clikgate SDK: in-app messages your marketing team creates in Clikgate, drawn natively

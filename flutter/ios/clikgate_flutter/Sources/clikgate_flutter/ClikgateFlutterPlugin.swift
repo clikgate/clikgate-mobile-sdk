@@ -1,6 +1,11 @@
 import Flutter
 import UIKit
+#if !CLIKGATE_BUNDLED_SDK // CocoaPods: the SDK is compiled into this module (BundledSDK)
 @_spi(ClikgateWrapper) @_spi(ClikgateEngage) import Clikgate
+#if canImport(ClikgatePush)
+import ClikgatePush // Swift Package Manager: handlePushOpened and setPushOptOut are a module of their own
+#endif
+#endif
 
 /// iOS side of `clikgate_flutter`: implements the platform channel over the native Clikgate SDK.
 /// No attribution or referral logic lives here.
@@ -195,6 +200,14 @@ public final class ClikgateFlutterPlugin: NSObject, FlutterPlugin, FlutterStream
             sdk.setPushToken(provider == "apns" ? token.lowercased() : token, provider: provider)
             result(nil)
 
+        case "setPushOptOut":
+            guard let optOut = args["optOut"] as? Bool else { result(Self.invalidArgument("optOut is required", param: "optOut")); return }
+            sdk.setPushOptOut(optOut)
+            result(nil)
+
+        case "handlePushOpened":
+            result(sdk.handlePushOpened(args["data"] as? [AnyHashable: Any] ?? [:]))
+
         case "referrals.applyCode":
             guard let programId = args["programId"] as? String else { result(Self.invalidArgument("programId is required", param: "programId")); return }
             guard let code = args["code"] as? String else { result(Self.invalidArgument("code is required", param: "code")); return }
@@ -364,7 +377,7 @@ public final class ClikgateFlutterPlugin: NSObject, FlutterPlugin, FlutterStream
             "referrerId": r.referrerId,
             "referrerDisplayName": nullable(r.referrerDisplayName),
             "createdAt": nullable(r.createdAtRaw),
-            "winningReferralId": nullable(winningReferralId(r)),
+            "winningReferralId": nullable(r.winningReferralId),
         ]
     }
 
@@ -382,12 +395,6 @@ public final class ClikgateFlutterPlugin: NSObject, FlutterPlugin, FlutterStream
     }
 
     private static func nullable(_ v: Any?) -> Any { v ?? NSNull() }
-
-    /// `winningReferralId` from iOS SDK 2.1.8 on. Read by name so the bridge also builds on 2.1.7, the newest
-    /// Clikgate pod (CocoaPods trunk takes no new versions); nil there.
-    private static func winningReferralId(_ r: Any) -> String? {
-        Mirror(reflecting: r).children.first { $0.label == "winningReferralId" }?.value as? String
-    }
 
     // MARK: - Errors
 

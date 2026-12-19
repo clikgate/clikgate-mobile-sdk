@@ -36,6 +36,18 @@ void main() {
       expect(await Clikgate.getInstallationHeader(), isNull);
     });
 
+    test('push opt-out and opened Clikgate pushes are recorded', () async {
+      expect(fake.pushOptOut, isNull);
+      await Clikgate.setPushOptOut(true);
+      expect(fake.pushOptOut, isTrue);
+
+      expect(await Clikgate.handlePushOpened({'cg_t': 'fp', 'cg_d': 'pdl_1'}), isTrue);
+      expect(await Clikgate.handlePushOpened({'cg': {'t': 'fp', 'd': 'pdl_2'}}), isTrue);
+      expect(await Clikgate.handlePushOpened({'cg': 'uc'}), isFalse);
+      expect(await Clikgate.handlePushOpened({'type': 'chat'}), isFalse);
+      expect(fake.openedPushes, ['pdl_1', 'pdl_2']);
+    });
+
     test('identifyUser calls are recorded and the identity is kept like the native SDK', () async {
       await Clikgate.identifyUser(customerId: 'user_42', identityToken: 'cgid_v2.token');
       await Clikgate.identifyUser(label: 'Ada (VIP)');

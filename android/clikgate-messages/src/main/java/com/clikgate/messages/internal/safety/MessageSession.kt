@@ -1,5 +1,6 @@
 package com.clikgate.messages.internal.safety
 
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /** The message (and version) a piece of work belongs to. Internal ids only. */
@@ -11,6 +12,13 @@ internal class MessageRef(
     @JvmField val preview: Boolean = false,
 ) {
     val key: String get() = "$messageId:$version"
+
+    /** The flow grant that brought the message to this person (`fgr_…`), when one did. */
+    @JvmField
+    var grant: String? = null
+
+    /** What this person's views and taps of the message are counted under: the message, or this grant of it. */
+    val counted: String get() = grant?.let { messageId + it } ?: messageId
 }
 
 /** Something a session holds that must be given back when the message leaves the screen (a bitmap, a timer). */
@@ -47,6 +55,10 @@ internal class MessageSession(@JvmField val ref: MessageRef) {
     @Volatile
     @JvmField
     var failure: SkipReason? = null
+
+    /** True while the note that this showing is being drawn stands ([CrashSentinel]). */
+    @JvmField
+    val noted = AtomicBoolean()
 
     init {
         Safety.register(this)

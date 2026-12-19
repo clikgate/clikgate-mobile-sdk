@@ -1,6 +1,6 @@
 import UIKit
 import XCTest
-@testable import ClikgateMessages
+@_spi(ClikgateBlocks) @testable import ClikgateMessages
 
 /// Pairing a phone with the dashboard, and ending a pairing. Nothing pairs a phone but its user: whether the code
 /// was typed, scanned or came as a link, the phone asks first, and pairs on yes. The dashboard's pairing link is a
@@ -635,20 +635,17 @@ final class PairingTests: XCTestCase {
             unsafeBitCast(block as AnyObject, to: Handler.self)(action)
         }
         var answers: [Bool] = []
-        var values: [Bool] = []
-        let question = MsgLiveLinks.question { answers.append($0); values.append($1) }
+        let question = MsgLiveLinks.question { answers.append($0) }
         XCTAssertEqual(question.preferredStyle, .alert)
         XCTAssertEqual(question.title, "Pair this phone to preview drafts?")
         let name = try XCTUnwrap((Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleName")) as? String ?? "This app")
         XCTAssertFalse(name.isEmpty)
         XCTAssertEqual(question.message, name + " will show drafts of in-app messages on this phone when its team sends them here from Clikgate. "
                        + "Nothing else changes. Pair only if you asked for this.")
-        XCTAssertEqual(question.actions.map(\.title), ["Not now", "Pair", "Pair and show my values"])
-        XCTAssertEqual(question.actions.map(\.style), [.cancel, .default, .default])
+        XCTAssertEqual(question.actions.map(\.title), ["Not now", "Pair"], "pairing has one yes, and no way to uncover the app's values")
+        XCTAssertEqual(question.actions.map(\.style), [.cancel, .default])
         try press(question.actions[1])
         try press(question.actions[0])
-        try press(question.actions[2])
-        XCTAssertEqual(answers, [true, false, true], "only \"Pair\" and \"Pair and show my values\" are a yes")
-        XCTAssertEqual(values, [false, false, true], "only the last lets pictures show the app's own values")
+        XCTAssertEqual(answers, [true, false], "only \"Pair\" is a yes")
     }
 }

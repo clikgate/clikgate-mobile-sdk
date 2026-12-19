@@ -5,6 +5,7 @@ import com.clikgate.messages.internal.gate.ActivationGate
 import com.clikgate.messages.internal.image.ImageMemory
 import com.clikgate.messages.internal.image.MessageImages
 import com.clikgate.messages.internal.layout.BlockKind
+import com.clikgate.messages.internal.layout.FramePlan
 import com.clikgate.messages.internal.layout.LayoutEngine
 import com.clikgate.messages.internal.layout.MessagePlan
 import com.clikgate.messages.internal.layout.RenderInput
@@ -85,26 +86,10 @@ internal class MessagePipeline(
             if (plan.frames.isEmpty()) return@work Prepared(session, input, plan, bitmaps)
             val images = MessageImages(session, memory)
             for (frame in plan.frames) {
-                for (placed in frame.blocks) {
-                    val block = placed.block
-                    val asset = block.assetId
-                    if (block.kind == BlockKind.IMAGE && asset != null) {
-                        val source = input.images[asset] ?: throw Refused(SkipReason.ASSET_MISSING)
-                        bitmaps[block.id] = images.load(
-                            source.file, source.sha256, placed.widthPx, placed.heightPx, block.cover, Deadline(Deadline.DECODE_MS),
-                        )
-                    }
-                    val fill = placed.style.backgroundImage
-                    if (fill != null) {
-                        val source = input.images[fill] ?: throw Refused(SkipReason.ASSET_MISSING)
-                        bitmaps[block.id + BACKGROUND] = images.load(
-                            source.file, source.sha256, placed.widthPx, placed.heightPx, true, Deadline(Deadline.DECODE_MS),
-                        )
-                    }
-                    // What else the block's view needs made ahead (the picture of a shadow on older phones)
-                    engine.components.of(block.kind)?.prepare(placed, frame)?.let { (name, picture) ->
-                        images.adopt(block.id + name, picture)?.let { bitmaps[block.id + name] = it }
-                    }
+                pictures(frame, input, images, bitmaps)
+                // L88: the other states of the frame's block are ready before it is shown, each with its own pictures
+                frame.states?.values?.forEach { other ->
+                    if (other !== frame) other.pictures = HashMap<String, Bitmap>().also { pictures(other, input, images, it) }
                 }
             }
             arm(session)
@@ -112,12 +97,51 @@ internal class MessagePipeline(
         }, then)
     }
 
-    /** Notes the message as "being drawn" until it has been on screen for a moment, or has left it. */
+    /** Decodes the pictures of [frame] at the size they are shown, and makes what its blocks need made ahead. */
+    private fun pictures(frame: FramePlan, input: RenderInput, images: MessageImages, bitmaps: HashMap<String, Bitmap>) {
+        for (placed in frame.blocks) {
+            val block = placed.block
+            val asset = block.assetId
+            if (block.kind == BlockKind.IMAGE && asset != null) {
+                val source = input.images[asset] ?: throw Refused(SkipReason.ASSET_MISSING)
+                bitmaps[block.id] = images.load(
+                    source.file, source.sha256, placed.widthPx, placed.heightPx, block.cover, Deadline(Deadline.DECODE_MS),
+                )
+            }
+            val fill = placed.style.backgroundImage
+            if (fill != null) {
+                val source = input.images[fill] ?: throw Refused(SkipReason.ASSET_MISSING)
+                bitmaps[block.id + BACKGROUND] = images.load(
+                    source.file, source.sha256, placed.widthPx, placed.heightPx, true, Deadline(Deadline.DECODE_MS),
+                )
+            }
+            // What else the block's view needs made ahead (the picture of a shadow on older phones)
+            engine.components.of(block)?.prepare(placed, frame)?.let { (name, picture) ->
+                images.adopt(block.id + name, picture)?.let { bitmaps[block.id + name] = it }
+            }
+        }
+    }
+
+    /**
+     * Notes this showing of the message as "being drawn" until it has been on screen for a moment, or has left it.
+     * Once for a showing, however often it is prepared.
+     */
     private fun arm(session: MessageSession) {
         val sentinel: CrashSentinel = gate?.sentinel ?: return
-        val ref = session.ref
-        if (!sentinel.arm(ref)) throw Refused(SkipReason.INTERNAL_ERROR)
-        session.hold(Releasable { disarm(sentinel, ref) })
+        if (!session.noted.compareAndSet(false, true)) return
+        if (!sentinel.arm(session.ref)) {
+            session.noted.set(false)
+            throw Refused(SkipReason.INTERNAL_ERROR)
+        }
+        session.hold(Releasable { rest(session) })
+    }
+
+    /**
+     * Notes [session] again, off the main thread, and then runs [then] on it: for a showing that was made ahead
+     * and set aside ([rest]), now that its views are about to be built.
+     */
+    fun wake(session: MessageSession, then: () -> Unit) {
+        MessageThreads.background(GuardSite.PLAN, session, PREPARE_TIMEOUT_MS, { arm(session) }) { then() }
     }
 
     /**
@@ -125,13 +149,17 @@ internal class MessagePipeline(
      * is "being drawn" is removed. Main thread.
      */
     fun shown(session: MessageSession) {
-        val sentinel: CrashSentinel = gate?.sentinel ?: return
-        val ref = session.ref
-        MessageThreads.postMain({ disarm(sentinel, ref) }, CrashSentinel.SETTLE_MS)
+        MessageThreads.postMain({ rest(session) }, CrashSentinel.SETTLE_MS)
     }
 
-    /** Removes the note, off the main thread; a note that stayed would wrongly blame the message next launch. */
-    private fun disarm(sentinel: CrashSentinel, ref: MessageRef) {
+    /**
+     * Removes the note of this showing, off the main thread, if it still stands: a note that stayed would wrongly
+     * blame the message next launch. Also for a showing that is ready and set aside, with nothing of it being drawn.
+     */
+    fun rest(session: MessageSession) {
+        val sentinel: CrashSentinel = gate?.sentinel ?: return
+        if (!session.noted.compareAndSet(true, false)) return
+        val ref = session.ref
         MessageThreads.onWork({ MessageThreads.onState { sentinel.disarm(ref) } }) { sentinel.disarm(ref) }
     }
 

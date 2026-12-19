@@ -27,7 +27,6 @@ import org.json.JSONObject
 internal object Pairing {
     const val PREFIX = "clikgate-pair:"
     private const val PATH = MessageHttp.PREFIX + "pair"
-    private const val UNPAIR_PATH = MessageHttp.PREFIX + "unpair"
 
     /** What the pairing call may say of the phone's model: at most this many characters. */
     const val MAX_MODEL = 80
@@ -111,7 +110,7 @@ internal object Pairing {
             val id = gate.unpair() ?: return@onState
             MessageThreads.onNetwork {
                 val ask = JSONObject().put("preview_id", id)
-                http.call("POST", UNPAIR_PATH, ask.toString().toByteArray(Charsets.UTF_8), emptyMap(), 4 * 1024)
+                http.call("POST", MessageHttp.UNPAIR, ask.toString().toByteArray(Charsets.UTF_8), emptyMap(), 4 * 1024)
             }
         }
     }

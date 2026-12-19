@@ -1,5 +1,6 @@
 import 'package:clikgate_engage/clikgate_engage.dart';
 import 'package:clikgate_engage/src/assets/http.dart';
+import 'package:clikgate_engage/src/features/manifest.dart';
 import 'package:clikgate_engage/src/place/place.dart';
 import 'package:clikgate_engage/src/safety/clock.dart';
 import 'package:clikgate_engage/src/view/surface.dart';
@@ -239,6 +240,141 @@ void main() {
       await kit.settle();
       expect(versions(kit), 3, reason: 'the network is back');
       expect(kit.server.at['version']!.last, kit.server.at['report']!.last, reason: 'at once');
+      await kit.end();
+    });
+
+    testWidgets('after an error from Clikgate the wait holds, however often the app comes back to the front',
+        (tester) async {
+      final kit = await launched(tester);
+      kit.server.routes['version'] = (_) => Server.json({'error': 'unavailable'}, 503);
+      await kit.settle(const Duration(seconds: 185));
+      expect(versions(kit), 2, reason: 'the check that failed');
+      // A person flicking between apps during the outage
+      for (var i = 0; i < 8; i++) {
+        await leave(tester);
+        await kit.settle(const Duration(seconds: 3));
+        await comeBack(tester);
+        await kit.settle(const Duration(seconds: 3));
+      }
+      expect(versions(kit), 2, reason: 'not one call more before the 60 seconds are over');
+      await kit.settle(const Duration(seconds: 15));
+      expect(versions(kit), 3);
+      expect(gaps(kit, 'version').last, 60);
+      // Away over the whole wait: the try that was due is made on return, at once
+      await leave(tester);
+      await kit.settle(const Duration(minutes: 5));
+      expect(versions(kit), 3);
+      await comeBack(tester);
+      await kit.settle();
+      expect(versions(kit), 4);
+      await kit.end();
+    });
+
+    testWidgets('with no answer at all, coming back tries again at most once in 30 seconds', (tester) async {
+      final kit = await launched(tester);
+      kit.server.online = false;
+      await kit.settle(const Duration(seconds: 185));
+      expect(versions(kit), 2);
+      for (var i = 0; i < 4; i++) {
+        await leave(tester);
+        await kit.settle(const Duration(seconds: 2));
+        await comeBack(tester);
+        await kit.settle(const Duration(seconds: 2));
+      }
+      expect(versions(kit), 2);
+      await kit.settle(const Duration(seconds: 15));
+      expect(versions(kit), 3, reason: 'one try, 30 seconds after the one that got no answer');
+      await kit.end();
+    });
+
+    testWidgets('a manifest that could not be read is asked for again, without waiting for the next change',
+        (tester) async {
+      final kit = await launched(tester, (kit) => kit.server.publish(titled(1)));
+      expect(titles(tester), ['Title 1']);
+      // The new version's manifest arrives as something this package can't read
+      kit.server.routes['manifest'] = (_) => Server.json({'schema_version': 99, 'messages': <Object?>[]});
+      replace(kit, titled(1, version: 2, title: 'Title 1, edited'));
+      await kit.settle(const Duration(minutes: 4));
+      expect(manifests(kit), 2);
+      expect(titles(tester), ['Title 1'], reason: 'what the phone holds stays in use');
+      expect(kit.features.manifest.taken, isFalse);
+      // Put right on the server, under the same version
+      kit.server.routes.remove('manifest');
+      await kit.settle(const Duration(minutes: 8));
+      expect(titles(tester), ['Title 1, edited']);
+      await kit.end();
+    });
+
+    testWidgets('a manifest that throws while it is taken in is a failure: it waits 60, then 120 s, and is not taken',
+        (tester) async {
+      final kit = await launched(tester, (kit) => kit.server.publish(titled(1)));
+      final mode = kit.runtime.gate.current!;
+      var throws = false;
+      var told = 0;
+      // A manifest client like the add-on's own, whose taking in fails on every manifest that comes
+      final client = ManifestClient(
+        kit.runtime,
+        languages: () => ('en', const ['en'], 'en'),
+        appVersion: () => null,
+        customKeys: () => const [],
+        canInvite: () => false,
+        onCatalog: (catalog, {required fresh}) {
+          told++;
+          if (throws) throw StateError('a fault while the manifest is taken in');
+        },
+      );
+      await client.open(mode);
+      await kit.settle();
+      throws = true;
+      replace(kit, titled(1, version: 2, title: 'Title 1, edited'));
+      final before = manifests(kit);
+      await client.fetch();
+      await kit.settle();
+      expect(manifests(kit), before + 1);
+      expect(told, greaterThanOrEqualTo(2), reason: 'it got as far as the catalog');
+      expect(client.taken, isFalse);
+      expect(client.due, isFalse, reason: 'a failure waits, it is not asked for at every check');
+      await kit.settle(const Duration(seconds: 55));
+      expect(client.due, isFalse);
+      await kit.settle(const Duration(seconds: 6));
+      expect(client.due, isTrue, reason: '60 s after the first failure');
+      await client.fetch();
+      await kit.settle();
+      expect(client.due, isFalse);
+      await kit.settle(const Duration(seconds: 115));
+      expect(client.due, isFalse, reason: 'the second wait is 120 s');
+      await kit.settle(const Duration(seconds: 6));
+      expect(client.due, isTrue);
+      // Put right: the manifest is taken, and only that resets the waits
+      throws = false;
+      await client.fetch();
+      await kit.settle();
+      expect(client.taken, isTrue);
+      expect(client.due, isTrue);
+      expect(tester.takeException(), isNull, reason: 'the app never sees it');
+      await kit.end();
+    });
+
+    testWidgets('a change seen just before the app left is fetched as soon as the app is back', (tester) async {
+      final kit = await launched(tester, (kit) => kit.server.publish(titled(1)));
+      await tester.pump(const Duration(seconds: 170));
+      kit.server.revise();
+      while (versions(kit) == 1) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      // The app leaves before the random wait is over, and is back within the interval
+      final fetched = manifests(kit);
+      if (fetched == 1) {
+        await leave(tester);
+        await kit.settle(const Duration(seconds: 40));
+        expect(manifests(kit), 1, reason: 'nothing is fetched while away');
+        await comeBack(tester);
+        await kit.settle(const Duration(seconds: 1));
+      }
+      expect(manifests(kit), 2, reason: 'not an interval later');
+      expect(versions(kit), 2, reason: 'and no check more for it');
+      await kit.settle(const Duration(seconds: 40));
+      expect(manifests(kit), 2, reason: 'fetched once');
       await kit.end();
     });
 

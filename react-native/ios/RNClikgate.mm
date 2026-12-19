@@ -120,6 +120,16 @@ static void (^rejecter(RCTPromiseRejectBlock reject))(NSString *, NSString *, NS
   [_impl setPushToken:args resolve:resolve reject:rejecter(reject)];
 }
 
+- (void)setPushOptOut:(NSDictionary *)args resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
+{
+  [_impl setPushOptOut:args resolve:resolve reject:rejecter(reject)];
+}
+
+- (void)handlePushOpened:(NSDictionary *)args resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
+{
+  [_impl handlePushOpened:args resolve:resolve reject:rejecter(reject)];
+}
+
 - (void)handleUrl:(NSDictionary *)args resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
 {
   [_impl handleUrl:args resolve:resolve reject:rejecter(reject)];

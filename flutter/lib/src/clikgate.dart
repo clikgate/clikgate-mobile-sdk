@@ -23,7 +23,7 @@ class Clikgate {
   Clikgate._();
 
   /// Version of this Flutter plugin (reported as `Clikgate-SDK-Version: flutter/<version>`).
-  static const String pluginVersion = '2.1.8';
+  static const String pluginVersion = '2.2.0';
 
   static DeepLinkHub _hub = DeepLinkHub();
 
@@ -111,7 +111,14 @@ class Clikgate {
           debugPlatformInstalledAt?.millisecondsSinceEpoch,
       'wrapperVersion': pluginVersion,
     });
+    // An open that came before configure (on iOS the plugin can't take it yet): reported now
+    final opened = _pendingPushOpen;
+    _pendingPushOpen = null;
+    if (opened != null) unawaited(handlePushOpened(opened));
   }
+
+  /// The one open passed to [handlePushOpened] before [configure] on a platform that can't take it yet (iOS).
+  static Map<String, dynamic>? _pendingPushOpen;
 
   /// Every deep link: the deferred one after install and direct opens.
   /// Links received before the first listener attaches are replayed to it.
@@ -281,7 +288,8 @@ class Clikgate {
   static Future<void> setTrackingEnabled(bool enabled) =>
       ClikgateChannels.invoke<void>('setTrackingEnabled', {'enabled': enabled});
 
-  /// Registers the push token used for uninstall checks. A null or empty
+  /// Registers the device's push token, used when Clikgate sends the app's flow
+  /// pushes or checks for uninstalls (the SDK sends it only then). A null or empty
   /// token is ignored (e.g. `FirebaseMessaging.instance.getToken()` failed).
   /// For [PushProvider.apns] pass the hex device token. Not needed with
   /// `automaticPushToken` (the default); a token passed here always wins, and
@@ -291,6 +299,50 @@ class Clikgate {
     if (token == null || token.isEmpty) return;
     await ClikgateChannels.invoke<void>(
         'setPushToken', {'token': token, 'provider': provider.name});
+  }
+
+  /// The person turned the app's marketing push off (`true`) or back on
+  /// (`false`) in the app's own settings. Clikgate never sends a flow push to a
+  /// device that is opted out. Kept on the device and sent with the push token.
+  /// Never throws: a call the native SDK can't take (on iOS, before
+  /// [configure]) is dropped, so call it after [configure].
+  static Future<void> setPushOptOut(bool optOut) async {
+    try {
+      await ClikgateChannels.invoke<void>('setPushOptOut', {'optOut': optOut});
+    } catch (_) {
+      // Called from listeners nothing awaits: an error here would be an unhandled one in the app
+    }
+  }
+
+  /// Call when the person opens a notification, with the push's data (for
+  /// example `RemoteMessage.data` from `FirebaseMessaging.onMessageOpenedApp`
+  /// and `getInitialMessage()`, or the payload of a notification you showed).
+  /// For a push Clikgate sent for a flow, the native SDK reports that it was
+  /// opened and this returns true; for any other push it does nothing and
+  /// returns false. On Android, taps on pushes the system showed while the app
+  /// was in the background are reported without this call, and each push is
+  /// reported once however often it is passed here. One open passed before
+  /// [configure] is reported right after it. Never throws: false when it can't
+  /// be passed on (no plugin, a value the channel can't carry).
+  static Future<bool> handlePushOpened(Map<String, dynamic>? data) async {
+    if (data == null || data.isEmpty) return false;
+    try {
+      return await ClikgateChannels.invoke<bool>('handlePushOpened', {'data': data}) ?? false;
+    } on ClikgateException catch (e) {
+      // iOS before configure: the latest flow push is kept and reported once configure is done
+      if (e.code != ClikgateException.notConfigured || !_isFlowPush(data)) return false;
+      _pendingPushOpen = data;
+      return true;
+    } catch (_) {
+      // Called from listeners nothing awaits: an error here would be an unhandled one in the app
+      return false;
+    }
+  }
+
+  /// A push Clikgate sent for a flow: FCM data `cg_t == "fp"`, or APNs `cg.t == "fp"`.
+  static bool _isFlowPush(Map<String, dynamic> data) {
+    final cg = data['cg'];
+    return ((cg is Map ? cg['t'] : null) ?? data['cg_t']) == 'fp';
   }
 
   /// True for Clikgate's silent uninstall-check pushes (FCM `data["cg"] == "uc"`,
@@ -417,6 +469,7 @@ class Clikgate {
 
   @visibleForTesting
   static Future<void> resetForTesting() async {
+    _pendingPushOpen = null;
     await _hub.dispose();
     _hub = DeepLinkHub();
   }

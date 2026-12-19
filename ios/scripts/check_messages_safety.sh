@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Safety rules of the in-app message module, checked on its source (ios/Sources/ClikgateMessages).
+# Safety rules of the in-app message module, checked on its source (ios/Sources/ClikgateMessages), and of its
+# Question and Reveal blocks (ios/Sources/ClikgateEngageBlocks), which draw inside its messages by the same rules.
 #
 #   ios/scripts/check_messages_safety.sh
 #
@@ -28,6 +29,10 @@ ios = Path(sys.argv[1])
 sources = sorted((ios / "Sources/ClikgateMessages").rglob("*.swift"))
 if not sources:
     sys.exit("error: no sources under Sources/ClikgateMessages")
+blocks = sorted((ios / "Sources/ClikgateEngageBlocks").rglob("*.swift"))
+if not blocks:
+    sys.exit("error: no sources under Sources/ClikgateEngageBlocks")
+sources += blocks
 
 ALLOWED_IMPORTS = {
     "Foundation", "UIKit", "AppKit", "SwiftUI", "Combine", "CoreGraphics", "CoreText", "ImageIO", "QuartzCore", "CryptoKit",
@@ -120,7 +125,8 @@ for path in sources:
         if IDENTITY_HEADER.search(line.split("//")[0]):
             problems.append(f"{rel}:{number}: the identity token's header (a message call never carries it): {raw.strip()[:110]}")
         imported = re.match(r"^\s*(?:@[_A-Za-z()]+\s+)*import\s+(?:(?:struct|class|enum|protocol|func|var|let|typealias)\s+)?([A-Za-z0-9_.]+)", code)
-        if imported and imported.group(1) not in ALLOWED_IMPORTS:
+        own = {"ClikgateMessages", "ObjectiveC"} if path in blocks else set()
+        if imported and imported.group(1) not in ALLOWED_IMPORTS | own:
             problems.append(f"{rel}:{number}: imports {imported.group(1)} (only system frameworks and the core SDK)")
         for label, pattern in RULES:
             if pattern.search(code):
@@ -128,7 +134,11 @@ for path in sources:
         if SLEEP.search(code) and rel.name != "Guard.swift":
             problems.append(f"{rel}:{number}: sleeping (only the fault-injection code may): {raw.strip()[:110]}")
 
-# The core SDK and Engage never mention the message module
+# The core SDK and Engage never mention the message module (nor the message module its blocks)
+for path in sorted((ios / "Sources/ClikgateMessages").rglob("*.swift")):
+    for number, raw in enumerate(path.read_text().splitlines(), 1):
+        if "ClikgateEngageBlocks" in raw.split("//")[0]:
+            problems.append(f"{path.relative_to(ios)}:{number}: the message module refers to its blocks add-on: {raw.strip()[:110]}")
 for folder in ("Sources/Clikgate", "Sources/ClikgateEngage"):
     for path in sorted((ios / folder).rglob("*.swift")):
         for number, raw in enumerate(path.read_text().splitlines(), 1):
@@ -139,5 +149,5 @@ for problem in problems:
     print(problem)
 if problems:
     sys.exit(f"\nerror: {len(problems)} safety problem(s) in the in-app message module")
-print(f"in-app message safety rules: {len(sources)} files, nothing found")
+print(f"in-app message safety rules: {len(sources)} files ({len(blocks)} of the Question and Reveal blocks), nothing found")
 PY

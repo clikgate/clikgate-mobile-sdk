@@ -1,7 +1,9 @@
 import Flutter
 import UIKit
 import XCTest
-import Clikgate
+#if canImport(Clikgate)
+import Clikgate // Swift Package Manager; with CocoaPods the SDK is part of clikgate_flutter
+#endif
 
 @testable import clikgate_flutter
 

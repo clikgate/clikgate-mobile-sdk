@@ -168,6 +168,76 @@ describe('method and argument mapping', () => {
     ]);
   });
 
+  it('setPushOptOut and handlePushOpened pass through to the native SDK', async () => {
+    await Clikgate.setPushOptOut(true);
+    expect(mockModule.setPushOptOut.mock.calls).toEqual([[{ optOut: true }]]);
+
+    await expect(Clikgate.handlePushOpened(null)).resolves.toBe(false);
+    await expect(Clikgate.handlePushOpened({})).resolves.toBe(false);
+    expect(mockModule.handlePushOpened).not.toHaveBeenCalled();
+
+    const data = { cg_t: 'fp', cg_d: 'pdl_01JABCDEFGHJKMNPQRSTVWXYZ0' };
+    await expect(Clikgate.handlePushOpened(data)).resolves.toBe(true);
+    expect(mockModule.handlePushOpened.mock.calls).toEqual([[{ data }]]);
+    mockModule.handlePushOpened.mockResolvedValueOnce(false);
+    await expect(Clikgate.handlePushOpened({ type: 'chat' })).resolves.toBe(
+      false
+    );
+  });
+
+  it('handlePushOpened and setPushOptOut never reject: errors give false', async () => {
+    const data = { cg_t: 'fp', cg_d: 'pdl_01JABCDEFGHJKMNPQRSTVWXYZ0' };
+    mockModule.handlePushOpened.mockRejectedValueOnce(
+      nativeRejection('internal_error', 'boom', null)
+    );
+    await expect(Clikgate.handlePushOpened(data)).resolves.toBe(false);
+    mockModule.setPushOptOut.mockRejectedValueOnce(
+      nativeRejection('internal_error', 'boom', null)
+    );
+    await expect(Clikgate.setPushOptOut(true)).resolves.toBeUndefined();
+    // Data that isn't an object (RN Android rejects it natively)
+    await expect(
+      Clikgate.handlePushOpened('fp' as unknown as { [key: string]: unknown })
+    ).resolves.toBe(false);
+    // A bare listener, as the docs show, leaves no unhandled rejection behind
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    mockModule.handlePushOpened.mockRejectedValueOnce(
+      nativeRejection('internal_error', 'boom', null)
+    );
+    mockModule.setPushOptOut.mockRejectedValueOnce(
+      nativeRejection('internal_error', 'boom', null)
+    );
+    Clikgate.handlePushOpened(data);
+    Clikgate.setPushOptOut(false);
+    await flush();
+    await flush();
+    process.off('unhandledRejection', onUnhandled);
+    expect(unhandled).toEqual([]);
+  });
+
+  it('an open passed before configure (iOS rejects not_configured) is reported once, right after it', async () => {
+    const notConfigured = () =>
+      nativeRejection('not_configured', 'Call Clikgate.configure first.', null);
+    mockModule.handlePushOpened.mockRejectedValueOnce(notConfigured());
+    await expect(Clikgate.handlePushOpened({ type: 'chat' })).resolves.toBe(
+      false
+    );
+    const flow = { cg: { t: 'fp', d: 'pdl_01JABCDEFGHJKMNPQRSTVWXYZ0' } };
+    mockModule.handlePushOpened.mockRejectedValueOnce(notConfigured());
+    await expect(Clikgate.handlePushOpened(flow)).resolves.toBe(true);
+    expect(mockModule.handlePushOpened).toHaveBeenCalledTimes(2);
+    await Clikgate.configure({ sdkKey: 'cg_sdk_test' });
+    await flush();
+    expect(mockModule.handlePushOpened).toHaveBeenCalledTimes(3);
+    expect(mockModule.handlePushOpened.mock.calls[2]).toEqual([{ data: flow }]);
+    // Kept once: a second configure reports nothing again
+    await Clikgate.configure({ sdkKey: 'cg_sdk_test' });
+    await flush();
+    expect(mockModule.handlePushOpened).toHaveBeenCalledTimes(3);
+  });
+
   it('handleUrl', async () => {
     mockModule.handleUrl.mockResolvedValueOnce(false);
     await expect(Clikgate.handleUrl('https://inv.myapp.com/x')).resolves.toBe(

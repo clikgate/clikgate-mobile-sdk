@@ -130,8 +130,10 @@ struct APIClient: Sendable {
             case .forever: canRetry = true
             }
             guard canRetry, Self.isRetryable(failure) else { return result }
-            // A server-requested wait gets up to 25 % random extra (a whole user base told the same wait)
-            let wait = failure.retryAfter.map { max($0, 0) * (1 + 0.25 * abs(jitter())) } ?? backoff(attempt: attempt - 1)
+            // A server-requested wait gets up to 25 % random extra (a whole user base told the same wait), and is never
+            // shorter than the usual one (`Retry-After: 0` doesn't retry at once)
+            let usual = backoff(attempt: attempt - 1)
+            let wait = failure.retryAfter.map { max($0 * (1 + 0.25 * abs(jitter())), usual) } ?? usual
             let retrying = wait <= maxRetryDelay
             logger.debug("\(request.url?.path ?? "") failed (\(failure.error.code)); " + (retrying ? "retrying in \(Int(wait.rounded(.up))) s" : "not retrying"))
             guard retrying else { return result }

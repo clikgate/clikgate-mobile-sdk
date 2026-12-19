@@ -47,6 +47,9 @@
         "uninstall_tracking": {
           "type": "boolean"
         },
+        "push_tokens": {
+          "type": "boolean"
+        },
         "collect_advertising_id": {
           "type": "boolean"
         },

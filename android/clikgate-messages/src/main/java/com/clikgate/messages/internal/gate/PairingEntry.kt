@@ -45,6 +45,7 @@ internal object PairingEntry {
                     Guard.mainDo(GuardSite.CALLBACK, null) { done(paired) }
                 }
             }
+            val no = { Guard.mainDo(GuardSite.CALLBACK, null) { answer(false) } }
             val dialog = AlertDialog.Builder(activity)
                 .setTitle(TITLE)
                 // The screen a code is typed on names the app and says what pairing does
@@ -56,7 +57,7 @@ internal object PairingEntry {
                         if (code == null) answer(false) else Pairing.pair(code, http, gate) { answer(it) }
                     }
                 }
-                .setNegativeButton(android.R.string.cancel) { _, _ -> Guard.mainDo(GuardSite.CALLBACK, null) { answer(false) } }
+                .setNegativeButton(android.R.string.cancel) { _, _ -> no() }
                 .setOnCancelListener { Guard.mainDo(GuardSite.CALLBACK, null) { answer(false) } }
                 .create()
             dialog.show()

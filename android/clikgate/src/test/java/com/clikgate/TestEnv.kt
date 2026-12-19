@@ -155,6 +155,8 @@ internal class TestEnv {
     var firebase: com.clikgate.internal.FirebaseAnalyticsBridge? = null
     var browser: com.clikgate.internal.BrowserOpener? = null
     var pushTokens: com.clikgate.internal.PushTokenSource? = null
+    var notifications: (() -> String?)? = null
+    var backoff = Backoff(baseMs = 1, maxMs = 5, jitter = 0.0, random = Random(1))
     val storage = Storage(context)
     val queue = EventQueue(context)
 
@@ -166,13 +168,14 @@ internal class TestEnv {
         attestation = attestation,
         background = background,
         clock = clock,
-        backoff = Backoff(baseMs = 1, maxMs = 5, jitter = 0.0, random = Random(1)),
+        backoff = backoff,
         referrerWaitsMs = listOf(1, 2, 4),
         installWaitForReferralMs = 3_000,
         firebase = firebase,
         appInstanceIdWaitMs = 500,
         pushTokens = pushTokens,
         browser = browser,
+        notifications = notifications,
     )
 
     fun options(vararg domains: String = arrayOf("inv.myapp.com")) =

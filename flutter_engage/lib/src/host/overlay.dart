@@ -79,7 +79,7 @@ class PreviewNote {
 /// A question the add-on itself asks the person, over the app: one or two lines and two answers. It is not a
 /// message: nothing of it comes from Clikgate or from a manifest. The words are given by whoever asks.
 class Question {
-  const Question(this.title, this.text, this.yes, this.no, this.onAnswer, {this.onGone, this.more, this.onMore});
+  const Question(this.title, this.text, this.yes, this.no, this.onAnswer, {this.onGone});
 
   final String title;
   final String text;
@@ -88,10 +88,6 @@ class Question {
 
   /// Told once: true for yes; false for no and for Back.
   final void Function(bool yes) onAnswer;
-
-  /// A second way to say yes ("Pair and show my values"), told to [onMore] in place of [onAnswer]; none when null.
-  final String? more;
-  final void Function()? onMore;
 
   /// Told instead when the question went away without an answer (the host widget left the screen under it).
   /// Without it, that counts as no.
@@ -409,8 +405,8 @@ class OverlayHost {
         return true;
       });
 
-  /// The question that is up was answered, or ([gone]) goes away without an answer. [more]: its second yes.
-  void answer(bool yes, {bool gone = false, bool more = false}) {
+  /// The question that is up was answered, or ([gone]) goes away without an answer.
+  void answer(bool yes, {bool gone = false}) {
     final question = asked.value;
     if (question == null) return;
     asked.value = null;
@@ -419,11 +415,7 @@ class OverlayHost {
       Guard.release(_disarm);
     }
     final left = gone ? question.onGone : null;
-    final also = more && !gone ? question.onMore : null;
-    Guard.call(GuardSite.callback, null, () {
-      if (left != null) return left();
-      also != null ? also() : question.onAnswer(yes);
-    });
+    Guard.call(GuardSite.callback, null, () => left != null ? left() : question.onAnswer(yes));
   }
 
   /// Shows the note for a message made for a place on a paired preview phone, for 8 seconds (4 when its place
@@ -1015,8 +1007,8 @@ class _Ask extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scaler = ownTextScaler(context);
-    Widget button(String label, bool yes, {bool more = false}) {
-      void tap() => Guard.call(GuardSite.touch, null, () => host.answer(yes, more: more));
+    Widget button(String label, bool yes) {
+      void tap() => Guard.call(GuardSite.touch, null, () => host.answer(yes));
       return Semantics(
         container: true,
         button: true,
@@ -1086,7 +1078,6 @@ class _Ask extends StatelessWidget {
                             alignment: AlignmentDirectional.centerEnd,
                             child: Wrap(alignment: WrapAlignment.end, children: [
                               button(question.no, false),
-                              if (question.more case final String more) button(more, true, more: true),
                               button(question.yes, true),
                             ]),
                           ),

@@ -9,12 +9,12 @@ final class MsgStoryShowing {
     /// It counts against the pop-ups of the session (a trigger opened it).
     let counts: Bool
     var show = -1
+    /// The story that is up.
+    var up: MsgEntry?
     var current: String?
     var partId: String?
     var tracker: MsgViewTracker?
     var followOn: MsgEntry?
-    /// The part prepared last, by part id: what a phone preview takes its picture of.
-    var prepared: [String: MsgPrepared] = [:]
     /// A story previewed on a paired phone: what its parts came out as.
     var preview: MsgStoryPreview?
 
@@ -167,11 +167,9 @@ extension MsgPresenter: MsgStoryListener {
             for part in entry.story?.parts ?? [] {
                 parts.append(MsgStoryPart(id: part.id, milliseconds: part.milliseconds) { [weak self] width, pictures, done in
                     // From the message as it is listed now: one withdrawn or changed meanwhile isn't drawn
-                    guard let self = self, let listed = self.manifest?.entry(entry.id), listed.stamp == entry.stamp else { return done(nil) }
-                    self.prepare(entry, layout: part.layout, width: width, anchor: host.controller?.view, decodes: pictures) { [weak self] prepared, _ in
-                        if pictures, let prepared = prepared { self?.storyShowing?.prepared[part.id] = prepared }
-                        done(prepared)
-                    }
+                    guard let self = self, self.manifest?.entry(entry.id)?.stamp == entry.stamp else { return done(nil) }
+                    // (Nothing here keeps what comes back: the player alone holds the part that is up and the next)
+                    self.prepare(entry, layout: part.layout, width: width, anchor: host.controller?.view, decodes: pictures) { prepared, _ in done(prepared) }
                 })
             }
             stories.append(MsgStory(ref: entry.ref, parts: parts, seen: ledger.hasSeen(storyKey(entry))))
@@ -188,6 +186,13 @@ extension MsgPresenter: MsgStoryListener {
             storyShowing = nil
             MsgDebugLog.note(row[start].id, "the story can't open now")
         }
+    }
+
+    /// The story that is up is looked at again (another manifest came, an end may have passed, it just came up):
+    /// it stays while what let it show still does (it is listed and signed, its end hasn't come, a preview is on a
+    /// phone that is still paired). Else it closes, as a pop-up does. (One listed in another version closes at its next part.)
+    func storyCheck() {
+        if let entry = storyShowing?.up, !storyAllowed(entry) { runtime.storyHost?.dismiss(MsgStoryEnd.gone) }
     }
 
     /// The player, set up for this presenter the first time a story opens.
@@ -224,6 +229,7 @@ extension MsgPresenter: MsgStoryListener {
 
     func storyPart(_ story: MsgRef, show: Int, partId: String, index: Int, count: Int, first: Bool) {
         guard let showing = storyShowing, let entry = showing.row.first(where: { $0.id == story.id }) else { return }
+        showing.up = entry
         showing.current = story.id
         showing.partId = partId
         if show != showing.show {
@@ -235,9 +241,10 @@ extension MsgPresenter: MsgStoryListener {
                 showing.tracker = track(view, entry: entry, choice: choice(entry), overlay: true, showing: MsgShowing(id: entry.id))
             }
             if firstStory, showing.counts { ledger.recordOverlay() }
+            leaveAtEnd(entry)
             if !entry.isPreview {
                 ledger.saw(storyKey(entry))
-                ledger.markShown(entry.id)
+                ledger.markShown(entry.counted)
                 saveLedger()
                 refreshAll()
             }
@@ -270,8 +277,8 @@ extension MsgPresenter: MsgStoryListener {
         MsgMain.after(0.6) { [weak self, weak showing] in
             guard let self = self, let showing = showing, let preview = showing.preview, preview.id == entry.id, !preview.sent,
                   self.services.signing.isPaired, self.previews["refused"] == nil, self.previews["stale " + fingerprint] == nil,
-                  showing.part(of: entry.id) == partId, let surface = self.runtime.storyHost?.currentSurface, let window = surface.window,
-                  let prepared = showing.prepared[partId] else { return }
+                  showing.part(of: entry.id) == partId, let host = self.runtime.storyHost, let surface = host.currentSurface,
+                  let window = surface.window, let prepared = host.currentPrepared else { return }
             if preview.look == nil { preview.look = self.previewLook(entry, fingerprint, window, prepared.env, self.choice(entry)?.key) }
             let first = preview.png == nil && preview.parts.isEmpty
             self.runtime.picture(of: surface, prepared) { [weak self] png, fits, textWhole, imagesLoaded in
@@ -367,14 +374,18 @@ extension MsgPresenter: MsgStoryListener {
         if let version = appVersion { made["app_version"] = version.cut(50) }
         let sent = MsgLoose(made)
         let file = stateRoot.appendingPathComponent(mode, isDirectory: true).appendingPathComponent("variables.json")
-        let server = self.server
-        services.queue.async {
+        let server = self.server, sending = variablesSending, queue = services.queue
+        queue.async {
             let body = sent.value
             guard let data = try? JSONSerialization.data(withJSONObject: body, options: .sortedKeys) else { return }
             let hash = MsgDigest.sha256Hex(data)
-            guard (MsgFile.read(file) as? [String: Any])?.at("sent") as? String != hash else { return }
+            // (Nor while the same names are on their way: a second report before the answer would send them twice)
+            guard (MsgFile.read(file) as? [String: Any])?.at("sent") as? String != hash,
+                  !sending.value.has(hash) else { return }
+            sending.value.append(hash)
             server.post("v1/sdk/inapp/variables", json: body) { response in
                 if response?.isSuccess == true { MsgFile.write(["sent": hash], to: file) }
+                queue.async { sending.value.removeAll { $0 == hash } }
             }
         }
     }

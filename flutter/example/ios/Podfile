@@ -30,9 +30,7 @@ flutter_ios_podfile_setup
 target 'Runner' do
   use_frameworks!
 
-  # Monorepo: build the native Clikgate SDK from source (../../../ios). Apps using the published
-  # plugin don't need this line; clikgate_flutter.podspec depends on the `Clikgate` pod from trunk.
-  pod 'Clikgate', :path => '../../../ios'
+  # Nothing for Clikgate: the plugin's pod carries the native Clikgate SDK (ios/BundledSDK of the plugin).
 
   flutter_install_all_ios_pods File.dirname(File.realpath(__FILE__))
   target 'RunnerTests' do

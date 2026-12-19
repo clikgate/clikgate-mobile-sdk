@@ -126,6 +126,6 @@ dependencies {
     }
 
     if (clikgateMeasure) {
-        implementation "com.clikgate:clikgate-engage:${project.findProperty("clikgate.engageVersion") ?: "1.0.0"}"
+        implementation "com.clikgate:clikgate-engage:${project.findProperty("clikgate.engageVersion") ?: "1.1.0"}"
     }
 }

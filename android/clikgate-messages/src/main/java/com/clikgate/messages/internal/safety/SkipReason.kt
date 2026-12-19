@@ -13,6 +13,8 @@ internal enum class SkipReason {
     SCHEMA_VERSION_UNSUPPORTED,
     /** A block type, a field, a style, an icon or an action type this SDK doesn't know. Nothing is half-drawn. */
     UNKNOWN_BLOCK,
+    /** A question or a reveal, which only an app with the blocks add-on draws (the block's type is the detail). */
+    BLOCK_NOT_DRAWN,
     UNKNOWN_FIELD,
     UNKNOWN_STYLE,
     UNKNOWN_ICON,
