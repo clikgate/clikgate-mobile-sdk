@@ -65,8 +65,11 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ios-test-log
-          path: ios/build/test.log
+          name: ios-sdk
+          path: |
+            ios/build/test.log
+            ios/build/xcframework/*.zip
+            ios/build/xcframework/*.sha256
 
   # What the SDK is built into, beside the tests: a job of its own, so these are checked too when a check of the
   # sources is red (a release that changes the Clikgate SDK itself). Both jobs have to pass for a release.
@@ -116,7 +119,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ios-sdk
+          name: ios-packages
           path: |
             ios/build/xcframework/*.zip
             ios/build/xcframework/*.sha256
