@@ -72,8 +72,8 @@ func made(_ id: String, _ kind: Int, _ extra: AnyObject? = nil, look: MsgStyle? 
     MsgBlock.made(id, kind, extra, look, raw, text, label, alt, asset, icon, variant, parts, row)
 }
 
-/// The add-on as Clikgate Engage sees it.
-final class AddOn: MsgBlockAddOn {
+/// The add-on as Clikgate Engage sees it. Its tables are read and written under its lock.
+final class AddOn: MsgBlockAddOn, @unchecked Sendable {
     static let shared = AddOn()
 
     var names: String { "question,reveal" }
