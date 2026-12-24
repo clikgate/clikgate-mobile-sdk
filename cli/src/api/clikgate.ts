@@ -1,5 +1,5 @@
-import { SHARED_PLATFORM_DOMAINS, TEST_LINK_DOMAIN } from '../constants';
-import { ApiClient } from './client';
+import { SDK_KEY_TEST, SHARED_PLATFORM_DOMAINS, TEST_LINK_DOMAIN } from '../constants';
+import { ApiClient, ApiError } from './client';
 
 /** The CLI token's allow-list (B.2). Responses are read leniently: unknown fields are ignored. */
 
@@ -122,33 +122,74 @@ export function liveDomains(domains: Domain[]): string[] {
     .map((d) => d.hostname.toLowerCase());
 }
 
+/** A host name as it may be written into a manifest, an entitlements file or source code. */
+export const HOSTNAME_PATTERN = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/i;
+const SUBDOMAIN_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/i;
+const SCHEME_PATTERN = /^[a-z][a-z0-9+.-]{0,30}$/i;
+
+function refuse(what: string): never {
+  throw new ApiError(502, 'invalid_response', `Clikgate's answer held ${what} that isn't valid, so nothing was written. Run the command again; if it keeps happening, contact support.`);
+}
+
+function checkHosts(hosts: unknown, what: string): void {
+  if (hosts == null) return;
+  for (const h of Array.isArray(hosts) ? hosts : Object.values(hosts as Record<string, unknown>)) {
+    if (h != null && (typeof h !== 'string' || !HOSTNAME_PATTERN.test(h))) refuse(what);
+  }
+}
+
+/**
+ * The values of an app that end up in the project's files (the test SDK key, link hosts, the URI scheme) are
+ * checked here, before anything can use them: the files only ever get text of the expected shape, whatever the
+ * server answered.
+ */
+export function checkedApp<T extends Partial<App>>(app: T): T {
+  if (app == null || typeof app !== 'object') return app;
+  if (app.sdk_key_test != null && (typeof app.sdk_key_test !== 'string' || !SDK_KEY_TEST.test(app.sdk_key_test))) refuse('a test SDK key');
+  if (app.link_subdomain != null && app.link_subdomain !== '' && (typeof app.link_subdomain !== 'string' || !SUBDOMAIN_PATTERN.test(app.link_subdomain))) refuse('a link subdomain');
+  if (app.uri_scheme != null && app.uri_scheme !== '' && (typeof app.uri_scheme !== 'string' || !SCHEME_PATTERN.test(app.uri_scheme))) refuse('a URI scheme');
+  checkHosts(app.link_hostnames, 'a link host');
+  checkHosts(app.app_link_domains?.release, 'a link host');
+  checkHosts(app.app_link_domains?.debug, 'a link host');
+  return app;
+}
+
 export class Clikgate {
   constructor(readonly api: ApiClient) {}
 
-  listApps(): Promise<App[]> {
-    return this.api.list<App>('/v1/apps');
+  async listApps(): Promise<App[]> {
+    return (await this.api.list<App>('/v1/apps')).map(checkedApp);
   }
-  getApp(id: string): Promise<App> {
-    return this.api.get<App>(`/v1/apps/${encodeURIComponent(id)}`);
+  async getApp(id: string): Promise<App> {
+    return checkedApp(await this.api.get<App>(`/v1/apps/${encodeURIComponent(id)}`));
   }
-  createApp(body: Record<string, unknown>): Promise<App> {
-    return this.api.post<App>('/v1/apps', body);
+  async createApp(body: Record<string, unknown>): Promise<App> {
+    return checkedApp(await this.api.post<App>('/v1/apps', body));
   }
-  updateApp(id: string, body: Record<string, unknown>): Promise<App> {
-    return this.api.patch<App>(`/v1/apps/${encodeURIComponent(id)}`, body);
+  async updateApp(id: string, body: Record<string, unknown>): Promise<App> {
+    return checkedApp(await this.api.patch<App>(`/v1/apps/${encodeURIComponent(id)}`, body));
   }
-  checkSubdomain(name: string, platform: 'ios' | 'android', appId?: string): Promise<SubdomainAvailability> {
+  async checkSubdomain(name: string, platform: 'ios' | 'android', appId?: string): Promise<SubdomainAvailability> {
     const q = new URLSearchParams({ name, platform, ...(appId ? { app_id: appId } : {}) });
-    return this.api.get<SubdomainAvailability>(`/v1/link-subdomains/availability?${q.toString()}`);
+    const answer = await this.api.get<SubdomainAvailability>(`/v1/link-subdomains/availability?${q.toString()}`);
+    if (answer?.suggestion != null && (typeof answer.suggestion !== 'string' || !SUBDOMAIN_PATTERN.test(answer.suggestion))) refuse('a link subdomain');
+    checkHosts(answer?.hostnames, 'a link host');
+    return answer;
   }
-  listDomains(): Promise<Domain[]> {
-    return this.api.list<Domain>('/v1/domains');
+  async listDomains(): Promise<Domain[]> {
+    const domains = await this.api.list<Domain>('/v1/domains');
+    checkHosts(domains.map((d) => d?.hostname), 'a domain');
+    return domains;
   }
   /** Creates the app's download link, or brings it up to date (same link every time). */
   ensureDownloadLink(appId: string): Promise<DownloadLink> {
     return this.api.post<DownloadLink>(`/v1/apps/${encodeURIComponent(appId)}/download-link`, {});
   }
-  setupCheck(appId: string): Promise<SetupCheck> {
-    return this.api.get<SetupCheck>(`/v1/cli/setup-check?app_id=${encodeURIComponent(appId)}`);
+  async setupCheck(appId: string): Promise<SetupCheck> {
+    const check = await this.api.get<SetupCheck>(`/v1/cli/setup-check?app_id=${encodeURIComponent(appId)}`);
+    checkHosts(check?.app_link_domains?.release, 'a link host');
+    checkHosts(check?.app_link_domains?.debug, 'a link host');
+    checkHosts(check?.app?.link_hostnames, 'a link host');
+    return check;
   }
 }

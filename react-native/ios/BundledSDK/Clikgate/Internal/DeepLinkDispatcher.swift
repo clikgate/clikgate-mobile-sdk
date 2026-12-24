@@ -42,7 +42,7 @@ final class DeepLinkDispatcher: @unchecked Sendable {
     /// `web_url`): the password page in the system browser, at most once per URL per 30 s (no loop). Otherwise, with
     /// `fallback`, another organisation's shared-domain link in the in-app browser (main queue), posting
     /// `Clikgate.browserHandoffNotification`.
-    func handOff(_ url: URL, _ browser: BrowserPresenting, password: String? = nil, fallback: Bool = true) {
+    func handOff(_ url: URL, _ browser: BrowserPresenting, _ domains: LinkDomainsBox, password: String? = nil, fallback: Bool = true) {
         var target = url
         if let w = password {
             let now = Date()
@@ -51,7 +51,11 @@ final class DeepLinkDispatcher: @unchecked Sendable {
             if !again { passwordUrl = w; passwordAt = now }
             lock.unlock()
             if again { return }
-            target = URL(string: w) ?? url
+            // The page's address comes from the answer: https on one of the app's link domains or a shared
+            // domain, or nothing opens (never another scheme, never another site)
+            guard let page = URL(string: w), page.scheme == "https",
+                  LinkMatcher.isClikgateURL(page, linkDomains: domains.all + SharedDomains.hosts, appSchemes: []) else { return }
+            target = page
         } else if !fallback || SharedDomains.host(url) == nil { return }
         DispatchQueue.main.async {
             if password != nil { browser.openExternal(target) }

@@ -13,6 +13,10 @@ concurrency:
   group: flutter-end-to-end-sample-${{ github.ref }}
   cancel-in-progress: true
 
+# Jobs read the repository and nothing else, unless a job says otherwise itself
+permissions:
+  contents: read
+
 jobs:
   app:
     runs-on: ubuntu-latest
@@ -21,8 +25,8 @@ jobs:
       run:
         working-directory: examples/flutter-end-to-end
     steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: "3.35.4" # the same as .fvmrc and flutter.yml
           cache: true

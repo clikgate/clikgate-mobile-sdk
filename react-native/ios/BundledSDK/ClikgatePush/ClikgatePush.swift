@@ -222,7 +222,10 @@ final class PushModule: @unchecked Sendable {
             var req = URLRequest(url: ctx.apiBaseUrl.appendingPathComponent("v1/sdk/push/opened"))
             req.httpMethod = "POST"
             req.timeoutInterval = 10
-            for (k, v) in ctx.headers { req.setValue(v, forHTTPHeaderField: k) }
+            // Who opened is never sent: the key, the SDK version and the installation only (no identity token)
+            req.setValue(ctx.sdkKey, forHTTPHeaderField: "Clikgate-SDK-Key")
+            req.setValue(ctx.sdkVersion, forHTTPHeaderField: "Clikgate-SDK-Version")
+            req.setValue(ctx.installationId, forHTTPHeaderField: "Clikgate-Installation-Id")
             req.setValue("application/json", forHTTPHeaderField: "Accept")
             req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
             req.httpBody = try? JSONSerialization.data(withJSONObject: ["delivery_id": id])
@@ -385,7 +388,8 @@ extension PushModule.Host {
 }
 
 extension PushModule {
-    static let session = URLSession(configuration: configuration)
+    /// (No redirect is followed: the call carries the SDK key, which goes to the API's own address only)
+    static let session = Clikgate.session(configuration)
     static let configuration: URLSessionConfiguration = {
         let c = URLSessionConfiguration.ephemeral
         c.httpCookieStorage = nil

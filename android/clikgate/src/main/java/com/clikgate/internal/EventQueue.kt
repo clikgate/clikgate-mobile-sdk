@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import java.io.File
 import org.json.JSONObject
 
 internal class QueuedEvent(val rowId: Long, val payload: JSONObject)
@@ -13,7 +14,7 @@ internal class QueuedEvent(val rowId: Long, val payload: JSONObject)
  * Bounded by item count and total bytes; the oldest items are dropped when full.
  */
 internal class EventQueue(context: Context) :
-    SQLiteOpenHelper(context, DB_NAME, null, 1) {
+    SQLiteOpenHelper(context, path(context), null, 1) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -130,6 +131,26 @@ internal class EventQueue(context: Context) :
 
     companion object {
         const val DB_NAME = "clikgate_events.db"
+
+        /**
+         * The database lives in the app's no-backup folder, so it is never part of a backup or a device transfer,
+         * whatever backup rules the app declares. One made by an earlier build is moved there once; if that can't
+         * be done it stays where it is.
+         */
+        fun path(context: Context): String = try {
+            val now = File(context.noBackupFilesDir, DB_NAME)
+            val old = context.getDatabasePath(DB_NAME)
+            if (now.exists() || !old.exists()) {
+                now.path
+            } else if (old.renameTo(now)) {
+                for (tail in arrayOf("-journal", "-wal", "-shm")) File(old.path + tail).renameTo(File(now.path + tail))
+                now.path
+            } else {
+                DB_NAME
+            }
+        } catch (_: Exception) {
+            DB_NAME
+        }
         private const val TABLE = "events"
     }
 }

@@ -202,27 +202,33 @@ internal class StorePreviewTest : FeatureTest() {
 
     @Test
     fun aPreviewLeavesNoTraceInWhatThePhoneRemembersOfTheMessage() {
+        // One message a day for a person, and today's was seen
+        val day = obj("limits" to obj("per_day" to 1))
+        backend.publish(entry(id(1), "inline_card", card, "home_top"), settings = day)
         start()
-        pairPhone()
-        backend.publish(draft(), extra = asked(7))
-        refetch()
         awaitMessage()
         watch(1_400)
-        await(what = "the preview's view") { eventsMade("inapp_view").isNotEmpty() }
+        await(what = "today's view") { eventsMade("inapp_view").size == 1 }
+        pairPhone()
+        backend.publish(draft(), settings = day, extra = asked(7))
+        refetch()
+        await(what = "the preview") { Safety.liveSessions().any { it.ref.preview } }
+        watch(1_400)
+        await(what = "the preview's view") { eventsMade("inapp_view").size == 2 }
         // A second place on the screen, where the message is published with no view left for today: having been
         // previewed in this session doesn't count as "already showing", so the limit holds
         val column = place.parent as android.view.ViewGroup
         val second = com.clikgate.messages.ClikgatePlaceView(controller.get())
         second.placeKey = "home_bottom"
         column.addView(second, android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
-        backend.publish(entry(id(7), "inline_card", card, "home_bottom", "limits" to obj("per_day" to 0, "per_week" to 9)))
+        backend.publish(entry(id(7), "inline_card", card, "home_bottom"), settings = day)
         refetch()
         await(what = "the published message read") { Safety.liveSessions().none { it.ref.preview } }
         quiesce()
         settle(400)
         assertEquals("its limit holds", 0, second.childCount)
-        assertEquals("only the preview was seen", 1, eventsMade("inapp_view").size)
-        assertTrue(eventsMade("inapp_view").single().getBoolean("preview"))
+        assertEquals("today's message and the preview were seen, and nothing else", 2, eventsMade("inapp_view").size)
+        assertTrue(eventsMade("inapp_view").last().getBoolean("preview"))
     }
 
     @Test

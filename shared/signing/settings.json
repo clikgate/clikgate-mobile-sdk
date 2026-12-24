@@ -1,0 +1,3510 @@
+{
+  "description": "The signed delivery settings (SPEC.md, \"The settings document\", \"The settings in force\"). documents: canonical texts that read as a settings document. invalid_documents: reading `text` fails with `problem`. signing_input: the bytes signed for `text` with the key `key_id`, as text. example: settings as a manifest carries them. cases: an app that trusts `app.signing_keys`, in `app.mode`, holding `state` (`held`: the signed settings it kept, or null; the version it remembers is under \"~settings\" in `versions`), at the time `now`, takes in `signed_settings` (null: the manifest carries none) and gets `result` (null when there was nothing to take in); with the unsigned settings `unsigned` the settings in force are then `in_force`, and its state is `state_after`. message_limits: a limit a message carries for itself (`own`; null: none) under the organisation's limit gives `limit`. Signing requests for settings are in requests.json (settings.*) and the ceilings of the settings file in rules.json (delivery_settings).",
+  "now": 1796083260,
+  "documents": [
+    {
+      "name": "settings.smallest",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "sha256": "986b5682f5adcd2a509106194baab484921359c61eec078b61c20b2b9baeca2c"
+    },
+    {
+      "name": "settings.test",
+      "text": "{\"mode\":\"test\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "sha256": "cb9bb4e224974b191da03608a36af00e895b960000f036a50f41ef75ffb2da45"
+    },
+    {
+      "name": "settings.largest_limits_version_and_end",
+      "text": "{\"mode\":\"live\",\"not_after\":253402300799,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":5,\"per_day\":50,\"per_week\":200},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":2147483646}",
+      "sha256": "6e1f964ec9e06a95683b2725e7cba28a737f97a93d7db3e5a56763a269f32eeb"
+    },
+    {
+      "name": "settings.end_at_zero",
+      "text": "{\"mode\":\"live\",\"not_after\":0,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "sha256": "a783acc83bdc2841e68c497d18d873d36719f7198b4c6e2dead3a1e29933e63c"
+    },
+    {
+      "name": "settings.quiet_defaults_off",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":false,\"screens\":[],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "sha256": "a0a14ebfa2bc1f65e22fa4dd84cf5f837a92da511e6f8ccae2b4bf3025ce382e"
+    },
+    {
+      "name": "settings.quiet_screens_and_words",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\",\"Transfer / confirm\",\"\u00e9cran de paiement\",\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"],\"words\":[\"cvv\",\"mot de passe\",\"\u015fifre\",\"wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\"]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "sha256": "29ed1c410d7c9e06ef803c7cdb6e24dc9030d2e0b9376b33eb988f65658657e7"
+    },
+    {
+      "name": "settings.two_hundred_screens_and_fifty_words",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"screen_0\",\"screen_1\",\"screen_2\",\"screen_3\",\"screen_4\",\"screen_5\",\"screen_6\",\"screen_7\",\"screen_8\",\"screen_9\",\"screen_10\",\"screen_11\",\"screen_12\",\"screen_13\",\"screen_14\",\"screen_15\",\"screen_16\",\"screen_17\",\"screen_18\",\"screen_19\",\"screen_20\",\"screen_21\",\"screen_22\",\"screen_23\",\"screen_24\",\"screen_25\",\"screen_26\",\"screen_27\",\"screen_28\",\"screen_29\",\"screen_30\",\"screen_31\",\"screen_32\",\"screen_33\",\"screen_34\",\"screen_35\",\"screen_36\",\"screen_37\",\"screen_38\",\"screen_39\",\"screen_40\",\"screen_41\",\"screen_42\",\"screen_43\",\"screen_44\",\"screen_45\",\"screen_46\",\"screen_47\",\"screen_48\",\"screen_49\",\"screen_50\",\"screen_51\",\"screen_52\",\"screen_53\",\"screen_54\",\"screen_55\",\"screen_56\",\"screen_57\",\"screen_58\",\"screen_59\",\"screen_60\",\"screen_61\",\"screen_62\",\"screen_63\",\"screen_64\",\"screen_65\",\"screen_66\",\"screen_67\",\"screen_68\",\"screen_69\",\"screen_70\",\"screen_71\",\"screen_72\",\"screen_73\",\"screen_74\",\"screen_75\",\"screen_76\",\"screen_77\",\"screen_78\",\"screen_79\",\"screen_80\",\"screen_81\",\"screen_82\",\"screen_83\",\"screen_84\",\"screen_85\",\"screen_86\",\"screen_87\",\"screen_88\",\"screen_89\",\"screen_90\",\"screen_91\",\"screen_92\",\"screen_93\",\"screen_94\",\"screen_95\",\"screen_96\",\"screen_97\",\"screen_98\",\"screen_99\",\"screen_100\",\"screen_101\",\"screen_102\",\"screen_103\",\"screen_104\",\"screen_105\",\"screen_106\",\"screen_107\",\"screen_108\",\"screen_109\",\"screen_110\",\"screen_111\",\"screen_112\",\"screen_113\",\"screen_114\",\"screen_115\",\"screen_116\",\"screen_117\",\"screen_118\",\"screen_119\",\"screen_120\",\"screen_121\",\"screen_122\",\"screen_123\",\"screen_124\",\"screen_125\",\"screen_126\",\"screen_127\",\"screen_128\",\"screen_129\",\"screen_130\",\"screen_131\",\"screen_132\",\"screen_133\",\"screen_134\",\"screen_135\",\"screen_136\",\"screen_137\",\"screen_138\",\"screen_139\",\"screen_140\",\"screen_141\",\"screen_142\",\"screen_143\",\"screen_144\",\"screen_145\",\"screen_146\",\"screen_147\",\"screen_148\",\"screen_149\",\"screen_150\",\"screen_151\",\"screen_152\",\"screen_153\",\"screen_154\",\"screen_155\",\"screen_156\",\"screen_157\",\"screen_158\",\"screen_159\",\"screen_160\",\"screen_161\",\"screen_162\",\"screen_163\",\"screen_164\",\"screen_165\",\"screen_166\",\"screen_167\",\"screen_168\",\"screen_169\",\"screen_170\",\"screen_171\",\"screen_172\",\"screen_173\",\"screen_174\",\"screen_175\",\"screen_176\",\"screen_177\",\"screen_178\",\"screen_179\",\"screen_180\",\"screen_181\",\"screen_182\",\"screen_183\",\"screen_184\",\"screen_185\",\"screen_186\",\"screen_187\",\"screen_188\",\"screen_189\",\"screen_190\",\"screen_191\",\"screen_192\",\"screen_193\",\"screen_194\",\"screen_195\",\"screen_196\",\"screen_197\",\"screen_198\",\"screen_199\"],\"words\":[\"word0\",\"word1\",\"word2\",\"word3\",\"word4\",\"word5\",\"word6\",\"word7\",\"word8\",\"word9\",\"word10\",\"word11\",\"word12\",\"word13\",\"word14\",\"word15\",\"word16\",\"word17\",\"word18\",\"word19\",\"word20\",\"word21\",\"word22\",\"word23\",\"word24\",\"word25\",\"word26\",\"word27\",\"word28\",\"word29\",\"word30\",\"word31\",\"word32\",\"word33\",\"word34\",\"word35\",\"word36\",\"word37\",\"word38\",\"word39\",\"word40\",\"word41\",\"word42\",\"word43\",\"word44\",\"word45\",\"word46\",\"word47\",\"word48\",\"word49\"]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "sha256": "b7e82758835dae78f874f51a4fb1dd8b8a50473b04b3eaf5c687ceb2cb7caeb3"
+    },
+    {
+      "name": "settings.a_screen_of_a_hundred_code_points",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\"],\"words\":[\"\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\"]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "sha256": "367ae7944732b11b8fbb7834464ceb05f3bee4a355e05b0903dbafcb402d9c20"
+    },
+    {
+      "name": "settings.the_same_screen_twice",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\",\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "sha256": "05c587c9143710748b4ad88e3fb8e0ec5e431fc38d9987d69410d349ca536a27"
+    },
+    {
+      "name": "settings.no_web_domains",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "sha256": "f737c5a0db08d086537db5119626514abfaa17e402a9a0b5a894819bede10297"
+    },
+    {
+      "name": "settings.web_domains",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\",\"xn--bcher-kva.example\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "sha256": "3e1707a65fd41e90ae07f125b24d5e08206695792b76ac9c498c40cbc81ca1d6"
+    },
+    {
+      "name": "settings.two_hundred_web_domains",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"h0.payease.com\",\"h1.payease.com\",\"h2.payease.com\",\"h3.payease.com\",\"h4.payease.com\",\"h5.payease.com\",\"h6.payease.com\",\"h7.payease.com\",\"h8.payease.com\",\"h9.payease.com\",\"h10.payease.com\",\"h11.payease.com\",\"h12.payease.com\",\"h13.payease.com\",\"h14.payease.com\",\"h15.payease.com\",\"h16.payease.com\",\"h17.payease.com\",\"h18.payease.com\",\"h19.payease.com\",\"h20.payease.com\",\"h21.payease.com\",\"h22.payease.com\",\"h23.payease.com\",\"h24.payease.com\",\"h25.payease.com\",\"h26.payease.com\",\"h27.payease.com\",\"h28.payease.com\",\"h29.payease.com\",\"h30.payease.com\",\"h31.payease.com\",\"h32.payease.com\",\"h33.payease.com\",\"h34.payease.com\",\"h35.payease.com\",\"h36.payease.com\",\"h37.payease.com\",\"h38.payease.com\",\"h39.payease.com\",\"h40.payease.com\",\"h41.payease.com\",\"h42.payease.com\",\"h43.payease.com\",\"h44.payease.com\",\"h45.payease.com\",\"h46.payease.com\",\"h47.payease.com\",\"h48.payease.com\",\"h49.payease.com\",\"h50.payease.com\",\"h51.payease.com\",\"h52.payease.com\",\"h53.payease.com\",\"h54.payease.com\",\"h55.payease.com\",\"h56.payease.com\",\"h57.payease.com\",\"h58.payease.com\",\"h59.payease.com\",\"h60.payease.com\",\"h61.payease.com\",\"h62.payease.com\",\"h63.payease.com\",\"h64.payease.com\",\"h65.payease.com\",\"h66.payease.com\",\"h67.payease.com\",\"h68.payease.com\",\"h69.payease.com\",\"h70.payease.com\",\"h71.payease.com\",\"h72.payease.com\",\"h73.payease.com\",\"h74.payease.com\",\"h75.payease.com\",\"h76.payease.com\",\"h77.payease.com\",\"h78.payease.com\",\"h79.payease.com\",\"h80.payease.com\",\"h81.payease.com\",\"h82.payease.com\",\"h83.payease.com\",\"h84.payease.com\",\"h85.payease.com\",\"h86.payease.com\",\"h87.payease.com\",\"h88.payease.com\",\"h89.payease.com\",\"h90.payease.com\",\"h91.payease.com\",\"h92.payease.com\",\"h93.payease.com\",\"h94.payease.com\",\"h95.payease.com\",\"h96.payease.com\",\"h97.payease.com\",\"h98.payease.com\",\"h99.payease.com\",\"h100.payease.com\",\"h101.payease.com\",\"h102.payease.com\",\"h103.payease.com\",\"h104.payease.com\",\"h105.payease.com\",\"h106.payease.com\",\"h107.payease.com\",\"h108.payease.com\",\"h109.payease.com\",\"h110.payease.com\",\"h111.payease.com\",\"h112.payease.com\",\"h113.payease.com\",\"h114.payease.com\",\"h115.payease.com\",\"h116.payease.com\",\"h117.payease.com\",\"h118.payease.com\",\"h119.payease.com\",\"h120.payease.com\",\"h121.payease.com\",\"h122.payease.com\",\"h123.payease.com\",\"h124.payease.com\",\"h125.payease.com\",\"h126.payease.com\",\"h127.payease.com\",\"h128.payease.com\",\"h129.payease.com\",\"h130.payease.com\",\"h131.payease.com\",\"h132.payease.com\",\"h133.payease.com\",\"h134.payease.com\",\"h135.payease.com\",\"h136.payease.com\",\"h137.payease.com\",\"h138.payease.com\",\"h139.payease.com\",\"h140.payease.com\",\"h141.payease.com\",\"h142.payease.com\",\"h143.payease.com\",\"h144.payease.com\",\"h145.payease.com\",\"h146.payease.com\",\"h147.payease.com\",\"h148.payease.com\",\"h149.payease.com\",\"h150.payease.com\",\"h151.payease.com\",\"h152.payease.com\",\"h153.payease.com\",\"h154.payease.com\",\"h155.payease.com\",\"h156.payease.com\",\"h157.payease.com\",\"h158.payease.com\",\"h159.payease.com\",\"h160.payease.com\",\"h161.payease.com\",\"h162.payease.com\",\"h163.payease.com\",\"h164.payease.com\",\"h165.payease.com\",\"h166.payease.com\",\"h167.payease.com\",\"h168.payease.com\",\"h169.payease.com\",\"h170.payease.com\",\"h171.payease.com\",\"h172.payease.com\",\"h173.payease.com\",\"h174.payease.com\",\"h175.payease.com\",\"h176.payease.com\",\"h177.payease.com\",\"h178.payease.com\",\"h179.payease.com\",\"h180.payease.com\",\"h181.payease.com\",\"h182.payease.com\",\"h183.payease.com\",\"h184.payease.com\",\"h185.payease.com\",\"h186.payease.com\",\"h187.payease.com\",\"h188.payease.com\",\"h189.payease.com\",\"h190.payease.com\",\"h191.payease.com\",\"h192.payease.com\",\"h193.payease.com\",\"h194.payease.com\",\"h195.payease.com\",\"h196.payease.com\",\"h197.payease.com\",\"h198.payease.com\",\"h199.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "sha256": "069b84022e7314ffab25d308e764d177878f997b5aa3d070ceece37583795bb9"
+    }
+  ],
+  "invalid_documents": [
+    {
+      "name": "not_canonical_spaces",
+      "text": "{\n \"v\": 1,\n \"type\": \"inapp_settings\",\n \"org\": \"org_01JE0000000000000000000000\",\n \"mode\": \"live\",\n \"version\": 7,\n \"not_after\": 1798675260,\n \"settings\": {\n  \"limits\": {\n   \"per_day\": 1,\n   \"per_week\": 3,\n   \"overlays_per_session\": 1\n  },\n  \"quiet\": {\n   \"defaults\": true,\n   \"screens\": [\n    \"checkout\"\n   ],\n   \"words\": []\n  },\n  \"web_domains\": null\n }\n}",
+      "problem": {
+        "code": "not_canonical",
+        "detail": "unexpected_character"
+      }
+    },
+    {
+      "name": "not_canonical_key_order",
+      "text": "{\"v\":1,\"type\":\"inapp_settings\",\"org\":\"org_01JE0000000000000000000000\",\"mode\":\"live\",\"version\":7,\"not_after\":1798675260,\"settings\":{\"limits\":{\"per_day\":1,\"per_week\":3,\"overlays_per_session\":1},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null}}",
+      "problem": {
+        "code": "not_canonical",
+        "detail": "unsorted_keys"
+      }
+    },
+    {
+      "name": "an_array",
+      "text": "[]",
+      "problem": {
+        "code": "invalid_document",
+        "path": ""
+      }
+    },
+    {
+      "name": "version_two_of_the_format",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":2,\"version\":7}",
+      "problem": {
+        "code": "unsupported_document",
+        "path": "/v"
+      }
+    },
+    {
+      "name": "a_message_document",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "unsupported_document",
+        "path": "/type"
+      }
+    },
+    {
+      "name": "a_withdrawal_notice",
+      "text": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+      "problem": {
+        "code": "unsupported_document",
+        "path": "/type"
+      }
+    },
+    {
+      "name": "a_key_missing",
+      "text": "{\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": ""
+      }
+    },
+    {
+      "name": "a_key_too_many",
+      "text": "{\"apps\":\"all\",\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": ""
+      }
+    },
+    {
+      "name": "org_not_an_id",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org 1\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/org"
+      }
+    },
+    {
+      "name": "mode_unknown",
+      "text": "{\"mode\":\"staging\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/mode"
+      }
+    },
+    {
+      "name": "version_zero",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":0}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/version"
+      }
+    },
+    {
+      "name": "version_too_large",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":2147483647}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/version"
+      }
+    },
+    {
+      "name": "version_not_whole",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":1.5}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/version"
+      }
+    },
+    {
+      "name": "version_as_text",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":\"7\"}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/version"
+      }
+    },
+    {
+      "name": "no_end",
+      "text": "{\"mode\":\"live\",\"not_after\":null,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/not_after"
+      }
+    },
+    {
+      "name": "end_negative",
+      "text": "{\"mode\":\"live\",\"not_after\":-1,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/not_after"
+      }
+    },
+    {
+      "name": "end_too_large",
+      "text": "{\"mode\":\"live\",\"not_after\":253402300800,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/not_after"
+      }
+    },
+    {
+      "name": "settings_not_an_object",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":[],\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings"
+      }
+    },
+    {
+      "name": "settings_with_another_key",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"text_scale\":2,\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings"
+      }
+    },
+    {
+      "name": "settings_without_web_domains",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]}},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings"
+      }
+    },
+    {
+      "name": "limits_not_an_object",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":null,\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings/limits"
+      }
+    },
+    {
+      "name": "limits_with_another_key",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_month\":9,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings/limits"
+      }
+    },
+    {
+      "name": "limits_with_a_key_missing",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings/limits"
+      }
+    },
+    {
+      "name": "per_day_zero",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":0,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings/limits/per_day"
+      }
+    },
+    {
+      "name": "per_day_fifty_one",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":51,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings/limits/per_day"
+      }
+    },
+    {
+      "name": "per_day_as_text",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":\"1\",\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings/limits/per_day"
+      }
+    },
+    {
+      "name": "per_week_two_hundred_and_one",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":201},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings/limits/per_week"
+      }
+    },
+    {
+      "name": "per_week_not_whole",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":2.5},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings/limits/per_week"
+      }
+    },
+    {
+      "name": "overlays_per_session_six",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":6,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings/limits/overlays_per_session"
+      }
+    },
+    {
+      "name": "overlays_per_session_zero",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":0,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings/limits/overlays_per_session"
+      }
+    },
+    {
+      "name": "quiet_not_an_object",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":true,\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings/quiet"
+      }
+    },
+    {
+      "name": "quiet_with_another_key",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"paths\":[],\"screens\":[],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings/quiet"
+      }
+    },
+    {
+      "name": "quiet_defaults_as_text",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":\"true\",\"screens\":[],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings/quiet/defaults"
+      }
+    },
+    {
+      "name": "quiet_defaults_null",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":null,\"screens\":[],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings/quiet/defaults"
+      }
+    },
+    {
+      "name": "quiet_screens_not_a_list",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":\"checkout\",\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings/quiet/screens"
+      }
+    },
+    {
+      "name": "two_hundred_and_one_quiet_screens",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"s0\",\"s1\",\"s2\",\"s3\",\"s4\",\"s5\",\"s6\",\"s7\",\"s8\",\"s9\",\"s10\",\"s11\",\"s12\",\"s13\",\"s14\",\"s15\",\"s16\",\"s17\",\"s18\",\"s19\",\"s20\",\"s21\",\"s22\",\"s23\",\"s24\",\"s25\",\"s26\",\"s27\",\"s28\",\"s29\",\"s30\",\"s31\",\"s32\",\"s33\",\"s34\",\"s35\",\"s36\",\"s37\",\"s38\",\"s39\",\"s40\",\"s41\",\"s42\",\"s43\",\"s44\",\"s45\",\"s46\",\"s47\",\"s48\",\"s49\",\"s50\",\"s51\",\"s52\",\"s53\",\"s54\",\"s55\",\"s56\",\"s57\",\"s58\",\"s59\",\"s60\",\"s61\",\"s62\",\"s63\",\"s64\",\"s65\",\"s66\",\"s67\",\"s68\",\"s69\",\"s70\",\"s71\",\"s72\",\"s73\",\"s74\",\"s75\",\"s76\",\"s77\",\"s78\",\"s79\",\"s80\",\"s81\",\"s82\",\"s83\",\"s84\",\"s85\",\"s86\",\"s87\",\"s88\",\"s89\",\"s90\",\"s91\",\"s92\",\"s93\",\"s94\",\"s95\",\"s96\",\"s97\",\"s98\",\"s99\",\"s100\",\"s101\",\"s102\",\"s103\",\"s104\",\"s105\",\"s106\",\"s107\",\"s108\",\"s109\",\"s110\",\"s111\",\"s112\",\"s113\",\"s114\",\"s115\",\"s116\",\"s117\",\"s118\",\"s119\",\"s120\",\"s121\",\"s122\",\"s123\",\"s124\",\"s125\",\"s126\",\"s127\",\"s128\",\"s129\",\"s130\",\"s131\",\"s132\",\"s133\",\"s134\",\"s135\",\"s136\",\"s137\",\"s138\",\"s139\",\"s140\",\"s141\",\"s142\",\"s143\",\"s144\",\"s145\",\"s146\",\"s147\",\"s148\",\"s149\",\"s150\",\"s151\",\"s152\",\"s153\",\"s154\",\"s155\",\"s156\",\"s157\",\"s158\",\"s159\",\"s160\",\"s161\",\"s162\",\"s163\",\"s164\",\"s165\",\"s166\",\"s167\",\"s168\",\"s169\",\"s170\",\"s171\",\"s172\",\"s173\",\"s174\",\"s175\",\"s176\",\"s177\",\"s178\",\"s179\",\"s180\",\"s181\",\"s182\",\"s183\",\"s184\",\"s185\",\"s186\",\"s187\",\"s188\",\"s189\",\"s190\",\"s191\",\"s192\",\"s193\",\"s194\",\"s195\",\"s196\",\"s197\",\"s198\",\"s199\",\"s200\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings/quiet/screens"
+      }
+    },
+    {
+      "name": "a_quiet_screen_that_is_empty",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\",\"\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings/quiet/screens/1"
+      }
+    },
+    {
+      "name": "a_quiet_screen_of_a_hundred_and_one_characters",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings/quiet/screens/0"
+      }
+    },
+    {
+      "name": "a_quiet_screen_of_a_hundred_and_one_code_points",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings/quiet/screens/0"
+      }
+    },
+    {
+      "name": "a_quiet_screen_with_a_line_break",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"check\\nout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings/quiet/screens/0"
+      }
+    },
+    {
+      "name": "a_quiet_screen_that_is_a_number",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[7],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings/quiet/screens/0"
+      }
+    },
+    {
+      "name": "quiet_words_not_a_list",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[],\"words\":null},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings/quiet/words"
+      }
+    },
+    {
+      "name": "fifty_one_quiet_words",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[],\"words\":[\"w0\",\"w1\",\"w2\",\"w3\",\"w4\",\"w5\",\"w6\",\"w7\",\"w8\",\"w9\",\"w10\",\"w11\",\"w12\",\"w13\",\"w14\",\"w15\",\"w16\",\"w17\",\"w18\",\"w19\",\"w20\",\"w21\",\"w22\",\"w23\",\"w24\",\"w25\",\"w26\",\"w27\",\"w28\",\"w29\",\"w30\",\"w31\",\"w32\",\"w33\",\"w34\",\"w35\",\"w36\",\"w37\",\"w38\",\"w39\",\"w40\",\"w41\",\"w42\",\"w43\",\"w44\",\"w45\",\"w46\",\"w47\",\"w48\",\"w49\",\"w50\"]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings/quiet/words"
+      }
+    },
+    {
+      "name": "a_quiet_word_with_a_capital",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[],\"words\":[\"cvv\",\"Pin\"]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings/quiet/words/1"
+      }
+    },
+    {
+      "name": "a_quiet_word_of_forty_one_characters",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[],\"words\":[\"wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\"]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings/quiet/words/0"
+      }
+    },
+    {
+      "name": "a_quiet_word_that_is_empty",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[],\"words\":[\"\"]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings/quiet/words/0"
+      }
+    },
+    {
+      "name": "a_quiet_word_with_a_tab",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[],\"words\":[\"pin\\tcode\"]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings/quiet/words/0"
+      }
+    },
+    {
+      "name": "web_domains_as_text",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":\"payease.com\"},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings/web_domains"
+      }
+    },
+    {
+      "name": "two_hundred_and_one_web_domains",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"h0.payease.com\",\"h1.payease.com\",\"h2.payease.com\",\"h3.payease.com\",\"h4.payease.com\",\"h5.payease.com\",\"h6.payease.com\",\"h7.payease.com\",\"h8.payease.com\",\"h9.payease.com\",\"h10.payease.com\",\"h11.payease.com\",\"h12.payease.com\",\"h13.payease.com\",\"h14.payease.com\",\"h15.payease.com\",\"h16.payease.com\",\"h17.payease.com\",\"h18.payease.com\",\"h19.payease.com\",\"h20.payease.com\",\"h21.payease.com\",\"h22.payease.com\",\"h23.payease.com\",\"h24.payease.com\",\"h25.payease.com\",\"h26.payease.com\",\"h27.payease.com\",\"h28.payease.com\",\"h29.payease.com\",\"h30.payease.com\",\"h31.payease.com\",\"h32.payease.com\",\"h33.payease.com\",\"h34.payease.com\",\"h35.payease.com\",\"h36.payease.com\",\"h37.payease.com\",\"h38.payease.com\",\"h39.payease.com\",\"h40.payease.com\",\"h41.payease.com\",\"h42.payease.com\",\"h43.payease.com\",\"h44.payease.com\",\"h45.payease.com\",\"h46.payease.com\",\"h47.payease.com\",\"h48.payease.com\",\"h49.payease.com\",\"h50.payease.com\",\"h51.payease.com\",\"h52.payease.com\",\"h53.payease.com\",\"h54.payease.com\",\"h55.payease.com\",\"h56.payease.com\",\"h57.payease.com\",\"h58.payease.com\",\"h59.payease.com\",\"h60.payease.com\",\"h61.payease.com\",\"h62.payease.com\",\"h63.payease.com\",\"h64.payease.com\",\"h65.payease.com\",\"h66.payease.com\",\"h67.payease.com\",\"h68.payease.com\",\"h69.payease.com\",\"h70.payease.com\",\"h71.payease.com\",\"h72.payease.com\",\"h73.payease.com\",\"h74.payease.com\",\"h75.payease.com\",\"h76.payease.com\",\"h77.payease.com\",\"h78.payease.com\",\"h79.payease.com\",\"h80.payease.com\",\"h81.payease.com\",\"h82.payease.com\",\"h83.payease.com\",\"h84.payease.com\",\"h85.payease.com\",\"h86.payease.com\",\"h87.payease.com\",\"h88.payease.com\",\"h89.payease.com\",\"h90.payease.com\",\"h91.payease.com\",\"h92.payease.com\",\"h93.payease.com\",\"h94.payease.com\",\"h95.payease.com\",\"h96.payease.com\",\"h97.payease.com\",\"h98.payease.com\",\"h99.payease.com\",\"h100.payease.com\",\"h101.payease.com\",\"h102.payease.com\",\"h103.payease.com\",\"h104.payease.com\",\"h105.payease.com\",\"h106.payease.com\",\"h107.payease.com\",\"h108.payease.com\",\"h109.payease.com\",\"h110.payease.com\",\"h111.payease.com\",\"h112.payease.com\",\"h113.payease.com\",\"h114.payease.com\",\"h115.payease.com\",\"h116.payease.com\",\"h117.payease.com\",\"h118.payease.com\",\"h119.payease.com\",\"h120.payease.com\",\"h121.payease.com\",\"h122.payease.com\",\"h123.payease.com\",\"h124.payease.com\",\"h125.payease.com\",\"h126.payease.com\",\"h127.payease.com\",\"h128.payease.com\",\"h129.payease.com\",\"h130.payease.com\",\"h131.payease.com\",\"h132.payease.com\",\"h133.payease.com\",\"h134.payease.com\",\"h135.payease.com\",\"h136.payease.com\",\"h137.payease.com\",\"h138.payease.com\",\"h139.payease.com\",\"h140.payease.com\",\"h141.payease.com\",\"h142.payease.com\",\"h143.payease.com\",\"h144.payease.com\",\"h145.payease.com\",\"h146.payease.com\",\"h147.payease.com\",\"h148.payease.com\",\"h149.payease.com\",\"h150.payease.com\",\"h151.payease.com\",\"h152.payease.com\",\"h153.payease.com\",\"h154.payease.com\",\"h155.payease.com\",\"h156.payease.com\",\"h157.payease.com\",\"h158.payease.com\",\"h159.payease.com\",\"h160.payease.com\",\"h161.payease.com\",\"h162.payease.com\",\"h163.payease.com\",\"h164.payease.com\",\"h165.payease.com\",\"h166.payease.com\",\"h167.payease.com\",\"h168.payease.com\",\"h169.payease.com\",\"h170.payease.com\",\"h171.payease.com\",\"h172.payease.com\",\"h173.payease.com\",\"h174.payease.com\",\"h175.payease.com\",\"h176.payease.com\",\"h177.payease.com\",\"h178.payease.com\",\"h179.payease.com\",\"h180.payease.com\",\"h181.payease.com\",\"h182.payease.com\",\"h183.payease.com\",\"h184.payease.com\",\"h185.payease.com\",\"h186.payease.com\",\"h187.payease.com\",\"h188.payease.com\",\"h189.payease.com\",\"h190.payease.com\",\"h191.payease.com\",\"h192.payease.com\",\"h193.payease.com\",\"h194.payease.com\",\"h195.payease.com\",\"h196.payease.com\",\"h197.payease.com\",\"h198.payease.com\",\"h199.payease.com\",\"h200.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings/web_domains"
+      }
+    },
+    {
+      "name": "a_web_domain_in_capitals",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"PayEase.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings/web_domains/0"
+      }
+    },
+    {
+      "name": "a_web_domain_with_a_wildcard",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"*.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings/web_domains/0"
+      }
+    },
+    {
+      "name": "a_web_domain_that_is_an_address",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"https://payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings/web_domains/1"
+      }
+    },
+    {
+      "name": "a_web_domain_of_one_label",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"localhost\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings/web_domains/0"
+      }
+    },
+    {
+      "name": "a_web_domain_not_in_punycode",
+      "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"b\u00fccher.example\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/settings/web_domains/0"
+      }
+    }
+  ],
+  "signing_input": {
+    "purpose": "inapp-settings",
+    "key_id": "njqwrd5z7c3fhqdz",
+    "text": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+    "input": "clikgate-signature-v1\ninapp-settings\nnjqwrd5z7c3fhqdz\n28e1f6bb069074e1133377286619e518e07c99132afd7fb8db1ce46634876a50\n"
+  },
+  "example": {
+    "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+    "signatures": [
+      {
+        "kid": "njqwrd5z7c3fhqdz",
+        "sig": "urkPSzm_srxueTdH7phedjXTSLyzlzZEw69HtY6Veci1MajkLdHZon9gv-C0FYhQIGrKk7KrXW85IQh5u2iHCQ"
+      },
+      {
+        "kid": "j4ifijqjvixs2b3h",
+        "sig": "gr_vbRTV7IF9_DYDV43cc_F3vBLJ6MVzXSD6g7ayIZv8d4vlrZ6hWX080-dKDWq51F4JlCZtNNvxpIg91l1dAg"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "accepted.first_settings",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {},
+        "held": null
+      },
+      "now": 1796083260,
+      "signed_settings": {
+        "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "urkPSzm_srxueTdH7phedjXTSLyzlzZEw69HtY6Veci1MajkLdHZon9gv-C0FYhQIGrKk7KrXW85IQh5u2iHCQ"
+          },
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "gr_vbRTV7IF9_DYDV43cc_F3vBLJ6MVzXSD6g7ayIZv8d4vlrZ6hWX080-dKDWq51F4JlCZtNNvxpIg91l1dAg"
+          }
+        ]
+      },
+      "unsigned": {
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "key_id": "njqwrd5z7c3fhqdz",
+        "version": 7
+      },
+      "in_force": {
+        "source": "signed",
+        "limits": {
+          "overlays_per_session": 1,
+          "per_day": 1,
+          "per_week": 3
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [
+          "checkout"
+        ],
+        "quiet_words": [],
+        "web_domains": [
+          "payease.com",
+          "help.payease.com"
+        ]
+      },
+      "state_after": {
+        "versions": {
+          "~settings": 7
+        },
+        "held": {
+          "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+          "signatures": [
+            {
+              "kid": "njqwrd5z7c3fhqdz",
+              "sig": "urkPSzm_srxueTdH7phedjXTSLyzlzZEw69HtY6Veci1MajkLdHZon9gv-C0FYhQIGrKk7KrXW85IQh5u2iHCQ"
+            },
+            {
+              "kid": "j4ifijqjvixs2b3h",
+              "sig": "gr_vbRTV7IF9_DYDV43cc_F3vBLJ6MVzXSD6g7ayIZv8d4vlrZ6hWX080-dKDWq51F4JlCZtNNvxpIg91l1dAg"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "accepted.quiet_defaults_off",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {},
+        "held": null
+      },
+      "now": 1796083260,
+      "signed_settings": {
+        "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":false,\"screens\":[],\"words\":[\"cvv\"]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "ZB1Ih6ilG9pEoRWJpYB3DOCRsbuwayk18F8MJa7JP4eRqVmnSDRyN04prxBxmmm963w_-kOOk0GiP6--1x4PAA"
+          },
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "cM93obfpKnUgRMN-wvmdVXaD6m3wYVS0agzq1Lebj7FNcG0xnHLZh_KCOOMEx1EBc-Ukn1V3rwZucrXoVEGXAg"
+          }
+        ]
+      },
+      "unsigned": {
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "key_id": "njqwrd5z7c3fhqdz",
+        "version": 7
+      },
+      "in_force": {
+        "source": "signed",
+        "limits": {
+          "overlays_per_session": 1,
+          "per_day": 1,
+          "per_week": 3
+        },
+        "quiet_defaults": false,
+        "quiet_screens": [],
+        "quiet_words": [
+          "cvv"
+        ],
+        "web_domains": null
+      },
+      "state_after": {
+        "versions": {
+          "~settings": 7
+        },
+        "held": {
+          "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":false,\"screens\":[],\"words\":[\"cvv\"]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+          "signatures": [
+            {
+              "kid": "njqwrd5z7c3fhqdz",
+              "sig": "ZB1Ih6ilG9pEoRWJpYB3DOCRsbuwayk18F8MJa7JP4eRqVmnSDRyN04prxBxmmm963w_-kOOk0GiP6--1x4PAA"
+            },
+            {
+              "kid": "j4ifijqjvixs2b3h",
+              "sig": "cM93obfpKnUgRMN-wvmdVXaD6m3wYVS0agzq1Lebj7FNcG0xnHLZh_KCOOMEx1EBc-Ukn1V3rwZucrXoVEGXAg"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "accepted.the_same_version_again",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {
+          "~settings": 7
+        },
+        "held": {
+          "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+          "signatures": [
+            {
+              "kid": "njqwrd5z7c3fhqdz",
+              "sig": "urkPSzm_srxueTdH7phedjXTSLyzlzZEw69HtY6Veci1MajkLdHZon9gv-C0FYhQIGrKk7KrXW85IQh5u2iHCQ"
+            },
+            {
+              "kid": "j4ifijqjvixs2b3h",
+              "sig": "gr_vbRTV7IF9_DYDV43cc_F3vBLJ6MVzXSD6g7ayIZv8d4vlrZ6hWX080-dKDWq51F4JlCZtNNvxpIg91l1dAg"
+            }
+          ]
+        }
+      },
+      "now": 1796083260,
+      "signed_settings": {
+        "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "urkPSzm_srxueTdH7phedjXTSLyzlzZEw69HtY6Veci1MajkLdHZon9gv-C0FYhQIGrKk7KrXW85IQh5u2iHCQ"
+          },
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "gr_vbRTV7IF9_DYDV43cc_F3vBLJ6MVzXSD6g7ayIZv8d4vlrZ6hWX080-dKDWq51F4JlCZtNNvxpIg91l1dAg"
+          }
+        ]
+      },
+      "unsigned": {
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "key_id": "njqwrd5z7c3fhqdz",
+        "version": 7
+      },
+      "in_force": {
+        "source": "signed",
+        "limits": {
+          "overlays_per_session": 1,
+          "per_day": 1,
+          "per_week": 3
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [
+          "checkout"
+        ],
+        "quiet_words": [],
+        "web_domains": [
+          "payease.com",
+          "help.payease.com"
+        ]
+      },
+      "state_after": {
+        "versions": {
+          "~settings": 7
+        },
+        "held": {
+          "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+          "signatures": [
+            {
+              "kid": "njqwrd5z7c3fhqdz",
+              "sig": "urkPSzm_srxueTdH7phedjXTSLyzlzZEw69HtY6Veci1MajkLdHZon9gv-C0FYhQIGrKk7KrXW85IQh5u2iHCQ"
+            },
+            {
+              "kid": "j4ifijqjvixs2b3h",
+              "sig": "gr_vbRTV7IF9_DYDV43cc_F3vBLJ6MVzXSD6g7ayIZv8d4vlrZ6hWX080-dKDWq51F4JlCZtNNvxpIg91l1dAg"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "accepted.a_newer_version",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {
+          "~settings": 7
+        },
+        "held": {
+          "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+          "signatures": [
+            {
+              "kid": "njqwrd5z7c3fhqdz",
+              "sig": "urkPSzm_srxueTdH7phedjXTSLyzlzZEw69HtY6Veci1MajkLdHZon9gv-C0FYhQIGrKk7KrXW85IQh5u2iHCQ"
+            },
+            {
+              "kid": "j4ifijqjvixs2b3h",
+              "sig": "gr_vbRTV7IF9_DYDV43cc_F3vBLJ6MVzXSD6g7ayIZv8d4vlrZ6hWX080-dKDWq51F4JlCZtNNvxpIg91l1dAg"
+            }
+          ]
+        }
+      },
+      "now": 1796083260,
+      "signed_settings": {
+        "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":2,\"per_week\":5},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\",\"transfer\"],\"words\":[\"cvv\"]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":8}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "00XKA2VC74zh3N4vJlW1SGrdRBZ1rEVJTHvgLWYlZyqcbqjgfWG2WhSWl0ZLEBCrYDzFNoK3G_DBbpSr4DbfCw"
+          },
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "lEjf3U3xCsPMq5AMFOyqfCCK17QszRihGCRhxsUMP0jPpG9tC_LtI17fRmdnsr4P-vIgiSQ6QysRuQosEvrHAQ"
+          }
+        ]
+      },
+      "unsigned": {
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "key_id": "njqwrd5z7c3fhqdz",
+        "version": 8
+      },
+      "in_force": {
+        "source": "signed",
+        "limits": {
+          "overlays_per_session": 1,
+          "per_day": 2,
+          "per_week": 5
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [
+          "checkout",
+          "transfer"
+        ],
+        "quiet_words": [
+          "cvv"
+        ],
+        "web_domains": null
+      },
+      "state_after": {
+        "versions": {
+          "~settings": 8
+        },
+        "held": {
+          "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":2,\"per_week\":5},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\",\"transfer\"],\"words\":[\"cvv\"]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":8}",
+          "signatures": [
+            {
+              "kid": "njqwrd5z7c3fhqdz",
+              "sig": "00XKA2VC74zh3N4vJlW1SGrdRBZ1rEVJTHvgLWYlZyqcbqjgfWG2WhSWl0ZLEBCrYDzFNoK3G_DBbpSr4DbfCw"
+            },
+            {
+              "kid": "j4ifijqjvixs2b3h",
+              "sig": "lEjf3U3xCsPMq5AMFOyqfCCK17QszRihGCRhxsUMP0jPpG9tC_LtI17fRmdnsr4P-vIgiSQ6QysRuQosEvrHAQ"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "accepted.one_second_before_the_end",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {},
+        "held": null
+      },
+      "now": 1796083249,
+      "signed_settings": {
+        "signed": "{\"mode\":\"live\",\"not_after\":1796083250,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "Ye8vDbvgfufQgVLwjvvNbmNE9xwojZrbY4352-QtLNUMeUTnRhTqQl33FhBEGCpkce1iF5tN3f-qzJiqCYknDg"
+          },
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "nPaSqOZNInHlOk5rHT2Fxk0B5l5MYeJm-dCRBjDlCbWTw9ZR0MVyjpPZX4sJYxun2YRQongi-JEeRRCGkWD_Cw"
+          }
+        ]
+      },
+      "unsigned": {
+        "limits": null,
+        "quiet_screens": [],
+        "quiet_words": [],
+        "web_domains": null
+      },
+      "result": {
+        "ok": true,
+        "key_id": "njqwrd5z7c3fhqdz",
+        "version": 7
+      },
+      "in_force": {
+        "source": "signed",
+        "limits": {
+          "overlays_per_session": 1,
+          "per_day": 1,
+          "per_week": 3
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [
+          "checkout"
+        ],
+        "quiet_words": [],
+        "web_domains": [
+          "payease.com",
+          "help.payease.com"
+        ]
+      },
+      "state_after": {
+        "versions": {
+          "~settings": 7
+        },
+        "held": {
+          "signed": "{\"mode\":\"live\",\"not_after\":1796083250,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+          "signatures": [
+            {
+              "kid": "njqwrd5z7c3fhqdz",
+              "sig": "Ye8vDbvgfufQgVLwjvvNbmNE9xwojZrbY4352-QtLNUMeUTnRhTqQl33FhBEGCpkce1iF5tN3f-qzJiqCYknDg"
+            },
+            {
+              "kid": "j4ifijqjvixs2b3h",
+              "sig": "nPaSqOZNInHlOk5rHT2Fxk0B5l5MYeJm-dCRBjDlCbWTw9ZR0MVyjpPZX4sJYxun2YRQongi-JEeRRCGkWD_Cw"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "accepted.main_key_revoked_backup_signature_counts",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [
+          "njqwrd5z7c3fhqdz"
+        ],
+        "versions": {},
+        "held": null
+      },
+      "now": 1796083260,
+      "signed_settings": {
+        "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "urkPSzm_srxueTdH7phedjXTSLyzlzZEw69HtY6Veci1MajkLdHZon9gv-C0FYhQIGrKk7KrXW85IQh5u2iHCQ"
+          },
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "gr_vbRTV7IF9_DYDV43cc_F3vBLJ6MVzXSD6g7ayIZv8d4vlrZ6hWX080-dKDWq51F4JlCZtNNvxpIg91l1dAg"
+          }
+        ]
+      },
+      "unsigned": {
+        "limits": null,
+        "quiet_screens": [],
+        "quiet_words": [],
+        "web_domains": null
+      },
+      "result": {
+        "ok": true,
+        "key_id": "j4ifijqjvixs2b3h",
+        "version": 7
+      },
+      "in_force": {
+        "source": "signed",
+        "limits": {
+          "overlays_per_session": 1,
+          "per_day": 1,
+          "per_week": 3
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [
+          "checkout"
+        ],
+        "quiet_words": [],
+        "web_domains": [
+          "payease.com",
+          "help.payease.com"
+        ]
+      },
+      "state_after": {
+        "versions": {
+          "~settings": 7
+        },
+        "held": {
+          "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+          "signatures": [
+            {
+              "kid": "njqwrd5z7c3fhqdz",
+              "sig": "urkPSzm_srxueTdH7phedjXTSLyzlzZEw69HtY6Veci1MajkLdHZon9gv-C0FYhQIGrKk7KrXW85IQh5u2iHCQ"
+            },
+            {
+              "kid": "j4ifijqjvixs2b3h",
+              "sig": "gr_vbRTV7IF9_DYDV43cc_F3vBLJ6MVzXSD6g7ayIZv8d4vlrZ6hWX080-dKDWq51F4JlCZtNNvxpIg91l1dAg"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "accepted.test_settings_in_a_test_app",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "test"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {},
+        "held": null
+      },
+      "now": 1796083260,
+      "signed_settings": {
+        "signed": "{\"mode\":\"test\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+        "signatures": [
+          {
+            "kid": "2hiyfhg5v3ttnvud",
+            "sig": "BGiB1-qtHvN9GfYWlINUh34ZI91EU_h9x1z2pbGYwYa0vxXBqFb3hCAjAwMXp-WSysv6eQGnMn30GVxVpyCqCA"
+          }
+        ]
+      },
+      "unsigned": {
+        "limits": null,
+        "quiet_screens": [],
+        "quiet_words": [],
+        "web_domains": null
+      },
+      "result": {
+        "ok": true,
+        "key_id": "2hiyfhg5v3ttnvud",
+        "version": 7
+      },
+      "in_force": {
+        "source": "signed",
+        "limits": {
+          "overlays_per_session": 1,
+          "per_day": 1,
+          "per_week": 3
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [
+          "checkout"
+        ],
+        "quiet_words": [],
+        "web_domains": null
+      },
+      "state_after": {
+        "versions": {
+          "~settings": 7
+        },
+        "held": {
+          "signed": "{\"mode\":\"test\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+          "signatures": [
+            {
+              "kid": "2hiyfhg5v3ttnvud",
+              "sig": "BGiB1-qtHvN9GfYWlINUh34ZI91EU_h9x1z2pbGYwYa0vxXBqFb3hCAjAwMXp-WSysv6eQGnMn30GVxVpyCqCA"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "accepted.p256",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_alg6ayxx2imka7n6y6lz3tmd6o2g2v3kj2rcruus22lk7k26osmrmjxwzbel5hmadhxsohgpx46jrncdumfh35nxkdwls5irlwm32tv7zvmz4ei",
+          "cgpk_backup_aktiy3yrshcgdn6kjtzis6ouwrm3ychdj4zoshm4ioww4rnnxp5h5yzrm2vbnar5rzrxz7zrb4wy45ms3br35bogbzv3opuk7w77hdljuzdvs4y"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {},
+        "held": null
+      },
+      "now": 1796083260,
+      "signed_settings": {
+        "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+        "signatures": [
+          {
+            "kid": "7lonzgln7ohtzive",
+            "sig": "F31oLhuvJHnRKosjOzHAq2TA2yIiZ9BwPfhMQc1AX9dRTupqrXUuISoRp1IAagGC7_oOTIavYfltikB3lx3lXA"
+          }
+        ]
+      },
+      "unsigned": {
+        "limits": null,
+        "quiet_screens": [],
+        "quiet_words": [],
+        "web_domains": null
+      },
+      "result": {
+        "ok": true,
+        "key_id": "7lonzgln7ohtzive",
+        "version": 7
+      },
+      "in_force": {
+        "source": "signed",
+        "limits": {
+          "overlays_per_session": 1,
+          "per_day": 1,
+          "per_week": 3
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [
+          "checkout"
+        ],
+        "quiet_words": [],
+        "web_domains": null
+      },
+      "state_after": {
+        "versions": {
+          "~settings": 7
+        },
+        "held": {
+          "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+          "signatures": [
+            {
+              "kid": "7lonzgln7ohtzive",
+              "sig": "F31oLhuvJHnRKosjOzHAq2TA2yIiZ9BwPfhMQc1AX9dRTupqrXUuISoRp1IAagGC7_oOTIavYfltikB3lx3lXA"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "accepted.signature_is_the_eighth",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {},
+        "held": null
+      },
+      "now": 1796083260,
+      "signed_settings": {
+        "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+        "signatures": [
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "4KXdd1IepS0RRWZkYuENnE_X9X8_VjZMLDkP-BxfmjB0JtoGNLmYne3RfnPSKyIxt8a6GdvE8U3lUyVb_31NCw"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "4KXdd1IepS0RRWZkYuENnE_X9X8_VjZMLDkP-BxfmjB0JtoGNLmYne3RfnPSKyIxt8a6GdvE8U3lUyVb_31NCw"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "4KXdd1IepS0RRWZkYuENnE_X9X8_VjZMLDkP-BxfmjB0JtoGNLmYne3RfnPSKyIxt8a6GdvE8U3lUyVb_31NCw"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "4KXdd1IepS0RRWZkYuENnE_X9X8_VjZMLDkP-BxfmjB0JtoGNLmYne3RfnPSKyIxt8a6GdvE8U3lUyVb_31NCw"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "4KXdd1IepS0RRWZkYuENnE_X9X8_VjZMLDkP-BxfmjB0JtoGNLmYne3RfnPSKyIxt8a6GdvE8U3lUyVb_31NCw"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "4KXdd1IepS0RRWZkYuENnE_X9X8_VjZMLDkP-BxfmjB0JtoGNLmYne3RfnPSKyIxt8a6GdvE8U3lUyVb_31NCw"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "4KXdd1IepS0RRWZkYuENnE_X9X8_VjZMLDkP-BxfmjB0JtoGNLmYne3RfnPSKyIxt8a6GdvE8U3lUyVb_31NCw"
+          },
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "urkPSzm_srxueTdH7phedjXTSLyzlzZEw69HtY6Veci1MajkLdHZon9gv-C0FYhQIGrKk7KrXW85IQh5u2iHCQ"
+          }
+        ]
+      },
+      "unsigned": {
+        "limits": null,
+        "quiet_screens": [],
+        "quiet_words": [],
+        "web_domains": null
+      },
+      "result": {
+        "ok": true,
+        "key_id": "njqwrd5z7c3fhqdz",
+        "version": 7
+      },
+      "in_force": {
+        "source": "signed",
+        "limits": {
+          "overlays_per_session": 1,
+          "per_day": 1,
+          "per_week": 3
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [
+          "checkout"
+        ],
+        "quiet_words": [],
+        "web_domains": [
+          "payease.com",
+          "help.payease.com"
+        ]
+      },
+      "state_after": {
+        "versions": {
+          "~settings": 7
+        },
+        "held": {
+          "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+          "signatures": [
+            {
+              "kid": "ts6m5oxvfqqlidri",
+              "sig": "4KXdd1IepS0RRWZkYuENnE_X9X8_VjZMLDkP-BxfmjB0JtoGNLmYne3RfnPSKyIxt8a6GdvE8U3lUyVb_31NCw"
+            },
+            {
+              "kid": "ts6m5oxvfqqlidri",
+              "sig": "4KXdd1IepS0RRWZkYuENnE_X9X8_VjZMLDkP-BxfmjB0JtoGNLmYne3RfnPSKyIxt8a6GdvE8U3lUyVb_31NCw"
+            },
+            {
+              "kid": "ts6m5oxvfqqlidri",
+              "sig": "4KXdd1IepS0RRWZkYuENnE_X9X8_VjZMLDkP-BxfmjB0JtoGNLmYne3RfnPSKyIxt8a6GdvE8U3lUyVb_31NCw"
+            },
+            {
+              "kid": "ts6m5oxvfqqlidri",
+              "sig": "4KXdd1IepS0RRWZkYuENnE_X9X8_VjZMLDkP-BxfmjB0JtoGNLmYne3RfnPSKyIxt8a6GdvE8U3lUyVb_31NCw"
+            },
+            {
+              "kid": "ts6m5oxvfqqlidri",
+              "sig": "4KXdd1IepS0RRWZkYuENnE_X9X8_VjZMLDkP-BxfmjB0JtoGNLmYne3RfnPSKyIxt8a6GdvE8U3lUyVb_31NCw"
+            },
+            {
+              "kid": "ts6m5oxvfqqlidri",
+              "sig": "4KXdd1IepS0RRWZkYuENnE_X9X8_VjZMLDkP-BxfmjB0JtoGNLmYne3RfnPSKyIxt8a6GdvE8U3lUyVb_31NCw"
+            },
+            {
+              "kid": "ts6m5oxvfqqlidri",
+              "sig": "4KXdd1IepS0RRWZkYuENnE_X9X8_VjZMLDkP-BxfmjB0JtoGNLmYne3RfnPSKyIxt8a6GdvE8U3lUyVb_31NCw"
+            },
+            {
+              "kid": "njqwrd5z7c3fhqdz",
+              "sig": "urkPSzm_srxueTdH7phedjXTSLyzlzZEw69HtY6Veci1MajkLdHZon9gv-C0FYhQIGrKk7KrXW85IQh5u2iHCQ"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "kept.an_older_version",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {
+          "~settings": 8
+        },
+        "held": {
+          "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":2,\"per_week\":5},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\",\"transfer\"],\"words\":[\"cvv\"]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":8}",
+          "signatures": [
+            {
+              "kid": "njqwrd5z7c3fhqdz",
+              "sig": "00XKA2VC74zh3N4vJlW1SGrdRBZ1rEVJTHvgLWYlZyqcbqjgfWG2WhSWl0ZLEBCrYDzFNoK3G_DBbpSr4DbfCw"
+            },
+            {
+              "kid": "j4ifijqjvixs2b3h",
+              "sig": "lEjf3U3xCsPMq5AMFOyqfCCK17QszRihGCRhxsUMP0jPpG9tC_LtI17fRmdnsr4P-vIgiSQ6QysRuQosEvrHAQ"
+            }
+          ]
+        }
+      },
+      "now": 1796083260,
+      "signed_settings": {
+        "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "urkPSzm_srxueTdH7phedjXTSLyzlzZEw69HtY6Veci1MajkLdHZon9gv-C0FYhQIGrKk7KrXW85IQh5u2iHCQ"
+          },
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "gr_vbRTV7IF9_DYDV43cc_F3vBLJ6MVzXSD6g7ayIZv8d4vlrZ6hWX080-dKDWq51F4JlCZtNNvxpIg91l1dAg"
+          }
+        ]
+      },
+      "unsigned": {
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "older_version"
+      },
+      "in_force": {
+        "source": "signed",
+        "limits": {
+          "overlays_per_session": 1,
+          "per_day": 2,
+          "per_week": 5
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [
+          "checkout",
+          "transfer"
+        ],
+        "quiet_words": [
+          "cvv"
+        ],
+        "web_domains": null
+      },
+      "state_after": {
+        "versions": {
+          "~settings": 8
+        },
+        "held": {
+          "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":2,\"per_week\":5},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\",\"transfer\"],\"words\":[\"cvv\"]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":8}",
+          "signatures": [
+            {
+              "kid": "njqwrd5z7c3fhqdz",
+              "sig": "00XKA2VC74zh3N4vJlW1SGrdRBZ1rEVJTHvgLWYlZyqcbqjgfWG2WhSWl0ZLEBCrYDzFNoK3G_DBbpSr4DbfCw"
+            },
+            {
+              "kid": "j4ifijqjvixs2b3h",
+              "sig": "lEjf3U3xCsPMq5AMFOyqfCCK17QszRihGCRhxsUMP0jPpG9tC_LtI17fRmdnsr4P-vIgiSQ6QysRuQosEvrHAQ"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "kept.nothing_signed_arrives",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {
+          "~settings": 7
+        },
+        "held": {
+          "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+          "signatures": [
+            {
+              "kid": "njqwrd5z7c3fhqdz",
+              "sig": "urkPSzm_srxueTdH7phedjXTSLyzlzZEw69HtY6Veci1MajkLdHZon9gv-C0FYhQIGrKk7KrXW85IQh5u2iHCQ"
+            },
+            {
+              "kid": "j4ifijqjvixs2b3h",
+              "sig": "gr_vbRTV7IF9_DYDV43cc_F3vBLJ6MVzXSD6g7ayIZv8d4vlrZ6hWX080-dKDWq51F4JlCZtNNvxpIg91l1dAg"
+            }
+          ]
+        }
+      },
+      "now": 1796083260,
+      "signed_settings": null,
+      "unsigned": {
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "result": null,
+      "in_force": {
+        "source": "signed",
+        "limits": {
+          "overlays_per_session": 1,
+          "per_day": 1,
+          "per_week": 3
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [
+          "checkout"
+        ],
+        "quiet_words": [],
+        "web_domains": [
+          "payease.com",
+          "help.payease.com"
+        ]
+      },
+      "state_after": {
+        "versions": {
+          "~settings": 7
+        },
+        "held": {
+          "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+          "signatures": [
+            {
+              "kid": "njqwrd5z7c3fhqdz",
+              "sig": "urkPSzm_srxueTdH7phedjXTSLyzlzZEw69HtY6Veci1MajkLdHZon9gv-C0FYhQIGrKk7KrXW85IQh5u2iHCQ"
+            },
+            {
+              "kid": "j4ifijqjvixs2b3h",
+              "sig": "gr_vbRTV7IF9_DYDV43cc_F3vBLJ6MVzXSD6g7ayIZv8d4vlrZ6hWX080-dKDWq51F4JlCZtNNvxpIg91l1dAg"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "kept.the_text_was_changed",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {
+          "~settings": 7
+        },
+        "held": {
+          "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+          "signatures": [
+            {
+              "kid": "njqwrd5z7c3fhqdz",
+              "sig": "urkPSzm_srxueTdH7phedjXTSLyzlzZEw69HtY6Veci1MajkLdHZon9gv-C0FYhQIGrKk7KrXW85IQh5u2iHCQ"
+            },
+            {
+              "kid": "j4ifijqjvixs2b3h",
+              "sig": "gr_vbRTV7IF9_DYDV43cc_F3vBLJ6MVzXSD6g7ayIZv8d4vlrZ6hWX080-dKDWq51F4JlCZtNNvxpIg91l1dAg"
+            }
+          ]
+        }
+      },
+      "now": 1796083260,
+      "signed_settings": {
+        "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":9,\"per_week\":5},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\",\"transfer\"],\"words\":[\"cvv\"]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":8}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "00XKA2VC74zh3N4vJlW1SGrdRBZ1rEVJTHvgLWYlZyqcbqjgfWG2WhSWl0ZLEBCrYDzFNoK3G_DBbpSr4DbfCw"
+          },
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "lEjf3U3xCsPMq5AMFOyqfCCK17QszRihGCRhxsUMP0jPpG9tC_LtI17fRmdnsr4P-vIgiSQ6QysRuQosEvrHAQ"
+          }
+        ]
+      },
+      "unsigned": {
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "bad_signature"
+      },
+      "in_force": {
+        "source": "signed",
+        "limits": {
+          "overlays_per_session": 1,
+          "per_day": 1,
+          "per_week": 3
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [
+          "checkout"
+        ],
+        "quiet_words": [],
+        "web_domains": [
+          "payease.com",
+          "help.payease.com"
+        ]
+      },
+      "state_after": {
+        "versions": {
+          "~settings": 7
+        },
+        "held": {
+          "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+          "signatures": [
+            {
+              "kid": "njqwrd5z7c3fhqdz",
+              "sig": "urkPSzm_srxueTdH7phedjXTSLyzlzZEw69HtY6Veci1MajkLdHZon9gv-C0FYhQIGrKk7KrXW85IQh5u2iHCQ"
+            },
+            {
+              "kid": "j4ifijqjvixs2b3h",
+              "sig": "gr_vbRTV7IF9_DYDV43cc_F3vBLJ6MVzXSD6g7ayIZv8d4vlrZ6hWX080-dKDWq51F4JlCZtNNvxpIg91l1dAg"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "floor.the_held_settings_ended",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {
+          "~settings": 7
+        },
+        "held": {
+          "signed": "{\"mode\":\"live\",\"not_after\":1796083250,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+          "signatures": [
+            {
+              "kid": "njqwrd5z7c3fhqdz",
+              "sig": "Ye8vDbvgfufQgVLwjvvNbmNE9xwojZrbY4352-QtLNUMeUTnRhTqQl33FhBEGCpkce1iF5tN3f-qzJiqCYknDg"
+            },
+            {
+              "kid": "j4ifijqjvixs2b3h",
+              "sig": "nPaSqOZNInHlOk5rHT2Fxk0B5l5MYeJm-dCRBjDlCbWTw9ZR0MVyjpPZX4sJYxun2YRQongi-JEeRRCGkWD_Cw"
+            }
+          ]
+        }
+      },
+      "now": 1796083260,
+      "signed_settings": null,
+      "unsigned": {
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "result": null,
+      "in_force": {
+        "source": "floor",
+        "limits": {
+          "per_day": 1,
+          "per_week": 3,
+          "overlays_per_session": 1
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com"
+        ]
+      },
+      "state_after": {
+        "versions": {
+          "~settings": 7
+        },
+        "held": {
+          "signed": "{\"mode\":\"live\",\"not_after\":1796083250,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+          "signatures": [
+            {
+              "kid": "njqwrd5z7c3fhqdz",
+              "sig": "Ye8vDbvgfufQgVLwjvvNbmNE9xwojZrbY4352-QtLNUMeUTnRhTqQl33FhBEGCpkce1iF5tN3f-qzJiqCYknDg"
+            },
+            {
+              "kid": "j4ifijqjvixs2b3h",
+              "sig": "nPaSqOZNInHlOk5rHT2Fxk0B5l5MYeJm-dCRBjDlCbWTw9ZR0MVyjpPZX4sJYxun2YRQongi-JEeRRCGkWD_Cw"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "floor.the_held_settings_end_this_second",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {
+          "~settings": 7
+        },
+        "held": {
+          "signed": "{\"mode\":\"live\",\"not_after\":1796083250,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+          "signatures": [
+            {
+              "kid": "njqwrd5z7c3fhqdz",
+              "sig": "Ye8vDbvgfufQgVLwjvvNbmNE9xwojZrbY4352-QtLNUMeUTnRhTqQl33FhBEGCpkce1iF5tN3f-qzJiqCYknDg"
+            },
+            {
+              "kid": "j4ifijqjvixs2b3h",
+              "sig": "nPaSqOZNInHlOk5rHT2Fxk0B5l5MYeJm-dCRBjDlCbWTw9ZR0MVyjpPZX4sJYxun2YRQongi-JEeRRCGkWD_Cw"
+            }
+          ]
+        }
+      },
+      "now": 1796083250,
+      "signed_settings": null,
+      "unsigned": {
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "result": null,
+      "in_force": {
+        "source": "floor",
+        "limits": {
+          "per_day": 1,
+          "per_week": 3,
+          "overlays_per_session": 1
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com"
+        ]
+      },
+      "state_after": {
+        "versions": {
+          "~settings": 7
+        },
+        "held": {
+          "signed": "{\"mode\":\"live\",\"not_after\":1796083250,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+          "signatures": [
+            {
+              "kid": "njqwrd5z7c3fhqdz",
+              "sig": "Ye8vDbvgfufQgVLwjvvNbmNE9xwojZrbY4352-QtLNUMeUTnRhTqQl33FhBEGCpkce1iF5tN3f-qzJiqCYknDg"
+            },
+            {
+              "kid": "j4ifijqjvixs2b3h",
+              "sig": "nPaSqOZNInHlOk5rHT2Fxk0B5l5MYeJm-dCRBjDlCbWTw9ZR0MVyjpPZX4sJYxun2YRQongi-JEeRRCGkWD_Cw"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "floor.the_held_settings_ended_and_no_unsigned_list",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {
+          "~settings": 7
+        },
+        "held": {
+          "signed": "{\"mode\":\"live\",\"not_after\":1796083250,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+          "signatures": [
+            {
+              "kid": "njqwrd5z7c3fhqdz",
+              "sig": "Ye8vDbvgfufQgVLwjvvNbmNE9xwojZrbY4352-QtLNUMeUTnRhTqQl33FhBEGCpkce1iF5tN3f-qzJiqCYknDg"
+            },
+            {
+              "kid": "j4ifijqjvixs2b3h",
+              "sig": "nPaSqOZNInHlOk5rHT2Fxk0B5l5MYeJm-dCRBjDlCbWTw9ZR0MVyjpPZX4sJYxun2YRQongi-JEeRRCGkWD_Cw"
+            }
+          ]
+        }
+      },
+      "now": 1796083260,
+      "signed_settings": null,
+      "unsigned": {
+        "limits": null,
+        "quiet_screens": [],
+        "quiet_words": [],
+        "web_domains": null
+      },
+      "result": null,
+      "in_force": {
+        "source": "floor",
+        "limits": {
+          "per_day": 1,
+          "per_week": 3,
+          "overlays_per_session": 1
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [],
+        "quiet_words": [],
+        "web_domains": [
+          "payease.com",
+          "help.payease.com"
+        ]
+      },
+      "state_after": {
+        "versions": {
+          "~settings": 7
+        },
+        "held": {
+          "signed": "{\"mode\":\"live\",\"not_after\":1796083250,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+          "signatures": [
+            {
+              "kid": "njqwrd5z7c3fhqdz",
+              "sig": "Ye8vDbvgfufQgVLwjvvNbmNE9xwojZrbY4352-QtLNUMeUTnRhTqQl33FhBEGCpkce1iF5tN3f-qzJiqCYknDg"
+            },
+            {
+              "kid": "j4ifijqjvixs2b3h",
+              "sig": "nPaSqOZNInHlOk5rHT2Fxk0B5l5MYeJm-dCRBjDlCbWTw9ZR0MVyjpPZX4sJYxun2YRQongi-JEeRRCGkWD_Cw"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "floor.the_held_settings_ended_and_had_no_list",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {
+          "~settings": 7
+        },
+        "held": {
+          "signed": "{\"mode\":\"live\",\"not_after\":1796083250,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+          "signatures": [
+            {
+              "kid": "njqwrd5z7c3fhqdz",
+              "sig": "hSkJZS5qnDaO5abe_LMpKm14xXLPpVpYFtVKEZYJC6WrDGodvXnlH_baQGYQZb9Cx6H2FZCQw2CC1SQZO_IQCQ"
+            },
+            {
+              "kid": "j4ifijqjvixs2b3h",
+              "sig": "mZf3fwUn0BIjidguTKCTu_Zwl3ns88_orRT4jK6xVYhqAQLWmzXDeV_MRuAPssaP4LK35L8Z5j_2UyxNJOIGDQ"
+            }
+          ]
+        }
+      },
+      "now": 1796083260,
+      "signed_settings": null,
+      "unsigned": {
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "result": null,
+      "in_force": {
+        "source": "floor",
+        "limits": {
+          "per_day": 1,
+          "per_week": 3,
+          "overlays_per_session": 1
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "state_after": {
+        "versions": {
+          "~settings": 7
+        },
+        "held": {
+          "signed": "{\"mode\":\"live\",\"not_after\":1796083250,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+          "signatures": [
+            {
+              "kid": "njqwrd5z7c3fhqdz",
+              "sig": "hSkJZS5qnDaO5abe_LMpKm14xXLPpVpYFtVKEZYJC6WrDGodvXnlH_baQGYQZb9Cx6H2FZCQw2CC1SQZO_IQCQ"
+            },
+            {
+              "kid": "j4ifijqjvixs2b3h",
+              "sig": "mZf3fwUn0BIjidguTKCTu_Zwl3ns88_orRT4jK6xVYhqAQLWmzXDeV_MRuAPssaP4LK35L8Z5j_2UyxNJOIGDQ"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "floor.ended_settings_arrive_again",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {
+          "~settings": 7
+        },
+        "held": {
+          "signed": "{\"mode\":\"live\",\"not_after\":1796083250,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+          "signatures": [
+            {
+              "kid": "njqwrd5z7c3fhqdz",
+              "sig": "Ye8vDbvgfufQgVLwjvvNbmNE9xwojZrbY4352-QtLNUMeUTnRhTqQl33FhBEGCpkce1iF5tN3f-qzJiqCYknDg"
+            },
+            {
+              "kid": "j4ifijqjvixs2b3h",
+              "sig": "nPaSqOZNInHlOk5rHT2Fxk0B5l5MYeJm-dCRBjDlCbWTw9ZR0MVyjpPZX4sJYxun2YRQongi-JEeRRCGkWD_Cw"
+            }
+          ]
+        }
+      },
+      "now": 1796083260,
+      "signed_settings": {
+        "signed": "{\"mode\":\"live\",\"not_after\":1796083250,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "Ye8vDbvgfufQgVLwjvvNbmNE9xwojZrbY4352-QtLNUMeUTnRhTqQl33FhBEGCpkce1iF5tN3f-qzJiqCYknDg"
+          },
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "nPaSqOZNInHlOk5rHT2Fxk0B5l5MYeJm-dCRBjDlCbWTw9ZR0MVyjpPZX4sJYxun2YRQongi-JEeRRCGkWD_Cw"
+          }
+        ]
+      },
+      "unsigned": {
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "expired"
+      },
+      "in_force": {
+        "source": "floor",
+        "limits": {
+          "per_day": 1,
+          "per_week": 3,
+          "overlays_per_session": 1
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com"
+        ]
+      },
+      "state_after": {
+        "versions": {
+          "~settings": 7
+        },
+        "held": {
+          "signed": "{\"mode\":\"live\",\"not_after\":1796083250,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+          "signatures": [
+            {
+              "kid": "njqwrd5z7c3fhqdz",
+              "sig": "Ye8vDbvgfufQgVLwjvvNbmNE9xwojZrbY4352-QtLNUMeUTnRhTqQl33FhBEGCpkce1iF5tN3f-qzJiqCYknDg"
+            },
+            {
+              "kid": "j4ifijqjvixs2b3h",
+              "sig": "nPaSqOZNInHlOk5rHT2Fxk0B5l5MYeJm-dCRBjDlCbWTw9ZR0MVyjpPZX4sJYxun2YRQongi-JEeRRCGkWD_Cw"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "floor.the_key_of_the_held_settings_was_revoked_since",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [
+          "njqwrd5z7c3fhqdz"
+        ],
+        "versions": {
+          "~settings": 7
+        },
+        "held": {
+          "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+          "signatures": [
+            {
+              "kid": "njqwrd5z7c3fhqdz",
+              "sig": "s8lMFkICLwi0CVmF62HtkIh1txBUpJv72Zn6R78YcrzLy6xVorUz63R6dOSTsRuNMCfHRVml23oQ65F6N68EBw"
+            }
+          ]
+        }
+      },
+      "now": 1796083260,
+      "signed_settings": null,
+      "unsigned": {
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "result": null,
+      "in_force": {
+        "source": "floor",
+        "limits": {
+          "per_day": 1,
+          "per_week": 3,
+          "overlays_per_session": 1
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "state_after": {
+        "versions": {
+          "~settings": 7
+        },
+        "held": {
+          "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+          "signatures": [
+            {
+              "kid": "njqwrd5z7c3fhqdz",
+              "sig": "s8lMFkICLwi0CVmF62HtkIh1txBUpJv72Zn6R78YcrzLy6xVorUz63R6dOSTsRuNMCfHRVml23oQ65F6N68EBw"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "floor.a_version_was_seen_and_nothing_is_held",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {
+          "~settings": 7
+        },
+        "held": null
+      },
+      "now": 1796083260,
+      "signed_settings": null,
+      "unsigned": {
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "result": null,
+      "in_force": {
+        "source": "floor",
+        "limits": {
+          "per_day": 1,
+          "per_week": 3,
+          "overlays_per_session": 1
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "state_after": {
+        "versions": {
+          "~settings": 7
+        },
+        "held": null
+      }
+    },
+    {
+      "name": "floor.a_version_was_seen_and_an_older_one_arrives",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {
+          "~settings": 8
+        },
+        "held": null
+      },
+      "now": 1796083260,
+      "signed_settings": {
+        "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "urkPSzm_srxueTdH7phedjXTSLyzlzZEw69HtY6Veci1MajkLdHZon9gv-C0FYhQIGrKk7KrXW85IQh5u2iHCQ"
+          },
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "gr_vbRTV7IF9_DYDV43cc_F3vBLJ6MVzXSD6g7ayIZv8d4vlrZ6hWX080-dKDWq51F4JlCZtNNvxpIg91l1dAg"
+          }
+        ]
+      },
+      "unsigned": {
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "older_version"
+      },
+      "in_force": {
+        "source": "floor",
+        "limits": {
+          "per_day": 1,
+          "per_week": 3,
+          "overlays_per_session": 1
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "state_after": {
+        "versions": {
+          "~settings": 8
+        },
+        "held": null
+      }
+    },
+    {
+      "name": "unsigned.nothing_signed_ever",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {},
+        "held": null
+      },
+      "now": 1796083260,
+      "signed_settings": null,
+      "unsigned": {
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "result": null,
+      "in_force": {
+        "source": "unsigned",
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "state_after": {
+        "versions": {},
+        "held": null
+      }
+    },
+    {
+      "name": "unsigned.limits_over_the_caps",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {},
+        "held": null
+      },
+      "now": 1796083260,
+      "signed_settings": null,
+      "unsigned": {
+        "limits": {
+          "per_day": 80,
+          "per_week": 500,
+          "overlays_per_session": 10
+        },
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "result": null,
+      "in_force": {
+        "source": "unsigned",
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "state_after": {
+        "versions": {},
+        "held": null
+      }
+    },
+    {
+      "name": "unsigned.limits_of_zero",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {},
+        "held": null
+      },
+      "now": 1796083260,
+      "signed_settings": null,
+      "unsigned": {
+        "limits": {
+          "per_day": 0,
+          "per_week": 0,
+          "overlays_per_session": 0
+        },
+        "quiet_screens": [],
+        "quiet_words": [],
+        "web_domains": null
+      },
+      "result": null,
+      "in_force": {
+        "source": "unsigned",
+        "limits": {
+          "per_day": 1,
+          "per_week": 1,
+          "overlays_per_session": 1
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [],
+        "quiet_words": [],
+        "web_domains": null
+      },
+      "state_after": {
+        "versions": {},
+        "held": null
+      }
+    },
+    {
+      "name": "unsigned.no_limits_given",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {},
+        "held": null
+      },
+      "now": 1796083260,
+      "signed_settings": null,
+      "unsigned": {
+        "limits": null,
+        "quiet_screens": [],
+        "quiet_words": [],
+        "web_domains": null
+      },
+      "result": null,
+      "in_force": {
+        "source": "unsigned",
+        "limits": {
+          "per_day": 1,
+          "per_week": 3,
+          "overlays_per_session": 1
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [],
+        "quiet_words": [],
+        "web_domains": null
+      },
+      "state_after": {
+        "versions": {},
+        "held": null
+      }
+    },
+    {
+      "name": "unsigned.first_settings_already_ended",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {},
+        "held": null
+      },
+      "now": 1796083260,
+      "signed_settings": {
+        "signed": "{\"mode\":\"live\",\"not_after\":1796083250,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "Ye8vDbvgfufQgVLwjvvNbmNE9xwojZrbY4352-QtLNUMeUTnRhTqQl33FhBEGCpkce1iF5tN3f-qzJiqCYknDg"
+          },
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "nPaSqOZNInHlOk5rHT2Fxk0B5l5MYeJm-dCRBjDlCbWTw9ZR0MVyjpPZX4sJYxun2YRQongi-JEeRRCGkWD_Cw"
+          }
+        ]
+      },
+      "unsigned": {
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "expired"
+      },
+      "in_force": {
+        "source": "unsigned",
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "state_after": {
+        "versions": {},
+        "held": null
+      }
+    },
+    {
+      "name": "unsigned.signed_for_another_purpose",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {},
+        "held": null
+      },
+      "now": 1796083260,
+      "signed_settings": {
+        "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "wAyhWT_Joy1e7nTiMGEiGe5lod8THRI04MP3Hr36hc6C7jY6PJ7HpCdO-vGljoZWau-U8Pcg4Q2YD4Kg3aauDA"
+          }
+        ]
+      },
+      "unsigned": {
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "bad_signature"
+      },
+      "in_force": {
+        "source": "unsigned",
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "state_after": {
+        "versions": {},
+        "held": null
+      }
+    },
+    {
+      "name": "unsigned.signed_as_a_withdrawal",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {},
+        "held": null
+      },
+      "now": 1796083260,
+      "signed_settings": {
+        "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "2CjEw_nTKq5L968e5j8VGd2etiVsEkc3Flf86aRq1zhimsOlTtUEJOi0aCYBkv3786N2VVkwClHQHoLvmO4PBw"
+          }
+        ]
+      },
+      "unsigned": {
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "bad_signature"
+      },
+      "in_force": {
+        "source": "unsigned",
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "state_after": {
+        "versions": {},
+        "held": null
+      }
+    },
+    {
+      "name": "unsigned.signed_by_a_stranger",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {},
+        "held": null
+      },
+      "now": 1796083260,
+      "signed_settings": {
+        "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+        "signatures": [
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "Z3aReXpiygNWOjZJYjef9svrveGf2Q-937LpLBzUQ5HSZ7LDYy1Iy8cOM0rMvCRFGOu_1y9-NYeKvBSi0VZpBw"
+          }
+        ]
+      },
+      "unsigned": {
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "unknown_key"
+      },
+      "in_force": {
+        "source": "unsigned",
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "state_after": {
+        "versions": {},
+        "held": null
+      }
+    },
+    {
+      "name": "unsigned.signature_is_the_ninth",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {},
+        "held": null
+      },
+      "now": 1796083260,
+      "signed_settings": {
+        "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+        "signatures": [
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "4KXdd1IepS0RRWZkYuENnE_X9X8_VjZMLDkP-BxfmjB0JtoGNLmYne3RfnPSKyIxt8a6GdvE8U3lUyVb_31NCw"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "4KXdd1IepS0RRWZkYuENnE_X9X8_VjZMLDkP-BxfmjB0JtoGNLmYne3RfnPSKyIxt8a6GdvE8U3lUyVb_31NCw"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "4KXdd1IepS0RRWZkYuENnE_X9X8_VjZMLDkP-BxfmjB0JtoGNLmYne3RfnPSKyIxt8a6GdvE8U3lUyVb_31NCw"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "4KXdd1IepS0RRWZkYuENnE_X9X8_VjZMLDkP-BxfmjB0JtoGNLmYne3RfnPSKyIxt8a6GdvE8U3lUyVb_31NCw"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "4KXdd1IepS0RRWZkYuENnE_X9X8_VjZMLDkP-BxfmjB0JtoGNLmYne3RfnPSKyIxt8a6GdvE8U3lUyVb_31NCw"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "4KXdd1IepS0RRWZkYuENnE_X9X8_VjZMLDkP-BxfmjB0JtoGNLmYne3RfnPSKyIxt8a6GdvE8U3lUyVb_31NCw"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "4KXdd1IepS0RRWZkYuENnE_X9X8_VjZMLDkP-BxfmjB0JtoGNLmYne3RfnPSKyIxt8a6GdvE8U3lUyVb_31NCw"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "4KXdd1IepS0RRWZkYuENnE_X9X8_VjZMLDkP-BxfmjB0JtoGNLmYne3RfnPSKyIxt8a6GdvE8U3lUyVb_31NCw"
+          },
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "urkPSzm_srxueTdH7phedjXTSLyzlzZEw69HtY6Veci1MajkLdHZon9gv-C0FYhQIGrKk7KrXW85IQh5u2iHCQ"
+          }
+        ]
+      },
+      "unsigned": {
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "unknown_key"
+      },
+      "in_force": {
+        "source": "unsigned",
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "state_after": {
+        "versions": {},
+        "held": null
+      }
+    },
+    {
+      "name": "unsigned.signed_only_by_a_revoked_key",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [
+          "njqwrd5z7c3fhqdz"
+        ],
+        "versions": {},
+        "held": null
+      },
+      "now": 1796083260,
+      "signed_settings": {
+        "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "s8lMFkICLwi0CVmF62HtkIh1txBUpJv72Zn6R78YcrzLy6xVorUz63R6dOSTsRuNMCfHRVml23oQ65F6N68EBw"
+          }
+        ]
+      },
+      "unsigned": {
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "key_revoked"
+      },
+      "in_force": {
+        "source": "unsigned",
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "state_after": {
+        "versions": {},
+        "held": null
+      }
+    },
+    {
+      "name": "unsigned.signed_by_the_test_key_in_a_live_app",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {},
+        "held": null
+      },
+      "now": 1796083260,
+      "signed_settings": {
+        "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+        "signatures": [
+          {
+            "kid": "2hiyfhg5v3ttnvud",
+            "sig": "nk0gkFVRfYl1tKFNbDOc96xoKb7iaRo68UWXuWvI5I5TIBI2tzpTjUqmlqYfrsHFAGEXaHHeTUnKtPLLvwgiDQ"
+          }
+        ]
+      },
+      "unsigned": {
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "wrong_mode"
+      },
+      "in_force": {
+        "source": "unsigned",
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "state_after": {
+        "versions": {},
+        "held": null
+      }
+    },
+    {
+      "name": "unsigned.test_settings_signed_by_the_live_key_in_a_live_app",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {},
+        "held": null
+      },
+      "now": 1796083260,
+      "signed_settings": {
+        "signed": "{\"mode\":\"test\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "W706p1R4n3Eigdy2Z1wP3EO43FxR1c6eAocWQNS50amMNQ8-KXybLitMWPe6QUnC0uYe5pNNAgnvwdojLfYCAg"
+          }
+        ]
+      },
+      "unsigned": {
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "wrong_mode"
+      },
+      "in_force": {
+        "source": "unsigned",
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "state_after": {
+        "versions": {},
+        "held": null
+      }
+    },
+    {
+      "name": "unsigned.live_settings_in_a_test_app",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "test"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {},
+        "held": null
+      },
+      "now": 1796083260,
+      "signed_settings": {
+        "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "urkPSzm_srxueTdH7phedjXTSLyzlzZEw69HtY6Veci1MajkLdHZon9gv-C0FYhQIGrKk7KrXW85IQh5u2iHCQ"
+          },
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "gr_vbRTV7IF9_DYDV43cc_F3vBLJ6MVzXSD6g7ayIZv8d4vlrZ6hWX080-dKDWq51F4JlCZtNNvxpIg91l1dAg"
+          }
+        ]
+      },
+      "unsigned": {
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "wrong_mode"
+      },
+      "in_force": {
+        "source": "unsigned",
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "state_after": {
+        "versions": {},
+        "held": null
+      }
+    },
+    {
+      "name": "unsigned.live_settings_signed_by_the_test_key_in_a_test_app",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "test"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {},
+        "held": null
+      },
+      "now": 1796083260,
+      "signed_settings": {
+        "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+        "signatures": [
+          {
+            "kid": "2hiyfhg5v3ttnvud",
+            "sig": "nk0gkFVRfYl1tKFNbDOc96xoKb7iaRo68UWXuWvI5I5TIBI2tzpTjUqmlqYfrsHFAGEXaHHeTUnKtPLLvwgiDQ"
+          }
+        ]
+      },
+      "unsigned": {
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "wrong_mode"
+      },
+      "in_force": {
+        "source": "unsigned",
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "state_after": {
+        "versions": {},
+        "held": null
+      }
+    },
+    {
+      "name": "unsigned.a_document_with_another_key",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {},
+        "held": null
+      },
+      "now": 1796083260,
+      "signed_settings": {
+        "signed": "{\"apps\":\"all\",\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "7fgmYFNFJrkO2hSA71a0tML76Iz-a1uX6O7IEItMFd9AzPeLSIHHVT6P6hh0uJfLSvW-mTcnaynGCBr-ymsBAw"
+          },
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "dQqsTporV2BMj7KXu63q-gleeD4BbtCs6XwSc7Sr_Sn5gk5VpXJG8VdxFK3Xq1abg84GvLgAledgYoCbwutFAg"
+          }
+        ]
+      },
+      "unsigned": {
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "malformed"
+      },
+      "in_force": {
+        "source": "unsigned",
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "state_after": {
+        "versions": {},
+        "held": null
+      }
+    },
+    {
+      "name": "unsigned.a_limit_outside_its_range",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {},
+        "held": null
+      },
+      "now": 1796083260,
+      "signed_settings": {
+        "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":5,\"per_day\":51,\"per_week\":200},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "AGowIV5GGBHPK40RGor3OxST4EhMC-rE-oBU-F7hv6Ftlz3xaqp3FpqcJHaBIt-9j7j9HlKOs03fYFiK1kkABw"
+          },
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "AZVKtHe2nIWAC1HQcm9xFrFD6JhEPefh-2It28eDd33xCi9ErtTojRud_GbAuue6Lya-qvr81YynUd_kzbWDDQ"
+          }
+        ]
+      },
+      "unsigned": {
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "malformed"
+      },
+      "in_force": {
+        "source": "unsigned",
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "state_after": {
+        "versions": {},
+        "held": null
+      }
+    },
+    {
+      "name": "unsigned.a_message_document_signed_as_settings",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {},
+        "held": null
+      },
+      "now": 1796083260,
+      "signed_settings": {
+        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "v8T1C3i0FGpEZ7GSZ1tQXMzRRXB51_jsZ5_83S-hqrgHkwCg-Fxh_hl_aR8fqWOBfc1qEMW8c5xhrOqNI4vdDA"
+          },
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "XUj_sq3hAYJ1FTOBylSCbrzzxuCDHYufmVb-7afCNmrtuSXZkstkdmfcxj_zXklNUx0sxrl0-NSUcz9h0JRcCA"
+          }
+        ]
+      },
+      "unsigned": {
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "malformed"
+      },
+      "in_force": {
+        "source": "unsigned",
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "state_after": {
+        "versions": {},
+        "held": null
+      }
+    },
+    {
+      "name": "unsigned.signatures_not_a_list",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {},
+        "held": null
+      },
+      "now": 1796083260,
+      "signed_settings": {
+        "signed": "{\"mode\":\"live\",\"not_after\":1798675260,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":[\"payease.com\",\"help.payease.com\"]},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+        "signatures": null
+      },
+      "unsigned": {
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "malformed"
+      },
+      "in_force": {
+        "source": "unsigned",
+        "limits": {
+          "per_day": 50,
+          "per_week": 200,
+          "overlays_per_session": 5
+        },
+        "quiet_defaults": true,
+        "quiet_screens": [
+          "home"
+        ],
+        "quiet_words": [
+          "promo"
+        ],
+        "web_domains": [
+          "payease.com",
+          "evil.example"
+        ]
+      },
+      "state_after": {
+        "versions": {},
+        "held": null
+      }
+    }
+  ],
+  "message_limits": [
+    {
+      "own": null,
+      "organisation": 3,
+      "limit": 3
+    },
+    {
+      "own": 1,
+      "organisation": 3,
+      "limit": 1
+    },
+    {
+      "own": 3,
+      "organisation": 3,
+      "limit": 3
+    },
+    {
+      "own": 10,
+      "organisation": 3,
+      "limit": 3
+    },
+    {
+      "own": 0,
+      "organisation": 3,
+      "limit": 3
+    },
+    {
+      "own": -1,
+      "organisation": 3,
+      "limit": 3
+    },
+    {
+      "own": 50,
+      "organisation": 50,
+      "limit": 50
+    }
+  ]
+}

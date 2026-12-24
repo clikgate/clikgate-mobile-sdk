@@ -80,6 +80,8 @@ class MessageHttp {
     final Uri address;
     try {
       final base = Uri.parse(ctx.apiBaseUrl.replaceFirst(RegExp(r'/+$'), '') + path);
+      // Never in clear text (this device itself and non-release builds aside)
+      if (const bool.fromEnvironment('dart.vm.product') && !IoTransport.reachable(base)) return null;
       address = query.isEmpty ? base : base.replace(queryParameters: query);
     } catch (_) {
       return null;

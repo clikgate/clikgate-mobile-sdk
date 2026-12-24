@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: The checks find what they should, and only that
         run: python3 scripts/bundle_ios_sdk.py --self-test
       - name: Each package's copy matches ios/Sources

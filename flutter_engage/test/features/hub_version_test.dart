@@ -392,6 +392,18 @@ void main() {
       await kit.end();
     });
 
+    testWidgets('the remote switch slows the checks down to one an hour at the most', (tester) async {
+      final kit = HubKit.make(tester);
+      kit.server.minInterval = 86400;
+      await kit.launch();
+      await tester.pumpWidget(kit.app(page));
+      for (var i = 0; i < 7; i++) {
+        await kit.settle(const Duration(minutes: 31));
+      }
+      expect(gaps(kit, 'version').skip(1).toSet(), {3600});
+      await kit.end();
+    });
+
     testWidgets('a signed window is judged on the phone\'s own date, whatever time Clikgate gives', (tester) async {
       // On the production clock: the phone's real date, and a message whose signed end passed ten minutes ago
       final phone = DateTime.now().millisecondsSinceEpoch ~/ 1000;

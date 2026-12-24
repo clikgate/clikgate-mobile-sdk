@@ -1,0 +1,1209 @@
+{
+  "description": "Withdrawal notices (SPEC.md, \"Withdrawal\"). notices: reading `text` as a withdrawal notice gives `problem` (null: it reads). signing_input: the bytes signed for `signed` with the key `key_id`, as text. accept: an app that trusts `app.signing_keys`, in `app.mode`, holding `state`, takes in `notice`: `withdrawn` is what it withdrew, or null when the notice has no effect and is ignored, and `versions_after` is the lowest version of each message it still accepts. Of a notice's signatures the first eight are looked at. after: an app in Live mode that trusts the three Ed25519 keys and has taken in `example` (and nothing else) checks `entry` at `now` (with `preview_id`, where given, as its own preview ID) and gets `result`.",
+  "now": 1796083260,
+  "notices": [
+    {
+      "name": "good",
+      "text": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+      "problem": null
+    },
+    {
+      "name": "test",
+      "text": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"test\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+      "problem": null
+    },
+    {
+      "name": "largest_version_and_time",
+      "text": "{\"issued_at\":253402300799,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":2147483646,\"type\":\"withdrawal\",\"v\":1}",
+      "problem": null
+    },
+    {
+      "name": "not_canonical",
+      "text": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}\n",
+      "problem": {
+        "code": "not_canonical",
+        "detail": "unexpected_character"
+      }
+    },
+    {
+      "name": "not_canonical_key_order",
+      "text": "{\"v\":1,\"type\":\"withdrawal\",\"org\":\"org_01JE0000000000000000000000\",\"mode\":\"live\",\"message_id\":\"iam_01JE0000000000000000000010\",\"through_version\":4,\"issued_at\":1796083200}",
+      "problem": {
+        "code": "not_canonical",
+        "detail": "unsorted_keys"
+      }
+    },
+    {
+      "name": "version_two_of_the_format",
+      "text": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":2}",
+      "problem": {
+        "code": "unsupported_document",
+        "path": "/v"
+      }
+    },
+    {
+      "name": "a_message_document",
+      "text": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+      "problem": {
+        "code": "unsupported_document",
+        "path": "/type"
+      }
+    },
+    {
+      "name": "a_revocation_notice",
+      "text": "{\"issued_at\":1796083260,\"org\":\"org_01JE0000000000000000000000\",\"revoked_kid\":\"njqwrd5z7c3fhqdz\",\"type\":\"revocation\",\"v\":1}",
+      "problem": {
+        "code": "unsupported_document",
+        "path": "/type"
+      }
+    },
+    {
+      "name": "with_a_reason",
+      "text": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"reason\":\"ended\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": ""
+      }
+    },
+    {
+      "name": "without_a_mode",
+      "text": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": ""
+      }
+    },
+    {
+      "name": "org_not_an_id",
+      "text": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org 1\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/org"
+      }
+    },
+    {
+      "name": "mode_unknown",
+      "text": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"all\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/mode"
+      }
+    },
+    {
+      "name": "message_id_empty",
+      "text": "{\"issued_at\":1796083200,\"message_id\":\"\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/message_id"
+      }
+    },
+    {
+      "name": "message_id_with_a_tilde",
+      "text": "{\"issued_at\":1796083200,\"message_id\":\"~settings\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/message_id"
+      }
+    },
+    {
+      "name": "version_zero",
+      "text": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":0,\"type\":\"withdrawal\",\"v\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/through_version"
+      }
+    },
+    {
+      "name": "version_too_large",
+      "text": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":2147483647,\"type\":\"withdrawal\",\"v\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/through_version"
+      }
+    },
+    {
+      "name": "version_not_whole",
+      "text": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4.5,\"type\":\"withdrawal\",\"v\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/through_version"
+      }
+    },
+    {
+      "name": "version_as_text",
+      "text": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":\"4\",\"type\":\"withdrawal\",\"v\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/through_version"
+      }
+    },
+    {
+      "name": "issued_at_negative",
+      "text": "{\"issued_at\":-1,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/issued_at"
+      }
+    },
+    {
+      "name": "issued_at_as_text",
+      "text": "{\"issued_at\":\"2026-12-01T08:00:00Z\",\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+      "problem": {
+        "code": "invalid_document",
+        "path": "/issued_at"
+      }
+    }
+  ],
+  "signing_input": {
+    "purpose": "withdrawal",
+    "key_id": "njqwrd5z7c3fhqdz",
+    "text": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+    "input": "clikgate-signature-v1\nwithdrawal\nnjqwrd5z7c3fhqdz\n4b2e752af61aa3b5183b0c03ddd0722157f3f8042ce923e6c638b4b8fe6605a1\n"
+  },
+  "example": {
+    "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+    "signatures": [
+      {
+        "kid": "njqwrd5z7c3fhqdz",
+        "sig": "JiNlHwu6LUiptx21_LPk23YcIJKRoATe0WwOWbUhCBvcGkVewzrql5tniY-n-nU9jIXwFKiUgbPS5M2AZKhzBw"
+      },
+      {
+        "kid": "j4ifijqjvixs2b3h",
+        "sig": "BU9l51ewUNQcA29jhV4JiVvVTiSh6QZi1uST4d0h--yLVG4vUbBY8Wl46zck4lvxoZHef80rRCemMTi5DJc-Bg"
+      }
+    ]
+  },
+  "accept": [
+    {
+      "name": "good",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "notice": {
+        "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "JiNlHwu6LUiptx21_LPk23YcIJKRoATe0WwOWbUhCBvcGkVewzrql5tniY-n-nU9jIXwFKiUgbPS5M2AZKhzBw"
+          },
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "BU9l51ewUNQcA29jhV4JiVvVTiSh6QZi1uST4d0h--yLVG4vUbBY8Wl46zck4lvxoZHef80rRCemMTi5DJc-Bg"
+          }
+        ]
+      },
+      "withdrawn": {
+        "message_id": "iam_01JE0000000000000000000010",
+        "through_version": 4
+      },
+      "versions_after": {
+        "iam_01JE0000000000000000000010": 5
+      }
+    },
+    {
+      "name": "a_version_at_the_one_withdrawn_was_seen",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {
+          "iam_01JE0000000000000000000010": 4
+        }
+      },
+      "notice": {
+        "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "JiNlHwu6LUiptx21_LPk23YcIJKRoATe0WwOWbUhCBvcGkVewzrql5tniY-n-nU9jIXwFKiUgbPS5M2AZKhzBw"
+          },
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "BU9l51ewUNQcA29jhV4JiVvVTiSh6QZi1uST4d0h--yLVG4vUbBY8Wl46zck4lvxoZHef80rRCemMTi5DJc-Bg"
+          }
+        ]
+      },
+      "withdrawn": {
+        "message_id": "iam_01JE0000000000000000000010",
+        "through_version": 4
+      },
+      "versions_after": {
+        "iam_01JE0000000000000000000010": 5
+      }
+    },
+    {
+      "name": "an_older_version_was_seen",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {
+          "iam_01JE0000000000000000000010": 2
+        }
+      },
+      "notice": {
+        "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "JiNlHwu6LUiptx21_LPk23YcIJKRoATe0WwOWbUhCBvcGkVewzrql5tniY-n-nU9jIXwFKiUgbPS5M2AZKhzBw"
+          },
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "BU9l51ewUNQcA29jhV4JiVvVTiSh6QZi1uST4d0h--yLVG4vUbBY8Wl46zck4lvxoZHef80rRCemMTi5DJc-Bg"
+          }
+        ]
+      },
+      "withdrawn": {
+        "message_id": "iam_01JE0000000000000000000010",
+        "through_version": 4
+      },
+      "versions_after": {
+        "iam_01JE0000000000000000000010": 5
+      }
+    },
+    {
+      "name": "the_next_version_was_seen",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {
+          "iam_01JE0000000000000000000010": 5
+        }
+      },
+      "notice": {
+        "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "JiNlHwu6LUiptx21_LPk23YcIJKRoATe0WwOWbUhCBvcGkVewzrql5tniY-n-nU9jIXwFKiUgbPS5M2AZKhzBw"
+          },
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "BU9l51ewUNQcA29jhV4JiVvVTiSh6QZi1uST4d0h--yLVG4vUbBY8Wl46zck4lvxoZHef80rRCemMTi5DJc-Bg"
+          }
+        ]
+      },
+      "withdrawn": {
+        "message_id": "iam_01JE0000000000000000000010",
+        "through_version": 4
+      },
+      "versions_after": {
+        "iam_01JE0000000000000000000010": 5
+      }
+    },
+    {
+      "name": "a_much_later_version_was_seen",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {
+          "iam_01JE0000000000000000000010": 9
+        }
+      },
+      "notice": {
+        "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "JiNlHwu6LUiptx21_LPk23YcIJKRoATe0WwOWbUhCBvcGkVewzrql5tniY-n-nU9jIXwFKiUgbPS5M2AZKhzBw"
+          },
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "BU9l51ewUNQcA29jhV4JiVvVTiSh6QZi1uST4d0h--yLVG4vUbBY8Wl46zck4lvxoZHef80rRCemMTi5DJc-Bg"
+          }
+        ]
+      },
+      "withdrawn": {
+        "message_id": "iam_01JE0000000000000000000010",
+        "through_version": 4
+      },
+      "versions_after": {
+        "iam_01JE0000000000000000000010": 9
+      }
+    },
+    {
+      "name": "other_messages_are_left_alone",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {
+          "iam_other": 2
+        }
+      },
+      "notice": {
+        "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "JiNlHwu6LUiptx21_LPk23YcIJKRoATe0WwOWbUhCBvcGkVewzrql5tniY-n-nU9jIXwFKiUgbPS5M2AZKhzBw"
+          },
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "BU9l51ewUNQcA29jhV4JiVvVTiSh6QZi1uST4d0h--yLVG4vUbBY8Wl46zck4lvxoZHef80rRCemMTi5DJc-Bg"
+          }
+        ]
+      },
+      "withdrawn": {
+        "message_id": "iam_01JE0000000000000000000010",
+        "through_version": 4
+      },
+      "versions_after": {
+        "iam_other": 2,
+        "iam_01JE0000000000000000000010": 5
+      }
+    },
+    {
+      "name": "signed_by_the_main_key_only",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "notice": {
+        "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "JiNlHwu6LUiptx21_LPk23YcIJKRoATe0WwOWbUhCBvcGkVewzrql5tniY-n-nU9jIXwFKiUgbPS5M2AZKhzBw"
+          }
+        ]
+      },
+      "withdrawn": {
+        "message_id": "iam_01JE0000000000000000000010",
+        "through_version": 4
+      },
+      "versions_after": {
+        "iam_01JE0000000000000000000010": 5
+      }
+    },
+    {
+      "name": "signed_by_the_backup_key_only",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "notice": {
+        "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "BU9l51ewUNQcA29jhV4JiVvVTiSh6QZi1uST4d0h--yLVG4vUbBY8Wl46zck4lvxoZHef80rRCemMTi5DJc-Bg"
+          }
+        ]
+      },
+      "withdrawn": {
+        "message_id": "iam_01JE0000000000000000000010",
+        "through_version": 4
+      },
+      "versions_after": {
+        "iam_01JE0000000000000000000010": 5
+      }
+    },
+    {
+      "name": "main_key_revoked_backup_signature_counts",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [
+          "njqwrd5z7c3fhqdz"
+        ],
+        "versions": {}
+      },
+      "notice": {
+        "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "JiNlHwu6LUiptx21_LPk23YcIJKRoATe0WwOWbUhCBvcGkVewzrql5tniY-n-nU9jIXwFKiUgbPS5M2AZKhzBw"
+          },
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "BU9l51ewUNQcA29jhV4JiVvVTiSh6QZi1uST4d0h--yLVG4vUbBY8Wl46zck4lvxoZHef80rRCemMTi5DJc-Bg"
+          }
+        ]
+      },
+      "withdrawn": {
+        "message_id": "iam_01JE0000000000000000000010",
+        "through_version": 4
+      },
+      "versions_after": {
+        "iam_01JE0000000000000000000010": 5
+      }
+    },
+    {
+      "name": "test_notice_in_a_test_app",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "test"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "notice": {
+        "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"test\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "2hiyfhg5v3ttnvud",
+            "sig": "mKDh0GN33lGtZuyibr2C_UWOdLdMkTjS--Rc8apWo_al3J6m8FerZA69ShtCgHad5mgsaIWAxJCe_ElvGeVjDw"
+          }
+        ]
+      },
+      "withdrawn": {
+        "message_id": "iam_01JE0000000000000000000010",
+        "through_version": 4
+      },
+      "versions_after": {
+        "iam_01JE0000000000000000000010": 5
+      }
+    },
+    {
+      "name": "p256",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_alg6ayxx2imka7n6y6lz3tmd6o2g2v3kj2rcruus22lk7k26osmrmjxwzbel5hmadhxsohgpx46jrncdumfh35nxkdwls5irlwm32tv7zvmz4ei",
+          "cgpk_backup_aktiy3yrshcgdn6kjtzis6ouwrm3ychdj4zoshm4ioww4rnnxp5h5yzrm2vbnar5rzrxz7zrb4wy45ms3br35bogbzv3opuk7w77hdljuzdvs4y"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "notice": {
+        "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "7lonzgln7ohtzive",
+            "sig": "2SExZMTZHi9e-8gQ7JhZJ8lWLSPBwWlNMVEcN-SzalYCehr6r4__MXx0sBILxYSj5JUvooFZXfQEC9gAxQprqA"
+          }
+        ]
+      },
+      "withdrawn": {
+        "message_id": "iam_01JE0000000000000000000010",
+        "through_version": 4
+      },
+      "versions_after": {
+        "iam_01JE0000000000000000000010": 5
+      }
+    },
+    {
+      "name": "through_the_largest_version",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "notice": {
+        "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":2147483646,\"type\":\"withdrawal\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "LU_WTv-f8UqLgBZvZmw_JNrluOV_9V4ThvpIbmF4tVEFu_GAD3rzf0sxlI6SAQYMi5PTQpJ_plhIA-V0qIHdAA"
+          },
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "KXAlxw7C38D2M3EvRPCZukwdanyvHm8RdsRz-hTj9XMyefhR7GDO4G06AlnXK83mZXo7o2m-v2JQSh5lMtcmBA"
+          }
+        ]
+      },
+      "withdrawn": {
+        "message_id": "iam_01JE0000000000000000000010",
+        "through_version": 2147483646
+      },
+      "versions_after": {
+        "iam_01JE0000000000000000000010": 2147483647
+      }
+    },
+    {
+      "name": "signature_is_the_eighth",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "notice": {
+        "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "E8l943cIFiK9vfolfl4xB8cqaWR29RzGn3zi-Q1mavQuriUYdE2b2oEiOF8eE5q6CqNw_iFoFpa6mX5B1b57AA"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "E8l943cIFiK9vfolfl4xB8cqaWR29RzGn3zi-Q1mavQuriUYdE2b2oEiOF8eE5q6CqNw_iFoFpa6mX5B1b57AA"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "E8l943cIFiK9vfolfl4xB8cqaWR29RzGn3zi-Q1mavQuriUYdE2b2oEiOF8eE5q6CqNw_iFoFpa6mX5B1b57AA"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "E8l943cIFiK9vfolfl4xB8cqaWR29RzGn3zi-Q1mavQuriUYdE2b2oEiOF8eE5q6CqNw_iFoFpa6mX5B1b57AA"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "E8l943cIFiK9vfolfl4xB8cqaWR29RzGn3zi-Q1mavQuriUYdE2b2oEiOF8eE5q6CqNw_iFoFpa6mX5B1b57AA"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "E8l943cIFiK9vfolfl4xB8cqaWR29RzGn3zi-Q1mavQuriUYdE2b2oEiOF8eE5q6CqNw_iFoFpa6mX5B1b57AA"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "E8l943cIFiK9vfolfl4xB8cqaWR29RzGn3zi-Q1mavQuriUYdE2b2oEiOF8eE5q6CqNw_iFoFpa6mX5B1b57AA"
+          },
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "JiNlHwu6LUiptx21_LPk23YcIJKRoATe0WwOWbUhCBvcGkVewzrql5tniY-n-nU9jIXwFKiUgbPS5M2AZKhzBw"
+          }
+        ]
+      },
+      "withdrawn": {
+        "message_id": "iam_01JE0000000000000000000010",
+        "through_version": 4
+      },
+      "versions_after": {
+        "iam_01JE0000000000000000000010": 5
+      }
+    },
+    {
+      "name": "signature_is_the_ninth",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "notice": {
+        "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "E8l943cIFiK9vfolfl4xB8cqaWR29RzGn3zi-Q1mavQuriUYdE2b2oEiOF8eE5q6CqNw_iFoFpa6mX5B1b57AA"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "E8l943cIFiK9vfolfl4xB8cqaWR29RzGn3zi-Q1mavQuriUYdE2b2oEiOF8eE5q6CqNw_iFoFpa6mX5B1b57AA"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "E8l943cIFiK9vfolfl4xB8cqaWR29RzGn3zi-Q1mavQuriUYdE2b2oEiOF8eE5q6CqNw_iFoFpa6mX5B1b57AA"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "E8l943cIFiK9vfolfl4xB8cqaWR29RzGn3zi-Q1mavQuriUYdE2b2oEiOF8eE5q6CqNw_iFoFpa6mX5B1b57AA"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "E8l943cIFiK9vfolfl4xB8cqaWR29RzGn3zi-Q1mavQuriUYdE2b2oEiOF8eE5q6CqNw_iFoFpa6mX5B1b57AA"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "E8l943cIFiK9vfolfl4xB8cqaWR29RzGn3zi-Q1mavQuriUYdE2b2oEiOF8eE5q6CqNw_iFoFpa6mX5B1b57AA"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "E8l943cIFiK9vfolfl4xB8cqaWR29RzGn3zi-Q1mavQuriUYdE2b2oEiOF8eE5q6CqNw_iFoFpa6mX5B1b57AA"
+          },
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "E8l943cIFiK9vfolfl4xB8cqaWR29RzGn3zi-Q1mavQuriUYdE2b2oEiOF8eE5q6CqNw_iFoFpa6mX5B1b57AA"
+          },
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "JiNlHwu6LUiptx21_LPk23YcIJKRoATe0WwOWbUhCBvcGkVewzrql5tniY-n-nU9jIXwFKiUgbPS5M2AZKhzBw"
+          }
+        ]
+      },
+      "withdrawn": null,
+      "versions_after": {}
+    },
+    {
+      "name": "signed_by_a_stranger",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "notice": {
+        "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "ts6m5oxvfqqlidri",
+            "sig": "E8l943cIFiK9vfolfl4xB8cqaWR29RzGn3zi-Q1mavQuriUYdE2b2oEiOF8eE5q6CqNw_iFoFpa6mX5B1b57AA"
+          }
+        ]
+      },
+      "withdrawn": null,
+      "versions_after": {}
+    },
+    {
+      "name": "signed_only_by_a_revoked_key",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [
+          "njqwrd5z7c3fhqdz"
+        ],
+        "versions": {}
+      },
+      "notice": {
+        "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "JiNlHwu6LUiptx21_LPk23YcIJKRoATe0WwOWbUhCBvcGkVewzrql5tniY-n-nU9jIXwFKiUgbPS5M2AZKhzBw"
+          }
+        ]
+      },
+      "withdrawn": null,
+      "versions_after": {}
+    },
+    {
+      "name": "signed_by_the_test_key_in_a_live_app",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "notice": {
+        "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "2hiyfhg5v3ttnvud",
+            "sig": "0F7NMuKNZ6FnFPQ4D37w4Q7MTEOWmopUv_tcTFFQyg6zuZgcds-KOgzj3wGgeveRdi_FP3i441JWqTmnllyMCQ"
+          }
+        ]
+      },
+      "withdrawn": null,
+      "versions_after": {}
+    },
+    {
+      "name": "test_notice_signed_by_the_live_key_in_a_live_app",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "notice": {
+        "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"test\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "rc0MdD0GOXJbcShhxn_F300h-fyBv_NHeIxIs9KwW9k_afLuSdXZHR_6yeajqbCFtj5ntxs_xaMkZ27niRs6CQ"
+          }
+        ]
+      },
+      "withdrawn": null,
+      "versions_after": {}
+    },
+    {
+      "name": "live_notice_in_a_test_app",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "test"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "notice": {
+        "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "JiNlHwu6LUiptx21_LPk23YcIJKRoATe0WwOWbUhCBvcGkVewzrql5tniY-n-nU9jIXwFKiUgbPS5M2AZKhzBw"
+          },
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "BU9l51ewUNQcA29jhV4JiVvVTiSh6QZi1uST4d0h--yLVG4vUbBY8Wl46zck4lvxoZHef80rRCemMTi5DJc-Bg"
+          }
+        ]
+      },
+      "withdrawn": null,
+      "versions_after": {}
+    },
+    {
+      "name": "live_notice_signed_by_the_test_key_in_a_test_app",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "test"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "notice": {
+        "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "2hiyfhg5v3ttnvud",
+            "sig": "0F7NMuKNZ6FnFPQ4D37w4Q7MTEOWmopUv_tcTFFQyg6zuZgcds-KOgzj3wGgeveRdi_FP3i441JWqTmnllyMCQ"
+          }
+        ]
+      },
+      "withdrawn": null,
+      "versions_after": {}
+    },
+    {
+      "name": "signed_as_a_message",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "notice": {
+        "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "mQGpoft2imPr59TQSDE1y23qnIEIaff1DTz_ZoBThEsetOVQ23q2TooF8Q_vUvDPGxYjh9OUtCuPMd5TszKpDQ"
+          }
+        ]
+      },
+      "withdrawn": null,
+      "versions_after": {}
+    },
+    {
+      "name": "signed_as_a_revocation",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "notice": {
+        "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "O5DAUAjelG0d8THRtB-sAvsUEcYo2j7X9OGgX1bMpCPJrJ0U2dnpJb3rAVSgjjbNZ8HtrXuRKLzQlKHkJfWPBQ"
+          }
+        ]
+      },
+      "withdrawn": null,
+      "versions_after": {}
+    },
+    {
+      "name": "signed_as_settings",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "notice": {
+        "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "6yBh8q0pSSNpIKgCBBV7u8ilSjVHruPGcMNtbsrd4hgu55CmsYDg_yIdYeZqFaxXPmIQx41TLKPlUo5UztyNDg"
+          }
+        ]
+      },
+      "withdrawn": null,
+      "versions_after": {}
+    },
+    {
+      "name": "notice_changed",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "notice": {
+        "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":9,\"type\":\"withdrawal\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "JiNlHwu6LUiptx21_LPk23YcIJKRoATe0WwOWbUhCBvcGkVewzrql5tniY-n-nU9jIXwFKiUgbPS5M2AZKhzBw"
+          },
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "BU9l51ewUNQcA29jhV4JiVvVTiSh6QZi1uST4d0h--yLVG4vUbBY8Wl46zck4lvxoZHef80rRCemMTi5DJc-Bg"
+          }
+        ]
+      },
+      "withdrawn": null,
+      "versions_after": {}
+    },
+    {
+      "name": "a_notice_with_another_key_in_it",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "notice": {
+        "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"reason\":\"ended\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "efL7QcVAOLE7czD60GoEED0aktkxgKbHcC-O3PnQsw2E-3_7_YfTMBvZ4qJsylOx8GtcVxLowTCDIEsmT19gDQ"
+          },
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "30Z34v_tJ3LDYzRlz9_si4uE-ETS0xbifRq994EAscZVTUpKJDqS7uTvUId2IzZtsYrBPm9WnhsrVU_BlvhRDA"
+          }
+        ]
+      },
+      "withdrawn": null,
+      "versions_after": {}
+    },
+    {
+      "name": "a_notice_of_a_later_version",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "notice": {
+        "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":2}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "mdaejfQOfewTGZ8UbYeFqqaL6iBL75SWh__VOwikMqrOnDmoHXfsUEtLZDrDP8DzWAKyhLg06Y0CFKutY_BMCA"
+          },
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "Rp1v1nYzk5XeYfY4n_P44w--tIjh9WCNqXxE5jrIUHK1uO0bkuOwaY8vba92CRvLebcb--JuSvjRVMZTjNspDA"
+          }
+        ]
+      },
+      "withdrawn": null,
+      "versions_after": {}
+    },
+    {
+      "name": "a_message_document_signed_as_a_withdrawal",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "notice": {
+        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":null,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "r-zZOoQP68-aazCt6e2TMRkOjrdQb5MiVarbiZbAX-Vf5qY6vVJQHKdoNmbHeqkx0DdMUHgdFJv39eZ-zJgCDg"
+          },
+          {
+            "kid": "j4ifijqjvixs2b3h",
+            "sig": "Xf4mIqT9O3GJ6vMr6qsIuj4dmd2BFEWomcudPvMq3sLQwp8l51Rusu0Mvcmme7nS7WRbPiKH6XqfqFE4pnMCCg"
+          }
+        ]
+      },
+      "withdrawn": null,
+      "versions_after": {}
+    },
+    {
+      "name": "signatures_not_a_list",
+      "app": {
+        "signing_keys": [
+          "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+          "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+          "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+        ],
+        "mode": "live"
+      },
+      "state": {
+        "revoked_key_ids": [],
+        "versions": {}
+      },
+      "notice": {
+        "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":4,\"type\":\"withdrawal\",\"v\":1}",
+        "signatures": null
+      },
+      "withdrawn": null,
+      "versions_after": {}
+    }
+  ],
+  "after": [
+    {
+      "name": "an_older_version",
+      "entry": {
+        "id": "iam_01JE0000000000000000000010",
+        "version": 3,
+        "variant": null,
+        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":3}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "QAA-or2qbKys-KGqS87wh1Vb6UZss4paLEbpbZCfIa-kjpMlNnSWpcOqxJBCVr2svWOOF_HmOjGMQRk_1aUCBQ"
+          }
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "older_version"
+      }
+    },
+    {
+      "name": "the_version_withdrawn",
+      "entry": {
+        "id": "iam_01JE0000000000000000000010",
+        "version": 4,
+        "variant": null,
+        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":4}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "sDpLu-NS8ZVCmSnLRAySmUSiOF9YROwmVQbizqvvCpTurNx-st5ppJ25TnBOi-XHFm5iwbTZGxNQUMZV74axCQ"
+          }
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "older_version"
+      }
+    },
+    {
+      "name": "the_next_version",
+      "entry": {
+        "id": "iam_01JE0000000000000000000010",
+        "version": 5,
+        "variant": null,
+        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":5}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "w3I5mHbdnyR4A3aCuN3guhMn9MvWfMPtZOlhIZBUmMF8l5XyymcWc3NarbPz6btH5wucGFPonlEKDUkJ-uOjBQ"
+          }
+        ]
+      },
+      "result": {
+        "ok": true,
+        "key_id": "njqwrd5z7c3fhqdz"
+      }
+    },
+    {
+      "name": "another_variant_of_the_version_withdrawn",
+      "entry": {
+        "id": "iam_01JE0000000000000000000010",
+        "version": 4,
+        "variant": "b",
+        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":\"b\",\"version\":4}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "ukTkgAyWxEl13QXm7GQ14Dl7LVvImIA2ZH2-RA4svIvGkbqWL6CsnJ0nrewHsDxVo21Nno8FRT_-T9yoaBFDBg"
+          }
+        ]
+      },
+      "result": {
+        "ok": false,
+        "failure": "older_version"
+      }
+    },
+    {
+      "name": "another_message",
+      "entry": {
+        "id": "iam_01JE0000000000000000000011",
+        "version": 1,
+        "variant": null,
+        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000011\",\"mode\":\"live\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":1}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "fv80uZiaAQKDFMRE37oLo6E8UX8RMyHfQgIx-AFA8W5laIXy5XRXU6TL2VdvtpaN3n7wlvWBWff9nFm-nIUSAg"
+          }
+        ]
+      },
+      "result": {
+        "ok": true,
+        "key_id": "njqwrd5z7c3fhqdz"
+      }
+    },
+    {
+      "name": "a_preview_of_the_version_withdrawn",
+      "entry": {
+        "id": "iam_01JE0000000000000000000010",
+        "version": 4,
+        "variant": null,
+        "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000010\",\"mode\":\"live\",\"not_after\":1796085060,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":{\"device\":\"pvd_01JE0000000000000000000060\"},\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":4}",
+        "signatures": [
+          {
+            "kid": "njqwrd5z7c3fhqdz",
+            "sig": "dKFqk7zauTGIXAzpEBeqMcs5K7wKt6-pOWdxR-vXFfhqDpf4rQM-HYtettox28M3m-kKxqkTC16M3CDcVKY8Ag"
+          }
+        ]
+      },
+      "preview_id": "pvd_01JE0000000000000000000060",
+      "result": {
+        "ok": true,
+        "key_id": "njqwrd5z7c3fhqdz"
+      }
+    }
+  ]
+}

@@ -29,6 +29,9 @@ private final class World: @unchecked Sendable {
     var gate: ClikgateError? { get { sync { _gate } } set { sync { _gate = newValue } } }
     /// The signed-in customer's identity token.
     var identity: String? { get { sync { _identity } } set { sync { _identity = newValue } } }
+    /// The installation the core answers with.
+    var installation: String { get { sync { _installation } } set { sync { _installation = newValue } } }
+    private var _installation = "11111111-1111-4111-8111-111111111111"
     var permission: String? { get { sync { _permission } } set { sync { _permission = newValue } } }
 
     func advance(_ s: Double) { sync { _now = _now.addingTimeInterval(s) } }
@@ -57,7 +60,7 @@ private final class World: @unchecked Sendable {
         PushModule(file: file, host: PushModule.Host(
             context: { [self] in
                 if let e = gate { throw e }
-                return ClikgateRequestContext(installationId: "11111111-1111-4111-8111-111111111111", sdkKey: "cg_sdk_test",
+                return ClikgateRequestContext(installationId: installation, sdkKey: "cg_sdk_test",
                                               environment: "sandbox", apiBaseUrl: URL(string: "https://sdk.example.com")!,
                                               identityToken: identity, customerUserId: nil, sdkVersion: "ios/0.0.0", nativeSdkVersion: nil)
             },
@@ -336,13 +339,41 @@ final class ClikgatePushTests: XCTestCase {
 
     func testARetryCarriesTheContextOfItsOwnMoment() async {
         world.answer(503)
-        world.identity = "token-1"
-        let w = world!
-        world.onSleep = { w.identity = nil }
+        let w = world!, other = "22222222-2222-4222-8222-222222222222"
+        world.onSleep = { w.installation = other }
         world.launch().opened(id)
         await eventually { world.requests.count == 5 }
-        XCTAssertEqual(world.requests.map { $0.value(forHTTPHeaderField: "Clikgate-Identity-Token") },
-                       ["token-1", nil, nil, nil, nil], "signed out meanwhile")
+        XCTAssertEqual(world.requests.map { $0.value(forHTTPHeaderField: "Clikgate-Installation-Id") },
+                       ["11111111-1111-4111-8111-111111111111", other, other, other, other], "a new installation meanwhile")
+    }
+
+    func testAnOpenCarriesTheKeyTheVersionAndTheInstallationAndNeverWhoIsSignedIn() async {
+        world.identity = "token-1"
+        world.launch().opened(id)
+        await eventually { world.requests.count == 1 }
+        let headers = world.requests[0].allHTTPHeaderFields ?? [:]
+        XCTAssertEqual(headers["Clikgate-SDK-Key"], "cg_sdk_test")
+        XCTAssertEqual(headers["Clikgate-SDK-Version"], "ios/0.0.0")
+        XCTAssertEqual(headers["Clikgate-Installation-Id"], "11111111-1111-4111-8111-111111111111")
+        XCTAssertNil(headers["Clikgate-Identity-Token"])
+        XCTAssertEqual(Set(headers.keys), ["Clikgate-SDK-Key", "Clikgate-SDK-Version", "Clikgate-Installation-Id", "Accept", "Content-Type"])
+    }
+
+    func testTheSessionOfAnOpenFollowsNoRedirect() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [PushRedirects.self]
+        PushRedirects.seen = []
+        let delegate = try XCTUnwrap(PushModule.session.delegate, "the session has the SDK's answer to redirects")
+        XCTAssertTrue(delegate is URLSessionTaskDelegate, "the answer is a declared task delegate, on every system version")
+        let session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+        var request = URLRequest(url: URL(string: "https://sdk.example.com/v1/sdk/push/opened")!)
+        request.httpMethod = "POST"
+        request.setValue("cg_sdk_test", forHTTPHeaderField: "Clikgate-SDK-Key")
+        let status: Int = await withCheckedContinuation { c in
+            session.dataTask(with: request) { _, response, _ in c.resume(returning: (response as? HTTPURLResponse)?.statusCode ?? 0) }.resume()
+        }
+        XCTAssertEqual(status, 307, "the redirect is the answer")
+        XCTAssertEqual(PushRedirects.seen, ["sdk.example.com"], "nothing was sent to the address of the redirect")
     }
 
     // MARK: Opt-out and permission
@@ -480,6 +511,8 @@ final class ClikgatePushTests: XCTestCase {
         XCTAssertTrue(Clikgate.shared.handlePushOpened(["cg": ["t": "fp", "d": delivery]]))
         await eventually("the open") { !LiveServer.bodies("/v1/sdk/push/opened").isEmpty }
         XCTAssertEqual(LiveServer.bodies("/v1/sdk/push/opened").compactMap { $0["delivery_id"] as? String }, [delivery])
+        let redirect = #selector(URLSessionTaskDelegate.urlSession(_:task:willPerformHTTPRedirection:newRequest:completionHandler:))
+        XCTAssertTrue((PushModule.session.delegate as? NSObject)?.responds(to: redirect) == true, "the session of an open follows no redirect")
     }
 
     func testTheModulesFileIsKeptOutOfBackups() throws {
@@ -487,4 +520,33 @@ final class ClikgatePushTests: XCTestCase {
         let dir = world.file.deletingLastPathComponent()
         XCTAssertEqual(try dir.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
     }
+}
+
+/// Answers every request with a redirect to another host, and notes which hosts were asked.
+final class PushRedirects: URLProtocol {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var hosts: [String] = []
+    static var seen: [String] {
+        get { lock.lock(); defer { lock.unlock() }; return hosts }
+        set { lock.lock(); hosts = newValue; lock.unlock() }
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        PushRedirects.lock.lock()
+        PushRedirects.hosts.append(request.url?.host ?? "")
+        PushRedirects.lock.unlock()
+        let target = URL(string: "https://elsewhere.example.com/collect")!
+        let response = HTTPURLResponse(url: request.url!, statusCode: 307, httpVersion: nil, headerFields: ["Location": target.absoluteString])!
+        var next = request
+        next.url = target
+        client?.urlProtocol(self, wasRedirectedTo: next, redirectResponse: response)
+        // When the session refuses to follow, the redirect itself is the answer
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }

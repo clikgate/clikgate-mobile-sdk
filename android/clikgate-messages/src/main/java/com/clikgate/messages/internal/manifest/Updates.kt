@@ -302,7 +302,7 @@ internal object Updates {
         // The module was stopped while this waited its turn: no call, and no failure either
         if (!on()) return MessageThreads.onState(null, Job(CHECKED, ""))
         val ok = take(checks)
-        if (!ok) MsgLog.d("60 version checks in the last hour: this one waits")
+        if (!ok) MsgLog.d("60 version checks in an hour: waiting")
         val a = if (ok) version() else null
         // The short wait is only for a call that was made while the phone had no network. An error (with a page
         // too long to be read, too), a call that ran out of time and one the cap held back keep the whole wait
@@ -496,7 +496,7 @@ internal object Updates {
         if (!on()) return MessageThreads.onState(null, Job(WAITED, ""))
         // Held by the server for up to 25 seconds: read with a longer limit than other calls
         val ok = take(waits)
-        if (!ok) MsgLog.d("240 preview waits in the last hour: this one waits")
+        if (!ok) MsgLog.d("240 preview waits in an hour: waiting")
         val a = if (ok) MessageHttp(MessagesRuntime.core, readMs = WAIT_READ_MS).call("POST", MessageHttp.PREFIX + "preview/wait", body, emptyMap(), MAX_ANSWER) else null
         MessageThreads.onState(Job(WAITED), Job(WAITED, read(a)))
     }

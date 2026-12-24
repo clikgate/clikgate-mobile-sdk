@@ -46,6 +46,41 @@ public final class Clikgate: NSObject, @unchecked Sendable {
         referrals.owner = self
     }
 
+    /// What the SDK's sessions ask before they follow a redirect: none is followed, so the SDK key and the identity
+    /// token go to the API's own address only. (Written with plain objects, which keeps the SDK small; the class
+    /// is made a task delegate where the sessions are made, see ``session(_:)``.)
+    @objc(URLSession:task:willPerformHTTPRedirection:newRequest:completionHandler:)
+    func redirect(_ session: AnyObject, _ task: AnyObject, _ response: AnyObject, _ request: AnyObject,
+                  _ done: @convention(block) (AnyObject?) -> Void) {
+        done(nil)
+    }
+
+    /// **Internal**, for the SDK's own modules: a session that follows no redirect. Its delegate is the SDK's
+    /// object, which the Objective-C runtime is told here is a `URLSessionTaskDelegate`: so the answer above is
+    /// found by declared conformance on every system version. (The protocol is looked up by its name: naming it
+    /// in code would put its whole description into the SDK.)
+    @_spi(ClikgateEngage)
+    public static func session(_ configuration: URLSessionConfiguration) -> URLSession {
+        session(configuration, delegateName: "NSURLSessionTaskDelegate")
+    }
+
+    /// ``session(_:)``, with the name the task delegate's protocol is looked up by. When the runtime doesn't have
+    /// it, or the SDK's object isn't one afterwards, the session gets no delegate and can reach nothing: every
+    /// call goes to a proxy on the phone itself where nothing listens, so it fails before anything is sent. No
+    /// call with the SDK key ever goes through a session that could follow a redirect.
+    static func session(_ configuration: URLSessionConfiguration, delegateName: String) -> URLSession {
+        var delegate: URLSessionDelegate?
+        if let task = NSProtocolFromString(delegateName) {
+            class_addProtocol(Clikgate.self, task)
+            if class_conformsToProtocol(Clikgate.self, task) { delegate = unsafeBitCast(shared, to: URLSessionDelegate.self) }
+        }
+        if delegate == nil {
+            configuration.connectionProxyDictionary = ["HTTPSEnable": 1, "HTTPSProxy": "127.0.0.1", "HTTPSPort": 9,
+                                                       "HTTPEnable": 1, "HTTPProxy": "127.0.0.1", "HTTPPort": 9]
+        }
+        return URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
+    }
+
     // MARK: - Configuration
 
     /// Configure once, as early as possible (`application(_:didFinishLaunchingWithOptions:)`).

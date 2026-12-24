@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import * as os from 'node:os';
-import { CLI_VERSION } from '../constants';
+import { CLI_VERSION, DASHBOARD_URL } from '../constants';
 import { ApiClient, ApiError, NetworkError } from './client';
 
 /**
@@ -117,9 +117,30 @@ export async function signIn(api: ApiClient, projectType: string, deps: DeviceFl
   }
 }
 
+/**
+ * The address as the browser is given it, or undefined for one that is never opened by itself (it is still
+ * printed): only an https page of the Clikgate dashboard, or a page on this computer.
+ */
+export function browserAddress(address: string): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(address);
+  } catch {
+    return undefined;
+  }
+  if (url.username || url.password) return undefined;
+  const host = url.hostname.toLowerCase();
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(host);
+  const dashboard = host === new URL(DASHBOARD_URL).hostname || host.endsWith('.clikgate.com');
+  if (url.protocol === 'https:' ? dashboard || local : url.protocol === 'http:' && local) return url.href;
+  return undefined;
+}
+
 /** Opens a URL in the default browser when there is one (never in CI or over SSH). */
-export function openBrowser(url: string): void {
+export function openBrowser(address: string): void {
   if (process.env.CI || process.env.SSH_CONNECTION || process.env.CLIKGATE_NO_BROWSER) return;
+  const url = browserAddress(address);
+  if (url === undefined) return;
   const platform = os.platform();
   let cmd: string;
   let args: string[];
@@ -127,8 +148,9 @@ export function openBrowser(url: string): void {
     cmd = 'open';
     args = [url];
   } else if (platform === 'win32') {
-    cmd = 'cmd';
-    args = ['/c', 'start', '""', url.replace(/&/g, '^&')];
+    // No command interpreter: the address is one argument and is never read as a command
+    cmd = 'rundll32';
+    args = ['url.dll,FileProtocolHandler', url];
   } else {
     if (!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) return;
     cmd = 'xdg-open';

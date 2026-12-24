@@ -107,9 +107,18 @@ enum PasteboardToken {
     }
 }
 
+/// Bytes of a string and of a SHA-256 digest, through Foundation's own (non-generic) entry points.
+enum Bytes {
+    static func utf8(_ s: String) -> Data { s.data(using: .utf8) ?? Data() }
+
+    static func sha256(_ d: Data) -> Data {
+        SHA256.hash(data: d).withUnsafeBytes { b in b.baseAddress.map { Data(bytes: $0, count: b.count) } ?? Data() }
+    }
+}
+
 enum PushTokens {
     static func hash(provider: String, token: String) -> String {
-        hex(Data(SHA256.hash(data: Data((provider + token).utf8))))
+        hex(Bytes.sha256(Bytes.utf8(provider + token)))
     }
 
     static func hex(_ deviceToken: Data) -> String {

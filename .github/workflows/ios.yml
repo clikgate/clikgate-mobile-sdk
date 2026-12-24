@@ -15,13 +15,17 @@ concurrency:
 env:
   LANG: en_US.UTF-8
 
+# Jobs read the repository and nothing else, unless a job says otherwise itself
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: macos-15 # has Xcode 26.x (selected below); macos-26 runners got no capacity in Nov 2026
     timeout-minutes: 45
     steps:
       # Full history: the check that the SDK is unchanged by the add-on compares against where this branch left main
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       - name: Select Xcode 26
@@ -62,7 +66,7 @@ jobs:
         working-directory: ios
         run: ./scripts/check_api.sh
 
-      - name: Size budgets (core < 410 KB, Engage < 98 KB; the in-app messages add-on < 721 KB, its Question and Reveal blocks < 135 KB; ClikgatePush < 44 KB)
+      - name: Size budgets (core < 410 KB, Engage < 98 KB; the in-app messages add-on < 723 KB, its Question and Reveal blocks < 135 KB; ClikgatePush < 44 KB)
         working-directory: ios
         run: ./scripts/check_size.sh
 
@@ -72,7 +76,7 @@ jobs:
           git fetch --no-tags --depth=200 origin main || true
           ./scripts/check_core_unchanged.sh
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: ios-sdk
@@ -88,7 +92,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Select Xcode 26
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)" && xcodebuild -version
 
@@ -136,7 +140,7 @@ jobs:
           xcrun simctl bootstatus "$id" -b
           SIMULATOR_ID="$id" ./scripts/check_xcframework.sh build/xcframework
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: ios-packages
@@ -158,7 +162,7 @@ jobs:
     runs-on: macos-15 # has Xcode 26.x (selected below); macos-26 runners got no capacity in Nov 2026
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       - name: Select Xcode
@@ -216,7 +220,7 @@ jobs:
             cp "ios/build/xcframework/$name-${VERSION}.xcframework.zip" \
                "ios/build/xcframework/$name-${VERSION}.xcframework.zip.sha256" release-files/github/
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ios-release-files
           path: release-files
@@ -236,8 +240,8 @@ jobs:
       GH_REPO: ${{ github.repository }}
       GIT_TERMINAL_PROMPT: "0"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: ios-release-files
           path: release-files
@@ -269,7 +273,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Select Xcode
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
 
@@ -311,7 +315,7 @@ jobs:
             cp "ios/build/xcframework/$name-${VERSION}.xcframework.zip" \
                "ios/build/xcframework/$name-${VERSION}.xcframework.zip.sha256" release-files/
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ios-engage-release-files
           path: release-files
@@ -328,8 +332,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: ios-engage-release-files
           path: release-files

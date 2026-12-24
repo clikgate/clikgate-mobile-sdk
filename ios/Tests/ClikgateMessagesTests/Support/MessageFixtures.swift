@@ -319,7 +319,7 @@ struct TestSigner {
 extension MsgSigning {
     /// Takes in a manifest's revocation notices, one by one, as the manifest's reader does before its messages.
     func revoke(_ notices: Any?) {
-        for raw in notices as? [Any] ?? [] { _ = check(raw as? [String: Any], showNow: nil, now: Date(), notice: true) }
+        for raw in notices as? [Any] ?? [] { _ = check(raw as? [String: Any], showNow: nil, now: Date(), notice: 1) }
     }
 }
 

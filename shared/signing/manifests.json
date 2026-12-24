@@ -1,0 +1,568 @@
+{
+  "description": "The manifests of verification.json that carry signed settings or withdrawal notices, and the ones after them. The same phone takes them in, in order, after the manifests of verification.json.",
+  "manifests": [
+    {
+      "name": "a_message_is_withdrawn",
+      "now": 1796083260,
+      "manifest": {
+        "withdrawals": [
+          {
+            "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000041\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":5,\"type\":\"withdrawal\",\"v\":1}",
+            "signatures": [
+              {
+                "kid": "j4ifijqjvixs2b3h",
+                "sig": "Va1aIom7cWG8Wv3hzCKvR7sRxUOiuo-M2Ifx-OPjcS_x5v4nxzt4iTTr7oFq_0gvX7KYpynpBTxmo7T6BkjDDA"
+              }
+            ]
+          }
+        ],
+        "messages": [
+          {
+            "id": "iam_01JE0000000000000000000041",
+            "version": 5,
+            "variant": null,
+            "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000041\",\"mode\":\"live\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":5}",
+            "signatures": [
+              {
+                "kid": "j4ifijqjvixs2b3h",
+                "sig": "Y8_HVJUwZDYjSwmEW2WRwjPM1NKBux3silVLqOnUcplipoSrx1TWweQtLax2hiQQqGPLw7u8n9aFzi9n9co-CA"
+              }
+            ]
+          },
+          {
+            "id": "iam_01JE0000000000000000000042",
+            "version": 3,
+            "variant": null,
+            "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000042\",\"mode\":\"live\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":3}",
+            "signatures": [
+              {
+                "kid": "j4ifijqjvixs2b3h",
+                "sig": "N8Ee20MOmDlQcIGBnX6V1H35NkJ1drA4ioKsba3k8b1e8X2Re62KDysm6bFi7ldgweK1uxSP8ZfG7gL44qRgBw"
+              }
+            ]
+          }
+        ]
+      },
+      "results": [
+        {
+          "ok": false,
+          "failure": "older_version"
+        },
+        {
+          "ok": true,
+          "key_id": "j4ifijqjvixs2b3h"
+        }
+      ],
+      "state_after": {
+        "revoked_key_ids": [
+          "njqwrd5z7c3fhqdz"
+        ],
+        "versions": {
+          "iam_01JE0000000000000000000041": 6,
+          "iam_01JE0000000000000000000042": 3
+        }
+      }
+    },
+    {
+      "name": "the_withdrawal_is_withheld_later",
+      "now": 1796083260,
+      "manifest": {
+        "messages": [
+          {
+            "id": "iam_01JE0000000000000000000041",
+            "version": 5,
+            "variant": null,
+            "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000041\",\"mode\":\"live\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":5}",
+            "signatures": [
+              {
+                "kid": "j4ifijqjvixs2b3h",
+                "sig": "Y8_HVJUwZDYjSwmEW2WRwjPM1NKBux3silVLqOnUcplipoSrx1TWweQtLax2hiQQqGPLw7u8n9aFzi9n9co-CA"
+              }
+            ]
+          },
+          {
+            "id": "iam_01JE0000000000000000000042",
+            "version": 3,
+            "variant": null,
+            "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000042\",\"mode\":\"live\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":3}",
+            "signatures": [
+              {
+                "kid": "j4ifijqjvixs2b3h",
+                "sig": "N8Ee20MOmDlQcIGBnX6V1H35NkJ1drA4ioKsba3k8b1e8X2Re62KDysm6bFi7ldgweK1uxSP8ZfG7gL44qRgBw"
+              }
+            ]
+          }
+        ]
+      },
+      "results": [
+        {
+          "ok": false,
+          "failure": "older_version"
+        },
+        {
+          "ok": true,
+          "key_id": "j4ifijqjvixs2b3h"
+        }
+      ],
+      "state_after": {
+        "revoked_key_ids": [
+          "njqwrd5z7c3fhqdz"
+        ],
+        "versions": {
+          "iam_01JE0000000000000000000041": 6,
+          "iam_01JE0000000000000000000042": 3
+        }
+      }
+    },
+    {
+      "name": "a_version_signed_after_the_withdrawal",
+      "now": 1796083260,
+      "manifest": {
+        "withdrawals": [
+          {
+            "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000041\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":5,\"type\":\"withdrawal\",\"v\":1}",
+            "signatures": [
+              {
+                "kid": "j4ifijqjvixs2b3h",
+                "sig": "Va1aIom7cWG8Wv3hzCKvR7sRxUOiuo-M2Ifx-OPjcS_x5v4nxzt4iTTr7oFq_0gvX7KYpynpBTxmo7T6BkjDDA"
+              }
+            ]
+          }
+        ],
+        "messages": [
+          {
+            "id": "iam_01JE0000000000000000000041",
+            "version": 6,
+            "variant": null,
+            "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000041\",\"mode\":\"live\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":6}",
+            "signatures": [
+              {
+                "kid": "j4ifijqjvixs2b3h",
+                "sig": "QrxJ8Sn6iG2mlKVyZowZjgfTzLlM3rLSgCeoEVckvYD7Yk_2JgTm8f5Mpeg5db5XDD5tqGgKEPCy9RKezjHBCQ"
+              }
+            ]
+          }
+        ]
+      },
+      "results": [
+        {
+          "ok": true,
+          "key_id": "j4ifijqjvixs2b3h"
+        }
+      ],
+      "state_after": {
+        "revoked_key_ids": [
+          "njqwrd5z7c3fhqdz"
+        ],
+        "versions": {
+          "iam_01JE0000000000000000000041": 6,
+          "iam_01JE0000000000000000000042": 3
+        }
+      }
+    },
+    {
+      "name": "a_withdrawal_signed_with_the_revoked_key",
+      "now": 1796083260,
+      "manifest": {
+        "withdrawals": [
+          {
+            "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000042\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":9,\"type\":\"withdrawal\",\"v\":1}",
+            "signatures": [
+              {
+                "kid": "njqwrd5z7c3fhqdz",
+                "sig": "3RKN6Ye90DMwz1rOSnxQTNAxM-uex9MJkOdkts5fGK-9lxQhoGMsDKscrp5RmYztgpHy1uNZ5WbVmPwlXJPmBQ"
+              }
+            ]
+          }
+        ],
+        "messages": [
+          {
+            "id": "iam_01JE0000000000000000000042",
+            "version": 3,
+            "variant": null,
+            "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000042\",\"mode\":\"live\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":3}",
+            "signatures": [
+              {
+                "kid": "j4ifijqjvixs2b3h",
+                "sig": "N8Ee20MOmDlQcIGBnX6V1H35NkJ1drA4ioKsba3k8b1e8X2Re62KDysm6bFi7ldgweK1uxSP8ZfG7gL44qRgBw"
+              }
+            ]
+          }
+        ]
+      },
+      "results": [
+        {
+          "ok": true,
+          "key_id": "j4ifijqjvixs2b3h"
+        }
+      ],
+      "state_after": {
+        "revoked_key_ids": [
+          "njqwrd5z7c3fhqdz"
+        ],
+        "versions": {
+          "iam_01JE0000000000000000000041": 6,
+          "iam_01JE0000000000000000000042": 3
+        }
+      }
+    },
+    {
+      "name": "a_withdrawal_signed_with_the_test_key",
+      "now": 1796083260,
+      "manifest": {
+        "withdrawals": [
+          {
+            "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000042\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":9,\"type\":\"withdrawal\",\"v\":1}",
+            "signatures": [
+              {
+                "kid": "2hiyfhg5v3ttnvud",
+                "sig": "-coX3AM91DyEuuwRerSq4SdwalX4qL3evI9U7ivrjXk8nIyHy5PCEjwvu-I1I_folTazaFACtcj7qpFApNhyBQ"
+              }
+            ]
+          }
+        ],
+        "messages": [
+          {
+            "id": "iam_01JE0000000000000000000042",
+            "version": 3,
+            "variant": null,
+            "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000042\",\"mode\":\"live\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":3}",
+            "signatures": [
+              {
+                "kid": "j4ifijqjvixs2b3h",
+                "sig": "N8Ee20MOmDlQcIGBnX6V1H35NkJ1drA4ioKsba3k8b1e8X2Re62KDysm6bFi7ldgweK1uxSP8ZfG7gL44qRgBw"
+              }
+            ]
+          }
+        ]
+      },
+      "results": [
+        {
+          "ok": true,
+          "key_id": "j4ifijqjvixs2b3h"
+        }
+      ],
+      "state_after": {
+        "revoked_key_ids": [
+          "njqwrd5z7c3fhqdz"
+        ],
+        "versions": {
+          "iam_01JE0000000000000000000041": 6,
+          "iam_01JE0000000000000000000042": 3
+        }
+      }
+    },
+    {
+      "name": "a_withdrawal_signed_as_a_message",
+      "now": 1796083260,
+      "manifest": {
+        "withdrawals": [
+          {
+            "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000042\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":9,\"type\":\"withdrawal\",\"v\":1}",
+            "signatures": [
+              {
+                "kid": "j4ifijqjvixs2b3h",
+                "sig": "BwEboPaNaryzJKkM-UpgHn4U3JkBq4VryJyls26lZxvEoh9SfDN4TeFsw-gE5xRmRIueqGVWur4_EqWAviCEAA"
+              }
+            ]
+          }
+        ],
+        "messages": [
+          {
+            "id": "iam_01JE0000000000000000000042",
+            "version": 3,
+            "variant": null,
+            "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000042\",\"mode\":\"live\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":3}",
+            "signatures": [
+              {
+                "kid": "j4ifijqjvixs2b3h",
+                "sig": "N8Ee20MOmDlQcIGBnX6V1H35NkJ1drA4ioKsba3k8b1e8X2Re62KDysm6bFi7ldgweK1uxSP8ZfG7gL44qRgBw"
+              }
+            ]
+          }
+        ]
+      },
+      "results": [
+        {
+          "ok": true,
+          "key_id": "j4ifijqjvixs2b3h"
+        }
+      ],
+      "state_after": {
+        "revoked_key_ids": [
+          "njqwrd5z7c3fhqdz"
+        ],
+        "versions": {
+          "iam_01JE0000000000000000000041": 6,
+          "iam_01JE0000000000000000000042": 3
+        }
+      }
+    },
+    {
+      "name": "a_withdrawal_for_a_message_never_seen",
+      "now": 1796083260,
+      "manifest": {
+        "withdrawals": [
+          {
+            "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000043\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":2,\"type\":\"withdrawal\",\"v\":1}",
+            "signatures": [
+              {
+                "kid": "j4ifijqjvixs2b3h",
+                "sig": "lYqmKhs3QQTTlWon5fdQtIrG8I0iyc4Zu7XL8EkGQCjDyAov7rJlH8DYVnJFfr8pvqw8PDK6thV0BaBPa7AHAw"
+              }
+            ]
+          }
+        ],
+        "messages": [
+          {
+            "id": "iam_01JE0000000000000000000043",
+            "version": 2,
+            "variant": null,
+            "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000043\",\"mode\":\"live\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":2}",
+            "signatures": [
+              {
+                "kid": "j4ifijqjvixs2b3h",
+                "sig": "BHbHYUursYdfgsBaJTb7Pi4edBJWSChOQe1pmnak92y4u8pTkZf0wVfTt6pX1A6OA4Ple98C23DMDDgzMPJ6CA"
+              }
+            ]
+          },
+          {
+            "id": "iam_01JE0000000000000000000043",
+            "version": 3,
+            "variant": null,
+            "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000043\",\"mode\":\"live\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":3}",
+            "signatures": [
+              {
+                "kid": "j4ifijqjvixs2b3h",
+                "sig": "hTOEAI7HkJsDvBHAINFJFlhLu3FxDVORZHsZIIpnywzfGVxTrELf3wNf-0mMTDHUWCjOfsrzCuRfN28XYQkrBQ"
+              }
+            ]
+          }
+        ]
+      },
+      "results": [
+        {
+          "ok": false,
+          "failure": "older_version"
+        },
+        {
+          "ok": true,
+          "key_id": "j4ifijqjvixs2b3h"
+        }
+      ],
+      "state_after": {
+        "revoked_key_ids": [
+          "njqwrd5z7c3fhqdz"
+        ],
+        "versions": {
+          "iam_01JE0000000000000000000041": 6,
+          "iam_01JE0000000000000000000042": 3,
+          "iam_01JE0000000000000000000043": 3
+        }
+      }
+    },
+    {
+      "name": "a_withdrawal_for_versions_already_passed",
+      "now": 1796083260,
+      "manifest": {
+        "withdrawals": [
+          {
+            "signed": "{\"issued_at\":1796083200,\"message_id\":\"iam_01JE0000000000000000000041\",\"mode\":\"live\",\"org\":\"org_01JE0000000000000000000000\",\"through_version\":2,\"type\":\"withdrawal\",\"v\":1}",
+            "signatures": [
+              {
+                "kid": "j4ifijqjvixs2b3h",
+                "sig": "NNVPMoszCe7A_zEcWUzMMZeo6Ta8WNJk9e1S2URTITPfhKyjOYqDhOXlM2Dv4ZbZIrjnHKqTKm-LcPA0WqCnAw"
+              }
+            ]
+          }
+        ],
+        "messages": [
+          {
+            "id": "iam_01JE0000000000000000000041",
+            "version": 6,
+            "variant": null,
+            "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000041\",\"mode\":\"live\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":6}",
+            "signatures": [
+              {
+                "kid": "j4ifijqjvixs2b3h",
+                "sig": "QrxJ8Sn6iG2mlKVyZowZjgfTzLlM3rLSgCeoEVckvYD7Yk_2JgTm8f5Mpeg5db5XDD5tqGgKEPCy9RKezjHBCQ"
+              }
+            ]
+          }
+        ]
+      },
+      "results": [
+        {
+          "ok": true,
+          "key_id": "j4ifijqjvixs2b3h"
+        }
+      ],
+      "state_after": {
+        "revoked_key_ids": [
+          "njqwrd5z7c3fhqdz"
+        ],
+        "versions": {
+          "iam_01JE0000000000000000000041": 6,
+          "iam_01JE0000000000000000000042": 3,
+          "iam_01JE0000000000000000000043": 3
+        }
+      }
+    },
+    {
+      "name": "signed_settings_arrive",
+      "now": 1796083260,
+      "manifest": {
+        "signed_settings": {
+          "signed": "{\"mode\":\"live\",\"not_after\":1796169660,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+          "signatures": [
+            {
+              "kid": "j4ifijqjvixs2b3h",
+              "sig": "iwxjEHCX1EMob5qkNtWHamDW12EOwB-cL4-RvDcwQrcOG6pw3wzuVfGoQUhrDjaJieKagmdE6OyEAnUwMRWZDQ"
+            }
+          ]
+        },
+        "messages": [
+          {
+            "id": "iam_01JE0000000000000000000041",
+            "version": 6,
+            "variant": null,
+            "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000041\",\"mode\":\"live\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":6}",
+            "signatures": [
+              {
+                "kid": "j4ifijqjvixs2b3h",
+                "sig": "QrxJ8Sn6iG2mlKVyZowZjgfTzLlM3rLSgCeoEVckvYD7Yk_2JgTm8f5Mpeg5db5XDD5tqGgKEPCy9RKezjHBCQ"
+              }
+            ]
+          }
+        ]
+      },
+      "results": [
+        {
+          "ok": true,
+          "key_id": "j4ifijqjvixs2b3h"
+        }
+      ],
+      "state_after": {
+        "revoked_key_ids": [
+          "njqwrd5z7c3fhqdz"
+        ],
+        "versions": {
+          "iam_01JE0000000000000000000041": 6,
+          "iam_01JE0000000000000000000042": 3,
+          "iam_01JE0000000000000000000043": 3,
+          "~settings": 7
+        },
+        "signed_settings": {
+          "signed": "{\"mode\":\"live\",\"not_after\":1796169660,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+          "signatures": [
+            {
+              "kid": "j4ifijqjvixs2b3h",
+              "sig": "iwxjEHCX1EMob5qkNtWHamDW12EOwB-cL4-RvDcwQrcOG6pw3wzuVfGoQUhrDjaJieKagmdE6OyEAnUwMRWZDQ"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "older_signed_settings_come_back",
+      "now": 1796083260,
+      "manifest": {
+        "signed_settings": {
+          "signed": "{\"mode\":\"live\",\"not_after\":1796169660,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":5,\"per_day\":50,\"per_week\":200},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":6}",
+          "signatures": [
+            {
+              "kid": "j4ifijqjvixs2b3h",
+              "sig": "0c-ZT5fbqhCEyYLcrTO7w3WMyPoGOWTbROcCekjuIZNrY28vzqPICo50i__eESskdCtasxL8g6tXgkF0fQKsCA"
+            }
+          ]
+        },
+        "messages": [
+          {
+            "id": "iam_01JE0000000000000000000041",
+            "version": 6,
+            "variant": null,
+            "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000041\",\"mode\":\"live\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":6}",
+            "signatures": [
+              {
+                "kid": "j4ifijqjvixs2b3h",
+                "sig": "QrxJ8Sn6iG2mlKVyZowZjgfTzLlM3rLSgCeoEVckvYD7Yk_2JgTm8f5Mpeg5db5XDD5tqGgKEPCy9RKezjHBCQ"
+              }
+            ]
+          }
+        ]
+      },
+      "results": [
+        {
+          "ok": true,
+          "key_id": "j4ifijqjvixs2b3h"
+        }
+      ],
+      "state_after": {
+        "revoked_key_ids": [
+          "njqwrd5z7c3fhqdz"
+        ],
+        "versions": {
+          "iam_01JE0000000000000000000041": 6,
+          "iam_01JE0000000000000000000042": 3,
+          "iam_01JE0000000000000000000043": 3,
+          "~settings": 7
+        },
+        "signed_settings": {
+          "signed": "{\"mode\":\"live\",\"not_after\":1796169660,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+          "signatures": [
+            {
+              "kid": "j4ifijqjvixs2b3h",
+              "sig": "iwxjEHCX1EMob5qkNtWHamDW12EOwB-cL4-RvDcwQrcOG6pw3wzuVfGoQUhrDjaJieKagmdE6OyEAnUwMRWZDQ"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "the_signed_settings_are_withheld_later",
+      "now": 1796083260,
+      "manifest": {
+        "messages": [
+          {
+            "id": "iam_01JE0000000000000000000041",
+            "version": 6,
+            "variant": null,
+            "signed": "{\"apps\":\"all\",\"message\":{\"assets\":{},\"content\":{\"root\":{\"children\":[],\"id\":\"root\",\"type\":\"container\"},\"schema_version\":1},\"links\":{},\"schema_version\":1,\"translations\":{}},\"message_id\":\"iam_01JE0000000000000000000041\",\"mode\":\"live\",\"not_after\":1796169660,\"not_before\":null,\"org\":\"org_01JE0000000000000000000000\",\"preview\":false,\"type\":\"inapp_message\",\"v\":1,\"variant\":null,\"version\":6}",
+            "signatures": [
+              {
+                "kid": "j4ifijqjvixs2b3h",
+                "sig": "QrxJ8Sn6iG2mlKVyZowZjgfTzLlM3rLSgCeoEVckvYD7Yk_2JgTm8f5Mpeg5db5XDD5tqGgKEPCy9RKezjHBCQ"
+              }
+            ]
+          }
+        ]
+      },
+      "results": [
+        {
+          "ok": true,
+          "key_id": "j4ifijqjvixs2b3h"
+        }
+      ],
+      "state_after": {
+        "revoked_key_ids": [
+          "njqwrd5z7c3fhqdz"
+        ],
+        "versions": {
+          "iam_01JE0000000000000000000041": 6,
+          "iam_01JE0000000000000000000042": 3,
+          "iam_01JE0000000000000000000043": 3,
+          "~settings": 7
+        },
+        "signed_settings": {
+          "signed": "{\"mode\":\"live\",\"not_after\":1796169660,\"org\":\"org_01JE0000000000000000000000\",\"settings\":{\"limits\":{\"overlays_per_session\":1,\"per_day\":1,\"per_week\":3},\"quiet\":{\"defaults\":true,\"screens\":[\"checkout\"],\"words\":[]},\"web_domains\":null},\"type\":\"inapp_settings\",\"v\":1,\"version\":7}",
+          "signatures": [
+            {
+              "kid": "j4ifijqjvixs2b3h",
+              "sig": "iwxjEHCX1EMob5qkNtWHamDW12EOwB-cL4-RvDcwQrcOG6pw3wzuVfGoQUhrDjaJieKagmdE6OyEAnUwMRWZDQ"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -87,7 +87,7 @@ are delivered when you register it. Links that arrive before `configure` are han
 
 | Option | Default | Meaning |
 |---|---|---|
-| `apiBaseUrl` | `https://sdk.clikgate.com` | Override only for a local backend. |
+| `apiBaseUrl` | `https://sdk.clikgate.com` | Override only for a local backend. Must be `https`: any other address is used only in a development build (a simulator, or a build signed for development or testing); App Store and TestFlight builds use the default instead. |
 | `linkDomains` | `[]` | Universal Link hosts: **every** link domain of your Clikgate domain group, each also in Associated Domains (§3). The server's `link_domains` are added to these. |
 | `logLevel` | `.warning` | `.verbose` `.debug` `.info` `.warning` `.error` `.none`. Keys, tokens and pasteboard contents are never logged. |
 | `environment` | `.production` | Logs a warning if it doesn't match the SDK key's app. |
@@ -1007,6 +1007,33 @@ ClikgateMessages.configure(checkInterval: 120)   // seconds; optional
   time, unless the list that brought the new version also revoked a key, in which case the pop-up closes. The revoked keys and the
   newest version seen of each message are kept in the app's Application Support folder, per mode, and nothing the
   SDK does deletes them. (A paired phone's preview ID is kept in the same place.)
+- **Withdrawing a message.** When you end or archive a message, your signer signs a withdrawal notice for it, and
+  the list carries the notice. A notice counts when it was signed with a key that signs messages of the app's mode
+  (your live or backup key in Live, your test key in Test) and is for that mode. The phone then remembers the
+  version after the one the notice names, so every version up to it is refused as older, for good: also when the
+  message is listed again later without the notice, and also for a copy the phone already holds. A version you
+  publish after the withdrawal shows like any other. Pausing a message makes no notice, so a pause can be undone.
+- **Signed settings.** Your signer also signs your organisation's in-app message settings, one document for each
+  mode, and the list carries it. From it the phone takes two things: the limits (messages a day, messages a week,
+  pop-ups in a session) and whether the built-in quiet words (login, PIN, OTP, password, payment) apply, with the
+  quiet words you added. It is checked like a message: a signature by one of the app's keys that isn't revoked and
+  fits the mode, for this mode, before its signed end, and not an older version than the phone has seen. The phone
+  keeps the last settings that passed, checks them again whenever it reads the list, and stops using them at
+  their signed end, also in the middle of a session.
+  - While the phone holds signed settings that pass, their limits count and nothing unsigned can raise them. Only
+    signed settings can turn the built-in quiet words off.
+  - When it holds none that pass any more (they ended, or their key was revoked) but accepted some before, it
+    falls back to the built-in limits (one message a day, three a week, one pop-up in a session) with the built-in
+    quiet words on. It never goes back to unsigned limits.
+  - A phone that has never accepted signed settings uses the unsigned limits, each at least 1 and at most 50 a
+    day, 200 a week and 5 pop-ups in a session, with the built-in quiet words on.
+  - A limit a message carries for itself only narrows: the phone uses the lower of the message's own limit and
+    your organisation's.
+  - **Not verified on iOS in this release:** the list of quiet screens and the list of web domains a message may
+    open. Both are taken from the unsigned settings in the list, as before, also when your settings are signed.
+    Unsigned quiet screens can only add quiet screens. A message still opens only a web address that is part of
+    its own signed text; the list of web domains narrows which of those open, and it is that narrowing which is
+    not verified.
 - **Values that fill placeholders** (`{first_name_of_referrer}`, `{campaign_name}`, `{partner_display_name}`,
   `{reward_amount}`) are per person, so they can't be part of the signed text. The phone accepts a value only in
   the narrow shape of its placeholder, and otherwise uses the words the message itself carries for that case. A
@@ -1160,6 +1187,9 @@ link or an image. `handleRemoteNotification` and `isClikgateMessage` stay false 
   - user ID (if you call `identifyUser`)
   - product interaction (goals)
   - purchase history (goal values and payment references, when you send them)
+  - advertising data (Apple's AdServices attribution token, the click IDs an ad network put in the link that
+    opened the app, Google's on-device measurement value), sent once with the install when tracking and consent
+    allow it, to measure your own advertising
 - No required-reason APIs are used.
 - No IDFA. ATT is never prompted. IDFV only for identity checks (§5b) and Apple Ads redownload linking, with consent.
 - Mention the pasteboard read in your privacy policy if you opt in to `.automatic`.

@@ -68,6 +68,10 @@ final class StubServer: @unchecked Sendable {
         lock.lock(); routes[key] = responses; lock.unlock()
     }
 
+    func on(_ key: String, responses: [StubResponse]) {
+        lock.lock(); routes[key] = responses; lock.unlock()
+    }
+
     var requests: [RecordedRequest] { lock.lock(); defer { lock.unlock() }; return _requests }
 
     func requests(_ key: String) -> [RecordedRequest] { requests.filter { $0.key == key } }

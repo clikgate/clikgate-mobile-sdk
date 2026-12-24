@@ -100,15 +100,18 @@ internal class Manifest(@JvmField val json: JSONObject) {
     @JvmField val generatedAt: String = json.optString("generated_at")
     @JvmField val raw: JSONArray = json.optJSONArray("messages") ?: JSONArray()
 
-    // The organisation's settings
-    private val limits = settings.optJSONObject("limits") ?: JSONObject()
-    @JvmField val perDay = limits.optInt("per_day", 1)
-    @JvmField val perWeek = limits.optInt("per_week", 3)
-    @JvmField val perSession = limits.optInt("overlays_per_session", 1)
-    private val quiet = settings.optJSONObject("quiet")
-    @JvmField val quietScreens: Set<String> = strings(quiet?.optJSONArray("screens")).toSet()
-    @JvmField val quietWords: List<String> =
-        if (quiet?.has("words") == true) strings(quiet.optJSONArray("words")).map { it.lowercase(Locale.ROOT) } else DEFAULT_QUIET
+    // The organisation's settings that count ([rule]): its limits, its quiet screens and words, its web domains
+    @JvmField var perDay = 1
+    @JvmField var perWeek = 3
+    @JvmField var perSession = 1
+    @JvmField var quietScreens: Set<String> = emptySet()
+    @JvmField var quietWords: List<String> = DEFAULT_QUIET
+    /** What [ActionPolicy.read] reads the allowed web domains from. */
+    @JvmField var policy: JSONObject = settings
+    /** When the signed settings in force end, in milliseconds; 0 while none are in force. */
+    @JvmField var until = 0L
+    /** The signed settings that were in force ended, and the manifest wasn't read again since. */
+    @JvmField var ended = false
     @JvmField val textScaleCap: Float = settings.optDouble("text_scale_cap", 1.3).toFloat().coerceIn(1.15f, 1.3f)
     @JvmField val rotating: Set<String> = strings(settings.optJSONArray("rotating_places")).toSet()
     @JvmField val defaultLanguage: String? = Entry.text(settings, "default_language")
@@ -122,6 +125,7 @@ internal class Manifest(@JvmField val json: JSONObject) {
     @JvmField var signers: Set<String> = emptySet()
 
     init {
+        rule(null, null)
         json.optJSONObject("values")?.let { v -> for (k in v.keys()) scalar(v.opt(k))?.let { values[k] = it } }
         // Either the goal keys reached, or each with the moment it was first reached
         when (val goals = json.opt("goals_done")) {
@@ -132,6 +136,34 @@ internal class Manifest(@JvmField val json: JSONObject) {
 
     fun entry(id: String): Entry? = entries.firstOrNull { it.id == id }
 
+    /**
+     * Puts in force the settings that count. The manifest's own settings are signed by nobody, so:
+     * - [signed], the signed settings document in force, is used whole: nothing unsigned replaces or widens it,
+     *   and only it can turn the built-in quiet words off;
+     * - with none in force on a phone that took in signed settings before ([last] is the settings it holds, see
+     *   [com.clikgate.messages.internal.gate.MessageSeal.last]), the limits are the lowest there are, the built-in
+     *   quiet words are on, and the unsigned web domains count only as far as the signed settings had them too;
+     * - on a phone that never took any in ([last] is null), the unsigned limits count up to the most an
+     *   organisation can set, and the unsigned quiet words are added to the built-in ones.
+     */
+    fun rule(signed: JSONObject?, last: JSONObject?) {
+        val all = signed?.optJSONObject("settings") ?: settings
+        val limits = (if (signed == null && last != null) null else all.optJSONObject("limits")) ?: JSONObject()
+        perDay = limits.optInt("per_day", 1).coerceIn(1, MAX_PER_DAY)
+        perWeek = limits.optInt("per_week", 3).coerceIn(1, MAX_PER_WEEK)
+        perSession = limits.optInt("overlays_per_session", 1).coerceIn(1, MAX_PER_SESSION)
+        val quiet = all.optJSONObject("quiet")
+        quietScreens = strings(quiet?.optJSONArray("screens")).toSet()
+        val words = strings(quiet?.optJSONArray("words")).map { it.lowercase(Locale.ROOT) }
+        quietWords = if (signed != null && quiet?.opt("defaults") == false) words else DEFAULT_QUIET + words
+        until = (signed?.optLong("not_after") ?: 0L) * 1000L
+        policy = when {
+            signed != null -> JSONObject().put("action_policy", JSONObject().put("allowed_web_domains", all.opt("web_domains")))
+            last != null -> JSONObject().putOpt("action_policy", settings.opt("action_policy")).putOpt("narrow", last.optJSONArray("web_domains"))
+            else -> settings
+        }
+    }
+
     fun quiet(screen: String?): Boolean {
         if (screen == null) return false
         if (screen in quietScreens) return true
@@ -141,6 +173,22 @@ internal class Manifest(@JvmField val json: JSONObject) {
 
     companion object {
         val DEFAULT_QUIET = listOf("login", "pin", "otp", "password", "payment")
+        const val MAX_PER_DAY = 50
+        const val MAX_PER_WEEK = 200
+        const val MAX_PER_SESSION = 5
+
+        /** A limit a message carries for itself ([own]; 0: none) only narrows the organisation's. */
+        fun limit(own: Int, organisation: Int): Int = if (own in 1..organisation) own else organisation
+
+        /**
+         * True when [e] asks the person to type an answer and [screen]'s name holds one of the built-in quiet words.
+         * Such a message never covers such a screen, whatever the settings say and however it was asked for.
+         */
+        fun typedOnQuiet(e: Entry, screen: String?): Boolean {
+            val lowered = screen?.lowercase(Locale.ROOT) ?: return false
+            // As text a question's kind reads `"kind":"short_text"`, and nothing inside a string can: quotes are escaped
+            return DEFAULT_QUIET.any { it in lowered } && e.json.toString().contains("\"kind\":\"short_text\"")
+        }
 
         fun strings(a: JSONArray?): List<String> {
             if (a == null) return emptyList()
@@ -391,8 +439,8 @@ internal class Ledger(private val saved: JSONObject?) {
         if (l.optBoolean("stop_after_goal") && Entry.text(l, "goal_key")?.let { it in m.goalsDone } == true) return "goal reached"
         // An inline message already showing in this session keeps its place
         if (!overlay && shownThisSession(e.ref.counted)) return null
-        if (all(DAY_MS, now) >= l.optInt("per_day", m.perDay)) return "daily limit reached"
-        if (all(7 * DAY_MS, now) >= l.optInt("per_week", m.perWeek)) return "weekly limit reached"
+        if (all(DAY_MS, now) >= Manifest.limit(l.optInt("per_day"), m.perDay)) return "daily limit reached"
+        if (all(7 * DAY_MS, now) >= Manifest.limit(l.optInt("per_week"), m.perWeek)) return "weekly limit reached"
         if (overlay && overlays >= m.perSession) return "session limit reached"
         return null
     }

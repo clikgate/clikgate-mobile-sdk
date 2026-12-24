@@ -141,6 +141,8 @@ internal class OverlayEndingTest : MessageTest() {
             val activity = screen()
             val frame = shown(activity, format)
             val c = content(activity)
+            // The message has been up a moment, so a touch counts
+            advance(300)
             // What apps do while a message is up: a snackbar, a fragment or an overlay of their own goes on top
             val late = View(activity)
             c.addView(late, FrameLayout.LayoutParams(100, 100))

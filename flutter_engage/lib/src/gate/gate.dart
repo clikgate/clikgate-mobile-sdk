@@ -64,6 +64,10 @@ class ActiveMode {
   /// The signing state of this mode: revoked keys and the newest versions seen. Outside [modeFolder], so a
   /// change of SDK key, "Clear cache" and the off switch all leave it alone.
   String get signingFile => '$folder/signing-$mode.json';
+
+  /// The organisation's signed settings this phone took in last, for this mode, as they came. Beside
+  /// [signingFile], and left alone by the same things.
+  String get settingsFile => '$folder/settings-$mode.json';
 }
 
 abstract class GateListener {

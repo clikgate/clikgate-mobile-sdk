@@ -31,6 +31,7 @@ responsibility.
 | IP address | every request | rate limiting, fraud checks, probabilistic matching | Stored only as an HMAC with a salt that rotates daily. For probabilistic matching, a separately salted HMAC lives in Redis for at most the matching window (max 24 h) |
 | Google Play Install Referrer | first launch (Android) | deterministic install attribution | The referrer string Play provides |
 | Installer package | first launch (Android) | attribution, fraud checks | e.g. `com.android.vending` |
+| Where a link open came from (Android) | when a Clikgate link opens the app through `handleIntent`, and on the install that link opened | fraud checks | What the intent says about the open: **the package name of the app that sent the link** (for example `com.whatsapp`), or the host of the web page it came from, without path or query (the activity's referrer, which the sending app sets itself and Clikgate treats as a claim); whether a browser may send such an intent; whether a click was already stored; and on Android 15 and later the package name of the app that started the activity, named by Android itself when that app shares its identity. While tracking is off the intent is not read for any of this. Nothing else about other apps is read, and the list of installed apps is never read. Not sent after opt-out or without consent where consent is required. In `restricted_mode` Clikgate keeps only whether the open came from an app or a web page |
 | Pasteboard contents | first launch only (iOS), only if the app opts in (1.2.0: `pasteboardMode` defaults to `off`) and the app's Clikgate setting enables it | deferred deep linking | Only a `cgdl_` token Clikgate's own landing page copied after the user tapped "Open in app" is sent; nothing else from the pasteboard leaves the device. Never read again after first launch. iOS 16+ shows the system "Allow Paste" prompt |
 | Paste step outcome (`pasteboard_outcome`) | first install only (iOS), only when the paste flow above runs | measuring the app's iPhone match rate | Not personal data: one of `token_found`, `no_link`, `no_token`, `denied`, `paste_control`, describing the paste step, never the pasteboard contents. Not sent when the user opted out or denied consent. No privacy-manifest change |
 | Launch URLs | when a link opens the app | deep linking, re-engagement | Only URLs on the app's Clikgate link domains or with a Clikgate click id |
@@ -176,7 +177,8 @@ from SDK endpoints and the hosted page; the app owner still sees them, flagged, 
   [ios.md](ios.md). Clikgate doesn't track users across apps or websites owned by other companies,
   so the SDK alone doesn't require ATT; if your app enables advertising-ID collection, you need ATT.
 - **Android**: for Play's Data safety form, declare: device or other IDs (installation ID; app
-  functionality, analytics), app activity (goals you send; analytics), and, if you enable
+  functionality, analytics), app activity (goals you send; analytics; and, for fraud prevention, the
+  package name of the app a Clikgate link was opened from), and, if you enable
   uninstall tracking, the push token. Data is encrypted in transit; users can request deletion
   (via your app's process, which calls the privacy API).
 

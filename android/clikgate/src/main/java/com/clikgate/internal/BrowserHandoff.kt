@@ -19,7 +19,7 @@ internal object SharedDomains {
     val HOSTS: Set<String> = setOf("ciz.to", "ciz.ng", "dev.ciz.to")
 
     fun host(url: String): String? =
-        Uri.parse(url).takeIf { it.scheme.equals("https", true) || it.scheme.equals("http", true) }
+        Uri.parse(url).takeIf { it.scheme.equals("https", true) }
             ?.host?.lowercase()?.takeIf { it in HOSTS }
 }
 

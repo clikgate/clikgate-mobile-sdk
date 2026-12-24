@@ -8,6 +8,7 @@ import '../layout/styles.dart';
 import '../runtime/extensions.dart';
 import '../runtime/runtime.dart';
 import '../runtime/values.dart';
+import '../safety/clock.dart';
 import '../safety/guard.dart';
 import '../trust/actions.dart';
 
@@ -148,7 +149,8 @@ class Catalog {
   Catalog(Map<Object?, Object?> json, {this.entries = const []})
       : active = json['active'] == true,
         reason = Entry.text(json['reason']),
-        settings = Entry.map(json['settings']) ?? const {},
+        _plain = Entry.map(json['settings']) ?? const {},
+        _signed = Entry.map(json['signed_settings']) ?? const {},
         revocations = json['revocations'],
         raw = json['messages'],
         showNow = Entry.map(json['show_now']),
@@ -166,7 +168,17 @@ class Catalog {
   final bool active;
   final String? reason;
 
-  final Map<Object?, Object?> settings;
+  /// The organisation's settings in force now. The manifest reader puts both forms there, never a manifest:
+  /// [_signed] holds the settings its own signer signed (`settings`) and when they end by the phone's own date
+  /// (`until`, in seconds since 1970), when this phone holds signed settings that passed every check. Until that
+  /// end they are used whole. After it, and without any, [_plain]: the unsigned ones, as far as they still count.
+  Map<Object?, Object?> get settings {
+    final until = _signed['until'];
+    return until is int && MsgClock.wallMs() < until * 1000 ? Entry.map(_signed['settings']) ?? _plain : _plain;
+  }
+
+  final Map<Object?, Object?> _plain;
+  final Map<Object?, Object?> _signed;
   final Object? revocations;
 
   /// The entries as the server listed them, before any check.
@@ -188,9 +200,14 @@ class Catalog {
   final List<Entry> entries;
 
   Map<Object?, Object?> get _limits => Entry.map(settings['limits']) ?? const {};
-  int get perDay => _int(_limits['per_day'], 1);
-  int get perWeek => _int(_limits['per_week'], 3);
-  int get perSession => _int(_limits['overlays_per_session'], 1);
+  // At least 1, and never above the most the dashboard lets an organisation set, whatever the manifest says
+  static const int maxPerDay = 50;
+  static const int maxPerWeek = 200;
+  static const int maxPerSession = 5;
+  int get perDay => _capped(_limits['per_day'], 1, maxPerDay);
+  int get perWeek => _capped(_limits['per_week'], 3, maxPerWeek);
+  int get perSession => _capped(_limits['overlays_per_session'], 1, maxPerSession);
+  static int _capped(Object? value, int none, int most) => value is int ? value.clamp(1, most) : none;
 
   /// The places that show several messages as a carousel.
   Set<String> get rotating => Entry.strings(settings['rotating_places']).toSet();
@@ -211,7 +228,8 @@ class Catalog {
   static const List<String> defaultQuiet = ['login', 'pin', 'otp', 'password', 'payment'];
 
   /// True on a screen where no pop-up message may appear: one the organisation listed, or one whose name
-  /// holds one of the quiet words.
+  /// holds one of the quiet words. The manifest reader lists the words that count: the built-in ones
+  /// ([defaultQuiet]) with the organisation's own added, unless signed settings turned the built-in ones off.
   bool quiet(String? screen) {
     if (screen == null) return false;
     final rules = Entry.map(settings['quiet']);
@@ -227,8 +245,6 @@ class Catalog {
     }
     return null;
   }
-
-  static int _int(Object? value, int otherwise) => value is int ? value : otherwise;
 }
 
 /// The words of one message as one person sees them.

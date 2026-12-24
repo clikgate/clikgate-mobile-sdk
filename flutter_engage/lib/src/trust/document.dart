@@ -1,6 +1,6 @@
 import 'canonical.dart';
 
-/// The two documents an organisation signs, in exactly their published shape. Anything else, however close, is
+/// The documents an organisation signs, in exactly their published shape. Anything else, however close, is
 /// not a document: a field too many, a number as text, a version this package doesn't know.
 ///
 /// A canonical text has its keys in one order and no white space, so the shape of everything but the message
@@ -25,6 +25,33 @@ abstract final class Documents {
 
   static final RegExp _revocation = RegExp(
     '^\\{"issued_at":($_whole),"org":"$_id","revoked_kid":"([a-z2-7]{16})","type":"revocation","v":1\\}\$',
+  );
+
+  static final RegExp _withdrawal = RegExp(
+    '^\\{"issued_at":($_whole),"message_id":"($_id)","mode":"(live|test)","org":"$_id",'
+    '"through_version":($_whole),"type":"withdrawal","v":1\\}\$',
+  );
+
+  /// A list of at most [most] of [item].
+  static String _list(String item, int most) => '\\[(?:$item(?:,$item){0,${most - 1}})?\\]';
+
+  // A screen name or a quiet word as a canonical text writes it: no control character, and a quote or a
+  // backslash behind a backslash. Counted in characters, not in the two halves some are stored as
+  static const String _plain = r'[^"\\\x00-\x1f\x7f';
+  static const String _escaped = r'\\["\\]';
+  static const String _label = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?';
+
+  /// The organisation's signed settings. The limits: 1 to 5 pop-ups in a session, 1 to 50 messages a day, 1 to
+  /// 200 a week. At most 200 quiet screens of 1 to 100 characters, at most 50 quiet words of 1 to 40 characters
+  /// without a capital letter, and no list of web domains or at most 200 host names.
+  static final RegExp _settings = RegExp(
+    '^\\{"mode":"(?:live|test)","not_after":$_whole,"org":"$_id","settings":\\{"limits":\\{'
+    '"overlays_per_session":[1-5],"per_day":(?:50|[1-4][0-9]|[1-9]),"per_week":(?:200|1[0-9]{2}|[1-9][0-9]?)\\},'
+    '"quiet":\\{"defaults":(?:true|false),"screens":${_list('"(?:$_plain]|$_escaped){1,100}"', 200)},'
+    '"words":${_list('"(?:${_plain}A-Z]|$_escaped){1,40}"', 50)}\\},'
+    '"web_domains":(?:null|${_list('"(?=[^"]{1,253}")(?:$_label\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?"', 200)})\\},'
+    '"type":"inapp_settings","v":1,"version":$_whole\\}\$',
+    unicode: true,
   );
 
   static bool _within(Object? value, int least, int most) => value is int && value >= least && value <= most;
@@ -60,6 +87,31 @@ abstract final class Documents {
       // Not canonical: not a document
     }
     return null;
+  }
+
+  /// The organisation's signed settings: exactly their seven keys in their canonical form, with `settings`
+  /// holding exactly its limits, its quiet screens and words, and its web domains or none. Signed settings
+  /// always end. Null when [text] isn't such a document.
+  static Map<Object?, Object?>? settings(String text) {
+    try {
+      if (_settings.hasMatch(text)) {
+        final d = readCanonical(text) as Map<Object?, Object?>;
+        // One more than a version is still a version
+        if (_within(d['version'], 1, maxVersion - 1) && _within(d['not_after'], 0, maxTime)) return d;
+      }
+    } on FormatException {
+      // Not canonical: not a document
+    }
+    return null;
+  }
+
+  /// A withdrawal notice: exactly its seven keys, in their canonical form. The match holds the message it names
+  /// (2), the mode it is for (3) and the last version it takes away (4). Null when [text] isn't a notice.
+  static RegExpMatch? withdrawal(String text) {
+    final match = _withdrawal.firstMatch(text);
+    return match != null && int.parse(match[1]!) <= maxTime && _within(int.parse(match[4]!), 1, maxVersion - 1)
+        ? match
+        : null;
   }
 
   /// The key ID a revocation notice names, when [text] is a notice: exactly its five keys, in their canonical

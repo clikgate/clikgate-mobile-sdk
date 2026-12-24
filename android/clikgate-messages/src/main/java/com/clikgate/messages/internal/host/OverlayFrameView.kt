@@ -294,6 +294,15 @@ internal class OverlayFrameView(
 
     // ------------------------------------------------------------------------------------------------ touch
 
+    /** When the message came up (0 for one drawn again in place). */
+    private var shownAt = 0L
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        // A touch that began as the message appeared was aimed at the screen underneath: it does nothing
+        if (shownAt != 0L && event.downTime - shownAt < TAP_GUARD_MS) return true
+        return super.dispatchTouchEvent(event)
+    }
+
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
         // A message that is leaving keeps touches off the screen underneath, and off itself
         if (leaving) return true
@@ -366,6 +375,7 @@ internal class OverlayFrameView(
 
     /** Brings the message in ([animated] false, or animations off on the phone: at once). */
     fun enter(animated: Boolean) {
+        if (animated) shownAt = android.os.SystemClock.uptimeMillis()
         val p = panel ?: return
         if (!animated || !Motion.animationsOn(context)) return
         scrim.alpha = 0f
@@ -438,6 +448,7 @@ internal class OverlayFrameView(
         const val COLUMN_MAX_WIDTH_DP = 600f
         private const val SCRIM = 0x66000000
         private const val ENTER_MS = 220L
+        private const val TAP_GUARD_MS = 300L
         const val LEAVE_MS = 160L
         private const val SETTLE_MS = 160L
         private const val SWIPE_CLOSE_SHARE = 0.33f

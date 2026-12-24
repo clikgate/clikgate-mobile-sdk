@@ -27,7 +27,7 @@ final class URLSessionTransport: HTTPTransport, @unchecked Sendable {
         config.httpCookieAcceptPolicy = .never
         config.httpShouldSetCookies = false
         config.urlCache = nil
-        return URLSession(configuration: config)
+        return Clikgate.session(config)
     }
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
@@ -47,8 +47,9 @@ final class URLSessionTransport: HTTPTransport, @unchecked Sendable {
 struct SystemClock: ClikgateClock {
     func now() -> Date { Date() }
     func sleep(seconds: Double) async {
+        // (NaN isn't above 0; a wait too long for the nanosecond count is cut, not a crash)
         guard seconds > 0 else { return }
-        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+        try? await Task.sleep(nanoseconds: UInt64(min(seconds, 1e9) * 1e9))
     }
 }
 
@@ -96,7 +97,7 @@ class SystemKeychain: KeychainStoring, @unchecked Sendable {
     }
 
     private func write(_ id: String, _ account: String, _ accessible: CFString) {
-        let data = Data(id.utf8)
+        let data = Bytes.utf8(id)
         let attrs: [String: Any] = [
             kSecValueData as String: data,
             kSecAttrAccessible as String: accessible,

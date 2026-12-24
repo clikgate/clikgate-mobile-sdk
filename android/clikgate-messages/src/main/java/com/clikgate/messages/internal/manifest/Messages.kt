@@ -308,7 +308,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         // made at all (no answer could ever be used)
         if (!trusted) {
             Updates.stop()
-            return MsgLog.d("no signing key for this mode: nothing is fetched")
+            return MsgLog.d("no signing key for this mode")
         }
         if (manifest == null) loadStored()
         watchNetwork()
@@ -429,7 +429,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             // (the module was stopped while this waited its turn: no call, and no failure either)
             if (!Updates.on() || (counted && !Updates.take(Updates.manifests))) {
                 // Not a failure: it is asked for again when the oldest call of the hour leaves it
-                if (Updates.on()) MsgLog.d("30 manifest calls in the last hour: this one waits")
+                if (Updates.on()) MsgLog.d("30 manifest calls in an hour: waiting")
                 return@onNetwork MessageThreads.onState({ Updates.capped() }) { Updates.capped() }
             }
             val answer = MessagesRuntime.http.call("GET", MSG + path, null, headers, MAX_MANIFEST)
@@ -455,7 +455,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         if (own) m.json.remove("values")
         write(File(dir ?: return, "manifest.body"), if (own) m.json.toString().toByteArray() else body)
         write(File(dir ?: return, "manifest.meta"), JSONObject().put("etag", if (own) "" else tag ?: "").toString().toByteArray())
-        if (m.active) accept(m, null)
+        accept(m, null)
     }
 
     private fun loadStored() {
@@ -476,7 +476,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         m.showNow = null
         // Read back from the phone's own storage: the signature of bytes this phone checked before isn't worked out
         // again, but the key, the mode, the app, revocations and the end date are looked at every time
-        if (m.active) accept(m, readJson(File(d, "manifest.checked")) ?: JSONObject())
+        accept(m, readJson(File(d, "manifest.checked")) ?: JSONObject())
     }
 
     private fun parse(body: ByteArray): Manifest? = try {
@@ -489,8 +489,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     }
 
     /**
-     * A manifest: its revocation notices are taken in first; then each message's signature is checked, its layout
-     * read strictly and every action checked. A message that fails any of it is left out with its reason while
+     * A manifest: its revocation notices are taken in first, then its withdrawal notices, then its signed settings;
+     * then each message's signature is checked, its layout read strictly and every action checked. A message that fails any of it is left out with its reason while
      * the rest is used. Then the images are fetched and the places asked again.
      *
      * [checked] is null for a manifest from the network; for one read back from the phone's storage it holds
@@ -502,6 +502,16 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         val remembered = signing ?: return
         if (checked != null && !remembered.whole) return
         seal.revocations(m.revocations)
+        seal.withdrawals(m.json.optJSONArray("withdrawals"))
+        // A manifest that says the messages are off still brings its notices: a key that was revoked and a message
+        // that was withdrawn are remembered whatever else the server says, so it can't hold one back by saying "off"
+        if (!m.active) {
+            remembered.save()
+            return
+        }
+        val now = clock()
+        // The settings that count from here on: the signed ones, when they hold by both clocks
+        m.rule(seal.settings(m.json.optJSONObject("signed_settings"), maxOf(now, now + Updates.skew)), seal.last)
         m.signers = seal.signers()
         val density = app.resources.displayMetrics.density
         val low = (app.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
@@ -510,7 +520,6 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
         val phone = MessagesRuntime.gate.previewId
         val asked = if (testKey && phone != null) m.showNow?.optString("message_id") else null
         var previews = 0
-        val now = clock()
         val known: ((String) -> String?)? = if (checked == null) null else ({ digest -> Entry.text(checked, digest) })
         // The actions the app has registered, as they are whenever a button is checked: one registered later counts
         val customKeys: Set<String> = actions.keys
@@ -542,7 +551,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
                 id, opened.version, opened.variant, Entry.text(message, "place_key")?.takeIf { format?.overlay == false }, opened.preview,
             )
             val reason = Guard.run(GuardSite.PARSE, null, SkipReason.INTERNAL_ERROR) {
-                check(o, opened, ref, format, m.settings, customKeys, density, low, out, story)
+                check(o, opened, ref, format, m.policy, customKeys, density, low, out, story)
             }
             if (reason != null) Safety.refuse(ref, reason) else signedBy.put(opened.digest, opened.keyId)
         }
@@ -602,8 +611,15 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
      * once more at its last moment ([show]), so none falls between.
      */
     private fun checkClock(force: Boolean = false) {
-        if (manifest == null) return
+        val m = manifest ?: return
         val now = sched()
+        // The signed settings in force ended: the manifest is read again as at a launch, with the settings that
+        // count now, so that every button is checked against the web domains that count now too
+        if (ended(m) || m.ended) {
+            m.ended = false
+            m.showNow = null
+            return accept(m, dir?.let { readJson(File(it, "manifest.checked")) } ?: JSONObject())
+        }
         if (!force && (nextMoment == 0L || now < nextMoment)) return armClock(now)
         MessagesRuntime.invalidate()
         onMain {
@@ -619,6 +635,18 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             if (MessagesRuntime.storyShowing) MessagesRuntime.stories.check()
         }
         watchClock(now)
+    }
+
+    /**
+     * Have the signed settings in force ended, by either clock? Then they count no longer from this moment: the
+     * limits and the quiet screens are the ones of a phone that holds none. State thread.
+     */
+    private fun ended(m: Manifest): Boolean {
+        val now = clock()
+        if (m.until == 0L || maxOf(now, now + Updates.skew) < m.until) return false
+        m.rule(null, seal?.last ?: JSONObject())
+        m.ended = true
+        return true
     }
 
     private fun armClock(now: Long) {
@@ -646,6 +674,8 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             }
         }
         if (previews) MessagesRuntime.gate.pairingEnds.let { if (it > now && it < next) next = it }
+        // The signed settings end by whichever clock is ahead ([ended])
+        for (at in longArrayOf(m.until, m.until - Updates.skew)) if (at > now && at < next) next = at
         return if (next == Long.MAX_VALUE) 0L else next
     }
 
@@ -878,6 +908,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     private fun eligible(e: Entry, m: Manifest, now: Long, overlay: Boolean, showing: Boolean = false): Boolean {
         if (e.preview) return false
         if (!within(e, now)) return false
+        ended(m)
         ledger.blocked(e, m, now, overlay, showing)?.let { return no(e, it) }
         if (!Safety.mayShow(e.ref)) return no(e, "failed in this launch")
         return true
@@ -1081,7 +1112,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             // A screen named now is asked about again when the host lets pop-ups through (what waits for the app
             // to open, a goal or a link waits by itself)
             if (moment == MOMENT_SCREEN) missedScreen = screenSince
-            MsgLog.d("the app's host lets no pop-up message through now")
+            MsgLog.d("the host lets no pop-up through now")
             return
         }
         val now = sched()
@@ -1168,7 +1199,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
                     // time: the screen may have changed to a quiet one (a preview, "Show now" and a follow-on are
                     // asked for, so no screen is too quiet for them), and the message may have been stopped or the
                     // key that signed it revoked by the manifest that came meanwhile
-                    val allowed: () -> Boolean = { (force || mayCover()) && mayStay(e, sched(), force) }
+                    val allowed: () -> Boolean = { (force || mayCover()) && !Manifest.typedOnQuiet(e, screen) && mayStay(e, sched(), force) }
                     val request = OverlayRequest(e.ref, e.format, allowed) { w -> input(e, w) }
                     if (host.show(request)) {
                         forcedShow = force
@@ -1177,7 +1208,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
                     }
                 } else if (!MessagesRuntime.popUps) {
                     // The app's host took pop-ups back between the choice and this moment
-                    MsgLog.d("${e.id}: the app's host lets no pop-up message through now")
+                    MsgLog.d("${e.id}: the host lets no pop-up through now")
                     if (!force) MessageThreads.onState { missed(e.id) }
                 } else if (force && tries < SHOW_TRIES) {
                     // The message it replaces is still leaving
@@ -1208,7 +1239,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
     override fun followOn(messageId: String, source: ActionSource) {
         val from = source.session.ref
         MessageThreads.onState {
-            val e = manifest?.entry(messageId) ?: return@onState MsgLog.d("$messageId: follow-on not in the manifest")
+            val e = manifest?.entry(messageId) ?: return@onState MsgLog.d("$messageId: follow-on unknown")
             if (e.overlay) {
                 show(e, true, true)
             } else {
@@ -1318,7 +1349,7 @@ internal object Messages : MessageSource, DisplayListener, SkipReporter, TapList
             val parts = layout.parts.map { part -> StoryPart(part.id, part.durationMs) { w -> input(e, w, part.content) }.also { it.background = part.background } }
             // Asked again as it goes up: the screen may have turned quiet (a tap on a circle is asked for), and the
             // story may have been stopped meanwhile
-            val allowed = { up: Boolean -> (up || force || fromCircle || mayCover()) && mayStay(e, sched(), force) }
+            val allowed = { up: Boolean -> (up || force || fromCircle || mayCover()) && !Manifest.typedOnQuiet(e, screen) && mayStay(e, sched(), force) }
             Story(e.ref, parts, seen(e), allowed)
         }
         onMain {

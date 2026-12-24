@@ -90,9 +90,9 @@ class MsgURLSessionAssetFetcher: NSObject, MsgAssetFetching, URLSessionDelegate,
     // MARK: What the session calls (by these names)
 
     @objc(URLSession:task:willPerformHTTPRedirection:newRequest:completionHandler:)
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        completionHandler(nil)   // images never redirect
+    func urlSession(_ session: AnyObject, task: AnyObject, willPerformHTTPRedirection response: AnyObject,
+                    newRequest request: AnyObject, completionHandler: @convention(block) (AnyObject?) -> Void) {
+        completionHandler(nil)   // images never redirect (plain objects: nothing of the call is read)
     }
 
     @objc(URLSession:dataTask:didReceiveResponse:completionHandler:)

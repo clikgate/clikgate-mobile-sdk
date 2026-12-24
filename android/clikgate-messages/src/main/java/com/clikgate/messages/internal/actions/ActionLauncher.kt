@@ -75,6 +75,8 @@ internal interface TapListener {
 internal class ActionLauncher(private val listener: TapListener) : ActionPerformer {
     override fun perform(action: SafeAction, source: ActionSource): Boolean {
         val overlay = source.session.ref.placeKey == null
+        // Tapped through another app's window drawn over the message: only closing it is done
+        if (action.kind != SafeAction.Kind.CLOSE && SystemClock.uptimeMillis() - Guard.coveredAt < 1_000L) return false
         if (!listener.live(source.session.ref)) {
             // Its time ran out while it was on screen: the tap opens nothing and counts for nothing, a pop-up
             // closes, and what is in the places is asked about again
@@ -121,7 +123,7 @@ internal class ActionLauncher(private val listener: TapListener) : ActionPerform
                     lastCustom = Triple(action.target ?: "", ref, SystemClock.uptimeMillis())
                     handler(given)
                 } catch (t: Throwable) {
-                    MsgLog.d("tap: the app's custom action handler threw (${t.javaClass.simpleName})")
+                    MsgLog.d("tap: custom action threw (${t.javaClass.simpleName})")
                     Safety.note(ref, SkipReason.ACTION_FAILED)
                 }
             }
@@ -220,7 +222,7 @@ internal class ActionLauncher(private val listener: TapListener) : ActionPerform
             val last = lastCustom ?: return
             if (last.first != key || SystemClock.uptimeMillis() - last.third > LATE_FAILURE_MS) return
             lastCustom = null
-            MsgLog.d("tap: the app's custom action handler failed afterwards")
+            MsgLog.d("tap: custom action failed afterwards")
             Safety.note(last.second, SkipReason.ACTION_FAILED)
         }
 

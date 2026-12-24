@@ -155,6 +155,11 @@ internal class Core(
     private var launchUrl: String? = null
     private val pendingUrls = ArrayList<String>()
     private val candidateUrls = ArrayList<String>()
+    /** Where the link opens the system told the SDK about came from, by URL, until each is sent with its link. */
+    private val openSources = HashMap<String, JSONObject>()
+
+    /** False while the person has tracking switched off: nothing about them is read, kept or sent then. */
+    val tracking: Boolean get() = storage.trackingEnabled
 
     private var foreground = false
     private var seenFirstForeground = false
@@ -490,6 +495,7 @@ internal class Core(
         refuseAllGoals("consent_denied")
         consentBufferedUrls.clear()
         pendingUrls.clear()
+        openSources.clear()
         openPending = null
         launchUrl = null
         pendingOpenClickIds = null
@@ -865,6 +871,7 @@ internal class Core(
         if (config.probabilisticMatching && purposeAllowed(consentValues.attribution)) put("screen", d.screen() ?: JSONObject.NULL)
         val url = launchUrl
         put("launch_url", url ?: JSONObject.NULL)
+        openSources[url]?.let { put("open_source", it) }
         put("install_referrer", storage.referrerJson?.let { JSONObject(it) } ?: JSONObject.NULL)
         put("installer_package", d.installerPackage() ?: JSONObject.NULL)
         put("push", currentPushJson() ?: JSONObject.NULL)
@@ -973,7 +980,7 @@ internal class Core(
             }
         }
 
-        val retryAfter = body.optLong("retry_after_ms", -1).takeIf { !body.isNull("retry_after_ms") && it >= 0 }
+        val retryAfter = body.optLong("retry_after_ms", -1).takeIf { !body.isNull("retry_after_ms") && it >= 0 }?.let { minOf(it, MAX_WAIT_MS) }
         val pending = attribution?.str("status") == ClikgateAttribution.STATUS_PENDING
         if (retryAfter != null && installPolls < MAX_INSTALL_POLLS && storage.trackingEnabled) {
             installPolls++
@@ -1044,11 +1051,19 @@ internal class Core(
         }
     }
 
-    /** Called with a URL the app was opened with. Returns true if it's a Clikgate URL. */
-    fun handleUrl(url: String): Boolean {
+    /**
+     * Called with a URL the app was opened with. Returns true if it's a Clikgate URL. [source]: what the system
+     * said about where the open came from, sent with the link as `open_source`; null when the app passed a URL.
+     */
+    fun handleUrl(url: String, source: JSONObject?): Boolean {
         val uri = Uri.parse(url)
         val known = isClikgateUrl(uri)
         runSerial {
+            // Kept only for a link that is sent, now or once the app's link domains are known; never while tracking is off
+            if (source != null && storage.trackingEnabled && (known || !configReady)) {
+                if (openSources.size >= 10) openSources.clear()
+                openSources[url] = source.put("had_last_click", storage.lastClickJson != null)
+            }
             if (known) {
                 enqueueUrl(url)
             } else if (!configReady && (uri.scheme == "http" || uri.scheme == "https")) {
@@ -1101,11 +1116,14 @@ internal class Core(
             for (name in uri.queryParameterNames) data[name] = uri.getQueryParameter(name)
         } catch (_: Exception) {
         }
-        return ClikgateDeepLink(url, uri.path, data, false, uri.getQueryParameter("cg_click_id"), null, null, null)
+        // Not checked with Clikgate (no consent yet, or tracking is off): it carries no click id, so an app that
+        // forwards clickId never passes on one that anyone could have typed into a link
+        return ClikgateDeepLink(url, uri.path, data, false, null, null, null, null)
     }
 
     private fun sendResolve(url: String, deliver: Boolean = true) {
         val body = JSONObject().put("url", url).put("consent", consentBody())
+        openSources.remove(url)?.let { body.put("open_source", it) }
         ClickIds.fromUrl(url)?.let {
             body.put("google_click_ids", it)
             pendingOpenClickIds = it
@@ -1914,6 +1932,7 @@ internal class Core(
             queue.clear()
             refuseAllGoals("opted_out")
             pendingUrls.clear()
+            openSources.clear()
             openPending = null
         }
         if (storage.installDone) {

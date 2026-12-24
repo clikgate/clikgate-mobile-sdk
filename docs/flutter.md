@@ -829,6 +829,39 @@ after some seconds on a screen, after a goal is reached, or after the app was op
 organisation sets the limits (by default one message a day and three a week per person, and one pop-up per
 session) and the quiet screens. No pop-up appears while the keyboard is up or the app is in the background.
 
+- **A message's own limit only narrows.** A message can be given a lower day or week limit than your
+  organisation's. A higher one is not used: the organisation's limit is the ceiling.
+- **The most the app accepts** is 50 messages a day, 200 a week and 5 pop-ups in a session, whatever it is sent.
+- **The built-in quiet words** (login, pin, otp, password, payment) always apply, and the quiet screens and
+  words your organisation lists are added to them. Only settings your organisation's own signer signed can
+  turn the built-in words off (see "Signed settings and ended messages" below).
+
+### Signed settings and ended messages
+
+- **Ending a message is signed too.** When your team ends or archives a message, your signer signs a
+  withdrawal notice for it, and the app takes the notice in before it looks at any message. From then on the
+  app refuses every version of that message up to the one that was ended, in every variant, also when the
+  message is offered again later without the notice: this is kept with the versions the app remembers, for
+  good. A version published after that shows as usual. A notice counts only when one of the keys built into
+  the app signed it, for the app's mode; any other is ignored. Pausing a message makes no notice, so a pause
+  can be undone.
+- **Signed settings.** Your organisation's limits, its quiet screens and words and its list of allowed web
+  domains can be signed by your signer like a message. The app then uses the signed settings whole, and
+  nothing unsigned can replace or widen them:
+
+  | The app | Limits | Built-in quiet words | Quiet screens and words | Web domains |
+  |---|---|---|---|---|
+  | holds signed settings that are valid now | the signed ones | on, unless the signed settings turn them off | the signed ones | the signed list |
+  | held signed settings before, and none is valid now (they ended, or their key was revoked) | 1 a day, 3 a week, 1 pop-up a session | on | the unsigned ones, added | the unsigned list, and only hosts the last signed list also had |
+  | never received signed settings | the unsigned ones, at most 50 a day, 200 a week and 5 a session | on | the unsigned ones, added | the unsigned list |
+
+  Signed settings always carry an end, and Clikgate asks your signer for new ones before it comes. The app
+  keeps the signed settings it took in last beside what it remembers about signatures (`clearCache()` leaves
+  both), checks them again at every launch and with every answer from Clikgate, and never goes back to an
+  older version of them. Once an app has taken in signed settings it never trusts unsigned limits again, so
+  keep your signer reachable: if signed settings run out and no new ones arrive, messages keep showing at the
+  lowest limits until they do.
+
 ### How changes reach the phone
 
 How messages reach the phone without an app restart: while the app is in front, the add-on asks Clikgate a tiny
@@ -838,7 +871,7 @@ come at once then too), once when the app comes back to the front after the inte
 the add-on succeeds after one that couldn't reach Clikgate. A publish, edit or pause reaches an open app within about 4 minutes with the default interval.
 
 - `checkInterval`: 60 seconds to 15 minutes, 3 minutes when left out. A value outside is clamped, with one line in
-  the debug log. Clikgate may lengthen it for every phone; it is never shorter than what you set. "Check my setup"
+  the debug log. Clikgate may lengthen it for every phone, to one check an hour at the most; it is never shorter than what you set. "Check my setup"
   shows the interval each app uses.
 - A check is skipped when the add-on talked to Clikgate within the interval anyway (sending events, for example).
 - Never in the background: the timers stop when the app leaves the front.
@@ -880,12 +913,13 @@ did or didn't show, with internal ids and reason codes only. Then look for:
   `true`. Your organisation's "Pause all", or Clikgate stopping messages, takes them down on every phone within one
   check. After the app closed twice while a message was being drawn, messages are off on that phone for a day; after
   repeated errors, until the next launch.
-- **A quiet screen.** No pop-up shows on a screen whose name holds `login`, `pin`, `otp`, `password` or `payment`, on
-  a screen your organisation listed as quiet, or on a page without a name while your app names its others.
+- **A quiet screen.** No pop-up shows on a screen whose name holds `login`, `pin`, `otp`, `password` or `payment`
+  (or a quiet word your organisation added), on a screen your organisation listed as quiet, or on a page without
+  a name while your app names its others.
 - **An image still downloading.** A message appears only once every image it needs is on the phone and checked.
   The first time, that takes a moment; `ClikgateMessages.clearCache()` deletes the stored images and messages so
-  you can try the first download again (while the add-on sleeps it does nothing). It never forgets a revoked key or
-  the newest version seen of a message. With a test SDK key it also forgets suspected crashes; with a live key they
+  you can try the first download again (while the add-on sleeps it does nothing). It never forgets a revoked key,
+  the newest version seen of a message (an ended message stays ended) or your organisation's signed settings. With a test SDK key it also forgets suspected crashes; with a live key they
   are kept, so the crash protection stays on.
 - **No host widget or observer.** Without `ClikgateMessagesHost` no pop-up can show; without the observer Back
   doesn't close one. "Check my setup" names both.

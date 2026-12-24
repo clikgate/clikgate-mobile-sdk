@@ -38,7 +38,9 @@ internal class ActionPolicy(
         /**
          * The policy of a manifest: [settings] is its `settings` object, whose `action_policy` is
          * `{"allowed_web_domains": [...] | null}` (hosts in lowercase punycode). No `action_policy` at all: the
-         * phone's own checks alone. One that is there but isn't what it should be allows no web page.
+         * phone's own checks alone. One that is there but isn't what it should be allows no web page. A list
+         * under `narrow` only takes hosts away: of a list of allowed domains, those it doesn't hold; with no such
+         * list, it is the list.
          */
         fun read(
             settings: JSONObject?,
@@ -46,16 +48,14 @@ internal class ActionPolicy(
             customKeys: Set<String>?,
             ownsUri: (String) -> Boolean,
         ): ActionPolicy {
-            if (settings == null || !settings.has("action_policy") || settings.isNull("action_policy")) {
-                return ActionPolicy(null, null, customKeys, links, ownsUri)
-            }
-            val policy = settings.opt("action_policy") as? JSONObject
-            val web = if (policy != null && (!policy.has("allowed_web_domains") || policy.isNull("allowed_web_domains"))) {
+            val policy = settings?.opt("action_policy") as? JSONObject
+            val web = if (settings == null || settings.isNull("action_policy") || (policy != null && policy.isNull("allowed_web_domains"))) {
                 null
             } else {
                 hosts(policy?.opt("allowed_web_domains")) ?: emptySet()
             }
-            return ActionPolicy(null, web, customKeys, links, ownsUri)
+            val narrow = hosts(settings?.opt("narrow"))
+            return ActionPolicy(null, if (narrow == null || web == null) web ?: narrow else web.filterTo(HashSet()) { it in narrow }, customKeys, links, ownsUri)
         }
 
         /** The real domain names in a list; null when it isn't a list. */
@@ -386,8 +386,8 @@ internal class Address private constructor(@JvmField val scheme: String, @JvmFie
         }
 
         /**
-         * A real domain name: at least two labels, the last one with a letter. Not an IP address in any spelling
-         * (dotted, a single number, hexadecimal or octal parts) and not a single word (a machine's own name).
+         * A real domain name: at least two labels, the last one starting with a letter. So not an IP address in any
+         * spelling (dotted, a single number, hexadecimal or octal parts) and not a single word (a machine's own name).
          */
         fun isDomain(host: String): Boolean {
             if (host.isEmpty() || host.length > 253 || '_' in host) return false
@@ -397,10 +397,8 @@ internal class Address private constructor(@JvmField val scheme: String, @JvmFie
                 if (l.isEmpty() || l.length > 63 || l.startsWith("-") || l.endsWith("-")) return false
             }
             val last = labels.last()
-            if (!last.any { it.isAsciiLetter() } || last.length < 2) return false
-            // Hexadecimal parts (0x7f.0x0.0x0.0x1) have letters but are still numbers
-            if (labels.all { l -> l.all { it in '0'..'9' } || (l.startsWith("0x") && l.length > 2 && l.drop(2).all { it.isHex() }) }) return false
-            return true
+            // Hexadecimal parts (0x7f.0x0.0x0.0x1) have letters but start with a digit, as every number does
+            return last.length >= 2 && last[0].isAsciiLetter()
         }
 
         private fun Char.isAsciiLetter(): Boolean = this in 'a'..'z' || this in 'A'..'Z'

@@ -145,11 +145,111 @@ internal class RulesTest {
     }
 
     @Test
+    fun limitsNeverGoAboveTheMostAnOrganisationCanSet() {
+        val m = Manifest(obj("active" to true, "settings" to obj("limits" to obj("per_day" to 9999, "per_week" to 9999, "overlays_per_session" to 9999))))
+        assertEquals(Manifest.MAX_PER_DAY, m.perDay)
+        assertEquals(Manifest.MAX_PER_WEEK, m.perWeek)
+        assertEquals(Manifest.MAX_PER_SESSION, m.perSession)
+        // A message's own limits are held to the same ceilings
+        val ledger = Ledger(null)
+        val now = 10 * Ledger.DAY_MS
+        val greedy = entry("iam_g", "limits" to obj("per_day" to 9999, "per_week" to 9999))
+        repeat(Manifest.MAX_PER_DAY) { ledger.view("iam_$it", now - 1000 - it) }
+        assertEquals("daily limit reached", ledger.blocked(greedy, m, now, overlay = false))
+    }
+
+    @Test
+    fun aMessageThatAsksForTypedTextNeverCoversAScreenNamedWithABuiltInQuietWord() {
+        val typed = entry("iam_t", "content" to obj("blocks" to arr(obj("type" to "question", "questions" to arr(obj("id" to "q1", "kind" to "short_text"))))))
+        val choice = entry("iam_c", "content" to obj("blocks" to arr(obj("type" to "question", "questions" to arr(obj("id" to "q1", "kind" to "single_choice"))))))
+        assertTrue(Manifest.typedOnQuiet(typed, "LoginScreen"))
+        assertTrue(Manifest.typedOnQuiet(typed, "payment_review"))
+        assertFalse(Manifest.typedOnQuiet(typed, "home"))
+        assertFalse(Manifest.typedOnQuiet(typed, null))
+        assertFalse(Manifest.typedOnQuiet(choice, "LoginScreen"))
+        // Text a message shows can't pass for a question's kind: quotes inside a string are escaped
+        val quoted = entry("iam_q", "translations" to obj("en" to obj("t1" to "\"kind\":\"short_text\"")))
+        assertFalse(Manifest.typedOnQuiet(quoted, "LoginScreen"))
+    }
+
+    @Test
     fun quietScreensAreTheListedOnesAndAnyNamedWithAQuietWord() {
         val m = Manifest(obj("active" to true, "settings" to obj("quiet" to obj("screens" to arr("checkout"), "words" to arr("login", "pin")))))
         assertTrue(m.quiet("checkout"))
         assertTrue(m.quiet("PinEntry"))
         assertFalse(m.quiet("home"))
         assertTrue("the default words", Manifest(obj("active" to true)).quiet("payment_review"))
+        // Words the manifest lists are added to the built-in ones and never take their place: nobody signed them
+        assertTrue(m.quiet("payment_review"))
+        assertTrue(m.quiet("OtpScreen"))
+        assertTrue(Manifest(obj("active" to true, "settings" to obj("quiet" to obj("words" to arr())))).quiet("PasswordReset"))
+    }
+
+    @Test
+    fun aMessagesOwnLimitOnlyNarrowsTheOrganisations() {
+        val m = Manifest(obj("active" to true, "settings" to obj("limits" to obj("per_day" to 2, "per_week" to 3))))
+        val now = 10 * Ledger.DAY_MS
+        val ledger = Ledger(null)
+        val wide = entry("iam_w", "limits" to obj("per_day" to 9, "per_week" to 9))
+        val narrow = entry("iam_n", "limits" to obj("per_day" to 1, "per_week" to 2))
+        val none = entry("iam_z", "limits" to obj("per_day" to 0, "per_week" to -1))
+        ledger.view("iam_a", now - 1000)
+        assertEquals("daily limit reached", ledger.blocked(narrow, m, now, overlay = false))
+        assertNull(ledger.blocked(wide, m, now, overlay = false))
+        assertNull("no limit of its own: the organisation's", ledger.blocked(none, m, now, overlay = false))
+        ledger.view("iam_b", now - 500)
+        assertEquals("a wider limit of its own is not used", "daily limit reached", ledger.blocked(wide, m, now, overlay = false))
+        assertEquals("daily limit reached", ledger.blocked(none, m, now, overlay = false))
+        ledger.view("iam_c", now - 2 * Ledger.DAY_MS)
+        assertEquals("weekly limit reached", ledger.blocked(wide, m, now + Ledger.DAY_MS, overlay = false))
+        assertEquals("weekly limit reached", ledger.blocked(none, m, now + Ledger.DAY_MS, overlay = false))
+    }
+
+    @Test
+    fun aPhoneThatOnceTookInSignedSettingsNeverTrustsUnsignedOnesAgain() {
+        val unsigned = obj(
+            "limits" to obj("per_day" to 50, "per_week" to 200, "overlays_per_session" to 5),
+            "quiet" to obj("screens" to arr("home"), "words" to arr("promo")),
+            "action_policy" to obj("allowed_web_domains" to arr("payease.com", "evil.example")),
+        )
+        fun web(m: Manifest) = com.clikgate.messages.internal.gate.ActionPolicy.read(m.policy, emptyMap(), null) { false }.webDomains
+        val m = Manifest(obj("active" to true, "settings" to unsigned))
+        assertEquals(listOf(50, 200, 5), listOf(m.perDay, m.perWeek, m.perSession))
+        // Signed settings in force: used whole, and only they can turn the built-in quiet words off
+        val signed = obj(
+            "not_after" to 1_798_675_260L,
+            "settings" to obj(
+                "limits" to obj("per_day" to 2, "per_week" to 5, "overlays_per_session" to 1),
+                "quiet" to obj("defaults" to false, "screens" to arr("checkout"), "words" to arr("cvv")),
+                "web_domains" to arr("payease.com", "help.payease.com"),
+            ),
+        )
+        m.rule(signed, signed.getJSONObject("settings"))
+        assertEquals(listOf(2, 5, 1), listOf(m.perDay, m.perWeek, m.perSession))
+        assertEquals(1_798_675_260_000L, m.until)
+        assertTrue(m.quiet("checkout"))
+        assertTrue(m.quiet("CvvEntry"))
+        assertFalse("the unsigned screens and words don't count", m.quiet("home") || m.quiet("PromoPage"))
+        assertFalse("the built-in words are off, by the organisation's signed choice", m.quiet("LoginScreen"))
+        assertEquals(setOf("payease.com", "help.payease.com"), web(m))
+        // They ended, or their key was revoked: the lowest limits, the built-in words on, web domains only narrowed
+        m.rule(null, signed.getJSONObject("settings"))
+        assertEquals(listOf(1, 3, 1), listOf(m.perDay, m.perWeek, m.perSession))
+        assertEquals(0L, m.until)
+        assertTrue(m.quiet("LoginScreen") && m.quiet("home") && m.quiet("PromoPage"))
+        assertFalse(m.quiet("checkout"))
+        assertEquals(setOf("payease.com"), web(m))
+        // An unsigned policy that isn't what it should be allows no web page there either
+        val broken = Manifest(obj("active" to true, "settings" to obj("action_policy" to "all")))
+        broken.rule(null, signed.getJSONObject("settings"))
+        assertEquals(emptySet<String>(), web(broken))
+        // And with no unsigned list, the signed list held last
+        val bare = Manifest(obj("active" to true))
+        bare.rule(null, signed.getJSONObject("settings"))
+        assertEquals(setOf("payease.com", "help.payease.com"), web(bare))
+        // A phone that holds no settings any more, only the version it once took in: the unsigned list as it is
+        m.rule(null, JSONObject())
+        assertEquals(listOf(1, 3, 1), listOf(m.perDay, m.perWeek, m.perSession))
+        assertEquals(setOf("payease.com", "evil.example"), web(m))
     }
 }

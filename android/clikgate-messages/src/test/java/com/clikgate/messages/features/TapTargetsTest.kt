@@ -207,7 +207,74 @@ internal class TapTargetsTest : FeatureTest() {
         assertEquals((base[0] + message.width - 26 * d).toInt(), at[0] + close.width / 2)
         assertEquals((base[1] + 26 * d).toInt(), at[1] + close.height / 2)
         // And it closes the pop-up from its very corner
+        advance(300)
         touchBy(close, 1, 1)
+        await(what = "the pop-up to close") { !MessagesRuntime.overlayShowing }
+    }
+
+    @After
+    fun nothingIsOverTheApp() {
+        com.clikgate.messages.internal.safety.Guard.coveredAt = -1_000L
+    }
+
+    /** A finger down and up in the middle of [target] that reaches the app through another app's window over it. */
+    private fun coveredTouch(target: View) {
+        val root = content()
+        val at = IntArray(2)
+        val base = IntArray(2)
+        target.getLocationInWindow(at)
+        root.getLocationInWindow(base)
+        val t = SystemClock.uptimeMillis()
+        for ((action, time) in listOf(MotionEvent.ACTION_DOWN to t, MotionEvent.ACTION_UP to t + 40)) {
+            val event = MotionEvent.obtain(t, time, action, (at[0] - base[0] + target.width / 2).toFloat(), (at[1] - base[1] + target.height / 2).toFloat(), 0)
+            org.robolectric.util.ReflectionHelpers.callStaticMethod<Any>(
+                MotionEvent::class.java, "nativeSetFlags",
+                org.robolectric.util.ReflectionHelpers.ClassParameter.from(Long::class.javaPrimitiveType, org.robolectric.util.ReflectionHelpers.getField<Long>(event, "mNativePtr")),
+                org.robolectric.util.ReflectionHelpers.ClassParameter.from(Int::class.javaPrimitiveType, 0x1),
+            )
+            assertEquals(0x1, event.flags and 0x1)
+            root.dispatchTouchEvent(event)
+            event.recycle()
+        }
+        idle()
+        advance(400)
+        idle()
+        settle(200)
+    }
+
+    @Test
+    fun aTapThroughAnotherAppsWindowRunsNoButtonAndStillClosesAPopUp() {
+        handlers()
+        val dialog = message(container("root", heading(), text(), button(action = notNow)), "match_app")
+        backend.publish(entry(id(3), "dialog", dialog, null, "trigger" to obj("type" to "app_open")))
+        start()
+        fun popUp(): OverlayFrameView? = content().let { c -> (0 until c.childCount).map { c.getChildAt(it) }.filterIsInstance<OverlayFrameView>().lastOrNull() }
+        await(15_000, "the pop-up message") { popUp() != null && MessagesRuntime.overlayShowing }
+        idle()
+        advance(300)
+        val frame = popUp()!!
+        // Another app's window is drawn over the message: its button does nothing, and the message stays
+        coveredTouch(find(frame, "btn")!!)
+        assertTrue(ran.isEmpty())
+        assertTrue(taps().isEmpty())
+        assertTrue(MessagesRuntime.overlayShowing)
+        // Once nothing is over it, the same button runs
+        advance(1_000)
+        touch(find(frame, "btn")!!)
+        assertEquals(listOf("the button"), ran.toList())
+        await(what = "the pop-up to close") { !MessagesRuntime.overlayShowing }
+    }
+
+    @Test
+    fun aPopUpUnderAnotherAppsWindowCanStillBeClosedByItsCloseControl() {
+        val dialog = message(container("root", heading(), text(), button()), "match_app")
+        fun popUp(): OverlayFrameView? = content().let { c -> (0 until c.childCount).map { c.getChildAt(it) }.filterIsInstance<OverlayFrameView>().lastOrNull() }
+        backend.publish(entry(id(3), "dialog", dialog, null, "trigger" to obj("type" to "app_open")))
+        start()
+        await(15_000, "the pop-up message") { popUp() != null && MessagesRuntime.overlayShowing }
+        idle()
+        advance(300)
+        coveredTouch(popUp()!!.findViewWithTag<View>("\$close"))
         await(what = "the pop-up to close") { !MessagesRuntime.overlayShowing }
     }
 

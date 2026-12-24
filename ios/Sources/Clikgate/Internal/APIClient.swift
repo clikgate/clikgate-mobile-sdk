@@ -29,6 +29,9 @@ struct APIClient: Sendable {
         return "ios/\(Clikgate.sdkVersion)"
     }
 
+    /// The longest wait an answer can ask for (`Retry-After`, `retry_after_ms`), in seconds.
+    static let maxServerWait = 900.0
+
     /// `min(60 s, 1 s * 2^attempt)` with ±20 % jitter.
     func backoff(attempt: Int) -> Double {
         let base = min(60.0, pow(2.0, Double(min(attempt, 16))))
@@ -63,7 +66,9 @@ struct APIClient: Sendable {
             if (200..<300).contains(http.statusCode) { return .success(data) }
             // The body's `retry_after_ms` wins over the header
             let ms = JSON.object(data).flatMap { $0.obj("error")?.int("retry_after_ms") ?? $0.int("retry_after_ms") }
-            let retryAfter = ms.map { Double($0) / 1000 } ?? (http.value(forHTTPHeaderField: "Retry-After")).flatMap(Double.init)
+            // (`inf`, `nan` and the like in the header are no wait at all)
+            let retryAfter = ms.map { Double($0) / 1000 }
+                ?? (http.value(forHTTPHeaderField: "Retry-After")).flatMap(Double.init).flatMap { $0.isFinite ? $0 : nil }
             return .failure(CallFailure(error: Self.decodeError(data: data, status: http.statusCode), retryAfter: retryAfter))
         } catch {
             let timedOut = (error as NSError).code == NSURLErrorTimedOut
@@ -130,12 +135,13 @@ struct APIClient: Sendable {
             case .forever: canRetry = true
             }
             guard canRetry, Self.isRetryable(failure) else { return result }
-            // A server-requested wait gets up to 25 % random extra (a whole user base told the same wait), and is never
-            // shorter than the usual one (`Retry-After: 0` doesn't retry at once)
+            // A server-requested wait gets up to 25 % random extra (a whole user base told the same wait), is never
+            // shorter than the usual one (`Retry-After: 0` doesn't retry at once) and never longer than
+            // `maxServerWait`, whatever the answer says
             let usual = backoff(attempt: attempt - 1)
-            let wait = failure.retryAfter.map { max($0 * (1 + 0.25 * abs(jitter())), usual) } ?? usual
+            let wait = min(Self.maxServerWait, failure.retryAfter.map { max($0 * (1 + 0.25 * abs(jitter())), usual) } ?? usual)
             let retrying = wait <= maxRetryDelay
-            logger.debug("\(request.url?.path ?? "") failed (\(failure.error.code)); " + (retrying ? "retrying in \(Int(wait.rounded(.up))) s" : "not retrying"))
+            logger.debug("\(request.url?.path ?? "") failed (\(failure.error.code))" + (retrying ? "; retrying" : ""))
             guard retrying else { return result }
             await clock.sleep(seconds: wait)
         }

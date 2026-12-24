@@ -285,6 +285,7 @@ ClikgateRequestContext.!=(_:_:): static func != (lhs: Self, rhs: Self) -> Bool
 [spi] Clikgate.saveLinkObject(programId:object:token:): func saveLinkObject(programId: String, object: [String : Any], token: String?)
 [spi] Clikgate.savedLinkJSON(programId:): func savedLinkJSON(programId: String) -> (Data?, String?)
 [spi] Clikgate.savedLinkObject(programId:): func savedLinkObject(programId: String) -> [String : Any]?
+[spi] Clikgate.session(_:): static func session(_ configuration: URLSessionConfiguration) -> URLSession
 [spi] Clikgate.setConsentRegionValidated(_:): @discardableResult func setConsentRegionValidated(_ region: String?) -> Bool
 [spi] Clikgate.setPushToken(_:provider:): func setPushToken(_ token: String, provider: String)
 [spi] Clikgate.setWrapper(name:version:): static func setWrapper(name: String, version: String)

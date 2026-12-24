@@ -857,7 +857,18 @@ class _FrameState extends State<_Frame> with SingleTickerProviderStateMixin, Gua
                   ),
                 ),
               ),
-              Positioned.fill(child: AbsorbPointer(absorbing: showing.leaving, child: panel)),
+              // While it is still coming in it takes no tap: a touch that lands as the message appears was aimed
+              // at the screen underneath
+              Positioned.fill(
+                child: AnimatedBuilder(
+                  animation: _in,
+                  builder: (context, child) => AbsorbPointer(
+                    absorbing: showing.leaving || _in.status == AnimationStatus.forward,
+                    child: child,
+                  ),
+                  child: panel,
+                ),
+              ),
             ]),
           ),
         );

@@ -218,6 +218,7 @@ internal class MessagePictureTest : FeatureTest() {
         assertTrue("the sheet is", all.count { it == BLUE } > all.size / 2)
         // The sheet is dragged half-way down: the picture is still the sheet where it belongs, whole
         val panel = f.panelBounds()
+        advance(300)
         touch(f, MotionEvent.ACTION_DOWN, panel.exactCenterX(), panel.top + 40f)
         touch(f, MotionEvent.ACTION_MOVE, panel.exactCenterX(), panel.top + 140f)
         touch(f, MotionEvent.ACTION_MOVE, panel.exactCenterX(), panel.top + 240f)

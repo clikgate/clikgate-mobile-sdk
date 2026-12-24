@@ -49,6 +49,30 @@ final class LinkGateTests: XCTestCase {
         XCTAssertTrue(h.browser.opened.isEmpty)
     }
 
+    func testAPasswordPageThatIsNotAnHttpsAddressOpensNothing() async throws {
+        // The address comes from the answer: https on one of the app's link domains or a shared domain, or nothing
+        // opens (never another scheme, never the app's own, never another site)
+        for address in ["http://inv.myapp.com/vip-offer", "myapp://wallet/fund", "tel:08031234567", "file:///etc/passwd",
+                        "javascript:alert(1)", "otherapp://pay?to=1", "not an address",
+                        "https://elsewhere.example.com/vip-offer", "https://inv.myapp.com.elsewhere.example.com/vip-offer",
+                        "https://inv.myapp.com@elsewhere.example.com/vip-offer", "https://elsewhere.example.com/inv.myapp.com"] {
+            server.reset()
+            h.cleanUp()
+            h = Harness()
+            var body = Fixtures.json("resolve_response_password_required")
+            body["web_url"] = address
+            server.on("POST /v1/sdk/resolve", .json(String(data: try JSONSerialization.data(withJSONObject: body), encoding: .utf8)!))
+            let links = collect(h.dispatcher)
+            let core = h.makeCore(options: options())
+            await core.start(startTimers: false)
+            await core.resolve(url: URL(string: "https://inv.myapp.com/vip-offer")!)
+            await drainMain()
+            XCTAssertTrue(h.browser.external.isEmpty, address)
+            XCTAssertTrue(h.browser.opened.isEmpty, address)
+            XCTAssertTrue(links.items.isEmpty, address)
+        }
+    }
+
     func testTheSamePasswordLinkIsNotReopenedWithin30Seconds() async throws {
         server.on("POST /v1/sdk/resolve", .fixture("resolve_response_password_required"))
         let core = h.makeCore(options: options())

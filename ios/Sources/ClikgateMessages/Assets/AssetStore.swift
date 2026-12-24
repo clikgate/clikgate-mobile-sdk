@@ -2,11 +2,13 @@ import CryptoKit
 import Foundation
 
 enum MsgDigest {
-    static func sha256(_ data: Data) -> Data { Data(SHA256.hash(data: data)) }
+    static func sha256(_ data: Data) -> Data {
+        SHA256.hash(data: data).withUnsafeBytes { b in b.baseAddress.map { Data(bytes: $0, count: b.count) } ?? Data() }
+    }
 
     static func sha256Hex(_ data: Data) -> String {
         var out = ""
-        for byte in SHA256.hash(data: data) { out += String(format: "%02x", byte) }
+        for byte in sha256(data) { out += String(format: "%02x", byte) }
         return out
     }
 }

@@ -98,9 +98,9 @@ struct EngageURLSessionTransport: EngageTransport {
     let session: URLSession
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let (data, response): (Data, URLResponse) = try await withCheckedThrowingContinuation { c in
+        let (data, response): (Data, URLResponse?) = try await withCheckedThrowingContinuation { c in
             session.dataTask(with: request) { d, r, e in
-                if let e = e { c.resume(throwing: e) } else { c.resume(returning: (d ?? Data(), r ?? URLResponse())) }
+                if let e = e { c.resume(throwing: e) } else { c.resume(returning: (d ?? Data(), r)) }
             }.resume()
         }
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
@@ -113,7 +113,8 @@ struct EngageURLSessionTransport: EngageTransport {
         config.timeoutIntervalForResource = 20
         config.urlCache = nil
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
-        return URLSession(configuration: config)
+        // No redirect is followed: the SDK's own answer to the session (the key and token stay with the API)
+        return Clikgate.session(config)
     }
 }
 

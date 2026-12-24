@@ -63,6 +63,23 @@
 				<string>NSPrivacyCollectedDataTypePurposeAnalytics</string>
 			</array>
 		</dict>
+		<!-- Where an install came from, when an ad led to it: Apple's AdServices attribution token, the click ids an ad
+		     network put in the link that opened the app (gclid, gbraid, wbraid) and Google's on-device measurement
+		     value. Sent once with the install, and only when tracking and consent allow it: to measure the app's own
+		     advertising. No advertising identifier (IDFA) is read. -->
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeAdvertisingData</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<true/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeDeveloperAdvertising</string>
+				<string>NSPrivacyCollectedDataTypePurposeAnalytics</string>
+			</array>
+		</dict>
 	</array>
 	<!-- Required-reason APIs. State lives in a JSON file (not UserDefaults); the SDK never reads disk space,
 	     boot time / mach_absolute_time or the active keyboards. It also reads the creation date of the

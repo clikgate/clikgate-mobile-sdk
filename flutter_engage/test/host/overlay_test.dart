@@ -368,6 +368,33 @@ void main() {
       expectNothingEscaped(tester);
     });
 
+    messageTest('has its two buttons side by side at the end, and one over the other when they do not fit', (tester, kit) async {
+      Rect at(String text) => tester.getRect(find.text(text));
+      Question asked(String yes, String no) => Question('Preview drafts on this phone?', 'Example will show them.', yes, no, (_) {});
+      await tester.pumpWidget(kit.app(const [Text('the app')]));
+      expect(kit.runtime.overlay.ask(asked('Pair', 'Not now')), isTrue);
+      await tester.pump();
+      final sheet = at('Preview drafts on this phone?');
+      expect(at('Not now').center.dy, at('Pair').center.dy, reason: 'one row');
+      expect(at('Not now').right, lessThan(at('Pair').left), reason: 'no comes first');
+      // 14 of padding in the button, and the button's row ends 12 from the sheet's edge where the title starts 20
+      expect(at('Pair').right, moreOrLessEquals(sheet.left + 240 - 14));
+      await tester.tap(find.text('Pair'));
+      await tester.pump();
+      // Words too long for one row: each on a row of its own, no first, both at the end
+      const yes = 'Yes, pair this phone now', no = 'No, do not pair this phone';
+      expect(kit.runtime.overlay.ask(asked(yes, no)), isTrue);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(at(no).bottom, lessThanOrEqualTo(at(yes).top), reason: 'no is above yes');
+      expect(at(no).right, moreOrLessEquals(sheet.left + 240 - 14));
+      expect(at(yes).right, moreOrLessEquals(sheet.left + 240 - 14));
+      await tester.tap(find.text(yes));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      expectNothingEscaped(tester);
+    });
+
     messageTest('is not asked without a host, over a pop-up, twice at once or in the background; one that is up goes with its host',
         (tester, kit) async {
       final answers = <bool>[];

@@ -224,7 +224,7 @@ It does nothing while the add-on sleeps.
   come at once then too), once when the app comes back to the front after the interval, and when another call of
   the add-on succeeds after one that couldn't reach Clikgate. A publish, edit or pause reaches an open app within about 4 minutes with the default interval.
   - `checkInterval`: 60 seconds to 15 minutes, 3 minutes when left out. A value outside is clamped, with one line in
-    the debug log. Clikgate may lengthen it for every phone; it is never shorter than what you set. "Check my setup"
+    the debug log. Clikgate may lengthen it for every phone, to one check an hour at the most; it is never shorter than what you set. "Check my setup"
     shows the interval each app uses.
   - A check is skipped when the add-on talked to Clikgate within the interval anyway (sending events, for example).
   - Never in the background: the timers stop when the app leaves the front.
@@ -254,6 +254,11 @@ It does nothing while the add-on sleeps.
   you built in (Ed25519 or ECDSA P-256), and that the message is for this app, its mode (Live or Test) and its
   time. It checks every image against its signed checksum, never goes back to an older version of a message, and
   refuses for good a key that your backup key revoked. Clikgate holds no key the app trusts.
+- **Ending a message and your delivery settings can be signed too.** A withdrawal notice your signer signs takes
+  a message away for good, also when it is offered again later. Limits, quiet screens and words and allowed web
+  domains that your signer signs are used whole, and nothing unsigned replaces or widens them; without them the
+  app accepts at most 50 messages a day, 200 a week and 5 pop-ups in a session, and the built-in quiet words
+  (login, pin, otp, password, payment) always apply. See "Signed settings and ended messages" in the guide.
 - **A message can't break your app.** Every call into message code is wrapped and timed. When something goes
   wrong, that message isn't shown (or comes down), the reason is reported to Clikgate as a skipped render, and
   your app carries on. Repeated errors switch messages off until the next launch.
@@ -279,7 +284,7 @@ It does nothing while the add-on sleeps.
 
 ## Size
 
-The add-on adds at most **538 KB to an app's compressed download**, on Android and on iOS, and its size check
+The add-on adds at most **547 KB to an app's compressed download**, on Android and on iOS, and its size check
 (`tool/check_size.sh`) fails above that. It is measured as an app gets it: an app with the Clikgate SDK and the
 add-on, minus the same app with the Clikgate SDK alone, both built for release for arm64 and compressed the way a
 store download is. Code from Flutter that only the add-on brings into an app counts as the add-on's, and the

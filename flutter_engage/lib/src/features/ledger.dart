@@ -179,8 +179,9 @@ class Ledger implements LedgerPart {
     // A message in a place that was seen in this session keeps its place when it comes back to the screen
     if (!overlay && _shown.contains(e.id)) return null;
     final (day, week) = _recent(now);
-    if (day >= _int(limits['per_day'], m.perDay)) return 'day_limit';
-    if (week >= _int(limits['per_week'], m.perWeek)) return 'week_limit';
+    // A limit a message carries for itself only narrows the organisation's: the lower of the two counts
+    if (day >= _lower(limits['per_day'], m.perDay)) return 'day_limit';
+    if (week >= _lower(limits['per_week'], m.perWeek)) return 'week_limit';
     if (overlay && _overlays >= m.perSession) return 'session_limit';
     return null;
   }
@@ -208,6 +209,9 @@ class Ledger implements LedgerPart {
   }
 
   static int _int(Object? value, int otherwise) => value is int ? value : otherwise;
+
+  /// [own] when it is a limit below [organisation]; else [organisation].
+  static int _lower(Object? own, int organisation) => own is int && own > 0 && own < organisation ? own : organisation;
 
   /// The story [key] (`id:version`) was opened: its circle is grey from now on. A new version of it is a story
   /// not seen yet.

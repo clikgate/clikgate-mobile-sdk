@@ -171,6 +171,11 @@ internal abstract class GuardedGroup(context: Context) : ViewGroup(context) {
     @JvmField
     var session: MessageSession? = null
 
+    init {
+        // Screen readers and other assistance apps still read it, as they did
+        if (Build.VERSION.SDK_INT >= 34) setAccessibilityDataSensitive(ACCESSIBILITY_DATA_SENSITIVE_NO)
+    }
+
     /** Must call [setMeasuredDimension]. */
     protected abstract fun measureGuarded(widthMeasureSpec: Int, heightMeasureSpec: Int)
 
@@ -201,6 +206,10 @@ internal abstract class GuardedGroup(context: Context) : ViewGroup(context) {
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         // A message that has ended takes no touches: whatever is left of it can never block the screen
         if (session?.alive == false) return false
+        // A touch that reaches a message through another app's window drawn over it does nothing a button says
+        // ([Guard.coveredAt]). It still closes the message, by its close button or beside it: a message can always be left
+        // `FLAG_WINDOW_IS_OBSCURED` and `FLAG_WINDOW_IS_PARTIALLY_OBSCURED`
+        if (event.flags and 3 != 0) Guard.coveredAt = event.eventTime
         return Guard.main(GuardSite.VIEW_TOUCH, session, false) { super.dispatchTouchEvent(event) }
     }
 

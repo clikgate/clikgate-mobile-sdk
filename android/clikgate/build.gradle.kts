@@ -67,6 +67,10 @@ kotlin {
         apiVersion.set(KotlinVersion.KOTLIN_1_9)
         languageVersion.set(KotlinVersion.KOTLIN_1_9)
         freeCompilerArgs.add("-Xjvm-default=all")
+        // No check that a platform or library call declared to return a value really returned one: every such call
+        // here is to an API that never returns null (text, lists, parsed addresses, digests). The checks on what
+        // an app passes to the public API stay.
+        freeCompilerArgs.add("-Xno-call-assertions")
     }
 }
 

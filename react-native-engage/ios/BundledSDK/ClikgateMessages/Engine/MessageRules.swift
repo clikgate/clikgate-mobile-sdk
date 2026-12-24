@@ -78,7 +78,10 @@ enum MsgRules {
         guard let screen = screen else { return false }
         if settings.quietScreens.has(screen) { return true }
         let lowered = screen.lowercased()
-        for word in settings.quietWords where !word.isEmpty && lowered.contains(word) { return true }
+        // (Signed settings that have ended can't keep the built-in words off)
+        var words = settings.quietWords
+        if Date().timeIntervalSince1970 >= settings.signedEnd { words += MsgManifestSettings().quietWords }
+        for word in words where !word.isEmpty && lowered.contains(word) { return true }
         return false
     }
 
@@ -310,7 +313,10 @@ final class MsgLedger: @unchecked Sendable {
         // A question this person answered isn't asked again
         if hasSeen("q:" + key) { return "answered" }
         if wasShownThisSession(key), !overlay { return nil }
-        let perDay = entry.limits.perDay ?? settings.perDay, perWeek = entry.limits.perWeek ?? settings.perWeek
+        // Signed settings that have ended count no longer: the built-in limits do
+        let settings = now.timeIntervalSince1970 < settings.signedEnd ? settings : MsgManifestSettings()
+        // A limit a message carries for itself only narrows the organisation's
+        let perDay = min(settings.perDay, entry.limits.perDay ?? settings.perDay), perWeek = min(settings.perWeek, entry.limits.perWeek ?? settings.perWeek)
         if viewsOfAll(within: 86_400, now: now) >= perDay { return "daily_limit_reached" }
         if viewsOfAll(within: 7 * 86_400, now: now) >= perWeek { return "weekly_limit_reached" }
         if overlay, overlaysShown >= settings.overlaysPerSession { return "session_limit_reached" }

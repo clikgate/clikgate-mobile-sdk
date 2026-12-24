@@ -4,9 +4,9 @@ import UIKit
 
 /// Does what a button or a tap says, once the safety check passed (it only ever gets a ``MsgSafeAction``):
 ///
-/// - **A page in the app, by path:** handed to the app's path handler (`ClikgateMessages.onOpenPath`), or, without
-///   one, opened as `<the app's scheme>://<path>` through the system, as a link tap would. When neither opens it,
-///   the button's fallback is opened.
+/// - **A page in the app, by path:** handed to the app's path handler (`ClikgateMessages.onOpenPath`). The system
+///   is never asked to open it. Without a handler, or when the handler doesn't open it, the button's fallback is
+///   opened.
 /// - **A link on the organisation's own domain:** handed to the core SDK's deep link handling, so the app's
 ///   `onDeepLink` handler opens it as if a Clikgate link had been tapped.
 /// - **A Clikgate link:** its app path (as above), else its web page. The tap is the message's, not a link click.

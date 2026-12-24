@@ -118,7 +118,8 @@ internal class HttpClient(
                 else -> "http_$status"
             }
             val retryable = status == 408 || status == 429 || status >= 500 || resolvedCode == "install_in_progress"
-            val retryAfterMs = bodyRetryAfterMs ?: retryAfterHeader?.trim()?.toLongOrNull()?.takeIf { it >= 0 }?.times(1000)
+            // However long the server asks to wait, the phone waits a quarter of an hour at most
+            val retryAfterMs = (bodyRetryAfterMs ?: retryAfterHeader?.trim()?.toLongOrNull()?.takeIf { it >= 0 }?.let { minOf(it, 900L) * 1000 })?.let { minOf(it, MAX_WAIT_MS) }
             val error = if (resolvedCode == ClikgateError.EXISTING_USER) {
                 ExistingUserError(message ?: "This app was on the phone before the referral", status, param)
             } else {
@@ -151,4 +152,18 @@ internal class Backoff(
      * was told to wait the same time doesn't come back in the same second.
      */
     fun withJitter(serverMs: Long): Long = serverMs + (serverMs * 0.25 * random.nextDouble()).toLong()
+}
+
+/** The longest wait a server's answer can ask for. */
+internal const val MAX_WAIT_MS = 900_000L
+
+/** True for an https base URL; plain http only to this device itself (loopback) or in a debuggable build. */
+internal fun baseUrlAllowed(url: String, context: android.content.Context): Boolean {
+    val uri = android.net.Uri.parse(url)
+    val host = uri.host?.lowercase()?.trim('[', ']')
+    if (host.isNullOrEmpty()) return false
+    if (uri.scheme.equals("https", true)) return true
+    if (!uri.scheme.equals("http", true)) return false
+    return host == "localhost" || host == "::1" || Regex("127(\\.\\d{1,3}){3}").matches(host) ||
+        context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
 }

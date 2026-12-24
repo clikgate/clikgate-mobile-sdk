@@ -135,6 +135,27 @@ final class ClikgateNotificationServiceTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
     }
 
+    func testAnImageThatArrivesAfterThePushWasShownIsNotKept() throws {
+        ImageStub.answer = ImageStub.Answer(status: 200, type: "image/png", body: png, never: true)
+        let service = ClikgateNotificationService()
+        service.loader = loader()
+        let box = ShownBox()
+        service.didReceive(request()) { box.add($0) }
+        Thread.sleep(forTimeInterval: 0.2)
+        service.serviceExtensionTimeWillExpire()
+        XCTAssertEqual(box.count, 1)
+        // The download had finished a moment before it was stopped: its image comes after the push was handed over
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        try png.write(to: file)
+        let late = UNMutableNotificationContent()
+        ClikgateNotificationService.attach(file, to: late)
+        let kept = try XCTUnwrap(late.attachments.first?.url)
+        service.deliver(late)
+        XCTAssertEqual(box.count, 1, "handed to the system once")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: kept.path), "the image's file is removed")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    }
+
     func testADownloadThatNeverAnswersShowsThePushAsItCame() {
         ImageStub.answer = ImageStub.Answer(status: 200, type: "image/png", body: png, never: true)
         let content = shown(loader(timeout: 0.5), request(), seconds: 5)
@@ -175,6 +196,8 @@ final class ImageStub: URLProtocol, @unchecked Sendable {
         var length: Int? = nil
         /// Never answers (until the request is stopped).
         var never = false
+        /// Any other address than this one answers with a redirect to it.
+        var redirect: URL? = nil
     }
 
     private static let lock = NSLock()
@@ -185,7 +208,10 @@ final class ImageStub: URLProtocol, @unchecked Sendable {
         set { lock.lock(); _answer = newValue; lock.unlock() }
     }
     static var stopped: Bool { lock.lock(); defer { lock.unlock() }; return _stopped }
-    static func reset() { lock.lock(); _stopped = false; lock.unlock() }
+    nonisolated(unsafe) private static var _asked: [URL] = []
+    /// Every address that was asked for, in order.
+    static var asked: [URL] { lock.lock(); defer { lock.unlock() }; return _asked }
+    static func reset() { lock.lock(); _stopped = false; _asked = []; lock.unlock() }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -193,6 +219,15 @@ final class ImageStub: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         let a = Self.answer
         if a.never { return }
+        Self.lock.lock(); Self._asked.append(request.url!); Self.lock.unlock()
+        if let target = a.redirect, request.url != target {
+            let moved = HTTPURLResponse(url: request.url!, statusCode: 302, httpVersion: "HTTP/1.1", headerFields: ["Location": target.absoluteString])!
+            client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: target), redirectResponse: moved)
+            // When the session refuses to follow, the redirect itself is the answer
+            client?.urlProtocol(self, didReceive: moved, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
         var headers = ["Content-Type": a.type]
         if (a.length ?? 0) >= 0 { headers["Content-Length"] = String(a.length ?? a.body.count) }
         let response = HTTPURLResponse(url: request.url!, statusCode: a.status, httpVersion: "HTTP/1.1", headerFields: headers)!

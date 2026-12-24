@@ -160,6 +160,19 @@ GOOGLE_CLICK_IDS = obj(
     ["source"],
     additional=False,
 )
+# What the system says about where a link open came from: the app or web page that sent it. Every part is
+# optional, and a part the system doesn't give is left out.
+SENDER = {"type": "string", "pattern": r"^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$"}
+OPEN_SOURCE = obj(
+    {
+        "referrer": SENDER,
+        "referrer_kind": {"enum": ["app", "web"]},
+        "caller": SENDER,
+        "browsable": {"type": "boolean"},
+        "had_last_click": {"type": "boolean"},
+    },
+    additional=False,
+)
 # Firebase Analytics app instance id (B.5), sent only when the app enabled Firebase forwarding and
 # analytics consent allows it.
 APP_INSTANCE_ID = {"type": ["string", "null"], "minLength": 1, "maxLength": 128}
@@ -512,6 +525,8 @@ SCHEMAS: dict[str, dict] = {
             "keychain_restored_from_other_device": {"type": "boolean"},
             # Android: hex HMAC-SHA256 of Settings.Secure.ANDROID_ID keyed with /config `device_key_salt`.
             "android_device_key": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+            # Only when a link opened the app
+            "open_source": OPEN_SOURCE,
         },
         ["installation_id", "app_version", "sdk_version", "platform"],
         additional=False,
@@ -569,6 +584,7 @@ SCHEMAS: dict[str, dict] = {
             "click_id": NULLABLE_STRING,
             "consent": nullable(CONSENT),
             "google_click_ids": nullable(GOOGLE_CLICK_IDS),
+            "open_source": OPEN_SOURCE,
         },
         additional=False,
     ),

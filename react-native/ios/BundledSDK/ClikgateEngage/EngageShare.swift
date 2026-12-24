@@ -63,9 +63,7 @@ public final class ClikgateEngageShare: @unchecked Sendable {
     /// `whatsapp://send?text=<percent-encoded text>` (RFC 3986 unreserved characters kept, so
     /// `&`, `=`, `+`, `#`, `?` and spaces in the text are encoded).
     static func whatsAppURL(text: String) -> URL? {
-        var unreserved = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
-        unreserved.insert(charactersIn: "-._~")
-        guard let encoded = text.addingPercentEncoding(withAllowedCharacters: unreserved) else { return nil }
+        guard let encoded = text.addingPercentEncoding(withAllowedCharacters: EngageClient.unreserved) else { return nil }
         return URL(string: "whatsapp://send?text=\(encoded)")
     }
 }
@@ -201,8 +199,7 @@ final class EngageShareLink: NSObject, UIActivityItemSource {
     }
 
     static func enc(_ s: String) -> String {
-        s.addingPercentEncoding(withAllowedCharacters: CharacterSet(charactersIn:
-            "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")) ?? ""
+        s.addingPercentEncoding(withAllowedCharacters: EngageClient.unreserved) ?? ""
     }
 
     /// The app behind an activity type: Messages, Mail, else the app whose bundle ID the type starts with.

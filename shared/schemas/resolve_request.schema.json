@@ -140,6 +140,32 @@
           "type": "null"
         }
       ]
+    },
+    "open_source": {
+      "type": "object",
+      "properties": {
+        "referrer": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$"
+        },
+        "referrer_kind": {
+          "enum": [
+            "app",
+            "web"
+          ]
+        },
+        "caller": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$"
+        },
+        "browsable": {
+          "type": "boolean"
+        },
+        "had_last_click": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false

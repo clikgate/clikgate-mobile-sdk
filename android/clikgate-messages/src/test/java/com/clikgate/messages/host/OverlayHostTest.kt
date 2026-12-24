@@ -170,6 +170,12 @@ internal class OverlayHostTest : MessageTest() {
         assertEquals(624, panel.width())
         assertEquals((c.width - 624) / 2, panel.left)
         assertEquals((c.height - panel.height()) / 2, panel.top)
+        // A tap that lands as the message comes up was meant for the screen under it: it does nothing
+        touch(frame, MotionEvent.ACTION_DOWN, 5f, 5f)
+        touch(frame, MotionEvent.ACTION_UP, 5f, 5f)
+        idle()
+        assertTrue(host.showing)
+        advance(300)
         // A tap on the message itself doesn't close it
         touch(frame, MotionEvent.ACTION_DOWN, panel.exactCenterX(), panel.exactCenterY())
         touch(frame, MotionEvent.ACTION_UP, panel.exactCenterX(), panel.exactCenterY())
@@ -183,6 +189,7 @@ internal class OverlayHostTest : MessageTest() {
 
         // ...unless the message says it may not
         val strict = shown(activity, MessageFormat.DIALOG, JSONObject(padded.toString()).put("dismiss", obj("tap_outside" to false)))
+        advance(300)
         touch(strict, MotionEvent.ACTION_DOWN, 5f, 5f)
         touch(strict, MotionEvent.ACTION_UP, 5f, 5f)
         settle()
@@ -590,6 +597,7 @@ internal class OverlayHostTest : MessageTest() {
         // The message says it can't be closed in any way: that is about its place, not about the sheet
         val fixed = JSONObject(padded.toString()).put("dismiss", obj("close_button" to false, "tap_outside" to false, "swipe" to false))
         var frame = sheetShown(activity, outOfPlace(fixed))
+        advance(300)
         touch(frame, MotionEvent.ACTION_DOWN, 5f, 5f)
         touch(frame, MotionEvent.ACTION_UP, 5f, 5f)
         await(what = "a tap outside to close it") { !host.showing }
@@ -599,6 +607,7 @@ internal class OverlayHostTest : MessageTest() {
         val panel = frame.panelBounds()
         val x = panel.exactCenterX()
         val y = panel.top + 20f
+        advance(300)
         touch(frame, MotionEvent.ACTION_DOWN, x, y)
         for (step in 1..10) touch(frame, MotionEvent.ACTION_MOVE, x, y + step * 25)
         touch(frame, MotionEvent.ACTION_UP, x, y + 250)
@@ -611,6 +620,7 @@ internal class OverlayHostTest : MessageTest() {
         assertTrue(events.contains("hidden:3:back"))
         // The same message as a pop-up of its own keeps what its layout says
         val strict = shown(activity, MessageFormat.DIALOG, fixed)
+        advance(300)
         touch(strict, MotionEvent.ACTION_DOWN, 5f, 5f)
         touch(strict, MotionEvent.ACTION_UP, 5f, 5f)
         settle()

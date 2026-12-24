@@ -17,6 +17,13 @@ internal class SlowCall : Quiet("slow")
  * caller gets its fallback value. Nothing here ever throws.
  */
 internal object Guard {
+    /**
+     * When a touch last reached a message through another app's window (uptime); far in the past for never.
+     * A tap within a second of it runs no button: nobody can get a person to tap one without seeing it.
+     */
+    @JvmField
+    var coveredAt = -1_000L
+
     @Volatile
     @JvmField
     var faults: FaultHook? = null

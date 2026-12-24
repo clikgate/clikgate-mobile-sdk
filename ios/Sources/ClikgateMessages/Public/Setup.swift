@@ -186,8 +186,8 @@ extension ClikgateMessages {
     }
 
     /// Opens a page in your app when a button names one by path (for example `/wallet/fund?amount=5000`). Return
-    /// false when the app doesn't know the path: the button's fallback opens instead. Without a handler, the SDK
-    /// opens `<your app's scheme>://<path>`, the way a tap on a link does.
+    /// false when the app doesn't know the path: the button's fallback opens instead. Without a handler the fallback
+    /// opens too: the SDK never asks the system to open `<your app's scheme>://<path>`.
     @MainActor
     public static func onOpenPath(_ handler: @escaping @MainActor (_ path: String, _ data: [String: String]) -> Bool) {
         MsgPresenter.shared.pathHandler = handler

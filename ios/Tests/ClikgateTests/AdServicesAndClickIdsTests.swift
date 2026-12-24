@@ -102,15 +102,18 @@ final class AdServicesAndClickIdsTests: XCTestCase {
     func testANewTokenAfter24HoursOfRetries() async throws {
         stubConfig()
         h.searchAds.tokens = ["asa-token-1", "asa-token-2"]
-        // The first attempt fails and the server asks to wait 25 hours; the retry needs a new token (valid 24 h)
-        server.on("POST /v1/sdk/install",
-                  StubResponse(status: 503, body: Data(#"{"error":{"code":"unavailable","message":"x"}}"#.utf8), headers: ["Retry-After": "90000"]),
-                  .fixture("install_response_organic"))
+        // The server is away for more than a day (each wait it asks for counts for 15 minutes at most): the retry
+        // after 24 hours needs a new token (valid 24 h)
+        let away = StubResponse(status: 503, body: Data(#"{"error":{"code":"unavailable","message":"x"}}"#.utf8), headers: ["Retry-After": "90000"])
+        server.on("POST /v1/sdk/install", responses: Array(repeating: away, count: 97) + [.fixture("install_response_organic")])
         let core = h.makeCore()
         await core.start(startTimers: false)
         let sent = installs().map { $0["apple_search_ads_token"] as? String }
-        XCTAssertEqual(sent, ["asa-token-1", "asa-token-2"])
+        XCTAssertEqual(sent.count, 98)
+        XCTAssertEqual(Array(sent.prefix(96)), Array(repeating: "asa-token-1", count: 96), "24 hours of the same token")
+        XCTAssertEqual(sent.last, "asa-token-2")
         XCTAssertEqual(h.searchAds.calls, 2)
+        XCTAssertEqual(h.clock.sleeps.max(), 900, "never longer than 15 minutes at a time")
     }
 
     func testAShortRetryReusesTheToken() async throws {

@@ -60,7 +60,14 @@ actor ClikgateCore {
         self.dispatcher = dispatcher
         self.linkDomains = linkDomains
         testMode = sdkKey.hasPrefix("cg_sdk_test_")
-        api = APIClient(baseURL: options.apiBaseUrl, sdkKey: sdkKey, transport: deps.transport, clock: deps.clock,
+        // The key and what the SDK sends go out over https only. Another address counts in a development build
+        // alone (a simulator, or a build signed for development or testing); anywhere else the default one is used
+        var base = options.apiBaseUrl
+        if base.scheme != "https", deps.installFacts.channel() != "xcode" {
+            logger.error("apiBaseUrl must be https")
+            base = ClikgateOptions.defaultApiBaseUrl
+        }
+        api = APIClient(baseURL: base, sdkKey: sdkKey, transport: deps.transport, clock: deps.clock,
                         jitter: deps.jitter, wrapper: wrapper, logger: logger)
         stateStore = JSONFile(directory: deps.storageDirectory, fileName: "state.json")
         links = SavedLinks(file: JSONFile(directory: deps.storageDirectory, fileName: "links.json"))
@@ -601,7 +608,7 @@ actor ClikgateCore {
     private func pollPendingAttribution(initialDelayMs: Int) async {
         var delayMs = initialDelayMs
         for _ in 0..<3 {
-            await deps.clock.sleep(seconds: Double(max(delayMs, 0)) / 1000)
+            await deps.clock.sleep(seconds: min(Double(max(delayMs, 0)) / 1000, APIClient.maxServerWait))
             guard state.trackingEnabled else { return }
             let device = await deps.device.collect()
             let (body, _) = buildInstallRequest(device: device, attestation: nil)
@@ -753,7 +760,7 @@ actor ClikgateCore {
             guard let r = ResolveResponse(json: parse(data)) else { return }
             guard r.matched || r.blockMessage != nil else {
                 // A password link, or another organisation's shared-domain link.
-                if deliver { dispatcher.handOff(url, deps.browser, password: r.webUrl, fallback: options.platformDomainBrowserFallback) }
+                if deliver { dispatcher.handOff(url, deps.browser, linkDomains, password: r.webUrl, fallback: options.platformDomainBrowserFallback) }
                 return
             }
             if r.clickId != nil || r.link != nil {
@@ -1092,7 +1099,7 @@ actor ClikgateCore {
         autoPushDone = true
         if state.autoPushRegistered {
             if state.pushToken == nil {
-                logger.warning("No push token since the last launch: forward it with setPushToken(deviceToken:) in application(_:didRegisterForRemoteNotificationsWithDeviceToken:) and add the Push Notifications capability")
+                logger.warning("No push token since the last launch: forward it with setPushToken(deviceToken:) and add the Push Notifications capability")
             }
         } else {
             state.autoPushRegistered = true
@@ -1179,12 +1186,12 @@ actor ClikgateCore {
     }
 
     static func clientDataHash(nonce: String) -> Data {
-        let bytes = Base64URL.decode(nonce) ?? Data(nonce.utf8)
-        return Data(SHA256.hash(data: bytes))
+        let bytes = Base64URL.decode(nonce) ?? Bytes.utf8(nonce)
+        return Bytes.sha256(bytes)
     }
 
     private func fetchChallenge() async -> AttestChallengeResponse? {
-        let result = await call("POST", "v1/sdk/attest/challenge", body: Data("{}".utf8), retry: .attempts(3))
+        let result = await call("POST", "v1/sdk/attest/challenge", body: Bytes.utf8("{}"), retry: .attempts(3))
         guard case .success(let data) = result else { return nil }
         return AttestChallengeResponse(json: parse(data))
     }
@@ -1273,7 +1280,7 @@ actor ClikgateCore {
             let j = JSON.object(data)
             if FeatureSwitches.isFeatureDisabledBody(j) {
                 let key = j?.str("feature") ?? feature
-                logger.info("The '\(key)' feature is switched off for this app (server answered feature_disabled)")
+                logger.info("The '\(key)' feature is switched off for this app")
                 features.markDisabled(key, feature)
                 Task { await self.refreshConfig(force: true) }
                 throw ClikgateError.featureDisabledError(key)
@@ -1326,7 +1333,7 @@ actor ClikgateCore {
         return ClikgateRequestContext(
             installationId: id, sdkKey: api.sdkKey,
             environment: config.environment ?? options.environment.rawValue,
-            apiBaseUrl: options.apiBaseUrl, identityToken: state.identityToken, customerUserId: state.customerUserId,
+            apiBaseUrl: api.baseURL, identityToken: state.identityToken, customerUserId: state.customerUserId,
             sdkVersion: api.sdkVersionHeader, nativeSdkVersion: api.wrapper == nil ? nil : "ios/\(Clikgate.sdkVersion)")
     }
 

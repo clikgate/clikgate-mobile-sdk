@@ -120,7 +120,7 @@ export function parseArgs(argv: string[], cwd = process.cwd()): Options {
         case '--domain':
           o.domains = [...(o.domains ?? []), ...value.split(',').map(normaliseHost).filter(Boolean)];
           break;
-        case '--api-url': o.apiUrl = value.replace(/\/+$/, ''); break;
+        case '--api-url': o.apiUrl = checkedApiUrl(value); break;
         case '--website-server': {
           const v = value.trim().toLowerCase();
           if (v !== 'none' && !WEBSITE_SERVERS.includes(v as WebsiteServer)) {
@@ -226,7 +226,7 @@ function parseSigningWords(argv: string[], o: Options): SigningOptions {
       const value = inline ?? next();
       if (value === undefined || (inline === undefined && value.startsWith('--'))) throw new UsageError(`${arg} needs a value`);
       if (arg === '--cwd') o.cwd = value;
-      else if (arg === '--api-url') o.apiUrl = value.replace(/\/+$/, '');
+      else if (arg === '--api-url') o.apiUrl = checkedApiUrl(value);
       else {
         if (!API_KEY.test(value.trim())) throw new UsageError('--api-key must be your server API key (cg_live_… or cg_test_…), the one your server SDK uses');
         o.apiKey = value.trim();
@@ -252,6 +252,21 @@ function parseTestBuildUrl(value: string): { all?: string; android?: string; ios
     else out.all = url;
   }
   return out;
+}
+
+/** --api-url: https only, so the sign-in and its token never travel in clear text; plain http only to this computer. */
+export function checkedApiUrl(value: string): string {
+  let url: URL | undefined;
+  try {
+    url = new URL(value);
+  } catch {
+    // reported below
+  }
+  const local = url !== undefined && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if (!url || url.username || url.password || !(url.protocol === 'https:' || (url.protocol === 'http:' && local))) {
+    throw new UsageError('--api-url must be an https address (http only for localhost)');
+  }
+  return value.replace(/\/+$/, '');
 }
 
 export function normaliseHost(d: string): string {

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -100,7 +101,15 @@ public object Clikgate {
             }
             Log.level = options.logLevel
             if (!sdkKey.startsWith("cg_sdk_")) Log.w("The SDK key doesn't look like a Clikgate SDK key (cg_sdk_...)")
-            created = Core(sdkKey, options, deps ?: Deps.default(context, options), dispatcher, wrapper, sdkVersion, handoffs)
+            // The SDK key and identity token never travel in clear text: anything but https is refused, except to
+            // this device itself or in a debuggable build
+            val checked = if (com.clikgate.internal.baseUrlAllowed(options.apiBaseUrl, context)) {
+                options
+            } else {
+                Log.e("apiBaseUrl must start with https://; using ${ClikgateOptions.DEFAULT_API_BASE_URL}")
+                options.copy(apiBaseUrl = ClikgateOptions.DEFAULT_API_BASE_URL)
+            }
+            created = Core(sdkKey, checked, deps ?: Deps.default(context, checked), dispatcher, wrapper, sdkVersion, handoffs)
             core = created
             queued = ArrayList(preConfigure)
             preConfigure.clear()
@@ -163,6 +172,12 @@ public object Clikgate {
      * Clikgate domain, or your custom scheme with `cg_click_id`); the result is delivered to
      * [onDeepLink]. Each intent is handled once. An intent from a tap on a push Clikgate sent for a flow
      * is reported as opened.
+     *
+     * With the link, Clikgate is told what the intent says about where the open came from: the package name of
+     * the app or the host of the web page that sent it (the activity's referrer, which the sending app sets
+     * itself: a claim, not a fact), whether a browser may send such an intent, and on Android 15 and later the
+     * package name of the app that started the activity, named by Android itself when that app shares its
+     * identity. While tracking is off none of it is read, and nothing is sent without consent where it is needed.
      */
     @JvmStatic
     public fun handleIntent(activity: Activity?, intent: Intent?): Boolean {
@@ -181,15 +196,57 @@ public object Clikgate {
             if (!alreadyHandled) {
                 intent.putExtra(HANDLED_EXTRA, true)
                 val url = data.toString()
-                withCore { it.handleUrl(url) }
+                // Before configure() nobody can say whether tracking is on: what is read here is dropped when it is off
+                val source = openSource(activity, intent)
+                withCore { it.handleUrl(url, source) }
             }
             return false
         }
         val isClikgate = c.isClikgateUrl(data)
         if (alreadyHandled) return isClikgate
         intent.putExtra(HANDLED_EXTRA, true)
-        return c.handleUrl(data.toString())
+        // While tracking is off the intent isn't even asked where it came from
+        return c.handleUrl(data.toString(), if (c.tracking) openSource(activity, intent) else null)
     }
+
+    /**
+     * What [intent] says about where it came from. Only what it says: nothing is guessed or cut to fit. The
+     * referrer is what the sending app chose to say (any app can name any package or site there). Only the caller,
+     * on Android 15 and later, is named by Android itself.
+     */
+    private fun openSource(activity: Activity?, intent: Intent): JSONObject {
+        val o = JSONObject()
+        try {
+            o.put("browsable", intent.hasCategory(Intent.CATEGORY_BROWSABLE))
+            // The activity's own referrer is the one of the intent it was started with; a later intent brings its own
+            val own = activity?.intent === intent
+            val from = if (own && Build.VERSION.SDK_INT >= 22) activity?.referrer else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra<Uri>(Intent.EXTRA_REFERRER) ?: intent.getStringExtra("android.intent.extra.REFERRER_NAME")?.let(Uri::parse)
+            }
+            val app = from?.scheme == "android-app"
+            if (app || from?.scheme == "https") {
+                sender(from?.host)?.let { o.put("referrer", it).put("referrer_kind", if (app) "app" else "web") }
+            }
+            if (activity != null && Build.VERSION.SDK_INT >= 35) {
+                val caller = try {
+                    activity.currentCaller
+                } catch (_: IllegalStateException) {
+                    // Not inside onNewIntent: the app that started the activity, when this is the intent it started with
+                    if (own) activity.initialCaller else null
+                }
+                sender(caller?.`package`)?.let { o.put("caller", it) }
+            }
+        } catch (_: Exception) {
+            // An intent whose extras can't be read says nothing more
+        }
+        return o
+    }
+
+    /** [name] when it has the form of a package name or a host; anything else is left out, never cut to fit. */
+    private fun sender(name: String?): String? = name?.takeIf { SENDER.matches(it) }
+
+    private val SENDER = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$")
 
     /** A tap on a Clikgate push the system showed opens the app with the push's data as extras: reported once. */
     private fun reportPushOpen(intent: Intent) {
@@ -208,10 +265,10 @@ public object Clikgate {
         val c = core
         if (c == null) {
             val url = uri.toString()
-            withCore { it.handleUrl(url) }
+            withCore { it.handleUrl(url, null) }
             return false
         }
-        return c.handleUrl(uri.toString())
+        return c.handleUrl(uri.toString(), null)
     }
 
     @JvmStatic

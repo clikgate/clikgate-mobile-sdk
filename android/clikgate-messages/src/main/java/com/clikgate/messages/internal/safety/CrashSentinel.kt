@@ -58,7 +58,7 @@ internal class CrashSentinel(private val store: StateStore, private val clock: (
             state.put(K_LAST_STRIKE, now)
             true
         }
-        if (safe) MsgLog.w("in-app messages are off on this phone for a day (the app closed twice while one was drawn)")
+        if (safe) MsgLog.w("in-app messages off for a day (the app closed twice while one was drawn)")
         return suspects
     }
 

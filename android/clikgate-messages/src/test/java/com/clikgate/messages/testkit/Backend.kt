@@ -323,6 +323,15 @@ internal class Backend : AutoCloseable {
         val flat = manifest
         val out = JSONObject()
         for (key in flat.keys()) if (key != "messages" && key != "links") out.put(key, flat.get(key))
+        // A message's own limit only narrows the organisation's. A test that sets no day or week limit for the
+        // organisation means that none stands in the way, so the most there is goes out
+        flat.optJSONObject("settings")?.let {
+            val settings = JSONObject(it.toString())
+            val limits = settings.optJSONObject("limits") ?: JSONObject().also { made -> settings.put("limits", made) }
+            if (!limits.has("per_day")) limits.put("per_day", 50)
+            if (!limits.has("per_week")) limits.put("per_week", 200)
+            out.put("settings", settings)
+        }
         val messages = flat.optJSONArray("messages") ?: return out
         val list = JSONArray()
         for (i in 0 until messages.length()) list.put(sealed(messages.getJSONObject(i), mode, flat.optJSONObject("links")))

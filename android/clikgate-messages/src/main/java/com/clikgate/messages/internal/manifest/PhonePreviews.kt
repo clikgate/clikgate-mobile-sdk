@@ -205,12 +205,12 @@ internal object PhonePreviews {
             // manifest, and is sent when it is drawn
             status == 409 -> {
                 stale.add(fingerprint)
-                MsgLog.d("phone preview out of date: asking for the manifest again")
+                MsgLog.d("phone preview out of date: manifest asked again")
                 MessageThreads.onState { Messages.fetch() }
             }
             status == 403 -> {
                 refused = true
-                MsgLog.d("phone preview refused: this phone isn't paired with the dashboard")
+                MsgLog.d("phone preview refused: not paired")
             }
             else -> {
                 // Not sent: a later drawing of the message may try again

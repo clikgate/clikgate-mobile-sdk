@@ -152,6 +152,58 @@ final class ManifestAndRulesTests: XCTestCase {
         XCTAssertFalse(MsgRules.isQuiet(nil, settings: settings))
     }
 
+    func testTheBuiltInQuietWordsAlwaysCountWhateverTheSettingsSay() throws {
+        // (The settings travel unsigned: they can add a quiet word, never take one of the SDK's own away)
+        for words in [[String](), ["Promo"]] {
+            let manifest = try TestManifest.parsed([TestManifest.card()], extra: ["settings": ["quiet": ["screens": [], "words": words]]])
+            for screen in ["Login", "enter_pin", "otp_check", "ChangePassword", "payment_methods"] {
+                XCTAssertTrue(MsgRules.isQuiet(screen, settings: manifest.settings), "\(screen) with \(words)")
+            }
+            XCTAssertEqual(MsgRules.isQuiet("promo_hub", settings: manifest.settings), !words.isEmpty)
+            XCTAssertFalse(MsgRules.isQuiet("wallet", settings: manifest.settings))
+        }
+        // No list at all, or one that isn't a list: the built-in words
+        let bare = try TestManifest.parsed([TestManifest.card()], extra: ["settings": ["quiet": ["words": "none"]]])
+        XCTAssertTrue(MsgRules.isQuiet("login", settings: bare.settings))
+    }
+
+    func testLimitsAreNeverLooserThanTheMostTheDashboardAllows() throws {
+        let folder = TestFiles.folder(self)
+        let loose: [String: Any] = ["settings": ["limits": ["per_day": 9_999, "per_week": 9_999, "overlays_per_session": 9_999]]]
+        let manifest = try TestManifest.parsed([
+            TestManifest.card(TestIds.make("iam_", "A")),
+            TestManifest.card(TestIds.make("iam_", "B"), extra: ["limits": ["per_day": 9_999, "per_week": 9_999]]),
+        ], extra: loose)
+        XCTAssertEqual(manifest.settings.overlaysPerSession, 5)
+        let a = manifest.entries[0], b = manifest.entries[1]
+        let ledger = MsgLedger(file: folder.appendingPathComponent("ledger.json"))
+        ledger.load()
+        let now = Date()
+        for index in 0..<49 { ledger.recordView(a.id, at: now.addingTimeInterval(-Double(index) * 60)) }
+        XCTAssertNil(ledger.block(b, settings: manifest.settings, now: now, overlay: false), "49 today")
+        ledger.recordView(a.id, at: now.addingTimeInterval(-3_600))
+        // (50 a day at most, by the settings and by a message's own limits alike)
+        XCTAssertEqual(ledger.block(b, settings: manifest.settings, now: now, overlay: false), "daily_limit_reached")
+        let other = try TestManifest.parsed([TestManifest.card(TestIds.make("iam_", "C"))], extra: loose).entries[0]
+        XCTAssertEqual(ledger.block(other, settings: manifest.settings, now: now, overlay: false), "daily_limit_reached")
+        for _ in 0..<5 { ledger.recordOverlay() }
+        let quiet = manifest.settings
+        quiet.perDay = 0
+        XCTAssertNotNil(ledger.block(other, settings: quiet, now: now, overlay: true), "a limit below the most is kept as it is")
+    }
+
+    func testTheWeeklyLimitIsNeverLooserThan200() throws {
+        let folder = TestFiles.folder(self)
+        let manifest = try TestManifest.parsed([TestManifest.card(TestIds.make("iam_", "A")), TestManifest.card(TestIds.make("iam_", "B"))],
+                                               extra: ["settings": ["limits": ["per_day": 9_999, "per_week": 9_999, "overlays_per_session": 1]]])
+        let ledger = MsgLedger(file: folder.appendingPathComponent("ledger.json"))
+        ledger.load()
+        let now = Date(), a = manifest.entries[0], b = manifest.entries[1]
+        // 40 a day on each of five earlier days: under the day's 50, and 200 in the week
+        for day in 1...5 { for index in 0..<40 { ledger.recordView(a.id, at: now.addingTimeInterval(-Double(day) * 86_400 - Double(index))) } }
+        XCTAssertEqual(ledger.block(b, settings: manifest.settings, now: now, overlay: false), "weekly_limit_reached")
+    }
+
     func testPriorityWinsThenTheMessageShownLeast() throws {
         let manifest = try TestManifest.parsed([
             TestManifest.card(TestIds.make("iam_", "A")), TestManifest.card(TestIds.make("iam_", "B")),

@@ -47,13 +47,15 @@ open class ClikgateNotificationService: UNNotificationServiceExtension {
     }
 
     /// Hands the content to the system once (the download and the system's deadline can race).
-    private func deliver(_ content: UNNotificationContent) {
+    func deliver(_ content: UNNotificationContent) {
         lock.lock()
         let handler = contentHandler
         contentHandler = nil
         task = nil
         lock.unlock()
-        handler?(content)
+        if let handler = handler { return handler(content) }
+        // The push was shown already (the system's deadline came first): the image that arrived after it isn't kept
+        for attachment in content.attachments { try? FileManager.default.removeItem(at: attachment.url) }
     }
 
     /// The https image of a push Clikgate sent for a flow: `cg.i` (sent through APNs), or `fcm_options.image`

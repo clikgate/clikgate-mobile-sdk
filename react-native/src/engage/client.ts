@@ -231,6 +231,17 @@ export class EngageClient {
       headers['Content-Type'] = 'application/json; charset=utf-8';
     }
     const url = ctx.apiBaseUrl.replace(/\/+$/, '') + pathAndQuery;
+    // The SDK key and identity token never travel in clear text (this device itself and development builds aside)
+    if (
+      !/^https:\/\//i.test(url) &&
+      !(typeof __DEV__ !== 'undefined' && __DEV__) &&
+      !/^http:\/\/(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?(\/|$)/i.test(url)
+    ) {
+      throw new ClikgateError(
+        ClikgateError.invalidArgument,
+        'apiBaseUrl must start with https://'
+      );
+    }
     for (let attempt = 0; ; attempt++) {
       try {
         return await this.once(url, req.method, headers, body);

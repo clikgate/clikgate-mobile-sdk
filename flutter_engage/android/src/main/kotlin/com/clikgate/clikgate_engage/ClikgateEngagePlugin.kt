@@ -151,13 +151,29 @@ class ClikgateEngagePlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
         val uri = Uri.parse(address ?: return false)
         if (uri.scheme?.lowercase() != "https" || (how != 1 && how != 2)) return false
         val from: Context = activity ?: app
-        return start(from, web(uri, how == 1, true)) || start(from, web(uri, how == 1, false))
+        if (start(from, web(uri, how == 1, true))) return true
+        // No browser entry on this phone: a browser app is named outright. The page never goes out as an open web
+        // link, which this app's own link handler could take back.
+        val browser = browser(app) ?: return false
+        return start(from, web(uri, how == 1, false).setPackage(browser))
+    }
+
+    /** A browser on the phone that isn't this app: the default one when there is one, else any. */
+    private fun browser(app: Context): String? = try {
+        val pm = app.packageManager
+        val probe = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.invalid/")).addCategory(Intent.CATEGORY_BROWSABLE)
+        val first = pm.resolveActivity(probe, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+        val all = pm.queryIntentActivities(probe, if (Build.VERSION.SDK_INT >= 23) PackageManager.MATCH_ALL else 0)
+            .map { it.activityInfo.packageName }.filter { it != app.packageName }
+        if (first in all) first else all.firstOrNull()
+    } catch (_: Exception) {
+        null
     }
 
     /**
      * A web page in a browser, whichever app the address belongs to: a tab inside the app (Custom Tabs, asked for
      * without the library) or the browser itself, found by the phone's browser entry. Some phones' browsers have
-     * no such entry: then the page goes out as an ordinary web link.
+     * no such entry: then the caller names a browser app itself.
      */
     private fun web(uri: Uri, inApp: Boolean, browserEntry: Boolean): Intent {
         val intent = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)

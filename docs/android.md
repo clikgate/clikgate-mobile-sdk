@@ -103,6 +103,28 @@ override fun onNewIntent(intent: Intent) {
 with `cg_click_id`); the resolved link arrives in `onDeepLink`. Each intent is processed once,
 and intents replayed from Recents are ignored.
 
+**Where the open came from.** With a link that `handleIntent` takes, the SDK tells Clikgate what the intent
+says about the open, so that a link another app fires at yours to claim an install or a sale can be told
+from one a person tapped. It sends:
+
+- **the package name of the app that sent the link** (for example `com.whatsapp`), or the host of the web
+  page it came from, without path or query. This is the activity's referrer (`Activity.getReferrer()`); for
+  an intent that arrives in `onNewIntent`, the referrer that intent itself carries. **The referrer is what the
+  sending app chose to say:** any app can name any package or site there, so Clikgate treats it as a claim;
+- whether the intent has the `BROWSABLE` category, which a browser always sets;
+- whether the SDK already held a click when the link arrived;
+- on Android 15 and later, the package name of the app that started the activity
+  (`Activity.getCurrentCaller()` inside `onNewIntent`, else `Activity.getInitialCaller()`). This is the only
+  part that Android itself names, and it gives it only when that app shares its identity, so for most opens
+  there is none.
+
+Pass the activity, and call `handleIntent` from inside `onNewIntent` itself, as above: without an activity
+only what the intent carries can be read. A value that isn't a package name or a host is left out. Nothing
+changes in what your app receives, and the SDK never reads which apps are installed. A URL you pass to
+`handleUrl` carries none of this. It needs no permission, isn't sent while tracking is off or consent is
+missing, and is listed in [PRIVACY.md](PRIVACY.md); if your privacy notice or Play's Data safety form
+lists what your app shares, add it.
+
 **Several link domains.** When your Clikgate domain group has aliases (e.g. `ybr.ng` and
 `go.yourbrand.com`, where `ybr.ng/a8K2` and `go.yourbrand.com/a8K2` are the same link), list **every**
 domain of the group in `linkDomains` and add one `<data android:host="..." />` per domain to the
@@ -800,6 +822,13 @@ opened from a Clikgate link (also on the first open after install, once the defe
 one per session by default. Your organisation sets the limits (by default one message a day and three a week per
 person) and quiet screens in Settings › In-app messages.
 
+- **A message's own limit only narrows.** A message can be given a lower day or week limit than your
+  organisation's. A higher one is not used: the organisation's limit is the ceiling.
+- **The most the app accepts** is 50 messages a day, 200 a week and 5 pop-ups in a session, whatever it is sent.
+- **The built-in quiet words** (login, pin, otp, password, payment) always apply, and the quiet screens and
+  words your organisation lists are added to them. Only settings your organisation's own signer signed can
+  turn the built-in words off (see "Signed settings" below).
+
 **Updates without an app restart.** While your app is in front, the add-on asks Clikgate a tiny question, "has
 anything changed?", and fetches the messages only when the answer changed (after a random wait of up to 30
 seconds, so that phones don't all ask at the same moment). It asks when the app opens (and then fetches the
@@ -925,6 +954,29 @@ ClikgateMessages.checkInterval = 120.seconds   // import kotlin.time.Duration.Co
   takes a message that only that key signed off the screen when it learns of it. A
   message that fails a check is never shown and is reported as a skipped render with the reason
   `signature_invalid`; with the debug log on, Logcat says which check failed.
+- **Ending a message is signed too.** When your team ends or archives a message, your signer signs a
+  withdrawal notice for it, and the app takes the notice in before it looks at any message. From then on the
+  app refuses every version of that message up to the one that was ended, in every variant, also when the
+  message is offered again later without the notice: this is kept with the versions the app remembers, for
+  good. A version published after that shows as usual. A notice counts only when one of the keys built into
+  the app signed it, for the app's mode; any other is ignored. Pausing a message makes no notice, so a pause
+  can be undone. A notice, like a key's revocation, is taken in also when the answer says the messages are
+  switched off, so nobody who controls what the app is sent can hold one back that way.
+- **Signed settings.** Your organisation's limits, its quiet screens and words and its list of allowed web
+  domains can be signed by your signer like a message. The app then uses the signed settings whole, and
+  nothing unsigned can replace or widen them:
+
+  | The app | Limits | Built-in quiet words | Quiet screens and words | Web domains |
+  |---|---|---|---|---|
+  | holds signed settings that are valid now | the signed ones | on, unless the signed settings turn them off | the signed ones | the signed list |
+  | held signed settings before, and none is valid now (they ended, or their key was revoked) | 1 a day, 3 a week, 1 pop-up a session | on | the unsigned ones, added | the unsigned list, and only hosts the last signed list also had |
+  | never received signed settings | the unsigned ones, at most 50 a day, 200 a week and 5 a session | on | the unsigned ones, added | the unsigned list |
+
+  Signed settings always carry an end, and Clikgate asks your signer for new ones before it comes. The app
+  keeps the signed text and its signatures, and nothing else that came with them. The app
+  remembers the version of the settings it took in and never goes back to an older one. Once an app has
+  taken in signed settings it never trusts unsigned limits again, so keep your signer reachable: if signed
+  settings run out and no new ones arrive, messages keep showing at the lowest limits until they do.
 - **Words filled in for one person** (a campaign's or a partner's name, a referrer's first name, a reward amount)
   come with delivery and aren't signed, so the app uses one only in a narrow shape, the same on every platform:
   - a name is a few words (two for a first name, five for a campaign or a partner) of letters of one script,
@@ -1095,8 +1147,11 @@ apps), plus the Play Install Referrer click and install-begin times. They need n
 no `<queries>` entry, never block the install, and are hints for Clikgate's fraud scoring, not
 proof. Not sent when the user opted out.
 
-**Backup.** The SDK's manifest excludes `clikgate.prefs.xml` and `clikgate_events.db` from
-Auto Backup and device transfer (a restored app is a new installation). If your app declares
+**Backup.** The SDK keeps its state and its event database in the app's no-backup folder
+(`noBackupFilesDir`), which Android never includes in Auto Backup or device transfer (a restored
+app is a new installation). State written by an earlier SDK version is moved there on the first
+launch after the update. The SDK's manifest also excludes the earlier locations,
+`clikgate.prefs.xml` and `clikgate_events.db`, for app versions that still hold them. If your app declares
 its own `android:fullBackupContent` / `android:dataExtractionRules` (Android Studio's templates
 do), `npx @clikgate/setup` adds these excludes to your files and resolves the merge with
 `tools:replace`; `npx @clikgate/setup doctor` checks it (`android.backup_rules`). By hand:
@@ -1195,7 +1250,8 @@ adb shell am start -a android.intent.action.VIEW -d "https://inv.myapp.com/p/dre
 ```
 
 Point `apiBaseUrl` at a local backend (`http://10.0.2.2:8000` from the emulator; allow
-cleartext for that host in a debug network security config).
+cleartext for that host in a debug network security config). Plain `http://` is accepted only in a
+debuggable build or to `localhost`; a release build with any other non-https `apiBaseUrl` uses the default.
 
 ## 11. Sample app
 
@@ -1241,8 +1297,9 @@ For the recommended backend path (invite link, stats and leaderboards from your 
    credentials under **Push credentials**) so
    Clikgate stops uninstall checks and doesn't warn that the SDK is missing.
 
-The SDK's prefs (`clikgate.prefs`) and event database are deleted with the app; an update without the
-SDK leaves them unused in the app's data directory (delete them on first launch if you want).
+The SDK's state file (`clikgate.prefs.json`) and event database (`clikgate_events.db`), both in the app's
+no-backup folder, are deleted with the app; an update without the SDK leaves them unused there (delete them
+on first launch if you want).
 
 ## API summary
 

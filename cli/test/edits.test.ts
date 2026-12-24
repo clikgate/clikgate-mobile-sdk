@@ -161,8 +161,8 @@ describe('source code: recognised shapes only, otherwise manual', () => {
 
 describe('arguments', () => {
   it('parses every documented flag', () => {
-    const o = parseArgs(['doctor', '--json', '--cwd', 'x', '--platform', 'ios', '--app', 'app_1', '--api-url', 'http://l/', '--no-color', '--verbose', '--no-wait'], '/');
-    expect(o).toMatchObject({ command: 'doctor', json: true, cwd: 'x', platform: 'ios', app: 'app_1', apiUrl: 'http://l', color: false, verbose: true, wait: false });
+    const o = parseArgs(['doctor', '--json', '--cwd', 'x', '--platform', 'ios', '--app', 'app_1', '--api-url', 'http://localhost/', '--no-color', '--verbose', '--no-wait'], '/');
+    expect(o).toMatchObject({ command: 'doctor', json: true, cwd: 'x', platform: 'ios', app: 'app_1', apiUrl: 'http://localhost', color: false, verbose: true, wait: false });
     const s = parseArgs(['--sdk-key', 'cg_sdk_test_a', '--domain', 'https://Ciz.to/,go.acme.com', '--dry-run', '--yes', '--no-install'], '/');
     expect(s).toMatchObject({ command: 'setup', sdkKey: 'cg_sdk_test_a', domains: ['ciz.to', 'go.acme.com'], dryRun: true, yes: true, install: false });
   });

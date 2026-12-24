@@ -206,7 +206,8 @@ class VersionCheck {
       _okAt = MsgClock.raw();
       _okWall = MsgClock.wallMs();
       final floor = json!['min_interval_seconds'];
-      _floor = floor is int ? floor.clamp(0, 86400) : 0;
+      // Clikgate may slow the checks down, to one an hour at the most
+      _floor = floor is int ? floor.clamp(0, 3600) : 0;
       // Clikgate's time, in UTC only, for schedules; never for the time a message was signed for
       final time = json['server_time'];
       final ms = time is String && time.endsWith('Z') ? Entry.time(time) : 0;

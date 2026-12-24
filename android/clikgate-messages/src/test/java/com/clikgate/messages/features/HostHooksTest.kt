@@ -571,7 +571,7 @@ internal class HostHooksTest : FeatureTest() {
 
     /** No limit of the organisation's stands in the way of a second pop-up: only its moment decides. */
     private fun manyPopUps() {
-        backend.manifest.getJSONObject("settings").put("limits", obj("overlays_per_session" to 9, "per_day" to 9, "per_week" to 9))
+        backend.manifest.getJSONObject("settings").put("limits", obj("overlays_per_session" to 5, "per_day" to 9, "per_week" to 9))
     }
 
     private fun onOpen(n: Int) = entry(id(n), "dialog", dialog, null, "trigger" to obj("type" to "app_open"))

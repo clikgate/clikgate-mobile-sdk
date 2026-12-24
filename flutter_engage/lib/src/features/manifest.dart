@@ -29,6 +29,7 @@ class ManifestJob {
     required this.identifier,
     required this.nowSeconds,
     this.state,
+    this.held,
     this.previewId,
     this.paired = false,
     this.known,
@@ -43,6 +44,9 @@ class ManifestJob {
 
   /// The stored signing state of this mode, as text.
   final String? state;
+
+  /// The organisation's signed settings this phone took in last, as it stored them.
+  final String? held;
 
   /// This phone's own preview ID while it is a preview phone.
   final String? previewId;
@@ -76,7 +80,9 @@ class ReadMessage {
 class ManifestRead {
   ManifestRead(this.json);
 
-  /// The manifest without its messages and notices.
+  /// The manifest without its messages and notices. Its `settings` are the unsigned ones as far as they count on
+  /// this phone, and its `signed_settings` what the signature check found of the organisation's signed ones
+  /// ([Catalog.settings]), never what the manifest carried.
   final Map<Object?, Object?> json;
   final List<ReadMessage> messages = [];
 
@@ -87,6 +93,11 @@ class ManifestRead {
   /// The signing state to store, or null when nothing changed. **It must be on the disk before any message
   /// this phone hasn't seen before is used.**
   String? state;
+
+  /// The signed settings to store in place of the ones held, after [state]; null when the ones held stay. And
+  /// why the ones this manifest brought weren't taken in, if they weren't.
+  String? held;
+  String? settingsProblem;
 
   /// The SHA-256 of each accepted signed text to the ID of the key that signed it.
   final Map<String, String> signedBy = {};
@@ -124,8 +135,47 @@ ParsedMessage storyLayout(ParsedStory story) => ParsedMessage(
 
 final RegExp _variantName = RegExp(r'^([a-z]|control)$');
 
-/// Reads one manifest: its revocation notices first, then each message's signature, then the layout of every
-/// message that passed, strictly. Everything in and out is plain data. Null for bytes that aren't a manifest
+/// The organisation's settings as the rest of the add-on reads them, from the unsigned ones a manifest [carried]
+/// and what the signature check found.
+///
+/// - [signed]: the signed settings this phone holds, whole. Nothing unsigned replaces or widens them, and only
+///   they can turn the built-in quiet words off.
+/// - Otherwise the unsigned ones, with the built-in quiet words always on and the organisation's own added. On
+///   a phone that has once held signed settings the limits are the lowest there are (none given), and a web
+///   page opens only on a domain the last signed list this phone holds allowed too.
+Map<Object?, Object?> _inForce(Object? carried, SealAnswer answer, bool signed) {
+  final given = Entry.map(carried) ?? const <Object?, Object?>{};
+  final held = answer.settings;
+  final from = signed ? held! : given;
+  final quiet = Entry.map(from['quiet']);
+  var web = from['web_domains'];
+  if (!signed) {
+    // `{"allowed_web_domains": [...] | null}`. No `action_policy` at all: the phone's own checks alone. One
+    // that is there but isn't what it should be allows no web page
+    final policy = given['action_policy'];
+    if (policy != null) {
+      web = policy is Map<Object?, Object?> ? policy['allowed_web_domains'] : const <Object?>[];
+      if (web != null && web is! List<Object?>) web = const <Object?>[];
+    }
+    final last = held?['web_domains'];
+    if (last is List<Object?>) web = web is List<Object?> ? web.where(last.contains).toList() : last;
+  }
+  return {
+    ...given,
+    'limits': signed || !answer.floor ? from['limits'] : null,
+    'quiet': {
+      'screens': quiet?['screens'],
+      'words': [
+        if (!signed || quiet?['defaults'] != false) ...Catalog.defaultQuiet,
+        ...Entry.strings(quiet?['words']),
+      ],
+    },
+    'action_policy': {'allowed_web_domains': web},
+  };
+}
+
+/// Reads one manifest: its revocation notices first, then its withdrawal notices and the organisation's signed
+/// settings, then each message's signature, then the layout of every message that passed, strictly. Everything in and out is plain data. Null for bytes that aren't a manifest
 /// this package reads. Never throws.
 ManifestRead? readManifest(ManifestJob job) {
   // Larger than a manifest is, whether it just came or was read back: nothing of it is used
@@ -152,6 +202,9 @@ ManifestRead? readManifest(ManifestJob job) {
     nowSeconds: job.nowSeconds,
     state: job.state,
     revocations: decoded['revocations'],
+    withdrawals: decoded['withdrawals'],
+    signedSettings: decoded['signed_settings'],
+    held: job.held,
     messages: messages,
     previewId: job.previewId,
     paired: job.paired,
@@ -162,9 +215,15 @@ ManifestRead? readManifest(ManifestJob job) {
   ));
   final read = ManifestRead({
     for (final entry in decoded.entries)
-      if (entry.key != 'messages' && entry.key != 'revocations') entry.key: entry.value,
+      if (entry.key != 'messages' && entry.key != 'revocations' && entry.key != 'withdrawals') entry.key: entry.value,
+    'settings': _inForce(decoded['settings'], answer, false),
+    'signed_settings': answer.settingsEnd > 0
+        ? {'settings': _inForce(decoded['settings'], answer, true), 'until': answer.settingsEnd}
+        : null,
   })
     ..state = answer.state
+    ..held = answer.held
+    ..settingsProblem = answer.settingsProblem
     ..usable = answer.usable;
   final own = decoded['values'];
   if (own is Map<Object?, Object?> && own.isNotEmpty) {
@@ -236,11 +295,15 @@ ManifestRead? readManifest(ManifestJob job) {
 /// reading of every layout, run in a background isolate.
 ///
 /// - **The signing state goes to the disk first.** What the check learned for good (a revoked key, a newer
-///   version of a message) is written before any message this phone hasn't seen before is used. When it can't be
+///   version of a message, a message withdrawn, a newer version of the signed settings) is written before any
+///   message this phone hasn't seen before is used. When it can't be
 ///   written, only what the phone had seen before is used, so nothing the organisation withdrew stays either.
 /// - **Kept per SDK key and mode,** beside the bytes as they came, with the key that signed each signed text.
 ///   Read back, those bytes skip the slow part of the check; the key, the mode, the app, the revocations, the
 ///   end date and the version are looked at every time.
+/// - **The organisation's signed settings are kept beside the signing state,** as they came, and checked with
+///   every manifest and at every launch: once their key is revoked or their end has come they count no longer,
+///   and a phone that has held signed settings never goes back to trusting unsigned ones ([Catalog]).
 /// - **Nothing is read back without the signing state.** A phone whose signing state is missing or can't be
 ///   read (a file cut off half way) has forgotten which keys were revoked: it drops what it stored and shows
 ///   nothing until the network's answer, which brings the notices again, has been checked anew.
@@ -316,8 +379,9 @@ class ManifestClient {
   ManifestRead? _read;
   String? _etag;
 
-  /// The signing state as it is on the disk; null when there is none.
+  /// The signing state as it is on the disk; null when there is none. And the signed settings held.
   String? _state;
+  String? _held;
   int _generation = 0;
   Future<void> _queue = Future<void>.value();
   final Map<String, bool> _owns = {};
@@ -340,7 +404,7 @@ class ManifestClient {
     catalog = null;
     _read = null;
     _etag = null;
-    _state = null;
+    _state = _held = null;
     ok = taken = false;
     _fails = 0;
     usable = runtime.keysFit(mode.mode);
@@ -353,6 +417,7 @@ class ManifestClient {
       // and nothing shows until a manifest from the network, with its notices, has been checked anew
       if (state == null || !SigningState.readable(state)) return _forget(folder);
       _state = state;
+      _held = await files.readText(mode.settingsFile, 2 * maxBytes);
       final body = await files.read('$folder/$bodyFile', maxBytes);
       final meta = _object(await files.readText('$folder/$metaFile', 4096));
       if (body == null || meta == null) return;
@@ -504,6 +569,7 @@ class ManifestClient {
       identifier: mode.facts.identifier,
       nowSeconds: MsgClock.wallMs() ~/ 1000,
       state: _state,
+      held: _held,
       previewId: gate.previewId,
       paired: gate.isPaired,
       known: known,
@@ -536,6 +602,10 @@ class ManifestClient {
       // So that what is stored now can be read back: a phone without this file reads nothing back
       if (await files.writeText(mode.signingFile, '{}')) _state = '{}';
     }
+    // The signed settings are kept only with the version they are remembered under
+    final held = read.held;
+    if (held != null && seenBefore == null && await files.writeText(mode.settingsFile, held)) _held = held;
+    if (MsgLog.on && read.settingsProblem != null) MsgLog.d('signed settings not taken in (${read.settingsProblem})');
     if (mode != _mode) return false;
     final before = seenBefore;
     bool usable(Sealed sealed) => before == null || sealed.preview || before.newest(sealed.id) >= sealed.version;
@@ -549,7 +619,7 @@ class ManifestClient {
 
     final schemes = await _ownSchemes(read);
     if (mode != _mode) return false;
-    final settings = Entry.map(read.json['settings']) ?? const <Object?, Object?>{};
+    final settings = Catalog(read.json).settings;
     final ids = [
       for (final item in read.messages)
         if (item.problem == null && usable(item.sealed)) item.sealed.id,
@@ -643,8 +713,8 @@ class ManifestClient {
     );
   }
 
-  /// What [entry]'s buttons may open as things are now: the organisation's settings, the message's own signed
-  /// links, the schemes this app owns and the actions it has registered by now.
+  /// What [entry]'s buttons may open as things are now: the organisation's settings in force, the message's own
+  /// signed links, the schemes this app owns and the actions it has registered by now.
   ActionPolicy policyOf(Entry entry) {
     final held = catalog;
     return _policy(
@@ -660,20 +730,14 @@ class ManifestClient {
     );
   }
 
-  /// The policy of a manifest. Its `settings.action_policy` is `{"allowed_web_domains": [...] | null}`. No
-  /// `action_policy` at all: the phone's own checks alone. One that is there but isn't what it should be allows
-  /// no web page.
+  /// The policy of a message under the [settings] in force ([Catalog.settings]). Their `action_policy` is
+  /// `{"allowed_web_domains": [...] | null}`: null is no list, the phone's own checks alone.
   static ActionPolicy _policy(Map<Object?, Object?> message, Map<Object?, Object?> settings, List<String> schemes,
       List<String> ids, List<String> customKeys, bool canInvite) {
-    List<Object?>? web;
-    final policy = settings['action_policy'];
-    if (policy != null) {
-      final domains = policy is Map<Object?, Object?> ? policy['allowed_web_domains'] : const <Object?>[];
-      if (domains != null) web = domains is List<Object?> ? domains : const <Object?>[];
-    }
+    final web = Entry.map(settings['action_policy'])?['allowed_web_domains'];
     return ActionPolicy(
       appSchemes: schemes,
-      webDomains: web,
+      webDomains: web is List<Object?> ? web : null,
       customKeys: customKeys,
       messageIds: ids,
       links: Entry.map(message['links']),

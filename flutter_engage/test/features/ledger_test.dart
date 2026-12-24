@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:clikgate_engage/src/features/contracts.dart';
@@ -100,14 +101,69 @@ void main() {
       expect(ledger.count('iam_a'), 0);
     });
 
-    test('per day, across all messages, the organisation\'s unless the message has its own', () {
+    test('limits never go above the most an organisation can set, nor below one, whatever the manifest says', () {
+      final greedy = catalog(perDay: 9999, perWeek: 9999, perSession: 9999);
+      expect(greedy.perDay, Catalog.maxPerDay);
+      expect(greedy.perWeek, Catalog.maxPerWeek);
+      expect(greedy.perSession, Catalog.maxPerSession);
+      expect(Catalog.maxPerSession, 5);
+      final none = catalog(perDay: 0, perWeek: -3, perSession: 0);
+      expect([none.perDay, none.perWeek, none.perSession], [1, 1, 1]);
+      // A message's own limits are held to the organisation's
+      final own = entry('iam_g', limits: {'per_day': 9999, 'per_week': 9999});
+      for (var i = 0; i < Catalog.maxPerDay; i++) {
+        ledger.viewed(a, now);
+      }
+      expect(ledger.blocked(own, greedy, now, overlay: false), 'day_limit');
+    });
+
+    test('settings.json: a limit a message carries for itself only narrows the organisation\'s', () async {
+      final limits = (jsonDecode(File('../shared/signing/settings.json').readAsStringSync()) as Map<String, Object?>)['message_limits']
+          as List<Object?>;
+      expect(limits.length, greaterThanOrEqualTo(7));
+      final earlier = at(2026, 11, 28);
+      for (final l in limits.cast<Map<String, Object?>>()) {
+        final organisation = l['organisation'] as int;
+        final limit = l['limit'] as int;
+        final ownDay = entry('iam_own', limits: {'per_day': l['own']});
+        final ownWeek = entry('iam_own', limits: {'per_week': l['own']});
+        final other = entry('iam_seen');
+        final day = catalog(perDay: organisation, perWeek: 200);
+        final week = catalog(perDay: 50, perWeek: organisation);
+        // One view short of the limit that counts, then at it: today for the day, earlier in the week for the week
+        final today = Ledger(MemoryFiles());
+        final thisWeek = Ledger(MemoryFiles());
+        await today.open(folder);
+        await thisWeek.open(folder);
+        for (var i = 0; i < limit - 1; i++) {
+          today.viewed(other, now);
+          thisWeek.viewed(other, earlier);
+        }
+        expect(today.blocked(ownDay, day, now, overlay: false), isNull, reason: '$l');
+        expect(thisWeek.blocked(ownWeek, week, now, overlay: false), isNull, reason: '$l');
+        today.viewed(other, now);
+        thisWeek.viewed(other, earlier);
+        expect(today.blocked(ownDay, day, now, overlay: false), 'day_limit', reason: '$l');
+        expect(thisWeek.blocked(ownWeek, week, now, overlay: false), 'week_limit', reason: '$l');
+      }
+    });
+
+    test('per day, across all messages: the organisation\'s, or the message\'s own when that is lower', () {
       ledger.viewed(a, now);
       expect(ledger.blocked(b, catalog(perDay: 1), now, overlay: false), 'day_limit');
       expect(ledger.blocked(b, catalog(perDay: 2), now, overlay: false), isNull);
-      final own = entry('iam_c', limits: {'per_day': 2});
-      expect(ledger.blocked(own, catalog(perDay: 1), now, overlay: false), isNull);
+      // A message's own limit only narrows: a higher one is not used, and one that is no limit leaves the
+      // organisation's
+      final higher = entry('iam_c', limits: {'per_day': 2});
+      expect(ledger.blocked(higher, catalog(perDay: 1), now, overlay: false), 'day_limit');
+      final lower = entry('iam_d', limits: {'per_day': 1});
+      expect(ledger.blocked(lower, catalog(perDay: 3), now, overlay: false), 'day_limit');
+      for (final none in [0, -1, null, '1']) {
+        expect(ledger.blocked(entry('iam_e', limits: {'per_day': none}), catalog(perDay: 2), now, overlay: false), isNull);
+      }
       ledger.viewed(b, now);
-      expect(ledger.blocked(own, catalog(perDay: 1), now, overlay: false), 'day_limit');
+      expect(ledger.blocked(higher, catalog(perDay: 3), now, overlay: false), 'day_limit');
+      expect(ledger.blocked(b, catalog(perDay: 3), now, overlay: false), isNull);
     });
 
     test('a day is the phone\'s local date', () {
@@ -125,8 +181,12 @@ void main() {
       expect(ledger.blocked(x, m, at(2026, 12, 1), overlay: false), 'week_limit');
       // On 1 December the view of 25 November is six dates back; on 2 December, seven
       expect(ledger.blocked(x, m, at(2026, 12, 2, 0, 1), overlay: false), isNull);
-      final own = entry('iam_c', limits: {'per_week': 4});
-      expect(ledger.blocked(own, m, at(2026, 12, 1), overlay: false), isNull);
+      // A message's own limit only narrows the organisation's
+      final higher = entry('iam_c', limits: {'per_week': 4});
+      expect(ledger.blocked(higher, m, at(2026, 12, 1), overlay: false), 'week_limit');
+      final lower = entry('iam_d', limits: {'per_week': 2});
+      expect(ledger.blocked(lower, catalog(perDay: 5, perWeek: 9), at(2026, 12, 2, 0, 1), overlay: false), 'week_limit');
+      expect(ledger.blocked(x, catalog(perDay: 5, perWeek: 9), at(2026, 12, 2, 0, 1), overlay: false), isNull);
     });
 
     test('at most N times per person', () {

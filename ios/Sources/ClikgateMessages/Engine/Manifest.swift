@@ -164,6 +164,9 @@ final class MsgManifestSettings: @unchecked Sendable {
     var perDay = 1
     var perWeek = 3
     var overlaysPerSession = 1
+    /// When the signed settings these are from end (Unix seconds); never, when they aren't from signed settings.
+    /// From then on the built-in limits and quiet words count, whatever these say.
+    var signedEnd = Double.infinity
     var quietScreens: [String] = []
     var quietWords: [String] = ["login", "pin", "otp", "password", "payment"]
     var textScaleCap = 1.3
@@ -229,12 +232,22 @@ final class MsgManifest: @unchecked Sendable {
         let manifest = MsgManifest()
         manifest.active = r.bool(object, "active") == true
         manifest.reason = r.string(object, "reason")
-        // The organisation's revoked keys first: a message signed only by one of them is not used
-        for raw in r.list(object, "revocations") ?? [] {
-            if signing.check(raw as? [String: Any], showNow: nil, now: now, notice: true).failure == -2 { manifest.revokes = true }
+        // The organisation's revoked keys first: a message signed only by one of them is not used. Then the
+        // messages it withdrew: none of them is used either, whatever the manifest lists
+        for kind in 1...2 {
+            for raw in r.list(object, kind == 1 ? "revocations" : "withdrawals") ?? [] {
+                if signing.check(raw as? [String: Any], showNow: nil, now: now, stored: stored, notice: kind).failure == -2 { manifest.revokes = true }
+            }
         }
         guard manifest.active else { return manifest }
-        manifest.settings = settings(r, r.object(object, "settings"))
+        // The organisation's signed settings, after the revocations and the withdrawals and before the messages:
+        // the ones that arrive when they count, else the ones this phone holds when they still do
+        let listed = r.object(object, "signed_settings")
+        var signed = signing.check(listed, showNow: nil, now: now, stored: stored || listed == nil, notice: 3).signed
+        if signed == nil, listed != nil { signed = signing.check(nil, showNow: nil, now: now, stored: true, notice: 3).signed }
+        // (A phone that never accepted any takes the unsigned limits)
+        if signed == nil, !signing.settingsSeen { signed = [:] }
+        manifest.settings = settings(r, r.object(object, "settings"), signed)
         // This person's values, each only as far as it has its placeholder's shape
         manifest.values = MsgActionSafety.accepted(object.at("values"))
         // What the dashboard asks of a phone it is paired with, and of no other. With a test key: to show any
@@ -284,15 +297,25 @@ final class MsgManifest: @unchecked Sendable {
         return out
     }
 
-    private static func settings(_ r: MsgReader, _ json: [String: Any]?) -> MsgManifestSettings {
+    /// The settings in force. `signed`: the organisation's signed settings when the phone has ones that count now;
+    /// nothing in it when the phone never accepted any; nil when it did and none count now. The limits and the
+    /// switch of the built-in quiet words are the signed ones. Without them, a phone that once had signed settings
+    /// keeps the built-in limits (1 a day, 3 a week, 1 pop-up in a session), and a phone that never did takes the
+    /// unsigned limits, each at least 1 and no more than the most the dashboard allows. The quiet screens and the
+    /// web domains are the unsigned ones.
+    private static func settings(_ r: MsgReader, _ json: [String: Any]?, _ signed: [String: Any]?) -> MsgManifestSettings {
         let out = MsgManifestSettings()
-        let limits = r.object(json, "limits")
-        if let value = r.int(limits, "per_day") { out.perDay = max(0, value) }
-        if let value = r.int(limits, "per_week") { out.perWeek = max(0, value) }
-        if let value = r.int(limits, "overlays_per_session") { out.overlaysPerSession = max(0, value) }
-        let quiet = r.object(json, "quiet")
+        let own = r.object(signed, "settings"), limits = r.object(signed?.isEmpty == true ? json : own, "limits")
+        if let value = r.int(limits, "per_day") { out.perDay = min(50, max(1, value)) }
+        if let value = r.int(limits, "per_week") { out.perWeek = min(200, max(1, value)) }
+        if let value = r.int(limits, "overlays_per_session") { out.overlaysPerSession = min(5, max(1, value)) }
+        if let end = r.number(signed, "not_after") { out.signedEnd = end }
+        let quiet = r.object(json, "quiet"), signedQuiet = r.object(own, "quiet")
         out.quietScreens = texts(quiet?.at("screens"))
-        if let words = r.list(quiet, "words") { out.quietWords = texts(words, lower: true) }
+        // The built-in words always count, unless signed settings turn them off: unsigned words add to them and
+        // can't take one away. With signed settings the words on top are the signed ones
+        if r.bool(signedQuiet, "defaults") == false { out.quietWords = [] }
+        out.quietWords += texts((signedQuiet ?? quiet)?.at("words"), lower: true)
         if let cap = r.number(json, "text_scale_cap") { out.textScaleCap = min(1.3, max(1.15, cap)) }
         out.rotatingPlaces = texts(json?.at("rotating_places"))
         out.defaultLanguage = r.string(json, "default_language")
@@ -369,8 +392,9 @@ final class MsgManifest: @unchecked Sendable {
         limits.stopAfterTap = r.bool(given, "stop_after_tap") == true
         limits.stopAfterGoal = r.bool(given, "stop_after_goal") == true
         limits.goalKey = r.string(given, "goal_key")
-        limits.perDay = r.int(given, "per_day")
-        limits.perWeek = r.int(given, "per_week")
+        // (A limit of its own that isn't positive is none)
+        if let most = r.int(given, "per_day"), most > 0 { limits.perDay = most }
+        if let most = r.int(given, "per_week"), most > 0 { limits.perWeek = most }
         entry.limits = limits
         let conditions = r.object(listed, "device_conditions")
         var items = ContiguousArray<MsgCondition>()

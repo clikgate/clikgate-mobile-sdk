@@ -62,6 +62,15 @@ class _CacheEntry {
 /// when off), the core's request context, `not_identified` before any
 /// network call for user calls, 60 s in-memory read cache, at most one retry
 /// and only for network errors, typed errors.
+/// True when [address] is `https`, or plain `http` to this device itself: the name `localhost`, `[::1]`, or a whole
+/// IPv4 loopback address. A name that only starts like one (`127.example.com`) is another computer.
+bool secureOrThisDevice(Uri address) {
+  final host = address.host.toLowerCase();
+  return address.isScheme('https') ||
+      (address.isScheme('http') &&
+          (host == 'localhost' || host == '::1' || RegExp(r'^127(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$').hasMatch(host)));
+}
+
 class EngageClient {
   EngageClient({
     required this.core,
@@ -146,6 +155,10 @@ class EngageClient {
           'Call Clikgate.identifyUser() first: this call acts on behalf of a user.');
     }
     final base = Uri.parse(ctx.apiBaseUrl.replaceFirst(RegExp(r'/+$'), '') + path);
+    // The SDK key and identity token never travel in clear text (this device itself and non-release builds aside)
+    if (const bool.fromEnvironment('dart.vm.product') && !secureOrThisDevice(base)) {
+      throw const ClikgateException(ClikgateException.invalidArgument, 'apiBaseUrl must start with https://');
+    }
     final uri = query.isEmpty ? base : base.replace(queryParameters: query);
     // The customer ID is part of the key: one user's answer is never served to another.
     final key = '${ctx.installationId}|${ctx.customerUserId}|${ctx.identityToken != null}|$method $uri';

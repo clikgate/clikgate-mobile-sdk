@@ -6,19 +6,26 @@ import 'hash.dart';
 import 'keys.dart';
 
 /// What the phone remembers about signatures for good, for one mode (Live and Test are kept apart): which of the
-/// organisation's main keys were revoked, and the newest version it has seen of each message.
+/// organisation's main keys were revoked, and the newest version it has seen of each message and of the signed
+/// settings.
 ///
 /// - **Revoked keys are never forgotten.** Nothing clears them: not "Clear cache", not a change of SDK key, not
 ///   an off switch.
 /// - **Versions only go up.** Once a version of a message has been seen, an older signed version of it is
 ///   refused, so nobody can bring back what the organisation replaced. The messages seen last are remembered:
 ///   [maxVersions] entries in all, the revoked keys among them.
+/// - **A withdrawn message stays withdrawn.** A withdrawal notice raises what is remembered for its message past
+///   the versions it takes away, so they are refused as older ones from then on, with or without the notice.
+/// - **The version of the signed settings** is kept under [settings], a name no message has, and is never let go.
 ///
 /// It is kept as one small text ([encode], [decode]) that whoever owns the files writes whole, forces to the disk
 /// and only then puts in place of the old one, outside any folder the system may empty.
 class SigningState {
   /// The most entries kept. When there are more, the messages seen longest ago are let go; a revoked key never is.
   static const int maxVersions = 10000;
+
+  /// What the version of the organisation's signed settings is remembered under.
+  static const String settings = '~settings';
 
   /// Message ID to the newest version seen, the message seen longest ago first; and `#<key ID>` to 0 for each
   /// revoked key (a `#` can't be in an ID).
@@ -76,7 +83,7 @@ class SigningState {
     entries[id] = version > before ? version : before;
     if (version > before) changed = true;
     while (entries.length > maxVersions) {
-      final oldest = entries.keys.firstWhere((name) => !name.startsWith('#'), orElse: () => '');
+      final oldest = entries.keys.firstWhere((name) => !name.startsWith('#') && name != settings, orElse: () => '');
       if (entries.remove(oldest) == null) break;
       changed = true;
     }
@@ -94,6 +101,9 @@ class SealRequest {
     required this.nowSeconds,
     this.state,
     this.revocations,
+    this.withdrawals,
+    this.signedSettings,
+    this.held,
     this.messages,
     this.previewId,
     this.paired = false,
@@ -117,9 +127,14 @@ class SealRequest {
   /// The stored text of [SigningState] for this mode, or null.
   final String? state;
 
-  /// The manifest's `revocations` and `messages`, as they came.
+  /// The manifest's `revocations`, `withdrawals`, `signed_settings` and `messages`, as they came.
   final Object? revocations;
+  final Object? withdrawals;
+  final Object? signedSettings;
   final Object? messages;
+
+  /// The signed settings this phone took in last, as it stored them ([SealAnswer.held]), or null.
+  final String? held;
 
   /// This phone's own preview ID, when it was paired as a preview phone; null when it never was.
   final String? previewId;
@@ -199,6 +214,24 @@ class SealAnswer {
   /// disk before anything in [accepted] is used, and nothing new is used when it can't be written.**
   String? state;
 
+  /// The signed settings to store in place of the ones held, or null when the ones held stay. Written after
+  /// [state].
+  String? held;
+
+  /// Why the signed settings the manifest brought weren't taken in (the words of [SealRefusal.detail]); null when
+  /// they were, or when it brought none.
+  String? settingsProblem;
+
+  /// The `settings` of the signed settings this phone holds, whether or not they still count; null for none.
+  Map<Object?, Object?>? settings;
+
+  /// When the settings held end, in seconds since 1970, while they pass every check (a key that isn't revoked,
+  /// this mode, not older than what was seen, not ended); 0 when none do.
+  int settingsEnd = 0;
+
+  /// True once this phone has taken in signed settings: from then on unsigned ones are never trusted again.
+  bool floor = false;
+
   /// Why a key text was left out: codes only, never a key.
   final List<String> keyProblems = [];
 
@@ -213,7 +246,10 @@ class SealAnswer {
 /// into the app. The manifest itself is trusted for nothing: it can list, order or withhold signed messages,
 /// never change one.
 ///
-/// The revocation notices are taken in first. Then, for each message, in this order:
+/// The revocation notices are taken in first, then the withdrawal notices (each raises the version remembered for
+/// its message past the ones it takes away), then the organisation's signed settings: the ones the manifest
+/// brought replace the ones held when they are signed for this purpose and mode, haven't ended and aren't older,
+/// and the ones held are checked the same way every time. Then, for each message, in this order:
 /// 1. the signed text is at most 1 MB;
 /// 2. one of its signatures (at most 8 are looked at) was made by a built-in key that isn't revoked and fits the
 ///    app's mode, over the signing input for this exact text;
@@ -240,6 +276,13 @@ SealAnswer checkManifest(SealRequest request) {
         check.notice(notices[i]);
       }
     }
+    final withdrawn = request.withdrawals;
+    if (withdrawn is List<Object?>) {
+      for (var i = 0; i < withdrawn.length && i < 256; i++) {
+        check.withdrawal(withdrawn[i]);
+      }
+    }
+    check.settings(answer);
     final messages = request.messages;
     if (messages is List<Object?>) {
       for (var i = 0; i < messages.length; i++) {
@@ -297,14 +340,93 @@ class _Check {
     if (_key(named)?.role == KeyRole.live) state.revoke(named!);
   }
 
+  /// The SHA-256 of the signed text [carried] holds; null when it holds none of at most 1 MB.
+  List<int>? _digest(Object? carried) {
+    final signed = carried is Map<Object?, Object?> ? carried['signed'] : null;
+    // At most 1 MB of UTF-8: a text with more characters than that is over it already
+    if (signed is! String || signed.length > maxBytes) return null;
+    final bytes = utf8.encode(signed);
+    return bytes.length > maxBytes ? null : Sha256.of(bytes);
+  }
+
+  /// A withdrawal notice counts only when a built-in key that isn't revoked and signs for this mode signed it
+  /// for exactly this purpose, and it is a notice for this mode. Then every version of the message it names up
+  /// to the one it names is older than what this phone has seen, for good. Anything else has no effect.
+  void withdrawal(Object? notice) {
+    final digest = _digest(notice);
+    if (digest == null) return;
+    final named = Documents.withdrawal((notice as Map<Object?, Object?>)['signed'] as String);
+    if (named == null || named[3] != request.mode) return;
+    final id = named[2]!;
+    final next = int.parse(named[4]!) + 1;
+    // One that takes nothing more away than this phone refuses already needs no look at its signature
+    if (state.newest(id) < next && signer(digest, notice['signatures'], 'withdrawal') is TrustedKey) state.saw(id, next);
+  }
+
+  /// The most characters of signed settings this phone stores.
+  static const maxHeld = 131072;
+
+  /// The settings document the last text read by [_settings] holds; null when it holds none.
+  Map<Object?, Object?>? _read;
+
+  /// The settings document [carried] holds, or the word for the check that keeps it from counting now.
+  /// A text nobody signed is read only when it is the copy this phone [stored] after checking it: that one's web
+  /// domains go on narrowing after its key was revoked.
+  Object _settings(Object? carried, [bool stored = false]) {
+    _read = null;
+    final digest = _digest(carried);
+    if (digest == null) return 'malformed';
+    final key = signer(digest, (carried as Map<Object?, Object?>)['signatures'], 'inapp-settings');
+    // The signature first: a text that came in and nobody signed is never read
+    if (key is! TrustedKey && !stored) return key;
+    final d = _read = Documents.settings(carried['signed'] as String);
+    if (key is! TrustedKey) return key;
+    if (d == null) return 'malformed';
+    if (d['mode'] != request.mode) return 'wrong_mode';
+    if (request.nowSeconds >= (d['not_after'] as int)) return 'expired';
+    if ((d['version'] as int) < state.newest(SigningState.settings)) return 'older_version';
+    return d;
+  }
+
+  /// Takes in the signed settings the manifest brought, then says what the ones this phone holds are worth now.
+  void settings(SealAnswer answer) {
+    final held = request.held;
+    final carried = request.signedSettings;
+    var d = carried == null ? null : _settings(carried);
+    if (d is Map<Object?, Object?>) {
+      state.saw(SigningState.settings, d['version'] as int);
+      carried as Map<Object?, Object?>;
+      // Only what was checked is kept: the text and, of the eight signatures looked at, their two names each
+      final kept = jsonEncode({
+        'signed': carried['signed'],
+        'signatures': [
+          for (final s in (carried['signatures'] as List<Object?>).take(8))
+            if (s is Map<Object?, Object?> && s['kid'] is String && s['sig'] is String) {'kid': s['kid'], 'sig': s['sig']},
+        ],
+      });
+      // More than a settings document ever needs is not stored; these settings then count while they are sent
+      if (kept != held && kept.length <= maxHeld) answer.held = kept;
+    } else {
+      answer.settingsProblem = d as String?;
+      _read = null;
+      // What is held is checked like what just came, every time: a key revoked since, or its end, and it counts
+      // no longer. Its web domains still narrow what unsigned settings may open
+      try {
+        if (held != null) d = _settings(jsonDecode(held), true);
+      } catch (_) {
+        // What was stored can't be read: nothing is held
+      }
+    }
+    answer.floor = state.newest(SigningState.settings) > 0;
+    answer.settings = _read?['settings'] as Map<Object?, Object?>?;
+    if (d is Map<Object?, Object?>) answer.settingsEnd = d['not_after'] as int;
+  }
+
   /// One entry of the manifest: what the message is, or the word for the check that failed.
   Object message(Map<Object?, Object?> entry) {
     final signed = entry['signed'];
-    // At most 1 MB of UTF-8: a text with more characters than that is over it already
-    if (signed is! String || signed.length > maxBytes) return 'malformed';
-    final bytes = utf8.encode(signed);
-    if (bytes.length > maxBytes) return 'malformed';
-    final digest = Sha256.of(bytes);
+    final digest = _digest(entry);
+    if (digest == null || signed is! String) return 'malformed';
     final key = signer(digest, entry['signatures'], 'inapp-message');
     if (key is! TrustedKey) return key;
     final d = Documents.message(signed);

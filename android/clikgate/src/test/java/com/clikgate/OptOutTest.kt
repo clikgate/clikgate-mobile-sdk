@@ -133,4 +133,18 @@ class OptOutTest {
         assertEquals("1", links[0].data["x"])
         assertTrue(env.api.calls("POST /v1/sdk/resolve").isEmpty())
     }
+
+    @Test
+    fun aLinkNotCheckedWithClikgateCarriesNoClickId() {
+        installed()
+        Clikgate.setTrackingEnabled(false)
+        eventually { env.storage.pendingOptOut == null }
+        val links = CopyOnWriteArrayList<ClikgateDeepLink>()
+        Clikgate.onDeepLink { links.add(it) }
+        assertTrue(Clikgate.handleUrl("https://inv.myapp.com/p/dress?cg_click_id=clk_typed_by_anyone"))
+        eventually { links.size == 1 }
+        assertNull(links[0].clickId)
+        assertNull(links[0].matchType)
+        assertEquals("/p/dress", links[0].path)
+    }
 }
