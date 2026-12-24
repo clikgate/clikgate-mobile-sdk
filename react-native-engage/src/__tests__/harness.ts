@@ -14,7 +14,7 @@ export function createNative(overrides: Record<string, unknown> = {}) {
   return {
     info: jest.fn((): object => ({
       bridge: 1,
-      version: '3.0.0',
+      version: '3.1.0',
       platform: 'test',
     })),
     configure: jest.fn((_args: object): Promise<object> =>
@@ -139,7 +139,7 @@ export function launch(options: LaunchOptions = {}): App {
       { virtual: true }
     );
   } else {
-    const version = 'sdk' in options ? options.sdk : '2.2.0';
+    const version = 'sdk' in options ? options.sdk : '2.3.0';
     jest.doMock(
       '@clikgate/react-native',
       () =>

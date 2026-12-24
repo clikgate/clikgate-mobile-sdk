@@ -23,7 +23,7 @@ section 4, "Questions and rewards".
 ## Install
 
 ```sh
-npm install @clikgate/react-native-engage-blocks@3.0.0
+npm install @clikgate/react-native-engage-blocks@3.1.0
 cd ios && pod install
 ```
 

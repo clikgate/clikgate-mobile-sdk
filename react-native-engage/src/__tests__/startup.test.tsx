@@ -29,7 +29,7 @@ function counted(platform: 'android' | 'ios' = 'android') {
     '@clikgate/react-native',
     () => {
       loads.sdk++;
-      return { VERSION: '2.2.0' };
+      return { VERSION: '2.3.0' };
     },
     { virtual: true }
   );

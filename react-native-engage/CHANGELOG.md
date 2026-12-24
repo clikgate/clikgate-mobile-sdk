@@ -1,5 +1,28 @@
 # Changelog
 
+## 3.1.0
+
+- Signed settings: your organisation's limits and quiet words can be signed by your own signer, like a message.
+  The app then uses the signed ones and nothing unsigned can raise them; when they end, or their key is revoked,
+  and no new ones have arrived, the app falls back to 1 message a day, 3 a week and 1 pop-up a session. On Android
+  the signed quiet screens and the signed list of web domains are used too; on iOS those two lists are still
+  taken from the unsigned settings in this release.
+- Ending a message is signed too: when your team ends or archives a message, your signer signs a withdrawal notice,
+  and the app refuses every version of that message up to the one that was ended, also when it is offered again
+  later without the notice. Pausing makes no notice, so a pause can be undone.
+- Both need a signer with the settings and withdrawal purposes (the server SDKs' signing module) and Clikgate API
+  1.10.0 or later. Nothing to change in the app.
+- Whatever it is sent, the app accepts at most 50 messages a day, 200 a week and 5 pop-ups in a session, and a
+  message's own limit only narrows. The built-in quiet words (login, pin, otp, password, payment) always apply; only
+  signed settings can turn them off.
+- Android: a touch that reaches a message through a window another app draws over it runs no button (it can still
+  close the message), and a button opens a web page only on a real domain name of the allowed list.
+- Native add-ons 1.2.0 (`com.clikgate:clikgate-engage:1.2.0`, and the iOS add-on the package's pod carries). Needs
+  `@clikgate/react-native` 2.3.0 or later, below 3.0.0. Nothing removed or renamed in the JavaScript API.
+- Size in an app (this package's own JavaScript and native glue; the native add-ons are measured by themselves):
+  Android arm64 144.3 KB, iOS arm64 144.8 KB; limit 150 KB. Of that the JavaScript is 56.3 KB as Hermes bytecode
+  (38.5 KB minified).
+
 ## 3.0.0
 
 Clikgate Engage for React Native starts at 3.0.0. Versions 2.x under this package name were the referral helpers
@@ -72,6 +95,3 @@ Clikgate Engage for React Native starts at 3.0.0. Versions 2.x under this packag
   own values instead of covering them.
 - Expo config plugin `"plugins": ["@clikgate/react-native-engage"]`: no options, changes no file, warns when the New
   Architecture is off.
-- Size in an app (this package's own JavaScript and native glue; the native add-ons are measured by themselves):
-  Android arm64 144.3 KB, iOS arm64 144.8 KB; limit 150 KB. Of that the JavaScript is 56.3 KB as Hermes bytecode
-  (38.5 KB minified).

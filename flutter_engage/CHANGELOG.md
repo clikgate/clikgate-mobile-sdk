@@ -4,6 +4,32 @@ Clikgate Engage is the add-on for in-app messages: `clikgate_engage`, next to th
 (`clikgate_flutter`), which it needs and never changes. It has its own versions. The Clikgate SDK's changes are in
 [../flutter/CHANGELOG.md](../flutter/CHANGELOG.md).
 
+## 3.1.0: Signed settings, ended messages stay ended
+
+- **Signed settings.** Your organisation's limits, its quiet screens and words and its list of allowed web domains
+  can be signed by your own signer, like a message. The app then uses the signed settings whole, and nothing
+  unsigned can replace or widen them. When signed settings end, or their key is revoked, and no new ones have
+  arrived, the app falls back to the lowest limits (1 message a day, 3 a week, 1 pop-up a session) until they do;
+  it never goes back to unsigned limits. `clearCache()` leaves them, as it leaves revoked keys.
+- **Ending a message is signed too.** When your team ends or archives a message, your signer signs a withdrawal
+  notice for it. The app takes the notice in before it looks at any message and from then on refuses every version
+  of that message up to the one that was ended, also when it is offered again later without the notice. A version
+  published afterwards shows as usual. Pausing makes no notice, so a pause can be undone.
+- Both need a signer with the settings and withdrawal purposes (the server SDKs' signing module) and Clikgate API
+  1.10.0 or later. Nothing to change in the app.
+- **Limits the app holds by itself.** Whatever it is sent, the app accepts at most 50 messages a day, 200 a week
+  and 5 pop-ups in a session. A message's own limit only narrows: one higher than your organisation's is not used.
+- **The built-in quiet words** (login, pin, otp, password, payment) always apply; your organisation's quiet screens
+  and words are added to them. Only signed settings can turn the built-in words off.
+- **https only.** In a release build the add-on makes no call to an address that isn't https (this device itself
+  aside).
+- **Taps.** A message takes no tap while it is still coming in: a touch that lands as it appears was aimed at the
+  screen underneath.
+- Clikgate can lengthen the wait between version checks to one check an hour at the most (a day before).
+- **Size.** The add-on adds 545.9 KB to an app's compressed download on iOS and 517.8 KB on Android; its size
+  check holds it to 547 KB (538 KB before).
+- Nothing removed from the API. Works with `clikgate_flutter` 2.1.8 and later, below 3.0.0.
+
 ## 3.0.1: Safer retries, readable dark mode
 
 - **Retries.** A manifest that can't be read, or that fails while it is taken in, now waits like one that got no

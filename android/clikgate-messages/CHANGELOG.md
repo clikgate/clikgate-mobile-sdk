@@ -4,6 +4,34 @@ Clikgate Engage is the add-on for in-app messages: `com.clikgate:clikgate-engage
 (`com.clikgate:clikgate-android`), which it needs and never changes. It has its own versions. The Clikgate SDK's
 changes are in [../CHANGELOG.md](../CHANGELOG.md).
 
+## 1.2.0: Signed settings, ended messages stay ended
+
+- **Signed settings.** Your organisation's limits, its quiet screens and words and its list of allowed web domains
+  can be signed by your own signer, like a message. The app then uses the signed settings whole, and nothing
+  unsigned can replace or widen them. When signed settings end, or their key is revoked, and no new ones have
+  arrived, the app falls back to the lowest limits (1 message a day, 3 a week, 1 pop-up a session) until they do;
+  it never goes back to unsigned limits. An app that has never received signed settings works as before, inside
+  the limits below.
+- **Ending a message is signed too.** When your team ends or archives a message, your signer signs a withdrawal
+  notice for it. The app takes the notice in before it looks at any message and from then on refuses every version
+  of that message up to the one that was ended, also when the message is offered again later without the notice.
+  A version published afterwards shows as usual. Pausing makes no notice, so a pause can be undone.
+- Both need a signer with the settings and withdrawal purposes (the server SDKs' signing module) and Clikgate API
+  1.10.0 or later. Nothing to change in the app.
+- **Limits the app holds by itself.** Whatever it is sent, the app accepts at most 50 messages a day, 200 a week
+  and 5 pop-ups in a session. A message's own limit only narrows: one higher than your organisation's is not used.
+- **The built-in quiet words** (login, pin, otp, password, payment) always apply; your organisation's quiet screens
+  and words are added to them. Only signed settings can turn the built-in words off.
+- **Taps through another app's window.** A touch that reaches a message through a window another app draws over
+  it runs no button; it can still close the message. A touch that began as the message appeared does nothing.
+- **Web pages.** A button opens a web page only on a real domain name of the allowed list (never an IP address or a
+  single-word host).
+- Some debug log lines are shorter.
+- **Size.** In a native Android app that already has the Clikgate SDK, Clikgate Engage adds 359.9 KB after R8;
+  the build holds a native app to 360 KB at most. The Question and Reveal blocks add 47.0 KB, held to 50 KB.
+- Works with Clikgate SDK 2.3.0 and later, below 3.0.0: its dependency names 2.3.0, so Gradle brings an older
+  Clikgate SDK up to it. `com.clikgate:clikgate-engage-blocks` is 1.2.0 with it, unchanged otherwise.
+
 ## 1.1.0: Questions and rewards
 
 - **Questions and rewards, as an add-on of their own.** Two new blocks, drawn by a second package,

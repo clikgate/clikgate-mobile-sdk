@@ -1,6 +1,32 @@
 # Changelog — Clikgate Android SDK
 
 
+## 2.3.0: Where a link open came from, state out of backups, https only
+
+- **Where a link open came from.** With a link that `Clikgate.handleIntent` takes, the SDK now tells Clikgate what
+  the intent says about the open, so that a link another app fires at yours to claim an install or a sale can be
+  told from one a person tapped: the package name of the app that sent the link or the host of the web page it came
+  from (the activity's referrer, which the sending app sets itself, so Clikgate treats it as a claim), whether the
+  intent has the `BROWSABLE` category, whether a click was already stored, and on Android 15 and later the package
+  name of the app that started the activity, when Android names it. Pass the activity, and call `handleIntent`
+  from inside `onNewIntent`, as the guide shows. Nothing changes in what your app receives; the SDK never reads
+  which apps are installed; nothing of it is read while tracking is off or sent without consent. A URL passed to
+  `handleUrl` carries none of it. It needs Clikgate API 1.10.0 or later; an earlier API ignores it. If your privacy
+  notice or Play's Data safety form lists what your app shares, add it (see `docs/PRIVACY.md`).
+- **`apiBaseUrl` must be https.** Plain `http://` is accepted only to `localhost` or in a debuggable build. A release
+  build with any other address logs one error and uses the default, so the SDK key and the identity token never
+  travel in clear text.
+- **State is kept out of backups.** The SDK's state and its event database now live in the app's no-backup folder
+  (`noBackupFilesDir`), whatever backup rules the app declares. What an earlier version stored is moved there on
+  the first launch after the update; nothing to do. A state file that is there and can't be read is never taken
+  for a first launch: tracking counts as off and consent as not given until the app sets them again.
+- **Waits.** However long an answer asks the SDK to wait (`Retry-After`, `retry_after_ms`), it waits a quarter of an
+  hour at most.
+- **The password page of a protected link** is opened in a browser app the SDK names itself when the phone has no
+  default browser entry, so it can't come back to the app as a link.
+- A link the SDK couldn't check with Clikgate (no consent yet, or tracking is off) is delivered without a click ID.
+- Size: 150 KB at most after R8, as before. Nothing removed or renamed.
+
 ## 2.2.0: Pushes Clikgate sends for your flows
 
 - **The push token follows `push_tokens`.** `/v1/sdk/config`'s `features.push_tokens` says whether the app uses

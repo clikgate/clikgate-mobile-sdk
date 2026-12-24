@@ -1,3 +1,24 @@
+## 2.3.0: https only, state out of backups, where a link open came from
+
+- **`apiBaseUrl` must be https.** In a release build the Engage helpers throw `invalid_argument` for any other
+  address (plain `http` only to this device itself: `localhost`, `127.0.0.1`, `[::1]`), and the native SDKs use the
+  default address instead. Debug and profile builds may still use plain `http`, for a local backend.
+- **Android: where a link open came from.** With a link that opens the app, the native SDK tells Clikgate what the
+  intent says about the open (the package name of the app that sent the link or the host of the web page, which is
+  a claim by the sending app; whether a browser may send such an intent; on Android 15 and later the app that
+  started the activity, when Android names it), so that a link another app fires at yours can be told from one a
+  person tapped. Nothing to call, nothing changes in what your app receives, nothing is sent while tracking is off
+  or without consent. It needs Clikgate API 1.10.0 or later. If your privacy notice or Play's Data safety form
+  lists what your app shares, add it (see `docs/PRIVACY.md`).
+- **Android: state is kept out of backups.** The native SDK's state and event database move to the app's no-backup
+  folder on the first launch after the update; nothing to do.
+- **iOS: no redirect is followed** by the SDK's calls, and the privacy manifest the plugin carries now lists
+  advertising data (the AdServices attribution token and ad click IDs sent once with the install). **If your app's
+  App Store privacy label doesn't list advertising data yet, add it.**
+- However long an answer asks the SDK to wait, it waits a quarter of an hour at most.
+- `dart run clikgate_flutter:setup` runs setup command 2.3.0. Native SDKs 2.3.0 (the iOS SDK inside the plugin's
+  pod, `com.clikgate:clikgate-android:2.3.0` on Android). Nothing removed or renamed.
+
 ## 2.2.0: Pushes Clikgate sends for your flows
 
 - iOS with CocoaPods: the plugin's pod now carries the native Clikgate iOS SDK, at the version the plugin is released

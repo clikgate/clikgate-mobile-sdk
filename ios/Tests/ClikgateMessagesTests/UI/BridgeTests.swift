@@ -10,12 +10,12 @@ final class BridgeTests: XCTestCase {
         let image = try XCTUnwrap(MsgAssetRef(sha256: String(repeating: "a", count: 64), bytes: 10))
         let paths = ["v1/sdk/inapp/manifest", "v1/sdk/inapp/keys", "v1/sdk/inapp/events", "v1/sdk/inapp/arrival", "v1/sdk/inapp/report",
                      "v1/sdk/inapp/pair", MsgURLSessionAssetFetcher.path(image)]
-        for native in [nil, "ios/2.2.0"] as [String?] {
+        for native in [nil, "ios/2.3.0"] as [String?] {
             // An app that told the core who its signed-in customer is
             let context = ClikgateRequestContext(installationId: "6a1f0c2e-0000-4000-8000-000000000001", sdkKey: "cg_sdk_test_abc",
                                                  environment: "sandbox", apiBaseUrl: try XCTUnwrap(URL(string: "https://sdk.clikgate.com")),
                                                  identityToken: token, customerUserId: "customer-42",
-                                                 sdkVersion: native == nil ? "ios/2.2.0" : "flutter/2.2.0", nativeSdkVersion: native)
+                                                 sdkVersion: native == nil ? "ios/2.3.0" : "flutter/2.3.0", nativeSdkVersion: native)
             XCTAssertEqual(context.headers["Clikgate-Identity-Token"], token, "the core's own calls carry it")
             var expected = ["Clikgate-SDK-Key": context.sdkKey, "Clikgate-SDK-Version": context.sdkVersion,
                             "Clikgate-Installation-Id": context.installationId]
@@ -24,7 +24,7 @@ final class BridgeTests: XCTestCase {
                 // The manifest call also says which Clikgate Engage asks, and the oldest Clikgate SDK it works with
                 var wanted = expected
                 if path == "v1/sdk/inapp/manifest" {
-                    wanted["Clikgate-Engage-Version"] = "1.1.0"
+                    wanted["Clikgate-Engage-Version"] = "1.2.0"
                     wanted["Clikgate-Engage-Requires-SDK"] = "2.1.8"
                 }
                 for method in ["GET", "POST"] {

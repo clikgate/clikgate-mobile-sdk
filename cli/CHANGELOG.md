@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.3.0
+
+- **Versions.** Setup writes the Clikgate SDKs 2.3.0 (`clikgate_flutter` ^2.3.0, `@clikgate/react-native` ^2.3.0, `com.clikgate:clikgate-android:2.3.0`, the Swift package from 2.3.0; the `Clikgate` pod stays 2.1.7) and, for in-app messages, `clikgate_engage` ^3.1.0, `@clikgate/react-native-engage` ^3.1.0 and `com.clikgate:clikgate-engage:1.2.0`. `doctor` uses the same versions as minimums.
+- **Nothing unexpected is written into your project.** The values setup takes from Clikgate's answers and writes into project files (the test SDK key, link hosts and subdomains, the URI scheme) are checked for their shape first. With an answer that doesn't fit, the command stops with "Clikgate's answer held … that isn't valid, so nothing was written" and changes nothing.
+- **`--api-url` must be https.** Plain `http` is accepted only for `localhost`, `127.0.0.1` and `[::1]`, so the sign-in and its token never travel in clear text; any other address is a usage error.
+- **Sign-in page.** The browser is opened by itself only for an https page of the Clikgate dashboard or a page on this computer; any other address is printed for you to open. On Windows the address is handed to the system as one argument, without a command interpreter.
+
 ## 2.2.0
 
 - **The Clikgate pod is 2.1.7.** CocoaPods' public pod repository takes no new versions, so in iOS apps with a Podfile setup writes `pod 'Clikgate', '2.1.7'`, the last one there. Later versions and in-app messages come with Swift Package Manager. An app that has the Clikgate Swift package gets no pod, also with a Podfile, and setup says to remove a Clikgate pod that is still there. `doctor` compares a pod with 2.1.7 and no longer asks for a pod version that doesn't exist. The Swift package step names the `ClikgatePush` product for apps Clikgate sends flow pushes for, and an app that calls `handlePushOpened` or `setPushOptOut` without it is told to add it.

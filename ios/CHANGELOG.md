@@ -1,6 +1,56 @@
 # Changelog — Clikgate iOS SDK
 
 
+## 2.3.0: https only, no redirects followed, advertising data in the privacy manifest
+
+- **`apiBaseUrl` must be https.** Any other address is used only in a development build (a simulator, or a build
+  signed for development or testing). App Store and TestFlight builds use the default instead, so a TestFlight
+  build pointed at an `http://` staging server now talks to `https://sdk.clikgate.com`.
+- **No redirect is followed.** The SDK's calls, the Engage helpers' and the push module's carry the SDK key, so
+  they go to the API's own address only; an answer that redirects elsewhere is not followed.
+- **Waits.** However long an answer asks the SDK to wait (`Retry-After`, `retry_after_ms`), it waits a quarter of an
+  hour at most, and a wait that isn't a number is no wait at all. This also ends a crash at launch that a very large
+  wait could cause.
+- **The password page of a protected link** opens only when its address is https on one of the app's link domains
+  or a shared Clikgate domain.
+- **Privacy manifest.** `PrivacyInfo.xcprivacy` now lists advertising data (Apple's AdServices attribution token,
+  the click IDs an ad network put in the link that opened the app, Google's on-device measurement value; sent once
+  with the install when tracking and consent allow it, to measure your own advertising). **If your app's App Store
+  privacy label doesn't list advertising data yet, add it** (see `docs/PRIVACY.md`).
+- `ClikgatePush`: a push open is reported with the SDK key, the SDK version and the installation only, never the
+  identity token. `ClikgateNotificationService`: an image that arrives after the system already showed the push
+  isn't kept.
+- Size (`-Osize`): core 408.1 KB, held under 410 KB. Nothing removed or renamed.
+
+## Clikgate Engage 1.2.0: Signed settings, ended messages stay ended
+
+- **Ending a message is signed too.** When your team ends or archives a message, your signer signs a withdrawal
+  notice for it, and the list of messages carries the notice. From then on the phone refuses every version of that
+  message up to the one that was ended, also when it is listed again later without the notice, and also for a
+  copy it already holds. A version published afterwards shows like any other. Pausing makes no notice, so a pause
+  can be undone.
+- **Signed settings.** Your signer also signs your organisation's in-app message settings. From them the phone
+  takes the limits (messages a day, messages a week, pop-ups in a session) and whether the built-in quiet words
+  apply, with the quiet words you added. While the phone holds signed settings that pass, nothing unsigned can
+  raise the limits. When they end, or their key is revoked, and no new ones have arrived, it falls back to 1
+  message a day, 3 a week and 1 pop-up a session; it never goes back to unsigned limits. **Not verified on iOS in
+  this release:** the list of quiet screens and the list of web domains a message may open, which are taken from
+  the unsigned settings as before (unsigned quiet screens can only add quiet screens).
+- Both need a signer with the settings and withdrawal purposes (the server SDKs' signing module) and Clikgate API
+  1.10.0 or later. Nothing to change in the app.
+- **Limits the app holds by itself.** A phone that has never accepted signed settings uses the unsigned limits,
+  each at least 1 and at most 50 a day, 200 a week and 5 pop-ups in a session. A message's own limit only narrows.
+- **The built-in quiet words** (login, PIN, OTP, password, payment) always apply; only signed settings can turn
+  them off.
+- **A page in the app, by path.** A button that opens a page of the app hands the path to
+  `ClikgateMessages.onOpenPath`. Without a handler, or when the handler doesn't open it, the button's fallback
+  opens: the system is no longer asked to open `<your app's scheme>://<path>`. Set `onOpenPath` if your messages
+  open pages of the app.
+- **Size.** Clikgate Engage adds 740,349 bytes, just under 723 KB, to an app that has the Clikgate SDK (measured on
+  its own, `-Osize`); the build holds it under 723 KB (721 KB before). The Question and Reveal blocks add 133.5 KB
+  on top of that, held under 135 KB; they are 1.2.0 with it and otherwise unchanged.
+- In the Swift package from 2.3.0.
+
 ## 2.2.0: Pushes Clikgate sends for your flows
 
 - **The push token follows `push_tokens`.** `/v1/sdk/config`'s `features.push_tokens` says whether the app uses

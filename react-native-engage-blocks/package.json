@@ -1,6 +1,6 @@
 {
   "name": "@clikgate/react-native-engage-blocks",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "The Question and Reveal blocks of Clikgate in-app messages for React Native and Expo: an optional add-on to @clikgate/react-native-engage. A thin bridge over the native blocks add-ons for Android and iOS, which draw the blocks.",
   "main": "./lib/module/index.js",
   "types": "./lib/typescript/src/index.d.ts",
@@ -92,7 +92,7 @@
     "typescript": "^6.0.3"
   },
   "peerDependencies": {
-    "@clikgate/react-native-engage": "3.0.0",
+    "@clikgate/react-native-engage": "3.1.0",
     "react-native": ">=0.76.0"
   },
   "engines": {

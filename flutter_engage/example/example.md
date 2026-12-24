@@ -8,8 +8,8 @@ build.
 dependencies:
   flutter:
     sdk: flutter
-  clikgate_flutter: ^2.2.0
-  clikgate_engage: ^3.0.1
+  clikgate_flutter: ^2.3.0
+  clikgate_engage: ^3.1.0
 ```
 
 ```dart

@@ -1,5 +1,5 @@
 /** Version of `@clikgate/react-native-engage` (kept equal to package.json by a unit test). */
-export const VERSION = '3.0.0';
+export const VERSION = '3.1.0';
 
 /**
  * The Clikgate SDK (`@clikgate/react-native`) versions this release works with: from
@@ -7,7 +7,7 @@ export const VERSION = '3.0.0';
  * says the same (a unit test keeps them equal). With any other version in the app, in-app messages
  * stay off and one line in the log says why.
  */
-export const CLIKGATE_SDK_MIN = '2.2.0';
+export const CLIKGATE_SDK_MIN = '2.3.0';
 export const CLIKGATE_SDK_BELOW = '3.0.0';
 
 /**

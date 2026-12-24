@@ -4,7 +4,7 @@ import type { Spec } from './specs/NativeClikgateEngageBlocks';
 declare const require: (name: string) => unknown;
 
 /** The version of @clikgate/react-native-engage-blocks (package.json). */
-export const VERSION = '3.0.0';
+export const VERSION = '3.1.0';
 
 let installed = false;
 
