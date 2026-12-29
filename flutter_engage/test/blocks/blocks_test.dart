@@ -162,6 +162,65 @@ Map<String, Object?> reveal({String animation = 'flip', bool confetti = false, b
       },
     };
 
+/// [card] with a dark design of its own.
+Map<String, Object?> darkCard(Map<String, Object?> block) {
+  final light = card(block);
+  final root = light['root']! as Map<String, Object?>;
+  return {
+    ...light,
+    'dark': {
+      'mode': 'custom',
+      'root': {
+        ...root,
+        'style': {'padding': 16, 'spacing': 12, 'background': '#101418'},
+      },
+    },
+  };
+}
+
+/// A story of one part of 3 seconds that asks [single].
+Map<String, Object?> storyWithQuestion(int n) => document(
+      id: messageId(n),
+      message: {
+        'schema_version': 2,
+        'format': 'story',
+        'place_key': storyPlace,
+        'screen': null,
+        'trigger': null,
+        'schedule': <String, Object?>{},
+        'image_overrides': <String, Object?>{},
+        'default_language': 'en',
+        'language_fallback': 'default',
+        'pcm_falls_back_to_english': false,
+        'placeholder_fallbacks': <String, Object?>{},
+        'content': {
+          'schema_version': 3,
+          'story': {'label': 't_label'},
+          'parts': [
+            {
+              'id': 'p1',
+              'design_mode': 'custom',
+              'duration_seconds': 3,
+              'root': {
+                'id': 'p1_root',
+                'type': 'container',
+                'style': {'background': '#FFFFFF', 'padding': 16, 'spacing': 8},
+                'children': [
+                  {'id': 'p1_title', 'type': 'heading', 'text': 'title'},
+                  question([single]),
+                ],
+              },
+            },
+          ],
+        },
+        'translations': {
+          'en': {...words, 't_label': 'Offers'},
+        },
+        'assets': <String, Object?>{},
+        'links': <String, Object?>{},
+      },
+    );
+
 /// The node a screen reader names [label] (or whose name starts with it).
 Finder named(String label) => find.bySemanticsLabel(RegExp('^${RegExp.escape(label)}'));
 
@@ -436,6 +495,70 @@ void main() {
       await kit.end();
       handle.dispose();
     });
+  });
+
+  group('in a story', () {
+    testWidgets('the part\'s time stands still while its question is answered, and runs on after the Submit',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      useBlocks();
+      final kit = HubKit.make(tester);
+      kit.server.publish(storyWithQuestion(1));
+      await kit.launch();
+      await tester.pumpWidget(kit.app(const [ClikgatePlace(storyPlace), Text('the app')]));
+      await kit.settle(const Duration(seconds: 2));
+      await tester.tap(find.bySemanticsLabel(RegExp('^Story: Offers, ')));
+      await kit.settle();
+      expect(kit.runtime.stories.current?.messageId, messageId(1));
+      await tapNamed(kit, 'A friend');
+      // Far past the part's 3 seconds: still up, as long as the question waits on the person
+      await tester.pump(const Duration(seconds: 6));
+      await kit.settle();
+      expect(kit.runtime.stories.showing, isTrue);
+      await tapNamed(kit, 'Submit');
+      await kit.settle();
+      await tester.pump(const Duration(seconds: 4));
+      await kit.settle();
+      expect(kit.runtime.stories.showing, isFalse, reason: 'after the Submit the part runs out');
+      expectNothingEscaped(tester);
+      await kit.end();
+      handle.dispose();
+    });
+  });
+
+  group('a reveal from the right and in the dark', () {
+    for (final animation in ['flip', 'open', 'shine', 'burst']) {
+      testWidgets('$animation is drawn mirrored, on the dark design, without a fault', (tester) async {
+        tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+        addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+        final handle = tester.ensureSemantics();
+        useBlocks();
+        final kit = HubKit.make(tester);
+        kit.server.publish(messageDoc(1,
+            layout: darkCard(reveal(animation: animation, confetti: true)),
+            translations: {'ar': words},
+            more: {'default_language': 'ar'}));
+        await kit.launch();
+        await tester.pumpWidget(kit.app(page));
+        await kit.settle(const Duration(seconds: 2));
+        await tapNamed(kit, 'Reveal your reward');
+        // Every moment of the change is drawn: the turn, the halves, the band, the pieces, the confetti
+        for (var ms = 0; ms < 1500; ms += 50) {
+          await tester.pump(const Duration(milliseconds: 50));
+          if (ms == 300) {
+            final show = tester.widget<Show>(find.byType(Show));
+            expect(show.view.direction, TextDirection.rtl);
+            expect(show.view.widget.shown.prepared.around.dark, isTrue);
+          }
+        }
+        await kit.settle(const Duration(seconds: 2));
+        expect(find.byType(Show), findsNothing);
+        expect(spoken(tester), contains('10% off your next order'));
+        expectNothingEscaped(tester);
+        await kit.end();
+        handle.dispose();
+      });
+    }
   });
 
   group('the guard', () {
