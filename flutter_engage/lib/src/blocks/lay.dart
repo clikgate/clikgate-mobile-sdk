@@ -61,13 +61,26 @@ List<FramePlan> otherStates(MessagePlan plan) {
   ];
 }
 
+/// Adds [item] to [list] (one copy of the code that grows a list).
+@pragma('vm:never-inline')
+void _add<T>(List<T> list, T item) => list.add(item);
+
 /// Two boxes share more than 0.01 on both axes.
 bool _overlap(PlacedBlock a, PlacedBlock b) =>
     math.min(a.x + a.w, b.x + b.w) - math.max(a.x, b.x) > 0.01 && math.min(a.y + a.h, b.y + b.h) - math.max(a.y, b.y) > 0.01;
 
 bool _overAny(PlacedBlock box, List<PlacedBlock> parts) {
-  for (final part in parts) {
-    if (_overlap(box, part)) return true;
+  for (var i = 0; i < parts.length; i++) {
+    if (_overlap(box, parts[i])) return true;
+  }
+  return false;
+}
+
+/// One of [areas] is [id]'s.
+@pragma('vm:never-inline')
+bool _named(List<HitArea> areas, String id) {
+  for (var i = 0; i < areas.length; i++) {
+    if (areas[i].id == id) return true;
   }
   return false;
 }
@@ -83,14 +96,13 @@ BlockTaps? blockTaps(List<PlacedBlock> blocks, List<HitArea> candidates) {
   var cover = -1;
   final parts = <PlacedBlock>[];
   final own = <PlacedBlock>[];
-  final tappable = {for (final area in candidates) area.id};
   for (var i = 0; i < blocks.length; i++) {
     final box = blocks[i];
     final depth = box.depth;
     if (depth <= cover) cover = -1;
     final piece = box.block.extra;
     if (piece is Piece && piece.tap) {
-      parts.add(box);
+      _add(parts, box);
       continue;
     }
     final next = i + 1 < blocks.length ? blocks[i + 1].block : null;
@@ -105,30 +117,28 @@ BlockTaps? blockTaps(List<PlacedBlock> blocks, List<HitArea> candidates) {
       if (!identical(next, (piece! as Piece).closedBlock)) continue;
       closed = true;
       cover = depth;
-    } else if (type != Piece.code && (cover >= 0 || !tappable.contains(box.block.id))) {
+    } else if (type != Piece.code && (cover >= 0 || !_named(candidates, box.block.id))) {
       continue;
     }
-    own.add(box);
+    _add(own, box);
   }
   if (!found) return null;
   // A Question's parts are never dropped and never counted, and a box over one of them loses its tap
   final counted = <HitArea>[];
   final eligible = <HitArea>[];
-  for (final box in own) {
+  for (var i = 0; i < own.length; i++) {
+    final box = own[i];
     final area = _area(box);
-    counted.add(area);
-    if (!_overAny(box, parts)) eligible.add(area);
+    _add(counted, area);
+    if (!_overAny(box, parts)) _add(eligible, area);
   }
   return (
     counted,
     eligible,
-    (List<HitArea> kept) {
-      final ids = {for (final area in kept) area.id};
-      return [
-        for (final box in blocks)
-          if (ids.contains(box.block.id) || parts.contains(box)) _area(box),
-      ];
-    },
+    (List<HitArea> kept) => [
+          for (final box in blocks)
+            if (_named(kept, box.block.id) || parts.contains(box)) _area(box),
+        ],
     [
       for (final box in blocks)
         if (box.block.kind == BlockKind.button && (closed || box.block.id == asking)) box.block.id,
@@ -390,14 +400,14 @@ abstract final class Lay {
       (made.extra! as Piece)
         ..at = index
         ..n = count;
-      parts.add(made);
+      _add(parts, made);
     }
     final text = _look(pass, piece, block, _text)..textAlign = _align(custom, 'text', across);
-    parts.add(_part(id, 'text', BlockKind.heading, text, null, block, ask.textId));
+    _add(parts, _part(id, 'text', BlockKind.heading, text, null, block, ask.textId));
     final kind = ask.kind;
     if (kind < 2) {
       for (var n = 0; n < ask.options.length; n++) {
-        parts.add(_choice(pass, piece, block, ask, index, n, across));
+        _add(parts, _choice(pass, piece, block, ask, index, n, across));
       }
     } else if (kind == 2) {
       final row = ResolvedStyle()
@@ -410,31 +420,31 @@ abstract final class Lay {
       for (var n = 0; n < 5; n++) {
         final cell = _part(base, '${n + 1}', BlockKind.icon, _square(44, colour), ask.faces ? 'face' : 'star', block, null);
         _mark(cell, ask, n, index, true);
-        cells.add(cell);
+        _add(cells, cell);
       }
       final made = _part(id, 'rating', BlockKind.container, row, 'rating', block, null)
         ..children = cells
         ..direction = Direction.horizontal;
       _mark(made, ask, 0, index, false);
-      parts.add(made);
+      _add(parts, made);
     } else {
       final field = _look(pass, piece, block, _field)..textAlign = _align(custom, 'field', across);
       // Three lines tall
       field.height = 3 * field.fontSize * pass.textScale * field.lineHeight + field.padTop + field.padBottom;
       final made = _part(id, 'field', BlockKind.text, field, 'field', block, null)..labelId = ask.hintId;
       _mark(made, ask, 0, index, true).scale = pass.textScale;
-      parts.add(made);
+      _add(parts, made);
     }
     final submitStyle = _look(pass, piece, block, _submit)..width = math.max(width - style.padLeft - style.padRight, 0.0);
     final submit =
         _part(id, 'submit', BlockKind.button, submitStyle, 'button', block, index == count - 1 ? piece.submitId : piece.nextId);
     _mark(submit, ask, -1, index, true);
-    parts.add(submit);
+    _add(parts, submit);
     if (!ask.required) {
       final skipStyle = _look(pass, piece, block, _skip)..align = Align.center;
       final skip = _part(id, 'skip', BlockKind.button, skipStyle, 'button', block, piece.skipId)..variant = 2;
       _mark(skip, ask, -2, index, true);
-      parts.add(skip);
+      _add(parts, skip);
     }
     return pass.container(Block(id, BlockKind.container, RawStyle.empty)..children = parts, style, width, double.nan);
   }
@@ -454,9 +464,9 @@ abstract final class Lay {
     _mark(tick, ask, n, index, false);
     final inside = <Block>[tick];
     if (option.icon != null) {
-      inside.add(_part(oid, 'media', BlockKind.icon, _square(double.nan, ink), null, block, null)..icon = option.icon);
+      _add(inside, _part(oid, 'media', BlockKind.icon, _square(double.nan, ink), null, block, null)..icon = option.icon);
     } else if (option.assetId != null) {
-      inside.add(_part(oid, 'media', BlockKind.image, _square(40)..cornerRadius = 8, null, block, null)
+      _add(inside, _part(oid, 'media', BlockKind.image, _square(40)..cornerRadius = 8, null, block, null)
         ..altId = option.altId
         ..assetId = option.assetId);
     }
@@ -465,7 +475,7 @@ abstract final class Lay {
     words
       ..textAlign = _align(piece.styles, 'option', Align.start)
       ..color = ink;
-    inside.add(_part(oid, 'label', BlockKind.text, words, null, block, option.textId));
+    _add(inside, _part(oid, 'label', BlockKind.text, words, null, block, option.textId));
     made.children = inside;
     final p = _mark(made, ask, n, index, true);
     // How the row differs when chosen: the `selected` style over its own, or its words' colour around it
