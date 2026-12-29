@@ -296,22 +296,25 @@ class Board {
       // One event a question, in order, and only now: nothing leaves the phone before the final Submit
       for (var k = 0; k < asks.length; k++) {
         final a = asks[k];
-        final fields = <String, Object?>{'question_id': a.id};
         final chosen = live.chosen[k];
-        if (live.skipped[k] || !live.has(a, k)) {
-          fields['skipped'] = true;
-        } else if (a.kind == 2) {
-          fields['rating'] = chosen;
-        } else if (a.kind == 3) {
-          fields['text'] = (live.typed[k] ?? '').trim();
-        } else {
-          fields['option_ids'] = [
-            for (var n = 0; n < a.options.length; n++)
-              if (chosen >> n & 1 == 1) a.options[n].id,
-          ];
-        }
+        final skipped = live.skipped[k] || !live.has(a, k);
         // Asked once: by the message
-        record('inapp_question_answered', fields, k == asks.length - 1 ? 2 : 0);
+        record(
+            'inapp_question_answered',
+            {
+              'question_id': a.id,
+              skipped ? 'skipped' : const ['option_ids', 'option_ids', 'rating', 'text'][a.kind]: skipped
+                  ? true
+                  : a.kind == 2
+                      ? chosen
+                      : a.kind == 3
+                          ? (live.typed[k] ?? '').trim()
+                          : [
+                              for (var n = 0; n < a.options.length; n++)
+                                if (chosen >> n & 1 == 1) a.options[n].id,
+                            ],
+            },
+            k == asks.length - 1 ? 2 : 0);
       }
     }
     for (final field in fields.values.toList()) {
@@ -504,6 +507,8 @@ class Board {
     return Semantics(container: true, header: true, label: parts, excludeSemantics: true, child: leaf);
   }
 
+  void _rate(int i, int value) => Guard.call(GuardSite.touch, session, () => rate(i, value));
+
   /// A rating's row: one value from 1 to 5 for a screen reader, called by its question.
   Widget _rating(Piece piece, Widget leaf) {
     final ask = piece.ask!;
@@ -521,8 +526,8 @@ class Board {
           value: value(n),
           increasedValue: value(n + 1),
           decreasedValue: n > 1 ? value(n - 1) : null,
-          onIncrease: n < 5 ? () => Guard.call(GuardSite.touch, session, () => rate(i, n + 1)) : null,
-          onDecrease: n > 1 ? () => Guard.call(GuardSite.touch, session, () => rate(i, n - 1)) : null,
+          onIncrease: n < 5 ? () => _rate(i, n + 1) : null,
+          onDecrease: n > 1 ? () => _rate(i, n - 1) : null,
           child: child,
         );
       },
@@ -543,10 +548,12 @@ class BoardView extends StatefulWidget {
   State<BoardView> createState() => BoardViewState();
 }
 
-class BoardViewState extends State<BoardView> with GuardedState<BoardView>, TickerProviderStateMixin {
+class BoardViewState extends State<BoardView> with GuardedState<BoardView>, SingleTickerProviderStateMixin {
   late final Board board = Board(this, widget.own);
   AnimationController? _motion;
-  AnimationController? _copy;
+
+  /// The controller counts "Copied" down, not a change (a code is there only once its change is done).
+  bool _copying = false;
 
   /// The state that is leaving, the kind of change, with confetti, and the haptic still to come.
   String? _from;
@@ -569,7 +576,6 @@ class BoardViewState extends State<BoardView> with GuardedState<BoardView>, Tick
   void dispose() {
     safely(() {
       _motion?.dispose();
-      _copy?.dispose();
       board.dispose();
     }, board.session);
     super.dispose();
@@ -587,12 +593,16 @@ class BoardViewState extends State<BoardView> with GuardedState<BoardView>, Tick
     _confetti = confetti;
     _haptic = haptic;
     _done = false;
-    final motion = _motion ??= AnimationController(vsync: this, animationBehavior: AnimationBehavior.preserve)..addListener(_tick);
-    motion
-      ..duration = Duration(milliseconds: confetti ? Times.confetti : Times.lengths[kind])
-      ..forward(from: 0);
+    _run(confetti ? Times.confetti : Times.lengths[kind], false);
     update(() {});
     board.poke();
+  }
+
+  void _run(int ms, bool copying) {
+    _copying = copying;
+    (_motion ??= AnimationController(vsync: this, animationBehavior: AnimationBehavior.preserve)..addListener(_tick))
+      ..duration = Duration(milliseconds: ms)
+      ..forward(from: 0);
   }
 
   /// Milliseconds since the change began.
@@ -603,6 +613,14 @@ class BoardViewState extends State<BoardView> with GuardedState<BoardView>, Tick
 
   void _tick() => safely(() {
         final motion = _motion!;
+        if (_copying) {
+          if (!motion.isCompleted) return;
+          _copying = false;
+          board
+            ..copiedShown = false
+            ..poke();
+          return;
+        }
         final ms = elapsed;
         if (_haptic && ms >= Show.appears(_kind)) {
           _haptic = false;
@@ -621,16 +639,7 @@ class BoardViewState extends State<BoardView> with GuardedState<BoardView>, Tick
       }, board.session);
 
   /// "Copied" shows for two seconds, from the last tap.
-  void copied() {
-    final copy = _copy ??= AnimationController(
-        vsync: this, duration: const Duration(milliseconds: Times.copied), animationBehavior: AnimationBehavior.preserve)
-      ..addStatusListener((status) => safely(() {
-            if (status != AnimationStatus.completed) return;
-            board.copiedShown = false;
-            board.poke();
-          }, board.session));
-    copy.forward(from: 0);
-  }
+  void copied() => _run(Times.copied, true);
 
   MessageSurface _surface(String name) {
     final shown = widget.shown;
