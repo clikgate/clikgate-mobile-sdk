@@ -369,3 +369,54 @@ jobs:
           npm pack --dry-run --json --ignore-scripts | python3 ../scripts/bundle_ios_sdk.py --expect-in-npm-pack react-native-engage
       - name: Publish
         run: npm publish --provenance --access public
+
+  # The blocks add-on is always the version of its Clikgate Engage and needs exactly that one, so it is published by
+  # the same tag, after Clikgate Engage is on npm. Running the job again publishes nothing that is already there.
+  release-blocks:
+    if: >-
+      !cancelled() && needs.release.result == 'success' && needs.blocks-js.result == 'success'
+    needs: [release, blocks-js]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: react-native-engage-blocks
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          registry-url: https://registry.npmjs.org
+      # Trusted publishing needs npm >= 11.5.1 (same pin as cli-release.yml).
+      - name: npm with trusted-publishing support
+        run: npm install --global npm@11.21.0 && npm --version
+      - name: Check tag matches package.json version and the Clikgate Engage it needs
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          needs="$(node -p "require('./package.json').peerDependencies['@clikgate/react-native-engage']")"
+          test "react-native-engage-v$version" = "${GITHUB_REF_NAME}" || { echo "Tag ${GITHUB_REF_NAME} != react-native-engage-v$version"; exit 1; }
+          test "$needs" = "$version" || { echo "The add-on needs Clikgate Engage $needs, not $version"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: The setup command writes this version (cli/src/constants.ts)
+        run: node ../scripts/check_cli_sdk_versions.mjs
+      - run: npm ci --ignore-scripts
+      - name: Build
+        run: npm run build
+      # Nothing internal ships (TODO/FIXME, internal docs or hosts, staff references, debug code).
+      - name: Scan the package
+        run: python3 ../scripts/scan_release_packages.py --npm .
+      - name: The package carries the bundled blocks add-on of this commit
+        run: |
+          python3 ../scripts/bundle_ios_sdk.py --check react-native-engage-blocks
+          npm pack --dry-run --json --ignore-scripts | python3 ../scripts/bundle_ios_sdk.py --expect-in-npm-pack react-native-engage-blocks
+      - name: Publish (unless this version is already on npm)
+        run: |
+          if [ "$(npm view "@clikgate/react-native-engage-blocks@$VERSION" version 2>/dev/null)" = "$VERSION" ]; then
+            echo "@clikgate/react-native-engage-blocks $VERSION is already on npm"
+          else
+            npm publish --provenance --access public
+          fi
