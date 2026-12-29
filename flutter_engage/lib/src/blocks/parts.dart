@@ -71,12 +71,12 @@ class Marks extends StatelessWidget {
       ..style = chosen ? PaintingStyle.fill : PaintingStyle.stroke;
     final path = Path();
     if (star) {
-      for (var k = 0; k < 10; k++) {
+      // Back to the first point: with round ends and corners the outline is drawn as if closed
+      for (var k = 0; k < 11; k++) {
         final angle = -math.pi / 2 + k * math.pi / 5;
         final far = m * (k.isEven ? 0.38 : 0.16);
         _to(path, k, cx + math.cos(angle) * far, cy + m * 0.02 + math.sin(angle) * far);
       }
-      path.close();
     } else if (face) {
       // Of the faces only the chosen one is marked
       path.addOval(Rect.fromLTRB(cx - m * 0.36, cy - m * 0.36, cx + m * 0.36, cy + m * 0.36));
@@ -136,15 +136,18 @@ class ChosenBox extends StatelessWidget {
     final half = math.min(size.width, size.height) / 2;
     final shape = RRect.fromRectAndRadius(
         Offset.zero & size, Radius.circular(s.pill ? size.height / 2 : math.min(s.cornerRadius, half)));
-    if (s.background != 0) c.drawRRect(shape, Paint()..color = Color(s.background));
-    if (s.borderWidth > 0 && s.borderColor != 0) {
-      final width = math.min(s.borderWidth, half);
-      c.drawRRect(
-          shape.deflate(width / 2),
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = width
-            ..color = Color(s.borderColor));
+    // The fill, then the border over it
+    for (var border = 0; border < 2; border++) {
+      final width = border == 0 ? 0.0 : math.min(s.borderWidth, half);
+      final colour = border == 0 ? s.background : (s.borderWidth > 0 ? s.borderColor : 0);
+      if (colour != 0) {
+        c.drawRRect(
+            shape.deflate(width / 2),
+            Paint()
+              ..style = border == 0 ? PaintingStyle.fill : PaintingStyle.stroke
+              ..strokeWidth = width
+              ..color = Color(colour));
+      }
     }
   }
 }
@@ -568,7 +571,7 @@ class Show extends StatelessWidget {
       final e = i * 104729 % 89 / 89;
       final angle = (i / count + a * 0.05) * 2 * math.pi;
       final far = rect.longestSide * 0.6 * (0.35 + 0.65 * e) * along;
-      final colour = Color(colors.isEmpty ? _ink : colors[i % colors.length]);
+      final colour = colors.isEmpty ? _ink : colors[i % colors.length];
       _turned(
           c,
           null,
@@ -576,7 +579,7 @@ class Show extends StatelessWidget {
           falling ? (size.height + 20) * (0.7 + 0.6 * e) * t - 10 : rect.center.dy + math.sin(angle) * far,
           a * 2 * math.pi + 3 * math.pi * (e - 0.5) * t,
           const Rect.fromLTWH(-3, -2, 6, 4),
-          paint..color = colour.withValues(alpha: colour.a * fade));
+          paint..color = Color(colour).withValues(alpha: Color(colour).a * fade));
     }
   }
 }
