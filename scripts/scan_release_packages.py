@@ -112,6 +112,16 @@ LOOPBACK_ALLOWED_IN_ARCHIVES = {
      r'return host == "localhost" || host == "::1" || Regex("127(\\.\\d{1,3}){3}").matches(host) ||', False),
     ("clikgate-release.aar!classes.jar!com/clikgate/internal/HttpKt.class", "localhost", True),
 }
+# The release jobs scan the same files under other names (the CocoaPods zip, the mirror's directory, a package
+# scanned from inside its own directory), so the lines above are also told by the end of the path.
+LOOPBACK_ALLOWED_IN_ARCHIVES |= {
+    (end, line, False)
+    for end in ("Sources/Clikgate/Public/Clikgate.swift", "ios/BundledSDK/Clikgate/Public/Clikgate.swift")
+    for line in _IOS_NO_REDIRECT
+} | {
+    ("npm:/" + where.split("/", 1)[1], line, False)
+    for where, line in LOOPBACK_ALLOWED if where.startswith("npm:react-native/") and "BundledSDK" not in where
+}
 # The setup command's --api-url follows the same rule. Exact lines of its bundle, as esbuild writes them.
 CLI_LOOPBACK_LINES = {
     'const local = url !== void 0 && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);',
@@ -461,6 +471,10 @@ def self_test() -> int:
         ("an allowed line with more on it", transport, loopback_lines[0].encode() + b" localhost:8000\n", {host}),
         ("the iOS no-redirect lines", "pod:Sources/Clikgate/Public/Clikgate.swift",
          ("\n".join(_IOS_NO_REDIRECT) + "\n").encode(), set()),
+        ("the iOS no-redirect lines in the CocoaPods zip", "Clikgate-ios-2.3.0.zip",
+         archive({"Sources/Clikgate/Public/Clikgate.swift": ("\n".join(_IOS_NO_REDIRECT) + "\n").encode()}), set()),
+        ("the iOS no-redirect lines in another file of the zip", "Clikgate-ios-2.3.0.zip",
+         archive({"Sources/Clikgate/Public/Other.swift": ("\n".join(_IOS_NO_REDIRECT) + "\n").encode()}), {host}),
         ("the iOS no-redirect lines in another file", "pod:Sources/Clikgate/Public/Other.swift",
          ("\n".join(_IOS_NO_REDIRECT) + "\n").encode(), {host}),
         ("the Android loopback word in its one class", "clikgate/build/outputs/aar/clikgate-release.aar",
