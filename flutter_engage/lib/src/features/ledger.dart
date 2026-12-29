@@ -142,7 +142,7 @@ class Ledger implements LedgerPart {
       final reset = json['reset'];
       _resetAt = reset is int ? reset : 0;
       _arrival = Entry.text(json['arrival']);
-      _stories.addAll(Entry.strings(json['s']).where((key) => key.length > 1));
+      _stories.addAll(Entry.strings(json['s'], keptStories + keptMessages).where((key) => key.length > 1));
       _trimStories();
       if (json['m'] case final Map<Object?, Object?> all) {
         for (final MapEntry(:key, :value) in all.entries) {

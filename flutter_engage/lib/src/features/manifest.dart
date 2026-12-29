@@ -390,6 +390,9 @@ class ManifestClient {
   /// taken as "nothing new".
   String _etagBlocks = '';
 
+  /// The optional blocks the request on its way was made with; null while none is.
+  String? _asking;
+
   /// The signing state as it is on the disk; null when there is none. And the signed settings held.
   String? _state;
   String? _held;
@@ -438,10 +441,10 @@ class ManifestClient {
       if (read == null) return _forget(folder);
       usable = read.usable;
       // A file an older version stored with values for this person in it is written again at once without them
-      if (read.stored != null) await _store(folder, read, body, null);
-      if (mode != _mode) return;
       final etag = meta['etag'];
       final blocks = meta['blocks'];
+      if (read.stored != null) await _store(folder, read, body, null, blocks is String ? blocks : '');
+      if (mode != _mode) return;
       if (!read.active || await _accept(mode, read, fresh: false)) {
         _etag = etag is String && etag.isNotEmpty && read.stored == null ? etag : null;
         _etagBlocks = blocks is String ? blocks : '';
@@ -489,7 +492,10 @@ class ManifestClient {
   /// What the app can draw has changed: messages taken in that were asked for without it are asked for again.
   /// Before any were taken in there is nothing to do (the next request says what the app draws).
   void again() {
-    if (catalog != null && _etagBlocks != (MessageBlocks.installed?.names ?? '')) unawaited(fetch());
+    final names = MessageBlocks.installed?.names ?? '';
+    final asking = _asking;
+    // A request on its way without them is followed by one with them
+    if (asking != null ? asking != names : catalog != null && _etagBlocks != names) unawaited(fetch());
   }
 
   /// Asks for the manifest. Each message in the answer is checked before anything of it is used.
@@ -516,16 +522,22 @@ class ManifestClient {
         headers['Clikgate-Layout-Schema'] = '${Limits.newestSchemaVersion}';
         if (blocks != null) headers['Clikgate-Layout-Blocks'] = asked;
         final version = appVersion();
-        final answer = await http.call(
-          'GET',
-          '${MessageHttp.prefix}manifest',
-          query: {
-            if (version != null && version.isNotEmpty)
-              'app_version': version.length > 50 ? version.substring(0, 50) : version,
-          },
-          headers: headers,
-          maxBytes: maxBytes,
-        );
+        final HttpAnswer? answer;
+        _asking = asked;
+        try {
+          answer = await http.call(
+            'GET',
+            '${MessageHttp.prefix}manifest',
+            query: {
+              if (version != null && version.isNotEmpty)
+                'app_version': version.length > 50 ? version.substring(0, 50) : version,
+            },
+            headers: headers,
+            maxBytes: maxBytes,
+          );
+        } finally {
+          _asking = null;
+        }
         if (mode != _mode) return;
         ok = answer != null && (answer.status == 200 || answer.status == 304);
         taken = answer?.status == 304;

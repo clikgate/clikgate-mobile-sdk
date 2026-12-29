@@ -107,6 +107,24 @@ void main() {
       expect(kept, hasLength(Ledger.keptStories + 2));
     });
 
+    test('a full list of block marks and stories is read back whole, the newest included', () async {
+      for (var i = 0; i < Ledger.keptMessages; i++) {
+        ledger.saw('q:iam_$i');
+      }
+      for (var i = 0; i < Ledger.keptStories; i++) {
+        ledger.saw('iam_$i:1');
+      }
+      await ledger.save();
+      final again = Ledger(files);
+      await again.open(folder);
+      expect(again.seen('q:iam_0'), isTrue);
+      expect(again.seen('iam_0:1'), isTrue);
+      expect(again.seen('iam_${Ledger.keptStories - 1}:1'), isTrue, reason: 'the newest is kept');
+      await again.save();
+      final kept = (jsonDecode((await files.readText(file))!) as Map<Object?, Object?>)['s']! as List<Object?>;
+      expect(kept, hasLength(Ledger.keptMessages + Ledger.keptStories));
+    });
+
     test('a reset of the limits leaves what was seen', () {
       ledger.saw('iam_a:1');
       ledger.reset(now);

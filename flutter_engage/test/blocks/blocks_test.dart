@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:clikgate_engage/blocks.dart';
 import 'package:clikgate_engage/clikgate_engage.dart';
+import 'package:clikgate_engage/src/assets/transport.dart' show HttpAnswer;
 import 'package:clikgate_engage/src/blocks/board.dart' show BoardView, BoardViewState;
 import 'package:clikgate_engage/src/blocks/parts.dart' show FieldBox, Show;
 import 'package:clikgate_engage/src/layout/blocks.dart';
@@ -348,6 +349,27 @@ void main() {
       await kit.end();
     });
 
+    testWidgets('blocks put in use while the first manifest is on its way are asked for right after it',
+        (tester) async {
+      final kit = HubKit.make(tester);
+      kit.server.publish(messageDoc(1));
+      kit.server.routes['manifest'] = (request) {
+        // The app puts the blocks in use while this request is on its way
+        kit.server.routes.remove('manifest');
+        ClikgateMessages.useBlocks(questionAndRevealBlocks);
+        return HttpAnswer(200, Server.json(kit.server.manifest).body, '"m${kit.server.revision}"');
+      };
+      await kit.launch();
+      await tester.pumpWidget(kit.app(page));
+      await kit.settle(const Duration(seconds: 2));
+      final calls = kit.server.calls('manifest');
+      expect(calls, hasLength(2));
+      expect(calls.first.headers.containsKey('Clikgate-Layout-Blocks'), isFalse);
+      expect(calls.last.headers['Clikgate-Layout-Blocks'], 'question,reveal');
+      expect(calls.last.headers.containsKey('If-None-Match'), isFalse);
+      await kit.end();
+    });
+
     testWidgets('a manifest kept from a launch without the blocks is not taken as "nothing new"', (tester) async {
       final kit = HubKit.make(tester);
       kit.server.publish(messageDoc(1));
@@ -639,8 +661,7 @@ void main() {
   });
 
   group('where a place rotates its messages', () {
-    testWidgets('a message with a block is left out of the rotation, and said why', (tester) async {
-      final handle = tester.ensureSemantics();
+    Future<HubKit> rotating(WidgetTester tester, {required String block, bool plain = true}) async {
       useBlocks();
       final kit = HubKit.make(tester);
       kit.server.manifest['settings'] = {
@@ -648,14 +669,46 @@ void main() {
         'rotating_places': ['home_top'],
       };
       kit.server.publish(messageDoc(1, layout: card(question([single])), translations: {'en': words}),
-          delivery: {'priority': 'high'});
-      kit.server.publish(messageDoc(2));
+          delivery: {'priority': block});
+      if (plain) {
+        kit.server.publish(messageDoc(2));
+        kit.server.publish(messageDoc(3));
+      }
       await kit.launch();
       await tester.pumpWidget(kit.app(page));
       await kit.settle(const Duration(seconds: 6));
-      expect(named('A friend'), findsNothing);
-      expect(kit.server.eventsOf('inapp_render_skipped', ['reason']), contains('${messageId(1)} block_not_drawn'));
+      return kit;
+    }
+
+    testWidgets('a message with a block that comes first shows alone', (tester) async {
+      final handle = tester.ensureSemantics();
+      final kit = await rotating(tester, block: 'high');
+      expect(named('A friend'), findsOneWidget);
+      expect(kit.server.eventsOf('inapp_view'), [messageId(1)]);
+      expect(kit.server.eventsOf('inapp_render_skipped'), isEmpty);
       expectNothingEscaped(tester);
+      await kit.end();
+      handle.dispose();
+    });
+
+    testWidgets('one that comes later is left out, and the others rotate', (tester) async {
+      final handle = tester.ensureSemantics();
+      final kit = await rotating(tester, block: 'low');
+      // The second slide comes after the first one's time
+      await kit.settle(const Duration(seconds: 8));
+      expect(named('A friend'), findsNothing);
+      expect(kit.server.eventsOf('inapp_view'), containsAll([messageId(2), messageId(3)]));
+      expect(kit.server.eventsOf('inapp_view'), isNot(contains(messageId(1))));
+      expect(kit.server.eventsOf('inapp_render_skipped'), isEmpty);
+      expectNothingEscaped(tester);
+      await kit.end();
+      handle.dispose();
+    });
+
+    testWidgets('a place with only a message with a block shows it', (tester) async {
+      final handle = tester.ensureSemantics();
+      final kit = await rotating(tester, block: 'normal', plain: false);
+      expect(named('A friend'), findsOneWidget);
       await kit.end();
       handle.dispose();
     });

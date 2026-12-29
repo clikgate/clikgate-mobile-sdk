@@ -135,9 +135,10 @@ class Entry {
   static int time(Object? value) =>
       value is String ? (DateTime.tryParse(value)?.millisecondsSinceEpoch ?? 0) : 0;
 
-  static List<String> strings(Object? value) => [
+  /// The strings of a list, up to [most] of them.
+  static List<String> strings(Object? value, [int most = 1000]) => [
         if (value is List<Object?>)
-          for (final item in value.take(1000))
+          for (final item in value.take(most))
             if (item is String) item,
       ];
 }

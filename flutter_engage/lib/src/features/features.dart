@@ -5,6 +5,7 @@ import '../assets/gate.dart';
 import '../assets/http.dart';
 import '../gate/gate.dart';
 import '../host/overlay.dart';
+import '../layout/blocks.dart';
 import '../layout/model.dart';
 import '../runtime/extensions.dart';
 import '../runtime/runtime.dart';
@@ -528,14 +529,27 @@ class Features extends DisplayListener implements MessageSource, GateListener {
         for (final up in _up.values)
           if (up.$1 == placeKey) ...up.$2,
       };
-      chosen.addAll(_pick([
+      final count = catalog.rotating.contains(placeKey) ? rotating : 1;
+      final eligible = [
         for (final entry in catalog.entries)
           if (!entry.overlay &&
               entry.place == placeKey &&
               !entry.followOnOnly &&
               _eligible(entry, catalog, now, overlay: false, showing: showing.contains(entry.id)))
             entry,
-      ], catalog.rotating.contains(placeKey) ? rotating : 1));
+      ];
+      var picked = _pick(eligible, count);
+      // A rotation doesn't draw the states of a Question or a Reveal: a message with one that comes first shows
+      // alone, else the others rotate without the messages that hold one
+      if (count > 1 && picked.isNotEmpty) {
+        picked = _holdsBlock(picked.first)
+            ? [picked.first]
+            : _pick([
+                for (final entry in eligible)
+                  if (!_holdsBlock(entry)) entry,
+              ], count);
+      }
+      chosen.addAll(picked);
     }
     if (chosen.isEmpty) return null;
     final requests = <RenderRequest>[];
@@ -546,6 +560,9 @@ class Features extends DisplayListener implements MessageSource, GateListener {
     if (requests.isEmpty) return null;
     return PlaceContent(requests, rotation: requests.length > 1 ? const CarouselSettings(false, true, 5, true, 0, true) : null);
   }
+
+  static bool _holdsBlock(Entry entry) =>
+      MessageBlocks.installed != null && entry.parsed.frames.first.blocks.any((block) => block.extra != null);
 
   /// The highest priority first, then the one shown least to this person, then the lowest id.
   List<Entry> _pick(List<Entry> list, int count) {
