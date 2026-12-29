@@ -355,8 +355,9 @@ class Board {
   /// Every field's keyboard closes.
   @pragma('vm:never-inline')
   void _closeFields() {
-    for (final field in fields.values.toList()) {
-      field.close();
+    // (A field taken off the map as it closes doesn't change what is gone through)
+    for (var i = 0; i < 3; i++) {
+      fields[i]?.close();
     }
   }
 

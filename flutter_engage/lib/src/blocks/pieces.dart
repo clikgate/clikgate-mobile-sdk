@@ -142,9 +142,11 @@ final class Live {
 
   void clear() {
     state = null;
-    chosen.fillRange(0, 3, 0);
-    typed.fillRange(0, 3, null);
-    skipped.fillRange(0, 3, false);
+    for (var i = 0; i < 3; i++) {
+      chosen[i] = 0;
+      typed[i] = null;
+      skipped[i] = false;
+    }
   }
 }
 
