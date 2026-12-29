@@ -120,7 +120,9 @@ abstract final class Times {
 
 /// What a message's block is doing while the message is on screen: the state it shows and the answers so far. It
 /// lives with the message's layout, so a message laid out again (the screen turned, a countdown ended) carries on
-/// where it was; nothing of it is ever stored.
+/// where it was. It is kept in memory only, never written to the phone's disk: a showing closed before the final
+/// Submit is forgotten when the next one starts (after [Times.forget]). The answers leave it only at the final
+/// Submit, as events like any other, through the event queue.
 final class Live {
   /// The state shown; null: the block's first.
   String? state;

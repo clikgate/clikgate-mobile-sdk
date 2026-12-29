@@ -699,7 +699,7 @@ off.
    (single or multiple choice, a rating with stars or faces, a short answer, up to three questions with Next and
    Skip) or hide a reward behind a cover they tap to reveal (with an animation, confetti, and a code they can
    copy). The blocks are drawn by an add-on of their own, so an app that doesn't use them doesn't carry them. Turn
-   them on with one import and one line, after `ClikgateMessages.configure`:
+   them on with one import and one line, right after `ClikgateMessages.configure`:
 
    ```dart
    import 'package:clikgate_engage/blocks.dart';

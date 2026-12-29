@@ -152,7 +152,7 @@ Without the line, a message with such a button isn't shown in your app, and "Che
 
 **Question and Reveal blocks** (only if your team uses them). A message can ask a short question (choices, a
 rating, a short answer) or hide a reward behind a cover to tap. They are drawn by an add-on of their own, so an app
-without them doesn't carry them. Turn them on with one import and one line, after `ClikgateMessages.configure`:
+without them doesn't carry them. Turn them on with one import and one line, right after `ClikgateMessages.configure`:
 
 ```dart
 import 'package:clikgate_engage/blocks.dart';

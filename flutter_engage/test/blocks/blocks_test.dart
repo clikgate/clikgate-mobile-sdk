@@ -330,6 +330,51 @@ void main() {
     });
   });
 
+  group('asking again for what the app draws', () {
+    testWidgets('messages taken in without the blocks are asked for once more, whole; nothing more after that',
+        (tester) async {
+      final kit = HubKit.make(tester);
+      kit.server.publish(messageDoc(1));
+      await kit.launch();
+      await tester.pumpWidget(kit.app(page));
+      await kit.settle(const Duration(seconds: 2));
+      final before = kit.server.calls('manifest').length;
+      ClikgateMessages.useBlocks(questionAndRevealBlocks);
+      await kit.settle();
+      final calls = kit.server.calls('manifest');
+      expect(calls, hasLength(before + 1));
+      expect(calls.last.headers['Clikgate-Layout-Blocks'], 'question,reveal');
+      expect(calls.last.headers.containsKey('If-None-Match'), isFalse, reason: 'the answer kept was for no blocks');
+      await kit.end();
+    });
+
+    testWidgets('a manifest kept from a launch without the blocks is not taken as "nothing new"', (tester) async {
+      final kit = HubKit.make(tester);
+      kit.server.publish(messageDoc(1));
+      await kit.launch();
+      await tester.pumpWidget(kit.app(page));
+      await kit.settle(const Duration(seconds: 2));
+      // The next launch, with the add-on from the start
+      kit.runtime.ambient.stop();
+      kit.features.versions.stop();
+      useBlocks();
+      await kit.launch();
+      await tester.pumpWidget(KeyedSubtree(key: UniqueKey(), child: kit.app(page)));
+      await kit.settle(const Duration(seconds: 2));
+      final last = kit.server.calls('manifest').last;
+      expect(last.headers['Clikgate-Layout-Blocks'], 'question,reveal');
+      expect(last.headers.containsKey('If-None-Match'), isFalse);
+      // And the one after it, with the same blocks, is
+      kit.runtime.ambient.stop();
+      kit.features.versions.stop();
+      await kit.launch();
+      await tester.pumpWidget(KeyedSubtree(key: UniqueKey(), child: kit.app(page)));
+      await kit.settle(const Duration(seconds: 2));
+      expect(kit.server.calls('manifest').last.headers['If-None-Match'], isNotNull);
+      await kit.end();
+    });
+  });
+
   group('a single choice', () {
     testWidgets('Submit waits until an option is chosen; one choice at a time; the answer goes out at Submit',
         (tester) async {

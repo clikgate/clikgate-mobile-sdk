@@ -386,6 +386,10 @@ class ManifestClient {
   ManifestRead? _read;
   String? _etag;
 
+  /// The optional blocks the answer [_etag] names was asked with ('' for none): an answer for other blocks is never
+  /// taken as "nothing new".
+  String _etagBlocks = '';
+
   /// The signing state as it is on the disk; null when there is none. And the signed settings held.
   String? _state;
   String? _held;
@@ -437,8 +441,10 @@ class ManifestClient {
       if (read.stored != null) await _store(folder, read, body, null);
       if (mode != _mode) return;
       final etag = meta['etag'];
+      final blocks = meta['blocks'];
       if (!read.active || await _accept(mode, read, fresh: false)) {
         _etag = etag is String && etag.isNotEmpty && read.stored == null ? etag : null;
+        _etagBlocks = blocks is String ? blocks : '';
       }
     });
   }
@@ -480,10 +486,10 @@ class ManifestClient {
     onCatalog(next, fresh: false);
   }
 
-  /// Asks for the messages again, without the answer kept from before: what the app can draw has changed.
+  /// What the app can draw has changed: messages taken in that were asked for without it are asked for again.
+  /// Before any were taken in there is nothing to do (the next request says what the app draws).
   void again() {
-    _etag = null;
-    unawaited(fetch());
+    if (catalog != null && _etagBlocks != (MessageBlocks.installed?.names ?? '')) unawaited(fetch());
   }
 
   /// Asks for the manifest. Each message in the answer is checked before anything of it is used.
@@ -499,15 +505,16 @@ class ManifestClient {
           'Clikgate-Phone-Language': phone,
           'Clikgate-App-Languages': (all.isEmpty ? [app] : all).take(maxLanguages).join(','),
         };
+        final blocks = MessageBlocks.installed;
+        final asked = blocks?.names ?? '';
         final etag = _etag;
-        if (catalog != null && etag != null) headers['If-None-Match'] = etag;
+        if (catalog != null && etag != null && _etagBlocks == asked) headers['If-None-Match'] = etag;
         // The newest layout this package reads: taps on any block, stories and the app's own values come with
         // version 2 (without it Clikgate sends version-1 copies, and no story), the optional blocks with 3; and
         // the optional blocks the app can draw, from what is in use now: none without the blocks add-on, and then
         // no message that holds one is sent
         headers['Clikgate-Layout-Schema'] = '${Limits.newestSchemaVersion}';
-        final blocks = MessageBlocks.installed;
-        if (blocks != null) headers['Clikgate-Layout-Blocks'] = blocks.names;
+        if (blocks != null) headers['Clikgate-Layout-Blocks'] = asked;
         final version = appVersion();
         final answer = await http.call(
           'GET',
@@ -543,10 +550,11 @@ class ManifestClient {
           // It said messages aren't available here: the add-on sleeps
           if (runtime.gate.current == null || mode != _mode) return;
           final folder = mode.modeFolder;
-          await _store(folder, read, answer.body, answer.etag);
+          await _store(folder, read, answer.body, answer.etag, asked);
           if (mode != _mode) return;
           if (!read.active || await _accept(mode, read, fresh: true)) {
             _etag = answer.etag;
+            _etagBlocks = asked;
             taken = true;
             _fails = 0;
             done = true;
@@ -564,11 +572,11 @@ class ManifestClient {
   /// Writes the manifest to the phone. What it holds for this person alone is left out, and with it the tag
   /// that would have the next launch told "nothing new": that launch asks for the manifest whole, and the
   /// values come with it.
-  Future<void> _store(String folder, ManifestRead read, Uint8List body, String? etag) async {
+  Future<void> _store(String folder, ManifestRead read, Uint8List body, String? etag, [String blocks = '']) async {
     final files = runtime.files;
     final own = read.stored;
     await files.write('$folder/$bodyFile', own ?? body);
-    await files.writeText('$folder/$metaFile', jsonEncode({'etag': own == null ? etag ?? '' : ''}));
+    await files.writeText('$folder/$metaFile', jsonEncode({'etag': own == null ? etag ?? '' : '', 'blocks': blocks}));
   }
 
   void _answered() {
