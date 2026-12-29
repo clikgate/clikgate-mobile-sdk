@@ -299,13 +299,10 @@ class FieldState extends State<FieldBox> with GuardedState<FieldBox> implements 
   Widget build(BuildContext context) => guarded(board.session, () {
         final ask = widget.piece.ask;
         final label = [
-          for (final words in [
-            board.text(ask?.textId),
-            board.text(ask?.hintId),
-            fill(board.words[3], [ask?.most ?? 0])
-          ])
-            if (words != null) words,
-        ].join(', ');
+          board.text(ask?.textId),
+          board.text(ask?.hintId),
+          fill(board.words[3], [ask?.most ?? 0]),
+        ].whereType<String>().join(', ');
         return Semantics(
           container: true,
           textField: true,
