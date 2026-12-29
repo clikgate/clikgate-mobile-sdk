@@ -38,70 +38,66 @@ class Marks extends StatelessWidget {
       CustomPaint(painter: GuardedPainter(board.session, _draw, repaint: board.changed), size: Size.infinite);
 
   void _draw(Canvas c, Size size) {
-    final ask = piece.ask;
-    if (ask == null) return;
+    if (piece.ask == null) return;
     final w = size.width;
     final h = size.height;
     final m = math.min(w, h);
     final cx = w / 2;
     final cy = h / 2;
     final bits = board.live.chosen[piece.at];
-    final type = piece.type;
-    final chosen = type == 'star' ? piece.n < bits : (type == 'face' ? piece.n + 1 == bits : bits >> piece.n & 1 == 1);
+    final n = piece.n;
+    final star = piece.type == 'star';
+    final face = piece.type == 'face';
+    final chosen = star ? n < bits : (face ? n + 1 == bits : bits >> n & 1 == 1);
     final colour = placed.style.color != 0 ? placed.style.color : _ink;
     final line = math.max(1.0, m / 12);
     final paint = Paint()
       ..color = Color(colour)
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round
-      ..strokeWidth = line
+      ..strokeWidth = star || face ? line * 0.6 : line
       ..style = chosen ? PaintingStyle.fill : PaintingStyle.stroke;
-    switch (type) {
-      case 'mark':
-        // A ring for a single choice, a square for several; filled, with a tick, when chosen
-        final corner = ask.kind == 0 ? m / 2 : m / 5;
-        c.drawRRect(RRect.fromRectAndRadius((Offset.zero & size).deflate(line), Radius.circular(math.max(0, corner - line))), paint);
-        if (!chosen) return;
-        c.drawPath(
-            Path()
-              ..moveTo(w * 0.27, h * 0.52)
-              ..lineTo(w * 0.43, h * 0.68)
-              ..lineTo(w * 0.74, h * 0.33),
-            Paint()
-              ..color = Color(_on(colour))
-              ..style = PaintingStyle.stroke
-              ..strokeCap = StrokeCap.round
-              ..strokeJoin = StrokeJoin.round
-              ..strokeWidth = line * 1.2);
-      case 'star':
-        final path = Path();
-        for (var k = 0; k < 10; k++) {
-          final angle = -math.pi / 2 + k * math.pi / 5;
-          final far = m * (k.isEven ? 0.38 : 0.16);
-          final x = cx + math.cos(angle) * far;
-          final y = cy + m * 0.02 + math.sin(angle) * far;
-          k == 0 ? path.moveTo(x, y) : path.lineTo(x, y);
-        }
-        c.drawPath(path..close(), paint..strokeWidth = line * 0.6);
-      default:
-        // Of the faces only the chosen one is marked
-        c.drawCircle(Offset(cx, cy), m * 0.36, paint..strokeWidth = line * 0.6);
-        final eyes = Paint()..color = Color(chosen ? _on(colour) : colour);
-        for (final x in [cx - m * 0.13, cx + m * 0.13]) {
-          c.drawCircle(Offset(x, cy - m * 0.09), m * 0.035, eyes);
-        }
-        // From the worst to the best: the mouth turns from down to up
-        final turn = (piece.n - 2) / 2;
-        final y = cy + m * 0.12 - turn * m * 0.04;
-        c.drawPath(
-            Path()
-              ..moveTo(cx - m * 0.15, y)
-              ..quadraticBezierTo(cx, cy + m * 0.12 + turn * m * 0.16, cx + m * 0.15, y),
-            eyes
-              ..style = PaintingStyle.stroke
-              ..strokeCap = StrokeCap.round
-              ..strokeWidth = line * 0.6);
+    final path = Path();
+    if (star) {
+      for (var k = 0; k < 10; k++) {
+        final angle = -math.pi / 2 + k * math.pi / 5;
+        final far = m * (k.isEven ? 0.38 : 0.16);
+        final x = cx + math.cos(angle) * far;
+        final y = cy + m * 0.02 + math.sin(angle) * far;
+        k == 0 ? path.moveTo(x, y) : path.lineTo(x, y);
+      }
+      path.close();
+    } else if (face) {
+      // Of the faces only the chosen one is marked
+      path.addOval(Rect.fromLTRB(cx - m * 0.36, cy - m * 0.36, cx + m * 0.36, cy + m * 0.36));
+    } else {
+      // A ring for a single choice, a square for several; filled, with a tick, when chosen
+      final corner = piece.ask!.kind == 0 ? m / 2 : m / 5;
+      path.addRRect(RRect.fromRectAndRadius((Offset.zero & size).deflate(line), Radius.circular(math.max(0, corner - line))));
     }
+    c.drawPath(path, paint);
+    if (star || !face && !chosen) return;
+    paint.color = Color(chosen ? _on(colour) : colour);
+    final detail = Path();
+    if (face) {
+      paint.style = PaintingStyle.fill;
+      for (var side = -1; side < 2; side += 2) {
+        c.drawCircle(Offset(cx + side * m * 0.13, cy - m * 0.09), m * 0.035, paint);
+      }
+      // From the worst to the best: the mouth turns from down to up
+      final turn = (n - 2) / 2;
+      final y = cy + m * 0.12 - turn * m * 0.04;
+      detail
+        ..moveTo(cx - m * 0.15, y)
+        ..quadraticBezierTo(cx, cy + m * 0.12 + turn * m * 0.16, cx + m * 0.15, y);
+    } else {
+      paint.strokeWidth = line * 1.2;
+      detail
+        ..moveTo(w * 0.27, h * 0.52)
+        ..lineTo(w * 0.43, h * 0.68)
+        ..lineTo(w * 0.74, h * 0.33);
+    }
+    c.drawPath(detail, paint..style = PaintingStyle.stroke);
   }
 }
 
@@ -236,7 +232,7 @@ class FieldState extends State<FieldBox> with GuardedState<FieldBox> implements 
         // A line break becomes a space; at most the limit, in characters (code points): more is cut at the limit
         var text = value.text.replaceAll('\r\n', ' ').replaceAll('\n', ' ').replaceAll('\r', ' ');
         final most = widget.piece.ask?.most ?? 0;
-        if (text.runes.length > most) text = String.fromCharCodes(text.runes.take(most));
+        if (text.runes.length > most) text = String.fromCharCodes(text.runes, 0, most);
         var next = value;
         if (text != value.text) {
           next = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
@@ -290,10 +286,9 @@ class FieldState extends State<FieldBox> with GuardedState<FieldBox> implements 
   Widget build(BuildContext context) => guarded(board.session, () {
         final ask = widget.piece.ask;
         final label = [
-          board.text(ask?.textId),
-          board.text(ask?.hintId),
-          fill(board.words[3], [ask?.most ?? 0]),
-        ].whereType<String>().join(', ');
+          for (final words in [board.text(ask?.textId), board.text(ask?.hintId), fill(board.words[3], [ask?.most ?? 0])])
+            if (words != null) words,
+        ].join(', ');
         return Semantics(
           container: true,
           textField: true,
@@ -333,40 +328,43 @@ class FieldState extends State<FieldBox> with GuardedState<FieldBox> implements 
     final top = inner.top + math.min(0, inner.height - text.height);
     text.paint(c, Offset(inner.left, top));
     if (isOpen) {
-      final at = hint ? Offset.zero : text.getOffsetForCaret(TextPosition(offset: typed.length), Rect.zero);
-      c.drawRect(Rect.fromLTWH(inner.left + at.dx, top + at.dy, 1.5, scaled * s.lineHeight), Paint()..color = Color(ink));
+      // The caret, at the end of what is typed: the end side of the last line's runs
+      final rtl = board.view.direction == TextDirection.rtl;
+      var x = 0.0;
+      var y = -1.0;
+      if (!hint) {
+        for (final box in text.getBoxesForSelection(TextSelection(baseOffset: 0, extentOffset: typed.length),
+            boxHeightStyle: ui.BoxHeightStyle.max)) {
+          final edge = rtl ? box.left : box.right;
+          if (box.top > y + 0.5 || box.top > y - 0.5 && (rtl ? edge < x : edge > x)) {
+            x = edge;
+            y = box.top;
+          }
+        }
+      }
+      c.drawRect(Rect.fromLTWH(inner.left + x.clamp(0, text.width), top + math.max(0, y), 1.5, scaled * s.lineHeight),
+          Paint()..color = Color(ink));
     }
     text.dispose();
   }
 }
 
-/// Clips to everything but [rect].
-class Outside extends CustomClipper<Path> {
-  Outside(this.rect);
-
-  final Rect rect;
-
-  @override
-  Path getClip(Size size) => Path()
-    ..fillType = PathFillType.evenOdd
-    ..addRect(Offset.zero & size)
-    ..addRect(rect);
-
-  @override
-  bool shouldReclip(Outside oldClipper) => oldClipper.rect != rect;
-}
-
-/// Clips to [shape].
-class _Inside extends CustomClipper<RRect> {
-  _Inside(this.shape);
+/// Clips to [shape], or to everything but it.
+class _Clip extends CustomClipper<Path> {
+  _Clip(this.shape, this.outside);
 
   final RRect shape;
+  final bool outside;
 
   @override
-  RRect getClip(Size size) => shape;
+  Path getClip(Size size) {
+    final path = Path()..fillType = PathFillType.evenOdd;
+    if (outside) path.addRect(Offset.zero & size);
+    return path..addRRect(shape);
+  }
 
   @override
-  bool shouldReclip(_Inside oldClipper) => oldClipper.shape != shape;
+  bool shouldReclip(_Clip oldClipper) => oldClipper.shape != shape || oldClipper.outside != outside;
 }
 
 /// One change of a block drawn over time: a Reveal's animation (or its one fade when the phone reduces motion),
@@ -406,7 +404,7 @@ class Show extends StatelessWidget {
             if (value >> 24 != 0) value,
     ];
     return Stack(children: [
-      ClipPath(clipper: Outside(rect), child: now),
+      ClipPath(clipper: _Clip(RRect.fromRectAndRadius(rect, Radius.zero), true), child: now),
       Positioned.fill(
         child: IgnorePointer(
           child: ExcludeSemantics(
@@ -420,99 +418,99 @@ class Show extends StatelessWidget {
   Widget _frame(double ms, RRect shape, List<int> colors) {
     final length = Times.lengths[kind].toDouble();
     final rect = shape.outerRect;
-    final w = rect.width;
-    final h = rect.height;
+    final mid = rect.center;
     final rtl = view.direction == TextDirection.rtl ? -1.0 : 1.0;
-    final session = view.board.session;
-    Widget clip(Widget surface, [RRect? to]) => ClipRRect(clipper: _Inside(to ?? shape), child: surface);
-    Widget turned(Widget child, double angle, Offset origin) => Transform(
-          transform: Matrix4.identity()
-            ..setEntry(3, 2, 1 / 600)
-            ..rotateY(angle),
-          origin: origin,
-          child: child,
-        );
-    Widget faded(Widget child, double opacity) => Opacity(opacity: opacity.clamp(0.0, 1.0), child: child);
-    final children = <Widget>[];
+    final t = ms / length;
+    final layers = <Widget>[];
     if (ms >= length) {
-      children.add(clip(now));
+      layers.add(_layer(now, shape, 0, mid, 1, 1));
+    } else if (kind == Times.flip) {
+      // The cover for the first half of the turn, the reward for the second, never mirrored
+      final first = t < 0.5;
+      final turn = first ? Curves.easeIn.transform(2 * t) : Curves.easeOut.transform(2 * t - 1) - 1;
+      layers.add(_layer(first ? before : now, shape, rtl * math.pi / 2 * turn, mid, 1, 1));
+    } else if (kind == Times.open) {
+      // The reward underneath; the cover's halves swing out about their outer edges, gone in the last 200 ms
+      final turn = Curves.easeInOut.transform(t) * math.pi / 2;
+      final fade = (length - ms) / 200;
+      final half = rect.width / 2;
+      layers
+        ..add(_layer(now, shape, 0, mid, 1, 1))
+        ..add(_layer(
+            before,
+            RRect.fromRectAndCorners(Rect.fromLTWH(rect.left, rect.top, half, rect.height),
+                topLeft: shape.tlRadius, bottomLeft: shape.blRadius),
+            -turn,
+            rect.centerLeft,
+            1,
+            fade))
+        ..add(_layer(
+            before,
+            RRect.fromRectAndCorners(Rect.fromLTWH(rect.left + half, rect.top, half, rect.height),
+                topRight: shape.trRadius, bottomRight: shape.brRadius),
+            turn,
+            rect.centerRight,
+            1,
+            fade));
+    } else if (kind == Times.burst) {
+      // The cover swells, then is gone: its pieces fly out and fade while the reward grows in
+      final grow = math.min(1.0, (ms - 200) / 300);
+      layers.add(ms < 200
+          ? _layer(before, shape, 0, mid, 1 + 0.06 * ms / 200, 1)
+          : _layer(now, shape, 0, mid, 0.9 + 0.1 * grow, grow));
     } else {
-      switch (kind) {
-        case Times.flip:
-          // The cover for the first half of the turn, the reward for the second, never mirrored
-          final half = length / 2;
-          if (ms < half) {
-            children.add(turned(clip(before), rtl * math.pi / 2 * Curves.easeIn.transform(ms / half), rect.center));
-          } else {
-            final e = Curves.easeOut.transform((ms - half) / half);
-            children.add(turned(clip(now), -rtl * math.pi / 2 * (1 - e), rect.center));
-          }
-        case Times.open:
-          // The reward underneath; the cover's halves swing out about their outer edges, gone in the last 200 ms
-          children.add(clip(now));
-          final e = Curves.easeInOut.transform(ms / length);
-          final fade = ms > length - 200 ? 1 - (ms - (length - 200)) / 200 : 1.0;
-          final left = RRect.fromRectAndCorners(Rect.fromLTWH(rect.left, rect.top, w / 2, h),
-              topLeft: shape.tlRadius, bottomLeft: shape.blRadius);
-          final right = RRect.fromRectAndCorners(Rect.fromLTWH(rect.left + w / 2, rect.top, w / 2, h),
-              topRight: shape.trRadius, bottomRight: shape.brRadius);
-          children
-            ..add(faded(turned(clip(before, left), -math.pi / 2 * e, Offset(rect.left, rect.center.dy)), fade))
-            ..add(faded(turned(clip(before, right), math.pi / 2 * e, Offset(rect.right, rect.center.dy)), fade));
-        case Times.shine:
-          // A band of light a quarter of the block wide, tilted 20 degrees, from the start side to the end side
-          if (ms < 600) {
-            children
-              ..add(clip(before))
-              ..add(clip(CustomPaint(
-                  painter: GuardedPainter(session, (c, _) => _band(c, rect, ms / 600, rtl)), size: Size.infinite)));
-          } else {
-            children
-              ..add(clip(now))
-              ..add(faded(clip(before), 1 - (ms - 600) / (length - 600)));
-          }
-        case Times.burst:
-          // The cover swells, then is gone: its pieces fly out and fade while the reward grows in
-          if (ms < 200) {
-            final grow = 1 + 0.06 * ms / 200;
-            children.add(Transform(transform: _scaled(grow), origin: rect.center, child: clip(before)));
-          } else {
-            final t = math.min(1.0, (ms - 200) / 300);
-            children
-              ..add(faded(Transform(transform: _scaled(0.9 + 0.1 * t), origin: rect.center, child: clip(now)), t))
-              ..add(CustomPaint(
-                  painter: GuardedPainter(session,
-                      (c, size) => _pieces(c, size, colors, 18, rect.center, math.max(w, h) * 0.6, (ms - 200) / (length - 200), false)),
-                  size: Size.infinite));
-          }
-        default:
-          children
-            ..add(clip(now))
-            ..add(faded(clip(before), 1 - ms / length));
-      }
+      // The cover fades into the reward; a Shine first sweeps a band of light over the cover for 600 ms
+      final from = kind == Times.shine ? 600.0 : 0.0;
+      layers.add(_layer(ms < from ? before : now, shape, 0, mid, 1, 1));
+      if (ms >= from) layers.add(_layer(before, shape, 0, mid, 1, 1 - (ms - from) / (length - from)));
     }
-    // Confetti from the moment the reward appears, gone 1.5 s after the tap at the latest
+    // Over it all, drawn: the band of light, the cover's pieces, and confetti from the moment the reward appears,
+    // gone 1.5 s after the tap at the latest
+    final band = kind == Times.shine && ms < 600;
+    final burst = kind == Times.burst && ms >= 200 && ms < length;
     final from = appears(kind);
-    if (confetti && ms >= from && ms < Times.confetti) {
-      children.add(CustomPaint(
-          painter: GuardedPainter(session, (c, size) => _pieces(c, size, colors, 36, Offset.zero, 0, (ms - from) / (Times.confetti - from), true)),
+    final falling = confetti && ms >= from && ms < Times.confetti;
+    if (band || burst || falling) {
+      layers.add(CustomPaint(
+          painter: GuardedPainter(view.board.session, (c, size) {
+            if (band) _band(c, shape, ms / 600, rtl);
+            if (burst) _pieces(c, size, colors, rect, (ms - 200) / (length - 200), false);
+            if (falling) _pieces(c, size, colors, rect, (ms - from) / (Times.confetti - from), true);
+          }),
           size: Size.infinite));
     }
-    return Stack(fit: StackFit.expand, children: children);
+    return Stack(fit: StackFit.expand, children: layers);
   }
 
-  static Matrix4 _scaled(double by) => Matrix4.diagonal3Values(by, by, 1);
+  /// One state's whole frame, clipped to [to], turned by [angle] about the upright line through [origin] (seen
+  /// from 600 away), grown by [grow] about [origin] and faded to [opacity].
+  static Widget _layer(Widget surface, RRect to, double angle, Offset origin, double grow, double opacity) {
+    final cos = math.cos(angle);
+    final sin = math.sin(angle);
+    return Opacity(
+      opacity: opacity.clamp(0.0, 1.0),
+      child: Transform(
+        transform: Matrix4.diagonal3Values(grow * cos, grow, cos)
+          ..[2] = -sin
+          ..[3] = -sin / 600
+          ..[8] = sin
+          ..[11] = cos / 600,
+        origin: origin,
+        child: ClipPath(clipper: _Clip(to, false), child: surface),
+      ),
+    );
+  }
 
-  static void _band(Canvas c, Rect rect, double t, double rtl) {
+  /// A band of light a quarter of the block wide, tilted 20 degrees, [t] of the way from the start side to the
+  /// end side.
+  static void _band(Canvas c, RRect shape, double t, double rtl) {
+    final rect = shape.outerRect;
     final w = rect.width;
-    final h = rect.height;
-    final from = rtl > 0 ? -w / 8 : w + w / 8;
-    final to = rtl > 0 ? w + w / 8 : -w / 8;
-    final x = rect.left + from + (to - from) * t;
-    final band = Rect.fromCenter(center: Offset.zero, width: w / 4, height: h + 2 * w);
+    final band = Rect.fromCenter(center: Offset.zero, width: w / 4, height: rect.height + 2 * w);
     c
       ..save()
-      ..translate(x, rect.center.dy)
+      ..clipRRect(shape)
+      ..translate(rect.center.dx + rtl * w * 1.25 * (t - 0.5), rect.center.dy)
       ..rotate(math.pi / 9)
       ..drawRect(
           band,
@@ -522,34 +520,26 @@ class Show extends StatelessWidget {
       ..restore();
   }
 
-  /// Small pieces that fly out from [centre] as far as [reach] and fade, or fall over the whole of [size], [t] of
-  /// the way. The same pieces every time: each one's share of the way comes from its number.
-  static void _pieces(Canvas c, Size size, List<int> colors, int count, Offset centre, double reach, double t, bool falling) {
-    if (t < 0 || t > 1) return;
+  /// Small pieces that fly out from the middle of [rect] and fade, or fall over the whole of [size], [t] of the
+  /// way. The same pieces every time: each one's share of the way comes from its number.
+  static void _pieces(Canvas c, Size size, List<int> colors, Rect rect, double t, bool falling) {
+    final count = falling ? 36 : 18;
+    final along = falling ? t : Curves.easeOut.transform(t);
+    final fade = falling ? math.min(1.0, 4 - 4 * t) : 1 - t;
+    final paint = Paint();
     for (var i = 0; i < count; i++) {
       final a = i * 7919 % 97 / 97;
       final e = i * 104729 % 89 / 89;
-      final Offset start;
-      final Offset end;
-      if (falling) {
-        start = Offset(size.width * a, -10);
-        end = Offset(size.width * a + 12 * math.sin(e * 6), (size.height + 20) * (0.7 + 0.6 * e) - 10);
-      } else {
-        final angle = (i / count + a * 0.05) * 2 * math.pi;
-        final far = reach * (0.35 + 0.65 * e);
-        start = centre;
-        end = Offset(centre.dx + math.cos(angle) * far, centre.dy + math.sin(angle) * far);
-      }
-      final along = falling ? t : Curves.easeOut.transform(t);
-      final at = Offset.lerp(start, end, along)!;
-      final opacity = falling ? (t < 0.75 ? 1.0 : 1 - (t - 0.75) / 0.25) : 1 - t;
-      final colour = colors.isEmpty ? _ink : colors[i % colors.length];
+      final angle = (i / count + a * 0.05) * 2 * math.pi;
+      final far = rect.longestSide * 0.6 * (0.35 + 0.65 * e) * along;
+      final colour = Color(colors.isEmpty ? _ink : colors[i % colors.length]);
       c
         ..save()
-        ..translate(at.dx, at.dy)
+        ..translate(
+            falling ? size.width * a + 12 * math.sin(e * 6) * t : rect.center.dx + math.cos(angle) * far,
+            falling ? (size.height + 20) * (0.7 + 0.6 * e) * t - 10 : rect.center.dy + math.sin(angle) * far)
         ..rotate(a * 2 * math.pi + 3 * math.pi * (e - 0.5) * t)
-        ..drawRect(const Rect.fromLTWH(-3, -2, 6, 4),
-            Paint()..color = Color(colour).withValues(alpha: Color(colour).a * opacity.clamp(0.0, 1.0)))
+        ..drawRect(const Rect.fromLTWH(-3, -2, 6, 4), paint..color = colour.withValues(alpha: colour.a * fade))
         ..restore();
     }
   }
