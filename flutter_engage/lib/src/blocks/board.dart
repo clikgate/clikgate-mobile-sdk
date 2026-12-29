@@ -433,9 +433,9 @@ class Board {
           if (state != Piece.closed) return leaf;
           // The cover by its label, else by what it says
           final label = text(block.labelId)?.trim();
-          return _button(label != null && label.isNotEmpty ? label : _inside(piece.closedBlock), () => tap(id), leaf);
+          return _button(label != null && label.isNotEmpty ? label : _inside(piece.closedBlock), id, leaf);
         case Piece.code:
-          return _button(joined([text(block.textId), text(piece.copyId)]), () => tap(id), leaf);
+          return _button(joined([text(block.textId), text(piece.copyId)]), id, leaf);
         case 'option':
           return _option(placed, piece, leaf);
         case 'button':
@@ -486,13 +486,13 @@ class Board {
   }
 
   @pragma('vm:never-inline')
-  Widget _button(String label, void Function() tapped, Widget child, {bool? selected, bool enabled = true}) => Semantics(
+  Widget _button(String label, String id, Widget child, {bool? selected, bool enabled = true}) => Semantics(
         container: true,
         button: true,
         enabled: enabled,
         selected: selected,
         label: label,
-        onTap: enabled ? () => Guard.call(GuardSite.touch, session, tapped) : null,
+        onTap: enabled ? () => Guard.call(GuardSite.touch, session, () => tap(id)) : null,
         excludeSemantics: true,
         child: child,
       );
@@ -505,7 +505,7 @@ class Board {
           return AnimatedOpacity(
             opacity: dim ? FramePlan.dimmedOpacity : 1,
             duration: fading ? const Duration(milliseconds: Times.buttons) : Duration.zero,
-            child: _button(text(placed.block.textId) ?? '', () => tap(placed.block.id), inner!, enabled: !dim),
+            child: _button(text(placed.block.textId) ?? '', placed.block.id, inner!, enabled: !dim),
           );
         },
         child: child,
@@ -522,7 +522,7 @@ class Board {
         final dim = waits(placed);
         Widget drawn = on ? ChosenBox(this, placed, piece.chosen!) : child!;
         if (dim) drawn = Opacity(opacity: FramePlan.dimmedOpacity, child: drawn);
-        return _button(label, () => tap(placed.block.id), drawn, selected: on, enabled: !dim);
+        return _button(label, placed.block.id, drawn, selected: on, enabled: !dim);
       },
       child: leaf,
     );
