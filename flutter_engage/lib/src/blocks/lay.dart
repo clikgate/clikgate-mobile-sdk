@@ -72,6 +72,13 @@ List<FramePlan> otherStates(MessagePlan plan) {
 @pragma('vm:never-inline')
 void _add<T>(List<T> list, T item) => list.add(item);
 
+/// A style of a part's own (one copy of the code that makes one).
+@pragma('vm:never-inline')
+ResolvedStyle _fresh() => ResolvedStyle();
+
+@pragma('vm:never-inline')
+RawStyle _raw() => RawStyle();
+
 @pragma('vm:never-inline')
 double _max(double a, double b) => math.max(a, b);
 
@@ -339,9 +346,9 @@ abstract final class Lay {
     }
     // Match my app: by the block's size and the theme
     final size = block.style.size < 0 ? 1 : block.style.size;
-    if (button >= 0) return _probe(pass, BlockKind.button, RawStyle()..choices[2] = size, button);
+    if (button >= 0) return _probe(pass, BlockKind.button, _raw()..choices[2] = size, button);
     if (part == _progress) return _probe(pass, BlockKind.progress, null, 0);
-    final s = ResolvedStyle();
+    final s = _fresh();
     if (part == _rating) {
       s.color = _probe(pass, BlockKind.icon, null, 0).color;
       return s;
@@ -375,7 +382,7 @@ abstract final class Lay {
   @pragma('vm:never-inline')
   static Block _part(String base, String name, BlockKind kind, ResolvedStyle look, String? type, Block of, String? text) {
     // (A width of its own keeps a part from sharing a row's space)
-    final block = Block('$base\$$name', kind, look.width.isNaN ? RawStyle.empty : (RawStyle()..numbers[6] = look.width))
+    final block = Block('$base\$$name', kind, look.width.isNaN ? RawStyle.empty : (_raw()..numbers[6] = look.width))
       ..look = look
       ..textId = text;
     if (type != null) block.extra = Piece(type)..of = of;
@@ -383,8 +390,9 @@ abstract final class Lay {
   }
 
   /// A box [side] by [side] that keeps its size (a mark, a rating cell, an option's picture).
+  @pragma('vm:never-inline')
   static ResolvedStyle _square(double side, int? color) {
-    final s = ResolvedStyle()
+    final s = _fresh()
       ..width = side
       ..height = side
       ..textAlign = Align.start;
@@ -439,7 +447,7 @@ abstract final class Lay {
         _add(parts, _choice(pass, piece, block, ask, index, n, across));
       }
     } else if (kind == 2) {
-      final row = ResolvedStyle()
+      final row = _fresh()
         ..spacing = 4
         ..textAlign = across
         ..justify = Justify.center;
@@ -499,7 +507,7 @@ abstract final class Lay {
         ..altId = option.altId
         ..assetId = option.assetId);
     }
-    final words = ResolvedStyle();
+    final words = _fresh();
     _font(words, row);
     words
       ..textAlign = _align(piece.styles, 'option', Align.start)
@@ -566,14 +574,14 @@ abstract final class Lay {
       ..textAlign = null
       ..height = 44;
     final ink = style.color;
-    final words = ResolvedStyle();
+    final words = _fresh();
     _font(words, style);
     words
       ..textAlign = wordsAlign ?? Align.start
       ..color = ink;
     // As wide as the wider of its two words, so "Copied" never moves a box
     final size = 13 * pass.textScale;
-    final label = ResolvedStyle()
+    final label = _fresh()
       ..fontSize = 13
       ..fontWeight = 600
       ..lineHeight = 1.25
