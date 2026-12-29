@@ -152,7 +152,9 @@ class _SurfaceState extends State<MessageSurface> {
         if (drawing == null && !tappable && !whole && (stage == null || block.extra == null)) continue;
         Widget leaf = drawing == null
             ? const SizedBox.expand()
-            : CustomPaint(painter: GuardedPainter(session, drawing.paint, repaint: drawing.repaint));
+            : CustomPaint(
+                painter: stage?.painter(prepared, placed, drawing) ??
+                    GuardedPainter(session, drawing.paint, repaint: drawing.repaint));
         if (placed.opacity < 1) leaf = Opacity(opacity: placed.opacity < 0 ? 0 : placed.opacity, child: leaf);
         // A button keeps its own look; any other tappable box is drawn fainter while a finger is on it
         final dims = inside != null ? holderDims : tappable && block.tapAction != null && block.pressEffect;

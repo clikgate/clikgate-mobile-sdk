@@ -15,6 +15,7 @@ import '../safety/clock.dart';
 import '../safety/guard.dart';
 import '../trust/actions.dart';
 import '../view/guarded.dart';
+import '../view/painters.dart' show BlockDrawing;
 import '../view/surface.dart';
 import 'lay.dart';
 import 'parts.dart';
@@ -446,20 +447,6 @@ class Board {
       }
       return leaf;
     }
-    if (id.endsWith(r'$label')) {
-      // An option's words, in the colour it is drawn in while chosen
-      final option = box(id.substring(0, id.length - 6));
-      final chosen = option?.block.extra;
-      if (chosen is Piece && chosen.ask != null) {
-        return _watch(leaf, (child) {
-          final style = chosen.chosen;
-          final on = live.chosen[chosen.at] >> chosen.n & 1 == 1;
-          return on && style != null && style.color != option!.style.color
-              ? ColorFiltered(colorFilter: ColorFilter.mode(Color(style.color), BlendMode.srcIn), child: child)
-              : child;
-        });
-      }
-    }
     if (id.endsWith(r'$text')) {
       final question = box(id.substring(0, id.length - 5))?.block.extra;
       final at = own.names.indexOf(state);
@@ -468,6 +455,29 @@ class Board {
       }
     }
     return block.kind == BlockKind.button ? _dimmed(placed, leaf) : leaf;
+  }
+
+  /// An option's words, in the colour it is drawn in while chosen; null for every other box.
+  @pragma('vm:never-inline')
+  CustomPainter? painter(PlacedBlock placed, BlockDrawing drawing) {
+    final id = placed.block.id;
+    if (!id.endsWith(r'$label')) return null;
+    final option = box(id.substring(0, id.length - 6));
+    final chosen = option?.block.extra;
+    if (chosen is! Piece || chosen.ask == null) return null;
+    return GuardedPainter(session, (canvas, size) {
+      final style = chosen.chosen;
+      if (live.chosen[chosen.at] >> chosen.n & 1 == 0 || style == null || style.color == option!.style.color) {
+        return drawing.paint(canvas, size);
+      }
+      // The words alone take the colour (what the guard's painter saved ends the layer, also after a failure)
+      canvas.saveLayer(null, Paint());
+      drawing.paint(canvas, size);
+      canvas.drawPaint(Paint()
+        ..color = Color(style.color)
+        ..blendMode = BlendMode.srcIn);
+      canvas.restore();
+    }, repaint: changed);
   }
 
   /// The words of every block inside [block], in order.

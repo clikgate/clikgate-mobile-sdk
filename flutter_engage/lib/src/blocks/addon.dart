@@ -7,6 +7,7 @@ import '../layout/parser.dart';
 import '../layout/plan.dart';
 import '../layout/styles.dart';
 import '../runtime/pipeline.dart';
+import '../view/painters.dart' show BlockDrawing;
 import '../view/stage.dart';
 import '../view/surface.dart';
 import 'board.dart';
@@ -46,4 +47,8 @@ final class QuestionAndReveal extends MessageBlocks implements BlockStage {
 
   @override
   Widget leaf(Prepared prepared, PlacedBlock placed, Widget leaf) => BlockBoard.leaf(prepared, placed, leaf);
+
+  @override
+  CustomPainter? painter(Prepared prepared, PlacedBlock placed, BlockDrawing drawing) =>
+      BlockBoard.boards[prepared]?.painter(placed, drawing);
 }

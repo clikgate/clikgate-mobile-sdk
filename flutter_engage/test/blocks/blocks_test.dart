@@ -13,6 +13,7 @@ import 'package:clikgate_engage/src/layout/plan.dart';
 import 'package:clikgate_engage/src/layout/styles.dart';
 import 'package:clikgate_engage/src/runtime/pipeline.dart';
 import 'package:clikgate_engage/src/safety/reasons.dart';
+import 'package:clikgate_engage/src/view/painters.dart' show BlockDrawing;
 import 'package:clikgate_engage/src/view/stage.dart';
 import 'package:clikgate_engage/src/view/surface.dart';
 import 'package:flutter/material.dart';
@@ -431,6 +432,54 @@ void main() {
       final handle = tester.ensureSemantics();
       final kit = await launched(tester, card(question([multiple, rating])), words);
       expect(spoken(tester), containsAll(['Question 1 of 2, What should we add next?, Required, Choose up to 2', 'Virtual cards, 1 of 3']));
+      await kit.end();
+      handle.dispose();
+    });
+
+    testWidgets("a chosen option's words take the colour of the selected style, and lose it when unchosen",
+        (tester) async {
+      /// How many pixels of the message are the selected style's red.
+      Future<int> red(WidgetTester tester) async {
+        RenderObject? at = tester.renderObject(find.byType(MessageSurface).first);
+        while (at != null && at is! RenderRepaintBoundary) {
+          at = at.parent;
+        }
+        final bytes = await tester.runAsync(() async {
+          final image = await (at! as RenderRepaintBoundary).toImage();
+          final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+          image.dispose();
+          return data!.buffer.asUint8List();
+        }) as Uint8List;
+        var count = 0;
+        for (var p = 0; p < bytes.length; p += 4) {
+          if (bytes[p] > 200 && bytes[p + 1] < 40 && bytes[p + 2] < 40 && bytes[p + 3] > 200) count++;
+        }
+        return count;
+      }
+
+      final handle = tester.ensureSemantics();
+      final kit = await launched(
+          tester,
+          card({
+            ...question([multiple]),
+            'styles': {
+              'selected': {'color': '#FF0000'},
+            },
+          }),
+          words);
+      expect(await red(tester), 0);
+      await tapNamed(kit, 'Virtual cards, 1 of 3');
+      await tester.pump();
+      final one = await red(tester);
+      expect(one, greaterThan(0), reason: "the chosen option's words are red");
+      await tapNamed(kit, 'Savings goals, 2 of 3');
+      await tester.pump();
+      expect(await red(tester), greaterThan(one), reason: 'two options are red');
+      await tapNamed(kit, 'Virtual cards, 1 of 3');
+      await tapNamed(kit, 'Savings goals, 2 of 3');
+      await tester.pump();
+      expect(await red(tester), 0, reason: 'nothing chosen, nothing red');
+      expectNothingEscaped(tester);
       await kit.end();
       handle.dispose();
     });
@@ -1031,4 +1080,7 @@ final class Breaks extends MessageBlocks implements BlockStage {
 
   @override
   Widget leaf(Prepared prepared, PlacedBlock placed, Widget leaf) => throw StateError('broken');
+
+  @override
+  CustomPainter? painter(Prepared prepared, PlacedBlock placed, BlockDrawing drawing) => throw StateError('broken');
 }
