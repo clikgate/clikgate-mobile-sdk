@@ -19,7 +19,9 @@ Clikgate Engage is the add-on for in-app messages: `clikgate_engage`, next to th
   without `Clikgate-Layout-Blocks`, and Clikgate sends it no message that holds one (one that arrives anyway is
   refused with `block_not_drawn`).
 - In a story, the part's time stands still while a question is answered.
-- **Size.** The base package adds 544.2 KB to an app's compressed download on iOS and 514.5 KB on Android.
+- **Size.** The base package adds 544.8 KB to an app's compressed download on iOS and 514.9 KB on Android (limit
+  547 KB). The blocks add 56.5 KB on iOS and 53.0 KB on Android (limits 60 and 55 KB), measured in an app that already
+  has a text field; in an app with no text field at all they add about 15 KB more, Flutter's own keyboard code.
 
 ## 3.1.0: Signed settings, ended messages stay ended
 
