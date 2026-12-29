@@ -72,7 +72,7 @@ export const SDK = {
  * There is no pod of it on CocoaPods, so iOS apps get it with Swift Package Manager only.
  */
 export const ENGAGE = {
-  flutter: { package: 'clikgate_engage', constraint: '^3.1.0', minimum: '3.1.0' },
+  flutter: { package: 'clikgate_engage', constraint: '^3.2.0', minimum: '3.2.0' },
   reactNative: { package: '@clikgate/react-native-engage', constraint: '^3.1.0', minimum: '3.1.0' },
   android: { group: 'com.clikgate', artifact: 'clikgate-engage', version: '1.2.0' },
   ios: { product: 'ClikgateEngage', module: 'ClikgateMessages', version: '1.2.0' },

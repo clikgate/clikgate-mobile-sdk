@@ -76,7 +76,7 @@ describe('the in-app messages question', () => {
     ]);
     expect(await main(['--cwd', dir, ...offline], { ui }), ui.text).toBe(0);
     expect(ui.asked.filter((q) => /Do you want in-app messages/.test(q))).toHaveLength(1);
-    expect(fs.readFileSync(path.join(dir, 'pubspec.yaml'), 'utf8')).toContain('clikgate_engage: ^3.1.0');
+    expect(fs.readFileSync(path.join(dir, 'pubspec.yaml'), 'utf8')).toContain('clikgate_engage: ^3.2.0');
   });
 
   it('no keeps the project without it; --no-in-app-messages and --yes never ask', async () => {

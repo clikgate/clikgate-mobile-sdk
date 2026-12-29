@@ -4,6 +4,23 @@ Clikgate Engage is the add-on for in-app messages: `clikgate_engage`, next to th
 (`clikgate_flutter`), which it needs and never changes. It has its own versions. The Clikgate SDK's changes are in
 [../flutter/CHANGELOG.md](../flutter/CHANGELOG.md).
 
+## 3.2.0: Question and Reveal blocks
+
+- **Question and Reveal blocks**, an optional add-on inside the package: `import 'package:clikgate_engage/blocks.dart';`
+  and `ClikgateMessages.useBlocks(questionAndRevealBlocks);` after `configure`. A Question asks one to three
+  questions, one at a time (single or multiple choice, a rating with stars or faces, a short answer), with Next,
+  Skip, Submit and a thank-you. A Reveal hides a reward behind a cover the person taps (flip, open, shine or burst,
+  optional confetti and haptic), and may hold a code to copy. Laid out by the shared layout rules, box for box with
+  Android and iOS.
+- Answers leave the phone only at the final Submit: one `inapp_question_answered` event per question, through the
+  existing event queue. `inapp_reveal` is sent once per message on a phone, `inapp_code_copied` once a showing. An
+  answered question isn't asked again; a revealed reward opens revealed.
+- Without the call nothing changes: the app doesn't carry the blocks, every manifest request says layout version 3
+  without `Clikgate-Layout-Blocks`, and Clikgate sends it no message that holds one (one that arrives anyway is
+  refused with `block_not_drawn`).
+- In a story, the part's time stands still while a question is answered.
+- **Size.** The base package adds 544.2 KB to an app's compressed download on iOS and 514.5 KB on Android.
+
 ## 3.1.0: Signed settings, ended messages stay ended
 
 - **Signed settings.** Your organisation's limits, its quiet screens and words and its list of allowed web domains

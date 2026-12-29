@@ -500,12 +500,12 @@ of `clikgate_flutter` and have nothing to do with this package.)
 ```yaml
 dependencies:
   clikgate_flutter: ^2.3.0
-  clikgate_engage: ^3.1.0   # in-app messages
+  clikgate_engage: ^3.2.0   # in-app messages
 ```
 
-Clikgate Engage has its own versions, and each release works with a range of Clikgate SDK versions: 3.1.0 with
+Clikgate Engage has its own versions, and each release works with a range of Clikgate SDK versions: 3.2.0 with
 `clikgate_flutter` 2.1.8 and later, below 3.0.0. pub keeps your app inside that range. If an override puts another
-version in the app, Clikgate Engage doesn't start and writes one line to the log, for example `Clikgate Engage 3.1.0
+version in the app, Clikgate Engage doesn't start and writes one line to the log, for example `Clikgate Engage 3.2.0
 needs Clikgate SDK 2.1.8 or later; this app has 2.1.6. In-app messages are off.` Your app runs as if the add-on
 weren't there: nothing crashes, and every `ClikgateMessages` call does nothing. The dashboard shows which of your
 apps have Clikgate Engage, in which version, and whether their Clikgate SDK is new enough.
@@ -694,6 +694,28 @@ off.
    is there. The person must be known to the SDK (`Clikgate.identifyUser`); when there is no link to share, the
    tap is reported as failed and the message stays. You can give a handler of your own instead of
    `shareReferralLink`: it gets the programme's ID (or null) and answers true when the sheet was shown.
+
+   **Question and Reveal blocks** (only if your team uses them). A message can ask the person a short question
+   (single or multiple choice, a rating with stars or faces, a short answer, up to three questions with Next and
+   Skip) or hide a reward behind a cover they tap to reveal (with an animation, confetti, and a code they can
+   copy). The blocks are drawn by an add-on of their own, so an app that doesn't use them doesn't carry them. Turn
+   them on with one import and one line, after `ClikgateMessages.configure`:
+
+   ```dart
+   import 'package:clikgate_engage/blocks.dart';
+
+   ClikgateMessages.useBlocks(questionAndRevealBlocks);
+   ```
+
+   From then on every manifest request says that the app draws the two blocks, and only then does Clikgate send
+   it messages that hold one; without the line such a message is never sent to the app (and one that arrives
+   anyway is refused with `block_not_drawn`). Answers stay on the phone until the person taps the final Submit:
+   then one `inapp_question_answered` event per question goes out through the add-on's event queue, with the
+   options chosen, the rating, the words typed (trimmed) or `skipped`. A question that was answered isn't asked
+   again on this phone, and a reward that was revealed opens revealed. A Reveal sends `inapp_reveal` once, and a
+   copied code `inapp_code_copied` once a showing. In a story the part's time stands still while a question is
+   answered. When the phone asks for less motion, a reveal is one short fade. An error in a block closes the
+   message; it never reaches your app.
 
 7. **A preview phone.** Your marketing team previews drafts on a phone paired with the dashboard, in a test build
    or in the app from the store, also before anything is published. Two ways to pair one:

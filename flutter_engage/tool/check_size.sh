@@ -14,6 +14,11 @@
 # referrals asks for (package:clikgate_engage/referral_invite.dart); it uses the Clikgate SDK's referral
 # features, which such an app carries already, and is not in the measure.
 #
+# The Question and Reveal blocks are an add-on of their own too (package:clikgate_engage/blocks.dart), which an
+# app that shows them turns on with one call. They are measured apart, with a limit of their own: the same app with
+# that call (lib/main_blocks.dart) minus the app without it, compressed the same way. Nothing of them is in the
+# figure above, and they have no native side.
+#
 # To that the add-on's small native side is added, compressed the same way (one Kotlin class on Android, one
 # Swift class on iOS): each was compiled alone and its sizes are written down below, with the checksum of the
 # two files they were measured from. When either file changes this check fails until they are measured again:
@@ -49,6 +54,8 @@ set -euo pipefail
 # release: iOS is the larger of the two.
 LIMIT_KB=547
 AIM_KB=350
+# The blocks add-on: what it measured when it was made, rounded up to the next 5 KB
+BLOCKS_LIMIT_KB=55
 # iOS, measured 2026-12-03: Swift 6.2.4 -O for arm64 (__TEXT 26,999 + __DATA 6,024). The Swift file hasn't
 # changed since.
 # Android, measured 2026-12-23: Kotlin 2.1.21 against android-36 and Flutter 3.35.4's embedding (2 classes), after
@@ -73,7 +80,7 @@ while [ $# -gt 0 ]; do
     --ios) IOS=1; shift ;;
     --keep) KEEP=1; shift ;;
     --from) FROM="$2"; shift 2 ;;
-    -h|--help) sed -n '2,33p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,39p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -127,6 +134,18 @@ report() { # platform base-file full-file native-bytes native-bytes-compressed
   fi
 }
 
+report_blocks() { # platform engage-file blocks-file
+  local dart packed_dart
+  dart=$(( $(bytes "$3") - $(bytes "$2") ))
+  packed_dart=$(( $(packed "$3") - $(packed "$2") ))
+  printf "%s arm64, the Question and Reveal blocks: %s KB of compressed download (limit %s KB), %s KB not compressed\n" \
+    "$1" "$(kb "$packed_dart")" "$BLOCKS_LIMIT_KB" "$(kb "$dart")"
+  if [ "$packed_dart" -gt $((BLOCKS_LIMIT_KB * 1024)) ]; then
+    echo "FAIL: $1: the blocks add-on is $(kb "$packed_dart") KB of compressed download, over its limit of $BLOCKS_LIMIT_KB KB"
+    fail=1
+  fi
+}
+
 now="$(cat "$here/android/src/main/kotlin/com/clikgate/clikgate_engage/ClikgateEngagePlugin.kt" \
   "$here/ios/clikgate_engage/Sources/clikgate_engage/ClikgateEngagePlugin.swift" | sha)"
 if [ "$now" != "$NATIVE_SOURCES_SHA" ]; then
@@ -137,16 +156,20 @@ fi
 if [ -z "$FROM" ]; then
   android base main_base.dart
   android engage main_engage.dart
+  android blocks main_blocks.dart
 fi
 report Android "$work/android-base/arm64-v8a/app.so" "$work/android-engage/arm64-v8a/app.so" "$NATIVE_ANDROID_BYTES" "$NATIVE_ANDROID_PACKED_BYTES"
+report_blocks Android "$work/android-engage/arm64-v8a/app.so" "$work/android-blocks/arm64-v8a/app.so"
 if [ $IOS = 1 ]; then
   if [ -z "$FROM" ]; then
     ios base main_base.dart
     ios engage main_engage.dart
+    ios blocks main_blocks.dart
   fi
   report iOS "$work/ios-base/App" "$work/ios-engage/App" "$NATIVE_IOS_BYTES" "$NATIVE_IOS_PACKED_BYTES"
+  report_blocks iOS "$work/ios-engage/App" "$work/ios-blocks/App"
 fi
 echo "--- the add-on's libraries (instruction bytes, Android arm64)"
 (cd "$here" && "$DART" tool/size/report.dart "$work/engage.sizes.json")
-[ $fail = 0 ] && echo "Size OK: Clikgate Engage for Flutter is within $LIMIT_KB KB of compressed download."
+[ $fail = 0 ] && echo "Size OK: Clikgate Engage for Flutter is within $LIMIT_KB KB of compressed download, its blocks within $BLOCKS_LIMIT_KB KB."
 exit $fail

@@ -1,0 +1,540 @@
+import 'dart:math' as math;
+
+import '../layout/blocks.dart';
+import '../layout/engine.dart';
+import '../layout/model.dart';
+import '../layout/plan.dart';
+import '../layout/styles.dart';
+import '../safety/reasons.dart';
+import 'pieces.dart';
+
+/// A planned frame of a message with a block: the block's states, the one it is in, and the answers so far.
+final class StateFrame {
+  StateFrame(this.names, this.plans, this.state, this.live);
+
+  final List<String> names;
+  final List<MessagePlan> plans;
+  final String state;
+  final Live live;
+
+  /// The frame of the state [name] (the message's first frame in it).
+  FramePlan? frame(String name) {
+    final at = names.indexOf(name);
+    return at < 0 ? null : plans[at].frames.first;
+  }
+}
+
+/// What the add-on keeps beside Engage's own objects (never stored, gone with them).
+final Expando<Live> lives = Expando<Live>();
+final Expando<StateFrame> stateFrames = Expando<StateFrame>();
+
+/// The answers of [message]'s block while it is on screen.
+Live liveOf(ParsedMessage message) => lives[message] ??= Live();
+
+/// The block of a planned message, and the plans of each of its states.
+MessagePlan? planStates(RenderInput input, MessagePlan Function(String? state, int at) one) {
+  Block? block;
+  for (final frame in input.message.frames) {
+    block ??= findBlock(frame.root);
+  }
+  if (block == null) return null;
+  final names = (block.extra! as Piece).states();
+  final live = liveOf(input.message);
+  // Every state in order, so the first one that can't be shown says why; each must fit
+  final plans = [for (var i = 0; i < names.length; i++) one(names[i], i)];
+  for (var i = 0; i < plans.length; i++) {
+    for (final frame in plans[i].frames) {
+      stateFrames[frame] = StateFrame(names, plans, names[i], live);
+    }
+  }
+  final at = names.indexOf(live.state ?? '');
+  return plans[at < 0 ? 0 : at];
+}
+
+/// The frames of the other states of [plan]'s block.
+List<FramePlan> otherStates(MessagePlan plan) {
+  final own = plan.frames.isEmpty ? null : stateFrames[plan.frames.first];
+  if (own == null) return const [];
+  return [
+    for (final other in own.plans)
+      if (!identical(other, plan)) ...other.frames,
+  ];
+}
+
+/// Two boxes share more than 0.01 on both axes.
+bool _overlap(PlacedBlock a, PlacedBlock b) =>
+    math.min(a.x + a.w, b.x + b.w) - math.max(a.x, b.x) > 0.01 && math.min(a.y + a.h, b.y + b.h) - math.max(a.y, b.y) > 0.01;
+
+HitArea _area(PlacedBlock b) => HitArea(b.block.id, b.x, b.y, b.w, b.h);
+
+/// What takes a tap on a frame with a block: see `MessageBlocks.taps`.
+BlockTaps? blockTaps(List<PlacedBlock> blocks, List<HitArea> candidates) {
+  var found = false;
+  var closed = false;
+  String? asking;
+  // Everything inside a closed cover: no tap of its own
+  var cover = -1;
+  final parts = <PlacedBlock>[];
+  final own = <PlacedBlock>[];
+  final tappable = {for (final area in candidates) area.id};
+  for (var i = 0; i < blocks.length; i++) {
+    final box = blocks[i];
+    final depth = box.depth;
+    if (depth <= cover) cover = -1;
+    final piece = box.block.extra;
+    if (piece is Piece && piece.tap) {
+      parts.add(box);
+      continue;
+    }
+    final next = i + 1 < blocks.length ? blocks[i + 1].block : null;
+    switch (piece is Piece && piece.of == null ? piece.type : null) {
+      case Piece.reveal:
+        found = true;
+        if (identical(next, (piece! as Piece).closedBlock)) {
+          closed = true;
+          cover = depth;
+          own.add(box);
+        }
+      case Piece.code:
+        own.add(box);
+      case Piece.question:
+        found = true;
+        if (!identical(next, (piece! as Piece).thanksBlock)) asking = '${box.block.id}\$submit';
+      default:
+        if (cover < 0 && tappable.contains(box.block.id)) own.add(box);
+    }
+  }
+  if (!found) return null;
+  // A Question's parts are never dropped and never counted, and a box over one of them loses its tap
+  final counted = [for (final box in own) _area(box)];
+  final eligible = [
+    for (var i = 0; i < own.length; i++)
+      if (!parts.any((part) => _overlap(own[i], part))) counted[i],
+  ];
+  List<HitArea> taking(List<HitArea> kept) {
+    final ids = {for (final area in kept) area.id};
+    return [
+      for (final box in blocks)
+        if (ids.contains(box.block.id) || parts.contains(box)) _area(box),
+    ];
+  }
+
+  return (
+    counted,
+    eligible,
+    taking,
+    [
+      for (final box in blocks)
+        if (box.block.kind == BlockKind.button && (closed || box.block.id == asking)) box.block.id,
+    ],
+  );
+}
+
+
+
+/// The colours a part falls back to.
+const int _ink = 0xFF1A1A1A;
+const int _faint = 0xFFE0E0E0;
+const int _badgeFill = 0xFFF0F0F0;
+const int _gold = 0xFFF5B700;
+
+/// The boxes of a Question, a Reveal and a code, by the rules every renderer shares.
+abstract final class Lay {
+  static double _own(ResolvedStyle style, double maxW, double fixedW) {
+    if (!fixedW.isNaN) return fixedW;
+    final width = style.width;
+    return width.isNaN ? maxW : math.min(width, maxW);
+  }
+
+  static PlacedBlock? lay(Block block, LayoutPass pass, ResolvedStyle style, double maxW, double fixedW, double fixedH) {
+    final piece = block.extra;
+    if (piece is! Piece) return null;
+    if (piece.of != null) {
+      // The field and the step bar are boxes of a fixed size, or across their space
+      final kind = block.kind;
+      if (kind != BlockKind.text && kind != BlockKind.progress) return null;
+      final height = style.height;
+      final box = PlacedBlock(block, style, _own(style, maxW, fixedW), !fixedH.isNaN ? fixedH : (height.isNaN ? 0 : height));
+      if (kind == BlockKind.progress) {
+        box
+          ..done = piece.at + 1
+          ..total = piece.n;
+      }
+      return box;
+    }
+    final width = _own(style, maxW, fixedW);
+    final least = fixedH.isNaN ? 0.0 : fixedH;
+    return switch (piece.type) {
+      Piece.question => _question(pass, piece, block, style, width, least),
+      Piece.reveal => _reveal(pass, piece, block, style, width, least),
+      Piece.code => _code(pass, piece, block, style, maxW, fixedW, fixedH),
+      _ => null,
+    };
+  }
+
+  /// A state root in its block's box: it takes the box's height, and what it holds moves to the middle.
+  static void _centre(PlacedBlock item, double height) {
+    final slack = height - item.h;
+    if (!(slack > 0)) return;
+    for (final child in item.children ?? const <PlacedBlock>[]) {
+      child.y += slack / 2;
+    }
+    item.h = height;
+  }
+
+  static PlacedBlock _root(LayoutPass pass, Block? block, double width, bool root) =>
+      pass.layBlock(block ?? (throw const Refused(SkipReason.invalidLayout)), width, Direction.vertical, width, double.nan, root);
+
+  /// As tall as the taller of its two states, in both.
+  static PlacedBlock _reveal(LayoutPass pass, Piece piece, Block block, ResolvedStyle style, double width, double least) {
+    final cover = _root(pass, piece.closedBlock, width, true);
+    final reward = _root(pass, piece.revealedBlock, width, true);
+    final out = PlacedBlock(block, style, width, math.max(math.max(cover.h, reward.h), least));
+    final shown = pass.state == Piece.revealed ? reward : cover;
+    _centre(shown, out.h);
+    out.children = [shown];
+    return out;
+  }
+
+  /// As tall as its tallest state; the buttons at the bottom of that, the thank-you in the middle.
+  static PlacedBlock _question(LayoutPass pass, Piece piece, Block block, ResolvedStyle style, double width, double least) {
+    final at = math.max(0, piece.states().indexOf(pass.state ?? ''));
+    if (piece.styles != null && block.style.spacing.isNaN) style.spacing = 12;
+    var height = least;
+    PlacedBlock? shown;
+    for (var i = 0; i < piece.asks.length; i++) {
+      final step = _step(pass, piece, block, style, width, i);
+      height = math.max(height, step.h);
+      if (i == at) shown = step;
+    }
+    final inner = math.max(width - style.padLeft - style.padRight, 0.0);
+    final thanks = _root(pass, piece.thanksBlock, inner, false);
+    final pads = style.padTop + style.padBottom;
+    height = math.max(height, thanks.h + pads);
+    final out = PlacedBlock(block, style, width, height);
+    if (shown != null) {
+      final parts = shown.children!;
+      final kept = parts.length - (piece.asks[at].required ? 1 : 2);
+      final drop = height - shown.h;
+      for (var n = math.max(kept, 0); n < parts.length; n++) {
+        parts[n].y += drop;
+      }
+      out.children = parts;
+    } else {
+      _centre(thanks, height - pads);
+      thanks
+        ..x = style.padLeft
+        ..y = style.padTop;
+      out.children = [thanks];
+    }
+    return out;
+  }
+
+  static ResolvedStyle _probe(LayoutPass pass, BlockKind kind, RawStyle? raw, [int variant = 0]) =>
+      pass.style(Block('', kind, raw ?? RawStyle.empty)..variant = variant);
+
+  static bool _setColor(int value) => value != ColorValue.none;
+
+  /// The box an option, a field and a code share where the design sets none: padding 12 and [side], 12 between its
+  /// parts, corners of 12.
+  static void _box(ResolvedStyle s, RawStyle? raw, double side) {
+    if (raw == null || raw.numbers[RawStyle.padding].isNaN) _pad(s, 12, side);
+    if (raw == null || raw.spacing.isNaN) s.spacing = 12;
+    if (raw == null || raw.cornerRadius.isNaN && raw.corner < 0) {
+      s
+        ..cornerRadius = 12
+        ..pill = false;
+    }
+  }
+
+  static void _pad(ResolvedStyle s, double v, double h) {
+    s
+      ..padTop = v
+      ..padBottom = v
+      ..padLeft = h
+      ..padRight = h;
+  }
+
+  /// The style of one part of a Question (a new one each time).
+  static ResolvedStyle _look(LayoutPass pass, Piece piece, Block block, String part) {
+    final button = part == 'submit' ? 0 : (part == 'skip' ? 2 : -1);
+    final styles = piece.styles;
+    if (styles != null) {
+      // Custom design: the part's style over its defaults, on the block it is closest to
+      final raw = styles[part];
+      final s = _probe(pass, button >= 0 ? BlockKind.button : (part == 'progress' ? BlockKind.progress : BlockKind.text), raw,
+          math.max(button, 0));
+      switch (part) {
+        case 'text':
+          if (raw == null || raw.fontSize.isNaN) s.fontSize = 18;
+          if (raw == null || raw.fontWeight == 0) s.fontWeight = 600;
+          if (raw == null || raw.lineHeight.isNaN) s.lineHeight = 1.3;
+        case 'option':
+        case 'field':
+          if (part == 'option' && (raw == null || raw.fontWeight == 0)) s.fontWeight = 500;
+          _box(s, raw, part == 'option' ? 16 : 12);
+          if (raw == null || raw.numbers[RawStyle.border].isNaN) {
+            s
+              ..borderWidth = 1
+              ..borderColor = _faint;
+          }
+          if (part == 'option') s.minHeight = 44;
+        case 'rating':
+          if (raw == null || !_setColor(raw.color)) s.color = _gold;
+      }
+      return s;
+    }
+    // Match my app: by the block's size and the theme
+    final size = block.style.size < 0 ? 1 : block.style.size;
+    if (button >= 0) return _probe(pass, BlockKind.button, RawStyle()..choices[2] = size, button);
+    if (part == 'progress') return _probe(pass, BlockKind.progress, null);
+    final s = ResolvedStyle();
+    switch (part) {
+      case 'rating':
+        s.color = _probe(pass, BlockKind.icon, null).color;
+      case 'text':
+        s
+          ..fontSize = 15 + 2.0 * size
+          ..fontWeight = 600
+          ..lineHeight = 1.3;
+      default:
+        final button = _probe(pass, BlockKind.button, null);
+        s
+          ..fontSize = 13 + 2.0 * size
+          ..cornerRadius = button.cornerRadius
+          ..borderWidth = 1;
+        var v = 12.0;
+        var h = 12.0;
+        if (part == 'option') {
+          v = size == 0 ? 8 : (size == 1 ? 12 : 14);
+          h = 12 + 4.0 * size;
+          s
+            ..spacing = 12
+            ..minHeight = 36 + 8.0 * size;
+        }
+        _pad(s, v, h);
+        s.borderColor = _probe(pass, BlockKind.divider, null).background;
+    }
+    if (part != 'rating') s.color = _probe(pass, BlockKind.text, null).color;
+    return s;
+  }
+
+  static Block _part(String id, BlockKind kind, ResolvedStyle look, String? type, Block of,
+      {String? text, String? label, String? alt, String? asset, String? icon, int variant = 0, List<Block> parts = const [], int row = 0}) {
+    // (A width of its own keeps a part from sharing a row's space)
+    final block = Block(id, kind, look.width.isNaN ? RawStyle.empty : (RawStyle()..numbers[6] = look.width))
+      ..look = look
+      ..textId = text
+      ..labelId = label
+      ..altId = alt
+      ..assetId = asset
+      ..icon = icon
+      ..variant = variant
+      ..children = parts;
+    if (type != null) block.extra = Piece(type)..of = of;
+    if (row > 0) block.direction = Direction.horizontal;
+    return block;
+  }
+
+  /// A box [side] by [side] that keeps its size (a mark, a rating cell, an option's picture).
+  static ResolvedStyle _square(double side, [int? color]) {
+    final s = ResolvedStyle()
+      ..width = side
+      ..height = side
+      ..textAlign = Align.start;
+    if (color != null) s.color = color;
+    return s;
+  }
+
+  /// Copies the font size, weight, line height and letter spacing of [from].
+  static void _font(ResolvedStyle s, ResolvedStyle from) {
+    s
+      ..fontSize = from.fontSize
+      ..fontWeight = from.fontWeight
+      ..lineHeight = from.lineHeight
+      ..letterSpacing = from.letterSpacing;
+  }
+
+  /// Says which question, and which option or cell of it, a part is.
+  static Piece _mark(Block part, Ask ask, int n, int index, {bool tap = false}) => (part.extra as Piece? ?? Piece(''))
+    ..ask = ask
+    ..n = n
+    ..at = index
+    ..tap = tap;
+
+  /// Question [index] as a column: the step bar, the question, its answer, the buttons.
+  static PlacedBlock _step(LayoutPass pass, Piece piece, Block block, ResolvedStyle style, double width, int index) {
+    final id = block.id;
+    final ask = piece.asks[index];
+    // A part's lines follow the block's own alignment unless the part says otherwise
+    final across = style.align ?? Align.start;
+    final custom = piece.styles;
+    Align own(String part, Align otherwise) => custom?[part]?.textAlign ?? otherwise;
+    final parts = <Block>[];
+    if (piece.asks.length > 1) {
+      final bar = _look(pass, piece, block, 'progress')
+        ..height = PlacedBlock.progressBar
+        ..textAlign = across;
+      final made = _part('$id\$progress', BlockKind.progress, bar, 'progress', block);
+      (made.extra! as Piece)
+        ..at = index
+        ..n = piece.asks.length;
+      parts.add(made);
+    }
+    final text = _look(pass, piece, block, 'text')..textAlign = own('text', across);
+    parts.add(_part('$id\$text', BlockKind.heading, text, null, block, text: ask.textId));
+    switch (ask.kind) {
+      case 0:
+      case 1:
+        for (var n = 0; n < ask.options.length; n++) {
+          final option = ask.options[n];
+          final row = _look(pass, piece, block, 'option');
+          row
+            ..height = row.minHeight
+            ..textAlign = across;
+          final ink = row.color;
+          final oid = '$id\$o\$${option.id}';
+          final inside = <Block>[];
+          final tick = _part('$oid\$mark', BlockKind.icon, _square(20, ink), 'mark', block);
+          _mark(tick, ask, n, index);
+          inside.add(tick);
+          if (option.icon != null) {
+            inside.add(_part('$oid\$media', BlockKind.icon, ResolvedStyle()
+              ..color = ink
+              ..textAlign = Align.start, null, block, icon: option.icon));
+          } else if (option.assetId != null) {
+            inside.add(_part('$oid\$media', BlockKind.image, _square(40)..cornerRadius = 8, null, block,
+                alt: option.altId, asset: option.assetId));
+          }
+          final words = ResolvedStyle();
+          _font(words, row);
+          words
+            ..textAlign = own('option', Align.start)
+            ..color = ink;
+          inside.add(_part('$oid\$label', BlockKind.text, words, null, block, text: option.textId));
+          final made = _part(oid, BlockKind.container, row, 'option', block, parts: inside, row: 1);
+          final p = _mark(made, ask, n, index, tap: true);
+          // How the row differs when chosen: the `selected` style over its own, or its words' colour around it
+          final chosen = _look(pass, piece, block, 'option');
+          final selected = custom?['selected'];
+          if (selected != null) {
+            final drawn = _probe(pass, BlockKind.container, selected);
+            if (_setColor(selected.color)) chosen.color = drawn.color;
+            if (_setColor(selected.background) || selected.gradient != null || selected.backgroundImage != null) {
+              chosen
+                ..background = drawn.background
+                ..gradient = drawn.gradient
+                ..backgroundImage = drawn.backgroundImage;
+            }
+            if (!selected.numbers[RawStyle.border].isNaN) {
+              chosen
+                ..borderWidth = drawn.borderWidth
+                ..borderColor = drawn.borderColor;
+            }
+          } else {
+            chosen
+              ..borderWidth = math.max(chosen.borderWidth, 2)
+              ..borderColor = chosen.color;
+          }
+          p.chosen = chosen;
+          parts.add(made);
+        }
+      case 2:
+        final row = ResolvedStyle()
+          ..spacing = 4
+          ..textAlign = across
+          ..justify = Justify.center;
+        final colour = _look(pass, piece, block, 'rating').color;
+        final cells = <Block>[];
+        for (var n = 0; n < 5; n++) {
+          final cell = _part('$id\$r\$${n + 1}', BlockKind.icon, _square(44, colour), ask.faces ? 'face' : 'star', block);
+          _mark(cell, ask, n, index, tap: true);
+          cells.add(cell);
+        }
+        final made = _part('$id\$rating', BlockKind.container, row, 'rating', block, parts: cells, row: 1);
+        _mark(made, ask, 0, index);
+        parts.add(made);
+      default:
+        final field = _look(pass, piece, block, 'field')..textAlign = own('field', across);
+        // Three lines tall
+        field.height = 3 * field.fontSize * pass.textScale * field.lineHeight + field.padTop + field.padBottom;
+        final made = _part('$id\$field', BlockKind.text, field, 'field', block, label: ask.hintId);
+        _mark(made, ask, 0, index, tap: true).scale = pass.textScale;
+        parts.add(made);
+    }
+    final last = index == piece.asks.length - 1;
+    final submitStyle = _look(pass, piece, block, 'submit')..width = math.max(width - style.padLeft - style.padRight, 0.0);
+    final submit = _part('$id\$submit', BlockKind.button, submitStyle, 'button', block, text: last ? piece.submitId : piece.nextId);
+    _mark(submit, ask, -1, index, tap: true);
+    parts.add(submit);
+    if (!ask.required) {
+      final skipStyle = _look(pass, piece, block, 'skip')..align = Align.center;
+      final skip = _part('$id\$skip', BlockKind.button, skipStyle, 'button', block, text: piece.skipId, variant: 2);
+      _mark(skip, ask, -2, index, tap: true);
+      parts.add(skip);
+    }
+    return pass.container(Block(id, BlockKind.container, RawStyle.empty)..children = parts, style, width, double.nan);
+  }
+
+  /// The code's words and, at the end of the same row, the word that copies them.
+  static PlacedBlock _code(
+      LayoutPass pass, Piece piece, Block block, ResolvedStyle style, double maxW, double fixedW, double fixedH) {
+    final raw = block.style;
+    if (pass.mode == DesignMode.matchApp) {
+      style
+        ..fontSize = 17
+        ..fontWeight = 700
+        ..lineHeight = 1.25
+        ..letterSpacing = 1
+        ..spacing = 12;
+      _pad(style, 12, 16);
+      if (raw.corner < 0) style.cornerRadius = _probe(pass, BlockKind.button, null).cornerRadius;
+      style.color = _probe(pass, BlockKind.text, raw).color;
+      if (style.background == 0) {
+        style
+          ..borderWidth = 1
+          ..borderColor = _probe(pass, BlockKind.divider, null).background;
+      }
+    } else {
+      // The Custom design's defaults, under what the design sets
+      if (raw.fontSize.isNaN) style.fontSize = 17;
+      if (raw.fontWeight == 0) style.fontWeight = 700;
+      if (raw.lineHeight.isNaN) style.lineHeight = 1.25;
+      if (raw.letterSpacing.isNaN) style.letterSpacing = 1;
+      if (!_setColor(raw.color)) style.color = _ink;
+      if (!_setColor(raw.background) && raw.gradient == null && raw.backgroundImage == null) style.background = _badgeFill;
+      _box(style, raw, 16);
+    }
+    // Its `text_align` is its words', not its box's
+    final wordsAlign = raw.textAlign;
+    style
+      ..textAlign = null
+      ..height = 44;
+    final ink = style.color;
+    final words = ResolvedStyle();
+    _font(words, style);
+    words
+      ..textAlign = wordsAlign ?? Align.start
+      ..color = ink;
+    // As wide as the wider of its two words, so "Copied" never moves a box
+    final size = 13 * pass.textScale;
+    final label = ResolvedStyle()
+      ..fontSize = 13
+      ..fontWeight = 600
+      ..lineHeight = 1.25
+      ..textAlign = Align.center
+      ..width = math.max(pass.width(piece.copyId, size, 600), pass.width(piece.copiedId, size, 600))
+      ..color = ink;
+    final id = block.id;
+    final copy = _part('$id\$copy', BlockKind.badge, label, 'copy', block, text: piece.copyId);
+    (copy.extra! as Piece)
+      ..scale = pass.textScale
+      ..copyId = piece.copyId
+      ..copiedId = piece.copiedId;
+    final row = Block(id, BlockKind.container, RawStyle.empty)
+      ..direction = Direction.horizontal
+      ..children = [_part('$id\$text', BlockKind.text, words, null, block, text: block.textId), copy];
+    final laid = pass.container(row, style, _own(style, maxW, fixedW), fixedH);
+    return PlacedBlock(block, style, laid.w, laid.h)..children = laid.children;
+  }
+}

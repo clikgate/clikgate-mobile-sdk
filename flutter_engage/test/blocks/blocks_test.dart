@@ -1,0 +1,490 @@
+
+import 'package:clikgate_engage/blocks.dart';
+import 'package:clikgate_engage/clikgate_engage.dart';
+import 'package:clikgate_engage/src/blocks/parts.dart' show Show;
+import 'package:clikgate_engage/src/layout/blocks.dart';
+import 'package:clikgate_engage/src/layout/engine.dart';
+import 'package:clikgate_engage/src/layout/model.dart';
+import 'package:clikgate_engage/src/layout/parser.dart';
+import 'package:clikgate_engage/src/layout/plan.dart';
+import 'package:clikgate_engage/src/layout/styles.dart';
+import 'package:clikgate_engage/src/runtime/pipeline.dart';
+import 'package:clikgate_engage/src/view/stage.dart';
+import 'package:clikgate_engage/src/view/surface.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../features/hub_kit.dart';
+
+const List<Widget> page = [ClikgatePlace('home_top'), Text('the app')];
+
+/// The add-on put in as `ClikgateMessages.useBlocks` puts it, before the launch.
+void useBlocks([MessageBlocks blocks = questionAndRevealBlocks]) {
+  MessageBlocks.installed = blocks;
+  BlockStage.installed = blocks is BlockStage ? blocks as BlockStage : null;
+}
+
+Future<HubKit> launched(WidgetTester tester, Map<String, Object?> layout, Map<String, String> words,
+    {bool blocks = true}) async {
+  if (blocks) useBlocks();
+  final kit = HubKit.make(tester);
+  kit.server.publish(messageDoc(1, layout: layout, translations: {'en': words}));
+  await kit.launch();
+  await tester.pumpWidget(kit.app(page));
+  await kit.settle(const Duration(seconds: 2));
+  return kit;
+}
+
+List<Map<String, Object?>> eventsOf(HubKit kit, String type) => [
+      for (final event in kit.server.events)
+        if (event['type'] == type) event,
+    ];
+
+/// A card with a heading, [block] and a button of the app's own.
+Map<String, Object?> card(Map<String, Object?> block) => {
+      'schema_version': 3,
+      'design_mode': 'custom',
+      'root': {
+        'id': 'root',
+        'type': 'container',
+        'style': {'padding': 16, 'spacing': 12, 'background': '#FFFFFF'},
+        'children': [
+          {'id': 'title', 'type': 'heading', 'text': 'title'},
+          block,
+          {'id': 'shop', 'type': 'button', 'text': 'shop', 'action': {'type': 'deep_link', 'path': '/offers'}},
+        ],
+      },
+    };
+
+const Map<String, Object?> thanks = {
+  'id': 'thanks',
+  'type': 'container',
+  'children': [
+    {'id': 'thanks_title', 'type': 'heading', 'text': 'thanks'},
+  ],
+};
+
+Map<String, Object?> question(List<Map<String, Object?>> questions) => {
+      'id': 'poll',
+      'type': 'question',
+      'questions': questions,
+      'submit': 'submit',
+      'next': 'next',
+      'skip': 'skip',
+      'thanks': thanks,
+    };
+
+const Map<String, Object?> single = {
+  'id': 'hear',
+  'kind': 'single_choice',
+  'text': 'q_hear',
+  'options': [
+    {'id': 'friend', 'text': 'o_friend'},
+    {'id': 'social', 'text': 'o_social'},
+  ],
+};
+
+const Map<String, Object?> multiple = {
+  'id': 'add',
+  'kind': 'multiple_choice',
+  'text': 'q_add',
+  'max_choices': 2,
+  'options': [
+    {'id': 'cards', 'text': 'o_cards'},
+    {'id': 'savings', 'text': 'o_savings'},
+    {'id': 'bills', 'text': 'o_bills'},
+  ],
+};
+
+const Map<String, Object?> rating = {'id': 'rate', 'kind': 'rating', 'text': 'q_rate', 'required': false};
+
+const Map<String, Object?> faces = {'id': 'mood', 'kind': 'rating', 'text': 'q_mood', 'scale': 'faces'};
+
+const Map<String, Object?> short = {
+  'id': 'why',
+  'kind': 'short_text',
+  'text': 'q_why',
+  'required': false,
+  'placeholder': 'hint',
+  'max_length': 10,
+};
+
+const Map<String, String> words = {
+  'title': 'One quick question',
+  'q_hear': 'How did you hear about us?',
+  'o_friend': 'A friend',
+  'o_social': 'Social media',
+  'q_add': 'What should we add next?',
+  'o_cards': 'Virtual cards',
+  'o_savings': 'Savings goals',
+  'o_bills': 'More bills',
+  'q_rate': 'How was your experience?',
+  'q_mood': 'How do you feel?',
+  'q_why': 'Anything to change?',
+  'hint': 'Tell us',
+  'submit': 'Submit',
+  'next': 'Next',
+  'skip': 'Skip',
+  'thanks': 'Thank you!',
+  'shop': 'Shop now',
+  'cover': 'Tap to reveal',
+  'cover_label': 'Reveal your reward',
+  'reward': '10% off your next order',
+  'code': '\u200ETHANKS10',
+  'copy': 'Copy',
+  'copied': 'Copied',
+};
+
+Map<String, Object?> reveal({String animation = 'flip', bool confetti = false, bool code = false}) => {
+      'id': 'gift',
+      'type': 'reveal',
+      'animation': animation,
+      'label': 'cover_label',
+      if (confetti) 'confetti': true,
+      'closed': {
+        'id': 'cover',
+        'type': 'container',
+        'style': {'background': '#0F3D3E', 'padding': 20, 'corner_radius': 16},
+        'children': [
+          {'id': 'cover_text', 'type': 'text', 'text': 'cover', 'style': {'color': '#FFFFFF'}},
+        ],
+      },
+      'revealed': {
+        'id': 'reward_box',
+        'type': 'container',
+        'style': {'background': '#FFF4E5', 'padding': 16, 'spacing': 10},
+        'children': [
+          {'id': 'reward', 'type': 'heading', 'text': 'reward'},
+          if (code) {'id': 'code', 'type': 'code', 'text': 'code', 'copy': 'copy', 'copied': 'copied'},
+        ],
+      },
+    };
+
+/// The node a screen reader names [label] (or whose name starts with it).
+Finder named(String label) => find.bySemanticsLabel(RegExp('^${RegExp.escape(label)}'));
+
+Future<void> tapNamed(HubKit kit, String label) async {
+  await kit.tester.tap(named(label).first, warnIfMissed: false);
+  await kit.tester.pump();
+}
+
+/// The phone's screen reader asks [action] of the node named [label].
+void ask(WidgetTester tester, String label, SemanticsAction action) {
+  final node = tester.getSemantics(find.bySemanticsLabel(label));
+  // ignore: deprecated_member_use
+  tester.binding.pipelineOwner.semanticsOwner!.performAction(node.id, action);
+}
+
+/// The next launch of the app; the one before stops its timers.
+Future<void> relaunch(HubKit kit) async {
+  kit.runtime.ambient.stop();
+  kit.features.versions.stop();
+  await kit.launch();
+}
+
+bool enabled(WidgetTester tester, String label) =>
+    tester.getSemantics(named(label).first).getSemanticsData().flagsCollection.isEnabled;
+
+bool selected(WidgetTester tester, String label) =>
+    tester.getSemantics(named(label).first).getSemanticsData().flagsCollection.isSelected;
+
+void main() {
+  tearDown(() {
+    MessageBlocks.installed = null;
+    BlockStage.installed = null;
+  });
+
+  group('without the add-on', () {
+    testWidgets('a message with a block is refused, named, and the manifest asks for none', (tester) async {
+      final handle = tester.ensureSemantics();
+      final kit = await launched(tester, card(question([single])), words, blocks: false);
+      expect(find.byType(MessageSurface), findsNothing);
+      for (final call in kit.server.calls('manifest')) {
+        expect(call.headers['Clikgate-Layout-Schema'], '3');
+        expect(call.headers.containsKey('Clikgate-Layout-Blocks'), isFalse);
+      }
+      await kit.settle(const Duration(seconds: 6));
+      expect(kit.server.eventsOf('inapp_render_skipped', ['reason', 'detail']), ['${messageId(1)} block_not_drawn question']);
+      await kit.end();
+      handle.dispose();
+    });
+
+    test('a layout of version 3 with no block is refused, and one with a block is named', () {
+      final layout = card(question([single]));
+      expect(MessageBlocks.missing(layout), 'question');
+      expect(MessageBlocks.missing(card(reveal())), 'reveal');
+      expect(MessageBlocks.missing(card(const {'id': 'x', 'type': 'text', 'text': 'title'})), isNull);
+    });
+  });
+
+  group('with the add-on', () {
+    testWidgets('useBlocks puts it in once, and every manifest call says which blocks it draws', (tester) async {
+      final kit = HubKit.make(tester);
+      kit.server.publish(messageDoc(1, layout: card(question([single])), translations: {'en': words}));
+      await kit.launch();
+      ClikgateMessages.useBlocks(questionAndRevealBlocks);
+      ClikgateMessages.useBlocks(questionAndRevealBlocks);
+      await tester.pumpWidget(kit.app(page));
+      await kit.settle(const Duration(seconds: 2));
+      expect(MessageBlocks.installed, same(questionAndRevealBlocks));
+      final calls = kit.server.calls('manifest');
+      expect(calls, isNotEmpty);
+      expect(calls.last.headers['Clikgate-Layout-Blocks'], 'question,reveal');
+      expect(calls.last.headers['Clikgate-Layout-Schema'], '3');
+      expect(find.byType(MessageSurface), findsWidgets);
+      expectNothingEscaped(tester);
+      await kit.end();
+    });
+  });
+
+  group('a single choice', () {
+    testWidgets('Submit waits until an option is chosen; one choice at a time; the answer goes out at Submit',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      final kit = await launched(tester, card(question([single])), words);
+      expect(enabled(tester, 'Submit'), isFalse, reason: 'required, nothing chosen');
+      await tapNamed(kit, 'Submit');
+      expect(spoken(tester), isNot(contains('Thank you!')));
+      await tapNamed(kit, 'A friend');
+      expect(selected(tester, 'A friend'), isTrue);
+      await tapNamed(kit, 'Social media');
+      expect(selected(tester, 'A friend'), isFalse);
+      expect(selected(tester, 'Social media'), isTrue);
+      expect(enabled(tester, 'Submit'), isTrue);
+      await kit.settle(const Duration(seconds: 6));
+      expect(eventsOf(kit, 'inapp_question_answered'), isEmpty, reason: 'nothing leaves before the final Submit');
+      await tapNamed(kit, 'Submit');
+      await kit.settle(const Duration(seconds: 6));
+      expect(spoken(tester), contains('Thank you!'));
+      final answered = eventsOf(kit, 'inapp_question_answered');
+      expect(answered, hasLength(1));
+      expect(answered.single['message_id'], messageId(1));
+      expect(answered.single['question_id'], 'hear');
+      expect(answered.single['option_ids'], ['social']);
+      expect(answered.single.containsKey('skipped'), isFalse);
+      expectNothingEscaped(tester);
+      await kit.end();
+      handle.dispose();
+    });
+
+    testWidgets('options are named with their place, and the question with what it needs', (tester) async {
+      final handle = tester.ensureSemantics();
+      final kit = await launched(tester, card(question([multiple, rating])), words);
+      expect(spoken(tester), containsAll(['Question 1 of 2, What should we add next?, Required, Choose up to 2', 'Virtual cards, 1 of 3']));
+      await kit.end();
+      handle.dispose();
+    });
+
+    testWidgets('an answered question is not asked again', (tester) async {
+      final handle = tester.ensureSemantics();
+      final kit = await launched(tester, card(question([single])), words);
+      await tapNamed(kit, 'A friend');
+      await tapNamed(kit, 'Submit');
+      await kit.settle(const Duration(seconds: 2));
+      await relaunch(kit);
+      await tester.pumpWidget(KeyedSubtree(key: UniqueKey(), child: kit.app(page)));
+      await kit.settle(const Duration(seconds: 2));
+      expect(find.byType(MessageSurface), findsNothing);
+      await kit.end();
+      handle.dispose();
+    });
+  });
+
+  group('steps', () {
+    testWidgets('multiple choice up to its most, a rating, a skipped short answer: one event each, in order',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      final kit = await launched(tester, card(question([multiple, rating, short])), words);
+      await tapNamed(kit, 'Virtual cards');
+      await tapNamed(kit, 'Savings goals');
+      // With two chosen the third waits
+      expect(enabled(tester, 'More bills'), isFalse);
+      await tapNamed(kit, 'More bills');
+      expect(selected(tester, 'More bills'), isFalse);
+      // A second tap takes a choice back
+      await tapNamed(kit, 'Savings goals');
+      expect(enabled(tester, 'More bills'), isTrue);
+      await tapNamed(kit, 'More bills');
+      await tapNamed(kit, 'Next');
+      await kit.settle();
+      expect(spoken(tester), contains(startsWith('Question 2 of 3')));
+      ask(tester, 'How was your experience?', SemanticsAction.increase);
+      await tester.pump();
+      ask(tester, 'How was your experience?', SemanticsAction.increase);
+      await tester.pump();
+      expect(tester.getSemantics(find.bySemanticsLabel('How was your experience?')).value, '2 of 5');
+      await tapNamed(kit, 'Next');
+      await kit.settle();
+      await tapNamed(kit, 'Skip');
+      await kit.settle(const Duration(seconds: 6));
+      expect(spoken(tester), contains('Thank you!'));
+      final answered = eventsOf(kit, 'inapp_question_answered');
+      expect([for (final e in answered) e['question_id']], ['add', 'rate', 'why']);
+      expect(answered[0]['option_ids'], ['cards', 'bills']);
+      expect(answered[1]['rating'], 2);
+      expect(answered[2]['skipped'], isTrue);
+      expect(answered[2].containsKey('text'), isFalse);
+      expectNothingEscaped(tester);
+      await kit.end();
+      handle.dispose();
+    });
+
+    testWidgets('a short answer: a line break becomes a space, the limit holds, Return submits', (tester) async {
+      final handle = tester.ensureSemantics();
+      final kit = await launched(tester, card(question([short])), words);
+      expect(enabled(tester, 'Submit'), isFalse, reason: 'an empty answer is skipped, not sent');
+      await tapNamed(kit, 'Anything to change?, Tell us');
+      expect(tester.testTextInput.isVisible, isTrue);
+      tester.testTextInput.enterText('ab\ncd efghijklmn');
+      await tester.pump();
+      expect(tester.getSemantics(named('Anything to change?, Tell us').first).value, 'ab cd efgh');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await kit.settle(const Duration(seconds: 6));
+      expect(spoken(tester), contains('Thank you!'));
+      final answered = eventsOf(kit, 'inapp_question_answered').single;
+      expect(answered['text'], 'ab cd efgh');
+      expect(tester.testTextInput.isVisible, isFalse, reason: 'the keyboard closes with the question');
+      expectNothingEscaped(tester);
+      await kit.end();
+      handle.dispose();
+    });
+
+    testWidgets('faces: one value at a time, named', (tester) async {
+      final handle = tester.ensureSemantics();
+      final kit = await launched(tester, card(question([faces])), words);
+      expect(enabled(tester, 'Submit'), isFalse);
+      ask(tester, 'How do you feel?', SemanticsAction.increase);
+      await tester.pump();
+      expect(tester.getSemantics(find.bySemanticsLabel('How do you feel?')).value, 'Very unhappy');
+      expect(enabled(tester, 'Submit'), isTrue);
+      await tapNamed(kit, 'Submit');
+      await kit.settle(const Duration(seconds: 6));
+      expect(eventsOf(kit, 'inapp_question_answered').single['rating'], 1);
+      await kit.end();
+      handle.dispose();
+    });
+  });
+
+  group('a reveal', () {
+    for (final animation in ['flip', 'open', 'shine', 'burst']) {
+      testWidgets('$animation: drawn over time, then the reward, said once; the event once', (tester) async {
+        final handle = tester.ensureSemantics();
+        final kit = await launched(tester, card(reveal(animation: animation, confetti: true)), words);
+        expect(spoken(tester), contains('Reveal your reward'));
+        expect(enabled(tester, 'Shop now'), isFalse, reason: 'the app button waits for the reveal');
+        await tapNamed(kit, 'Reveal your reward');
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(find.byType(Show), findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byType(Show), findsOneWidget);
+        await kit.settle(const Duration(seconds: 6));
+        expect(find.byType(Show), findsNothing);
+        expect(spoken(tester), contains('10% off your next order'));
+        expect(enabled(tester, 'Shop now'), isTrue);
+        expect(eventsOf(kit, 'inapp_reveal'), hasLength(1));
+        expectNothingEscaped(tester);
+        await kit.end();
+        handle.dispose();
+      });
+    }
+
+    testWidgets('with less motion: a fade, and a message revealed before opens revealed', (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      final handle = tester.ensureSemantics();
+      final kit = await launched(tester, card(reveal(animation: 'burst')), words);
+      await tapNamed(kit, 'Reveal your reward');
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(Show), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pump();
+      expect(find.byType(Show), findsNothing, reason: 'the one fade is 200 ms');
+      await kit.settle(const Duration(seconds: 6));
+      await relaunch(kit);
+      await tester.pumpWidget(KeyedSubtree(key: UniqueKey(), child: kit.app(page)));
+      await kit.settle(const Duration(seconds: 6));
+      expect(spoken(tester), contains('10% off your next order'));
+      expect(spoken(tester), isNot(contains('Reveal your reward')));
+      expect(eventsOf(kit, 'inapp_reveal'), hasLength(1));
+      await kit.end();
+      handle.dispose();
+    });
+
+    testWidgets('a code is copied without its direction marks; "Copied" for two seconds; the event once',
+        (tester) async {
+      final copied = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') copied.add((call.arguments as Map<Object?, Object?>)['text']! as String);
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      final handle = tester.ensureSemantics();
+      final kit = await launched(tester, card(reveal(code: true)), words);
+      await tapNamed(kit, 'Reveal your reward');
+      await kit.settle(const Duration(seconds: 2));
+      await tapNamed(kit, '\u200ETHANKS10');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tapNamed(kit, '\u200ETHANKS10');
+      expect(copied, ['THANKS10', 'THANKS10']);
+      await kit.settle(const Duration(seconds: 6));
+      final events = eventsOf(kit, 'inapp_code_copied');
+      expect(events, hasLength(1));
+      expect(events.single['block_id'], 'code');
+      expectNothingEscaped(tester);
+      await kit.end();
+      handle.dispose();
+    });
+  });
+
+  group('the guard', () {
+    testWidgets('an error in the add-on closes the message and never reaches the app', (tester) async {
+      final handle = tester.ensureSemantics();
+      useBlocks(const Breaks());
+      final kit = await launched(tester, card(question([single])), words, blocks: false);
+      await kit.settle(const Duration(seconds: 2));
+      expectNothingEscaped(tester);
+      expect(find.text('the app'), findsOneWidget);
+      expect(spoken(tester), isNot(contains('One quick question')));
+      await kit.end();
+      handle.dispose();
+    });
+  });
+}
+
+/// The add-on, failing as it draws.
+final class Breaks extends MessageBlocks implements BlockStage {
+  const Breaks();
+
+  static const MessageBlocks _real = questionAndRevealBlocks;
+
+  @override
+  String get names => _real.names;
+
+  @override
+  Block? read(Map<String, Object?> node, LayoutWalk walk, int depth, DesignMode mode, bool layered) =>
+      _real.read(node, walk, depth, mode, layered);
+
+  @override
+  ParsedMessage check(ParsedMessage message, bool story) => _real.check(message, story);
+
+  @override
+  MessagePlan? plan(RenderInput input, MessagePlan Function(String? state, int at) one) => _real.plan(input, one);
+
+  @override
+  List<FramePlan> states(MessagePlan plan) => _real.states(plan);
+
+  @override
+  PlacedBlock? lay(Block block, LayoutPass pass, ResolvedStyle style, double maxW, double fixedW, double fixedH) =>
+      _real.lay(block, pass, style, maxW, fixedW, fixedH);
+
+  @override
+  BlockTaps? taps(List<PlacedBlock> blocks, List<HitArea> candidates) => _real.taps(blocks, candidates);
+
+  @override
+  Widget? surface(MessageSurface shown) => throw StateError('broken');
+
+  @override
+  Widget leaf(Prepared prepared, PlacedBlock placed, Widget leaf) => throw StateError('broken');
+}

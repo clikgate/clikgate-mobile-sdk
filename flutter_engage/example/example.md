@@ -9,7 +9,7 @@ dependencies:
   flutter:
     sdk: flutter
   clikgate_flutter: ^2.3.0
-  clikgate_engage: ^3.1.0
+  clikgate_engage: ^3.2.0
 ```
 
 ```dart

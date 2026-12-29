@@ -18,7 +18,7 @@ in-app messages doesn't add it, and pays nothing for it.
 ```yaml
 dependencies:
   clikgate_flutter: ^2.3.0
-  clikgate_engage: ^3.1.0
+  clikgate_engage: ^3.2.0
 ```
 
 Versions of this package start at 3.0.0. `clikgate_engage` 2.0.0 was an earlier package (referral links,
@@ -26,7 +26,7 @@ leaderboards, promo codes and share helpers); those are part of `clikgate_flutte
 (`import 'package:clikgate_flutter/engage.dart'`).
 
 pub keeps your app on a Clikgate SDK version this release works with. If an override puts another one in the app,
-Engage doesn't start and writes one line to the log (`Clikgate Engage 3.1.0 needs Clikgate SDK 2.1.8 or later; this
+Engage doesn't start and writes one line to the log (`Clikgate Engage 3.2.0 needs Clikgate SDK 2.1.8 or later; this
 app has …`). It never crashes the app.
 
 ## Set up
@@ -149,6 +149,19 @@ ClikgateMessages.onReferralInvite(shareReferralLink);
 ```
 
 Without the line, a message with such a button isn't shown in your app, and "Check my setup" names the line.
+
+**Question and Reveal blocks** (only if your team uses them). A message can ask a short question (choices, a
+rating, a short answer) or hide a reward behind a cover to tap. They are drawn by an add-on of their own, so an app
+without them doesn't carry them. Turn them on with one import and one line, after `ClikgateMessages.configure`:
+
+```dart
+import 'package:clikgate_engage/blocks.dart';
+
+ClikgateMessages.useBlocks(questionAndRevealBlocks);
+```
+
+Without the line, Clikgate never sends your app a message with one of these blocks. Answers leave the phone only
+at the final Submit, as one `inapp_question_answered` event per question.
 
 **Your app's own values** (optional). Names are shared with Clikgate; values stay on this device and are never
 sent to Clikgate. A message can say `Hi {{first_name|there}}` with a name only your app knows: list the names once,
