@@ -152,7 +152,8 @@ Without the line, a message with such a button isn't shown in your app, and "Che
 
 **Question and Reveal blocks** (only if your team uses them). A message can ask a short question (choices, a
 rating, a short answer) or hide a reward behind a cover to tap. They are drawn by an add-on of their own, so an app
-without them doesn't carry them. Turn them on with one import and one line, right after `ClikgateMessages.configure`:
+without them doesn't carry them. Turn them on with one import and one line, before `ClikgateMessages.configure` or
+right after it, in the same start-up code:
 
 ```dart
 import 'package:clikgate_engage/blocks.dart';
@@ -160,7 +161,8 @@ import 'package:clikgate_engage/blocks.dart';
 ClikgateMessages.useBlocks(questionAndRevealBlocks);
 ```
 
-Without the line, Clikgate never sends your app a message with one of these blocks. Answers leave the phone only
+Without the line, Clikgate never sends your app a message with one of these blocks. Called later (after an `await`,
+or from a screen), the app asks for its messages twice at every launch. Answers leave the phone only
 at the final Submit, as one `inapp_question_answered` event per question.
 
 **Your app's own values** (optional). Names are shared with Clikgate; values stay on this device and are never

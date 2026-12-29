@@ -699,7 +699,8 @@ off.
    (single or multiple choice, a rating with stars or faces, a short answer, up to three questions with Next and
    Skip) or hide a reward behind a cover they tap to reveal (with an animation, confetti, and a code they can
    copy). The blocks are drawn by an add-on of their own, so an app that doesn't use them doesn't carry them. Turn
-   them on with one import and one line, right after `ClikgateMessages.configure`:
+   them on with one import and one line, before `ClikgateMessages.configure` or right after it, in the same
+   start-up code:
 
    ```dart
    import 'package:clikgate_engage/blocks.dart';
@@ -709,7 +710,8 @@ off.
 
    From then on every manifest request says that the app draws the two blocks, and only then does Clikgate send
    it messages that hold one; without the line such a message is never sent to the app (and one that arrives
-   anyway is refused with `block_not_drawn`). Answers stay on the phone until the person taps the final Submit:
+   anyway is refused with `block_not_drawn`). Called later (after an `await`, or from a screen), the app asks for
+   its messages twice at every launch: once without the blocks and once with them. Answers stay on the phone until the person taps the final Submit:
    then one `inapp_question_answered` event per question goes out through the add-on's event queue, with the
    options chosen, the rating, the words typed (trimmed) or `skipped`. A question that was answered isn't asked
    again on this phone, and a reward that was revealed opens revealed. A Reveal sends `inapp_reveal` once, and a

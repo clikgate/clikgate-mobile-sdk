@@ -7,7 +7,8 @@ Clikgate Engage is the add-on for in-app messages: `clikgate_engage`, next to th
 ## 3.2.0: Question and Reveal blocks
 
 - **Question and Reveal blocks**, an optional add-on inside the package: `import 'package:clikgate_engage/blocks.dart';`
-  and `ClikgateMessages.useBlocks(questionAndRevealBlocks);` right after `configure`. A Question asks one to three
+  and `ClikgateMessages.useBlocks(questionAndRevealBlocks);` before `configure` or right after it, in the same
+  start-up code (called later, the messages are asked for twice at every launch). A Question asks one to three
   questions, one at a time (single or multiple choice, a rating with stars or faces, a short answer), with Next,
   Skip, Submit and a thank-you. A Reveal hides a reward behind a cover the person taps (flip, open, shine or burst,
   optional confetti and haptic), and may hold a code to copy. Laid out by the shared layout rules, box for box with

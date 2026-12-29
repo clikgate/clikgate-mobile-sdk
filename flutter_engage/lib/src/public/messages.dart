@@ -173,7 +173,9 @@ abstract final class ClikgateMessages {
   ///
   /// From then on your app tells Clikgate that it can draw the two blocks each time it asks for its messages,
   /// and only then is it sent messages that hold one. Without it your app is never sent one, and carries none of
-  /// their code. Call it once, when the app starts; a second call changes nothing.
+  /// their code. Call it once, before [configure] or right after it in the same start-up code; called later
+  /// (after an `await`, or from a screen), the messages are asked for twice at every launch. A second call
+  /// changes nothing.
   static void useBlocks(MessageBlocks blocks) => _do(() {
         if (MessageBlocks.installed != null) return;
         MessageBlocks.installed = blocks;
