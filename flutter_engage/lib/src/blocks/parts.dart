@@ -86,7 +86,7 @@ class Marks extends StatelessWidget {
       path.addRRect(
           RRect.fromRectAndRadius((Offset.zero & size).deflate(line), Radius.circular(math.max(0, corner - line))));
     }
-    c.drawPath(path, paint);
+    _drawPath(c, path, paint);
     if (star || !face && !chosen) return;
     paint.color = Color(chosen ? _on(colour) : colour);
     final detail = Path();
@@ -106,11 +106,14 @@ class Marks extends StatelessWidget {
         _to(detail, k, w * _tick[2 * k], h * _tick[2 * k + 1]);
       }
     }
-    c.drawPath(detail, paint..style = PaintingStyle.stroke);
+    _drawPath(c, detail, paint..style = PaintingStyle.stroke);
   }
 
   /// A tick's corners, as shares of the box.
   static const List<double> _tick = [0.27, 0.52, 0.43, 0.68, 0.74, 0.33];
+
+  @pragma('vm:never-inline')
+  static void _drawPath(Canvas c, Path path, Paint paint) => c.drawPath(path, paint);
 
   /// Starts [path] at the point ([k] 0) or draws a line to it.
   @pragma('vm:never-inline')
@@ -197,7 +200,7 @@ class FieldState extends State<FieldBox> with GuardedState<FieldBox> implements 
   void initState() {
     super.initState();
     final typed = board.live.typed[widget.piece.at] ?? '';
-    _value = TextEditingValue(text: typed, selection: TextSelection.collapsed(offset: typed.length));
+    _value = _ended(typed);
     board.fields[widget.piece.at] = this;
   }
 
@@ -225,8 +228,14 @@ class FieldState extends State<FieldBox> with GuardedState<FieldBox> implements 
             ))
           ..show()
           ..setEditingState(_value);
-        update(() {});
+        update(_nothing);
       }, board.session);
+
+  static void _nothing() {}
+
+  /// [text] with the cursor at its end.
+  static TextEditingValue _ended(String text) =>
+      TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
 
   /// Closes the keyboard.
   void close() {
@@ -243,12 +252,15 @@ class FieldState extends State<FieldBox> with GuardedState<FieldBox> implements 
   @override
   void updateEditingValue(TextEditingValue value) => safely(() {
         // A line break becomes a space; at most the limit, in characters (code points): more is cut at the limit
-        var text = value.text.replaceAll('\r\n', ' ').replaceAll('\n', ' ').replaceAll('\r', ' ');
+        var text = value.text;
+        for (final end in const ['\r\n', '\n', '\r']) {
+          text = text.replaceAll(end, ' ');
+        }
         final most = widget.piece.ask?.most ?? 0;
         if (text.runes.length > most) text = String.fromCharCodes(text.runes, 0, most);
         var next = value;
         if (text != value.text) {
-          next = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+          next = _ended(text);
           _connection?.setEditingState(next);
         }
         _value = next;
@@ -256,7 +268,7 @@ class FieldState extends State<FieldBox> with GuardedState<FieldBox> implements 
         board
           ..hold()
           ..poke();
-        update(() {});
+        update(_nothing);
       }, board.session);
 
   @override
@@ -265,7 +277,7 @@ class FieldState extends State<FieldBox> with GuardedState<FieldBox> implements 
   @override
   void connectionClosed() => safely(() {
         _connection = null;
-        update(() {});
+        update(_nothing);
       }, board.session);
 
   @override
@@ -437,17 +449,17 @@ class Show extends StatelessWidget {
     final t = ms / length;
     final layers = <Widget>[];
     if (ms >= length) {
-      layers.add(_layer(now, shape, 0, mid, 1, 1));
+      _layer(layers, now, shape, 0, mid, 1, 1);
     } else if (kind == Times.flip) {
       // The cover for the first half of the turn, the reward for the second, never mirrored
       final first = t < 0.5;
       final turn = first ? Curves.easeIn.transform(2 * t) : Curves.easeOut.transform(2 * t - 1) - 1;
-      layers.add(_layer(first ? before : now, shape, rtl * math.pi / 2 * turn, mid, 1, 1));
+      _layer(layers, first ? before : now, shape, rtl * math.pi / 2 * turn, mid, 1, 1);
     } else if (kind == Times.open) {
       // The reward underneath; the cover's halves swing out about their outer edges, gone in the last 200 ms
       final turn = Curves.easeInOut.transform(t) * math.pi / 2;
       final fade = (length - ms) / 200;
-      layers.add(_layer(now, shape, 0, mid, 1, 1));
+      _layer(layers, now, shape, 0, mid, 1, 1);
       for (var side = -1.0; side < 2; side += 2) {
         final left = side < 0;
         final half = RRect.fromRectAndCorners(
@@ -456,19 +468,21 @@ class Show extends StatelessWidget {
             bottomLeft: left ? shape.blRadius : Radius.zero,
             topRight: left ? Radius.zero : shape.trRadius,
             bottomRight: left ? Radius.zero : shape.brRadius);
-        layers.add(_layer(before, half, side * turn, left ? rect.centerLeft : rect.centerRight, 1, fade));
+        _layer(layers, before, half, side * turn, left ? rect.centerLeft : rect.centerRight, 1, fade);
       }
     } else if (kind == Times.burst) {
       // The cover swells, then is gone: its pieces fly out and fade while the reward grows in
       final grow = math.min(1.0, (ms - 200) / 300);
-      layers.add(ms < 200
-          ? _layer(before, shape, 0, mid, 1 + 0.06 * ms / 200, 1)
-          : _layer(now, shape, 0, mid, 0.9 + 0.1 * grow, grow));
+      if (ms < 200) {
+        _layer(layers, before, shape, 0, mid, 1 + 0.06 * ms / 200, 1);
+      } else {
+        _layer(layers, now, shape, 0, mid, 0.9 + 0.1 * grow, grow);
+      }
     } else {
       // The cover fades into the reward; a Shine first sweeps a band of light over the cover for 600 ms
       final from = kind == Times.shine ? 600.0 : 0.0;
-      layers.add(_layer(ms < from ? before : now, shape, 0, mid, 1, 1));
-      if (ms >= from) layers.add(_layer(before, shape, 0, mid, 1, 1 - (ms - from) / (length - from)));
+      _layer(layers, ms < from ? before : now, shape, 0, mid, 1, 1);
+      if (ms >= from) _layer(layers, before, shape, 0, mid, 1, 1 - (ms - from) / (length - from));
     }
     // Over it all, drawn: the band of light, the cover's pieces, and confetti from the moment the reward appears,
     // gone 1.5 s after the tap at the latest
@@ -490,10 +504,11 @@ class Show extends StatelessWidget {
 
   /// One state's whole frame, clipped to [to], turned by [angle] about the upright line through [origin] (seen
   /// from 600 away), grown by [grow] about [origin] and faded to [opacity].
-  static Widget _layer(Widget surface, RRect to, double angle, Offset origin, double grow, double opacity) {
+  static void _layer(
+      List<Widget> layers, Widget surface, RRect to, double angle, Offset origin, double grow, double opacity) {
     final cos = math.cos(angle);
     final sin = math.sin(angle);
-    return Opacity(
+    layers.add(Opacity(
       opacity: opacity.clamp(0.0, 1.0),
       child: Transform(
         transform: Matrix4.diagonal3Values(grow * cos, grow, cos)
@@ -504,7 +519,7 @@ class Show extends StatelessWidget {
         origin: origin,
         child: ClipPath(clipper: _Clip(to, false), child: surface),
       ),
-    );
+    ));
   }
 
   /// A band of light a quarter of the block wide, tilted 20 degrees, [t] of the way from the start side to the
@@ -513,16 +528,27 @@ class Show extends StatelessWidget {
     final rect = shape.outerRect;
     final w = rect.width;
     final band = Rect.fromCenter(center: Offset.zero, width: w / 4, height: rect.height + 2 * w);
+    _turned(
+        c,
+        shape,
+        rect.center.dx + rtl * w * 1.25 * (t - 0.5),
+        rect.center.dy,
+        math.pi / 9,
+        band,
+        Paint()
+          ..shader = ui.Gradient.linear(band.centerLeft, band.centerRight,
+              const [Color(0x00FFFFFF), Color(0x99FFFFFF), Color(0x00FFFFFF)], const [0, 0.5, 1]));
+  }
+
+  /// Draws [rect] moved to ([x], [y]) and turned by [angle], inside [clip] when there is one.
+  @pragma('vm:never-inline')
+  static void _turned(Canvas c, RRect? clip, double x, double y, double angle, Rect rect, Paint paint) {
+    c.save();
+    if (clip != null) c.clipRRect(clip);
     c
-      ..save()
-      ..clipRRect(shape)
-      ..translate(rect.center.dx + rtl * w * 1.25 * (t - 0.5), rect.center.dy)
-      ..rotate(math.pi / 9)
-      ..drawRect(
-          band,
-          Paint()
-            ..shader = ui.Gradient.linear(band.centerLeft, band.centerRight,
-                const [Color(0x00FFFFFF), Color(0x99FFFFFF), Color(0x00FFFFFF)], const [0, 0.5, 1]))
+      ..translate(x, y)
+      ..rotate(angle)
+      ..drawRect(rect, paint)
       ..restore();
   }
 
@@ -539,13 +565,14 @@ class Show extends StatelessWidget {
       final angle = (i / count + a * 0.05) * 2 * math.pi;
       final far = rect.longestSide * 0.6 * (0.35 + 0.65 * e) * along;
       final colour = Color(colors.isEmpty ? _ink : colors[i % colors.length]);
-      c
-        ..save()
-        ..translate(falling ? size.width * a + 12 * math.sin(e * 6) * t : rect.center.dx + math.cos(angle) * far,
-            falling ? (size.height + 20) * (0.7 + 0.6 * e) * t - 10 : rect.center.dy + math.sin(angle) * far)
-        ..rotate(a * 2 * math.pi + 3 * math.pi * (e - 0.5) * t)
-        ..drawRect(const Rect.fromLTWH(-3, -2, 6, 4), paint..color = colour.withValues(alpha: colour.a * fade))
-        ..restore();
+      _turned(
+          c,
+          null,
+          falling ? size.width * a + 12 * math.sin(e * 6) * t : rect.center.dx + math.cos(angle) * far,
+          falling ? (size.height + 20) * (0.7 + 0.6 * e) * t - 10 : rect.center.dy + math.sin(angle) * far,
+          a * 2 * math.pi + 3 * math.pi * (e - 0.5) * t,
+          const Rect.fromLTWH(-3, -2, 6, 4),
+          paint..color = colour.withValues(alpha: colour.a * fade));
     }
   }
 }
