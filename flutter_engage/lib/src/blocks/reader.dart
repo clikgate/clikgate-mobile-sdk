@@ -24,6 +24,10 @@ void _only(Map<String, Object?> o, List<String> allowed) {
   }
 }
 
+/// Adds [item] to [list] (one copy of the code that grows a list).
+@pragma('vm:never-inline')
+void _add<T>(List<T> list, T item) => list.add(item);
+
 @pragma('vm:never-inline')
 Map<String, Object?> _map(Object? v) => v is Map<String, Object?> ? v : _bad();
 
@@ -69,7 +73,7 @@ bool _flag(Map<String, Object?> o, String key, bool fallback) {
 @pragma('vm:never-inline')
 void _hold(
         List<Block> holds, BlockKind kind, RawStyle style, String? text, String? label, String? asset, String? alt) =>
-    holds.add(Block('', kind, style)
+    _add(holds, Block('', kind, style)
       ..textId = text
       ..labelId = label
       ..assetId = asset
@@ -148,8 +152,8 @@ abstract final class Reader {
       final cover = _state(node, Piece.closed, 1, depth, mode, w, seen);
       // The whole cover is the one thing to tap: it holds no button
       if (w.buttons != buttons) _bad();
-      holds.add(piece.closedBlock = cover);
-      holds.add(piece.revealedBlock = _state(node, Piece.revealed, 2, depth, mode, w, seen));
+      _add(holds, piece.closedBlock = cover);
+      _add(holds, piece.revealedBlock = _state(node, Piece.revealed, 2, depth, mode, w, seen));
       return block;
     }
     // What the block's own parts say and show, for everything that reads a message's texts and pictures
@@ -181,13 +185,13 @@ abstract final class Reader {
           _hold(holds, BlockKind.text, RawStyle.empty, null, ask.hintId = _text(q, 'placeholder'), null, null);
         }
       }
-      asks.add(ask);
+      _add(asks, ask);
     }
     piece.asks = asks;
     words(holds, piece.submitId = _text(node, 'submit'));
     if (asks.length > 1 || !_none(node, 'next')) words(holds, piece.nextId = _text(node, 'next'));
     if (optional || !_none(node, 'skip')) words(holds, piece.skipId = _text(node, 'skip'));
-    holds.add(piece.thanksBlock = _state(node, Piece.thanks, 3, depth, mode, w, seen));
+    _add(holds, piece.thanksBlock = _state(node, Piece.thanks, 3, depth, mode, w, seen));
     if (!_none(node, 'styles')) {
       // Match my app styles a question by itself
       if (match) _bad();
@@ -246,10 +250,10 @@ abstract final class Reader {
     }
     final choice = Choice(_key(o, 'id'), _text(o, 'text'), icon, asset, alt);
     words(holds, choice.textId);
-    for (final other in options) {
-      if (other.id == choice.id) _bad();
+    for (var i = 0; i < options.length; i++) {
+      if (options[i].id == choice.id) _bad();
     }
-    options.add(choice);
+    _add(options, choice);
   }
 
   static String? _same(Block? block) {
@@ -262,12 +266,14 @@ abstract final class Reader {
     Block? found;
     final version = message.version;
     final frames = <ParsedFrame>[];
-    for (final frame in message.frames) {
+    final all = message.frames;
+    for (var i = 0; i < all.length; i++) {
+      final frame = all[i];
       final light = findBlock(frame.root);
       // A dark design repeats the block: the same type, and the same questions and options
       if (frame.darkRoot != null && _same(light) != _same(findBlock(frame.darkRoot))) _bad();
       if (light == null) {
-        frames.add(frame);
+        _add(frames, frame);
         continue;
       }
       if (found != null) _bad();
@@ -281,7 +287,7 @@ abstract final class Reader {
         _bad();
       }
       // Its block has taps of its own, and nothing else is a tap on the whole message
-      frames.add(ParsedFrame(frame.slideId, frame.mode, frame.root, frame.darkRoot, null, frame.banner,
+      _add(frames, ParsedFrame(frame.slideId, frame.mode, frame.root, frame.darkRoot, null, frame.banner,
           frame.startsAtMs, frame.endsAtMs, frame.hideWhenGoal, frame.background));
     }
     // Version 3 is written exactly for a layout with one of the blocks (in a story: in one of its parts)
