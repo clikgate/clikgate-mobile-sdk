@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -221,24 +222,29 @@ class FieldState extends State<FieldBox> with GuardedState<FieldBox> implements 
   /// Opens the keyboard for the field.
   void open() => safely(() {
         board.hold();
-        final open = _connection;
-        if (open != null && open.attached) {
-          open.show();
-          return;
-        }
-        _connection = TextInput.attach(
-            this,
-            const TextInputConfiguration(
-              inputAction: TextInputAction.done,
-              textCapitalization: TextCapitalization.sentences,
-              autofillConfiguration: AutofillConfiguration.disabled,
-            ))
-          ..show()
-          ..setEditingState(_value);
+        _phone(() {
+          final open = _connection;
+          if (open != null && open.attached) {
+            open.show();
+            return;
+          }
+          _connection = TextInput.attach(
+              this,
+              const TextInputConfiguration(
+                inputAction: TextInputAction.done,
+                textCapitalization: TextCapitalization.sentences,
+                autofillConfiguration: AutofillConfiguration.disabled,
+              ))
+            ..show()
+            ..setEditingState(_value);
+        });
         _redraw();
       }, board.session);
 
   static void _nothing() {}
+
+  /// A call to the phone's keyboard: what it throws, now or later, is the phone's and never the message's.
+  static void _phone(void Function() call) => unawaited(Guard.quiet(call));
 
   /// Draws the field again: what is typed, and the caret while the keyboard is open.
   void _redraw() {
@@ -252,8 +258,9 @@ class FieldState extends State<FieldBox> with GuardedState<FieldBox> implements 
 
   /// Closes the keyboard.
   void close() {
-    _connection?.close();
+    final open = _connection;
     _connection = null;
+    if (open != null) _phone(open.close);
   }
 
   @override
@@ -274,7 +281,7 @@ class FieldState extends State<FieldBox> with GuardedState<FieldBox> implements 
         var next = value;
         if (text != value.text) {
           next = _ended(text);
-          _connection?.setEditingState(next);
+          _phone(() => _connection?.setEditingState(next));
         }
         _value = next;
         board.live.typed[widget.piece.at] = text;
@@ -367,10 +374,10 @@ class FieldState extends State<FieldBox> with GuardedState<FieldBox> implements 
     final top = inner.top + math.min(0, inner.height - text.height);
     text.paint(c, Offset(inner.left, top));
     if (isOpen) {
-      // The caret, at the end of what is typed: the end side of the last line's runs; at the start side of an
-      // empty field. From the right it stands to the left of that point, and always inside the field
+      // The caret, at the end of what is typed: the end side of the last line's runs; in an empty field where its
+      // lines line up. From the right it stands to the left of that point, and always inside the field
       final rtl = board.view.direction == TextDirection.rtl;
-      var x = rtl ? text.width : 0.0;
+      var x = const [0.0, 0.5, 1.0][widget.placed.textAlign.index] * text.width;
       var y = -1.0;
       if (!hint) {
         for (final box in text.getBoxesForSelection(TextSelection(baseOffset: 0, extentOffset: typed.length),

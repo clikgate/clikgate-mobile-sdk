@@ -873,20 +873,42 @@ void main() {
       });
     }
 
-    for (final rtl in [false, true]) {
-      testWidgets('the caret of an empty field stands on its start side${rtl ? ', from the right' : ''}',
+    for (final (align, rtl, at) in [
+      ('start', false, 0.0),
+      ('start', true, 1.0),
+      ('center', false, 0.5),
+      ('end', false, 1.0),
+      ('end', true, 0.0),
+    ]) {
+      testWidgets('the caret of an empty field stands where its lines would, text_align $align${rtl ? ', from the right' : ''}',
           (tester) async {
         final handle = tester.ensureSemantics();
-        final kit = await shown(tester, 'start', rtl: rtl);
+        final kit = await shown(tester, align, rtl: rtl);
         final (closed, _, _) = await pixels(tester);
         await tapNamed(kit, 'Anything to change?, Tell us');
         await tester.pump();
-        final share = await across(tester, closed);
-        expect(share, rtl ? greaterThan(0.9) : lessThan(0.1));
+        expect(await across(tester, closed), closeTo(at, 0.05));
         await kit.end();
         handle.dispose();
       });
     }
+
+    testWidgets('a keyboard that fails is the phone\'s: the field stays, nothing escapes', (tester) async {
+      final handle = tester.ensureSemantics();
+      final kit = await shown(tester, 'start');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+          SystemChannels.textInput, (call) async => throw PlatformException(code: 'broken', message: call.method));
+      addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.textInput, null));
+      await tapNamed(kit, 'Anything to change?, Tell us');
+      await tester.pump();
+      await tester.idle();
+      await tester.pump();
+      expect(find.byType(FieldBox), findsOneWidget);
+      expectNothingEscaped(tester);
+      await kit.end();
+      handle.dispose();
+    });
   });
 
   group('the guard', () {
