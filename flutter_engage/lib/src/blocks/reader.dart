@@ -53,19 +53,20 @@ RawStyle _style(Object? v, bool exact, bool layered, int reads, double size) =>
 @pragma('vm:never-inline')
 bool _none(Map<String, Object?> o, String key) => o[key] == null;
 
-/// A whole number from 1 to [most]; [fallback] when absent.
+/// A whole number from 1 to [most]; [fallback] when absent (a null that is written is a wrong value).
 @pragma('vm:never-inline')
 int _whole(Map<String, Object?> o, String key, int fallback, int most) {
+  if (!o.containsKey(key)) return fallback;
   final value = o[key];
-  if (value == null) return fallback;
   if (value is! num || value != value.roundToDouble() || value < 1 || value > most) _bad();
   return value.toInt();
 }
 
+/// True or false; [fallback] when absent (a null that is written is a wrong value).
 @pragma('vm:never-inline')
 bool _flag(Map<String, Object?> o, String key, bool fallback) {
+  if (!o.containsKey(key)) return fallback;
   final value = o[key];
-  if (value == null) return fallback;
   return value is bool ? value : _bad();
 }
 
@@ -177,7 +178,7 @@ abstract final class Reader {
         }
         if (kind == 1) ask.most = _whole(q, 'max_choices', options.length, options.length);
       } else if (kind == 2) {
-        ask.faces = _pick(q['scale'] ?? 'stars', const ['stars', 'faces']) == 1;
+        ask.faces = _pick(q.containsKey('scale') ? q['scale'] : 'stars', const ['stars', 'faces']) == 1;
       } else {
         ask.most = _whole(q, 'max_length', maxAnswer, maxAnswer);
         if (!_none(q, 'placeholder')) {

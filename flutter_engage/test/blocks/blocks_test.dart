@@ -10,6 +10,7 @@ import 'package:clikgate_engage/src/layout/parser.dart';
 import 'package:clikgate_engage/src/layout/plan.dart';
 import 'package:clikgate_engage/src/layout/styles.dart';
 import 'package:clikgate_engage/src/runtime/pipeline.dart';
+import 'package:clikgate_engage/src/safety/reasons.dart';
 import 'package:clikgate_engage/src/view/stage.dart';
 import 'package:clikgate_engage/src/view/surface.dart';
 import 'package:flutter/material.dart';
@@ -277,6 +278,34 @@ void main() {
       expect(MessageBlocks.missing(layout), 'question');
       expect(MessageBlocks.missing(card(reveal())), 'reveal');
       expect(MessageBlocks.missing(card(const {'id': 'x', 'type': 'text', 'text': 'title'})), isNull);
+    });
+  });
+
+  group('reading', () {
+    test('a written null is a wrong value where the API reads a default, and nothing where it reads none', () {
+      useBlocks();
+      Object? refused(Map<String, Object?> block) {
+        try {
+          LayoutParser.parse('dialog', card(block));
+          return null;
+        } on Refused catch (refused) {
+          return refused.reason;
+        }
+      }
+
+      for (final (base, key) in [
+        (single, 'required'),
+        (multiple, 'max_choices'),
+        (rating, 'scale'),
+        (short, 'max_length'),
+      ]) {
+        expect(refused(question([{...base, key: null}])), SkipReason.invalidLayout, reason: key);
+      }
+      for (final key in ['confetti', 'haptic']) {
+        expect(refused({...reveal(), key: null}), SkipReason.invalidLayout, reason: key);
+      }
+      expect(refused(question([{...short, 'placeholder': null}])), isNull);
+      expect(refused({...question([single]), 'next': null, 'skip': null, 'styles': null}), isNull);
     });
   });
 
