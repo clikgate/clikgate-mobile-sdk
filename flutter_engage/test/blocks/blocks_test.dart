@@ -1,7 +1,8 @@
+import 'dart:ui' as ui;
 
 import 'package:clikgate_engage/blocks.dart';
 import 'package:clikgate_engage/clikgate_engage.dart';
-import 'package:clikgate_engage/src/blocks/parts.dart' show Show;
+import 'package:clikgate_engage/src/blocks/parts.dart' show FieldBox, Show;
 import 'package:clikgate_engage/src/layout/blocks.dart';
 import 'package:clikgate_engage/src/layout/engine.dart';
 import 'package:clikgate_engage/src/layout/model.dart';
@@ -12,7 +13,7 @@ import 'package:clikgate_engage/src/runtime/pipeline.dart';
 import 'package:clikgate_engage/src/view/stage.dart';
 import 'package:clikgate_engage/src/view/surface.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -559,6 +560,61 @@ void main() {
         handle.dispose();
       });
     }
+  });
+
+  group('a short answer as drawn', () {
+    /// A fingerprint of the pixels the field is drawn in.
+    Future<int> drawn(WidgetTester tester) async {
+      RenderObject? at = tester
+          .renderObject(find.descendant(of: find.byType(FieldBox), matching: find.byType(CustomPaint)).last);
+      while (at != null && at is! RenderRepaintBoundary) {
+        at = at.parent;
+      }
+      final bytes = await tester.runAsync(() async {
+        final image = await (at! as RenderRepaintBoundary).toImage();
+        final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+        image.dispose();
+        return data!.buffer.asUint8List();
+      });
+      var hash = 17;
+      for (final value in bytes as Uint8List) {
+        hash = (hash * 31 + value) & 0x3fffffff;
+      }
+      return hash;
+    }
+
+    Future<void> typed(WidgetTester tester, String text) async {
+      tester.testTextInput.enterText(text);
+      await tester.idle();
+      await tester.pump();
+    }
+
+    testWidgets('what is typed is drawn, the caret shows while the keyboard is open and goes when it closes',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      final kit = await launched(tester, card(question([short])), words);
+      final closed = await drawn(tester);
+      await tapNamed(kit, 'Anything to change?, Tell us');
+      await tester.pump();
+      final open = await drawn(tester);
+      expect(open, isNot(closed), reason: 'the caret shows');
+      await typed(tester, 'a');
+      final one = await drawn(tester);
+      expect(one, isNot(open), reason: 'the letter is drawn');
+      await typed(tester, 'ab');
+      final two = await drawn(tester);
+      expect(two, isNot(one), reason: 'the next letter is drawn');
+      tester.testTextInput.closeConnection();
+      await tester.idle();
+      await tester.pump();
+      final gone = await drawn(tester);
+      expect(gone, isNot(two), reason: 'the caret goes with the keyboard');
+      await tapNamed(kit, 'Anything to change?, Tell us');
+      await tester.pump();
+      expect(await drawn(tester), two, reason: 'the same caret comes back with the keyboard');
+      await kit.end();
+      handle.dispose();
+    });
   });
 
   group('the guard', () {

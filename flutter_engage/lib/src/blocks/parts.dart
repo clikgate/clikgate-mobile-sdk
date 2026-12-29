@@ -228,10 +228,16 @@ class FieldState extends State<FieldBox> with GuardedState<FieldBox> implements 
             ))
           ..show()
           ..setEditingState(_value);
-        update(_nothing);
+        _redraw();
       }, board.session);
 
   static void _nothing() {}
+
+  /// Draws the field again: what is typed, and the caret while the keyboard is open.
+  void _redraw() {
+    board.poke();
+    update(_nothing);
+  }
 
   /// [text] with the cursor at its end.
   static TextEditingValue _ended(String text) =>
@@ -265,10 +271,8 @@ class FieldState extends State<FieldBox> with GuardedState<FieldBox> implements 
         }
         _value = next;
         board.live.typed[widget.piece.at] = text;
-        board
-          ..hold()
-          ..poke();
-        update(_nothing);
+        board.hold();
+        _redraw();
       }, board.session);
 
   @override
@@ -277,7 +281,7 @@ class FieldState extends State<FieldBox> with GuardedState<FieldBox> implements 
   @override
   void connectionClosed() => safely(() {
         _connection = null;
-        update(_nothing);
+        _redraw();
       }, board.session);
 
   @override
@@ -325,7 +329,7 @@ class FieldState extends State<FieldBox> with GuardedState<FieldBox> implements 
           excludeSemantics: true,
           child: Stack(fit: StackFit.expand, children: [
             widget.leaf,
-            CustomPaint(painter: GuardedPainter(board.session, _draw), size: Size.infinite),
+            CustomPaint(painter: GuardedPainter(board.session, _draw, repaint: board.changed), size: Size.infinite),
           ]),
         );
       });
