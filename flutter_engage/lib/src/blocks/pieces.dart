@@ -137,6 +137,7 @@ final class Live {
   int? closedAt;
 
   /// Question [i] has an answer.
+  @pragma('vm:never-inline')
   bool has(Ask ask, int i) => ask.kind == 3 ? (typed[i] ?? '').trim().isNotEmpty : chosen[i] != 0;
 
   void clear() {

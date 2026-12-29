@@ -55,7 +55,20 @@ List<String> said(String language) => switch (language) {
         ],
     };
 
+/// The words that are there of [parts], in order, as a screen reader says them one after another.
+@pragma('vm:never-inline')
+String joined(List<String?> parts) {
+  var out = '';
+  for (var i = 0; i < parts.length; i++) {
+    final part = parts[i];
+    if (part == null || part.isEmpty) continue;
+    out = out.isEmpty ? part : '$out, $part';
+  }
+  return out;
+}
+
 /// [word] with its marks filled in by [values], in order.
+@pragma('vm:never-inline')
 String fill(String word, List<int> values) {
   var out = word;
   for (final value in values) {
@@ -152,21 +165,22 @@ class Board {
     live
       ..shown -= 1
       ..closedAt = MsgClock.micros();
-    for (final field in fields.values.toList()) {
-      field.close();
-    }
+    _closeFields();
     changed.dispose();
   }
 
   /// The box of block [id] in the state shown.
+  @pragma('vm:never-inline')
   PlacedBlock? box(String id) => _boxes[state]?[id];
 
   /// The words of a text id, as they are shown.
+  @pragma('vm:never-inline')
   String? text(String? id) {
     final words = id == null ? null : view.widget.shown.prepared.request.texts[id];
     return words == null || words.isEmpty ? null : words;
   }
 
+  @pragma('vm:never-inline')
   void poke() => changed.value++;
 
   // ------------------------------------------------------------------------------------------------ remembering
@@ -175,6 +189,7 @@ class Board {
 
   /// An event of the block, with [fields]; [remember] 1 keeps that the message was revealed, 2 that its question
   /// was answered. A preview leaves nothing behind.
+  @pragma('vm:never-inline')
   void record(String type, Map<String, Object?> fields, int remember) {
     final features = Features.of(MessagesRuntime.instance);
     features.events.add(MessageEvent(type, session.ref, atMs: MsgClock.wallMs(), extra: fields));
@@ -185,11 +200,13 @@ class Board {
   }
 
   /// True when the message was revealed before on this phone ([kind] 1) or its question answered (2).
+  @pragma('vm:never-inline')
   bool remembers(int kind) => Features.of(MessagesRuntime.instance).ledger.seen(_key(kind));
 
   // ------------------------------------------------------------------------------------------------ what waits
 
   /// True when the box of [placed] can't be used now.
+  @pragma('vm:never-inline')
   bool waits(PlacedBlock placed) {
     final piece = placed.block.extra;
     if (piece is Piece) {
@@ -215,6 +232,7 @@ class Board {
   // ------------------------------------------------------------------------------------------------ taps
 
   /// A story's part waits from the first touch of its question.
+  @pragma('vm:never-inline')
   void hold() {
     if (_held) return;
     _held = true;
@@ -222,6 +240,7 @@ class Board {
   }
 
   /// A tap on a tap area of the frame shown.
+  @pragma('vm:never-inline')
   void tap(String? id) {
     if (id == null) return;
     final placed = box(id);
@@ -295,34 +314,36 @@ class Board {
     if (last) {
       // One event a question, in order, and only now: nothing leaves the phone before the final Submit
       for (var k = 0; k < asks.length; k++) {
-        final a = asks[k];
-        final chosen = live.chosen[k];
-        final skipped = live.skipped[k] || !live.has(a, k);
         // Asked once: by the message
-        record(
-            'inapp_question_answered',
-            {
-              'question_id': a.id,
-              skipped ? 'skipped' : const ['option_ids', 'option_ids', 'rating', 'text'][a.kind]: skipped
-                  ? true
-                  : a.kind == 2
-                      ? chosen
-                      : a.kind == 3
-                          ? (live.typed[k] ?? '').trim()
-                          : [
-                              for (var n = 0; n < a.options.length; n++)
-                                if (chosen >> n & 1 == 1) a.options[n].id,
-                            ],
-            },
-            k == asks.length - 1 ? 2 : 0);
+        record('inapp_question_answered', _answer(asks[k], k), k == asks.length - 1 ? 2 : 0);
       }
     }
-    for (final field in fields.values.toList()) {
-      field.close();
-    }
+    _closeFields();
     view.change(name, Times.step, false, false);
     if (last) view.widget.shown.onHold?.call(false);
     _announce([for (final placed in _boxes[name]!.values) placed.block.textId]);
+  }
+
+  /// What question [k] ([a]) was answered with.
+  @pragma('vm:never-inline')
+  Map<String, Object?> _answer(Ask a, int k) {
+    final chosen = live.chosen[k];
+    if (live.skipped[k] || !live.has(a, k)) return {'question_id': a.id, 'skipped': true};
+    if (a.kind == 2) return {'question_id': a.id, 'rating': chosen};
+    if (a.kind == 3) return {'question_id': a.id, 'text': (live.typed[k] ?? '').trim()};
+    final ids = <String>[];
+    for (var n = 0; n < a.options.length; n++) {
+      if (chosen >> n & 1 == 1) ids.add(a.options[n].id);
+    }
+    return {'question_id': a.id, 'option_ids': ids};
+  }
+
+  /// Every field's keyboard closes.
+  @pragma('vm:never-inline')
+  void _closeFields() {
+    for (final field in fields.values.toList()) {
+      field.close();
+    }
   }
 
   /// The cover was tapped.
@@ -352,11 +373,9 @@ class Board {
     _announce(ids);
   }
 
+  @pragma('vm:never-inline')
   void _announce(List<String?> ids) {
-    final words = [
-      for (final id in ids)
-        if (text(id) case final words?) words,
-    ].join(', ');
+    final words = joined([for (var i = 0; i < ids.length; i++) text(ids[i])]);
     if (words.isNotEmpty) unawaited(SemanticsService.announce(words, view.direction));
   }
 
@@ -402,7 +421,7 @@ class Board {
           final label = text(block.labelId)?.trim();
           return _button(label != null && label.isNotEmpty ? label : _inside(piece.closedBlock), () => tap(id), leaf);
         case Piece.code:
-          return _button([text(block.textId), text(piece.copyId)].whereType<String>().join(', '), () => tap(id), leaf);
+          return _button(joined([text(block.textId), text(piece.copyId)]), () => tap(id), leaf);
         case 'option':
           return _option(placed, piece, leaf);
         case 'button':
@@ -439,6 +458,7 @@ class Board {
   }
 
   /// The words of every block inside [block], in order.
+  @pragma('vm:never-inline')
   String _inside(Block? block) {
     final out = <String>[];
     void walk(Block b) {
@@ -451,6 +471,7 @@ class Board {
     return out.join(', ');
   }
 
+  @pragma('vm:never-inline')
   Widget _button(String label, void Function() tapped, Widget child, {bool? selected, bool enabled = true}) => Semantics(
         container: true,
         button: true,
@@ -479,9 +500,7 @@ class Board {
   Widget _option(PlacedBlock placed, Piece piece, Widget leaf) {
     final ask = piece.ask!;
     final option = ask.options[piece.n];
-    final label = [text(option.textId), text(option.altId), fill(words[9], [piece.n + 1, ask.options.length])]
-        .whereType<String>()
-        .join(', ');
+    final label = joined([text(option.textId), text(option.altId), fill(words[9], [piece.n + 1, ask.options.length])]);
     return ListenableBuilder(
       listenable: changed,
       builder: (_, child) {
@@ -498,12 +517,12 @@ class Board {
   /// A question is named by its words, with its step and what it asks for.
   Widget _question(Piece piece, int at, Widget leaf) {
     final one = piece.asks[at];
-    final parts = [
-      if (piece.asks.length > 1) fill(words[0], [at + 1, piece.asks.length]),
+    final parts = joined([
+      piece.asks.length > 1 ? fill(words[0], [at + 1, piece.asks.length]) : null,
       text(one.textId),
-      if (one.required) words[1],
-      if (one.kind == 1 && one.most < one.options.length) fill(words[2], [one.most]),
-    ].whereType<String>().join(', ');
+      one.required ? words[1] : null,
+      one.kind == 1 && one.most < one.options.length ? fill(words[2], [one.most]) : null,
+    ]);
     return Semantics(container: true, header: true, label: parts, excludeSemantics: true, child: leaf);
   }
 
