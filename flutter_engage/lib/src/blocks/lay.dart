@@ -34,17 +34,22 @@ Live liveOf(ParsedMessage message) => lives[message] ??= Live();
 /// The block of a planned message, and the plans of each of its states.
 MessagePlan? planStates(RenderInput input, MessagePlan Function(String? state, int at) one) {
   Block? block;
-  for (final frame in input.message.frames) {
-    block ??= findBlock(frame.root);
+  final frames = input.message.frames;
+  for (var i = 0; i < frames.length; i++) {
+    block ??= findBlock(frames[i].root);
   }
   if (block == null) return null;
   final names = (block.extra! as Piece).states();
   final live = liveOf(input.message);
   // Every state in order, so the first one that can't be shown says why; each must fit
-  final plans = [for (var i = 0; i < names.length; i++) one(names[i], i)];
+  final plans = <MessagePlan>[];
+  for (var i = 0; i < names.length; i++) {
+    _add(plans, one(names[i], i));
+  }
   for (var i = 0; i < plans.length; i++) {
-    for (final frame in plans[i].frames) {
-      stateFrames[frame] = StateFrame(names, plans, names[i], live);
+    final frames = plans[i].frames;
+    for (var n = 0; n < frames.length; n++) {
+      stateFrames[frames[n]] = StateFrame(names, plans, names[i], live);
     }
   }
   final at = names.indexOf(live.state ?? '');
@@ -65,9 +70,15 @@ List<FramePlan> otherStates(MessagePlan plan) {
 @pragma('vm:never-inline')
 void _add<T>(List<T> list, T item) => list.add(item);
 
+@pragma('vm:never-inline')
+double _max(double a, double b) => math.max(a, b);
+
+@pragma('vm:never-inline')
+double _min(double a, double b) => math.min(a, b);
+
 /// Two boxes share more than 0.01 on both axes.
 bool _overlap(PlacedBlock a, PlacedBlock b) =>
-    math.min(a.x + a.w, b.x + b.w) - math.max(a.x, b.x) > 0.01 && math.min(a.y + a.h, b.y + b.h) - math.max(a.y, b.y) > 0.01;
+    _min(a.x + a.w, b.x + b.w) - _max(a.x, b.x) > 0.01 && _min(a.y + a.h, b.y + b.h) - _max(a.y, b.y) > 0.01;
 
 bool _overAny(PlacedBlock box, List<PlacedBlock> parts) {
   for (var i = 0; i < parts.length; i++) {
@@ -157,7 +168,7 @@ abstract final class Lay {
   static double _own(ResolvedStyle style, double maxW, double fixedW) {
     if (!fixedW.isNaN) return fixedW;
     final width = style.width;
-    return width.isNaN ? maxW : math.min(width, maxW);
+    return width.isNaN ? maxW : _min(width, maxW);
   }
 
   static PlacedBlock? lay(Block block, LayoutPass pass, ResolvedStyle style, double maxW, double fixedW, double fixedH) {
@@ -190,8 +201,9 @@ abstract final class Lay {
   static void _centre(PlacedBlock item, double height) {
     final slack = height - item.h;
     if (!(slack > 0)) return;
-    for (final child in item.children ?? const <PlacedBlock>[]) {
-      child.y += slack / 2;
+    final children = item.children ?? const <PlacedBlock>[];
+    for (var i = 0; i < children.length; i++) {
+      children[i].y += slack / 2;
     }
     item.h = height;
   }
@@ -203,7 +215,7 @@ abstract final class Lay {
   static PlacedBlock _reveal(LayoutPass pass, Piece piece, Block block, ResolvedStyle style, double width, double least) {
     final cover = _root(pass, piece.closedBlock, width, true);
     final reward = _root(pass, piece.revealedBlock, width, true);
-    final out = PlacedBlock(block, style, width, math.max(math.max(cover.h, reward.h), least));
+    final out = PlacedBlock(block, style, width, _max(_max(cover.h, reward.h), least));
     final shown = pass.state == Piece.revealed ? reward : cover;
     _centre(shown, out.h);
     out.children = [shown];
@@ -218,13 +230,13 @@ abstract final class Lay {
     PlacedBlock? shown;
     for (var i = 0; i < piece.asks.length; i++) {
       final step = _step(pass, piece, block, style, width, i);
-      height = math.max(height, step.h);
+      height = _max(height, step.h);
       if (i == at) shown = step;
     }
-    final inner = math.max(width - style.padLeft - style.padRight, 0.0);
+    final inner = _inner(style, width);
     final thanks = _root(pass, piece.thanksBlock, inner, false);
     final pads = style.padTop + style.padBottom;
-    height = math.max(height, thanks.h + pads);
+    height = _max(height, thanks.h + pads);
     final out = PlacedBlock(block, style, width, height);
     if (shown != null) {
       final parts = shown.children!;
@@ -244,7 +256,10 @@ abstract final class Lay {
     return out;
   }
 
-  static ResolvedStyle _probe(LayoutPass pass, BlockKind kind, RawStyle? raw, [int variant = 0]) =>
+  /// The width inside [style]'s padding.
+  static double _inner(ResolvedStyle style, double width) => _max(width - style.padLeft - style.padRight, 0.0);
+
+  static ResolvedStyle _probe(LayoutPass pass, BlockKind kind, RawStyle? raw, int variant) =>
       pass.style(Block('', kind, raw ?? RawStyle.empty)..variant = variant);
 
   static bool _setColor(int value) => value != ColorValue.none;
@@ -311,10 +326,10 @@ abstract final class Lay {
     // Match my app: by the block's size and the theme
     final size = block.style.size < 0 ? 1 : block.style.size;
     if (button >= 0) return _probe(pass, BlockKind.button, RawStyle()..choices[2] = size, button);
-    if (part == _progress) return _probe(pass, BlockKind.progress, null);
+    if (part == _progress) return _probe(pass, BlockKind.progress, null, 0);
     final s = ResolvedStyle();
     if (part == _rating) {
-      s.color = _probe(pass, BlockKind.icon, null).color;
+      s.color = _probe(pass, BlockKind.icon, null, 0).color;
       return s;
     }
     if (part == _text) {
@@ -323,7 +338,7 @@ abstract final class Lay {
         ..fontWeight = 600
         ..lineHeight = 1.3;
     } else {
-      final button = _probe(pass, BlockKind.button, null);
+      final button = _probe(pass, BlockKind.button, null, 0);
       s
         ..fontSize = 13 + 2.0 * size
         ..cornerRadius = button.cornerRadius
@@ -336,9 +351,9 @@ abstract final class Lay {
       } else {
         _pad(s, 12, 12);
       }
-      s.borderColor = _probe(pass, BlockKind.divider, null).background;
+      s.borderColor = _probe(pass, BlockKind.divider, null, 0).background;
     }
-    s.color = _probe(pass, BlockKind.text, null).color;
+    s.color = _probe(pass, BlockKind.text, null, 0).color;
     return s;
   }
 
@@ -354,7 +369,7 @@ abstract final class Lay {
   }
 
   /// A box [side] by [side] that keeps its size (a mark, a rating cell, an option's picture).
-  static ResolvedStyle _square(double side, [int? color]) {
+  static ResolvedStyle _square(double side, int? color) {
     final s = ResolvedStyle()
       ..width = side
       ..height = side
@@ -435,7 +450,7 @@ abstract final class Lay {
       _mark(made, ask, 0, index, true).scale = pass.textScale;
       _add(parts, made);
     }
-    final submitStyle = _look(pass, piece, block, _submit)..width = math.max(width - style.padLeft - style.padRight, 0.0);
+    final submitStyle = _look(pass, piece, block, _submit)..width = _inner(style, width);
     final submit =
         _part(id, 'submit', BlockKind.button, submitStyle, 'button', block, index == count - 1 ? piece.submitId : piece.nextId);
     _mark(submit, ask, -1, index, true);
@@ -466,7 +481,7 @@ abstract final class Lay {
     if (option.icon != null) {
       _add(inside, _part(oid, 'media', BlockKind.icon, _square(double.nan, ink), null, block, null)..icon = option.icon);
     } else if (option.assetId != null) {
-      _add(inside, _part(oid, 'media', BlockKind.image, _square(40)..cornerRadius = 8, null, block, null)
+      _add(inside, _part(oid, 'media', BlockKind.image, _square(40, null)..cornerRadius = 8, null, block, null)
         ..altId = option.altId
         ..assetId = option.assetId);
     }
@@ -482,7 +497,7 @@ abstract final class Lay {
     final chosen = _look(pass, piece, block, _option);
     final selected = piece.styles?['selected'];
     if (selected != null) {
-      final drawn = _probe(pass, BlockKind.container, selected);
+      final drawn = _probe(pass, BlockKind.container, selected, 0);
       if (_setColor(selected.color)) chosen.color = drawn.color;
       if (_setColor(selected.background) || selected.gradient != null || selected.backgroundImage != null) {
         chosen
@@ -497,7 +512,7 @@ abstract final class Lay {
       }
     } else {
       chosen
-        ..borderWidth = math.max(chosen.borderWidth, 2)
+        ..borderWidth = _max(chosen.borderWidth, 2)
         ..borderColor = chosen.color;
     }
     p.chosen = chosen;
@@ -516,12 +531,12 @@ abstract final class Lay {
         ..letterSpacing = 1
         ..spacing = 12;
       _pad(style, 12, 16);
-      if (raw.corner < 0) style.cornerRadius = _probe(pass, BlockKind.button, null).cornerRadius;
-      style.color = _probe(pass, BlockKind.text, raw).color;
+      if (raw.corner < 0) style.cornerRadius = _probe(pass, BlockKind.button, null, 0).cornerRadius;
+      style.color = _probe(pass, BlockKind.text, raw, 0).color;
       if (style.background == 0) {
         style
           ..borderWidth = 1
-          ..borderColor = _probe(pass, BlockKind.divider, null).background;
+          ..borderColor = _probe(pass, BlockKind.divider, null, 0).background;
       }
     } else {
       // The Custom design's defaults, under what the design sets
@@ -551,7 +566,7 @@ abstract final class Lay {
       ..fontWeight = 600
       ..lineHeight = 1.25
       ..textAlign = Align.center
-      ..width = math.max(pass.width(piece.copyId, size, 600), pass.width(piece.copiedId, size, 600))
+      ..width = _max(pass.width(piece.copyId, size, 600), pass.width(piece.copiedId, size, 600))
       ..color = ink;
     final id = block.id;
     final copy = _part(id, 'copy', BlockKind.badge, label, 'copy', block, piece.copyId);
