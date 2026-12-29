@@ -77,6 +77,9 @@ void _add<T>(List<T> list, T item) => list.add(item);
 ResolvedStyle _fresh() => ResolvedStyle();
 
 @pragma('vm:never-inline')
+PlacedBlock _placed(Block block, ResolvedStyle style, double w, double h) => PlacedBlock(block, style, w, h);
+
+@pragma('vm:never-inline')
 RawStyle _raw() => RawStyle();
 
 @pragma('vm:never-inline')
@@ -194,7 +197,7 @@ abstract final class Lay {
       final kind = block.kind;
       if (kind != BlockKind.text && kind != BlockKind.progress) return null;
       final height = style.height;
-      final box = PlacedBlock(block, style, _own(style, maxW, fixedW), !fixedH.isNaN ? fixedH : (height.isNaN ? 0 : height));
+      final box = _placed(block, style, _own(style, maxW, fixedW), !fixedH.isNaN ? fixedH : (height.isNaN ? 0 : height));
       if (kind == BlockKind.progress) {
         box
           ..done = piece.at + 1
@@ -230,7 +233,7 @@ abstract final class Lay {
   static PlacedBlock _reveal(LayoutPass pass, Piece piece, Block block, ResolvedStyle style, double width, double least) {
     final cover = _root(pass, piece.closedBlock, width, true);
     final reward = _root(pass, piece.revealedBlock, width, true);
-    final out = PlacedBlock(block, style, width, _max(_max(cover.h, reward.h), least));
+    final out = _placed(block, style, width, _max(_max(cover.h, reward.h), least));
     final shown = pass.state == Piece.revealed ? reward : cover;
     _centre(shown, out.h);
     out.children = [shown];
@@ -252,7 +255,7 @@ abstract final class Lay {
     final thanks = _root(pass, piece.thanksBlock, inner, false);
     final pads = style.padTop + style.padBottom;
     height = _max(height, thanks.h + pads);
-    final out = PlacedBlock(block, style, width, height);
+    final out = _placed(block, style, width, height);
     if (shown != null) {
       final parts = shown.children!;
       final kept = parts.length - (piece.asks[at].required ? 1 : 2);
@@ -598,6 +601,6 @@ abstract final class Lay {
       ..direction = Direction.horizontal
       ..children = [_part(id, 'text', BlockKind.text, words, null, block, block.textId), copy];
     final laid = pass.container(row, style, _own(style, maxW, fixedW), fixedH);
-    return PlacedBlock(block, style, laid.w, laid.h)..children = laid.children;
+    return _placed(block, style, laid.w, laid.h)..children = laid.children;
   }
 }
