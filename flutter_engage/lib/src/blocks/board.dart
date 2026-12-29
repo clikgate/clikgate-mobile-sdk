@@ -393,14 +393,14 @@ class Board {
   @pragma('vm:never-inline')
   void _announce(List<String?> ids) {
     final words = joined([for (var i = 0; i < ids.length; i++) text(ids[i])]);
-    if (words.isNotEmpty) unawaited(SemanticsService.announce(words, view.direction));
+    if (words.isNotEmpty) unawaited(Guard.quiet(() => SemanticsService.announce(words, view.direction)));
   }
 
   /// The code was tapped: its words are copied, and its control says so for two seconds.
   void _copy(PlacedBlock placed) {
     // Without the marks that set the direction of text (they are never part of a code)
     final words = (text(placed.block.textId) ?? '').replaceAll(RegExp('[\u200E\u200F\u061C\u202A-\u202E\u2066-\u2069]'), '');
-    unawaited(Clipboard.setData(ClipboardData(text: words)));
+    unawaited(Guard.quiet(() => Clipboard.setData(ClipboardData(text: words))));
     if (!_copied) {
       _copied = true;
       record('inapp_code_copied', {'block_id': placed.block.id}, 0);
@@ -410,7 +410,7 @@ class Board {
     view.copied();
     final piece = box('${placed.block.id}\$copy')?.block.extra;
     final word = piece is Piece ? text(piece.copiedId) : null;
-    if (word != null) unawaited(SemanticsService.announce(word, view.direction));
+    if (word != null) unawaited(Guard.quiet(() => SemanticsService.announce(word, view.direction)));
   }
 
   // ------------------------------------------------------------------------------------------------ boxes
@@ -451,17 +451,13 @@ class Board {
       final option = box(id.substring(0, id.length - 6));
       final chosen = option?.block.extra;
       if (chosen is Piece && chosen.ask != null) {
-        return ListenableBuilder(
-          listenable: changed,
-          builder: (_, child) {
-            final style = chosen.chosen;
-            final on = live.chosen[chosen.at] >> chosen.n & 1 == 1;
-            return on && style != null && style.color != option!.style.color
-                ? ColorFiltered(colorFilter: ColorFilter.mode(Color(style.color), BlendMode.srcIn), child: child)
-                : child!;
-          },
-          child: leaf,
-        );
+        return _watch(leaf, (child) {
+          final style = chosen.chosen;
+          final on = live.chosen[chosen.at] >> chosen.n & 1 == 1;
+          return on && style != null && style.color != option!.style.color
+              ? ColorFiltered(colorFilter: ColorFilter.mode(Color(style.color), BlendMode.srcIn), child: child)
+              : child;
+        });
       }
     }
     if (id.endsWith(r'$text')) {
@@ -501,16 +497,20 @@ class Board {
       );
 
   /// A button that waits is drawn fainter, does nothing, and says so.
-  Widget _dimmed(PlacedBlock placed, Widget child) => ListenableBuilder(
+  Widget _dimmed(PlacedBlock placed, Widget child) => _watch(child, (inner) {
+        final dim = waits(placed);
+        return AnimatedOpacity(
+          opacity: dim ? FramePlan.dimmedOpacity : 1,
+          duration: fading ? const Duration(milliseconds: Times.buttons) : Duration.zero,
+          child: _button(text(placed.block.textId) ?? '', placed.block.id, inner, enabled: !dim),
+        );
+      });
+
+  /// [build] of [child], again each time what is chosen, waits or shows changes; a fault in it ends the message.
+  @pragma('vm:never-inline')
+  Widget _watch(Widget child, Widget Function(Widget child) build) => ListenableBuilder(
         listenable: changed,
-        builder: (_, inner) {
-          final dim = waits(placed);
-          return AnimatedOpacity(
-            opacity: dim ? FramePlan.dimmedOpacity : 1,
-            duration: fading ? const Duration(milliseconds: Times.buttons) : Duration.zero,
-            child: _button(text(placed.block.textId) ?? '', placed.block.id, inner!, enabled: !dim),
-          );
-        },
+        builder: (_, inner) => view.guarded(session, () => build(inner!)),
         child: child,
       );
 
@@ -518,17 +518,13 @@ class Board {
     final ask = piece.ask!;
     final option = ask.options[piece.n];
     final label = joined([text(option.textId), text(option.altId), fill(words[9], [piece.n + 1, ask.options.length])]);
-    return ListenableBuilder(
-      listenable: changed,
-      builder: (_, child) {
-        final on = live.chosen[piece.at] >> piece.n & 1 == 1;
-        final dim = waits(placed);
-        Widget drawn = on ? ChosenBox(this, placed, piece.chosen!) : child!;
-        if (dim) drawn = Opacity(opacity: FramePlan.dimmedOpacity, child: drawn);
-        return _button(label, placed.block.id, drawn, selected: on, enabled: !dim);
-      },
-      child: leaf,
-    );
+    return _watch(leaf, (child) {
+      final on = live.chosen[piece.at] >> piece.n & 1 == 1;
+      final dim = waits(placed);
+      Widget drawn = on ? ChosenBox(this, placed, piece.chosen!) : child;
+      if (dim) drawn = Opacity(opacity: FramePlan.dimmedOpacity, child: drawn);
+      return _button(label, placed.block.id, drawn, selected: on, enabled: !dim);
+    });
   }
 
   /// A question is named by its words, with its step and what it asks for.
@@ -551,24 +547,20 @@ class Board {
     final i = piece.at;
     // Before a choice the value is "0 of 5": a value and the one an increase gives are always said together
     String? value(int n) => n < 0 || n > 5 ? null : (ask.faces && n > 0 ? words[n + 3] : fill(words[9], [n, 5]));
-    return ListenableBuilder(
-      listenable: changed,
-      builder: (_, child) {
-        final n = live.chosen[i];
-        return Semantics(
-          container: true,
-          slider: true,
-          label: text(ask.textId),
-          value: value(n),
-          increasedValue: value(n + 1),
-          decreasedValue: n > 1 ? value(n - 1) : null,
-          onIncrease: n < 5 ? () => _rate(i, n + 1) : null,
-          onDecrease: n > 1 ? () => _rate(i, n - 1) : null,
-          child: child,
-        );
-      },
-      child: leaf,
-    );
+    return _watch(leaf, (child) {
+      final n = live.chosen[i];
+      return Semantics(
+        container: true,
+        slider: true,
+        label: text(ask.textId),
+        value: value(n),
+        increasedValue: value(n + 1),
+        decreasedValue: n > 1 ? value(n - 1) : null,
+        onIncrease: n < 5 ? () => _rate(i, n + 1) : null,
+        onDecrease: n > 1 ? () => _rate(i, n - 1) : null,
+        child: child,
+      );
+    });
   }
 }
 
@@ -598,6 +590,9 @@ class BoardViewState extends State<BoardView> with GuardedState<BoardView>, Sing
   bool _haptic = false;
   bool _done = true;
 
+  /// The message's session, read without the board (which is made inside the guard, at the first build).
+  MessageSession get _session => widget.shown.prepared.session;
+
   bool get reduced => MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
   TextDirection get direction => widget.shown.prepared.request.rtl ? TextDirection.rtl : TextDirection.ltr;
@@ -605,7 +600,7 @@ class BoardViewState extends State<BoardView> with GuardedState<BoardView>, Sing
   @override
   void didUpdateWidget(BoardView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.shown.prepared, widget.shown.prepared)) safely(() => board.take(widget.shown.prepared), board.session);
+    if (!identical(oldWidget.shown.prepared, widget.shown.prepared)) safely(() => board.take(widget.shown.prepared), _session);
   }
 
   @override
@@ -613,7 +608,7 @@ class BoardViewState extends State<BoardView> with GuardedState<BoardView>, Sing
     safely(() {
       _motion?.dispose();
       board.dispose();
-    }, board.session);
+    }, _session);
     super.dispose();
   }
 
@@ -660,7 +655,7 @@ class BoardViewState extends State<BoardView> with GuardedState<BoardView>, Sing
         final ms = elapsed;
         if (_haptic && ms >= Show.appears(_kind)) {
           _haptic = false;
-          unawaited(HapticFeedback.mediumImpact());
+          unawaited(Guard.quiet(HapticFeedback.mediumImpact));
         }
         if (!_done && (ms >= Times.lengths[_kind] || motion.isCompleted)) {
           _done = true;
@@ -672,7 +667,7 @@ class BoardViewState extends State<BoardView> with GuardedState<BoardView>, Sing
           }
         }
         if (motion.isCompleted && _from != null) update(() => _from = null);
-      }, board.session);
+      }, _session);
 
   /// "Copied" shows for two seconds, from the last tap. A change still drawn (the confetti) ends first: the
   /// controller counts the two seconds now.
@@ -694,7 +689,7 @@ class BoardViewState extends State<BoardView> with GuardedState<BoardView>, Sing
   }
 
   @override
-  Widget build(BuildContext context) => guarded(board.session, () {
+  Widget build(BuildContext context) => guarded(_session, () {
         final now = _surface(board.state);
         final from = _from;
         final motion = _motion;
