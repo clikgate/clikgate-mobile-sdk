@@ -26,7 +26,7 @@ public enum class Attestation {
  *   the domains listed here always count, including on the very first launch before the config has
  *   been fetched. The SDK logs a warning for a server domain missing here.
  * @property apiBaseUrl Clikgate SDK API base URL; keep the default. It must start with `https://` (plain http is
- *   accepted only to `localhost` or in a debuggable build); anything else is replaced by the default.
+ *   accepted only to this device itself or in a debuggable build); anything else is replaced by the default.
  * @property deferredDeepLinkTimeoutMs How long [Clikgate.attribution] / [Clikgate.awaitAttribution]
  *   wait for the first-launch attribution before resolving with status `pending`. The deferred
  *   deep link itself is delivered whenever it arrives.

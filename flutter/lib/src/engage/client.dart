@@ -62,7 +62,7 @@ class _CacheEntry {
 /// when off), the core's request context, `not_identified` before any
 /// network call for user calls, 60 s in-memory read cache, at most one retry
 /// and only for network errors, typed errors.
-/// True when [address] is `https`, or plain `http` to this device itself: the name `localhost`, `[::1]`, or a whole
+/// True when [address] is `https`, or plain `http` to this device itself: its loopback name, `[::1]`, or a whole
 /// IPv4 loopback address. A name that only starts like one (`127.example.com`) is another computer.
 bool secureOrThisDevice(Uri address) {
   final host = address.host.toLowerCase();

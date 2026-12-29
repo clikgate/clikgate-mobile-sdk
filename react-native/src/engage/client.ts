@@ -235,7 +235,9 @@ export class EngageClient {
     if (
       !/^https:\/\//i.test(url) &&
       !(typeof __DEV__ !== 'undefined' && __DEV__) &&
-      !/^http:\/\/(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?(\/|$)/i.test(url)
+      !/^http:\/\/(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?(\/|$)/i.test(
+        url
+      )
     ) {
       throw new ClikgateError(
         ClikgateError.invalidArgument,

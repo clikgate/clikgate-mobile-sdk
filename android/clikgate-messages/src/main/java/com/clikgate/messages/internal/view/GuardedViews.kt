@@ -209,8 +209,10 @@ internal abstract class GuardedGroup(context: Context) : ViewGroup(context) {
         // A touch that reaches a message through another app's window drawn over it does nothing a button says
         // ([Guard.coveredAt]). It still closes the message, by its close button or beside it: a message can always be left
         // `FLAG_WINDOW_IS_OBSCURED` and `FLAG_WINDOW_IS_PARTIALLY_OBSCURED`
-        if (event.flags and 3 != 0) Guard.coveredAt = event.eventTime
-        return Guard.main(GuardSite.VIEW_TOUCH, session, false) { super.dispatchTouchEvent(event) }
+        return Guard.main(GuardSite.VIEW_TOUCH, session, false) {
+            if (event.flags and 3 != 0) Guard.coveredAt = event.eventTime
+            super.dispatchTouchEvent(event)
+        }
     }
 
     override fun performClick(): Boolean = Guard.main(GuardSite.ACTION, session, false) { super.performClick() }

@@ -82,6 +82,43 @@ LOOPBACK_ALLOWED = {
     ("pub:flutter_engage/lib/src/assets/transport.dart", "(host == 'localhost' || host == 'localhost.' || (InternetAddress.tryParse(host)?.isLoopback ?? false)));"),
 }
 
+# The same rule in the other SDKs: an API address must be https, and plain http goes only to the device itself, so
+# the check has to name the loopback host. The iOS SDK also names the loopback address as a proxy that answers
+# nothing, for a session that may not follow a redirect. None of these lines names a host of ours. Exactly these
+# lines of these files pass the "internal host" rule; the same words anywhere else are still a finding.
+_IOS_NO_REDIRECT = (
+    'configuration.connectionProxyDictionary = ["HTTPSEnable": 1, "HTTPSProxy": "127.0.0.1", "HTTPSPort": 9,',
+    '"HTTPEnable": 1, "HTTPProxy": "127.0.0.1", "HTTPPort": 9]',
+)
+LOOPBACK_ALLOWED |= {
+    (where, line)
+    for where in ("pod:Sources/Clikgate/Public/Clikgate.swift", "spm:Sources/Clikgate/Public/Clikgate.swift",
+                  "pub:flutter/ios/BundledSDK/Clikgate/Public/Clikgate.swift",
+                  "npm:react-native/ios/BundledSDK/Clikgate/Public/Clikgate.swift")
+    for line in _IOS_NO_REDIRECT
+} | {
+    ("pub:flutter/lib/src/engage/client.dart",
+     r"(host == 'localhost' || host == '::1' || RegExp(r'^127(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$').hasMatch(host)));"),
+    ("npm:react-native/src/engage/client.ts",
+     r"!/^http:\/\/(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?(\/|$)/i.test("),
+    ("npm:react-native/lib/module/engage/client.js",
+     r"if (!/^https:\/\//i.test(url) && !(typeof __DEV__ !== 'undefined' && __DEV__) && "
+     r"!/^http:\/\/(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?(\/|$)/i.test(url)) {"),
+}
+# The Android SDK's files are scanned inside its archives, whose paths depend on where the scan is run from, so
+# these are told by the end of the path: the one source line, and the one word it leaves in the one compiled class.
+LOOPBACK_ALLOWED_IN_ARCHIVES = {
+    ("clikgate-sources.jar!main/com/clikgate/internal/Http.kt",
+     r'return host == "localhost" || host == "::1" || Regex("127(\\.\\d{1,3}){3}").matches(host) ||', False),
+    ("clikgate-release.aar!classes.jar!com/clikgate/internal/HttpKt.class", "localhost", True),
+}
+# The setup command's --api-url follows the same rule. Exact lines of its bundle, as esbuild writes them.
+CLI_LOOPBACK_LINES = {
+    'const local = url !== void 0 && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);',
+    'throw new UsageError("--api-url must be an https address (http only for localhost)");',
+    'const local = ["localhost", "127.0.0.1", "[::1]"].includes(host);',
+}
+
 # SwiftUI requires every `UIViewRepresentable` to have a type named `Coordinator` (it is the protocol's associated
 # type), and a compiled binary keeps that name in its reflection data whether or not the code uses one. It is the
 # system's word, not ours, and it can't be renamed or left out. So the "staff only" rule lets the exact word
@@ -192,6 +229,9 @@ def scan_text(where: str, text: str, binary: bool, compiled: bool = False) -> No
     for no, line in enumerate(text.splitlines(), 1):
         if not binary and (where, line.strip()) in LOOPBACK_ALLOWED:
             continue
+        if any(where.endswith(end) and line.strip() == allowed and binary == in_binary
+               for end, allowed, in_binary in LOOPBACK_ALLOWED_IN_ARCHIVES):
+            continue
         for rule, pat, in_binary in RULES:
             if binary and not in_binary:
                 continue
@@ -266,7 +306,7 @@ def scan_cli(directory: Path) -> None:
             m = VENDOR_MARKER.match(line)
             if m:
                 vendored = m.group(1) == "node_modules"
-            if vendored or line.strip() in CLI_ALLOWED_LINES:
+            if vendored or line.strip() in CLI_ALLOWED_LINES or line.strip() in CLI_LOOPBACK_LINES:
                 continue
             for rule, pat, _ in RULES:
                 if pat.search(line):
@@ -419,6 +459,16 @@ def self_test() -> int:
         ("the allowed loopback lines in another file", "pub:flutter_engage/lib/src/other.dart", loopback, {host}),
         ("another localhost line in the same file", transport, b"const api = 'http://localhost:8000';\n", {host}),
         ("an allowed line with more on it", transport, loopback_lines[0].encode() + b" localhost:8000\n", {host}),
+        ("the iOS no-redirect lines", "pod:Sources/Clikgate/Public/Clikgate.swift",
+         ("\n".join(_IOS_NO_REDIRECT) + "\n").encode(), set()),
+        ("the iOS no-redirect lines in another file", "pod:Sources/Clikgate/Public/Other.swift",
+         ("\n".join(_IOS_NO_REDIRECT) + "\n").encode(), {host}),
+        ("the Android loopback word in its one class", "clikgate/build/outputs/aar/clikgate-release.aar",
+         archive({"classes.jar": archive({"com/clikgate/internal/HttpKt.class": java_class + b"\x00localhost\x00"})}), set()),
+        ("the Android loopback word in another class", "clikgate/build/outputs/aar/clikgate-release.aar",
+         archive({"classes.jar": archive({"com/clikgate/internal/Other.class": java_class + b"\x00localhost\x00"})}), {host}),
+        ("a localhost address in the Android class", "clikgate/build/outputs/aar/clikgate-release.aar",
+         archive({"classes.jar": archive({"com/clikgate/internal/HttpKt.class": java_class + b"\x00http://localhost:8000\x00"})}), {host}),
     ]
     fails = []
     for what, name, data, expected in cases:

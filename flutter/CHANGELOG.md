@@ -1,7 +1,7 @@
 ## 2.3.0: https only, state out of backups, where a link open came from
 
 - **`apiBaseUrl` must be https.** In a release build the Engage helpers throw `invalid_argument` for any other
-  address (plain `http` only to this device itself: `localhost`, `127.0.0.1`, `[::1]`), and the native SDKs use the
+  address (plain `http` only to this device itself, by its loopback name or address), and the native SDKs use the
   default address instead. Debug and profile builds may still use plain `http`, for a local backend.
 - **Android: where a link open came from.** With a link that opens the app, the native SDK tells Clikgate what the
   intent says about the open (the package name of the app that sent the link or the host of the web page, which is

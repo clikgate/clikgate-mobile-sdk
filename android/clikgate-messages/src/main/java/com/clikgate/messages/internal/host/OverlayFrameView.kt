@@ -297,11 +297,9 @@ internal class OverlayFrameView(
     /** When the message came up (0 for one drawn again in place). */
     private var shownAt = 0L
 
-    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        // A touch that began as the message appeared was aimed at the screen underneath: it does nothing
-        if (shownAt != 0L && event.downTime - shownAt < TAP_GUARD_MS) return true
-        return super.dispatchTouchEvent(event)
-    }
+    // A touch that began as the message appeared was aimed at the screen underneath: it does nothing
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean =
+        (shownAt != 0L && event.downTime - shownAt < TAP_GUARD_MS) || super.dispatchTouchEvent(event)
 
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
         // A message that is leaving keeps touches off the screen underneath, and off itself
