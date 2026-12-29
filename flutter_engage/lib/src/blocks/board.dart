@@ -137,21 +137,35 @@ class Board {
   void take(Prepared base) {
     frames.clear();
     _boxes.clear();
-    for (final frame in [base.frames[view.widget.shown.frame], ...base.states]) {
-      final of = stateFrames[frame.plan];
-      if (of == null) continue;
-      own = of;
-      final actions = {...frame.actions};
-      // What the add-on's parts and blocks answer for itself still needs a tap area of Engage's: one stands in
-      for (final area in frame.plan.hitAreas) {
-        if (!actions.containsKey(area.id)) actions[area.id] = _stand ??= _standIn(frame);
-      }
-      final made = Prepared(session, base.request, base.around, base.plan,
-          [PreparedFrame(frame.plan, actions, null, frame.drawings)], base.imagesLoaded, base.fromApp);
-      BlockBoard.boards[made] = this;
-      frames[of.state] = made;
-      _boxes[of.state] = {for (final placed in frame.plan.blocks) placed.block.id: placed};
+    _take(base, base.frames[view.widget.shown.frame]);
+    final states = base.states;
+    for (var i = 0; i < states.length; i++) {
+      _take(base, states[i]);
     }
+  }
+
+  @pragma('vm:never-inline')
+  void _take(Prepared base, PreparedFrame frame) {
+    final of = stateFrames[frame.plan];
+    if (of == null) return;
+    own = of;
+    final actions = Map<String, SafeAction>.of(frame.actions);
+    // What the add-on's parts and blocks answer for itself still needs a tap area of Engage's: one stands in
+    final areas = frame.plan.hitAreas;
+    for (var i = 0; i < areas.length; i++) {
+      final id = areas[i].id;
+      if (!actions.containsKey(id)) actions[id] = _stand ??= _standIn(frame);
+    }
+    final made = Prepared(session, base.request, base.around, base.plan,
+        [PreparedFrame(frame.plan, actions, null, frame.drawings)], base.imagesLoaded, base.fromApp);
+    BlockBoard.boards[made] = this;
+    frames[of.state] = made;
+    final boxes = <String, PlacedBlock>{};
+    final blocks = frame.plan.blocks;
+    for (var i = 0; i < blocks.length; i++) {
+      boxes[blocks[i].block.id] = blocks[i];
+    }
+    _boxes[of.state] = boxes;
   }
 
   static SafeAction _standIn(PreparedFrame frame) {
