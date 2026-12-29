@@ -38,6 +38,11 @@ TextPainter _text(String words, double size, int weight, int color, double? heig
       maxLines: lines,
     )..layout(minWidth: least, maxWidth: width);
 
+/// A drawing as large as its box, made by [draw] inside the guard, again whenever [repaint] tells.
+@pragma('vm:never-inline')
+Widget _drawn(Board board, void Function(Canvas c, Size size) draw, Listenable? repaint) =>
+    CustomPaint(painter: GuardedPainter(board.session, draw, repaint: repaint), size: Size.infinite);
+
 /// What the add-on draws itself: an option's mark, and the stars and faces of a rating.
 class Marks extends StatelessWidget {
   const Marks(this.board, this.placed, this.piece, {super.key});
@@ -47,8 +52,7 @@ class Marks extends StatelessWidget {
   final Piece piece;
 
   @override
-  Widget build(BuildContext context) =>
-      CustomPaint(painter: GuardedPainter(board.session, _draw, repaint: board.changed), size: Size.infinite);
+  Widget build(BuildContext context) => _drawn(board, _draw, board.changed);
 
   void _draw(Canvas c, Size size) {
     if (piece.ask == null) return;
@@ -130,7 +134,7 @@ class ChosenBox extends StatelessWidget {
   final ResolvedStyle style;
 
   @override
-  Widget build(BuildContext context) => CustomPaint(painter: GuardedPainter(board.session, _draw), size: Size.infinite);
+  Widget build(BuildContext context) => _drawn(board, _draw, null);
 
   void _draw(Canvas c, Size size) {
     final s = style;
@@ -162,8 +166,7 @@ class CopyWord extends StatelessWidget {
   final Piece piece;
 
   @override
-  Widget build(BuildContext context) =>
-      CustomPaint(painter: GuardedPainter(board.session, _draw, repaint: board.changed), size: Size.infinite);
+  Widget build(BuildContext context) => _drawn(board, _draw, board.changed);
 
   void _draw(Canvas c, Size size) {
     final words = board.text(board.copiedShown ? piece.copiedId : piece.copyId);
@@ -333,7 +336,7 @@ class FieldState extends State<FieldBox> with GuardedState<FieldBox> implements 
           excludeSemantics: true,
           child: Stack(fit: StackFit.expand, children: [
             widget.leaf,
-            CustomPaint(painter: GuardedPainter(board.session, _draw, repaint: board.changed), size: Size.infinite),
+            _drawn(board, _draw, board.changed),
           ]),
         );
       });
