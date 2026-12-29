@@ -302,6 +302,14 @@ abstract final class Lay {
   static const int _progress = 6;
   static const List<String> _names = ['text', 'option', 'field', 'submit', 'skip', 'rating', 'progress'];
 
+  /// The font size, weight and line height the design leaves unset.
+  @pragma('vm:never-inline')
+  static void _under(ResolvedStyle s, RawStyle? raw, double size, int weight, double line) {
+    if (raw == null || raw.fontSize.isNaN) s.fontSize = size;
+    if (raw == null || raw.fontWeight == 0) s.fontWeight = weight;
+    if (raw == null || raw.lineHeight.isNaN) s.lineHeight = line;
+  }
+
   /// The style of one part of a Question (a new one each time).
   @pragma('vm:never-inline')
   static ResolvedStyle _look(LayoutPass pass, Piece piece, Block block, int part) {
@@ -313,9 +321,7 @@ abstract final class Lay {
       final s = _probe(pass, button >= 0 ? BlockKind.button : (part == _progress ? BlockKind.progress : BlockKind.text), raw,
           math.max(button, 0));
       if (part == _text) {
-        if (raw == null || raw.fontSize.isNaN) s.fontSize = 18;
-        if (raw == null || raw.fontWeight == 0) s.fontWeight = 600;
-        if (raw == null || raw.lineHeight.isNaN) s.lineHeight = 1.3;
+        _under(s, raw, 18, 600, 1.3);
       } else if (part <= _field) {
         final option = part == _option;
         if (option && (raw == null || raw.fontWeight == 0)) s.fontWeight = 500;
@@ -441,7 +447,7 @@ abstract final class Lay {
       final cells = <Block>[];
       final base = '$id\$r';
       for (var n = 0; n < 5; n++) {
-        final cell = _part(base, '${n + 1}', BlockKind.icon, _square(44, colour), ask.faces ? 'face' : 'star', block, null);
+        final cell = _part(base, const ['1', '2', '3', '4', '5'][n], BlockKind.icon, _square(44, colour), ask.faces ? 'face' : 'star', block, null);
         _mark(cell, ask, n, index, true);
         _add(cells, cell);
       }
@@ -548,9 +554,7 @@ abstract final class Lay {
       }
     } else {
       // The Custom design's defaults, under what the design sets
-      if (raw.fontSize.isNaN) style.fontSize = 17;
-      if (raw.fontWeight == 0) style.fontWeight = 700;
-      if (raw.lineHeight.isNaN) style.lineHeight = 1.25;
+      _under(style, raw, 17, 700, 1.25);
       if (raw.letterSpacing.isNaN) style.letterSpacing = 1;
       if (!_setColor(raw.color)) style.color = _ink;
       if (!_setColor(raw.background) && raw.gradient == null && raw.backgroundImage == null) style.background = _badgeFill;
