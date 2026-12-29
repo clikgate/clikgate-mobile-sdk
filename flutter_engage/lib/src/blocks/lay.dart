@@ -60,10 +60,12 @@ MessagePlan? planStates(RenderInput input, MessagePlan Function(String? state, i
 List<FramePlan> otherStates(MessagePlan plan) {
   final own = plan.frames.isEmpty ? null : stateFrames[plan.frames.first];
   if (own == null) return const [];
-  return [
-    for (final other in own.plans)
-      if (!identical(other, plan)) ...other.frames,
-  ];
+  final frames = <FramePlan>[];
+  for (var i = 0; i < own.plans.length; i++) {
+    final other = own.plans[i];
+    if (!identical(other, plan)) frames.addAll(other.frames);
+  }
+  return frames;
 }
 
 /// Adds [item] to [list] (one copy of the code that grows a list).
@@ -137,6 +139,11 @@ BlockTaps? blockTaps(List<PlacedBlock> blocks, List<HitArea> candidates) {
   // A Question's parts are never dropped and never counted, and a box over one of them loses its tap
   final counted = <HitArea>[];
   final eligible = <HitArea>[];
+  final buttons = <String>[];
+  for (var i = 0; i < blocks.length; i++) {
+    final block = blocks[i].block;
+    if (block.kind == BlockKind.button && (closed || block.id == asking)) _add(buttons, block.id);
+  }
   for (var i = 0; i < own.length; i++) {
     final box = own[i];
     final area = _area(box);
@@ -146,14 +153,15 @@ BlockTaps? blockTaps(List<PlacedBlock> blocks, List<HitArea> candidates) {
   return (
     counted,
     eligible,
-    (List<HitArea> kept) => [
-          for (final box in blocks)
-            if (_named(kept, box.block.id) || parts.contains(box)) _area(box),
-        ],
-    [
-      for (final box in blocks)
-        if (box.block.kind == BlockKind.button && (closed || box.block.id == asking)) box.block.id,
-    ],
+    (List<HitArea> kept) {
+      final taking = <HitArea>[];
+      for (var i = 0; i < blocks.length; i++) {
+        final box = blocks[i];
+        if (_named(kept, box.block.id) || parts.contains(box)) _add(taking, _area(box));
+      }
+      return taking;
+    },
+    buttons,
   );
 }
 
