@@ -180,6 +180,8 @@ class Board {
       ..shown -= 1
       ..closedAt = MsgClock.micros();
     _closeFields();
+    // A story's part left before its question was sent runs on
+    if (_held) view.widget.shown.onHold?.call(false);
     changed.dispose();
   }
 
@@ -672,8 +674,13 @@ class BoardViewState extends State<BoardView> with GuardedState<BoardView>, Sing
         if (motion.isCompleted && _from != null) update(() => _from = null);
       }, board.session);
 
-  /// "Copied" shows for two seconds, from the last tap.
-  void copied() => _run(Times.copied, true);
+  /// "Copied" shows for two seconds, from the last tap. A change still drawn (the confetti) ends first: the
+  /// controller counts the two seconds now.
+  void copied() {
+    if (_from != null) update(() => _from = null);
+    _haptic = false;
+    _run(Times.copied, true);
+  }
 
   MessageSurface _surface(String name) {
     final shown = widget.shown;

@@ -165,6 +165,11 @@ abstract final class LayoutEngine {
       try {
         final message = _Message(inputs[i], deadline)..lay();
         if (message.carousel || message.passes.length != 1) throw const Refused(SkipReason.invalidLayout);
+        // A Question or a Reveal is drawn in its states, which a rotation doesn't plan: such a message is left out of
+        // one, reported, and shows where it is the only message
+        if (MessageBlocks.installed != null && inputs[i].message.frames.first.blocks.any((block) => block.extra != null)) {
+          throw const Refused(SkipReason.blockNotDrawn);
+        }
         // Its own limits at its own height first, then laid out again to share the height
         message.finish();
         message.passes.single.relay(double.nan);

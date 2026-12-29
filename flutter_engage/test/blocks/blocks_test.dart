@@ -179,8 +179,8 @@ Map<String, Object?> darkCard(Map<String, Object?> block) {
   };
 }
 
-/// A story of one part of 3 seconds that asks [single].
-Map<String, Object?> storyWithQuestion(int n) => document(
+/// A story whose first part, of 3 seconds, asks [single]; [more] parts after it.
+Map<String, Object?> storyWithQuestion(int n, {List<Map<String, Object?>> more = const []}) => document(
       id: messageId(n),
       message: {
         'schema_version': 2,
@@ -212,6 +212,7 @@ Map<String, Object?> storyWithQuestion(int n) => document(
                 ],
               },
             },
+            ...more,
           ],
         },
         'translations': {
@@ -525,6 +526,64 @@ void main() {
       await kit.end();
       handle.dispose();
     });
+    testWidgets('a part left before its question was sent lets the story run on', (tester) async {
+      final handle = tester.ensureSemantics();
+      useBlocks();
+      final kit = HubKit.make(tester);
+      kit.server.publish(storyWithQuestion(1, more: [
+        {
+          'id': 'p2',
+          'design_mode': 'custom',
+          'duration_seconds': 3,
+          'root': {
+            'id': 'p2_root',
+            'type': 'container',
+            'children': [
+              {'id': 'p2_title', 'type': 'heading', 'text': 'thanks'},
+            ],
+          },
+        },
+      ]));
+      await kit.launch();
+      await tester.pumpWidget(kit.app(const [ClikgatePlace(storyPlace), Text('the app')]));
+      await kit.settle(const Duration(seconds: 2));
+      await tester.tap(find.bySemanticsLabel(RegExp('^Story: Offers, ')));
+      await kit.settle();
+      await tapNamed(kit, 'A friend');
+      // On to the next part by a tap on the end side of the screen
+      final size = tester.view.physicalSize / tester.view.devicePixelRatio;
+      await tester.tapAt(Offset(size.width - 20, size.height * 0.2));
+      await kit.settle();
+      expect(spoken(tester), contains('Thank you!'));
+      await tester.pump(const Duration(seconds: 5));
+      await kit.settle();
+      expect(kit.runtime.stories.showing, isFalse, reason: 'the second part runs out on its own');
+      await kit.end();
+      handle.dispose();
+    });
+  });
+
+  group('where a place rotates its messages', () {
+    testWidgets('a message with a block is left out of the rotation, and said why', (tester) async {
+      final handle = tester.ensureSemantics();
+      useBlocks();
+      final kit = HubKit.make(tester);
+      kit.server.manifest['settings'] = {
+        ...(kit.server.manifest['settings']! as Map<String, Object?>),
+        'rotating_places': ['home_top'],
+      };
+      kit.server.publish(messageDoc(1, layout: card(question([single])), translations: {'en': words}),
+          delivery: {'priority': 'high'});
+      kit.server.publish(messageDoc(2));
+      await kit.launch();
+      await tester.pumpWidget(kit.app(page));
+      await kit.settle(const Duration(seconds: 6));
+      expect(named('A friend'), findsNothing);
+      expect(kit.server.eventsOf('inapp_render_skipped', ['reason']), contains('${messageId(1)} block_not_drawn'));
+      expectNothingEscaped(tester);
+      await kit.end();
+      handle.dispose();
+    });
   });
 
   group('a reveal from the right and in the dark', () {
@@ -612,6 +671,29 @@ void main() {
       await tapNamed(kit, 'Anything to change?, Tell us');
       await tester.pump();
       expect(await drawn(tester), two, reason: 'the same caret comes back with the keyboard');
+      await kit.end();
+      handle.dispose();
+    });
+  });
+
+  group('a code copied while the confetti still falls', () {
+    testWidgets('ends the change: the block takes touches again, and the reveal is not drawn again', (tester) async {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async => null);
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      final handle = tester.ensureSemantics();
+      final kit = await launched(tester, card(reveal(confetti: true, code: true)), words);
+      await tapNamed(kit, 'Reveal your reward');
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.byType(Show), findsOneWidget);
+      // A screen reader's tap reaches the code before the confetti is gone
+      ask(tester, '\u200ETHANKS10, Copy', SemanticsAction.tap);
+      await tester.pump();
+      expect(find.byType(Show), findsNothing);
+      await kit.settle(const Duration(seconds: 3));
+      expect(find.byType(Show), findsNothing);
+      expect(eventsOf(kit, 'inapp_reveal'), hasLength(1));
+      expectNothingEscaped(tester);
       await kit.end();
       handle.dispose();
     });
