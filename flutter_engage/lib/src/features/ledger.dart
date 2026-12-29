@@ -81,7 +81,8 @@ class Ledger implements LedgerPart {
 
   Map<String, _Seen> _seen = {};
 
-  /// The stories this person opened, as `id:version`, the one opened last at the end.
+  /// The stories this person opened, as `id:version`, the one opened last at the end; with them the marks of the
+  /// messages whose block was revealed or answered.
   final Set<String> _stories = {};
   int _resetAt = 0;
   String? _arrival;
@@ -141,7 +142,8 @@ class Ledger implements LedgerPart {
       final reset = json['reset'];
       _resetAt = reset is int ? reset : 0;
       _arrival = Entry.text(json['arrival']);
-      _stories.addAll(Entry.strings(json['s']).take(keptStories));
+      _stories.addAll(Entry.strings(json['s']).where((key) => key.length > 1));
+      _trimStories();
       if (json['m'] case final Map<Object?, Object?> all) {
         for (final MapEntry(:key, :value) in all.entries) {
           final seen = _Seen.read(value);
@@ -223,11 +225,25 @@ class Ledger implements LedgerPart {
       _stories
         ..remove(key)
         ..add(key);
-      while (_stories.length > keptStories) {
-        _stories.remove(_stories.first);
-      }
+      _trimStories();
       _dirty = true;
     });
+  }
+
+  /// Past [keptStories] stories the one opened longest ago goes first. The marks of a message's block (`r:` revealed,
+  /// `q:` answered, then its id) are counted apart, up to [keptMessages]: stories never push them out.
+  void _trimStories() {
+    var stories = 0;
+    for (final key in _stories) {
+      if (key[1] != ':') stories++;
+    }
+    var marks = _stories.length - stories;
+    for (final key in _stories.toList()) {
+      final mark = key[1] == ':';
+      if (mark ? marks <= keptMessages : stories <= keptStories) continue;
+      _stories.remove(key);
+      mark ? marks-- : stories--;
+    }
   }
 
   /// True when the story [key] (`id:version`) was opened before.

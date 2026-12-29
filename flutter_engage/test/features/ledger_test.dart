@@ -87,6 +87,26 @@ void main() {
       expect(kept, hasLength(Ledger.keptStories));
     });
 
+    test('stories opened never push out the marks of a revealed or answered block', () async {
+      ledger
+        ..saw('r:iam_gift')
+        ..saw('q:iam_poll');
+      for (var i = 0; i < Ledger.keptStories + 50; i++) {
+        ledger.saw('iam_$i:1');
+      }
+      expect(ledger.seen('r:iam_gift'), isTrue);
+      expect(ledger.seen('q:iam_poll'), isTrue);
+      expect(ledger.seen('iam_0:1'), isFalse);
+      await ledger.save();
+      final again = Ledger(files);
+      await again.open(folder);
+      expect(again.seen('r:iam_gift'), isTrue);
+      expect(again.seen('q:iam_poll'), isTrue);
+      expect(again.seen('iam_${Ledger.keptStories + 49}:1'), isTrue);
+      final kept = (jsonDecode((await files.readText(file))!) as Map<Object?, Object?>)['s']! as List<Object?>;
+      expect(kept, hasLength(Ledger.keptStories + 2));
+    });
+
     test('a reset of the limits leaves what was seen', () {
       ledger.saw('iam_a:1');
       ledger.reset(now);
