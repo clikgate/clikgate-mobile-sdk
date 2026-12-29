@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import '../layout/plan.dart';
 import '../layout/styles.dart';
 import '../runtime/runtime.dart';
+import '../safety/guard.dart';
 import '../view/guarded.dart';
 import 'board.dart';
 import 'pieces.dart';
@@ -17,9 +18,9 @@ const int _ink = 0xFF1A1A1A;
 int _on(int color) =>
     ((color >> 16 & 255) * 299 + (color >> 8 & 255) * 587 + (color & 255) * 114) ~/ 1000 > 150 ? _ink : 0xFFFFFFFF;
 
-/// [words] laid out in the app's font, at most [width] wide; one line when [lines] is 1.
+/// [words] laid out in the app's font, at least [least] and at most [width] wide; one line when [lines] is 1.
 TextPainter _text(String words, double size, int weight, int color, double? height, TextDirection direction,
-        TextAlign align, double width, int? lines) =>
+        TextAlign align, double least, double width, int? lines) =>
     TextPainter(
       text: TextSpan(
         text: words,
@@ -35,7 +36,7 @@ TextPainter _text(String words, double size, int weight, int color, double? heig
       textAlign: align,
       textScaler: TextScaler.noScaling,
       maxLines: lines,
-    )..layout(maxWidth: width);
+    )..layout(minWidth: least, maxWidth: width);
 
 /// What the add-on draws itself: an option's mark, and the stars and faces of a rating.
 class Marks extends StatelessWidget {
@@ -168,7 +169,7 @@ class CopyWord extends StatelessWidget {
     final words = board.text(board.copiedShown ? piece.copiedId : piece.copyId);
     if (words == null) return;
     final text = _text(words, 13 * piece.scale, 600, placed.style.color != 0 ? placed.style.color : _ink, null,
-        board.view.direction, TextAlign.start, double.infinity, 1);
+        board.view.direction, TextAlign.start, 0, double.infinity, 1);
     text.paint(c, Offset((size.width - text.width) / 2, (size.height - text.height) / 2));
     text.dispose();
   }
@@ -352,7 +353,10 @@ class FieldState extends State<FieldBox> with GuardedState<FieldBox> implements 
         hint ? (ink & 0xFFFFFF) | 0x99000000 : ink,
         s.lineHeight,
         board.view.direction,
-        const [TextAlign.start, TextAlign.center, TextAlign.end][widget.placed.textAlign.index],
+        // The plan's sides are already the screen's: start is the left
+        const [TextAlign.left, TextAlign.center, TextAlign.right][widget.placed.textAlign.index],
+        // As wide as the field, so the lines take its alignment and its direction
+        math.max(0, inner.width),
         math.max(0, inner.width),
         null);
     c.clipRect(inner);
@@ -360,9 +364,10 @@ class FieldState extends State<FieldBox> with GuardedState<FieldBox> implements 
     final top = inner.top + math.min(0, inner.height - text.height);
     text.paint(c, Offset(inner.left, top));
     if (isOpen) {
-      // The caret, at the end of what is typed: the end side of the last line's runs
+      // The caret, at the end of what is typed: the end side of the last line's runs; at the start side of an
+      // empty field. From the right it stands to the left of that point, and always inside the field
       final rtl = board.view.direction == TextDirection.rtl;
-      var x = 0.0;
+      var x = rtl ? text.width : 0.0;
       var y = -1.0;
       if (!hint) {
         for (final box in text.getBoxesForSelection(TextSelection(baseOffset: 0, extentOffset: typed.length),
@@ -374,7 +379,9 @@ class FieldState extends State<FieldBox> with GuardedState<FieldBox> implements 
           }
         }
       }
-      c.drawRect(Rect.fromLTWH(inner.left + x.clamp(0, text.width), top + math.max(0, y), 1.5, scaled * s.lineHeight),
+      c.drawRect(
+          Rect.fromLTWH(inner.left + (rtl ? x - 1.5 : x).clamp(0, math.max(0, text.width - 1.5)), top + math.max(0, y),
+              1.5, scaled * s.lineHeight),
           Paint()..color = Color(ink));
     }
     text.dispose();
@@ -426,6 +433,12 @@ class Show extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Inside the guard, with the session read from the message itself: a fault here ends the message
+    final session = view.widget.shown.prepared.session;
+    return view.guarded(session, () => _build(session));
+  }
+
+  Widget _build(MessageSession session) {
     final scale = plan.widthUnits > 0 ? plan.width / plan.widthUnits : 1.0;
     final rect = Rect.fromLTWH(holder.x * scale, holder.y * scale, holder.w * scale, holder.h * scale);
     final shape = RRect.fromRectAndRadius(rect, Radius.circular(holder.radius * scale));
@@ -441,7 +454,9 @@ class Show extends StatelessWidget {
       Positioned.fill(
         child: IgnorePointer(
           child: ExcludeSemantics(
-            child: AnimatedBuilder(animation: motion, builder: (_, __) => _frame(view.elapsed, shape, colors)),
+            child: AnimatedBuilder(
+                animation: motion,
+                builder: (_, __) => view.guarded(session, () => _frame(view.elapsed, shape, colors))),
           ),
         ),
       ),

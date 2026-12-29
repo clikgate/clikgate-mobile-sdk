@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:clikgate_engage/blocks.dart';
 import 'package:clikgate_engage/clikgate_engage.dart';
+import 'package:clikgate_engage/src/blocks/board.dart' show BoardView, BoardViewState;
 import 'package:clikgate_engage/src/blocks/parts.dart' show FieldBox, Show;
 import 'package:clikgate_engage/src/layout/blocks.dart';
 import 'package:clikgate_engage/src/layout/engine.dart';
@@ -728,7 +729,140 @@ void main() {
     });
   });
 
+  group('a short answer aligned and from the right', () {
+    /// The field's pixels: the whole picture it is drawn in, its width, and the field's box in it.
+    Future<(Uint8List, int, Rect)> pixels(WidgetTester tester) async {
+      final field = tester.renderObject<RenderBox>(
+          find.descendant(of: find.byType(FieldBox), matching: find.byType(CustomPaint)).last);
+      RenderObject? at = field;
+      while (at != null && at is! RenderRepaintBoundary) {
+        at = at.parent;
+      }
+      final boundary = at! as RenderRepaintBoundary;
+      final box = MatrixUtils.transformRect(field.getTransformTo(boundary), Offset.zero & field.size);
+      final (bytes, width) = await tester.runAsync(() async {
+        final image = await boundary.toImage();
+        final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+        final width = image.width;
+        image.dispose();
+        return (data!.buffer.asUint8List(), width);
+      }) as (Uint8List, int);
+      return (bytes, width, box);
+    }
+
+    /// Where across the field it changed since [before], as a share of its width from its left edge: the middle
+    /// of the columns that differ.
+    Future<double> across(WidgetTester tester, Uint8List before) async {
+      final (bytes, width, box) = await pixels(tester);
+      var first = -1;
+      var last = -1;
+      for (var x = box.left.ceil(); x < box.right.floor(); x++) {
+        for (var y = box.top.ceil(); y < box.bottom.floor(); y++) {
+          final p = (y * width + x) * 4;
+          var differs = false;
+          for (var k = 0; k < 4; k++) {
+            if (bytes[p + k] != before[p + k]) differs = true;
+          }
+          if (differs) {
+            if (first < 0) first = x;
+            last = x;
+            break;
+          }
+        }
+      }
+      expect(first, isNonNegative, reason: 'something is drawn');
+      return ((first + last) / 2 - box.left) / box.width;
+    }
+
+    Future<HubKit> shown(WidgetTester tester, String align, {bool rtl = false}) async {
+      useBlocks();
+      final kit = HubKit.make(tester);
+      kit.server.publish(messageDoc(1,
+          layout: card({
+            ...question([short]),
+            'styles': {
+              'field': {'text_align': align},
+            },
+          }),
+          translations: {rtl ? 'ar' : 'en': words},
+          more: rtl ? {'default_language': 'ar'} : const {}));
+      await kit.launch();
+      await tester.pumpWidget(kit.app(page));
+      await kit.settle(const Duration(seconds: 2));
+      return kit;
+    }
+
+    for (final (align, rtl, side) in [
+      ('start', false, 'left'),
+      ('center', false, 'middle'),
+      ('end', false, 'right'),
+      ('start', true, 'right'),
+      ('center', true, 'middle'),
+      ('end', true, 'left'),
+    ]) {
+      testWidgets('text_align $align${rtl ? ' from the right' : ''}: what is typed grows on the $side',
+          (tester) async {
+        final handle = tester.ensureSemantics();
+        final kit = await shown(tester, align, rtl: rtl);
+        await tapNamed(kit, 'Anything to change?, Tell us');
+        await tester.pump();
+        tester.testTextInput.enterText('ab');
+        await tester.idle();
+        await tester.pump();
+        final (two, _, _) = await pixels(tester);
+        tester.testTextInput.enterText('abab');
+        await tester.idle();
+        await tester.pump();
+        // What changed: the two letters more, and the caret after them
+        final share = await across(tester, two);
+        switch (side) {
+          case 'left':
+            expect(share, lessThan(0.3));
+          case 'right':
+            expect(share, greaterThan(0.7));
+          default:
+            expect(share, closeTo(0.5, 0.1));
+        }
+        await kit.end();
+        handle.dispose();
+      });
+    }
+
+    for (final rtl in [false, true]) {
+      testWidgets('the caret of an empty field stands on its start side${rtl ? ', from the right' : ''}',
+          (tester) async {
+        final handle = tester.ensureSemantics();
+        final kit = await shown(tester, 'start', rtl: rtl);
+        final (closed, _, _) = await pixels(tester);
+        await tapNamed(kit, 'Anything to change?, Tell us');
+        await tester.pump();
+        final share = await across(tester, closed);
+        expect(share, rtl ? greaterThan(0.9) : lessThan(0.1));
+        await kit.end();
+        handle.dispose();
+      });
+    }
+  });
+
   group('the guard', () {
+    testWidgets('an error while a part of the block is drawn again closes the message, with no error widget',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      final kit = await launched(tester, card(question([single])), words);
+      expect(spoken(tester), contains('One quick question'));
+      // What the board knows is broken under it: the next time its parts are drawn they fail
+      final board = tester.state<BoardViewState>(find.byType(BoardView)).board;
+      board.frames.clear();
+      board.poke();
+      await tester.pump();
+      await kit.settle();
+      expectNothingEscaped(tester);
+      expect(spoken(tester), isNot(contains('One quick question')));
+      expect(find.text('the app'), findsOneWidget);
+      await kit.end();
+      handle.dispose();
+    });
+
     testWidgets('an error in the add-on closes the message and never reaches the app', (tester) async {
       final handle = tester.ensureSemantics();
       useBlocks(const Breaks());
