@@ -15,8 +15,10 @@
 # features, which such an app carries already, and is not in the measure.
 #
 # The Question and Reveal blocks are an add-on of their own too (package:clikgate_engage/blocks.dart), which an
-# app that shows them turns on with one call. They are measured apart, with a limit of their own: the same app with
-# that call (lib/main_blocks.dart) minus the app without it, compressed the same way. Nothing of them is in the
+# app that shows them turns on with one call. They are measured apart, with a limit of their own: the app with the
+# add-on and one text field (lib/main_field.dart), with that call (lib/main_blocks.dart) and without it, the
+# difference compressed the same way. Nearly every app has a text field, and with it the keyboard code the blocks'
+# short answer uses; in an app with no text field at all the blocks add about 15 KB more. Nothing of them is in the
 # figure above, and they have no native side.
 #
 # To that the add-on's small native side is added, compressed the same way (one Kotlin class on Android, one
@@ -80,7 +82,7 @@ while [ $# -gt 0 ]; do
     --ios) IOS=1; shift ;;
     --keep) KEEP=1; shift ;;
     --from) FROM="$2"; shift 2 ;;
-    -h|--help) sed -n '2,39p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,41p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -156,18 +158,20 @@ fi
 if [ -z "$FROM" ]; then
   android base main_base.dart
   android engage main_engage.dart
+  android field main_field.dart
   android blocks main_blocks.dart
 fi
 report Android "$work/android-base/arm64-v8a/app.so" "$work/android-engage/arm64-v8a/app.so" "$NATIVE_ANDROID_BYTES" "$NATIVE_ANDROID_PACKED_BYTES"
-report_blocks Android "$work/android-engage/arm64-v8a/app.so" "$work/android-blocks/arm64-v8a/app.so"
+report_blocks Android "$work/android-field/arm64-v8a/app.so" "$work/android-blocks/arm64-v8a/app.so"
 if [ $IOS = 1 ]; then
   if [ -z "$FROM" ]; then
     ios base main_base.dart
     ios engage main_engage.dart
+    ios field main_field.dart
     ios blocks main_blocks.dart
   fi
   report iOS "$work/ios-base/App" "$work/ios-engage/App" "$NATIVE_IOS_BYTES" "$NATIVE_IOS_PACKED_BYTES"
-  report_blocks iOS "$work/ios-engage/App" "$work/ios-blocks/App"
+  report_blocks iOS "$work/ios-field/App" "$work/ios-blocks/App"
 fi
 echo "--- the add-on's libraries (instruction bytes, Android arm64)"
 (cd "$here" && "$DART" tool/size/report.dart "$work/engage.sizes.json")
