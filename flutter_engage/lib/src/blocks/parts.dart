@@ -4,7 +4,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import '../layout/model.dart' as layout;
 import '../layout/plan.dart';
 import '../layout/styles.dart';
 import '../runtime/runtime.dart';
@@ -18,12 +17,25 @@ const int _ink = 0xFF1A1A1A;
 int _on(int color) =>
     ((color >> 16 & 255) * 299 + (color >> 8 & 255) * 587 + (color & 255) * 114) ~/ 1000 > 150 ? _ink : 0xFFFFFFFF;
 
-TextStyle _text(double size, int weight, int color) => TextStyle(
-      color: Color(color),
-      fontFamily: MessagesRuntime.instance.meter.family,
-      fontSize: size,
-      fontWeight: FontWeight.values[(weight ~/ 100 - 1).clamp(0, 8)],
-    );
+/// [words] laid out in the app's font, at most [width] wide; one line when [lines] is 1.
+TextPainter _text(String words, double size, int weight, int color, double? height, TextDirection direction,
+        TextAlign align, double width, int? lines) =>
+    TextPainter(
+      text: TextSpan(
+        text: words,
+        style: TextStyle(
+          color: Color(color),
+          fontFamily: MessagesRuntime.instance.meter.family,
+          fontSize: size,
+          fontWeight: FontWeight.values[(weight ~/ 100 - 1).clamp(0, 8)],
+          height: height,
+        ),
+      ),
+      textDirection: direction,
+      textAlign: align,
+      textScaler: TextScaler.noScaling,
+      maxLines: lines,
+    )..layout(maxWidth: width);
 
 /// What the add-on draws itself: an option's mark, and the stars and faces of a rating.
 class Marks extends StatelessWidget {
@@ -62,9 +74,7 @@ class Marks extends StatelessWidget {
       for (var k = 0; k < 10; k++) {
         final angle = -math.pi / 2 + k * math.pi / 5;
         final far = m * (k.isEven ? 0.38 : 0.16);
-        final x = cx + math.cos(angle) * far;
-        final y = cy + m * 0.02 + math.sin(angle) * far;
-        k == 0 ? path.moveTo(x, y) : path.lineTo(x, y);
+        _to(path, k, cx + math.cos(angle) * far, cy + m * 0.02 + math.sin(angle) * far);
       }
       path.close();
     } else if (face) {
@@ -73,7 +83,8 @@ class Marks extends StatelessWidget {
     } else {
       // A ring for a single choice, a square for several; filled, with a tick, when chosen
       final corner = piece.ask!.kind == 0 ? m / 2 : m / 5;
-      path.addRRect(RRect.fromRectAndRadius((Offset.zero & size).deflate(line), Radius.circular(math.max(0, corner - line))));
+      path.addRRect(
+          RRect.fromRectAndRadius((Offset.zero & size).deflate(line), Radius.circular(math.max(0, corner - line))));
     }
     c.drawPath(path, paint);
     if (star || !face && !chosen) return;
@@ -87,18 +98,23 @@ class Marks extends StatelessWidget {
       // From the worst to the best: the mouth turns from down to up
       final turn = (n - 2) / 2;
       final y = cy + m * 0.12 - turn * m * 0.04;
-      detail
-        ..moveTo(cx - m * 0.15, y)
-        ..quadraticBezierTo(cx, cy + m * 0.12 + turn * m * 0.16, cx + m * 0.15, y);
+      _to(detail, 0, cx - m * 0.15, y);
+      detail.quadraticBezierTo(cx, cy + m * 0.12 + turn * m * 0.16, cx + m * 0.15, y);
     } else {
       paint.strokeWidth = line * 1.2;
-      detail
-        ..moveTo(w * 0.27, h * 0.52)
-        ..lineTo(w * 0.43, h * 0.68)
-        ..lineTo(w * 0.74, h * 0.33);
+      for (var k = 0; k < 3; k++) {
+        _to(detail, k, w * _tick[2 * k], h * _tick[2 * k + 1]);
+      }
     }
     c.drawPath(detail, paint..style = PaintingStyle.stroke);
   }
+
+  /// A tick's corners, as shares of the box.
+  static const List<double> _tick = [0.27, 0.52, 0.43, 0.68, 0.74, 0.33];
+
+  /// Starts [path] at the point ([k] 0) or draws a line to it.
+  @pragma('vm:never-inline')
+  static void _to(Path path, int k, double x, double y) => k == 0 ? path.moveTo(x, y) : path.lineTo(x, y);
 }
 
 /// An option's box as it is drawn while chosen: its fill and border over the box it was made with.
@@ -115,7 +131,8 @@ class ChosenBox extends StatelessWidget {
   void _draw(Canvas c, Size size) {
     final s = style;
     final half = math.min(size.width, size.height) / 2;
-    final shape = RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(s.pill ? size.height / 2 : math.min(s.cornerRadius, half)));
+    final shape = RRect.fromRectAndRadius(
+        Offset.zero & size, Radius.circular(s.pill ? size.height / 2 : math.min(s.cornerRadius, half)));
     if (s.background != 0) c.drawRRect(shape, Paint()..color = Color(s.background));
     if (s.borderWidth > 0 && s.borderColor != 0) {
       final width = math.min(s.borderWidth, half);
@@ -144,12 +161,8 @@ class CopyWord extends StatelessWidget {
   void _draw(Canvas c, Size size) {
     final words = board.text(board.copiedShown ? piece.copiedId : piece.copyId);
     if (words == null) return;
-    final text = TextPainter(
-      text: TextSpan(text: words, style: _text(13 * piece.scale, 600, placed.style.color != 0 ? placed.style.color : _ink)),
-      textDirection: board.view.direction,
-      textScaler: TextScaler.noScaling,
-      maxLines: 1,
-    )..layout();
+    final text = _text(words, 13 * piece.scale, 600, placed.style.color != 0 ? placed.style.color : _ink, null,
+        board.view.direction, TextAlign.start, double.infinity, 1);
     text.paint(c, Offset((size.width - text.width) / 2, (size.height - text.height) / 2));
     text.dispose();
   }
@@ -286,7 +299,11 @@ class FieldState extends State<FieldBox> with GuardedState<FieldBox> implements 
   Widget build(BuildContext context) => guarded(board.session, () {
         final ask = widget.piece.ask;
         final label = [
-          for (final words in [board.text(ask?.textId), board.text(ask?.hintId), fill(board.words[3], [ask?.most ?? 0])])
+          for (final words in [
+            board.text(ask?.textId),
+            board.text(ask?.hintId),
+            fill(board.words[3], [ask?.most ?? 0])
+          ])
             if (words != null) words,
         ].join(', ');
         return Semantics(
@@ -312,17 +329,16 @@ class FieldState extends State<FieldBox> with GuardedState<FieldBox> implements 
     final ink = s.color != 0 ? s.color : _ink;
     final scaled = s.fontSize * widget.piece.scale;
     final inner = Rect.fromLTRB(s.padLeft, s.padTop, size.width - s.padRight, size.height - s.padBottom);
-    final text = TextPainter(
-      text: TextSpan(
-          text: words, style: _text(scaled, s.fontWeight, hint ? (ink & 0xFFFFFF) | 0x99000000 : ink).copyWith(height: s.lineHeight)),
-      textDirection: board.view.direction,
-      textAlign: switch (widget.placed.textAlign) {
-        layout.Align.center => TextAlign.center,
-        layout.Align.end => TextAlign.end,
-        layout.Align.start => TextAlign.start,
-      },
-      textScaler: TextScaler.noScaling,
-    )..layout(maxWidth: math.max(0, inner.width));
+    final text = _text(
+        words,
+        scaled,
+        s.fontWeight,
+        hint ? (ink & 0xFFFFFF) | 0x99000000 : ink,
+        s.lineHeight,
+        board.view.direction,
+        const [TextAlign.start, TextAlign.center, TextAlign.end][widget.placed.textAlign.index],
+        math.max(0, inner.width),
+        null);
     c.clipRect(inner);
     // Taller than the field: its last lines show
     final top = inner.top + math.min(0, inner.height - text.height);
@@ -372,7 +388,8 @@ class _Clip extends CustomClipper<Path> {
 /// each the whole frame as Engage draws it, moved, turned or faded inside the block's box. No box moves for good
 /// and nothing is laid out.
 class Show extends StatelessWidget {
-  const Show(this.view, this.motion, this.kind, this.confetti, this.now, this.before, this.holder, this.plan, {super.key});
+  const Show(this.view, this.motion, this.kind, this.confetti, this.now, this.before, this.holder, this.plan,
+      {super.key});
 
   final BoardViewState view;
   final Animation<double> motion;
@@ -433,25 +450,17 @@ class Show extends StatelessWidget {
       // The reward underneath; the cover's halves swing out about their outer edges, gone in the last 200 ms
       final turn = Curves.easeInOut.transform(t) * math.pi / 2;
       final fade = (length - ms) / 200;
-      final half = rect.width / 2;
-      layers
-        ..add(_layer(now, shape, 0, mid, 1, 1))
-        ..add(_layer(
-            before,
-            RRect.fromRectAndCorners(Rect.fromLTWH(rect.left, rect.top, half, rect.height),
-                topLeft: shape.tlRadius, bottomLeft: shape.blRadius),
-            -turn,
-            rect.centerLeft,
-            1,
-            fade))
-        ..add(_layer(
-            before,
-            RRect.fromRectAndCorners(Rect.fromLTWH(rect.left + half, rect.top, half, rect.height),
-                topRight: shape.trRadius, bottomRight: shape.brRadius),
-            turn,
-            rect.centerRight,
-            1,
-            fade));
+      layers.add(_layer(now, shape, 0, mid, 1, 1));
+      for (var side = -1.0; side < 2; side += 2) {
+        final left = side < 0;
+        final half = RRect.fromRectAndCorners(
+            Rect.fromLTRB(left ? rect.left : mid.dx, rect.top, left ? mid.dx : rect.right, rect.bottom),
+            topLeft: left ? shape.tlRadius : Radius.zero,
+            bottomLeft: left ? shape.blRadius : Radius.zero,
+            topRight: left ? Radius.zero : shape.trRadius,
+            bottomRight: left ? Radius.zero : shape.brRadius);
+        layers.add(_layer(before, half, side * turn, left ? rect.centerLeft : rect.centerRight, 1, fade));
+      }
     } else if (kind == Times.burst) {
       // The cover swells, then is gone: its pieces fly out and fade while the reward grows in
       final grow = math.min(1.0, (ms - 200) / 300);
@@ -535,8 +544,7 @@ class Show extends StatelessWidget {
       final colour = Color(colors.isEmpty ? _ink : colors[i % colors.length]);
       c
         ..save()
-        ..translate(
-            falling ? size.width * a + 12 * math.sin(e * 6) * t : rect.center.dx + math.cos(angle) * far,
+        ..translate(falling ? size.width * a + 12 * math.sin(e * 6) * t : rect.center.dx + math.cos(angle) * far,
             falling ? (size.height + 20) * (0.7 + 0.6 * e) * t - 10 : rect.center.dy + math.sin(angle) * far)
         ..rotate(a * 2 * math.pi + 3 * math.pi * (e - 0.5) * t)
         ..drawRect(const Rect.fromLTWH(-3, -2, 6, 4), paint..color = colour.withValues(alpha: colour.a * fade))
