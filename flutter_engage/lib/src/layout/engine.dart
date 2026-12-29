@@ -1,5 +1,6 @@
 import '../safety/clock.dart';
 import '../safety/reasons.dart';
+import 'blocks.dart';
 import 'model.dart';
 import 'plan.dart';
 import 'styles.dart';
@@ -139,9 +140,14 @@ abstract final class LayoutEngine {
   /// one frame at its own height.
   static MessagePlan plan(RenderInput input, Deadline deadline) {
     Faults.at(GuardSite.plan);
-    final message = _Message(input, deadline)..lay();
-    if (message.carousel) _share(message.passes);
-    return message.finish();
+    MessagePlan one(String? state, int at) {
+      final message = _Message(input, deadline, state, at)..lay();
+      if (message.carousel) _share(message.passes);
+      return message.finish();
+    }
+
+    // A message with an optional block is laid out in every state of the block, and must fit in each
+    return MessageBlocks.installed?.plan(input, one) ?? one(null, 0);
   }
 
   /// Plans the messages of a place that rotates them (inline banners and cards, in the order shown; at most
@@ -178,7 +184,7 @@ abstract final class LayoutEngine {
   /// have different scales). An Image banner is centred in that height; every other root is laid out again with
   /// it as a height its parent fixed. A difference below a billionth of a unit is the same height, so the noise
   /// of converting between units never lays a frame out again.
-  static void _share(List<_Pass> passes) {
+  static void _share(List<LayoutPass> passes) {
     var tallest = 0.0;
     for (final pass in passes) {
       tallest = _max(tallest, pass.top.h * pass.scale);
@@ -215,16 +221,21 @@ abstract final class LayoutEngine {
 
 /// One message being planned: its checks, then one pass for the message or for each slide shown.
 final class _Message {
-  _Message(this.input, this.deadline)
+  _Message(this.input, this.deadline, [this.state, this.at = 0])
       : carousel = input.message.format == MessageFormat.inlineCarousel;
 
   final RenderInput input;
   final Deadline deadline;
   final bool carousel;
 
+  /// The state its optional block is laid out in (null: its first), and that state's place among the block's
+  /// states: its frames are numbered from there, so the pictures of two states never share a name.
+  final String? state;
+  final int at;
+
   /// The width of each frame: the available width, or a carousel's slide width once the slides shown are known.
   double width = 0;
-  final List<_Pass> passes = [];
+  final List<LayoutPass> passes = [];
   bool waiting = false;
 
   /// Text id to its words, cleaned for layout.
@@ -277,7 +288,7 @@ final class _Message {
         ? LayoutEngine.slideWidth(env.availableWidth, message.carousel, shown.length)
         : (message.format.overlay ? env.availableWidth : _min(env.availableWidth, LayoutEngine.columnMaxWidth));
     for (final frame in shown) {
-      passes.add(_Pass(this, frame, _root(frame), width)..lay());
+      passes.add(LayoutPass._(this, frame, _root(frame), width)..lay());
     }
   }
 
@@ -298,7 +309,7 @@ final class _Message {
   MessagePlan finish() {
     final frames = <FramePlan>[];
     for (final pass in passes) {
-      frames.add(pass.finish(frames.length));
+      frames.add(pass.finish(frames.length + at));
     }
     return MessagePlan(input.message.format, frames, input.message.dismiss, input.message.carousel, input.env, width,
         waiting,
@@ -378,25 +389,28 @@ double _offset(Align align, double space, double size) => switch (align) {
 /// [align] as it is on the screen: start and end change sides in a right-to-left language.
 Align _side(Align align, bool rtl) => rtl && align != Align.center ? (align == Align.start ? Align.end : Align.start) : align;
 
-/// The layout of one frame.
-final class _Pass {
-  _Pass(this.owner, this.frame, this.root, double width)
-      : input = owner.input,
-        deadline = owner.deadline,
+/// The layout of one frame. The blocks add-on lays its blocks out with it.
+final class LayoutPass {
+  LayoutPass._(this._owner, this.frame, this.root, double width)
+      : input = _owner.input,
+        deadline = _owner.deadline,
         mode = frame.mode,
         frameWidth = frame.mode.fixedFrame ? Limits.frameWidth : width,
         scale = frame.mode.fixedFrame ? LayoutEngine.designScale(width, frame.mode) : 1.0,
         textScale = frame.mode.fixedFrame
-            ? _clamp(owner.input.env.textScaleFixed, RenderEnvironment.maxTextScale)
-            : _clamp(owner.input.env.textScaleMatch, RenderEnvironment.maxMatchTextScale),
-        theme = owner.input.theme ?? _neutral;
+            ? _clamp(_owner.input.env.textScaleFixed, RenderEnvironment.maxTextScale)
+            : _clamp(_owner.input.env.textScaleMatch, RenderEnvironment.maxMatchTextScale),
+        theme = _owner.input.theme ?? _neutral;
 
   static final MessageTheme _neutral = MessageTheme();
+
+  /// The state the message's optional block is laid out in; null: its first.
+  String? get state => _owner.state;
 
   /// [value] from 1 to [top].
   static double _clamp(double value, double top) => value < 1 ? 1 : (value > top ? top : value);
 
-  final _Message owner;
+  final _Message _owner;
   final RenderInput input;
   final ParsedFrame frame;
   final Block root;
@@ -424,7 +438,7 @@ final class _Pass {
 
   /// Lays the root out (again), with [fixedH] as a height its parent fixed (NaN for none).
   void relay(double fixedH) {
-    top = _lay(root, frameWidth, Direction.vertical, double.nan, fixedH, true);
+    top = layBlock(root, frameWidth, Direction.vertical, double.nan, fixedH, true);
     frameHeight = top.h;
     offset = 0;
     deadline.check();
@@ -440,6 +454,12 @@ final class _Pass {
     }
   }
 
+  /// The style the design gives [block] on this frame.
+  ResolvedStyle style(Block block) => Styles.resolve(block, mode, false, input.env.dark, theme);
+
+  /// The one-line width of the words of text [id] at [size] (already scaled) and [weight].
+  double width(String? id, double size, int weight) => _measure(_words(id), size, 0, _weight(weight));
+
   // ------------------------------------------------------------------------------------------------ texts
 
   /// What is drawn must have its words in the language chosen. A caption whose text has no words is an empty
@@ -452,7 +472,7 @@ final class _Pass {
   }
 
   /// The words of text [id], cleaned; empty for none.
-  String _words(String? id) => owner.words[id] ?? '';
+  String _words(String? id) => _owner.words[id] ?? '';
 
   /// The width of [text] on one line at [size]: its advance, plus [spacing] once for every cluster; never below
   /// zero.
@@ -473,18 +493,24 @@ final class _Pass {
 
   // ------------------------------------------------------------------------------------------------ blocks
 
-  PlacedBlock _lay(Block block, double maxW, Direction parent, double fixedW, double fixedH, bool isRoot) {
+  /// [block] laid out in [maxW], in a container going [parent]'s way; [fixedW] and [fixedH] are sizes its parent
+  /// fixed (NaN: none), and [isRoot] says it is the frame's outermost container (or a state's design).
+  PlacedBlock layBlock(Block block, double maxW, Direction parent, double fixedW, double fixedH, bool isRoot) {
     deadline.check();
     Faults.at(GuardSite.style);
-    final style = Styles.resolve(block, mode, isRoot, input.env.dark, theme);
+    final style = block.look ?? Styles.resolve(block, mode, isRoot, input.env.dark, theme);
     final kind = block.kind;
+    // A block of the blocks add-on: its box is the add-on's
+    final made = block.extra == null ? null : MessageBlocks.installed?.lay(block, this, style, maxW, fixedW, fixedH);
     // Text with a height of its own sits in a box of that height
     if (fixedH.isNaN && (kind.isText || kind.isLabel)) fixedH = style.height;
     // The width it is told to take, else its own, else all it may have
     final width = !fixedW.isNaN ? fixedW : (style.width.isNaN ? maxW : _min(style.width, maxW));
     final PlacedBlock out;
-    if (kind == BlockKind.container) {
-      out = _container(block, style, width, fixedH);
+    if (made != null) {
+      out = made;
+    } else if (kind == BlockKind.container) {
+      out = container(block, style, width, fixedH);
     } else {
       Faults.at(GuardSite.measure);
       final across = parent == Direction.horizontal;
@@ -612,7 +638,8 @@ final class _Pass {
 
   // ------------------------------------------------------------------------------------------------ containers
 
-  PlacedBlock _container(Block block, ResolvedStyle style, double width, double fixedH) {
+  /// A container with [style], [width] wide and at least [fixedH] tall (NaN: no least height).
+  PlacedBlock container(Block block, ResolvedStyle style, double width, double fixedH) {
     final inner = _max(0, width - style.padLeft - style.padRight);
     final clock = input.env.clockMs;
     final kids = [
@@ -635,7 +662,7 @@ final class _Pass {
           final at = kid.style;
           final own = at.positioned && mode != DesignMode.matchApp;
           final w = !own ? width : (!at.positionW.isNaN ? at.positionW : _max(0, width - at.positionX));
-          final item = _lay(kid, w, Direction.layered, w, own ? at.positionH : double.nan, false);
+          final item = layBlock(kid, w, Direction.layered, w, own ? at.positionH : double.nan, false);
           if (own) {
             item.x = at.positionX;
             item.y = at.positionY;
@@ -650,7 +677,7 @@ final class _Pass {
       case Direction.vertical:
         var y = style.padTop;
         for (var i = 0; i < kids.length; i++) {
-          final item = _lay(kids[i], inner, Direction.vertical, double.nan, double.nan, false);
+          final item = layBlock(kids[i], inner, Direction.vertical, double.nan, double.nan, false);
           item.x = style.padLeft + _offset(item.style.align ?? style.align ?? Align.start, inner, item.w);
           item.y = y;
           placed.add(item);
@@ -686,7 +713,7 @@ final class _Pass {
     for (var i = 0; i < count; i++) {
       if (_shares(kids[i])) continue;
       fixed++;
-      used += (items[i] = _lay(kids[i], inner, Direction.horizontal, double.nan, double.nan, false)).w;
+      used += (items[i] = layBlock(kids[i], inner, Direction.horizontal, double.nan, double.nan, false)).w;
     }
     if (fixed > 0 && used + gaps > inner + _eps) {
       // Too wide together: each gets an equal share at most
@@ -696,7 +723,7 @@ final class _Pass {
       var narrowWidth = 0.0;
       for (var i = 0; i < count; i++) {
         if (items[i] == null) continue;
-        final item = items[i] = _lay(kids[i], cap, Direction.horizontal, double.nan, double.nan, false);
+        final item = items[i] = layBlock(kids[i], cap, Direction.horizontal, double.nan, double.nan, false);
         if (item.w < cap - _eps) {
           narrow[i] = true;
           narrowCount++;
@@ -708,7 +735,7 @@ final class _Pass {
         final cap2 = _max(0, (inner - gaps - narrowWidth) / (fixed - narrowCount));
         for (var i = 0; i < count; i++) {
           if (items[i] == null || narrow[i]) continue;
-          items[i] = _lay(kids[i], cap2, Direction.horizontal, double.nan, double.nan, false);
+          items[i] = layBlock(kids[i], cap2, Direction.horizontal, double.nan, double.nan, false);
         }
       }
       used = 0;
@@ -720,7 +747,7 @@ final class _Pass {
     final share = flexible == 0 ? 0.0 : _max(0, inner - gaps - used) / flexible;
     var content = 0.0;
     for (var i = 0; i < count; i++) {
-      final item = items[i] ??= _lay(kids[i], share, Direction.horizontal, share, double.nan, false);
+      final item = items[i] ??= layBlock(kids[i], share, Direction.horizontal, share, double.nan, false);
       placed.add(item);
       if (!_stretches(item)) content = _max(content, item.h);
     }
@@ -771,23 +798,27 @@ final class _Pass {
     final blocks = <PlacedBlock>[];
     _flatten(top, 0, offset, 0, 1, null, false, blocks);
     // Of the boxes that take a tap, the ones that keep it, and where each answers to one
-    final candidates = <HitArea>[
+    var candidates = <HitArea>[
       for (final item in blocks)
         if (item.block.kind == BlockKind.button || (item.block.tapAction != null && !input.noTap.contains(item.block)))
           HitArea(item.block.id, item.x, item.y, item.w, item.h),
     ];
-    final kept = Taps.resolve(candidates);
+    // An optional block has taps of its own, and decides what else takes one around it
+    final own = MessageBlocks.installed?.taps(blocks, candidates);
+    if (own != null) candidates = own.$1;
+    final kept = Taps.resolve(own?.$2 ?? candidates);
     return FramePlan(index, frame.slideId, mode, root.id, frameWidth, frameHeight, scale, blocks, frame.tapAction,
         frame.background, frame.banner,
         swaps: input.swaps,
         textScale: textScale,
-        hitAreas: Taps.areas(kept, frameWidth, frameHeight, scale),
+        hitAreas: Taps.areas(own?.$3(kept) ?? kept, frameWidth, frameHeight, scale),
         tapDropped: kept.length == candidates.length
             ? const []
             : [
                 for (final box in candidates)
                   if (!kept.contains(box)) box.id,
               ],
+        dimmed: own?.$4 ?? const [],
         fill: _fill(),
         tapLabelId: frame.tapLabelId);
   }
@@ -807,7 +838,8 @@ final class _Pass {
   /// whether that container is a row.
   void _flatten(PlacedBlock item, double x, double y, int depth, double opacity, Align? parentAlign, bool inRow,
       List<PlacedBlock> out) {
-    if (out.length >= Limits.maxBlocks) throw const Refused(SkipReason.limitExceeded);
+    // (The parts the blocks add-on makes are boxes of their own, not blocks)
+    if (out.length >= Limits.maxBlocks && MessageBlocks.installed == null) throw const Refused(SkipReason.limitExceeded);
     final style = item.style;
     final rtl = input.env.rtl;
     item.x = rtl ? frameWidth - x - item.w : x;

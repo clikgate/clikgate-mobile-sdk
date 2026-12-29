@@ -1,8 +1,9 @@
 import '../safety/clock.dart';
 import '../safety/reasons.dart';
+import 'blocks.dart';
 import 'model.dart';
 
-/// Reads a layout description (schema version 1 or 2) into checked, typed blocks, with the same rules and limits
+/// Reads a layout description (schema version 1 to 3; 3 only with the blocks add-on) into checked, typed blocks, with the same rules and limits
 /// as the API that saved it. Anything it doesn't know stops the whole message: a newer schema version, an unknown
 /// block type, an unknown field anywhere (so nothing, least of all an action, can hide in a field this package
 /// ignores), a value of the wrong type or out of range, or more blocks, nesting, buttons, images or slides than
@@ -24,17 +25,18 @@ abstract final class LayoutParser {
   /// The layout [content] of a message of the format named [format], read and checked.
   static ParsedMessage parse(String format, Object? content) {
     Faults.at(GuardSite.parse);
+    _drawn(content);
     final json = _map(content);
     final version = json['schema_version'];
     if (version is! num) _bad();
-    if (version != Limits.schemaVersion && version != Limits.newestSchemaVersion) {
+    if (version != Limits.schemaVersion && version != Limits.tapsSchemaVersion && !_three(version)) {
       throw const Refused(SkipReason.schemaVersionUnsupported);
     }
     final messageFormat = MessageFormat.of(format) ?? _bad();
     final carousel = messageFormat == MessageFormat.inlineCarousel;
     _only(json, _top, carousel ? _top.length : _top.length - 2, SkipReason.unknownField);
 
-    final walk = _Walk();
+    final walk = LayoutWalk();
     final frames = <ParsedFrame>[];
     CarouselSettings? settings;
     if (carousel) {
@@ -83,7 +85,7 @@ abstract final class LayoutParser {
       // What a screen reader calls the tap on the whole message: only with one, and never a reason to refuse
       final label = json['tap_label'];
       frames.add(ParsedFrame(null, mode, root, dark, tap, false, 0, 0, null, 0,
-          tapLabelId: tap != null && label is String && RegExp(_Walk._textId).hasMatch(label) ? label : null));
+          tapLabelId: tap != null && label is String && RegExp(LayoutWalk._textId).hasMatch(label) ? label : null));
     }
     final shrink = _pick(json, 'text_overflow', const ['wrap', 'shrink'], 0) == 1;
     // How a pop-up is closed
@@ -98,29 +100,41 @@ abstract final class LayoutParser {
     if (messageFormat == MessageFormat.fullScreen && !dismiss.closeButton) _bad();
     // Every action in the document is one that was read above: none sits in a part nothing looks at
     if (_actionsIn(json, 0) != walk.actions) _bad();
-    return ParsedMessage(messageFormat, frames, dismiss, shrink, settings, version: version.toInt());
+    final out = ParsedMessage(messageFormat, frames, dismiss, shrink, settings, version: version.toInt());
+    return MessageBlocks.installed?.check(out, false) ?? out;
   }
+
+  /// Before anything else: a layout that holds an optional block this phone doesn't draw is refused whole, with
+  /// the block's type.
+  static void _drawn(Object? content) {
+    final missing = MessageBlocks.missing(content);
+    if (missing != null) throw Refused(SkipReason.blockNotDrawn, missing);
+  }
+
+  /// Version 3 is read while the blocks add-on is in use.
+  static bool _three(num version) => version == Limits.newestSchemaVersion && MessageBlocks.installed != null;
 
   /// The layout [content] of a story, read and checked: its circle's label and picture, and 1 to
   /// [Limits.maxParts] parts, each a full-screen layout of its own with at most one button. A story is read
   /// strictly, like any layout: anything it doesn't know stops the whole story.
   static ParsedStory parseStory(Object? content) {
     Faults.at(GuardSite.parse);
+    _drawn(content);
     final json = _map(content);
     final version = json['schema_version'];
     if (version is! num) _bad();
     // Stories came with version 2
-    if (version != Limits.newestSchemaVersion) throw const Refused(SkipReason.schemaVersionUnsupported);
+    if (version != Limits.tapsSchemaVersion && !_three(version)) throw const Refused(SkipReason.schemaVersionUnsupported);
     _only(json, const ['schema_version', 'story', 'parts'], 3, SkipReason.unknownField);
     final listed = json['parts'];
     if (listed is! List<Object?>) _bad();
     if (listed.isEmpty || listed.length > Limits.maxParts) _tooMuch();
-    final walk = _Walk();
+    final walk = LayoutWalk();
     final parts = <ParsedPart>[];
     for (final item in listed) {
       final node = _map(item);
       _only(node, _partKeys, _partKeys.length, SkipReason.unknownField);
-      final id = _id(node['id'], _Walk._blockId);
+      final id = _id(node['id'], LayoutWalk._blockId);
       for (final other in parts) {
         if (other.id == id) _bad();
       }
@@ -142,7 +156,7 @@ abstract final class LayoutParser {
           const Dismiss(true, false, true),
           shrink,
           null,
-          version: Limits.newestSchemaVersion,
+          version: version.toInt(),
         ),
         seconds.toInt(),
         background,
@@ -150,20 +164,25 @@ abstract final class LayoutParser {
     }
     final story = _map(json['story']);
     _only(story, const ['label', 'thumbnail'], 2, SkipReason.unknownField);
-    final label = _id(story['label'], _Walk._textId);
+    final label = _id(story['label'], LayoutWalk._textId);
     String? asset;
     String? part;
     if (story['thumbnail'] != null) {
       final thumbnail = _map(story['thumbnail']);
       if (thumbnail.length != 1) _bad();
       if (thumbnail.containsKey('asset_id')) {
-        asset = _id(thumbnail['asset_id'], _Walk._assetId);
+        asset = _id(thumbnail['asset_id'], LayoutWalk._assetId);
       } else {
-        part = _id(thumbnail['part'], _Walk._blockId);
+        part = _id(thumbnail['part'], LayoutWalk._blockId);
         if (!parts.any((one) => one.id == part)) _bad();
       }
     }
     if (_actionsIn(json, 0) != walk.actions) _bad();
+    // The rules of the optional blocks, over every part at once
+    MessageBlocks.installed?.check(
+        ParsedMessage(MessageFormat.fullScreen, [for (final one in parts) ...one.message.frames], const Dismiss(true, false, true),
+            false, null, version: version.toInt()),
+        true);
     return ParsedStory(label, asset, part, parts);
   }
 
@@ -208,13 +227,40 @@ abstract final class LayoutParser {
   }
 }
 
-/// One layout being read: what it has used of the limits, and how many actions it has taken in.
-final class _Walk {
+/// One layout being read: what it has used of the limits, and how many actions it has taken in. The blocks
+/// add-on reads its blocks through it.
+final class LayoutWalk {
   int actions = 0;
   int _blocks = 0;
   int _buttons = 0;
   int _images = 0;
   final Set<String> _ids = {};
+
+  /// What the blocks add-on keeps while one tree (a root, a dark root, a slide's, a part's) is read.
+  Object? blocks;
+
+  /// The buttons read so far in this tree.
+  int get buttons => _buttons;
+
+  /// A block's `id`: a block id not used before in the tree.
+  String id(Object? value) {
+    final id = _id(value, _blockId);
+    if (!_ids.add(id)) _bad();
+    return id;
+  }
+
+  /// A text id, an asset id, a block id: text of exactly that shape.
+  static String textId(Object? value) => _id(value, _textId);
+  static String assetId(Object? value) => _id(value, _assetId);
+  static String? blockId(Object? value) => value is String && RegExp(_blockId).hasMatch(value) ? value : null;
+
+  /// The style at [value], read as [_style] reads one, with [reads] (bit n: the nth of [styles]) the keys it may
+  /// hold; [size] is the font size letter spacing is held to when the style sets none.
+  static RawStyle style(Object? value, bool exact, bool layered, int reads, double size) =>
+      _styleWith(value, exact, layered, reads, size);
+
+  /// Every style there is, in the order of the bits of [style]'s `reads`.
+  static List<String> get styles => _styles;
 
   /// What each kind of block may carry, in the order of the kinds.
   static const List<List<String>> _keys = [
@@ -273,7 +319,8 @@ final class _Walk {
     _buttons = 0;
     _images = 0;
     _ids.clear();
-    final root = _block(node, 1, mode, false);
+    blocks = null;
+    final root = readBlock(node, 1, mode, false);
     if (_buttons > maxButtons || _images > maxImages) _tooMuch();
     if (mode == DesignMode.imageBanner && _images < 1) _bad();
     return root;
@@ -318,10 +365,12 @@ final class _Walk {
 
   // ---------------------------------------------------------------------------------------------- blocks
 
-  Block _block(Map<String, Object?> node, int depth, DesignMode mode, bool layered) {
+  /// A block of Engage's own at [depth], with everything inside it; a block of a type it doesn't draw goes to the
+  /// blocks add-on.
+  Block readBlock(Map<String, Object?> node, int depth, DesignMode mode, bool layered) {
     if (++_blocks > Limits.maxBlocks) _tooMuch();
     final type = _word(BlockKind.wires, node['type']);
-    if (type < 0) throw const Refused(SkipReason.unknownBlock);
+    if (type < 0) return MessageBlocks.installed?.read(node, this, depth, mode, layered) ?? (throw const Refused(SkipReason.unknownBlock));
     _only(node, _keys[type], 9, SkipReason.unknownField);
     final id = _id(node['id'], _blockId);
     if (!_ids.add(id)) _bad();
@@ -338,7 +387,7 @@ final class _Walk {
         block.direction = Direction.values[direction];
         final children = node['children'];
         if (children is! List<Object?> || children.isEmpty || children.length > Limits.maxBlocks) _bad();
-        block.children = [for (final child in children) _block(_map(child), depth + 1, mode, direction == 2)];
+        block.children = [for (final child in children) readBlock(_map(child), depth + 1, mode, direction == 2)];
       case BlockKind.heading:
       case BlockKind.text:
       case BlockKind.badge:
@@ -396,43 +445,11 @@ final class _Walk {
   /// The styles each kind of block reads, in the order of the kinds: Custom design and Image banners first, then
   /// "Match my app". A style a block doesn't read is refused, so nothing in a layout is ignored on the phone. A
   /// container reads `justify` only when it is horizontal, and a layered one reads no `padding` or `spacing`.
-  static final List<int> _customReads = [
-    _mask([..._look, ..._box, 'padding', 'spacing', 'justify']),
-    _mask([..._look, ..._box, ..._text, 'padding']),
-    _mask([..._look, ..._box, ..._text, 'padding']),
-    _mask([..._look, ..._box]),
-    _mask([..._look, ..._box, ..._text, 'padding']),
-    _mask([..._look, ..._box, ..._text, 'padding']),
-    _mask([..._look, ..._box, 'color', 'size']),
-    _mask([..._look, ..._box]),
-    _mask(['position']),
-    _mask([..._look, 'align', 'width', 'position', ..._text]),
-    _mask([..._look, 'align', 'width', 'position', 'color']),
+  // (As bits of [_styles], worked out once: the test of the parser checks them against the names)
+  static const List<int> customReads = [
+    0x1f5f11, 0xffef3, 0xffef3, 0xe5e11, 0xffef3, 0xffef3, 0xe7e15, 0xe5e11, 0x80000, 0xeeef3, 0xe6e11, //
   ];
-  static final List<int> _matchReads = [
-    _mask(['align', 'size', 'corner', 'background', 'justify']),
-    _mask(['align', 'size', 'emphasis', 'corner', 'color']),
-    _mask(['align', 'size', 'emphasis', 'corner', 'color']),
-    _mask(['align', 'corner']),
-    _mask(['align', 'size', 'corner', 'color', 'background']),
-    _mask(['align', 'size', 'corner', 'color', 'background']),
-    _mask(['align', 'size', 'corner', 'color']),
-    _mask(['align', 'corner']),
-    0,
-    _mask(['align', 'corner', 'color']),
-    _mask(['align', 'corner', 'color']),
-  ];
-  static const List<String> _look = ['background', 'corner', 'corner_radius', 'border', 'shadow', 'opacity'];
-  static const List<String> _box = ['align', 'width', 'height', 'position'];
-  static const List<String> _text = ['text_align', 'color', 'font_size', 'font_weight', 'line_height', 'letter_spacing'];
-
-  static int _mask(List<String> names) {
-    var mask = 0;
-    for (final name in names) {
-      mask |= 1 << _styles.indexOf(name);
-    }
-    return mask;
-  }
+  static const List<int> matchReads = [0x104015, 0x201d, 0x201d, 0x11, 0x6015, 0x6015, 0x2015, 0x11, 0, 0x2011, 0x2011];
 
   /// The font size a block's letter spacing is measured against when its style sets none, by kind.
   static const List<double> _defaultFontSizes = [15, 22, 15, 15, 15, 12, 15, 15, 15, 28, 15];
@@ -464,14 +481,18 @@ final class _Walk {
   /// The style of a block of [kind] in [mode]; [direction] is a container's (0 vertical, 1 horizontal, 2
   /// layered), and [layered] says whether the block sits in a layered container.
   static RawStyle _style(Object? value, DesignMode mode, bool layered, BlockKind kind, int direction) {
+    final exact = mode != DesignMode.matchApp;
+    var reads = (exact ? customReads : matchReads)[kind.index];
+    if (kind == BlockKind.container) {
+      if (direction != 1) reads &= ~0x100000; // justify
+      if (direction == 2) reads &= ~0x10100; // padding, spacing
+    }
+    return _styleWith(value, exact, layered, reads, _defaultFontSizes[kind.index]);
+  }
+
+  static RawStyle _styleWith(Object? value, bool exact, bool layered, int reads, double size) {
     if (value == null) return RawStyle.empty;
     final o = _map(value);
-    final exact = mode != DesignMode.matchApp;
-    var reads = (exact ? _customReads : _matchReads)[kind.index];
-    if (kind == BlockKind.container) {
-      if (direction != 1) reads &= ~_mask(['justify']);
-      if (direction == 2) reads &= ~_mask(['padding', 'spacing']);
-    }
     final s = RawStyle();
     for (final key in o.keys) {
       final at = _styles.indexOf(key);
@@ -527,10 +548,7 @@ final class _Walk {
       }
     }
     final spacing = s.letterSpacing;
-    if (exact && !spacing.isNaN) {
-      final size = s.fontSize.isNaN ? _defaultFontSizes[kind.index] : s.fontSize;
-      if (spacing < -_tightest * size) _bad();
-    }
+    if (exact && !spacing.isNaN && spacing < -_tightest * (s.fontSize.isNaN ? size : s.fontSize)) _bad();
     return s;
   }
 

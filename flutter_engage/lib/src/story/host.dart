@@ -847,7 +847,12 @@ class _StoryFrameState extends State<StoryFrame> with GuardedState<StoryFrame> {
     p.gestures.rtl = prepared.request.rtl;
     Widget part = SeenBoundary(
       key: p.boundary,
-      child: MessageSurface(key: ObjectKey(marker), prepared: prepared, frame: 0, onTap: p.act),
+      child: MessageSurface(
+          key: ObjectKey(marker),
+          prepared: prepared,
+          frame: 0,
+          onTap: p.act,
+          onHold: (held) => held ? p.clock.pause(Pause.answer) : p.clock.resume(Pause.answer)),
     );
     // As wide as it was planned, a design frame never wider than its widest. Drawn for another width for a
     // moment (the new plan is on its way), it is scaled to the width it has now

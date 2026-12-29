@@ -10,6 +10,7 @@ import '../safety/clock.dart';
 import '../safety/guard.dart';
 import 'guarded.dart';
 import 'painters.dart' show BlockDrawing;
+import 'stage.dart';
 
 /// One frame of a prepared message on the screen: every block's drawing at the box the plan gave it. Nothing
 /// here measures anything: the frame is a stack of fixed boxes in design units, scaled as a whole to the width
@@ -49,7 +50,7 @@ class MessageSurface extends StatefulWidget {
   static const double pressedOpacity = 0.6;
 
   const MessageSurface(
-      {super.key, required this.prepared, required this.frame, required this.onTap, this.height, this.onFocus});
+      {super.key, required this.prepared, required this.frame, required this.onTap, this.height, this.onFocus, this.onHold});
 
   final Prepared prepared;
   final int frame;
@@ -63,6 +64,10 @@ class MessageSurface extends StatefulWidget {
   /// Told when a screen reader's focus comes to one of the message's buttons (true) and leaves it (false): a
   /// carousel stands still meanwhile.
   final void Function(bool focused)? onFocus;
+
+  /// Told while the message waits on the person (true: a field is open, an answer is being given) and when it no
+  /// longer does (false): a story's clock stands still meanwhile.
+  final void Function(bool held)? onHold;
 
   @override
   State<MessageSurface> createState() => _SurfaceState();
@@ -87,6 +92,10 @@ class _SurfaceState extends State<MessageSurface> {
     final height = widget.height;
     final session = prepared.session;
     return Guard.run<Widget>(GuardSite.build, session, const SizedBox.shrink(), () {
+      // A message with an optional block is the blocks add-on's to draw
+      final stage = BlockStage.installed;
+      final own = stage?.surface(widget);
+      if (own != null) return own;
       final ready = prepared.frames[frame];
       final plan = ready.plan;
       final children = <Widget>[];
@@ -102,7 +111,8 @@ class _SurfaceState extends State<MessageSurface> {
       final order = <String, int>{};
       void walk(Block block) {
         order.putIfAbsent(block.id, () => order.length);
-        block.children.forEach(walk);
+        // (What an optional block holds is read as its parts are, in their order)
+        if (block.extra == null) block.children.forEach(walk);
       }
 
       if (plan.blocks.isNotEmpty) walk(plan.blocks.first.block);
@@ -129,6 +139,7 @@ class _SurfaceState extends State<MessageSurface> {
       String? holder;
       var holderDepth = 0;
       var holderDims = false;
+      var after = 0.0;
       for (var i = 0; i < plan.blocks.length; i++) {
         final placed = plan.blocks[i];
         final block = placed.block;
@@ -138,7 +149,7 @@ class _SurfaceState extends State<MessageSurface> {
         final inside = holder;
         final tappable = taps.contains(block.id);
         final whole = root && ready.tap != null;
-        if (drawing == null && !tappable && !whole) continue;
+        if (drawing == null && !tappable && !whole && (stage == null || block.extra == null)) continue;
         Widget leaf = drawing == null
             ? const SizedBox.expand()
             : CustomPaint(painter: GuardedPainter(session, drawing.paint, repaint: drawing.repaint));
@@ -159,8 +170,8 @@ class _SurfaceState extends State<MessageSurface> {
           leaf = FromApp(child: leaf);
         }
         final label = drawing?.label;
-        final at = order[block.id] ?? i;
-        final key = OrdinalSortKey(at.toDouble());
+        final at = after = order[block.id]?.toDouble() ?? after + 1e-3;
+        final key = OrdinalSortKey(at);
         if (whole) leaf = GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => _tap(null), child: leaf);
         if (tappable && inside == null) {
           // One node for a screen reader, read as a button with its name; what it holds is part of it. It is
@@ -208,6 +219,7 @@ class _SurfaceState extends State<MessageSurface> {
         } else {
           leaf = ExcludeSemantics(child: leaf);
         }
+        if (stage != null) leaf = stage.leaf(prepared, placed, leaf);
         children.add(Positioned(left: placed.x, top: placed.y, width: placed.w, height: placed.h, child: leaf));
       }
       // The tap areas, over everything drawn: a touch inside one is that box's, whatever is drawn there

@@ -60,13 +60,15 @@ class Events implements EventsPart {
     MessageEvent.storyPart,
     MessageEvent.storyClose,
     MessageEvent.storyComplete,
+    // The optional blocks' (the blocks add-on sends them)
+    'inapp_question_answered', 'inapp_reveal', 'inapp_code_copied',
   };
 
   /// The fields of an event as the server takes them.
   static const Set<String> fields = {
     'event_id', 'type', 'message_id', 'version', 'variant', 'slide_id', 'button_id', 'action_type', 'link_id', //
     'detail', 'reason', 'language', 'used_fallback', 'place_key', 'visible_ms', 'visible_percent', 'preview',
-    'occurred_at',
+    'occurred_at', 'question_id', 'option_ids', 'rating', 'text', 'skipped', 'block_id',
   };
 
   static final RegExp _messageId = RegExp(r'^iam_[0-9A-Za-z]{26}$');
@@ -142,7 +144,7 @@ class Events implements EventsPart {
     }
     return {
       for (final MapEntry(:key, :value) in item.entries)
-        if (key is String && fields.contains(key) && (value is String || value is int || value is bool)) key: value,
+        if (key is String && fields.contains(key) && (value is String || value is int || value is bool || value is List<Object?>)) key: value,
     };
   }
 
@@ -198,6 +200,8 @@ class Events implements EventsPart {
     if (ms != null && ms >= 0) json['visible_ms'] = ms;
     final percent = e.visiblePercent;
     if (percent != null) json['visible_percent'] = percent.clamp(0, 100);
+    final extra = e.extra;
+    if (extra != null) json.addAll(extra);
     return json;
   }
 

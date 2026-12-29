@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import '../assets/gate.dart';
 import '../image/decoder.dart';
+import '../layout/blocks.dart';
 import '../layout/engine.dart';
 import '../layout/model.dart' show Block, Limits;
 import '../layout/plan.dart';
@@ -49,7 +50,11 @@ class PreparedFrame {
 /// A message ready to be put on the screen: planned, every action checked, every picture decoded at the size it
 /// is shown, every drawing made. Nothing is left to wait for, and nothing in it is measured again.
 class Prepared {
-  Prepared(this.session, this.request, this.around, this.plan, this.frames, this.imagesLoaded, [this.fromApp = const {}]);
+  Prepared(this.session, this.request, this.around, this.plan, this.frames, this.imagesLoaded,
+      [this.fromApp = const {}, this.states = const []]);
+
+  /// The message in the other states of its optional block, ready the same way; empty without one.
+  final List<PreparedFrame> states;
 
   /// The ids of the texts that hold a value the app gave for this drawing (never the values): a picture of the
   /// message taken for somebody else covers the blocks that draw them.
@@ -263,7 +268,7 @@ class MessagePipeline {
             taps[frame.slideId] = SafeAction.vet(tap, request.policy);
           } on Refused catch (refusal) {
             // From layout version 2 a kind of tap this package doesn't know leaves the frame without its tap
-            if (message.version < Limits.newestSchemaVersion || refusal.reason != SkipReason.unknownAction) rethrow;
+            if (message.version < Limits.tapsSchemaVersion || refusal.reason != SkipReason.unknownAction) rethrow;
             Safety.note(ref, refusal.reason, '${tapDetail}message');
           }
         }
@@ -379,7 +384,10 @@ class MessagePipeline {
     final images = MessageImages(session, memory);
     final pictures = <String, ui.Image>{};
     var loaded = !plan.slidesWaiting;
-    for (final frame in plan.frames) {
+    // (The other states of an optional block have their own pictures and drawings)
+    final states = MessageBlocks.installed?.states(plan) ?? const <FramePlan>[];
+    final all = states.isEmpty ? plan.frames : [...plan.frames, ...states];
+    for (final frame in all) {
       for (final need in frame.images(around.devicePixelRatio)) {
         final asset = needs[need.assetId];
         if (asset == null) {
@@ -397,7 +405,7 @@ class MessagePipeline {
     // The drawings, a slice at a time
     final frames = <PreparedFrame>[];
     var sliceEnd = MsgClock.micros() + MainBudget.sliceMicros;
-    for (final frame in plan.frames) {
+    for (final frame in all) {
       final ctx = DrawContext(session, frame, plan.env, ready.texts, pictures, meter.family);
       final drawings = <BlockDrawing?>[];
       for (final placed in frame.blocks) {
@@ -418,7 +426,8 @@ class MessagePipeline {
     // This showing is noted as "being drawn" until it has been on screen for a moment, or has left
     if (!await _note(session)) throw const Refused(SkipReason.internalError);
     session.hold(() => rest(session));
-    return Prepared(session, request, around, plan, frames, loaded, ready.fromApp);
+    final shown = states.isEmpty ? frames : frames.sublist(0, plan.frames.length);
+    return Prepared(session, request, around, plan, shown, loaded, ready.fromApp, frames.sublist(shown.length));
   }
 
   Future<bool> _note(MessageSession session) async => await runtime.gate.sentinel?.arm(session.ref, session) ?? true;

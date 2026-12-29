@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'styles.dart' show ResolvedStyle;
+
 /// The six formats.
 enum MessageFormat {
   inlineBanner('inline_banner'),
@@ -239,6 +241,13 @@ final class Block {
 
   /// A `tap` was written and couldn't be read whole: the block is drawn without it, and the message still shows.
   bool tapIgnored = false;
+
+  /// What makes the block one the blocks add-on draws (a Question, a Reveal, one of their parts); null for Engage's
+  /// own.
+  Object? extra;
+
+  /// A part an add-on made: its style, already decided.
+  ResolvedStyle? look;
 }
 
 /// How a pop-up message can be closed.
@@ -332,11 +341,11 @@ final class ParsedFrame {
   }
 }
 
-/// A whole layout description, checked against its schema version (1 or 2) and its limits.
+/// A whole layout description, checked against its schema version (1 to 3) and its limits.
 final class ParsedMessage {
   const ParsedMessage(this.format, this.frames, this.dismiss, this.shrinkText, this.carousel, {this.version = 1});
 
-  /// The layout's schema version (1 or 2).
+  /// The layout's schema version (1 to 3).
   final int version;
 
   final MessageFormat format;
@@ -383,9 +392,12 @@ final class ParsedStory {
 abstract final class Limits {
   static const int schemaVersion = 1;
 
-  /// The newest layout schema version read: it adds a tap on any block, a name for a tap on the whole message,
-  /// and stories.
-  static const int newestSchemaVersion = 2;
+  /// The layout schema version that added a tap on any block, a name for a tap on the whole message, and stories.
+  static const int tapsSchemaVersion = 2;
+
+  /// The newest layout schema version read: version 3 adds the optional Question and Reveal blocks, read only
+  /// while the blocks add-on is in use.
+  static const int newestSchemaVersion = 3;
 
   /// A story's parts, and the buttons one part may have.
   static const int maxParts = 10;

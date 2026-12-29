@@ -74,13 +74,13 @@ Future<void> _flush(HubKit kit) => kit.settle(const Duration(seconds: 3));
 
 void main() {
   group('the manifest', () {
-    testWidgets('a story is read whole from its signed text, and every manifest call asks for layout version 2',
+    testWidgets('a story is read whole from its signed text, and every manifest call asks for layout version 3',
         (tester) async {
       final kit = await _launched(tester, (kit) => kit.server.publish(storyDoc(1)));
       final calls = kit.server.calls('manifest');
       expect(calls, isNotEmpty);
       for (final call in calls) {
-        expect(call.headers['Clikgate-Layout-Schema'], '2');
+        expect(call.headers['Clikgate-Layout-Schema'], '3');
       }
       final entry = kit.features.manifest.catalog!.entry(messageId(1))!;
       expect([for (final part in entry.story!.parts) part.id], ['p1', 'p2']);

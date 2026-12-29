@@ -17,6 +17,9 @@ abstract final class Pause {
   /// The story is being pulled down.
   static const int drag = 16;
   static const int keyboard = 32;
+
+  /// The part waits on the person: a question is being answered.
+  static const int answer = 64;
 }
 
 /// The time of the part of a story that is up. One timer at most, for the moment the part ends; none while the

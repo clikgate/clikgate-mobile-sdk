@@ -1035,7 +1035,7 @@ class Features extends DisplayListener implements MessageSource, GateListener {
       slideId: part ?? source.frame.slideId,
       // From layout version 2 a tap on the whole message, or on a story's part, is named too
       buttonId: source.block?.block.id ??
-          (part != null || (manifest.catalog?.entry(ref.messageId)?.parsed.version ?? 1) >= Limits.newestSchemaVersion
+          (part != null || (manifest.catalog?.entry(ref.messageId)?.parsed.version ?? 1) >= Limits.tapsSchemaVersion
               ? 'message'
               : null),
       actionType: action.linkId != null ? 'clikgate_link' : _wire(action.kind),

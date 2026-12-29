@@ -278,9 +278,9 @@ class MessagesRuntime implements GateListener {
     if (!session.alive || performer == null || frameIndex >= prepared.frames.length) return false;
     final frame = prepared.frames[frameIndex];
     // Only a box that kept its tap when the frame was laid out takes one
-    final action = blockId == null
-        ? frame.tap
-        : (frame.plan.hitAreas.any((area) => area.id == blockId) ? frame.actions[blockId] : null);
+    // (In whichever state of its optional block the message is)
+    bool kept(PreparedFrame one) => one.plan.hitAreas.any((area) => area.id == blockId);
+    final action = blockId == null ? frame.tap : (kept(frame) || prepared.states.any(kept) ? frame.actions[blockId] : null);
     if (action == null) return false;
     // A message whose time has ended does nothing more: it goes
     final alive = live;

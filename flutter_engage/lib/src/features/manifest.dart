@@ -6,6 +6,7 @@ import 'dart:ui' show PlatformDispatcher;
 import '../assets/gate.dart';
 import '../assets/http.dart';
 import '../gate/gate.dart';
+import '../layout/blocks.dart';
 import '../layout/model.dart';
 import '../layout/parser.dart';
 import '../runtime/runtime.dart';
@@ -33,6 +34,7 @@ class ManifestJob {
     this.previewId,
     this.paired = false,
     this.known,
+    this.blocks,
   });
 
   final Uint8List body;
@@ -55,6 +57,10 @@ class ManifestJob {
   /// Null for a manifest that just came from the network. For one the phone reads back from its own storage:
   /// which key signed each signed text when it was checked before it was stored.
   final Map<Object?, Object?>? known;
+
+  /// The blocks add-on, when the app uses it: the layouts are read in an isolate of their own, which has to be
+  /// told.
+  final MessageBlocks? blocks;
 }
 
 /// One message whose signature check passed, with its layout read strictly.
@@ -130,7 +136,7 @@ ParsedMessage storyLayout(ParsedStory story) => ParsedMessage(
       const Dismiss(true, false, true),
       false,
       null,
-      version: Limits.newestSchemaVersion,
+      version: Limits.tapsSchemaVersion,
     );
 
 final RegExp _variantName = RegExp(r'^([a-z]|control)$');
@@ -178,6 +184,7 @@ Map<Object?, Object?> _inForce(Object? carried, SealAnswer answer, bool signed) 
 /// settings, then each message's signature, then the layout of every message that passed, strictly. Everything in and out is plain data. Null for bytes that aren't a manifest
 /// this package reads. Never throws.
 ManifestRead? readManifest(ManifestJob job) {
+  MessageBlocks.installed = job.blocks;
   // Larger than a manifest is, whether it just came or was read back: nothing of it is used
   if (job.body.length > ManifestClient.maxBytes) return null;
   final Object? decoded;
@@ -254,7 +261,7 @@ ManifestRead? readManifest(ManifestJob job) {
     SkipReason? problem;
     try {
       final version = message['schema_version'];
-      if (version != null && version != Limits.schemaVersion && version != Limits.newestSchemaVersion) {
+      if (version != null && version != Limits.schemaVersion && version != Limits.tapsSchemaVersion && version != Limits.newestSchemaVersion) {
         throw const Refused(SkipReason.schemaVersionUnsupported);
       }
       final format = message['format'];
@@ -473,6 +480,12 @@ class ManifestClient {
     onCatalog(next, fresh: false);
   }
 
+  /// Asks for the messages again, without the answer kept from before: what the app can draw has changed.
+  void again() {
+    _etag = null;
+    unawaited(fetch());
+  }
+
   /// Asks for the manifest. Each message in the answer is checked before anything of it is used.
   Future<void> fetch() => _serial(() async {
         final mode = _mode;
@@ -488,9 +501,13 @@ class ManifestClient {
         };
         final etag = _etag;
         if (catalog != null && etag != null) headers['If-None-Match'] = etag;
-        // The newest layout this package draws: taps on any block, stories and the app's own values come with
-        // version 2 (without it Clikgate sends version-1 copies, and no story)
+        // The newest layout this package reads: taps on any block, stories and the app's own values come with
+        // version 2 (without it Clikgate sends version-1 copies, and no story), the optional blocks with 3; and
+        // the optional blocks the app can draw, from what is in use now: none without the blocks add-on, and then
+        // no message that holds one is sent
         headers['Clikgate-Layout-Schema'] = '${Limits.newestSchemaVersion}';
+        final blocks = MessageBlocks.installed;
+        if (blocks != null) headers['Clikgate-Layout-Blocks'] = blocks.names;
         final version = appVersion();
         final answer = await http.call(
           'GET',
@@ -573,6 +590,7 @@ class ManifestClient {
       previewId: gate.previewId,
       paired: gate.isPaired,
       known: known,
+      blocks: MessageBlocks.installed,
     );
     try {
       return await Work.run(readManifest, job);
@@ -661,7 +679,9 @@ class ManifestClient {
       preview: sealed.preview,
     );
     if (parsed == null) {
-      Safety.refuse(ref, item.problem ?? SkipReason.invalidLayout);
+      final problem = item.problem ?? SkipReason.invalidLayout;
+      // A block this app doesn't draw is named
+      Safety.onFailure(ref, problem, true, problem == SkipReason.blockNotDrawn ? MessageBlocks.missing(message['content']) : null);
       return null;
     }
     final needs = <String, AssetNeed>{};

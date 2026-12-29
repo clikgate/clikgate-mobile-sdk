@@ -164,7 +164,14 @@ final class FramePlan {
       this.hitAreas = const [],
       this.tapDropped = const [],
       this.fill = 0,
-      this.tapLabelId});
+      this.tapLabelId,
+      this.dimmed = const []});
+
+  /// The boxes that can't be used yet (the buttons that wait while an optional block asks or is closed), in box
+  /// order: drawn at [dimmedOpacity] of their opacity, and a tap on one does nothing.
+  final List<String> dimmed;
+
+  static const double dimmedOpacity = 0.4;
 
   /// Where each tappable box (a button, a tappable block) answers to taps, in frame units and in the order of
   /// [blocks]: at least 44 logical pixels each way where the frame and its neighbours leave the room, inside

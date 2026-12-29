@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../safety/clock.dart';
 import '../safety/files.dart';
 import '../safety/guard.dart';
+import '../layout/blocks.dart';
 import 'contracts.dart';
 
 /// What the phone remembers of one message: views since the limits were last reset, the times of the recent
@@ -172,6 +173,8 @@ class Ledger implements LedgerPart {
     if (limits['stop_after_goal'] == true && goal != null && m.goalsDone.contains(goal)) return 'goal_reached';
     // The limits below count when a showing starts: one already on the screen stays there
     if (showing) return null;
+    // A question is asked once: answered, its message isn't shown again
+    if (MessageBlocks.installed != null && _stories.contains('q:${e.id}')) return 'answered';
     final seen = _seen[e.id];
     if (limits['stop_after_tap'] == true && seen != null && seen.tapped) return 'tapped_before';
     final most = _int(limits['max_per_person'], 0);

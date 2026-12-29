@@ -98,7 +98,11 @@ enum SkipReason {
 
   /// The message isn't one the organisation's own signing service signed for this app, mode and time. The event's
   /// `detail` says which check failed.
-  signatureInvalid('signature_invalid');
+  signatureInvalid('signature_invalid'),
+
+  /// The layout holds an optional block (a Question or a Reveal) this app doesn't draw: the blocks add-on isn't in
+  /// use. The event's `detail` is the block's type.
+  blockNotDrawn('block_not_drawn');
 
   const SkipReason(this.code);
 
@@ -109,7 +113,7 @@ enum SkipReason {
 /// An exception that is control flow inside the package. The guard always catches it.
 ///
 /// A check that refuses a message throws this with the reason to report; [detail] is the word that goes with
-/// `signature_invalid` (never anything personal).
+/// `signature_invalid` or `block_not_drawn` (never anything personal).
 class Refused implements Exception {
   const Refused(this.reason, [this.detail]);
 

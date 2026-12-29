@@ -4,6 +4,9 @@ import 'dart:ui' as ui;
 
 import 'package:clikgate_engage/src/layout/engine.dart';
 import 'package:clikgate_engage/src/layout/parser.dart';
+import 'package:clikgate_engage/blocks.dart';
+import 'package:clikgate_engage/src/blocks/lay.dart' show liveOf;
+import 'package:clikgate_engage/src/layout/blocks.dart';
 import 'package:clikgate_engage/src/layout/plan.dart';
 import 'package:clikgate_engage/src/runtime/extensions.dart';
 import 'package:clikgate_engage/src/runtime/pipeline.dart';
@@ -64,6 +67,9 @@ void main() {
     tester.view.physicalSize = const Size(600 * density, 800 * density);
     addTearDown(tester.view.reset);
 
+    // The suite's Question and Reveal blocks are laid out in each of their states, as an app with them shows them
+    MessageBlocks.installed = questionAndRevealBlocks;
+    addTearDown(() => MessageBlocks.installed = null);
     final suite = fixture('layout_conformance.json') as Map<String, Object?>;
     final meter = FrameworkMeter()
       ..family = family
@@ -74,6 +80,8 @@ void main() {
     var boxes = 0;
     for (final item in (suite['cases'] as List<Object?>).cast<Map<String, Object?>>()) {
       final message = LayoutParser.parse(item['format'] as String, item['layout']);
+      final state = item['state'] as String?;
+      if (state != null) liveOf(message).state = state;
       final texts = (item['texts'] as Map<String, Object?>).cast<String, String>();
       final width = (item['frame_width'] as num).toDouble();
       for (final variant in (item['variants'] as List<Object?>).cast<Map<String, Object?>>()) {
@@ -93,7 +101,8 @@ void main() {
         );
         final images = <String, ImageSize>{
           for (final entry in (item['images'] as Map<String, Object?>).entries)
-            entry.key: ImageSize(((entry.value as List<Object?>)[0] as num).toInt(), ((entry.value as List<Object?>)[1] as num).toInt()),
+            entry.key: ImageSize(
+                ((entry.value as List<Object?>)[0] as num).toInt(), ((entry.value as List<Object?>)[1] as num).toInt()),
         };
         _unknownPictures(item['layout'], images);
         meter.beginSlice();
@@ -114,6 +123,7 @@ void main() {
         }
         cases.add({
           'name': item['name'],
+          if (state != null) 'state': state,
           'frame_width': width,
           'text_setting': setting,
           'text_cap': cap,
@@ -123,8 +133,9 @@ void main() {
         });
       }
     }
-    expect(cases.length, 414);
-    expect(boxes, 3336);
+    // The 163 cases of a Question or a Reveal in one of its states among them
+    expect(cases.length, 577);
+    expect(boxes, 4783);
     final report = {'platform': 'flutter', 'font': 'stand_in', 'density': density, 'cases': cases};
     final path = Platform.environment['LAYOUT_REPORT'] ??
         '${Directory.systemTemp.path}${Platform.pathSeparator}clikgate_engage_layout_report.json';
@@ -183,13 +194,22 @@ Future<Map<String, Rect>> _drawn(WidgetTester tester, MessagePlan plan, FramePla
     BlockPainters painters, String family, double density) async {
   final session = MessageSession(const MessageRef('iam_report', 1));
   final ctx = DrawContext(session, frame, plan.env, texts, const <String, ui.Image>{}, family);
-  final drawings = <BlockDrawing?>[for (final placed in frame.blocks) painters.of(placed.block.kind).prepare(placed, ctx)];
+  final drawings = <BlockDrawing?>[
+    for (final placed in frame.blocks) painters.of(placed.block.kind).prepare(placed, ctx)
+  ];
   final prepared = Prepared(
     session,
-    RenderRequest(ref: session.ref, message: LayoutParser.parse('inline_card', _plain), texts: texts, policy: const ActionPolicy()),
+    RenderRequest(
+        ref: session.ref,
+        message: LayoutParser.parse('inline_card', _plain),
+        texts: texts,
+        policy: const ActionPolicy()),
     Surroundings(plan.slideWidth, density, 1, plan.env.dark),
     plan,
-    [for (final one in plan.frames) PreparedFrame(one, const {}, null, one == frame ? drawings : List.filled(one.blocks.length, null))],
+    [
+      for (final one in plan.frames)
+        PreparedFrame(one, const {}, null, one == frame ? drawings : List.filled(one.blocks.length, null))
+    ],
     true,
   );
   await tester.pumpWidget(Directionality(
@@ -202,7 +222,8 @@ Future<Map<String, Rect>> _drawn(WidgetTester tester, MessagePlan plan, FramePla
         maxWidth: double.infinity,
         minHeight: 0,
         maxHeight: double.infinity,
-        child: MessageSurface(prepared: prepared, frame: frame.index, onTap: (_) {}),
+        // (A state of a block is planned as a frame of its own number, which is not its place in the list)
+        child: MessageSurface(prepared: prepared, frame: plan.frames.indexOf(frame), onTap: (_) {}),
       ),
     ),
   ));
@@ -220,8 +241,8 @@ Future<Map<String, Rect>> _drawn(WidgetTester tester, MessagePlan plan, FramePla
     } else {
       logical = Rect.fromLTWH(placed.x, placed.y, placed.w, placed.h).scale(frame.scale);
     }
-    out[placed.block.id] = Rect.fromLTWH(
-        logical.left * density, logical.top * density, logical.width * density, logical.height * density);
+    out[placed.block.id] =
+        Rect.fromLTWH(logical.left * density, logical.top * density, logical.width * density, logical.height * density);
   }
   expect(view, views.length, reason: 'every view read back');
   for (final drawing in drawings) {
@@ -246,4 +267,3 @@ const Map<String, Object?> _plain = {
     ],
   },
 };
-

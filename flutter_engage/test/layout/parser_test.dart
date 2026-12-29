@@ -1035,4 +1035,48 @@ void main() {
       expect(message.frames.single.darkRoot!.children.length, 2);
     });
   });
+
+  test('the style names each kind of block reads, kept as numbers, are the ones their names make', () {
+    int mask(List<String> names) {
+      var out = 0;
+      for (final name in names) {
+        expect(LayoutWalk.styles, contains(name));
+        out |= 1 << LayoutWalk.styles.indexOf(name);
+      }
+      return out;
+    }
+
+    const look = ['background', 'corner', 'corner_radius', 'border', 'shadow', 'opacity'];
+    const box = ['align', 'width', 'height', 'position'];
+    const text = ['text_align', 'color', 'font_size', 'font_weight', 'line_height', 'letter_spacing'];
+    expect(LayoutWalk.customReads, [
+      mask([...look, ...box, 'padding', 'spacing', 'justify']),
+      mask([...look, ...box, ...text, 'padding']),
+      mask([...look, ...box, ...text, 'padding']),
+      mask([...look, ...box]),
+      mask([...look, ...box, ...text, 'padding']),
+      mask([...look, ...box, ...text, 'padding']),
+      mask([...look, ...box, 'color', 'size']),
+      mask([...look, ...box]),
+      mask(['position']),
+      mask([...look, 'align', 'width', 'position', ...text]),
+      mask([...look, 'align', 'width', 'position', 'color']),
+    ]);
+    expect(LayoutWalk.matchReads, [
+      mask(['align', 'size', 'corner', 'background', 'justify']),
+      mask(['align', 'size', 'emphasis', 'corner', 'color']),
+      mask(['align', 'size', 'emphasis', 'corner', 'color']),
+      mask(['align', 'corner']),
+      mask(['align', 'size', 'corner', 'color', 'background']),
+      mask(['align', 'size', 'corner', 'color', 'background']),
+      mask(['align', 'size', 'corner', 'color']),
+      mask(['align', 'corner']),
+      0,
+      mask(['align', 'corner', 'color']),
+      mask(['align', 'corner', 'color']),
+    ]);
+    // What a row or a layered container leaves out
+    expect(mask(['justify']), 0x100000);
+    expect(mask(['padding', 'spacing']), 0x10100);
+  });
 }

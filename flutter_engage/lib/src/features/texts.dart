@@ -193,7 +193,7 @@ class TextsFeature implements TextsPart {
       return value != null ? '$_isolate$value$_isolateEnd' : use ?? entry.variableFallback(name) ?? signed(name);
     }
 
-    final both = entry.parsed.version >= Limits.newestSchemaVersion ? twice : null;
+    final both = entry.parsed.version >= Limits.tapsSchemaVersion ? twice : null;
     final texts = <String, String>{};
     final resolve = _resolve;
     bool typed(String? id) {

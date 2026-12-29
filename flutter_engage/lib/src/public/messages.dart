@@ -5,11 +5,13 @@ import 'package:flutter/widgets.dart';
 import '../features/features.dart';
 import '../features/setup.dart';
 import '../host/overlay.dart';
+import '../layout/blocks.dart';
 import '../place/place.dart';
 import '../runtime/runtime.dart';
 import '../runtime/values.dart';
 import '../safety/clock.dart';
 import '../safety/guard.dart';
+import '../view/stage.dart';
 import 'setup.dart';
 import 'theme.dart';
 
@@ -160,6 +162,25 @@ abstract final class ClikgateMessages {
   /// when the share sheet was shown.
   static void onReferralInvite(Future<bool> Function(String? programId)? handler) =>
       _do(() => _features.actions.invite = handler);
+
+  /// Shows messages with a Question or a Reveal block. Add these two lines when your app should show them:
+  ///
+  /// ```dart
+  /// import 'package:clikgate_engage/blocks.dart';
+  ///
+  /// ClikgateMessages.useBlocks(questionAndRevealBlocks);
+  /// ```
+  ///
+  /// From then on your app tells Clikgate that it can draw the two blocks each time it asks for its messages,
+  /// and only then is it sent messages that hold one. Without it your app is never sent one, and carries none of
+  /// their code. Call it once, when the app starts; a second call changes nothing.
+  static void useBlocks(MessageBlocks blocks) => _do(() {
+        if (MessageBlocks.installed != null) return;
+        MessageBlocks.installed = blocks;
+        if (blocks is BlockStage) BlockStage.installed = blocks as BlockStage;
+        // Messages already asked for without the blocks are asked for once more
+        _features.manifest.again();
+      });
 
   /// "Check my setup": what is in place on this phone, step by step, also shown in the dashboard once the
   /// add-on is awake. Test builds only: with a live SDK key the list is empty.

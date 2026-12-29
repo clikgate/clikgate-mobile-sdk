@@ -461,6 +461,7 @@ class MessageEvent {
     this.usedFallback = false,
     this.visibleMs,
     this.visiblePercent,
+    this.extra,
   });
 
   static const String view = 'inapp_view';
@@ -492,6 +493,9 @@ class MessageEvent {
   final bool usedFallback;
   final int? visibleMs;
   final int? visiblePercent;
+
+  /// The fields of an optional block's event (an answer, a code copied), already checked by the add-on.
+  final Map<String, Object?>? extra;
 }
 
 /// Views, taps, dismissals and skipped renders on their way to Clikgate: kept on the phone while it is offline,

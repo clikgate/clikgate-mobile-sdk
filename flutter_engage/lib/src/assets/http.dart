@@ -38,6 +38,7 @@ class MessageHttp {
     'Clikgate-App-Languages',
     'Clikgate-Phone-Language',
     'Clikgate-Layout-Schema',
+    'Clikgate-Layout-Blocks',
     'X-Clikgate-Check-Interval',
   ];
 
