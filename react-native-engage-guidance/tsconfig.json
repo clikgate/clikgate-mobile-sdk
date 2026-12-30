@@ -8,6 +8,7 @@
     "allowUnusedLabels": false,
     "customConditions": ["clikgate-react-native-engage-guidance-source", "react-native-strict-api"],
     "esModuleInterop": true,
+    "jsx": "react-jsx",
     "forceConsistentCasingInFileNames": true,
     "lib": ["ESNext"],
     "module": "ESNext",

@@ -38,6 +38,8 @@ test('the native guidance add-on is the version of the native Clikgate Engage th
   // once the native iOS add-on is released; until then only the pod's pin on Clikgate Engage is checked.
   const guidancePod = read('clikgate-react-native-engage-guidance.podspec');
   expect(
-    /dependency "clikgate-react-native-engage", "([\d.]+)"/.exec(guidancePod)?.[1]
+    /dependency "clikgate-react-native-engage", "([\d.]+)"/.exec(
+      guidancePod
+    )?.[1]
   ).toBe(pkg.version);
 });

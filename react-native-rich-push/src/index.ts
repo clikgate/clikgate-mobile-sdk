@@ -8,12 +8,12 @@ export const VERSION = '3.1.0';
 
 let installed = false;
 
-function call<T>(use: (native: Spec) => T): T | undefined {
+function call<T>(run: (native: Spec) => T): T | undefined {
   try {
     const native = (
       require('./specs/NativeClikgateRichPush') as { default?: Spec | null }
     ).default;
-    return native ? use(native) : undefined;
+    return native ? run(native) : undefined;
   } catch {
     // Not linked, or the native side failed: the app runs as before
     return undefined;

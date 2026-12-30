@@ -18,7 +18,7 @@ void main() {
       Positioned(
         left: 10,
         top: 20,
-        child: ClikgateAnchor(name: 'deposit_button', child: Container(key: const Key('c'), width: 100, height: 40)),
+        child: ClikgateAnchor(name: 'deposit_button', child: SizedBox(key: const Key('c'), width: 100, height: 40)),
       ),
     ])));
     expect(anchors.names, {'deposit_button'});
