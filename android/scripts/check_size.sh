@@ -42,7 +42,9 @@
 # add-ons, measured the same way, each by itself. The activity and receiver rich push declares in its manifest are
 # kept as an app's build keeps them. Guidance is measured without its Compose modifier (apps that have Compose; that
 # figure is printed, not held to a budget). The check fails if a class of either is found in Clikgate Engage's own
-# archive.
+# archive. Rich push for apps without native Clikgate Engage (com.clikgate:clikgate-rich-push-core, code in
+# com.clikgate.richpush) needs only the Clikgate SDK: measured against the app with the Clikgate SDK alone and printed
+# (no budget is held against it here).
 #
 # It also prints the startup figures the add-on's unit tests measured (StartupTest), when they have run.
 #
@@ -84,7 +86,7 @@ export ANDROID_HOME="$SDK"
 if [ "${1:-}" != "--no-build" ]; then
   ./gradlew :clikgate:assembleRelease :clikgate-messages:assembleRelease :clikgate-messages:copySizeClasspath \
     :clikgate-messages:copyCoreSizeClasspath :clikgate-engage-blocks:assembleRelease \
-    :clikgate-rich-push:assembleRelease :clikgate-guidance:assembleRelease -q --console=plain
+    :clikgate-rich-push:assembleRelease :clikgate-rich-push-core:assembleRelease :clikgate-guidance:assembleRelease -q --console=plain
 fi
 
 BT="$SDK/build-tools/${BUILD_TOOLS:-$AGP_BUILD_TOOLS}"
@@ -232,24 +234,28 @@ fi
 blocks_total=$(( $(cat "$WORK/app-blocks.app") - $(cat "$WORK/app-full.app") + blocks_res ))
 blocks_inside=$(unzip -l "$WORK/messages-aar/classes.jar" | grep -c 'com/clikgate/messages/blocks/' || true)
 # The other add-ons, each the same way: the app with Clikgate Engage, and the add-on added to it
-addon() { # name module package extra-keep-rules -> sets addon_total, addon_res, addon_inside
-  local name="$1" module="$2" pkg="$3" extra="$4"
+addon() { # name module package extra-keep-rules [base: app-full (default) or app-core] -> sets addon_total, addon_res, addon_inside
+  local name="$1" module="$2" pkg="$3" extra="$4" base="${5:-app-full}"
   local aar="$module/build/outputs/aar/$module-release.aar"
   [ -f "$aar" ] || { echo "$aar not found (build :$module:assembleRelease)"; exit 2; }
   mkdir -p "$WORK/$name-aar"
   unzip -q -o "$aar" -d "$WORK/$name-aar"
   {
-    cat "$WORK/app-full.pro"
+    cat "$WORK/$base.pro"
     printf -- '\n-keep public class %s.* { public protected *; }\n' "$pkg"
     printf -- '%b' "$extra"
     cat "$module/consumer-rules.pro"
   } > "$WORK/app-$name.pro"
-  app "app-$name" "$WORK/app-$name.pro" "${FULL_JARS[@]}" "$WORK/messages-aar/classes.jar" "$WORK/$name-aar/classes.jar"
+  if [ "$base" = app-core ]; then
+    app "app-$name" "$WORK/app-$name.pro" "${CORE_JARS[@]}" "$WORK/$name-aar/classes.jar"
+  else
+    app "app-$name" "$WORK/app-$name.pro" "${FULL_JARS[@]}" "$WORK/messages-aar/classes.jar" "$WORK/$name-aar/classes.jar"
+  fi
   addon_res=0
   if [ -d "$WORK/$name-aar/res" ]; then
     addon_res=$(find "$WORK/$name-aar/res" -type f -exec cat {} + | wc -c | tr -d ' ')
   fi
-  addon_total=$(( $(cat "$WORK/app-$name.app") - $(cat "$WORK/app-full.app") + addon_res ))
+  addon_total=$(( $(cat "$WORK/app-$name.app") - $(cat "$WORK/$base.app") + addon_res ))
   addon_inside=$(unzip -l "$WORK/messages-aar/classes.jar" | grep -c "$(echo "$pkg" | tr . /)/" || true)
 }
 addon rich-push clikgate-rich-push com.clikgate.messages.richpush \
@@ -260,6 +266,10 @@ guidance_total=$addon_total; guidance_res=$addon_res; guidance_inside=$addon_ins
 addon guidance-compose clikgate-guidance com.clikgate.messages.guidance \
   '\n-keep public class com.clikgate.messages.guidance.compose.* { public protected *; }\n'
 guidance_compose_total=$addon_total
+# Rich push for apps without native Clikgate Engage (Flutter): against the app with the Clikgate SDK alone
+addon rich-push-core clikgate-rich-push-core com.clikgate.richpush \
+  '\n-keep class com.clikgate.richpush.internal.RichPushTap { <init>(); }\n-keep class com.clikgate.richpush.internal.RichPushReceiver { <init>(); }\n' app-core
+rich_push_core_total=$addon_total; rich_push_core_res=$addon_res
 core_app=$(cat "$WORK/app-core.app")
 messages_total=$(( $(cat "$WORK/app-full.app") - core_app + messages_res ))
 compose_total=$(( $(cat "$WORK/app-full-compose.app") - core_app + messages_res ))
@@ -277,6 +287,8 @@ printf "Rich push designs by themselves in a native Android app: %s KB, of it re
   "$(kb "$rich_push_total")" "$(kb "$rich_push_res")" "$RICH_PUSH_BUDGET_KB"
 printf "In-app guidance by itself in a native Android app: %s KB, of it resources %s KB (budget %s KB); with its Compose modifier in use: %s KB (printed, no budget is held against this figure)\n" \
   "$(kb "$guidance_total")" "$(kb "$guidance_res")" "$GUIDANCE_BUDGET_KB" "$(kb "$guidance_compose_total")"
+printf "Rich push for apps without native Clikgate Engage (Flutter), by itself (the app with the Clikgate SDK and it minus the same app without it): %s KB, of it resources %s KB (printed; no budget is held against this figure here)\n" \
+  "$(kb "$rich_push_core_total")" "$(kb "$rich_push_core_res")"
 mkdir -p clikgate-messages/build/reports
 {
   printf "rich push designs, by themselves: %s KB (budget %s KB)\n" "$(kb "$rich_push_total")" "$RICH_PUSH_BUDGET_KB"

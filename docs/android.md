@@ -1239,6 +1239,10 @@ class PushService : FirebaseMessagingService() {
 In a native Android app that already has Clikgate Engage, the rich push add-on adds 45.0 KB after R8; our build
 keeps it at or under 60 KB.
 
+Apps without native Clikgate Engage, such as Flutter apps, get the same designs from
+`com.clikgate:clikgate-rich-push-core`, which needs only the Clikgate SDK; the Flutter package brings it in, so
+there is nothing to add by hand.
+
 ## 8. Privacy and opt-out
 
 ```kotlin

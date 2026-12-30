@@ -32,6 +32,8 @@ if (gradle.parent == null && !coreOnly) {
     // marks, com.clikgate:clikgate-engage-guidance): two more add-ons to Clikgate Engage, which neither needs nor
     // brings them.
     include(":clikgate-rich-push")
+    // Rich push for apps without native Clikgate Engage (Flutter): com.clikgate:clikgate-rich-push-core
+    include(":clikgate-rich-push-core")
     include(":clikgate-guidance")
     include(":sample")
 }
