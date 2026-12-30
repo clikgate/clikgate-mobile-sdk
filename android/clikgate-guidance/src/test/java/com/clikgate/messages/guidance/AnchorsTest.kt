@@ -25,7 +25,7 @@ internal class AnchorsTest {
     @After
     fun tearDown() {
         Anchors.clearForTests()
-        Anchors.readers.clear()
+        Anchors.finders.clear()
     }
 
     private fun button(name: String?, w: Int = 200, h: Int = 80): View {
@@ -121,15 +121,20 @@ internal class AnchorsTest {
     }
 
     @Test
-    fun aReaderNamesViewsByTheirOwnIdWithoutAMark() {
+    fun aFinderNamesElementsWithoutAMark() {
         val v = button(null)
-        v.tag = "clikgate-anchor:pay_button"
         assertNull(Anchors.find("pay_button", root))
-        ClikgateGuidance.addAnchorNameReader { (it.tag as? String)?.removePrefix("clikgate-anchor:")?.takeIf { n -> n != it.tag } }
+        ClikgateGuidance.addAnchorFinder { mapOf("pay_button" to v, "Bad-Name" to v) }
         assertEquals(200, Anchors.find("pay_button", root)!!.width())
         assertEquals(listOf("pay_button"), Anchors.names(root))
-        // A reader that throws is passed over
-        Anchors.readers.add(0) { throw IllegalStateException() }
+        // A view of another window isn't this screen's
+        val other = View(Robolectric.buildActivity(Activity::class.java).setup().get())
+        Anchors.finders.clear()
+        ClikgateGuidance.addAnchorFinder { mapOf("pay_button" to other) }
+        assertNull(Anchors.find("pay_button", root))
+        // A finder that throws is passed over
+        Anchors.finders.add(0) { throw IllegalStateException() }
+        ClikgateGuidance.addAnchorFinder { mapOf("pay_button" to v) }
         assertNotNull(Anchors.find("pay_button", root))
     }
 

@@ -99,8 +99,8 @@ mavenPublishing {
     coordinates("com.clikgate", "clikgate-engage-guidance", engageVersion)
 }
 
-// Nothing here runs code from a message, logs, opens a web view or reads what is on screen (no text, no pixels). The
-// view tree is walked in one file only, and only to hand views to the name readers the app added. Part of `check`.
+// Nothing here runs code from a message, logs, opens a web view or reads what is on screen (no text, no pixels, no
+// view tree beyond the views the app marked or its finders named). Part of `check`.
 val checkGuidanceSafetyRules by tasks.registering {
     group = "verification"
     description = "Fails if the guidance add-on uses a forbidden call."
@@ -116,7 +116,7 @@ val checkGuidanceSafetyRules by tasks.registering {
             Triple("the network", Regex("""HttpURLConnection|openConnection\(|\bSocket\(|okhttp"""), setOf("Net.kt")),
             Triple("image decoding", Regex("""BitmapFactory|ImageDecoder"""), emptySet()),
             Triple("reading the screen", Regex("""drawToBitmap|PixelCopy|getDrawingCache|\.getText\(\)|\.text\b.*TextView|contentDescription\s*\)|\.getContentDescription"""), emptySet()),
-            Triple("walking the view tree", Regex("""getChildAt\(|childCount"""), setOf("Anchors.kt")),
+            Triple("walking the view tree", Regex("""getChildAt\(|childCount"""), emptySet()),
             Triple("shared preferences", Regex("""getSharedPreferences"""), emptySet()),
             Triple("a window of its own", Regex("""\bAlertDialog\b|\bDialog\(|\bPopupWindow\b|\bToast\b"""), emptySet()),
         )

@@ -32,13 +32,14 @@ public object ClikgateGuidance {
     }
 
     /**
-     * Adds a way to name views without marking each one: [reader] is given views of the screen in front and returns
-     * an element's name, or null. Meant for frameworks whose views carry an id of their own (React Native's
-     * `nativeID`, say). A reader looks at a view's id only, never at what it shows. Main thread.
+     * Adds a way to find elements without marking each view: [finder] is given the root view of the window in front
+     * and returns the elements it knows, by name. Meant for frameworks whose views carry a name of their own (React
+     * Native's `nativeID`, say). Asked only for a name no mark has, and for the names reported in Test mode; a
+     * finder should look at views' ids only, never at what they show. Main thread.
      */
     @JvmStatic
-    public fun addAnchorNameReader(reader: (android.view.View) -> String?) {
-        Anchors.readers.addIfAbsent(reader)
+    public fun addAnchorFinder(finder: (android.view.View) -> Map<String, android.view.View>) {
+        Anchors.finders.addIfAbsent(finder)
     }
 
     private fun compatible(): Boolean = try {

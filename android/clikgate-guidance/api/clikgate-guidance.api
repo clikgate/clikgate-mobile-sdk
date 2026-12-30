@@ -1,0 +1,14 @@
+public final class com/clikgate/messages/guidance/ClikgateAnchors {
+	public static final fun clikgateAnchor (Landroid/view/View;Ljava/lang/String;)V
+}
+
+public final class com/clikgate/messages/guidance/ClikgateGuidance {
+	public static final field INSTANCE Lcom/clikgate/messages/guidance/ClikgateGuidance;
+	public static final fun addAnchorFinder (Lkotlin/jvm/functions/Function1;)V
+	public static final fun install (Landroid/content/Context;)Z
+}
+
+public final class com/clikgate/messages/guidance/compose/ClikgateAnchorModifierKt {
+	public static final fun clikgateAnchor (Landroidx/compose/ui/Modifier;Ljava/lang/String;)Landroidx/compose/ui/Modifier;
+}
+

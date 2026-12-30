@@ -1,0 +1,10 @@
+public final class com/clikgate/messages/richpush/ClikgateRichPush {
+	public static final field INSTANCE Lcom/clikgate/messages/richpush/ClikgateRichPush;
+	public static final fun handle (Landroid/content/Context;Ljava/util/Map;)Z
+	public static final fun install (Landroid/content/Context;)Z
+	public static final fun isRichPush (Ljava/util/Map;)Z
+	public static final fun setColor (I)V
+	public static final fun setNotificationChannel (Ljava/lang/String;)V
+	public static final fun setSmallIcon (I)V
+}
+

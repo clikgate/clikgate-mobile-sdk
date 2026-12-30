@@ -325,7 +325,11 @@ internal class Engine(
         return list
     }
 
-    /** Designs are fetched ahead only on Wi-Fi, or on mobile data while the phone's data saver allows it. */
+    /**
+     * Designs are fetched ahead only on Wi-Fi, or on mobile data while the phone's data saver allows it. The network
+     * state permission is the Clikgate SDK's (its manifest declares it).
+     */
+    @android.annotation.SuppressLint("MissingPermission")
     private fun roomy(): Boolean = try {
         val cm = (context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager)
         !cm.isActiveNetworkMetered || (Build.VERSION.SDK_INT >= 24 && cm.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_DISABLED)

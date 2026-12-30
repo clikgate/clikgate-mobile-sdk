@@ -93,6 +93,12 @@ internal class Drawer(private val context: Context) {
         val s = d.slides[index]
         val picture = pictures[s.image.sha]
         val title = s.title ?: d.title
+        if (Build.VERSION.SDK_INT < 24) {
+            // Android 5 and 6: the first picture as a big picture, which a tap opens
+            b.setStyle(Notification.BigPictureStyle().bigPicture(picture).setBigContentTitle(title).setSummaryText(d.text))
+            b.setContentIntent(tap(push, null, s.id, opening(s.action ?: d.tap, d)))
+            return
+        }
         val v = RemoteViews(context.packageName, R.layout.clikgate_rich_push_carousel)
         v.setTextViewText(R.id.clikgate_rp_title, title)
         v.setTextViewText(R.id.clikgate_rp_text, d.text)
@@ -105,7 +111,7 @@ internal class Drawer(private val context: Context) {
         v.setOnClickPendingIntent(R.id.clikgate_rp_next, receiver(push, KIND_SLIDE, null, (index + 1) % count))
         v.setOnClickPendingIntent(R.id.clikgate_rp_image, tap(push, null, s.id, opening(s.action ?: d.tap, d)))
         b.setLargeIcon(picture?.let { icon(it) }).setCustomBigContentView(v)
-        if (Build.VERSION.SDK_INT >= 24) b.setStyle(Notification.DecoratedCustomViewStyle())
+        b.setStyle(Notification.DecoratedCustomViewStyle())
     }
 
     private fun builder(channel: String?, quiet: Boolean): Notification.Builder {
@@ -129,8 +135,9 @@ internal class Drawer(private val context: Context) {
     }
 
     /** The channel the push named, else the app's chosen one, else the one in its manifest, else the add-on's. */
+    @android.annotation.TargetApi(26)
     private fun channel(named: String?): String {
-        val m = context.getSystemService(NotificationManager::class.java)
+        val m = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         for (id in listOf(named, Settings.channel, meta()?.getString(CHANNEL_META))) {
             if (id != null && m.getNotificationChannel(id) != null) return id
         }

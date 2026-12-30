@@ -24,9 +24,12 @@ internal object Anchors {
     @JvmField
     var changed: Runnable? = null
 
-    /** Readers the app added that name views without a mark (a framework's own view id); looked at only when set. */
+    /**
+     * Finders the app added: given a window's root view, the elements it knows by name (a framework that names its
+     * views itself). Asked only for a name the marks don't have, and for the list in Test mode.
+     */
     @JvmField
-    val readers = java.util.concurrent.CopyOnWriteArrayList<(View) -> String?>()
+    val finders = java.util.concurrent.CopyOnWriteArrayList<(View) -> Map<String, View>>()
 
     fun valid(name: String?): Boolean = name != null && NAME.matches(name)
 
@@ -67,9 +70,18 @@ internal object Anchors {
             if (b.right <= 0 || b.bottom <= 0 || b.left >= w || b.top >= h) continue
             return Rect(b)
         }
-        var found: Rect? = null
-        walk(root) { v, n -> if (found == null && n == name) found = box(v) }
-        return found
+        for (f in finders) {
+            val v = found(f, root)[name] ?: continue
+            if (v.rootView === root.rootView) box(v)?.let { return it }
+        }
+        return null
+    }
+
+    /** What finder [f] knows in [root]'s window; nothing when it fails. */
+    private fun found(f: (View) -> Map<String, View>, root: View): Map<String, View> = try {
+        f(root.rootView)
+    } catch (_: Throwable) {
+        emptyMap()
     }
 
     /** Where [view] is in its window, when it is attached, shown, has a size and is at least partly on screen. */
@@ -81,40 +93,13 @@ internal object Anchors {
         return Rect(at[0], at[1], at[0] + view.width, at[1] + view.height)
     }
 
-    /**
-     * Each view of [root]'s window that a reader names, with its name (at most [MAX_WALK] views are looked at). Only
-     * the readers look at a view, and only for its id: never at what it shows. Nothing is walked without a reader.
-     */
-    private fun walk(root: View, each: (View, String) -> Unit) {
-        if (readers.isEmpty()) return
-        val queue = java.util.ArrayDeque<View>()
-        queue.add(root.rootView)
-        var seen = 0
-        while (queue.isNotEmpty() && seen++ < MAX_WALK) {
-            val v = queue.poll() ?: break
-            for (r in readers) {
-                val n = try {
-                    r(v)
-                } catch (_: Throwable) {
-                    null
-                }
-                if (valid(n)) {
-                    each(v, n!!)
-                    break
-                }
-            }
-            if (v is android.view.ViewGroup) for (i in 0 until v.childCount) queue.add(v.getChildAt(i))
-        }
-    }
-
-    private const val MAX_WALK = 3_000
 
     /** The names marked on [root]'s screen now (for the report in Test mode), sorted, at most 100. */
     fun names(root: View): List<String> {
         val out = java.util.TreeSet<String>()
         for ((view, m) in views.entries.toList()) if (view.isAttachedToWindow && view.rootView === root.rootView) out.add(m.name)
         for (m in marks.values) if (m.window?.get() === root.rootView) out.add(m.name)
-        walk(root) { _, n -> out.add(n) }
+        for (f in finders) for ((n, v) in found(f, root)) if (valid(n) && v.isAttachedToWindow) out.add(n)
         return out.take(100)
     }
 
