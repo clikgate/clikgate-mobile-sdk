@@ -1,6 +1,6 @@
 import XCTest
 @testable import ClikgateMessages
-@testable import ClikgateRichPushService
+@testable @_spi(ClikgateRichPush) import ClikgateRichPushService
 
 /// The service extension checks a design with the same keys, the same signing input and the same shapes as in-app
 /// messages: the shared vectors decide.

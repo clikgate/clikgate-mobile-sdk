@@ -47,7 +47,7 @@ xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name ClikgatePush -parse-as-l
   -emit-module -emit-module-path "$WORK/ClikgatePush.swiftmodule" $(find "$IOS_DIR/Sources/ClikgatePush" -name '*.swift' | sort)
 xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name ClikgateEngageBlocks -parse-as-library -I "$WORK" \
   -emit-module -emit-module-path "$WORK/ClikgateEngageBlocks.swiftmodule" $(find "$IOS_DIR/Sources/ClikgateEngageBlocks" -name '*.swift' | sort)
-for module in ClikgateRichPush ClikgateRichPushService ClikgateRichPushContent ClikgateGuidance; do
+for module in ClikgateRichPushService ClikgateRichPush ClikgateRichPushContent ClikgateGuidance; do
   xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name "$module" -parse-as-library -I "$WORK" \
     -emit-module -emit-module-path "$WORK/$module.swiftmodule" $(find "$IOS_DIR/Sources/$module" -name '*.swift' | sort)
 done
@@ -144,12 +144,12 @@ if grep -rnE '^\s*(@[_A-Za-z()]+\s+)*import\s+(ClikgateRichPush|ClikgateGuidance
     "$IOS_DIR/Sources/ClikgateMessages" "$IOS_DIR/Sources/ClikgateEngageBlocks" "$IOS_DIR/Sources/ClikgatePush" "$IOS_DIR/Sources/ClikgateNotificationService"; then
   echo "error: a module of the SDK imports the rich push or the guidance add-on" >&2; fail=1
 fi
-# Its two extension modules stand alone (no Clikgate module); its app module knows the core only
+# Its two extension modules stand alone (no Clikgate module); its app module knows the core and the service module only
 if grep -rnE '^\s*(@[_A-Za-z()]+\s+)*import\s+Clikgate' "$IOS_DIR/Sources/ClikgateRichPushService" "$IOS_DIR/Sources/ClikgateRichPushContent"; then
   echo "error: a rich push extension module imports a Clikgate module" >&2; fail=1
 fi
-if grep -rnE '^\s*(@[_A-Za-z()]+\s+)*import\s+Clikgate[A-Z]' "$IOS_DIR/Sources/ClikgateRichPush"; then
-  echo "error: Sources/ClikgateRichPush imports another Clikgate module than the core" >&2; fail=1
+if grep -rnE '^\s*(@[_A-Za-z()]+\s+)*import\s+Clikgate[A-Z]' "$IOS_DIR/Sources/ClikgateRichPush" | grep -v 'import ClikgateRichPushService$'; then
+  echo "error: Sources/ClikgateRichPush imports another Clikgate module than the core and ClikgateRichPushService" >&2; fail=1
 fi
 python3 - "$IOS_DIR/Package.swift" "$IOS_DIR/Clikgate.podspec" "$IOS_DIR/ClikgateEngage.podspec" "$IOS_DIR/ClikgateEngageBlocks.podspec" <<'PY' || fail=1
 import re, sys

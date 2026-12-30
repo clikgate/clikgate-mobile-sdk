@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 import XCTest
-@testable import ClikgateRichPushService
+@testable @_spi(ClikgateRichPush) import ClikgateRichPushService
 
 /// The shared signing vectors (`shared/signing`), and designs signed with their keys (not real keys: every seed is
 /// the SHA-256 of a public sentence).
@@ -116,14 +116,17 @@ enum Sample {
     }
 }
 
-/// Answers the downloads of a test: by path, a status and a body (and a type).
+/// Answers the downloads of a test: by path, a status and a body (and a type; `headers` adds more by path).
 final class NetStub: URLProtocol {
     nonisolated(unsafe) static var answers: [String: (Int, Data, String)] = [:]
+    nonisolated(unsafe) static var headers: [String: [String: String]] = [:]
     nonisolated(unsafe) static var requests: [URLRequest] = []
+    /// What each request carried, by its place in `requests`.
+    nonisolated(unsafe) static var sent: [Data] = []
     static let lock = NSLock()
 
     static func reset() {
-        lock.lock(); answers = [:]; requests = []; lock.unlock()
+        lock.lock(); answers = [:]; headers = [:]; requests = []; sent = []; lock.unlock()
     }
 
     static func loader() -> RichLoader {
@@ -137,19 +140,46 @@ final class NetStub: URLProtocol {
         return requests.compactMap { $0.url?.path }
     }
 
+    static func asked(_ path: String) -> [URLRequest] {
+        lock.lock(); defer { lock.unlock() }
+        return requests.filter { $0.url?.path == path }
+    }
+
+    /// The JSON objects sent to `path`.
+    static func bodies(_ path: String) -> [[String: Any]] {
+        lock.lock(); defer { lock.unlock() }
+        return requests.indices.filter { requests[$0].url?.path == path }
+            .compactMap { (try? JSONSerialization.jsonObject(with: sent[$0])) as? [String: Any] }
+    }
+
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
+        // (A session hands a body on as a stream)
+        var body = request.httpBody ?? Data()
+        if let stream = request.httpBodyStream {
+            stream.open()
+            var buffer = [UInt8](repeating: 0, count: 4_096)
+            while stream.hasBytesAvailable {
+                let count = stream.read(&buffer, maxLength: buffer.count)
+                if count <= 0 { break }
+                body.append(buffer, count: count)
+            }
+            stream.close()
+        }
         Self.lock.lock()
         Self.requests.append(request)
+        Self.sent.append(body)
         let answer = Self.answers[request.url?.path ?? ""]
+        var fields = Self.headers[request.url?.path ?? ""] ?? [:]
         Self.lock.unlock()
-        let (status, body, type) = answer ?? (404, Data("{}".utf8), "application/json")
-        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1",
-                                       headerFields: ["Content-Type": type, "Content-Length": String(body.count)])!
+        let (status, data, type) = answer ?? (404, Data("{}".utf8), "application/json")
+        fields["Content-Type"] = type
+        fields["Content-Length"] = String(data.count)
+        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: fields)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: body)
+        client?.urlProtocol(self, didLoad: data)
         client?.urlProtocolDidFinishLoading(self)
     }
 

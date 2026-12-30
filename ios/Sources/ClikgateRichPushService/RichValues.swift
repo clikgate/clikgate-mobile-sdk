@@ -21,15 +21,16 @@ enum RichValues {
     /// signed for it (in the first of `languages` that has them): the notification extension doesn't carry the
     /// tables a name is checked with, so it never lets a name's value in. A placeholder with neither: the design
     /// isn't drawn. `encode`: the value goes into an address, as one component.
+    @inline(never)
     static func fill(_ text: String, _ values: [String: Any], _ fallbacks: [String: Any]?, _ languages: [String],
                      encode: Bool = false) throws -> String {
         guard text.contains("{") else { return text }
         var out = text
         for name in RichDesign.placeholders where out.contains("{" + name + "}") {
             var found: String?
-            if name == "reward_amount", let value = values[name] as? String, isAmount(value) { found = value }
-            if found == nil, let signed = fallbacks?[name] as? [String: Any] {
-                for language in languages where found == nil { found = signed[language] as? String }
+            if name == "reward_amount", let value = J.s(values, name), isAmount(value) { found = value }
+            if found == nil, let signed = J.o(fallbacks, name) {
+                for language in languages where found == nil { found = J.s(signed, language) }
             }
             guard var value = found else { throw RichFailure.value }
             if encode {
@@ -45,8 +46,12 @@ enum RichValues {
     /// An action of the signed design in the short form the app's side runs: a page of the app (`deep_link`: `p` the
     /// path, `q` its values), a web page (`web`: `u`, https only), an in-app message or story (`message`: `m`), the
     /// app's own action (`custom`: `n` and `q`) or nothing but closing (`close`). A Clikgate link opens what the
-    /// design signed for it in `links`. Anything else can't be drawn.
-    static func action(_ json: [String: Any], _ links: [String: Any]?, _ fill: (String) throws -> String) throws -> [String: Any] {
+    /// design signed for it in `links`. Anything else can't be drawn. `values`, `fallbacks`, `languages`: what its
+    /// placeholders are filled with (``fill(_:_:_:_:encode:)``, as one component of an address).
+    @inline(never)
+    static func action(_ json: [String: Any], _ links: [String: Any]?, _ values: [String: Any], _ fallbacks: [String: Any]?,
+                       _ languages: [String]) throws -> [String: Any] {
+        func fill(_ text: String) throws -> String { try RichValues.fill(text, values, fallbacks, languages, encode: true) }
         func page(_ path: Any?, _ data: Any?) throws -> [String: Any] {
             guard let path = path as? String, path.hasPrefix("/"), !path.hasPrefix("//") else { throw RichFailure.render }
             var values: [String: String] = [:]
@@ -58,22 +63,22 @@ enum RichValues {
                   url.host?.isEmpty == false, url.user == nil else { throw RichFailure.render }
             return ["k": "web", "u": url.absoluteString]
         }
-        switch json["type"] as? String {
+        switch J.s(json, "type") {
         case "deep_link":
             return try page(json["path"], nil)
         case "web":
             return try web(json["url"])
         case "clikgate_link":
-            guard let id = json["link_id"] as? String, let link = links?[id] as? [String: Any] else { throw RichFailure.render }
-            if let deep = link["deep_link"] as? [String: Any] { return try page(deep["path"], deep["data"]) }
+            guard let id = J.s(json, "link_id"), let link = J.o(links, id) else { throw RichFailure.render }
+            if let deep = J.o(link, "deep_link") { return try page(deep["path"], deep["data"]) }
             return try web(link["web_url"])
         case "message":
-            guard let id = json["message_id"] as? String, RichStore.safe(id) else { throw RichFailure.render }
+            guard let id = J.s(json, "message_id"), RichStore.safe(id) else { throw RichFailure.render }
             return ["k": "message", "m": id]
         case "custom":
-            guard let key = json["key"] as? String, RichStore.safe(key) else { throw RichFailure.render }
+            guard let key = J.s(json, "key"), RichStore.safe(key) else { throw RichFailure.render }
             var values: [String: Any] = [:]
-            for (name, value) in (json["values"] as? [String: Any]) ?? [:] where value is String || value is NSNumber { values[name] = value }
+            for (name, value) in (J.o(json, "values")) ?? [:] where value is String || value is NSNumber { values[name] = value }
             return ["k": "custom", "n": key, "q": values]
         case "close":
             return ["k": "close"]
@@ -85,13 +90,13 @@ enum RichValues {
     /// The picture `id` as the design signed it: its checksum (`h`), its exact size in bytes (`n`) and its file
     /// extension (`x`). The largest listed form within `max` bytes is taken.
     static func asset(_ assets: [String: Any]?, _ id: String, max: Int) throws -> [String: Any] {
-        let variants = ((assets?[id] as? [String: Any])?["variants"] as? [String: Any]) ?? [:]
+        let variants = (J.o(assets, id)?["variants"] as? [String: Any]) ?? [:]
         var best: [String: Any]?
         for name in variants.keys.sorted() {
-            guard let one = variants[name] as? [String: Any], let sha = one["sha256"] as? String, sha.utf8.count == 64, RichStore.safe(sha),
-                  let bytes = (one["bytes"] as? NSNumber)?.intValue, bytes > 0, bytes <= max,
-                  let ext = RichLoader.types[(one["content_type"] as? String) ?? ""] else { continue }
-            if bytes >= ((best?["n"] as? Int) ?? 0) { best = ["h": sha, "n": bytes, "x": ext] }
+            guard let one = J.o(variants, name), let sha = J.s(one, "sha256"), sha.utf8.count == 64, RichStore.safe(sha),
+                  let bytes = J.i(one, "bytes"), bytes > 0, bytes <= max,
+                  let ext = RichLoader.types[(J.s(one, "content_type")) ?? ""] else { continue }
+            if bytes >= ((J.i(best, "n")) ?? 0) { best = ["h": sha, "n": bytes, "x": ext] }
         }
         guard let found = best else { throw RichFailure.asset }
         return found

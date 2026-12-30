@@ -1,5 +1,20 @@
 # Changelog — Clikgate iOS SDK
 
+## Guidance add-on 1.0.0
+
+- **New, optional.** The product `ClikgateGuidance`, an add-on to in-app messages: tooltips, spotlights and coach
+  marks that point at the views an app names (`view.clikgateAnchor = "deposit_button"`, or
+  `.clikgateAnchor("deposit_button")` in SwiftUI). Set-up: section 7d of `docs/ios.md`.
+- **Checked and drawn by Clikgate Engage.** A guidance message is an in-app message in every way but where it
+  sits: its signature, limits, quiet screens, layout, buttons and events are Engage's own. The add-on decides
+  where the bubble goes and when it leaves.
+- **An anchor that isn't on the screen shows nothing** and is reported as "anchor not found".
+- **Calls.** The list of guidance messages is asked for when it is due (never more than once a minute; five
+  minutes or more after a failure, `Retry-After` up to a quarter of an hour). Anchor names are sent only by an
+  app with a test key.
+- `ClikgateMessages` gained a small entry for the add-on and gave up the same number of bytes elsewhere: its size
+  is unchanged.
+
 ## Rich push add-on 1.0.0
 
 - **New, optional.** Three products in the same package: `ClikgateRichPush` (the app), `ClikgateRichPushService`
@@ -16,7 +31,7 @@
   downloaded in Low Data Mode. Nothing is sent after an opt-out.
 - `ClikgateRichPushService` also attaches a flow push's image, so it takes the place of
   `ClikgateNotificationService` in an app that uses both.
-- The core SDK and Clikgate Engage are unchanged, in code and in size.
+- The core SDK is unchanged, in code and in size.
 
 
 ## 2.3.0: https only, no redirects followed, advertising data in the privacy manifest

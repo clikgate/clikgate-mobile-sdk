@@ -1,6 +1,6 @@
 import XCTest
 @preconcurrency import UserNotifications
-@testable import ClikgateRichPushService
+@testable @_spi(ClikgateRichPush) import ClikgateRichPushService
 
 final class RichServiceTests: XCTestCase {
     private var store = Sample.store()

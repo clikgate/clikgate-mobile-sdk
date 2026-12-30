@@ -24,6 +24,22 @@ struct GuidanceContent {
     /// The text IDs of a tour's controls, and whether it counts its steps ("1 of 3").
     var next: String?, back: String?, skip: String?, done: String?
     var counter = false
+    /// Its words by language, and the language it falls back to.
+    var words: [String: Any] = [:]
+    var defaultLanguage = "en"
+
+    /// The words of a text ID (a tour's "Next") in the first of `languages` the message has, by its whole code and
+    /// then by its language alone, else in its own default language.
+    func word(_ id: String?, _ languages: [String]) -> String? {
+        guard let id = id else { return nil }
+        func base(_ code: String) -> String { String(code.lowercased().prefix { $0 != "-" && $0 != "_" }) }
+        for code in languages + [defaultLanguage] {
+            for (language, texts) in words where language.lowercased() == code.lowercased() || base(language) == base(code) {
+                if let text = (texts as? [String: Any])?[id] as? String, !text.isEmpty { return text }
+            }
+        }
+        return nil
+    }
 
     /// Nil unless `message` (the signed `message` object) is a guidance message in exactly its shape.
     init?(_ message: [String: Any]) {
@@ -31,6 +47,8 @@ struct GuidanceContent {
               let content = message["content"] as? [String: Any] else { return nil }
         self.format = format
         screen = message["screen"] as? String
+        words = (message["translations"] as? [String: Any]) ?? [:]
+        defaultLanguage = (message["default_language"] as? String) ?? "en"
         func step(_ json: [String: Any]) -> Step? {
             guard let anchor = json["anchor"] as? [String: Any], let name = anchor["name"] as? String, GuidanceAnchors.isName(name),
                   let root = json["root"] as? [String: Any] else { return nil }
@@ -64,37 +82,72 @@ struct GuidanceContent {
     }
 }
 
-/// What Clikgate Engage draws for the add-on: the blocks of a guidance message (or of one step), laid out for a
-/// width, with the colour behind them.
-struct GuidanceDrawn {
-    let view: UIView
-    let height: CGFloat
-    let background: UIColor
-}
-
-/// Clikgate Engage, as the guidance add-on uses it. A guidance message is an in-app message in every way but where
-/// it sits: Engage checks its signature, decides whether it may show now (the limits of the message, of the person
-/// and of the session, quiet screens, nothing else showing), draws its blocks by the layout rules, runs its
-/// buttons' actions and reports its events. The add-on never does any of that a second way: it finds the anchor,
-/// places the bubble, the dim and the tour's controls, and takes care of how they go away.
+/// Clikgate Engage as the add-on uses it. Engage checks every guidance message's signature, keeps its limits,
+/// lays out and draws its blocks (in a place of the message's own), runs its buttons and sends its events; the
+/// add-on only decides where the bubble goes and when it leaves.
 @MainActor
 protocol GuidanceEngine: AnyObject {
-    /// The screen the app is on, as it reports screens to Engage; nil when it named none.
+    /// The screen the app named last.
     var screen: String? { get }
-    /// True in an app with a test SDK key (anchors are reported for the dashboard's list in Test mode only).
-    var isTest: Bool { get }
-    /// The signed `message` of a manifest entry once it passed Engage's check; nil when it didn't (Engage reports why).
-    func check(_ entry: [String: Any]) -> [String: Any]?
-    /// True when this message may show now. `begin` true: it is about to, and counts from now as the one overlay
-    /// on the screen until ``ended(_:)``.
-    func mayShow(_ entry: [String: Any], begin: Bool) -> Bool
-    func ended(_ entry: [String: Any])
-    /// The blocks under `root`, laid out `width` wide; `tapped` is called with a button's ID after Engage ran its
-    /// action. Nil when Engage can't draw them (it reports why).
-    func draw(_ root: [String: Any], of entry: [String: Any], width: CGFloat, tapped: @escaping (String) -> Void) -> GuidanceDrawn?
-    /// The words of a text ID of the message in the app's language; `nil` ID: Engage's own word for "Close".
-    func words(_ id: String?, of entry: [String: Any]) -> String?
-    /// Reports an in-app event of the message (`inapp_view`, `inapp_slide_view`, `inapp_dismiss`,
-    /// `inapp_render_skipped`) with its fields.
-    func record(_ type: String, of entry: [String: Any], _ fields: [String: Any])
+    /// Hands Engage the add-on's list. `turn` is called (on any thread) with each document whose signature held and
+    /// answers the message for a place that Engage draws in its stead. `redraw`: a message to draw again after.
+    func set(_ entries: [Any], redraw: String?, turn: @escaping @Sendable ([String: Any]) -> [String: Any]?)
+    /// True when the message may show over the screen now; `begin` counts it as one of the session's pop-ups.
+    func mayShow(_ id: String, begin: Bool) -> Bool
+    /// The view Engage draws the place `key` in. `onHeight`: the height of what it shows (0: nothing).
+    func place(_ key: String, onHeight: @escaping @MainActor (CGFloat) -> Void) -> UIView
+    /// An event of the message, sent with Engage's own.
+    func record(_ type: String, _ id: String, _ fields: [String: Any])
+}
+
+/// The guidance messages Engage has checked, as the add-on reads them, and the step each tour is at. Filled from
+/// Engage's own queue each time it reads its messages; read on the main thread.
+final class GuidanceDocs: @unchecked Sendable {
+    private let lock = NSLock()
+    private var contents: [String: GuidanceContent] = [:]
+    private var steps: [String: Int] = [:]
+    /// Called (on any thread) when a message was read.
+    var onRead: (@Sendable () -> Void)?
+
+    /// The place Engage draws the message `id` in.
+    static func key(_ id: String) -> String { "cg_g_" + id.lowercased() }
+
+    func content(_ id: String) -> GuidanceContent? {
+        lock.lock(); defer { lock.unlock() }
+        return contents[id]
+    }
+
+    func setStep(_ id: String, _ step: Int) {
+        lock.lock(); defer { lock.unlock() }
+        steps[id] = step
+    }
+
+    /// Forgets every message but `ids` (the list changed).
+    func keep(_ ids: [String]) {
+        lock.lock(); defer { lock.unlock() }
+        contents = contents.filter { ids.contains($0.key) }
+        steps = steps.filter { ids.contains($0.key) }
+    }
+
+    /// A checked guidance document as a message for its own place: the blocks of the tooltip or spotlight, or of
+    /// the step its tour is at, and nothing of where they go. Nil for any other document, and for a guidance
+    /// message that isn't in its shape (Engage then refuses it, as it refuses a format it doesn't know).
+    func turn(_ signed: [String: Any]) -> [String: Any]? {
+        guard var message = signed["message"] as? [String: Any], let id = signed["message_id"] as? String,
+              let content = GuidanceContent(message), let body = message["content"] as? [String: Any] else { return nil }
+        lock.lock()
+        contents[id] = content
+        let step = min(steps[id] ?? 0, content.steps.count - 1)
+        lock.unlock()
+        var drawn: [String: Any] = ["root": content.steps[step].root]
+        for key in ["schema_version", "design_mode", "text_overflow"] { drawn[key] = body[key] }
+        if content.format < 2 { drawn["dark"] = body["dark"] }
+        message["content"] = drawn
+        message["format"] = "inline_card"
+        message["place_key"] = Self.key(id)
+        var turned = signed
+        turned["message"] = message
+        onRead?()
+        return turned
+    }
 }

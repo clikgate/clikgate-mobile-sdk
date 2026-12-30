@@ -156,7 +156,9 @@ final class MsgSurfaceView: UIView, MsgSurfaceDrawing {
             let whole = MsgWholeTap(accessibilityContainer: self)
             whole.accessibilityLabel = label
             whole.accessibilityTraits = .button
-            accessibilityElements = [whole] + Array(blockViews)
+            var all: [Any] = [whole]
+            for view in blockViews { all.append(view) }
+            accessibilityElements = all
         }
     }
     private lazy var tapRecognizer: UITapGestureRecognizer = {

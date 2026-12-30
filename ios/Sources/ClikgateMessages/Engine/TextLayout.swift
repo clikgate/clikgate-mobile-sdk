@@ -332,7 +332,14 @@ final class MsgFontBook: @unchecked Sendable {
     private static func add(_ weight: Int, to out: inout [Int]) {
         var index = 0
         while index < out.count, out[index] < weight { index += 1 }
-        if index == out.count || out[index] != weight { out.insert(weight, at: index) }
+        guard index == out.count || out[index] != weight else { return }
+        out.append(weight)
+        var move = out.count - 1
+        while move > index {
+            out[move] = out[move - 1]
+            move -= 1
+        }
+        out[index] = weight
     }
 
     func font(_ spec: MsgFontSpec) -> CTFont {

@@ -896,6 +896,11 @@ SwiftUICore View.clikgateScreen(_:): @MainActor func clikgateScreen(_ name: Stri
 [spi] MsgBoxDrawing.onTap: @MainActor var onTap: ((MsgBox) -> Void)? { get set }
 [spi] MsgBoxDrawing.recolor(_:): @MainActor func recolor(_ color: CGColor?)
 [spi] MsgBoxDrawing: @MainActor protocol MsgBoxDrawing : AnyObject
+[spi] MsgDoor.mayShow(_:begin:): @MainActor static func mayShow(_ id: String, begin: Bool) -> Bool
+[spi] MsgDoor.record(_:_:_:): @MainActor static func record(_ type: String, _ id: String, _ fields: [String : Any])
+[spi] MsgDoor.screen: @MainActor static var screen: String? { get }
+[spi] MsgDoor.set(_:redraw:_:): @MainActor static func set(_ entries: [Any], redraw: String?, _ turn: @escaping ([String : Any]) -> [String : Any]?)
+[spi] MsgDoor: enum MsgDoor
 [spi] MsgLayout.dropWholeTap(): func dropWholeTap()
 [spi] MsgLayout.modeNumber: var modeNumber: Int { get }
 [spi] MsgLayout.trees: var trees: [MsgBlock?] { get }

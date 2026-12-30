@@ -36,29 +36,54 @@ final class GuidanceAnchors {
         entries.first { $0.view === view }?.name
     }
 
-    /// Where the anchor `name` is, in its window's coordinates, when it can be seen: in a window, not hidden (nor
-    /// anything it sits in), not see-through, with a size, and at least half inside the window. Of several views
-    /// with one name, the first that can be seen. Nil: the anchor isn't on the screen.
+    /// What a host that draws its own views (React Native, Flutter) tells the add-on: the named views of a window.
+    private var finders: [@MainActor (UIWindow) -> NSDictionary] = []
+
+    func add(_ finder: @escaping @MainActor (UIWindow) -> NSDictionary) {
+        finders.append(finder)
+        onChange?()
+    }
+
+    /// The frame of `view` in its window's coordinates when it can be seen: in a window, not hidden (nor anything
+    /// it sits in), not see-through, with a size, and at least half inside the window.
+    private func seen(_ view: UIView?, in window: UIWindow?) -> CGRect? {
+        guard let view = view, let own = view.window, window == nil || own === window else { return nil }
+        var up: UIView? = view
+        while let v = up {
+            if v.isHidden || v.alpha < 0.01 { return nil }
+            up = v.superview
+        }
+        let frame = view.convert(view.bounds, to: nil), inside = frame.intersection(own.bounds)
+        guard frame.width >= 1, frame.height >= 1, !inside.isNull,
+              inside.width * inside.height * 2 >= frame.width * frame.height else { return nil }
+        return frame
+    }
+
+    /// Where the anchor `name` is, in its window's coordinates, when it can be seen. Of several views with one
+    /// name, the first that can be seen; a name the add-on wasn't given is asked of the host's finders. Nil: the
+    /// anchor isn't on the screen.
     func frame(_ name: String, in window: UIWindow?) -> CGRect? {
         for entry in entries where entry.name == name {
-            guard let view = entry.view, let own = view.window, window == nil || own === window else { continue }
-            var seen = true
-            var up: UIView? = view
-            while let v = up {
-                if v.isHidden || v.alpha < 0.01 { seen = false }
-                up = v.superview
-            }
-            let frame = view.convert(view.bounds, to: nil), inside = frame.intersection(own.bounds)
-            guard seen, frame.width >= 1, frame.height >= 1, !inside.isNull,
-                  inside.width * inside.height * 2 >= frame.width * frame.height else { continue }
-            return frame
+            if let frame = seen(entry.view, in: window) { return frame }
+        }
+        guard let window = window, Self.isName(name) else { return nil }
+        for finder in finders {
+            if let frame = seen(finder(window)[name] as? UIView, in: window) { return frame }
         }
         return nil
     }
 
     /// The names of the anchors that are in a window now, sorted, each once (for the dashboard's list in Test mode).
-    func present() -> [String] {
-        Array(Set(entries.compactMap { $0.view?.window == nil ? nil : $0.name })).sorted()
+    func present(in window: UIWindow? = nil) -> [String] {
+        var names = Set(entries.compactMap { $0.view?.window == nil ? nil : $0.name })
+        if let window = window {
+            for finder in finders {
+                for (name, view) in finder(window) {
+                    if let name = name as? String, Self.isName(name), (view as? UIView)?.window != nil { names.insert(name) }
+                }
+            }
+        }
+        return names.sorted()
     }
 }
 

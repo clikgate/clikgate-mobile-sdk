@@ -3,34 +3,36 @@ import XCTest
 @_spi(ClikgateEngage) import Clikgate
 @testable import ClikgateGuidance
 
-/// Clikgate Engage as the tests' add-on sees it.
+/// Clikgate Engage as the tests' add-on sees it: it "draws" a place 80 points tall a moment after it is asked.
 @MainActor
 final class FakeEngine: GuidanceEngine {
     var screen: String? = "home"
-    var isTest = true
     var allowed = true
-    var refused: Set<String> = []
+    var draws = true
     var events: [(String, [String: Any])] = []
-    var begun = 0, ended = 0
-    var drawnRoots: [[String: Any]] = []
-    var tapped: ((String) -> Void)?
+    var begun = 0
+    var sets: [(count: Int, redraw: String?)] = []
+    var turn: (@Sendable ([String: Any]) -> [String: Any]?)?
+    var places: [String] = []
+    var heights: [(@MainActor (CGFloat) -> Void)] = []
 
-    func check(_ entry: [String: Any]) -> [String: Any]? {
-        refused.contains((entry["id"] as? String) ?? "") ? nil : entry["message"] as? [String: Any]
+    func set(_ entries: [Any], redraw: String?, turn: @escaping @Sendable ([String: Any]) -> [String: Any]?) {
+        sets.append((entries.count, redraw))
+        self.turn = turn
+        // (As Engage does: every entry's document, taken as checked, goes through `turn`)
+        for entry in entries { _ = turn(((entry as? [String: Any])?["doc"] as? [String: Any]) ?? [:]) }
     }
-    func mayShow(_ entry: [String: Any], begin: Bool) -> Bool {
+    func mayShow(_ id: String, begin: Bool) -> Bool {
         if allowed, begin { begun += 1 }
         return allowed
     }
-    func ended(_ entry: [String: Any]) { ended += 1 }
-    func draw(_ root: [String: Any], of entry: [String: Any], width: CGFloat, tapped: @escaping (String) -> Void) -> GuidanceDrawn? {
-        guard root["type"] as? String != "broken" else { return nil }
-        drawnRoots.append(root)
-        self.tapped = tapped
-        return GuidanceDrawn(view: UIView(), height: 80, background: .systemBackground)
+    func place(_ key: String, onHeight: @escaping @MainActor (CGFloat) -> Void) -> UIView {
+        places.append(key)
+        heights.append(onHeight)
+        if draws { DispatchQueue.main.async { MainActor.assumeIsolated { onHeight(80) } } }
+        return UIView()
     }
-    func words(_ id: String?, of entry: [String: Any]) -> String? { id.map { "<\($0)>" } ?? "Close" }
-    func record(_ type: String, of entry: [String: Any], _ fields: [String: Any]) { events.append((type, fields)) }
+    func record(_ type: String, _ id: String, _ fields: [String: Any]) { events.append((type, fields)) }
 }
 
 @MainActor
@@ -40,6 +42,7 @@ final class GuidanceTests: XCTestCase {
     private var engine: FakeEngine!
     private var presenter: GuidancePresenter!
     private var button: UIView!
+    private let id = "iam_01JE0000000000000000000001"
 
     override func setUp() async throws {
         window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
@@ -49,8 +52,10 @@ final class GuidanceTests: XCTestCase {
         engine = FakeEngine()
         presenter = GuidancePresenter(engine: engine, anchors: anchors) { [unowned self] in self.window }
         presenter.anchorWait = 0.3
-        presenter.viewAfter = 0.05
+        presenter.seenAfter = 0.05
         presenter.watchEvery = 0.05
+        presenter.drawWait = 0.3
+        presenter.languages = { ["en-NG"] }
         button = UIView(frame: CGRect(x: 40, y: 400, width: 120, height: 44))
         window.rootViewController?.view.addSubview(button)
         anchors.set(button, "deposit_button")
@@ -65,7 +70,7 @@ final class GuidanceTests: XCTestCase {
     private func wait(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
 
     private func message(_ format: String, anchor: String = "deposit_button", _ extra: [String: Any] = [:]) -> [String: Any] {
-        var content: [String: Any] = ["schema_version": 2, "root": ["type": "container", "id": "root"],
+        var content: [String: Any] = ["schema_version": 2, "design_mode": "match_app", "root": ["type": "container", "id": "root"],
                                       "anchor": ["name": anchor, "placement": "auto"], "dismiss": ["close_button": false, "tap_outside": true]]
         if format == "coach_marks" {
             content = ["schema_version": 2, "dismiss": ["close_button": false],
@@ -75,22 +80,28 @@ final class GuidanceTests: XCTestCase {
                        "controls": ["next": "t_next", "back": "t_back", "skip": "t_skip", "done": "t_done", "counter": true]]
         }
         for (key, value) in extra { content[key] = value }
-        return ["format": format, "screen": "home", "content": content]
-    }
-
-    private func entry(_ message: [String: Any], id: String = "iam_01JE0000000000000000000001") -> [String: Any] {
-        ["id": id, "version": 2, "message": message]
+        return ["format": format, "screen": "home", "content": content, "default_language": "fr",
+                "translations": ["en": ["t_next": "Next one", "t_skip": "Skip tour"], "fr": ["t_next": "Suivant", "t_back": "Retour", "t_skip": "Passer"]]]
     }
 
     @discardableResult
     private func show(_ message: [String: Any]) -> Bool {
         guard let content = GuidanceContent(message) else { return false }
-        return presenter.show(content, entry: entry(message))
+        return presenter.show(content, id: id)
     }
 
     private func buttons(_ view: UIView?) -> [UIButton] {
         guard let view = view else { return [] }
         return (view as? UIButton).map { [$0] } ?? view.subviews.flatMap { buttons($0) }
+    }
+
+    /// A tap on the bubble's button with `title` (the tests run without an app to send the action through).
+    private func tap(_ title: String) {
+        guard buttons(presenter.overlay?.bubble).contains(where: { $0.title(for: .normal) == title }) else { return XCTFail("no button \(title)") }
+        if title == "\u{2715}" { presenter.closeTapped() }
+        else if title.contains("kip") || title == "Passer" { presenter.skipTapped() }
+        else if title == "Retour" { presenter.backTapped() }
+        else { presenter.nextTapped() }
     }
 
     // MARK: Anchors
@@ -153,6 +164,11 @@ final class GuidanceTests: XCTestCase {
         XCTAssertNil(GuidanceContent(message("dialog")))
         XCTAssertNil(GuidanceContent(message("tooltip", anchor: "Bad Name")))
         XCTAssertNil(GuidanceContent(message("coach_marks", ["steps": [["id": "s1", "anchor": ["name": "a"], "root": [:]]]])), "a tour has 2 to 5 steps")
+        let tour = GuidanceContent(message("coach_marks"))
+        XCTAssertEqual(tour?.word("t_next", ["en-NG"]), "Next one")
+        XCTAssertEqual(tour?.word("t_back", ["en-NG"]), "Retour", "the message's own language")
+        XCTAssertNil(tour?.word("t_done", ["en-NG"]))
+        XCTAssertNil(tour?.word(nil, ["en"]))
     }
 
     // MARK: Placement
@@ -180,20 +196,46 @@ final class GuidanceTests: XCTestCase {
 
     // MARK: Showing
 
-    func testATooltipShowsAtItsAnchorAndCountsAsSeenAfterAMoment() async {
+    func testATooltipShowsAtItsAnchorOnceEngageDrewIt() async {
         XCTAssertTrue(show(message("tooltip")))
+        XCTAssertEqual(engine.places, ["cg_g_iam_01je0000000000000000000001"], "Engage draws it in a place of its own")
+        XCTAssertFalse(presenter.isUp)
+        XCTAssertEqual(engine.begun, 0)
+        await wait(0.1)
+        XCTAssertTrue(presenter.isUp)
+        XCTAssertEqual(engine.begun, 1, "counted as one of the session's pop-ups when it comes up")
         XCTAssertNotNil(presenter.overlay?.superview)
         XCTAssertEqual(presenter.overlay?.dims, false)
         XCTAssertEqual(presenter.overlay?.bubble.frame.minY, 454, "below the anchor")
-        XCTAssertTrue(engine.events.isEmpty)
-        await wait(0.15)
-        XCTAssertEqual(engine.events.map(\.0), ["inapp_view"])
+        XCTAssertEqual(presenter.overlay?.bubble.frame.height, 80)
+        await wait(0.1)
+        XCTAssertTrue(engine.events.isEmpty, "the view is Engage's to count")
         // The app under a tooltip stays usable; a tap outside closes it when the design says so
         XCTAssertNil(presenter.overlay?.hitTest(CGPoint(x: 300, y: 100), with: nil))
         await wait(0.05)
         XCTAssertFalse(presenter.isShowing)
-        XCTAssertEqual(engine.events.last?.0, "inapp_dismiss")
-        XCTAssertEqual(engine.ended, 1)
+        XCTAssertEqual(engine.events.map(\.0), ["inapp_dismiss"])
+        XCTAssertEqual(engine.events.last?.1["how"] as? String, "tap_outside")
+    }
+
+    func testWhenEngageDrawsNothingNothingShows() async {
+        engine.draws = false
+        show(message("tooltip"))
+        await wait(0.5)
+        XCTAssertFalse(presenter.isShowing)
+        XCTAssertNil(presenter.overlay)
+        XCTAssertEqual(engine.begun, 0)
+        XCTAssertTrue(engine.events.isEmpty)
+    }
+
+    func testItGoesWhenEngageTakesTheMessageDown() async {
+        show(message("spotlight"))
+        await wait(0.1)
+        XCTAssertTrue(presenter.isUp)
+        // One of the message's own buttons closed it: Engage told Clikgate already
+        engine.heights.last?(0)
+        XCTAssertFalse(presenter.isShowing)
+        XCTAssertTrue(engine.events.isEmpty)
     }
 
     func testAMissingAnchorShowsNothingAndIsReportedOnce() async {
@@ -202,13 +244,15 @@ final class GuidanceTests: XCTestCase {
         await wait(0.5)
         XCTAssertFalse(presenter.isShowing)
         XCTAssertNil(presenter.overlay)
+        XCTAssertEqual(engine.places, [], "Engage wasn't asked to draw it")
         XCTAssertEqual(engine.events.map(\.0), ["inapp_render_skipped"])
         XCTAssertEqual(engine.events.first?.1["reason"] as? String, "anchor_not_found")
         XCTAssertEqual(engine.events.first?.1["detail"] as? String, "renamed_button")
-        XCTAssertEqual(engine.ended, 1)
-        show(message("tooltip", anchor: "renamed_button"))
+        XCTAssertFalse(show(message("tooltip", anchor: "renamed_button")), "not tried again on the same screen")
+        presenter.screenChanged()
+        XCTAssertTrue(show(message("tooltip", anchor: "renamed_button")))
         await wait(0.5)
-        XCTAssertEqual(engine.events.count, 1, "once for a message in a session")
+        XCTAssertEqual(engine.events.count, 1, "told once for a message in a session")
     }
 
     func testAnAnchorThatAppearsWithinItsWaitIsFound() async {
@@ -217,21 +261,31 @@ final class GuidanceTests: XCTestCase {
         await wait(0.1)
         button.isHidden = false
         await wait(0.3)
-        XCTAssertNotNil(presenter.overlay?.superview)
-        XCTAssertTrue(engine.events.allSatisfy { $0.0 != "inapp_render_skipped" })
+        XCTAssertTrue(presenter.isUp)
+        XCTAssertTrue(engine.events.isEmpty)
     }
 
-    func testOneAtATimeAndOnlyWhenEngageAllows() {
+    func testOneAtATimeAndOnlyWhenEngageAllows() async {
         engine.allowed = false
         XCTAssertFalse(show(message("tooltip")))
         engine.allowed = true
         XCTAssertTrue(show(message("spotlight")))
         XCTAssertFalse(show(message("tooltip")), "never on top of another")
+        await wait(0.1)
         XCTAssertEqual(engine.begun, 1)
+    }
+
+    func testEngageMaySayNoAtTheLastMoment() async {
+        show(message("spotlight"))
+        engine.allowed = false
+        await wait(0.1)
+        XCTAssertFalse(presenter.isShowing, "a pop-up came up meanwhile")
+        XCTAssertNil(presenter.overlay)
     }
 
     func testASpotlightDimsAllButItsAnchorAndAlwaysHasAWayOut() async {
         show(message("spotlight", ["dismiss": ["close_button": false, "tap_outside": false]]))
+        await wait(0.1)
         let overlay = presenter.overlay
         XCTAssertEqual(overlay?.dims, true)
         XCTAssertEqual(overlay?.accessibilityViewIsModal, true)
@@ -240,7 +294,8 @@ final class GuidanceTests: XCTestCase {
         await wait(0.05)
         XCTAssertTrue(presenter.isShowing)
         let close = buttons(overlay?.bubble).first
-        XCTAssertEqual(close?.accessibilityLabel, "Close")
+        XCTAssertEqual(close?.title(for: .normal), "\u{2715}")
+        XCTAssertFalse(close?.accessibilityLabel?.isEmpty ?? true)
         XCTAssertGreaterThanOrEqual(close?.frame.width ?? 0, 44)
         XCTAssertGreaterThanOrEqual(close?.frame.height ?? 0, 44)
         XCTAssertNil(overlay?.hitTest(CGPoint(x: 100, y: 420), with: nil), "the lit-up part itself is reached")
@@ -248,8 +303,9 @@ final class GuidanceTests: XCTestCase {
         XCTAssertFalse(presenter.isShowing, "and the spotlight goes")
     }
 
-    func testVoiceOversEscapeAlwaysCloses() {
+    func testVoiceOversEscapeAlwaysCloses() async {
         show(message("spotlight"))
+        await wait(0.1)
         XCTAssertEqual(presenter.overlay?.accessibilityPerformEscape(), true)
         XCTAssertFalse(presenter.isShowing)
         XCTAssertEqual(engine.events.last?.1["how"] as? String, "back")
@@ -257,65 +313,105 @@ final class GuidanceTests: XCTestCase {
 
     func testATooltipGoesAfterItsTime() async {
         show(message("tooltip", ["auto_dismiss_seconds": 3]))
-        XCTAssertTrue(presenter.isShowing)
+        await wait(0.1)
+        XCTAssertTrue(presenter.isUp)
         // (Three seconds is the shortest a design may ask for)
         await wait(3.3)
         XCTAssertFalse(presenter.isShowing)
         XCTAssertEqual(engine.events.last?.1["how"] as? String, "auto")
     }
 
-    func testItGoesWhenItsAnchorDoes() async {
+    func testItFollowsItsAnchorAndGoesWhenItDoes() async {
         show(message("spotlight"))
+        await wait(0.1)
+        button.frame.origin.y = 200
+        await wait(0.15)
+        XCTAssertEqual(presenter.overlay?.bubble.frame.minY, 254)
         button.removeFromSuperview()
         await wait(0.2)
         XCTAssertFalse(presenter.isShowing)
         XCTAssertNil(presenter.overlay)
+        XCTAssertEqual(engine.events.last?.1["how"] as? String, "anchor_gone")
     }
 
-    func testAButtonOfTheMessageClosesIt() {
-        show(message("tooltip"))
-        engine.tapped?("b1")
-        XCTAssertFalse(presenter.isShowing)
-        XCTAssertTrue(engine.events.allSatisfy { $0.0 != "inapp_dismiss" }, "Engage reported the tap already")
-    }
-
-    func testATourGoesStepByStepAndEndsAtAMissingAnchor() async {
+    func testATourGoesStepByStepInOnePlaceAndEndsAtAMissingAnchor() async {
         let card = UIView(frame: CGRect(x: 20, y: 100, width: 350, height: 90))
         window.rootViewController?.view.addSubview(card)
         anchors.set(card, "balance_card")
+        var steps: [Int] = []
+        presenter.onStep = { _, step in steps.append(step) }
         show(message("coach_marks"))
+        await wait(0.1)
         var titles = buttons(presenter.overlay?.bubble).compactMap { $0.title(for: .normal) }
-        XCTAssertEqual(titles, ["<t_skip>", "<t_next>", "\u{2715}"], "no Back on the first step")
+        XCTAssertEqual(titles, ["Skip tour", "Next one", "\u{2715}"], "no Back on the first step; the person's language")
+        XCTAssertEqual(presenter.overlay?.bubble.frame.minY, 454)
         await wait(0.1)
-        buttons(presenter.overlay?.bubble).first { $0.title(for: .normal) == "<t_next>" }?.sendActions(for: .touchUpInside)
+        tap("Next one")
         XCTAssertEqual(presenter.step, 1)
+        XCTAssertEqual(steps, [1], "Engage is asked to draw the second step")
         titles = buttons(presenter.overlay?.bubble).compactMap { $0.title(for: .normal) }
-        XCTAssertEqual(titles, ["<t_skip>", "<t_back>", "<t_next>", "\u{2715}"])
-        XCTAssertEqual(engine.drawnRoots.last?["id"] as? String, "r2")
+        XCTAssertEqual(titles, ["Skip tour", "Retour", "Next one", "\u{2715}"], "a word the language lacks comes in the message's own")
+        XCTAssertEqual(presenter.overlay?.bubble.frame.minY, 200, "below the second anchor")
+        XCTAssertEqual(engine.places.count, 1, "the same place: one showing, one view")
         await wait(0.1)
-        buttons(presenter.overlay?.bubble).first { $0.title(for: .normal) == "<t_back>" }?.sendActions(for: .touchUpInside)
+        tap("Retour")
         XCTAssertEqual(presenter.step, 0)
-        buttons(presenter.overlay?.bubble).first { $0.title(for: .normal) == "<t_next>" }?.sendActions(for: .touchUpInside)
-        buttons(presenter.overlay?.bubble).first { $0.title(for: .normal) == "<t_next>" }?.sendActions(for: .touchUpInside)
+        tap("Next one")
+        tap("Next one")
+        XCTAssertEqual(steps, [1, 0, 1, 2])
         // The third step's anchor ("help") isn't on the screen: the tour ends there and says so
         await wait(0.5)
         XCTAssertFalse(presenter.isShowing)
+        XCTAssertEqual(steps.last, 0, "the next tour starts at its first step")
         let skipped = engine.events.first { $0.0 == "inapp_render_skipped" }
         XCTAssertEqual(skipped?.1["slide_id"] as? String, "s3")
         XCTAssertEqual(skipped?.1["detail"] as? String, "help")
-        XCTAssertEqual(engine.events.filter { $0.0 == "inapp_view" }.count, 1)
-        XCTAssertEqual(Set(engine.events.filter { $0.0 == "inapp_slide_view" }.compactMap { $0.1["slide_id"] as? String }), ["s1", "s2"])
+        XCTAssertEqual(engine.events.filter { $0.0 == "inapp_slide_view" }.compactMap { $0.1["slide_id"] as? String }, ["s1", "s2"])
+        XCTAssertEqual(engine.begun, 1)
     }
 
-    func testSkipEndsATour() {
-        let card = UIView(frame: CGRect(x: 20, y: 100, width: 350, height: 90))
-        window.rootViewController?.view.addSubview(card)
-        anchors.set(card, "balance_card")
-        show(message("coach_marks"))
-        buttons(presenter.overlay?.bubble).first { $0.title(for: .normal) == "<t_skip>" }?.sendActions(for: .touchUpInside)
+    func testSkipEndsATourAndDoneEndsItAtItsLastStep() async {
+        show(message("coach_marks", ["steps": [["id": "s1", "anchor": ["name": "deposit_button"], "root": ["id": "r1"]],
+                                               ["id": "s2", "anchor": ["name": "deposit_button"], "root": ["id": "r2"]]]]))
+        await wait(0.1)
+        tap("Skip tour")
         XCTAssertFalse(presenter.isShowing)
         XCTAssertEqual(engine.events.last?.1["how"] as? String, "skip")
         XCTAssertEqual(engine.events.last?.1["slide_id"] as? String, "s1")
+        show(message("coach_marks", ["steps": [["id": "s1", "anchor": ["name": "deposit_button"], "root": ["id": "r1"]],
+                                               ["id": "s2", "anchor": ["name": "deposit_button"], "root": ["id": "r2"]]]]))
+        await wait(0.1)
+        tap("Next one")
+        XCTAssertEqual(buttons(presenter.overlay?.bubble).compactMap { $0.title(for: .normal) }, ["Retour", "Done", "\u{2715}"], "no Skip on the last step")
+        tap("Done")
+        XCTAssertEqual(engine.events.last?.1["how"] as? String, "done")
+        XCTAssertEqual(engine.events.last?.1["slide_id"] as? String, "s2")
+    }
+
+    // MARK: What Engage is handed
+
+    func testACheckedDocumentIsTurnedIntoAMessageForItsOwnPlace() {
+        let docs = GuidanceDocs()
+        let signed: [String: Any] = ["message_id": id, "version": 3, "purpose": "inapp-message", "message": message("tooltip", ["dark": ["id": "d"], "auto_dismiss_seconds": 5])]
+        let turned = docs.turn(signed)
+        let made = turned?["message"] as? [String: Any], content = made?["content"] as? [String: Any]
+        XCTAssertEqual(made?["format"] as? String, "inline_card")
+        XCTAssertEqual(made?["place_key"] as? String, "cg_g_iam_01je0000000000000000000001")
+        XCTAssertEqual(Set(content?.keys.map { $0 } ?? []), ["schema_version", "design_mode", "root", "dark"], "nothing Engage doesn't read")
+        XCTAssertEqual(made?["screen"] as? String, "home")
+        XCTAssertEqual(turned?["version"] as? Int, 3)
+        XCTAssertEqual(docs.content(id)?.autoDismiss, 5)
+        // A tour: the step it is at
+        let tour: [String: Any] = ["message_id": id, "message": message("coach_marks")]
+        XCTAssertEqual((((docs.turn(tour)?["message"] as? [String: Any])?["content"] as? [String: Any])?["root"] as? [String: Any])?["id"] as? String, "r1")
+        docs.setStep(id, 2)
+        XCTAssertEqual((((docs.turn(tour)?["message"] as? [String: Any])?["content"] as? [String: Any])?["root"] as? [String: Any])?["id"] as? String, "r3")
+        // Anything else stays as it is, and a guidance message out of its shape is left for Engage to refuse
+        XCTAssertNil(docs.turn(["message_id": "iam_x", "message": ["format": "dialog", "content": ["root": [:]]]]))
+        XCTAssertNil(docs.turn(["message_id": "iam_y", "message": message("tooltip", anchor: "Bad Name")]))
+        XCTAssertNil(docs.content("iam_y"))
+        docs.keep([])
+        XCTAssertNil(docs.content(id))
     }
 
     // MARK: Clikgate
@@ -326,79 +422,121 @@ final class GuidanceTests: XCTestCase {
         var answers: [String: (Int, String, [String: String])] = [:]
         var now = Date(timeIntervalSince1970: 1_798_000_000)
         var key = "cg_sdk_test_abc"
-        var host: GuidanceCenter.Host {
-            GuidanceCenter.Host(
-                context: { [self] in
-                    ClikgateRequestContext(installationId: "0b0e7a2c-1111-4222-8333-444455556666", sdkKey: lock.withLock { key }, environment: "sandbox",
-                                           apiBaseUrl: URL(string: "https://sdk.example.test")!, identityToken: "secret-token", customerUserId: "user_8841",
-                                           sdkVersion: "ios/2.3.0", nativeSdkVersion: nil)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("cg-guidance-" + UUID().uuidString + ".json")
+        var host: GuidanceHost {
+            GuidanceHost(
+                context: { [self] done in
+                    done(ClikgateRequestContext(installationId: "0b0e7a2c-1111-4222-8333-444455556666", sdkKey: lock.withLock { key }, environment: "sandbox",
+                                                apiBaseUrl: URL(string: "https://sdk.example.test")!, identityToken: "secret-token", customerUserId: "user_8841",
+                                                sdkVersion: "ios/2.3.0", nativeSdkVersion: nil))
                 },
-                transport: { [self] req in
-                    lock.withLock {
+                transport: { [self] req, done in
+                    let (status, body, headers) = lock.withLock { () -> (Int, String, [String: String]) in
                         requests.append(req)
-                        let (status, body, headers) = answers[req.url?.path ?? ""] ?? (500, "{}", [:])
-                        return (Data(body.utf8), HTTPURLResponse(url: req.url!, statusCode: status, httpVersion: nil, headerFields: headers)!)
+                        return answers[req.url?.path ?? ""] ?? (500, "{}", [:])
                     }
+                    done(Data(body.utf8), HTTPURLResponse(url: req.url!, statusCode: status, httpVersion: nil, headerFields: headers))
                 },
-                now: { [self] in lock.withLock { now } }, appVersion: { "3.4.1" })
+                report: { _ in }, now: { [self] in lock.withLock { now } }, appVersion: { "3.4.1" }, file: file)
         }
         func count(_ path: String) -> Int { lock.withLock { requests.filter { $0.url?.path == path }.count } }
     }
 
-    func testTheListIsFetchedSparinglyAndTheFirstFittingMessageShows() async throws {
+    private func listed(_ id: String, _ message: [String: Any]) -> [String: Any] {
+        ["id": id, "version": 2, "signed": "{}", "doc": ["message_id": id, "version": 2, "message": message] as [String: Any]]
+    }
+
+    func testTheListIsFetchedSparinglyHandedToEngageAndTheFirstFittingMessageShows() async throws {
         let net = Net()
-        let other = entry(message("tooltip", ["anchor": ["name": "deposit_button"]]).merging(["screen": "settings"]) { $1 }, id: "iam_other")
-        let refused = entry(message("tooltip"), id: "iam_refused")
-        let mine = entry(message("spotlight"), id: "iam_mine")
-        let body = String(decoding: try JSONSerialization.data(withJSONObject: ["messages": [other, refused, mine], "refresh_seconds": 300]), as: UTF8.self)
+        var elsewhere = message("tooltip")
+        elsewhere["screen"] = "settings"
+        let list = [listed("iam_other", elsewhere), listed("iam_mine", message("spotlight")), listed("iam_later", message("tooltip"))]
+        let body = String(decoding: try JSONSerialization.data(withJSONObject: ["messages": list, "refresh_seconds": 300]), as: UTF8.self)
         net.answers["/v1/sdk/guidance/manifest"] = (200, body, ["ETag": "\"m1\""])
-        engine.refused = ["iam_refused"]
-        engine.isTest = false
         let center = GuidanceCenter(engine: engine, presenter: presenter, anchors: anchors, host: net.host)
-        await center.fetch()
-        await center.fetch()
+        XCTAssertEqual(engine.sets.count, 0, "nothing kept yet")
+        center.fetch()
+        center.fetch()
         XCTAssertEqual(net.count("/v1/sdk/guidance/manifest"), 1, "not again before its time")
         XCTAssertNil(net.requests.first?.value(forHTTPHeaderField: "Clikgate-Identity-Token"))
+        XCTAssertEqual(engine.sets.last?.count, 3, "Engage checks and reads every one")
         center.evaluate()
-        XCTAssertEqual(presenter.overlay?.dims, true, "the one for this screen that Engage accepted")
+        await wait(0.1)
+        XCTAssertEqual(engine.places, ["cg_g_iam_mine"], "the first for this screen")
+        XCTAssertEqual(presenter.overlay?.dims, true)
         net.lock.withLock { net.now = net.now.addingTimeInterval(301) }
-        await center.fetch()
+        center.fetch()
         XCTAssertEqual(net.requests.last?.value(forHTTPHeaderField: "If-None-Match"), "\"m1\"")
+        // The next launch has the list before Clikgate answers
+        let again = FakeEngine()
+        _ = GuidanceCenter(engine: again, presenter: GuidancePresenter(engine: again, anchors: anchors) { nil }, anchors: anchors, host: net.host)
+        XCTAssertEqual(again.sets.first?.count, 3)
+        // Switched off for the organisation: nothing is kept
+        net.answers["/v1/sdk/guidance/manifest"] = (403, "{}", [:])
+        net.lock.withLock { net.now = net.now.addingTimeInterval(301) }
+        center.fetch()
+        XCTAssertEqual(engine.sets.last?.count, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: net.file.path))
+    }
+
+    func testATourStepIsDrawnAgainByEngage() async throws {
+        let net = Net()
+        let card = UIView(frame: CGRect(x: 20, y: 100, width: 350, height: 90))
+        window.rootViewController?.view.addSubview(card)
+        anchors.set(card, "balance_card")
+        let body = String(decoding: try JSONSerialization.data(withJSONObject: ["messages": [listed(id, message("coach_marks"))]]), as: UTF8.self)
+        net.answers["/v1/sdk/guidance/manifest"] = (200, body, [:])
+        let center = GuidanceCenter(engine: engine, presenter: presenter, anchors: anchors, host: net.host)
+        center.fetch()
+        center.evaluate()
+        await wait(0.1)
+        tap("Next one")
+        XCTAssertEqual(engine.sets.last?.redraw, id)
+        let drawn = engine.turn?(["message_id": id, "message": message("coach_marks")])
+        XCTAssertEqual((((drawn?["message"] as? [String: Any])?["content"] as? [String: Any])?["root"] as? [String: Any])?["id"] as? String, "r2")
+        tap("Skip tour")
+        let first = engine.turn?(["message_id": id, "message": message("coach_marks")])
+        XCTAssertEqual((((first?["message"] as? [String: Any])?["content"] as? [String: Any])?["root"] as? [String: Any])?["id"] as? String, "r1")
     }
 
     func testAnchorsAreReportedInTestModeOnlyAndSparingly() async {
         let net = Net()
         net.answers["/v1/sdk/guidance/anchors"] = (200, "{\"recorded\":1}", [:])
         let center = GuidanceCenter(engine: engine, presenter: presenter, anchors: anchors, host: net.host)
-        await center.reportAnchors()
-        await center.reportAnchors()
+        let host = UIView(frame: CGRect(x: 0, y: 600, width: 100, height: 40))
+        window.rootViewController?.view.addSubview(host)
+        anchors.add { _ in ["rn_button": host, "Bad Name": host] }
+        center.window = { [unowned self] in self.window }
+        center.reportAnchors()
+        center.reportAnchors()
         XCTAssertEqual(net.count("/v1/sdk/guidance/anchors"), 1, "unchanged: not again")
         let sent = (net.requests.last?.httpBody).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
         XCTAssertEqual(sent?["app_version"] as? String, "3.4.1")
         XCTAssertEqual((sent?["screens"] as? [[String: Any]])?.first?["screen"] as? String, "home")
-        XCTAssertEqual((sent?["screens"] as? [[String: Any]])?.first?["anchors"] as? [String], ["deposit_button"])
+        XCTAssertEqual((sent?["screens"] as? [[String: Any]])?.first?["anchors"] as? [String], ["deposit_button", "rn_button"])
         let card = UIView(frame: CGRect(x: 20, y: 100, width: 350, height: 90))
         window.rootViewController?.view.addSubview(card)
         anchors.set(card, "balance_card")
-        await center.reportAnchors()
+        center.reportAnchors()
         XCTAssertEqual(net.count("/v1/sdk/guidance/anchors"), 1, "at most once a minute for a screen")
         net.lock.withLock { net.now = net.now.addingTimeInterval(61) }
-        await center.reportAnchors()
+        center.reportAnchors()
         XCTAssertEqual(net.count("/v1/sdk/guidance/anchors"), 2)
         // A live key's app reports nothing
         let live = Net()
         live.key = "cg_sdk_live_abc"
-        engine.isTest = false
         let quiet = GuidanceCenter(engine: engine, presenter: presenter, anchors: anchors, host: live.host)
-        await quiet.reportAnchors()
-        engine.isTest = true
-        await quiet.reportAnchors()
+        quiet.reportAnchors()
         XCTAssertEqual(live.count("/v1/sdk/guidance/anchors"), 0)
     }
 
-    func testWithoutEngagesWayInTheAddOnStaysOff() {
-        XCTAssertNil(ClikgateGuidance.engine)
-        XCTAssertFalse(ClikgateGuidance.install())
-        XCTAssertNil(ClikgateGuidance.center)
+    func testAHostsOwnAnchorsAreFound() {
+        let host = UIView(frame: CGRect(x: 0, y: 600, width: 100, height: 40))
+        window.rootViewController?.view.addSubview(host)
+        anchors.add { _ in ["rn_button": host] }
+        XCTAssertEqual(anchors.frame("rn_button", in: window), CGRect(x: 0, y: 600, width: 100, height: 40))
+        XCTAssertNil(anchors.frame("other", in: window))
+        host.isHidden = true
+        XCTAssertNil(anchors.frame("rn_button", in: window))
     }
 }

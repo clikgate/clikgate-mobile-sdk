@@ -2,14 +2,13 @@ import XCTest
 @preconcurrency import UserNotifications
 @_spi(ClikgateEngage) import Clikgate
 @testable import ClikgateRichPush
+@testable @_spi(ClikgateRichPush) import ClikgateRichPushService
 
-/// What the tests' Clikgate answers and what the app's side did to the phone's notifications.
+/// What the tests' Clikgate answers (through `NetStub`) and what the app's side did to the phone's notifications.
 final class AppWorld: @unchecked Sendable {
     let lock = NSLock()
-    var answers: [String: (Int, String, [String: String])] = [:]
-    var requests: [URLRequest] = []
     var error: ClikgateError?
-    var now = Date(timeIntervalSince1970: 1_798_000_000)
+    var now = Sample.now
     var appVersion = "3.4.1"
     var delivered: [(String, [AnyHashable: Any])] = []
     var removed: [String] = []
@@ -17,9 +16,18 @@ final class AppWorld: @unchecked Sendable {
     var categories: [UNNotificationCategory] = []
     var opened: [URL] = []
     var plugins: [[String: Any]] = []
+    var reported: [String] = []
+    let loader = NetStub.loader()
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("cg-richapp-" + UUID().uuidString)
 
     func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
+
+    func answer(_ path: String, _ status: Int, _ body: String, _ headers: [String: String] = [:]) {
+        NetStub.lock.lock()
+        NetStub.answers[path] = (status, Data(body.utf8), "application/json")
+        NetStub.headers[path] = headers
+        NetStub.lock.unlock()
+    }
 
     var context: ClikgateRequestContext {
         ClikgateRequestContext(installationId: "0b0e7a2c-1111-4222-8333-444455556666", sdkKey: "cg_sdk_live_abc", environment: "production",
@@ -28,33 +36,27 @@ final class AppWorld: @unchecked Sendable {
     }
 
     var reportHost: AddOnReport.Host {
-        AddOnReport.Host(
-            context: { [self] in
-                if let error = locked({ self.error }) { throw error }
-                return context
-            },
-            transport: { [self] req in
-                locked {
-                    requests.append(req)
-                    let (status, body, headers) = answers[req.url?.path ?? ""] ?? (500, "{}", [:])
-                    return (Data(body.utf8), HTTPURLResponse(url: req.url!, statusCode: status, httpVersion: nil, headerFields: headers)!)
-                }
-            },
-            report: { _ in }, installed: {}, now: { [self] in locked { now } }, appVersion: { [self] in locked { appVersion } })
+        AddOnReport.Host(report: { [self] code in locked { reported.append(code) } }, now: { [self] in locked { now } },
+                         appVersion: { [self] in locked { appVersion } })
     }
 
     var host: RichApp.Host {
         let report = reportHost
         return RichApp.Host(
-            root: { [root] _ in root }, context: report.context, installed: {}, transport: report.transport, now: report.now,
-            plugins: { [self] in locked { plugins } }, appId: { "com.payease.app" }, languages: { ["en-NG", "en"] },
+            root: { [root] _ in root },
+            context: { [self] done in
+                if let error = locked({ self.error }) { done(nil, error.code) } else { done(context, nil) }
+            },
+            installed: { [self] done in
+                // The first install is done: the SDK may call now
+                locked { error = nil }
+                done()
+            },
+            loader: loader, now: report.now,
+            plugins: { [self] in locked { plugins } }, appId: { Sample.app }, languages: { ["en-NG", "en"] },
             delivered: { [self] in locked { delivered } }, remove: { [self] ids in locked { removed += ids } },
             add: { [self] request in locked { added.append(request) } }, register: { [self] all in locked { categories += all } },
             open: { [self] url in locked { opened.append(url) } }, observe: { _ in }, report: report)
-    }
-
-    func bodies(_ path: String) -> [[String: Any]] {
-        locked { requests.filter { $0.url?.path == path }.compactMap { ($0.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) }) as? [String: Any] } }
     }
 
     static let service: [String: Any] = ["ClikgateAppGroup": "group.x", "NSExtension": ["NSExtensionPointIdentifier": "com.apple.usernotifications.service"]]
@@ -67,16 +69,17 @@ final class AppWorld: @unchecked Sendable {
 final class RichAppTests: XCTestCase {
     private var world = AppWorld()
     private var app: RichApp!
-    private var store: Store { Store(root: world.root) }
-    private let group = "rpg_01JE0000000000000000000002", design = "rpd_01JE0000000000000000000001", delivery = "pdl_01JE0000000000000000000003"
+    private var store: RichStore { RichStore(root: world.root) }
+    private let group = Sample.group, design = Sample.design, delivery = Sample.delivery
 
     override func setUp() async throws {
+        NetStub.reset()
         world = AppWorld()
         world.plugins = [AppWorld.service, AppWorld.content]
-        world.answers["/v1/sdk/addons"] = (200, "{\"ok\":true,\"recorded\":true,\"report_again_after_seconds\":2592000}", [:])
-        world.answers["/v1/sdk/rich-push/cleanups"] = (200, "{\"cleanups\":[]}", [:])
-        world.answers["/v1/sdk/rich-push/events"] = (200, "{\"accepted\":1}", [:])
-        world.answers["/v1/sdk/rich-push/designs"] = (200, "{\"designs\":[]}", [:])
+        world.answer("/v1/sdk/addons", 200, "{\"ok\":true,\"recorded\":true,\"report_again_after_seconds\":2592000}")
+        world.answer("/v1/sdk/rich-push/cleanups", 200, "{\"cleanups\":[]}")
+        world.answer("/v1/sdk/rich-push/events", 200, "{\"accepted\":1}")
+        world.answer("/v1/sdk/rich-push/designs", 200, "{\"designs\":[]}")
         app = RichApp(host: world.host)
     }
 
@@ -100,13 +103,19 @@ final class RichAppTests: XCTestCase {
                                           ["i": "b2", "t": "Tomorrow", "k": "remind_later", "h": 24],
                                           ["i": "b3", "t": "Yes", "k": "answer", "w": "yes"]]]
         for (key, value) in extra { model[key] = value }
-        store.write(model, store.file("shown", group + ".json"))
+        store.write(model, store.shown(group))
     }
 
-    private func events() -> [[String: Any]] { store.files("events").compactMap { store.read($0) } }
+    private func events() -> [[String: Any]] { Sample.events(store) }
 
+    /// Waits for what the app's side was asked to do (its work runs on a queue of its own).
     private func settle() async {
-        for _ in 0..<20 { await Task.yield(); try? await Task.sleep(nanoseconds: 20_000_000) }
+        app.queue.sync {}
+    }
+
+    private func refresh() {
+        app.refresh()
+        app.queue.sync {}
     }
 
     // MARK: Start
@@ -123,7 +132,8 @@ final class RichAppTests: XCTestCase {
         XCTAssertFalse("\(config ?? [:])".contains("user_8841"))
         XCTAssertEqual(Set(world.categories.map(\.identifier)), Set(RichApp.categories))
         XCTAssertTrue(world.categories.allSatisfy { $0.options.contains(.customDismissAction) })
-        for request in world.requests { XCTAssertNil(request.value(forHTTPHeaderField: "Clikgate-Identity-Token")) }
+        XCTAssertFalse(NetStub.asked("/v1/sdk/addons").isEmpty)
+        for request in NetStub.requests { XCTAssertNil(request.value(forHTTPHeaderField: "Clikgate-Identity-Token")) }
     }
 
     func testAfterAnOptOutTheExtensionsAreLeftNothing() async {
@@ -131,8 +141,27 @@ final class RichAppTests: XCTestCase {
         await settle()
         XCTAssertNotNil(store.read(store.file("", "config.json")))
         world.locked { world.error = ClikgateError(code: ClikgateError.optedOut, message: "") }
-        await app.refresh()
+        let before = NetStub.paths().count
+        refresh()
         XCTAssertNil(store.read(store.file("", "config.json")))
+        XCTAssertEqual(NetStub.paths().count, before, "and nothing is asked of Clikgate")
+    }
+
+    func testNothingIsSentWhenTheSdkMayNotCall() async {
+        world.locked { world.error = ClikgateError(code: ClikgateError.optedOut, message: "") }
+        app.install(keys: [], group: nil)
+        await settle()
+        XCTAssertEqual(NetStub.paths(), [])
+        XCTAssertNil(store.read(store.file("", "config.json")))
+    }
+
+    func testBeforeTheFirstInstallItWaitsForItOnce() async {
+        world.locked { world.error = ClikgateError(code: ClikgateError.installPending, message: "") }
+        app.install(keys: [], group: nil)
+        await settle()
+        await settle()
+        XCTAssertNotNil(store.read(store.file("", "config.json")))
+        XCTAssertEqual(NetStub.asked("/v1/sdk/rich-push/cleanups").count, 1)
     }
 
     func testReportsWhatTheBuildCanDraw() async {
@@ -146,7 +175,7 @@ final class RichAppTests: XCTestCase {
         world.plugins = [AppWorld.service, AppWorld.content]
         app.install(keys: [], group: nil)
         await settle()
-        let body = world.bodies("/v1/sdk/addons").first
+        let body = NetStub.bodies("/v1/sdk/addons").first
         XCTAssertEqual(body?["addon"] as? String, "rich_push")
         XCTAssertEqual(body?["version"] as? String, ClikgateRichPush.version)
         XCTAssertEqual(body?["app_version"] as? String, "3.4.1")
@@ -166,7 +195,7 @@ final class RichAppTests: XCTestCase {
         XCTAssertEqual(asked.first?.path, "/repay")
         XCTAssertEqual(asked.first?.data, ["amount": "5000"])
         await settle()
-        let sent = (world.bodies("/v1/sdk/rich-push/events").last?["events"] as? [[String: Any]]) ?? []
+        let sent = (NetStub.bodies("/v1/sdk/rich-push/events").last?["events"] as? [[String: Any]]) ?? []
         XCTAssertEqual(sent.map { $0["type"] as? String }, ["rich_push_opened"])
         XCTAssertEqual(sent.first?["delivery_id"] as? String, delivery)
         XCTAssertEqual(events().count, 0, "sent and let go")
@@ -174,7 +203,7 @@ final class RichAppTests: XCTestCase {
 
     func testATapOnASlideNamesTheSlide() async {
         app.install(keys: [], group: nil)
-        world.answers["/v1/sdk/rich-push/events"] = (500, "{}", [:])
+        world.answer("/v1/sdk/rich-push/events", 500, "{}")
         drawn()
         store.write(["s": "s1", "at": world.now.timeIntervalSince1970 - 2], store.file("taps", group + ".json"))
         XCTAssertTrue(app.handle(content(), action: UNNotificationDefaultActionIdentifier))
@@ -185,7 +214,7 @@ final class RichAppTests: XCTestCase {
 
     func testButtons() async {
         app.install(keys: [], group: nil)
-        world.answers["/v1/sdk/rich-push/events"] = (500, "{}", [:])
+        world.answer("/v1/sdk/rich-push/events", 500, "{}")
         drawn()
         var asked: [ClikgateRichPushAction] = []
         app.setHandler { asked.append($0); return false }
@@ -210,7 +239,7 @@ final class RichAppTests: XCTestCase {
 
     func testSwipedAwayAndAPlainFallbacksOpen() async {
         app.install(keys: [], group: nil)
-        world.answers["/v1/sdk/rich-push/events"] = (500, "{}", [:])
+        world.answer("/v1/sdk/rich-push/events", 500, "{}")
         XCTAssertTrue(app.handle(content(), action: UNNotificationDismissActionIdentifier))
         var asked: [ClikgateRichPushAction] = []
         app.setHandler { asked.append($0); return true }
@@ -240,44 +269,44 @@ final class RichAppTests: XCTestCase {
         await fulfillment(of: [done], timeout: 5)
         XCTAssertEqual(world.removed, [group])
         XCTAssertNil(store.read(store.file("shown", group + ".json")))
-        let sent = world.bodies("/v1/sdk/rich-push/events").flatMap { ($0["events"] as? [[String: Any]]) ?? [] }
+        let sent = NetStub.bodies("/v1/sdk/rich-push/events").flatMap { ($0["events"] as? [[String: Any]]) ?? [] }
         XCTAssertEqual(sent.first { $0["type"] as? String == "rich_push_cleaned" }?["reason"] as? String, "dismiss")
     }
 
     func testTheCheckOnOpenAppliesEachCleanUpOnce() async {
         drawn()
         world.delivered = [(group, userInfo)]
-        world.answers["/v1/sdk/rich-push/cleanups"] = (200, "{\"cleanups\":[{\"g\":\"\(group)\",\"c\":\"done\",\"m\":\"\(design)\",\"v\":3,\"a\":null}]}", ["ETag": "\"e1\""])
+        world.answer("/v1/sdk/rich-push/cleanups", 200, "{\"cleanups\":[{\"g\":\"\(group)\",\"c\":\"done\",\"m\":\"\(design)\",\"v\":3,\"a\":null}]}", ["ETag": "\"e1\""])
         app.install(keys: [], group: nil)
         await settle()
         XCTAssertEqual(world.removed, [group])
         XCTAssertEqual(world.added.map(\.content.title), ["Paid"], "set to its signed done words")
         XCTAssertEqual(world.added.first?.content.body, "Thank you")
         world.locked { world.now = world.now.addingTimeInterval(61) }
-        await app.refresh()
+        refresh()
         XCTAssertEqual(world.added.count, 1, "not a second time")
-        let asked = world.locked { world.requests.filter { $0.url?.path == "/v1/sdk/rich-push/cleanups" } }
+        let asked = NetStub.asked("/v1/sdk/rich-push/cleanups")
         XCTAssertEqual(asked.last?.value(forHTTPHeaderField: "If-None-Match"), "\"e1\"")
     }
 
     // MARK: Calls
 
-    private func count(_ path: String) -> Int { world.locked { world.requests.filter { $0.url?.path == path }.count } }
+    private func count(_ path: String) -> Int { NetStub.asked(path).count }
 
     func testARoundOfCallsAMinuteAtMost() async {
         app.install(keys: [], group: nil)
         await settle()
         XCTAssertEqual(count("/v1/sdk/rich-push/cleanups"), 1)
-        await app.refresh()
-        await app.refresh()
+        refresh()
+        refresh()
         XCTAssertEqual(count("/v1/sdk/rich-push/cleanups"), 1, "the app came to the front again at once")
         world.locked { world.now = world.now.addingTimeInterval(61) }
-        await app.refresh()
+        refresh()
         XCTAssertEqual(count("/v1/sdk/rich-push/cleanups"), 2)
     }
 
     func testAfterAFailedCallItWaitsLongerEachTime() async {
-        world.answers["/v1/sdk/rich-push/cleanups"] = (500, "{}", [:])
+        world.answer("/v1/sdk/rich-push/cleanups", 500, "{}")
         app.install(keys: [], group: nil)
         await settle()
         XCTAssertEqual(count("/v1/sdk/rich-push/cleanups"), 1)
@@ -285,7 +314,7 @@ final class RichAppTests: XCTestCase {
         // 60 s after the first failure, 120 s after the second, 240 s after the third
         for (wait, calls) in [(59.0, 1), (2, 2), (119, 2), (2, 3), (239, 3), (2, 4)] {
             world.locked { world.now = world.now.addingTimeInterval(wait) }
-            await app.refresh()
+            refresh()
             XCTAssertEqual(count("/v1/sdk/rich-push/cleanups"), calls, "after \(wait) s more")
         }
         // A tap's event waits too: nothing is sent while the wait runs
@@ -298,59 +327,61 @@ final class RichAppTests: XCTestCase {
         XCTAssertEqual(events().count, 1, "kept for later")
         // It works again: the next round is a minute later, as before
         world.locked {
-            world.answers["/v1/sdk/rich-push/cleanups"] = (200, "{\"cleanups\":[]}", [:])
+            world.answer("/v1/sdk/rich-push/cleanups", 200, "{\"cleanups\":[]}")
             world.now = world.now.addingTimeInterval(481)
         }
-        await app.refresh()
+        refresh()
         XCTAssertEqual(count("/v1/sdk/rich-push/events"), 1)
         XCTAssertEqual(events().count, 0)
         world.locked { world.now = world.now.addingTimeInterval(61) }
-        await app.refresh()
+        refresh()
         XCTAssertEqual(count("/v1/sdk/rich-push/cleanups"), 6)
     }
 
     func testRetryAfterIsKeptToAQuarterOfAnHourAndSwitchedOffWaitsAnHour() async {
-        world.answers["/v1/sdk/rich-push/cleanups"] = (429, "{}", ["Retry-After": "86400"])
+        world.answer("/v1/sdk/rich-push/cleanups", 429, "{}", ["Retry-After": "86400"])
         app.install(keys: [], group: nil)
         await settle()
         world.locked { world.now = world.now.addingTimeInterval(899) }
-        await app.refresh()
+        refresh()
         XCTAssertEqual(count("/v1/sdk/rich-push/cleanups"), 1)
-        world.locked { world.now = world.now.addingTimeInterval(2); world.answers["/v1/sdk/rich-push/cleanups"] = (403, "{\"error\":{\"code\":\"rich_push_unavailable\"}}", [:]) }
-        await app.refresh()
+        world.locked { world.now = world.now.addingTimeInterval(2); world.answer("/v1/sdk/rich-push/cleanups", 403, "{\"error\":{\"code\":\"rich_push_unavailable\"}}") }
+        refresh()
         XCTAssertEqual(count("/v1/sdk/rich-push/cleanups"), 2)
         world.locked { world.now = world.now.addingTimeInterval(3_599) }
-        await app.refresh()
+        refresh()
         XCTAssertEqual(count("/v1/sdk/rich-push/cleanups"), 2)
         world.locked { world.now = world.now.addingTimeInterval(2) }
-        await app.refresh()
+        refresh()
         XCTAssertEqual(count("/v1/sdk/rich-push/cleanups"), 3)
     }
 
-    func testDesignsThePhoneDoesNotHoldAreFetchedOnOpen() async {
-        let other = "rpd_01JE0000000000000000000009"
-        store.write(["kept": true], store.file("designs", "\(design).3.-.json"))
-        world.answers["/v1/sdk/rich-push/designs"] = (200, "{\"designs\":[{\"id\":\"\(design)\",\"version\":3,\"variants\":[]},{\"id\":\"\(other)\",\"version\":2,\"variants\":[\"a\",\"b\"]},{\"id\":\"../x\",\"version\":1}]}", ["ETag": "\"d1\""])
-        world.answers["/v1/sdk/rich-push/designs/" + other] = (200, "{\"id\":\"\(other)\",\"signed\":\"{}\"}", [:])
-        app.install(keys: [], group: nil)
+    func testDesignsThePhoneDoesNotHoldAreFetchedCheckedAndKeptOnOpen() async {
+        let other = "rpd_01JE0000000000000000000009", unsigned = "rpd_01JE0000000000000000000008"
+        store.write(["kept": true], store.design(design, 3, nil))
+        world.answer("/v1/sdk/rich-push/designs", 200, "{\"designs\":[{\"id\":\"\(design)\",\"version\":3,\"variants\":[]},{\"id\":\"\(other)\",\"version\":2,\"variants\":[\"a\"]},{\"id\":\"\(unsigned)\",\"version\":1},{\"id\":\"../x\",\"version\":1}]}", ["ETag": "\"d1\""])
+        let signed = Sample.answer(Sample.document(Sample.message(), ["message_id": other, "version": 2, "variant": "a"]))
+        world.answer("/v1/sdk/rich-push/designs/" + other, 200, String(decoding: signed, as: UTF8.self))
+        world.answer("/v1/sdk/rich-push/designs/" + unsigned, 200, "{\"id\":\"\(unsigned)\",\"signed\":\"{}\",\"signatures\":[]}")
+        app.install(keys: Sample.config()["keys"] as? [String] ?? [], group: nil)
         await settle()
-        let asked = world.locked { world.requests.filter { $0.url?.path == "/v1/sdk/rich-push/designs/" + other } }
-        XCTAssertEqual(asked.compactMap { $0.url?.query }.sorted(), ["v=2&a=a", "v=2&a=b"])
+        let asked = NetStub.asked("/v1/sdk/rich-push/designs/" + other)
+        XCTAssertEqual(asked.compactMap { $0.url?.query }, ["v=2&a=a"])
         XCTAssertTrue(asked.allSatisfy { !$0.allowsConstrainedNetworkAccess }, "not in Low Data Mode")
         XCTAssertEqual(count("/v1/sdk/rich-push/designs/" + design), 0, "held already")
-        XCTAssertNotNil(store.read(store.file("designs", "\(other).2.a.json")))
-        XCTAssertNotNil(store.read(store.file("designs", "\(other).2.b.json")))
-        XCTAssertEqual(store.read(store.file("designs", "\(design).3.-.json"))?["kept"] as? Bool, true)
+        XCTAssertNotNil(store.read(store.design(other, 2, "a")), "checked and kept")
+        XCTAssertEqual(count("/v1/sdk/rich-push/designs/" + unsigned), 1)
+        XCTAssertNil(store.read(store.design(unsigned, 1, nil)), "one that doesn't pass its check isn't kept")
+        XCTAssertEqual(store.read(store.design(design, 3, nil))?["kept"] as? Bool, true)
         world.locked { world.now = world.now.addingTimeInterval(61) }
-        await app.refresh()
-        let lists = world.locked { world.requests.filter { $0.url?.path == "/v1/sdk/rich-push/designs" } }
-        XCTAssertEqual(lists.last?.value(forHTTPHeaderField: "If-None-Match"), "\"d1\"")
-        XCTAssertEqual(count("/v1/sdk/rich-push/designs/" + other), 2, "held now")
+        refresh()
+        XCTAssertEqual(NetStub.asked("/v1/sdk/rich-push/designs").last?.value(forHTTPHeaderField: "If-None-Match"), "\"d1\"")
+        XCTAssertEqual(count("/v1/sdk/rich-push/designs/" + other), 1, "held now")
     }
 
     func testACleanUpOfANotificationThatIsNotShownDoesNothing() async {
         drawn()
-        await app.apply(group, done: true, store)
+        app.apply(group, done: true, store)
         XCTAssertEqual(world.added.count, 0)
         XCTAssertEqual(world.removed, [])
         XCTAssertEqual(events().count, 0)
@@ -359,61 +390,62 @@ final class RichAppTests: XCTestCase {
 
 final class AddOnReportTests: XCTestCase {
     private var world = AppWorld()
-    private var file: URL { world.root.appendingPathComponent("addon.json") }
-    private var report: AddOnReport { AddOnReport(addon: "rich_push", version: "1.0.0", file: file, host: world.reportHost) }
+    private var store: RichStore { RichStore(root: world.root) }
+    private let config = RichConfig(Sample.config())!
+
+    private func report(_ capabilities: [String], version: String = "1.0.0") {
+        AddOnReport(addon: "rich_push", version: version, file: store.file("", "addon.json"), store: store, host: world.reportHost)
+            .reportIfDue(capabilities, config, world.loader)
+    }
 
     override func setUp() {
         super.setUp()
+        NetStub.reset()
         world = AppWorld()
-        world.answers["/v1/sdk/addons"] = (200, "{\"ok\":true,\"recorded\":true,\"report_again_after_seconds\":2592000}", [:])
+        world.answer("/v1/sdk/addons", 200, "{\"ok\":true,\"recorded\":true,\"report_again_after_seconds\":2592000}")
     }
 
-    private var calls: Int { world.locked { world.requests.count } }
+    private var calls: Int { NetStub.paths().count }
 
-    func testReportsOncePerAppAndAddOnVersion() async {
-        await report.reportIfDue(["countdown", "big_image"])
-        await report.reportIfDue(["big_image", "countdown"])
+    func testReportsOncePerAppAndAddOnVersion() {
+        report(["countdown", "big_image"])
+        report(["big_image", "countdown"])
         XCTAssertEqual(calls, 1)
-        let request = world.requests[0]
+        let request = NetStub.requests[0]
         XCTAssertEqual(request.value(forHTTPHeaderField: "Clikgate-Installation-Id"), "0b0e7a2c-1111-4222-8333-444455556666")
         XCTAssertNil(request.value(forHTTPHeaderField: "Clikgate-Identity-Token"))
         world.locked { world.appVersion = "3.5.0" }
-        await report.reportIfDue(["big_image", "countdown"])
+        report(["big_image", "countdown"])
         XCTAssertEqual(calls, 2, "the app was updated")
-        await report.reportIfDue(["big_image", "countdown", "carousel"])
+        report(["big_image", "countdown", "carousel"])
         XCTAssertEqual(calls, 3, "it can draw something more")
-        await AddOnReport(addon: "rich_push", version: "1.1.0", file: file, host: world.reportHost).reportIfDue(["big_image", "countdown", "carousel"])
+        report(["big_image", "countdown", "carousel"], version: "1.1.0")
         XCTAssertEqual(calls, 4, "the add-on was updated")
         world.locked { world.now = world.now.addingTimeInterval(2_592_000 - 10) }
-        await AddOnReport(addon: "rich_push", version: "1.1.0", file: file, host: world.reportHost).reportIfDue(["big_image", "countdown", "carousel"])
+        report(["big_image", "countdown", "carousel"], version: "1.1.0")
         XCTAssertEqual(calls, 4)
         world.locked { world.now = world.now.addingTimeInterval(20) }
-        await AddOnReport(addon: "rich_push", version: "1.1.0", file: file, host: world.reportHost).reportIfDue(["big_image", "countdown", "carousel"])
+        report(["big_image", "countdown", "carousel"], version: "1.1.0")
         XCTAssertEqual(calls, 5, "again after the time the server named")
     }
 
-    func testAnUnknownInstallationOrAFailureIsNotRememberedAndWaits() async {
-        world.answers["/v1/sdk/addons"] = (404, "{\"error\":{\"code\":\"installation_unknown\"}}", [:])
-        await report.reportIfDue(["countdown"])
-        await report.reportIfDue(["countdown"])
+    func testAnUnknownInstallationOrAFailureIsNotRememberedAndWaits() {
+        world.answer("/v1/sdk/addons", 404, "{\"error\":{\"code\":\"installation_unknown\"}}")
+        report(["countdown"])
+        report(["countdown"])
         XCTAssertEqual(calls, 1, "no second attempt straight away")
+        XCTAssertEqual(world.reported, ["installation_unknown"], "the SDK is told, as for its own calls")
         world.locked { world.now = world.now.addingTimeInterval(61) }
-        world.answers["/v1/sdk/addons"] = (503, "{}", ["Retry-After": "600"])
-        await report.reportIfDue(["countdown"])
+        world.answer("/v1/sdk/addons", 503, "{}", ["Retry-After": "600"])
+        report(["countdown"])
         XCTAssertEqual(calls, 2)
         world.locked { world.now = world.now.addingTimeInterval(300) }
-        await report.reportIfDue(["countdown"])
+        report(["countdown"])
         XCTAssertEqual(calls, 2, "as long as the server asked")
         world.locked { world.now = world.now.addingTimeInterval(301) }
-        world.answers["/v1/sdk/addons"] = (200, "{\"ok\":true,\"recorded\":false}", [:])
-        await report.reportIfDue(["countdown"])
-        await report.reportIfDue(["countdown"])
+        world.answer("/v1/sdk/addons", 200, "{\"ok\":true,\"recorded\":false}")
+        report(["countdown"])
+        report(["countdown"])
         XCTAssertEqual(calls, 3, "recorded or not, a 200 is remembered")
-    }
-
-    func testNothingIsSentWhenTheSdkMayNotCall() async {
-        world.error = ClikgateError(code: ClikgateError.optedOut, message: "")
-        await report.reportIfDue(["countdown"])
-        XCTAssertEqual(calls, 0)
     }
 }

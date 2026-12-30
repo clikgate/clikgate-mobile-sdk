@@ -69,8 +69,17 @@ extension MsgPresenter: MsgStoryListener {
             let score = (ledger.hasSeen(storyKey(entry)) ? 0 : 4) + entry.priority
             var at = 0
             while at < ordered.count, rank[at] > score || rank[at] == score && ordered[at].id < entry.id { at += 1 }
-            rank.insert(score, at: at)
-            ordered.insert(entry, at: at)
+            // (Put at its place by moving the later ones up one)
+            rank.append(score)
+            ordered.append(entry)
+            var move = rank.count - 1
+            while move > at {
+                rank[move] = rank[move - 1]
+                ordered[move] = ordered[move - 1]
+                move -= 1
+            }
+            rank[at] = score
+            ordered[at] = entry
         }
         while ordered.count > 8 { ordered.removeLast() }
         return ordered
@@ -385,7 +394,7 @@ extension MsgPresenter: MsgStoryListener {
             sending.value.append(hash)
             server.post("v1/sdk/inapp/variables", json: body) { response in
                 if response?.isSuccess == true { MsgFile.write(["sent": hash], to: file) }
-                queue.async { sending.value.removeAll { $0 == hash } }
+                queue.async { while let at = sending.value.firstIndex(of: hash) { sending.value.remove(at: at) } }
             }
         }
     }

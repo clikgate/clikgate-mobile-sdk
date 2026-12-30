@@ -16,7 +16,7 @@
 #    The blocks add-on is apart too: the `ClikgateEngageBlocks` product holds only its own module, which depends on
 #    the message module alone, and ClikgateEngageBlocks.podspec only its sources, on the same version of the add-on.
 #    So are the `ClikgatePush` product (its module depends on the core alone) and `ClikgateNotificationService` (on
-#    nothing), the rich push add-on (`ClikgateRichPush` on the core alone; `ClikgateRichPushService` and
+#    nothing), the rich push add-on (`ClikgateRichPush` on the core and its own service module; `ClikgateRichPushService` and
 #    `ClikgateRichPushContent` on nothing) and the guidance add-on (`ClikgateGuidance`, on the message module and
 #    the core).
 #
@@ -152,7 +152,7 @@ if set(now) != {"Clikgate", "ClikgateEngage", "ClikgateEngageBlocks", "ClikgateP
                 "ClikgateRichPush", "ClikgateRichPushService", "ClikgateRichPushContent", "ClikgateGuidance"}:
     sys.exit(f"error: Package.swift: nine products, Clikgate, the ClikgateEngage add-on, its blocks, ClikgatePush, "
              f"ClikgateNotificationService, the three of the rich push add-on and ClikgateGuidance (found {sorted(now)})")
-for name, deps in (("ClikgatePush", ['"Clikgate"']), ("ClikgateNotificationService", []), ("ClikgateRichPush", ['"Clikgate"']),
+for name, deps in (("ClikgatePush", ['"Clikgate"']), ("ClikgateNotificationService", []), ("ClikgateRichPush", ['"Clikgate", "ClikgateRichPushService"']),
                    ("ClikgateRichPushService", []), ("ClikgateRichPushContent", []),
                    ("ClikgateGuidance", ['"ClikgateMessages", "Clikgate"'])):
     if now.get(name) != [name]:

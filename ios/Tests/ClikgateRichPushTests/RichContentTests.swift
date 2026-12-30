@@ -33,7 +33,7 @@ final class RichContentTests: XCTestCase {
     }
 
     private func all<T: UIView>(_ type: T.Type, in view: UIView) -> [T] {
-        (view as? T).map { [$0] } ?? [] + view.subviews.flatMap { all(type, in: $0) }
+        ((view as? T).map { [$0] } ?? []) + view.subviews.flatMap { all(type, in: $0) }
     }
 
     func testReadsWhatTheServiceExtensionKept() throws {

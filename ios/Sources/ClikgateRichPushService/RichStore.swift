@@ -1,34 +1,46 @@
 import Foundation
 
+/// Reads of JSON objects, each in one place (a cast written out where it is used costs its code every time).
+@_spi(ClikgateRichPush) public enum J {
+    @inline(never) public static func s(_ object: [String: Any]?, _ key: String) -> String? { object?[key] as? String }
+    @inline(never) public static func o(_ object: [String: Any]?, _ key: String) -> [String: Any]? { object?[key] as? [String: Any] }
+    @inline(never) public static func l(_ object: [String: Any]?, _ key: String) -> [[String: Any]] { (object?[key] as? [[String: Any]]) ?? [] }
+    /// A whole number, from a JSON number.
+    @inline(never) public static func i(_ object: [String: Any]?, _ key: String) -> Int? { (object?[key] as? NSNumber)?.intValue }
+    @inline(never) public static func d(_ object: [String: Any]?, _ key: String) -> Double? { (object?[key] as? NSNumber)?.doubleValue }
+    /// The bytes of a text.
+    @inline(never) public static func bytes(_ text: String) -> Data { text.data(using: .utf8) ?? Data() }
+}
+
 /// What the app and its two notification extensions share: a folder in the app group's container. The app writes
 /// what the extensions need to ask Clikgate for a design (`config.json`); the service extension keeps the designs
 /// and pictures it fetched, what it drew for each notification (for the expanded view, the buttons and the
 /// clean-up) and the events the app sends on. Nothing here names the person.
-struct RichStore {
+@_spi(ClikgateRichPush) public struct RichStore: Sendable {
     /// The Info.plist key (app and extensions) that names the app group.
-    static let groupKey = "ClikgateAppGroup"
+    public static let groupKey = "ClikgateAppGroup"
     static let maxDesigns = 20, maxShown = 30, maxEvents = 100
     /// A notification's record and a waiting event are kept seven days.
-    static let keptSeconds = 604_800.0
+    public static let keptSeconds = 604_800.0
 
-    let root: URL
+    public let root: URL
 
     /// The folder of the app group named in the bundle's Info.plist; nil when there is none or it can't be opened.
-    init?(bundle: Bundle = .main) {
-        guard let group = bundle.object(forInfoDictionaryKey: Self.groupKey) as? String, !group.isEmpty,
+    public init?(bundle: Bundle = .main, group: String? = nil) {
+        guard let group = group ?? (bundle.object(forInfoDictionaryKey: Self.groupKey) as? String), !group.isEmpty,
               let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { return nil }
         self.init(root: container.appendingPathComponent("Clikgate/rich", isDirectory: true))
     }
 
-    init(root: URL) {
+    public init(root: URL) {
         self.root = root
     }
 
-    func file(_ folder: String, _ name: String) -> URL {
+    public func file(_ folder: String, _ name: String) -> URL {
         root.appendingPathComponent(folder, isDirectory: true).appendingPathComponent(name)
     }
 
-    func read(_ file: URL) -> [String: Any]? {
+    public func read(_ file: URL) -> [String: Any]? {
         guard let data = try? Data(contentsOf: file) else { return nil }
         return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     }
@@ -36,7 +48,7 @@ struct RichStore {
     /// Writes `data` whole or not at all, readable while the phone is locked (a push arrives then too). A folder
     /// that holds more than `keep` files afterwards loses its oldest.
     @discardableResult
-    func write(_ data: Data, _ file: URL, keep: Int = 0) -> Bool {
+    public func write(_ data: Data, _ file: URL, keep: Int = 0) -> Bool {
         var dir = file.deletingLastPathComponent()
         if !FileManager.default.fileExists(atPath: dir.path) {
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -51,22 +63,29 @@ struct RichStore {
     }
 
     @discardableResult
-    func write(_ object: [String: Any], _ file: URL, keep: Int = 0) -> Bool {
+    public func write(_ object: [String: Any], _ file: URL, keep: Int = 0) -> Bool {
         guard let data = try? JSONSerialization.data(withJSONObject: object) else { return false }
         return write(data, file, keep: keep)
     }
 
-    /// The files of `dir`, oldest first.
-    func files(_ dir: URL) -> [URL] {
-        let keys: [URLResourceKey] = [.contentModificationDateKey]
-        let all = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: keys)) ?? []
-        func date(_ url: URL) -> Date { (try? url.resourceValues(forKeys: Set(keys)))?.contentModificationDate ?? .distantPast }
-        return all.sorted { date($0) < date($1) }
+    /// The files of `dir`, in no order.
+    public func files(_ dir: URL) -> [URL] {
+        (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
     }
 
+    /// When `file` was written (now, for one that can't be asked).
+    public static func date(_ file: URL) -> Date {
+        ((try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date) ?? Date()
+    }
+
+    /// Leaves `dir` its `keep` newest files.
     func trim(_ dir: URL, keep: Int) {
-        let all = files(dir)
-        for old in all.prefix(max(0, all.count - keep)) { try? FileManager.default.removeItem(at: old) }
+        var all = files(dir)
+        while all.count > keep {
+            var oldest = 0
+            for index in all.indices where Self.date(all[index]) < Self.date(all[oldest]) { oldest = index }
+            try? FileManager.default.removeItem(at: all.remove(at: oldest))
+        }
     }
 
     // MARK: What the app wrote
@@ -89,30 +108,30 @@ struct RichStore {
     // MARK: Designs and pictures
 
     /// A file name can only be made of an ID's own characters.
-    static func safe(_ id: String) -> Bool {
+    public static func safe(_ id: String) -> Bool {
         !id.isEmpty && id.utf8.count <= 80 && id.utf8.allSatisfy { ($0 >= 48 && $0 <= 57) || ($0 >= 65 && $0 <= 90) || ($0 >= 97 && $0 <= 122) || $0 == 95 }
     }
 
-    func design(_ id: String, _ version: Int, _ variant: String?) -> URL {
+    public func design(_ id: String, _ version: Int, _ variant: String?) -> URL {
         file("designs", "\(id).\(version).\(variant ?? "-").json")
     }
 
-    func asset(_ sha256: String) -> URL { file("assets", sha256) }
+    public func asset(_ sha256: String) -> URL { file("assets", sha256) }
 
     // MARK: What was drawn
 
-    func shown(_ group: String) -> URL { file("shown", group + ".json") }
+    public func shown(_ group: String) -> URL { file("shown", group + ".json") }
 
     // MARK: Events
 
     /// Keeps one event for the app (or this extension) to send: IDs Clikgate made, fixed words and the time.
     /// `once`: what makes a repeat of it the same event.
-    func addEvent(_ type: String, _ push: [String: Any], once: String, extra: [String: Any] = [:], now: Date = Date()) {
-        guard let delivery = push["d"] as? String, let design = push["m"] as? String else { return }
-        let id = RichSigning.hex(RichSigning.sha256(Data((type + "|" + delivery + "|" + once).utf8)).prefix(16))
+    public func addEvent(_ type: String, _ push: [String: Any], once: String, extra: [String: Any] = [:], now: Date = Date()) {
+        guard let delivery = J.s(push, "d"), let design = J.s(push, "m") else { return }
+        let id = RichSigning.hex(RichSigning.sha256(J.bytes(type + "|" + delivery + "|" + once)).prefix(16))
         var event: [String: Any] = ["event_id": id, "type": type, "delivery_id": delivery, "design_id": design,
-                                    "version": (push["v"] as? Int) ?? 0, "at": Self.stamp(now)]
-        event["variant"] = push["a"] as? String
+                                    "version": (J.i(push, "v")) ?? 0, "at": Self.stamp(now)]
+        event["variant"] = J.s(push, "a")
         for (key, value) in extra { event[key] = value }
         write(event, file("events", id + ".json"), keep: Self.maxEvents)
     }

@@ -83,11 +83,13 @@ build() { # $1 = opt flag; sets CORE / ENGAGE / MESSAGES / BLOCKS / NSE / PUSH
   xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name ClikgatePush -parse-as-library -wmo "$1" -c \
     -I "$dir" -o "$dir/ClikgatePush.o" $(find "$IOS_DIR/Sources/ClikgatePush" -name '*.swift' | sort)
   PUSH=$(linked_bytes "$dir/ClikgatePush.o")
-  # The rich push add-on: its app module against the core; its two extension modules alone, extension-safe APIs only
+  # The rich push add-on: its two extension modules alone, extension-safe APIs only; its app module against the core
+  # and the service extension module (whose folder, calls and checks it uses)
+  xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name ClikgateRichPushService -parse-as-library -wmo "$1" \
+    -application-extension -c -emit-module -emit-module-path "$dir/ClikgateRichPushService.swiftmodule" \
+    -o "$dir/ClikgateRichPushService.o" $(find "$IOS_DIR/Sources/ClikgateRichPushService" -name '*.swift' | sort)
   xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name ClikgateRichPush -parse-as-library -wmo "$1" -c \
     -I "$dir" -o "$dir/ClikgateRichPush.o" $(find "$IOS_DIR/Sources/ClikgateRichPush" -name '*.swift' | sort)
-  xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name ClikgateRichPushService -parse-as-library -wmo "$1" \
-    -application-extension -c -o "$dir/ClikgateRichPushService.o" $(find "$IOS_DIR/Sources/ClikgateRichPushService" -name '*.swift' | sort)
   xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name ClikgateRichPushContent -parse-as-library -wmo "$1" \
     -application-extension -c -o "$dir/ClikgateRichPushContent.o" $(find "$IOS_DIR/Sources/ClikgateRichPushContent" -name '*.swift' | sort)
   RICH_APP=$(linked_bytes "$dir/ClikgateRichPush.o")

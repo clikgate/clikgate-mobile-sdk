@@ -48,7 +48,9 @@ extension MsgPresenter {
                      ",\"appearance\":\"", env.isDark ? "dark" : "light", "\",\"text_scale\":", String(min(max(env.textScale, 0.5), 4)),
                      ",\"device_type\":\"", deviceType, "\",\"orientation\":\"", wide ? "landscape" : "portrait", "\""]
         if let language = language, language.range(of: "^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$", options: .regularExpression) != nil {
-            parts += [",\"language\":\"", language, "\""]
+            parts.append(",\"language\":\"")
+            parts.append(language)
+            parts.append("\"")
         }
         return parts.joined()
     }

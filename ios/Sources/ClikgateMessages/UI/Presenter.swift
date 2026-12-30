@@ -631,7 +631,7 @@ final class MsgPresenter {
         _ = live(except: slot)
         slotRefs.append(WeakSlot(slot))
         // (The places an app has, for the dashboard: 200 are reported, and no more are kept)
-        if placeKeys.count < 200, !placeKeys.has(slot.key) {
+        if placeKeys.count < 200, !placeKeys.has(slot.key), !slot.key.hasPrefix("cg_g_") {
             placeKeys.append(slot.key)
             placeScreens.append(screen ?? self.screen ?? "")
             scheduleReport()

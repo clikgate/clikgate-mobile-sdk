@@ -30,7 +30,8 @@ import PackageDescription
 // - `ClikgatePush`: flow pushes. Depends on Clikgate through the same request context; the core only finds it by name
 //   at run time, so an app without it is as it was.
 // - `ClikgateNotificationService`: the Notification Service Extension helper. Depends on nothing.
-// - `ClikgateRichPush`: depends on Clikgate through the same request context. `ClikgateRichPushService` and
+// - `ClikgateRichPush`: depends on Clikgate through the same request context, and on `ClikgateRichPushService`
+//   (the shared folder, the calls and the checks are written once). `ClikgateRichPushService` and
 //   `ClikgateRichPushContent`: depend on nothing.
 // - `ClikgateGuidance`: depends on ClikgateMessages and, through the same request context, on Clikgate.
 //   The modules stay separate so each keeps its own size budget (core < 410 KB, Engage < 98 KB, the add-on < 723 KB,
@@ -89,7 +90,7 @@ let package = Package(
         ),
         .target(
             name: "ClikgateRichPush",
-            dependencies: ["Clikgate"],
+            dependencies: ["Clikgate", "ClikgateRichPushService"],
             path: "Sources/ClikgateRichPush",
             swiftSettings: [.enableExperimentalFeature("StrictConcurrency")]
         ),

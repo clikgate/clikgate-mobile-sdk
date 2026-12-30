@@ -1,7 +1,7 @@
 import UIKit
 
 /// Shows one guidance message at a time: finds its anchor, places the bubble (and, for a spotlight or a tour, the
-/// dim), and takes care of every way it goes away.
+/// dim), and takes care of every way it goes away. What the bubble says is drawn by Clikgate Engage.
 ///
 /// - **An anchor that isn't on the screen** (not named in this build, hidden, scrolled away) for a second after the
 ///   screen settled: nothing is shown, and Clikgate is told "anchor not found" once. The bubble is never put
@@ -16,13 +16,25 @@ final class GuidancePresenter {
     private let engine: GuidanceEngine
     private let anchors: GuidanceAnchors
     private let window: () -> UIWindow?
-    /// Seconds an anchor is waited for, a message is on screen before it counts as seen, between looks at the anchor.
-    var anchorWait = 1.0, viewAfter = 1.0, watchEvery = 0.25
+    /// Seconds an anchor is waited for, a step is on screen before it counts as seen, between looks at the anchor,
+    /// and Engage is given to draw the message.
+    var anchorWait = 1.0, seenAfter = 1.0, watchEvery = 0.25, drawWait = 3.0
+    /// The app's languages, for a tour's own words.
+    var languages: () -> [String] = { Bundle.main.preferredLocalizations + Locale.preferredLanguages }
+    /// A tour went to another step, or a message ended (step 0 again): Engage is asked to draw that step.
+    var onStep: ((String, Int) -> Void)?
+    /// A message whose anchor wasn't found: not tried again until the screen or its anchors change.
+    private(set) var missed: Set<String> = []
 
     private(set) var overlay: GuidanceOverlay?
-    private var entry: [String: Any] = [:]
+    private var id = ""
     private var content: GuidanceContent?
     private(set) var step = 0
+    private var place: UIView?
+    private var height: CGFloat = 0
+    private var anchor = CGRect.zero
+    /// On the screen, and counted as one of the session's pop-ups.
+    private(set) var isUp = false
     private var timers: [Timer] = []
     private var seenSteps: Set<Int> = []
     private var skipped: Set<String> = []
@@ -43,13 +55,16 @@ final class GuidancePresenter {
 
     var isShowing: Bool { content != nil }
 
-    /// Shows `content` (the checked message of `entry`) unless something shows already, the keyboard is up or
+    /// The screen or its anchors changed: a message whose anchor was missing may be tried again.
+    func screenChanged() { missed = [] }
+
+    /// Shows the message `id` unless something shows already, the keyboard is up, its anchor was just missed or
     /// Engage says not now. True when it was taken on (its anchor is looked for from now).
     @discardableResult
-    func show(_ content: GuidanceContent, entry: [String: Any]) -> Bool {
-        guard !isShowing, !keyboard, window() != nil, engine.mayShow(entry, begin: true) else { return false }
+    func show(_ content: GuidanceContent, id: String) -> Bool {
+        guard !isShowing, !keyboard, !missed.contains(id), window() != nil, engine.mayShow(id, begin: false) else { return false }
         self.content = content
-        self.entry = entry
+        self.id = id
         step = 0
         seenSteps = []
         present(since: Date())
@@ -64,48 +79,91 @@ final class GuidancePresenter {
             if Date().timeIntervalSince(start) >= anchorWait { return notFound(now) }
             return after(min(0.1, anchorWait)) { [weak self] in self?.present(since: start) }
         }
-        draw(now, frame, window)
+        found(frame, window)
     }
 
     private func notFound(_ step: GuidanceContent.Step) {
-        // Once per message, version and step in a session
-        let key = "\(entry["id"] ?? "")|\(entry["version"] ?? "")|\(step.id ?? "")"
-        if skipped.insert(key).inserted {
+        // Told once per message and step in a session
+        if skipped.insert(id + "|" + (step.id ?? "")).inserted {
             var fields: [String: Any] = ["reason": "anchor_not_found", "detail": step.anchor]
             fields["slide_id"] = step.id
-            engine.record("inapp_render_skipped", of: entry, fields)
+            engine.record("inapp_render_skipped", id, fields)
         }
+        missed.insert(id)
         finish()
     }
 
-    private func draw(_ now: GuidanceContent.Step, _ anchor: CGRect, _ window: UIWindow) {
-        guard let content = content else { return }
-        let width = min(320, window.bounds.width - 2 * GuidancePlace.margin)
-        guard let drawn = engine.draw(now.root, of: entry, width: width, tapped: { [weak self] _ in self?.dismiss(nil) }) else { return finish() }
+    private var width: CGFloat { min(320, (window()?.bounds.width ?? 320) - 2 * GuidancePlace.margin) }
+
+    /// The anchor is on the screen: Engage is asked to draw the message, and the bubble comes up once it has.
+    private func found(_ frame: CGRect, _ window: UIWindow) {
         clearTimers()
+        anchor = frame
         let overlay = self.overlay ?? GuidanceOverlay(frame: window.bounds)
         overlay.frame = window.bounds
-        overlay.dims = content.format > 0
-        for old in overlay.bubble.subviews { old.removeFromSuperview() }
-        // The bubble: Engage's blocks, then the tour's controls, and the close button over its corner
-        var height = drawn.height
-        drawn.view.frame = CGRect(x: 0, y: 0, width: width, height: drawn.height)
-        overlay.bubble.addSubview(drawn.view)
+        if place == nil {
+            let made = engine.place(GuidanceDocs.key(id)) { [weak self] height in self?.sized(height) }
+            made.frame = CGRect(x: 0, y: 0, width: width, height: 1)
+            made.layer.cornerRadius = 12
+            made.layer.masksToBounds = true
+            place = made
+            overlay.alpha = 0
+            overlay.bubble.addSubview(made)
+        }
+        if overlay.superview == nil { window.addSubview(overlay) }
+        self.overlay = overlay
+        if height > 0 {
+            arrange(window)
+            settle()
+        } else {
+            // Engage shows nothing for it (its limits are used up, a picture is still on its way): not now
+            after(drawWait) { [weak self] in if self?.isUp == false { self?.finish() } }
+        }
+        watch()
+    }
+
+    /// Engage drew the message `height` tall, or took it down (0: one of its own buttons closed it, or it ended).
+    private func sized(_ height: CGFloat) {
+        guard content != nil else { return }
+        guard height > 0 else {
+            if isUp { finish() }
+            return
+        }
+        self.height = height
+        let first = !isUp
+        if let window = window() { arrange(window) }
+        if first, isUp { settle() }
+    }
+
+    /// Puts the bubble beside the anchor, with the tour's controls and the close button, and brings it up.
+    private func arrange(_ window: UIWindow) {
+        guard let content = content, let overlay = overlay, let place = place else { return }
+        if !isUp {
+            guard engine.mayShow(id, begin: true) else { return finish() }
+            isUp = true
+        }
+        let width = self.width
+        for old in overlay.bubble.subviews where old !== place { old.removeFromSuperview() }
+        place.frame = CGRect(x: 0, y: 0, width: width, height: height)
+        var total = height
         if content.format == 2 {
             let controls = self.controls(content, width)
-            controls.frame.origin.y = height
+            controls.frame.origin.y = total
             overlay.bubble.addSubview(controls)
-            height += controls.frame.height
+            total += controls.frame.height
         }
+        let rightToLeft = window.effectiveUserInterfaceLayoutDirection == .rightToLeft
         if content.closeButton {
             let close = button("\u{2715}", #selector(closeTapped))
-            close.accessibilityLabel = engine.words(nil, of: entry) ?? "Close"
-            close.frame = CGRect(x: window.effectiveUserInterfaceLayoutDirection == .rightToLeft ? 0 : width - 44, y: 0, width: 44, height: 44)
+            close.accessibilityLabel = Bundle(for: UIButton.self).localizedString(forKey: "Close", value: "Close", table: nil)
+            close.frame = CGRect(x: rightToLeft ? 0 : width - 44, y: 0, width: 44, height: 44)
             overlay.bubble.addSubview(close)
         }
-        let place = GuidancePlace.make(anchor: anchor, size: CGSize(width: width, height: height), bounds: window.bounds.inset(by: window.safeAreaInsets),
-                                       placement: now.placement, rightToLeft: window.effectiveUserInterfaceLayoutDirection == .rightToLeft)
-        overlay.place(place, hole: anchor, background: drawn.background)
+        let now = content.steps[step]
+        overlay.dims = content.format > 0
+        let spot = GuidancePlace.make(anchor: anchor, size: CGSize(width: width, height: total), bounds: window.bounds.inset(by: window.safeAreaInsets),
+                                      placement: now.placement, rightToLeft: rightToLeft)
+        overlay.place(spot, hole: anchor, background: .systemBackground)
         overlay.onEscape = { [weak self] in self?.dismiss("back") }
         overlay.onOutside = { [weak self] inHole in
             guard let self = self, let content = self.content else { return }
@@ -114,43 +172,39 @@ final class GuidancePresenter {
         }
         // Under a dim, VoiceOver reaches the bubble only; the anchor stays reachable by touch through the hole
         overlay.accessibilityViewIsModal = content.format > 0
-        if overlay.superview == nil {
-            window.addSubview(overlay)
-            if !UIAccessibility.isReduceMotionEnabled {
-                overlay.alpha = 0
-                UIView.animate(withDuration: 0.2) { overlay.alpha = 1 }
-            }
-        }
-        self.overlay = overlay
+        guard overlay.alpha < 1 else { return }
+        if UIAccessibility.isReduceMotionEnabled { overlay.alpha = 1 } else { UIView.animate(withDuration: 0.2) { overlay.alpha = 1 } }
         UIAccessibility.post(notification: .screenChanged, argument: overlay.bubble)
-        // Seen once it has been on the screen for a moment; a tooltip goes by itself after its time (never while
-        // VoiceOver may still be reading it)
+    }
+
+    /// A step is on the screen: it counts as seen after a moment (Engage counts the message's own view), and a
+    /// tooltip goes by itself after its time (never while VoiceOver may still be reading it).
+    private func settle() {
+        guard let content = content else { return }
         let index = step
-        after(viewAfter) { [weak self] in self?.seen(index) }
+        after(seenAfter) { [weak self] in self?.seen(index) }
         if let seconds = content.autoDismiss, !UIAccessibility.isVoiceOverRunning {
             after(seconds) { [weak self] in self?.dismiss("auto") }
         }
-        watch(now.anchor, anchor)
     }
 
-    /// Follows the anchor while the bubble shows: it moves with it, and goes when the anchor does.
-    private func watch(_ name: String, _ last: CGRect) {
+    /// Follows the anchor while the message is up or on its way: the bubble moves with it, and goes when it does.
+    private func watch() {
         after(watchEvery) { [weak self] in
             guard let self = self, let content = self.content, let window = self.window() else { return }
-            guard self.engine.screen == content.screen || content.screen == nil, let frame = self.anchors.frame(name, in: window) else {
-                return self.dismiss("anchor_gone")
+            guard self.engine.screen == content.screen || content.screen == nil,
+                  let frame = self.anchors.frame(content.steps[self.step].anchor, in: window) else { return self.dismiss("anchor_gone") }
+            if frame != self.anchor {
+                self.anchor = frame
+                if self.height > 0 { self.arrange(window) }
             }
-            if frame != last, self.step < content.steps.count {
-                return self.draw(content.steps[self.step], frame, window)
-            }
-            self.watch(name, last)
+            self.watch()
         }
     }
 
     private func seen(_ index: Int) {
-        guard let content = content, index == step, seenSteps.insert(index).inserted else { return }
-        if index == 0 { engine.record("inapp_view", of: entry, [:]) }
-        if content.format == 2, let id = content.steps[index].id { engine.record("inapp_slide_view", of: entry, ["slide_id": id]) }
+        guard let content = content, isUp, index == step, seenSteps.insert(index).inserted else { return }
+        if content.format == 2, let id = content.steps[index].id { engine.record("inapp_slide_view", self.id, ["slide_id": id]) }
     }
 
     // MARK: A tour's controls
@@ -167,9 +221,9 @@ final class GuidancePresenter {
     }
 
     private func controls(_ content: GuidanceContent, _ width: CGFloat) -> UIView {
-        let last = step == content.steps.count - 1
+        let last = step == content.steps.count - 1, languages = self.languages()
         var views: [UIView] = []
-        if !last { views.append(button(engine.words(content.skip, of: entry) ?? "Skip", #selector(skipTapped))) }
+        if !last { views.append(button(content.word(content.skip, languages) ?? "Skip", #selector(skipTapped))) }
         if content.counter {
             let count = UILabel()
             count.text = "\(step + 1) / \(content.steps.count)"
@@ -182,8 +236,8 @@ final class GuidancePresenter {
         let spacer = UIView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         views.append(spacer)
-        if step > 0 { views.append(button(engine.words(content.back, of: entry) ?? "Back", #selector(backTapped))) }
-        views.append(button(engine.words(last ? content.done : content.next, of: entry) ?? (last ? "Done" : "Next"), #selector(nextTapped)))
+        if step > 0 { views.append(button(content.word(content.back, languages) ?? "Back", #selector(backTapped))) }
+        views.append(button(content.word(last ? content.done : content.next, languages) ?? (last ? "Done" : "Next"), #selector(nextTapped)))
         let row = UIStackView(arrangedSubviews: views)
         row.spacing = 8
         row.alignment = .center
@@ -194,52 +248,56 @@ final class GuidancePresenter {
         return row
     }
 
-    @objc private func closeTapped() { dismiss("close") }
-    @objc private func skipTapped() { dismiss("skip") }
-    @objc private func backTapped() { move(-1) }
-    @objc private func nextTapped() { move(1) }
+    @objc func closeTapped() { dismiss("close") }
+    @objc func skipTapped() { dismiss("skip") }
+    @objc func backTapped() { move(-1) }
+    @objc func nextTapped() { move(1) }
 
     private func move(_ by: Int) {
-        guard let content = content else { return }
+        guard let content = content, isUp else { return }
         let next = step + by
         guard next >= 0 else { return }
         guard next < content.steps.count else { return dismiss("done") }
         seen(step)
         step = next
         clearTimers()
+        // Engage draws the step's blocks in the same place; the bubble goes to the step's anchor
+        onStep?(id, next)
         present(since: Date())
     }
 
     // MARK: Going away
 
-    /// Takes the message down and tells Clikgate how it went (`how` nil: one of its own buttons was tapped, which
-    /// Engage reported already).
-    func dismiss(_ how: String?) {
+    /// Takes the message down and tells Clikgate how it went.
+    func dismiss(_ how: String) {
         guard let content = content else { return }
-        if overlay?.superview != nil, let how = how {
+        if isUp {
             var fields: [String: Any] = ["how": how]
             if content.format == 2 { fields["slide_id"] = content.steps[step].id }
-            engine.record("inapp_dismiss", of: entry, fields)
+            engine.record("inapp_dismiss", id, fields)
         }
         finish()
     }
 
     private func finish() {
         clearTimers()
-        let overlay = self.overlay
-        self.overlay = nil
-        if content != nil { engine.ended(entry) }
+        let gone = overlay, wasUp = isUp, tour = content?.format == 2
+        overlay = nil
+        place = nil
+        height = 0
+        isUp = false
         content = nil
-        guard let gone = overlay else { return }
-        if UIAccessibility.isReduceMotionEnabled || gone.superview == nil {
+        if tour { onStep?(id, 0) }
+        guard let gone = gone else { return }
+        if UIAccessibility.isReduceMotionEnabled || !wasUp {
             gone.removeFromSuperview()
         } else {
             UIView.animate(withDuration: 0.15, animations: { gone.alpha = 0 }, completion: { _ in gone.removeFromSuperview() })
         }
-        UIAccessibility.post(notification: .screenChanged, argument: nil)
+        if wasUp { UIAccessibility.post(notification: .screenChanged, argument: nil) }
     }
 
-    private func after(_ seconds: Double, _ work: @escaping @MainActor () -> Void) {
+    private func after(_ seconds: Double, _ work: @escaping @MainActor @Sendable () -> Void) {
         let timer = Timer(timeInterval: seconds, repeats: false) { _ in MainActor.assumeIsolated { work() } }
         RunLoop.main.add(timer, forMode: .common)
         timers.append(timer)

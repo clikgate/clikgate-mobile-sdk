@@ -77,7 +77,13 @@ enum MsgAssetPlan {
             }
             var place = 0
             while place < out.count, !comesBefore(need, out[place]) { place += 1 }
-            out.insert(need, at: place)
+            out.append(need)
+            var move = out.count - 1
+            while move > place {
+                out[move] = out[move - 1]
+                move -= 1
+            }
+            out[place] = need
         }
         return out
     }

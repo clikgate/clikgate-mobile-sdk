@@ -5,3 +5,49 @@ ClikgateRichPushService.imageURL(_:): static func imageURL(_ userInfo: [AnyHasha
 ClikgateRichPushService.prepare(_:completion:): static func prepare(_ request: UNNotificationRequest, completion: @escaping (UNNotificationContent) -> Void)
 ClikgateRichPushService.serviceExtensionTimeWillExpire(): override func serviceExtensionTimeWillExpire()
 ClikgateRichPushService: class ClikgateRichPushService
+RichFailure.localizedDescription: var localizedDescription: String { get }
+[spi] ClikgateRichPushService.design(_:_:_:_:_:_:saving:): @discardableResult static func design(_ push: [String : Any], _ config: RichConfig, _ store: RichStore, _ loader: RichLoader, _ tasks: RichTasks?, _ now: Date, saving: Bool = false) throws -> [String : Any]
+[spi] J.bytes(_:): static func bytes(_ text: String) -> Data
+[spi] J.d(_:_:): static func d(_ object: [String : Any]?, _ key: String) -> Double?
+[spi] J.i(_:_:): static func i(_ object: [String : Any]?, _ key: String) -> Int?
+[spi] J.l(_:_:): static func l(_ object: [String : Any]?, _ key: String) -> [[String : Any]]
+[spi] J.o(_:_:): static func o(_ object: [String : Any]?, _ key: String) -> [String : Any]?
+[spi] J.s(_:_:): static func s(_ object: [String : Any]?, _ key: String) -> String?
+[spi] J: enum J
+[spi] RichConfig.init(_:): init?(_ json: [String : Any]?)
+[spi] RichConfig.request(_:query:method:): func request(_ path: String, query: [URLQueryItem] = [], method: String = "GET") -> URLRequest?
+[spi] RichConfig: struct RichConfig
+[spi] RichEvents.send(_:_:now:): @discardableResult static func send(_ store: RichStore, _ loader: RichLoader, now: Date = Date()) -> Bool
+[spi] RichEvents: enum RichEvents
+[spi] RichFailure.reason: let reason: String
+[spi] RichFailure: struct RichFailure
+[spi] RichLoader.call(_:max:_:now:): func call(_ request: URLRequest?, max: Int, _ store: RichStore, now: Date) -> (data: Data?, status: Int, etag: String?)
+[spi] RichLoader.fetch(_:max:image:redirects:any:holder:): func fetch(_ request: URLRequest, max: Int, image: Bool = false, redirects: Bool = false, any: Bool = false, holder: RichTasks? = nil) -> (data: Data?, status: Int, ext: String?, head: HTTPURLResponse?)
+[spi] RichLoader.init(_:timeout:): init(_ configuration: URLSessionConfiguration, timeout: Double = 8)
+[spi] RichLoader.retryAfter(_:): static func retryAfter(_ head: HTTPURLResponse?) -> Double
+[spi] RichLoader.shared: static let shared: RichLoader
+[spi] RichLoader.urlSession(_:dataTask:didReceive:): func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data)
+[spi] RichLoader.urlSession(_:dataTask:didReceive:completionHandler:): func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void)
+[spi] RichLoader.urlSession(_:task:didCompleteWithError:): func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?)
+[spi] RichLoader.urlSession(_:task:willPerformHTTPRedirection:newRequest:completionHandler:): func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void)
+[spi] RichLoader: final class RichLoader
+[spi] RichPush.read(_:): static func read(_ userInfo: [AnyHashable : Any]) -> [String : Any]?
+[spi] RichPush: enum RichPush
+[spi] RichStore.addEvent(_:_:once:extra:now:): func addEvent(_ type: String, _ push: [String : Any], once: String, extra: [String : Any] = [:], now: Date = Date())
+[spi] RichStore.asset(_:): func asset(_ sha256: String) -> URL
+[spi] RichStore.date(_:): static func date(_ file: URL) -> Date
+[spi] RichStore.design(_:_:_:): func design(_ id: String, _ version: Int, _ variant: String?) -> URL
+[spi] RichStore.file(_:_:): func file(_ folder: String, _ name: String) -> URL
+[spi] RichStore.files(_:): func files(_ dir: URL) -> [URL]
+[spi] RichStore.groupKey: static let groupKey: String
+[spi] RichStore.init(bundle:group:): init?(bundle: Bundle = .main, group: String? = nil)
+[spi] RichStore.init(root:): init(root: URL)
+[spi] RichStore.keptSeconds: static let keptSeconds: Double
+[spi] RichStore.read(_:): func read(_ file: URL) -> [String : Any]?
+[spi] RichStore.root: let root: URL
+[spi] RichStore.safe(_:): static func safe(_ id: String) -> Bool
+[spi] RichStore.shown(_:): func shown(_ group: String) -> URL
+[spi] RichStore.write(_:_:keep:): @discardableResult func write(_ data: Data, _ file: URL, keep: Int = 0) -> Bool
+[spi] RichStore.write(_:_:keep:): @discardableResult func write(_ object: [String : Any], _ file: URL, keep: Int = 0) -> Bool
+[spi] RichStore: struct RichStore
+[spi] RichTasks: final class RichTasks

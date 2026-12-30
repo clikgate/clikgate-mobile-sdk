@@ -1,5 +1,5 @@
 import XCTest
-@testable import ClikgateRichPushService
+@testable @_spi(ClikgateRichPush) import ClikgateRichPushService
 
 final class RichDesignTests: XCTestCase {
     private var store = Sample.store()

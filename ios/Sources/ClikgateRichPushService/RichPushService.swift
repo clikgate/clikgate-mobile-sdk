@@ -52,7 +52,7 @@ open class ClikgateRichPushService: UNNotificationServiceExtension, @unchecked S
         let content = original, push = self.push
         lock.unlock()
         guard let content = content, deliver(content) else { return }
-        if let push = push, push["t"] as? String == "rp" {
+        if let push = push, J.s(push, "t") == "rp" {
             host.store()?.addEvent("rich_push_fallback", push, once: "", extra: ["reason": RichFailure.timeout.reason])
         }
     }
@@ -90,40 +90,43 @@ open class ClikgateRichPushService: UNNotificationServiceExtension, @unchecked S
         guard let push = RichPush.read(request.content.userInfo) else { return image(request, host, tasks) }
         guard let store = host.store(), let config = RichConfig(store.config),
               let content = request.content.mutableCopy() as? UNMutableNotificationContent else { return request.content }
-        let done = push["t"] as? String == "rpc"
+        let done = J.s(push, "t") == "rpc"
         // A clean-up that isn't the "done" state shows nothing of ours
-        if done, push["c"] as? String != "done" { return request.content }
+        if done {
+            // The signed "done" words of the design this phone drew, in place of the notification: no picture, no
+            // buttons. A phone that drew none shows the clean-up as it came
+            let file = store.shown((J.s(push, "g")) ?? "")
+            guard J.s(push, "c") == "done", let kept = store.read(file), let title = J.s(kept, "dt") else { return request.content }
+            content.title = title
+            content.body = (J.s(kept, "db")) ?? ""
+            content.categoryIdentifier = ""
+            try? FileManager.default.removeItem(at: file)
+            store.addEvent("rich_push_cleaned", kept, once: "done", extra: ["reason": "done"], now: now)
+            return content
+        }
         do {
-            var model = try RichDesign.model(try design(push, config, store, host, tasks, now), push: push,
+            var model = try RichDesign.model(try design(push, config, store, host.loader, tasks, now), push: push,
                                              languages: config.languages, now: now)
-            if done {
-                // The signed "done" words in place of the notification: no picture, no buttons
-                guard let title = model["dt"] as? String else { throw RichFailure.render }
-                content.title = title
-                content.body = (model["db"] as? String) ?? ""
-                content.categoryIdentifier = ""
-                try? FileManager.default.removeItem(at: store.shown((push["g"] as? String) ?? ""))
-                store.addEvent("rich_push_cleaned", push, once: "done", extra: ["reason": "done"], now: now)
-                return content
-            }
-            if let end = push["e"] as? Int, now.timeIntervalSince1970 >= Double(end) { throw RichFailure.expired }
-            for picture in (model["img"] as? [[String: Any]]) ?? [] { try fetch(picture, config, store, host, tasks) }
+            if let end = J.i(push, "e"), now.timeIntervalSince1970 >= Double(end) { throw RichFailure.expired }
+            for picture in J.l(model, "img") { try fetch(picture, config, store, host, tasks) }
             compose(content, &model, store, host, now)
-            store.write(model, store.shown((push["g"] as? String) ?? ""), keep: RichStore.maxShown)
+            store.write(model, store.shown((J.s(push, "g")) ?? ""), keep: RichStore.maxShown)
             store.addEvent("rich_push_shown", push, once: "", now: now)
             return content
         } catch {
             let reason = tasks.isStopped ? RichFailure.timeout.reason : ((error as? RichFailure)?.reason ?? "other")
-            if !done { store.addEvent("rich_push_fallback", push, once: "", extra: ["reason": reason], now: now) }
+            store.addEvent("rich_push_fallback", push, once: "", extra: ["reason": reason], now: now)
             return request.content
         }
     }
 
     /// The design the push names, checked: from what was kept, else from Clikgate (and kept for the next push).
-    static func design(_ push: [String: Any], _ config: RichConfig, _ store: RichStore, _ host: RichHost, _ tasks: RichTasks,
-                       _ now: Date) throws -> [String: Any] {
-        guard let id = push["m"] as? String, let version = push["v"] as? Int else { throw RichFailure.unavailable }
-        let variant = push["a"] as? String, file = store.design(id, version, variant)
+    /// `saving`: not asked for in Low Data Mode (a design fetched ahead of its push).
+    @_spi(ClikgateRichPush) @discardableResult
+    public static func design(_ push: [String: Any], _ config: RichConfig, _ store: RichStore, _ loader: RichLoader, _ tasks: RichTasks?,
+                              _ now: Date, saving: Bool = false) throws -> [String: Any] {
+        guard let id = J.s(push, "m"), let version = J.i(push, "v") else { throw RichFailure.unavailable }
+        let variant = J.s(push, "a"), file = store.design(id, version, variant)
         if let kept = try? Data(contentsOf: file) {
             do {
                 return try RichDesign.check(kept, push: push, config: config, store: store, now: now)
@@ -136,8 +139,9 @@ open class ClikgateRichPushService: UNNotificationServiceExtension, @unchecked S
         }
         var query = [URLQueryItem(name: "v", value: String(version))]
         if let variant = variant { query.append(URLQueryItem(name: "a", value: variant)) }
-        guard let request = config.request("v1/sdk/rich-push/designs/" + id, query: query) else { throw RichFailure.unavailable }
-        guard let answer = host.loader.fetch(request, max: RichSigning.maxBytes * 2, holder: tasks).data else { throw RichFailure.unavailable }
+        guard var request = config.request("v1/sdk/rich-push/designs/" + id, query: query) else { throw RichFailure.unavailable }
+        if saving { request.allowsConstrainedNetworkAccess = false }
+        guard let answer = loader.fetch(request, max: RichSigning.maxBytes * 2, holder: tasks).data else { throw RichFailure.unavailable }
         let message = try RichDesign.check(answer, push: push, config: config, store: store, now: now)
         store.write(answer, file, keep: RichStore.maxDesigns)
         return message
@@ -145,7 +149,7 @@ open class ClikgateRichPushService: UNNotificationServiceExtension, @unchecked S
 
     /// A picture of the design, kept under its checksum: used only when its bytes are exactly what the design signed.
     static func fetch(_ picture: [String: Any], _ config: RichConfig, _ store: RichStore, _ host: RichHost, _ tasks: RichTasks) throws {
-        guard let sha = picture["h"] as? String, let bytes = picture["n"] as? Int else { throw RichFailure.asset }
+        guard let sha = J.s(picture, "h"), let bytes = J.i(picture, "n") else { throw RichFailure.asset }
         let file = store.asset(sha)
         if let kept = try? Data(contentsOf: file), kept.count == bytes, RichSigning.hex(RichSigning.sha256(kept)) == sha { return }
         guard let request = config.request("v1/sdk/rich-push/assets/" + sha),
@@ -156,27 +160,27 @@ open class ClikgateRichPushService: UNNotificationServiceExtension, @unchecked S
     /// Puts the design into the notification: its words, its picture, and its buttons.
     static func compose(_ content: UNMutableNotificationContent, _ model: inout [String: Any], _ store: RichStore,
                         _ host: RichHost, _ now: Date) {
-        content.title = (model["t"] as? String) ?? content.title
-        content.body = (model["b"] as? String) ?? ""
-        let template = (model["k"] as? Int) ?? 0
-        if template == 1, let end = model["e"] as? Double {
+        content.title = (J.s(model, "t")) ?? content.title
+        content.body = (J.s(model, "b")) ?? ""
+        let template = (J.i(model, "k")) ?? 0
+        if template == 1, let end = J.d(model, "e") {
             if end > now.timeIntervalSince1970 {
                 // A push can't count down by itself: it says when, in the phone's own words ("Today at 18:00")
                 content.subtitle = host.time(Date(timeIntervalSince1970: end))
-            } else if let over = model["eo"] as? String, !over.isEmpty {
+            } else if let over = J.s(model, "eo"), !over.isEmpty {
                 content.body = over
             }
         }
-        if template == 2 { content.subtitle = (model["pl"] as? String) ?? "" }
+        if template == 2 { content.subtitle = (J.s(model, "pl")) ?? "" }
         var attachment: UNNotificationAttachment?
-        if let first = (model["img"] as? [[String: Any]])?.first, let sha = first["h"] as? String, let ext = first["x"] as? String {
+        if let first = J.l(model, "img").first, let sha = J.s(first, "h"), let ext = J.s(first, "x") {
             // (An attachment's file is taken by the system: a copy, with the ending its type needs)
             let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "." + ext)
             if (try? FileManager.default.copyItem(at: store.asset(sha), to: copy)) != nil {
                 attachment = try? UNNotificationAttachment(identifier: "clikgate-image", url: copy)
                 if attachment == nil { try? FileManager.default.removeItem(at: copy) }
             }
-        } else if template == 2, let progress = model["p"] as? Double, let bar = bar(progress) {
+        } else if template == 2, let progress = J.d(model, "p"), let bar = bar(progress) {
             // No picture: the bar itself is the picture of the expanded notification (no thumbnail: too small to read)
             let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
             if (try? bar.write(to: file)) != nil {
@@ -187,17 +191,17 @@ open class ClikgateRichPushService: UNNotificationServiceExtension, @unchecked S
         if let attachment = attachment { content.attachments = [attachment] }
         // Buttons. With the app's content extension, the notification keeps its category and the expanded view sets
         // them; without, a category of their own is registered for exactly these buttons
-        let buttons = (model["a"] as? [[String: Any]]) ?? []
+        let buttons = J.l(model, "a")
         guard !buttons.isEmpty, !host.hasContentExtension(content.categoryIdentifier) else { return }
         var name = ""
         var actions: [UNNotificationAction] = []
         for button in buttons {
-            guard let id = button["i"] as? String, let title = button["t"] as? String else { continue }
-            let open = button["k"] as? String == "open"
+            guard let id = J.s(button, "i"), let title = J.s(button, "t") else { continue }
+            let open = J.s(button, "k") == "open"
             name += id + "\n" + title + "\n" + (open ? "1" : "0") + "\n"
             actions.append(UNNotificationAction(identifier: actionPrefix + id, title: title, options: open ? [.foreground] : []))
         }
-        let category = categoryPrefix + "b_" + RichSigning.hex(RichSigning.sha256(Data(name.utf8)).prefix(8))
+        let category = categoryPrefix + "b_" + RichSigning.hex(RichSigning.sha256(J.bytes(name)).prefix(8))
         var used: Set<String> = [category]
         for file in store.files(store.file("shown", "")) {
             if let other = store.read(file)?["cat"] as? String { used.insert(other) }
@@ -291,9 +295,10 @@ struct RichHost: @unchecked Sendable {
             let center = UNUserNotificationCenter.current(), wait = DispatchSemaphore(value: 0)
             center.getNotificationCategories { all in
                 let prefix = ClikgateRichPushService.categoryPrefix + "b_"
-                var kept = all.filter { !$0.identifier.hasPrefix(prefix) || used.contains($0.identifier) }
-                kept = kept.filter { $0.identifier != category.identifier }
-                kept.insert(category)
+                var kept: Set<UNNotificationCategory> = [category]
+                for one in all where one.identifier != category.identifier && (!one.identifier.hasPrefix(prefix) || used.contains(one.identifier)) {
+                    kept.insert(one)
+                }
                 center.setNotificationCategories(kept)
                 // (Read back, so the system has them before the notification is handed over)
                 center.getNotificationCategories { _ in wait.signal() }
@@ -309,9 +314,9 @@ struct RichHost: @unchecked Sendable {
         for bundle in (try? FileManager.default.contentsOfDirectory(at: plugins, includingPropertiesForKeys: nil)) ?? [] {
             guard bundle.pathExtension == "appex",
                   let info = NSDictionary(contentsOf: bundle.appendingPathComponent("Info.plist")) as? [String: Any],
-                  let ext = info["NSExtension"] as? [String: Any],
-                  ext["NSExtensionPointIdentifier"] as? String == "com.apple.usernotifications.content-extension" else { continue }
-            let named = (ext["NSExtensionAttributes"] as? [String: Any])?["UNNotificationExtensionCategory"]
+                  let ext = J.o(info, "NSExtension"),
+                  J.s(ext, "NSExtensionPointIdentifier") == "com.apple.usernotifications.content-extension" else { continue }
+            let named = J.o(ext, "NSExtensionAttributes")?["UNNotificationExtensionCategory"]
             if named as? String == category || (named as? [String])?.contains(category) == true { return true }
         }
         return false
@@ -320,35 +325,28 @@ struct RichHost: @unchecked Sendable {
 
 /// Tells Clikgate what was kept for it (`POST /v1/sdk/rich-push/events`): one call, at most 100 events, each sent
 /// until Clikgate has it (an event's ID makes a repeat count once). Events older than seven days are let go.
-enum RichEvents {
-    static func send(_ store: RichStore, _ loader: RichLoader, now: Date = Date()) {
-        guard let config = RichConfig(store.config) else { return }
-        // The wait after a failed call is the app's and this extension's together
-        let gate = store.file("", "net.json"), kept = store.read(gate), at = now.timeIntervalSince1970
-        let failures = (kept?["failures"] as? Int) ?? 0
-        if failures > 0, let next = kept?["next"] as? Double, at < next, next - at <= 3_600 { return }
+@_spi(ClikgateRichPush) public enum RichEvents {
+    /// False when the call failed (what waits is left for the next time, which is later after each failure).
+    @discardableResult
+    public static func send(_ store: RichStore, _ loader: RichLoader, now: Date = Date()) -> Bool {
+        guard let config = RichConfig(store.config) else { return true }
         var events: [[String: Any]] = [], files: [URL] = []
         for file in store.files(store.file("events", "")).prefix(RichStore.maxEvents) {
-            let age = now.timeIntervalSince((try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? now)
-            guard age < RichStore.keptSeconds, let event = store.read(file) else {
+            guard now.timeIntervalSince(RichStore.date(file)) < RichStore.keptSeconds, let event = store.read(file) else {
                 try? FileManager.default.removeItem(at: file)
                 continue
             }
             events.append(event)
             files.append(file)
         }
-        guard !events.isEmpty, var request = config.request("v1/sdk/rich-push/events", method: "POST") else { return }
+        guard !events.isEmpty, var request = config.request("v1/sdk/rich-push/events", method: "POST") else { return true }
         request.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
         request.httpBody = try? JSONSerialization.data(withJSONObject: ["events": events])
-        let status = loader.fetch(request, max: 4_096).status
-        if status == 200 || status == 400 || status == 422 {
-            for file in files { try? FileManager.default.removeItem(at: file) }
-            if failures > 0 { try? FileManager.default.removeItem(at: gate) }
-        } else if status == 0 || status == 403 || status == 429 || status >= 500 {
-            // Left for the next time, which is later after each failure (a minute, doubling to an hour)
-            let count = min(failures + 1, 7)
-            store.write(["failures": count, "next": at + (status == 403 ? 3_600 : min(3_600, 60 * Double(1 << (count - 1))))], gate)
-        }
+        let status = loader.call(request, max: 4_096, store, now: now).status
+        // (An answer that says these can't be taken, `400` or `422`, isn't asked again either)
+        guard status == 200 || status == 400 || status == 422 else { return status != 0 }
+        for file in files { try? FileManager.default.removeItem(at: file) }
+        return true
     }
 }
 

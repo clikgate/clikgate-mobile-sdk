@@ -1088,6 +1088,50 @@ ClikgateMessages.configure(checkInterval: 120)   // seconds; optional
 - No new permissions, no web views in your app's process (web pages open in the system's in-app browser, which
   the SDK already uses for links), no third-party image libraries.
 
+## 7d. Guidance: tooltips, spotlights and coach marks
+
+Guidance is an in-app message that points at a part of your screen: a tooltip beside a button, a spotlight that
+dims everything but one view, or coach marks that go through two to five views in turn. Your team designs it in
+Clikgate; the app only names the views it may point at.
+
+It is an add-on to in-app messages (section 7c): the Swift Package Manager product `ClikgateGuidance`, from the
+same package. An app that doesn't add it is unchanged and is shown no guidance. Every guidance message is signed by
+your organisation's key and checked by Clikgate Engage exactly as an in-app message is, with the same keys, limits,
+quiet screens, buttons and events, so `ClikgateMessages` must be set up first.
+
+```swift
+import ClikgateGuidance
+
+// application(_:didFinishLaunchingWithOptions:), once
+ClikgateGuidance.install()
+
+// UIKit: name a view once, when it is made
+depositButton.clikgateAnchor = "deposit_button"
+
+// SwiftUI
+Button("Deposit") { deposit() }.clikgateAnchor("deposit_button")
+```
+
+A name is lowercase letters, digits and `_`, starts with a letter and is at most 60 characters. Naming a view shows
+nothing by itself, and the add-on reads only where a named view is and whether it can be seen: no text, no pixels,
+no other view.
+
+- **Which screen.** Guidance is shown on the screen your app names with `ClikgateMessages.setScreen(_:)` (or `.clikgateScreen(_:)`), like
+  every in-app message.
+- **An anchor that isn't there.** When the view isn't on the screen within a second (not named in this build,
+  hidden, scrolled away), nothing is shown and Clikgate is told "anchor not found", which your team sees in the
+  dashboard. The bubble is not put anywhere else.
+- **Always a way out.** A spotlight and coach marks always have a close button; VoiceOver's escape gesture closes
+  any of them; the bubble goes when its anchor goes, when the screen changes and when the keyboard comes up.
+- **Accessibility.** VoiceOver's focus moves to the bubble and reads it first; controls are at least 44 points;
+  texts follow Dynamic Type; with Reduce Motion nothing fades.
+- **Test mode.** In an app with a test key the add-on tells Clikgate the anchor names each screen has (names only,
+  at most once a minute for a screen), so the dashboard can offer them in a list. An app with a live key sends none.
+- **Views your app doesn't make itself** (React Native, Flutter): give the add-on a way to find them.
+  `ClikgateGuidance.addAnchorFinder { window in ["deposit_button": someView] }` is asked for a name the add-on
+  wasn't given, on the main thread. `install()` and `addAnchorFinder` can be called from any thread, and from
+  Objective-C (`[ClikgateGuidance install]`).
+
 ## 8. Push tokens, uninstall tracking and pushes Clikgate sends
 
 1. Turn on uninstall tracking in the dashboard (Settings › Features) and add your APNs key (.p8) under
@@ -1192,7 +1236,7 @@ doesn't add them is unchanged, and is sent plain pushes only.
 
 | Product | Goes into | Needs |
 |---|---|---|
-| `ClikgateRichPush` | the app | `Clikgate` |
+| `ClikgateRichPush` | the app | `Clikgate` (it brings `ClikgateRichPushService`'s code with it: the shared folder, the calls and the signature check are written once) |
 | `ClikgateRichPushService` | a Notification Service Extension | nothing |
 | `ClikgateRichPushContent` | a Notification Content Extension | nothing |
 

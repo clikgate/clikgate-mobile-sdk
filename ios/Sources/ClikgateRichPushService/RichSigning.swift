@@ -17,7 +17,7 @@ struct RichKey {
         guard parts.count == 3, parts[0] == "cgpk", let role = ["live", "backup", "test"].firstIndex(of: parts[1]),
               let body = RichSigning.base32(parts[2]), body.count == 37 || body.count == 69 else { return nil }
         let end = body.count - 4, named = body.subdata(in: 0..<end)
-        var checked = Data(("cgpk_" + parts[1] + "_").utf8)
+        var checked = J.bytes("cgpk_" + parts[1] + "_")
         checked.append(named)
         isP256 = end == 65
         var key = named
@@ -34,7 +34,7 @@ struct RichKey {
     /// True when `signature` (64 bytes) is this key's signature of a document with `digest` for `purpose`: the key
     /// signs four short lines that name the purpose, the key and the digest, never the document itself.
     func verifies(_ signature: Data, purpose: String, digest: String) -> Bool {
-        let input = Data(["clikgate-signature-v1", purpose, id, digest, ""].joined(separator: "\n").utf8)
+        let input = J.bytes(["clikgate-signature-v1", purpose, id, digest, ""].joined(separator: "\n"))
         if isP256 {
             guard let key = try? P256.Signing.PublicKey(x963Representation: bytes),
                   let made = try? P256.Signing.ECDSASignature(rawRepresentation: signature) else { return false }
@@ -68,13 +68,13 @@ enum RichSigning {
     /// the keys that may sign it: for a design the live and backup keys (Live) or the test keys (Test), less the
     /// revoked ones; for a revocation notice the backup keys.
     static func verified(_ entry: [String: Any]?, keys: [RichKey], purpose: String) -> [String: Any]? {
-        guard let text = entry?["signed"] as? String, let signatures = entry?["signatures"] as? [Any] else { return nil }
-        let bytes = Data(text.utf8)
+        guard let text = J.s(entry, "signed"), let signatures = entry?["signatures"] as? [Any] else { return nil }
+        let bytes = J.bytes(text)
         guard bytes.count <= maxBytes else { return nil }
         let digest = hex(sha256(bytes))
         for raw in signatures.prefix(maxKeys) {
-            guard let signature = raw as? [String: Any], let id = signature["kid"] as? String,
-                  let made = self.signature(signature["sig"] as? String) else { continue }
+            guard let signature = raw as? [String: Any], let id = J.s(signature, "kid"),
+                  let made = self.signature(J.s(signature, "sig")) else { continue }
             for key in keys where key.id == id && key.verifies(made, purpose: purpose, digest: digest) {
                 return (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any]
             }
