@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# The size of clikgate_rich_push as an app gets it, and its limits: Android at most 90 KB (owner, 2026-12-30: the
-# core-only add-on Flutter apps need, 80.8 KB, plus the bridge, with a margin); iOS at most 130 KB, a figure the owner
-# sets again after the iOS add-on's trim. The limits are the owner's decision and never change without the owner.
+# The size of clikgate_rich_push as an app gets it, and its limits: Android at most 90 KB (the core-only add-on
+# Flutter apps need, 80.8 KB, plus the bridge, with a margin); iOS at most 130 KB, a figure set again once the iOS
+# add-on is measured after its trim. The limits are product decisions: they are never raised to make a build pass.
 # Clikgate Engage for Flutter and the Clikgate SDK for Flutter don't grow because of this package (it changes neither).
 #
 # What is counted, per platform:

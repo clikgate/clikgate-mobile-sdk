@@ -1,6 +1,6 @@
 name: clikgate_engage_guidance
 description: "In-app guidance for Clikgate Engage for Flutter: tooltips, coach marks and spotlights your marketing team creates in Clikgate, pointing at the widgets you mark. An optional add-on to clikgate_engage."
-version: 3.1.0
+version: 3.2.0
 homepage: https://clikgate.com
 repository: https://github.com/clikgate/clikgate-mobile-sdk/tree/main/flutter_engage_guidance
 issue_tracker: https://github.com/clikgate/clikgate-mobile-sdk/issues
@@ -18,7 +18,7 @@ dependencies:
     sdk: flutter
   # Always the version of Clikgate Engage for Flutter it is released with, and exactly that version: it draws with
   # Engage's own checks, layout and limits.
-  clikgate_engage: 3.1.0
+  clikgate_engage: 3.2.0
 
 dev_dependencies:
   flutter_test:

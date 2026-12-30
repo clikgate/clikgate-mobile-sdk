@@ -25,6 +25,9 @@ class AnchorFrame {
 /// One marked widget in the tree: how to find its render box.
 abstract interface class AnchorHandle {
   RenderObject? get renderObject;
+
+  /// Where the widget is in the tree (for the overlay and the page a bubble belongs to); null once it left.
+  BuildContext? get context;
 }
 
 /// The anchors currently in the widget tree, by name: what `ClikgateAnchor` marks, and nothing else. It reads no
@@ -67,6 +70,15 @@ class Anchors extends ChangeNotifier {
     } else {
       binding.addPostFrameCallback((_) => notifyListeners());
     }
+  }
+
+  /// The tree position of the first laid-out widget named [name]; null when none is.
+  BuildContext? contextOf(String name) {
+    for (final handle in _byName[name] ?? const <AnchorHandle>[]) {
+      final box = handle.renderObject;
+      if (box is RenderBox && box.attached && box.hasSize && !box.size.isEmpty) return handle.context;
+    }
+    return null;
   }
 
   /// Where the anchor [name] is: the first of its widgets that is laid out with a size, preferring one that is on
