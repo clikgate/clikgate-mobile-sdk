@@ -1,10 +1,37 @@
 #import "RNClikgateEngageGuidance.h"
 
+#import <UIKit/UIKit.h>
+
 #if __has_include(<ClikgateReactNativeEngageGuidance/ClikgateReactNativeEngageGuidance-Swift.h>)
 #import <ClikgateReactNativeEngageGuidance/ClikgateReactNativeEngageGuidance-Swift.h>
 #else
 #import "ClikgateReactNativeEngageGuidance-Swift.h"
 #endif
+
+// React Native's own view property that holds a view's nativeID; `<ClikgateAnchor name>` sets it to this prefix and
+// the name. Only this property of each view is read.
+@protocol RNClikgateNativeId
+@property (nonatomic, readonly, nullable) NSString *nativeId;
+@end
+
+static NSString *const kAnchorPrefix = @"clikgate-anchor:";
+
+/// Adds the marked views in `view` to `found`, by anchor name (the first view of a name wins).
+static void RNClikgateCollectAnchors(UIView *view, NSMutableDictionary *found)
+{
+  if ([view respondsToSelector:@selector(nativeId)]) {
+    NSString *nativeId = ((id<RNClikgateNativeId>)view).nativeId;
+    if ([nativeId isKindOfClass:[NSString class]] && [nativeId hasPrefix:kAnchorPrefix]) {
+      NSString *name = [nativeId substringFromIndex:kAnchorPrefix.length];
+      if (found[name] == nil) {
+        found[name] = view;
+      }
+    }
+  }
+  for (UIView *child in view.subviews) {
+    RNClikgateCollectAnchors(child, found);
+  }
+}
 
 @implementation RNClikgateEngageGuidance
 
@@ -18,7 +45,11 @@ RCT_EXPORT_MODULE(ClikgateEngageGuidance)
 - (NSNumber *)install
 {
   @try {
-    return @([ClikgateEngageGuidanceRN install]);
+    return @([ClikgateEngageGuidanceRN installWithFinder:^NSDictionary *(UIWindow *window) {
+      NSMutableDictionary *found = [NSMutableDictionary new];
+      RNClikgateCollectAnchors(window, found);
+      return found;
+    }]);
   } @catch (NSException *exception) {
     return @NO;
   }

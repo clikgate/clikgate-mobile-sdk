@@ -1,8 +1,10 @@
 // Android side of @clikgate/react-native-rich-push: one TurboModule over the native rich push add-on
-// (com.clikgate:clikgate-rich-push), which checks, fetches and draws rich push designs. Nothing here draws.
+// (com.clikgate:clikgate-engage-rich-push), which checks, fetches and draws rich push designs. Nothing here draws.
 //
-// `clikgate.richPushVersion` overrides the add-on's version. `clikgate.useMavenLocal=true` (set for
-// @clikgate/react-native) also serves this add-on from Maven local.
+// The add-on is an add-on to the native Clikgate Engage and always its version (its install() answers false with any
+// other), so this package reads the same `clikgate.engageVersion` override as @clikgate/react-native-engage and has
+// the same default. `clikgate.useMavenLocal=true` (set for @clikgate/react-native-engage) also serves this add-on from
+// Maven local.
 
 buildscript {
   ext.ClikgateRichPushRN = [
@@ -29,7 +31,7 @@ buildscript {
   }
 }
 
-def clikgateRichPushVersion = project.findProperty("clikgate.richPushVersion") ?: "1.0.0"
+def clikgateEngageVersion = project.findProperty("clikgate.engageVersion") ?: "1.2.0"
 
 apply plugin: "com.android.library"
 
@@ -61,5 +63,5 @@ android {
 
 dependencies {
   implementation "com.facebook.react:react-android"
-  implementation "com.clikgate:clikgate-rich-push:${clikgateRichPushVersion}"
+  implementation "com.clikgate:clikgate-engage-rich-push:${clikgateEngageVersion}"
 }

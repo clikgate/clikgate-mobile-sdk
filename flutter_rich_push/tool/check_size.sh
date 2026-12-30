@@ -10,8 +10,9 @@
 #   2. the plugin's native side (one Kotlin class on Android, one Swift class on iOS), measured once and written
 #      down below with the checksum of the two files: when either changes, this check fails until it is measured
 #      again;
-#   3. the native rich push add-on the plugin brings: on Android com.clikgate:clikgate-rich-push after the app's
-#      shrinker; on iOS the add-on's app part plus its notification service and content extensions. Taken from the
+#   3. the native rich push add-on the plugin brings, with everything it brings that the app doesn't already have:
+#      on Android com.clikgate:clikgate-engage-rich-push after the app's shrinker; on iOS the add-on's app part plus
+#      its notification service and content extensions. Taken from the
 #      native add-ons' own size checks (android/ and ios/ of this repository), and written down below with the
 #      add-on version they were measured for: a different version fails until measured again.
 # A part that wasn't measured is never counted as fitting: the check fails and says which.
@@ -26,11 +27,13 @@ set -euo pipefail
 
 LIMIT_ANDROID_KB=65
 LIMIT_IOS_KB=130
-ADDON_VERSION=1.0.0
-# 2. The plugin's native side, compressed (gzip -9); empty: not measured yet
+ADDON_VERSION=1.2.0
+# 2. The plugin's native side, compressed (gzip -9); empty: not measured yet. iOS measured 2026-12-30 with
+# scripts/check_addon_bridges_ios.sh (code and data of the Swift class, arm64 -Osize: 14,218 bytes, 4,455 compressed).
+# Android: measured once the add-on it calls can be built with it.
 GLUE_ANDROID_PACKED_BYTES=
-GLUE_IOS_PACKED_BYTES=
-GLUE_SOURCES_SHA=
+GLUE_IOS_PACKED_BYTES=4455
+GLUE_SOURCES_SHA=eb39d48adc1b56f52be3e6b0ca4cb6118db5bb39d8f05a1f399bf28578a99563
 # 3. The native add-on at ADDON_VERSION, compressed (gzip -9); empty: not measured yet
 ADDON_ANDROID_PACKED_BYTES=
 ADDON_IOS_PACKED_BYTES=

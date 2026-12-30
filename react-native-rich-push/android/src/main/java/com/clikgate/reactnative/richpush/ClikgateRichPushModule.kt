@@ -1,7 +1,8 @@
 package com.clikgate.reactnative.richpush
 
-import com.clikgate.richpush.ClikgateRichPush
+import com.clikgate.messages.richpush.ClikgateRichPush
 import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.ReadableType
 
@@ -14,7 +15,8 @@ class ClikgateRichPushModule(reactContext: ReactApplicationContext) :
 
   override fun getName(): String = NAME
 
-  override fun install(): Boolean = try {
+  // The keys and the App Group are for iOS: on Android the add-on uses the keys Clikgate Engage was configured with
+  override fun install(signingKeys: ReadableArray, appGroup: String?): Boolean = try {
     ClikgateRichPush.install(reactApplicationContext)
   } catch (_: Throwable) {
     false

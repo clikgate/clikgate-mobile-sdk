@@ -4,7 +4,7 @@
 import UserNotifications
 
 public enum ClikgateRichPush {
-    public static func install() -> Bool { false }
-    public static func handle(_ userInfo: [AnyHashable: Any]) -> Bool { false }
-    public static func handle(_ response: UNNotificationResponse) -> Bool { false }
+    public static func install(signingKeys: [String], appGroup: String? = nil) -> Bool { false }
+    @MainActor public static func handle(_ response: UNNotificationResponse) -> Bool { false }
+    public static func handleBackgroundPush(_ userInfo: [AnyHashable: Any], completion: @escaping @Sendable () -> Void) -> Bool { false }
 }

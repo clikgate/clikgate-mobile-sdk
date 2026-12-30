@@ -19,10 +19,13 @@ public final class ClikgateRichPushPlugin: NSObject, FlutterPlugin {
     public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
         switch call.method {
         case "install":
-            result(ClikgateRichPush.install())
+            let arguments = call.arguments as? [String: Any]
+            let keys = (arguments?["signingKeys"] as? [Any] ?? []).compactMap { $0 as? String }
+            result(ClikgateRichPush.install(signingKeys: keys, appGroup: arguments?["appGroup"] as? String))
         case "handle":
+            // A clean-up of a shown rich push (the designs themselves are drawn by the extensions)
             let data = (call.arguments as? [String: Any])?["data"] as? [AnyHashable: Any] ?? [:]
-            result(ClikgateRichPush.handle(data))
+            result(ClikgateRichPush.handleBackgroundPush(data, completion: {}))
         default:
             result(FlutterMethodNotImplemented)
         }
@@ -35,9 +38,7 @@ public final class ClikgateRichPushPlugin: NSObject, FlutterPlugin {
         didReceiveRemoteNotification userInfo: [AnyHashable: Any],
         fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
     ) -> Bool {
-        guard ClikgateRichPush.handle(userInfo) else { return false }
-        completionHandler(.noData)
-        return true
+        ClikgateRichPush.handleBackgroundPush(userInfo) { completionHandler(.noData) }
     }
 
     /// A tap on a rich push or one of its buttons: the add-on records it and opens its target. Whoever owns the
@@ -47,6 +48,6 @@ public final class ClikgateRichPushPlugin: NSObject, FlutterPlugin {
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
-        _ = ClikgateRichPush.handle(response)
+        MainActor.assumeIsolated { _ = ClikgateRichPush.handle(response) }
     }
 }

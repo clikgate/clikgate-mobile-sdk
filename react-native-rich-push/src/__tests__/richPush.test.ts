@@ -1,6 +1,6 @@
 // The package is a bridge: it calls the native add-on and reports its answer, and never throws.
 const native = {
-  install: jest.fn<boolean, []>(),
+  install: jest.fn<boolean, [string[], string | null]>(),
   handle: jest.fn<boolean, [object]>(),
 };
 
@@ -24,39 +24,51 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 describe('installRichPush', () => {
-  test('calls the native install once and answers true', () => {
+  test('calls the native install once, with the keys and the App Group, and answers true', () => {
     native.install.mockReturnValue(true);
     const { installRichPush } = load(native);
-    expect(installRichPush()).toBe(true);
-    expect(installRichPush()).toBe(true);
+    const keys = ['cgpk_live_a', 'cgpk_test_b'];
+    expect(installRichPush(keys, 'group.example.app')).toBe(true);
+    expect(installRichPush(keys)).toBe(true);
     expect(native.install).toHaveBeenCalledTimes(1);
+    expect(native.install).toHaveBeenCalledWith(keys, 'group.example.app');
+    expect(native.install.mock.calls[0]![0]).not.toBe(keys);
     expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  test('without an App Group it passes null (the Info.plist entry is used)', () => {
+    native.install.mockReturnValue(true);
+    load(native).installRichPush(['cgpk_live_a']);
+    expect(native.install).toHaveBeenCalledWith(['cgpk_live_a'], null);
   });
 
   test('answers false when the native add-on refuses, warns in development, and asks again later', () => {
     native.install.mockReturnValue(false);
     const { installRichPush } = load(native);
-    expect(installRichPush()).toBe(false);
-    expect(installRichPush()).toBe(false);
+    expect(installRichPush(['cgpk_live_a'])).toBe(false);
+    expect(installRichPush(['cgpk_live_a'])).toBe(false);
     expect(native.install).toHaveBeenCalledTimes(2);
     expect(console.warn).toHaveBeenCalled();
   });
 
   test('answers false when the native module is not in the build', () => {
-    expect(load(null).installRichPush()).toBe(false);
+    expect(load(null).installRichPush(['cgpk_live_a'])).toBe(false);
   });
 
   test('answers false, never throws, when loading or calling the native module fails', () => {
-    expect(load('throws').installRichPush()).toBe(false);
+    expect(load('throws').installRichPush(['cgpk_live_a'])).toBe(false);
     native.install.mockImplementation(() => {
       throw new Error('native failure');
     });
-    expect(load(native).installRichPush()).toBe(false);
+    expect(load(native).installRichPush(['cgpk_live_a'])).toBe(false);
+    expect(
+      load(native).installRichPush(null as unknown as readonly string[])
+    ).toBe(false);
   });
 
   test('a native answer that is not true counts as not installed', () => {
     native.install.mockReturnValue(undefined as unknown as boolean);
-    expect(load(native).installRichPush()).toBe(false);
+    expect(load(native).installRichPush(['cgpk_live_a'])).toBe(false);
   });
 });
 

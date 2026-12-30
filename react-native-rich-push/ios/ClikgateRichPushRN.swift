@@ -1,4 +1,4 @@
-#if !CLIKGATE_BUNDLED_SDK // CocoaPods: the add-on is compiled into this module (BundledSDK)
+#if !CLIKGATE_BUNDLED_SDK // CocoaPods: the add-on's app part is compiled into this module (BundledSDK)
 import ClikgateRichPush
 #endif
 import Foundation
@@ -7,14 +7,17 @@ import Foundation
 /// so this hands it to Objective-C++. No logic of its own.
 @objc(ClikgateRichPushRN)
 public final class ClikgateRichPushRN: NSObject {
-    /// The add-on's `install()`: safe from any thread and more than once.
-    @objc public static func install() -> Bool {
-        ClikgateRichPush.install()
+    /// The add-on's `install(signingKeys:appGroup:)`: safe from any thread and more than once. Keys that aren't
+    /// strings are left out.
+    @objc(installWithSigningKeys:appGroup:)
+    public static func install(signingKeys: [Any], appGroup: String?) -> Bool {
+        ClikgateRichPush.install(signingKeys: signingKeys.compactMap { $0 as? String }, appGroup: appGroup)
     }
 
-    /// The add-on's `handle(_:)` for a push the app's messaging library received (a clean-up push, for example).
-    /// True when it is a Clikgate rich push.
-    @objc(handle:) public static func handle(_ data: [AnyHashable: Any]) -> Bool {
-        ClikgateRichPush.handle(data)
+    /// The add-on's `handleBackgroundPush(_:completion:)` for a push the app's messaging library received: true for
+    /// a clean-up of a rich push, which it applies. The JavaScript handler finishes the system's background call.
+    @objc(handle:)
+    public static func handle(_ data: [AnyHashable: Any]) -> Bool {
+        ClikgateRichPush.handleBackgroundPush(data, completion: {})
     }
 }

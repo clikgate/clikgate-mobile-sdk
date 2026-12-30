@@ -18,14 +18,18 @@ abstract final class ClikgateRichPush {
 
   static bool _installed = false;
 
-  /// Makes the app able to draw Clikgate rich push designs. Call it once after `Clikgate.configure`. More calls
-  /// change nothing.
+  /// Makes the app able to draw Clikgate rich push designs. Call it once after `Clikgate.configure`, with your
+  /// organisation's public signing keys (`cgpk_…`, the same you give Clikgate Engage): a design is drawn only when
+  /// one of them verifies its signature. [appGroup] is the App Group your app shares with its notification
+  /// extensions on iOS (null: the `ClikgateAppGroup` entry of your Info.plist). More calls change nothing.
   ///
   /// Returns true when the native add-ons are installed. Returns false, never throws, and changes nothing when they
   /// aren't in this build (an app not rebuilt since the package was added, or a platform without them): phones then
   /// get the plain version of each push.
-  static Future<bool> install() async {
-    if (!_installed) _installed = await _call('install') == true;
+  static Future<bool> install({required List<String> signingKeys, String? appGroup}) async {
+    if (!_installed) {
+      _installed = await _call('install', {'signingKeys': signingKeys, 'appGroup': appGroup}) == true;
+    }
     return _installed;
   }
 

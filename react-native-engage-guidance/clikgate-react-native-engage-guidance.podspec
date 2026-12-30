@@ -3,7 +3,7 @@ require "json"
 package = JSON.parse(File.read(File.join(__dir__, "package.json")))
 
 # iOS side of @clikgate/react-native-engage-guidance: one TurboModule over the native guidance add-on, which reads and
-# draws tooltips, coach marks, spotlights and widgets. Nothing here draws. The guidance add-on is part of this pod:
+# draws tooltips, coach marks and spotlights. Nothing here draws. The guidance add-on is part of this pod:
 # its sources are in ios/BundledSDK (an exact copy, at the version in ios/BundledSDK/VERSION), compiled into this
 # pod's module on the Clikgate Engage add-on that @clikgate/react-native-engage's pod carries. It is always that
 # add-on's version, so this pod depends on exactly the same version of @clikgate/react-native-engage.
@@ -11,7 +11,7 @@ Pod::Spec.new do |s|
   s.name         = "clikgate-react-native-engage-guidance"
   s.module_name  = "ClikgateReactNativeEngageGuidance"
   s.version      = package["version"]
-  s.summary      = "Guidance and widgets for Clikgate Engage for React Native (iOS), drawn by the native add-on."
+  s.summary      = "Tooltips, coach marks and spotlights for Clikgate Engage for React Native (iOS), drawn by the native add-on."
   s.homepage     = "https://clikgate.com"
   s.license      = { :type => 'Apache-2.0', :file => 'LICENSE' }
   s.authors      = { "Clikgate" => "dev@clikgate.com" }

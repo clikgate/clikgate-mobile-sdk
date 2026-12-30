@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const channel = MethodChannel('com.clikgate/rich_push');
+const keys = ['cgpk_live_a', 'cgpk_test_b'];
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -27,32 +28,39 @@ void main() {
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
   group('install', () {
-    test('calls the native install once and answers true', () async {
+    test('calls the native install once, with the keys and the App Group, and answers true', () async {
       answer((_) => true);
-      expect(await ClikgateRichPush.install(), isTrue);
-      expect(await ClikgateRichPush.install(), isTrue);
+      expect(await ClikgateRichPush.install(signingKeys: keys, appGroup: 'group.example.app'), isTrue);
+      expect(await ClikgateRichPush.install(signingKeys: keys), isTrue);
       expect(calls.map((c) => c.method), ['install']);
+      expect(calls.single.arguments, {'signingKeys': keys, 'appGroup': 'group.example.app'});
+    });
+
+    test('without an App Group it passes null (the Info.plist entry is used)', () async {
+      answer((_) => true);
+      await ClikgateRichPush.install(signingKeys: keys);
+      expect(calls.single.arguments, {'signingKeys': keys, 'appGroup': null});
     });
 
     test('answers false when the native add-on refuses, and asks again later', () async {
       answer((_) => false);
-      expect(await ClikgateRichPush.install(), isFalse);
-      expect(await ClikgateRichPush.install(), isFalse);
+      expect(await ClikgateRichPush.install(signingKeys: keys), isFalse);
+      expect(await ClikgateRichPush.install(signingKeys: keys), isFalse);
       expect(calls, hasLength(2));
     });
 
     test('answers false when the plugin is not in the build', () async {
-      expect(await ClikgateRichPush.install(), isFalse);
+      expect(await ClikgateRichPush.install(signingKeys: keys), isFalse);
     });
 
     test('answers false, never throws, when the native side fails', () async {
       answer((_) => throw PlatformException(code: 'failed'));
-      expect(await ClikgateRichPush.install(), isFalse);
+      expect(await ClikgateRichPush.install(signingKeys: keys), isFalse);
     });
 
     test('an answer that is not true counts as not installed', () async {
       answer((_) => 'yes');
-      expect(await ClikgateRichPush.install(), isFalse);
+      expect(await ClikgateRichPush.install(signingKeys: keys), isFalse);
     });
   });
 

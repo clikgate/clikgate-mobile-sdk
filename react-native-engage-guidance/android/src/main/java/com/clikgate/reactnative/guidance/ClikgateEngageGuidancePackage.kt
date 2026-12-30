@@ -7,7 +7,7 @@ import com.facebook.react.module.model.ReactModuleInfo
 import com.facebook.react.module.model.ReactModuleInfoProvider
 
 /**
- * Autolinked package of guidance and widgets for React Native. Nothing is created at startup: the module
+ * Autolinked package of in-app guidance for React Native. Nothing is created at startup: the module
  * is made when JavaScript first calls `installGuidance()`.
  */
 class ClikgateEngageGuidancePackage : BaseReactPackage() {

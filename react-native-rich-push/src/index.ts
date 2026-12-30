@@ -4,7 +4,7 @@ import type { Spec } from './specs/NativeClikgateRichPush';
 declare const require: (name: string) => unknown;
 
 /** The version of @clikgate/react-native-rich-push (package.json). */
-export const VERSION = '1.0.0';
+export const VERSION = '3.1.0';
 
 let installed = false;
 
@@ -22,14 +22,22 @@ function call<T>(use: (native: Spec) => T): T | undefined {
 
 /**
  * Makes the app able to draw Clikgate rich push designs. Call it once when your JavaScript starts, after
- * `Clikgate.configure`. More calls change nothing.
+ * `ClikgateMessages.configure`, with the same public signing keys. `appGroup` is the App Group your app shares with
+ * its notification extensions on iOS (left out: the `ClikgateAppGroup` entry of your Info.plist). More calls change
+ * nothing.
  *
  * The designs are drawn by the native add-ons, so this only asks them to install. Returns true when they are
  * installed. Returns false, never throws, and changes nothing when the native add-ons aren't in this build (web,
  * Expo Go, an app not rebuilt since the package was added): phones then get the plain version of each push.
  */
-export function installRichPush(): boolean {
-  if (!installed) installed = call((n) => n.install()) === true;
+export function installRichPush(
+  signingKeys: readonly string[],
+  appGroup?: string
+): boolean {
+  if (!installed) {
+    installed =
+      call((n) => n.install([...signingKeys], appGroup ?? null)) === true;
+  }
   if (!installed && __DEV__) {
     console.warn(
       '[Clikgate] Rich push not installed: rebuild the app after adding @clikgate/react-native-rich-push.'

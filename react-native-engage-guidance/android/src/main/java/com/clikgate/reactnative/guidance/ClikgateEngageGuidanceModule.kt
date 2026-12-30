@@ -1,13 +1,14 @@
 package com.clikgate.reactnative.guidance
 
 import android.view.View
-import com.clikgate.messages.guidance.ClikgateEngageGuidance
+import android.view.ViewGroup
+import com.clikgate.messages.guidance.ClikgateGuidance
 import com.facebook.react.bridge.ReactApplicationContext
 
 /**
  * The `ClikgateEngageGuidance` TurboModule: JavaScript's `installGuidance()` calls the native add-on's `install()`
- * and tells it how to read the anchors `<ClikgateAnchor>` marks (a React Native `nativeID`). It holds no other
- * logic and never throws.
+ * after giving it a finder for the anchors `<ClikgateAnchor>` marks (a React Native view whose nativeID is
+ * `clikgate-anchor:<name>`). It holds no other logic and never throws.
  */
 class ClikgateEngageGuidanceModule(reactContext: ReactApplicationContext) :
   NativeClikgateEngageGuidanceSpec(reactContext) {
@@ -15,8 +16,8 @@ class ClikgateEngageGuidanceModule(reactContext: ReactApplicationContext) :
   override fun getName(): String = NAME
 
   override fun install(): Boolean = try {
-    ClikgateEngageGuidance.addAnchorNameReader(::anchorName)
-    ClikgateEngageGuidance.install()
+    ClikgateGuidance.addAnchorFinder(::anchors)
+    ClikgateGuidance.install()
   } catch (_: Throwable) {
     false
   }
@@ -25,10 +26,13 @@ class ClikgateEngageGuidanceModule(reactContext: ReactApplicationContext) :
     const val NAME = "ClikgateEngageGuidance"
     private const val PREFIX = "clikgate-anchor:"
 
-    /** The anchor name `<ClikgateAnchor name>` gave a view, from the `nativeID` React Native keeps on it. */
-    fun anchorName(view: View): String? =
-      (view.getTag(com.facebook.react.R.id.view_tag_native_id) as? String)
-        ?.takeIf { it.startsWith(PREFIX) }
-        ?.substring(PREFIX.length)
+    /** The marked views under [root], by anchor name (the first of a name wins). Only each view's nativeID is read. */
+    fun anchors(root: View): Map<String, View> = HashMap<String, View>().also { collect(root, it) }
+
+    private fun collect(view: View, found: HashMap<String, View>) {
+      val id = view.getTag(com.facebook.react.R.id.view_tag_native_id) as? String
+      if (id != null && id.startsWith(PREFIX)) found.putIfAbsent(id.substring(PREFIX.length), view)
+      if (view is ViewGroup) for (i in 0 until view.childCount) collect(view.getChildAt(i), found)
+    }
   }
 }

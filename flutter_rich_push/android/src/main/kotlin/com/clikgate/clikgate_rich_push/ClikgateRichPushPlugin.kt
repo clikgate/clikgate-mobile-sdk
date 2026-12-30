@@ -1,14 +1,14 @@
 package com.clikgate.clikgate_rich_push
 
 import android.content.Context
-import com.clikgate.richpush.ClikgateRichPush
+import com.clikgate.messages.richpush.ClikgateRichPush
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 
 /**
  * Android side of clikgate_rich_push: passes `install` and `handle` to the native rich push add-on
- * (com.clikgate:clikgate-rich-push), which checks, fetches and draws the designs. No logic of its own; never throws.
+ * (com.clikgate:clikgate-engage-rich-push), which checks, fetches and draws the designs. No logic of its own; never throws.
  * Attached in every Flutter engine, so a background message handler can call it too.
  */
 class ClikgateRichPushPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
@@ -30,6 +30,7 @@ class ClikgateRichPushPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         val context = context ?: return result.success(false)
         val answer = try {
             when (call.method) {
+                // The add-on takes the signing keys from the native Clikgate Engage
                 "install" -> ClikgateRichPush.install(context)
                 // FCM data is a map of strings: anything else isn't part of a push and is left out
                 "handle" -> ClikgateRichPush.handle(

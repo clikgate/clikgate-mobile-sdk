@@ -9,15 +9,16 @@ import type { UnsafeObject } from './codegenTypes';
  */
 export interface Spec extends TurboModule {
   /**
-   * Calls the native add-on's `install()`. True when it is installed; false, with nothing changed, when the add-on
-   * can't work with the Clikgate SDK in this build. Answered at once.
+   * Calls the native add-on's install. iOS takes the organisation's public signing keys and the App Group shared
+   * with the notification extensions (null: the app's `ClikgateAppGroup` Info.plist entry); Android uses the keys
+   * Clikgate Engage has. True when it is installed; false, with nothing changed, otherwise. Answered at once.
    */
-  install(): boolean;
+  install(signingKeys: Array<string>, appGroup: string | null): boolean;
 
   /**
-   * Hands a received push's data to the native add-on. True when it is a Clikgate rich push (the add-on draws it,
-   * or its plain version, and keeps working after this returns); false when it isn't one, so the app handles it.
-   * Answered at once.
+   * Hands a received push's data to the native add-on. True when it is a Clikgate rich push (Android: a design to
+   * draw or a clean-up; iOS: a clean-up, the designs being drawn by the extensions); false when it isn't one, so
+   * the app handles it. Answered at once; the add-on keeps working after it returns.
    */
   handle(data: UnsafeObject): boolean;
 }

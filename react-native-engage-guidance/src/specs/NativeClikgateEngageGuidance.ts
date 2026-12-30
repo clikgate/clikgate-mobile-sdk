@@ -3,7 +3,7 @@ import { TurboModuleRegistry } from 'react-native';
 
 /**
  * Codegen spec of the native module `ClikgateEngageGuidance`: one call into the native guidance add-ons for Android
- * and iOS, which read and draw tooltips, coach marks, spotlights and widgets. Nothing here draws.
+ * and iOS, which read and draw tooltips, coach marks and spotlights. Nothing here draws.
  */
 export interface Spec extends TurboModule {
   /**

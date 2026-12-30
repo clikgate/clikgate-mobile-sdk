@@ -6,7 +6,8 @@
 # figures the packages' size checks take. The Objective-C++ half of a React Native bridge needs React Native's
 # generated headers and is measured in an example build.
 #
-# When the add-on's own sources are in this repository (ios/Sources/<module>), each public line of its stand-in
+# When the add-on's own sources are in this repository (ios/Sources/<module>, or under ADDON_SOURCES=<folder holding
+# the add-on module folders>), each public line of its stand-in
 # (white space removed, cut at its body's `{`) must appear in them: a bridge calling something the add-on doesn't
 # have fails here. Without the sources that step is skipped, and says so.
 #
@@ -23,7 +24,7 @@ fail=0
 standin() { # module
   xcrun swiftc -Osize -target arm64-apple-ios13.0 -sdk "$sdk" -parse-as-library -module-name "$1" \
     -emit-module -emit-module-path "$work/$1.swiftmodule" -c "$root/scripts/addon-standins/$1.swift" -o "$work/$1.o"
-  local sources="$root/ios/Sources/$1"
+  local sources="${ADDON_SOURCES:-$root/ios/Sources}/$1"
   if [ -d "$sources" ]; then
     python3 - "$root/scripts/addon-standins/$1.swift" "$sources" <<'PY' || fail=1
 import pathlib, re, sys
@@ -31,8 +32,8 @@ standin, sources = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 code = ''.join(re.sub(r'\s', '', l) for f in sorted(sources.rglob('*.swift'))
                for l in f.read_text().splitlines() if not l.strip().startswith('//'))
 missing = [l.strip() for l in standin.read_text().splitlines()
-           if re.match(r'\s*public\s', l) and not l.strip().startswith('public enum')
-           and re.sub(r'\s', '', l.split('{')[0]) not in code]
+           if re.match(r'\s*(@MainActor\s+)?public\s', l) and not l.strip().startswith('public enum')
+           and re.sub(r'\s', '', l.split('{')[0]).replace('@MainActor', '') not in code.replace('@MainActor', '').replace('@discardableResult', '')]
 for m in missing:
     print(f'FAIL: {sources.name} has no `{m.split("{")[0].strip()}`')
 sys.exit(1 if missing else 0)
@@ -56,12 +57,12 @@ bridge() { # label module-name standin-module extra-flags... -- files...
 }
 
 standin ClikgateRichPush
-standin ClikgateEngageGuidance
+standin ClikgateGuidance
 echo "--- Swift side of each bridge, arm64 -Osize: code and data"
 bridge "Flutter rich push plugin" clikgate_rich_push ClikgateRichPush -F "$flutter_fw" -- \
   "$root/flutter_rich_push/ios/clikgate_rich_push/Sources/clikgate_rich_push/ClikgateRichPushPlugin.swift"
 bridge "React Native rich push (Swift part)" ClikgateReactNativeRichPush ClikgateRichPush -- \
   "$root/react-native-rich-push/ios/ClikgateRichPushRN.swift"
-bridge "React Native guidance (Swift part)" ClikgateReactNativeEngageGuidance ClikgateEngageGuidance -- \
+bridge "React Native guidance (Swift part)" ClikgateReactNativeEngageGuidance ClikgateGuidance -- \
   "$root/react-native-engage-guidance/ios/ClikgateEngageGuidanceRN.swift"
 exit $fail

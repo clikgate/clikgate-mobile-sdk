@@ -15,10 +15,10 @@ RCT_EXPORT_MODULE(ClikgateRichPush)
   return NO;
 }
 
-- (NSNumber *)install
+- (NSNumber *)install:(NSArray *)signingKeys appGroup:(NSString *_Nullable)appGroup
 {
   @try {
-    return @([ClikgateRichPushRN install]);
+    return @([ClikgateRichPushRN installWithSigningKeys:signingKeys appGroup:appGroup]);
   } @catch (NSException *exception) {
     return @NO;
   }

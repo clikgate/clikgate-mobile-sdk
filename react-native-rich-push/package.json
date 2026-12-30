@@ -1,7 +1,7 @@
 {
   "name": "@clikgate/react-native-rich-push",
-  "version": "1.0.0",
-  "description": "Clikgate rich push designs for React Native and Expo (countdowns, carousels, progress bars, big images with buttons): an optional add-on to @clikgate/react-native. A thin bridge over the native rich push add-ons for Android and iOS, which draw the designs.",
+  "version": "3.1.0",
+  "description": "Clikgate rich push designs for React Native and Expo (countdowns, carousels, progress bars, big images with buttons): an optional add-on to @clikgate/react-native-engage. A thin bridge over the native rich push add-ons for Android and iOS, which draw the designs.",
   "main": "./lib/module/index.js",
   "types": "./lib/typescript/src/index.d.ts",
   "react-native": "./src/index.ts",
@@ -69,6 +69,7 @@
     "access": "public"
   },
   "devDependencies": {
+    "@clikgate/react-native-engage": "file:../react-native-engage",
     "@eslint/compat": "^2.1.0",
     "@eslint/eslintrc": "^3.3.6",
     "@eslint/js": "^9.39.5",
@@ -87,11 +88,10 @@
     "react": "19.2.3",
     "react-native": "0.86.3",
     "react-native-builder-bob": "^0.43.2",
-    "typescript": "^6.0.3",
-    "@clikgate/react-native": "file:../react-native"
+    "typescript": "^6.0.3"
   },
   "peerDependencies": {
-    "@clikgate/react-native": ">=2.3.0 <3.0.0",
+    "@clikgate/react-native-engage": "3.1.0",
     "react-native": ">=0.76.0"
   },
   "engines": {

@@ -1,4 +1,6 @@
-// The version in the code, the package, the pod and the native glue are always the same.
+// The version in the code, the package and the native glue are always the same: the add-on is released with
+// Clikgate Engage for React Native, in the same version, and needs exactly that version (on Android the native rich
+// push add-on is an add-on to the native Clikgate Engage).
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -7,28 +9,32 @@ import { VERSION } from '../index';
 const root = path.resolve(__dirname, '..', '..');
 const read = (file: string) => fs.readFileSync(path.join(root, file), 'utf8');
 const pkg = JSON.parse(read('package.json'));
+const engagePkg = JSON.parse(read('../react-native-engage/package.json'));
 
 test('VERSION is the package version', () => {
   expect(VERSION).toBe(pkg.version);
 });
 
-test('the native rich push add-ons are the version of this package', () => {
-  const gradle = read('android/build.gradle');
-  expect(/clikgate\.richPushVersion"\) \?: "([^"]+)"/.exec(gradle)?.[1]).toBe(
-    pkg.version
+test('the add-on has the version of Clikgate Engage for React Native and needs exactly that version', () => {
+  expect(pkg.version).toBe(engagePkg.version);
+  expect(pkg.peerDependencies['@clikgate/react-native-engage']).toBe(
+    engagePkg.version
   );
-  expect(gradle).toContain(
-    'com.clikgate:clikgate-rich-push:${clikgateRichPushVersion}'
-  );
-  const pod = read('clikgate-react-native-rich-push.podspec');
-  expect(pod).toContain('package["version"]');
+  expect(
+    /dependency "clikgate-react-native-engage", "([\d.]+)"/.exec(
+      read('clikgate-react-native-rich-push.podspec')
+    )?.[1]
+  ).toBe(pkg.version);
 });
 
-test('the peer range takes the Clikgate SDK for React Native next to it', () => {
-  const core = JSON.parse(read('../react-native/package.json'));
-  const [low] = /^>=([\d.]+)/.exec(pkg.peerDependencies['@clikgate/react-native'])!.slice(1);
-  const num = (v: string) => v.split('.').map(Number);
-  const [a, b, c] = num(core.version);
-  const [x, y, z] = num(low!);
-  expect(a! * 1e6 + b! * 1e3 + c!).toBeGreaterThanOrEqual(x! * 1e6 + y! * 1e3 + z!);
+test('the native Android add-on is the version of the native Clikgate Engage that Clikgate Engage for React Native uses', () => {
+  const engageVersion = (gradle: string) =>
+    /clikgate\.engageVersion"\) \?: "([^"]+)"/.exec(gradle)?.[1];
+  const gradle = read('android/build.gradle');
+  expect(engageVersion(gradle)).toBe(
+    engageVersion(read('../react-native-engage/android/build.gradle'))
+  );
+  expect(gradle).toContain(
+    'com.clikgate:clikgate-engage-rich-push:${clikgateEngageVersion}'
+  );
 });

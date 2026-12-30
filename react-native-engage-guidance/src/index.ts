@@ -16,7 +16,7 @@ const PREFIX = 'clikgate-anchor:';
 let installed = false;
 
 /**
- * Makes the app able to show tooltips, coach marks, spotlights and widgets. Call it once when your JavaScript
+ * Makes the app able to show tooltips, coach marks and spotlights. Call it once when your JavaScript
  * starts, before or after `ClikgateMessages.configure`. More calls change nothing.
  *
  * They are drawn by the native add-ons, so this only asks them to install. Returns true when they are installed.

@@ -1,5 +1,5 @@
 // Android side of @clikgate/react-native-engage-guidance: one TurboModule over the native guidance add-on
-// (com.clikgate:clikgate-engage-guidance), which reads and draws tooltips, coach marks, spotlights and widgets.
+// (com.clikgate:clikgate-engage-guidance), which reads and draws tooltips, coach marks and spotlights.
 // Nothing here draws.
 //
 // The add-on is always the version of the native Clikgate Engage that @clikgate/react-native-engage uses (its
