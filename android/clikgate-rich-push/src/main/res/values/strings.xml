@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The channel the add-on makes when the app names none: what people see in the app's notification settings -->
+    <string name="clikgate_rich_push_channel">Offers and reminders</string>
+    <!-- A countdown on phones whose notifications can't count down: the time it ends -->
+    <string name="clikgate_rich_push_ends_at">Ends at %1$s</string>
+    <!-- A carousel: which picture is up, read out by screen readers too -->
+    <string name="clikgate_rich_push_picture_of">%1$d of %2$d</string>
+    <string name="clikgate_rich_push_previous">Previous picture</string>
+    <string name="clikgate_rich_push_next">Next picture</string>
+</resources>

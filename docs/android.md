@@ -597,6 +597,37 @@ with a hardware keyboard and with TalkBack, and with animations switched off on 
 short fade. In a native Android app that already has Clikgate Engage the blocks add 46.3 KB after R8; our build
 keeps them at or under 50 KB.
 
+**Tooltips, spotlights and coach marks (optional).** Guidance points at an element of your screens: a **tooltip**
+(a bubble with an arrow), a **spotlight** (the rest of the screen dimmed) or a **tour** of two to five coach marks.
+It comes in a package of its own, in the same version as Clikgate Engage. Mark the elements your team may point at
+with a stable name (lowercase letters, digits and `_`), then install it once:
+
+```kotlin
+dependencies {
+    implementation("com.clikgate:clikgate-engage:1.3.0")
+    implementation("com.clikgate:clikgate-engage-guidance:1.3.0")   // tooltips, spotlights, coach marks
+}
+```
+
+```kotlin
+ClikgateGuidance.install(this)            // com.clikgate.messages.guidance; in Application.onCreate
+depositButton.clikgateAnchor("deposit_button")
+// Jetpack Compose: Modifier.clikgateAnchor("balance_card")   (com.clikgate.messages.guidance.compose)
+```
+
+Only the name and where the element is on screen are used; nothing it shows is read. With a test SDK key the names
+on each screen are sent to Clikgate (at most once a minute a screen) so the dashboard can list them. Guidance is
+checked with your organisation's signing keys like any in-app message and follows the same limits, quiet screens
+and Test mode; it never shows on top of an in-app message, a story, the keyboard or another guide. When the element
+isn't on screen (not marked, hidden, no size, or off screen a second after the screen settles), nothing is shown
+and Clikgate is told (`inapp_render_skipped`, reason `anchor_not_found`, once a session); a tour stops at the step
+whose element is missing. The back button always closes a guide, a spotlight and a tour always have a close button,
+the screen reader reads the guide first, every control is at least 48 dp, nothing moves, and text on the bubble is
+black or white, whichever has the higher contrast. Events are the in-app ones (`inapp_view` after a second on
+screen, `inapp_slide_view` for each step, `inapp_tap`, `inapp_dismiss`). Frameworks whose views carry their own id
+can name elements without marking each view: `ClikgateGuidance.addAnchorNameReader { view -> ... }`. In a native
+Android app that already has Clikgate Engage, guidance adds 25.2 KB after R8; our build keeps it at or under 70 KB.
+
 **One small check per app launch until you publish.** Until your organisation publishes its first message
 (separately for Test and Live keys), the message code downloads nothing and draws nothing. It makes one small
 check per app launch (a cold start with the app in front, not a return to it, and only when the app has a signing
@@ -1129,6 +1160,66 @@ tracking is on (`/v1/sdk/config` says so); with both off it sends no token. Aski
 Clikgate's flow pushes are FCM notification messages whose data has `cg_t = "fp"`, `cg_d` (the delivery ID), and
 `cg_l` when the step has a deep link; the image is the notification's own image. `isClikgateMessage` stays false
 for them: they are meant to be shown.
+
+### Rich push designs (optional add-on)
+
+Rich push designs are pushes your team designs in Clikgate: a big image with up to three buttons, a countdown, a
+progress bar or a carousel of two to five pictures. They are drawn on the phone by an add-on to Clikgate Engage,
+`com.clikgate:clikgate-engage-rich-push`, in the same version as Clikgate Engage. Phones of an app version without
+it are sent the plain push instead, with the same title and text.
+
+```kotlin
+dependencies {
+    implementation("com.clikgate:clikgate-engage:1.3.0")
+    implementation("com.clikgate:clikgate-engage-rich-push:1.3.0")
+}
+```
+
+```kotlin
+class App : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        ClikgateRichPush.install(this)   // com.clikgate.messages.richpush; any thread
+        // Optional: your channel, small icon and colour (else Firebase's manifest defaults, else its own channel)
+        ClikgateRichPush.setNotificationChannel("offers")
+    }
+}
+
+class PushService : FirebaseMessagingService() {
+    override fun onMessageReceived(message: RemoteMessage) {
+        if (Clikgate.isClikgateMessage(message.data)) return
+        if (ClikgateRichPush.handle(this, message.data)) return   // true: a rich push, drawn or cleaned up
+        // your own pushes
+    }
+}
+```
+
+- **Signed designs only.** A design is fetched from Clikgate (or the phone's cache) and drawn only when your
+  organisation's signature on it holds against the keys you gave `ClikgateMessages.setSigningKeys`, for this app,
+  in its signed time. The push itself carries ids and a few values; values are taken only in the shapes in-app
+  messages allow.
+- **Always a notification.** When anything fails (no network, a picture that didn't arrive or whose bytes don't
+  match, a signature that doesn't hold, a value the design needs that wasn't sent), the push's plain title and text
+  are shown, and Clikgate is told why (`rich_push_fallback` with a reason code).
+- **Both senders.** Pushes your own server sends through Clikgate's API (with values only your server knows, such
+  as an amount due) are drawn the same way as the ones Clikgate sends for your flows.
+- **Buttons and taps.** Buttons open a page of your app, your own link, a web page, another in-app message or a
+  custom action you registered with Clikgate Engage; "remind me later" shows the push again after the hours the
+  design names, and an answer button notes the answer. Taps, button presses, dismissals and answers are reported
+  with ids only: never the push's words, its values or anything about the person.
+- **Pushes that clean up after themselves.** When the person does what the push asked (pays, finishes sign-up),
+  Clikgate takes the push off the phone or replaces it with the design's signed "done" version. The add-on also
+  checks for such clean-ups when the app opens.
+- **Battery savers.** Rich pushes are sent as high-priority data messages. Without the design cached, the plain
+  version is shown first and the design replaces it in place, without a second sound, so a phone that ends the work
+  early has still shown the push. All the work fits in 8 seconds. When the app opens on Wi-Fi (or mobile data the
+  data saver allows), the app's live designs and their pictures are fetched ahead, so most pushes draw without a
+  network call. On phones that stop apps in the background unless they are allowed to start by themselves (Tecno,
+  Infinix, itel and other brands with an "auto-start" or "app launch" list), data messages reach the app only when
+  it is allowed there; ask your users to allow it if your pushes matter to them.
+
+In a native Android app that already has Clikgate Engage, the rich push add-on adds 37.2 KB after R8; our build
+keeps it at or under 60 KB.
 
 ## 8. Privacy and opt-out
 

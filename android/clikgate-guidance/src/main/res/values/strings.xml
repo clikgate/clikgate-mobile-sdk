@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clikgate_guidance_close">Close</string>
+    <string name="clikgate_guidance_step_of">%1$d of %2$d</string>
+    <string name="clikgate_guidance_next">Next</string>
+    <string name="clikgate_guidance_back">Back</string>
+    <string name="clikgate_guidance_skip">Skip</string>
+    <string name="clikgate_guidance_done">Done</string>
+</resources>

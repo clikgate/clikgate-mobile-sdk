@@ -1,0 +1,412 @@
+package com.clikgate.messages.guidance.internal
+
+import android.app.Activity
+import android.app.Application
+import android.graphics.Rect
+import android.os.Build
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.View
+import android.view.WindowInsets
+import com.clikgate.ClikgateRequestContext
+import com.clikgate.messages.internal.assets.AssetNeed
+import com.clikgate.messages.internal.gate.ActionPolicy
+import com.clikgate.messages.internal.gate.ActivationGate
+import com.clikgate.messages.internal.gate.LinkTarget
+import com.clikgate.messages.internal.gate.MessageSeal
+import com.clikgate.messages.internal.gate.SealedMessage
+import com.clikgate.messages.internal.gate.SigningKeys
+import com.clikgate.messages.internal.gate.SigningState
+import com.clikgate.messages.internal.layout.ImageSource
+import com.clikgate.messages.internal.layout.MessageFormat
+import com.clikgate.messages.internal.manifest.Entry
+import com.clikgate.messages.internal.manifest.Languages
+import com.clikgate.messages.internal.manifest.Manifest
+import com.clikgate.messages.internal.manifest.Messages
+import com.clikgate.messages.internal.manifest.Rules
+import com.clikgate.messages.internal.runtime.MessagesRuntime
+import com.clikgate.messages.internal.safety.MessageRef
+import com.clikgate.messages.internal.safety.MessageThreads
+import com.clikgate.messages.internal.safety.SmallFiles
+import java.io.File
+import java.lang.ref.WeakReference
+import java.security.MessageDigest
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** One guidance message whose signature held: the in-app entry Clikgate Engage's limits read, and what it points at. */
+internal class Item(
+    @JvmField val entry: Entry,
+    /** `tooltip`, `spotlight` or `coach_marks`. */
+    @JvmField val format: String,
+    /** The screen it shows on; null for any. */
+    @JvmField val screen: String?,
+    @JvmField val message: JSONObject,
+    @JvmField val preview: Boolean,
+) {
+    val ref: MessageRef get() = entry.ref
+
+    /** The steps: one for a tooltip or a spotlight, two to five for coach marks. Each is (step id, anchor, layout). */
+    val steps: List<Step> by lazy { Step.of(this) }
+}
+
+internal class Step(@JvmField val id: String?, @JvmField val anchor: String, @JvmField val placement: String, @JvmField val content: JSONObject) {
+    companion object {
+        /** The layout keys Clikgate Engage reads for a message; the guidance's own keys are taken out first. */
+        private val LAYOUT = arrayOf("schema_version", "design_mode", "root", "dark", "dismiss", "text_overflow")
+
+        fun of(item: Item): List<Step> {
+            val c = item.entry.content
+            fun layout(root: Any?): JSONObject {
+                val out = JSONObject()
+                for (k in LAYOUT) if (c.has(k)) out.put(k, c.opt(k))
+                if (root != null) out.put("root", root)
+                return out
+            }
+            if (item.format != "coach_marks") {
+                val a = c.optJSONObject("anchor") ?: return emptyList()
+                return listOf(Step(null, a.optString("name"), a.optString("placement", "auto"), layout(null)))
+            }
+            val steps = c.optJSONArray("steps") ?: return emptyList()
+            if (steps.length() !in 2..5) return emptyList()
+            return (0 until steps.length()).map { i ->
+                val s = steps.optJSONObject(i) ?: return emptyList()
+                val a = s.optJSONObject("anchor") ?: return emptyList()
+                Step(s.optString("id").takeIf { it.isNotEmpty() } ?: return emptyList(), a.optString("name"), a.optString("placement", "auto"), layout(s.opt("root")))
+            }
+        }
+    }
+}
+
+/**
+ * The add-on at work. It asks Clikgate for the guidance list (on app open and as often as the list says, never more
+ * than the in-app manifest is asked), checks every message with Clikgate Engage's own signature check, and on each
+ * screen shows the first message whose element is there: never on top of an in-app message, a story, the keyboard
+ * or another guidance message, and within Clikgate Engage's own limits. A message whose element isn't on screen shows
+ * nothing and is reported as "anchor not found".
+ */
+internal object Guide {
+    const val ADDON = "guidance_widgets"
+    private val FORMATS = setOf("tooltip", "spotlight", "coach_marks")
+    private const val TICK_MS = 1_000L
+    private const val SETTLE_MS = 1_000L
+
+    @Volatile
+    private var app: Application? = null
+    private var store: Store? = null
+    private val net = Net()
+
+    /** The messages whose signatures held, newest list. Main thread reads; replaced whole. */
+    @Volatile
+    var items: List<Item> = emptyList()
+        private set
+
+    @Volatile
+    private var manifest: Manifest? = null
+    private var etag: String? = null
+    private var refreshMs = 300_000L
+    private var fetchedAt = 0L
+    private var fetchesThisHour = ArrayList<Long>()
+
+    @Volatile
+    private var off = false
+
+    private var resumed: WeakReference<Activity>? = null
+
+    /** The message on screen now (main thread). */
+    var showing: Overlay? = null
+
+    /** Reported "anchor not found" this session, as `id:version`. */
+    private val skipped = HashSet<String>()
+    private val missingSince = HashMap<String, Long>()
+    private var ticking = false
+    private var reportedAnchors = HashMap<String, Pair<String, Long>>()
+
+    fun start(context: android.content.Context, version: String) {
+        if (app != null) return
+        val a = context.applicationContext as? Application ?: return
+        app = a
+        store = Store(a)
+        a.registerActivityLifecycleCallbacks(Lifecycle)
+        Anchors.changed = Runnable { MessageThreads.postMain({ reportAnchors() }, 1_500L) }
+        MessageThreads.onWork {
+            loadSaved()
+            val ctx = net.context(10_000L) ?: return@onWork
+            AddonReport.report(net, ctx, store!!, ADDON, version, JSONArray().put("tooltip").put("spotlight").put("coach_marks"), appVersion(), System::currentTimeMillis)
+            fetch(ctx)
+        }
+        MessageThreads.onMain { MessagesRuntime.tracker.current?.let { Lifecycle.onActivityResumed(it) } }
+    }
+
+    // ------------------------------------------------------------------------------------------------ the list
+
+    private fun loadSaved() {
+        val s = store ?: return
+        val saved = synchronized(s.lock) { s.read(s.manifestFile, MAX_MANIFEST.toLong()) } ?: return
+        val ctx = net.context(5_000L) ?: return
+        take(saved, ctx)
+    }
+
+    /** Asks for the list when it is due. Work thread. */
+    private fun fetch(ctx: ClikgateRequestContext) {
+        if (off) return
+        val now = SystemClock.elapsedRealtime()
+        fetchesThisHour.removeAll { now - it > 3_600_000L }
+        if (fetchesThisHour.size >= 30) return
+        fetchesThisHour.add(now)
+        fetchedAt = now
+        val path = "/v1/sdk/guidance/manifest" + (appVersion()?.let { "?app_version=" + android.net.Uri.encode(it.take(50)) } ?: "")
+        val answer = net.call(ctx, "GET", path, null, MAX_MANIFEST, 20_000L, etag) ?: return
+        when (answer.status) {
+            200 -> {
+                val json = try {
+                    JSONObject(String(answer.body, Charsets.UTF_8))
+                } catch (_: Exception) {
+                    return
+                }
+                etag = answer.etag
+                take(json, ctx)
+                val s = store ?: return
+                synchronized(s.lock) { s.write(s.manifestFile, json) }
+            }
+            403 -> {
+                // Switched off for the organisation: nothing is shown, and nothing more is asked until the next start
+                off = true
+                items = emptyList()
+            }
+        }
+    }
+
+    /** Checks every message of [json] and keeps those whose signature holds. */
+    private fun take(json: JSONObject, ctx: ClikgateRequestContext) {
+        val a = app ?: return
+        val s = store ?: return
+        refreshMs = (json.optLong("refresh_seconds", 300).coerceIn(60, 3_600)) * 1000L
+        val mode = if (ActivationGate.isTestKey(ctx.sdkKey)) ActivationGate.MODE_TEST else ActivationGate.MODE_LIVE
+        val engage = SigningState(SigningState.fileFor(File(a.noBackupFilesDir, "clikgate_messages"), mode))
+        val keys = SigningKeys.read(MessagesRuntime.signingKeys).filter { !engage.isRevoked(it.keyId) }
+        val out = ArrayList<Item>()
+        synchronized(s.lock) {
+            s.root.mkdirs()
+            // The add-on's own memory: revoked keys, and the newest version seen of each message (versions only go up)
+            val state = SigningState(SigningState.fileFor(s.root, mode))
+            val seal = MessageSeal(keys, mode, a.packageName, state)
+            seal.revocations(json.optJSONArray("revocations"))
+            seal.withdrawals(json.optJSONArray("withdrawals"))
+            val list = json.optJSONArray("messages") ?: JSONArray()
+            val density = a.resources.displayMetrics.density
+            for (i in 0 until minOf(list.length(), 50)) {
+                val delivery = list.optJSONObject(i) ?: continue
+                val sealed = seal.open(delivery, System.currentTimeMillis(), null, false, null) as? SealedMessage ?: continue
+                val message = sealed.message
+                val format = message.optString("format")
+                if (format !in FORMATS) continue
+                val ref = MessageRef(sealed.id, sealed.version, sealed.variant)
+                delivery.optJSONObject("grant")?.optString("id")?.takeIf { it.isNotEmpty() }?.let { ref.grant = it }
+                delivery.optString("grant_id").takeIf { it.isNotEmpty() }?.let { ref.grant = it }
+                val e = Entry(message, delivery, ref, MessageFormat.DIALOG, sealed.notAfterMs, sealed.digest.hashCode(), sealed.notBeforeMs)
+                val links = HashMap<String, LinkTarget>()
+                message.optJSONObject("links")?.let { all ->
+                    for (id in all.keys()) {
+                        val link = all.optJSONObject(id) ?: continue
+                        val deep = link.optJSONObject("deep_link")
+                        val data = HashMap<String, String>()
+                        deep?.optJSONObject("data")?.let { d -> for (k in d.keys()) (d.opt(k) as? String)?.let { data[k] = it } }
+                        links[id] = LinkTarget(deep?.optString("path")?.takeIf { it.isNotEmpty() }, data, link.optString("web_url").takeIf { it.isNotEmpty() }, true)
+                    }
+                }
+                e.policy = ActionPolicy.read(null, links, Messages.actions.keys.toSet()) { Messages.ownsUri(it) }
+                val needs = HashMap<String, AssetNeed>()
+                message.optJSONObject("assets")?.let { assets ->
+                    for (id in assets.keys()) AssetNeed.from(assets.optJSONObject(id) ?: continue, density, false, id)?.let { needs[id] = it }
+                }
+                e.needs = needs
+                out.add(Item(e, format, message.optString("screen").takeIf { it.isNotEmpty() }, message, sealed.preview))
+            }
+            // A message is used only once what its check noted is on the disk
+            if (!state.save()) return
+        }
+        // The organisation's signed settings, as Clikgate Engage took them in (it only keeps settings whose signature
+        // held): their limits and quiet screens count for guidance too
+        manifest = Manifest(json).also { m ->
+            engage.held?.let { h ->
+                try {
+                    m.rule(JSONObject(h.optString("signed")), h)
+                } catch (_: Exception) {
+                }
+            }
+        }
+        items = out.sortedByDescending { it.entry.priority }
+        for (item in out) for (need in item.entry.needs.values) picture(ctx, need)
+        MessageThreads.onMain { tick() }
+    }
+
+    /** The picture [need] names, from the phone or from Clikgate; used only when its bytes have the signed checksum. */
+    private fun picture(ctx: ClikgateRequestContext?, need: AssetNeed): File? {
+        val s = store ?: return null
+        val file = File(File(s.root, "pictures"), need.sha256)
+        if (file.exists() && file.length() == need.bytes) return file
+        if (ctx == null || need.bytes > MAX_PICTURE) return null
+        val answer = net.call(ctx, "GET", "/v1/sdk/inapp/assets/" + need.sha256, null, need.bytes.toInt(), 20_000L) ?: return null
+        if (answer.status != 200 || answer.body.size.toLong() != need.bytes) return null
+        if (SigningKeys.hex(MessageDigest.getInstance("SHA-256").digest(answer.body)) != need.sha256) return null
+        file.parentFile?.mkdirs()
+        SmallFiles.write(file, answer.body, sync = false)
+        return file
+    }
+
+    /** The pictures of [item] that are on the phone, by asset id; null when one is still missing. Any thread. */
+    fun images(item: Item): Map<String, ImageSource>? {
+        val out = HashMap<String, ImageSource>()
+        for ((id, need) in item.entry.needs) {
+            val file = picture(null, need) ?: return null
+            out[id] = ImageSource(file, need.sha256, need.pixelWidth.toFloat(), need.pixelHeight.toFloat())
+        }
+        return out
+    }
+
+    // ------------------------------------------------------------------------------------------------ showing
+
+    /** Looks at the screen in front once a second while there is something that could show. Main thread. */
+    fun tick() {
+        if (ticking) return
+        val front = resumed?.get() ?: return
+        if (items.isEmpty()) return
+        ticking = true
+        MessageThreads.postMain({
+            ticking = false
+            if (resumed?.get() === front) {
+                consider(front)
+                tick()
+            }
+        }, TICK_MS)
+    }
+
+    private fun consider(activity: Activity) {
+        if (showing != null || off || !MessagesRuntime.active) return
+        val screen = Messages.screen
+        val candidates = items.filter { it.screen == null || it.screen == screen }
+        if (candidates.isEmpty()) return
+        // Clikgate Engage's own limits and rules, read where they are kept (its state thread)
+        MessageThreads.onState {
+            val m = manifest ?: return@onState
+            val now = System.currentTimeMillis()
+            val appVersion = appVersion()
+            val language = Languages.appLanguage(activity) ?: "en"
+            val phone = Languages.phoneLanguage() ?: language
+            val allowed = candidates.filter { item ->
+                val e = item.entry
+                val trigger = item.message.optJSONObject("trigger")?.optString("type")
+                (trigger == null || trigger == "screen_view") && !e.followOnOnly && !e.startsLater &&
+                    MessageSeal.mayShow(false, item.preview, e.notBeforeMs, e.notAfterMs, now, false) &&
+                    Rules.scheduled(e.schedule, now) && Rules.conditions(e.conditions, appVersion, language, phone) &&
+                    Messages.ledger.blocked(e, m, now, true) == null && !m.quiet(screen)
+            }
+            if (allowed.isNotEmpty()) MessageThreads.onMain { pick(activity, allowed) }
+        }
+    }
+
+    private fun pick(activity: Activity, allowed: List<Item>) {
+        if (showing != null || resumed?.get() !== activity || activity.isFinishing) return
+        // Never on top of an in-app message, a story or the keyboard
+        if (MessagesRuntime.overlayShowing || keyboard(activity)) return
+        val root = activity.window?.decorView ?: return
+        val now = SystemClock.elapsedRealtime()
+        for (item in allowed) {
+            val step = item.steps.firstOrNull() ?: continue
+            val key = item.ref.key
+            val rect = Anchors.find(step.anchor, root)
+            if (rect == null) {
+                val since = missingSince.getOrPut(key) { now }
+                if (now - since >= SETTLE_MS) notFound(item, step)
+                continue
+            }
+            missingSince.remove(key)
+            if (images(item) == null) continue
+            showing = Overlay.show(activity, item, rect) ?: continue
+            return
+        }
+    }
+
+    /** The element [step] points at isn't on screen: nothing is shown, and it is said once a session. */
+    fun notFound(item: Item, step: Step) {
+        if (!skipped.add(item.ref.key + ":" + (step.id ?: ""))) return
+        val fields = JSONObject().put("reason", "anchor_not_found").put("detail", step.anchor)
+        step.id?.let { fields.put("slide_id", it) }
+        MessageThreads.onState { Messages.events.add("inapp_render_skipped", item.ref, fields) }
+    }
+
+    private fun keyboard(activity: Activity): Boolean = try {
+        val root = activity.window.decorView
+        if (Build.VERSION.SDK_INT >= 30) {
+            root.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
+        } else {
+            val r = Rect()
+            root.getWindowVisibleDisplayFrame(r)
+            root.height - r.bottom > root.height / 4
+        }
+    } catch (_: Throwable) {
+        false
+    }
+
+    // ------------------------------------------------------------------------------------------------ anchors report
+
+    /** In Test mode, the names marked on the screen in front, when they changed (at most once a minute a screen). */
+    private fun reportAnchors() {
+        val front = resumed?.get() ?: return
+        val screen = Messages.screen ?: return
+        val names = Anchors.names(front.window?.decorView ?: return)
+        if (names.isEmpty()) return
+        val joined = names.joinToString(",")
+        val now = SystemClock.elapsedRealtime()
+        val last = reportedAnchors[screen]
+        if (last != null && (last.first == joined || now - last.second < 60_000L)) return
+        reportedAnchors[screen] = joined to now
+        val body = JSONObject().put("screens", JSONArray().put(JSONObject().put("screen", screen.take(100)).put("anchors", JSONArray(names))))
+        appVersion()?.let { body.put("app_version", it) }
+        MessageThreads.onWork {
+            val ctx = net.context(5_000L) ?: return@onWork
+            // A live key never reports
+            if (!ActivationGate.isTestKey(ctx.sdkKey)) return@onWork
+            net.call(ctx, "POST", "/v1/sdk/guidance/anchors", body.toString().toByteArray(Charsets.UTF_8), 4_096, 10_000L)
+        }
+    }
+
+    private fun appVersion(): String? {
+        val a = app ?: return null
+        return try {
+            a.packageManager.getPackageInfo(a.packageName, 0).versionName
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private object Lifecycle : Application.ActivityLifecycleCallbacks {
+        override fun onActivityResumed(activity: Activity) {
+            resumed = WeakReference(activity)
+            missingSince.clear()
+            if (SystemClock.elapsedRealtime() - fetchedAt >= refreshMs) MessageThreads.onWork { net.context(5_000L)?.let { fetch(it) } }
+            tick()
+            MessageThreads.postMain({ reportAnchors() }, 1_500L)
+        }
+
+        override fun onActivityPaused(activity: Activity) {
+            if (resumed?.get() === activity) resumed = null
+            showing?.takeIf { it.activity === activity }?.dismiss("background")
+        }
+
+        override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
+        override fun onActivityStarted(activity: Activity) {}
+        override fun onActivityStopped(activity: Activity) {}
+        override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
+        override fun onActivityDestroyed(activity: Activity) {}
+    }
+
+    /** A new session of the app (Clikgate Engage starts one the same way): "anchor not found" may be said again. */
+    fun newSession() {
+        skipped.clear()
+    }
+
+    private const val MAX_MANIFEST = 1_048_576
+    private const val MAX_PICTURE = 2L * 1024 * 1024
+}

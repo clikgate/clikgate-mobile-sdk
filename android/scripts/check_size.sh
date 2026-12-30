@@ -37,6 +37,13 @@
 # alone reach inside Clikgate Engage counts as theirs, and Clikgate Engage's own figure is the app without them. The
 # check also fails if a class of the blocks is found in Clikgate Engage's own archive.
 #
+# Rich push designs (com.clikgate:clikgate-engage-rich-push, code in com.clikgate.messages.richpush) and in-app
+# guidance (com.clikgate:clikgate-engage-guidance, code in com.clikgate.messages.guidance) are two more optional
+# add-ons, measured the same way, each by itself. The activity and receiver rich push declares in its manifest are
+# kept as an app's build keeps them. Guidance is measured without its Compose modifier (apps that have Compose; that
+# figure is printed, not held to a budget). The check fails if a class of either is found in Clikgate Engage's own
+# archive.
+#
 # It also prints the startup figures the add-on's unit tests measured (StartupTest), when they have run.
 #
 # Usage: android/scripts/check_size.sh [--no-build]
@@ -56,6 +63,10 @@ ENGAGE_BUDGET_KB=44
 MESSAGES_BUDGET_KB=360
 # The Question and Reveal blocks, by themselves (measured 46.3 KB)
 BLOCKS_BUDGET_KB=50
+# Rich push designs, by themselves
+RICH_PUSH_BUDGET_KB=60
+# In-app guidance (tooltips, spotlights, coach marks and anchors), by itself
+GUIDANCE_BUDGET_KB=70
 # The hooks for hosts in other frameworks, which a native Android app never calls (see above)
 HOOKS_CLASS=com.clikgate.messages.ClikgateMessagesHost
 AGP_BUILD_TOOLS=35.0.0 # AGP 8.9's default; update together with agp in gradle/libs.versions.toml
@@ -72,7 +83,8 @@ export ANDROID_HOME="$SDK"
 
 if [ "${1:-}" != "--no-build" ]; then
   ./gradlew :clikgate:assembleRelease :clikgate-messages:assembleRelease :clikgate-messages:copySizeClasspath \
-    :clikgate-messages:copyCoreSizeClasspath :clikgate-engage-blocks:assembleRelease -q --console=plain
+    :clikgate-messages:copyCoreSizeClasspath :clikgate-engage-blocks:assembleRelease \
+    :clikgate-rich-push:assembleRelease :clikgate-guidance:assembleRelease -q --console=plain
 fi
 
 BT="$SDK/build-tools/${BUILD_TOOLS:-$AGP_BUILD_TOOLS}"
@@ -219,6 +231,35 @@ if [ -d "$WORK/blocks-aar/res" ]; then
 fi
 blocks_total=$(( $(cat "$WORK/app-blocks.app") - $(cat "$WORK/app-full.app") + blocks_res ))
 blocks_inside=$(unzip -l "$WORK/messages-aar/classes.jar" | grep -c 'com/clikgate/messages/blocks/' || true)
+# The other add-ons, each the same way: the app with Clikgate Engage, and the add-on added to it
+addon() { # name module package extra-keep-rules -> sets addon_total, addon_res, addon_inside
+  local name="$1" module="$2" pkg="$3" extra="$4"
+  local aar="$module/build/outputs/aar/$module-release.aar"
+  [ -f "$aar" ] || { echo "$aar not found (build :$module:assembleRelease)"; exit 2; }
+  mkdir -p "$WORK/$name-aar"
+  unzip -q -o "$aar" -d "$WORK/$name-aar"
+  {
+    cat "$WORK/app-full.pro"
+    printf -- '\n-keep public class %s.* { public protected *; }\n' "$pkg"
+    printf -- '%b' "$extra"
+    cat "$module/consumer-rules.pro"
+  } > "$WORK/app-$name.pro"
+  app "app-$name" "$WORK/app-$name.pro" "${FULL_JARS[@]}" "$WORK/messages-aar/classes.jar" "$WORK/$name-aar/classes.jar"
+  addon_res=0
+  if [ -d "$WORK/$name-aar/res" ]; then
+    addon_res=$(find "$WORK/$name-aar/res" -type f -exec cat {} + | wc -c | tr -d ' ')
+  fi
+  addon_total=$(( $(cat "$WORK/app-$name.app") - $(cat "$WORK/app-full.app") + addon_res ))
+  addon_inside=$(unzip -l "$WORK/messages-aar/classes.jar" | grep -c "$(echo "$pkg" | tr . /)/" || true)
+}
+addon rich-push clikgate-rich-push com.clikgate.messages.richpush \
+  '\n-keep class com.clikgate.messages.richpush.internal.RichPushTap { <init>(); }\n-keep class com.clikgate.messages.richpush.internal.RichPushReceiver { <init>(); }\n'
+rich_push_total=$addon_total; rich_push_res=$addon_res; rich_push_inside=$addon_inside
+addon guidance clikgate-guidance com.clikgate.messages.guidance ''
+guidance_total=$addon_total; guidance_res=$addon_res; guidance_inside=$addon_inside
+addon guidance-compose clikgate-guidance com.clikgate.messages.guidance \
+  '\n-keep public class com.clikgate.messages.guidance.compose.* { public protected *; }\n'
+guidance_compose_total=$addon_total
 core_app=$(cat "$WORK/app-core.app")
 messages_total=$(( $(cat "$WORK/app-full.app") - core_app + messages_res ))
 compose_total=$(( $(cat "$WORK/app-full-compose.app") - core_app + messages_res ))
@@ -232,8 +273,14 @@ printf "Clikgate Engage by itself in an app made with React Native or Flutter: %
   "$(kb "$hooks_total")" "$(kb "$(( hooks_total - messages_total ))")"
 printf "The Question and Reveal blocks by themselves in a native Android app: %s KB, of it resources %s KB (the app with Clikgate Engage and the blocks minus the same app without the blocks; budget %s KB)\n" \
   "$(kb "$blocks_total")" "$(kb "$blocks_res")" "$BLOCKS_BUDGET_KB"
+printf "Rich push designs by themselves in a native Android app: %s KB, of it resources %s KB (budget %s KB)\n" \
+  "$(kb "$rich_push_total")" "$(kb "$rich_push_res")" "$RICH_PUSH_BUDGET_KB"
+printf "In-app guidance by itself in a native Android app: %s KB, of it resources %s KB (budget %s KB); with its Compose modifier in use: %s KB (printed, no budget is held against this figure)\n" \
+  "$(kb "$guidance_total")" "$(kb "$guidance_res")" "$GUIDANCE_BUDGET_KB" "$(kb "$guidance_compose_total")"
 mkdir -p clikgate-messages/build/reports
 {
+  printf "rich push designs, by themselves: %s KB (budget %s KB)\n" "$(kb "$rich_push_total")" "$RICH_PUSH_BUDGET_KB"
+  printf "in-app guidance, by itself: %s KB (budget %s KB); with its Compose modifier: %s KB\n" "$(kb "$guidance_total")" "$GUIDANCE_BUDGET_KB" "$(kb "$guidance_compose_total")"
   printf "the Question and Reveal blocks, by themselves: %s KB (budget %s KB)\n" "$(kb "$blocks_total")" "$BLOCKS_BUDGET_KB"
   printf "native Android app: %s KB\n" "$(kb "$messages_total")"
   printf "native Android app with the Compose layer in use: %s KB\n" "$(kb "$compose_total")"
@@ -255,5 +302,9 @@ engage_kb=$(( $(cat "$WORK/engage.r8") / 1024 ))
 [ "$messages_total" -le $(( MESSAGES_BUDGET_KB * 1024 )) ] || { echo "FAIL: Clikgate Engage by itself in a native Android app $(kb "$messages_total") KB > ${MESSAGES_BUDGET_KB} KB"; fail=1; }
 [ "$blocks_total" -le $(( BLOCKS_BUDGET_KB * 1024 )) ] || { echo "FAIL: the Question and Reveal blocks by themselves $(kb "$blocks_total") KB > ${BLOCKS_BUDGET_KB} KB"; fail=1; }
 [ "$blocks_inside" -eq 0 ] || { echo "FAIL: Clikgate Engage's own archive holds $blocks_inside classes of the Question and Reveal blocks"; fail=1; }
-[ $fail -eq 0 ] && echo "Size budgets OK (Clikgate SDK: core < ${CORE_BUDGET_KB} KB, its Engage features < ${ENGAGE_BUDGET_KB} KB; Clikgate Engage, the add-on, by itself in a native Android app with its libraries <= ${MESSAGES_BUDGET_KB} KB; the Question and Reveal blocks by themselves <= ${BLOCKS_BUDGET_KB} KB; R8 dex with the public API an app calls kept)"
+[ "$rich_push_total" -le $(( RICH_PUSH_BUDGET_KB * 1024 )) ] || { echo "FAIL: rich push designs by themselves $(kb "$rich_push_total") KB > ${RICH_PUSH_BUDGET_KB} KB"; fail=1; }
+[ "$rich_push_inside" -eq 0 ] || { echo "FAIL: Clikgate Engage's own archive holds $rich_push_inside classes of rich push designs"; fail=1; }
+[ "$guidance_total" -le $(( GUIDANCE_BUDGET_KB * 1024 )) ] || { echo "FAIL: in-app guidance by itself $(kb "$guidance_total") KB > ${GUIDANCE_BUDGET_KB} KB"; fail=1; }
+[ "$guidance_inside" -eq 0 ] || { echo "FAIL: Clikgate Engage's own archive holds $guidance_inside classes of in-app guidance"; fail=1; }
+[ $fail -eq 0 ] && echo "Size budgets OK (Clikgate SDK: core < ${CORE_BUDGET_KB} KB, its Engage features < ${ENGAGE_BUDGET_KB} KB; Clikgate Engage, the add-on, by itself in a native Android app with its libraries <= ${MESSAGES_BUDGET_KB} KB; the Question and Reveal blocks by themselves <= ${BLOCKS_BUDGET_KB} KB; rich push designs <= ${RICH_PUSH_BUDGET_KB} KB; in-app guidance <= ${GUIDANCE_BUDGET_KB} KB; R8 dex with the public API an app calls kept)"
 exit $fail

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The rich push add-on adds no permission. It adds one screen that shows nothing (it opens what a tapped push
+     names) and one receiver (a push's answer buttons, its dismissal and a carousel's arrows); neither can be started
+     by another app. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity
+            android:name="com.clikgate.messages.richpush.internal.RichPushTap"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <receiver
+            android:name="com.clikgate.messages.richpush.internal.RichPushReceiver"
+            android:exported="false" />
+    </application>
+</manifest>

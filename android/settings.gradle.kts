@@ -28,5 +28,10 @@ if (gradle.parent == null && !coreOnly) {
     // The Question and Reveal blocks (com.clikgate:clikgate-engage-blocks): an add-on to Clikgate Engage, which
     // neither needs nor brings it.
     include(":clikgate-engage-blocks")
+    // Rich push designs (com.clikgate:clikgate-engage-rich-push) and in-app guidance (tooltips, spotlights and coach
+    // marks, com.clikgate:clikgate-engage-guidance): two more add-ons to Clikgate Engage, which neither needs nor
+    // brings them.
+    include(":clikgate-rich-push")
+    include(":clikgate-guidance")
     include(":sample")
 }
