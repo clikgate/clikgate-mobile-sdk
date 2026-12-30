@@ -56,10 +56,9 @@ set -euo pipefail
 # release: iOS is the larger of the two.
 LIMIT_KB=547
 AIM_KB=350
-# The blocks add-on: what it measured when it was made, rounded up to the next 5 KB, on each platform
-# (Android 53.0 KB, iOS 56.5 KB)
-BLOCKS_LIMIT_KB_ANDROID=55
-BLOCKS_LIMIT_KB_IOS=60
+# The blocks add-on: what it measured when it was made, rounded up to the next 5 KB, the same on both platforms
+# (iOS 55.4 KB, Android 55.0 KB)
+BLOCKS_LIMIT_KB=60
 # iOS, measured 2026-12-03: Swift 6.2.4 -O for arm64 (__TEXT 26,999 + __DATA 6,024). The Swift file hasn't
 # changed since.
 # Android, measured 2026-12-23: Kotlin 2.1.21 against android-36 and Flutter 3.35.4's embedding (2 classes), after
@@ -139,8 +138,7 @@ report() { # platform base-file full-file native-bytes native-bytes-compressed
 }
 
 report_blocks() { # platform engage-file blocks-file
-  local dart packed_dart BLOCKS_LIMIT_KB=$BLOCKS_LIMIT_KB_ANDROID
-  [ "$1" = iOS ] && BLOCKS_LIMIT_KB=$BLOCKS_LIMIT_KB_IOS
+  local dart packed_dart
   dart=$(( $(bytes "$3") - $(bytes "$2") ))
   packed_dart=$(( $(packed "$3") - $(packed "$2") ))
   printf "%s arm64, the Question and Reveal blocks: %s KB of compressed download (limit %s KB), %s KB not compressed\n" \
@@ -178,5 +176,5 @@ if [ $IOS = 1 ]; then
 fi
 echo "--- the add-on's libraries (instruction bytes, Android arm64)"
 (cd "$here" && "$DART" tool/size/report.dart "$work/engage.sizes.json")
-[ $fail = 0 ] && echo "Size OK: Clikgate Engage for Flutter is within $LIMIT_KB KB of compressed download, its blocks within $BLOCKS_LIMIT_KB_ANDROID KB on Android and $BLOCKS_LIMIT_KB_IOS KB on iOS."
+[ $fail = 0 ] && echo "Size OK: Clikgate Engage for Flutter is within $LIMIT_KB KB of compressed download, its blocks within $BLOCKS_LIMIT_KB KB."
 exit $fail

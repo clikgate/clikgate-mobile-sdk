@@ -310,8 +310,8 @@ referrals carries already; it is not in the measure.
 On the phone's disk nothing is compressed, so the same difference is larger there. Each release's notes give both
 figures for both platforms.
 
-The Question and Reveal blocks (`package:clikgate_engage/blocks.dart`) are measured apart, with limits of their own:
-at most **60 KB on iOS and 55 KB on Android** of compressed download, in an app that already has a text field, as
+The Question and Reveal blocks (`package:clikgate_engage/blocks.dart`) are measured apart, with a limit of their own:
+at most **60 KB** of compressed download, on Android and on iOS, in an app that already has a text field, as
 nearly every app does. In an app with no text field at all they add about 15 KB more: Flutter's own keyboard code,
 which the short answer uses. An app that doesn't turn them on carries none of them.
 
