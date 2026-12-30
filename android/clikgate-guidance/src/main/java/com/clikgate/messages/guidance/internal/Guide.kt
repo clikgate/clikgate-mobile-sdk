@@ -2,7 +2,9 @@ package com.clikgate.messages.guidance.internal
 
 import android.app.Activity
 import android.app.Application
+import android.content.Context
 import android.graphics.Rect
+import android.net.ConnectivityManager
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -106,7 +108,7 @@ internal object Guide {
     private var etag: String? = null
     private var refreshMs = 300_000L
     private var fetchedAt = 0L
-    private var fetchesThisHour = ArrayList<Long>()
+    private val fetchesThisHour = ArrayList<Long>()
 
     @Volatile
     private var off = false
@@ -118,6 +120,17 @@ internal object Guide {
 
     /** Reported "anchor not found" this session, as `id:version`. */
     private val skipped = HashSet<String>()
+
+    /** Messages whose drawing failed this session (`id:version`): not tried again until the next one. */
+    private val failed = HashSet<String>()
+
+    /** Messages whose pictures are being fetched now. */
+    private val fetching = HashSet<String>()
+
+    /** Screens of the app that are started, and when the last of them stopped (for sessions, as Clikgate Engage counts them). */
+    private var started = 0
+    private var awaySince = 0L
+    private var anchorsLater = false
     private val missingSince = HashMap<String, Long>()
     private var ticking = false
     private var reportedAnchors = HashMap<String, Pair<String, Long>>()
@@ -129,9 +142,9 @@ internal object Guide {
         store = Store(a)
         a.registerActivityLifecycleCallbacks(Lifecycle)
         Anchors.changed = Runnable { MessageThreads.postMain({ reportAnchors() }, 1_500L) }
-        MessageThreads.onWork {
+        Lane.run {
             loadSaved()
-            val ctx = net.context(10_000L) ?: return@onWork
+            val ctx = net.context(10_000L) ?: return@run
             AddonReport.report(net, ctx, store!!, ADDON, version, JSONArray().put("tooltip").put("spotlight").put("coach_marks"), appVersion(), System::currentTimeMillis)
             fetch(ctx)
         }
@@ -151,9 +164,11 @@ internal object Guide {
     private fun fetch(ctx: ClikgateRequestContext) {
         if (off) return
         val now = SystemClock.elapsedRealtime()
-        fetchesThisHour.removeAll { now - it > 3_600_000L }
-        if (fetchesThisHour.size >= 30) return
-        fetchesThisHour.add(now)
+        synchronized(fetchesThisHour) {
+            fetchesThisHour.removeAll { now - it > 3_600_000L }
+            if (fetchesThisHour.size >= 30) return
+            fetchesThisHour.add(now)
+        }
         fetchedAt = now
         val path = "/v1/sdk/guidance/manifest" + (appVersion()?.let { "?app_version=" + android.net.Uri.encode(it.take(50)) } ?: "")
         val answer = net.call(ctx, "GET", path, null, MAX_MANIFEST, 20_000L, etag) ?: return
@@ -185,6 +200,16 @@ internal object Guide {
         val mode = if (ActivationGate.isTestKey(ctx.sdkKey)) ActivationGate.MODE_TEST else ActivationGate.MODE_LIVE
         val engage = SigningState(SigningState.fileFor(File(a.noBackupFilesDir, "clikgate_messages"), mode))
         val keys = SigningKeys.read(MessagesRuntime.signingKeys).filter { !engage.isRevoked(it.keyId) }
+        // The organisation's signed settings, as Clikgate Engage took them in (it only keeps settings whose signature
+        // held): their limits, quiet screens and allowed web domains count for guidance too
+        val m = Manifest(json).also { m ->
+            engage.held?.let { h ->
+                try {
+                    m.rule(JSONObject(h.optString("signed")), h)
+                } catch (_: Exception) {
+                }
+            }
+        }
         val out = ArrayList<Item>()
         synchronized(s.lock) {
             s.root.mkdirs()
@@ -215,7 +240,7 @@ internal object Guide {
                         links[id] = LinkTarget(deep?.optString("path")?.takeIf { it.isNotEmpty() }, data, link.optString("web_url").takeIf { it.isNotEmpty() }, true)
                     }
                 }
-                e.policy = ActionPolicy.read(null, links, Messages.actions.keys.toSet()) { Messages.ownsUri(it) }
+                e.policy = ActionPolicy.read(m.policy, links, Messages.actions.keys.toSet()) { Messages.ownsUri(it) }
                 val needs = HashMap<String, AssetNeed>()
                 message.optJSONObject("assets")?.let { assets ->
                     for (id in assets.keys()) AssetNeed.from(assets.optJSONObject(id) ?: continue, density, false, id)?.let { needs[id] = it }
@@ -226,19 +251,50 @@ internal object Guide {
             // A message is used only once what its check noted is on the disk
             if (!state.save()) return
         }
-        // The organisation's signed settings, as Clikgate Engage took them in (it only keeps settings whose signature
-        // held): their limits and quiet screens count for guidance too
-        manifest = Manifest(json).also { m ->
-            engage.held?.let { h ->
-                try {
-                    m.rule(JSONObject(h.optString("signed")), h)
-                } catch (_: Exception) {
-                }
+        manifest = m
+        items = out.sortedByDescending { it.entry.priority }
+        // Pictures are fetched when their screen is in front ([pictures]), not all at once
+        trimPictures(out)
+        MessageThreads.onMain { tick() }
+    }
+
+    /**
+     * Fetches the pictures of [item], off the main thread, unless the phone's data saver holds back downloads on this
+     * network: then the message waits, as Clikgate Engage's own pictures do.
+     */
+    private fun pictures(item: Item) {
+        val key = item.ref.key
+        if (!fetching.add(key)) return
+        Lane.run {
+            try {
+                if (saving()) return@run
+                val ctx = net.context(5_000L) ?: return@run
+                for (need in item.entry.needs.values) picture(ctx, need) ?: return@run
+            } finally {
+                MessageThreads.onMain { fetching.remove(key) }
             }
         }
-        items = out.sortedByDescending { it.entry.priority }
-        for (item in out) for (need in item.entry.needs.values) picture(ctx, need)
-        MessageThreads.onMain { tick() }
+    }
+
+    /** Data Saver on a metered network: Clikgate Engage's own rule for what it fetches. */
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun saving(): Boolean = try {
+        val cm = app?.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        Build.VERSION.SDK_INT >= 24 && cm.isActiveNetworkMetered && cm.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
+    } catch (_: Throwable) {
+        true
+    }
+
+    /** Keeps the pictures the messages listed now use, within [MAX_PICTURES_BYTES], and takes the rest off the phone. */
+    private fun trimPictures(listed: List<Item>) {
+        val s = store ?: return
+        val used = listed.flatMapTo(HashSet()) { i -> i.entry.needs.values.map { it.sha256 } }
+        val files = File(s.root, "pictures").listFiles()?.sortedByDescending { it.lastModified() } ?: return
+        var total = 0L
+        for (f in files) {
+            total += f.length()
+            if (f.name !in used || total > MAX_PICTURES_BYTES) f.delete()
+        }
     }
 
     /** The picture [need] names, from the phone or from Clikgate; used only when its bytes have the signed checksum. */
@@ -267,25 +323,39 @@ internal object Guide {
 
     // ------------------------------------------------------------------------------------------------ showing
 
-    /** Looks at the screen in front once a second while there is something that could show. Main thread. */
+    /**
+     * Looks at the screen in front once a second while there is something that could show, or while a guide is up
+     * (an in-app message or the keyboard that comes up over it closes it). Main thread.
+     */
     fun tick() {
         if (ticking) return
         val front = resumed?.get() ?: return
-        if (items.isEmpty()) return
+        if (items.isEmpty() && showing == null) return
         ticking = true
         MessageThreads.postMain({
             ticking = false
             if (resumed?.get() === front) {
-                consider(front)
+                val up = showing
+                if (up != null) {
+                    // A guide never stays under or over an in-app message, a story or the keyboard
+                    if (MessagesRuntime.overlayShowing || keyboard(front)) up.end(null)
+                } else {
+                    consider(front)
+                }
                 tick()
             }
         }, TICK_MS)
     }
 
+    /** The guide of [item] couldn't be drawn: it isn't tried again this session. */
+    fun failed(item: Item) {
+        failed.add(item.ref.key)
+    }
+
     private fun consider(activity: Activity) {
         if (showing != null || off || !MessagesRuntime.active) return
         val screen = Messages.screen
-        val candidates = items.filter { it.screen == null || it.screen == screen }
+        val candidates = items.filter { (it.screen == null || it.screen == screen) && it.ref.key !in failed }
         if (candidates.isEmpty()) return
         // Clikgate Engage's own limits and rules, read where they are kept (its state thread)
         MessageThreads.onState {
@@ -322,8 +392,12 @@ internal object Guide {
                 continue
             }
             missingSince.remove(key)
-            if (images(item) == null) continue
+            if (images(item) == null) {
+                pictures(item)
+                continue
+            }
             showing = Overlay.show(activity, item, rect) ?: continue
+            tick()
             return
         }
     }
@@ -336,7 +410,7 @@ internal object Guide {
         MessageThreads.onState { Messages.events.add("inapp_render_skipped", item.ref, fields) }
     }
 
-    private fun keyboard(activity: Activity): Boolean = try {
+    fun keyboard(activity: Activity): Boolean = try {
         val root = activity.window.decorView
         if (Build.VERSION.SDK_INT >= 30) {
             root.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
@@ -360,14 +434,25 @@ internal object Guide {
         val joined = names.joinToString(",")
         val now = SystemClock.elapsedRealtime()
         val last = reportedAnchors[screen]
-        if (last != null && (last.first == joined || now - last.second < 60_000L)) return
+        if (last != null && last.first == joined) return
+        if (last != null && now - last.second < 60_000L) {
+            // At most once a minute a screen: a change inside the minute is sent when it is over
+            if (!anchorsLater) {
+                anchorsLater = true
+                MessageThreads.postMain({
+                    anchorsLater = false
+                    reportAnchors()
+                }, 60_000L - (now - last.second))
+            }
+            return
+        }
         reportedAnchors[screen] = joined to now
         val body = JSONObject().put("screens", JSONArray().put(JSONObject().put("screen", screen.take(100)).put("anchors", JSONArray(names))))
         appVersion()?.let { body.put("app_version", it) }
-        MessageThreads.onWork {
-            val ctx = net.context(5_000L) ?: return@onWork
+        Lane.run {
+            val ctx = net.context(5_000L) ?: return@run
             // A live key never reports
-            if (!ActivationGate.isTestKey(ctx.sdkKey)) return@onWork
+            if (!ActivationGate.isTestKey(ctx.sdkKey)) return@run
             net.call(ctx, "POST", "/v1/sdk/guidance/anchors", body.toString().toByteArray(Charsets.UTF_8), 4_096, 10_000L)
         }
     }
@@ -385,7 +470,7 @@ internal object Guide {
         override fun onActivityResumed(activity: Activity) {
             resumed = WeakReference(activity)
             missingSince.clear()
-            if (SystemClock.elapsedRealtime() - fetchedAt >= refreshMs) MessageThreads.onWork { net.context(5_000L)?.let { fetch(it) } }
+            if (SystemClock.elapsedRealtime() - fetchedAt >= refreshMs) Lane.run { net.context(5_000L)?.let { fetch(it) } }
             tick()
             MessageThreads.postMain({ reportAnchors() }, 1_500L)
         }
@@ -395,9 +480,16 @@ internal object Guide {
             showing?.takeIf { it.activity === activity }?.dismiss("background")
         }
 
+        override fun onActivityStarted(activity: Activity) {
+            // Back after half an hour away: a new session, as Clikgate Engage counts them
+            if (started++ == 0 && awaySince > 0 && SystemClock.elapsedRealtime() - awaySince > SESSION_GAP_MS) newSession()
+        }
+
+        override fun onActivityStopped(activity: Activity) {
+            if (started > 0 && --started == 0) awaySince = SystemClock.elapsedRealtime()
+        }
+
         override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
-        override fun onActivityStarted(activity: Activity) {}
-        override fun onActivityStopped(activity: Activity) {}
         override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
         override fun onActivityDestroyed(activity: Activity) {}
     }
@@ -405,8 +497,11 @@ internal object Guide {
     /** A new session of the app (Clikgate Engage starts one the same way): "anchor not found" may be said again. */
     fun newSession() {
         skipped.clear()
+        failed.clear()
     }
 
     private const val MAX_MANIFEST = 1_048_576
     private const val MAX_PICTURE = 2L * 1024 * 1024
+    private const val MAX_PICTURES_BYTES = 10L * 1024 * 1024
+    private const val SESSION_GAP_MS = 30 * 60_000L
 }

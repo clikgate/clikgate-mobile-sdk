@@ -73,6 +73,23 @@ internal sealed class Push {
         private val TEXT_VALUES = arrayOf("reward_amount", "campaign_name", "first_name_of_referrer", "partner_display_name")
         private const val MAX_VALUES_BYTES = 512
 
+        /**
+         * The plain version alone of a design push that can't be drawn here (its design, version or variant can't be
+         * read, or the add-on doesn't match the app's Clikgate Engage): its title, text and link, as any push shows
+         * them. Null when it isn't a design push, has no title or has ended.
+         */
+        fun plainOnly(data: Map<String, *>, nowMs: Long = System.currentTimeMillis()): Draw? {
+            if (data[TYPE] != DRAW) return null
+            val title = (data[TITLE] as? String)?.trim()?.takeIf { it.isNotEmpty() }?.take(65) ?: return null
+            val expires = (data[EXPIRES] as? String)?.toLongOrNull()?.takeIf { it > 0 }?.times(1000) ?: 0L
+            if (expires != 0L && nowMs >= expires) return null
+            val group = (data[GROUP] as? String)?.takeIf { Ids.group(it) } ?: (data[DELIVERY] as? String)?.takeIf { Ids.delivery(it) } ?: "plain"
+            return Draw(
+                null, group, "", 0, null, emptyMap(), null, null, title, (data[TEXT] as? String)?.trim()?.take(240) ?: "",
+                (data[LINK] as? String)?.takeIf { it.length <= 2_000 }, expires, (data[CHANNEL] as? String)?.takeIf { it.isNotEmpty() && it.length <= 100 },
+            )
+        }
+
         /** True when [data] is a push for this add-on (to draw or to clean up). */
         fun isOurs(data: Map<String, *>?): Boolean = data?.get(TYPE).let { it == DRAW || it == CLEAN_UP }
 
@@ -142,7 +159,8 @@ internal object Ids {
     private fun prefixed(s: String, prefix: String): Boolean =
         s.length == prefix.length + 26 && s.startsWith(prefix) && word(s.substring(prefix.length), 26, 26, "")
 
-    fun delivery(s: String): Boolean = word(s, 8, 64, "_-")
+    /** As Clikgate makes them: `pdl_` (its own sends) or `srq_` (the business's server) and 26 letters and digits. */
+    fun delivery(s: String): Boolean = prefixed(s, "pdl_") || prefixed(s, "srq_")
     fun message(s: String): Boolean = prefixed(s, "iam_")
     fun group(s: String): Boolean = prefixed(s, "pug_")
     fun variant(s: String): Boolean = s.length == 1 && s[0] in 'a'..'e'

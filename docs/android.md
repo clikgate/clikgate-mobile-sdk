@@ -621,7 +621,9 @@ checked with your organisation's signing keys like any in-app message and follow
 and Test mode; it never shows on top of an in-app message, a story, the keyboard or another guide. When the element
 isn't on screen (not marked, hidden, no size, or off screen a second after the screen settles), nothing is shown
 and Clikgate is told (`inapp_render_skipped`, reason `anchor_not_found`, once a session); a tour stops at the step
-whose element is missing. The back button always closes a guide, a spotlight and a tour always have a close button,
+whose element is missing. A guide follows its element when the screen moves or scrolls, and closes when the element
+goes, the keyboard opens or an in-app message comes up. Its pictures are fetched when its screen is in front, and
+not while the phone's data saver holds back downloads on a metered network. The back button always closes a guide, a spotlight and a tour always have a close button,
 the screen reader reads the guide first, every control is at least 48 dp, nothing moves, and text on the bubble is
 black or white, whichever has the higher contrast. Events are the in-app ones (`inapp_view` after a second on
 screen, `inapp_slide_view` for each step, `inapp_tap`, `inapp_dismiss`). Frameworks whose views carry their own name
@@ -1205,11 +1207,19 @@ class PushService : FirebaseMessagingService() {
   as an amount due) are drawn the same way as the ones Clikgate sends for your flows.
 - **Buttons and taps.** Buttons open a page of your app, your own link, a web page, another in-app message or a
   custom action you registered with Clikgate Engage; "remind me later" shows the push again after the hours the
-  design names, and an answer button notes the answer. Taps, button presses, dismissals and answers are reported
+  design names (a reminder that would fall between 21:00 and 07:00 on the phone waits for 07:00, one the flow
+  cleaned up meanwhile isn't shown, and one lost to a restart is set again when the app next opens), and an answer
+  button notes the answer (on Android 12 and later only once the phone is unlocked). Taps, button presses, dismissals and answers are reported
   with ids only: never the push's words, its values or anything about the person.
 - **Pushes that clean up after themselves.** When the person does what the push asked (pays, finishes sign-up),
   Clikgate takes the push off the phone or replaces it with the design's signed "done" version. The add-on also
-  checks for such clean-ups when the app opens.
+  checks for such clean-ups when the app opens; for pushes your own server sends, that check is how they arrive.
+- **Notifications off.** When the person turned the app's notifications or the push's channel off, nothing is
+  drawn, fetched or reported.
+- **Small icon.** Set a white-on-transparent small icon with `ClikgateRichPush.setSmallIcon` (or Firebase's
+  manifest entry). Without one the app's launcher icon is used, and on Android 8.0, where an adaptive launcher icon
+  can't be drawn there, a plain system icon.
+- **Web buttons** follow your organisation's allowed web domains, as in-app message buttons do.
 - **Battery savers.** Rich pushes are sent as high-priority data messages. Without the design cached, the plain
   version is shown first and the design replaces it in place, without a second sound, so a phone that ends the work
   early has still shown the push. All the work fits in 8 seconds. When the app opens on Wi-Fi (or mobile data the

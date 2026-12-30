@@ -73,15 +73,19 @@ internal class Design(
         /**
          * The design in [message] (the signed document's `message`) for [push], in [language]. Null when any part
          * of it isn't what a rich push design may hold, a value it needs wasn't sent and it has no fixed one, or an
-         * action isn't safe: a design is drawn whole or not at all.
+         * action isn't safe: a design is drawn whole or not at all. [settings] are the organisation's signed settings
+         * as in-app messages read them (their allowed web domains count here too); null when there are none.
          */
-        fun read(message: JSONObject, push: Push, language: String, ownsUri: (String) -> Boolean): Design? = try {
-            parse(message, push, language, ownsUri)
+        fun read(message: JSONObject, push: Push, language: String, settings: JSONObject?, ownsUri: (String) -> Boolean): Design? = try {
+            parse(message, push, language, settings, ownsUri)
         } catch (_: Throwable) {
             null
         }
 
-        private fun parse(m: JSONObject, push: Push, language: String, ownsUri: (String) -> Boolean): Design? {
+        /** A picture's name: a SHA-256 in lowercase hex. */
+        fun isSha(sha: String): Boolean = sha.length == 64 && sha.all { it in '0'..'9' || it in 'a'..'f' }
+
+        private fun parse(m: JSONObject, push: Push, language: String, settings: JSONObject?, ownsUri: (String) -> Boolean): Design? {
             if (m.opt("format") != "rich_push") return null
             val c = m.optJSONObject("content") ?: return null
             val template = Template.values().firstOrNull { it.wire == c.opt("template") } ?: return null
@@ -112,7 +116,7 @@ internal class Design(
                 val v = variants.optJSONObject("1x") ?: return null
                 val sha = v.opt("sha256") as? String ?: return null
                 val bytes = v.opt("bytes") as? Int ?: return null
-                if (sha.length != 64 || !sha.all { it in '0'..'9' || it in 'a'..'f' } || bytes !in 1..most) return null
+                if (!isSha(sha) || bytes !in 1..most) return null
                 return Asset(sha, bytes)
             }
 
@@ -126,7 +130,7 @@ internal class Design(
                     links[id] = LinkTarget(deep?.optString("path")?.takeIf { it.isNotEmpty() }, data, link.optString("web_url").takeIf { it.isNotEmpty() }, true)
                 }
             }
-            val policy = ActionPolicy(links = links, ownsUri = ownsUri)
+            val policy = ActionPolicy.read(settings, links, null, ownsUri)
             // An action that isn't safe refuses the whole design (the check throws); "close" is no action here
             fun action(o: Any?): SafeAction? = if (o == null) null else ActionGate.check(o, policy).takeIf { it.kind != SafeAction.Kind.CLOSE }
 

@@ -108,6 +108,8 @@ val checkRichPushSafetyRules by tasks.registering {
             Triple("code loading", Regex("""ClassLoader|ScriptEngine|getRuntime\(\)|ProcessBuilder|System\.load|Class\.forName|getDeclared|setAccessible"""), emptySet()),
             Triple("logging", Regex("""android\.util\.Log|\bLog\.[vdiwe]\(|printStackTrace|System\.(out|err)|println\("""), emptySet()),
             Triple("its own threads", Regex("""\bThread\(|Executors\.|\bAsyncTask\b|\bTimer\(|Thread\.sleep"""), emptySet()),
+            // One thread of its own for work that waits on the network, so Clikgate Engage's work threads stay free
+            Triple("a thread of its own", Regex("""\bHandlerThread\b"""), setOf("Host.kt")),
             // One file talks to the network, one decodes pictures
             Triple("the network", Regex("""HttpURLConnection|openConnection\(|\bSocket\(|okhttp"""), setOf("Net.kt")),
             Triple("image decoding", Regex("""BitmapFactory|ImageDecoder"""), setOf("Pictures.kt")),

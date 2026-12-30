@@ -12,6 +12,8 @@ import java.security.MessageDigest
  */
 internal object Pictures {
     const val MAX_SIDE = 1024
+    /** A carousel's picture: smaller, as it is shown in the notification's own expanded view. */
+    const val SLIDE_SIDE = 600
     const val ICON_SIDE = 256
 
     /** True when [bytes] are the picture named [sha]. */

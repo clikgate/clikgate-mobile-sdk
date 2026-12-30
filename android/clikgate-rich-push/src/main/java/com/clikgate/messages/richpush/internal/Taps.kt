@@ -11,14 +11,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import com.clikgate.messages.internal.gate.CoreBridge
-import com.clikgate.messages.internal.layout.DesignMode
-import com.clikgate.messages.internal.layout.FramePlan
-import com.clikgate.messages.internal.manifest.Messages
-import com.clikgate.messages.internal.runtime.ActionSource
-import com.clikgate.messages.internal.runtime.MessagesRuntime
-import com.clikgate.messages.internal.safety.MessageRef
-import com.clikgate.messages.internal.safety.MessageSession
-import com.clikgate.messages.internal.safety.MessageThreads
+import java.util.Calendar
+import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 
 /**
@@ -48,38 +42,30 @@ internal class RichPushTap : Activity() {
     }
 }
 
-/** Answers, reminders, dismissals and a carousel's arrows. */
+/**
+ * Answers, reminders, dismissals and a carousel's arrows. Each keeps the broadcast open while its work runs, and
+ * gives it back within the time Android allows a receiver, whatever the work is doing.
+ */
 internal class RichPushReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val push = Drawer.pushOf(intent) as? Push.Draw ?: return
-        val kind = intent.getStringExtra(Drawer.X_KIND)
+        val kind = intent.getStringExtra(Drawer.X_KIND) ?: return
+        if (kind !in KINDS) return
         val app = context.applicationContext
-        val button = intent.getStringExtra(Drawer.X_BUTTON)
-        when (kind) {
-            Drawer.KIND_ANSWER, Drawer.KIND_REMIND -> {
-                (app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(Drawer.tag(push.group), Drawer.ID)
-                val extra = JSONObject().put("button_id", button)
-                intent.getStringExtra(Drawer.X_ANSWER)?.let { extra.put("answer", it) }
-                Taps.note(app, push, "rich_push_button", extra)
-                // "Remind me later": the same push again after the hours the design names, from the phone alone
-                if (kind == Drawer.KIND_REMIND) Taps.remind(app, intent, intent.getIntExtra(Drawer.X_NUMBER, 24))
-                return
-            }
-            Drawer.KIND_DISMISSED -> {
-                Taps.note(app, push, "rich_push_dismissed", null)
-                return
-            }
-            Drawer.KIND_SLIDE, Taps.KIND_DUE -> Unit
-            else -> return
-        }
-        // A carousel's arrow or a reminder that is due: drawn again from what the phone holds
         val pending = goAsync()
-        val finished = java.util.concurrent.atomic.AtomicBoolean(false)
-        val done = { if (finished.compareAndSet(false, true)) pending.finish() }
-        val queued = MessageThreads.onWork(done) {
+        val finished = AtomicBoolean(false)
+        val done = {
+            if (finished.compareAndSet(false, true)) {
+                try {
+                    pending.finish()
+                } catch (_: Throwable) {
+                }
+            }
+        }
+        Host.main(Taps.RECEIVER_MS) { done() }
+        val queued = Host.work {
             try {
-                val slide = kind == Drawer.KIND_SLIDE
-                Taps.redraw(app, push, if (slide) intent.getIntExtra(Drawer.X_NUMBER, 0) else 0, slide)
+                Taps.received(app, intent, push, kind)
             } catch (_: Throwable) {
             } finally {
                 done()
@@ -87,49 +73,183 @@ internal class RichPushReceiver : BroadcastReceiver() {
         }
         if (!queued) done()
     }
+
+    private companion object {
+        val KINDS = setOf(Drawer.KIND_ANSWER, Drawer.KIND_REMIND, Drawer.KIND_DISMISSED, Drawer.KIND_SLIDE, Taps.KIND_DUE)
+    }
 }
 
 internal object Taps {
     const val KIND_DUE = "due"
+
+    /** A receiver gives its broadcast back by then (Android allows about 10 seconds). */
+    const val RECEIVER_MS = 8_000L
+
+    /** Reminders aren't shown at night: one due between 21:00 and 07:00 (the phone's time) waits for the morning. */
+    private const val NIGHT_FROM = 21
+    private const val MORNING = 7
 
     @Volatile
     private var engine: Engine? = null
 
     fun engine(context: Context): Engine = engine ?: synchronized(this) { engine ?: Engine(context.applicationContext).also { engine = it } }
 
+    /** Tests only: the engine taps and receivers use. */
+    fun use(e: Engine?) {
+        engine = e
+    }
+
+    /** What a receiver was asked to do. Short work: what is to be sent is written down first, and sent after. */
+    fun received(context: Context, intent: Intent, push: Push.Draw, kind: String) {
+        val e = engine(context)
+        when (kind) {
+            Drawer.KIND_ANSWER, Drawer.KIND_REMIND -> {
+                (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(Drawer.tag(push.group), Drawer.ID)
+                val extra = JSONObject().put("button_id", intent.getStringExtra(Drawer.X_BUTTON))
+                intent.getStringExtra(Drawer.X_ANSWER)?.let { extra.put("answer", it) }
+                e.event("rich_push_button", push, extra)
+                // "Remind me later": the same push again after the hours the design names, from the phone alone
+                if (kind == Drawer.KIND_REMIND) remind(context, push, intent.getIntExtra(Drawer.X_NUMBER, 24))
+                send(context)
+            }
+            Drawer.KIND_DISMISSED -> {
+                e.event("rich_push_dismissed", push, null)
+                send(context)
+            }
+            Drawer.KIND_SLIDE -> redraw(context, push, intent.getIntExtra(Drawer.X_NUMBER, 0))
+            KIND_DUE -> due(context, push)
+        }
+    }
+
     /** Notes an event of [push] (ids only) and sends what waits. */
     fun note(context: Context, push: Push, type: String, extra: JSONObject?) {
         val app = context.applicationContext
-        MessageThreads.onWork {
-            val e = engine(app)
-            val ctx = Net().context(3_000L)
-            e.event(ctx, type, push, extra)
-            if (ctx != null) e.flush(ctx, System.currentTimeMillis() + 8_000L)
+        Host.work {
+            engine(app).event(type, push, extra)
+            send(app)
         }
     }
 
-    /** The design again, showing picture [index] ([quiet]: a carousel's arrow), or as a reminder that sounds. */
-    fun redraw(context: Context, push: Push.Draw, index: Int, quiet: Boolean) {
+    /** Sends what waits, off the threads that serve taps. */
+    private fun send(context: Context) {
+        Host.lane {
+            val e = engine(context)
+            val ctx = e.net.context(3_000L) ?: return@lane
+            e.flush(ctx, System.currentTimeMillis() + 8_000L)
+        }
+    }
+
+    /** A carousel's arrow: the design again, quietly, showing picture [index]; nothing changes when it can't be. */
+    fun redraw(context: Context, push: Push.Draw, index: Int) {
         val e = engine(context)
-        val ready = e.held(push)
-        val n = when {
-            ready != null -> e.drawer.rich(ready.design, push, ready.pictures, index, quiet)
-            quiet -> return
+        val ready = e.held(push, index) as? Engine.Ready ?: return
+        notify(context, push, e.drawer.rich(ready.design, push, ready.pictures, index, true))
+    }
+
+    /**
+     * A reminder that is due: shown again, with sound, unless the push was cleaned up meanwhile, its own end passed,
+     * its signed time or its countdown is over, or the app's notifications are off. Without the design, the plain
+     * version.
+     */
+    fun due(context: Context, push: Push.Draw) {
+        val e = engine(context)
+        val now = e.now()
+        synchronized(e.store.lock) { e.store.dropReminder(push.group) }
+        if (synchronized(e.store.lock) { e.store.dismissed(push.group, now) }) return
+        if (push.expiresMs != 0L && now >= push.expiresMs) return
+        // An alarm held back by the phone can come at night: it waits for the morning
+        val morning = outsideNight(now)
+        if (morning > now) return arm(context, push, morning)
+        if (!e.drawer.canShow(push.channel)) return
+        val n = when (val got = e.held(push)) {
+            is Engine.Ready -> {
+                if (got.design.template == Template.COUNTDOWN && got.design.endsAtMs <= now) return
+                e.drawer.rich(got.design, push, got.pictures, 0, false)
+            }
+            Fallback.EXPIRED -> return
             else -> e.drawer.plain(push)
         }
+        notify(context, push, n)
+    }
+
+    private fun notify(context: Context, push: Push, n: android.app.Notification) {
         (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(Drawer.tag(push.group), Drawer.ID, n)
     }
 
-    /** Shows the push of [intent] again in [hours] (an inexact alarm: no exact-alarm permission, no network). */
-    fun remind(context: Context, intent: Intent, hours: Int) {
-        val again = Intent(context, RichPushReceiver::class.java).setPackage(context.packageName)
-            .putExtras(intent.extras ?: Bundle()).putExtra(Drawer.X_KIND, KIND_DUE)
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0
-        val pi = PendingIntent.getBroadcast(context, (intent.getBundleExtra(Drawer.X_PUSH)?.getString(Push.GROUP) + "/due").hashCode(), again, flags)
+    /**
+     * Shows [push] again in [hours] (an inexact alarm: no exact-alarm permission, no network), moved to the morning
+     * when that falls at night. It is written down too, so it is set again at the next app start when the phone
+     * restarted or the app was stopped meanwhile.
+     */
+    fun remind(context: Context, push: Push.Draw, hours: Int) {
+        arm(context, push, outsideNight(engine(context).now() + hours.coerceIn(1, 72) * 3_600_000L))
+    }
+
+    private fun arm(context: Context, push: Push.Draw, atMs: Long) {
+        val data = Drawer.extras(push).getBundle(Drawer.X_PUSH) ?: return
+        val o = JSONObject()
+        for (k in data.keySet()) data.getString(k)?.let { o.put(k, it) }
+        val e = engine(context)
+        synchronized(e.store.lock) { e.store.keepReminder(push.group, atMs, o) }
+        val again = dueIntent(context, push.group).putExtra(Drawer.X_PUSH, data).putExtra(Drawer.X_KIND, KIND_DUE)
         try {
-            (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).set(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + hours.coerceIn(1, 72) * 3_600_000L, pi)
+            (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager)
+                .set(AlarmManager.RTC_WAKEUP, atMs, PendingIntent.getBroadcast(context, 0, again, Drawer.flags()))
         } catch (_: Throwable) {
         }
+    }
+
+    private fun dueIntent(context: Context, group: String): Intent =
+        Intent(context, RichPushReceiver::class.java).setPackage(context.packageName).setData(Drawer.address(group, KIND_DUE))
+
+    /** Calls off the reminder of [group], set or written down. */
+    fun cancelReminder(context: Context, group: String) {
+        try {
+            val flags = PendingIntent.FLAG_NO_CREATE or if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0
+            PendingIntent.getBroadcast(context, 0, dueIntent(context, group), flags)?.let { pi ->
+                (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).cancel(pi)
+                pi.cancel()
+            }
+        } catch (_: Throwable) {
+        }
+        val e = engine(context)
+        synchronized(e.store.lock) { e.store.dropReminder(group) }
+    }
+
+    /**
+     * At app start: the reminders written down are set again (a restart or a stopped app loses alarms); one that
+     * became due meanwhile is shown now.
+     */
+    fun rearm(context: Context, e: Engine) {
+        val all = synchronized(e.store.lock) { e.store.reminders() }
+        val now = e.now()
+        for (group in all.keys().asSequence().toList()) {
+            val r = all.optJSONObject(group) ?: continue
+            val data = r.optJSONObject("push") ?: continue
+            val map = HashMap<String, Any?>()
+            for (k in data.keys()) map[k] = data.opt(k) as? String
+            val push = Push.read(map, now) as? Push.Draw
+            if (push == null) {
+                synchronized(e.store.lock) { e.store.dropReminder(group) }
+                continue
+            }
+            val at = r.optLong("at")
+            if (at <= now) due(context, push) else arm(context, push, at)
+        }
+    }
+
+    /** [ms], or 07:00 after it when it falls between 21:00 and 07:00 on the phone's clock. */
+    fun outsideNight(ms: Long): Long {
+        val c = Calendar.getInstance()
+        c.timeInMillis = ms
+        val hour = c.get(Calendar.HOUR_OF_DAY)
+        if (hour in MORNING until NIGHT_FROM) return ms
+        if (hour >= NIGHT_FROM) c.add(Calendar.DAY_OF_YEAR, 1)
+        c.set(Calendar.HOUR_OF_DAY, MORNING)
+        c.set(Calendar.MINUTE, 0)
+        c.set(Calendar.SECOND, 0)
+        c.set(Calendar.MILLISECOND, 0)
+        return c.timeInMillis
     }
 
     /** Opens what a tap names; anything that can't be opened opens the app. Main thread. */
@@ -140,40 +260,20 @@ internal object Taps {
             // A page of this app by an address: only this app may take it
             Drawer.KIND_LINK -> start(context, Intent(Intent.ACTION_VIEW, Uri.parse(target)).setPackage(context.packageName))
             Drawer.KIND_WEB -> target.startsWith("https://") && start(context, Intent(Intent.ACTION_VIEW, Uri.parse(target)).addCategory(Intent.CATEGORY_BROWSABLE))
-            Drawer.KIND_MESSAGE -> launch(context) && message(target, 0)
-            Drawer.KIND_CUSTOM -> launch(context) && custom(target, data)
+            Drawer.KIND_MESSAGE -> Host.message(context, target, data)
+            Drawer.KIND_CUSTOM -> Host.custom(context, target, data)
             else -> false
         }
         if (!opened) launch(context)
     }
 
-    /** Hands [path] to the app's `Clikgate.onDeepLink` listener once the app has set it (it may still be starting). */
+    /**
+     * Hands [path] to the app's `Clikgate.onDeepLink` listener once the app has set it (it may still be starting:
+     * up to 10 seconds, as long as an in-app message is waited for).
+     */
     private fun deliver(path: String, data: Map<String, String>, tries: Int): Boolean {
         if (CoreBridge.hasListener()) return CoreBridge.deliver(path, HashMap<String, Any?>(data)) || true
-        if (tries < 10) MessageThreads.postMain({ deliver(path, data, tries + 1) }, 300)
-        return true
-    }
-
-    /** Hands the in-app message [id] to Clikgate Engage once it is running, as a message's own button would. */
-    private fun message(id: String, tries: Int): Boolean {
-        val front = MessagesRuntime.tracker.current
-        if (MessagesRuntime.active && front != null) {
-            val frame = FramePlan(0, null, DesignMode.MATCH_APP, "", 0.0, 0.0, 1.0, 0, 0, emptyList(), emptyMap(), null, 0, false)
-            Messages.followOn(id, ActionSource(MessageSession(MessageRef(id, 0)), frame, null, front))
-        } else if (tries < 20) {
-            MessageThreads.postMain({ message(id, tries + 1) }, 500)
-        }
-        return true
-    }
-
-    private fun custom(key: String, data: Map<String, String>): Boolean {
-        val handler = Messages.actions[key] ?: return false
-        MessageThreads.postMain({
-            try {
-                handler(data)
-            } catch (_: Throwable) {
-            }
-        })
+        if (tries < 33) Host.main(300L) { deliver(path, data, tries + 1) }
         return true
     }
 

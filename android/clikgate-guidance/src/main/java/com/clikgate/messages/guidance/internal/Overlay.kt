@@ -11,11 +11,14 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
@@ -58,6 +61,15 @@ internal class Overlay private constructor(@JvmField val activity: Activity, pri
     private var view: Screen? = null
     private var ended = false
     private var back: Any? = null
+    /** The session whose content is on screen now (a step that is still being prepared isn't). */
+    private var placed: MessageSession? = null
+    private var viewed = false
+    /** The app's own content while a spotlight is up: hidden from screen readers, as the dim hides it from taps. */
+    private var hidden: View? = null
+    private var hiddenWas = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+    private var watching: ViewTreeObserver? = null
+    private val moved = ViewTreeObserver.OnGlobalLayoutListener { follow() }
+    private val scrolled = ViewTreeObserver.OnScrollChangedListener { follow() }
     private val language: String
     private val words: JSONObject?
 
@@ -99,8 +111,18 @@ internal class Overlay private constructor(@JvmField val activity: Activity, pri
         )
         val input = RenderInput(MessageFormat.DIALOG, step.content, texts(), images, item.entry.policy, env)
         val s = MessageSession(item.ref)
+        // Clikgate Engage ends a session it couldn't prepare (a refused layout, its time limit, its safety switch)
+        // without calling back: the guide goes with it, and the message isn't tried again this session
+        s.onHide = Runnable {
+            if (session === s && !ended) {
+                if (s.failed) Guide.failed(item)
+                end(null)
+            }
+        }
         session = s
         index = at
+        // And should it never answer at all, the guide doesn't wait for ever
+        MessageThreads.postMain({ if (session === s && placed !== s && !ended) end(null) }, PREPARE_MS)
         MessagesRuntime.pipeline.prepare(s, input) { prepared ->
             val frame = prepared.plan.frames.firstOrNull()
             if (frame == null || ended) {
@@ -118,14 +140,24 @@ internal class Overlay private constructor(@JvmField val activity: Activity, pri
         if (ended || activity.isFinishing) return end(null)
         val decor = activity.window?.decorView as? ViewGroup ?: return end(null)
         val old = view
-        val screen = Screen(activity, anchor, step.placement, frame.background.takeIf { Color.alpha(it) > 0 } ?: if (dark()) 0xFF2B2B2B.toInt() else Color.WHITE)
+        val screen = Screen(activity, anchor, step, frame.background.takeIf { Color.alpha(it) > 0 } ?: if (dark()) 0xFF2B2B2B.toInt() else Color.WHITE)
+        // The close control has a row of its own above the content, so it never covers the message's words
+        if (spotlight || tour || dismiss?.optBoolean("close_button", true) != false) screen.addClose { end("close") }
         screen.bubble.addView(surface, LinearLayout.LayoutParams(frame.widthPx, frame.heightPx))
         if (tour) screen.bubble.addView(controls(screen.ink))
-        if (spotlight || tour || dismiss?.optBoolean("close_button", true) != false) screen.addClose { end("close") }
         old?.let { decor.removeView(it) }
         decor.addView(screen, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         view = screen
+        placed = session
         listenBack(true)
+        watch(decor)
+        if (spotlight && hidden == null) {
+            activity.findViewById<View>(android.R.id.content)?.let { c ->
+                hidden = c
+                hiddenWas = c.importantForAccessibility
+                c.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            }
+        }
         // The screen reader goes to the words first
         screen.post {
             try {
@@ -138,10 +170,12 @@ internal class Overlay private constructor(@JvmField val activity: Activity, pri
         val shown = session
         val ref = item.ref
         if (tour) MessageThreads.onState { Messages.events.add("inapp_slide_view", ref, JSONObject().put("slide_id", step.id)) }
-        if (index == 0) {
-            // A view: on screen for a second (a person reached, counted as an in-app message is)
+        if (index == 0 && !viewed) {
+            // A view, once for the whole guide: on screen for a second (a person reached, counted as an in-app
+            // message is). Going back to the first step of a tour isn't another one
             MessageThreads.postMain({
-                if (!ended && session === shown) {
+                if (!ended && session === shown && !viewed) {
+                    viewed = true
                     MessageThreads.onState {
                         Messages.events.add("inapp_view", ref, JSONObject().put("language", language))
                         if (!item.preview) {
@@ -158,34 +192,49 @@ internal class Overlay private constructor(@JvmField val activity: Activity, pri
         if (item.format == "tooltip" && auto in 3..30) MessageThreads.postMain({ if (session === shown) end("auto") }, auto * 1000L)
     }
 
-    /** Back, Next or Done, Skip, and "1 of 3". */
+    /**
+     * "1 of 3" and Skip on one row, Back and Next (or Done) on the next: each label on one line, cut with "…" when it
+     * doesn't fit, at the text size the content has, so large text and longer words still leave every control there.
+     */
     private fun controls(ink: Int): View {
         val c = content.optJSONObject("controls") ?: JSONObject()
-        val row = LinearLayout(activity)
-        row.orientation = LinearLayout.HORIZONTAL
-        row.gravity = Gravity.CENTER_VERTICAL
-        row.setPadding(dp(8), 0, dp(8), dp(4))
+        val box = LinearLayout(activity)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(dp(8), 0, dp(8), dp(4))
+        fun row(): LinearLayout = LinearLayout(activity).also {
+            it.orientation = LinearLayout.HORIZONTAL
+            it.gravity = Gravity.CENTER_VERTICAL
+            box.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        fun share(): LinearLayout.LayoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         val count = item.steps.size
         fun label(key: String, fallback: Int): String = (words?.opt(c.optString(key)) as? String)?.takeIf { it.isNotEmpty() } ?: activity.getString(fallback)
+        val first = row()
         if (c.optBoolean("counter", true)) {
-            row.addView(text(activity.getString(R.string.clikgate_guidance_step_of, index + 1, count), ink, null), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            first.addView(text(activity.getString(R.string.clikgate_guidance_step_of, index + 1, count), ink, null), share())
         } else {
-            row.addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
+            first.addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
         }
-        if (index < count - 1) row.addView(text(label("skip", R.string.clikgate_guidance_skip), ink) { end("skip") })
-        if (index > 0) row.addView(text(label("back", R.string.clikgate_guidance_back), ink) { move(index - 1) })
-        if (index < count - 1) row.addView(text(label("next", R.string.clikgate_guidance_next), ink) { move(index + 1) })
-        else row.addView(text(label("done", R.string.clikgate_guidance_done), ink) { end("done") })
-        return row
+        if (index < count - 1) first.addView(text(label("skip", R.string.clikgate_guidance_skip), ink) { end("skip") }, share())
+        val second = row()
+        if (index > 0) second.addView(text(label("back", R.string.clikgate_guidance_back), ink) { move(index - 1) }, share())
+        else second.addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
+        if (index < count - 1) second.addView(text(label("next", R.string.clikgate_guidance_next), ink) { move(index + 1) }, share())
+        else second.addView(text(label("done", R.string.clikgate_guidance_done), ink) { end("done") }, share())
+        return box
     }
 
     private fun text(words: String, ink: Int, click: (() -> Unit)?): TextView {
         val t = TextView(activity)
         t.text = words
         t.setTextColor(ink)
-        t.gravity = Gravity.CENTER_VERTICAL
+        t.gravity = Gravity.CENTER
         t.minHeight = dp(48)
         t.setPadding(dp(12), 0, dp(12), 0)
+        t.maxLines = 1
+        t.ellipsize = TextUtils.TruncateAt.END
+        // The same growth with the phone's text size as the content (Clikgate Engage's cap), not the phone's alone
+        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f * density * RenderEnvironment.textScale(activity, 1.3f).toFloat())
         if (click != null) {
             t.minWidth = dp(48)
             t.isFocusable = true
@@ -209,8 +258,47 @@ internal class Overlay private constructor(@JvmField val activity: Activity, pri
             Guide.notFound(item, step)
             return end(null)
         }
-        session?.close()
+        val old = session
+        session = null
+        old?.close()
         if (!render(to, rect)) end(null)
+    }
+
+    /** Keeps an eye on the screen's layout and scrolling while the guide is up, so it moves with its element. */
+    private fun watch(decor: View) {
+        if (watching != null) return
+        try {
+            val o = decor.viewTreeObserver
+            o.addOnGlobalLayoutListener(moved)
+            o.addOnScrollChangedListener(scrolled)
+            watching = o
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun unwatch() {
+        val o = watching ?: return
+        watching = null
+        try {
+            if (o.isAlive) {
+                o.removeOnGlobalLayoutListener(moved)
+                o.removeOnScrollChangedListener(scrolled)
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    /**
+     * The screen moved (a list loaded, a banner came, the screen turned, it scrolled): the guide follows its element.
+     * When the element is gone, or the keyboard came up, the guide closes: it never points at where something was.
+     */
+    private fun follow() {
+        if (ended) return
+        val screen = view ?: return
+        val root = activity.window?.decorView ?: return end(null)
+        val rect = Anchors.find(screen.step.anchor, root)
+        if (rect == null || Guide.keyboard(activity)) return end(null)
+        screen.moveTo(rect)
     }
 
     private fun tapped(action: SafeAction, block: PlacedBlock?, frame: FramePlan, step: Step) {
@@ -231,6 +319,9 @@ internal class Overlay private constructor(@JvmField val activity: Activity, pri
         if (ended) return
         ended = true
         listenBack(false)
+        unwatch()
+        hidden?.let { it.importantForAccessibility = hiddenWas }
+        hidden = null
         session?.close()
         view?.let { v -> (v.parent as? ViewGroup)?.removeView(v) }
         view = null
@@ -262,7 +353,8 @@ internal class Overlay private constructor(@JvmField val activity: Activity, pri
     }
 
     /** What covers the window while it is up: the bubble, its arrow, and for a spotlight the dimmed screen. */
-    private inner class Screen(context: Context, private val anchor: Rect, private val placement: String, private val fill: Int) : FrameLayout(context) {
+    private inner class Screen(context: Context, private var anchor: Rect, val step: Step, private val fill: Int) : FrameLayout(context) {
+        private val placement = step.placement
         val bubble = LinearLayout(context)
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val arrow = Path()
@@ -288,13 +380,24 @@ internal class Overlay private constructor(@JvmField val activity: Activity, pri
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
 
+        /** The close control, in a row of its own at the top of the bubble (at its end side). */
         fun addClose(onClose: () -> Unit) {
             val t = text("\u00D7", ink) { onClose() }
-            t.textSize = 22f
-            t.gravity = Gravity.CENTER
+            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
             t.contentDescription = context.getString(R.string.clikgate_guidance_close)
             close = t
-            addView(t, LayoutParams(dp(48), dp(48)))
+            val row = LinearLayout(context)
+            row.gravity = Gravity.END
+            row.addView(t, LinearLayout.LayoutParams(dp(48), dp(48)))
+            bubble.addView(row, 0, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+
+        /** Points at [rect] from now on, when it isn't where the element was. */
+        fun moveTo(rect: Rect) {
+            if (rect == anchor) return
+            anchor = Rect(rect)
+            requestLayout()
+            invalidate()
         }
 
         override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
@@ -345,10 +448,6 @@ internal class Overlay private constructor(@JvmField val activity: Activity, pri
             }
             arrow.close()
             bubble.layout(x, y, x + bw, y + bh)
-            close?.let { c ->
-                val cx = if (rtl) x else x + bw - c.measuredWidth
-                c.layout(cx, y, cx + c.measuredWidth, y + c.measuredHeight)
-            }
         }
 
         override fun onDraw(canvas: Canvas) {
@@ -415,6 +514,9 @@ internal class Overlay private constructor(@JvmField val activity: Activity, pri
         }
 
         private const val DARK_INK = 0xFF000000.toInt()
+
+        /** How long a step may take to be prepared before the guide gives up. */
+        private const val PREPARE_MS = 10_000L
 
         /** Black or white on [fill], whichever has the higher contrast ratio (WCAG). */
         fun ink(fill: Int): Int {

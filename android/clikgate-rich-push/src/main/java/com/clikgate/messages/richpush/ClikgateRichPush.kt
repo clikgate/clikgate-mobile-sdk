@@ -3,8 +3,7 @@ package com.clikgate.messages.richpush
 import android.content.Context
 import com.clikgate.messages.internal.gate.Compatibility
 import com.clikgate.messages.internal.layout.BlockAddOn
-import com.clikgate.messages.internal.safety.MessageThreads
-import com.clikgate.messages.richpush.internal.Engine
+import com.clikgate.messages.richpush.internal.Host
 import com.clikgate.messages.richpush.internal.Push
 import com.clikgate.messages.richpush.internal.Settings
 import com.clikgate.messages.richpush.internal.Taps
@@ -45,7 +44,7 @@ public object ClikgateRichPush {
         val app = context.applicationContext
         if (!installed) {
             installed = true
-            MessageThreads.onWork { Taps.engine(app).started(BUILT_FOR) }
+            Host.lane { Taps.engine(app).started(BUILT_FOR) }
         }
         return true
     }
@@ -58,20 +57,28 @@ public object ClikgateRichPush {
      * Draws the push in [data] when it is one for this add-on, and returns true; returns false for any other push,
      * which is left to you. Call it from `onMessageReceived` (Firebase calls that off the main thread, and the
      * design is drawn before it returns, within the time Firebase gives). Called on the main thread, it shows the
-     * plain version at once and draws the design in the background.
+     * plain version at once and draws the design in the background. A design push that can't be drawn here (one
+     * this version can't read, or an add-on that doesn't match the app's Clikgate Engage) shows its plain title and
+     * text.
      */
     @JvmStatic
     public fun handle(context: Context, data: Map<String, String>): Boolean {
         if (!Push.isOurs(data)) return false
         val push = try {
-            Push.read(data)
+            Push.read(data)?.takeIf { compatible() }
         } catch (_: Throwable) {
             null
-        } ?: return true
-        if (!compatible()) return true
+        }
         val engine = Taps.engine(context)
-        if (MessageThreads.isMain()) {
-            MessageThreads.onWork { engine.handle(push) }
+        if (push == null) {
+            try {
+                Push.plainOnly(data)?.let { engine.plainOnly(it) }
+            } catch (_: Throwable) {
+            }
+            return true
+        }
+        if (Host.isMain()) {
+            Host.lane { engine.handle(push) }
         } else {
             try {
                 engine.handle(push)
