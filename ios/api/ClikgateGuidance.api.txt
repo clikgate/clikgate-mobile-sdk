@@ -1,0 +1,5 @@
+ClikgateGuidance.install(): @discardableResult @MainActor static func install() -> Bool
+ClikgateGuidance.version: static let version: String
+ClikgateGuidance: enum ClikgateGuidance
+SwiftUICore View.clikgateAnchor(_:): @MainActor func clikgateAnchor(_ name: String) -> some View
+UIKit UIView.clikgateAnchor: @MainActor var clikgateAnchor: String? { get set }

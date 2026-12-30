@@ -47,6 +47,10 @@ xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name ClikgatePush -parse-as-l
   -emit-module -emit-module-path "$WORK/ClikgatePush.swiftmodule" $(find "$IOS_DIR/Sources/ClikgatePush" -name '*.swift' | sort)
 xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name ClikgateEngageBlocks -parse-as-library -I "$WORK" \
   -emit-module -emit-module-path "$WORK/ClikgateEngageBlocks.swiftmodule" $(find "$IOS_DIR/Sources/ClikgateEngageBlocks" -name '*.swift' | sort)
+for module in ClikgateRichPush ClikgateRichPushService ClikgateRichPushContent ClikgateGuidance; do
+  xcrun swiftc -sdk "$SDK" -target "$TARGET" -module-name "$module" -parse-as-library -I "$WORK" \
+    -emit-module -emit-module-path "$WORK/$module.swiftmodule" $(find "$IOS_DIR/Sources/$module" -name '*.swift' | sort)
+done
 
 listing() { # $1 = module
   local out="$WORK/sg-$1"
@@ -94,6 +98,10 @@ check_snapshot ClikgateMessages
 check_snapshot ClikgateNotificationService
 check_snapshot ClikgatePush
 check_snapshot ClikgateEngageBlocks
+check_snapshot ClikgateRichPush
+check_snapshot ClikgateRichPushService
+check_snapshot ClikgateRichPushContent
+check_snapshot ClikgateGuidance
 
 echo "==> Core boundary"
 FORBIDDEN='leaderboard|createLink|myStats|ReferralLink|ReferralStats|redeem|Redemption|RedeemedCode|share(?!d)|whatsapp|identitySignal|identity_signal|MyRank|hostedPage'
@@ -131,6 +139,18 @@ fi
 if grep -rnE '^\s*(@[_A-Za-z()]+\s+)*import\s+ClikgateEngageBlocks' "$IOS_DIR/Sources/Clikgate" "$IOS_DIR/Sources/ClikgateEngage" "$IOS_DIR/Sources/ClikgateMessages"; then
   echo "error: the SDK or Clikgate Engage imports the Question and Reveal blocks" >&2; fail=1
 fi
+# The rich push and guidance add-ons: nothing of the SDK, Engage or the other add-ons knows them
+if grep -rnE '^\s*(@[_A-Za-z()]+\s+)*import\s+(ClikgateRichPush|ClikgateGuidance)' "$IOS_DIR/Sources/Clikgate" "$IOS_DIR/Sources/ClikgateEngage" \
+    "$IOS_DIR/Sources/ClikgateMessages" "$IOS_DIR/Sources/ClikgateEngageBlocks" "$IOS_DIR/Sources/ClikgatePush" "$IOS_DIR/Sources/ClikgateNotificationService"; then
+  echo "error: a module of the SDK imports the rich push or the guidance add-on" >&2; fail=1
+fi
+# Its two extension modules stand alone (no Clikgate module); its app module knows the core only
+if grep -rnE '^\s*(@[_A-Za-z()]+\s+)*import\s+Clikgate' "$IOS_DIR/Sources/ClikgateRichPushService" "$IOS_DIR/Sources/ClikgateRichPushContent"; then
+  echo "error: a rich push extension module imports a Clikgate module" >&2; fail=1
+fi
+if grep -rnE '^\s*(@[_A-Za-z()]+\s+)*import\s+Clikgate[A-Z]' "$IOS_DIR/Sources/ClikgateRichPush"; then
+  echo "error: Sources/ClikgateRichPush imports another Clikgate module than the core" >&2; fail=1
+fi
 python3 - "$IOS_DIR/Package.swift" "$IOS_DIR/Clikgate.podspec" "$IOS_DIR/ClikgateEngage.podspec" "$IOS_DIR/ClikgateEngageBlocks.podspec" <<'PY' || fail=1
 import re, sys
 pkg = open(sys.argv[1]).read()
@@ -141,11 +161,13 @@ products = {p.group(1): re.findall(r'"([^"]+)"', p.group(2))
             for p in re.finditer(r'\.library\(\s*name:\s*"([^"]+)",\s*targets:\s*\[([^\]]*)\]', pkg)}
 wanted = {"Clikgate": ["Clikgate", "ClikgateEngage"], "ClikgateEngage": ["ClikgateMessages"],
           "ClikgateNotificationService": ["ClikgateNotificationService"], "ClikgatePush": ["ClikgatePush"],
-          "ClikgateEngageBlocks": ["ClikgateEngageBlocks"]}
+          "ClikgateEngageBlocks": ["ClikgateEngageBlocks"], "ClikgateRichPush": ["ClikgateRichPush"],
+          "ClikgateRichPushService": ["ClikgateRichPushService"], "ClikgateRichPushContent": ["ClikgateRichPushContent"],
+          "ClikgateGuidance": ["ClikgateGuidance"]}
 if products != wanted:
     sys.exit(f"error: Package.swift: the Clikgate product holds Clikgate and ClikgateEngage; the ClikgateEngage add-on holds "
              f"ClikgateMessages only; ClikgateNotificationService and ClikgatePush hold themselves; the blocks add-on holds ClikgateEngageBlocks "
-             f"only; nothing else (found {products})")
+             f"only; the rich push add-on's three modules and ClikgateGuidance hold themselves; nothing else (found {products})")
 m = re.search(r'\.target\(\s*name:\s*"ClikgateEngageBlocks",(.*?)\n\s*\),', pkg, re.S)
 if not m or re.findall(r'dependencies:\s*\[([^\]]*)\]', m.group(1)) != ['"ClikgateMessages"']:
     sys.exit("error: Package.swift: the ClikgateEngageBlocks target depends on ClikgateMessages only")

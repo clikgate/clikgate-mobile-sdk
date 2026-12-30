@@ -1,5 +1,23 @@
 # Changelog — Clikgate iOS SDK
 
+## Rich push add-on 1.0.0
+
+- **New, optional.** Three products in the same package: `ClikgateRichPush` (the app), `ClikgateRichPushService`
+  (a Notification Service Extension) and `ClikgateRichPushContent` (a Notification Content Extension). They draw
+  the rich pushes a team designs in Clikgate: a big image, a countdown, a progress bar, a carousel, up to three
+  buttons. An app that doesn't add them is unchanged. Set-up: section 8a of `docs/ios.md` (it needs an App Group).
+- **Signed designs only.** A design is drawn after its signature was checked against the organisation's public
+  keys built into the app; a push can only say when a countdown ends and how far a progress bar is. Anything that
+  fails shows the push as its plain title and text.
+- **Buttons, "Remind me later", answers, and clean-up** (the notification is taken down, or set to the design's
+  "done" text, once the person did what it asked for).
+- **Calls.** The app's side makes one round of calls a minute at most, waits longer after each failed call (a
+  minute, doubling to an hour; `Retry-After` up to a quarter of an hour) and follows no redirect. Pictures aren't
+  downloaded in Low Data Mode. Nothing is sent after an opt-out.
+- `ClikgateRichPushService` also attaches a flow push's image, so it takes the place of
+  `ClikgateNotificationService` in an app that uses both.
+- The core SDK and Clikgate Engage are unchanged, in code and in size.
+
 
 ## 2.3.0: https only, no redirects followed, advertising data in the privacy manifest
 

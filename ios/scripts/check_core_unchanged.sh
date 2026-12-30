@@ -16,7 +16,9 @@
 #    The blocks add-on is apart too: the `ClikgateEngageBlocks` product holds only its own module, which depends on
 #    the message module alone, and ClikgateEngageBlocks.podspec only its sources, on the same version of the add-on.
 #    So are the `ClikgatePush` product (its module depends on the core alone) and `ClikgateNotificationService` (on
-#    nothing).
+#    nothing), the rich push add-on (`ClikgateRichPush` on the core alone; `ClikgateRichPushService` and
+#    `ClikgateRichPushContent` on nothing) and the guidance add-on (`ClikgateGuidance`, on the message module and
+#    the core).
 #
 # On main itself the base is the commit before, so steps 1 and 2 show what the last commit did to the core.
 set -euo pipefail
@@ -146,10 +148,13 @@ for name in ("Clikgate", "ClikgateEngage"):
         sys.exit(f"error: Package.swift: the {name} target changed")
 if now.get("ClikgateEngage") != ["ClikgateMessages"]:
     sys.exit("error: Package.swift: the ClikgateEngage product (the add-on) must hold the ClikgateMessages target only")
-if set(now) != {"Clikgate", "ClikgateEngage", "ClikgateEngageBlocks", "ClikgatePush", "ClikgateNotificationService"}:
-    sys.exit(f"error: Package.swift: five products, Clikgate, the ClikgateEngage add-on, its blocks, ClikgatePush and "
-             f"ClikgateNotificationService (found {sorted(now)})")
-for name, deps in (("ClikgatePush", ['"Clikgate"']), ("ClikgateNotificationService", [])):
+if set(now) != {"Clikgate", "ClikgateEngage", "ClikgateEngageBlocks", "ClikgatePush", "ClikgateNotificationService",
+                "ClikgateRichPush", "ClikgateRichPushService", "ClikgateRichPushContent", "ClikgateGuidance"}:
+    sys.exit(f"error: Package.swift: nine products, Clikgate, the ClikgateEngage add-on, its blocks, ClikgatePush, "
+             f"ClikgateNotificationService, the three of the rich push add-on and ClikgateGuidance (found {sorted(now)})")
+for name, deps in (("ClikgatePush", ['"Clikgate"']), ("ClikgateNotificationService", []), ("ClikgateRichPush", ['"Clikgate"']),
+                   ("ClikgateRichPushService", []), ("ClikgateRichPushContent", []),
+                   ("ClikgateGuidance", ['"ClikgateMessages", "Clikgate"'])):
     if now.get(name) != [name]:
         sys.exit(f"error: Package.swift: the {name} product must hold the {name} target only")
     if re.findall(r"dependencies:\s*\[([^\]]*)\]", target(pkg, name) or "") != deps:

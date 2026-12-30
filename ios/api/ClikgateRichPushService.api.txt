@@ -1,0 +1,7 @@
+ClikgateRichPushService.actionPrefix: static let actionPrefix: String
+ClikgateRichPushService.categoryPrefix: static let categoryPrefix: String
+ClikgateRichPushService.didReceive(_:withContentHandler:): override func didReceive(_ request: UNNotificationRequest, withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void)
+ClikgateRichPushService.imageURL(_:): static func imageURL(_ userInfo: [AnyHashable : Any]) -> URL?
+ClikgateRichPushService.prepare(_:completion:): static func prepare(_ request: UNNotificationRequest, completion: @escaping (UNNotificationContent) -> Void)
+ClikgateRichPushService.serviceExtensionTimeWillExpire(): override func serviceExtensionTimeWillExpire()
+ClikgateRichPushService: class ClikgateRichPushService
