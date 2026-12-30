@@ -31,6 +31,17 @@ missing. Back and Escape always close it; spotlights and coach marks always have
 With a test SDK key, the app tells Clikgate which anchors each screen has, so your team can pick them in the
 dashboard.
 
+## What's different on Flutter
+
+Flutter apps draw guidance in Dart with Clikgate Engage for Flutter. Compared with native Android and iOS apps:
+
+- A bubble with a picture shows once that picture is already on the phone (for example from one of your other
+  in-app messages); until then it waits.
+- Guidance limited to certain days or hours of the week doesn't show; guidance without days or hours does.
+- Guidance shows when its screen comes up. Other triggers (seconds on a screen, a goal, an app open) don't start it.
+- Drafts of guidance aren't shown on a paired preview phone; preview them on an Android or iOS build.
+- When an in-app pop-up or a story opens, guidance that is up closes.
+
 Widgets (banners, carousels, grids of tiles, story rows, progress cards) need no add-on: they fill the places you
 already put on your screens with `ClikgatePlace` from `clikgate_engage`.
 

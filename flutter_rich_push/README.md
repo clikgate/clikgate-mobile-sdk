@@ -3,7 +3,7 @@
 Rich push designs for Flutter: big images with buttons, countdowns, progress bars and carousels that your marketing
 team designs in Clikgate. An optional add-on to [`clikgate_flutter`](https://pub.dev/packages/clikgate_flutter).
 
-The designs are drawn by the native rich push add-ons for Android (`com.clikgate:clikgate-rich-push`) and iOS (the
+The designs are drawn by the native rich push add-ons for Android (`com.clikgate:clikgate-rich-push-core`, which needs only the Clikgate SDK) and iOS (the
 add-on's app part, carried by this plugin's pod, plus its notification service and content extensions). This package
 brings them into your app and hands them your pushes; it draws nothing itself. Phones without the add-on get the
 plain version of the same push.
@@ -21,7 +21,10 @@ Future<void> onBackgroundMessage(RemoteMessage message) async {
 
 Future<void> main() async {
   // ... Clikgate.configure(...)
-  await ClikgateRichPush.install();
+  await ClikgateRichPush.install(signingKeys: const ['cgpk_live_…']);
+  ClikgateRichPush.onAction((action) {
+    // action.type is 'message' (target: an in-app message or story) or 'custom' (target: your action's key)
+  });
   FirebaseMessaging.onBackgroundMessage(onBackgroundMessage);
   FirebaseMessaging.onMessage.listen((message) async {
     if (await ClikgateRichPush.handleMessage(message.data)) return; // a Clikgate rich push
@@ -29,6 +32,11 @@ Future<void> main() async {
   });
 }
 ```
+
+Pass your organisation's public signing keys (the same you give Clikgate Engage): a design is drawn only when one of
+them verifies its signature. On iOS, pass `appGroup:` (the App Group shared with your notification extensions) or
+put it in your Info.plist as `ClikgateAppGroup`. A tap that opens a page of your app arrives through
+`Clikgate.onDeepLink`, and a web page opens in the browser.
 
 `handleMessage()` returns `true` for a Clikgate rich push and `false` for anything else, so your own pushes are
 handled as before. It needs no `install()` first. Neither call throws: without the native add-ons in the build both
