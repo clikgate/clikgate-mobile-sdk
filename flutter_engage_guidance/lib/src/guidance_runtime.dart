@@ -7,7 +7,6 @@ import 'dart:ui' show PlatformDispatcher;
 
 import 'package:clikgate_engage/src/assets/gate.dart' show AssetNeed;
 import 'package:clikgate_engage/src/assets/http.dart' show MessageHttp;
-import 'package:clikgate_engage/src/assets/transport.dart' show IoTransport, MessageTransport;
 import 'package:clikgate_engage/src/features/contracts.dart' show Catalog, Entry, MessageEvent, RuleContext;
 import 'package:clikgate_engage/src/features/features.dart' show Features;
 import 'package:clikgate_engage/src/layout/blocks.dart' show MessageBlocks;
@@ -60,6 +59,7 @@ class GuidanceRuntime {
 
   static const String manifestPath = '${MessageHttp.prefix}guidance/manifest';
   static const String anchorsPath = '${MessageHttp.prefix}guidance/anchors';
+  static const String addonsPath = '${MessageHttp.prefix}addons';
   static const String addonName = 'guidance_widgets';
   static const List<String> capabilities = guidanceFormats;
 
@@ -71,9 +71,6 @@ class GuidanceRuntime {
 
   /// This package's version, sent with the add-on report.
   String version = '';
-
-  /// The connection the add-on report goes over (Engage's own client allows in-app paths only). Replaced in tests.
-  MessageTransport Function() transport = IoTransport.new;
 
   /// Where views, taps, dismissals and skips go: Engage's own event queue. Replaced in tests.
   late void Function(MessageEvent event) record = (event) => features.events.add(event);
@@ -427,12 +424,14 @@ class GuidanceRuntime {
 
   static const String _markerFile = 'guidance-addon.json';
 
-  /// `POST /v1/sdk/addons`: which guidance formats this app draws, once per app version and add-on version (and
+  /// `POST /v1/sdk/inapp/addons` (the add-ons report): which guidance formats this app draws, once per app version and add-on version (and
   /// again when the server says), so guidance is sent only to apps that can show it. Names only.
   Future<void> reportAddon() async {
-    _addonSent = true;
     final mode = runtime.gate.current;
-    if (mode == null) return;
+    final http = runtime.http;
+    if (mode == null || http == null) return;
+    // Once per launch at most: a failure waits for the next app open
+    _addonSent = true;
     final files = runtime.files;
     final marker = '${mode.folder}/$_markerFile';
     final appVersion = features.appVersion ?? '';
@@ -451,29 +450,16 @@ class GuidanceRuntime {
     } catch (_) {
       // A marker that can't be read is sent again
     }
-    final ctx = await runtime.core.context();
-    if (ctx == null) return;
-    final Uri address;
-    try {
-      address = Uri.parse('${ctx.apiBaseUrl.replaceFirst(RegExp(r'/+$'), '')}/v1/sdk/addons');
-    } catch (_) {
-      return;
-    }
-    if (const bool.fromEnvironment('dart.vm.product') && !IoTransport.reachable(address)) return;
-    final wire = transport();
-    try {
-      final answer = await wire.send('POST', address, {
-        'Clikgate-SDK-Key': ctx.sdkKey,
-        'Clikgate-SDK-Version': ctx.sdkVersion,
-        'Clikgate-Installation-Id': ctx.installationId,
-        'Content-Type': 'application/json; charset=utf-8',
-        'Accept': 'application/json',
-      }, utf8.encode(jsonEncode({
-        'addon': addonName,
-        'version': version,
-        if (appVersion.isNotEmpty) 'app_version': appVersion,
-        'capabilities': capabilities,
-      })), 4096);
+    {
+      // Engage's own client: the SDK's key, version and installation id, its opt-out and consent, https only
+      final answer = await http.call('POST', addonsPath,
+          body: utf8.encode(jsonEncode({
+            'addon': addonName,
+            'version': version,
+            if (appVersion.isNotEmpty) 'app_version': appVersion,
+            'capabilities': capabilities,
+          })),
+          maxBytes: 4096);
       if (answer == null || answer.status != 200) return;
       var again = 2592000;
       try {
@@ -493,8 +479,6 @@ class GuidanceRuntime {
             'mode': mode.mode,
             'again_at': now + again,
           }));
-    } finally {
-      if (wire is IoTransport) wire.close();
     }
   }
 }

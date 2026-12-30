@@ -260,16 +260,15 @@ void main() {
 
   messageTest('the add-on report names the formats once per app and add-on version', (tester, kit) async {
     final runtime = GuidanceRuntime(kit.runtime)..version = ClikgateGuidance.version;
-    runtime.transport = () => kit.transport;
     kit.transport.answer = (_) => HttpAnswer(404, Uint8List.fromList(utf8.encode('{"code":"installation_unknown"}')));
     await runtime.reportAddon();
-    expect(kit.transport.sent.where((s) => s.address.path == '/v1/sdk/addons'), hasLength(1));
+    expect(kit.transport.sent.where((s) => s.address.path == '/v1/sdk/inapp/addons'), hasLength(1));
     // Not recorded yet: sent again at the next open
     await runtime.reportAddon();
     kit.transport.answer = (_) => HttpAnswer(200, Uint8List.fromList(utf8.encode('{"ok":true,"recorded":true}')));
     await runtime.reportAddon();
     await runtime.reportAddon();
-    final sent = kit.transport.sent.where((s) => s.address.path == '/v1/sdk/addons').toList();
+    final sent = kit.transport.sent.where((s) => s.address.path == '/v1/sdk/inapp/addons').toList();
     expect(sent, hasLength(3));
     final body = jsonDecode(utf8.decode(sent.last.body!)) as Map<String, Object?>;
     expect(body, {'addon': 'guidance_widgets', 'version': ClikgateGuidance.version, 'capabilities': guidanceFormats});
