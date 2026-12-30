@@ -41,6 +41,7 @@ Flutter apps draw guidance in Dart with Clikgate Engage for Flutter. Compared wi
 - Guidance shows when its screen comes up. Other triggers (seconds on a screen, a goal, an app open) don't start it.
 - Drafts of guidance aren't shown on a paired preview phone; preview them on an Android or iOS build.
 - When an in-app pop-up or a story opens, guidance that is up closes.
+- A limit on how many times someone sees guidance starts again after 90 days in which they weren't shown it.
 
 Widgets (banners, carousels, grids of tiles, story rows, progress cards) need no add-on: they fill the places you
 already put on your screens with `ClikgatePlace` from `clikgate_engage`.
