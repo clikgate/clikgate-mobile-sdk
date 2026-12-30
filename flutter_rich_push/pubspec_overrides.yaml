@@ -1,0 +1,5 @@
+# Inside this repository the add-on is built and tested against the Clikgate SDK next to it. pub never publishes
+# this file: apps get clikgate_flutter from pub.dev, within the range pubspec.yaml names.
+dependency_overrides:
+  clikgate_flutter:
+    path: ../flutter

@@ -1,0 +1,42 @@
+# clikgate_rich_push
+
+Rich push designs for Flutter: big images with buttons, countdowns, progress bars and carousels that your marketing
+team designs in Clikgate. An optional add-on to [`clikgate_flutter`](https://pub.dev/packages/clikgate_flutter).
+
+The designs are drawn by the native rich push add-ons for Android (`com.clikgate:clikgate-rich-push`) and iOS (the
+add-on's app part, carried by this plugin's pod, plus its notification service and content extensions). This package
+brings them into your app and hands them your pushes; it draws nothing itself. Phones without the add-on get the
+plain version of the same push.
+
+## Use
+
+```dart
+import 'package:clikgate_rich_push/clikgate_rich_push.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+
+@pragma('vm:entry-point')
+Future<void> onBackgroundMessage(RemoteMessage message) async {
+  await ClikgateRichPush.handleMessage(message.data);
+}
+
+Future<void> main() async {
+  // ... Clikgate.configure(...)
+  await ClikgateRichPush.install();
+  FirebaseMessaging.onBackgroundMessage(onBackgroundMessage);
+  FirebaseMessaging.onMessage.listen((message) async {
+    if (await ClikgateRichPush.handleMessage(message.data)) return; // a Clikgate rich push
+    // your own pushes
+  });
+}
+```
+
+`handleMessage()` returns `true` for a Clikgate rich push and `false` for anything else, so your own pushes are
+handled as before. It needs no `install()` first. Neither call throws: without the native add-ons in the build both
+return `false`.
+
+On iOS, add the rich push add-on's notification service and content extensions to your app as extension targets.
+Taps on a rich push's buttons reach the add-on through the plugin.
+
+## Licence
+
+Apache 2.0

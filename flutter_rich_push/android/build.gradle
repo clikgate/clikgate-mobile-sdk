@@ -1,0 +1,59 @@
+group = "com.clikgate.clikgate_rich_push"
+version = "1.0.0"
+
+// Native add-on dependency (com.clikgate:clikgate-rich-push), which checks, fetches and draws the designs.
+//  - Releases: resolved from Maven Central.
+//  - Apps developing against an unpublished add-on: run `./gradlew :clikgate-rich-push:publishToMavenLocal` in
+//    android/ and set `clikgate.useMavenLocal=true` in the app's android/gradle.properties (as for clikgate_flutter).
+//  - `clikgate.richPushVersion` (gradle property) overrides the add-on's version.
+def clikgateRichPushVersion = project.findProperty("clikgate.richPushVersion") ?: "1.0.0"
+
+buildscript {
+    ext.kotlin_version = "2.1.0"
+    repositories {
+        google()
+        mavenCentral()
+    }
+
+    dependencies {
+        classpath("com.android.tools.build:gradle:8.9.1")
+        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version")
+    }
+}
+
+allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+apply plugin: "com.android.library"
+apply plugin: "kotlin-android"
+
+android {
+    namespace = "com.clikgate.clikgate_rich_push"
+
+    compileSdk = 36
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+    }
+
+    kotlinOptions {
+        jvmTarget = JavaVersion.VERSION_11
+    }
+
+    sourceSets {
+        main.java.srcDirs += "src/main/kotlin"
+    }
+
+    defaultConfig {
+        minSdk = 21
+    }
+}
+
+dependencies {
+    implementation("com.clikgate:clikgate-rich-push:$clikgateRichPushVersion")
+}
