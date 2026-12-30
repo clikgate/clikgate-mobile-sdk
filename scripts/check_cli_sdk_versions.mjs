@@ -25,6 +25,10 @@
 //                     ENGAGE.reactNative.minimum, its pod's ClikgateEngageBlocks dependency = ENGAGE.ios.version and
 //                     its android/build.gradle default add-on version = ENGAGE.android.version. (Android's
 //                     clikgate-engage-blocks takes ENGAGE_VERSION_NAME from clikgate-messages, so it can't drift.)
+//   cli ENGAGE.*      the guidance and rich push add-ons of Engage, always the version of their Engage: the
+//                     clikgate_engage_guidance pubspec version and its clikgate_engage dependency = ENGAGE.flutter.minimum;
+//                     @clikgate/react-native-engage-guidance and @clikgate/react-native-rich-push: version, Engage peer
+//                     and pod dependency = ENGAGE.reactNative.minimum, android/build.gradle default = ENGAGE.android.version
 //   bundled iOS SDK   the native iOS sources the Flutter and React Native pods carry (ios/BundledSDK/VERSION, written
 //                     by scripts/bundle_ios_sdk.py): Clikgate = SDK.ios.version in flutter/ and react-native/,
 //                     ClikgateEngage = ENGAGE.ios.version in react-native-engage/, ClikgateEngageBlocks =
@@ -217,6 +221,43 @@ if (engage.reactNative) {
     blocksChecked.push(where);
   }
 }
+// The guidance and rich push add-ons of Engage on Flutter and React Native: the version of their Engage, and exactly
+// that one (the Flutter rich push plugin needs only the Clikgate SDK and has its own version)
+const addonsChecked = [];
+const engageAddon = (name, what) => {
+  const where = find('package.json', (t) => {
+    try {
+      return JSON.parse(t).name === name;
+    } catch {
+      return false;
+    }
+  });
+  if (!where || !engage.reactNative) return;
+  const pkg = JSON.parse(read(where));
+  expect(`${what} React Native version`, engage.reactNative.minimum, pkg.version, `${where} version`);
+  expect(`${what} React Native peer`, engage.reactNative.minimum, pkg.peerDependencies?.[engage.reactNative.package], `${where} peerDependencies["${engage.reactNative.package}"]`);
+  const dir = path.dirname(where);
+  const spec = tracked.find((f) => path.dirname(f) === dir && f.endsWith('.podspec'));
+  if (spec) {
+    expect(`${what} React Native pod dependency`, engage.reactNative.minimum, match(read(spec), /dependency\s+"clikgate-react-native-engage",\s*"([^"]+)"/, spec), `${spec} clikgate-react-native-engage dependency`);
+  }
+  const gradle = `${dir}/android/build.gradle`;
+  if (tracked.includes(gradle) && engage.android) {
+    expect(`${what} React Native Android add-on`, engage.android.version, match(read(gradle), /clikgate\.engageVersion"\)\s*\?:\s*"([^"]+)"/, gradle), `${gradle} default clikgate.engageVersion`);
+  }
+  addonsChecked.push(where);
+};
+engageAddon('@clikgate/react-native-engage-guidance', 'Engage guidance');
+engageAddon('@clikgate/react-native-rich-push', 'Rich push');
+if (engage.flutter) {
+  const where = find('pubspec.yaml', (t) => /^name: clikgate_engage_guidance$/m.test(t));
+  if (where) {
+    const spec = read(where);
+    expect('Engage guidance Flutter version', engage.flutter.minimum, match(spec, /^version: (\S+)$/m, where), `${where} version`);
+    expect('Engage guidance Flutter dependency', engage.flutter.minimum, match(spec, /^\s+clikgate_engage: (\S+)$/m, where), `${where} clikgate_engage`);
+    addonsChecked.push(where);
+  }
+}
 // The native iOS SDK bundled in the Flutter and React Native pods: the version each was copied from
 const bundled = (dir, pod, version) => {
   const where = `${dir}/ios/BundledSDK/VERSION`;
@@ -278,5 +319,6 @@ console.log(
   `cli/src/constants.ts matches the SDKs: android ${sdk.android.version}, ios ${sdk.ios.version}, flutter ${sdk.flutter.minimum}, react-native ${sdk.reactNative.minimum} (cli ${cliVersion}).` +
     ` Flutter setup command ${setupVersion}: ${entries} checksums (binaries and .gz), ${files ? `${files} match cli/dist/bin` : 'binaries not built here (not checked)'}.` +
     ` Engage: ${engageChecked.length ? `${engageChecked.join(', ')} match` : 'none in this repository'}${engageMissing.length ? `; not in this repository yet, not checked: ${engageMissing.join(', ')}` : ''}.` +
-    ` Blocks add-ons: ${blocksChecked.length ? `${blocksChecked.join(', ')} match their Engage` : 'none in this repository'}.`,
+    ` Blocks add-ons: ${blocksChecked.length ? `${blocksChecked.join(', ')} match their Engage` : 'none in this repository'}.` +
+    ` Guidance and rich push add-ons: ${addonsChecked.length ? `${addonsChecked.join(', ')} match their Engage` : 'none in this repository'}.`,
 );
