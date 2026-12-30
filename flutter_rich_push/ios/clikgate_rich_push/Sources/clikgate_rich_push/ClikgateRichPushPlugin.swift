@@ -9,10 +9,18 @@ import UserNotifications
 /// add-on's notification service and content extensions, which the app adds as extension targets. No logic of its
 /// own; never throws.
 public final class ClikgateRichPushPlugin: NSObject, FlutterPlugin {
+    private let channel: FlutterMethodChannel
+    /// Whether Dart listens for taps on an in-app message or the app's own action.
+    private var listening = false
+
+    init(channel: FlutterMethodChannel) {
+        self.channel = channel
+    }
+
     public static func register(with registrar: FlutterPluginRegistrar) {
-        let plugin = ClikgateRichPushPlugin()
-        registrar.addMethodCallDelegate(plugin, channel: FlutterMethodChannel(
-            name: "com.clikgate/rich_push", binaryMessenger: registrar.messenger()))
+        let channel = FlutterMethodChannel(name: "com.clikgate/rich_push", binaryMessenger: registrar.messenger())
+        let plugin = ClikgateRichPushPlugin(channel: channel)
+        registrar.addMethodCallDelegate(plugin, channel: channel)
         registrar.addApplicationDelegate(plugin)
     }
 
@@ -26,6 +34,18 @@ public final class ClikgateRichPushPlugin: NSObject, FlutterPlugin {
             // A clean-up of a shown rich push (the designs themselves are drawn by the extensions)
             let data = (call.arguments as? [String: Any])?["data"] as? [AnyHashable: Any] ?? [:]
             result(ClikgateRichPush.handleBackgroundPush(data, completion: {}))
+        case "listen":
+            listening = (call.arguments as? [String: Any])?["on"] as? Bool == true
+            ClikgateRichPush.onAction { [weak self] action in
+                guard let self = self, self.listening, action.kind == .message || action.kind == .custom else { return false }
+                self.channel.invokeMethod("action", arguments: [
+                    "type": action.kind.rawValue,
+                    "target": (action.kind == .message ? action.messageId : action.key) ?? "",
+                    "values": action.data,
+                ])
+                return true
+            }
+            result(true)
         default:
             result(FlutterMethodNotImplemented)
         }

@@ -8,6 +8,7 @@ Future<void> main() async {
   await Clikgate.configure(sdkKey: const String.fromEnvironment('SDK_KEY'));
   Clikgate.onDeepLink.listen((link) => debugPrint(link.path));
   // The add-on's whole public API, as an app uses it
+  await ClikgateRichPush.onAction((action) => debugPrint(action.target));
   await ClikgateRichPush.install(signingKeys: const [String.fromEnvironment('KEY')]);
   Clikgate.onDeepLink.listen((link) async => debugPrint('${await ClikgateRichPush.handleMessage({'path': link.path})}'));
   runApp(const BaseApp());

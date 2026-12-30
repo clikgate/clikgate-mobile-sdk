@@ -1,21 +1,25 @@
 #!/usr/bin/env bash
-# The size of clikgate_rich_push as an app gets it, and its limits: at most 65 KB (Android) and 130 KB (iOS) of
-# compressed download. The limits are the owner's decision and never change without the owner. Clikgate Engage for
-# Flutter and the Clikgate SDK for Flutter don't grow because of this package (it changes neither).
+# The size of clikgate_rich_push as an app gets it, and its limits: Android at most 90 KB (owner, 2026-12-30: the
+# core-only add-on Flutter apps need, 80.8 KB, plus the bridge, with a margin); iOS at most 130 KB, a figure the owner
+# sets again after the iOS add-on's trim. The limits are the owner's decision and never change without the owner.
+# Clikgate Engage for Flutter and the Clikgate SDK for Flutter don't grow because of this package (it changes neither).
 #
-# What is counted, per platform, compressed with gzip -9 (the compression a store download carries):
-#   1. the Dart code: an app with the Clikgate SDK and this package (tool/size_app/lib/main_rich_push.dart, which uses
-#      the whole public API) minus the same app without it (main_base.dart), both compiled ahead of time for a
-#      release build for arm64 with tree shaking, exactly as `flutter build` compiles an app's Dart code;
-#   2. the plugin's native side (one Kotlin class on Android, one Swift class on iOS), measured once and written
-#      down below with the checksum of the two files: when either changes, this check fails until it is measured
-#      again;
-#   3. the native rich push add-on the plugin brings, with everything it brings that the app doesn't already have:
-#      on Android com.clikgate:clikgate-engage-rich-push after the app's shrinker; on iOS the add-on's app part plus
-#      its notification service and content extensions. Taken from the
-#      native add-ons' own size checks (android/ and ios/ of this repository), and written down below with the
-#      add-on version they were measured for: a different version fails until measured again.
-# A part that wasn't measured is never counted as fitting: the check fails and says which.
+# What is counted, per platform:
+#   1. the Dart code, compressed with gzip -9 (as Clikgate Engage for Flutter counts its own): an app with the
+#      Clikgate SDK and this package (tool/size_app/lib/main_rich_push.dart, which uses the whole public API) minus
+#      the same app without it (main_base.dart), both compiled ahead of time for a release build for arm64 with tree
+#      shaking, exactly as `flutter build` compiles an app's Dart code;
+#   2. the plugin's native side as built, not compressed: Android its classes as a .dex (d8 --release, before the
+#      app's own shrinking, so an upper bound), iOS the code and data of the Swift class for arm64 -Osize; both from
+#      scripts/check_addon_bridges_android.sh and scripts/check_addon_bridges_ios.sh, written down below with the
+#      checksum of the two files: when either changes, this check fails until it is measured again;
+#   3. the native add-on the plugin brings, as built, not compressed, as the add-ons' own size checks measure it
+#      (android/scripts/check_size.sh, ios/scripts/check_size.sh): Android com.clikgate:clikgate-rich-push-core after
+#      R8 in an app with the Clikgate SDK alone; iOS the add-on's app part plus its notification service and content
+#      extensions. Written down below with the version it was measured for: another version fails until measured
+#      again.
+# Native parts are counted as built (the way their ceilings are set), the Dart code compressed. A part that wasn't
+# measured is never counted as fitting: the check fails and says which.
 #
 # Usage: tool/check_size.sh [--ios] [--keep] [--from <folder>]
 #   --ios    also measure iOS arm64 (needs macOS with Xcode's command-line tools)
@@ -25,20 +29,20 @@
 # Each compile takes a few minutes and about 2 GB of memory: on a shared machine run it through a lock.
 set -euo pipefail
 
-LIMIT_ANDROID_KB=65
+LIMIT_ANDROID_KB=90
 LIMIT_IOS_KB=130
-# The Android add-on carries the native Engage version; the iOS app part and extensions have their own line
-ADDON_VERSION=1.2.0
+ADDON_VERSION=1.0.0
 ADDON_IOS_VERSION=1.0.0
-# 2. The plugin's native side, compressed (gzip -9); empty: not measured yet. iOS measured 2026-12-30 with
-# scripts/check_addon_bridges_ios.sh (code and data of the Swift class, arm64 -Osize: 14,218 bytes, 4,455 compressed).
-# Android: measured once the add-on it calls can be built with it.
-GLUE_ANDROID_PACKED_BYTES=
-GLUE_IOS_PACKED_BYTES=4455
-GLUE_SOURCES_SHA=eb39d48adc1b56f52be3e6b0ca4cb6118db5bb39d8f05a1f399bf28578a99563
-# 3. The native add-on at ADDON_VERSION, compressed (gzip -9); empty: not measured yet
-ADDON_ANDROID_PACKED_BYTES=
-ADDON_IOS_PACKED_BYTES=
+# 2. The plugin's native side, as built (bytes); empty: not measured yet. Measured 2026-12-30: Android .dex 7,440
+# (3,788 compressed); iOS 16,408 (5,330 compressed).
+GLUE_ANDROID_BYTES=7440
+GLUE_IOS_BYTES=16408
+GLUE_SOURCES_SHA=59232a944f1808cc6194e992fcfd7d4edafc82464d632e2096c32f8f3a8c513c
+# 3. The native add-on, as built (bytes); empty: not measured yet. Android: 80.8 KB as android/scripts/check_size.sh
+# printed it for clikgate-rich-push-core 1.0.0 (2026-12-30). iOS: the add-on is being trimmed (first build 349.8 KB);
+# written here once its trimmed build is measured.
+ADDON_ANDROID_BYTES=82739
+ADDON_IOS_BYTES=
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
 FLUTTER="${FLUTTER:-$(command -v flutter || echo "$HOME/fvm/versions/3.35.4/bin/flutter")}"
@@ -50,7 +54,7 @@ while [ $# -gt 0 ]; do
     --ios) IOS=1; shift ;;
     --keep) KEEP=1; shift ;;
     --from) FROM="$2"; shift 2 ;;
-    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,33p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -86,9 +90,10 @@ ios() {
 }
 
 fail=0
-report() { # platform base-file full-file limit-kb glue-packed addon-packed addon-version
+report() { # platform base-file full-file limit-kb glue-bytes addon-bytes addon-version
   local dart total
   dart=$(( $(packed "$3") - $(packed "$2") ))
+  [ "$dart" -lt 0 ] && dart=0 # the add-on's Dart code is a few hundred bytes: compression can make it come out below 0
   printf "%s arm64, compressed: Dart code %s KB" "$1" "$(kb "$dart")"
   if [ -z "$5" ] || [ -z "$6" ]; then
     printf "; native side %s; native add-on %s\n" "${5:+$(kb "$5") KB}" "${6:+$(kb "$6") KB}"
@@ -97,7 +102,7 @@ report() { # platform base-file full-file limit-kb glue-packed addon-packed addo
     return
   fi
   total=$((dart + $5 + $6))
-  printf " + native side %s KB + native add-on %s KB = %s KB (limit %s KB)\n" "$(kb "$5")" "$(kb "$6")" "$(kb "$total")" "$4"
+  printf " + native side %s KB + native add-on %s KB (both as built) = %s KB (limit %s KB)\n" "$(kb "$5")" "$(kb "$6")" "$(kb "$total")" "$4"
   if [ "$total" -gt $(($4 * 1024)) ]; then
     echo "FAIL: $1: $(kb "$total") KB of compressed download is over the limit of $4 KB"
     fail=1
@@ -122,13 +127,13 @@ if [ -z "$FROM" ]; then
   android addon main_rich_push.dart
 fi
 report Android "$work/android-base/arm64-v8a/app.so" "$work/android-addon/arm64-v8a/app.so" "$LIMIT_ANDROID_KB" \
-  "$GLUE_ANDROID_PACKED_BYTES" "$ADDON_ANDROID_PACKED_BYTES" "$ADDON_VERSION"
+  "$GLUE_ANDROID_BYTES" "$ADDON_ANDROID_BYTES" "$ADDON_VERSION"
 if [ $IOS = 1 ]; then
   if [ -z "$FROM" ]; then
     ios base main_base.dart
     ios addon main_rich_push.dart
   fi
-  report iOS "$work/ios-base/App" "$work/ios-addon/App" "$LIMIT_IOS_KB" "$GLUE_IOS_PACKED_BYTES" "$ADDON_IOS_PACKED_BYTES" "$ADDON_IOS_VERSION"
+  report iOS "$work/ios-base/App" "$work/ios-addon/App" "$LIMIT_IOS_KB" "$GLUE_IOS_BYTES" "$ADDON_IOS_BYTES" "$ADDON_IOS_VERSION"
 fi
 [ $fail = 0 ] && echo "Size OK: clikgate_rich_push $pubspec_version is within its limits."
 exit $fail

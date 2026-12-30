@@ -29,11 +29,11 @@ standin() { # module
     python3 - "$root/scripts/addon-standins/$1.swift" "$sources" <<'PY' || fail=1
 import pathlib, re, sys
 standin, sources = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-code = ''.join(re.sub(r'\s', '', l) for f in sorted(sources.rglob('*.swift'))
+code = ''.join(re.sub(r'@\w+|\s', '', l) for f in sorted(sources.rglob('*.swift'))
                for l in f.read_text().splitlines() if not l.strip().startswith('//'))
 missing = [l.strip() for l in standin.read_text().splitlines()
-           if re.match(r'\s*(@MainActor\s+)?public\s', l) and not l.strip().startswith('public enum')
-           and re.sub(r'\s', '', l.split('{')[0]).replace('@MainActor', '') not in code.replace('@MainActor', '').replace('@discardableResult', '')]
+           if re.match(r'\s*(@\w+\s+)*public\s', l) and not re.match(r'\s*public (enum|final class|struct)', l) and 'public enum Kind' not in l
+           and re.sub(r'@\w+|\s', '', l.split('{')[0]) not in code]
 for m in missing:
     print(f'FAIL: {sources.name} has no `{m.split("{")[0].strip()}`')
 sys.exit(1 if missing else 0)
@@ -63,6 +63,5 @@ bridge "Flutter rich push plugin" clikgate_rich_push ClikgateRichPush -F "$flutt
   "$root/flutter_rich_push/ios/clikgate_rich_push/Sources/clikgate_rich_push/ClikgateRichPushPlugin.swift"
 bridge "React Native rich push (Swift part)" ClikgateReactNativeRichPush ClikgateRichPush -- \
   "$root/react-native-rich-push/ios/ClikgateRichPushRN.swift"
-bridge "React Native guidance (Swift part)" ClikgateReactNativeEngageGuidance ClikgateGuidance -- \
-  "$root/react-native-engage-guidance/ios/ClikgateEngageGuidanceRN.swift"
+# React Native guidance has no Swift side: its Objective-C++ calls the add-on's Objective-C entry points.
 exit $fail

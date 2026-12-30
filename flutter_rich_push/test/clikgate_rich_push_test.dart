@@ -97,6 +97,59 @@ void main() {
     });
   });
 
+  group('onAction', () {
+    Future<void> tap(Object? arguments, {String method = 'action'}) async {
+      await messenger.handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(MethodCall(method, arguments)),
+        (_) {},
+      );
+    }
+
+    test('tells the native side to hand taps over, and passes each one to the handler', () async {
+      answer((_) => true);
+      final got = <ClikgateRichPushAction>[];
+      await ClikgateRichPush.onAction(got.add);
+      expect(calls.single.method, 'listen');
+      expect(calls.single.arguments, {'on': true});
+      await tap({
+        'type': 'message',
+        'target': 'iam_01',
+        'values': {'a': '1', 'n': 2},
+      });
+      expect(got, hasLength(1));
+      expect(got.single.type, 'message');
+      expect(got.single.target, 'iam_01');
+      expect(got.single.values, {'a': '1'});
+    });
+
+    test('null stops it on the native side', () async {
+      answer((_) => true);
+      await ClikgateRichPush.onAction((_) {});
+      await ClikgateRichPush.onAction(null);
+      expect(calls.last.arguments, {'on': false});
+    });
+
+    test('a malformed call or one that is not a tap is ignored; an error in the handler stays there', () async {
+      answer((_) => true);
+      var count = 0;
+      await ClikgateRichPush.onAction((_) {
+        count++;
+        throw StateError('app bug');
+      });
+      await tap({'type': 1, 'target': 'x'});
+      await tap('nonsense');
+      await tap({'type': 'custom', 'target': 'k'}, method: 'other');
+      expect(count, 0);
+      await tap({'type': 'custom', 'target': 'k'});
+      expect(count, 1);
+    });
+
+    test('never throws without the plugin', () async {
+      await ClikgateRichPush.onAction((_) {});
+    });
+  });
+
   test('the version is the pubspec version', () {
     final pubspec = File('pubspec.yaml').readAsStringSync();
     expect(RegExp(r'^version: (.+)$', multiLine: true).firstMatch(pubspec)!.group(1), ClikgateRichPush.version);

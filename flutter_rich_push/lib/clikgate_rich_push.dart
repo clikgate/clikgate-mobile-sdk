@@ -9,6 +9,21 @@ library;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+/// A tap on a rich push, a slide or a button whose signed action opens a Clikgate in-app message or story, or one of
+/// the app's own actions: what [ClikgateRichPush.onAction] is given. A page of the app opens through
+/// `Clikgate.onDeepLink` and a web page in the browser, without this.
+@immutable
+class ClikgateRichPushAction {
+  const ClikgateRichPushAction({required this.type, required this.target, this.values = const {}});
+
+  /// `message` (an in-app message or story: [target] is its ID) or `custom` (your action: [target] is its key).
+  final String type;
+  final String target;
+
+  /// The action's values, as signed in the design.
+  final Map<String, String> values;
+}
+
 /// Rich push designs, drawn by the native add-ons.
 abstract final class ClikgateRichPush {
   /// The version of this package (pubspec.yaml).
@@ -42,9 +57,45 @@ abstract final class ClikgateRichPush {
   static Future<bool> handleMessage(Map<String, dynamic>? data) async =>
       data != null && data.isNotEmpty && await _call('handle', {'data': data}) == true;
 
+  /// Called on the app's main isolate with each tap on an in-app message or custom action (see
+  /// [ClikgateRichPushAction]), once the app is open. Without a handler such a tap just opens the app. Null stops.
+  static Future<void> onAction(void Function(ClikgateRichPushAction action)? handler) async {
+    _onAction = handler;
+    _channel.setMethodCallHandler(handler == null ? null : _received);
+    await _call('listen', {'on': handler != null});
+  }
+
+  static void Function(ClikgateRichPushAction action)? _onAction;
+
+  static Future<Object?> _received(MethodCall call) async {
+    final arguments = call.arguments;
+    final handler = _onAction;
+    if (call.method != 'action' || handler == null || arguments is! Map) return null;
+    final type = arguments['type'], target = arguments['target'], values = arguments['values'];
+    if (type is! String || target is! String) return null;
+    try {
+      handler(ClikgateRichPushAction(
+        type: type,
+        target: target,
+        values: {
+          if (values is Map)
+            for (final MapEntry(:key, :value) in values.entries)
+              if (key is String && value is String) key: value,
+        },
+      ));
+    } catch (_) {
+      // An error in the app's handler stays there
+    }
+    return null;
+  }
+
   /// Forgets an earlier [install], for tests.
   @visibleForTesting
-  static void resetForTesting() => _installed = false;
+  static void resetForTesting() {
+    _installed = false;
+    _onAction = null;
+    _channel.setMethodCallHandler(null);
+  }
 
   static Future<Object?> _call(String method, [Map<String, Object?>? arguments]) async {
     try {

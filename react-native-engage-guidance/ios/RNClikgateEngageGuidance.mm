@@ -2,6 +2,8 @@
 
 #import <UIKit/UIKit.h>
 
+// The guidance add-on is compiled into this pod's module (ios/BundledSDK); its Objective-C entry points are in the
+// module's generated header.
 #if __has_include(<ClikgateReactNativeEngageGuidance/ClikgateReactNativeEngageGuidance-Swift.h>)
 #import <ClikgateReactNativeEngageGuidance/ClikgateReactNativeEngageGuidance-Swift.h>
 #else
@@ -42,14 +44,17 @@ RCT_EXPORT_MODULE(ClikgateEngageGuidance)
   return NO;
 }
 
+// The guidance add-on's entry points are Objective-C (`ClikgateGuidance`, safe from any thread), so no Swift glue.
 - (NSNumber *)install
 {
   @try {
-    return @([ClikgateEngageGuidanceRN installWithFinder:^NSDictionary *(UIWindow *window) {
+    [ClikgateGuidance addAnchorFinder:^NSDictionary *(UIWindow *window) {
       NSMutableDictionary *found = [NSMutableDictionary new];
       RNClikgateCollectAnchors(window, found);
       return found;
-    }]);
+    }];
+    [ClikgateGuidance install];
+    return @YES;
   } @catch (NSException *exception) {
     return @NO;
   }

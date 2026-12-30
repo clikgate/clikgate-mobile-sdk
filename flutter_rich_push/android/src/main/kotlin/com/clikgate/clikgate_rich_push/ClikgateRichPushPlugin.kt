@@ -1,14 +1,15 @@
 package com.clikgate.clikgate_rich_push
 
 import android.content.Context
-import com.clikgate.messages.richpush.ClikgateRichPush
+import com.clikgate.richpush.ClikgateRichPush
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 
 /**
- * Android side of clikgate_rich_push: passes `install` and `handle` to the native rich push add-on
- * (com.clikgate:clikgate-engage-rich-push), which checks, fetches and draws the designs. No logic of its own; never throws.
+ * Android side of clikgate_rich_push: passes `install` and `handle` to the native rich push add-on for apps without
+ * native Clikgate Engage (com.clikgate:clikgate-rich-push-core), which checks, fetches and draws the designs, and
+ * hands Dart the taps that open an in-app message or the app's own action. No logic of its own; never throws.
  * Attached in every Flutter engine, so a background message handler can call it too.
  */
 class ClikgateRichPushPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
@@ -22,6 +23,7 @@ class ClikgateRichPushPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel?.setMethodCallHandler(null)
+        if (listening === channel) listening = null
         channel = null
         context = null
     }
@@ -30,8 +32,10 @@ class ClikgateRichPushPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         val context = context ?: return result.success(false)
         val answer = try {
             when (call.method) {
-                // The add-on takes the signing keys from the native Clikgate Engage
-                "install" -> ClikgateRichPush.install(context)
+                "install" -> ClikgateRichPush.install(
+                    context,
+                    call.argument<List<*>>("signingKeys").orEmpty().filterIsInstance<String>(),
+                )
                 // FCM data is a map of strings: anything else isn't part of a push and is left out
                 "handle" -> ClikgateRichPush.handle(
                     context,
@@ -39,11 +43,28 @@ class ClikgateRichPushPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         .mapNotNull { (k, v) -> if (k is String && v is String) k to v else null }
                         .toMap(),
                 )
+                "listen" -> {
+                    listening = if (call.argument<Boolean>("on") == true) channel else null
+                    ClikgateRichPush.setOnAction(if (listening != null) ::forward else null)
+                    true
+                }
                 else -> return result.notImplemented()
             }
         } catch (_: Throwable) {
             false
         }
         result.success(answer)
+    }
+
+    private companion object {
+        /** The channel of the engine whose Dart code listens for taps (the app's own, not a background one). */
+        @Volatile var listening: MethodChannel? = null
+
+        /** A tap on an in-app message or custom action, on the main thread: handed to Dart, which handles it. */
+        fun forward(type: String, target: String, values: Map<String, String>): Boolean {
+            val channel = listening ?: return false
+            channel.invokeMethod("action", mapOf("type" to type, "target" to target, "values" to values))
+            return true
+        }
     }
 }

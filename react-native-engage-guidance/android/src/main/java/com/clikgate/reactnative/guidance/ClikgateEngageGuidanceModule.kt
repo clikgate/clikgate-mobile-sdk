@@ -17,7 +17,7 @@ class ClikgateEngageGuidanceModule(reactContext: ReactApplicationContext) :
 
   override fun install(): Boolean = try {
     ClikgateGuidance.addAnchorFinder(::anchors)
-    ClikgateGuidance.install()
+    ClikgateGuidance.install(reactApplicationContext)
   } catch (_: Throwable) {
     false
   }
