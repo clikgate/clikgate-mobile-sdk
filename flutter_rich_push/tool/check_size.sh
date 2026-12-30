@@ -27,7 +27,9 @@ set -euo pipefail
 
 LIMIT_ANDROID_KB=65
 LIMIT_IOS_KB=130
+# The Android add-on carries the native Engage version; the iOS app part and extensions have their own line
 ADDON_VERSION=1.2.0
+ADDON_IOS_VERSION=1.0.0
 # 2. The plugin's native side, compressed (gzip -9); empty: not measured yet. iOS measured 2026-12-30 with
 # scripts/check_addon_bridges_ios.sh (code and data of the Swift class, arm64 -Osize: 14,218 bytes, 4,455 compressed).
 # Android: measured once the add-on it calls can be built with it.
@@ -84,13 +86,13 @@ ios() {
 }
 
 fail=0
-report() { # platform base-file full-file limit-kb glue-packed addon-packed
+report() { # platform base-file full-file limit-kb glue-packed addon-packed addon-version
   local dart total
   dart=$(( $(packed "$3") - $(packed "$2") ))
   printf "%s arm64, compressed: Dart code %s KB" "$1" "$(kb "$dart")"
   if [ -z "$5" ] || [ -z "$6" ]; then
     printf "; native side %s; native add-on %s\n" "${5:+$(kb "$5") KB}" "${6:+$(kb "$6") KB}"
-    echo "FAIL: $1: not measured: $([ -z "$5" ] && echo "the plugin's native side ")$([ -z "$6" ] && echo "the native add-on $ADDON_VERSION")(write the figures into tool/check_size.sh)"
+    echo "FAIL: $1: not measured: $([ -z "$5" ] && echo "the plugin's native side; ")$([ -z "$6" ] && echo "the native add-on $7; ")write the figures into tool/check_size.sh"
     fail=1
     return
   fi
@@ -120,13 +122,13 @@ if [ -z "$FROM" ]; then
   android addon main_rich_push.dart
 fi
 report Android "$work/android-base/arm64-v8a/app.so" "$work/android-addon/arm64-v8a/app.so" "$LIMIT_ANDROID_KB" \
-  "$GLUE_ANDROID_PACKED_BYTES" "$ADDON_ANDROID_PACKED_BYTES"
+  "$GLUE_ANDROID_PACKED_BYTES" "$ADDON_ANDROID_PACKED_BYTES" "$ADDON_VERSION"
 if [ $IOS = 1 ]; then
   if [ -z "$FROM" ]; then
     ios base main_base.dart
     ios addon main_rich_push.dart
   fi
-  report iOS "$work/ios-base/App" "$work/ios-addon/App" "$LIMIT_IOS_KB" "$GLUE_IOS_PACKED_BYTES" "$ADDON_IOS_PACKED_BYTES"
+  report iOS "$work/ios-base/App" "$work/ios-addon/App" "$LIMIT_IOS_KB" "$GLUE_IOS_PACKED_BYTES" "$ADDON_IOS_PACKED_BYTES" "$ADDON_IOS_VERSION"
 fi
 [ $fail = 0 ] && echo "Size OK: clikgate_rich_push $pubspec_version is within its limits."
 exit $fail
