@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
@@ -72,18 +73,21 @@ class Anchors extends ChangeNotifier {
     }
   }
 
-  /// The tree position of the first laid-out widget named [name]; null when none is.
-  BuildContext? contextOf(String name) {
+  /// The tree position of the first widget named [name] that is shown; null when none is.
+  BuildContext? contextOf(String name, {required Size screen}) {
     for (final handle in _byName[name] ?? const <AnchorHandle>[]) {
-      final box = handle.renderObject;
-      if (box is RenderBox && box.attached && box.hasSize && !box.size.isEmpty) return handle.context;
+      if (_shown(handle, screen) != null) return handle.context;
     }
     return null;
   }
 
-  /// Where the anchor [name] is: the first of its widgets that is laid out with a size, preferring one that is on
-  /// a [screen] of this size (logical pixels, origin at the top left). Null when none is laid out, attached and
-  /// larger than nothing: the anchor is then "not found", and its position is never guessed.
+  /// Where the anchor [name] is: the first of its widgets that is laid out with a size, preferring one that is
+  /// shown on a [screen] of this size (logical pixels, origin at the top left). Null when none is laid out,
+  /// attached and larger than nothing: the anchor is then "not found", and its position is never guessed.
+  ///
+  /// Shown (`visible`) means: its page is the one in front, it isn't in a hidden tab or an offstage widget, nothing
+  /// above it is fully transparent, and some of it is inside every clip above it and on the screen. Only then may a
+  /// bubble point at it.
   AnchorFrame? frame(String name, {required Size screen}) {
     AnchorFrame? found;
     for (final handle in _byName[name] ?? const <AnchorHandle>[]) {
@@ -91,10 +95,36 @@ class Anchors extends ChangeNotifier {
       if (box is! RenderBox || !box.attached || !box.hasSize || box.size.isEmpty) continue;
       final rect = MatrixUtils.transformRect(box.getTransformTo(null), Offset.zero & box.size);
       if (rect.isEmpty || !rect.isFinite) continue;
-      final frame = AnchorFrame(rect, visible: rect.overlaps(Offset.zero & screen));
-      if (frame.visible) return frame;
-      found ??= frame;
+      if (_shown(handle, screen) != null) return AnchorFrame(rect, visible: true);
+      found ??= AnchorFrame(rect, visible: false);
     }
     return found;
+  }
+
+  /// The part of [handle]'s widget that is on screen, in window coordinates; null when none is.
+  static Rect? _shown(AnchorHandle handle, Size screen) {
+    final box = handle.renderObject;
+    final context = handle.context;
+    if (box is! RenderBox || context == null || !box.attached || !box.hasSize || box.size.isEmpty) return null;
+    if (!(ModalRoute.of(context)?.isCurrent ?? true) || !TickerMode.getNotifier(context).value) return null;
+    var rect = Offset.zero & box.size;
+    RenderObject child = box;
+    var parent = box.parent;
+    // Up to the view: what the view itself does (the screen's pixel density) isn't part of window coordinates
+    while (parent != null && parent is! RenderView) {
+      if (parent is RenderOffstage && parent.offstage) return null;
+      if (parent is RenderOpacity && parent.opacity == 0) return null;
+      if (parent is RenderAnimatedOpacity && parent.opacity.value == 0) return null;
+      final transform = Matrix4.identity();
+      parent.applyPaintTransform(child, transform);
+      rect = MatrixUtils.transformRect(transform, rect);
+      final clip = parent.describeApproximatePaintClip(child);
+      if (clip != null) rect = rect.intersect(clip);
+      if (rect.isEmpty || !rect.isFinite) return null;
+      child = parent;
+      parent = parent.parent;
+    }
+    rect = rect.intersect(Offset.zero & screen);
+    return rect.isEmpty ? null : rect;
   }
 }

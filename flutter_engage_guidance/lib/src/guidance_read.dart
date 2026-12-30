@@ -32,7 +32,7 @@ class GuidanceStep {
 /// A tooltip, a spotlight or coach marks, read from its signed text.
 class GuidanceLayout {
   const GuidanceLayout(this.format, this.steps,
-      {this.autoDismissSeconds, this.controls = const {}, this.counter = true});
+      {this.autoDismissSeconds, this.controls = const {}, this.controlsLayout, this.counter = true});
 
   final String format;
   final List<GuidanceStep> steps;
@@ -42,6 +42,10 @@ class GuidanceLayout {
 
   /// Coach marks: the text ids of the `next`, `back`, `skip` and `done` controls.
   final Map<String, String> controls;
+
+  /// Coach marks: the four control texts as one layout of text blocks (never drawn), so Engage picks their words
+  /// in the person's language and cleans them exactly as it does a bubble's.
+  final ParsedMessage? controlsLayout;
 
   /// Coach marks: "2 / 3" is shown.
   final bool counter;
@@ -70,6 +74,10 @@ class GuidanceManifest {
   final int refreshSeconds;
   final List<GuidanceRead> messages = [];
   final List<(String, int, String)> refused = [];
+
+  /// What the check learned for good (newer versions, withdrawals, revoked keys), to be stored before anything in
+  /// [messages] is used; null when nothing new was learned.
+  String? state;
 }
 
 /// What the check of one guidance manifest is given. Everything but [body] comes from the app and from what Engage
@@ -139,7 +147,8 @@ GuidanceManifest? readGuidance(GuidanceJob job) {
   final read = GuidanceManifest({
     for (final entry in decoded.entries)
       if (entry.key != 'messages' && entry.key != 'revocations' && entry.key != 'withdrawals') entry.key: entry.value,
-  }, refresh is int ? refresh.clamp(60, 86400) : 300);
+  }, refresh is int ? refresh.clamp(60, 86400) : 300)
+    ..state = answer.state;
   for (final refusal in answer.refused) {
     final id = refusal.id;
     final version = refusal.version;
@@ -244,10 +253,21 @@ GuidanceLayout parseGuidance(Object? format, Object? content) {
   _only(controls, [..._controlKeys, 'counter']);
   final counter = controls['counter'] ?? true;
   if (counter is! bool) _bad();
-  return GuidanceLayout(format, read, controls: {
+  final ids = {
     for (final name in _controlKeys)
       name: switch (controls[name]) { final String id => id, _ => _bad() },
-  }, counter: counter);
+  };
+  final words = LayoutParser.parse('dialog', {
+    'schema_version': json['schema_version'],
+    'root': {
+      'id': 'controls',
+      'type': 'container',
+      'children': [
+        for (final MapEntry(:key, :value) in ids.entries) {'id': 'control_$key', 'type': 'text', 'text': value},
+      ],
+    },
+  });
+  return GuidanceLayout(format, read, controls: ids, controlsLayout: words, counter: counter);
 }
 
 (String, Placement) _anchor(Object? value) {

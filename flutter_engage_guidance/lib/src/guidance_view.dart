@@ -3,13 +3,14 @@
 // ignore_for_file: implementation_imports
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show FlutterView;
 
 import 'package:clikgate_engage/src/host/back.dart' show BackEntry;
 import 'package:clikgate_engage/src/layout/plan.dart' show PlacedBlock;
 import 'package:clikgate_engage/src/runtime/extensions.dart' show ActionSource;
 import 'package:clikgate_engage/src/runtime/pipeline.dart' show Prepared;
-import 'package:clikgate_engage/src/safety/clock.dart' show GuardSite;
-import 'package:clikgate_engage/src/safety/guard.dart' show Guard, MessageSession;
+import 'package:clikgate_engage/src/safety/clock.dart' show MsgClock;
+import 'package:clikgate_engage/src/safety/guard.dart' show MessageSession;
 import 'package:clikgate_engage/src/view/surface.dart' show MessageSurface;
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
@@ -56,6 +57,9 @@ class _GuidanceViewState extends State<GuidanceView> {
   double _width = 0;
   final FocusNode _focus = FocusNode(debugLabel: 'clikgate guidance');
 
+  /// Where keyboard focus was before the bubble took it: it goes back there when the bubble goes.
+  FocusNode? _before;
+
   GuidanceShowing get showing => widget.showing;
   GuidanceLayout get layout => showing.item.layout;
   GuidanceStep get step => layout.steps[_step];
@@ -63,9 +67,9 @@ class _GuidanceViewState extends State<GuidanceView> {
   @override
   void initState() {
     super.initState();
-    _watch = Timer.periodic(const Duration(milliseconds: 200), (_) => Guard.call(GuardSite.timer, null, _follow));
+    _watch = Timer.periodic(const Duration(milliseconds: 200), (_) => _safely(_follow));
     // Back is the bubble's while it is up: the page it points into doesn't leave under it
-    final anchor = Anchors.instance.contextOf(step.anchor);
+    final anchor = Anchors.instance.contextOf(step.anchor, screen: _screenOf(WidgetsBinding.instance.platformDispatcher.views));
     final route = anchor == null ? null : ModalRoute.of(anchor);
     if (route != null) {
       final back = _back = BackEntry(() => _dismiss('back'));
@@ -84,8 +88,14 @@ class _GuidanceViewState extends State<GuidanceView> {
 
   void _prepare(double width) {
     _width = width;
-    _session?.close();
+    // A session this view ends itself (the next step, a new width) takes nothing down
+    _session
+      ?..onHide = null
+      ..close();
     final session = _session = MessageSession(showing.ref);
+    // When Engage ends the session (a drawing fault, low memory, messages paused), the whole bubble goes: its dim,
+    // its controls and its frame too
+    session.onHide = () => Timer.run(() => widget.runtime.close('gone'));
     final runtime = widget.runtime.runtime;
     unawaited(runtime.pipeline.prepare(session, showing.requests[_step], runtime.around(context, width)).then((ready) {
       if (!mounted || session != _session || showing.closed) return;
@@ -94,21 +104,29 @@ class _GuidanceViewState extends State<GuidanceView> {
         _prepared = ready;
         _in = true;
       });
+      // It is up: Engage takes its "being drawn" note off, as for its own pop-ups
+      runtime.pipeline.shown(session);
+      widget.runtime.firstUp(showing);
       _arm();
-    }));
+    }, onError: (Object _) => widget.runtime.close('gone')));
   }
 
   /// A bubble just came up: its view is counted after a second on screen, and focus moves to it.
   void _arm() {
     _view?.cancel();
     final at = _step;
-    _view = Guard.later(() {
-      if (mounted && !showing.closed && _step == at && (_frame?.visible ?? false)) widget.runtime.viewed(showing, at, 1000);
-    }, const Duration(seconds: 1));
+    _view = Timer(const Duration(seconds: 1), () => _safely(() {
+          if (mounted && !showing.closed && _step == at && (_frame?.visible ?? false)) widget.runtime.viewed(showing, at, 1000);
+        }));
+    // A tooltip that closes by itself waits for nobody using a screen reader, who may not have reached it yet
     final seconds = layout.autoDismissSeconds;
-    if (seconds != null && _auto == null) _auto = Guard.later(() => _dismiss('auto'), Duration(seconds: seconds));
+    if (seconds != null && _auto == null && !MediaQuery.accessibleNavigationOf(context)) {
+      _auto = Timer(Duration(seconds: seconds), () => _safely(() => _dismiss('auto')));
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _focus.requestFocus();
+      if (!mounted) return;
+      _before ??= FocusManager.instance.primaryFocus;
+      _focus.requestFocus();
     });
   }
 
@@ -117,6 +135,18 @@ class _GuidanceViewState extends State<GuidanceView> {
   Size _screen() {
     final view = View.maybeOf(context);
     return view == null ? Size.zero : view.physicalSize / view.devicePixelRatio;
+  }
+
+  static Size _screenOf(Iterable<FlutterView> views) =>
+      views.isEmpty ? Size.zero : views.first.physicalSize / views.first.devicePixelRatio;
+
+  /// A fault in the bubble ends the bubble, and goes no further.
+  void _safely(void Function() run) {
+    try {
+      run();
+    } catch (_) {
+      widget.runtime.close('gone');
+    }
   }
 
   /// Keeps the bubble beside its anchor as the screen scrolls; an anchor that went away takes it down (a coach
@@ -151,7 +181,10 @@ class _GuidanceViewState extends State<GuidanceView> {
 
   void _tap(String? blockId) {
     final prepared = _prepared;
-    if (prepared == null || !prepared.session.alive) return;
+    // One tap at a time, and none once the message's signed time has ended
+    final entry = showing.item.entry;
+    final ended = entry.notAfterMs > 0 && MsgClock.wallMs() >= entry.notAfterMs;
+    if (prepared == null || !prepared.session.alive || showing.acting || ended) return;
     final frame = prepared.frames.first;
     final kept = frame.plan.hitAreas.any((area) => area.id == blockId);
     final action = blockId == null ? frame.tap : (kept ? frame.actions[blockId] : null);
@@ -161,9 +194,11 @@ class _GuidanceViewState extends State<GuidanceView> {
       if (placed.block.id == blockId) block = placed;
     }
     final source = ActionSource(showing.ref, showing.showId, frame.plan, block, step.id);
+    showing.acting = true;
     unawaited(widget.runtime.tapped(action, source, prepared.request.values, step.id).then((closes) {
+      showing.acting = false;
       if (closes && mounted) widget.runtime.close('action');
-    }, onError: (Object _) {}));
+    }, onError: (Object _) => showing.acting = false));
   }
 
   @override
@@ -171,12 +206,16 @@ class _GuidanceViewState extends State<GuidanceView> {
     _watch?.cancel();
     _view?.cancel();
     _auto?.cancel();
-    _session?.close();
+    _session
+      ?..onHide = null
+      ..close();
     final back = _back;
     if (back != null) {
       back.done();
       _route?.unregisterPopEntry(back);
     }
+    final before = _before;
+    if (before != null && before.context != null && _focus.hasFocus) before.requestFocus();
     _focus.dispose();
     widget.runtime.gone(showing);
     super.dispose();
@@ -229,7 +268,10 @@ class _GuidanceViewState extends State<GuidanceView> {
         explicitChildNodes: true,
         scopesRoute: layout.spotlight,
         namesRoute: layout.spotlight,
+        // A tooltip isn't a page of its own: it is announced when it comes up
+        liveRegion: !layout.spotlight,
         label: layout.spotlight ? words['message'] : null,
+        onDismiss: () => _dismiss('back'),
         child: SizedBox(width: _width, child: bubble),
       ),
     );
@@ -249,7 +291,8 @@ class _GuidanceViewState extends State<GuidanceView> {
         Positioned.fill(
             child: Listener(behavior: HitTestBehavior.translucent, onPointerDown: (_) => _dismiss('outside'))),
       CustomSingleChildLayout(
-        delegate: _Place(frame.rect, step.placement, Directionality.of(context) == TextDirection.rtl, _width),
+        delegate: _Place(frame.rect, step.placement, Directionality.of(context) == TextDirection.rtl, _width,
+            MediaQuery.paddingOf(context)),
         child: bubble,
       ),
     ];
@@ -274,16 +317,20 @@ class _GuidanceViewState extends State<GuidanceView> {
       padding: const EdgeInsetsDirectional.fromSTEB(8, 0, 8, 4),
       child: DefaultTextStyle(
         style: TextStyle(color: ink, fontSize: 15, fontWeight: FontWeight.w600),
-        child: Row(children: [
-          if (layout.counter) Padding(padding: const EdgeInsetsDirectional.only(start: 8, end: 4), child: Text(count)),
-          if (!last) _Control(label: word('skip'), ink: ink, onTap: () => _dismiss('skip')),
-          const Spacer(),
-          if (_step > 0) _Control(label: word('back'), ink: ink, onTap: () => _go(_step - 1)),
-          _Control(
-            label: word(last ? 'done' : 'next'),
-            ink: ink,
-            onTap: last ? () => _dismiss('done') : () => _go(_step + 1),
-          ),
+        // Long words (or large text) move the forward controls to a line of their own, never off the bubble
+        child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+            if (layout.counter) Padding(padding: const EdgeInsetsDirectional.only(start: 8, end: 4), child: Text(count)),
+            if (!last) _Control(label: word('skip'), ink: ink, onTap: () => _dismiss('skip')),
+          ]),
+          Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+            if (_step > 0) _Control(label: word('back'), ink: ink, onTap: () => _go(_step - 1)),
+            _Control(
+              label: word(last ? 'done' : 'next'),
+              ink: ink,
+              onTap: last ? () => _dismiss('done') : () => _go(_step + 1),
+            ),
+          ]),
         ]),
       ),
     );
@@ -364,12 +411,13 @@ class _Dim extends CustomPainter {
 /// Puts the bubble beside the anchor: where its placement says when it fits there, else below, else above; always
 /// inside the screen's edges. `start` and `end` follow the reading direction.
 class _Place extends SingleChildLayoutDelegate {
-  const _Place(this.anchor, this.placement, this.rtl, this.width);
+  const _Place(this.anchor, this.placement, this.rtl, this.width, this.safe);
 
   final Rect anchor;
   final Placement placement;
   final bool rtl;
   final double width;
+  final EdgeInsets safe;
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
@@ -377,28 +425,31 @@ class _Place extends SingleChildLayoutDelegate {
 
   @override
   Offset getPositionForChild(Size size, Size child) =>
-      placeBubble(anchor, placement, rtl: rtl, screen: size, bubble: child);
+      placeBubble(anchor, placement, rtl: rtl, screen: size, bubble: child, safe: safe);
 
   @override
   bool shouldRelayout(_Place old) =>
-      old.anchor != anchor || old.placement != placement || old.rtl != rtl || old.width != width;
+      old.anchor != anchor || old.placement != placement || old.rtl != rtl || old.width != width || old.safe != safe;
 }
 
-/// Where a bubble of size [bubble] goes beside [anchor] on a [screen]: the top-left corner.
+/// Where a bubble of size [bubble] goes beside [anchor] on a [screen]: the top-left corner. It keeps [edge] from the
+/// screen's edges and from what the system covers ([safe]: the status bar, a notch, the home indicator).
 @visibleForTesting
-Offset placeBubble(Rect anchor, Placement placement, {required bool rtl, required Size screen, required Size bubble}) {
-  double clampX(double x) => x.clamp(edge, math.max(edge, screen.width - bubble.width - edge));
-  double clampY(double y) => y.clamp(edge, math.max(edge, screen.height - bubble.height - edge));
-  final fitsBelow = anchor.bottom + gap + bubble.height <= screen.height - edge;
-  final fitsAbove = anchor.top - gap - bubble.height >= edge;
+Offset placeBubble(Rect anchor, Placement placement,
+    {required bool rtl, required Size screen, required Size bubble, EdgeInsets safe = EdgeInsets.zero}) {
+  final left = edge + safe.left, right = edge + safe.right, top = edge + safe.top, bottom = edge + safe.bottom;
+  double clampX(double x) => x.clamp(left, math.max(left, screen.width - bubble.width - right));
+  double clampY(double y) => y.clamp(top, math.max(top, screen.height - bubble.height - bottom));
+  final fitsBelow = anchor.bottom + gap + bubble.height <= screen.height - bottom;
+  final fitsAbove = anchor.top - gap - bubble.height >= top;
   final centeredX = clampX(anchor.center.dx - bubble.width / 2);
   Offset below() => Offset(centeredX, clampY(anchor.bottom + gap));
   Offset above() => Offset(centeredX, clampY(anchor.top - gap - bubble.height));
-  final left = (placement == Placement.start) != rtl;
+  final before = (placement == Placement.start) != rtl;
   switch (placement) {
     case Placement.start || Placement.end:
-      final x = left ? anchor.left - gap - bubble.width : anchor.right + gap;
-      if (x >= edge && x + bubble.width <= screen.width - edge) {
+      final x = before ? anchor.left - gap - bubble.width : anchor.right + gap;
+      if (x >= left && x + bubble.width <= screen.width - right) {
         return Offset(x, clampY(anchor.center.dy - bubble.height / 2));
       }
       return fitsBelow || !fitsAbove ? below() : above();

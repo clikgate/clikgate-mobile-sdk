@@ -10,13 +10,18 @@ import 'package:clikgate_engage/src/assets/http.dart' show MessageHttp;
 import 'package:clikgate_engage/src/features/contracts.dart' show Catalog, Entry, MessageEvent, RuleContext;
 import 'package:clikgate_engage/src/features/features.dart' show Features;
 import 'package:clikgate_engage/src/layout/blocks.dart' show MessageBlocks;
+import 'package:clikgate_engage/src/layout/model.dart' show ParsedMessage;
 import 'package:clikgate_engage/src/runtime/extensions.dart' show ActionSource, RenderRequest;
 import 'package:clikgate_engage/src/runtime/runtime.dart' show MessagesRuntime;
-import 'package:clikgate_engage/src/safety/clock.dart' show GuardSite, MsgClock;
-import 'package:clikgate_engage/src/safety/guard.dart' show Guard, MessageRef, Safety;
+import 'package:clikgate_engage/src/safety/clock.dart' show MsgClock;
+import 'package:clikgate_engage/src/safety/guard.dart' show MessageRef, Safety;
 import 'package:clikgate_engage/src/safety/reasons.dart' show SkipReason;
 import 'package:clikgate_engage/src/safety/work.dart' show Work;
 import 'package:clikgate_engage/src/trust/actions.dart' show ActionKind, SafeAction;
+import 'package:clikgate_engage/src/trust/bytes.dart' show Bytes;
+import 'package:clikgate_engage/src/trust/hash.dart' show Sha256;
+import 'package:clikgate_engage/src/trust/seal.dart' show SigningState;
+import 'package:clikgate_engage/src/view/guarded.dart' show ErrorNet;
 import 'package:flutter/widgets.dart';
 
 import 'anchor_report.dart';
@@ -33,6 +38,18 @@ class GuidanceEntry {
 
   /// The screen it shows on (as Engage names screens); null: none, and it never shows.
   String? get screen => Entry.text(entry.message['screen']) ?? Entry.text(entry.trigger?['screen']);
+
+  /// The same signed message as Engage sees it, with [layout] as its layout: Engage picks the words, values and
+  /// pictures a layout uses, so each bubble (and the coach marks' controls) gets its own.
+  Entry withLayout(ParsedMessage layout) => Entry(
+        ref: entry.ref,
+        message: entry.message,
+        parsed: layout,
+        delivery: entry.delivery,
+        notBeforeMs: entry.notBeforeMs,
+        notAfterMs: entry.notAfterMs,
+        stamp: entry.stamp,
+      );
 }
 
 /// What is shown: the message, one request per bubble, and the number of this showing.
@@ -44,6 +61,15 @@ class GuidanceShowing {
   final int showId;
   final OverlayEntry overlay;
   bool closed = false;
+
+  /// The steps whose view was counted in this showing: each once, whatever is drawn again.
+  final Set<int> counted = {};
+
+  /// It took one of the session's pop-up slots (once its first bubble was up).
+  bool slotTaken = false;
+
+  /// A tap is being carried out: another one does nothing meanwhile.
+  bool acting = false;
 
   MessageRef get ref => item.entry.ref;
 }
@@ -81,8 +107,18 @@ class GuidanceRuntime {
   List<GuidanceEntry> entries = const [];
   String? _etag;
   int _fetchedAt = -(1 << 52);
-  int _refreshMs = 300000;
+  int _refreshMs = 60000;
+  int _fails = 0;
+  int _engageFetch = -1;
+  int _scannedAt = -(1 << 52);
   bool _fetching = false;
+
+  /// The guidance manifest's own values (for placeholders) and goals done: worked out for the messages it lists.
+  Map<Object?, Object?> _values = const {};
+  Set<String> _goals = const {};
+
+  /// How long to wait after the n-th failure in a row, in seconds (as Engage waits for its own calls).
+  static const List<int> backoff = [60, 120, 240, 480, 900];
   String? _mode;
   String? _screen;
   int _visitAt = 0;
@@ -96,7 +132,7 @@ class GuidanceRuntime {
   /// Starts watching. Safe to call more than once.
   void start() {
     if (_tick != null) return;
-    _tick = Timer.periodic(const Duration(milliseconds: 500), (_) => Guard.call(GuardSite.timer, null, _onTick));
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) => _safely(_onTick));
     Anchors.instance.addListener(_anchorsChanged);
   }
 
@@ -107,11 +143,29 @@ class GuidanceRuntime {
     close('gone');
   }
 
-  void _anchorsChanged() => Guard.call(GuardSite.callback, null, consider);
+  void _anchorsChanged() => _safely(consider);
+
+  /// Runs [run]; a fault in guidance ends the guidance that is up and goes no further (it never counts against
+  /// Engage's own safety limits, and never reaches the app).
+  void _safely(void Function() run) {
+    try {
+      run();
+    } catch (_) {
+      close('gone');
+    }
+  }
+
+  /// Runs [work] in the background; whatever it throws stays here.
+  void _later(Future<void> Function() work) => unawaited(Future<void>.sync(work).catchError((Object _) {}));
 
   void _onTick() {
     final mode = runtime.gate.current;
     if (mode == null || !features.started) {
+      if (up != null) close('gone');
+      return;
+    }
+    // Nothing happens while the app is away: no call, no scan
+    if (!runtime.ambient.inFront) {
       if (up != null) close('gone');
       return;
     }
@@ -120,10 +174,12 @@ class GuidanceRuntime {
       entries = const [];
       _etag = null;
       _fetchedAt = -(1 << 52);
+      _engageFetch = -1;
+      _fails = 0;
     }
     final now = MsgClock.raw() ~/ 1000;
-    if (!_fetching && now - _fetchedAt >= _refreshMs) unawaited(fetch());
-    if (!_addonSent) unawaited(reportAddon());
+    if (_due(now)) _later(fetch);
+    if (!_addonSent) _later(reportAddon);
     final screen = features.screens.screen;
     if (screen != _screen) {
       _screen = screen;
@@ -132,11 +188,26 @@ class GuidanceRuntime {
       if (up != null) close('gone');
     }
     final showing = up;
-    if (showing != null && (runtime.overlay.up != null || runtime.stories.showing || !runtime.ambient.inFront)) {
-      close('gone');
+    if (showing != null && (runtime.overlay.up != null || runtime.stories.showing)) close('gone');
+    if (mode.mode == 'test' && screen != null && now - _scannedAt >= 5000) {
+      _scannedAt = now;
+      _later(() => reportAnchors(screen));
     }
-    if (mode.mode == 'test' && screen != null) unawaited(reportAnchors(screen));
     consider();
+  }
+
+  /// The guidance manifest is asked for when the add-on wakes and each time Engage asks for its own manifest
+  /// (which it does when Clikgate says something changed), never sooner than the manifest's `refresh_seconds`
+  /// after the last call, and after a failure only once the wait for it is over (60 s, then 2, 4, 8 and 15 min).
+  bool _due(int nowMs) {
+    if (_fetching) return false;
+    final mode = runtime.gate.current;
+    if (mode == null || !runtime.keysFit(mode.mode)) return false;
+    final since = nowMs - _fetchedAt;
+    if (_fails > 0) return since >= backoff[(_fails - 1).clamp(0, backoff.length - 1)] * 1000;
+    final first = _engageFetch < 0;
+    final engageAsked = features.manifest.lastFetchMs != _engageFetch;
+    return (first || engageAsked) && since >= _refreshMs;
   }
 
   /// Asks for the guidance manifest (Engage's client, its hourly cap and its headers) and takes in what passed
@@ -148,6 +219,8 @@ class GuidanceRuntime {
     if (!runtime.calls.take(manifestPath, false)) return;
     _fetching = true;
     _fetchedAt = MsgClock.raw() ~/ 1000;
+    _engageFetch = features.manifest.lastFetchMs;
+    var ok = false;
     try {
       final texts = features.texts;
       final version = features.appVersion;
@@ -157,11 +230,38 @@ class GuidanceRuntime {
             'Clikgate-App-Language': texts.language,
             'Clikgate-Phone-Language': texts.phoneLanguage,
             'Clikgate-App-Languages': (texts.languages.isEmpty ? [texts.language] : texts.languages).take(100).join(','),
-            if (_etag != null && entries.isNotEmpty) 'If-None-Match': _etag!,
+            if (_etag != null) 'If-None-Match': _etag!,
           },
           maxBytes: maxGuidanceBytes);
-      if (answer == null || answer.status != 200 || runtime.gate.current?.mode != mode.mode) return;
+      if (runtime.gate.current?.mode != mode.mode || answer == null) return;
+      if (answer.status == 304) {
+        ok = true;
+        return;
+      }
+      if (answer.status == 401 || answer.status == 403 || answer.status == 410) {
+        // Not for this app now (the switch is off, the key refused): nothing held is shown
+        entries = const [];
+        _etag = null;
+        close('gone');
+        return;
+      }
+      if (answer.status != 200) return;
       final files = runtime.files;
+      final engageState = await files.readText(mode.signingFile);
+      // Engage's memory can't be read (a file cut off half way): nothing is checked until it can
+      if (engageState != null && !SigningState.readable(engageState)) return;
+      final ownFile = '${mode.folder}/$_signingFile-${mode.mode}.json';
+      final ownState = await files.readText(ownFile);
+      final memory = SigningState.decode(engageState);
+      final own = SigningState.decode(ownState != null && SigningState.readable(ownState) ? ownState : null);
+      for (final MapEntry(:key, :value) in own.entries.entries) {
+        if (key.startsWith('#')) {
+          memory.entries[key] = 0;
+        } else {
+          memory.saw(key, value);
+        }
+      }
+      final before = SigningState.decode(memory.encode());
       final job = GuidanceJob(
         body: answer.body,
         keys: List<String>.of(runtime.signingKeys),
@@ -169,7 +269,7 @@ class GuidanceRuntime {
         platform: mode.facts.platform,
         identifier: mode.facts.identifier,
         nowSeconds: MsgClock.wallMs() ~/ 1000,
-        state: await files.readText(mode.signingFile),
+        state: memory.encode(),
         held: await files.readText(mode.settingsFile),
         blocks: MessageBlocks.installed,
       );
@@ -180,13 +280,21 @@ class GuidanceRuntime {
         return;
       }
       if (read == null || runtime.gate.current?.mode != mode.mode) return;
+      // What this check learned for good (newer versions, withdrawals, revoked keys) goes to the add-on's own file
+      // first, never to Engage's; when it can't be written, nothing this phone hadn't seen before is used
+      final state = read.state;
+      final remembered = state == null || await files.writeText(ownFile, state);
       _refreshMs = read.refreshSeconds * 1000;
+      final catalog = Catalog(read.json);
+      _values = catalog.values;
+      _goals = catalog.goalsDone;
       for (final (id, version, detail) in read.refused) {
         Safety.note(MessageRef(id, version), SkipReason.signatureInvalid, detail);
       }
       final taken = <GuidanceEntry>[];
       for (final item in read.messages) {
         final sealed = item.sealed;
+        if (!remembered && before.newest(sealed.id) < sealed.version) continue;
         final ref = MessageRef(sealed.id, sealed.version, variant: sealed.variant, preview: sealed.preview);
         final layout = item.layout;
         if (layout == null) {
@@ -208,11 +316,18 @@ class GuidanceRuntime {
       taken.sort((a, b) => b.entry.priority.compareTo(a.entry.priority));
       entries = taken;
       _etag = answer.etag;
+      ok = true;
+      // What is up and no longer listed goes
+      final showing = up;
+      if (showing != null && !taken.any((item) => item.entry.ref.key == showing.ref.key)) close('gone');
       consider();
     } finally {
       _fetching = false;
+      _fails = ok ? 0 : (_fails + 1).clamp(1, backoff.length);
     }
   }
+
+  static const String _signingFile = 'guidance-signing';
 
   RuleContext _rules(int now) {
     final views = PlatformDispatcher.instance.views;
@@ -234,6 +349,9 @@ class GuidanceRuntime {
     final ctx = _rules(now);
     if (!Features.rules.scheduled(entry.schedule, ctx)) return false;
     if (!Features.rules.conditions(entry.conditions, ctx)) return false;
+    // A goal the guidance manifest says is done (Engage's own manifest may not list it)
+    final goal = Entry.text(entry.limits['goal_key']);
+    if (entry.limits['stop_after_goal'] == true && goal != null && _goals.contains(goal)) return false;
     // Engage's limiter: the message's own limits, the person-level caps and pop-ups per session
     if (features.ledger.blocked(entry, catalog, now, overlay: true) != null) return false;
     return Safety.mayShow(entry.ref);
@@ -289,30 +407,53 @@ class GuidanceRuntime {
       ];
       if (store == null || needs.contains(null) || !await store.ready(needs.cast<AssetNeed>())) return;
     }
-    final context = Anchors.instance.contextOf(anchor);
+    // The person may have moved on while the pictures were looked at
+    if (features.screens.screen != item.screen || up != null || !runtime.overlay.canShow()) return;
+    final context = Anchors.instance.contextOf(anchor, screen: _screenSize());
     final overlay = context == null || !context.mounted ? null : Overlay.maybeOf(context, rootOverlay: true);
-    final choice = features.texts.choose(entry, catalog, catalog.values, catalog.goalsDone);
-    if (overlay == null || choice == null || up != null || !runtime.overlay.canShow()) return;
-    final policy = features.manifest.policyOf(entry);
-    final requests = [
-      for (final step in item.layout.steps)
-        RenderRequest(
-          ref: entry.ref,
-          message: step.layout,
-          texts: choice.texts,
-          policy: policy,
-          assets: assets,
-          values: choice.values,
-          theme: features.theme.tokens,
-          rtl: choice.rtl,
-          goalsDone: catalog.goalsDone,
-          textScaleCap: catalog.textScaleCap,
-          images: choice.images,
-          local: entry.localNames(catalog.variableMaxLength),
-        ),
-    ];
+    if (overlay == null) return;
+    final requests = this.requests(item, catalog);
+    if (requests == null) return;
     present(item, requests, overlay);
-    features.ledger.overlayShown(entry, MsgClock.wallMs());
+  }
+
+  /// One request per bubble, each with the words, values and pictures its own layout uses, in the language picked
+  /// for this person; coach marks also with their controls' words. Null when any of them has no words.
+  List<RenderRequest>? requests(GuidanceEntry item, Catalog catalog) {
+    final entry = item.entry;
+    final values = {...catalog.values, ..._values};
+    final goals = {...catalog.goalsDone, ..._goals};
+    final controls = item.layout.controlsLayout;
+    final words = controls == null ? null : features.texts.choose(item.withLayout(controls), catalog, values, goals);
+    if (controls != null && words == null) return null;
+    final policy = features.manifest.policyOf(entry);
+    final out = <RenderRequest>[];
+    for (final step in item.layout.steps) {
+      final choice = features.texts.choose(item.withLayout(step.layout), catalog, values, goals);
+      if (choice == null) return null;
+      out.add(RenderRequest(
+        ref: entry.ref,
+        message: step.layout,
+        texts: {...?words?.texts, ...choice.texts},
+        policy: policy,
+        assets: entry.message['assets'],
+        values: choice.values,
+        theme: features.theme.tokens,
+        rtl: choice.rtl,
+        goalsDone: goals,
+        textScaleCap: catalog.textScaleCap,
+        images: choice.images,
+        local: entry.localNames(catalog.variableMaxLength),
+      ));
+    }
+    return out;
+  }
+
+  /// The first bubble of [showing] is on screen: it takes one of the session's pop-up slots now, not before.
+  void firstUp(GuidanceShowing showing) {
+    if (showing.slotTaken) return;
+    showing.slotTaken = true;
+    features.ledger.overlayShown(showing.item.entry, MsgClock.wallMs());
   }
 
   /// Puts [item] up in [overlay], one bubble request per step.
@@ -322,6 +463,8 @@ class GuidanceRuntime {
     final mount = OverlayEntry(builder: (_) => GuidanceView(runtime: this, showing: showing));
     showing = GuidanceShowing(item, requests, runtime.nextShowId(), mount);
     up = showing;
+    // Errors in a bubble stay in it, also when guidance is the first thing of Clikgate's drawn in this launch
+    ErrorNet.install();
     overlay.insert(mount);
     return showing;
   }
@@ -333,7 +476,9 @@ class GuidanceRuntime {
     if (showing == null || showing.closed) return;
     showing.closed = true;
     up = null;
-    showing.overlay.remove();
+    showing.overlay
+      ..remove()
+      ..dispose();
     if (reason != 'gone' && reason != 'action') {
       record(MessageEvent(MessageEvent.dismiss, showing.ref,
           atMs: MsgClock.wallMs(), reason: reason, slideId: stepId));
@@ -350,10 +495,11 @@ class GuidanceRuntime {
 
   /// The bubble [stepId] (null: a tooltip or spotlight) was on screen for a second.
   void viewed(GuidanceShowing showing, int step, int visibleMs) {
+    if (!showing.counted.add(step)) return;
     final entry = showing.item.entry;
     final now = MsgClock.wallMs();
     final ms = visibleMs.clamp(1000, 60000);
-    if (step == 0) {
+    if (showing.counted.length == 1) {
       record(MessageEvent(MessageEvent.view, showing.ref,
           atMs: now, language: features.texts.language, visibleMs: ms, visiblePercent: 100));
       features.ledger.viewed(entry, now);
@@ -407,7 +553,7 @@ class GuidanceRuntime {
     final size = _screenSize();
     report.observe(screen, {
       for (final name in Anchors.instance.names)
-        if (Anchors.instance.frame(name, screen: size) != null) name,
+        if (Anchors.instance.frame(name, screen: size)?.visible ?? false) name,
     });
     final http = runtime.http;
     if (_reporting || http == null) return;
@@ -433,8 +579,12 @@ class GuidanceRuntime {
     // Once per launch at most: a failure waits for the next app open
     _addonSent = true;
     final files = runtime.files;
-    final marker = '${mode.folder}/$_markerFile';
+    final marker = '${mode.modeFolder}/$_markerFile';
     final appVersion = features.appVersion ?? '';
+    final ctx = await runtime.core.context();
+    if (ctx == null) return;
+    // Sent again on a new installation (a backup restored on another phone)
+    final install = Bytes.hex(Sha256.of(utf8.encode(ctx.installationId))).substring(0, 16);
     final hash = capabilities.join(',');
     final now = MsgClock.wallMs() ~/ 1000;
     try {
@@ -444,6 +594,7 @@ class GuidanceRuntime {
           held['addon_version'] == version &&
           held['capabilities_hash'] == hash &&
           held['mode'] == mode.mode &&
+          held['installation'] == install &&
           now < ((held['again_at'] as int?) ?? 0)) {
         return;
       }
@@ -477,6 +628,7 @@ class GuidanceRuntime {
             'addon_version': version,
             'capabilities_hash': hash,
             'mode': mode.mode,
+            'installation': install,
             'again_at': now + again,
           }));
     }
