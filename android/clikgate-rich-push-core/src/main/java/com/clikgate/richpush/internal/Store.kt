@@ -8,8 +8,9 @@ import org.json.JSONObject
 /**
  * What the add-on keeps on the phone, in the app's no-backup folder: signed designs as they came (checked again
  * each time one is used), pictures by their SHA-256, the clean-ups of the last 7 days (push group ids), events not
- * yet sent and when the add-on last told Clikgate it is in the app. Never a push's values, its plain text or anything
- * about the person. Small, and trimmed as it grows. Not thread-safe by itself: callers hold [lock].
+ * yet sent and when the add-on last told Clikgate it is in the app. A push's values and plain text are kept only
+ * for a reminder the person asked for, until it is shown or no longer due; never anything else about the person.
+ * Small, and trimmed as it grows. Not thread-safe by itself: callers hold [lock].
  */
 internal class Store(context: Context) {
     val lock = Any()
@@ -20,6 +21,7 @@ internal class Store(context: Context) {
     val tagsFile = File(root, "tags.json")
     val eventsFile = File(root, "events.json")
     val reportFile = File(root, "report.json")
+    private val remindersFile = File(root, "reminders.json")
     private val keysFile = File(root, "keys.json")
 
     private fun name(push: Push): String = push.designId + "-" + push.version + "-" + (push.variant ?: "_") + ".json"
@@ -56,8 +58,23 @@ internal class Store(context: Context) {
         write(dismissedFile, o)
     }
 
+    /** The reminders waiting, by push group: when each is due and the push's own data (as its taps carry it). */
+    fun reminders(): JSONObject = read(remindersFile, 64 * 1024) ?: JSONObject()
+
+    fun keepReminder(group: String, atMs: Long, data: JSONObject) {
+        val o = reminders()
+        o.put(group, JSONObject().put("at", atMs).put("push", data))
+        while (o.length() > MAX_REMINDERS) o.remove(o.keys().next())
+        write(remindersFile, o)
+    }
+
+    fun dropReminder(group: String) {
+        val o = reminders()
+        if (o.remove(group) != null) write(remindersFile, o)
+    }
+
     /**
-     * The public signing keys the app gave last time (a push can arrive in a process where the app hasn't installed
+     * The public signing keys the app gave last time (a push can arrive in a process where the app hasn't started
      * the add-on yet). Public keys only: nothing secret is ever kept.
      */
     fun keys(): List<String> = read(keysFile, 16 * 1024)?.optJSONArray("keys")?.let { a -> (0 until a.length()).mapNotNull { a.opt(it) as? String } } ?: emptyList()
@@ -89,6 +106,7 @@ internal class Store(context: Context) {
 
     companion object {
         private const val MAX_DESIGNS = 20
+        private const val MAX_REMINDERS = 20
         private const val WEEK_MS = 7 * 24 * 60 * 60 * 1000L
         private const val MAX_PICTURES = 30
         const val MAX_PICTURE = 300 * 1024

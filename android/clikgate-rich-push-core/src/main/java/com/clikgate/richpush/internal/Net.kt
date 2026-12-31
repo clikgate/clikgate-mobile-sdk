@@ -1,9 +1,10 @@
 package com.clikgate.richpush.internal
 
+import android.content.Context
 import com.clikgate.Clikgate
+import com.clikgate.ClikgateError
 import com.clikgate.ClikgateRequestContext
 import com.clikgate.ClikgateResult
-import com.clikgate.richpush.internal.kit.Threads
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
@@ -20,23 +21,48 @@ import java.util.concurrent.atomic.AtomicReference
  *
  * Never on the main thread.
  */
-internal open class Net {
+internal open class Net(private val app: Context? = null) {
     class Answer(@JvmField val status: Int, @JvmField val body: ByteArray, @JvmField val etag: String? = null)
+
+    /**
+     * True since the core last said no call may be made for this installation (opted out, consent not given, the
+     * SDK key refused, the SDK blocked): nothing is kept to send then. "Not ready yet" (the core not configured in
+     * this process, the install still pending, a slow answer) isn't that.
+     */
+    @Volatile
+    open var refused = false
 
     /** The core's request context, or null when the core makes no calls now. Waits [waitMs] at most. */
     open fun context(waitMs: Long = 3_000): ClikgateRequestContext? {
-        if (Threads.isMain()) return null
+        if (Host.isMain()) return null
         val latch = CountDownLatch(1)
-        val out = AtomicReference<ClikgateRequestContext?>()
+        val out = AtomicReference<ClikgateResult<ClikgateRequestContext>?>()
         try {
             Clikgate.requestContext(false) { result ->
-                out.set((result as? ClikgateResult.Success)?.value)
+                out.set(result)
                 latch.countDown()
             }
             latch.await(waitMs, TimeUnit.MILLISECONDS)
         } catch (_: Throwable) {
         }
-        return out.get()
+        return resolve(out.get())
+    }
+
+    /** What the core answered (null: no answer in time), as a context to call with, or null. */
+    fun resolve(result: ClikgateResult<ClikgateRequestContext>?): ClikgateRequestContext? {
+        if (result is ClikgateResult.Success) {
+            refused = false
+            Host.seen(app, result.value)
+            return result.value
+        }
+        val code = (result as? ClikgateResult.Failure)?.error?.code
+        if (code in REFUSED) {
+            refused = true
+            Host.forget(app)
+            return null
+        }
+        // Not configured in this process yet (a push that started the app): what an earlier process was given
+        return if (code == ClikgateError.NOT_CONFIGURED) Host.saved(app) else null
     }
 
     /**
@@ -44,11 +70,11 @@ internal open class Net {
      * network failed, the time ran out or the answer was larger than [maxBytes].
      */
     open fun call(ctx: ClikgateRequestContext, method: String, path: String, body: ByteArray?, maxBytes: Int, timeMs: Long, etag: String? = null): Answer? {
-        if (!path.startsWith("/v1/sdk/") || Threads.isMain()) return null
+        if (!path.startsWith("/v1/sdk/") || Host.isMain()) return null
         var conn: HttpURLConnection? = null
         val ends = System.nanoTime() + timeMs * 1_000_000
         // A server that answers a little at a time can't hold the call past its time
-        val cut = Threads.later(timeMs) {
+        val cut = Host.later(timeMs) {
             try {
                 conn?.disconnect()
             } catch (_: Throwable) {
@@ -99,5 +125,12 @@ internal open class Net {
             } catch (_: Throwable) {
             }
         }
+    }
+
+    companion object {
+        private val REFUSED = setOf(
+            ClikgateError.OPTED_OUT, ClikgateError.CONSENT_REQUIRED, ClikgateError.INVALID_SDK_KEY, ClikgateError.SDK_DISABLED,
+            ClikgateError.SDK_VERSION_BLOCKED,
+        )
     }
 }

@@ -38,7 +38,7 @@ internal class DesignTest {
 
     private fun seal(keys: List<String> = TestKeys.PUBLIC, mode: String = "live", app: String = Designs.APP) = DesignSeal(keys, mode, app, engage, own)
 
-    private fun read(message: JSONObject, p: Push = push(), language: String = "en") = Design.read(message, p, language) { false }
+    private fun read(message: JSONObject, p: Push = push(), language: String = "en") = Design.read(message, p, language, null) { false }
 
     // ------------------------------------------------------------------------------------------------ signature
 

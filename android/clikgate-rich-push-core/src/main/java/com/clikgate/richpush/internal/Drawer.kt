@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.os.Build
 import android.os.Bundle
 import android.text.format.DateFormat
@@ -24,6 +25,21 @@ import java.util.Date
  * size and screen reader apply as they do to any notification.
  */
 internal class Drawer(private val context: Context) {
+
+    /**
+     * True when a notification on [channel] would be seen: the app's notifications are allowed (Android 7 and later
+     * can say) and the channel isn't turned off (Android 8 and later).
+     */
+    fun canShow(channel: String?): Boolean = try {
+        val m = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        when {
+            Build.VERSION.SDK_INT >= 24 && !m.areNotificationsEnabled() -> false
+            Build.VERSION.SDK_INT >= 26 -> m.getNotificationChannel(channel(channel))?.importance != NotificationManager.IMPORTANCE_NONE
+            else -> true
+        }
+    } catch (_: Throwable) {
+        true
+    }
 
     /** The plain version: the push's own title and text; a tap opens its link, else the app. */
     fun plain(push: Push.Draw): Notification {
@@ -84,7 +100,10 @@ internal class Drawer(private val context: Context) {
                 else -> receiver(push, KIND_ANSWER, button.id, 0, button.answer)
             }
             @Suppress("DEPRECATION")
-            b.addAction(Notification.Action.Builder(0, button.label, pi).build())
+            val action = Notification.Action.Builder(0, button.label, pi)
+            // An answer is given only by whoever can unlock the phone (Android 12 and later)
+            if (button.kind == "answer" && Build.VERSION.SDK_INT >= 31) action.setAuthenticationRequired(true)
+            b.addAction(action.build())
         }
         return b.build()
     }
@@ -119,8 +138,7 @@ internal class Drawer(private val context: Context) {
             @Suppress("DEPRECATION")
             Notification.Builder(context).setPriority(Notification.PRIORITY_HIGH)
         }
-        b.setSmallIcon(Settings.smallIcon.takeIf { it != 0 } ?: meta()?.getInt(ICON, 0)?.takeIf { it != 0 } ?: context.applicationInfo.icon)
-            .setAutoCancel(true).setOnlyAlertOnce(true).setShowWhen(true)
+        b.setSmallIcon(smallIcon()).setAutoCancel(true).setOnlyAlertOnce(true).setShowWhen(true)
         val color = Settings.color.takeIf { it != 0 } ?: meta()?.getInt(COLOR, 0)?.takeIf { it != 0 }?.let { res ->
             try {
                 if (Build.VERSION.SDK_INT >= 23) context.getColor(res) else 0
@@ -130,8 +148,30 @@ internal class Drawer(private val context: Context) {
         } ?: 0
         if (color != 0) b.setColor(color)
         @Suppress("DEPRECATION")
-        if (quiet) b.setDefaults(0).setSound(null).setVibrate(null)
+        if (quiet) {
+            b.setDefaults(0).setSound(null).setVibrate(null)
+        } else if (Build.VERSION.SDK_INT < 26) {
+            // Before channels, a push alerts only with a sound or a vibration of its own
+            b.setDefaults(Notification.DEFAULT_ALL)
+        }
         return b
+    }
+
+    /**
+     * The app's chosen icon, else Firebase's in the manifest, else the app's own. Android 8.0 can't draw an adaptive
+     * icon there (its system bar stops working), and a notification needs an icon: a plain system one in both cases.
+     */
+    private fun smallIcon(): Int {
+        val icon = Settings.smallIcon.takeIf { it != 0 } ?: meta()?.getInt(ICON, 0)?.takeIf { it != 0 } ?: context.applicationInfo.icon
+        if (icon == 0) return android.R.drawable.ic_dialog_info
+        if (Build.VERSION.SDK_INT == 26) {
+            try {
+                if (context.getDrawable(icon) is AdaptiveIconDrawable) return android.R.drawable.ic_dialog_info
+            } catch (_: Throwable) {
+                return android.R.drawable.ic_dialog_info
+            }
+        }
+        return icon
     }
 
     /** The channel the push named, else the app's chosen one, else the one in its manifest, else the add-on's. */
@@ -184,24 +224,22 @@ internal class Drawer(private val context: Context) {
 
     /** Opens what [open] says through the add-on's own screen, which notes the tap first. */
     private fun tap(push: Push, button: String?, slide: String?, open: Opening?): PendingIntent {
-        val i = Intent(context, RichPushTap::class.java).putExtras(extras(push)).putExtra(X_BUTTON, button).putExtra(X_SLIDE_ID, slide)
+        val i = Intent(context, RichPushTap::class.java).setData(address(push.group, "tap/" + (button ?: "") + "/" + (slide ?: "")))
+            .putExtras(extras(push)).putExtra(X_BUTTON, button).putExtra(X_SLIDE_ID, slide)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_HISTORY or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
         if (open != null) {
             i.putExtra(X_KIND, open.kind).putExtra(X_TARGET, open.target)
             open.data?.let { d -> i.putExtra(X_DATA, Bundle().also { b -> for ((k, v) in d) b.putString(k, v) }) }
         }
-        return PendingIntent.getActivity(context, code(push, "tap" + (button ?: "") + (slide ?: "")), i, flags())
+        return PendingIntent.getActivity(context, 0, i, flags())
     }
 
     private fun receiver(push: Push, kind: String, button: String?, number: Int, answer: String? = null): PendingIntent {
-        val i = Intent(context, RichPushReceiver::class.java).setPackage(context.packageName).putExtras(extras(push))
-            .putExtra(X_KIND, kind).putExtra(X_BUTTON, button).putExtra(X_NUMBER, number).putExtra(X_ANSWER, answer)
-        return PendingIntent.getBroadcast(context, code(push, kind + (button ?: "") + number), i, flags())
+        val what = kind + "/" + (button ?: "") + "/" + number
+        val i = Intent(context, RichPushReceiver::class.java).setPackage(context.packageName).setData(address(push.group, what))
+            .putExtras(extras(push)).putExtra(X_KIND, kind).putExtra(X_BUTTON, button).putExtra(X_NUMBER, number).putExtra(X_ANSWER, answer)
+        return PendingIntent.getBroadcast(context, 0, i, flags())
     }
-
-    private fun flags(): Int = PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0
-
-    private fun code(push: Push, what: String): Int = (push.group + "/" + what).hashCode()
 
     companion object {
         /** Each push is one notification: its tag is the push group, the id is always this. */
@@ -231,6 +269,14 @@ internal class Drawer(private val context: Context) {
 
         fun tag(group: String): String = PREFIX + group
 
+        fun flags(): Int = PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0
+
+        /**
+         * What tells one of the add-on's pending intents from another: the push group and what it is for. Never
+         * opened: it only keeps two pushes' intents apart.
+         */
+        fun address(group: String, what: String): android.net.Uri = android.net.Uri.Builder().scheme("clikgate-rp").authority(group).path(what).build()
+
         /**
          * The push's own data, carried by its taps so a tap, a reminder or a carousel's next picture knows the push
          * again. It stays in the notification, with the system, as the push's text does; the add-on writes none of
@@ -244,6 +290,8 @@ internal class Drawer(private val context: Context) {
             data.putString(Push.VERSION, push.version.toString())
             push.variant?.let { data.putString(Push.VARIANT, it) }
             if (push is Push.Draw) {
+                // A reminder isn't shown after the push's own end
+                if (push.expiresMs != 0L) data.putString(Push.EXPIRES, (push.expiresMs / 1000).toString())
                 data.putString(Push.TYPE, Push.DRAW)
                 data.putString(Push.TITLE, push.fallbackTitle)
                 data.putString(Push.TEXT, push.fallbackText)

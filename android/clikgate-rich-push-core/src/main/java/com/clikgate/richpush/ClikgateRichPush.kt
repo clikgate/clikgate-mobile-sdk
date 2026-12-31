@@ -1,8 +1,7 @@
 package com.clikgate.richpush
 
 import android.content.Context
-import com.clikgate.richpush.internal.kit.Threads
-import com.clikgate.richpush.internal.Engine
+import com.clikgate.richpush.internal.Host
 import com.clikgate.richpush.internal.Push
 import com.clikgate.richpush.internal.Settings
 import com.clikgate.richpush.internal.Taps
@@ -33,7 +32,10 @@ public object ClikgateRichPush {
      * Starts the add-on with your organisation's public signing keys ([signingKeys], `cgpk_…`): tells Clikgate that
      * this app version can draw rich push designs (once per app version), sends the taps waiting to be sent and takes
      * off pushes whose flow is done. Safe to call from any thread, and more than once. The keys are kept on the phone
-     * (they are public), so a push that arrives before the app has started draws all the same.
+     * (they are public), and so is what the Clikgate SDK gives for its calls (the SDK key, the API address and the
+     * installation; never the identity token or the user id). A push that starts the app before your code has
+     * configured the Clikgate SDK is then drawn and reported all the same, unless the person opted out or didn't
+     * consent.
      *
      * Returns false, and draws no design, when none of [signingKeys] is a signing key.
      */
@@ -43,7 +45,7 @@ public object ClikgateRichPush {
         if (keys.isEmpty()) return false
         Settings.keys = keys
         val app = context.applicationContext
-        Threads.onWork {
+        Host.lane {
             val engine = Taps.engine(app)
             synchronized(engine.store.lock) { engine.store.keepKeys(keys) }
             if (!installed) {
@@ -74,7 +76,8 @@ public object ClikgateRichPush {
      * Draws the push in [data] when it is one for this add-on, and returns true; returns false for any other push,
      * which is left to you. Call it from `onMessageReceived` (Firebase calls that off the main thread, and the
      * design is drawn before it returns, within the time Firebase gives). Called on the main thread, it shows the
-     * plain version at once and draws the design in the background.
+     * plain version at once and draws the design in the background. A design push this version can't read shows
+     * its plain title and text.
      */
     @JvmStatic
     public fun handle(context: Context, data: Map<String, String>): Boolean {
@@ -83,10 +86,17 @@ public object ClikgateRichPush {
             Push.read(data)
         } catch (_: Throwable) {
             null
-        } ?: return true
+        }
         val engine = Taps.engine(context)
-        if (Threads.isMain()) {
-            Threads.onWork { engine.handle(push) }
+        if (push == null) {
+            try {
+                Push.plainOnly(data)?.let { engine.plainOnly(it) }
+            } catch (_: Throwable) {
+            }
+            return true
+        }
+        if (Host.isMain()) {
+            Host.lane { engine.handle(push) }
         } else {
             try {
                 engine.handle(push)

@@ -146,7 +146,8 @@ internal class EngineTest {
             assertFalse(secret, body.contains(secret))
         }
         val e = sentEvents().single()
-        assertEquals(setOf("event_id", "type", "at", "delivery_id", "design_id", "version", "variant"), e.keys().asSequence().toSet())
+        assertEquals(setOf("event_id", "type", "at", "delivery_id", "design_id", "version", "variant", "group"), e.keys().asSequence().toSet())
+        assertEquals(Designs.GROUP, e.getString("group"))
         assertEquals(Designs.DELIVERY, e.getString("delivery_id"))
     }
 

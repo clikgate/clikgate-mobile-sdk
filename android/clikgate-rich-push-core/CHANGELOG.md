@@ -16,6 +16,11 @@ have native Clikgate Engage, such as Flutter apps (the Flutter package brings it
   app opens. Works with pushes Clikgate sends for your flows and pushes your own server sends.
 - Buttons open a page of your app, your own link or a web page, or hand an in-app message or your own action to the
   handler you set with `setOnAction`. Events carry ids only.
+- Pushes that arrive while the app's engine isn't running are still drawn and reported: the installation and SDK
+  key the Clikgate SDK last used are kept in the app's private storage (no identity token, no user id, nothing
+  logged) and used only until the SDK is set up again; opting out or withdrawing consent removes them.
+- Adds no permissions: on Android 13 and later the app declares `POST_NOTIFICATIONS` and asks for it, as for any
+  push.
 - Battery savers: plain version first when the design isn't cached, replaced in place without a second sound; all
   work within 8 seconds; designs fetched ahead when the app opens on Wi-Fi or when the data saver allows.
 - Size: 80.8 KB after R8 in an app with the Clikgate SDK and without Clikgate Engage (it carries its own copy of

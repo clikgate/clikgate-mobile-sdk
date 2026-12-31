@@ -74,9 +74,10 @@ class KitCopiesTest {
     }
 
     @Test
-    fun theChecksTheDesignsUseAreKeptWhole() {
-        // The signature check and the action rules are copied whole, not in part
-        for (copy in listOf("MessageSeal.kt", "SigningKeys.kt", "Ed25519.kt", "SafeAction.kt", "AppAddress.kt")) {
+    fun everyCopyButTheLanguagesIsKeptWhole() {
+        // The signature check, the action rules, the checks of the values a push carries and the core's door are
+        // copied whole, not in part: a copy that left out one check would otherwise still pass
+        for (copy in copies.keys - "Languages.kt") {
             assertTrue("$copy differs from Engage's", lines(File(kit, copy)) == lines(File(engage, copies.getValue(copy))))
         }
     }

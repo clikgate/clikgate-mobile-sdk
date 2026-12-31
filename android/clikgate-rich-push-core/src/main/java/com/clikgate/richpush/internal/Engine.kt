@@ -27,9 +27,11 @@ import org.json.JSONObject
  */
 internal class Engine(
     private val context: Context,
-    private val net: Net = Net(),
+    val net: Net = Net(context.applicationContext),
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
+    fun now(): Long = clock()
+
     val store = Store(context)
     val drawer = Drawer(context)
     private val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -41,17 +43,25 @@ internal class Engine(
     /** Draws or cleans up [push] within [budgetMs]. */
     fun handle(push: Push, budgetMs: Long = BUDGET_MS) {
         val ends = clock() + budgetMs
+        if (push is Push.Draw) {
+            if (push.expiresMs != 0L && clock() >= push.expiresMs) return
+            // Cleaned up before it arrived (the person had already paid): never shown
+            if (synchronized(store.lock) { store.dismissed(push.group, clock()) }) return
+            // The app's notifications, or the channel, are off: nothing would be seen, so nothing is fetched or said
+            if (!drawer.canShow(push.channel)) return
+        }
         val ctx = net.context(minOf(2_000L, budgetMs))
         when (push) {
             is Push.CleanUp -> cleanUp(push, ctx, ends)
-            is Push.Draw -> {
-                if (push.expiresMs != 0L && clock() >= push.expiresMs) return
-                // Cleaned up before it arrived (the person had already paid): never shown
-                if (synchronized(store.lock) { store.dismissed(push.group, clock()) }) return
-                draw(push, ctx, ends)
-            }
+            is Push.Draw -> draw(push, ctx, ends)
         }
         if (ctx != null) flush(ctx, ends)
+    }
+
+    /** A push that can't be drawn as a design: its plain version, as any push is shown. Nothing is reported. */
+    fun plainOnly(push: Push.Draw) {
+        if (synchronized(store.lock) { store.dismissed(push.group, clock()) } || !drawer.canShow(push.channel)) return
+        notify(push.group, drawer.plain(push))
     }
 
     private fun draw(push: Push.Draw, ctx: ClikgateRequestContext?, ends: Long) {
@@ -75,30 +85,37 @@ internal class Engine(
                 false
             }
             if (ok) {
-                event(ctx, "rich_push_shown", push, null)
+                event("rich_push_shown", push, null)
                 return
             }
         }
         if (!shownPlain) notify(push.group, drawer.plain(push))
-        event(ctx, "rich_push_fallback", push, JSONObject().put("reason", got as? String ?: Fallback.RENDER))
+        event("rich_push_fallback", push, JSONObject().put("reason", got as? String ?: Fallback.RENDER))
     }
 
-    private fun cleanUp(push: Push.CleanUp, ctx: ClikgateRequestContext?, ends: Long) {
+    /**
+     * Takes the push of [push]'s group off, or replaces it with its signed "done" state. Either way a reminder the
+     * person asked for is called off, and a late original isn't shown for 7 days. False when a "done" for a push on
+     * the phone couldn't be drawn yet (it is tried again at the next app open).
+     */
+    private fun cleanUp(push: Push.CleanUp, ctx: ClikgateRequestContext?, ends: Long): Boolean {
         val shown = shown(push.group)
+        Taps.cancelReminder(context, push.group)
         if (!push.done) {
             manager.cancel(Drawer.tag(push.group), Drawer.ID)
-            // A late original of the same push isn't shown for 7 days
             synchronized(store.lock) { store.dismiss(push.group, clock()) }
-            if (shown != false) event(ctx, "rich_push_cleaned", push, JSONObject().put("reason", "dismiss"))
-            return
+            if (shown == true) event("rich_push_cleaned", push, JSONObject().put("reason", "dismiss"))
+            return true
         }
         // "Done" replaces a push that is on the phone, and nothing else
-        if (shown != true || ctx == null) return
-        val ready = design(push, ctx, ends) as? Ready ?: return
-        val title = ready.design.doneTitle ?: return
-        notify(push.group, drawer.done(push, title, ready.design.doneText ?: ""))
+        if (shown == true) {
+            val ready = ctx?.let { design(push, it, ends) } as? Ready ?: return false
+            val title = ready.design.doneTitle ?: return true
+            notify(push.group, drawer.done(push, title, ready.design.doneText ?: ""))
+            event("rich_push_cleaned", push, JSONObject().put("reason", "done"))
+        }
         synchronized(store.lock) { store.dismiss(push.group, clock()) }
-        event(ctx, "rich_push_cleaned", push, JSONObject().put("reason", "done"))
+        return true
     }
 
     /** True or false when the phone can say whether the push of [group] is on it (Android 6 and later); else null. */
@@ -114,20 +131,26 @@ internal class Engine(
 
     class Ready(@JvmField val design: Design, @JvmField val pictures: Map<String, Bitmap>)
 
-    /** The checked design with its pictures, or why there is none (one of [Fallback]). */
-    fun design(push: Push, ctx: ClikgateRequestContext, ends: Long): Any {
+    /**
+     * The checked design with its pictures, or why there is none (one of [Fallback]). Of a carousel only picture
+     * [slide] is decoded (the others are fetched and checked): a notification shows one at a time.
+     */
+    fun design(push: Push, ctx: ClikgateRequestContext, ends: Long, slide: Int = 0): Any {
         val message = signed(push, ctx, ends)
         if (message !is JSONObject) return message
         val language = Languages.appLanguage(context) ?: Languages.phoneLanguage() ?: "en"
-        val design = Design.read(message, push, language, ::ownsUri) ?: return Fallback.VALUE
+        val settings = Host.settings(context, DesignSeal.modeOf(ctx.sdkKey))
+        val design = Design.read(message, push, language, settings, ::ownsUri) ?: return Fallback.VALUE
         // A clean-up needs only the design's words
         if (push is Push.CleanUp) return Ready(design, emptyMap())
         if (design.template == Template.COUNTDOWN && design.endsAtMs <= clock() && design.endedText == null) return Fallback.EXPIRED
+        val shownSlide = if (design.template == Template.CAROUSEL) design.slides[slide.coerceIn(0, design.slides.size - 1)].image.sha else null
         val pictures = HashMap<String, Bitmap>()
         for (asset in design.pictures) {
             if (pictures.containsKey(asset.sha)) continue
             val bytes = picture(ctx, asset.sha, asset.bytes, ends) ?: return if (clock() >= ends) Fallback.TIMEOUT else Fallback.ASSET
-            pictures[asset.sha] = Pictures.decode(bytes) ?: return Fallback.ASSET
+            if (shownSlide != null && asset.sha != shownSlide) continue
+            pictures[asset.sha] = Pictures.decode(bytes, if (shownSlide != null) Pictures.SLIDE_SIDE else Pictures.MAX_SIDE) ?: return Fallback.ASSET
         }
         return Ready(design, pictures)
     }
@@ -157,8 +180,7 @@ internal class Engine(
 
     private fun seal(ctx: ClikgateRequestContext): DesignSeal {
         val mode = DesignSeal.modeOf(ctx.sdkKey)
-        val keys = Settings.keys.ifEmpty { synchronized(store.lock) { store.keys() } }
-        return DesignSeal(keys, mode, context.packageName, File(context.noBackupFilesDir, "clikgate_messages"), store.root)
+        return DesignSeal(Host.keys(store), mode, context.packageName, File(context.noBackupFilesDir, "clikgate_messages"), store.root)
     }
 
     private fun picture(ctx: ClikgateRequestContext, sha: String, size: Int, ends: Long): ByteArray? {
@@ -170,11 +192,14 @@ internal class Engine(
         return answer.body
     }
 
-    /** The checked design for a redraw (a carousel's next picture, a reminder): from what the phone holds. */
-    fun held(push: Push.Draw): Ready? {
-        val ctx = net.context(2_000L) ?: return null
-        if (synchronized(store.lock) { store.design(push) } == null) return null
-        return design(push, ctx, clock() + 3_000L) as? Ready
+    /**
+     * The checked design for a redraw (a carousel's picture [slide], a reminder), from what the phone holds: a
+     * [Ready], or why there is none (one of [Fallback]).
+     */
+    fun held(push: Push.Draw, slide: Int = 0): Any {
+        val ctx = net.context(2_000L) ?: return Fallback.UNAVAILABLE
+        if (synchronized(store.lock) { store.design(push) } == null) return Fallback.UNAVAILABLE
+        return design(push, ctx, clock() + 3_000L, slide)
     }
 
     /** True when this app itself opens [uri] (a page of it, never another app's). */
@@ -192,13 +217,15 @@ internal class Engine(
      * Keeps one event to send: what happened and the delivery, design, version and variant it was for, and a
      * button's, slide's or answer's id. Never a value, a text, a person's id or anything about the phone.
      */
-    fun event(ctx: ClikgateRequestContext?, type: String, push: Push, extra: JSONObject?) {
-        // Opted out, or no consent yet: nothing is kept for later either
-        if (ctx == null) return
+    fun event(type: String, push: Push, extra: JSONObject?) {
+        // Opted out, or no consent: nothing is kept, and what waited goes. A core that isn't ready yet keeps it
+        if (net.refused) return clear()
         val e = extra ?: JSONObject()
         e.put("event_id", UUID.randomUUID().toString()).put("type", type).put("at", iso(clock()))
             .put("delivery_id", push.delivery ?: JSONObject.NULL).put("design_id", push.designId).put("version", push.version)
             .put("variant", push.variant ?: JSONObject.NULL)
+        // How Clikgate learns this installation had the push, so a clean-up the business's server asks for reaches it
+        if (Ids.group(push.group)) e.put("group", push.group)
         synchronized(store.lock) {
             val list = store.read(store.eventsFile, MAX_EVENTS_BYTES)?.optJSONArray("events") ?: JSONArray()
             list.put(e)
@@ -206,6 +233,10 @@ internal class Engine(
             while (list.length() > MAX_EVENTS) list.remove(0)
             store.write(store.eventsFile, JSONObject().put("events", list))
         }
+    }
+
+    private fun clear() {
+        synchronized(store.lock) { store.eventsFile.delete() }
     }
 
     /** Sends what waits, a hundred at a time, while there is time. */
@@ -251,6 +282,7 @@ internal class Engine(
         val ctx = net.context(10_000L) ?: return
         val ends = clock() + 60_000L
         AddonReport.report(net, ctx, store, ADDON, addonVersion, Design.capabilities(Build.VERSION.SDK_INT), appVersion(), clock)
+        Taps.rearm(context, this)
         cleanUps(ctx, ends)
         flush(ctx, ends)
         if (roomy()) warm(ctx, ends)
@@ -258,7 +290,8 @@ internal class Engine(
 
     /** The clean-ups of the last 7 days for this installation, applied to the pushes on the phone. */
     private fun cleanUps(ctx: ClikgateRequestContext, ends: Long) {
-        val list = listed(ctx, "/v1/sdk/rich-push/cleanups", "cleanups", ends) ?: return
+        val (list, tag) = listed(ctx, "/v1/sdk/rich-push/cleanups", "cleanups", ends) ?: return
+        var whole = true
         for (i in 0 until minOf(list.length(), 100)) {
             val c = list.optJSONObject(i) ?: continue
             val data = HashMap<String, Any?>()
@@ -271,14 +304,16 @@ internal class Engine(
             val push = Push.read(data) as? Push.CleanUp ?: continue
             // Once: a clean-up already applied on this phone isn't applied again
             if (synchronized(store.lock) { store.dismissed(push.group, clock()) }) continue
-            // A "dismiss" is noted even for a push not on the phone, so a late original isn't shown
-            if (!push.done || shown(push.group) == true) cleanUp(push, ctx, ends)
+            // Noted even for a push not on the phone, so neither a late original nor a reminder is shown
+            if (!cleanUp(push, ctx, ends)) whole = false
         }
+        // The list is marked as seen only once all of it was applied: a "done" that couldn't be drawn is tried again
+        if (whole) tag(tag, "cleanups")
     }
 
     /** Fetches the app's live designs not yet on the phone, with their pictures. */
     private fun warm(ctx: ClikgateRequestContext, ends: Long) {
-        val list = listed(ctx, "/v1/sdk/rich-push/designs", "designs", ends) ?: return
+        val (list, tag) = listed(ctx, "/v1/sdk/rich-push/designs", "designs", ends) ?: return
         for (i in 0 until minOf(list.length(), 20)) {
             val d = list.optJSONObject(i) ?: continue
             val variants = d.optJSONArray("variants")
@@ -294,22 +329,25 @@ internal class Engine(
                 data[Push.VARIANT] = v
                 val push = Push.read(data) ?: continue
                 val message = signed(push, ctx, ends) as? JSONObject ?: continue
+                if (message.opt("format") != "rich_push") continue
                 val assets = message.optJSONObject("assets") ?: continue
                 for (key in assets.keys()) {
                     val one = assets.optJSONObject(key)?.optJSONObject("variants")?.optJSONObject("1x") ?: continue
                     val sha = one.opt("sha256") as? String ?: continue
                     val size = one.opt("bytes") as? Int ?: continue
-                    if (sha.length == 64 && size in 1..Store.MAX_PICTURE) picture(ctx, sha, size, ends)
+                    if (Design.isSha(sha) && size in 1..Store.MAX_PICTURE) picture(ctx, sha, size, ends)
                 }
             }
         }
+        // Only a list fetched through to its end is marked as seen
+        tag(tag, "designs")
     }
 
     /**
-     * A list Clikgate keeps for this installation, asked with the tag of the last answer: null when it is unchanged
-     * (304) or couldn't be had.
+     * A list Clikgate keeps for this installation, asked with the tag of the last answer, and the new tag: null when
+     * it is unchanged (304) or couldn't be had.
      */
-    private fun listed(ctx: ClikgateRequestContext, path: String, key: String, ends: Long): JSONArray? {
+    private fun listed(ctx: ClikgateRequestContext, path: String, key: String, ends: Long): Pair<JSONArray, String?>? {
         if (off) return null
         val tags = synchronized(store.lock) { store.read(store.tagsFile, 4_096) } ?: JSONObject()
         val answer = net.call(ctx, "GET", path, null, 64 * 1024, left(ends), tags.optString(key).takeIf { it.isNotEmpty() }) ?: return null
@@ -320,8 +358,12 @@ internal class Engine(
         } catch (_: Exception) {
             null
         } ?: return null
-        answer.etag?.let { synchronized(store.lock) { store.write(store.tagsFile, tags.put(key, it)) } }
-        return list
+        return list to answer.etag
+    }
+
+    private fun tag(etag: String?, key: String) {
+        etag ?: return
+        synchronized(store.lock) { store.write(store.tagsFile, (store.read(store.tagsFile, 4_096) ?: JSONObject()).put(key, etag)) }
     }
 
     /**
@@ -361,5 +403,6 @@ internal class Engine(
         private const val MAX_EVENTS = 500
         private const val MAX_EVENTS_BYTES = 512L * 1024
         private const val MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000L
+
     }
 }

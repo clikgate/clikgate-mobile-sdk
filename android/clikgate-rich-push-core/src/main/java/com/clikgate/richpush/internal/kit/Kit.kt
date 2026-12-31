@@ -21,12 +21,14 @@ internal object ActivationGate {
 }
 
 /**
- * Where the add-on's work runs: one background thread of its own, made the first time it is needed, and the main
- * thread. Nothing it runs blocks the main thread.
+ * Where the add-on's work runs: a thread for short work (taps, redraws, writing events down), one for work that
+ * waits on the network (the start, sending), each made the first time it is needed, and the main thread. A long
+ * start never holds up a tap. Nothing it runs blocks the main thread.
  */
 internal object Threads {
     private val main by lazy { Handler(Looper.getMainLooper()) }
     private val work by lazy { Handler(HandlerThread("clikgate-rich-push").also { it.start() }.looper) }
+    private val lane by lazy { Handler(HandlerThread("clikgate-rich-push-net").also { it.start() }.looper) }
 
     /** Time limits only: never blocked by the work they limit. */
     private val timer by lazy { Handler(HandlerThread("clikgate-rich-push-timer").also { it.start() }.looper) }
@@ -35,6 +37,14 @@ internal object Threads {
 
     /** Runs [task] on the work thread. False when it couldn't be queued. */
     fun onWork(task: () -> Unit): Boolean = work.post {
+        try {
+            task()
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** Runs [task] on the network thread. False when it couldn't be queued. */
+    fun onLane(task: () -> Unit): Boolean = lane.post {
         try {
             task()
         } catch (_: Throwable) {
