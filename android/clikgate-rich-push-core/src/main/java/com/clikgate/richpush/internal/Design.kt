@@ -12,7 +12,7 @@ import org.json.JSONObject
 internal enum class Template(@JvmField val wire: String) {
     BIG_IMAGE("big_image"),
     COUNTDOWN("countdown"),
-    PROGRESS("progress"),
+    PROGRESS_BAR("progress"),
     CAROUSEL("carousel"),
 }
 
@@ -149,7 +149,7 @@ internal class Design(
             }
             var progress = 0
             var label: String? = null
-            if (template == Template.PROGRESS) {
+            if (template == Template.PROGRESS_BAR) {
                 val p = c.optJSONObject("progress") ?: return null
                 progress = (if (p.has("value")) draw?.progress else null) ?: (p.opt("fixed") as? Int)?.takeIf { it in 0..100 } ?: if (draw == null) 0 else return null
                 if (c.has("progress_label")) label = words(c.opt("progress_label"), MAX_TITLE) ?: return null
