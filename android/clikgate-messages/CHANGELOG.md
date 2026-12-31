@@ -10,11 +10,11 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
   team designs in Clikgate (big image with up to three buttons, countdown, progress bar, carousel) drawn on the
   phone from a data push, each design checked against your organisation's signing keys first. Anything that fails
   shows the plain title and text. Pushes that clean up after themselves, both senders (Clikgate and your own
-  server), events with ids only. Adds 37.3 KB in a native Android app after R8; the build holds it to 60 KB.
+  server), events with ids only. Adds 43.6 KB in a native Android app after R8; the build holds it to 60 KB.
 - **Guidance**, `com.clikgate:clikgate-engage-guidance` (same version as Clikgate Engage): tooltips, spotlights
   and coach-mark tours pointed at elements you mark with `clikgateAnchor("name")` (views and Jetpack Compose), or
   that a finder you add names (`ClikgateGuidance.addAnchorFinder`). Nothing is shown when the element isn't on
-  screen (`anchor_not_found`). Adds 24.8 KB in a native Android app after R8; the build holds it to 70 KB.
+  screen (`anchor_not_found`). Adds 28.3 KB in a native Android app after R8; the build holds it to 70 KB.
 - Clikgate Engage itself is unchanged by both (byte for byte).
 
 ## 1.2.0: Signed settings, ended messages stay ended

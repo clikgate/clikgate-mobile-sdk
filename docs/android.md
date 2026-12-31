@@ -629,7 +629,7 @@ the screen reader reads the guide first, every control is at least 48 dp, nothin
 black or white, whichever has the higher contrast. Events are the in-app ones (`inapp_view` after a second on
 screen, `inapp_slide_view` for each step, `inapp_tap`, `inapp_dismiss`). Frameworks whose views carry their own name
 can find elements without marking each view: `ClikgateGuidance.addAnchorFinder { root -> mapOf("name" to view) }`. In a native
-Android app that already has Clikgate Engage, guidance adds 24.8 KB after R8; our build keeps it at or under 70 KB.
+Android app that already has Clikgate Engage, guidance adds 28.3 KB after R8; our build keeps it at or under 70 KB.
 
 **One small check per app launch until you publish.** Until your organisation publishes its first message
 (separately for Test and Live keys), the message code downloads nothing and draws nothing. It makes one small
@@ -1232,7 +1232,7 @@ class PushService : FirebaseMessagingService() {
   Infinix, itel and other brands with an "auto-start" or "app launch" list), data messages reach the app only when
   it is allowed there; ask your users to allow it if your pushes matter to them.
 
-In a native Android app that already has Clikgate Engage, the rich push add-on adds 37.3 KB after R8; our build
+In a native Android app that already has Clikgate Engage, the rich push add-on adds 43.6 KB after R8; our build
 keeps it at or under 60 KB.
 
 ## 8. Privacy and opt-out
