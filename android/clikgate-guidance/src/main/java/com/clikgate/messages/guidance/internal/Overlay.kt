@@ -323,7 +323,11 @@ internal class Overlay private constructor(@JvmField val activity: Activity, pri
         hidden?.let { it.importantForAccessibility = hiddenWas }
         hidden = null
         session?.close()
-        view?.let { v -> (v.parent as? ViewGroup)?.removeView(v) }
+        // It was up: it doesn't come back this session, however it went
+        view?.let { v ->
+            (v.parent as? ViewGroup)?.removeView(v)
+            Guide.closed(item)
+        }
         view = null
         if (Guide.showing === this) Guide.showing = null
         if (reason != null && reason != "background") {

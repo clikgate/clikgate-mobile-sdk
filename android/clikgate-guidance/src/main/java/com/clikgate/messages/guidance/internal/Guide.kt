@@ -101,7 +101,7 @@ internal object Guide {
     /** The messages whose signatures held, newest list. Main thread reads; replaced whole. */
     @Volatile
     var items: List<Item> = emptyList()
-        private set
+        internal set
 
     @Volatile
     private var manifest: Manifest? = null
@@ -124,12 +124,12 @@ internal object Guide {
     /** Messages whose drawing failed this session (`id:version`): not tried again until the next one. */
     private val failed = HashSet<String>()
 
+    /** Messages that were up this session (`id:version`): none of them comes back by itself, however it went. */
+    private val closed = HashSet<String>()
+
     /** Messages whose pictures are being fetched now. */
     private val fetching = HashSet<String>()
 
-    /** Screens of the app that are started, and when the last of them stopped (for sessions, as Clikgate Engage counts them). */
-    private var started = 0
-    private var awaySince = 0L
     private var anchorsLater = false
     private val missingSince = HashMap<String, Long>()
     private var ticking = false
@@ -328,23 +328,32 @@ internal object Guide {
      * (an in-app message or the keyboard that comes up over it closes it). Main thread.
      */
     fun tick() {
-        if (ticking) return
-        val front = resumed?.get() ?: return
+        if (ticking || resumed?.get() == null) return
         if (items.isEmpty() && showing == null) return
         ticking = true
         MessageThreads.postMain({
             ticking = false
-            if (resumed?.get() === front) {
-                val up = showing
-                if (up != null) {
-                    // A guide never stays under or over an in-app message, a story or the keyboard
-                    if (MessagesRuntime.overlayShowing || keyboard(front)) up.end(null)
-                } else {
-                    consider(front)
-                }
-                tick()
+            // The screen in front when the second is over, whichever it is: a screen that came to the front
+            // during the second is looked at too
+            val front = resumed?.get() ?: return@postMain
+            val up = showing
+            if (up != null) {
+                // A guide never stays under or over an in-app message, a story or the keyboard
+                if (MessagesRuntime.overlayShowing || keyboard(front)) up.end(null)
+            } else {
+                look(front)
             }
+            tick()
         }, TICK_MS)
+    }
+
+    /** What is done with the screen in front each second when no guide is up (tests watch it). */
+    @JvmField
+    var look: (Activity) -> Unit = { consider(it) }
+
+    /** The guide of [item] was up: it doesn't come back this session. */
+    fun closed(item: Item) {
+        closed.add(item.ref.key)
     }
 
     /** The guide of [item] couldn't be drawn: it isn't tried again this session. */
@@ -355,10 +364,11 @@ internal object Guide {
     private fun consider(activity: Activity) {
         if (showing != null || off || !MessagesRuntime.active) return
         val screen = Messages.screen
-        val candidates = items.filter { (it.screen == null || it.screen == screen) && it.ref.key !in failed }
+        val candidates = items.filter { it.screen == null || it.screen == screen }
         if (candidates.isEmpty()) return
         // Clikgate Engage's own limits and rules, read where they are kept (its state thread)
         MessageThreads.onState {
+            val fresh = freshSession()
             val m = manifest ?: return@onState
             val now = System.currentTimeMillis()
             val appVersion = appVersion()
@@ -372,9 +382,26 @@ internal object Guide {
                     Rules.scheduled(e.schedule, now) && Rules.conditions(e.conditions, appVersion, language, phone) &&
                     Messages.ledger.blocked(e, m, now, true) == null && !m.quiet(screen)
             }
-            if (allowed.isNotEmpty()) MessageThreads.onMain { pick(activity, allowed) }
+            MessageThreads.onMain {
+                if (fresh) newSession()
+                val open = allowed.filter { mayShow(it) }
+                if (open.isNotEmpty()) pick(activity, open)
+            }
         }
     }
+
+    /**
+     * True once for each new session of Clikgate Engage. It starts a session with a fresh count of what it showed:
+     * when the mark kept in that count is gone, this is a new session for guidance too. Its state thread.
+     */
+    fun freshSession(): Boolean {
+        val fresh = !Messages.ledger.shownThisSession(SESSION_MARK)
+        if (fresh) Messages.ledger.markShown(SESSION_MARK)
+        return fresh
+    }
+
+    /** Not up before this session, and its drawing didn't fail in it. */
+    fun mayShow(item: Item): Boolean = item.ref.key !in failed && item.ref.key !in closed
 
     private fun pick(activity: Activity, allowed: List<Item>) {
         if (showing != null || resumed?.get() !== activity || activity.isFinishing) return
@@ -466,7 +493,7 @@ internal object Guide {
         }
     }
 
-    private object Lifecycle : Application.ActivityLifecycleCallbacks {
+    internal object Lifecycle : Application.ActivityLifecycleCallbacks {
         override fun onActivityResumed(activity: Activity) {
             resumed = WeakReference(activity)
             missingSince.clear()
@@ -480,28 +507,24 @@ internal object Guide {
             showing?.takeIf { it.activity === activity }?.dismiss("background")
         }
 
-        override fun onActivityStarted(activity: Activity) {
-            // Back after half an hour away: a new session, as Clikgate Engage counts them
-            if (started++ == 0 && awaySince > 0 && SystemClock.elapsedRealtime() - awaySince > SESSION_GAP_MS) newSession()
-        }
-
-        override fun onActivityStopped(activity: Activity) {
-            if (started > 0 && --started == 0) awaySince = SystemClock.elapsedRealtime()
-        }
+        override fun onActivityStarted(activity: Activity) {}
+        override fun onActivityStopped(activity: Activity) {}
 
         override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
         override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
         override fun onActivityDestroyed(activity: Activity) {}
     }
 
-    /** A new session of the app (Clikgate Engage starts one the same way): "anchor not found" may be said again. */
+    /** A new session of Clikgate Engage: "anchor not found" may be said again, and every guide may show again. */
     fun newSession() {
         skipped.clear()
         failed.clear()
+        closed.clear()
     }
 
     private const val MAX_MANIFEST = 1_048_576
     private const val MAX_PICTURE = 2L * 1024 * 1024
     private const val MAX_PICTURES_BYTES = 10L * 1024 * 1024
-    private const val SESSION_GAP_MS = 30 * 60_000L
+    /** Kept in Clikgate Engage's count of what showed this session; no message has this key. */
+    const val SESSION_MARK = "\u0000guidance-session"
 }

@@ -622,7 +622,8 @@ and Test mode; it never shows on top of an in-app message, a story, the keyboard
 isn't on screen (not marked, hidden, no size, or off screen a second after the screen settles), nothing is shown
 and Clikgate is told (`inapp_render_skipped`, reason `anchor_not_found`, once a session); a tour stops at the step
 whose element is missing. A guide follows its element when the screen moves or scrolls, and closes when the element
-goes, the keyboard opens or an in-app message comes up. Its pictures are fetched when its screen is in front, and
+goes, the keyboard opens or an in-app message comes up. A guide that was up, however it closed, doesn't come
+back in the same session (sessions as Clikgate Engage counts them: a new one after half an hour away). Its pictures are fetched when its screen is in front, and
 not while the phone's data saver holds back downloads on a metered network. The back button always closes a guide, a spotlight and a tour always have a close button,
 the screen reader reads the guide first, every control is at least 48 dp, nothing moves, and text on the bubble is
 black or white, whichever has the higher contrast. Events are the in-app ones (`inapp_view` after a second on
@@ -1214,6 +1215,9 @@ class PushService : FirebaseMessagingService() {
 - **Pushes that clean up after themselves.** When the person does what the push asked (pays, finishes sign-up),
   Clikgate takes the push off the phone or replaces it with the design's signed "done" version. The add-on also
   checks for such clean-ups when the app opens; for pushes your own server sends, that check is how they arrive.
+- **Notification permission.** The add-on adds no permissions to your app. On Android 13 and later, declare
+  `<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />` in your app's manifest and ask the
+  person for it yourself, as for any push; until they allow it, rich pushes aren't shown.
 - **Notifications off.** When the person turned the app's notifications or the push's channel off, nothing is
   drawn, fetched or reported.
 - **Small icon.** Set a white-on-transparent small icon with `ClikgateRichPush.setSmallIcon` (or Firebase's
