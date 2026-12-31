@@ -38,10 +38,14 @@ ADDON_IOS_VERSION=1.0.0
 GLUE_ANDROID_BYTES=7372
 GLUE_IOS_BYTES=19233
 GLUE_SOURCES_SHA=10001d50a993f4add07195f198e03be63177a62c41ef5c092fb7da9d2392741e
-# 3. The native add-on, as built (bytes); empty: not measured yet. Android: 80.8 KB as android/scripts/check_size.sh
-# printed it for clikgate-rich-push-core 1.0.0 (2026-12-30). iOS: 260.6 KB for ClikgateRichPush 1.0.0 (app side 72.3,
-# service extension 139.4, content extension 48.8), as its own size check printed it (2026-12-31).
-ADDON_ANDROID_BYTES=82739
+# 3. The native add-on, as built (bytes); empty: not measured yet. Android: 89.2 KB (91,388 bytes) as
+# android/scripts/check_size.sh measures clikgate-rich-push-core 1.0.0 ("Rich push for apps without native Clikgate
+# Engage"), with its network waits, data saver and the tap that starts the app (2026-12-31). iOS: 260.6 KB for
+# ClikgateRichPush 1.0.0 (app side 72.3, service extension 139.4, content extension 48.8), as its own size check
+# printed it (2026-12-31). ADDON_ANDROID_SOURCES_SHA: the core-only add-on's sources when it was measured; the check
+# fails when they change, so the figure is measured again rather than going stale.
+ADDON_ANDROID_BYTES=91388
+ADDON_ANDROID_SOURCES_SHA=e6f18a8b7c933147c80b0769cb77a6180800a12dbd15593a9e3ce48a3df58e32
 ADDON_IOS_BYTES=266804
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
@@ -114,6 +118,14 @@ now="$(cat "$here/android/src/main/kotlin/com/clikgate/clikgate_rich_push/Clikga
 if [ -n "$GLUE_SOURCES_SHA" ] && [ "$now" != "$GLUE_SOURCES_SHA" ]; then
   echo "FAIL: the plugin's native side changed since it was measured (now $now): measure it again"
   fail=1
+fi
+addon_dir="$here/../android/clikgate-rich-push-core"
+if [ -n "$ADDON_ANDROID_SOURCES_SHA" ] && [ -d "$addon_dir" ]; then
+  addon_now="$(cd "$addon_dir" && find src/main build.gradle.kts consumer-rules.pro -type f | LC_ALL=C sort | xargs cat | sha)"
+  if [ "$addon_now" != "$ADDON_ANDROID_SOURCES_SHA" ]; then
+    echo "FAIL: the core-only Android add-on changed since it was measured (now $addon_now): run android/scripts/check_size.sh and set ADDON_ANDROID_BYTES again"
+    fail=1
+  fi
 fi
 pubspec_version="$(sed -n 's/^version: //p' "$here/pubspec.yaml")"
 gradle_version="$(sed -n 's/.*clikgate.richPushVersion") ?: "\([^"]*\)".*/\1/p' "$here/android/build.gradle")"
