@@ -31,9 +31,10 @@ RCT_EXPORT_MODULE(ClikgateRichPush)
                    queue:[NSOperationQueue mainQueue]
               usingBlock:^(NSNotification *note) {
                 [[NSNotificationCenter defaultCenter] removeObserver:started];
-                [ClikgateRichPushRN listen:^BOOL(NSString *path, NSDictionary<NSString *, NSString *> *data) {
+                [ClikgateRichPushRN listen:^BOOL(NSString *path, NSString *url, NSDictionary<NSString *, NSString *> *data) {
                   NSDictionary *link = @{
-                    @"url" : [NSNull null], @"path" : path, @"data" : data, @"isDeferred" : @NO,
+                    @"url" : url ?: (id)[NSNull null], @"path" : path ?: (id)[NSNull null], @"data" : data,
+                    @"isDeferred" : @NO,
                     @"clickId" : [NSNull null], @"matchType" : @"in_app_message", @"link" : [NSNull null],
                     @"referral" : [NSNull null], @"blockMessage" : [NSNull null]
                   };

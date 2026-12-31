@@ -76,4 +76,26 @@ void main() {
       {'screen': 'home', 'anchors': ['a']},
     ]);
   });
+
+  test('failing calls wait longer each time, a minute doubling to an hour, and a success starts again', () {
+    report.observe('home', {'a'});
+    var body = report.take()!;
+    final waits = <int>[];
+    for (var i = 0; i < 9; i++) {
+      report.failed(body);
+      var minutes = 0;
+      Map<String, Object?>? next;
+      while ((next = report.take()) == null) {
+        now = now.add(const Duration(minutes: 1));
+        if (++minutes > 120) fail('never sent again');
+      }
+      body = next!;
+      waits.add(minutes);
+    }
+    expect(waits, [1, 2, 4, 8, 16, 32, 60, 60, 60]);
+    report.succeeded();
+    report.observe('home', {'b'});
+    now = now.add(const Duration(minutes: 1));
+    expect(report.take(), isNotNull);
+  });
 }

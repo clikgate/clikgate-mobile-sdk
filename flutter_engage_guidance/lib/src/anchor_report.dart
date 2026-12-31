@@ -17,6 +17,11 @@ class AnchorReport {
   final Map<String, Set<String>> _seen = {};
   final Map<String, Set<String>> _sent = {};
   final Map<String, DateTime> _sentAt = {};
+  int _fails = 0;
+  DateTime? _waitUntil;
+
+  /// The longest wait after failed calls: a minute, doubling after each one, to an hour.
+  static const Duration maxWait = Duration(hours: 1);
 
   /// The anchors laid out on [screen] now. Names of the wrong shape are left out.
   void observe(String screen, Set<String> names) {
@@ -31,6 +36,8 @@ class AnchorReport {
   /// fails, [failed] puts them back.
   Map<String, Object?>? take({String? appVersion}) {
     final now = _now();
+    final wait = _waitUntil;
+    if (wait != null && now.isBefore(wait)) return null;
     final due = <Map<String, Object?>>[];
     for (final MapEntry(key: screen, value: names) in _seen.entries) {
       if (due.length == maxScreens) break;
@@ -50,8 +57,19 @@ class AnchorReport {
     };
   }
 
-  /// The call with [body] didn't go through: its screens are sent again when next due (the minute still holds).
+  /// The call went through: the next one waits only for its screens' minute.
+  void succeeded() {
+    _fails = 0;
+    _waitUntil = null;
+  }
+
+  /// The call with [body] didn't go through: its screens are sent again once the wait is over (a minute after the
+  /// first failure in a row, doubling after each one, to an hour).
   void failed(Map<String, Object?> body) {
+    _fails++;
+    final minutes = 1 << (_fails - 1).clamp(0, 6);
+    final wait = Duration(minutes: minutes);
+    _waitUntil = _now().add(wait > maxWait ? maxWait : wait);
     for (final item in (body['screens'] as List<Object?>? ?? const [])) {
       if (item is Map<String, Object?>) _sent.remove(item['screen']);
     }

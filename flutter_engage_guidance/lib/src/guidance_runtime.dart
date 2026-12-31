@@ -3,6 +3,7 @@
 // ignore_for_file: implementation_imports
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:clikgate_engage/src/assets/gate.dart' show AssetNeed;
@@ -110,6 +111,16 @@ class GuidanceRuntime {
   int _refreshMs = 60000;
   int _fails = 0;
   int _engageFetch = -1;
+
+  /// When the list was last refused (401, 403, 410), on the wall clock; null: not refused. A refused list is asked
+  /// for again only after a fetch of Engage's own list that came an hour or more later.
+  int? _refusedAt;
+  static const int refusedWaitMs = 60 * 60 * 1000;
+
+  /// The list kept on disk with its ETag (the add-on's own file), read on the first call of a launch.
+  bool _keptRead = false;
+  String? _keptEtag;
+  String? _keptBody;
   int _scannedAt = -(1 << 52);
   bool _fetching = false;
 
@@ -123,6 +134,8 @@ class GuidanceRuntime {
   String? _screen;
   int _visitAt = 0;
   final Set<String> _doneThisVisit = {};
+  /// Messages that were on the screen in this run of the app: however they left, they don't come back in it.
+  final Set<String> _upThisLaunch = {};
   final Set<String> _missing = {};
   bool _reporting = false;
   bool _addonSent = false;
@@ -176,6 +189,10 @@ class GuidanceRuntime {
       _fetchedAt = -(1 << 52);
       _engageFetch = -1;
       _fails = 0;
+      _refusedAt = null;
+      _keptRead = false;
+      _keptEtag = null;
+      _keptBody = null;
     }
     final now = MsgClock.raw() ~/ 1000;
     if (_due(now)) _later(fetch);
@@ -204,6 +221,8 @@ class GuidanceRuntime {
     final mode = runtime.gate.current;
     if (mode == null || !runtime.keysFit(mode.mode)) return false;
     final since = nowMs - _fetchedAt;
+    final refused = _refusedAt;
+    if (refused != null) return features.manifest.lastFetchMs >= refused + refusedWaitMs;
     if (_fails > 0) return since >= backoff[(_fails - 1).clamp(0, backoff.length - 1)] * 1000;
     final first = _engageFetch < 0;
     final engageAsked = features.manifest.lastFetchMs != _engageFetch;
@@ -221,7 +240,22 @@ class GuidanceRuntime {
     _fetchedAt = MsgClock.raw() ~/ 1000;
     _engageFetch = features.manifest.lastFetchMs;
     var ok = false;
+    final files = runtime.files;
+    final keptFile = '${mode.folder}/$_listFile-${mode.mode}.json';
     try {
+      if (!_keptRead) {
+        _keptRead = true;
+        try {
+          final kept = jsonDecode(await files.readText(keptFile, maxGuidanceBytes * 2) ?? 'null');
+          if (kept is Map && kept['etag'] is String && kept['body'] is String) {
+            _keptEtag = kept['etag'] as String;
+            _keptBody = kept['body'] as String;
+          }
+        } catch (_) {
+          // A list that can't be read is asked for whole
+        }
+      }
+      final etag = _etag ?? _keptEtag;
       final texts = features.texts;
       final version = features.appVersion;
       final answer = await http.call('GET', manifestPath,
@@ -230,23 +264,40 @@ class GuidanceRuntime {
             'Clikgate-App-Language': texts.language,
             'Clikgate-Phone-Language': texts.phoneLanguage,
             'Clikgate-App-Languages': (texts.languages.isEmpty ? [texts.language] : texts.languages).take(100).join(','),
-            if (_etag != null) 'If-None-Match': _etag!,
+            if (etag != null) 'If-None-Match': etag,
           },
           maxBytes: maxGuidanceBytes);
       if (runtime.gate.current?.mode != mode.mode || answer == null) return;
-      if (answer.status == 304) {
-        ok = true;
-        return;
-      }
       if (answer.status == 401 || answer.status == 403 || answer.status == 410) {
-        // Not for this app now (the switch is off, the key refused): nothing held is shown
+        // Not for this app now (the switch is off, the key refused): nothing held is shown, and it isn't asked for
+        // again as if it were a failure (Engage's own calls tell the Clikgate SDK about a refused key)
         entries = const [];
         _etag = null;
+        _keptEtag = null;
+        _keptBody = null;
+        unawaited(files.remove(keptFile).catchError((Object _) {}));
+        _refusedAt = MsgClock.wallMs();
+        ok = true;
         close('gone');
         return;
       }
-      if (answer.status != 200) return;
-      final files = runtime.files;
+      _refusedAt = null;
+      final Uint8List body;
+      if (answer.status == 304) {
+        // Held in memory: nothing changes. Kept on disk from an earlier launch: read again, as when it came
+        if (_etag != null) {
+          ok = true;
+          return;
+        }
+        final kept = _keptBody;
+        if (kept == null) return;
+        body = Uint8List.fromList(utf8.encode(kept));
+      } else if (answer.status == 200) {
+        body = answer.body;
+      } else {
+        return;
+      }
+      final newEtag = answer.status == 304 ? etag : answer.etag;
       final engageState = await files.readText(mode.signingFile);
       // Engage's memory can't be read (a file cut off half way): nothing is checked until it can
       if (engageState != null && !SigningState.readable(engageState)) return;
@@ -263,7 +314,7 @@ class GuidanceRuntime {
       }
       final before = SigningState.decode(memory.encode());
       final job = GuidanceJob(
-        body: answer.body,
+        body: body,
         keys: List<String>.of(runtime.signingKeys),
         mode: mode.mode,
         platform: mode.facts.platform,
@@ -315,8 +366,20 @@ class GuidanceRuntime {
       }
       taken.sort((a, b) => b.entry.priority.compareTo(a.entry.priority));
       entries = taken;
-      _etag = answer.etag;
+      _etag = newEtag;
       ok = true;
+      // Kept with its ETag for the next launch's first call (the add-on's own file, never Engage's)
+      if (answer.status == 200) {
+        if (newEtag != null) {
+          _keptEtag = newEtag;
+          _keptBody = utf8.decode(body, allowMalformed: true);
+          unawaited(files.writeText(keptFile, jsonEncode({'etag': newEtag, 'body': _keptBody})).catchError((Object _) => false));
+        } else {
+          _keptEtag = null;
+          _keptBody = null;
+          unawaited(files.remove(keptFile).catchError((Object _) {}));
+        }
+      }
       // What is up and no longer listed goes
       final showing = up;
       if (showing != null && !taken.any((item) => item.entry.ref.key == showing.ref.key)) close('gone');
@@ -328,6 +391,7 @@ class GuidanceRuntime {
   }
 
   static const String _signingFile = 'guidance-signing';
+  static const String _listFile = 'guidance-list';
 
   RuleContext _rules(int now) {
     final views = PlatformDispatcher.instance.views;
@@ -368,7 +432,7 @@ class GuidanceRuntime {
     final size = _screenSize();
     for (final item in entries) {
       final entry = item.entry;
-      if (item.screen != screen || _doneThisVisit.contains(entry.id)) continue;
+      if (item.screen != screen || _doneThisVisit.contains(entry.id) || _upThisLaunch.contains(entry.id)) continue;
       final trigger = entry.triggerType;
       if (trigger != null && trigger != 'screen_view') continue;
       if (!_eligible(entry, catalog, now)) continue;
@@ -469,17 +533,21 @@ class GuidanceRuntime {
     return showing;
   }
 
-  /// Takes what is up down. [reason] goes out with `inapp_dismiss` when the person closed it (`close`, `outside`,
-  /// `swipe`, `back`, `skip`, `auto`); `gone` and `action` send none.
+  /// How a person can close guidance, in the words every platform sends with `inapp_dismiss`.
+  static const List<String> dismissals = ['close_button', 'tap_outside', 'back', 'skip', 'done', 'auto'];
+
+  /// Takes what is up down. [reason] goes out with `inapp_dismiss` when it is one of [dismissals]; a closing that
+  /// wasn't the person's (`gone`, `action`) sends none.
   void close(String reason, {String? stepId}) {
     final showing = up;
     if (showing == null || showing.closed) return;
     showing.closed = true;
     up = null;
+    _upThisLaunch.add(showing.item.entry.id);
     showing.overlay
       ..remove()
       ..dispose();
-    if (reason != 'gone' && reason != 'action') {
+    if (dismissals.contains(reason)) {
       record(MessageEvent(MessageEvent.dismiss, showing.ref,
           atMs: MsgClock.wallMs(), reason: reason, slideId: stepId));
     }
@@ -490,6 +558,7 @@ class GuidanceRuntime {
   void gone(GuidanceShowing showing) {
     if (showing.closed) return;
     showing.closed = true;
+    _upThisLaunch.add(showing.item.entry.id);
     if (identical(up, showing)) up = null;
   }
 
@@ -562,7 +631,11 @@ class GuidanceRuntime {
     _reporting = true;
     try {
       final answer = await http.call('POST', anchorsPath, body: utf8.encode(jsonEncode(body)), maxBytes: 4096);
-      if (answer == null || answer.status != 200) report.failed(body);
+      if (answer == null || answer.status != 200) {
+        report.failed(body);
+      } else {
+        report.succeeded();
+      }
     } finally {
       _reporting = false;
     }

@@ -58,6 +58,8 @@ class Guide {
       if (!request.address.path.contains('/guidance/')) return plain.transport.answer(request);
       if (!kit.server.online) return null;
       if (failing) return HttpAnswer(503, utf8.encode('{}'));
+      final refuse = refusing;
+      if (refuse != null) return HttpAnswer(refuse, utf8.encode('{"error":{"code":"guidance_widgets_unavailable"}}'));
       return server.transport.answer(request);
     };
   }
@@ -65,6 +67,9 @@ class Guide {
   final HubKit kit;
   final Server server = Server();
   bool failing = false;
+
+  /// The status every guidance list call is refused with (401, 403, 410); null: answered.
+  int? refusing;
 
   List<Sent> get calls => [
         for (final request in kit.server.transport.sent)
@@ -186,6 +191,46 @@ void main() {
     await kit.settle(const Duration(seconds: 25));
     expect(guide.calls, hasLength(3));
     expect(MsgClock.raw(), isPositive);
+    await finish(kit, guidance);
+  });
+
+  for (final status in [401, 403, 410]) {
+    testWidgets('a list refused with $status is asked for again only an hour later, after Engage asks for its own',
+        (tester) async {
+      final (kit, guide, guidance) = await launch(tester, before: (guide) => guide.refusing = status);
+      expect(guide.calls, hasLength(1));
+      // Engage asks for its own list a few times within the hour: guidance doesn't follow
+      for (var i = 0; i < 3; i++) {
+        await kit.settle(const Duration(minutes: 15));
+        await kit.refresh();
+      }
+      await kit.settle(const Duration(minutes: 14));
+      expect(guide.calls, hasLength(1));
+      // The hour is over, but nothing happens until Engage's next call
+      await kit.settle(const Duration(minutes: 5));
+      expect(guide.calls, hasLength(1));
+      guide.refusing = null;
+      await kit.refresh();
+      await kit.settle(const Duration(seconds: 3));
+      expect(guide.calls, hasLength(2));
+      await finish(kit, guidance);
+    });
+  }
+
+  testWidgets('the list and its ETag are kept for the next launch, whose first call can be answered "not modified"',
+      (tester) async {
+    final (kit, guide, guidance) = await launch(tester, before: (guide) => guide.server.publish(coachDoc(1)));
+    expect(guidance.entries, hasLength(1));
+    final etag = guide.calls.single.headers['If-None-Match'];
+    expect(etag, isNull, reason: 'nothing kept before the first launch');
+    // The next launch: a new add-on, the same disk
+    guidance.stop();
+    final again = GuidanceRuntime(kit.runtime);
+    await again.fetch();
+    await kit.settle();
+    expect(guide.calls.last.headers['If-None-Match'], isNotNull);
+    expect(again.entries, hasLength(1), reason: 'taken from the kept list on a 304');
+    expect(again.entries.single.entry.ref.messageId, messageId(1));
     await finish(kit, guidance);
   });
 

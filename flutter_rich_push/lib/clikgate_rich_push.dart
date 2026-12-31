@@ -17,7 +17,8 @@ class ClikgateRichPushAction {
   const ClikgateRichPushAction({required this.type, required this.target, this.values = const {}});
 
   /// `message` (an in-app message or story: [target] is its ID), `custom` (your action: [target] is its key) or, on
-  /// iOS, `deep_link` (a page of your app: [target] is its path, as `Clikgate.onDeepLink` would give it).
+  /// iOS, `deep_link` (a page of your app: [target] is its path, as `Clikgate.onDeepLink` would give it; for a push
+  /// that was shown plain, the link it came with, which may be a full address of your app).
   final String type;
   final String target;
 

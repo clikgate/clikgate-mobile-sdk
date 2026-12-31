@@ -14,13 +14,14 @@ public final class ClikgateRichPushRN: NSObject {
         ClikgateRichPush.install(signingKeys: signingKeys.compactMap { $0 as? String }, appGroup: appGroup)
     }
 
-    /// Taps that open a page of the app go to `open` (path and values), which hands them to the app's
-    /// `Clikgate.onDeepLink` listeners; false when it couldn't. Web pages are left to the add-on.
+    /// Taps that open a page of the app go to `open` (its path, or for a push shown plain the address it came
+    /// with, and its values), which hands them to the app's `Clikgate.onDeepLink` listeners; false when it
+    /// couldn't. Web pages are left to the add-on.
     @objc(listen:)
-    public static func listen(_ open: @escaping (String, [String: String]) -> Bool) {
+    public static func listen(_ open: @escaping (String?, String?, [String: String]) -> Bool) {
         ClikgateRichPush.onAction { action in
-            guard action.kind == .deepLink, let path = action.path else { return false }
-            return open(path, action.data)
+            guard action.kind == .deepLink, action.path != nil || action.url != nil else { return false }
+            return open(action.path, action.url?.absoluteString, action.data)
         }
     }
 

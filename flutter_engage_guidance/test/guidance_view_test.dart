@@ -121,7 +121,7 @@ void main() {
     expect(shown.types, contains('${MessageEvent.view}::'));
     await tester.tap(close);
     await kit.settle();
-    expect(shown.types.last, '${MessageEvent.dismiss}:close:');
+    expect(shown.types.last, '${MessageEvent.dismiss}:close_button:');
     expect(find.byType(GuidanceView), findsNothing);
     expectNothingEscaped(tester);
   });

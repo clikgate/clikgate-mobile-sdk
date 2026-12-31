@@ -57,6 +57,19 @@ handled as before. It needs no `installRichPush()` first. Neither call throws: w
 On iOS, a tap on a rich push's button reaches your app's notification centre delegate: pass the response on to the
 native add-on there, as the iOS add-on's guide shows.
 
+If your notification service extension already has its own `didReceive`, keep the job that
+`ClikgateRichPushService.prepare` gives back and end it when the system says the time is up, so the push is still
+shown as its plain text:
+
+```swift
+var job: ClikgateRichPushJob?
+override func didReceive(_ request: UNNotificationRequest,
+                         withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void) {
+    job = ClikgateRichPushService.prepare(request) { contentHandler($0) }
+}
+override func serviceExtensionTimeWillExpire() { job?.expire() }
+```
+
 ## Licence
 
 Apache 2.0

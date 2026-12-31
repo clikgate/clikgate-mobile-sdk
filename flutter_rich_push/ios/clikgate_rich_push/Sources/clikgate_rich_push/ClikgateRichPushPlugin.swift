@@ -35,7 +35,8 @@ public final class ClikgateRichPushPlugin: NSObject, FlutterPlugin {
     private func take(_ action: ClikgateRichPushAction) -> Bool {
         let target: String?
         switch action.kind {
-        case .deepLink: target = action.path
+        // (A push shown plain carries its own link: a path, or else an address of the app)
+        case .deepLink: target = action.path ?? action.url?.absoluteString
         case .message: target = action.messageId
         case .custom: target = action.key
         default: return false

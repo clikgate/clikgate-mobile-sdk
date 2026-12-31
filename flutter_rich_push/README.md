@@ -47,6 +47,19 @@ return `false`.
 On iOS, add the rich push add-on's notification service and content extensions to your app as extension targets.
 Taps on a rich push's buttons reach the add-on through the plugin.
 
+If your notification service extension already has its own `didReceive`, keep the job that
+`ClikgateRichPushService.prepare` gives back and end it when the system says the time is up, so the push is still
+shown as its plain text:
+
+```swift
+var job: ClikgateRichPushJob?
+override func didReceive(_ request: UNNotificationRequest,
+                         withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void) {
+    job = ClikgateRichPushService.prepare(request) { contentHandler($0) }
+}
+override func serviceExtensionTimeWillExpire() { job?.expire() }
+```
+
 ## Licence
 
 Apache 2.0

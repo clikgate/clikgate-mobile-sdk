@@ -243,7 +243,7 @@ class _GuidanceViewState extends State<GuidanceView> {
             MessageSurface(prepared: prepared, frame: 0, onTap: _tap),
             if (layout.spotlight || dismiss.closeButton)
               PositionedDirectional(
-                  top: 0, end: 0, child: _Control(label: words['close'] ?? 'Close', ink: ink, cross: true, onTap: () => _dismiss('close'))),
+                  top: 0, end: 0, child: _Control(label: words['close'] ?? 'Close', ink: ink, cross: true, onTap: () => _dismiss('close_button'))),
           ]),
           if (layout.format == 'coach_marks') _controls(prepared, ink),
         ]),
@@ -282,14 +282,14 @@ class _GuidanceViewState extends State<GuidanceView> {
           child: ExcludeSemantics(
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: dismiss.tapOutside ? () => _dismiss('outside') : null,
+              onTap: dismiss.tapOutside ? () => _dismiss('tap_outside') : null,
               child: CustomPaint(painter: _Dim(hole, radius: 8)),
             ),
           ),
         )
       else if (dismiss.tapOutside)
         Positioned.fill(
-            child: Listener(behavior: HitTestBehavior.translucent, onPointerDown: (_) => _dismiss('outside'))),
+            child: Listener(behavior: HitTestBehavior.translucent, onPointerDown: (_) => _dismiss('tap_outside'))),
       CustomSingleChildLayout(
         delegate: _Place(frame.rect, step.placement, Directionality.of(context) == TextDirection.rtl, _width,
             MediaQuery.paddingOf(context)),

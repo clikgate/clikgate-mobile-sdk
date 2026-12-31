@@ -1,0 +1,118 @@
+{
+  "anchors": {
+    "live_key": {
+      "body_text": "{\"object\":\"guidance_anchors\",\"recorded\":0}",
+      "status": 200
+    },
+    "test_key": {
+      "body_text": "{\"object\":\"guidance_anchors\",\"recorded\":2}",
+      "status": 200
+    }
+  },
+  "android_package": "com.myapp.android",
+  "engage_manifest": {
+    "body_text": "{\"schema_version\":1,\"active\":true,\"mode\":\"live\",\"refresh_seconds\":300,\"settings\":{\"limits\":{\"per_day\":1,\"per_week\":3,\"overlays_per_session\":1},\"quiet\":{\"screens\":[],\"words\":[\"login\",\"pin\",\"otp\",\"password\",\"payment\"]},\"text_scale_cap\":1.3,\"variable_max_length\":60,\"rotating_places\":[],\"default_language\":\"en\",\"action_policy\":{\"link_hosts\":[\"myapp.ciz.to\",\"myapp.dev.ciz.to\"],\"allowed_web_domains\":null}},\"messages\":[{\"id\":\"iam_01MB4QBPQTYW1K86NXKDYK4PVA\",\"version\":1,\"variant\":null,\"signed\":\"{\\\"apps\\\":\\\"all\\\",\\\"message\\\":{\\\"assets\\\":{},\\\"content\\\":{\\\"design_mode\\\":\\\"match_app\\\",\\\"dismiss\\\":{\\\"close_button\\\":true,\\\"swipe\\\":true,\\\"tap_outside\\\":true},\\\"root\\\":{\\\"children\\\":[{\\\"id\\\":\\\"h\\\",\\\"text\\\":\\\"heading\\\",\\\"type\\\":\\\"heading\\\"},{\\\"id\\\":\\\"b\\\",\\\"text\\\":\\\"body\\\",\\\"type\\\":\\\"text\\\"},{\\\"action\\\":{\\\"path\\\":\\\"/wallet/fund?amount=5000\\\",\\\"type\\\":\\\"deep_link\\\"},\\\"id\\\":\\\"btn\\\",\\\"text\\\":\\\"button\\\",\\\"type\\\":\\\"button\\\"}],\\\"id\\\":\\\"root\\\",\\\"type\\\":\\\"container\\\"},\\\"schema_version\\\":1},\\\"default_language\\\":\\\"en\\\",\\\"format\\\":\\\"bottom_sheet\\\",\\\"image_overrides\\\":{},\\\"language_fallback\\\":\\\"show_default\\\",\\\"links\\\":{},\\\"pcm_falls_back_to_english\\\":false,\\\"place_key\\\":null,\\\"placeholder_fallbacks\\\":{},\\\"schedule\\\":{\\\"no_end_date\\\":true,\\\"timezone\\\":\\\"UTC\\\"},\\\"schema_version\\\":1,\\\"screen\\\":null,\\\"translations\\\":{\\\"en\\\":{\\\"body\\\":\\\"Add money in a minute.\\\",\\\"button\\\":\\\"Fund now\\\",\\\"heading\\\":\\\"Fund your wallet\\\"}},\\\"trigger\\\":{\\\"type\\\":\\\"app_open\\\"}},\\\"message_id\\\":\\\"iam_01MB4QBPQTYW1K86NXKDYK4PVA\\\",\\\"mode\\\":\\\"live\\\",\\\"not_after\\\":1806452273,\\\"not_before\\\":null,\\\"org\\\":\\\"org_01MB4QB99CCP8ZCWAN1E9KMRF6\\\",\\\"preview\\\":false,\\\"type\\\":\\\"inapp_message\\\",\\\"v\\\":1,\\\"variant\\\":null,\\\"version\\\":1}\",\"signatures\":[{\"kid\":\"njqwrd5z7c3fhqdz\",\"sig\":\"tw_9iBilML1pbCaoBi_RIHlOY8kKqByq6pPLpAbLiHcr-m26U0c_86YedNSOJBMX5pZXFOvJIcheFuYDjz-dAw\"},{\"kid\":\"j4ifijqjvixs2b3h\",\"sig\":\"0ElFpOrpbhbk0FME6TW2BFhoLv8CoZXs3Adb_Cyha6ELvmrg6oXBm7R-nwhN_DcPzu5mNprUDyXLCLXO5HG6Aw\"}],\"priority\":\"normal\",\"limits\":{},\"device_conditions\":null,\"follow_on_only\":false,\"preview\":false,\"starts_later\":false,\"goal_reached_at\":null,\"arrival_trigger\":false,\"segment_joined_at\":null,\"fingerprint\":null}],\"goals_done\":{},\"revocations\":[],\"values\":{},\"show_now\":null,\"limits_reset_at\":null,\"generated_at\":\"2026-12-31T00:17:54.289611+00:00\"}",
+    "note": "the in-app manifest of the same phone: no guidance message in it",
+    "status": 200
+  },
+  "events": {
+    "body_text": "{\"object\":\"inapp_events\",\"accepted\":4,\"duplicates\":0,\"dropped\":0}",
+    "sent": [
+      {
+        "event_id": "g-fixture-0001",
+        "message_id": "iam_01MB4QBNBMMPNQK0C34X2DP46B",
+        "occurred_at": "2026-12-31T00:17:54Z",
+        "type": "inapp_view",
+        "version": 1,
+        "visible_ms": 1000,
+        "visible_percent": 100
+      },
+      {
+        "event_id": "g-fixture-0002",
+        "message_id": "iam_01MB4QBNBMMPNQK0C34X2DP46B",
+        "occurred_at": "2026-12-31T00:17:54Z",
+        "reason": "close_button",
+        "type": "inapp_dismiss",
+        "version": 1
+      },
+      {
+        "event_id": "g-fixture-0003",
+        "message_id": "iam_01MB4QBPC4DV9Z2TBBBN836DE5",
+        "occurred_at": "2026-12-31T00:17:54Z",
+        "slide_id": "s2",
+        "type": "inapp_slide_view",
+        "version": 1
+      },
+      {
+        "detail": "send_button",
+        "event_id": "g-fixture-0004",
+        "message_id": "iam_01MB4QBPC4DV9Z2TBBBN836DE5",
+        "occurred_at": "2026-12-31T00:17:54Z",
+        "reason": "anchor_not_found",
+        "slide_id": "s2",
+        "type": "inapp_render_skipped",
+        "version": 1
+      }
+    ],
+    "status": 200
+  },
+  "generated_at": 1798676259,
+  "ios_bundle_id": "com.myapp.ios",
+  "manifest": {
+    "body_text": "{\"schema_version\":1,\"active\":true,\"mode\":\"live\",\"refresh_seconds\":300,\"settings\":{\"limits\":{\"per_day\":1,\"per_week\":3,\"overlays_per_session\":1},\"quiet\":{\"screens\":[],\"words\":[\"login\",\"pin\",\"otp\",\"password\",\"payment\"]},\"text_scale_cap\":1.3,\"variable_max_length\":60,\"rotating_places\":[],\"default_language\":\"en\",\"action_policy\":{\"link_hosts\":[\"myapp.ciz.to\",\"myapp.dev.ciz.to\"],\"allowed_web_domains\":null}},\"messages\":[{\"id\":\"iam_01MB4QBNBMMPNQK0C34X2DP46B\",\"version\":1,\"variant\":null,\"signed\":\"{\\\"apps\\\":\\\"all\\\",\\\"message\\\":{\\\"assets\\\":{},\\\"content\\\":{\\\"anchor\\\":{\\\"name\\\":\\\"deposit_button\\\",\\\"placement\\\":\\\"below\\\"},\\\"design_mode\\\":\\\"match_app\\\",\\\"dismiss\\\":{\\\"close_button\\\":true,\\\"swipe\\\":false,\\\"tap_outside\\\":true},\\\"root\\\":{\\\"children\\\":[{\\\"id\\\":\\\"h\\\",\\\"text\\\":\\\"heading\\\",\\\"type\\\":\\\"heading\\\"},{\\\"id\\\":\\\"t\\\",\\\"text\\\":\\\"body\\\",\\\"type\\\":\\\"text\\\"}],\\\"id\\\":\\\"root\\\",\\\"type\\\":\\\"container\\\"},\\\"schema_version\\\":2},\\\"default_language\\\":\\\"en\\\",\\\"format\\\":\\\"tooltip\\\",\\\"image_overrides\\\":{},\\\"language_fallback\\\":\\\"show_default\\\",\\\"links\\\":{},\\\"pcm_falls_back_to_english\\\":false,\\\"place_key\\\":null,\\\"placeholder_fallbacks\\\":{},\\\"schedule\\\":{\\\"no_end_date\\\":true,\\\"timezone\\\":\\\"UTC\\\"},\\\"schema_version\\\":2,\\\"screen\\\":\\\"wallet\\\",\\\"translations\\\":{\\\"en\\\":{\\\"body\\\":\\\"Tap to add money to your wallet\\\",\\\"go\\\":\\\"Add money\\\",\\\"heading\\\":\\\"Deposit here\\\",\\\"s1b\\\":\\\"What you can spend today\\\",\\\"s1h\\\":\\\"Your balance\\\",\\\"s2b\\\":\\\"To any bank, in seconds\\\",\\\"s2h\\\":\\\"Send money\\\",\\\"s3b\\\":\\\"Every payment, searchable\\\",\\\"s3h\\\":\\\"Your history\\\",\\\"t_back\\\":\\\"Back\\\",\\\"t_done\\\":\\\"Done\\\",\\\"t_next\\\":\\\"Next\\\",\\\"t_skip\\\":\\\"Skip\\\"},\\\"fr\\\":{\\\"body\\\":\\\"Touchez pour ajouter de l'argent\\\",\\\"go\\\":\\\"Ajouter\\\",\\\"heading\\\":\\\"Déposez ici\\\",\\\"s1b\\\":\\\"Ce que vous pouvez dépenser\\\",\\\"s1h\\\":\\\"Votre solde\\\",\\\"s2b\\\":\\\"Vers toute banque\\\",\\\"s2h\\\":\\\"Envoyer\\\",\\\"s3b\\\":\\\"Chaque paiement\\\",\\\"s3h\\\":\\\"Votre historique\\\",\\\"t_back\\\":\\\"Retour\\\",\\\"t_done\\\":\\\"Terminé\\\",\\\"t_next\\\":\\\"Suivant\\\",\\\"t_skip\\\":\\\"Passer\\\"}},\\\"trigger\\\":{\\\"screen\\\":\\\"wallet\\\",\\\"type\\\":\\\"screen_view\\\"},\\\"variables\\\":{}},\\\"message_id\\\":\\\"iam_01MB4QBNBMMPNQK0C34X2DP46B\\\",\\\"mode\\\":\\\"live\\\",\\\"not_after\\\":1806452272,\\\"not_before\\\":null,\\\"org\\\":\\\"org_01MB4QB99CCP8ZCWAN1E9KMRF6\\\",\\\"preview\\\":false,\\\"type\\\":\\\"inapp_message\\\",\\\"v\\\":1,\\\"variant\\\":null,\\\"version\\\":1}\",\"signatures\":[{\"kid\":\"njqwrd5z7c3fhqdz\",\"sig\":\"oIiizo3hj2eDCKMjYKa6gDufND-LnsD_mEqJwNm3TvIYLIw_Ic_AmUQRL2hgzY-LPRLKoT-S7oHjeWnduw02Dg\"},{\"kid\":\"j4ifijqjvixs2b3h\",\"sig\":\"DQpfaqCEvQuDHAYKkbXFPoo_I6If8XCS_-4KQLGMBFUVAsixZemkVQG3D70cI1p4VyoNGAF6jGSlrNMMUfmXBw\"}],\"priority\":\"normal\",\"limits\":{},\"device_conditions\":null,\"follow_on_only\":false,\"preview\":false,\"starts_later\":false,\"goal_reached_at\":null,\"arrival_trigger\":false,\"segment_joined_at\":null,\"fingerprint\":null},{\"id\":\"iam_01MB4QBNN43BQC474KRM2G5123\",\"version\":1,\"variant\":null,\"signed\":\"{\\\"apps\\\":\\\"all\\\",\\\"message\\\":{\\\"assets\\\":{},\\\"content\\\":{\\\"anchor\\\":{\\\"name\\\":\\\"balance_card\\\",\\\"placement\\\":\\\"auto\\\"},\\\"auto_dismiss_seconds\\\":5,\\\"design_mode\\\":\\\"match_app\\\",\\\"dismiss\\\":{\\\"close_button\\\":false,\\\"swipe\\\":false,\\\"tap_outside\\\":true},\\\"root\\\":{\\\"children\\\":[{\\\"id\\\":\\\"h\\\",\\\"text\\\":\\\"heading\\\",\\\"type\\\":\\\"heading\\\"},{\\\"id\\\":\\\"t\\\",\\\"text\\\":\\\"body\\\",\\\"type\\\":\\\"text\\\"}],\\\"id\\\":\\\"root\\\",\\\"type\\\":\\\"container\\\"},\\\"schema_version\\\":2},\\\"default_language\\\":\\\"en\\\",\\\"format\\\":\\\"tooltip\\\",\\\"image_overrides\\\":{},\\\"language_fallback\\\":\\\"show_default\\\",\\\"links\\\":{},\\\"pcm_falls_back_to_english\\\":false,\\\"place_key\\\":null,\\\"placeholder_fallbacks\\\":{},\\\"schedule\\\":{\\\"no_end_date\\\":true,\\\"timezone\\\":\\\"UTC\\\"},\\\"schema_version\\\":2,\\\"screen\\\":\\\"wallet\\\",\\\"translations\\\":{\\\"en\\\":{\\\"body\\\":\\\"Tap to add money to your wallet\\\",\\\"go\\\":\\\"Add money\\\",\\\"heading\\\":\\\"Deposit here\\\",\\\"s1b\\\":\\\"What you can spend today\\\",\\\"s1h\\\":\\\"Your balance\\\",\\\"s2b\\\":\\\"To any bank, in seconds\\\",\\\"s2h\\\":\\\"Send money\\\",\\\"s3b\\\":\\\"Every payment, searchable\\\",\\\"s3h\\\":\\\"Your history\\\",\\\"t_back\\\":\\\"Back\\\",\\\"t_done\\\":\\\"Done\\\",\\\"t_next\\\":\\\"Next\\\",\\\"t_skip\\\":\\\"Skip\\\"},\\\"fr\\\":{\\\"body\\\":\\\"Touchez pour ajouter de l'argent\\\",\\\"go\\\":\\\"Ajouter\\\",\\\"heading\\\":\\\"Déposez ici\\\",\\\"s1b\\\":\\\"Ce que vous pouvez dépenser\\\",\\\"s1h\\\":\\\"Votre solde\\\",\\\"s2b\\\":\\\"Vers toute banque\\\",\\\"s2h\\\":\\\"Envoyer\\\",\\\"s3b\\\":\\\"Chaque paiement\\\",\\\"s3h\\\":\\\"Votre historique\\\",\\\"t_back\\\":\\\"Retour\\\",\\\"t_done\\\":\\\"Terminé\\\",\\\"t_next\\\":\\\"Suivant\\\",\\\"t_skip\\\":\\\"Passer\\\"}},\\\"trigger\\\":{\\\"screen\\\":\\\"wallet\\\",\\\"type\\\":\\\"screen_view\\\"},\\\"variables\\\":{}},\\\"message_id\\\":\\\"iam_01MB4QBNN43BQC474KRM2G5123\\\",\\\"mode\\\":\\\"live\\\",\\\"not_after\\\":1806452272,\\\"not_before\\\":null,\\\"org\\\":\\\"org_01MB4QB99CCP8ZCWAN1E9KMRF6\\\",\\\"preview\\\":false,\\\"type\\\":\\\"inapp_message\\\",\\\"v\\\":1,\\\"variant\\\":null,\\\"version\\\":1}\",\"signatures\":[{\"kid\":\"njqwrd5z7c3fhqdz\",\"sig\":\"dbv5k79DjgVED9txGIBHoNTm5k1sCvPMyy0xp4wHBf9-zwqdxRKC10qLp_EZtRlRmFfF2Rh4Vamq8bTgarF9Cg\"},{\"kid\":\"j4ifijqjvixs2b3h\",\"sig\":\"RbElnPpQzCFM39un5odobUD7zU7jp96IKsBrLqiYtEVfj7Gx0TrLrcFwflabte36K9aIuHhUvt65PCjweJgdCg\"}],\"priority\":\"normal\",\"limits\":{},\"device_conditions\":null,\"follow_on_only\":false,\"preview\":false,\"starts_later\":false,\"goal_reached_at\":null,\"arrival_trigger\":false,\"segment_joined_at\":null,\"fingerprint\":null},{\"id\":\"iam_01MB4QBNYKZ79T4K4S6SVGRB9F\",\"version\":1,\"variant\":null,\"signed\":\"{\\\"apps\\\":\\\"all\\\",\\\"message\\\":{\\\"assets\\\":{},\\\"content\\\":{\\\"anchor\\\":{\\\"name\\\":\\\"deposit_button\\\",\\\"placement\\\":\\\"above\\\"},\\\"design_mode\\\":\\\"match_app\\\",\\\"dismiss\\\":{\\\"close_button\\\":true,\\\"swipe\\\":false,\\\"tap_outside\\\":false},\\\"root\\\":{\\\"children\\\":[{\\\"id\\\":\\\"h\\\",\\\"text\\\":\\\"heading\\\",\\\"type\\\":\\\"heading\\\"},{\\\"id\\\":\\\"t\\\",\\\"text\\\":\\\"body\\\",\\\"type\\\":\\\"text\\\"},{\\\"action\\\":{\\\"path\\\":\\\"/wallet/fund\\\",\\\"type\\\":\\\"deep_link\\\"},\\\"id\\\":\\\"btn\\\",\\\"text\\\":\\\"go\\\",\\\"type\\\":\\\"button\\\"}],\\\"id\\\":\\\"root\\\",\\\"type\\\":\\\"container\\\"},\\\"schema_version\\\":2},\\\"default_language\\\":\\\"en\\\",\\\"format\\\":\\\"spotlight\\\",\\\"image_overrides\\\":{},\\\"language_fallback\\\":\\\"show_default\\\",\\\"links\\\":{},\\\"pcm_falls_back_to_english\\\":false,\\\"place_key\\\":null,\\\"placeholder_fallbacks\\\":{},\\\"schedule\\\":{\\\"no_end_date\\\":true,\\\"timezone\\\":\\\"UTC\\\"},\\\"schema_version\\\":2,\\\"screen\\\":\\\"wallet\\\",\\\"translations\\\":{\\\"en\\\":{\\\"body\\\":\\\"Tap to add money to your wallet\\\",\\\"go\\\":\\\"Add money\\\",\\\"heading\\\":\\\"Deposit here\\\",\\\"s1b\\\":\\\"What you can spend today\\\",\\\"s1h\\\":\\\"Your balance\\\",\\\"s2b\\\":\\\"To any bank, in seconds\\\",\\\"s2h\\\":\\\"Send money\\\",\\\"s3b\\\":\\\"Every payment, searchable\\\",\\\"s3h\\\":\\\"Your history\\\",\\\"t_back\\\":\\\"Back\\\",\\\"t_done\\\":\\\"Done\\\",\\\"t_next\\\":\\\"Next\\\",\\\"t_skip\\\":\\\"Skip\\\"},\\\"fr\\\":{\\\"body\\\":\\\"Touchez pour ajouter de l'argent\\\",\\\"go\\\":\\\"Ajouter\\\",\\\"heading\\\":\\\"Déposez ici\\\",\\\"s1b\\\":\\\"Ce que vous pouvez dépenser\\\",\\\"s1h\\\":\\\"Votre solde\\\",\\\"s2b\\\":\\\"Vers toute banque\\\",\\\"s2h\\\":\\\"Envoyer\\\",\\\"s3b\\\":\\\"Chaque paiement\\\",\\\"s3h\\\":\\\"Votre historique\\\",\\\"t_back\\\":\\\"Retour\\\",\\\"t_done\\\":\\\"Terminé\\\",\\\"t_next\\\":\\\"Suivant\\\",\\\"t_skip\\\":\\\"Passer\\\"}},\\\"trigger\\\":{\\\"screen\\\":\\\"wallet\\\",\\\"type\\\":\\\"screen_view\\\"},\\\"variables\\\":{}},\\\"message_id\\\":\\\"iam_01MB4QBNYKZ79T4K4S6SVGRB9F\\\",\\\"mode\\\":\\\"live\\\",\\\"not_after\\\":1806452273,\\\"not_before\\\":null,\\\"org\\\":\\\"org_01MB4QB99CCP8ZCWAN1E9KMRF6\\\",\\\"preview\\\":false,\\\"type\\\":\\\"inapp_message\\\",\\\"v\\\":1,\\\"variant\\\":null,\\\"version\\\":1}\",\"signatures\":[{\"kid\":\"njqwrd5z7c3fhqdz\",\"sig\":\"ut56MW1mV5A_RKadOoBFBsoGucd8NPXM2GysElFLnAiqIwjiLNaUghJoEvBmSZkuvR4Q4XgCNBlAfLGKsHhiBA\"},{\"kid\":\"j4ifijqjvixs2b3h\",\"sig\":\"2BHAGsIUB_8tYkmJRgqNWvnDmaI89gzbWC4MHl_r1VuzfpPDbOPkn9vowEa9U4P036BWsDxz9prio8jpRFXWAg\"}],\"priority\":\"normal\",\"limits\":{},\"device_conditions\":null,\"follow_on_only\":false,\"preview\":false,\"starts_later\":false,\"goal_reached_at\":null,\"arrival_trigger\":false,\"segment_joined_at\":null,\"fingerprint\":null},{\"id\":\"iam_01MB4QBPC4DV9Z2TBBBN836DE5\",\"version\":1,\"variant\":null,\"signed\":\"{\\\"apps\\\":\\\"all\\\",\\\"message\\\":{\\\"assets\\\":{},\\\"content\\\":{\\\"controls\\\":{\\\"back\\\":\\\"t_back\\\",\\\"counter\\\":true,\\\"done\\\":\\\"t_done\\\",\\\"next\\\":\\\"t_next\\\",\\\"skip\\\":\\\"t_skip\\\"},\\\"design_mode\\\":\\\"match_app\\\",\\\"dismiss\\\":{\\\"close_button\\\":true,\\\"swipe\\\":false,\\\"tap_outside\\\":false},\\\"schema_version\\\":2,\\\"steps\\\":[{\\\"anchor\\\":{\\\"name\\\":\\\"balance_card\\\",\\\"placement\\\":\\\"below\\\"},\\\"id\\\":\\\"s1\\\",\\\"root\\\":{\\\"children\\\":[{\\\"id\\\":\\\"s1h\\\",\\\"text\\\":\\\"s1h\\\",\\\"type\\\":\\\"heading\\\"},{\\\"id\\\":\\\"s1t\\\",\\\"text\\\":\\\"s1b\\\",\\\"type\\\":\\\"text\\\"}],\\\"id\\\":\\\"s1root\\\",\\\"type\\\":\\\"container\\\"}},{\\\"anchor\\\":{\\\"name\\\":\\\"send_button\\\",\\\"placement\\\":\\\"auto\\\"},\\\"id\\\":\\\"s2\\\",\\\"root\\\":{\\\"children\\\":[{\\\"id\\\":\\\"s2h\\\",\\\"text\\\":\\\"s2h\\\",\\\"type\\\":\\\"heading\\\"},{\\\"id\\\":\\\"s2t\\\",\\\"text\\\":\\\"s2b\\\",\\\"type\\\":\\\"text\\\"}],\\\"id\\\":\\\"s2root\\\",\\\"type\\\":\\\"container\\\"}},{\\\"anchor\\\":{\\\"name\\\":\\\"history_list\\\",\\\"placement\\\":\\\"above\\\"},\\\"id\\\":\\\"s3\\\",\\\"root\\\":{\\\"children\\\":[{\\\"id\\\":\\\"s3h\\\",\\\"text\\\":\\\"s3h\\\",\\\"type\\\":\\\"heading\\\"},{\\\"id\\\":\\\"s3t\\\",\\\"text\\\":\\\"s3b\\\",\\\"type\\\":\\\"text\\\"}],\\\"id\\\":\\\"s3root\\\",\\\"type\\\":\\\"container\\\"}}]},\\\"default_language\\\":\\\"en\\\",\\\"format\\\":\\\"coach_marks\\\",\\\"image_overrides\\\":{},\\\"language_fallback\\\":\\\"show_default\\\",\\\"links\\\":{},\\\"pcm_falls_back_to_english\\\":false,\\\"place_key\\\":null,\\\"placeholder_fallbacks\\\":{},\\\"schedule\\\":{\\\"no_end_date\\\":true,\\\"timezone\\\":\\\"UTC\\\"},\\\"schema_version\\\":2,\\\"screen\\\":\\\"wallet\\\",\\\"translations\\\":{\\\"en\\\":{\\\"body\\\":\\\"Tap to add money to your wallet\\\",\\\"go\\\":\\\"Add money\\\",\\\"heading\\\":\\\"Deposit here\\\",\\\"s1b\\\":\\\"What you can spend today\\\",\\\"s1h\\\":\\\"Your balance\\\",\\\"s2b\\\":\\\"To any bank, in seconds\\\",\\\"s2h\\\":\\\"Send money\\\",\\\"s3b\\\":\\\"Every payment, searchable\\\",\\\"s3h\\\":\\\"Your history\\\",\\\"t_back\\\":\\\"Back\\\",\\\"t_done\\\":\\\"Done\\\",\\\"t_next\\\":\\\"Next\\\",\\\"t_skip\\\":\\\"Skip\\\"},\\\"fr\\\":{\\\"body\\\":\\\"Touchez pour ajouter de l'argent\\\",\\\"go\\\":\\\"Ajouter\\\",\\\"heading\\\":\\\"Déposez ici\\\",\\\"s1b\\\":\\\"Ce que vous pouvez dépenser\\\",\\\"s1h\\\":\\\"Votre solde\\\",\\\"s2b\\\":\\\"Vers toute banque\\\",\\\"s2h\\\":\\\"Envoyer\\\",\\\"s3b\\\":\\\"Chaque paiement\\\",\\\"s3h\\\":\\\"Votre historique\\\",\\\"t_back\\\":\\\"Retour\\\",\\\"t_done\\\":\\\"Terminé\\\",\\\"t_next\\\":\\\"Suivant\\\",\\\"t_skip\\\":\\\"Passer\\\"}},\\\"trigger\\\":{\\\"screen\\\":\\\"wallet\\\",\\\"type\\\":\\\"screen_view\\\"},\\\"variables\\\":{}},\\\"message_id\\\":\\\"iam_01MB4QBPC4DV9Z2TBBBN836DE5\\\",\\\"mode\\\":\\\"live\\\",\\\"not_after\\\":1806452273,\\\"not_before\\\":null,\\\"org\\\":\\\"org_01MB4QB99CCP8ZCWAN1E9KMRF6\\\",\\\"preview\\\":false,\\\"type\\\":\\\"inapp_message\\\",\\\"v\\\":1,\\\"variant\\\":null,\\\"version\\\":1}\",\"signatures\":[{\"kid\":\"njqwrd5z7c3fhqdz\",\"sig\":\"WmB7pebU-Kp3a78A8DYdiFmj93Uee3BKpCIwFTtb2G2oFIAHzF9OYhLCwdcr4BK4EwijNcze5rW3WHR8a8QqCw\"},{\"kid\":\"j4ifijqjvixs2b3h\",\"sig\":\"w6S1J0hOpui7aoh_hrrPkV4A4IyFxm7eYOTHN4vdYgfwbs3c5FNRNjrIDoYeYCtwDy9BPnv01ypv-7ggevr2Ag\"}],\"priority\":\"normal\",\"limits\":{},\"device_conditions\":null,\"follow_on_only\":false,\"preview\":false,\"starts_later\":false,\"goal_reached_at\":null,\"arrival_trigger\":false,\"segment_joined_at\":null,\"fingerprint\":null}],\"goals_done\":{},\"revocations\":[],\"values\":{},\"show_now\":null,\"limits_reset_at\":null,\"generated_at\":\"2026-12-31T00:17:54.139747+00:00\"}",
+    "etag": "\"ba0c5486088562c350565a44af27bccc\"",
+    "not_modified_status": 304,
+    "status": 200
+  },
+  "messages": {
+    "coach_marks": {
+      "anchors": [
+        "balance_card",
+        "send_button",
+        "history_list"
+      ],
+      "format": "coach_marks",
+      "id": "iam_01MB4QBPC4DV9Z2TBBBN836DE5",
+      "screen": "wallet",
+      "version": 1
+    },
+    "spotlight": {
+      "anchors": [
+        "deposit_button"
+      ],
+      "format": "spotlight",
+      "id": "iam_01MB4QBNYKZ79T4K4S6SVGRB9F",
+      "screen": "wallet",
+      "version": 1
+    },
+    "tooltip": {
+      "anchors": [
+        "deposit_button"
+      ],
+      "format": "tooltip",
+      "id": "iam_01MB4QBNBMMPNQK0C34X2DP46B",
+      "screen": "wallet",
+      "version": 1
+    },
+    "tooltip_auto": {
+      "anchors": [
+        "balance_card"
+      ],
+      "format": "tooltip",
+      "id": "iam_01MB4QBNN43BQC474KRM2G5123",
+      "screen": "wallet",
+      "version": 1
+    }
+  },
+  "note": "Use generated_at as 'now' in tests. manifest.body_text is the answer of GET /v1/sdk/guidance/manifest (also served at /v1/sdk/inapp/guidance/manifest) exactly as the API sent it.",
+  "org": "org_01MB4QB99CCP8ZCWAN1E9KMRF6",
+  "public_keys": {
+    "backup": "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+    "live": "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+    "test": "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+  },
+  "switch_off": {
+    "body_text": "{\"schema_version\":1,\"active\":false,\"messages\":[],\"goals_done\":{},\"refresh_seconds\":300,\"generated_at\":\"2026-12-31T00:17:54.412083+00:00\",\"reason\":\"unavailable\"}",
+    "status": 200
+  }
+}
