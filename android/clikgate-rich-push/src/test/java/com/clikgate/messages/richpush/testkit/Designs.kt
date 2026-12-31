@@ -74,11 +74,14 @@ internal object Designs {
 internal class FakeNet(var ctx: ClikgateRequestContext? = Designs.LIVE) : Net() {
     val answers = HashMap<String, Answer>()
     val calls = ArrayList<Triple<String, String, String?>>()
+    /** The tag sent with each call (If-None-Match), in order. */
+    val tags = ArrayList<String?>()
 
     override fun context(waitMs: Long): ClikgateRequestContext? = ctx
 
     override fun call(ctx: ClikgateRequestContext, method: String, path: String, body: ByteArray?, maxBytes: Int, timeMs: Long, etag: String?): Answer? {
         calls += Triple(method, path, body?.let { String(it, Charsets.UTF_8) })
+        tags += etag
         return answers[path] ?: answers[path.substringBefore('?')]
     }
 

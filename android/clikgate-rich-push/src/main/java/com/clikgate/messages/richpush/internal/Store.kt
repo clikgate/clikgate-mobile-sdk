@@ -29,10 +29,22 @@ internal class Store(context: Context) {
     /** The design [push] names as it came from Clikgate (signed), or null. */
     fun design(push: Push): JSONObject? = read(File(designs, name(push)), DesignSeal.MAX_BYTES * 2L)
 
-    fun keepDesign(push: Push, envelope: ByteArray) {
+    /** The design as it came from Clikgate, with the tag it came with (`etag`, beside the signed parts). */
+    fun keepDesign(push: Push, envelope: JSONObject) {
         designs.mkdirs()
-        SmallFiles.write(File(designs, name(push)), envelope, sync = false)
+        write(File(designs, name(push)), envelope)
         trim(designs, MAX_DESIGNS, Long.MAX_VALUE)
+    }
+
+    /** How long ago the kept design of [push] was fetched or found unchanged. */
+    fun designAge(push: Push): Long = System.currentTimeMillis() - File(designs, name(push)).lastModified()
+
+    fun touchDesign(push: Push) {
+        File(designs, name(push)).setLastModified(System.currentTimeMillis())
+    }
+
+    fun dropDesign(push: Push) {
+        File(designs, name(push)).delete()
     }
 
     fun picture(sha: String): ByteArray? = try {

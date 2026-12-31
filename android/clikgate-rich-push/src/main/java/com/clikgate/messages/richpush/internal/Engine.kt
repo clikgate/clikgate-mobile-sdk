@@ -158,23 +158,37 @@ internal class Engine(
     /** The checked `message` of the design [push] names (from the phone, else from Clikgate), or a [Fallback]. */
     private fun signed(push: Push, ctx: ClikgateRequestContext, ends: Long): Any {
         var envelope = synchronized(store.lock) { store.design(push) }
-        var fetched: ByteArray? = null
-        if (envelope == null) {
+        // One kept on the phone is asked for again after five minutes, with its tag (unchanged: a 304), so a design
+        // Clikgate ended and a revoked key reach the phone; without an answer the one kept is used
+        val again = envelope != null && synchronized(store.lock) { store.designAge(push) } > FRESH_MS
+        var tag: String? = null
+        if (envelope == null || again) {
             if (off) return Fallback.UNAVAILABLE
             val path = "/v1/sdk/rich-push/designs/" + push.designId + "?v=" + push.version + (push.variant?.let { "&a=$it" } ?: "")
-            val answer = net.call(ctx, "GET", path, null, DesignSeal.MAX_BYTES * 2, left(ends)) ?: return if (clock() >= ends) Fallback.TIMEOUT else Fallback.UNAVAILABLE
-            if (answer.status == 403) off = true
-            // Unknown (404) or withdrawn (410): the plain version
-            if (answer.status != 200) return Fallback.UNAVAILABLE
-            fetched = answer.body
-            envelope = try {
-                JSONObject(String(answer.body, Charsets.UTF_8))
-            } catch (_: Exception) {
-                return Fallback.OTHER
+            val answer = net.call(ctx, "GET", path, null, DesignSeal.MAX_BYTES * 2, if (again) minOf(left(ends), AGAIN_MS) else left(ends), envelope?.optString("etag")?.takeIf { it.isNotEmpty() })
+            when (answer?.status) {
+                null -> if (envelope == null) return if (clock() >= ends) Fallback.TIMEOUT else Fallback.UNAVAILABLE
+                200 -> {
+                    envelope = try {
+                        JSONObject(String(answer.body, Charsets.UTF_8))
+                    } catch (_: Exception) {
+                        return Fallback.OTHER
+                    }
+                    tag = answer.etag ?: ""
+                }
+                304 -> synchronized(store.lock) { store.touchDesign(push) }
+                // Unknown (404), withdrawn (410) or switched off (403): the plain version, and the kept one goes
+                403, 404, 410 -> {
+                    if (answer.status == 403) off = true
+                    synchronized(store.lock) { store.dropDesign(push) }
+                    return Fallback.UNAVAILABLE
+                }
+                else -> if (envelope == null) return Fallback.UNAVAILABLE
             }
         }
-        val out = seal(ctx).open(envelope ?: return Fallback.OTHER, push, clock())
-        if (out is JSONObject && fetched != null) synchronized(store.lock) { store.keepDesign(push, fetched) }
+        val e = envelope ?: return Fallback.OTHER
+        val out = seal(ctx).open(e, push, clock())
+        if (out is JSONObject && tag != null) synchronized(store.lock) { store.keepDesign(push, e.put("etag", tag)) }
         return out
     }
 
@@ -399,6 +413,8 @@ internal class Engine(
         /** Within the time Firebase gives a data message's handler. */
         const val BUDGET_MS = 8_000L
         private const val CALL_MS = 5_000L
+        private const val FRESH_MS = 300_000L
+        private const val AGAIN_MS = 3_000L
         private const val BATCH = 100
         private const val MAX_EVENTS = 500
         private const val MAX_EVENTS_BYTES = 512L * 1024
