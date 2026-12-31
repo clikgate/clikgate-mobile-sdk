@@ -22,6 +22,33 @@ public final class ClikgateRichPushPlugin: NSObject, FlutterPlugin {
         let plugin = ClikgateRichPushPlugin(channel: channel)
         registrar.addMethodCallDelegate(plugin, channel: channel)
         registrar.addApplicationDelegate(plugin)
+        // Set when the app starts, before the tap that started it arrives: it waits here until Dart listens
+        ClikgateRichPush.onAction { [weak plugin] action in plugin?.take(action) ?? false }
+    }
+
+    /// The last tap that came before Dart listened, and when.
+    private var held: [String: Any]?
+    private var heldAt = Date.distantPast
+
+    /// A tap that opens a page of the app, an in-app message or the app's own action goes to Dart; a web page is
+    /// left to the add-on, which opens it.
+    private func take(_ action: ClikgateRichPushAction) -> Bool {
+        let target: String?
+        switch action.kind {
+        case .deepLink: target = action.path
+        case .message: target = action.messageId
+        case .custom: target = action.key
+        default: return false
+        }
+        guard let target = target else { return false }
+        let sent: [String: Any] = ["type": action.kind.rawValue, "target": target, "values": action.data]
+        if listening {
+            channel.invokeMethod("action", arguments: sent)
+        } else {
+            held = sent
+            heldAt = Date()
+        }
+        return true
     }
 
     public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -36,15 +63,9 @@ public final class ClikgateRichPushPlugin: NSObject, FlutterPlugin {
             result(ClikgateRichPush.handleBackgroundPush(data, completion: {}))
         case "listen":
             listening = (call.arguments as? [String: Any])?["on"] as? Bool == true
-            ClikgateRichPush.onAction { [weak self] action in
-                guard let self = self, self.listening, action.kind == .message || action.kind == .custom else { return false }
-                self.channel.invokeMethod("action", arguments: [
-                    "type": action.kind.rawValue,
-                    "target": (action.kind == .message ? action.messageId : action.key) ?? "",
-                    "values": action.data,
-                ])
-                return true
-            }
+            // A tap from the last minute that came before Dart listened
+            if listening, let waiting = held, heldAt.timeIntervalSinceNow > -60 { channel.invokeMethod("action", arguments: waiting) }
+            held = nil
             result(true)
         default:
             result(FlutterMethodNotImplemented)
@@ -68,6 +89,11 @@ public final class ClikgateRichPushPlugin: NSObject, FlutterPlugin {
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
-        MainActor.assumeIsolated { _ = ClikgateRichPush.handle(response) }
+        // The system calls this on the main thread; a delegate's owner that forwards it from elsewhere is moved there
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { _ = ClikgateRichPush.handle(response) }
+        } else {
+            DispatchQueue.main.async { MainActor.assumeIsolated { _ = ClikgateRichPush.handle(response) } }
+        }
     }
 }

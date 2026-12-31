@@ -121,6 +121,9 @@ void main() {
       expect(got.single.type, 'message');
       expect(got.single.target, 'iam_01');
       expect(got.single.values, {'a': '1'});
+      // A page of the app, as the iOS plugin hands it over: its path and values
+      await tap({'type': 'deep_link', 'target': '/promo/7', 'values': {'ref': 'push'}});
+      expect([got.last.type, got.last.target, got.last.values], ['deep_link', '/promo/7', {'ref': 'push'}]);
     });
 
     test('null stops it on the native side', () async {

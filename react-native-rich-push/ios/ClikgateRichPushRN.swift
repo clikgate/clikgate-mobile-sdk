@@ -14,6 +14,16 @@ public final class ClikgateRichPushRN: NSObject {
         ClikgateRichPush.install(signingKeys: signingKeys.compactMap { $0 as? String }, appGroup: appGroup)
     }
 
+    /// Taps that open a page of the app go to `open` (path and values), which hands them to the app's
+    /// `Clikgate.onDeepLink` listeners; false when it couldn't. Web pages are left to the add-on.
+    @objc(listen:)
+    public static func listen(_ open: @escaping (String, [String: String]) -> Bool) {
+        ClikgateRichPush.onAction { action in
+            guard action.kind == .deepLink, let path = action.path else { return false }
+            return open(path, action.data)
+        }
+    }
+
     /// The add-on's `handleBackgroundPush(_:completion:)` for a push the app's messaging library received: true for
     /// a clean-up of a rich push, which it applies. The JavaScript handler finishes the system's background call.
     @objc(handle:)

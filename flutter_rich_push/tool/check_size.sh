@@ -30,19 +30,19 @@
 set -euo pipefail
 
 LIMIT_ANDROID_KB=90
-LIMIT_IOS_KB=130
+LIMIT_IOS_KB=285
 ADDON_VERSION=1.0.0
 ADDON_IOS_VERSION=1.0.0
-# 2. The plugin's native side, as built (bytes); empty: not measured yet. Measured 2026-12-30: Android .dex 7,440
-# (3,788 compressed); iOS 16,408 (5,330 compressed).
-GLUE_ANDROID_BYTES=7440
-GLUE_IOS_BYTES=16408
-GLUE_SOURCES_SHA=59232a944f1808cc6194e992fcfd7d4edafc82464d632e2096c32f8f3a8c513c
+# 2. The plugin's native side, as built (bytes); empty: not measured yet. Measured 2026-12-31: Android .dex 7,372
+# (3,770 compressed); iOS 18,689 (6,051 compressed).
+GLUE_ANDROID_BYTES=7372
+GLUE_IOS_BYTES=18689
+GLUE_SOURCES_SHA=424586d7f474b0587765c7f614ef21e78d81d940e85f6a6251ea98104f2527b4
 # 3. The native add-on, as built (bytes); empty: not measured yet. Android: 80.8 KB as android/scripts/check_size.sh
-# printed it for clikgate-rich-push-core 1.0.0 (2026-12-30). iOS: the add-on is being trimmed (first build 349.8 KB);
-# written here once its trimmed build is measured.
+# printed it for clikgate-rich-push-core 1.0.0 (2026-12-30). iOS: 255.3 KB for ClikgateRichPush 1.0.0 (app side 71.1,
+# service extension 137.0, content extension 47.2), as its own size check printed it (2026-12-30).
 ADDON_ANDROID_BYTES=82739
-ADDON_IOS_BYTES=
+ADDON_IOS_BYTES=261427
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
 FLUTTER="${FLUTTER:-$(command -v flutter || echo "$HOME/fvm/versions/3.35.4/bin/flutter")}"

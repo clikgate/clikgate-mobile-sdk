@@ -46,7 +46,9 @@ messaging().setBackgroundMessageHandler(async (message) => {
 ```
 
 On iOS, pass the App Group your app shares with its notification extensions as the second argument, or put it in
-your Info.plist as `ClikgateAppGroup`. A design is drawn only when one of your keys verifies its signature.
+your Info.plist as `ClikgateAppGroup`. A design is drawn only when one of your keys verifies its signature. A tap
+that opens a page of your app arrives through `Clikgate.onDeepLink`, also when it started the app, and a web page
+opens in the browser.
 
 `handleRichPush()` returns `true` for a Clikgate rich push and `false` for anything else, so your own pushes are
 handled as before. It needs no `installRichPush()` first. Neither call throws: without the native add-ons in the build

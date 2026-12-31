@@ -23,7 +23,8 @@ Future<void> main() async {
   // ... Clikgate.configure(...)
   await ClikgateRichPush.install(signingKeys: const ['cgpk_live_…']);
   ClikgateRichPush.onAction((action) {
-    // action.type is 'message' (target: an in-app message or story) or 'custom' (target: your action's key)
+    // action.type is 'message' (target: an in-app message or story), 'custom' (target: your action's key) or,
+    // on iOS, 'deep_link' (target: a page of your app, by its path)
   });
   FirebaseMessaging.onBackgroundMessage(onBackgroundMessage);
   FirebaseMessaging.onMessage.listen((message) async {
@@ -36,7 +37,8 @@ Future<void> main() async {
 Pass your organisation's public signing keys (the same you give Clikgate Engage): a design is drawn only when one of
 them verifies its signature. On iOS, pass `appGroup:` (the App Group shared with your notification extensions) or
 put it in your Info.plist as `ClikgateAppGroup`. A tap that opens a page of your app arrives through
-`Clikgate.onDeepLink`, and a web page opens in the browser.
+`Clikgate.onDeepLink` on Android and through `onAction` (type `deep_link`) on iOS; a web page opens in the browser.
+A tap that started the app reaches your handler once you set it.
 
 `handleMessage()` returns `true` for a Clikgate rich push and `false` for anything else, so your own pushes are
 handled as before. It needs no `install()` first. Neither call throws: without the native add-ons in the build both

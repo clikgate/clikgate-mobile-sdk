@@ -5,6 +5,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.ReadableType
+import com.facebook.react.common.LifecycleState
 
 /**
  * The `ClikgateRichPush` TurboModule: JavaScript's `installRichPush()` and `handleRichPush(data)` call the native
@@ -30,7 +31,15 @@ class ClikgateRichPushModule(reactContext: ReactApplicationContext) :
       val key = keys.nextKey()
       if (data.getType(key) == ReadableType.String) data.getString(key)?.let { values[key] = it }
     }
-    ClikgateRichPush.handle(reactApplicationContext, values)
+    val context = reactApplicationContext
+    // In front, JavaScript doesn't wait while the design is fetched: the add-on draws it on a thread of its own. In
+    // a background task the call waits, since it is what keeps the process alive until the design is shown
+    if (context.lifecycleState == LifecycleState.RESUMED && ClikgateRichPush.isRichPush(values)) {
+      Thread { runCatching { ClikgateRichPush.handle(context, values) } }.start()
+      true
+    } else {
+      ClikgateRichPush.handle(context, values)
+    }
   } catch (_: Throwable) {
     false
   }

@@ -18,7 +18,9 @@ export interface Spec extends TurboModule {
   /**
    * Hands a received push's data to the native add-on. True when it is a Clikgate rich push (Android: a design to
    * draw or a clean-up; iOS: a clean-up, the designs being drawn by the extensions); false when it isn't one, so
-   * the app handles it. Answered at once; the add-on keeps working after it returns.
+   * the app handles it. iOS answers at once. Android answers at once while the app is in front (the design is
+   * fetched and drawn on a thread of its own); in a background task it answers once the design is drawn, within
+   * the add-on's time limit.
    */
   handle(data: UnsafeObject): boolean;
 }

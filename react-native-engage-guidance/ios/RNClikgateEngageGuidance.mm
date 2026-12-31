@@ -21,7 +21,9 @@ static NSString *const kAnchorPrefix = @"clikgate-anchor:";
 /// Adds the marked views in `view` to `found`, by anchor name (the first view of a name wins).
 static void RNClikgateCollectAnchors(UIView *view, NSMutableDictionary *found)
 {
-  if ([view respondsToSelector:@selector(nativeId)]) {
+  // (Only a property that answers an object: another library's `nativeId` of another kind is never called)
+  if ([view respondsToSelector:@selector(nativeId)] &&
+      [view methodSignatureForSelector:@selector(nativeId)].methodReturnType[0] == '@') {
     NSString *nativeId = ((id<RNClikgateNativeId>)view).nativeId;
     if ([nativeId isKindOfClass:[NSString class]] && [nativeId hasPrefix:kAnchorPrefix]) {
       NSString *name = [nativeId substringFromIndex:kAnchorPrefix.length];
@@ -48,11 +50,15 @@ RCT_EXPORT_MODULE(ClikgateEngageGuidance)
 - (NSNumber *)install
 {
   @try {
-    [ClikgateGuidance addAnchorFinder:^NSDictionary *(UIWindow *window) {
-      NSMutableDictionary *found = [NSMutableDictionary new];
-      RNClikgateCollectAnchors(window, found);
-      return found;
-    }];
+    // Once per app run, however often JavaScript reloads
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+      [ClikgateGuidance addAnchorFinder:^NSDictionary *(UIWindow *window) {
+        NSMutableDictionary *found = [NSMutableDictionary new];
+        RNClikgateCollectAnchors(window, found);
+        return found;
+      }];
+    });
     [ClikgateGuidance install];
     return @YES;
   } @catch (NSException *exception) {

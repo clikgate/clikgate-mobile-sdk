@@ -9,14 +9,15 @@ library;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-/// A tap on a rich push, a slide or a button whose signed action opens a Clikgate in-app message or story, or one of
-/// the app's own actions: what [ClikgateRichPush.onAction] is given. A page of the app opens through
-/// `Clikgate.onDeepLink` and a web page in the browser, without this.
+/// A tap on a rich push, a slide or a button whose signed action opens a Clikgate in-app message or story, one of
+/// the app's own actions, or (on iOS) a page of the app: what [ClikgateRichPush.onAction] is given. On Android a page
+/// of the app opens through `Clikgate.onDeepLink`; a web page opens in the browser on both, without this.
 @immutable
 class ClikgateRichPushAction {
   const ClikgateRichPushAction({required this.type, required this.target, this.values = const {}});
 
-  /// `message` (an in-app message or story: [target] is its ID) or `custom` (your action: [target] is its key).
+  /// `message` (an in-app message or story: [target] is its ID), `custom` (your action: [target] is its key) or, on
+  /// iOS, `deep_link` (a page of your app: [target] is its path, as `Clikgate.onDeepLink` would give it).
   final String type;
   final String target;
 
@@ -57,8 +58,9 @@ abstract final class ClikgateRichPush {
   static Future<bool> handleMessage(Map<String, dynamic>? data) async =>
       data != null && data.isNotEmpty && await _call('handle', {'data': data}) == true;
 
-  /// Called on the app's main isolate with each tap on an in-app message or custom action (see
-  /// [ClikgateRichPushAction]), once the app is open. Without a handler such a tap just opens the app. Null stops.
+  /// Called on the app's main isolate with each tap on an in-app message, a custom action or, on iOS, a page of the
+  /// app (see [ClikgateRichPushAction]), once the app is open. A tap that started the app arrives once you set the
+  /// handler (within a minute). Without a handler such a tap just opens the app. Null stops.
   static Future<void> onAction(void Function(ClikgateRichPushAction action)? handler) async {
     _onAction = handler;
     _channel.setMethodCallHandler(handler == null ? null : _received);

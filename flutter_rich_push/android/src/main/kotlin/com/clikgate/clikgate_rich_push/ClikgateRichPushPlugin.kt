@@ -19,6 +19,8 @@ class ClikgateRichPushPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         context = binding.applicationContext
         channel = MethodChannel(binding.binaryMessenger, "com.clikgate/rich_push").also { it.setMethodCallHandler(this) }
+        // Taken from the first engine on, so a tap that starts the app waits here until Dart listens
+        ClikgateRichPush.setOnAction(::forward)
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
@@ -45,7 +47,10 @@ class ClikgateRichPushPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 )
                 "listen" -> {
                     listening = if (call.argument<Boolean>("on") == true) channel else null
-                    ClikgateRichPush.setOnAction(if (listening != null) ::forward else null)
+                    // A tap from the last minute that came before anyone listened
+                    val waiting = held
+                    held = null
+                    if (waiting != null && System.currentTimeMillis() - heldAt < 60_000L) listening?.invokeMethod("action", waiting)
                     true
                 }
                 else -> return result.notImplemented()
@@ -58,12 +63,23 @@ class ClikgateRichPushPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     private companion object {
         /** The channel of the engine whose Dart code listens for taps (the app's own, not a background one). */
-        @Volatile var listening: MethodChannel? = null
+        @JvmField @Volatile var listening: MethodChannel? = null
 
-        /** A tap on an in-app message or custom action, on the main thread: handed to Dart, which handles it. */
+        /** The last tap that came while nobody listened, and when (main thread only). */
+        @JvmField var held: Map<String, Any>? = null
+        @JvmField var heldAt = 0L
+
+        /**
+         * A tap on an in-app message or custom action, on the main thread: handed to Dart, which handles it. Before
+         * Dart listens (the app is still starting) it is kept, and handed over when Dart does.
+         */
         fun forward(type: String, target: String, values: Map<String, String>): Boolean {
-            val channel = listening ?: return false
-            channel.invokeMethod("action", mapOf("type" to type, "target" to target, "values" to values))
+            val tap = mapOf("type" to type, "target" to target, "values" to values)
+            val channel = listening
+            if (channel != null) channel.invokeMethod("action", tap) else {
+                held = tap
+                heldAt = System.currentTimeMillis()
+            }
             return true
         }
     }
