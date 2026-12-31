@@ -1095,7 +1095,7 @@ dims everything but one view, or coach marks that go through two to five views i
 Clikgate; the app only names the views it may point at.
 
 It is an add-on to in-app messages (section 7c): the Swift Package Manager product `ClikgateGuidance`, from the
-same package. An app that doesn't add it is unchanged and is shown no guidance. Every guidance message is signed by
+same package (version 2.4.0 or later). An app that doesn't add it is unchanged and is shown no guidance. Every guidance message is signed by
 your organisation's key and checked by Clikgate Engage exactly as an in-app message is, with the same keys, limits,
 quiet screens, buttons and events, so `ClikgateMessages` must be set up first.
 
@@ -1239,7 +1239,8 @@ up to three buttons. The phone draws it only after it checked that your organisa
 built into your app. When anything goes wrong (no network, a signature that doesn't hold, a picture that doesn't
 match, the system's time for the extension running out), the push is shown as its plain title and text.
 
-Rich pushes are an add-on of three Swift Package Manager products from the same package as the SDK. An app that
+Rich pushes are an add-on of three Swift Package Manager products from the same package as the SDK (version 2.4.0
+or later). An app that
 doesn't add them is unchanged, and is sent plain pushes only.
 
 | Product | Goes into | Needs |

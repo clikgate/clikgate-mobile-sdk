@@ -1,5 +1,26 @@
 # Changelog — Clikgate iOS SDK
 
+## 2.4.0: the rich push and guidance add-ons in the Swift package
+
+- **New products in the Swift package**, all optional: `ClikgateRichPush`, `ClikgateRichPushService` and
+  `ClikgateRichPushContent` (rich push designs: a big image, a countdown, a progress bar, a carousel, up to three
+  buttons; section 8a of `docs/ios.md`) and `ClikgateGuidance` (tooltips, spotlights and coach marks; section 7d).
+  See "Rich push add-on 1.0.0" and "Guidance add-on 1.0.0" below.
+- **The core SDK is unchanged**: the same code, the same size and the same behaviour as 2.3.0. Only the version it
+  reports (`Clikgate.sdkVersion`, the `Clikgate-SDK-Version` header) is 2.4.0. An app that doesn't add the new
+  products doesn't need to update.
+- The Clikgate pod on CocoaPods stays at 2.1.7.
+
+## Clikgate Engage 1.3.0: room for the guidance add-on
+
+- **A small entry for the guidance add-on.** `ClikgateGuidance` hands its messages to Clikgate Engage, which checks
+  and draws them like any other in-app message: the same signature, limits, quiet screens, layout, buttons and
+  events.
+- Nothing changes for an app that doesn't add the guidance add-on. Its size is unchanged: the entry was paid for by
+  bytes given up elsewhere in the module.
+- The Question and Reveal blocks are 1.3.0 with it and otherwise unchanged.
+- In the Swift package from 2.4.0.
+
 ## Guidance add-on 1.0.0
 
 - **New, optional.** The product `ClikgateGuidance`, an add-on to in-app messages: tooltips, spotlights and coach
@@ -17,6 +38,7 @@
 - Place names that start with `cg_g_` are the add-on's own.
 - `ClikgateMessages` gained a small entry for the add-on and gave up the same number of bytes elsewhere: its size
   is unchanged.
+- Needs Clikgate Engage 1.3.0. In the Swift package from 2.4.0.
 
 ## Rich push add-on 1.0.0
 
@@ -40,7 +62,7 @@
 - `ClikgateRichPushService` also attaches a flow push's image, so it takes the place of
   `ClikgateNotificationService` in an app that uses both.
 - The core SDK is unchanged, in code and in size.
-
+- In the Swift package from 2.4.0.
 
 ## 2.3.0: https only, no redirects followed, advertising data in the privacy manifest
 

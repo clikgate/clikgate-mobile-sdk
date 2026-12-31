@@ -202,7 +202,7 @@ final class MsgLedger: @unchecked Sendable {
     /// A story (`key`: `id:version`) was opened: its circle is grey from now on. A new version is new again.
     func saw(_ key: String) {
         lock.lock(); defer { lock.unlock() }
-        seen.removeAll { $0 == key }
+        while let at = seen.firstIndex(of: key) { seen.remove(at: at) }
         seen.append(key)
         if seen.count > 200 { seen.removeFirst(seen.count - 200) }
     }

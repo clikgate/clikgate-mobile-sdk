@@ -61,7 +61,7 @@ export const SDK = {
   flutter: { package: 'clikgate_flutter', constraint: '^2.3.0', minimum: '2.3.0' },
   reactNative: { package: '@clikgate/react-native', constraint: '^2.3.0', minimum: '2.3.0' },
   android: { group: 'com.clikgate', artifact: 'clikgate-android', version: '2.3.0' },
-  ios: { pod: 'Clikgate', podConstraint: '2.1.7', spm: 'https://github.com/clikgate/clikgate-ios-sdk', version: '2.3.0', pushProduct: 'ClikgatePush' },
+  ios: { pod: 'Clikgate', podConstraint: '2.1.7', spm: 'https://github.com/clikgate/clikgate-ios-sdk', version: '2.4.0', pushProduct: 'ClikgatePush' },
 } as const;
 
 /**
@@ -75,7 +75,7 @@ export const ENGAGE = {
   flutter: { package: 'clikgate_engage', constraint: '^3.2.0', minimum: '3.2.0' },
   reactNative: { package: '@clikgate/react-native-engage', constraint: '^3.1.0', minimum: '3.1.0' },
   android: { group: 'com.clikgate', artifact: 'clikgate-engage', version: '1.2.0' },
-  ios: { product: 'ClikgateEngage', module: 'ClikgateMessages', version: '1.2.0' },
+  ios: { product: 'ClikgateEngage', module: 'ClikgateMessages', version: '1.3.0' },
 } as const;
 
 /**

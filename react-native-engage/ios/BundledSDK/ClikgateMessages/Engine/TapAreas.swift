@@ -32,7 +32,7 @@ enum MsgTapAreas {
         var kept = ContiguousArray<MsgBox>()
         for box in candidates.reversed() where !kept.contains(where: { overlaps(edges(box), edges($0)) }) { kept.append(box) }
         kept.reverse()
-        if kept.count > MsgLimits.maxTaps { kept.removeLast(kept.count - MsgLimits.maxTaps) }
+        while kept.count > MsgLimits.maxTaps { kept.removeLast() }
         var dropped: [String] = []
         for box in candidates where !kept.contains(where: { $0 === box }) { dropped.append(box.id) }
         return (kept, dropped)

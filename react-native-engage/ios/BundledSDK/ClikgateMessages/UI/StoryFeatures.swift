@@ -38,7 +38,9 @@ final class MsgStoryPreview {
     let count: Int
     var look: String?
     var png: Data?
-    var parts: [(id: String, checks: String, passed: Bool)] = []
+    /// The parts seen so far: their ids, what is sent of each, and whether every one passed.
+    var ids: [String] = [], parts: [String] = []
+    var passed = true
     var sent = false
 
     init(id: String, count: Int) {
@@ -69,8 +71,17 @@ extension MsgPresenter: MsgStoryListener {
             let score = (ledger.hasSeen(storyKey(entry)) ? 0 : 4) + entry.priority
             var at = 0
             while at < ordered.count, rank[at] > score || rank[at] == score && ordered[at].id < entry.id { at += 1 }
-            rank.insert(score, at: at)
-            ordered.insert(entry, at: at)
+            // (Put at its place by moving the later ones up one)
+            rank.append(score)
+            ordered.append(entry)
+            var move = rank.count - 1
+            while move > at {
+                rank[move] = rank[move - 1]
+                ordered[move] = ordered[move - 1]
+                move -= 1
+            }
+            rank[at] = score
+            ordered[at] = entry
         }
         while ordered.count > 8 { ordered.removeLast() }
         return ordered
@@ -284,8 +295,10 @@ extension MsgPresenter: MsgStoryListener {
             self.runtime.picture(of: surface, prepared) { [weak self] png, fits, textWhole, imagesLoaded in
                 let checks = MsgPresenter.checks(fits, textWhole, imagesLoaded), passed = fits && textWhole && imagesLoaded
                 MsgMain.run { [weak self] in
-                    guard !preview.sent, !preview.parts.contains(where: { $0.id == partId }) else { return }
-                    preview.parts.append((partId, checks, passed))
+                    guard !preview.sent, !preview.ids.contains(partId) else { return }
+                    preview.ids.append(partId)
+                    preview.parts.append("{\"part_id\":\"" + partId + "\",\"checks\":" + checks + "}")
+                    preview.passed = preview.passed && passed
                     if first { preview.png = png }
                     if preview.parts.count >= preview.count { self?.sendStoryPreview(preview, fingerprint) }
                 }
@@ -303,12 +316,7 @@ extension MsgPresenter: MsgStoryListener {
     private func sendStoryPreview(_ preview: MsgStoryPreview, _ fingerprint: String) {
         guard !preview.sent, let look = preview.look, preview.png != nil else { return }
         preview.sent = true
-        var all = preview.parts.count >= preview.count
-        var parts: [String] = []
-        for part in preview.parts {
-            all = all && part.passed
-            parts.append("{\"part_id\":\"" + part.id + "\",\"checks\":" + part.checks + "}")
-        }
+        let parts = preview.parts, all = parts.count >= preview.count && preview.passed
         let key = look + "|" + parts.joined()
         guard previews[key] == nil else { return }
         previews[key] = ""
@@ -385,7 +393,7 @@ extension MsgPresenter: MsgStoryListener {
             sending.value.append(hash)
             server.post("v1/sdk/inapp/variables", json: body) { response in
                 if response?.isSuccess == true { MsgFile.write(["sent": hash], to: file) }
-                queue.async { sending.value.removeAll { $0 == hash } }
+                queue.async { while let at = sending.value.firstIndex(of: hash) { sending.value.remove(at: at) } }
             }
         }
     }

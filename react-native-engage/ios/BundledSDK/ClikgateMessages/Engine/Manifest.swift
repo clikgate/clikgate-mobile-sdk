@@ -227,8 +227,10 @@ final class MsgManifest: @unchecked Sendable {
         let r = MsgReader(lenient: true)
         guard r.int(object, "schema_version") == MsgLimits.manifestSchemaVersion else { throw MsgSkipReason.schemaVersionUnsupported }
         // A manifest lists at most 200 messages: one with more is refused whole, and the last one stays
-        let messages = r.list(object, "messages") ?? []
+        var messages = r.list(object, "messages") ?? []
         guard messages.count <= 200 else { throw MsgSkipReason.limitExceeded }
+        // (The guidance add-on's entries come after the manifest's own, as far as there is room)
+        for entry in MsgDoor.entries() where messages.count < 200 { messages.append(entry) }
         let manifest = MsgManifest()
         manifest.active = r.bool(object, "active") == true
         manifest.reason = r.string(object, "reason")
@@ -330,7 +332,8 @@ final class MsgManifest: @unchecked Sendable {
     /// comes only what Clikgate decides at delivery: priority, limits, the phone's conditions, when a goal was
     /// reached. What names the message and its layout are read strictly (the layout must parse with this SDK's
     /// schema version); the rest leniently.
-    static func entry(_ signed: [String: Any], _ listed: [String: Any]?) throws -> MsgEntry {
+    static func entry(_ checked: [String: Any], _ listed: [String: Any]?) throws -> MsgEntry {
+        let signed = MsgDoor.turned(checked)
         // First of all, a block this app doesn't draw: nothing of the message is shown, and the block is named
         if MsgBlockHost.missing((signed["message"] as? [String: Any])?["content"]) != nil { throw MsgSkipReason.blockNotDrawn }
         let strict = MsgReader()
