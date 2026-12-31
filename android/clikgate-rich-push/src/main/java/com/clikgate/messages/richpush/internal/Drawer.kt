@@ -86,7 +86,7 @@ internal class Drawer(private val context: Context) {
                     if (Build.VERSION.SDK_INT >= 26) b.setTimeoutAfter(d.endsAtMs - now)
                 }
             }
-            Template.PROGRESS -> {
+            Template.PROGRESS_BAR -> {
                 b.setLargeIcon(image?.let { icon(it) }).setStyle(Notification.BigTextStyle().bigText(d.text))
                 b.setProgress(100, d.progress, false)
                 d.progressLabel?.let { b.setSubText(it) }
