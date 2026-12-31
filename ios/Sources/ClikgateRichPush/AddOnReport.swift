@@ -72,7 +72,9 @@ struct AddOnReport {
         var kept = store.read(file) ?? [:]
         let failures = min((J.i(kept, "failures") ?? 0) + 1, 12)
         kept["failures"] = failures
-        kept["retry_at"] = now + min(Self.maxWait, max(min(RichLoader.retryAfter(answer.head), 900), 60 * Double(1 << (failures - 1))))
+        // (A key Clikgate refuses waits an hour at least)
+        let least = answer.status == 401 || answer.status == 403 ? 3_600 : min(RichLoader.retryAfter(answer.head), 900)
+        kept["retry_at"] = now + min(Self.maxWait, max(least, 60 * Double(1 << (failures - 1))))
         store.write(kept, file)
     }
 }

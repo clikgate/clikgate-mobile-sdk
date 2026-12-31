@@ -360,8 +360,8 @@ struct RichHost: @unchecked Sendable {
         request.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
         request.httpBody = try? JSONSerialization.data(withJSONObject: ["events": events])
         let status = loader.call(request, max: 4_096, store, now: now).status
-        // (An answer that says these can't be taken, `400` or `422`, isn't asked again either)
-        guard status == 200 || status == 400 || status == 422 else { return status != 0 }
+        // (An answer that says these can't be taken, any `4xx` but "try later", isn't asked again either)
+        guard status == 200 || status / 100 == 4, status != 408 else { return status != 0 }
         for file in files { try? FileManager.default.removeItem(at: file) }
         return true
     }
@@ -382,8 +382,11 @@ public final class ClikgateRichPushJob: @unchecked Sendable {
         self.handler = handler
     }
 
+    /// One push after the other: two that arrive together never ask for the same design or send the same events twice.
+    static let queue = DispatchQueue(label: "com.clikgate.richpush")
+
     func start() {
-        DispatchQueue.global(qos: .userInitiated).async { [self] in
+        Self.queue.async { [self] in
             let made = ClikgateRichPushService.prepare(request, host: host, tasks: tasks)
             // What was drawn is kept, and counted as shown, only when the system took it
             if deliver(made.content) { made.kept?() }

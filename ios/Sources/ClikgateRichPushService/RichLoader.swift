@@ -94,8 +94,9 @@ import Foundation
         if failures > 0, let next = J.d(kept, "next"), at < next, next - at <= 3_600 { return (nil, 0, nil) }
         guard let request = request else { return (nil, 0, nil) }
         let answer = fetch(request, max: max, holder: holder), status = answer.status
-        // (A call stopped because the extension's time ran out isn't a failure of the network)
-        if status == 0, holder?.isStopped == true { return (nil, 0, nil) }
+        // (A call stopped because the extension's time ran out isn't a failure of the network, nor is one held back
+        // by Low Data Mode)
+        if status == 0, holder?.isStopped == true || !request.allowsConstrainedNetworkAccess { return (nil, 0, nil) }
         if status == 0 || status == 401 || status == 403 || status == 429 || status >= 500 {
             let count = min(failures + 1, 7)
             var wait = status == 401 || status == 403 ? 3_600 : min(3_600, 60 * Double(1 << (count - 1)))

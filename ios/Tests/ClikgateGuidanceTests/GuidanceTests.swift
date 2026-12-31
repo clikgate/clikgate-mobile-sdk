@@ -548,6 +548,13 @@ final class GuidanceTests: XCTestCase {
         let again = FakeEngine()
         _ = GuidanceCenter(engine: again, presenter: GuidancePresenter(engine: again, anchors: anchors) { nil }, anchors: anchors, host: net.host)
         XCTAssertEqual(again.sets.first, 3)
+        // ... and asks "has it changed?" with its first call, not for the whole list
+        let next = FakeEngine(), later = GuidanceCenter(engine: next, presenter: GuidancePresenter(engine: next, anchors: anchors) { nil }, anchors: anchors, host: net.host)
+        next.answered = net.lock.withLock { net.now }
+        let before = net.count(listPath)
+        later.refresh()
+        XCTAssertEqual(net.count(listPath), before + 1)
+        XCTAssertEqual(net.requests.last { $0.url?.path == listPath }?.value(forHTTPHeaderField: "If-None-Match"), "\"m1\"")
         // Switched off for the organisation: nothing is kept
         net.answers[listPath] = (403, "{\"error\":{\"code\":\"feature_disabled\"}}", [:])
         engageAsked(net, center, after: 30)

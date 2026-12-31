@@ -652,6 +652,18 @@ final class AddOnReportTests: XCTestCase {
         XCTAssertEqual(calls, 5, "again after the time the server named")
     }
 
+    func testAKeyClikgateRefusesWaitsAnHourBeforeTheNextReport() {
+        world.answer("/v1/sdk/addons", 401, "{\"error\":{\"code\":\"invalid_sdk_key\"}}")
+        report(["countdown"])
+        XCTAssertEqual(world.reported, ["invalid_sdk_key"])
+        world.locked { world.now = world.now.addingTimeInterval(3_590) }
+        report(["countdown"])
+        XCTAssertEqual(calls, 1, "not after a minute: an hour")
+        world.locked { world.now = world.now.addingTimeInterval(20) }
+        report(["countdown"])
+        XCTAssertEqual(calls, 2)
+    }
+
     func testAnUnknownInstallationOrAFailureIsNotRememberedAndWaits() {
         world.answer("/v1/sdk/addons", 404, "{\"error\":{\"code\":\"installation_unknown\"}}")
         report(["countdown"])

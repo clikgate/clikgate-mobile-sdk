@@ -442,6 +442,49 @@ final class RichServiceTests: XCTestCase {
         XCTAssertEqual(NetStub.paths(), [])
     }
 
+    func testEventsClikgateRefusesForGoodAreNotSentAgain() {
+        for (status, kept) in [(404, 0), (409, 0), (413, 0), (422, 0), (408, 1)] {
+            NetStub.reset()
+            store.addEvent("rich_push_shown", ["d": Sample.delivery, "m": Sample.design, "v": Sample.version, "g": Sample.group], once: "s\(status)")
+            NetStub.answers["/v1/sdk/rich-push/events"] = (status, Data("{}".utf8), "application/json")
+            RichEvents.send(store, NetStub.loader(), now: Date())
+            XCTAssertEqual(Sample.events(store).count, kept, "\(status)")
+            store.files(store.file("events", "")).forEach { try? FileManager.default.removeItem(at: $0) }
+            try? FileManager.default.removeItem(at: store.file("", "net.json"))
+        }
+    }
+
+    func testADesignHeldBackByLowDataModeIsNotCountedAsAFailure() throws {
+        // (A call that may not use a constrained network and got no answer: fetched ahead by the app in Low Data Mode)
+        var request = try XCTUnwrap(RichConfig(store.config)?.request("v1/sdk/rich-push/designs/" + Sample.design))
+        request.allowsConstrainedNetworkAccess = false
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [NetStub.self]
+        let loader = RichLoader(configuration, timeout: 0.5)
+        NetStub.delays["/v1/sdk/rich-push/designs/" + Sample.design] = 6
+        XCTAssertEqual(loader.call(request, max: 1_000, store, now: Sample.now).status, 0)
+        XCTAssertNil(store.read(store.file("", "net.json")), "no wait for the extension's own calls")
+        request.allowsConstrainedNetworkAccess = true
+        XCTAssertEqual(loader.call(request, max: 1_000, store, now: Sample.now).status, 0)
+        XCTAssertNotNil(store.read(store.file("", "net.json")), "a call that failed does wait")
+    }
+
+    func testTwoPushesAtOnceAreMadeReadyOneAfterTheOther() {
+        var order: [Int] = []
+        let lock = NSLock(), done = expectation(description: "both")
+        done.expectedFulfillmentCount = 2
+        for index in 0..<2 {
+            ClikgateRichPushJob.queue.async {
+                lock.lock(); order.append(index); lock.unlock()
+                Thread.sleep(forTimeInterval: 0.05)
+                lock.lock(); order.append(index); lock.unlock()
+                done.fulfill()
+            }
+        }
+        wait(for: [done], timeout: 5)
+        XCTAssertEqual(order, [0, 0, 1, 1])
+    }
+
     func testAfterAFailedSendTheNextOneWaits() {
         serve(Sample.message())
         _ = prepare()

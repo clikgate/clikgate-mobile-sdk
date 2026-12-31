@@ -130,7 +130,9 @@ final class AddOnReport {
                 var kept = self.kept
                 let failures = min(((kept["failures"] as? Int) ?? 0) + 1, 12)
                 kept["failures"] = failures
-                kept["retry_at"] = now + min(Self.maxWait, max(GuidanceHost.retryAfter(http), 60 * Double(1 << (failures - 1))))
+                // (A key Clikgate refuses waits an hour at least)
+                let least = http?.statusCode == 401 || http?.statusCode == 403 ? 3_600 : GuidanceHost.retryAfter(http)
+                kept["retry_at"] = now + min(Self.maxWait, max(least, 60 * Double(1 << (failures - 1))))
                 GuidanceHost.write(kept, file)
             }
         }

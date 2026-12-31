@@ -63,8 +63,12 @@ final class GuidanceCenter {
                 DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.presenter.dismiss(nil) } }
             }
         }
-        // What the last launch kept shows offline, each message checked again by Engage
-        if let file = host.file, let kept = GuidanceHost.read(file) as? [Any] { use(kept) }
+        // What the last launch kept shows offline, each message checked again by Engage; its `ETag` goes with the
+        // first call, so an unchanged list isn't downloaded again
+        if let file = host.file, let kept = GuidanceHost.read(file) as? [String: Any] {
+            etag = kept["etag"] as? String
+            use((kept["messages"] as? [Any]) ?? [])
+        }
     }
 
     private func use(_ list: [Any]) {
@@ -148,8 +152,10 @@ final class GuidanceCenter {
                 let json = data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
                 if status == 200, let json = json {
                     use((json["messages"] as? [Any]) ?? [])
-                    if let file = host.file { GuidanceHost.write(entries, file) }
                     etag = http?.value(forHTTPHeaderField: "ETag")
+                    var kept: [String: Any] = ["messages": entries]
+                    kept["etag"] = etag
+                    if let file = host.file { GuidanceHost.write(kept, file) }
                 }
                 if status == 200 || status == 304 { return failures = 0 }
                 var wait = 3_600.0
