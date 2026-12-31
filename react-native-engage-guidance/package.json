@@ -1,6 +1,6 @@
 {
   "name": "@clikgate/react-native-engage-guidance",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "description": "Tooltips, coach marks and spotlights of Clikgate Engage for React Native and Expo: an optional add-on to @clikgate/react-native-engage. A thin bridge over the native guidance add-ons for Android and iOS, which draw them.",
   "main": "./lib/module/index.js",
   "types": "./lib/typescript/src/index.d.ts",
@@ -94,7 +94,7 @@
     "typescript": "^6.0.3"
   },
   "peerDependencies": {
-    "@clikgate/react-native-engage": "3.1.0",
+    "@clikgate/react-native-engage": "3.2.0",
     "react-native": ">=0.76.0"
   },
   "engines": {

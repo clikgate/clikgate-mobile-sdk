@@ -5,7 +5,7 @@
 
 import type { Platform } from './args';
 
-export const CLI_VERSION = '2.3.0';
+export const CLI_VERSION = '2.4.0';
 
 export const DEFAULT_API_URL = 'https://api.clikgate.com';
 export const DASHBOARD_URL = 'https://app.clikgate.com';
@@ -73,7 +73,7 @@ export const SDK = {
  */
 export const ENGAGE = {
   flutter: { package: 'clikgate_engage', constraint: '^3.2.0', minimum: '3.2.0' },
-  reactNative: { package: '@clikgate/react-native-engage', constraint: '^3.1.0', minimum: '3.1.0' },
+  reactNative: { package: '@clikgate/react-native-engage', constraint: '^3.2.0', minimum: '3.2.0' },
   android: { group: 'com.clikgate', artifact: 'clikgate-engage', version: '1.2.0' },
   ios: { product: 'ClikgateEngage', module: 'ClikgateMessages', version: '1.3.0' },
 } as const;

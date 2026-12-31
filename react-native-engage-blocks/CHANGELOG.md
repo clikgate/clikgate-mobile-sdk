@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.2.0
+
+- Released with `@clikgate/react-native-engage` 3.2.0, which it needs exactly; on iOS the package's own pod carries
+  the blocks add-on 1.3.0. Nothing else changed.
+
 ## 3.1.0
 
 - Released with `@clikgate/react-native-engage` 3.1.0, which it needs exactly; the native blocks add-ons are 1.2.0

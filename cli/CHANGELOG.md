@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.4.0
+
+- **Versions.** Setup writes the Swift package from 2.4.0 (iOS) and, for in-app messages, `clikgate_engage` ^3.2.0
+  (Flutter), `@clikgate/react-native-engage` ^3.2.0 (React Native, Expo) and the `ClikgateEngage` Swift package
+  product from 1.3.0; `doctor` uses the same versions as minimums. Unchanged: `clikgate_flutter` ^2.3.0,
+  `@clikgate/react-native` ^2.3.0, `com.clikgate:clikgate-android:2.3.0`, the `Clikgate` pod 2.1.7 and
+  `com.clikgate:clikgate-engage:1.2.0`.
+
 ## 2.3.0
 
 - **Versions.** Setup writes the Clikgate SDKs 2.3.0 (`clikgate_flutter` ^2.3.0, `@clikgate/react-native` ^2.3.0, `com.clikgate:clikgate-android:2.3.0`, the Swift package from 2.3.0; the `Clikgate` pod stays 2.1.7) and, for in-app messages, `clikgate_engage` ^3.1.0, `@clikgate/react-native-engage` ^3.1.0 and `com.clikgate:clikgate-engage:1.2.0`. `doctor` uses the same versions as minimums.

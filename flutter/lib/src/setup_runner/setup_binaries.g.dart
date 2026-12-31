@@ -3,23 +3,23 @@
 // files are present, these hashes against them.
 
 /// Version of the setup command (cli/package.json) that `dart run clikgate_flutter` runs.
-const String setupVersion = '2.3.0';
+const String setupVersion = '2.4.0';
 
 /// SHA-256 of each binary `clikgate-setup-<setupVersion>-<platform>[.exe]`, by platform (checked after
 /// unpacking, and again before a cached copy is reused).
 const Map<String, String> setupBinarySha256 = {
-  'darwin-arm64': 'c239bebb43a93ae62a6d5cfd07533f2c9614cbaed55445d739a75fffdd1cbcc6',
-  'darwin-x64': '9665f2f816729c451dd1f769b3f5f599108bb0377cf677653cd5e1b0b4600b4c',
-  'linux-arm64': 'e1f96bd03a4959a095bf2fbcd68dfc7dfc9e9fa9d6150d4b73eac9b5044be92d',
-  'linux-x64': 'e68a10072e141d97fa95d0f45eceb175a5cc87cea384dd580faa592686dd03f2',
-  'windows-x64': '1130067fc5d8b7213f6025160bcfdbae3ed063861b953ca44d512f513a7ace34',
+  'darwin-arm64': 'd24e40fec20c0783bd3e6629523ffb3e91728f5742e4a382ba00053e4b24a705',
+  'darwin-x64': 'a02e237a270f14c3dc4df46ad625672fc4414d824f3da4d7df8815c12247fd10',
+  'linux-arm64': '3faee7b46df6634ce5bdb32812c51db6ac4245197c1444e075c2aed53426c677',
+  'linux-x64': 'ae803442986f8895de1938f77b25bf32ed2b525da7718013aee378121ee564de',
+  'windows-x64': '955a507bed23b1ec8d5f8698428a02237565c607fdfc6170852ae46205422fa1',
 };
 
 /// SHA-256 of each release asset `clikgate-setup-<setupVersion>-<platform>[.exe].gz` (checked before unpacking).
 const Map<String, String> setupArchiveSha256 = {
-  'darwin-arm64': '8ca1cb8532070fa8f842bba800f8de6422f32b9af53324b8254fd067db81dad5',
-  'darwin-x64': 'df492b2cc47e53c10789df81190e4c3f93c7a4f88af71ea6d86b84caf59c2baf',
-  'linux-arm64': 'caa37545f6798a2fe39058211299839f30b6391728a4ec642858a77e8cf8e323',
-  'linux-x64': '0ef613b2a277aee873a1c28141dc34133ca9558da339c69c68ec5ea43ed413b4',
-  'windows-x64': '397690f28fa50ba78a07ef35adaa5a24ee68fac4b4c4cfa8fd941ac12d698401',
+  'darwin-arm64': '7dcc0634c90ca241dbfac6fb61056152ac1c3a23e85eddf9b9284ecb4550f6e9',
+  'darwin-x64': 'efe9c2940731f613caf7d831f570bd3ad8afae786de159d5ef3a3f735ee8c770',
+  'linux-arm64': '0b1a322762fae012e1a16d166a41d0f1e38af593dce96eb34b9406b60fd36290',
+  'linux-x64': '59c5e09f10e55acf5fcefd2e3986481bb3dbcbe9b50cd68ec95bab8b20c64dbe',
+  'windows-x64': 'aade991ef7b829fe088daa66eb396f544a31cd95ccd1c95ec3be15dc206f615b',
 };

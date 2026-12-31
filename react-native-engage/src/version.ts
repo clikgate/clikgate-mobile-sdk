@@ -1,5 +1,5 @@
 /** Version of `@clikgate/react-native-engage` (kept equal to package.json by a unit test). */
-export const VERSION = '3.1.0';
+export const VERSION = '3.2.0';
 
 /**
  * The Clikgate SDK (`@clikgate/react-native`) versions this release works with: from

@@ -62,7 +62,7 @@ describe('configure', () => {
       screen: null,
       enabled: true,
       debugLog: false,
-      wrapper: { name: 'react-native', version: '3.1.0', requiresSdk: '2.3.0' },
+      wrapper: { name: 'react-native', version: '3.2.0', requiresSdk: '2.3.0' },
     });
     expect(ClikgateMessages.status()).toEqual({ on: true, reason: null });
   });
@@ -781,7 +781,7 @@ describe('a preview is for one phone, and JavaScript has no say in which', () =>
     ]);
     expect(sent.wrapper).toEqual({
       name: 'react-native',
-      version: '3.1.0',
+      version: '3.2.0',
       requiresSdk: '2.3.0',
     });
     expect(sent.theme).toEqual({ appearance: 'dark' });

@@ -3,7 +3,7 @@
 #
 # With CocoaPods the add-on's app part is part of this pod: its sources are in BundledSDK/ (an exact copy, at the
 # version in BundledSDK/VERSION), compiled into this pod's module. The designs are drawn by the add-on's notification
-# service and content extensions, which the app adds as extension targets of its own (the setup command adds them).
+# service and content extensions, which the app adds as extension targets of its own (README, "iOS notification extensions").
 #
 Pod::Spec.new do |s|
   s.name             = 'clikgate_rich_push'

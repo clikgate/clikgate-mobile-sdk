@@ -38,3 +38,9 @@ test('the native Android add-on is the version of the native Clikgate Engage tha
     'com.clikgate:clikgate-engage-rich-push:${clikgateEngageVersion}'
   );
 });
+
+test("the pod carries the rich push add-on's app part (scripts/bundle_ios_sdk.py writes ios/BundledSDK)", () => {
+  expect(read('ios/BundledSDK/VERSION')).toMatch(/^ClikgateRichPush \d+\.\d+\.\d+\n/);
+  expect(read('ios/ClikgateRichPushRN.swift')).toContain('#if !CLIKGATE_BUNDLED_SDK');
+  expect(read('clikgate-react-native-rich-push.podspec')).toContain('CLIKGATE_BUNDLED_SDK');
+});

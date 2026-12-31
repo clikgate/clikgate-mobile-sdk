@@ -36,7 +36,7 @@ import re
 import shutil
 import sys
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -58,8 +58,9 @@ class Target:
     package: str  # the package folder at the root of this repository
     ios_dir: str  # its iOS folder; the copy goes to <ios_dir>/BundledSDK
     modules: tuple[str, ...]  # folders of ios/Sources
-    podspec: str  # the native pod whose version this copy is
+    podspec: str  # the native pod whose version this copy is, or (an add-on with no pod) the Swift file of its version
     rewrites: tuple[Rewrite, ...] = field(default_factory=tuple)
+    name: str = ""  # for an add-on with no pod: its name in VERSION (its version is read from `podspec`, the Swift file)
 
 
 def _objc_class_name(prefix: str) -> Rewrite:
@@ -113,6 +114,45 @@ TARGETS: dict[str, Target] = {
         podspec="ios/ClikgateEngageBlocks.podspec",
         rewrites=(Rewrite(r"^(@_spi\(\w+\) )*import ClikgateMessages$", r"\1import ClikgateReactNativeEngage", 6),),
     ),
+    # The rich push add-on's app part (with the shared folder, calls and checks of its service module, which it is built
+    # on), compiled into @clikgate/react-native-rich-push's module. It reaches the SDK in @clikgate/react-native's
+    # module. The notification service and content extensions are targets the app adds itself (README).
+    "react-native-rich-push": Target(
+        package="react-native-rich-push",
+        ios_dir="react-native-rich-push/ios",
+        modules=("ClikgateRichPush", "ClikgateRichPushService"),
+        podspec="ios/Sources/ClikgateRichPush/ClikgateRichPush.swift",
+        name="ClikgateRichPush",
+        rewrites=(
+            Rewrite(r"^(@_spi\(\w+\) )*import Clikgate$", r"\1import ClikgateReactNative", 3),
+            Rewrite(r"^@_spi\(ClikgateRichPush\) import ClikgateRichPushService\n", "", 2),
+        ),
+    ),
+    # The same for the Flutter plugin clikgate_rich_push, on the SDK in clikgate_flutter's module.
+    "flutter_rich_push": Target(
+        package="flutter_rich_push",
+        ios_dir="flutter_rich_push/ios",
+        modules=("ClikgateRichPush", "ClikgateRichPushService"),
+        podspec="ios/Sources/ClikgateRichPush/ClikgateRichPush.swift",
+        name="ClikgateRichPush",
+        rewrites=(
+            Rewrite(r"^(@_spi\(\w+\) )*import Clikgate$", r"\1import clikgate_flutter", 3),
+            Rewrite(r"^@_spi\(ClikgateRichPush\) import ClikgateRichPushService\n", "", 2),
+        ),
+    ),
+    # The guidance add-on, compiled into @clikgate/react-native-engage-guidance's module. It reaches the SDK in
+    # @clikgate/react-native's module and the in-app messages add-on in @clikgate/react-native-engage's module.
+    "react-native-engage-guidance": Target(
+        package="react-native-engage-guidance",
+        ios_dir="react-native-engage-guidance/ios",
+        modules=("ClikgateGuidance",),
+        podspec="ios/Sources/ClikgateGuidance/ClikgateGuidance.swift",
+        name="ClikgateGuidance",
+        rewrites=(
+            Rewrite(r"^(@_spi\(\w+\) )*import Clikgate$", r"\1import ClikgateReactNative", 3),
+            Rewrite(r"^((?:@_spi\(\w+\) )*)import ClikgateMessages$", r"\1import ClikgateReactNativeEngage", 1),
+        ),
+    ),
 }
 
 
@@ -134,6 +174,16 @@ def pod_name(podspec: str) -> str:
     if not found:
         raise BundleError(f"{podspec}: no s.name")
     return found.group(1)
+
+
+def version_line(target: Target) -> str:
+    """`<name> <version>`: of the native pod, or of an add-on that has no pod (its `public static let version`)."""
+    if not target.name:
+        return f"{pod_name(target.podspec)} {pod_version(target.podspec)}"
+    found = re.findall(r'^\s*public static let version = "([^"]+)"', (ROOT / target.podspec).read_text(), re.M)
+    if len(found) != 1:
+        raise BundleError(f"{target.podspec}: expected one `public static let version`, found {len(found)}")
+    return f"{target.name} {found[0]}"
 
 
 def source_files(target: Target) -> list[Path]:
@@ -170,7 +220,7 @@ def write_bundle(target: Target, dest: Path) -> None:
                 "then update the count."
             )
     (dest / "VERSION").write_text(
-        f"{pod_name(target.podspec)} {pod_version(target.podspec)}\n"
+        f"{version_line(target)}\n"
         "Generated from ios/Sources by scripts/bundle_ios_sdk.py in the clikgate-mobile-sdk repository. Do not edit.\n"
     )
 
@@ -319,8 +369,7 @@ def self_test() -> int:
             if len(found) != count:
                 failures.append(f"{name}: {len(found)} finding(s), expected {count}: {found}")
     for target in TARGETS.values():
-        broken = Target(target.package, target.ios_dir, target.modules, target.podspec,
-                        target.rewrites + (Rewrite(r"^this line is in no source$", "", 1),))
+        broken = replace(target, rewrites=target.rewrites + (Rewrite(r"^this line is in no source$", "", 1),))
         with tempfile.TemporaryDirectory() as tmp:
             try:
                 write_bundle(broken, Path(tmp) / BUNDLE_DIR)
@@ -342,8 +391,7 @@ def self_test() -> int:
                 failures.append(f"{package}: two different names of the push module's class were not found")
         # With either of the two places gone from the sources, the copy is refused
         for rule in _push_extras_name("X"):
-            changed = Target(target.package, target.ios_dir, target.modules, target.podspec,
-                             (Rewrite(rule.pattern, "", 1),) + target.rewrites)
+            changed = replace(target, rewrites=(Rewrite(rule.pattern, "", 1),) + target.rewrites)
             with tempfile.TemporaryDirectory() as tmp:
                 try:
                     write_bundle(changed, Path(tmp) / BUNDLE_DIR)

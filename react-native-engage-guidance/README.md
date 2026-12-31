@@ -23,7 +23,7 @@ already put on your screens with `<ClikgatePlace>` from `@clikgate/react-native-
 ## Install
 
 ```sh
-npm install @clikgate/react-native-engage-guidance@3.1.0
+npm install @clikgate/react-native-engage-guidance@3.2.0
 cd ios && pod install
 ```
 

@@ -8,7 +8,7 @@ import type { Spec } from './specs/NativeClikgateEngageGuidance';
 declare const require: (name: string) => any;
 
 /** The version of @clikgate/react-native-engage-guidance (package.json). */
-export const VERSION = '3.1.0';
+export const VERSION = '3.2.0';
 
 /** What `<ClikgateAnchor>` sets as the view's `nativeID`: the native add-ons find anchors by it. */
 const PREFIX = 'clikgate-anchor:';

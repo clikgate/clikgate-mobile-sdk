@@ -4,7 +4,7 @@ package = JSON.parse(File.read(File.join(__dir__, "package.json")))
 
 # iOS side of @clikgate/react-native-rich-push: one TurboModule over the native rich push add-on's app part. Nothing
 # here draws: the designs are drawn by the add-on's notification service and content extensions, which the app adds
-# as extension targets (the setup command adds them). The add-on's app part is part of this pod: its sources are in
+# as extension targets of its own (README, "iOS notification extensions"). The add-on's app part is part of this pod: its sources are in
 # ios/BundledSDK (an exact copy, at the version in ios/BundledSDK/VERSION), compiled into this pod's module.
 Pod::Spec.new do |s|
   s.name         = "clikgate-react-native-rich-push"
@@ -22,7 +22,7 @@ Pod::Spec.new do |s|
   s.private_header_files = "ios/**/*.h"
   s.swift_version = "5.9"
 
-  s.dependency "clikgate-react-native-engage", "3.1.0"
+  s.dependency "clikgate-react-native-engage", "3.2.0"
 
   s.frameworks = "Foundation", "UIKit", "UserNotifications"
 

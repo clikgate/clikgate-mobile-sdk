@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.2.0
+
+- iOS: the package's pod carries Clikgate Engage for iOS 1.3.0, with the way in that the guidance add-on
+  (`@clikgate/react-native-engage-guidance`) needs. Nothing changed in the JavaScript API or on Android.
+- Released with `@clikgate/react-native-engage-blocks`, `@clikgate/react-native-engage-guidance` and
+  `@clikgate/react-native-rich-push` 3.2.0, which need exactly this version.
+
 ## 3.1.0
 
 - Signed settings: your organisation's limits and quiet words can be signed by your own signer, like a message.

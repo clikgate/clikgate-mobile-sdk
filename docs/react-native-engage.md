@@ -26,7 +26,7 @@ Requirements:
 ## 1. Install
 
 ```sh
-npm install @clikgate/react-native-engage@^3.1.0
+npm install @clikgate/react-native-engage@^3.2.0
 cd ios && pod install
 ```
 
@@ -686,7 +686,7 @@ the build or of `configure` fails, the log gets one line (once) that says what i
 start with `[Clikgate Engage]` and are written with `console.warn`, so they are in the device log of a release
 build too.
 
-`ClikgateMessages.version` and the exported `VERSION` are this package's version, for example `3.1.0`.
+`ClikgateMessages.version` and the exported `VERSION` are this package's version, for example `3.2.0`.
 
 ## 14. Old architecture, Expo Go and the web
 

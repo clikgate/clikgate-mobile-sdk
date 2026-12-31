@@ -14,7 +14,7 @@ export function createNative(overrides: Record<string, unknown> = {}) {
   return {
     info: jest.fn((): object => ({
       bridge: 1,
-      version: '3.1.0',
+      version: '3.2.0',
       platform: 'test',
     })),
     configure: jest.fn((_args: object): Promise<object> =>

@@ -14,7 +14,7 @@ static NSString *const kValuesEvent = @"ClikgateMessagesValues";
 static const NSInteger kBridge = 1;
 
 /// The version of @clikgate/react-native-engage this native code was built from (package.json).
-static NSString *const kVersion = @"3.1.0";
+static NSString *const kVersion = @"3.2.0";
 
 /// Runs a block on the main thread, where the Clikgate Engage add-on is used. Nothing waits for it.
 static void onMain(dispatch_block_t block)

@@ -44,8 +44,39 @@ A tap that started the app reaches your handler once you set it.
 handled as before. It needs no `install()` first. Neither call throws: without the native add-ons in the build both
 return `false`.
 
-On iOS, add the rich push add-on's notification service and content extensions to your app as extension targets.
-Taps on a rich push's buttons reach the add-on through the plugin.
+On iOS, add the rich push add-on's notification service and content extensions to your app as extension targets
+(below). Taps on a rich push's buttons reach the add-on through the plugin.
+
+## iOS notification extensions
+
+The designs are drawn by two extensions of your app, which you add once in Xcode (open `ios/Runner.xcworkspace`), as
+the [iOS add-on's guide](https://github.com/clikgate/clikgate-mobile-sdk/blob/main/docs/ios.md#8a-rich-pushes) shows:
+
+1. **App Group.** Add the App Groups capability to the app and to both extensions with the same group (for example
+   `group.com.example.app.clikgate`), and put its name in each of the three Info.plist files as `ClikgateAppGroup`.
+2. **Notification Service Extension** (File › New › Target › Notification Service Extension). Add the Swift package
+   `https://github.com/clikgate/clikgate-ios-sdk` (2.4.0 or later) with its `ClikgateRichPushService` product to
+   that target only, and make its class a subclass:
+
+   ```swift
+   import ClikgateRichPushService
+   class NotificationService: ClikgateRichPushService {}
+   ```
+
+3. **Notification Content Extension** (File › New › Target › Notification Content Extension). Add the same
+   package's `ClikgateRichPushContent` product to that target only, delete the storyboard Xcode made, make the class
+   a subclass, and set the extension's Info.plist as the guide shows (its principal class and the categories
+   `cg_rp_big_image`, `cg_rp_countdown`, `cg_rp_progress`, `cg_rp_carousel`):
+
+   ```swift
+   import ClikgateRichPushContent
+   class NotificationViewController: ClikgateRichPushViewController {}
+   ```
+
+The two products depend on nothing, so the extensions stay small and don't need the Clikgate SDK; the app's own part
+of the add-on comes with this package's pod. Without the content extension a rich push still shows its picture, its
+countdown as text and its buttons. Enable the Remote notifications background mode for the app: the clean-up of a
+rich push arrives as a background push.
 
 If your notification service extension already has its own `didReceive`, keep the job that
 `ClikgateRichPushService.prepare` gives back and end it when the system says the time is up, so the push is still

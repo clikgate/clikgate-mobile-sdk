@@ -20,8 +20,8 @@ Clikgate SDK API (`/v1/sdk/*` on `sdk.clikgate.com`).
 | Clikgate Engage blocks for iOS: the Question and Reveal blocks, an optional add-on to Clikgate Engage | [`ios/Sources/ClikgateEngageBlocks`](ios/Sources/ClikgateEngageBlocks) | Swift Package Manager `ClikgateEngageBlocks`, XCFramework | 1.3.0 (not released yet) | [docs/ios.md](docs/ios.md) (section 7c) |
 | Flutter plugin | [`flutter/`](flutter) | pub.dev `clikgate_flutter` (its pod carries the iOS SDK) | 2.3.0 | [docs/flutter.md](docs/flutter.md), [iOS setup](docs/flutter_ios_setup.md) |
 | React Native | [`react-native/`](react-native) | npm `@clikgate/react-native` (+ Expo config plugin; its pod carries the iOS SDK) | 2.3.0 | [docs/react-native.md](docs/react-native.md) |
-| Clikgate Engage blocks for React Native: the Question and Reveal blocks, an optional add-on to `@clikgate/react-native-engage` (a bridge over the native blocks add-ons) | [`react-native-engage-blocks/`](react-native-engage-blocks) | npm `@clikgate/react-native-engage-blocks` | 3.1.0 (not released yet) | [docs/react-native-engage.md](docs/react-native-engage.md) (section 4) |
-| Setup command (TypeScript, Node 18+, **MIT**) | [`cli/`](cli) | npm `@clikgate/setup` (`npx @clikgate/setup`, bin `clikgate-setup`) | 2.3.0 | [docs/SETUP_COMMAND.md](docs/SETUP_COMMAND.md) |
+| Clikgate Engage blocks for React Native: the Question and Reveal blocks, an optional add-on to `@clikgate/react-native-engage` (a bridge over the native blocks add-ons) | [`react-native-engage-blocks/`](react-native-engage-blocks) | npm `@clikgate/react-native-engage-blocks` | 3.2.0 (not released yet) | [docs/react-native-engage.md](docs/react-native-engage.md) (section 4) |
+| Setup command (TypeScript, Node 18+, **MIT**) | [`cli/`](cli) | npm `@clikgate/setup` (`npx @clikgate/setup`, bin `clikgate-setup`) | 2.4.0 | [docs/SETUP_COMMAND.md](docs/SETUP_COMMAND.md) |
 
 These are the **core SDKs**: only what must happen on the device (deep links, attribution,
 goals, identifyUser and the installation ID, apply code / referred-by, push token / uninstall checks, feature switches). The

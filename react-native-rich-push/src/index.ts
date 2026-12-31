@@ -4,7 +4,7 @@ import type { Spec } from './specs/NativeClikgateRichPush';
 declare const require: (name: string) => unknown;
 
 /** The version of @clikgate/react-native-rich-push (package.json). */
-export const VERSION = '3.1.0';
+export const VERSION = '3.2.0';
 
 let installed = false;
 

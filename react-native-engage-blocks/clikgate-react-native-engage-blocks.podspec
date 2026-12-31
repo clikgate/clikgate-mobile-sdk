@@ -23,7 +23,7 @@ Pod::Spec.new do |s|
   s.private_header_files = "ios/**/*.h"
   s.swift_version = "5.9"
 
-  s.dependency "clikgate-react-native-engage", "3.1.0"
+  s.dependency "clikgate-react-native-engage", "3.2.0"
 
   s.frameworks = "Foundation", "UIKit", "CoreGraphics", "QuartzCore"
 

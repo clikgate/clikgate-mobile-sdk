@@ -22,7 +22,7 @@ Integration guide: [docs/react-native-engage.md](https://github.com/clikgate/cli
 ## Install
 
 ```sh
-npm install @clikgate/react-native-engage@^3.1.0
+npm install @clikgate/react-native-engage@^3.2.0
 cd ios && pod install
 ```
 

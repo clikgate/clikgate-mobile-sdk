@@ -40,7 +40,7 @@ describe.each(FIXTURE_NAMES)('in-app messages on %s', (fixture) => {
       expect(ui.text).toContain('Its Swift module is ClikgateMessages.');
     } else {
       const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { dependencies: Record<string, string> };
-      expect(pkg.dependencies[ENGAGE.reactNative.package]).toBe('^3.1.0');
+      expect(pkg.dependencies[ENGAGE.reactNative.package]).toBe('^3.2.0');
       expect(pkg.dependencies['@clikgate/react-native']).toBeTruthy();
     }
     expect(ui.text).toContain('In-app messages: your signing keys');
