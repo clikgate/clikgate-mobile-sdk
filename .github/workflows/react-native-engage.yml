@@ -17,6 +17,9 @@ on:
     paths:
       - "react-native-engage/**"
       - "react-native-engage-blocks/**"
+      - "react-native-engage-guidance/**"
+      - "react-native-rich-push/**"
+      - "scripts/bundle_ios_sdk.py"
       - "react-native/**"
       - "android/**"
       - "ios/**"
@@ -28,6 +31,9 @@ on:
     paths:
       - "react-native-engage/**"
       - "react-native-engage-blocks/**"
+      - "react-native-engage-guidance/**"
+      - "react-native-rich-push/**"
+      - "scripts/bundle_ios_sdk.py"
       - "react-native/**"
       - "android/**"
       - "ios/**"
@@ -245,18 +251,21 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm ci --prefix example
-      # With the blocks package too (CLIKGATE_WITH_BLOCKS=1), so the simulator build compiles its glue and the blocks
-      # add-on it carries. The packages' pods carry the native SDK and add-ons: CocoaPods takes no Clikgate pod.
-      - name: Pod install (with the blocks package)
+      # With the blocks, guidance and rich push packages too (CLIKGATE_WITH_BLOCKS=1, CLIKGATE_WITH_ADDONS=1), so the
+      # simulator build compiles their glue and the add-ons they carry. The packages' pods carry the native SDK and
+      # add-ons: CocoaPods takes no Clikgate pod.
+      - name: Pod install (with the blocks, guidance and rich push packages)
         working-directory: react-native-engage/example/ios
         env:
           LANG: en_US.UTF-8
           CLIKGATE_WITH_BLOCKS: "1"
+          CLIKGATE_WITH_ADDONS: "1"
         run: pod install
       - name: No Clikgate pod in the CocoaPods install
         run: |
           python3 scripts/bundle_ios_sdk.py --check-podfile-lock react-native-engage/example/ios/Podfile.lock \
-            clikgate-react-native clikgate-react-native-engage clikgate-react-native-engage-blocks
+            clikgate-react-native clikgate-react-native-engage clikgate-react-native-engage-blocks \
+            clikgate-react-native-engage-guidance clikgate-react-native-rich-push
       # Compiles the Objective-C++ and Swift glue against React Native's headers, the generated spec and the add-on
       - name: Build example for the iOS simulator
         working-directory: react-native-engage/example/ios

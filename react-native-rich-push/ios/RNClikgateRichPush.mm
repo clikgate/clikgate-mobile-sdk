@@ -1,7 +1,8 @@
 #import "RNClikgateRichPush.h"
 
-#import <React/RCTCallableJSModules.h>
+#import <React/RCTBridgeModule.h> // RCTCallableJSModules (its own header isn't in prebuilt React Native)
 #import <UIKit/UIKit.h>
+#import <UserNotifications/UserNotifications.h> // before the Swift header, which names UserNotifications classes
 
 #if __has_include(<ClikgateReactNativeRichPush/ClikgateReactNativeRichPush-Swift.h>)
 #import <ClikgateReactNativeRichPush/ClikgateReactNativeRichPush-Swift.h>
@@ -15,15 +16,14 @@ static __weak RNClikgateRichPush *live;
 static NSDictionary *held;
 static NSDate *heldAt;
 
-@implementation RNClikgateRichPush
-
-@synthesize callableJSModules = _callableJSModules;
-
-RCT_EXPORT_MODULE(ClikgateRichPush)
+@interface RNClikgateRichPush ()
+- (BOOL)emitLink:(NSDictionary *)link;
+@end
 
 /// A page of the app goes to the Clikgate SDK's JavaScript, to the app's `Clikgate.onDeepLink` listeners, as a
 /// button of an in-app message sends it. Set once the app has started, before the tap that started it arrives.
-+ (void)load
+/// (A constructor, not `+load`: RCT_EXPORT_MODULE defines the module's `+load`.)
+__attribute__((constructor)) static void RNClikgateRichPushListen(void)
 {
   __block id started = [[NSNotificationCenter defaultCenter]
       addObserverForName:UIApplicationDidFinishLaunchingNotification
@@ -46,6 +46,12 @@ RCT_EXPORT_MODULE(ClikgateRichPush)
                 }];
               }];
 }
+
+@implementation RNClikgateRichPush
+
+@synthesize callableJSModules = _callableJSModules;
+
+RCT_EXPORT_MODULE(ClikgateRichPush)
 
 - (BOOL)emitLink:(NSDictionary *)link
 {

@@ -13,6 +13,11 @@ const withEngage = process.env.CLIKGATE_MEASURE_WITHOUT !== '1';
 // its native glue and the blocks add-on it carries are compiled too. The size measurement leaves it out.
 const blocks = require('../../react-native-engage-blocks/package.json');
 const withBlocks = withEngage && process.env.CLIKGATE_WITH_BLOCKS === '1';
+// CLIKGATE_WITH_ADDONS=1 also links the guidance and rich push packages (../../react-native-engage-guidance,
+// ../../react-native-rich-push), so their glue and the iOS add-ons their pods carry are compiled too.
+const guidance = require('../../react-native-engage-guidance/package.json');
+const richPush = require('../../react-native-rich-push/package.json');
+const withAddOns = withEngage && process.env.CLIKGATE_WITH_ADDONS === '1';
 const linked = (root) => ({
   root,
   platforms: {
@@ -37,6 +42,16 @@ module.exports = {
       ? {
           [blocks.name]: linked(
             path.join(__dirname, '..', '..', 'react-native-engage-blocks')
+          ),
+        }
+      : {}),
+    ...(withAddOns
+      ? {
+          [guidance.name]: linked(
+            path.join(__dirname, '..', '..', 'react-native-engage-guidance')
+          ),
+          [richPush.name]: linked(
+            path.join(__dirname, '..', '..', 'react-native-rich-push')
           ),
         }
       : {}),
