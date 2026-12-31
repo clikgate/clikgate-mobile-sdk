@@ -604,8 +604,8 @@ with a stable name (lowercase letters, digits and `_`), then install it once:
 
 ```kotlin
 dependencies {
-    implementation("com.clikgate:clikgate-engage:1.3.0")
-    implementation("com.clikgate:clikgate-engage-guidance:1.3.0")   // tooltips, spotlights, coach marks
+    implementation("com.clikgate:clikgate-engage:1.2.0")
+    implementation("com.clikgate:clikgate-engage-guidance:1.2.0")   // tooltips, spotlights, coach marks
 }
 ```
 
@@ -1175,8 +1175,8 @@ it are sent the plain push instead, with the same title and text.
 
 ```kotlin
 dependencies {
-    implementation("com.clikgate:clikgate-engage:1.3.0")
-    implementation("com.clikgate:clikgate-engage-rich-push:1.3.0")
+    implementation("com.clikgate:clikgate-engage:1.2.0")
+    implementation("com.clikgate:clikgate-engage-rich-push:1.2.0")
 }
 ```
 
