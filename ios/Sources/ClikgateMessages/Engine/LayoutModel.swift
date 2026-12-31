@@ -303,7 +303,7 @@ struct MsgPosition: Sendable {
         block.assetId = asset
         block.iconName = icon
         block.variant = variant ?? "primary"
-        block.children = ContiguousArray(parts)
+        for part in parts { block.children.append(part) }
         if row > 0 {
             block.direction = .horizontal
             if row > 1 {
@@ -475,7 +475,10 @@ final class MsgSlide: @unchecked Sendable {
     @_spi(ClikgateBlocks) public var modeNumber: Int { mode.rawValue }
     @_spi(ClikgateBlocks) public var trees: [MsgBlock?] {
         var out = [root, darkRoot]
-        for slide in slides { out += [slide.root, slide.darkRoot] }
+        for slide in slides {
+            out.append(slide.root)
+            out.append(slide.darkRoot)
+        }
         return out
     }
 

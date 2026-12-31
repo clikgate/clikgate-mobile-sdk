@@ -1,0 +1,6 @@
+ClikgateGuidance.addAnchorFinder(_:): @objc static func addAnchorFinder(_ finder: @escaping @MainActor (UIWindow) -> NSDictionary)
+ClikgateGuidance.install(): @objc static func install()
+ClikgateGuidance.version: static let version: String
+ClikgateGuidance: @objc(ClikgateGuidance) final class ClikgateGuidance
+SwiftUICore View.clikgateAnchor(_:): @MainActor func clikgateAnchor(_ name: String) -> some View
+UIKit UIView.clikgateAnchor: @MainActor var clikgateAnchor: String? { get set }

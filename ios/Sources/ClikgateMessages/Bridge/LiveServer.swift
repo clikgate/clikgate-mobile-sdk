@@ -25,9 +25,7 @@ final class MsgLiveServer: MsgURLSessionAssetFetcher, MsgServer, @unchecked Send
                 // In the order of the names, so the same call always has the same address
                 var names: [String] = []
                 for (name, _) in query { names.append(name) }
-                var items: [URLQueryItem] = []
-                for name in MsgOrder.ascending(names) { items.append(URLQueryItem(name: name, value: query[name])) }
-                parts.queryItems = items
+                parts.queryItems = MsgOrder.ascending(names).map { URLQueryItem(name: $0, value: query[$0]) }
                 request.url = parts.url
             }
             for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }

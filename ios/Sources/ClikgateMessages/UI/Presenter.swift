@@ -524,7 +524,7 @@ final class MsgPresenter {
 
     /// Works out which images each message needs (and downloads what's missing when `download`), then which are
     /// stored and checked, off the main thread, and shows what became ready.
-    private func checkImages(download: Bool) {
+    func checkImages(download: Bool) {
         guard let manifest = manifest else { return }
         let scale = Double(UIScreen.main.scale)
         var needs = ContiguousArray<MsgAssetNeed>()
@@ -631,7 +631,7 @@ final class MsgPresenter {
         _ = live(except: slot)
         slotRefs.append(WeakSlot(slot))
         // (The places an app has, for the dashboard: 200 are reported, and no more are kept)
-        if placeKeys.count < 200, !placeKeys.has(slot.key) {
+        if placeKeys.count < 200, !placeKeys.has(slot.key), !slot.key.hasPrefix("cg_g_") {
             placeKeys.append(slot.key)
             placeScreens.append(screen ?? self.screen ?? "")
             scheduleReport()

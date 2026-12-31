@@ -1088,6 +1088,58 @@ ClikgateMessages.configure(checkInterval: 120)   // seconds; optional
 - No new permissions, no web views in your app's process (web pages open in the system's in-app browser, which
   the SDK already uses for links), no third-party image libraries.
 
+## 7d. Guidance: tooltips, spotlights and coach marks
+
+Guidance is an in-app message that points at a part of your screen: a tooltip beside a button, a spotlight that
+dims everything but one view, or coach marks that go through two to five views in turn. Your team designs it in
+Clikgate; the app only names the views it may point at.
+
+It is an add-on to in-app messages (section 7c): the Swift Package Manager product `ClikgateGuidance`, from the
+same package. An app that doesn't add it is unchanged and is shown no guidance. Every guidance message is signed by
+your organisation's key and checked by Clikgate Engage exactly as an in-app message is, with the same keys, limits,
+quiet screens, buttons and events, so `ClikgateMessages` must be set up first.
+
+```swift
+import ClikgateGuidance
+
+// application(_:didFinishLaunchingWithOptions:), once
+ClikgateGuidance.install()
+
+// UIKit: name a view once, when it is made
+depositButton.clikgateAnchor = "deposit_button"
+
+// SwiftUI
+Button("Deposit") { deposit() }.clikgateAnchor("deposit_button")
+```
+
+A name is lowercase letters, digits and `_`, starts with a letter and is at most 60 characters. Naming a view shows
+nothing by itself, and the add-on reads only where a named view is and whether it can be seen: no text, no pixels,
+no other view.
+
+- **Which screen.** Guidance is shown on the screen your app names with `ClikgateMessages.setScreen(_:)` (or `.clikgateScreen(_:)`), like
+  every in-app message.
+- **An anchor that isn't there.** When the view isn't on the screen within a second (not named in this build,
+  hidden, scrolled away), nothing is shown and Clikgate is told "anchor not found", which your team sees in the
+  dashboard. The bubble is not put anywhere else.
+- **Closed means closed.** A guidance message that was on the screen doesn't come back until the app is started
+  again, however it left (the person closed it, its anchor went, the keyboard came up).
+- **Calls.** The add-on asks for its list only when Clikgate Engage has just had an answer to its own list call
+  (when the app opens and when its version of the list changes), never two calls at once. After a failure it waits
+  a minute, doubling to an hour, and a key the API refuses waits an hour. A failed call is never tried again by
+  itself: the next one follows Engage's next answer, so the add-on keeps Engage's pace in Low Data Mode too.
+- **Reserved names.** Place names that start with `cg_g_` belong to the add-on. Don't use them for places of your
+  own.
+- **Always a way out.** A spotlight and coach marks always have a close button; VoiceOver's escape gesture closes
+  any of them; the bubble goes when its anchor goes, when the screen changes and when the keyboard comes up.
+- **Accessibility.** VoiceOver's focus moves to the bubble and reads it first; controls are at least 44 points;
+  texts follow Dynamic Type; with Reduce Motion nothing fades.
+- **Test mode.** In an app with a test key the add-on tells Clikgate the anchor names each screen has (names only,
+  at most once a minute for a screen), so the dashboard can offer them in a list. An app with a live key sends none.
+- **Views your app doesn't make itself** (React Native, Flutter): give the add-on a way to find them.
+  `ClikgateGuidance.addAnchorFinder { window in ["deposit_button": someView] }` is asked for a name the add-on
+  wasn't given, on the main thread. `install()` and `addAnchorFinder` can be called from any thread, and from
+  Objective-C (`[ClikgateGuidance install]`).
+
 ## 8. Push tokens, uninstall tracking and pushes Clikgate sends
 
 1. Turn on uninstall tracking in the dashboard (Settings › Features) and add your APNs key (.p8) under
@@ -1179,6 +1231,152 @@ and `import ClikgatePush` where you make the two calls below; there is nothing t
 
 Clikgate's flow pushes carry `cg.t == "fp"`, `cg.d` (the delivery ID), and `cg.l` / `cg.i` when the step has a deep
 link or an image. `handleRemoteNotification` and `isClikgateMessage` stay false for them: they are meant to be shown.
+
+## 8a. Rich pushes
+
+A rich push is a design your team makes in Clikgate: a big image, a countdown, a progress bar or a carousel, with
+up to three buttons. The phone draws it only after it checked that your organisation signed the design with a key
+built into your app. When anything goes wrong (no network, a signature that doesn't hold, a picture that doesn't
+match, the system's time for the extension running out), the push is shown as its plain title and text.
+
+Rich pushes are an add-on of three Swift Package Manager products from the same package as the SDK. An app that
+doesn't add them is unchanged, and is sent plain pushes only.
+
+| Product | Goes into | Needs |
+|---|---|---|
+| `ClikgateRichPush` | the app | `Clikgate` (it brings `ClikgateRichPushService`'s code with it: the shared folder, the calls and the signature check are written once) |
+| `ClikgateRichPushService` | a Notification Service Extension | nothing |
+| `ClikgateRichPushContent` | a Notification Content Extension | nothing |
+
+### One-time setup
+
+1. **App Group.** Add the App Groups capability to the app and to both extensions with the same group (for example
+   `group.com.example.app.clikgate`), and put its name in each of the three Info.plist files:
+
+   ```xml
+   <key>ClikgateAppGroup</key>
+   <string>group.com.example.app.clikgate</string>
+   ```
+
+   The app leaves the SDK key and your public signing keys there for the extensions; the service extension leaves
+   the checked design there for the content extension. Nothing about the person is kept in it.
+
+2. **Notification Service Extension** (File › New › Target › Notification Service Extension). Add
+   `ClikgateRichPushService` to that target only and make its class a subclass:
+
+   ```swift
+   import ClikgateRichPushService
+   class NotificationService: ClikgateRichPushService {}
+   ```
+
+   It also attaches the image of a flow push, so it takes the place of `ClikgateNotificationService` (section 8).
+   Already have an extension with its own `didReceive`? Keep what `prepare` gives back and end it when the system
+   says the time is up, so the push is still shown as its plain text:
+
+   ```swift
+   var job: ClikgateRichPushJob?
+   override func didReceive(_ request: UNNotificationRequest,
+                            withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void) {
+       job = ClikgateRichPushService.prepare(request) { contentHandler($0) }
+   }
+   override func serviceExtensionTimeWillExpire() { job?.expire() }
+   ```
+
+3. **Notification Content Extension** (File › New › Target › Notification Content Extension). Add
+   `ClikgateRichPushContent` to that target only, delete the storyboard Xcode made, and make the class a subclass:
+
+   ```swift
+   import ClikgateRichPushContent
+   class NotificationViewController: ClikgateRichPushViewController {}
+   ```
+
+   In the extension's Info.plist, under `NSExtension`:
+
+   ```xml
+   <key>NSExtensionPrincipalClass</key>
+   <string>$(PRODUCT_MODULE_NAME).NotificationViewController</string>
+   <key>NSExtensionAttributes</key>
+   <dict>
+       <key>UNNotificationExtensionCategory</key>
+       <array>
+           <string>cg_rp_big_image</string>
+           <string>cg_rp_countdown</string>
+           <string>cg_rp_progress</string>
+           <string>cg_rp_carousel</string>
+       </array>
+       <key>UNNotificationExtensionDefaultContentHidden</key>
+       <true/>
+       <key>UNNotificationExtensionUserInteractionEnabled</key>
+       <true/>
+       <key>UNNotificationExtensionInitialContentSizeRatio</key>
+       <real>0.6</real>
+   </dict>
+   ```
+
+   Without this extension a rich push still shows its image or progress bar, its countdown as text ("Ends today at
+   18:00") and its buttons; the carousel shows its first picture.
+
+4. **The app.** Install the add-on when the app starts, with the same public keys you give in-app messages, and
+   pass taps and background pushes on:
+
+   ```swift
+   import ClikgateRichPush
+
+   // application(_:didFinishLaunchingWithOptions:)
+   ClikgateRichPush.install(signingKeys: ["cgpk_main_…", "cgpk_backup_…"])
+   ClikgateRichPush.onAction { action in
+       switch action.kind {
+       case .deepLink: router.open(action.path, action.data); return true
+       case .custom: return myActions.run(action.key, action.data)
+       default: return false   // a web page is opened for you
+       }
+   }
+
+   func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                               withCompletionHandler completionHandler: @escaping () -> Void) {
+       if !ClikgateRichPush.handle(response) {
+           Clikgate.shared.handlePushOpened(response.notification.request.content.userInfo)
+           // ... your own handling
+       }
+       completionHandler()
+   }
+
+   func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+                    fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+       if ClikgateRichPush.handleBackgroundPush(userInfo, completion: { completionHandler(.newData) }) { return }
+       // ... your own handling
+   }
+   ```
+
+   The clean-up of a rich push arrives as a background push, so the app needs the Remote notifications background
+   mode.
+
+### What it does
+
+- **Signature first.** Every design is checked against your public keys, your app and its end time before anything
+  is drawn, also a design the phone already holds. A push can fill in two things only: when a countdown ends and
+  how far a progress bar is. Titles, texts, pictures, buttons and where a tap goes come from the signed design.
+- **Buttons.** A button opens something, reminds the person later (the phone shows the same push again after the
+  hours the design says), or records an answer. What a tap asks for reaches your `onAction` handler as the design
+  signed it.
+- **Clean-up.** Once the person did what the push asked for (paid, finished, claimed), Clikgate takes the
+  notification down or sets it to the design's "done" text. The app also checks when it is opened, for a clean-up
+  that didn't arrive as a push.
+- **What Clikgate is told.** That this build can draw rich pushes (once per app version, so only phones that can
+  are sent one), and for each push: shown or shown as plain (with the reason), opened, which button, dismissed,
+  cleaned up. These carry IDs and times, not the person's details, and stop when the person opted out of tracking.
+- **Low Data Mode.** Pictures aren't downloaded; the push is shown as plain.
+- **Pictures.** Designs carry WebP or PNG pictures. The extension checks each against the signed design and hands
+  the system a PNG copy when the format isn't one a notification can attach (JPEG, PNG, GIF). A picture that can't
+  be read is never left out silently: the push is shown as plain and Clikgate is told why.
+- **Before the first unlock.** After a restart, until the phone is unlocked once, the shared folder can't be read,
+  so a rich push that arrives then is shown as its plain title and text.
+- **Calls.** Every wait inside the extension has an end, and a key the API refuses isn't tried again for an hour.
+  A design the phone kept more than five minutes ago is asked about before it is drawn again ("has it changed?",
+  a small call), so a design that ended and a signing key your organisation revoked reach the phone; with no
+  answer, what the phone kept is used.
+- **Accessibility.** Text follows the person's text size, colours follow light and dark mode, VoiceOver reads the
+  countdown, the progress ("40 %") and each slide ("Shoes, 1 / 2"), and swipes between slides.
 
 ## 9. Privacy
 

@@ -1,0 +1,25 @@
+ClikgateRichPush.handle(_:): @discardableResult @MainActor static func handle(_ response: UNNotificationResponse) -> Bool
+ClikgateRichPush.handleBackgroundPush(_:completion:): @discardableResult static func handleBackgroundPush(_ userInfo: [AnyHashable : Any], completion: @escaping () -> Void) -> Bool
+ClikgateRichPush.install(signingKeys:appGroup:): @discardableResult static func install(signingKeys: [String], appGroup: String? = nil) -> Bool
+ClikgateRichPush.onAction(_:): static func onAction(_ handler: @escaping @MainActor (ClikgateRichPushAction) -> Bool)
+ClikgateRichPush.version: static let version: String
+ClikgateRichPush: enum ClikgateRichPush
+ClikgateRichPushAction.Kind.!=(_:_:): static func != (lhs: Self, rhs: Self) -> Bool
+ClikgateRichPushAction.Kind.close: case close
+ClikgateRichPushAction.Kind.custom: case custom
+ClikgateRichPushAction.Kind.deepLink: case deepLink
+ClikgateRichPushAction.Kind.hash(into:): func hash(into hasher: inout Hasher)
+ClikgateRichPushAction.Kind.hashValue: var hashValue: Int { get }
+ClikgateRichPushAction.Kind.init(rawValue:): init?(rawValue: String)
+ClikgateRichPushAction.Kind.message: case message
+ClikgateRichPushAction.Kind.web: case web
+ClikgateRichPushAction.Kind: enum Kind
+ClikgateRichPushAction.answer: let answer: String?
+ClikgateRichPushAction.buttonId: let buttonId: String?
+ClikgateRichPushAction.data: let data: [String : String]
+ClikgateRichPushAction.key: let key: String?
+ClikgateRichPushAction.kind: let kind: ClikgateRichPushAction.Kind
+ClikgateRichPushAction.messageId: let messageId: String?
+ClikgateRichPushAction.path: let path: String?
+ClikgateRichPushAction.url: let url: URL?
+ClikgateRichPushAction: struct ClikgateRichPushAction
