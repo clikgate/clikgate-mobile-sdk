@@ -1,0 +1,7 @@
+# Inside this repository the add-on is built and tested against the packages next to it. pub never publishes this
+# file: apps get them from pub.dev, at the versions pubspec.yaml names.
+dependency_overrides:
+  clikgate_engage:
+    path: ../flutter_engage
+  clikgate_flutter:
+    path: ../flutter
