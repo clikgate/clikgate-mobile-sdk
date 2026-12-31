@@ -101,6 +101,29 @@ void main() {
     });
   });
 
+  messageTest('a bubble that may be swiped away is closed by a swipe, reported as swipe', (tester, kit) async {
+    await tester.pumpWidget(page(kit));
+    await kit.settle();
+    final shown = await show(tester, kit, 'tooltip', {
+      'schema_version': 2,
+      'design_mode': 'custom',
+      'root': bubble('t_one'),
+      'anchor': {'name': 'deposit_button', 'placement': 'below'},
+      'dismiss': {'close_button': false, 'tap_outside': false, 'swipe': true},
+    });
+    final swipeable = find.byWidgetPredicate((w) => w is GestureDetector && w.onVerticalDragEnd != null);
+    expect(swipeable, findsOneWidget);
+    // A slow drag is not a swipe
+    await tester.timedDrag(swipeable, const Offset(0, 30), const Duration(seconds: 1));
+    await kit.settle();
+    expect(find.byType(GuidanceView), findsOneWidget);
+    await tester.fling(swipeable, const Offset(0, -120), 1000);
+    await kit.settle();
+    expect(shown.types.last, '${MessageEvent.dismiss}:swipe:');
+    expect(find.byType(GuidanceView), findsNothing);
+    expectNothingEscaped(tester);
+  });
+
   messageTest('a tooltip is drawn beside its anchor, read first, and closes with its close control', (tester, kit) async {
     await tester.pumpWidget(page(kit));
     await kit.settle();

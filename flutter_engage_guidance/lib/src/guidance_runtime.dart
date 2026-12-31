@@ -533,8 +533,9 @@ class GuidanceRuntime {
     return showing;
   }
 
-  /// How a person can close guidance, in the words every platform sends with `inapp_dismiss`.
-  static const List<String> dismissals = ['close_button', 'tap_outside', 'back', 'skip', 'done', 'auto'];
+  /// How a person can close guidance, in the words every platform sends with `inapp_dismiss` (`swipe`: only when the
+  /// layout allows it).
+  static const List<String> dismissals = ['close_button', 'tap_outside', 'back', 'skip', 'done', 'auto', 'swipe'];
 
   /// Takes what is up down. [reason] goes out with `inapp_dismiss` when it is one of [dismissals]; a closing that
   /// wasn't the person's (`gone`, `action`) sends none.
