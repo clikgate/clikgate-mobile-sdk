@@ -74,7 +74,7 @@ export const SDK = {
 export const ENGAGE = {
   flutter: { package: 'clikgate_engage', constraint: '^3.2.0', minimum: '3.2.0' },
   reactNative: { package: '@clikgate/react-native-engage', constraint: '^3.2.0', minimum: '3.2.0' },
-  android: { group: 'com.clikgate', artifact: 'clikgate-engage', version: '1.2.0' },
+  android: { group: 'com.clikgate', artifact: 'clikgate-engage', version: '1.3.0' },
   ios: { product: 'ClikgateEngage', module: 'ClikgateMessages', version: '1.3.0' },
 } as const;
 

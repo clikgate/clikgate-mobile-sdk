@@ -8,18 +8,18 @@ const String setupVersion = '2.4.0';
 /// SHA-256 of each binary `clikgate-setup-<setupVersion>-<platform>[.exe]`, by platform (checked after
 /// unpacking, and again before a cached copy is reused).
 const Map<String, String> setupBinarySha256 = {
-  'darwin-arm64': 'd24e40fec20c0783bd3e6629523ffb3e91728f5742e4a382ba00053e4b24a705',
-  'darwin-x64': 'a02e237a270f14c3dc4df46ad625672fc4414d824f3da4d7df8815c12247fd10',
-  'linux-arm64': '3faee7b46df6634ce5bdb32812c51db6ac4245197c1444e075c2aed53426c677',
-  'linux-x64': 'ae803442986f8895de1938f77b25bf32ed2b525da7718013aee378121ee564de',
-  'windows-x64': '955a507bed23b1ec8d5f8698428a02237565c607fdfc6170852ae46205422fa1',
+  'darwin-arm64': '1086e1a5720d97bff29e0eef3aa8b72394367a362d7f2db61bf7b2cf174f90fd',
+  'darwin-x64': '815c08dd630bedfeb316770de2e316388d9b878d30a1f52f009afe6c3da799d8',
+  'linux-arm64': '0b93b82743ed4da2284190ee56f7ed6675ff8e5e8918e177bd25028436f892f5',
+  'linux-x64': 'd2aa7c9e373fd9116bec86eb8e501203bd503af73de2e6895ec21fe798094a6c',
+  'windows-x64': 'e3f56d99bdac9fff5ca193333d993139423df4e53342c532e6c41f2854e6c355',
 };
 
 /// SHA-256 of each release asset `clikgate-setup-<setupVersion>-<platform>[.exe].gz` (checked before unpacking).
 const Map<String, String> setupArchiveSha256 = {
-  'darwin-arm64': '7dcc0634c90ca241dbfac6fb61056152ac1c3a23e85eddf9b9284ecb4550f6e9',
-  'darwin-x64': 'efe9c2940731f613caf7d831f570bd3ad8afae786de159d5ef3a3f735ee8c770',
-  'linux-arm64': '0b1a322762fae012e1a16d166a41d0f1e38af593dce96eb34b9406b60fd36290',
-  'linux-x64': '59c5e09f10e55acf5fcefd2e3986481bb3dbcbe9b50cd68ec95bab8b20c64dbe',
-  'windows-x64': 'aade991ef7b829fe088daa66eb396f544a31cd95ccd1c95ec3be15dc206f615b',
+  'darwin-arm64': '22e804374ce0c231e1a108d81d6989fbc33a34714fc56d9265c13f1aa5b70c6d',
+  'darwin-x64': 'a34088c0fb0e980898446bfccff695d3976958d22c0d49027827c0a4b93ffd1f',
+  'linux-arm64': '792bec401dc3f3d3cca6790e2458d0c47d71ec55ca9a08fd3632f74530355e43',
+  'linux-x64': 'e28b6321ecd87580e03faf84fb048199e7b12192d4964e653f985f8bb8847603',
+  'windows-x64': '5a4c8c9693e0d80539900768cf52244ce5751004264f1e27ba61ac9187d75f73',
 };

@@ -2,8 +2,9 @@
 
 ## 3.2.0
 
-- iOS: the package's pod carries Clikgate Engage for iOS 1.3.0, with the way in that the guidance add-on
-  (`@clikgate/react-native-engage-guidance`) needs. Nothing changed in the JavaScript API or on Android.
+- Native add-ons 1.3.0: `com.clikgate:clikgate-engage:1.3.0` (the same code as 1.2.0) and, in the package's pod,
+  Clikgate Engage for iOS 1.3.0 with the way in that the guidance add-on (`@clikgate/react-native-engage-guidance`)
+  needs. Nothing changed in the JavaScript API.
 - Released with `@clikgate/react-native-engage-blocks`, `@clikgate/react-native-engage-guidance` and
   `@clikgate/react-native-rich-push` 3.2.0, which need exactly this version.
 

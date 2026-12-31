@@ -4,7 +4,7 @@ Clikgate Engage is the add-on for in-app messages: `com.clikgate:clikgate-engage
 (`com.clikgate:clikgate-android`), which it needs and never changes. It has its own versions. The Clikgate SDK's
 changes are in [../CHANGELOG.md](../CHANGELOG.md).
 
-## Next version (not released yet): rich push designs and guidance, two more add-ons
+## 1.3.0: rich push designs and guidance, two more add-ons
 
 - **Rich push designs**, `com.clikgate:clikgate-engage-rich-push` (same version as Clikgate Engage): pushes your
   team designs in Clikgate (big image with up to three buttons, countdown, progress bar, carousel) drawn on the
@@ -15,7 +15,8 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
   and coach-mark tours pointed at elements you mark with `clikgateAnchor("name")` (views and Jetpack Compose), or
   that a finder you add names (`ClikgateGuidance.addAnchorFinder`). Nothing is shown when the element isn't on
   screen (`anchor_not_found`). Adds 30.7 KB in a native Android app after R8; the build holds it to 70 KB.
-- Clikgate Engage itself is unchanged by both (byte for byte).
+- Clikgate Engage itself is unchanged by both: 1.3.0 is the same code as 1.2.0, released in the same version as
+  Clikgate Engage for iOS 1.3.0. `com.clikgate:clikgate-engage-blocks` is 1.3.0 with it, unchanged otherwise.
 
 ## 1.2.0: Signed settings, ended messages stay ended
 
