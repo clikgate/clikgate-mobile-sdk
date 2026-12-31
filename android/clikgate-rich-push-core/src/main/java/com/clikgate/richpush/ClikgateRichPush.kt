@@ -59,13 +59,15 @@ public object ClikgateRichPush {
     /**
      * What a tap does with a design's "another in-app message" or custom action: [handler] is given the action's
      * type (`message` or `custom`), its target (the message id or your action's key) and its values, on the main
-     * thread, once the app is open, and returns true when it handled it. Without a handler such a tap opens the app.
+     * thread, once the app is open, and returns true when it handled it. Without a handler such a tap opens the app,
+     * and the action is kept (in memory, for a minute) for the handler the app sets as it starts.
      * A page of your app opens through your `Clikgate.onDeepLink` listener, and a web page in the browser, with no
      * handler needed.
      */
     @JvmStatic
     public fun setOnAction(handler: ((type: String, target: String, values: Map<String, String>) -> Boolean)?) {
         Settings.onAction = handler
+        if (handler != null) Host.handlerSet(handler)
     }
 
     /** True when [data] is a push for this add-on: a design to draw, or the clean-up of one. */
