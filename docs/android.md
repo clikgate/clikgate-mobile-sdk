@@ -622,14 +622,16 @@ and Test mode; it never shows on top of an in-app message, a story, the keyboard
 isn't on screen (not marked, hidden, no size, or off screen a second after the screen settles), nothing is shown
 and Clikgate is told (`inapp_render_skipped`, reason `anchor_not_found`, once a session); a tour stops at the step
 whose element is missing. A guide follows its element when the screen moves or scrolls, and closes when the element
-goes, the keyboard opens or an in-app message comes up. A guide that was up, however it closed, doesn't come
+goes, the keyboard opens or an in-app message comes up. The guidance list is asked for when the app opens and
+then when Clikgate Engage's own check finds something new, never more often; a picture or list call that fails
+waits a minute, doubling to an hour. A guide that was up, however it closed, doesn't come
 back in the same session (sessions as Clikgate Engage counts them: a new one after half an hour away). Its pictures are fetched when its screen is in front, and
 not while the phone's data saver holds back downloads on a metered network. The back button always closes a guide, a spotlight and a tour always have a close button,
 the screen reader reads the guide first, every control is at least 48 dp, nothing moves, and text on the bubble is
 black or white, whichever has the higher contrast. Events are the in-app ones (`inapp_view` after a second on
 screen, `inapp_slide_view` for each step, `inapp_tap`, `inapp_dismiss`). Frameworks whose views carry their own name
 can find elements without marking each view: `ClikgateGuidance.addAnchorFinder { root -> mapOf("name" to view) }`. In a native
-Android app that already has Clikgate Engage, guidance adds 28.3 KB after R8; our build keeps it at or under 70 KB.
+Android app that already has Clikgate Engage, guidance adds 30.7 KB after R8; our build keeps it at or under 70 KB.
 
 **One small check per app launch until you publish.** Until your organisation publishes its first message
 (separately for Test and Live keys), the message code downloads nothing and draws nothing. It makes one small
@@ -1228,11 +1230,13 @@ class PushService : FirebaseMessagingService() {
   version is shown first and the design replaces it in place, without a second sound, so a phone that ends the work
   early has still shown the push. All the work fits in 8 seconds. When the app opens on Wi-Fi (or mobile data the
   data saver allows), the app's live designs and their pictures are fetched ahead, so most pushes draw without a
-  network call. On phones that stop apps in the background unless they are allowed to start by themselves (Tecno,
+  network call. With the data saver on a metered network, or on 2G, no picture is downloaded: a design whose
+  pictures aren't on the phone shows its plain version. After a call Clikgate didn't answer (or answered "not
+  now"), the add-on waits before asking again: a minute, doubling to an hour, and at least what Clikgate asks for. On phones that stop apps in the background unless they are allowed to start by themselves (Tecno,
   Infinix, itel and other brands with an "auto-start" or "app launch" list), data messages reach the app only when
   it is allowed there; ask your users to allow it if your pushes matter to them.
 
-In a native Android app that already has Clikgate Engage, the rich push add-on adds 43.6 KB after R8; our build
+In a native Android app that already has Clikgate Engage, the rich push add-on adds 45.0 KB after R8; our build
 keeps it at or under 60 KB.
 
 ## 8. Privacy and opt-out
