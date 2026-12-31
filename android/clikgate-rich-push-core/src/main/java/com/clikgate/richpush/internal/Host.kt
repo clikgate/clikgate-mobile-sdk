@@ -1,6 +1,7 @@
 package com.clikgate.richpush.internal
 
 import android.content.Context
+import android.os.SystemClock
 import com.clikgate.ClikgateRequestContext
 import com.clikgate.richpush.internal.kit.SmallFiles
 import com.clikgate.richpush.internal.kit.Threads
@@ -90,9 +91,26 @@ internal object Host {
     fun custom(context: Context, key: String, data: Map<String, String>): Boolean = handled(context, "custom", key, data)
 
     private fun handled(context: Context, type: String, target: String, data: Map<String, String>): Boolean {
-        val handler = Settings.onAction ?: return false
+        val handler = Settings.onAction
         if (!Taps.launch(context)) return false
-        main { handler(type, target, data) }
+        if (handler != null) {
+            main { handler(type, target, data) }
+        } else {
+            // The tap may have started the app, which sets its handler as it starts: kept for a minute, in memory
+            synchronized(lock) { waiting = Waiting(type, target, data, SystemClock.elapsedRealtime()) }
+        }
         return true
     }
+
+    private class Waiting(val type: String, val target: String, val data: Map<String, String>, val at: Long)
+
+    private var waiting: Waiting? = null
+
+    /** The app set its handler: a tap kept for it in the last minute is given to it now. */
+    fun handlerSet(handler: (String, String, Map<String, String>) -> Boolean) {
+        val w = synchronized(lock) { waiting.also { waiting = null } } ?: return
+        if (SystemClock.elapsedRealtime() - w.at <= WAIT_MS) main { handler(w.type, w.target, w.data) }
+    }
+
+    private const val WAIT_MS = 60_000L
 }
