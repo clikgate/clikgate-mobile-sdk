@@ -330,9 +330,8 @@ internal class Overlay private constructor(@JvmField val activity: Activity, pri
         }
         view = null
         if (Guide.showing === this) Guide.showing = null
-        if (reason in REASONS) {
-            val fields = JSONObject().put("reason", reason)
-            if (tour) fields.put("slide_id", item.steps.getOrNull(index)?.id)
+        val fields = dismissal(reason, if (tour) item.steps.getOrNull(index)?.id else null)
+        if (fields != null) {
             val ref = item.ref
             MessageThreads.onState { Messages.events.add("inapp_dismiss", ref, fields) }
         }
@@ -519,6 +518,10 @@ internal class Overlay private constructor(@JvmField val activity: Activity, pri
 
         /** How the person closed a guide, as reported: the close button, a tap outside, back, Skip, Done, or its own time. */
         val REASONS = setOf("close_button", "tap_outside", "back", "skip", "done", "auto")
+
+        /** What a dismissal reports: the person's [reason] and the tour's step; null when the closing wasn't theirs. */
+        fun dismissal(reason: String?, step: String?): JSONObject? =
+            if (reason !in REASONS) null else JSONObject().put("reason", reason).also { if (step != null) it.put("slide_id", step) }
 
         private const val DARK_INK = 0xFF000000.toInt()
 

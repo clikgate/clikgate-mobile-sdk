@@ -13,6 +13,7 @@ import com.clikgate.messages.richpush.internal.Push
 import com.clikgate.messages.richpush.internal.Taps
 import com.clikgate.messages.richpush.testkit.Designs
 import com.clikgate.messages.richpush.testkit.FakeNet
+import com.clikgate.messages.richpush.testkit.roomyNetwork
 import com.clikgate.messages.richpush.testkit.TestKeys
 import java.util.Calendar
 import org.json.JSONArray
@@ -53,6 +54,7 @@ internal class FollowUpTest {
 
     @Before
     fun setUp() {
+        roomyNetwork(context)
         MessagesRuntime.signingKeys = TestKeys.PUBLIC
         net.answer(eventsPath, 200, "{}")
         net.answer(designPath, 200, Designs.envelope(Designs.document(Designs.bigImage())).toString())

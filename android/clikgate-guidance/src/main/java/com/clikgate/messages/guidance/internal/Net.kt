@@ -21,7 +21,8 @@ import java.util.concurrent.atomic.AtomicReference
  * Never on the main thread.
  */
 internal open class Net(private val core: CoreAccess = RealCore) {
-    class Answer(@JvmField val status: Int, @JvmField val body: ByteArray, @JvmField val etag: String? = null)
+    /** [retryAfter]: the seconds a `Retry-After` header asked for (0: none). */
+    class Answer(@JvmField val status: Int, @JvmField val body: ByteArray, @JvmField val etag: String? = null, @JvmField val retryAfter: Long = 0)
 
     /** The core's request context, or null when the core makes no calls now. Waits [waitMs] at most. */
     open fun context(waitMs: Long = 3_000): ClikgateRequestContext? {
@@ -89,7 +90,7 @@ internal open class Net(private val core: CoreAccess = RealCore) {
                     out.write(buffer, 0, n)
                 }
             }
-            return Answer(status, out.toByteArray(), c.getHeaderField("ETag")?.takeIf { it.length <= 200 })
+            return Answer(status, out.toByteArray(), c.getHeaderField("ETag")?.takeIf { it.length <= 200 }, c.getHeaderField("Retry-After")?.trim()?.toLongOrNull()?.coerceIn(0, 86_400) ?: 0)
         } catch (_: Throwable) {
             return null
         } finally {

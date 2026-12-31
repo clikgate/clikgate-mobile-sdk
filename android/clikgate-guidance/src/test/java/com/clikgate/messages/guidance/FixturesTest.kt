@@ -74,6 +74,36 @@ internal class FixturesTest {
         assertTrue(Guide.items.isEmpty())
     }
 
+    private fun reported(reason: String) {
+        val f = Overlay.dismissal(reason, null)!!
+        assertEquals(reason, f.getString("reason"))
+        assertTrue(reason in Overlay.REASONS)
+    }
+
+    @Test
+    fun theCloseButtonIsReportedAsCloseButton() = reported("close_button")
+
+    @Test
+    fun aTapOutsideIsReportedAsTapOutside() = reported("tap_outside")
+
+    @Test
+    fun theBackButtonIsReportedAsBack() = reported("back")
+
+    @Test
+    fun skipIsReportedAsSkip() = reported("skip")
+
+    @Test
+    fun doneIsReportedAsDone() = reported("done")
+
+    @Test
+    fun aGuideThatClosedByItselfIsReportedAsAuto() = reported("auto")
+
+    @Test
+    fun aTourStepGoesWithItsReasonAndClosingsThatWerentThePersonsSendNothing() {
+        assertEquals("s2", Overlay.dismissal("skip", "s2")!!.getString("slide_id"))
+        for (other in listOf(null, "background", "close", "outside", "swipe")) assertEquals(null, Overlay.dismissal(other, "s2"))
+    }
+
     @Test
     fun dismissalsUseTheReasonsTheApiTakes() {
         assertEquals(setOf("close_button", "tap_outside", "back", "skip", "done", "auto"), Overlay.REASONS)

@@ -15,6 +15,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -166,6 +167,7 @@ internal class Engine(
             if (off) return Fallback.UNAVAILABLE
             val path = "/v1/sdk/rich-push/designs/" + push.designId + "?v=" + push.version + (push.variant?.let { "&a=$it" } ?: "")
             val answer = net.call(ctx, "GET", path, null, DesignSeal.MAX_BYTES * 2, if (again) minOf(left(ends), AGAIN_MS) else left(ends), envelope?.optString("etag")?.takeIf { it.isNotEmpty() })
+            note(answer)
             when (answer?.status) {
                 null -> if (envelope == null) return if (clock() >= ends) Fallback.TIMEOUT else Fallback.UNAVAILABLE
                 200 -> {
@@ -199,8 +201,11 @@ internal class Engine(
 
     private fun picture(ctx: ClikgateRequestContext, sha: String, size: Int, ends: Long): ByteArray? {
         synchronized(store.lock) { store.picture(sha) }?.takeIf { it.size == size }?.let { return it }
-        if (off) return null
-        val answer = net.call(ctx, "GET", "/v1/sdk/rich-push/assets/$sha", null, size, left(ends)) ?: return null
+        // Data Saver on a metered network, or 2G: no picture is downloaded, the push shows its plain version
+        if (off || saving()) return null
+        val answer = net.call(ctx, "GET", "/v1/sdk/rich-push/assets/$sha", null, size, left(ends))
+        note(answer)
+        answer ?: return null
         if (answer.status != 200 || answer.body.size != size || !Pictures.matches(sha, answer.body)) return null
         synchronized(store.lock) { store.keepPicture(sha, answer.body) }
         return answer.body
@@ -255,6 +260,16 @@ internal class Engine(
 
     /** Sends what waits, a hundred at a time, while there is time. */
     fun flush(ctx: ClikgateRequestContext, ends: Long) {
+        // One send at a time, and none while a failed call's wait runs
+        if (waiting() || !flushing.compareAndSet(false, true)) return
+        try {
+            send(ctx, ends)
+        } finally {
+            flushing.set(false)
+        }
+    }
+
+    private fun send(ctx: ClikgateRequestContext, ends: Long) {
         repeat(3) {
             if (off || ends - clock() < 1_000L) return
             val all = synchronized(store.lock) { store.read(store.eventsFile, MAX_EVENTS_BYTES)?.optJSONArray("events") } ?: return
@@ -270,11 +285,13 @@ internal class Engine(
             }
             val status = if (send.length() == 0) 200 else {
                 val body = JSONObject().put("events", send).toString().toByteArray(Charsets.UTF_8)
-                net.call(ctx, "POST", "/v1/sdk/rich-push/events", body, 16 * 1024, left(ends))?.status ?: return
+                val answer = net.call(ctx, "POST", "/v1/sdk/rich-push/events", body, 16 * 1024, left(ends))
+                went(answer)
+                answer?.status ?: return
             }
             if (status == 403) off = true
-            // Taken, or refused for good: either way never again. Busy or failing: kept for the next time
-            if (status >= 500 || status == 408 || status == 429 || status == 403) return
+            // Taken, or refused for good: either way never again. Busy, failing or the key refused: kept for later
+            if (status >= 500 || status == 408 || status == 429 || status == 403 || status == 401) return
             synchronized(store.lock) {
                 val list = store.read(store.eventsFile, MAX_EVENTS_BYTES)?.optJSONArray("events") ?: return
                 val kept = JSONArray()
@@ -295,11 +312,13 @@ internal class Engine(
         off = false
         val ctx = net.context(10_000L) ?: return
         val ends = clock() + 60_000L
-        AddonReport.report(net, ctx, store, ADDON, addonVersion, Design.capabilities(Build.VERSION.SDK_INT), appVersion(), clock)
         Taps.rearm(context, this)
+        // A failed call's wait: nothing more is asked until it is over
+        if (waiting()) return
+        AddonReport.report(net, ctx, store, ADDON, addonVersion, Design.capabilities(Build.VERSION.SDK_INT), appVersion(), clock)
         cleanUps(ctx, ends)
         flush(ctx, ends)
-        if (roomy()) warm(ctx, ends)
+        if (!saving()) warm(ctx, ends)
     }
 
     /** The clean-ups of the last 7 days for this installation, applied to the pushes on the phone. */
@@ -327,7 +346,9 @@ internal class Engine(
 
     /** Fetches the app's live designs not yet on the phone, with their pictures. */
     private fun warm(ctx: ClikgateRequestContext, ends: Long) {
+        if (waiting()) return
         val (list, tag) = listed(ctx, "/v1/sdk/rich-push/designs", "designs", ends) ?: return
+        trouble = null
         for (i in 0 until minOf(list.length(), 20)) {
             val d = list.optJSONObject(i) ?: continue
             val variants = d.optJSONArray("variants")
@@ -342,7 +363,10 @@ internal class Engine(
                 data[Push.VERSION] = d.opt("version")?.toString()
                 data[Push.VARIANT] = v
                 val push = Push.read(data) ?: continue
-                val message = signed(push, ctx, ends) as? JSONObject ?: continue
+                val message = signed(push, ctx, ends) as? JSONObject
+                // The first call Clikgate didn't answer, or answered "not now": no more until the wait is over
+                trouble?.let { return went(it) }
+                message ?: continue
                 if (message.opt("format") != "rich_push") continue
                 val assets = message.optJSONObject("assets") ?: continue
                 for (key in assets.keys()) {
@@ -350,6 +374,7 @@ internal class Engine(
                     val sha = one.opt("sha256") as? String ?: continue
                     val size = one.opt("bytes") as? Int ?: continue
                     if (Design.isSha(sha) && size in 1..Store.MAX_PICTURE) picture(ctx, sha, size, ends)
+                    trouble?.let { return went(it) }
                 }
             }
         }
@@ -364,7 +389,9 @@ internal class Engine(
     private fun listed(ctx: ClikgateRequestContext, path: String, key: String, ends: Long): Pair<JSONArray, String?>? {
         if (off) return null
         val tags = synchronized(store.lock) { store.read(store.tagsFile, 4_096) } ?: JSONObject()
-        val answer = net.call(ctx, "GET", path, null, 64 * 1024, left(ends), tags.optString(key).takeIf { it.isNotEmpty() }) ?: return null
+        val answer = net.call(ctx, "GET", path, null, 64 * 1024, left(ends), tags.optString(key).takeIf { it.isNotEmpty() })
+        went(answer)
+        answer ?: return null
         if (answer.status == 403) off = true
         if (answer.status != 200) return null
         val list = try {
@@ -381,15 +408,54 @@ internal class Engine(
     }
 
     /**
-     * Designs are fetched ahead only on Wi-Fi, or on mobile data while the phone's data saver allows it. The network
-     * state permission is the Clikgate SDK's (its manifest declares it).
+     * Data Saver on a metered network, or a 2G connection (Clikgate Engage's own test): then nothing is fetched ahead
+     * and no picture is downloaded. The network state permission is the Clikgate SDK's (its manifest declares it).
      */
     @android.annotation.SuppressLint("MissingPermission")
-    private fun roomy(): Boolean = try {
+    @Suppress("DEPRECATION")
+    fun saving(): Boolean = try {
         val cm = (context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager)
-        !cm.isActiveNetworkMetered || (Build.VERSION.SDK_INT >= 24 && cm.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_DISABLED)
-    } catch (_: Throwable) {
-        false
+        val now = cm.activeNetworkInfo
+        (Build.VERSION.SDK_INT >= 24 && cm.isActiveNetworkMetered && cm.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED) ||
+            (now != null && now.type == ConnectivityManager.TYPE_MOBILE && now.subtype in TWO_G)
+    } catch (t: Throwable) {
+        t is SecurityException
+    }
+
+    // ------------------------------------------------------------------------------------------------ waits
+
+    private val flushing = AtomicBoolean()
+
+    /** A call that failed in a way that says "not now" (no answer, 401, 403, 429, 5xx); warming stops at it. */
+    @Volatile
+    private var trouble: Net.Answer? = null
+
+    private fun bad(a: Net.Answer?): Boolean = a == null || a.status == 401 || a.status == 403 || a.status == 429 || a.status >= 500
+
+    private fun note(a: Net.Answer?) {
+        if (bad(a)) trouble = a ?: NONE
+    }
+
+    /** True while the wait after a failed call runs (kept on the phone, so a restart doesn't end it). */
+    fun waiting(): Boolean = clock() < (synchronized(store.lock) { store.read(store.waitFile, 1_024) }?.optLong("until") ?: 0L)
+
+    /**
+     * How a call that isn't for a push being drawn went: a failure starts or lengthens the wait (60 s doubling to an
+     * hour, an hour for a refused key, at least what Retry-After asks up to 15 minutes); an answer ends it.
+     */
+    private fun went(a: Net.Answer?) {
+        note(a)
+        synchronized(store.lock) {
+            if (!bad(a)) {
+                store.waitFile.delete()
+                return
+            }
+            val step = (store.read(store.waitFile, 1_024)?.optInt("step") ?: 0) + 1
+            val s = a?.status ?: 0
+            var ms = if (s == 401 || s == 403) HOUR_MS else minOf(60_000L shl minOf(step - 1, 6), HOUR_MS)
+            if (a != null && a.retryAfter > 0) ms = maxOf(ms, minOf(a.retryAfter * 1_000L, 900_000L))
+            store.write(store.waitFile, JSONObject().put("until", clock() + ms).put("step", step))
+        }
     }
 
     private fun appVersion(): String? = try {
@@ -413,6 +479,9 @@ internal class Engine(
         /** Within the time Firebase gives a data message's handler. */
         const val BUDGET_MS = 8_000L
         private const val CALL_MS = 5_000L
+        private const val HOUR_MS = 3_600_000L
+        private val TWO_G = intArrayOf(1, 2, 4, 7, 11, 16)
+        private val NONE = Net.Answer(0, ByteArray(0))
         private const val FRESH_MS = 300_000L
         private const val AGAIN_MS = 3_000L
         private const val BATCH = 100

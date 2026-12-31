@@ -26,12 +26,14 @@ import com.clikgate.messages.internal.manifest.Languages
 import com.clikgate.messages.internal.manifest.Manifest
 import com.clikgate.messages.internal.manifest.Messages
 import com.clikgate.messages.internal.manifest.Rules
+import com.clikgate.messages.internal.manifest.Updates
 import com.clikgate.messages.internal.runtime.MessagesRuntime
 import com.clikgate.messages.internal.safety.MessageRef
 import com.clikgate.messages.internal.safety.MessageThreads
 import com.clikgate.messages.internal.safety.SmallFiles
 import java.io.File
 import java.lang.ref.WeakReference
+import java.util.concurrent.atomic.AtomicBoolean
 import java.security.MessageDigest
 import org.json.JSONArray
 import org.json.JSONObject
@@ -96,7 +98,17 @@ internal object Guide {
     @Volatile
     private var app: Application? = null
     private var store: Store? = null
-    private val net = Net()
+    /** The add-on's way to the network (tests put their own here). */
+    @JvmField
+    var net = Net()
+
+    /** Clikgate Engage is on and hasn't stopped for this launch (tests answer it). */
+    @JvmField
+    var engageOn: () -> Boolean = { Updates.on() }
+
+    /** The version Clikgate's version check last answered: the list is asked for again when it changes. */
+    @JvmField
+    var engageVersion: () -> String? = { Updates.latest }
 
     /** The messages whose signatures held, newest list. Main thread reads; replaced whole. */
     @Volatile
@@ -106,8 +118,17 @@ internal object Guide {
     @Volatile
     private var manifest: Manifest? = null
     private var etag: String? = null
-    private var refreshMs = 300_000L
+    @Volatile
     private var fetchedAt = 0L
+    @Volatile
+    private var listedFor: String? = null
+    @Volatile
+    private var waitUntil = 0L
+    private var failures = 0
+    private val asking = AtomicBoolean()
+    /** Per message: when its pictures may be asked for again, and how many tries failed in a row. */
+    private val pictureWait = HashMap<String, LongArray>()
+    private val picturesThisHour = ArrayList<Long>()
     private val fetchesThisHour = ArrayList<Long>()
 
     @Volatile
@@ -165,43 +186,93 @@ internal object Guide {
         take(saved, ctx)
     }
 
-    /** Asks for the list when it is due. Work thread. */
-    private fun fetch(ctx: ClikgateRequestContext) {
-        if (off) return
-        val now = SystemClock.elapsedRealtime()
-        synchronized(fetchesThisHour) {
-            fetchesThisHour.removeAll { now - it > 3_600_000L }
-            if (fetchesThisHour.size >= 30) return
-            fetchesThisHour.add(now)
+    /**
+     * Due: at the first start, then only once Clikgate Engage's version check answered something new (the in-app
+     * list's own rhythm, never more often), outside a failed call's wait, not while Clikgate Engage is off or stopped
+     * for this launch, and with data saver on (or 2G) at most once in 10 minutes.
+     */
+    fun due(now: Long = SystemClock.elapsedRealtime()): Boolean =
+        !off && now >= waitUntil && engageOn() && (fetchedAt == 0L || engageVersion() != listedFor) &&
+            (fetchedAt == 0L || !saving() || now - fetchedAt >= SAVER_MS)
+
+    /** Asks for the list when it is due, one call at a time. Work thread. */
+    fun fetch(ctx: ClikgateRequestContext) {
+        if (!due() || !asking.compareAndSet(false, true)) return
+        try {
+            ask(ctx)
+        } finally {
+            asking.set(false)
         }
+    }
+
+    private fun ask(ctx: ClikgateRequestContext) {
+        val now = SystemClock.elapsedRealtime()
+        if (!hourly(fetchesThisHour, now, 30)) return
         fetchedAt = now
+        val version = engageVersion()
         val path = "/v1/sdk/guidance/manifest" + (appVersion()?.let { "?app_version=" + android.net.Uri.encode(it.take(50)) } ?: "")
-        val answer = net.call(ctx, "GET", path, null, MAX_MANIFEST, 20_000L, etag) ?: return
-        when (answer.status) {
+        val answer = net.call(ctx, "GET", path, null, MAX_MANIFEST, 20_000L, etag)
+        when (answer?.status) {
             200 -> {
                 val json = try {
                     JSONObject(String(answer.body, Charsets.UTF_8))
                 } catch (_: Exception) {
-                    return
+                    return failed(answer, now)
                 }
                 etag = answer.etag
                 take(json, ctx)
-                val s = store ?: return
-                synchronized(s.lock) { s.write(s.manifestFile, json) }
+                val s = store
+                if (s != null) synchronized(s.lock) { s.write(s.manifestFile, json) }
+                answered(version)
             }
+            304 -> answered(version)
             403 -> {
                 // Switched off for the organisation: nothing is shown, and nothing more is asked until the next start
                 off = true
                 items = emptyList()
             }
+            401 -> {
+                // The key refused: the core is told (its own rule stops its calls), and the list waits an hour
+                try {
+                    com.clikgate.Clikgate.reportServerError("invalid_sdk_key", null)
+                } catch (_: Throwable) {
+                }
+                waitUntil = now + HOUR_MS
+            }
+            else -> failed(answer, now)
         }
+    }
+
+    private fun answered(version: String?) {
+        listedFor = version
+        failures = 0
+        waitUntil = 0L
+    }
+
+    /** No answer, or one that isn't the list: 60 s doubling to an hour, at least what Retry-After asks up to 15 minutes. */
+    private fun failed(answer: Net.Answer?, now: Long) {
+        failures++
+        waitUntil = now + wait(failures, answer)
+    }
+
+    private fun wait(failures: Int, answer: Net.Answer?): Long {
+        var ms = minOf(60_000L shl minOf(failures - 1, 6), HOUR_MS)
+        if (answer != null && answer.retryAfter > 0) ms = maxOf(ms, minOf(answer.retryAfter * 1_000L, 900_000L))
+        return ms
+    }
+
+    /** True, and counted, while fewer than [most] calls of [list] were made in the last hour. */
+    private fun hourly(list: ArrayList<Long>, now: Long, most: Int): Boolean = synchronized(list) {
+        list.removeAll { now - it > HOUR_MS }
+        if (list.size >= most) return false
+        list.add(now)
+        true
     }
 
     /** Checks every message of [json] and keeps those whose signature holds. */
     fun take(json: JSONObject, ctx: ClikgateRequestContext, now: Long = System.currentTimeMillis()) {
         val a = app ?: return
         val s = store ?: return
-        refreshMs = (json.optLong("refresh_seconds", 300).coerceIn(60, 3_600)) * 1000L
         val mode = if (ActivationGate.isTestKey(ctx.sdkKey)) ActivationGate.MODE_TEST else ActivationGate.MODE_LIVE
         val engage = SigningState(SigningState.fileFor(File(a.noBackupFilesDir, "clikgate_messages"), mode))
         val keys = SigningKeys.read(MessagesRuntime.signingKeys).filter { !engage.isRevoked(it.keyId) }
@@ -267,14 +338,34 @@ internal object Guide {
      * Fetches the pictures of [item], off the main thread, unless the phone's data saver holds back downloads on this
      * network: then the message waits, as Clikgate Engage's own pictures do.
      */
-    private fun pictures(item: Item) {
+    fun pictures(item: Item) {
         val key = item.ref.key
-        if (!fetching.add(key)) return
+        val now = SystemClock.elapsedRealtime()
+        // A picture that couldn't be had waits its turn (60 s doubling to an hour)
+        if (key in failed || synchronized(pictureWait) { (pictureWait[key]?.get(0) ?: 0L) > now } || !fetching.add(key)) return
         Lane.run {
             try {
                 if (saving()) return@run
                 val ctx = net.context(5_000L) ?: return@run
-                for (need in item.entry.needs.values) picture(ctx, need) ?: return@run
+                for (need in item.entry.needs.values) {
+                    if (picture(need) != null) continue
+                    if (!hourly(picturesThisHour, SystemClock.elapsedRealtime(), 60)) return@run
+                    val got = fetchPicture(ctx, need)
+                    if (got === GONE) {
+                        // Not there any more, or not the signed bytes: this guide isn't tried again this session
+                        MessageThreads.onMain { failed(item) }
+                        return@run
+                    }
+                    if (got != null) {
+                        synchronized(pictureWait) {
+                            val w = pictureWait.getOrPut(key) { LongArray(2) }
+                            w[1]++
+                            w[0] = SystemClock.elapsedRealtime() + wait(w[1].toInt(), got)
+                        }
+                        return@run
+                    }
+                }
+                synchronized(pictureWait) { pictureWait.remove(key) }
             } finally {
                 MessageThreads.onMain { fetching.remove(key) }
             }
@@ -283,9 +374,12 @@ internal object Guide {
 
     /** Data Saver on a metered network: Clikgate Engage's own rule for what it fetches. */
     @android.annotation.SuppressLint("MissingPermission")
+    @Suppress("DEPRECATION")
     private fun saving(): Boolean = try {
         val cm = app?.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        Build.VERSION.SDK_INT >= 24 && cm.isActiveNetworkMetered && cm.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
+        val now = cm.activeNetworkInfo
+        (Build.VERSION.SDK_INT >= 24 && cm.isActiveNetworkMetered && cm.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED) ||
+            (now != null && now.type == ConnectivityManager.TYPE_MOBILE && now.subtype in TWO_G)
     } catch (_: Throwable) {
         true
     }
@@ -302,25 +396,35 @@ internal object Guide {
         }
     }
 
-    /** The picture [need] names, from the phone or from Clikgate; used only when its bytes have the signed checksum. */
-    private fun picture(ctx: ClikgateRequestContext?, need: AssetNeed): File? {
+    /** The picture [need] names when it is on the phone with its signed size; null otherwise. */
+    private fun picture(need: AssetNeed): File? {
         val s = store ?: return null
         val file = File(File(s.root, "pictures"), need.sha256)
-        if (file.exists() && file.length() == need.bytes) return file
-        if (ctx == null || need.bytes > MAX_PICTURE) return null
-        val answer = net.call(ctx, "GET", "/v1/sdk/inapp/assets/" + need.sha256, null, need.bytes.toInt(), 20_000L) ?: return null
-        if (answer.status != 200 || answer.body.size.toLong() != need.bytes) return null
-        if (SigningKeys.hex(MessageDigest.getInstance("SHA-256").digest(answer.body)) != need.sha256) return null
+        return if (file.exists() && file.length() == need.bytes) file else null
+    }
+
+    /**
+     * Fetches the picture [need] names, kept only when its bytes have the signed checksum. Null when it came; [GONE]
+     * when it isn't there any more (404, 410), is too large or isn't the signed bytes; else the failed answer.
+     */
+    private fun fetchPicture(ctx: ClikgateRequestContext, need: AssetNeed): Net.Answer? {
+        val s = store ?: return NO_ANSWER
+        if (need.bytes > MAX_PICTURE) return GONE
+        val answer = net.call(ctx, "GET", "/v1/sdk/inapp/assets/" + need.sha256, null, need.bytes.toInt(), 20_000L) ?: return NO_ANSWER
+        if (answer.status == 404 || answer.status == 410) return GONE
+        if (answer.status != 200) return answer
+        if (answer.body.size.toLong() != need.bytes || SigningKeys.hex(MessageDigest.getInstance("SHA-256").digest(answer.body)) != need.sha256) return GONE
+        val file = File(File(s.root, "pictures"), need.sha256)
         file.parentFile?.mkdirs()
         SmallFiles.write(file, answer.body, sync = false)
-        return file
+        return null
     }
 
     /** The pictures of [item] that are on the phone, by asset id; null when one is still missing. Any thread. */
     fun images(item: Item): Map<String, ImageSource>? {
         val out = HashMap<String, ImageSource>()
         for ((id, need) in item.entry.needs) {
-            val file = picture(null, need) ?: return null
+            val file = picture(need) ?: return null
             out[id] = ImageSource(file, need.sha256, need.pixelWidth.toFloat(), need.pixelHeight.toFloat())
         }
         return out
@@ -502,7 +606,7 @@ internal object Guide {
         override fun onActivityResumed(activity: Activity) {
             resumed = WeakReference(activity)
             missingSince.clear()
-            if (SystemClock.elapsedRealtime() - fetchedAt >= refreshMs) Lane.run { net.context(5_000L)?.let { fetch(it) } }
+            if (due()) Lane.run { net.context(5_000L)?.let { fetch(it) } }
             tick()
             MessageThreads.postMain({ reportAnchors() }, 1_500L)
         }
@@ -528,6 +632,11 @@ internal object Guide {
     }
 
     private const val MAX_MANIFEST = 1_048_576
+    private const val HOUR_MS = 3_600_000L
+    private const val SAVER_MS = 600_000L
+    private val TWO_G = intArrayOf(1, 2, 4, 7, 11, 16)
+    private val GONE = Net.Answer(410, ByteArray(0))
+    private val NO_ANSWER = Net.Answer(0, ByteArray(0))
     private const val MAX_PICTURE = 2L * 1024 * 1024
     private const val MAX_PICTURES_BYTES = 10L * 1024 * 1024
     /** Kept in Clikgate Engage's count of what showed this session; no message has this key. */

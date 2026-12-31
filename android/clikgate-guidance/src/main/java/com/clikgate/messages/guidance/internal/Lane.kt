@@ -16,7 +16,17 @@ internal object Lane {
         Handler(t.looper)
     }
 
-    fun run(task: () -> Unit): Boolean = try {
+    /** Tests run each job at once, on their own thread. */
+    @JvmField
+    var inline = false
+
+    fun run(task: () -> Unit): Boolean = if (inline) {
+        try {
+            task()
+        } catch (_: Throwable) {
+        }
+        true
+    } else try {
         handler.post {
             try {
                 task()

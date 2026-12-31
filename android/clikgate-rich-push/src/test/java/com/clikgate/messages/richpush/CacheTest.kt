@@ -12,6 +12,7 @@ import com.clikgate.messages.richpush.internal.Push
 import com.clikgate.messages.richpush.internal.Taps
 import com.clikgate.messages.richpush.testkit.Designs
 import com.clikgate.messages.richpush.testkit.FakeNet
+import com.clikgate.messages.richpush.testkit.roomyNetwork
 import com.clikgate.messages.richpush.testkit.TestKeys
 import java.io.File
 import org.json.JSONObject
@@ -40,6 +41,7 @@ internal class CacheTest {
 
     @Before
     fun setUp() {
+        roomyNetwork(context)
         MessagesRuntime.signingKeys = TestKeys.PUBLIC
         net.answer(eventsPath, 200, "{}")
         net.answers[designPath] = Net.Answer(200, body, "\"d1\"")

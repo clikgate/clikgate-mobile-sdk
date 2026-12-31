@@ -21,6 +21,7 @@ internal class Store(context: Context) {
     val tagsFile = File(root, "tags.json")
     val eventsFile = File(root, "events.json")
     val reportFile = File(root, "report.json")
+    val waitFile = File(root, "wait.json")
     private val remindersFile = File(root, "reminders.json")
     private val keysFile = File(root, "keys.json")
 

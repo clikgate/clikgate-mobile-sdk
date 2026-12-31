@@ -71,7 +71,17 @@ internal object Designs {
 }
 
 /** Clikgate, as the add-on's network sees it: answers by path, and every call written down. */
-internal class FakeNet(var ctx: ClikgateRequestContext? = Designs.LIVE) : Net() {
+/** A phone on Wi-Fi: the test system's default network is a 2G one, on which no picture is downloaded. */
+internal fun roomyNetwork(context: android.content.Context) {
+    val cm = context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+    org.robolectric.Shadows.shadowOf(cm).setActiveNetworkInfo(
+        org.robolectric.shadows.ShadowNetworkInfo.newInstance(
+            android.net.NetworkInfo.DetailedState.CONNECTED, android.net.ConnectivityManager.TYPE_WIFI, 0, true, android.net.NetworkInfo.State.CONNECTED,
+        ),
+    )
+}
+
+internal open class FakeNet(var ctx: ClikgateRequestContext? = Designs.LIVE) : Net() {
     val answers = HashMap<String, Answer>()
     val calls = ArrayList<Triple<String, String, String?>>()
     /** The tag sent with each call (If-None-Match), in order. */

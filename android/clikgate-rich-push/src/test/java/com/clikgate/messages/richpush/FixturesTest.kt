@@ -14,6 +14,7 @@ import com.clikgate.messages.richpush.internal.Engine
 import com.clikgate.messages.richpush.internal.Net
 import com.clikgate.messages.richpush.internal.Push
 import com.clikgate.messages.richpush.testkit.FakeNet
+import com.clikgate.messages.richpush.testkit.roomyNetwork
 import java.io.File
 import org.json.JSONObject
 import org.junit.After
@@ -47,6 +48,7 @@ internal class FixturesTest {
 
     @Before
     fun setUp() {
+        roomyNetwork(app)
         // The fixtures' app is installed (a notification's own layout is read from its package)
         val name = index.getString("android_package")
         shadowOf(app.packageManager).installPackage(PackageInfo().also { p -> p.packageName = name; p.applicationInfo = ApplicationInfo().also { it.packageName = name } })
