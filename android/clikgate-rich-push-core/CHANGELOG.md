@@ -23,5 +23,5 @@ have native Clikgate Engage, such as Flutter apps (the Flutter package brings it
   push.
 - Battery savers: plain version first when the design isn't cached, replaced in place without a second sound; all
   work within 8 seconds; designs fetched ahead when the app opens on Wi-Fi or when the data saver allows.
-- Size: 87.1 KB after R8 in an app with the Clikgate SDK and without Clikgate Engage (it carries its own copy of
+- Size: 88.6 KB after R8 in an app with the Clikgate SDK and without Clikgate Engage (it carries its own copy of
   Engage's signature and action checks, kept identical to Engage's by a test).

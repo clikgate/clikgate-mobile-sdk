@@ -15,6 +15,7 @@ import com.clikgate.richpush.internal.Settings
 import com.clikgate.richpush.testkit.Designs
 import com.clikgate.richpush.testkit.FakeNet
 import com.clikgate.richpush.testkit.TestKeys
+import com.clikgate.richpush.testkit.roomyNetwork
 import java.io.File
 import org.json.JSONObject
 import org.junit.After
@@ -51,6 +52,7 @@ internal class ColdStartTest {
 
     @Before
     fun setUp() {
+        roomyNetwork(context)
         Settings.keys = TestKeys.PUBLIC
         saved.delete()
         fake.answer("/v1/sdk/rich-push/events", 200, "{}")

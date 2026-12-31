@@ -14,6 +14,7 @@ import com.clikgate.richpush.internal.Taps
 import com.clikgate.richpush.testkit.Designs
 import com.clikgate.richpush.testkit.FakeNet
 import com.clikgate.richpush.testkit.TestKeys
+import com.clikgate.richpush.testkit.roomyNetwork
 import java.util.Calendar
 import org.json.JSONArray
 import org.json.JSONObject
@@ -53,6 +54,7 @@ internal class FollowUpTest {
 
     @Before
     fun setUp() {
+        roomyNetwork(context)
         Settings.keys = TestKeys.PUBLIC
         net.answer(eventsPath, 200, "{}")
         net.answer(designPath, 200, Designs.envelope(Designs.document(Designs.bigImage())).toString())

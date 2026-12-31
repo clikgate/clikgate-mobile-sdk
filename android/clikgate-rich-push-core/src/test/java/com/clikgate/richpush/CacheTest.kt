@@ -13,6 +13,7 @@ import com.clikgate.richpush.internal.Taps
 import com.clikgate.richpush.testkit.Designs
 import com.clikgate.richpush.testkit.FakeNet
 import com.clikgate.richpush.testkit.TestKeys
+import com.clikgate.richpush.testkit.roomyNetwork
 import java.io.File
 import org.json.JSONObject
 import org.junit.After
@@ -40,6 +41,7 @@ internal class CacheTest {
 
     @Before
     fun setUp() {
+        roomyNetwork(context)
         Settings.keys = TestKeys.PUBLIC
         net.answer(eventsPath, 200, "{}")
         net.answers[designPath] = Net.Answer(200, body, "\"d1\"")

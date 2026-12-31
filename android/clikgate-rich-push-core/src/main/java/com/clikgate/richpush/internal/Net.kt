@@ -22,7 +22,8 @@ import java.util.concurrent.atomic.AtomicReference
  * Never on the main thread.
  */
 internal open class Net(private val app: Context? = null) {
-    class Answer(@JvmField val status: Int, @JvmField val body: ByteArray, @JvmField val etag: String? = null)
+    /** [retryAfter]: the seconds a `Retry-After` header asked for (0: none). */
+    class Answer(@JvmField val status: Int, @JvmField val body: ByteArray, @JvmField val etag: String? = null, @JvmField val retryAfter: Long = 0)
 
     /**
      * True since the core last said no call may be made for this installation (opted out, consent not given, the
@@ -115,7 +116,7 @@ internal open class Net(private val app: Context? = null) {
                     out.write(buffer, 0, n)
                 }
             }
-            return Answer(status, out.toByteArray(), c.getHeaderField("ETag")?.takeIf { it.length <= 200 })
+            return Answer(status, out.toByteArray(), c.getHeaderField("ETag")?.takeIf { it.length <= 200 }, c.getHeaderField("Retry-After")?.trim()?.toLongOrNull()?.coerceIn(0, 86_400) ?: 0)
         } catch (_: Throwable) {
             return null
         } finally {

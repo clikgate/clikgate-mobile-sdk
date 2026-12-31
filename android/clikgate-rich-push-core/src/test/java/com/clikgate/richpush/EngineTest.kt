@@ -12,6 +12,7 @@ import com.clikgate.richpush.testkit.Designs
 import com.clikgate.richpush.testkit.FakeNet
 import com.clikgate.richpush.testkit.Signer
 import com.clikgate.richpush.testkit.TestKeys
+import com.clikgate.richpush.testkit.roomyNetwork
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -42,8 +43,12 @@ internal class EngineTest {
 
     @Before
     fun setUp() {
+        roomyNetwork(context)
         Settings.keys = TestKeys.PUBLIC
         net.answer(eventsPath, 200, "{}")
+        // The app-start lists answer (an unanswered one starts a wait in which nothing more is asked)
+        net.answer("/v1/sdk/rich-push/cleanups", 200, """{"cleanups":[]}""")
+        net.answer("/v1/sdk/rich-push/designs", 200, """{"designs":[]}""")
     }
 
     @After
@@ -158,6 +163,10 @@ internal class EngineTest {
         handle()
         net.answer(eventsPath, 200, "{}")
         net.calls.clear()
+        // Not inside the minute's wait that the failed send started
+        engine.flush(Designs.LIVE, now + 10_000L)
+        assertTrue(sentEvents().isEmpty())
+        now += 60_000L
         engine.flush(Designs.LIVE, now + 10_000L)
         assertEquals(listOf("rich_push_shown"), sentEvents().map { it.getString("type") })
     }
