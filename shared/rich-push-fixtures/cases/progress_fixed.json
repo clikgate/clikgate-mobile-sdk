@@ -1,0 +1,109 @@
+{
+  "buttons": [],
+  "capabilities_needed": [
+    "progress"
+  ],
+  "cleanup": "keep",
+  "design": {
+    "body_text": "{\"id\":\"iam_01MB4QBFXBJNRZ4PGMXV8M0DHX\",\"version\":1,\"variant\":null,\"signed\":\"{\\\"apps\\\":\\\"all\\\",\\\"message\\\":{\\\"assets\\\":{},\\\"content\\\":{\\\"body\\\":\\\"t_body\\\",\\\"progress\\\":{\\\"fixed\\\":40},\\\"progress_label\\\":\\\"t_progress\\\",\\\"schema_version\\\":2,\\\"template\\\":\\\"progress\\\",\\\"title\\\":\\\"t_title\\\"},\\\"default_language\\\":\\\"en\\\",\\\"format\\\":\\\"rich_push\\\",\\\"image_overrides\\\":{},\\\"language_fallback\\\":\\\"show_default\\\",\\\"links\\\":{},\\\"pcm_falls_back_to_english\\\":false,\\\"place_key\\\":null,\\\"placeholder_fallbacks\\\":{\\\"reward_amount\\\":{\\\"en\\\":\\\"your balance\\\",\\\"fr\\\":\\\"votre solde\\\"}},\\\"schedule\\\":{},\\\"schema_version\\\":2,\\\"screen\\\":null,\\\"translations\\\":{\\\"en\\\":{\\\"t_body\\\":\\\"Pay {reward_amount} before 6pm to keep your limit\\\",\\\"t_done_body\\\":\\\"Thank you, your payment arrived\\\",\\\"t_done_title\\\":\\\"Paid\\\",\\\"t_ended\\\":\\\"Payment is now due\\\",\\\"t_got\\\":\\\"I've paid\\\",\\\"t_later\\\":\\\"Remind me\\\",\\\"t_pay\\\":\\\"Pay now\\\",\\\"t_progress\\\":\\\"Almost there\\\",\\\"t_s1\\\":\\\"New arrivals\\\",\\\"t_s2\\\":\\\"Back in stock\\\",\\\"t_s3\\\":\\\"Last chance\\\",\\\"t_title\\\":\\\"Repayment due\\\"},\\\"fr\\\":{\\\"t_body\\\":\\\"Payez {reward_amount} avant 18 h pour garder votre plafond\\\",\\\"t_done_body\\\":\\\"Merci, votre paiement est arrivé\\\",\\\"t_done_title\\\":\\\"Payé\\\",\\\"t_ended\\\":\\\"Le paiement est dû\\\",\\\"t_got\\\":\\\"J'ai payé\\\",\\\"t_later\\\":\\\"Plus tard\\\",\\\"t_pay\\\":\\\"Payer\\\",\\\"t_progress\\\":\\\"Presque\\\",\\\"t_s1\\\":\\\"Nouveautés\\\",\\\"t_s2\\\":\\\"De retour\\\",\\\"t_s3\\\":\\\"Dernière chance\\\",\\\"t_title\\\":\\\"Remboursement dû\\\"}},\\\"trigger\\\":null,\\\"variables\\\":{}},\\\"message_id\\\":\\\"iam_01MB4QBFXBJNRZ4PGMXV8M0DHX\\\",\\\"mode\\\":\\\"live\\\",\\\"not_after\\\":1806452266,\\\"not_before\\\":null,\\\"org\\\":\\\"org_01MB4QB99CCP8ZCWAN1E9KMRF6\\\",\\\"preview\\\":false,\\\"type\\\":\\\"inapp_message\\\",\\\"v\\\":1,\\\"variant\\\":null,\\\"version\\\":1}\",\"signatures\":[{\"kid\":\"njqwrd5z7c3fhqdz\",\"sig\":\"PUBOslGUa1Iqd81e0F_tiEw4Y8DrtH3ysMK4hwhIbuAGvLzx1uD7fH-56dF3t7fEWt0miaPr6bvCdF6Mn733AQ\"},{\"kid\":\"j4ifijqjvixs2b3h\",\"sig\":\"ymRR9dLNm4sqSU3OZA9ejKgYELkql-YQ0mHfCxnYQJseyPNsIqVcZuBfKNZebsKoHmpFSFML7q2Y8L_-G-VHBw\"}],\"revocations\":[]}",
+    "cache_control": "private, max-age=300",
+    "etag": "\"cad5e16bbecdf9220bcff8e3d61b96b1\"",
+    "path": "/v1/sdk/rich-push/designs/iam_01MB4QBFXBJNRZ4PGMXV8M0DHX",
+    "query": {
+      "v": "1"
+    },
+    "status": 200
+  },
+  "expect": "rich",
+  "ids": {
+    "delivery_id": "pdl_01MB4QBG51PAGEWMYFRHSKKRTQ",
+    "design_id": "iam_01MB4QBFXBJNRZ4PGMXV8M0DHX",
+    "group": "pug_01MB4QBG51PAGEWMYFRHSKKRTR",
+    "variant": null,
+    "version": 1
+  },
+  "mode": "live",
+  "name": "progress_fixed",
+  "push": {
+    "apns": {
+      "headers": {
+        "apns-collapse-id": "pug_01MB4QBG51PAGEWMYFRHSKKRTR",
+        "apns-expiration": "1798762659",
+        "apns-priority": "10",
+        "apns-push-type": "alert",
+        "apns-topic": "com.myapp.ios",
+        "content-type": "application/json"
+      },
+      "payload": {
+        "aps": {
+          "alert": {
+            "body": "Pay before 6pm to keep your limit",
+            "title": "Repayment due"
+          },
+          "category": "cg_rp_progress",
+          "mutable-content": 1,
+          "sound": "default",
+          "thread-id": "pug_01MB4QBG51PAGEWMYFRHSKKRTR"
+        },
+        "cg": {
+          "d": "pdl_01MB4QBG51PAGEWMYFRHSKKRTQ",
+          "g": "pug_01MB4QBG51PAGEWMYFRHSKKRTR",
+          "l": "/repay",
+          "m": "iam_01MB4QBFXBJNRZ4PGMXV8M0DHX",
+          "t": "rp",
+          "v": 1
+        }
+      }
+    },
+    "fcm_android": {
+      "android": {
+        "priority": "high",
+        "ttl": "86400s"
+      },
+      "data": {
+        "cg_d": "pdl_01MB4QBG51PAGEWMYFRHSKKRTQ",
+        "cg_fb": "Pay before 6pm to keep your limit",
+        "cg_ft": "Repayment due",
+        "cg_g": "pug_01MB4QBG51PAGEWMYFRHSKKRTR",
+        "cg_l": "/repay",
+        "cg_m": "iam_01MB4QBFXBJNRZ4PGMXV8M0DHX",
+        "cg_t": "rp",
+        "cg_v": "1"
+      },
+      "token": "<token>"
+    },
+    "fcm_ios": {
+      "apns": {
+        "headers": {
+          "apns-collapse-id": "pug_01MB4QBG51PAGEWMYFRHSKKRTR",
+          "apns-priority": "10",
+          "apns-push-type": "alert"
+        },
+        "payload": {
+          "aps": {
+            "category": "cg_rp_progress",
+            "mutable-content": 1,
+            "sound": "default",
+            "thread-id": "pug_01MB4QBG51PAGEWMYFRHSKKRTR"
+          }
+        }
+      },
+      "data": {
+        "cg_d": "pdl_01MB4QBG51PAGEWMYFRHSKKRTQ",
+        "cg_fb": "Pay before 6pm to keep your limit",
+        "cg_ft": "Repayment due",
+        "cg_g": "pug_01MB4QBG51PAGEWMYFRHSKKRTR",
+        "cg_l": "/repay",
+        "cg_m": "iam_01MB4QBFXBJNRZ4PGMXV8M0DHX",
+        "cg_t": "rp",
+        "cg_v": "1"
+      },
+      "notification": {
+        "body": "Pay before 6pm to keep your limit",
+        "title": "Repayment due"
+      },
+      "token": "<token>"
+    }
+  },
+  "template": "progress"
+}

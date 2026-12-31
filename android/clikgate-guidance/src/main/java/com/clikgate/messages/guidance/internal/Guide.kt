@@ -138,8 +138,7 @@ internal object Guide {
     fun start(context: android.content.Context, version: String) {
         if (app != null) return
         val a = context.applicationContext as? Application ?: return
-        app = a
-        store = Store(a)
+        prepare(a)
         a.registerActivityLifecycleCallbacks(Lifecycle)
         Anchors.changed = Runnable { MessageThreads.postMain({ reportAnchors() }, 1_500L) }
         Lane.run {
@@ -152,6 +151,12 @@ internal object Guide {
     }
 
     // ------------------------------------------------------------------------------------------------ the list
+
+    /** Where the add-on keeps what it holds (tests start here too). */
+    fun prepare(a: Application) {
+        app = a
+        store = Store(a)
+    }
 
     private fun loadSaved() {
         val s = store ?: return
@@ -193,7 +198,7 @@ internal object Guide {
     }
 
     /** Checks every message of [json] and keeps those whose signature holds. */
-    private fun take(json: JSONObject, ctx: ClikgateRequestContext) {
+    fun take(json: JSONObject, ctx: ClikgateRequestContext, now: Long = System.currentTimeMillis()) {
         val a = app ?: return
         val s = store ?: return
         refreshMs = (json.optLong("refresh_seconds", 300).coerceIn(60, 3_600)) * 1000L
@@ -222,7 +227,7 @@ internal object Guide {
             val density = a.resources.displayMetrics.density
             for (i in 0 until minOf(list.length(), 50)) {
                 val delivery = list.optJSONObject(i) ?: continue
-                val sealed = seal.open(delivery, System.currentTimeMillis(), null, false, null) as? SealedMessage ?: continue
+                val sealed = seal.open(delivery, now, null, false, null) as? SealedMessage ?: continue
                 val message = sealed.message
                 val format = message.optString("format")
                 if (format !in FORMATS) continue
@@ -504,7 +509,7 @@ internal object Guide {
 
         override fun onActivityPaused(activity: Activity) {
             if (resumed?.get() === activity) resumed = null
-            showing?.takeIf { it.activity === activity }?.dismiss("background")
+            showing?.takeIf { it.activity === activity }?.end(null)
         }
 
         override fun onActivityStarted(activity: Activity) {}

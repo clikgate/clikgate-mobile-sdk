@@ -1,0 +1,272 @@
+{
+  "android_package": "com.myapp.android",
+  "app_ids": {
+    "android": "app_01MB4QBC54C9522GHJHS75P1JA",
+    "ios": "app_01MB4QBAMB83XN2SHHTYP139FY"
+  },
+  "assets": {
+    "281300beff61bb8ebb2ea1dcf1066c4bc3a482859a590859c33f56ba47a5bf61": "image/webp",
+    "389047349d65863af37f74dce51ff49df32ac6ad200b259a2c7bc4ca1317847b": "image/webp",
+    "3c108c6dd570a6e4bcdfc9c8cb3ac3d9ece4b6424dfff586f3a20af343fd05c3": "image/webp",
+    "442c0ec765d4fdbb8fd26e71886a4198d1198db5a2280f425262fb83cd74eaaa": "image/webp",
+    "5b7d8f81b493f74a88bd9720c655013ede489d19d9f5950b7db4e9ec28e37146": "image/webp",
+    "840f5db763347cd57401ee542b592b0fe9c416327a2a41b522bd8547c287b326": "image/webp",
+    "846e6a7fed367f3d17d6087dcc75a0e76712d244937d209d4ab1a05e7011ce98": "image/webp",
+    "91086fcb6d952b710e562200a526eb5dc63acd89add567b1dbb8bef2fcc13c6f": "image/webp",
+    "a181d98a0fe70ea37076bd6716a72984b8b6be98ea065f8e3c04dd483950f7dd": "image/webp",
+    "b13613225e17f3e59147a67660829cf57006b984f32d372ca187b3f581865631": "image/webp",
+    "b138d5d16113ab09369e5a5800e8fbd5094ad60badbe18dfe4c9dea9d4e5a9c3": "image/webp",
+    "d14d94196980f4ce193b8a2d7a933d97f79a966291fd2b6c47f7c630ebea0d89": "image/webp",
+    "d8d7965773f7cbbd8933954f561781b82442966566f7173906861a3f8f8f2022": "image/webp",
+    "e0587a7561b1dec2a9cf10f47a2b609e07b9504e80d5437bab1e1251e00b2316": "image/webp",
+    "ecde71215c90a267f1c658334caddc1c9a16ea3e4e7c23565db094b353b569b4": "image/webp"
+  },
+  "cases": [
+    "big_image",
+    "big_image_png",
+    "countdown",
+    "countdown_fixed",
+    "progress",
+    "progress_fixed",
+    "carousel",
+    "countdown_ab_b_own_server",
+    "countdown_test_mode",
+    "big_image_android_only",
+    "countdown_tampered",
+    "progress_key_revoked",
+    "progress_key_revoked_backup_signed"
+  ],
+  "cleanups_list": {
+    "body_text": "{\"cleanups\":[{\"g\":\"pug_01MB4QBF779SP4VZ7Q6FZM0ZSS\",\"c\":\"done\",\"m\":\"iam_01MB4QBF0X61NN1XD1KH6G0ZW8\",\"v\":1,\"a\":null},{\"g\":\"pug_01MB4QBEKAZ6MVAFTWDA064YAB\",\"c\":\"dismiss\",\"m\":\"iam_01MB4QBDER5FJ4FC45SD4H55KX\",\"v\":1,\"a\":null}],\"since\":\"2026-12-24T00:17:48.735247Z\"}",
+    "etag": "\"74e66fb19af54786ba688a82c7377896\"",
+    "not_modified_status": 304,
+    "path": "/v1/sdk/rich-push/cleanups",
+    "status": 200
+  },
+  "design_ended": {
+    "body_text": "{\"error\":{\"type\":\"invalid_request\",\"code\":\"design_ended\",\"message\":\"This design has ended.\",\"param\":null,\"request_id\":\"req_01MB4QBJAE90MQ9QAWANW3WA89\"}}",
+    "status": 410
+  },
+  "design_unknown": {
+    "body_text": "{\"error\":{\"type\":\"not_found\",\"code\":\"resource_missing\",\"message\":\"No such design.\",\"param\":\"design_id\",\"request_id\":\"req_01MB4QBHKVJVW9HVJYXTC66ZND\"}}",
+    "status": 404
+  },
+  "designs_list": {
+    "body_text": "{\"designs\":[{\"id\":\"iam_01MB4QBGM995JTRNZE3WTK407W\",\"version\":1,\"variants\":[\"a\",\"b\"]},{\"id\":\"iam_01MB4QBG6K3X2HK7DDHRJAXGSG\",\"version\":1,\"variants\":[]},{\"id\":\"iam_01MB4QBFXBJNRZ4PGMXV8M0DHX\",\"version\":1,\"variants\":[]},{\"id\":\"iam_01MB4QBFGA297W9RQQM5B4NA3W\",\"version\":1,\"variants\":[]},{\"id\":\"iam_01MB4QBF8F4M57ZZD1M26WZHQK\",\"version\":1,\"variants\":[]},{\"id\":\"iam_01MB4QBF0X61NN1XD1KH6G0ZW8\",\"version\":1,\"variants\":[]},{\"id\":\"iam_01MB4QBEQG2HNQXAXR1MPWTH4S\",\"version\":1,\"variants\":[]},{\"id\":\"iam_01MB4QBDER5FJ4FC45SD4H55KX\",\"version\":1,\"variants\":[]}]}",
+    "etag": "\"599b254fa7947eb17f469b57d27a958a\"",
+    "path": "/v1/sdk/rich-push/designs",
+    "status": 200
+  },
+  "event_example": {
+    "at": "2026-12-31T00:17:48Z",
+    "delivery_id": "pdl_01MB4QBF779SP4VZ7Q6FZM0ZSR",
+    "design_id": "iam_01MB4QBF0X61NN1XD1KH6G0ZW8",
+    "event_id": "fixture-0001",
+    "group": "pug_01MB4QBF779SP4VZ7Q6FZM0ZSS",
+    "type": "rich_push_shown",
+    "variant": null,
+    "version": 1
+  },
+  "event_schema": {
+    "properties": {
+      "answer": {
+        "anyOf": [
+          {
+            "pattern": "^[a-z0-9_]{1,20}$",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Answer"
+      },
+      "at": {
+        "format": "date-time",
+        "title": "At",
+        "type": "string"
+      },
+      "button_id": {
+        "anyOf": [
+          {
+            "pattern": "^[A-Za-z0-9_-]{1,40}$",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Button Id"
+      },
+      "delivery_id": {
+        "anyOf": [
+          {
+            "pattern": "^(pdl|srq)_[0-9A-Za-z]{26}$",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Delivery Id"
+      },
+      "design_id": {
+        "pattern": "^iam_[0-9A-Za-z]{26}$",
+        "title": "Design Id",
+        "type": "string"
+      },
+      "event_id": {
+        "pattern": "^[A-Za-z0-9_-]{8,64}$",
+        "title": "Event Id",
+        "type": "string"
+      },
+      "group": {
+        "anyOf": [
+          {
+            "pattern": "^pug_[0-9A-Za-z]{26}$",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Group"
+      },
+      "reason": {
+        "anyOf": [
+          {
+            "pattern": "^[a-z_]{1,24}$",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Reason"
+      },
+      "slide_id": {
+        "anyOf": [
+          {
+            "pattern": "^[A-Za-z0-9_-]{1,40}$",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Slide Id"
+      },
+      "type": {
+        "enum": [
+          "rich_push_shown",
+          "rich_push_fallback",
+          "rich_push_opened",
+          "rich_push_button",
+          "rich_push_dismissed",
+          "rich_push_cleaned"
+        ],
+        "title": "Type",
+        "type": "string"
+      },
+      "variant": {
+        "anyOf": [
+          {
+            "pattern": "^[a-e]$",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Variant"
+      },
+      "version": {
+        "maximum": 1000000,
+        "minimum": 1,
+        "title": "Version",
+        "type": "integer"
+      }
+    },
+    "required": [
+      "event_id",
+      "type",
+      "design_id",
+      "version",
+      "at"
+    ],
+    "title": "SdkRichPushEventSchema",
+    "type": "object"
+  },
+  "generated_at": 1798676259,
+  "ios_bundle_id": "com.myapp.ios",
+  "note": "Use generated_at as 'now' in tests: every signed design here ends 90 days after it (its not_after).",
+  "org": "org_01MB4QB99CCP8ZCWAN1E9KMRF6",
+  "plain_flow_push": {
+    "apns": {
+      "headers": {
+        "apns-expiration": "1798762659",
+        "apns-priority": "10",
+        "apns-push-type": "alert",
+        "apns-topic": "com.myapp.ios",
+        "content-type": "application/json"
+      },
+      "payload": {
+        "aps": {
+          "alert": {
+            "body": "Everything 20% off",
+            "title": "Sale today"
+          },
+          "mutable-content": 1,
+          "sound": "default"
+        },
+        "cg": {
+          "d": "pdl_01MB4QBJB6XKPGQR25YZ93FMEN",
+          "i": "https://example.com/sale.png",
+          "l": "/sale",
+          "t": "fp"
+        }
+      }
+    },
+    "fcm": {
+      "android": {
+        "priority": "high",
+        "ttl": "86400s"
+      },
+      "apns": {
+        "headers": {
+          "apns-priority": "10",
+          "apns-push-type": "alert"
+        },
+        "payload": {
+          "aps": {
+            "mutable-content": 1,
+            "sound": "default"
+          }
+        }
+      },
+      "data": {
+        "cg_d": "pdl_01MB4QBJB6XKPGQR25YZ93FMEN",
+        "cg_l": "/sale",
+        "cg_t": "fp"
+      },
+      "notification": {
+        "body": "Everything 20% off",
+        "image": "https://example.com/sale.png",
+        "title": "Sale today"
+      },
+      "token": "<token>"
+    }
+  },
+  "public_keys": {
+    "backup": "cgpk_backup_ah74gknfzbl3nongrulyig7547dvylwplkxdml4kpbkpgxd7anma7tw2r5tq",
+    "live": "cgpk_live_agtu4odsredx3bo54ljijntclfrhie7h5q3lvve7o2vstaiavdfxyjkogipq",
+    "test": "cgpk_test_ag4czli6otrd5tltm7zqpxywtjee5uani27a4o3brriw3yrb3pvuosewmnvq"
+  }
+}

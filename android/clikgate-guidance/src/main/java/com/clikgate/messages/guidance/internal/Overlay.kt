@@ -142,7 +142,7 @@ internal class Overlay private constructor(@JvmField val activity: Activity, pri
         val old = view
         val screen = Screen(activity, anchor, step, frame.background.takeIf { Color.alpha(it) > 0 } ?: if (dark()) 0xFF2B2B2B.toInt() else Color.WHITE)
         // The close control has a row of its own above the content, so it never covers the message's words
-        if (spotlight || tour || dismiss?.optBoolean("close_button", true) != false) screen.addClose { end("close") }
+        if (spotlight || tour || dismiss?.optBoolean("close_button", true) != false) screen.addClose { end("close_button") }
         screen.bubble.addView(surface, LinearLayout.LayoutParams(frame.widthPx, frame.heightPx))
         if (tour) screen.bubble.addView(controls(screen.ink))
         old?.let { decor.removeView(it) }
@@ -303,7 +303,7 @@ internal class Overlay private constructor(@JvmField val activity: Activity, pri
 
     private fun tapped(action: SafeAction, block: PlacedBlock?, frame: FramePlan, step: Step) {
         val s = session ?: return
-        if (action.kind == SafeAction.Kind.CLOSE) return end("close")
+        if (action.kind == SafeAction.Kind.CLOSE) return end("close_button")
         // Clikgate Engage carries the action out and reports the tap, as for any in-app message
         val launcher = ActionLauncher(Taps)
         val closes = try {
@@ -314,7 +314,7 @@ internal class Overlay private constructor(@JvmField val activity: Activity, pri
         if (closes || action.kind != SafeAction.Kind.CUSTOM) end(null)
     }
 
-    /** Takes it down; [reason] is reported as a dismissal (null: taken down for another reason, not reported). */
+    /** Takes it down; [reason] (one of [REASONS]) is reported as the person's dismissal; null: not theirs, not reported. */
     fun end(reason: String?) {
         if (ended) return
         ended = true
@@ -330,14 +330,14 @@ internal class Overlay private constructor(@JvmField val activity: Activity, pri
         }
         view = null
         if (Guide.showing === this) Guide.showing = null
-        if (reason != null && reason != "background") {
-            val fields = if (tour) JSONObject().put("slide_id", item.steps.getOrNull(index)?.id) else null
+        if (reason in REASONS) {
+            val fields = JSONObject().put("reason", reason)
+            if (tour) fields.put("slide_id", item.steps.getOrNull(index)?.id)
             val ref = item.ref
             MessageThreads.onState { Messages.events.add("inapp_dismiss", ref, fields) }
         }
     }
 
-    fun dismiss(reason: String) = end(reason)
 
     /** Android 13 and later: the back gesture closes it before anything else of the screen hears it. */
     private fun listenBack(on: Boolean) {
@@ -480,16 +480,16 @@ internal class Overlay private constructor(@JvmField val activity: Activity, pri
             if (bubble.left <= x && x < bubble.right && bubble.top <= y && y < bubble.bottom) return true
             // The element pointed at takes its own taps; the guide goes with the first
             if (anchor.contains(x, y)) {
-                if (down) post { end("outside") }
+                if (down) post { end("tap_outside") }
                 return false
             }
             if (!spotlight) {
                 // A tooltip lets the screen go on working: the touch goes through, and closes it when allowed
-                if (down && outside) post { end("outside") }
+                if (down && outside) post { end("tap_outside") }
                 return false
             }
             // A spotlight's dim takes every other touch, and a tap on it closes it only when allowed
-            if (event.actionMasked == MotionEvent.ACTION_UP && outside) post { end("outside") }
+            if (event.actionMasked == MotionEvent.ACTION_UP && outside) post { end("tap_outside") }
             return true
         }
 
@@ -516,6 +516,9 @@ internal class Overlay private constructor(@JvmField val activity: Activity, pri
             val o = Overlay(activity, item)
             return if (o.render(0, anchor)) o else null
         }
+
+        /** How the person closed a guide, as reported: the close button, a tap outside, back, Skip, Done, or its own time. */
+        val REASONS = setOf("close_button", "tap_outside", "back", "skip", "done", "auto")
 
         private const val DARK_INK = 0xFF000000.toInt()
 
