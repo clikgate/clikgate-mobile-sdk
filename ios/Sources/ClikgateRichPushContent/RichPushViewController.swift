@@ -84,7 +84,8 @@ open class ClikgateRichPushViewController: UIViewController, UNNotificationConte
             addText(content.title, content.body)
             return resize()
         }
-        let pictures = model.pictures.compactMap { Self.picture($0) }
+        // (A carousel's slides are decoded smaller: up to five of them, in an extension with little memory)
+        let pictures = model.pictures.compactMap { Self.picture($0, maxPixels: model.pictures.count > 1 ? 720 : 1_280) }
         if model.template == 3, pictures.count > 1, pictures.count == model.slides.count {
             addCarousel(pictures, model)
         } else if let first = pictures.first {
@@ -214,6 +215,9 @@ open class ClikgateRichPushViewController: UIViewController, UNNotificationConte
         let row = UIStackView()
         row.translatesAutoresizingMaskIntoConstraints = false
         row.alignment = .top
+        // The first slide first in every language: the row doesn't turn round where the page starts at its left
+        row.semanticContentAttribute = .forceLeftToRight
+        scroll.semanticContentAttribute = .forceLeftToRight
         scroll.addSubview(row)
         NSLayoutConstraint.activate([row.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
                                      row.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
@@ -255,6 +259,9 @@ open class ClikgateRichPushViewController: UIViewController, UNNotificationConte
         guard scrollView.bounds.width > 0 else { return }
         pages?.currentPage = Int((scrollView.contentOffset.x / scrollView.bounds.width).rounded())
     }
+
+    /// (A move VoiceOver or the dots made ends here, not in a deceleration)
+    public func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) { scrollViewDidEndDecelerating(scrollView) }
 
     @objc private func paged(_ dots: UIPageControl) {
         guard let scroll = pager else { return }

@@ -1,0 +1,174 @@
+{
+  "buttons": [
+    "pay",
+    "later-1"
+  ],
+  "capabilities_needed": [
+    "carousel",
+    "buttons"
+  ],
+  "cleanup": "dismiss",
+  "design": {
+    "body_text": "{\"id\":\"iam_01MB4QBG6K3X2HK7DDHRJAXGSG\",\"version\":1,\"variant\":null,\"signed\":\"{\\\"apps\\\":\\\"all\\\",\\\"message\\\":{\\\"assets\\\":{\\\"ias_01MB4QBD52W9P2T0A4MDSBR2XD\\\":{\\\"height\\\":100,\\\"variants\\\":{\\\"1x\\\":{\\\"bytes\\\":5172,\\\"content_type\\\":\\\"image/webp\\\",\\\"height\\\":100,\\\"sha256\\\":\\\"d8d7965773f7cbbd8933954f561781b82442966566f7173906861a3f8f8f2022\\\",\\\"width\\\":100},\\\"2x\\\":{\\\"bytes\\\":12426,\\\"content_type\\\":\\\"image/webp\\\",\\\"height\\\":200,\\\"sha256\\\":\\\"ecde71215c90a267f1c658334caddc1c9a16ea3e4e7c23565db094b353b569b4\\\",\\\"width\\\":200},\\\"3x\\\":{\\\"bytes\\\":20792,\\\"content_type\\\":\\\"image/webp\\\",\\\"height\\\":300,\\\"sha256\\\":\\\"442c0ec765d4fdbb8fd26e71886a4198d1198db5a2280f425262fb83cd74eaaa\\\",\\\"width\\\":300}},\\\"width\\\":100},\\\"ias_01MB4QBD91W5SX77FRZJQ7D4PZ\\\":{\\\"height\\\":100,\\\"variants\\\":{\\\"1x\\\":{\\\"bytes\\\":5186,\\\"content_type\\\":\\\"image/webp\\\",\\\"height\\\":100,\\\"sha256\\\":\\\"91086fcb6d952b710e562200a526eb5dc63acd89add567b1dbb8bef2fcc13c6f\\\",\\\"width\\\":100},\\\"2x\\\":{\\\"bytes\\\":12246,\\\"content_type\\\":\\\"image/webp\\\",\\\"height\\\":200,\\\"sha256\\\":\\\"281300beff61bb8ebb2ea1dcf1066c4bc3a482859a590859c33f56ba47a5bf61\\\",\\\"width\\\":200},\\\"3x\\\":{\\\"bytes\\\":20666,\\\"content_type\\\":\\\"image/webp\\\",\\\"height\\\":300,\\\"sha256\\\":\\\"b138d5d16113ab09369e5a5800e8fbd5094ad60badbe18dfe4c9dea9d4e5a9c3\\\",\\\"width\\\":300}},\\\"width\\\":100},\\\"ias_01MB4QBDC4RBPT3JXEY687E0CX\\\":{\\\"height\\\":100,\\\"variants\\\":{\\\"1x\\\":{\\\"bytes\\\":102,\\\"content_type\\\":\\\"image/webp\\\",\\\"height\\\":100,\\\"sha256\\\":\\\"5b7d8f81b493f74a88bd9720c655013ede489d19d9f5950b7db4e9ec28e37146\\\",\\\"width\\\":100},\\\"2x\\\":{\\\"bytes\\\":172,\\\"content_type\\\":\\\"image/webp\\\",\\\"height\\\":200,\\\"sha256\\\":\\\"840f5db763347cd57401ee542b592b0fe9c416327a2a41b522bd8547c287b326\\\",\\\"width\\\":200},\\\"3x\\\":{\\\"bytes\\\":270,\\\"content_type\\\":\\\"image/webp\\\",\\\"height\\\":300,\\\"sha256\\\":\\\"846e6a7fed367f3d17d6087dcc75a0e76712d244937d209d4ab1a05e7011ce98\\\",\\\"width\\\":300}},\\\"width\\\":100}},\\\"content\\\":{\\\"body\\\":\\\"t_body\\\",\\\"buttons\\\":[{\\\"action\\\":{\\\"path\\\":\\\"/repay\\\",\\\"type\\\":\\\"deep_link\\\"},\\\"id\\\":\\\"pay\\\",\\\"kind\\\":\\\"open\\\",\\\"text\\\":\\\"t_pay\\\"},{\\\"id\\\":\\\"later-1\\\",\\\"kind\\\":\\\"remind_later\\\",\\\"remind_after_hours\\\":24,\\\"text\\\":\\\"t_later\\\"}],\\\"cleanup\\\":{\\\"on_done\\\":\\\"dismiss\\\"},\\\"schema_version\\\":2,\\\"slides\\\":[{\\\"action\\\":{\\\"path\\\":\\\"/shop/new\\\",\\\"type\\\":\\\"deep_link\\\"},\\\"id\\\":\\\"s1\\\",\\\"image\\\":\\\"ias_01MB4QBD52W9P2T0A4MDSBR2XD\\\",\\\"title\\\":\\\"t_s1\\\"},{\\\"action\\\":{\\\"type\\\":\\\"web\\\",\\\"url\\\":\\\"https://example.com/stock\\\"},\\\"id\\\":\\\"s-2\\\",\\\"image\\\":\\\"ias_01MB4QBD91W5SX77FRZJQ7D4PZ\\\",\\\"title\\\":\\\"t_s2\\\"},{\\\"id\\\":\\\"s3\\\",\\\"image\\\":\\\"ias_01MB4QBDC4RBPT3JXEY687E0CX\\\",\\\"title\\\":\\\"t_s3\\\"}],\\\"tap_action\\\":{\\\"path\\\":\\\"/shop\\\",\\\"type\\\":\\\"deep_link\\\"},\\\"template\\\":\\\"carousel\\\",\\\"title\\\":\\\"t_title\\\"},\\\"default_language\\\":\\\"en\\\",\\\"format\\\":\\\"rich_push\\\",\\\"image_overrides\\\":{},\\\"language_fallback\\\":\\\"show_default\\\",\\\"links\\\":{},\\\"pcm_falls_back_to_english\\\":false,\\\"place_key\\\":null,\\\"placeholder_fallbacks\\\":{\\\"reward_amount\\\":{\\\"en\\\":\\\"your balance\\\",\\\"fr\\\":\\\"votre solde\\\"}},\\\"schedule\\\":{},\\\"schema_version\\\":2,\\\"screen\\\":null,\\\"translations\\\":{\\\"en\\\":{\\\"t_body\\\":\\\"Pay {reward_amount} before 6pm to keep your limit\\\",\\\"t_done_body\\\":\\\"Thank you, your payment arrived\\\",\\\"t_done_title\\\":\\\"Paid\\\",\\\"t_ended\\\":\\\"Payment is now due\\\",\\\"t_got\\\":\\\"I've paid\\\",\\\"t_later\\\":\\\"Remind me\\\",\\\"t_pay\\\":\\\"Pay now\\\",\\\"t_progress\\\":\\\"Almost there\\\",\\\"t_s1\\\":\\\"New arrivals\\\",\\\"t_s2\\\":\\\"Back in stock\\\",\\\"t_s3\\\":\\\"Last chance\\\",\\\"t_title\\\":\\\"Repayment due\\\"},\\\"fr\\\":{\\\"t_body\\\":\\\"Payez {reward_amount} avant 18 h pour garder votre plafond\\\",\\\"t_done_body\\\":\\\"Merci, votre paiement est arrivé\\\",\\\"t_done_title\\\":\\\"Payé\\\",\\\"t_ended\\\":\\\"Le paiement est dû\\\",\\\"t_got\\\":\\\"J'ai payé\\\",\\\"t_later\\\":\\\"Plus tard\\\",\\\"t_pay\\\":\\\"Payer\\\",\\\"t_progress\\\":\\\"Presque\\\",\\\"t_s1\\\":\\\"Nouveautés\\\",\\\"t_s2\\\":\\\"De retour\\\",\\\"t_s3\\\":\\\"Dernière chance\\\",\\\"t_title\\\":\\\"Remboursement dû\\\"}},\\\"trigger\\\":null,\\\"variables\\\":{}},\\\"message_id\\\":\\\"iam_01MB4QBG6K3X2HK7DDHRJAXGSG\\\",\\\"mode\\\":\\\"live\\\",\\\"not_after\\\":1806452267,\\\"not_before\\\":null,\\\"org\\\":\\\"org_01MB4QB99CCP8ZCWAN1E9KMRF6\\\",\\\"preview\\\":false,\\\"type\\\":\\\"inapp_message\\\",\\\"v\\\":1,\\\"variant\\\":null,\\\"version\\\":1}\",\"signatures\":[{\"kid\":\"njqwrd5z7c3fhqdz\",\"sig\":\"2let87oMWZgtwZERhsw6NlE17Ucsq6ufzFK2mYL3meiB66Z6MEdV3Ip8d1qJos4H3-OOnBgk4IzTqwuuR3PbBw\"},{\"kid\":\"j4ifijqjvixs2b3h\",\"sig\":\"QuwBKlQiEuljQd7zs5yfcWv6Sr6ktKWnuBz8J5s0gO6Q4NslvznWIcCbQPGjQeG0sZwbSaaYqBKhvflAeiwqDg\"}],\"revocations\":[]}",
+    "cache_control": "private, max-age=300",
+    "etag": "\"fe4e02506c10584c921ca4651cfd1c84\"",
+    "path": "/v1/sdk/rich-push/designs/iam_01MB4QBG6K3X2HK7DDHRJAXGSG",
+    "query": {
+      "v": "1"
+    },
+    "status": 200
+  },
+  "expect": "rich",
+  "ids": {
+    "delivery_id": "pdl_01MB4QBGED2QEK5EMP78KWG44A",
+    "design_id": "iam_01MB4QBG6K3X2HK7DDHRJAXGSG",
+    "group": "pug_01MB4QBGED2QEK5EMP78KWG44B",
+    "variant": null,
+    "version": 1
+  },
+  "mode": "live",
+  "name": "carousel",
+  "push": {
+    "apns": {
+      "headers": {
+        "apns-collapse-id": "pug_01MB4QBGED2QEK5EMP78KWG44B",
+        "apns-expiration": "1798762659",
+        "apns-priority": "10",
+        "apns-push-type": "alert",
+        "apns-topic": "com.myapp.ios",
+        "content-type": "application/json"
+      },
+      "payload": {
+        "aps": {
+          "alert": {
+            "body": "Pay before 6pm to keep your limit",
+            "title": "Repayment due"
+          },
+          "category": "cg_rp_carousel",
+          "mutable-content": 1,
+          "sound": "default",
+          "thread-id": "pug_01MB4QBGED2QEK5EMP78KWG44B"
+        },
+        "cg": {
+          "d": "pdl_01MB4QBGED2QEK5EMP78KWG44A",
+          "g": "pug_01MB4QBGED2QEK5EMP78KWG44B",
+          "l": "/repay",
+          "m": "iam_01MB4QBG6K3X2HK7DDHRJAXGSG",
+          "t": "rp",
+          "v": 1
+        }
+      }
+    },
+    "cleanup": {
+      "action": "dismiss",
+      "apns": {
+        "headers": {
+          "apns-collapse-id": "pug_01MB4QBGED2QEK5EMP78KWG44B",
+          "apns-expiration": "1798762659",
+          "apns-priority": "5",
+          "apns-push-type": "background",
+          "apns-topic": "com.myapp.ios",
+          "content-type": "application/json"
+        },
+        "payload": {
+          "aps": {
+            "content-available": 1
+          },
+          "cg": {
+            "c": "dismiss",
+            "g": "pug_01MB4QBGED2QEK5EMP78KWG44B",
+            "m": "iam_01MB4QBG6K3X2HK7DDHRJAXGSG",
+            "t": "rpc",
+            "v": 1
+          }
+        }
+      },
+      "fcm_android": {
+        "android": {
+          "priority": "high",
+          "ttl": "86400s"
+        },
+        "data": {
+          "cg_c": "dismiss",
+          "cg_g": "pug_01MB4QBGED2QEK5EMP78KWG44B",
+          "cg_m": "iam_01MB4QBG6K3X2HK7DDHRJAXGSG",
+          "cg_t": "rpc",
+          "cg_v": "1"
+        },
+        "token": "<token>"
+      },
+      "fcm_ios": {
+        "apns": {
+          "headers": {
+            "apns-collapse-id": "pug_01MB4QBGED2QEK5EMP78KWG44B",
+            "apns-priority": "5",
+            "apns-push-type": "background"
+          },
+          "payload": {
+            "aps": {
+              "content-available": 1
+            }
+          }
+        },
+        "data": {
+          "cg_c": "dismiss",
+          "cg_g": "pug_01MB4QBGED2QEK5EMP78KWG44B",
+          "cg_m": "iam_01MB4QBG6K3X2HK7DDHRJAXGSG",
+          "cg_t": "rpc",
+          "cg_v": "1"
+        },
+        "token": "<token>"
+      }
+    },
+    "fcm_android": {
+      "android": {
+        "priority": "high",
+        "ttl": "86400s"
+      },
+      "data": {
+        "cg_d": "pdl_01MB4QBGED2QEK5EMP78KWG44A",
+        "cg_fb": "Pay before 6pm to keep your limit",
+        "cg_ft": "Repayment due",
+        "cg_g": "pug_01MB4QBGED2QEK5EMP78KWG44B",
+        "cg_l": "/repay",
+        "cg_m": "iam_01MB4QBG6K3X2HK7DDHRJAXGSG",
+        "cg_t": "rp",
+        "cg_v": "1"
+      },
+      "token": "<token>"
+    },
+    "fcm_ios": {
+      "apns": {
+        "headers": {
+          "apns-collapse-id": "pug_01MB4QBGED2QEK5EMP78KWG44B",
+          "apns-priority": "10",
+          "apns-push-type": "alert"
+        },
+        "payload": {
+          "aps": {
+            "category": "cg_rp_carousel",
+            "mutable-content": 1,
+            "sound": "default",
+            "thread-id": "pug_01MB4QBGED2QEK5EMP78KWG44B"
+          }
+        }
+      },
+      "data": {
+        "cg_d": "pdl_01MB4QBGED2QEK5EMP78KWG44A",
+        "cg_fb": "Pay before 6pm to keep your limit",
+        "cg_ft": "Repayment due",
+        "cg_g": "pug_01MB4QBGED2QEK5EMP78KWG44B",
+        "cg_l": "/repay",
+        "cg_m": "iam_01MB4QBG6K3X2HK7DDHRJAXGSG",
+        "cg_t": "rp",
+        "cg_v": "1"
+      },
+      "notification": {
+        "body": "Pay before 6pm to keep your limit",
+        "title": "Repayment due"
+      },
+      "token": "<token>"
+    }
+  },
+  "template": "carousel"
+}

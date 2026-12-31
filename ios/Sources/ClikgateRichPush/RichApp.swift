@@ -28,6 +28,8 @@ final class RichApp: @unchecked Sendable {
         /// The notifications on the phone: their identifiers and what they carry (waited for).
         var delivered: () -> [(String, [AnyHashable: Any])]
         var remove: ([String]) -> Void
+        /// Takes back notifications that wait for their time (a "Remind me later").
+        var removePending: ([String]) -> Void
         var add: (UNNotificationRequest) -> Void
         var register: ([UNNotificationCategory]) -> Void
         var open: @MainActor (URL) -> Void
@@ -111,8 +113,12 @@ final class RichApp: @unchecked Sendable {
         guard let store = store else { return }
         let file = store.file("", "config.json")
         guard let ctx = ctx else {
-            // Opted out: the extensions are left nothing to ask Clikgate with, and draw nothing
-            if code == ClikgateError.optedOut { try? FileManager.default.removeItem(at: file) }
+            // The SDK may not call Clikgate (opted out, consent asked for again, switched off, its key refused):
+            // the extensions are left nothing to ask Clikgate with, and draw nothing. Not when it only isn't ready
+            // yet, or couldn't tell
+            let waiting = [ClikgateError.installPending, ClikgateError.notConfigured, ClikgateError.installInProgress,
+                           ClikgateError.timeout, ClikgateError.networkError]
+            if let code = code, !waiting.contains(code) { try? FileManager.default.removeItem(at: file) }
             // Before the first install: once more after it
             if !afterInstall, code == ClikgateError.installPending { host.installed { [self] in refresh(afterInstall: true) } }
             return
@@ -137,20 +143,30 @@ final class RichApp: @unchecked Sendable {
     /// `GET /v1/sdk/rich-push/designs`: the app's live designs. The ones the phone doesn't hold yet are fetched,
     /// checked as a push's design is, and kept, so a push is drawn without a call. Not in Low Data Mode.
     private func warm(_ store: RichStore, _ config: RichConfig, _ now: Date) {
-        let file = store.file("", "designs.json")
+        let file = store.file("", "designs.json"), note = store.read(file)
+        // One design is asked for again each hour at most, kept or not: its answer carries the keys the
+        // organisation revoked, which a phone that holds every design would never hear of. The list is asked for
+        // whole then, not "if it changed"
+        var again = abs(now.timeIntervalSince1970 - (J.d(note, "at") ?? 0)) >= 3_600
+        let asked = again
         var request = config.request("v1/sdk/rich-push/designs")
-        request?.setValue(J.s(store.read(file), "etag"), forHTTPHeaderField: "If-None-Match")
+        if !again { request?.setValue(J.s(note, "etag"), forHTTPHeaderField: "If-None-Match") }
         let answer = host.loader.call(request, max: 65_536, store, now: now)
         guard let data = answer.data, let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return }
+        var live: [String] = []
         for one in J.l(json, "designs").prefix(20) {
             guard let id = J.s(one, "id"), RichStore.safe(id), let version = J.i(one, "version") else { continue }
-            var variants: [String?] = ((one["variants"] as? [String]) ?? []).filter(RichStore.safe).prefix(4).map { $0 }
+            var variants: [String?] = ((one["variants"] as? [String]) ?? []).filter { RichStore.safe($0) }.prefix(5).map { $0 }
             if variants.isEmpty { variants = [nil] }
-            for variant in variants where !FileManager.default.fileExists(atPath: store.design(id, version, variant).path) {
+            for variant in variants {
+                let kept = store.design(id, version, variant)
+                live.append(kept.lastPathComponent)
+                if !again, FileManager.default.fileExists(atPath: kept.path) { continue }
                 var push: [String: Any] = ["m": id, "v": version]
                 push["a"] = variant
                 do {
-                    try ClikgateRichPushService.design(push, config, store, host.loader, nil, now, saving: true)
+                    try ClikgateRichPushService.design(push, config, store, host.loader, nil, now, saving: true, again: again)
+                    again = false
                 } catch let failure as RichFailure where failure.reason == "design_unavailable" {
                     // No answer: the list is asked for again the next time, and nothing more now
                     return
@@ -159,7 +175,13 @@ final class RichApp: @unchecked Sendable {
                 }
             }
         }
-        if let etag = answer.etag { store.write(["etag": etag], file) }
+        // A design Clikgate no longer lists (ended, withdrawn) isn't kept: a push that names it asks Clikgate
+        for kept in store.files(store.file("designs", "")) where !live.contains(kept.lastPathComponent) {
+            try? FileManager.default.removeItem(at: kept)
+        }
+        var next: [String: Any] = ["at": asked ? now.timeIntervalSince1970 : (J.d(note, "at") ?? 0)]
+        next["etag"] = answer.etag
+        store.write(next, file)
     }
 
     // MARK: Clean-ups
@@ -185,6 +207,8 @@ final class RichApp: @unchecked Sendable {
     /// Takes the notification of `group` down, or sets it to its signed "done" words. Only a notification that is
     /// on the phone and that the service extension drew is touched, and only once.
     func apply(_ group: String, done: Bool, _ store: RichStore) {
+        // A "Remind me later" that waits for its time is taken back too: the person did what it would ask for
+        host.removePending([group])
         let file = store.shown(group)
         var shown: [String] = []
         for (id, info) in host.delivered() where J.s(RichPush.read(info), "g") == group { shown.append(id) }
@@ -216,8 +240,9 @@ final class RichApp: @unchecked Sendable {
         }
         queue.async { [self] in
             apply(group, done: false, store)
+            // The system is answered as soon as the notification is down; telling Clikgate follows
+            DispatchQueue.main.async(execute: completion)
             RichEvents.send(store, host.loader, now: host.now())
-            completion()
         }
         return true
     }
@@ -226,10 +251,12 @@ final class RichApp: @unchecked Sendable {
 
     @MainActor
     func handle(_ content: UNNotificationContent, action: String) -> Bool {
-        guard let push = RichPush.read(content.userInfo), J.s(push, "t") == "rp" else { return false }
-        guard let store = store else { return true }
+        // (Without the App Group nothing is known of the notification: the app handles the tap as its own)
+        guard let push = RichPush.read(content.userInfo), J.s(push, "t") == "rp", let store = store else { return false }
         let group = J.s(push, "g") ?? "", now = host.now()
-        let model = store.read(store.shown(group))
+        // What was drawn for this very push: a record of an earlier one of its group isn't this notification's
+        var model = store.read(store.shown(group))
+        if J.s(model, "d") != J.s(push, "d") { model = nil }
         // What the events name: the design as it was drawn, else as the push names it (a plain fallback)
         let ids = model ?? push
         var run: [String: Any]?
@@ -247,7 +274,8 @@ final class RichApp: @unchecked Sendable {
                 extra["slide_id"] = slide
                 run = J.o(found, "x") ?? run
             }
-            if model == nil, let link = J.s(push, "l") { run = ["k": "deep_link", "p": link] }
+            // A push shown plain: its own link, for the app's handler alone (a page of the app, or an address)
+            if model == nil, let link = J.s(push, "l") { run = ["k": "deep_link", link.hasPrefix("/") ? "p" : "u": link] }
             store.addEvent("rich_push_opened", ids, once: String(Int(now.timeIntervalSince1970)), extra: extra, now: now)
         } else if action.hasPrefix("cg."), let found = J.l(model, "a").first(where: { J.s($0, "i") == String(action.dropFirst(3)) }) {
             button = found
@@ -256,7 +284,7 @@ final class RichApp: @unchecked Sendable {
             store.addEvent("rich_push_button", ids, once: String(action.dropFirst(3)), extra: extra, now: now)
             run = J.o(found, "x")
             if J.s(found, "k") == "remind_later", let hours = J.i(found, "h"), let model = model {
-                remind(content, model, hours: hours, store)
+                remind(content, model, hours: hours, store, now)
             }
         } else {
             return true
@@ -267,15 +295,19 @@ final class RichApp: @unchecked Sendable {
     }
 
     /// "Remind me later": the same notification again after `hours`, made on the phone (no network, no new push).
-    func remind(_ content: UNNotificationContent, _ model: [String: Any], hours: Int, _ store: RichStore) {
-        guard let again = content.mutableCopy() as? UNMutableNotificationContent, let group = J.s(model, "g") else { return }
+    /// Not when that moment is past the push's own end, the design's signed end or a countdown's end; a clean-up
+    /// that comes first takes it back.
+    func remind(_ content: UNNotificationContent, _ model: [String: Any], hours: Int, _ store: RichStore, _ now: Date) {
+        guard hours >= 1, let again = content.mutableCopy() as? UNMutableNotificationContent, let group = J.s(model, "g") else { return }
+        let fire = now.timeIntervalSince1970 + Double(hours) * 3_600, countdown = J.i(model, "k") == 1
+        for key in ["xe", "na", "e"] where key != "e" || countdown {
+            if let end = J.d(model, key), fire >= end { return }
+        }
+        // (A countdown said when it ends as of the day it came, "Today at 18:00": not said again on another day)
+        if countdown { again.subtitle = "" }
         again.attachments = []
-        if let first = J.l(model, "img").first, let sha = J.s(first, "h"), let ext = J.s(first, "x") {
-            let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "." + ext)
-            if (try? FileManager.default.copyItem(at: store.asset(sha), to: copy)) != nil,
-               let attachment = try? UNNotificationAttachment(identifier: "clikgate-image", url: copy) {
-                again.attachments = [attachment]
-            }
+        if let first = J.l(model, "img").first, let attachment = ClikgateRichPushService.attachment(first, store) {
+            again.attachments = [attachment]
         }
         host.add(UNNotificationRequest(identifier: group, content: again,
                                        trigger: UNTimeIntervalNotificationTrigger(timeInterval: Double(hours) * 3_600, repeats: false)))
@@ -336,10 +368,12 @@ extension RichApp.Host {
                 found.all = all.map { ($0.request.identifier, $0.request.content.userInfo) }
                 wait.signal()
             }
-            wait.wait()
+            // (The system answers at once; never waited for without an end)
+            _ = wait.wait(timeout: .now() + 5)
             return found.all
         },
         remove: { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: $0) },
+        removePending: { UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: $0) },
         add: { UNUserNotificationCenter.current().add($0, withCompletionHandler: nil) },
         register: { ours in
             let center = UNUserNotificationCenter.current()

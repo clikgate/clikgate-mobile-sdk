@@ -524,7 +524,7 @@ final class MsgPresenter {
 
     /// Works out which images each message needs (and downloads what's missing when `download`), then which are
     /// stored and checked, off the main thread, and shows what became ready.
-    private func checkImages(download: Bool) {
+    func checkImages(download: Bool) {
         guard let manifest = manifest else { return }
         let scale = Double(UIScreen.main.scale)
         var needs = ContiguousArray<MsgAssetNeed>()

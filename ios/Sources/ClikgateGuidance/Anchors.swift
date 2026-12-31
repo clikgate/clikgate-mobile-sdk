@@ -75,11 +75,12 @@ final class GuidanceAnchors {
 
     /// The names of the anchors that are in a window now, sorted, each once (for the dashboard's list in Test mode).
     func present(in window: UIWindow? = nil) -> [String] {
-        var names = Set(entries.compactMap { $0.view?.window == nil ? nil : $0.name })
+        var names: [String] = []
+        for entry in entries where entry.view?.window != nil && !names.contains(entry.name) { names.append(entry.name) }
         if let window = window {
             for finder in finders {
                 for (name, view) in finder(window) {
-                    if let name = name as? String, Self.isName(name), (view as? UIView)?.window != nil { names.insert(name) }
+                    if let name = name as? String, Self.isName(name), (view as? UIView)?.window != nil, !names.contains(name) { names.append(name) }
                 }
             }
         }

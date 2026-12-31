@@ -46,16 +46,19 @@ struct RichModel {
     /// The clean-up group of a rich push (`cg.g`, or `cg_g` sent through Firebase): the notification's name.
     static func group(_ userInfo: [AnyHashable: Any]) -> String? {
         let cg = userInfo["cg"] as? [AnyHashable: Any]
-        guard let group = (cg?["g"] ?? userInfo["cg_g"]) as? String, group.hasPrefix("rpg_"), group.utf8.count == 30,
+        guard let group = (cg?["g"] ?? userInfo["cg_g"]) as? String, group.hasPrefix("pug_"), group.utf8.count == 30,
               group.utf8.allSatisfy({ ($0 >= 48 && $0 <= 57) || ($0 >= 65 && $0 <= 90) || ($0 >= 97 && $0 <= 122) || $0 == 95 }) else { return nil }
         return group
     }
 
-    /// The record kept for the notification `content` is, or nil when there is none.
+    /// The record kept for the notification `content` is, or nil when there is none: none was drawn for this very
+    /// push (the record of an earlier push of its group isn't this notification's).
     init?(_ content: UNNotificationContent, root: URL?) {
+        let cg = content.userInfo["cg"] as? [AnyHashable: Any]
         guard let root = root, let group = Self.group(content.userInfo),
               let data = try? Data(contentsOf: root.appendingPathComponent("shown/" + group + ".json")),
-              let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+              let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              json["d"] as? String == (cg?["d"] ?? content.userInfo["cg_d"]) as? String else { return nil }
         self.init(json, root: root)
         self.group = group
     }

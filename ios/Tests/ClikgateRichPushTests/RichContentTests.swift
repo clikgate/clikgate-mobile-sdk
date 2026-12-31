@@ -4,7 +4,7 @@ import XCTest
 
 @MainActor
 final class RichContentTests: XCTestCase {
-    private let group = "rpg_01JE0000000000000000000002"
+    private let group = "pug_01JE0000000000000000000002"
     private var root = FileManager.default.temporaryDirectory
 
     override func setUp() async throws {
@@ -17,11 +17,15 @@ final class RichContentTests: XCTestCase {
         let content = UNMutableNotificationContent()
         content.title = "Plain title"
         content.body = "Plain text"
-        content.userInfo = ["cg": ["t": "rp", "g": group ?? self.group, "m": "rpd_01JE0000000000000000000001", "v": 3]]
+        content.userInfo = ["cg": ["t": "rp", "g": group ?? self.group, "m": "iam_01JE0000000000000000000001", "v": 3, "d": delivery]]
         return content
     }
 
+    private let delivery = "pdl_01JE0000000000000000000003"
+
     private func keep(_ model: [String: Any]) throws {
+        var model = model
+        if model["d"] == nil { model["d"] = delivery }
         try JSONSerialization.data(withJSONObject: model).write(to: root.appendingPathComponent("shown/\(group).json"))
     }
 
@@ -53,8 +57,19 @@ final class RichContentTests: XCTestCase {
         XCTAssertNil(RichModel(forged, root: root))
         XCTAssertNil(RichModel(content(), root: nil), "no app group")
         try keep(["k": 0, "t": "Kept"])
-        XCTAssertNil(RichModel(content(group: "rpg_../../../etc/passwd0000000000"), root: root))
-        XCTAssertNil(RichModel(content(group: "rpg_01JE0000000000000000000009"), root: root), "another notification's record")
+        XCTAssertNil(RichModel(content(group: "pug_../../../etc/passwd0000000000"), root: root))
+        XCTAssertNil(RichModel(content(group: "pug_01JE0000000000000000000009"), root: root), "another notification's record")
+    }
+
+    func testARecordOfAnEarlierPushOfTheGroupIsNotDrawn() throws {
+        try keep(["k": 0, "t": "Kept", "d": "pdl_01JE0000000000000000000009"])
+        XCTAssertNil(RichModel(content(), root: root), "another push's record")
+        try keep(["k": 0, "t": "Kept"])
+        XCTAssertEqual(RichModel(content(), root: root)?.title, "Kept")
+        let fcm = UNMutableNotificationContent()
+        fcm.userInfo = ["cg_t": "rp", "cg_g": group, "cg_d": delivery]
+        XCTAssertEqual(RichModel(fcm, root: root)?.title, "Kept", "sent through Firebase")
+        XCTAssertNil(RichModel.group(["cg": ["g": "rpg_01JE0000000000000000000002"]]), "a group is pug_")
     }
 
     func testTimeLeftAsAClockShowsIt() {

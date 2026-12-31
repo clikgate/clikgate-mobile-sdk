@@ -9,9 +9,12 @@
   sits: its signature, limits, quiet screens, layout, buttons and events are Engage's own. The add-on decides
   where the bubble goes and when it leaves.
 - **An anchor that isn't on the screen shows nothing** and is reported as "anchor not found".
-- **Calls.** The list of guidance messages is asked for when it is due (never more than once a minute; five
-  minutes or more after a failure, `Retry-After` up to a quarter of an hour). Anchor names are sent only by an
-  app with a test key.
+- **Calls.** The list of guidance messages is asked for only after Clikgate Engage had an answer to its own list
+  call, never two at once. After a failure the add-on waits a minute, doubling to an hour (`Retry-After` up to a
+  quarter of an hour); a key the API refuses waits an hour; a failed call is never tried again by itself. Anchor
+  names are sent only by an app with a test key.
+- **Closed means closed.** A guidance message that was on the screen doesn't return until the app is started again.
+- Place names that start with `cg_g_` are the add-on's own.
 - `ClikgateMessages` gained a small entry for the add-on and gave up the same number of bytes elsewhere: its size
   is unchanged.
 
@@ -29,6 +32,11 @@
 - **Calls.** The app's side makes one round of calls a minute at most, waits longer after each failed call (a
   minute, doubling to an hour; `Retry-After` up to a quarter of an hour) and follows no redirect. Pictures aren't
   downloaded in Low Data Mode. Nothing is sent after an opt-out.
+- **Pictures.** WebP and PNG pictures are checked against the signed design; a format a notification can't attach
+  is handed over as PNG. A picture that can't be read shows the push as plain, with the reason reported.
+- A kept design older than five minutes is checked with Clikgate before it is drawn again (`If-None-Match`).
+- `ClikgateRichPushService.prepare` gives back a `ClikgateRichPushJob`; call its `expire()` from
+  `serviceExtensionTimeWillExpire()` in an extension of your own.
 - `ClikgateRichPushService` also attaches a flow push's image, so it takes the place of
   `ClikgateNotificationService` in an app that uses both.
 - The core SDK is unchanged, in code and in size.

@@ -35,12 +35,12 @@ public final class ClikgateGuidance: NSObject {
             made.window = window
             center = made
             let report = AddOnReport(addon: "guidance_widgets", version: version, file: GuidanceHost.file("addon_guidance.json"), host: live)
-            GuidanceAnchors.shared.onChange = { made.refresh(changed: true) }
+            GuidanceAnchors.shared.onChange = { made.anchorsChanged() }
             _ = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
                 MainActor.assumeIsolated { report.reportIfDue(capabilities) }
             }
-            // Once a second while the app is in front: has the screen changed, is the list due, does a message fit
-            // now. Nothing is asked of Clikgate more often than the list's own time allows
+            // Once a second while the app is in front: has the screen changed, does a message fit now. The list is
+            // asked for only after Engage asked for its own (the app opened, or something changed)
             let timer = Timer(timeInterval: 1, repeats: true) { _ in
                 MainActor.assumeIsolated { if UIApplication.shared.applicationState == .active { made.refresh() } }
             }
@@ -74,9 +74,11 @@ private struct Held: @unchecked Sendable {
 private final class LiveEngine: GuidanceEngine {
     var screen: String? { MsgDoor.screen }
 
-    func set(_ entries: [Any], redraw: String?, turn: @escaping @Sendable ([String: Any]) -> [String: Any]?) {
-        MsgDoor.set(entries, redraw: redraw, turn)
-    }
+    var checked: Date? { MsgDoor.checked }
+
+    func set(_ entries: [Any], turn: @escaping @Sendable ([String: Any]) -> [String: Any]?) { MsgDoor.set(entries, turn) }
+
+    func again(_ entry: [String: Any]) -> Bool { MsgDoor.again(entry) }
 
     func mayShow(_ id: String, begin: Bool) -> Bool { MsgDoor.mayShow(id, begin: begin) }
 

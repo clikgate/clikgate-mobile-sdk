@@ -23,7 +23,10 @@ import Foundation
     }
 
     private let lock = NSLock()
-    private var jobs: [Int: Job] = [:]
+    /// By the task itself: a task's number is only its own session's, and there are two sessions here.
+    private var jobs: [ObjectIdentifier: Job] = [:]
+    /// The longest a waited call is waited for: a little over the sessions' own limit.
+    private let patience: Double
     private(set) var session: URLSession!
     /// The same, but never in Low Data Mode: for pictures.
     private(set) var careful: URLSession!
@@ -37,6 +40,7 @@ import Foundation
         configuration.httpShouldSetCookies = false
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        patience = timeout * 2 + 2
         super.init()
         session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
         // (A copy: a session keeps the configuration it was made with)
@@ -52,7 +56,7 @@ import Foundation
               done: @escaping (Data?, Int, String?, HTTPURLResponse?) -> Void) -> URLSessionTask {
         let task = (image ? careful : session).dataTask(with: request)
         lock.lock()
-        jobs[task.taskIdentifier] = Job(max: max, image: image, redirects: redirects, any: any, done: done)
+        jobs[ObjectIdentifier(task)] = Job(max: max, image: image, redirects: redirects, any: any, done: done)
         lock.unlock()
         task.resume()
         return task
@@ -69,7 +73,12 @@ import Foundation
             wait.signal()
         }
         holder?.hold(task)
-        wait.wait()
+        // Never waited for longer than the call may take: one that didn't answer by then is stopped, and counts as
+        // no answer
+        guard wait.wait(timeout: .now() + patience) == .success else {
+            task.cancel()
+            return (nil, 0, nil, nil)
+        }
         return out
     }
 
@@ -77,16 +86,19 @@ import Foundation
     /// waited for. After one that failed (no answer, `429`, a server's own failure) the next waits: a minute, then
     /// twice as long each time, to an hour (and at least what `Retry-After` asks, to a quarter of an hour); `403`
     /// (rich pushes are off for the organisation) waits the hour. The wait is kept in the app group, so the app
-    /// and its extension share it. Status 0: it failed, or wasn't made because a wait runs.
-    public func call(_ request: URLRequest?, max: Int, _ store: RichStore, now: Date) -> (data: Data?, status: Int, etag: String?) {
+    /// and its extension share it; a key Clikgate refuses (`401`) waits the hour too. Status 0: it failed, or wasn't
+    /// made because a wait runs. `holder`: for a push being drawn (its design waits with the rest).
+    public func call(_ request: URLRequest?, max: Int, _ store: RichStore, now: Date, holder: RichTasks? = nil) -> (data: Data?, status: Int, etag: String?) {
         let gate = store.file("", "net.json"), kept = store.read(gate), at = now.timeIntervalSince1970
         let failures = J.i(kept, "failures") ?? 0
         if failures > 0, let next = J.d(kept, "next"), at < next, next - at <= 3_600 { return (nil, 0, nil) }
         guard let request = request else { return (nil, 0, nil) }
-        let answer = fetch(request, max: max), status = answer.status
-        if status == 0 || status == 403 || status == 429 || status >= 500 {
+        let answer = fetch(request, max: max, holder: holder), status = answer.status
+        // (A call stopped because the extension's time ran out isn't a failure of the network)
+        if status == 0, holder?.isStopped == true { return (nil, 0, nil) }
+        if status == 0 || status == 401 || status == 403 || status == 429 || status >= 500 {
             let count = min(failures + 1, 7)
-            var wait = status == 403 ? 3_600 : min(3_600, 60 * Double(1 << (count - 1)))
+            var wait = status == 401 || status == 403 ? 3_600 : min(3_600, 60 * Double(1 << (count - 1)))
             wait = Swift.max(wait, min(Self.retryAfter(answer.head), 900))
             store.write(["failures": count, "next": at + wait], gate)
             return (nil, 0, nil)
@@ -103,7 +115,7 @@ import Foundation
 
     private func job(_ task: URLSessionTask) -> Job? {
         lock.lock(); defer { lock.unlock() }
-        return jobs[task.taskIdentifier]
+        return jobs[ObjectIdentifier(task)]
     }
 
     public func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
@@ -134,7 +146,7 @@ import Foundation
 
     public func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         lock.lock()
-        let job = jobs.removeValue(forKey: task.taskIdentifier)
+        let job = jobs.removeValue(forKey: ObjectIdentifier(task))
         lock.unlock()
         guard let job = job else { return }
         job.done(error == nil && !job.refused && (job.status == 200 || job.any) ? job.data : nil, job.status, job.ext, job.head)

@@ -1121,6 +1121,14 @@ no other view.
 - **An anchor that isn't there.** When the view isn't on the screen within a second (not named in this build,
   hidden, scrolled away), nothing is shown and Clikgate is told "anchor not found", which your team sees in the
   dashboard. The bubble is not put anywhere else.
+- **Closed means closed.** A guidance message that was on the screen doesn't come back until the app is started
+  again, however it left (the person closed it, its anchor went, the keyboard came up).
+- **Calls.** The add-on asks for its list only when Clikgate Engage has just had an answer to its own list call
+  (when the app opens and when its version of the list changes), never two calls at once. After a failure it waits
+  a minute, doubling to an hour, and a key the API refuses waits an hour. A failed call is never tried again by
+  itself: the next one follows Engage's next answer, so the add-on keeps Engage's pace in Low Data Mode too.
+- **Reserved names.** Place names that start with `cg_g_` belong to the add-on. Don't use them for places of your
+  own.
 - **Always a way out.** A spotlight and coach marks always have a close button; VoiceOver's escape gesture closes
   any of them; the bubble goes when its anchor goes, when the screen changes and when the keyboard comes up.
 - **Accessibility.** VoiceOver's focus moves to the bubble and reads it first; controls are at least 44 points;
@@ -1262,8 +1270,17 @@ doesn't add them is unchanged, and is sent plain pushes only.
    ```
 
    It also attaches the image of a flow push, so it takes the place of `ClikgateNotificationService` (section 8).
-   Already have an extension with its own `didReceive`? Call
-   `ClikgateRichPushService.prepare(request) { contentHandler($0) }` in it.
+   Already have an extension with its own `didReceive`? Keep what `prepare` gives back and end it when the system
+   says the time is up, so the push is still shown as its plain text:
+
+   ```swift
+   var job: ClikgateRichPushJob?
+   override func didReceive(_ request: UNNotificationRequest,
+                            withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void) {
+       job = ClikgateRichPushService.prepare(request) { contentHandler($0) }
+   }
+   override func serviceExtensionTimeWillExpire() { job?.expire() }
+   ```
 
 3. **Notification Content Extension** (File › New › Target › Notification Content Extension). Add
    `ClikgateRichPushContent` to that target only, delete the storyboard Xcode made, and make the class a subclass:
@@ -1349,6 +1366,15 @@ doesn't add them is unchanged, and is sent plain pushes only.
   are sent one), and for each push: shown or shown as plain (with the reason), opened, which button, dismissed,
   cleaned up. These carry IDs and times, not the person's details, and stop when the person opted out of tracking.
 - **Low Data Mode.** Pictures aren't downloaded; the push is shown as plain.
+- **Pictures.** Designs carry WebP or PNG pictures. The extension checks each against the signed design and hands
+  the system a PNG copy when the format isn't one a notification can attach (JPEG, PNG, GIF). A picture that can't
+  be read is never left out silently: the push is shown as plain and Clikgate is told why.
+- **Before the first unlock.** After a restart, until the phone is unlocked once, the shared folder can't be read,
+  so a rich push that arrives then is shown as its plain title and text.
+- **Calls.** Every wait inside the extension has an end, and a key the API refuses isn't tried again for an hour.
+  A design the phone kept more than five minutes ago is asked about before it is drawn again ("has it changed?",
+  a small call), so a design that ended and a signing key your organisation revoked reach the phone; with no
+  answer, what the phone kept is used.
 - **Accessibility.** Text follows the person's text size, colours follow light and dark mode, VoiceOver reads the
   countdown, the progress ("40 %") and each slide ("Shoes, 1 / 2"), and swipes between slides.
 

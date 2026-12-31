@@ -1,12 +1,15 @@
+ClikgateRichPushJob.expire(): func expire()
+ClikgateRichPushJob: final class ClikgateRichPushJob
 ClikgateRichPushService.actionPrefix: static let actionPrefix: String
 ClikgateRichPushService.categoryPrefix: static let categoryPrefix: String
 ClikgateRichPushService.didReceive(_:withContentHandler:): override func didReceive(_ request: UNNotificationRequest, withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void)
 ClikgateRichPushService.imageURL(_:): static func imageURL(_ userInfo: [AnyHashable : Any]) -> URL?
-ClikgateRichPushService.prepare(_:completion:): static func prepare(_ request: UNNotificationRequest, completion: @escaping (UNNotificationContent) -> Void)
+ClikgateRichPushService.prepare(_:completion:): @discardableResult static func prepare(_ request: UNNotificationRequest, completion: @escaping (UNNotificationContent) -> Void) -> ClikgateRichPushJob
 ClikgateRichPushService.serviceExtensionTimeWillExpire(): override func serviceExtensionTimeWillExpire()
 ClikgateRichPushService: class ClikgateRichPushService
 RichFailure.localizedDescription: var localizedDescription: String { get }
-[spi] ClikgateRichPushService.design(_:_:_:_:_:_:saving:): @discardableResult static func design(_ push: [String : Any], _ config: RichConfig, _ store: RichStore, _ loader: RichLoader, _ tasks: RichTasks?, _ now: Date, saving: Bool = false) throws -> [String : Any]
+[spi] ClikgateRichPushService.attachment(_:_:): static func attachment(_ picture: [String : Any], _ store: RichStore) -> UNNotificationAttachment?
+[spi] ClikgateRichPushService.design(_:_:_:_:_:_:saving:again:): @discardableResult static func design(_ push: [String : Any], _ config: RichConfig, _ store: RichStore, _ loader: RichLoader, _ tasks: RichTasks?, _ now: Date, saving: Bool = false, again: Bool = false) throws -> [String : Any]
 [spi] J.bytes(_:): static func bytes(_ text: String) -> Data
 [spi] J.d(_:_:): static func d(_ object: [String : Any]?, _ key: String) -> Double?
 [spi] J.i(_:_:): static func i(_ object: [String : Any]?, _ key: String) -> Int?
@@ -21,7 +24,7 @@ RichFailure.localizedDescription: var localizedDescription: String { get }
 [spi] RichEvents: enum RichEvents
 [spi] RichFailure.reason: let reason: String
 [spi] RichFailure: struct RichFailure
-[spi] RichLoader.call(_:max:_:now:): func call(_ request: URLRequest?, max: Int, _ store: RichStore, now: Date) -> (data: Data?, status: Int, etag: String?)
+[spi] RichLoader.call(_:max:_:now:holder:): func call(_ request: URLRequest?, max: Int, _ store: RichStore, now: Date, holder: RichTasks? = nil) -> (data: Data?, status: Int, etag: String?)
 [spi] RichLoader.fetch(_:max:image:redirects:any:holder:): func fetch(_ request: URLRequest, max: Int, image: Bool = false, redirects: Bool = false, any: Bool = false, holder: RichTasks? = nil) -> (data: Data?, status: Int, ext: String?, head: HTTPURLResponse?)
 [spi] RichLoader.init(_:timeout:): init(_ configuration: URLSessionConfiguration, timeout: Double = 8)
 [spi] RichLoader.retryAfter(_:): static func retryAfter(_ head: HTTPURLResponse?) -> Double
@@ -45,7 +48,7 @@ RichFailure.localizedDescription: var localizedDescription: String { get }
 [spi] RichStore.keptSeconds: static let keptSeconds: Double
 [spi] RichStore.read(_:): func read(_ file: URL) -> [String : Any]?
 [spi] RichStore.root: let root: URL
-[spi] RichStore.safe(_:): static func safe(_ id: String) -> Bool
+[spi] RichStore.safe(_:dash:): static func safe(_ id: String, dash: Bool = false) -> Bool
 [spi] RichStore.shown(_:): func shown(_ group: String) -> URL
 [spi] RichStore.write(_:_:keep:): @discardableResult func write(_ data: Data, _ file: URL, keep: Int = 0) -> Bool
 [spi] RichStore.write(_:_:keep:): @discardableResult func write(_ object: [String : Any], _ file: URL, keep: Int = 0) -> Bool

@@ -41,50 +41,143 @@ enum Vectors {
     }
 }
 
-/// A rich push, its design and the phone it arrives on, for the tests.
+/// The shared rich push fixtures (`shared/rich-push-fixtures`): designs the Clikgate API itself made, signed and
+/// answered, and the pushes its senders built for them. Every SDK reads the same files.
+enum Fixtures {
+    static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("shared/rich-push-fixtures")
+
+    static func object(_ file: String) -> [String: Any] {
+        (try? JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent(file)))) as? [String: Any] ?? [:]
+    }
+
+    static func object(text: Any?) -> [String: Any] {
+        (try? JSONSerialization.jsonObject(with: Data(((text as? String) ?? "").utf8))) as? [String: Any] ?? [:]
+    }
+
+    static let index = object("index.json")
+    static let names = (index["cases"] as? [String]) ?? []
+    /// The moment the fixtures were made: "now" for every test.
+    static let time = (index["generated_at"] as? NSNumber)?.doubleValue ?? 0
+    static let app = (index["ios_bundle_id"] as? String) ?? ""
+    static let keys: [String] = {
+        let all = (index["public_keys"] as? [String: String]) ?? [:]
+        return ["live", "backup", "test"].compactMap { all[$0] }
+    }()
+
+    /// A picture's bytes, by its checksum.
+    static func asset(_ sha: String) -> Data {
+        (try? Data(contentsOf: root.appendingPathComponent("assets/" + sha))) ?? Data()
+    }
+
+    /// Serves every picture `message` signed, each with the type the API serves it with.
+    static func serve(assetsOf message: [String: Any]) {
+        let types = (index["assets"] as? [String: String]) ?? [:]
+        for (_, one) in (message["assets"] as? [String: Any]) ?? [:] {
+            for (_, form) in ((one as? [String: Any])?["variants"] as? [String: Any]) ?? [:] {
+                guard let sha = (form as? [String: Any])?["sha256"] as? String, let type = types[sha] else { continue }
+                NetStub.answers["/v1/sdk/rich-push/assets/" + sha] = (200, asset(sha), type)
+            }
+        }
+    }
+
+    struct Case {
+        let json: [String: Any]
+        var name: String { (json["name"] as? String) ?? "" }
+        var ids: [String: Any] { (json["ids"] as? [String: Any]) ?? [:] }
+        var design: String { (ids["design_id"] as? String) ?? "" }
+        var group: String { (ids["group"] as? String) ?? "" }
+        var delivery: String { (ids["delivery_id"] as? String) ?? "" }
+        var version: Int { (ids["version"] as? Int) ?? 0 }
+        var variant: String? { ids["variant"] as? String }
+        var template: String { (json["template"] as? String) ?? "" }
+        var isTest: Bool { json["mode"] as? String == "test" }
+        /// `rich`, or the reason the push is shown plain on an iPhone.
+        var expected: String { (json["expect"] as? String) ?? ((json["expect"] as? [String: Any])?["ios"] as? String) ?? "" }
+        private var served: [String: Any] { (json["design"] as? [String: Any]) ?? [:] }
+        var path: String { (served["path"] as? String) ?? "" }
+        var query: String { ((served["query"] as? [String: String]) ?? [:]).sorted { $0.key > $1.key }.map { $0.key + "=" + $0.value }.joined(separator: "&") }
+        /// What the API answered for the design, byte for byte.
+        var answer: Data { Data(((served["body_text"] as? String) ?? "").utf8) }
+        var entry: [String: Any] { Fixtures.object(text: served["body_text"]) }
+        /// The document the organisation's key signed.
+        var document: [String: Any] { Fixtures.object(text: entry["signed"]) }
+        var message: [String: Any] { (document["message"] as? [String: Any]) ?? [:] }
+        private var push: [String: Any] { (json["push"] as? [String: Any]) ?? [:] }
+
+        private static func phone(_ built: Any?, firebase: Bool) -> [AnyHashable: Any] {
+            let built = (built as? [String: Any]) ?? [:]
+            if !firebase { return (((built["apns"] as? [String: Any]) ?? built)["payload"] as? [String: Any]) ?? [:] }
+            // Sent through Firebase, an iPhone gets the APNs part and the data keys side by side
+            var info: [AnyHashable: Any] = ((built["apns"] as? [String: Any])?["payload"] as? [String: Any]) ?? [:]
+            for (key, value) in (built["data"] as? [String: Any]) ?? [:] { info[key] = value }
+            return info
+        }
+
+        /// What the phone is handed: sent through APNs, or through Firebase.
+        func userInfo(firebase: Bool = false) -> [AnyHashable: Any] {
+            Self.phone(firebase ? push["fcm_ios"] : push["apns"], firebase: firebase)
+        }
+
+        /// The clean-up of this push (nil: the design keeps its notification).
+        func cleanUp(firebase: Bool = false) -> [AnyHashable: Any]? {
+            guard let built = push["cleanup"] as? [String: Any], built["apns"] != nil else { return nil }
+            return Self.phone(firebase ? built["fcm_ios"] : built["apns"], firebase: firebase)
+        }
+
+        /// What the API answers for the design once the organisation revoked its live key (the revoked-key cases).
+        var afterRevocation: (status: Int, body: Data)? {
+            guard let after = json["after_revocation"] as? [String: Any], let status = after["status"] as? Int else { return nil }
+            return (status, Data(((after["body_text"] as? String) ?? "").utf8))
+        }
+
+        /// The app's configuration for this case: its bundle, the organisation's keys, a key of the case's mode.
+        var config: [String: Any] { Sample.config(sdkKey: isTest ? "cg_sdk_test_abc" : "cg_sdk_live_abc") }
+    }
+
+    static func load(_ name: String) -> Case { Case(json: object("cases/" + name + ".json")) }
+    static let all = names.map(load)
+}
+
+/// A rich push, its design and the phone it arrives on: the fixtures' countdown. Where a test needs a design the
+/// API would never make (a field changed, another key), it is that same document with the change, signed again
+/// with the shared vector keys.
 enum Sample {
-    static let design = "rpd_01JE0000000000000000000001", group = "rpg_01JE0000000000000000000002"
-    static let delivery = "pdl_01JE0000000000000000000003", app = "com.payease.app"
-    static let now = Date(timeIntervalSince1970: 1_798_000_000)
+    static let base = Fixtures.load("countdown")
+    static let design = base.design, group = base.group, delivery = base.delivery, version = base.version
+    static let app = Fixtures.app
+    static let t = Fixtures.time
+    static let now = Date(timeIntervalSince1970: t)
+    /// A 1 by 1 PNG, for a picture a test adds itself.
     static let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")!
     static var pngSha: String { RichSigning.hex(RichSigning.sha256(png)) }
 
-    static func push(_ values: [String: Any] = [:], type: String = "rp", extra: [String: Any] = [:]) -> [AnyHashable: Any] {
-        var cg: [String: Any] = ["t": type, "d": delivery, "m": design, "v": 3, "g": group, "x": values]
+    /// The countdown's own push (sent through APNs), with other values or keys put in.
+    static func push(_ values: [String: Any]? = nil, type: String = "rp", extra: [String: Any] = [:]) -> [AnyHashable: Any] {
+        var info = base.userInfo()
+        var cg = (info["cg"] as? [String: Any]) ?? [:]
+        cg["t"] = type
+        cg["e"] = nil
+        if let values = values { cg["x"] = values }
         for (key, value) in extra { cg[key] = value }
-        return ["aps": ["alert": ["title": "Plain title", "body": "Plain text"], "mutable-content": 1], "cg": cg]
+        info["cg"] = cg
+        return info
     }
 
+    /// The signed message of the fixture of `template`, with `content` put over its own (`NSNull` takes a key out).
     static func message(template: String = "countdown", content extra: [String: Any] = [:], format: String = "rich_push") -> [String: Any] {
-        var content: [String: Any] = ["title": "t_title", "body": "t_body"]
-        if template == "countdown" { content["ends_at"] = ["value": "ends_at"]; content["ended"] = "t_ended" }
-        if template == "progress" { content["progress"] = ["value": "progress"]; content["progress_label"] = "t_progress" }
-        if template == "big_image" { content["image"] = "img_1" }
-        if template == "carousel" {
-            content["slides"] = [["id": "s1", "image": "img_1", "title": "t_s1", "action": ["type": "deep_link", "path": "/shop/1"]],
-                                 ["id": "s2", "image": "img_1", "title": "t_s2", "action": ["type": "clikgate_link", "link_id": "lnk_1"]]]
-        }
-        content["states"] = ["done": ["title": "t_done_title", "body": "t_done_body"]]
-        content["cleanup"] = ["on_done": "done"]
-        for (key, value) in extra { content[key] = value }
-        return ["schema_version": 2, "format": format, "template": template, "content": content,
-                "translations": ["en": ["t_title": "Repayment due", "t_body": "Pay {reward_amount} before 6pm", "t_ended": "Offer ended",
-                                        "t_progress": "Savings goal", "t_s1": "Shoes", "t_s2": "Bags", "t_b1": "Pay now",
-                                        "t_b2": "Remind me tomorrow", "t_b3": "Yes, I received it", "t_done_title": "Paid",
-                                        "t_done_body": "Thank you", "t_name": "From {first_name_of_referrer}"],
-                                 "fr": ["t_title": "Remboursement dû"]],
-                "placeholder_fallbacks": ["reward_amount": ["en": "your balance"], "first_name_of_referrer": ["en": "a friend"]],
-                "assets": ["img_1": ["width": 1, "height": 1, "variants": ["1x": ["sha256": pngSha, "bytes": png.count,
-                                                                                 "content_type": "image/png", "width": 1, "height": 1]]]],
-                "links": ["lnk_1": ["deep_link": NSNull(), "web_url": "https://shop.example.com/bags"]],
-                "default_language": "en", "language_fallback": "default_language"]
+        let source = ["countdown": "countdown", "progress": "progress", "big_image": "big_image_png", "carousel": "carousel"][template] ?? template
+        var message = Fixtures.load(source).message
+        var content = (message["content"] as? [String: Any]) ?? [:]
+        for (key, value) in extra { content[key] = value is NSNull ? nil : value }
+        message["content"] = content
+        message["format"] = format
+        return message
     }
 
     static func document(_ message: [String: Any], _ change: [String: Any] = [:]) -> [String: Any] {
-        var doc: [String: Any] = ["v": 1, "type": "inapp_message", "org": "org_01JE0000000000000000000000", "mode": "live",
-                                  "apps": [["id": "app_01JE0000000000000000000002", "platform": "ios", "identifier": app]],
-                                  "message_id": design, "version": 3, "variant": NSNull(), "preview": false,
-                                  "not_before": NSNull(), "not_after": NSNull(), "message": message]
+        var doc = base.document
+        doc["message"] = message
         for (key, value) in change { doc[key] = value }
         return doc
     }
@@ -92,16 +185,16 @@ enum Sample {
     /// What `GET /v1/sdk/rich-push/designs/{id}` answers.
     static func answer(_ document: [String: Any], key: String = "ed25519 live key 1", revocations: [[String: Any]] = []) -> Data {
         var entry = Vectors.envelope(document, key: key)
-        entry["id"] = design
-        entry["version"] = 3
+        entry["id"] = document["message_id"]
+        entry["version"] = document["version"]
+        entry["variant"] = document["variant"]
         entry["revocations"] = revocations
         return (try? JSONSerialization.data(withJSONObject: entry)) ?? Data()
     }
 
     static func config(sdkKey: String = "cg_sdk_live_abc", keys: [String]? = nil) -> [String: Any] {
         ["key": sdkKey, "base": "https://sdk.example.test", "sv": "ios/2.3.0", "inst": "0b0e7a2c-1111-4222-8333-444455556666", "app": app,
-         "keys": keys ?? [Vectors.publicKey("ed25519 live key 1"), Vectors.publicKey("ed25519 backup key 1"), Vectors.publicKey("ed25519 test key 1")],
-         "lang": ["en-NG", "en"]]
+         "keys": keys ?? Fixtures.keys, "lang": ["en-NG", "en"]]
     }
 
     /// A folder of its own for a test, with the app's configuration in it.
@@ -111,8 +204,31 @@ enum Sample {
         return store
     }
 
-    static func events(_ store: RichStore) -> [[String: Any]] {
-        store.files(store.file("events", "")).compactMap { store.read($0) }
+    static func events(_ store: RichStore, file: StaticString = #filePath, line: UInt = #line) -> [[String: Any]] {
+        let all = store.files(store.file("events", "")).compactMap { store.read($0) }
+        // (Whatever module wrote it: the service extension, the app, or the app for the content extension's taps)
+        all.forEach { assertSendable($0, file: file, line: line) }
+        return all
+    }
+
+    /// The fields the API takes in an event, and each one's pattern (from its own schema).
+    static func assertSendable(_ event: [String: Any], file: StaticString = #filePath, line: UInt = #line) {
+        let schema = (Fixtures.index["event_schema"] as? [String: Any]) ?? [:]
+        let fields = (schema["properties"] as? [String: Any]) ?? [:]
+        XCTAssertFalse(fields.isEmpty, file: file, line: line)
+        for name in (schema["required"] as? [String]) ?? [] { XCTAssertNotNil(event[name], name, file: file, line: line) }
+        // Every event names the delivery it belongs to (the push's `cg.d`): one without it isn't counted
+        XCTAssertNotNil((event["delivery_id"] as? String)?.range(of: "^(pdl|srq)_[0-9A-Za-z]{26}$", options: .regularExpression),
+                        "delivery_id of \(event["type"] ?? "")", file: file, line: line)
+        for (name, value) in event {
+            guard let field = fields[name] as? [String: Any] else { XCTFail("the API takes no '\(name)'", file: file, line: line); continue }
+            let forms = [field] + ((field["anyOf"] as? [[String: Any]]) ?? [])
+            if let allowed = field["enum"] as? [String] { XCTAssertTrue(allowed.contains((value as? String) ?? ""), "\(name): \(value)", file: file, line: line) }
+            if let pattern = forms.compactMap({ $0["pattern"] as? String }).first, !(value is NSNull) {
+                XCTAssertNotNil((value as? String)?.range(of: pattern, options: .regularExpression), "\(name): \(value)", file: file, line: line)
+            }
+            if name == "version" { XCTAssertTrue((1...1_000_000).contains((value as? Int) ?? 0), file: file, line: line) }
+        }
     }
 }
 
@@ -123,10 +239,12 @@ final class NetStub: URLProtocol {
     nonisolated(unsafe) static var requests: [URLRequest] = []
     /// What each request carried, by its place in `requests`.
     nonisolated(unsafe) static var sent: [Data] = []
+    /// Seconds before a path is answered.
+    nonisolated(unsafe) static var delays: [String: Double] = [:]
     static let lock = NSLock()
 
     static func reset() {
-        lock.lock(); answers = [:]; headers = [:]; requests = []; sent = []; lock.unlock()
+        lock.lock(); answers = [:]; headers = [:]; requests = []; sent = []; delays = [:]; lock.unlock()
     }
 
     static func loader() -> RichLoader {
@@ -173,15 +291,29 @@ final class NetStub: URLProtocol {
         Self.sent.append(body)
         let answer = Self.answers[request.url?.path ?? ""]
         var fields = Self.headers[request.url?.path ?? ""] ?? [:]
+        let delay = Self.delays[request.url?.path ?? ""] ?? 0
         Self.lock.unlock()
         let (status, data, type) = answer ?? (404, Data("{}".utf8), "application/json")
         fields["Content-Type"] = type
         fields["Content-Length"] = String(data.count)
         let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: fields)!
-        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: data)
-        client?.urlProtocolDidFinishLoading(self)
+        let finish: @Sendable () -> Void = { [self] in
+            // (A call that was stopped meanwhile is answered nothing)
+            gone.lock()
+            let stopped = self.stopped
+            gone.unlock()
+            guard !stopped else { return }
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        }
+        if delay > 0 { DispatchQueue.global().asyncAfter(deadline: .now() + delay, execute: finish) } else { finish() }
     }
 
-    override func stopLoading() {}
+    private let gone = NSLock()
+    private var stopped = false
+
+    override func stopLoading() {
+        gone.lock(); stopped = true; gone.unlock()
+    }
 }

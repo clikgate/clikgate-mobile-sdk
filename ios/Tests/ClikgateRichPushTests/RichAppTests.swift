@@ -12,6 +12,7 @@ final class AppWorld: @unchecked Sendable {
     var appVersion = "3.4.1"
     var delivered: [(String, [AnyHashable: Any])] = []
     var removed: [String] = []
+    var removedPending: [String] = []
     var added: [UNNotificationRequest] = []
     var categories: [UNNotificationCategory] = []
     var opened: [URL] = []
@@ -55,6 +56,7 @@ final class AppWorld: @unchecked Sendable {
             loader: loader, now: report.now,
             plugins: { [self] in locked { plugins } }, appId: { Sample.app }, languages: { ["en-NG", "en"] },
             delivered: { [self] in locked { delivered } }, remove: { [self] ids in locked { removed += ids } },
+            removePending: { [self] ids in locked { removedPending += ids } },
             add: { [self] request in locked { added.append(request) } }, register: { [self] all in locked { categories += all } },
             open: { [self] url in locked { opened.append(url) } }, observe: { _ in }, report: report)
     }
@@ -83,9 +85,8 @@ final class RichAppTests: XCTestCase {
         app = RichApp(host: world.host)
     }
 
-    private var userInfo: [AnyHashable: Any] {
-        ["cg": ["t": "rp", "d": delivery, "m": design, "v": 3, "g": group, "l": "/wallet"]]
-    }
+    /// The fixtures' countdown push, as the phone was handed it.
+    private var userInfo: [AnyHashable: Any] { Sample.push(extra: ["l": "/wallet"]) }
 
     private func content(_ info: [AnyHashable: Any]? = nil) -> UNNotificationContent {
         let content = UNMutableNotificationContent()
@@ -96,7 +97,7 @@ final class RichAppTests: XCTestCase {
 
     /// What the service extension keeps for a drawn notification.
     private func drawn(_ extra: [String: Any] = [:]) {
-        var model: [String: Any] = ["m": design, "v": 3, "d": delivery, "g": group, "k": 3, "t": "Repayment due", "dt": "Paid", "db": "Thank you",
+        var model: [String: Any] = ["m": design, "v": Sample.version, "d": delivery, "g": group, "k": 3, "t": "Repayment due", "dt": "Paid", "db": "Thank you",
                                     "x": ["k": "deep_link", "p": "/repay", "q": ["amount": "5000"]],
                                     "s": [["i": "s1", "t": "Shoes", "x": ["k": "web", "u": "https://shop.example.com/shoes"]]],
                                     "a": [["i": "b1", "t": "Pay now", "k": "open", "x": ["k": "web", "u": "https://pay.example.com/x"]],
@@ -127,7 +128,7 @@ final class RichAppTests: XCTestCase {
         XCTAssertEqual(config?["key"] as? String, "cg_sdk_live_abc")
         XCTAssertEqual(config?["inst"] as? String, "0b0e7a2c-1111-4222-8333-444455556666")
         XCTAssertEqual(config?["keys"] as? [String], ["cgpk_live_x"])
-        XCTAssertEqual(config?["app"] as? String, "com.payease.app")
+        XCTAssertEqual(config?["app"] as? String, Sample.app)
         XCTAssertFalse("\(config ?? [:])".contains("secret-token"))
         XCTAssertFalse("\(config ?? [:])".contains("user_8841"))
         XCTAssertEqual(Set(world.categories.map(\.identifier)), Set(RichApp.categories))
@@ -145,6 +146,29 @@ final class RichAppTests: XCTestCase {
         refresh()
         XCTAssertNil(store.read(store.file("", "config.json")))
         XCTAssertEqual(NetStub.paths().count, before, "and nothing is asked of Clikgate")
+    }
+
+    func testWheneverTheSdkMayNotCallTheExtensionsAreLeftNothing() async {
+        app.install(keys: [], group: nil)
+        await settle()
+        let file = store.file("", "config.json")
+        for code in [ClikgateError.consentRequired, ClikgateError.sdkDisabled, ClikgateError.invalidSdkKey, ClikgateError.sdkVersionBlocked] {
+            world.locked { world.error = nil; world.now = world.now.addingTimeInterval(61) }
+            refresh()
+            XCTAssertNotNil(store.read(file), code)
+            world.locked { world.error = ClikgateError(code: code, message: "") }
+            refresh()
+            XCTAssertNil(store.read(file), code)
+        }
+        // Only not ready yet, or no answer: what the extensions have stays
+        for code in [ClikgateError.installPending, ClikgateError.installInProgress, ClikgateError.timeout, ClikgateError.networkError] {
+            world.locked { world.error = nil; world.now = world.now.addingTimeInterval(61) }
+            refresh()
+            world.locked { world.error = ClikgateError(code: code, message: "") }
+            app.refresh(afterInstall: true)
+            app.queue.sync {}
+            XCTAssertNotNil(store.read(file), code)
+        }
     }
 
     func testNothingIsSentWhenTheSdkMayNotCall() async {
@@ -246,8 +270,10 @@ final class RichAppTests: XCTestCase {
         XCTAssertTrue(app.handle(content(), action: UNNotificationDefaultActionIdentifier))
         XCTAssertEqual(Set(events().compactMap { $0["type"] as? String }), ["rich_push_dismissed", "rich_push_opened"])
         XCTAssertEqual(asked.first?.path, "/wallet", "the push's own link when no design was drawn")
-        let allowed: Set<String> = ["event_id", "type", "delivery_id", "design_id", "version", "variant", "at", "button_id", "slide_id", "answer", "reason"]
-        for event in events() { XCTAssertTrue(Set(event.keys).isSubset(of: allowed)) }
+        for event in events() {
+            Sample.assertSendable(event)
+            XCTAssertEqual(event["group"] as? String, group)
+        }
     }
 
     func testOtherNotificationsAreNotOurs() {
@@ -255,6 +281,117 @@ final class RichAppTests: XCTestCase {
         XCTAssertFalse(app.handle(content(["cg": ["t": "fp", "d": "pdl_x"]]), action: UNNotificationDefaultActionIdentifier))
         XCTAssertFalse(app.handle(content(["aps": ["alert": "hi"]]), action: UNNotificationDefaultActionIdentifier))
         XCTAssertFalse(app.cleanUp(["aps": ["content-available": 1]]) {})
+    }
+
+    // MARK: With what the service extension really drew
+
+    /// Draws `one` as the service extension does, into the store the app reads.
+    private func draw(_ one: Fixtures.Case) -> UNNotificationContent {
+        let config = RichConfig(Sample.config(sdkKey: one.isTest ? "cg_sdk_test_abc" : "cg_sdk_live_abc"))!
+        let push = RichPush.read(one.userInfo())!
+        let message = try! RichDesign.check(one.answer, push: push, config: config, store: store, now: world.now)
+        let model = try! RichDesign.model(message, push: push, languages: ["en"], now: world.now)
+        store.write(model, store.shown(one.group))
+        let content = UNMutableNotificationContent()
+        content.title = (model["t"] as? String) ?? ""
+        content.subtitle = "Today at 18:00"
+        content.userInfo = one.userInfo()
+        return content
+    }
+
+    func testTheButtonsOfARealDesignAreReportedWithItsIdsAndItsAbVersion() async {
+        app.install(keys: [], group: nil)
+        world.answer("/v1/sdk/rich-push/events", 500, "{}")
+        let one = Fixtures.load("countdown_ab_b_own_server")
+        let content = draw(one)
+        var asked: [ClikgateRichPushAction] = []
+        app.setHandler { asked.append($0); return true }
+        for action in ["cg.pay", "cg.later-1", "cg.got", UNNotificationDefaultActionIdentifier, UNNotificationDismissActionIdentifier] {
+            XCTAssertTrue(app.handle(content, action: action), action)
+        }
+        XCTAssertEqual(asked.map(\.kind), [.deepLink, .close, .close, .deepLink])
+        XCTAssertEqual(asked.first?.path, "/repay")
+        XCTAssertEqual(asked.map(\.buttonId), ["pay", "later-1", "got", nil])
+        XCTAssertEqual(asked[2].answer, "received")
+        let sent = events()
+        XCTAssertEqual(sent.count, 5)
+        for event in sent {
+            Sample.assertSendable(event)
+            XCTAssertEqual(event["design_id"] as? String, one.design)
+            XCTAssertEqual(event["delivery_id"] as? String, one.delivery)
+            XCTAssertEqual(event["group"] as? String, one.group)
+            XCTAssertEqual(event["variant"] as? String, "b")
+        }
+        XCTAssertEqual(Set(sent.compactMap { $0["button_id"] as? String }), ["pay", "later-1", "got"])
+        XCTAssertEqual(sent.first { $0["button_id"] as? String == "got" }?["answer"] as? String, "received")
+        XCTAssertEqual(sent.filter { $0["answer"] != nil }.count, 1, "an answer only from an answer button")
+    }
+
+    func testRemindMeLaterIsHeldToThePushsEndTheCountdownsEndAndTheDesignsEnd() async throws {
+        app.install(keys: [], group: nil)
+        world.answer("/v1/sdk/rich-push/events", 500, "{}")
+        // The fixtures' countdown ends in 6 hours and its push in 12: a reminder in 24 hours would come too late
+        let countdown = draw(Sample.base)
+        XCTAssertTrue(app.handle(countdown, action: "cg.later-1"))
+        XCTAssertEqual(world.added.count, 0)
+        XCTAssertEqual(events().compactMap { $0["button_id"] as? String }, ["later-1"], "the tap is still reported")
+        // The carousel has no end but its design's own, 90 days on
+        let carousel = Fixtures.load("carousel")
+        XCTAssertTrue(app.handle(draw(carousel), action: "cg.later-1"))
+        XCTAssertEqual(world.added.map(\.identifier), [carousel.group])
+        XCTAssertEqual((world.added.first?.trigger as? UNTimeIntervalNotificationTrigger)?.timeInterval, 86_400)
+        // Each end by itself
+        let record = try XCTUnwrap(store.read(store.shown(carousel.group)))
+        let content = UNMutableNotificationContent()
+        content.subtitle = "Today at 18:00"
+        let fire = world.now.timeIntervalSince1970 + 3_600
+        for (key, value, added) in [("xe", fire, 1), ("na", fire - 1, 1), ("xe", fire + 1, 2), ("na", fire + 1, 3)] {
+            var model = record
+            model["xe"] = nil
+            model["na"] = nil
+            model[key] = value
+            app.remind(content, model, hours: 1, store, world.now)
+            XCTAssertEqual(world.added.count, added, "\(key) \(value - fire)")
+        }
+        var model = try XCTUnwrap(store.read(store.shown(Sample.group)))
+        model["xe"] = nil
+        model["e"] = fire
+        app.remind(content, model, hours: 1, store, world.now)
+        XCTAssertEqual(world.added.count, 3, "not at the countdown's end or after it")
+        model["e"] = fire + 60
+        app.remind(content, model, hours: 1, store, world.now)
+        XCTAssertEqual(world.added.count, 4)
+        XCTAssertEqual(world.added.last?.content.subtitle, "", "'Today at 18:00' isn't said again on another day")
+    }
+
+    func testARecordOfAnEarlierPushOfTheGroupIsNotThisNotifications() async {
+        app.install(keys: [], group: nil)
+        world.answer("/v1/sdk/rich-push/events", 500, "{}")
+        drawn(["d": "pdl_" + String(repeating: "0", count: 26)])
+        var asked: [ClikgateRichPushAction] = []
+        app.setHandler { asked.append($0); return true }
+        XCTAssertTrue(app.handle(content(), action: UNNotificationDefaultActionIdentifier))
+        XCTAssertEqual(asked.first?.path, "/wallet", "the push's own link: nothing was drawn for this push")
+        XCTAssertEqual(events().first?["delivery_id"] as? String, delivery)
+        XCTAssertTrue(app.handle(content(), action: "cg.b1"))
+        XCTAssertEqual(events().count, 1, "no button of another notification's design")
+    }
+
+    func testWithoutTheAppGroupATapIsTheAppsOwn() {
+        let alone = RichApp(host: world.host)
+        XCTAssertFalse(alone.handle(content(), action: UNNotificationDefaultActionIdentifier))
+    }
+
+    func testAPlainPushsAddressIsHandedToTheAppAndNeverOpened() async {
+        app.install(keys: [], group: nil)
+        world.answer("/v1/sdk/rich-push/events", 500, "{}")
+        var asked: [ClikgateRichPushAction] = []
+        app.setHandler { asked.append($0); return false }
+        XCTAssertTrue(app.handle(content(Sample.push(extra: ["l": "myapp://wallet/7"])), action: UNNotificationDefaultActionIdentifier))
+        XCTAssertEqual(asked.first?.kind, .deepLink)
+        XCTAssertNil(asked.first?.path)
+        XCTAssertEqual(asked.first?.url?.absoluteString, "myapp://wallet/7")
+        XCTAssertEqual(world.opened, [])
     }
 
     // MARK: Clean-ups
@@ -265,9 +402,11 @@ final class RichAppTests: XCTestCase {
         drawn()
         world.delivered = [(group, userInfo), ("other", ["aps": [:]])]
         let done = expectation(description: "done")
-        XCTAssertTrue(app.cleanUp(["cg": ["t": "rpc", "g": group, "c": "dismiss", "m": design, "v": 3]]) { done.fulfill() })
+        XCTAssertTrue(app.cleanUp(["cg": ["t": "rpc", "g": group, "c": "dismiss", "m": design, "v": Sample.version]]) { done.fulfill() })
         await fulfillment(of: [done], timeout: 5)
+        await settle()
         XCTAssertEqual(world.removed, [group])
+        XCTAssertEqual(world.removedPending, [group], "a reminder that waits for its time is taken back too")
         XCTAssertNil(store.read(store.file("shown", group + ".json")))
         let sent = NetStub.bodies("/v1/sdk/rich-push/events").flatMap { ($0["events"] as? [[String: Any]]) ?? [] }
         XCTAssertEqual(sent.first { $0["type"] as? String == "rich_push_cleaned" }?["reason"] as? String, "dismiss")
@@ -276,7 +415,7 @@ final class RichAppTests: XCTestCase {
     func testTheCheckOnOpenAppliesEachCleanUpOnce() async {
         drawn()
         world.delivered = [(group, userInfo)]
-        world.answer("/v1/sdk/rich-push/cleanups", 200, "{\"cleanups\":[{\"g\":\"\(group)\",\"c\":\"done\",\"m\":\"\(design)\",\"v\":3,\"a\":null}]}", ["ETag": "\"e1\""])
+        world.answer("/v1/sdk/rich-push/cleanups", 200, "{\"cleanups\":[{\"g\":\"\(group)\",\"c\":\"done\",\"m\":\"\(design)\",\"v\":1,\"a\":null}]}", ["ETag": "\"e1\""])
         app.install(keys: [], group: nil)
         await settle()
         XCTAssertEqual(world.removed, [group])
@@ -287,6 +426,48 @@ final class RichAppTests: XCTestCase {
         XCTAssertEqual(world.added.count, 1, "not a second time")
         let asked = NetStub.asked("/v1/sdk/rich-push/cleanups")
         XCTAssertEqual(asked.last?.value(forHTTPHeaderField: "If-None-Match"), "\"e1\"")
+    }
+
+    func testTheApisOwnListOfCleanUpsIsApplied() async throws {
+        let list = try XCTUnwrap(Fixtures.index["cleanups_list"] as? [String: Any])
+        let done = Sample.base, down = Fixtures.load("big_image")
+        _ = draw(done)
+        _ = draw(down)
+        world.delivered = [("a", done.userInfo()), ("b", down.userInfo(firebase: true))]
+        world.answer(try XCTUnwrap(list["path"] as? String), 200, try XCTUnwrap(list["body_text"] as? String), ["ETag": (list["etag"] as? String) ?? ""])
+        world.answer("/v1/sdk/rich-push/events", 500, "{}")
+        app.install(keys: [], group: nil)
+        await settle()
+        XCTAssertEqual(Set(world.removed), ["a", "b"])
+        XCTAssertEqual(Set(world.removedPending), [done.group, down.group])
+        XCTAssertEqual(world.added.map(\.content.title), ["Paid"])
+        XCTAssertEqual(world.added.first?.content.body, "Thank you, your payment arrived")
+        let cleaned = events().filter { $0["type"] as? String == "rich_push_cleaned" }
+        XCTAssertEqual(Set(cleaned.compactMap { $0["reason"] as? String }), ["done", "dismiss"])
+        XCTAssertEqual(Set(cleaned.compactMap { $0["group"] as? String }), [done.group, down.group])
+        cleaned.forEach { Sample.assertSendable($0) }
+        world.locked { world.now = world.now.addingTimeInterval(61) }
+        refresh()
+        XCTAssertEqual(NetStub.asked("/v1/sdk/rich-push/cleanups").last?.value(forHTTPHeaderField: "If-None-Match"), list["etag"] as? String)
+    }
+
+    func testABackgroundCleanUpOfEachSenderTakesTheNotificationDown() async {
+        let one = Fixtures.load("big_image")
+        app.install(keys: [], group: nil)
+        await settle()
+        for firebase in [false, true] {
+            world.locked { world.removed = [] }
+            _ = draw(one)
+            world.delivered = [("shown", one.userInfo(firebase: firebase))]
+            let done = expectation(description: "done")
+            XCTAssertTrue(app.cleanUp(one.cleanUp(firebase: firebase) ?? [:]) {
+                XCTAssertTrue(Thread.isMainThread)
+                done.fulfill()
+            })
+            await fulfillment(of: [done], timeout: 5)
+            XCTAssertEqual(world.removed, ["shown"])
+            XCTAssertNil(store.read(store.shown(one.group)))
+        }
     }
 
     // MARK: Calls
@@ -356,14 +537,18 @@ final class RichAppTests: XCTestCase {
         XCTAssertEqual(count("/v1/sdk/rich-push/cleanups"), 3)
     }
 
+    private let other = "iam_" + String(repeating: "9", count: 26), unsigned = "iam_" + String(repeating: "8", count: 26)
+
     func testDesignsThePhoneDoesNotHoldAreFetchedCheckedAndKeptOnOpen() async {
-        let other = "rpd_01JE0000000000000000000009", unsigned = "rpd_01JE0000000000000000000008"
-        store.write(["kept": true], store.design(design, 3, nil))
-        world.answer("/v1/sdk/rich-push/designs", 200, "{\"designs\":[{\"id\":\"\(design)\",\"version\":3,\"variants\":[]},{\"id\":\"\(other)\",\"version\":2,\"variants\":[\"a\"]},{\"id\":\"\(unsigned)\",\"version\":1},{\"id\":\"../x\",\"version\":1}]}", ["ETag": "\"d1\""])
+        // (A design was asked for again a moment ago: this open only fetches what the phone doesn't hold)
+        store.write(["at": world.now.timeIntervalSince1970 - 10], store.file("", "designs.json"))
+        store.write(["kept": true], store.design(design, 1, nil))
+        store.write(["kept": true], store.design("iam_" + String(repeating: "7", count: 26), 1, nil))
+        world.answer("/v1/sdk/rich-push/designs", 200, "{\"designs\":[{\"id\":\"\(design)\",\"version\":1,\"variants\":[]},{\"id\":\"\(other)\",\"version\":2,\"variants\":[\"a\"]},{\"id\":\"\(unsigned)\",\"version\":1},{\"id\":\"../x\",\"version\":1}]}", ["ETag": "\"d1\""])
         let signed = Sample.answer(Sample.document(Sample.message(), ["message_id": other, "version": 2, "variant": "a"]))
         world.answer("/v1/sdk/rich-push/designs/" + other, 200, String(decoding: signed, as: UTF8.self))
         world.answer("/v1/sdk/rich-push/designs/" + unsigned, 200, "{\"id\":\"\(unsigned)\",\"signed\":\"{}\",\"signatures\":[]}")
-        app.install(keys: Sample.config()["keys"] as? [String] ?? [], group: nil)
+        app.install(keys: Fixtures.keys, group: nil)
         await settle()
         let asked = NetStub.asked("/v1/sdk/rich-push/designs/" + other)
         XCTAssertEqual(asked.compactMap { $0.url?.query }, ["v=2&a=a"])
@@ -372,11 +557,49 @@ final class RichAppTests: XCTestCase {
         XCTAssertNotNil(store.read(store.design(other, 2, "a")), "checked and kept")
         XCTAssertEqual(count("/v1/sdk/rich-push/designs/" + unsigned), 1)
         XCTAssertNil(store.read(store.design(unsigned, 1, nil)), "one that doesn't pass its check isn't kept")
-        XCTAssertEqual(store.read(store.design(design, 3, nil))?["kept"] as? Bool, true)
+        XCTAssertEqual(store.read(store.design(design, 1, nil))?["kept"] as? Bool, true)
+        XCTAssertEqual(store.files(store.file("designs", "")).count, 2, "one Clikgate no longer lists isn't kept")
         world.locked { world.now = world.now.addingTimeInterval(61) }
         refresh()
         XCTAssertEqual(NetStub.asked("/v1/sdk/rich-push/designs").last?.value(forHTTPHeaderField: "If-None-Match"), "\"d1\"")
         XCTAssertEqual(count("/v1/sdk/rich-push/designs/" + other), 1, "held now")
+    }
+
+    func testTheApisOwnListOfDesignsIsFetchedWhole() async throws {
+        let list = try XCTUnwrap(Fixtures.index["designs_list"] as? [String: Any])
+        world.answer(try XCTUnwrap(list["path"] as? String), 200, try XCTUnwrap(list["body_text"] as? String), ["ETag": (list["etag"] as? String) ?? ""])
+        let live = Fixtures.all.filter { ((list["body_text"] as? String) ?? "").contains($0.design) && $0.expected == "rich" }
+        for one in live { world.answer(one.path, 200, String(decoding: one.answer, as: UTF8.self)) }
+        app.install(keys: Fixtures.keys, group: nil)
+        await settle()
+        XCTAssertEqual(live.count, 8)
+        for one in live {
+            XCTAssertTrue(NetStub.asked(one.path).contains { $0.url?.query == one.query }, one.name)
+            XCTAssertEqual(try? Data(contentsOf: store.design(one.design, one.version, one.variant)), one.answer, one.name + ": kept as it was answered")
+        }
+        // (The A/B design's other version is asked for too; the fixtures hold only version b's answer)
+        XCTAssertEqual(store.files(store.file("designs", "")).count, 8)
+        XCTAssertEqual(store.read(store.file("", "designs.json"))?["etag"] as? String, list["etag"] as? String)
+    }
+
+    func testOneDesignAnHourIsAskedForAgainSoTheRevokedKeysAreHeard() async throws {
+        let one = Fixtures.load("progress_key_revoked_backup_signed"), after = try XCTUnwrap(one.afterRevocation)
+        store.write(one.answer, store.design(one.design, one.version, nil))
+        world.answer("/v1/sdk/rich-push/designs", 200, "{\"designs\":[{\"id\":\"\(one.design)\",\"version\":\(one.version),\"variants\":[]}]}", ["ETag": "\"d1\""])
+        world.answer(one.path, after.status, String(decoding: after.body, as: UTF8.self))
+        app.install(keys: Fixtures.keys, group: nil)
+        await settle()
+        XCTAssertEqual(count(one.path), 1, "asked for although it is kept")
+        XCTAssertNil(NetStub.asked("/v1/sdk/rich-push/designs").first?.value(forHTTPHeaderField: "If-None-Match"))
+        XCTAssertTrue(store.isRevoked(Vectors.id("ed25519 live key 1")), "the phone heard of the revoked key")
+        // Not again within the hour, and the list is asked for "if it changed" again
+        world.locked { world.now = world.now.addingTimeInterval(61) }
+        refresh()
+        XCTAssertEqual(count(one.path), 1)
+        XCTAssertEqual(NetStub.asked("/v1/sdk/rich-push/designs").last?.value(forHTTPHeaderField: "If-None-Match"), "\"d1\"")
+        world.locked { world.now = world.now.addingTimeInterval(3_600) }
+        refresh()
+        XCTAssertEqual(count(one.path), 2)
     }
 
     func testACleanUpOfANotificationThatIsNotShownDoesNothing() async {

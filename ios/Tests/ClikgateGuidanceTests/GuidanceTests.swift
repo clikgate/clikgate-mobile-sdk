@@ -11,16 +11,32 @@ final class FakeEngine: GuidanceEngine {
     var draws = true
     var events: [(String, [String: Any])] = []
     var begun = 0
-    var sets: [(count: Int, redraw: String?)] = []
+    var sets: [Int] = []
+    var agains: [String] = []
+    /// When Engage's own manifest call was last answered, and how often the add-on looked.
+    var answered: Date?
+    var looks = 0
+    var checked: Date? { looks += 1; return answered }
     var turn: (@Sendable ([String: Any]) -> [String: Any]?)?
     var places: [String] = []
     var heights: [(@MainActor (CGFloat) -> Void)] = []
 
-    func set(_ entries: [Any], redraw: String?, turn: @escaping @Sendable ([String: Any]) -> [String: Any]?) {
-        sets.append((entries.count, redraw))
+    func set(_ entries: [Any], turn: @escaping @Sendable ([String: Any]) -> [String: Any]?) {
+        sets.append(entries.count)
         self.turn = turn
-        // (As Engage does: every entry's document, taken as checked, goes through `turn`)
-        for entry in entries { _ = turn(((entry as? [String: Any])?["doc"] as? [String: Any]) ?? [:]) }
+        // (As Engage does: every entry's document, taken as checked, goes through `turn`. An entry of the API's
+        // own list carries its document as the text that was signed)
+        for entry in entries {
+            let listed = entry as? [String: Any]
+            let text = (listed?["signed"] as? String).flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } as? [String: Any]
+            _ = turn((listed?["doc"] as? [String: Any]) ?? text ?? [:])
+        }
+    }
+    /// (What Engage answers when asked to read an entry again)
+    var passes = true
+    func again(_ entry: [String: Any]) -> Bool {
+        agains.append((entry["id"] as? String) ?? "")
+        return passes
     }
     func mayShow(_ id: String, begin: Bool) -> Bool {
         if allowed, begin { begun += 1 }
@@ -42,7 +58,7 @@ final class GuidanceTests: XCTestCase {
     private var engine: FakeEngine!
     private var presenter: GuidancePresenter!
     private var button: UIView!
-    private let id = "iam_01JE0000000000000000000001"
+    private let id = "iam_01JE0000000000000000000001", other = "iam_01JE0000000000000000000002"
 
     override func setUp() async throws {
         window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
@@ -62,7 +78,7 @@ final class GuidanceTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        presenter.dismiss("close")
+        presenter.dismiss(nil)
         window.isHidden = true
         window = nil
     }
@@ -85,9 +101,9 @@ final class GuidanceTests: XCTestCase {
     }
 
     @discardableResult
-    private func show(_ message: [String: Any]) -> Bool {
+    private func show(_ message: [String: Any], id shown: String? = nil) -> Bool {
         guard let content = GuidanceContent(message) else { return false }
-        return presenter.show(content, id: id)
+        return presenter.show(content, id: shown ?? id)
     }
 
     private func buttons(_ view: UIView?) -> [UIButton] {
@@ -215,7 +231,7 @@ final class GuidanceTests: XCTestCase {
         await wait(0.05)
         XCTAssertFalse(presenter.isShowing)
         XCTAssertEqual(engine.events.map(\.0), ["inapp_dismiss"])
-        XCTAssertEqual(engine.events.last?.1["how"] as? String, "tap_outside")
+        XCTAssertEqual(engine.events.last?.1["reason"] as? String, "tap_outside")
     }
 
     func testWhenEngageDrawsNothingNothingShows() async {
@@ -226,6 +242,36 @@ final class GuidanceTests: XCTestCase {
         XCTAssertNil(presenter.overlay)
         XCTAssertEqual(engine.begun, 0)
         XCTAssertTrue(engine.events.isEmpty)
+        // Not asked for again every second while the screen stays as it is
+        XCTAssertFalse(show(message("tooltip")))
+        XCTAssertEqual(engine.places.count, 1)
+        presenter.screenChanged()
+        XCTAssertTrue(show(message("tooltip")))
+    }
+
+    func testAMessageThatWasUpDoesNotComeBackInTheSession() async {
+        // (The organisation allows several pop-ups in a session: Engage would say yes again)
+        show(message("tooltip", ["dismiss": ["close_button": true]]))
+        await wait(0.1)
+        XCTAssertTrue(presenter.isUp)
+        tap("\u{2715}")
+        XCTAssertFalse(presenter.isShowing)
+        XCTAssertEqual(engine.events.last?.1["reason"] as? String, "close_button", "Engage's own word for it")
+        XCTAssertFalse(show(message("tooltip")), "closed: not back a second later")
+        presenter.screenChanged()
+        XCTAssertFalse(show(message("tooltip")), "nor on the next screen")
+        XCTAssertEqual(engine.begun, 1, "one of the session's pop-ups, once")
+        XCTAssertEqual(engine.places.count, 1)
+        // The same after it went by itself, and after a finished tour
+        presenter = GuidancePresenter(engine: engine, anchors: anchors) { [unowned self] in self.window }
+        presenter.seenAfter = 0.05
+        show(message("coach_marks", ["steps": [["id": "s1", "anchor": ["name": "deposit_button"], "root": ["id": "r1"]],
+                                               ["id": "s2", "anchor": ["name": "deposit_button"], "root": ["id": "r2"]]]]))
+        await wait(0.1)
+        tap("Next one")
+        tap("Done")
+        XCTAssertFalse(show(message("coach_marks")), "a finished tour doesn't start again")
+        XCTAssertEqual(engine.begun, 2)
     }
 
     func testItGoesWhenEngageTakesTheMessageDown() async {
@@ -308,7 +354,7 @@ final class GuidanceTests: XCTestCase {
         await wait(0.1)
         XCTAssertEqual(presenter.overlay?.accessibilityPerformEscape(), true)
         XCTAssertFalse(presenter.isShowing)
-        XCTAssertEqual(engine.events.last?.1["how"] as? String, "back")
+        XCTAssertEqual(engine.events.last?.1["reason"] as? String, "back")
     }
 
     func testATooltipGoesAfterItsTime() async {
@@ -318,7 +364,7 @@ final class GuidanceTests: XCTestCase {
         // (Three seconds is the shortest a design may ask for)
         await wait(3.3)
         XCTAssertFalse(presenter.isShowing)
-        XCTAssertEqual(engine.events.last?.1["how"] as? String, "auto")
+        XCTAssertEqual(engine.events.last?.1["reason"] as? String, "auto")
     }
 
     func testItFollowsItsAnchorAndGoesWhenItDoes() async {
@@ -331,7 +377,7 @@ final class GuidanceTests: XCTestCase {
         await wait(0.2)
         XCTAssertFalse(presenter.isShowing)
         XCTAssertNil(presenter.overlay)
-        XCTAssertEqual(engine.events.last?.1["how"] as? String, "anchor_gone")
+        XCTAssertTrue(engine.events.isEmpty, "the person didn't close it: nothing is told")
     }
 
     func testATourGoesStepByStepInOnePlaceAndEndsAtAMissingAnchor() async {
@@ -376,15 +422,16 @@ final class GuidanceTests: XCTestCase {
         await wait(0.1)
         tap("Skip tour")
         XCTAssertFalse(presenter.isShowing)
-        XCTAssertEqual(engine.events.last?.1["how"] as? String, "skip")
+        XCTAssertEqual(engine.events.last?.1["reason"] as? String, "skip")
         XCTAssertEqual(engine.events.last?.1["slide_id"] as? String, "s1")
+        // (Another tour: the one that was skipped doesn't return in this session)
         show(message("coach_marks", ["steps": [["id": "s1", "anchor": ["name": "deposit_button"], "root": ["id": "r1"]],
-                                               ["id": "s2", "anchor": ["name": "deposit_button"], "root": ["id": "r2"]]]]))
+                                               ["id": "s2", "anchor": ["name": "deposit_button"], "root": ["id": "r2"]]]]), id: other)
         await wait(0.1)
         tap("Next one")
         XCTAssertEqual(buttons(presenter.overlay?.bubble).compactMap { $0.title(for: .normal) }, ["Retour", "Done", "\u{2715}"], "no Skip on the last step")
         tap("Done")
-        XCTAssertEqual(engine.events.last?.1["how"] as? String, "done")
+        XCTAssertEqual(engine.events.last?.1["reason"] as? String, "done")
         XCTAssertEqual(engine.events.last?.1["slide_id"] as? String, "s2")
     }
 
@@ -410,7 +457,7 @@ final class GuidanceTests: XCTestCase {
         XCTAssertNil(docs.turn(["message_id": "iam_x", "message": ["format": "dialog", "content": ["root": [:]]]]))
         XCTAssertNil(docs.turn(["message_id": "iam_y", "message": message("tooltip", anchor: "Bad Name")]))
         XCTAssertNil(docs.content("iam_y"))
-        docs.keep([])
+        docs.clear()
         XCTAssertNil(docs.content(id))
     }
 
@@ -422,10 +469,20 @@ final class GuidanceTests: XCTestCase {
         var answers: [String: (Int, String, [String: String])] = [:]
         var now = Date(timeIntervalSince1970: 1_798_000_000)
         var key = "cg_sdk_test_abc"
+        var reported: [String] = []
+        /// False: the SDK may not call Clikgate now. `hold`: answers wait for `release()`.
+        var allowed = true
+        var hold = false
+        private var held: [@MainActor () -> Void] = []
+        @MainActor func release() {
+            let all = lock.withLock { () -> [@MainActor () -> Void] in defer { held = [] }; return held }
+            for answer in all { answer() }
+        }
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("cg-guidance-" + UUID().uuidString + ".json")
         var host: GuidanceHost {
             GuidanceHost(
                 context: { [self] done in
+                    guard lock.withLock({ allowed }) else { return done(nil) }
                     done(ClikgateRequestContext(installationId: "0b0e7a2c-1111-4222-8333-444455556666", sdkKey: lock.withLock { key }, environment: "sandbox",
                                                 apiBaseUrl: URL(string: "https://sdk.example.test")!, identityToken: "secret-token", customerUserId: "user_8841",
                                                 sdkVersion: "ios/2.3.0", nativeSdkVersion: nil))
@@ -435,9 +492,10 @@ final class GuidanceTests: XCTestCase {
                         requests.append(req)
                         return answers[req.url?.path ?? ""] ?? (500, "{}", [:])
                     }
-                    done(Data(body.utf8), HTTPURLResponse(url: req.url!, statusCode: status, httpVersion: nil, headerFields: headers))
+                    let answer: @MainActor () -> Void = { done(Data(body.utf8), HTTPURLResponse(url: req.url!, statusCode: status, httpVersion: nil, headerFields: headers)) }
+                    if lock.withLock({ hold }) { lock.withLock { held.append(answer) } } else { answer() }
                 },
-                report: { _ in }, now: { [self] in lock.withLock { now } }, appVersion: { "3.4.1" }, file: file)
+                report: { [self] code in lock.withLock { reported.append(code) } }, now: { [self] in lock.withLock { now } }, appVersion: { "3.4.1" }, file: file)
         }
         func count(_ path: String) -> Int { lock.withLock { requests.filter { $0.url?.path == path }.count } }
     }
@@ -446,70 +504,219 @@ final class GuidanceTests: XCTestCase {
         ["id": id, "version": 2, "signed": "{}", "doc": ["message_id": id, "version": 2, "message": message] as [String: Any]]
     }
 
-    func testTheListIsFetchedSparinglyHandedToEngageAndTheFirstFittingMessageShows() async throws {
+    private let listPath = "/v1/sdk/guidance/manifest"
+
+    private func makeCenter(_ net: Net) -> GuidanceCenter {
+        let made = GuidanceCenter(engine: engine, presenter: presenter, anchors: anchors, host: net.host)
+        made.window = { [unowned self] in self.window }
+        return made
+    }
+
+    /// Engage's own manifest call was answered (the app opened, or Clikgate said something changed), and a second
+    /// passed.
+    private func engageAsked(_ net: Net, _ center: GuidanceCenter, after seconds: Double = 0) {
+        net.lock.withLock { net.now = net.now.addingTimeInterval(seconds) }
+        engine.answered = net.lock.withLock { net.now }
+        center.refresh()
+    }
+
+    private func tick(_ net: Net, _ center: GuidanceCenter, _ seconds: Double) {
+        net.lock.withLock { net.now = net.now.addingTimeInterval(seconds) }
+        center.refresh()
+    }
+
+    func testTheListIsHandedToEngageKeptForTheNextLaunchAndTheFirstFittingMessageShows() async throws {
         let net = Net()
         var elsewhere = message("tooltip")
         elsewhere["screen"] = "settings"
         let list = [listed("iam_other", elsewhere), listed("iam_mine", message("spotlight")), listed("iam_later", message("tooltip"))]
-        let body = String(decoding: try JSONSerialization.data(withJSONObject: ["messages": list, "refresh_seconds": 300]), as: UTF8.self)
-        net.answers["/v1/sdk/guidance/manifest"] = (200, body, ["ETag": "\"m1\""])
-        let center = GuidanceCenter(engine: engine, presenter: presenter, anchors: anchors, host: net.host)
+        let body = String(decoding: try JSONSerialization.data(withJSONObject: ["messages": list]), as: UTF8.self)
+        net.answers[listPath] = (200, body, ["ETag": "\"m1\""])
+        let center = makeCenter(net)
         XCTAssertEqual(engine.sets.count, 0, "nothing kept yet")
-        center.fetch()
-        center.fetch()
-        XCTAssertEqual(net.count("/v1/sdk/guidance/manifest"), 1, "not again before its time")
+        engageAsked(net, center)
+        XCTAssertEqual(net.count(listPath), 1)
         XCTAssertNil(net.requests.first?.value(forHTTPHeaderField: "Clikgate-Identity-Token"))
-        XCTAssertEqual(engine.sets.last?.count, 3, "Engage checks and reads every one")
-        center.evaluate()
+        XCTAssertEqual(net.requests.first?.value(forHTTPHeaderField: "Clikgate-Installation-Id"), "0b0e7a2c-1111-4222-8333-444455556666")
+        XCTAssertEqual(engine.sets.last, 3, "Engage checks and reads every one")
         await wait(0.1)
         XCTAssertEqual(engine.places, ["cg_g_iam_mine"], "the first for this screen")
         XCTAssertEqual(presenter.overlay?.dims, true)
-        net.lock.withLock { net.now = net.now.addingTimeInterval(301) }
-        center.fetch()
+        engageAsked(net, center, after: 30)
         XCTAssertEqual(net.requests.last?.value(forHTTPHeaderField: "If-None-Match"), "\"m1\"")
         // The next launch has the list before Clikgate answers
         let again = FakeEngine()
         _ = GuidanceCenter(engine: again, presenter: GuidancePresenter(engine: again, anchors: anchors) { nil }, anchors: anchors, host: net.host)
-        XCTAssertEqual(again.sets.first?.count, 3)
+        XCTAssertEqual(again.sets.first, 3)
         // Switched off for the organisation: nothing is kept
-        net.answers["/v1/sdk/guidance/manifest"] = (403, "{}", [:])
-        net.lock.withLock { net.now = net.now.addingTimeInterval(301) }
-        center.fetch()
-        XCTAssertEqual(engine.sets.last?.count, 0)
+        net.answers[listPath] = (403, "{\"error\":{\"code\":\"feature_disabled\"}}", [:])
+        engageAsked(net, center, after: 30)
+        XCTAssertEqual(engine.sets.last, 0)
         XCTAssertFalse(FileManager.default.fileExists(atPath: net.file.path))
     }
 
-    func testATourStepIsDrawnAgainByEngage() async throws {
+    // MARK: When Clikgate is asked (the rule every timer of the SDK follows)
+
+    func testTheListIsAskedForOnlyAfterEngageAskedForItsOwnAndOncePerAnswer() async {
+        let net = Net()
+        net.answers[listPath] = (200, "{\"messages\":[]}", ["ETag": "\"m1\""])
+        let center = makeCenter(net)
+        // An hour of the app in front, a look every second: Engage hasn't asked, so nothing is asked
+        for _ in 0..<3_600 { tick(net, center, 1) }
+        XCTAssertEqual(net.count(listPath), 0)
+        engageAsked(net, center)
+        for _ in 0..<3_600 { tick(net, center, 1) }
+        XCTAssertEqual(net.count(listPath), 1, "once for Engage's answer, however long the app stays open")
+        engageAsked(net, center, after: 5)
+        engageAsked(net, center, after: 5)
+        XCTAssertEqual(net.count(listPath), 3, "never more often than Engage asks")
+    }
+
+    func testAfterAFailureTheNextCallWaitsTwiceAsLongEachTimeToAnHour() async {
+        let net = Net()
+        net.answers[listPath] = (503, "{}", [:])
+        let center = makeCenter(net)
+        engageAsked(net, center)
+        XCTAssertEqual(net.count(listPath), 1)
+        // 60 s after the first failure, 120 s after the second, and so on to an hour; Engage asking meanwhile
+        // doesn't shorten the wait
+        var calls = 1
+        for wait in [60.0, 120, 240, 480, 960, 1_920, 3_600, 3_600] {
+            engageAsked(net, center, after: wait - 2)
+            XCTAssertEqual(net.count(listPath), calls, "still waiting after \(wait - 2) s")
+            tick(net, center, 3)
+            calls += 1
+            XCTAssertEqual(net.count(listPath), calls, "tried again \(wait) s after the failure")
+        }
+        // The server asks for longer (a quarter of an hour at most)
+        net.answers[listPath] = (429, "{}", ["Retry-After": "86400"])
+        engageAsked(net, center, after: 3_601)
+        calls += 1
+        XCTAssertEqual(net.count(listPath), calls)
+        net.answers[listPath] = (200, "{\"messages\":[]}", [:])
+        engageAsked(net, center, after: 3_601)
+        XCTAssertEqual(net.count(listPath), calls + 1)
+        // It works again: no call is owed, and the next failure starts at a minute
+        tick(net, center, 7_200)
+        XCTAssertEqual(net.count(listPath), calls + 1)
+        net.answers[listPath] = (500, "{}", [:])
+        engageAsked(net, center)
+        engageAsked(net, center, after: 58)
+        XCTAssertEqual(net.count(listPath), calls + 2)
+        tick(net, center, 3)
+        XCTAssertEqual(net.count(listPath), calls + 3)
+    }
+
+    func testARefusedKeyIsToldToTheSdkAndWaitsAnHour() async {
+        let net = Net()
+        net.answers[listPath] = (401, "{\"error\":{\"code\":\"invalid_sdk_key\"}}", [:])
+        let center = makeCenter(net)
+        engageAsked(net, center)
+        XCTAssertEqual(net.reported, ["invalid_sdk_key"], "as for the SDK's own calls")
+        for _ in 0..<59 { engageAsked(net, center, after: 60) }
+        XCTAssertEqual(net.count(listPath), 1, "not asked again within the hour, whatever Engage does")
+        engageAsked(net, center, after: 61)
+        XCTAssertEqual(net.count(listPath), 2)
+        // Guidance switched off for the organisation waits the hour too, and isn't the SDK's business
+        net.answers[listPath] = (403, "{\"error\":{\"code\":\"feature_disabled\"}}", [:])
+        engageAsked(net, center, after: 3_601)
+        engageAsked(net, center, after: 3_599)
+        XCTAssertEqual(net.count(listPath), 3)
+        XCTAssertEqual(net.reported, ["invalid_sdk_key", "invalid_sdk_key"])
+    }
+
+    func testAFailedCallIsNeverTriedAgainByItself() async {
+        let net = Net()
+        net.answers[listPath] = (503, "{}", [:])
+        let center = makeCenter(net)
+        engageAsked(net, center)
+        XCTAssertEqual(net.count(listPath), 1)
+        // Two hours of the app in front: only Engage's next answer brings the next call (so the add-on keeps
+        // Engage's pace, in Low Data Mode too)
+        for _ in 0..<120 { tick(net, center, 60) }
+        XCTAssertEqual(net.count(listPath), 1)
+        engageAsked(net, center, after: 1)
+        XCTAssertEqual(net.count(listPath), 2)
+    }
+
+    func testNeverTwoCallsAtOnceAndNoneWhileTheSdkMayNotCall() async {
+        let net = Net()
+        net.answers[listPath] = (200, "{\"messages\":[]}", [:])
+        net.hold = true
+        let center = makeCenter(net)
+        engageAsked(net, center)
+        engageAsked(net, center, after: 5)
+        engageAsked(net, center, after: 5)
+        XCTAssertEqual(net.count(listPath), 1, "the first one hasn't answered yet")
+        net.release()
+        tick(net, center, 1)
+        XCTAssertEqual(net.count(listPath), 2, "the one that was owed meanwhile")
+        net.release()
+        // Opted out, consent awaited, not configured: no context, no call
+        net.lock.withLock { net.allowed = false }
+        engageAsked(net, center, after: 5)
+        for _ in 0..<120 { tick(net, center, 1) }
+        XCTAssertEqual(net.count(listPath), 2)
+    }
+
+    func testATourStepIsReadAgainByEngageAlone() async throws {
         let net = Net()
         let card = UIView(frame: CGRect(x: 20, y: 100, width: 350, height: 90))
         window.rootViewController?.view.addSubview(card)
         anchors.set(card, "balance_card")
         let body = String(decoding: try JSONSerialization.data(withJSONObject: ["messages": [listed(id, message("coach_marks"))]]), as: UTF8.self)
-        net.answers["/v1/sdk/guidance/manifest"] = (200, body, [:])
-        let center = GuidanceCenter(engine: engine, presenter: presenter, anchors: anchors, host: net.host)
-        center.fetch()
-        center.evaluate()
+        net.answers[listPath] = (200, body, [:])
+        let center = makeCenter(net)
+        engageAsked(net, center)
         await wait(0.1)
+        XCTAssertEqual(engine.sets.count, 1)
         tap("Next one")
-        XCTAssertEqual(engine.sets.last?.redraw, id)
+        XCTAssertEqual(engine.agains, [id], "that one message, not the whole manifest")
+        XCTAssertEqual(engine.sets.count, 1)
         let drawn = engine.turn?(["message_id": id, "message": message("coach_marks")])
         XCTAssertEqual((((drawn?["message"] as? [String: Any])?["content"] as? [String: Any])?["root"] as? [String: Any])?["id"] as? String, "r2")
         tap("Skip tour")
+        XCTAssertEqual(engine.agains, [id], "nothing to draw once it is gone")
+        XCTAssertEqual(engine.sets.count, 1)
         let first = engine.turn?(["message_id": id, "message": message("coach_marks")])
         XCTAssertEqual((((first?["message"] as? [String: Any])?["content"] as? [String: Any])?["root"] as? [String: Any])?["id"] as? String, "r1")
+    }
+
+    func testATourWhoseNextStepEngageRefusesLeaves() async throws {
+        let net = Net()
+        let card = UIView(frame: CGRect(x: 20, y: 100, width: 350, height: 90))
+        window.rootViewController?.view.addSubview(card)
+        anchors.set(card, "balance_card")
+        let body = String(decoding: try JSONSerialization.data(withJSONObject: ["messages": [listed(id, message("coach_marks"))]]), as: UTF8.self)
+        net.answers[listPath] = (200, body, [:])
+        let center = makeCenter(net)
+        engageAsked(net, center)
+        await wait(0.1)
+        XCTAssertTrue(presenter.isShowing)
+        // (Its key was revoked a moment ago, say: Engage no longer reads it)
+        engine.passes = false
+        tap("Next one")
+        await wait(0.1)
+        XCTAssertFalse(presenter.isShowing)
+        XCTAssertFalse(engine.events.contains { $0.0 == "inapp_dismiss" }, "it wasn't the person")
     }
 
     func testAnchorsAreReportedInTestModeOnlyAndSparingly() async {
         let net = Net()
         net.answers["/v1/sdk/guidance/anchors"] = (200, "{\"recorded\":1}", [:])
-        let center = GuidanceCenter(engine: engine, presenter: presenter, anchors: anchors, host: net.host)
+        net.answers[listPath] = (200, "{\"messages\":[]}", [:])
+        let center = makeCenter(net)
         let host = UIView(frame: CGRect(x: 0, y: 600, width: 100, height: 40))
         window.rootViewController?.view.addSubview(host)
-        anchors.add { _ in ["rn_button": host, "Bad Name": host] }
-        center.window = { [unowned self] in self.window }
+        var asked = 0
+        anchors.add { _ in asked += 1; return ["rn_button": host, "Bad Name": host] }
         center.reportAnchors()
-        center.reportAnchors()
+        XCTAssertEqual(asked, 0, "not before the app is known to have a test key")
+        engageAsked(net, center)
+        tick(net, center, 1)
+        tick(net, center, 1)
         XCTAssertEqual(net.count("/v1/sdk/guidance/anchors"), 1, "unchanged: not again")
+        XCTAssertEqual(asked, 1, "and the screen isn't looked through every second")
         let sent = (net.requests.last?.httpBody).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
         XCTAssertEqual(sent?["app_version"] as? String, "3.4.1")
         XCTAssertEqual((sent?["screens"] as? [[String: Any]])?.first?["screen"] as? String, "home")
@@ -517,17 +724,35 @@ final class GuidanceTests: XCTestCase {
         let card = UIView(frame: CGRect(x: 20, y: 100, width: 350, height: 90))
         window.rootViewController?.view.addSubview(card)
         anchors.set(card, "balance_card")
-        center.reportAnchors()
-        XCTAssertEqual(net.count("/v1/sdk/guidance/anchors"), 1, "at most once a minute for a screen")
-        net.lock.withLock { net.now = net.now.addingTimeInterval(61) }
-        center.reportAnchors()
+        center.refresh(changed: true)
+        XCTAssertEqual(net.count("/v1/sdk/guidance/anchors"), 1, "at most once a minute")
+        tick(net, center, 61)
         XCTAssertEqual(net.count("/v1/sdk/guidance/anchors"), 2)
-        // A live key's app reports nothing
+        // A live key's app reports nothing, and its screens are never looked through
         let live = Net()
         live.key = "cg_sdk_live_abc"
-        let quiet = GuidanceCenter(engine: engine, presenter: presenter, anchors: anchors, host: live.host)
-        quiet.reportAnchors()
+        live.answers[listPath] = (200, "{\"messages\":[]}", [:])
+        let quiet = makeCenter(live)
+        asked = 0
+        engageAsked(live, quiet)
+        quiet.refresh(changed: true)
+        tick(live, quiet, 61)
         XCTAssertEqual(live.count("/v1/sdk/guidance/anchors"), 0)
+        XCTAssertEqual(asked, 0)
+    }
+
+    func testManyViewsNamedAtOnceAreLookedAtOnce() async {
+        let center = makeCenter(Net())
+        anchors.onChange = { center.anchorsChanged() }
+        // A screen names thirty views as it is set up
+        for index in 0..<30 {
+            let view = UIView(frame: CGRect(x: 0, y: CGFloat(index) * 10, width: 50, height: 8))
+            window.rootViewController?.view.addSubview(view)
+            anchors.set(view, "row_\(index)")
+        }
+        XCTAssertEqual(engine.looks, 0, "nothing inside the setter itself")
+        await wait(0.1)
+        XCTAssertEqual(engine.looks, 1, "one look for all of them")
     }
 
     func testAHostsOwnAnchorsAreFound() {

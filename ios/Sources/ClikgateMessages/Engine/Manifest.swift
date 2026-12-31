@@ -228,8 +228,9 @@ final class MsgManifest: @unchecked Sendable {
         guard r.int(object, "schema_version") == MsgLimits.manifestSchemaVersion else { throw MsgSkipReason.schemaVersionUnsupported }
         // A manifest lists at most 200 messages: one with more is refused whole, and the last one stays
         var messages = r.list(object, "messages") ?? []
-        for entry in MsgDoor.entries() { messages.append(entry) }
         guard messages.count <= 200 else { throw MsgSkipReason.limitExceeded }
+        // (The guidance add-on's entries come after the manifest's own, as far as there is room)
+        for entry in MsgDoor.entries() where messages.count < 200 { messages.append(entry) }
         let manifest = MsgManifest()
         manifest.active = r.bool(object, "active") == true
         manifest.reason = r.string(object, "reason")

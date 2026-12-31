@@ -9,7 +9,8 @@ import UIKit
 /// organisation signed in the design, nothing a push could add.
 public struct ClikgateRichPushAction: Sendable {
     public enum Kind: String, Sendable {
-        /// A page of the app: ``path`` and ``data``.
+        /// A page of the app: ``path`` and ``data``. For a push that was shown plain, the link the push itself came
+        /// with: in ``path`` when it is a path, else in ``url`` (never opened by the add-on).
         case deepLink = "deep_link"
         /// A web page: ``url`` (https). Opened by the add-on unless the app's handler returns true.
         case web
@@ -63,14 +64,14 @@ public enum ClikgateRichPush {
 
     /// Call from `userNotificationCenter(_:didReceive:withCompletionHandler:)`. For a rich push it reports the open,
     /// the button or the swipe away, does what the design says and returns true; for any other notification it
-    /// does nothing and returns false.
+    /// does nothing and returns false (also when the App Group can't be opened: the tap is the app's own then).
     @discardableResult @MainActor
     public static func handle(_ response: UNNotificationResponse) -> Bool {
         RichApp.live.handle(response.notification.request.content, action: response.actionIdentifier)
     }
 
     /// Call from `application(_:didReceiveRemoteNotification:fetchCompletionHandler:)`. For a clean-up of a rich
-    /// push it takes the notification down, calls `completion` and returns true; for anything else it returns
+    /// push it takes the notification down, calls `completion` (on the main thread) and returns true; for anything else it returns
     /// false and never calls `completion`.
     @discardableResult
     public static func handleBackgroundPush(_ userInfo: [AnyHashable: Any], completion: @escaping @Sendable () -> Void) -> Bool {

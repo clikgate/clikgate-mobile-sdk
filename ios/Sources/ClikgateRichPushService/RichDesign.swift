@@ -63,19 +63,21 @@ import Foundation
                   abs(number.doubleValue) < 1e15 else { return nil }
             return number.intValue
         }
+        // A design is a message of the push channel (`iam_…`); the group is the notification's name (`pug_…`)
         guard let type = raw("t") as? String, type == "rp" || type == "rpc",
-              let design = raw("m") as? String, id(design, "rpd_"), let version = int("v"), version >= 1, version <= 2_147_483_647,
-              let group = raw("g") as? String, id(group, "rpg_") else { return nil }
+              let design = raw("m") as? String, id(design, "iam_"), let version = int("v"), version >= 1, version <= 1_000_000,
+              let group = raw("g") as? String, id(group, "pug_") else { return nil }
         var out: [String: Any] = ["t": type, "m": design, "v": version, "g": group]
         if let delivery = raw("d") as? String, id(delivery, "pdl_") || id(delivery, "srq_") { out["d"] = delivery }
         if let variant = raw("a") as? String {
-            guard RichStore.safe(variant), variant.utf8.count <= 20 else { return nil }
+            // (An A/B version: one letter, a to e)
+            guard variant.utf8.count == 1, "abcde".contains(variant) else { return nil }
             out["a"] = variant
         }
         if let end = int("e") { out["e"] = end }
         if let action = raw("c") as? String { out["c"] = action }
-        // (A plain push's own link, as a flow push carries one: a page of the app)
-        if let link = raw("l") as? String, link.hasPrefix("/") { out["l"] = link }
+        // (The push's own link, for a push shown plain: handed to the app, never opened by the add-on)
+        if let link = raw("l") as? String, !link.isEmpty, link.utf8.count <= 2_000, !link.hasPrefix("//") { out["l"] = link }
         // The values: an object of at most 512 bytes as it is written; anything else counts as no values
         var values = raw("x") as? [String: Any]
         if let text = raw("x") as? String, text.utf8.count <= 512 {
@@ -87,9 +89,9 @@ import Foundation
         return out
     }
 
-    /// An ID as Clikgate makes them: the prefix and 26 capitals and digits.
+    /// An ID as Clikgate makes them: the prefix, then 26 letters and digits.
     static func id(_ text: String, _ prefix: String) -> Bool {
-        text.hasPrefix(prefix) && text.utf8.count == prefix.utf8.count + 26 && RichStore.safe(text)
+        text.hasPrefix(prefix) && text.utf8.count == prefix.utf8.count + 26 && RichStore.safe(text) && !text.dropFirst(4).contains("_")
     }
 }
 
@@ -123,8 +125,8 @@ enum RichDesign {
               signed.count == 12, J.i(signed, "v") == 1, J.s(signed, "type") == "inapp_message",
               signed["org"] is String, J.s(signed, "mode") == (test ? "test" : "live"),
               let preview = signed["preview"] as? NSNumber, CFGetTypeID(preview) == CFBooleanGetTypeID(), !preview.boolValue,
-              signed["not_before"] != nil, let end = signed["not_after"],
-              let message = J.o(signed, "message"), J.s(message, "format") == "rich_push",
+              let start = signed["not_before"], let end = signed["not_after"],
+              var message = J.o(signed, "message"), J.s(message, "format") == "rich_push",
               J.s(signed, "message_id") == J.s(push, "m"),
               J.d(signed, "version") == J.d(push, "v"),
               J.s(signed, "variant") == J.s(push, "a"), signed["variant"] != nil else { throw RichFailure.signature }
@@ -135,9 +137,13 @@ enum RichDesign {
                 return J.s(app, "platform") == "ios" && J.s(app, "identifier") == config.app
             }) else { throw RichFailure.wrongApp }
         }
+        // Not before its signed start, and never from its signed end on
+        if let first = (start as? NSNumber)?.doubleValue, now.timeIntervalSince1970 < first { throw RichFailure.unavailable }
         if !(end is NSNull) {
             guard let last = (end as? NSNumber)?.doubleValue else { throw RichFailure.signature }
             if now.timeIntervalSince1970 >= last { throw RichFailure.expired }
+            // (Kept with what is drawn: a reminder made on the phone isn't shown past it)
+            message["not_after"] = last
         }
         return message
     }
@@ -147,7 +153,7 @@ enum RichDesign {
     /// the title and text, and so on). Throws when the design can't be drawn as it is meant.
     static func model(_ message: [String: Any], push: [String: Any], languages: [String], now: Date) throws -> [String: Any] {
         guard let content = J.o(message, "content"),
-              let template = templates.firstIndex(of: (J.s(message, "template")) ?? "") else { throw RichFailure.render }
+              let template = templates.firstIndex(of: (J.s(content, "template")) ?? "") else { throw RichFailure.render }
         let all = (J.o(message, "translations")) ?? [:]
         let fallback = J.s(message, "default_language")
         let language = pick(languages, Array(all.keys)) ?? fallback ?? ""
@@ -173,7 +179,12 @@ enum RichDesign {
         }
         guard let title = try text(content, "title") else { throw RichFailure.render }
         var model: [String: Any] = ["k": template, "t": title, "b": try text(content, "body") ?? "", "at": now.timeIntervalSince1970]
-        for key in ["m", "v", "a", "d", "g"] { model[key] = push[key] }
+        for key in ["m", "v", "d", "g"] { model[key] = push[key] }
+        // (The A/B version: `a` is the record's buttons)
+        model["va"] = push["a"]
+        // What a reminder made on the phone is held to: the push's own end and the design's signed end
+        model["xe"] = push["e"]
+        model["na"] = message["not_after"]
         var pictures: [[String: Any]] = []
         func picture(_ id: Any?) throws {
             guard let id = id as? String else { return }
@@ -183,7 +194,7 @@ enum RichDesign {
             var slides: [[String: Any]] = []
             guard let listed = content["slides"] as? [Any], (2...5).contains(listed.count) else { throw RichFailure.render }
             for raw in listed {
-                guard let slide = raw as? [String: Any], let id = J.s(slide, "id"), slide["image"] is String else { throw RichFailure.render }
+                guard let slide = raw as? [String: Any], let id = J.s(slide, "id"), RichStore.safe(id, dash: true), slide["image"] is String else { throw RichFailure.render }
                 try picture(slide["image"])
                 var one: [String: Any] = ["i": id, "t": try text(slide, "title") ?? ""]
                 one["x"] = try action(slide["action"])
@@ -209,7 +220,7 @@ enum RichDesign {
         model["x"] = try action(content["tap_action"])
         var buttons: [[String: Any]] = []
         for raw in ((content["buttons"] as? [Any]) ?? []).prefix(3) {
-            guard let button = raw as? [String: Any], let id = J.s(button, "id"), RichStore.safe(id),
+            guard let button = raw as? [String: Any], let id = J.s(button, "id"), RichStore.safe(id, dash: true),
                   let words = try text(button, "text"), let kind = J.s(button, "kind"),
                   ["open", "remind_later", "answer"].contains(kind) else { throw RichFailure.render }
             var one: [String: Any] = ["i": id, "t": words, "k": kind]

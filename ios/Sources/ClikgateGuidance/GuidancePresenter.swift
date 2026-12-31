@@ -23,8 +23,11 @@ final class GuidancePresenter {
     var languages: () -> [String] = { Bundle.main.preferredLocalizations + Locale.preferredLanguages }
     /// A tour went to another step, or a message ended (step 0 again): Engage is asked to draw that step.
     var onStep: ((String, Int) -> Void)?
-    /// A message whose anchor wasn't found: not tried again until the screen or its anchors change.
-    private(set) var missed: Set<String> = []
+    /// A message whose anchor wasn't found, or that Engage drew nothing for: not tried again until the screen or
+    /// its anchors change.
+    private(set) var missed: [String] = []
+    /// The messages that were up in this session: none of them comes back by itself, however it went.
+    private(set) var closed: [String] = []
 
     private(set) var overlay: GuidanceOverlay?
     private var id = ""
@@ -36,8 +39,8 @@ final class GuidancePresenter {
     /// On the screen, and counted as one of the session's pop-ups.
     private(set) var isUp = false
     private var timers: [Timer] = []
-    private var seenSteps: Set<Int> = []
-    private var skipped: Set<String> = []
+    private var seenSteps: [Int] = []
+    private var skipped: [String] = []
     private var keyboard = false
 
     init(engine: GuidanceEngine, anchors: GuidanceAnchors? = nil, window: @escaping () -> UIWindow?) {
@@ -46,7 +49,7 @@ final class GuidancePresenter {
         self.window = window
         let center = NotificationCenter.default
         _ = center.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.keyboard = true; self?.dismiss("keyboard") }
+            MainActor.assumeIsolated { self?.keyboard = true; self?.dismiss(nil) }
         }
         _ = center.addObserver(forName: UIResponder.keyboardDidHideNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.keyboard = false }
@@ -62,7 +65,7 @@ final class GuidancePresenter {
     /// Engage says not now. True when it was taken on (its anchor is looked for from now).
     @discardableResult
     func show(_ content: GuidanceContent, id: String) -> Bool {
-        guard !isShowing, !keyboard, !missed.contains(id), window() != nil, engine.mayShow(id, begin: false) else { return false }
+        guard !isShowing, !keyboard, !missed.contains(id), !closed.contains(id), window() != nil, engine.mayShow(id, begin: false) else { return false }
         self.content = content
         self.id = id
         step = 0
@@ -84,12 +87,14 @@ final class GuidancePresenter {
 
     private func notFound(_ step: GuidanceContent.Step) {
         // Told once per message and step in a session
-        if skipped.insert(id + "|" + (step.id ?? "")).inserted {
+        let mark = id + "|" + (step.id ?? "")
+        if !skipped.contains(mark) {
+            skipped.append(mark)
             var fields: [String: Any] = ["reason": "anchor_not_found", "detail": step.anchor]
             fields["slide_id"] = step.id
             engine.record("inapp_render_skipped", id, fields)
         }
-        missed.insert(id)
+        missed.append(id)
         finish()
     }
 
@@ -117,7 +122,11 @@ final class GuidancePresenter {
             settle()
         } else {
             // Engage shows nothing for it (its limits are used up, a picture is still on its way): not now
-            after(drawWait) { [weak self] in if self?.isUp == false { self?.finish() } }
+            after(drawWait) { [weak self] in
+                guard let self = self, !self.isUp else { return }
+                self.missed.append(self.id)
+                self.finish()
+            }
         }
         watch()
     }
@@ -141,6 +150,7 @@ final class GuidancePresenter {
         if !isUp {
             guard engine.mayShow(id, begin: true) else { return finish() }
             isUp = true
+            closed.append(id)
         }
         let width = self.width
         for old in overlay.bubble.subviews where old !== place { old.removeFromSuperview() }
@@ -193,7 +203,7 @@ final class GuidancePresenter {
         after(watchEvery) { [weak self] in
             guard let self = self, let content = self.content, let window = self.window() else { return }
             guard self.engine.screen == content.screen || content.screen == nil,
-                  let frame = self.anchors.frame(content.steps[self.step].anchor, in: window) else { return self.dismiss("anchor_gone") }
+                  let frame = self.anchors.frame(content.steps[self.step].anchor, in: window) else { return self.dismiss(nil) }
             if frame != self.anchor {
                 self.anchor = frame
                 if self.height > 0 { self.arrange(window) }
@@ -203,7 +213,8 @@ final class GuidancePresenter {
     }
 
     private func seen(_ index: Int) {
-        guard let content = content, isUp, index == step, seenSteps.insert(index).inserted else { return }
+        guard let content = content, isUp, index == step, !seenSteps.contains(index) else { return }
+        seenSteps.append(index)
         if content.format == 2, let id = content.steps[index].id { engine.record("inapp_slide_view", self.id, ["slide_id": id]) }
     }
 
@@ -248,7 +259,7 @@ final class GuidancePresenter {
         return row
     }
 
-    @objc func closeTapped() { dismiss("close") }
+    @objc func closeTapped() { dismiss("close_button") }
     @objc func skipTapped() { dismiss("skip") }
     @objc func backTapped() { move(-1) }
     @objc func nextTapped() { move(1) }
@@ -268,11 +279,13 @@ final class GuidancePresenter {
 
     // MARK: Going away
 
-    /// Takes the message down and tells Clikgate how it went.
-    func dismiss(_ how: String) {
+    /// Takes the message down and tells Clikgate how the person closed it: `close_button`, `tap_outside`, `back`
+    /// (Engage's own words), `skip`, `done` (a tour) or `auto` (a tooltip's time). Nil: it wasn't the person (its
+    /// anchor went, the keyboard came up), and nothing is told.
+    func dismiss(_ reason: String?) {
         guard let content = content else { return }
-        if isUp {
-            var fields: [String: Any] = ["how": how]
+        if isUp, let reason = reason {
+            var fields: [String: Any] = ["reason": reason]
             if content.format == 2 { fields["slide_id"] = content.steps[step].id }
             engine.record("inapp_dismiss", id, fields)
         }
@@ -300,7 +313,8 @@ final class GuidancePresenter {
     private func after(_ seconds: Double, _ work: @escaping @MainActor @Sendable () -> Void) {
         let timer = Timer(timeInterval: seconds, repeats: false) { _ in MainActor.assumeIsolated { work() } }
         RunLoop.main.add(timer, forMode: .common)
-        timers.append(timer)
+        // (The ones that ran are let go)
+        timers = timers.filter(\.isValid) + [timer]
     }
 
     private func clearTimers() {

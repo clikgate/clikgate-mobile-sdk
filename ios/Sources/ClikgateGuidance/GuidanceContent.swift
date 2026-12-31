@@ -89,9 +89,14 @@ struct GuidanceContent {
 protocol GuidanceEngine: AnyObject {
     /// The screen the app named last.
     var screen: String? { get }
+    /// When Clikgate last answered Engage's own manifest call (nil: not yet), and whether the phone is in Low
+    /// Data Mode.
+    var checked: Date? { get }
     /// Hands Engage the add-on's list. `turn` is called (on any thread) with each document whose signature held and
-    /// answers the message for a place that Engage draws in its stead. `redraw`: a message to draw again after.
-    func set(_ entries: [Any], redraw: String?, turn: @escaping @Sendable ([String: Any]) -> [String: Any]?)
+    /// answers the message for a place that Engage draws in its stead.
+    func set(_ entries: [Any], turn: @escaping @Sendable ([String: Any]) -> [String: Any]?)
+    /// Has Engage read the one message `id` again and draw it again where it shows (a tour's next step).
+    func again(_ entry: [String: Any]) -> Bool
     /// True when the message may show over the screen now; `begin` counts it as one of the session's pop-ups.
     func mayShow(_ id: String, begin: Bool) -> Bool
     /// The view Engage draws the place `key` in. `onHeight`: the height of what it shows (0: nothing).
@@ -105,7 +110,9 @@ protocol GuidanceEngine: AnyObject {
 final class GuidanceDocs: @unchecked Sendable {
     private let lock = NSLock()
     private var contents: [String: GuidanceContent] = [:]
-    private var steps: [String: Int] = [:]
+    /// The tour that is up, and the step it is at (one tour at a time).
+    private var tour: String?
+    private var step = 0
     /// Called (on any thread) when a message was read.
     var onRead: (@Sendable () -> Void)?
 
@@ -119,14 +126,14 @@ final class GuidanceDocs: @unchecked Sendable {
 
     func setStep(_ id: String, _ step: Int) {
         lock.lock(); defer { lock.unlock() }
-        steps[id] = step
+        tour = id
+        self.step = step
     }
 
-    /// Forgets every message but `ids` (the list changed).
-    func keep(_ ids: [String]) {
+    /// Forgets every message (a list arrived: Engage reads its messages again, and each is noted as it is read).
+    func clear() {
         lock.lock(); defer { lock.unlock() }
-        contents = contents.filter { ids.contains($0.key) }
-        steps = steps.filter { ids.contains($0.key) }
+        contents = [:]
     }
 
     /// A checked guidance document as a message for its own place: the blocks of the tooltip or spotlight, or of
@@ -137,7 +144,7 @@ final class GuidanceDocs: @unchecked Sendable {
               let content = GuidanceContent(message), let body = message["content"] as? [String: Any] else { return nil }
         lock.lock()
         contents[id] = content
-        let step = min(steps[id] ?? 0, content.steps.count - 1)
+        let step = min(id == tour ? self.step : 0, content.steps.count - 1)
         lock.unlock()
         var drawn: [String: Any] = ["root": content.steps[step].root]
         for key in ["schema_version", "design_mode", "text_overflow"] { drawn[key] = body[key] }

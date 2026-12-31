@@ -1,0 +1,115 @@
+{
+  "after_revocation": {
+    "body_text": "{\"id\":\"iam_01MB4QBMKZ52722ZMWTBWAZ0FW\",\"version\":1,\"variant\":null,\"signed\":\"{\\\"apps\\\":\\\"all\\\",\\\"message\\\":{\\\"assets\\\":{},\\\"content\\\":{\\\"body\\\":\\\"t_body\\\",\\\"progress\\\":{\\\"fixed\\\":40},\\\"progress_label\\\":\\\"t_progress\\\",\\\"schema_version\\\":2,\\\"template\\\":\\\"progress\\\",\\\"title\\\":\\\"t_title\\\"},\\\"default_language\\\":\\\"en\\\",\\\"format\\\":\\\"rich_push\\\",\\\"image_overrides\\\":{},\\\"language_fallback\\\":\\\"show_default\\\",\\\"links\\\":{},\\\"pcm_falls_back_to_english\\\":false,\\\"place_key\\\":null,\\\"placeholder_fallbacks\\\":{\\\"reward_amount\\\":{\\\"en\\\":\\\"your balance\\\",\\\"fr\\\":\\\"votre solde\\\"}},\\\"schedule\\\":{},\\\"schema_version\\\":2,\\\"screen\\\":null,\\\"translations\\\":{\\\"en\\\":{\\\"t_body\\\":\\\"Pay {reward_amount} before 6pm to keep your limit\\\",\\\"t_done_body\\\":\\\"Thank you, your payment arrived\\\",\\\"t_done_title\\\":\\\"Paid\\\",\\\"t_ended\\\":\\\"Payment is now due\\\",\\\"t_got\\\":\\\"I've paid\\\",\\\"t_later\\\":\\\"Remind me\\\",\\\"t_pay\\\":\\\"Pay now\\\",\\\"t_progress\\\":\\\"Almost there\\\",\\\"t_s1\\\":\\\"New arrivals\\\",\\\"t_s2\\\":\\\"Back in stock\\\",\\\"t_s3\\\":\\\"Last chance\\\",\\\"t_title\\\":\\\"Repayment due\\\"},\\\"fr\\\":{\\\"t_body\\\":\\\"Payez {reward_amount} avant 18 h pour garder votre plafond\\\",\\\"t_done_body\\\":\\\"Merci, votre paiement est arrivé\\\",\\\"t_done_title\\\":\\\"Payé\\\",\\\"t_ended\\\":\\\"Le paiement est dû\\\",\\\"t_got\\\":\\\"J'ai payé\\\",\\\"t_later\\\":\\\"Plus tard\\\",\\\"t_pay\\\":\\\"Payer\\\",\\\"t_progress\\\":\\\"Presque\\\",\\\"t_s1\\\":\\\"Nouveautés\\\",\\\"t_s2\\\":\\\"De retour\\\",\\\"t_s3\\\":\\\"Dernière chance\\\",\\\"t_title\\\":\\\"Remboursement dû\\\"}},\\\"trigger\\\":null,\\\"variables\\\":{}},\\\"message_id\\\":\\\"iam_01MB4QBMKZ52722ZMWTBWAZ0FW\\\",\\\"mode\\\":\\\"live\\\",\\\"not_after\\\":1806452271,\\\"not_before\\\":null,\\\"org\\\":\\\"org_01MB4QBJDPPNBX4XQYEJMC19WE\\\",\\\"preview\\\":false,\\\"type\\\":\\\"inapp_message\\\",\\\"v\\\":1,\\\"variant\\\":null,\\\"version\\\":1}\",\"signatures\":[{\"kid\":\"njqwrd5z7c3fhqdz\",\"sig\":\"ssYonIwcPQACjUqfTrqGyAhZO0I6FZVx6fQQb5vPsUDOT1U8R5rAJxq8R7biDbsBWTO0kdTeZadaHgkQ-LH9Dw\"}],\"revocations\":[{\"signed\":\"{\\\"issued_at\\\":1798676259,\\\"org\\\":\\\"org_01MB4QBJDPPNBX4XQYEJMC19WE\\\",\\\"revoked_kid\\\":\\\"njqwrd5z7c3fhqdz\\\",\\\"type\\\":\\\"revocation\\\",\\\"v\\\":1}\",\"signatures\":[{\"kid\":\"j4ifijqjvixs2b3h\",\"sig\":\"Rd5iGFkseszkOlHhHH1tlvkCuHiQUUCsHkI_0liPS5VmHPwCgvG9Z1b2ibyHvRt-HrGeR9OwQdR7iQQ7Zb3DDw\"}]}]}",
+    "status": 200
+  },
+  "buttons": [],
+  "cleanup": "keep",
+  "design": {
+    "body_text": "{\"id\":\"iam_01MB4QBMKZ52722ZMWTBWAZ0FW\",\"version\":1,\"variant\":null,\"signed\":\"{\\\"apps\\\":\\\"all\\\",\\\"message\\\":{\\\"assets\\\":{},\\\"content\\\":{\\\"body\\\":\\\"t_body\\\",\\\"progress\\\":{\\\"fixed\\\":40},\\\"progress_label\\\":\\\"t_progress\\\",\\\"schema_version\\\":2,\\\"template\\\":\\\"progress\\\",\\\"title\\\":\\\"t_title\\\"},\\\"default_language\\\":\\\"en\\\",\\\"format\\\":\\\"rich_push\\\",\\\"image_overrides\\\":{},\\\"language_fallback\\\":\\\"show_default\\\",\\\"links\\\":{},\\\"pcm_falls_back_to_english\\\":false,\\\"place_key\\\":null,\\\"placeholder_fallbacks\\\":{\\\"reward_amount\\\":{\\\"en\\\":\\\"your balance\\\",\\\"fr\\\":\\\"votre solde\\\"}},\\\"schedule\\\":{},\\\"schema_version\\\":2,\\\"screen\\\":null,\\\"translations\\\":{\\\"en\\\":{\\\"t_body\\\":\\\"Pay {reward_amount} before 6pm to keep your limit\\\",\\\"t_done_body\\\":\\\"Thank you, your payment arrived\\\",\\\"t_done_title\\\":\\\"Paid\\\",\\\"t_ended\\\":\\\"Payment is now due\\\",\\\"t_got\\\":\\\"I've paid\\\",\\\"t_later\\\":\\\"Remind me\\\",\\\"t_pay\\\":\\\"Pay now\\\",\\\"t_progress\\\":\\\"Almost there\\\",\\\"t_s1\\\":\\\"New arrivals\\\",\\\"t_s2\\\":\\\"Back in stock\\\",\\\"t_s3\\\":\\\"Last chance\\\",\\\"t_title\\\":\\\"Repayment due\\\"},\\\"fr\\\":{\\\"t_body\\\":\\\"Payez {reward_amount} avant 18 h pour garder votre plafond\\\",\\\"t_done_body\\\":\\\"Merci, votre paiement est arrivé\\\",\\\"t_done_title\\\":\\\"Payé\\\",\\\"t_ended\\\":\\\"Le paiement est dû\\\",\\\"t_got\\\":\\\"J'ai payé\\\",\\\"t_later\\\":\\\"Plus tard\\\",\\\"t_pay\\\":\\\"Payer\\\",\\\"t_progress\\\":\\\"Presque\\\",\\\"t_s1\\\":\\\"Nouveautés\\\",\\\"t_s2\\\":\\\"De retour\\\",\\\"t_s3\\\":\\\"Dernière chance\\\",\\\"t_title\\\":\\\"Remboursement dû\\\"}},\\\"trigger\\\":null,\\\"variables\\\":{}},\\\"message_id\\\":\\\"iam_01MB4QBMKZ52722ZMWTBWAZ0FW\\\",\\\"mode\\\":\\\"live\\\",\\\"not_after\\\":1806452271,\\\"not_before\\\":null,\\\"org\\\":\\\"org_01MB4QBJDPPNBX4XQYEJMC19WE\\\",\\\"preview\\\":false,\\\"type\\\":\\\"inapp_message\\\",\\\"v\\\":1,\\\"variant\\\":null,\\\"version\\\":1}\",\"signatures\":[{\"kid\":\"njqwrd5z7c3fhqdz\",\"sig\":\"ssYonIwcPQACjUqfTrqGyAhZO0I6FZVx6fQQb5vPsUDOT1U8R5rAJxq8R7biDbsBWTO0kdTeZadaHgkQ-LH9Dw\"}],\"revocations\":[]}",
+    "path": "/v1/sdk/rich-push/designs/iam_01MB4QBMKZ52722ZMWTBWAZ0FW",
+    "query": {
+      "v": "1"
+    },
+    "status": 200
+  },
+  "expect": "rich",
+  "expect_after_revocation": "signature_invalid",
+  "ids": {
+    "delivery_id": "pdl_01MB4QBNA24PCH4VHACYY4ANHG",
+    "design_id": "iam_01MB4QBMKZ52722ZMWTBWAZ0FW",
+    "group": "pug_01MB4QBNA24PCH4VHACYY4ANHH",
+    "variant": null,
+    "version": 1
+  },
+  "mode": "live",
+  "name": "progress_key_revoked",
+  "note": "Signed by the organisation's live key alone. design.body_text is the answer from before the organisation revoked that key (drawn until the phone sees the notice). after_revocation is what the API answers afterwards; a phone that has read the notice (it is in every design answer's revocations list, and in revocation_notice here) never draws what only the revoked key signed, from the network or from what it kept",
+  "org": "org_01MB4QBJDPPNBX4XQYEJMC19WE",
+  "push": {
+    "apns": {
+      "headers": {
+        "apns-collapse-id": "pug_01MB4QBNA24PCH4VHACYY4ANHH",
+        "apns-expiration": "1798762659",
+        "apns-priority": "10",
+        "apns-push-type": "alert",
+        "apns-topic": "com.myapp.ios",
+        "content-type": "application/json"
+      },
+      "payload": {
+        "aps": {
+          "alert": {
+            "body": "Pay before 6pm to keep your limit",
+            "title": "Repayment due"
+          },
+          "category": "cg_rp_progress",
+          "mutable-content": 1,
+          "sound": "default",
+          "thread-id": "pug_01MB4QBNA24PCH4VHACYY4ANHH"
+        },
+        "cg": {
+          "d": "pdl_01MB4QBNA24PCH4VHACYY4ANHG",
+          "g": "pug_01MB4QBNA24PCH4VHACYY4ANHH",
+          "l": "/repay",
+          "m": "iam_01MB4QBMKZ52722ZMWTBWAZ0FW",
+          "t": "rp",
+          "v": 1
+        }
+      }
+    },
+    "fcm_android": {
+      "android": {
+        "priority": "high",
+        "ttl": "86400s"
+      },
+      "data": {
+        "cg_d": "pdl_01MB4QBNA24PCH4VHACYY4ANHG",
+        "cg_fb": "Pay before 6pm to keep your limit",
+        "cg_ft": "Repayment due",
+        "cg_g": "pug_01MB4QBNA24PCH4VHACYY4ANHH",
+        "cg_l": "/repay",
+        "cg_m": "iam_01MB4QBMKZ52722ZMWTBWAZ0FW",
+        "cg_t": "rp",
+        "cg_v": "1"
+      },
+      "token": "<token>"
+    },
+    "fcm_ios": {
+      "apns": {
+        "headers": {
+          "apns-collapse-id": "pug_01MB4QBNA24PCH4VHACYY4ANHH",
+          "apns-priority": "10",
+          "apns-push-type": "alert"
+        },
+        "payload": {
+          "aps": {
+            "category": "cg_rp_progress",
+            "mutable-content": 1,
+            "sound": "default",
+            "thread-id": "pug_01MB4QBNA24PCH4VHACYY4ANHH"
+          }
+        }
+      },
+      "data": {
+        "cg_d": "pdl_01MB4QBNA24PCH4VHACYY4ANHG",
+        "cg_fb": "Pay before 6pm to keep your limit",
+        "cg_ft": "Repayment due",
+        "cg_g": "pug_01MB4QBNA24PCH4VHACYY4ANHH",
+        "cg_l": "/repay",
+        "cg_m": "iam_01MB4QBMKZ52722ZMWTBWAZ0FW",
+        "cg_t": "rp",
+        "cg_v": "1"
+      },
+      "notification": {
+        "body": "Pay before 6pm to keep your limit",
+        "title": "Repayment due"
+      },
+      "token": "<token>"
+    }
+  },
+  "revocation_notice": {
+    "revoked_kid": "njqwrd5z7c3fhqdz",
+    "signed": "{\"issued_at\":1798676259,\"org\":\"org_01MB4QBJDPPNBX4XQYEJMC19WE\",\"revoked_kid\":\"njqwrd5z7c3fhqdz\",\"type\":\"revocation\",\"v\":1}"
+  },
+  "template": "progress"
+}
