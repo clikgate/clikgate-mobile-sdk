@@ -6,17 +6,15 @@ changes are in [../CHANGELOG.md](../CHANGELOG.md).
 
 ## 1.3.0: rich push designs and guidance, two more add-ons
 
-- **Rich push designs**, `com.clikgate:clikgate-engage-rich-push` (same version as Clikgate Engage): pushes your
-  team designs in Clikgate (big image with up to three buttons, countdown, progress bar, carousel) drawn on the
-  phone from a data push, each design checked against your organisation's signing keys first. Anything that fails
-  shows the plain title and text. Pushes that clean up after themselves, both senders (Clikgate and your own
-  server), events with ids only. Adds 45.0 KB in a native Android app after R8; the build holds it to 60 KB.
-- **Guidance**, `com.clikgate:clikgate-engage-guidance` (same version as Clikgate Engage): tooltips, spotlights
-  and coach-mark tours pointed at elements you mark with `clikgateAnchor("name")` (views and Jetpack Compose), or
-  that a finder you add names (`ClikgateGuidance.addAnchorFinder`). Nothing is shown when the element isn't on
-  screen (`anchor_not_found`). Adds 30.7 KB in a native Android app after R8; the build holds it to 70 KB.
-- Clikgate Engage itself is unchanged by both: 1.3.0 is the same code as 1.2.0, released in the same version as
-  Clikgate Engage for iOS 1.3.0. `com.clikgate:clikgate-engage-blocks` is 1.3.0 with it, unchanged otherwise.
+- Add `com.clikgate:clikgate-engage-rich-push`: rich pushes designed in Clikgate (big image with up to three buttons,
+  countdown, progress bar, carousel), drawn from a data push after the design's signature is checked. Anything that
+  fails shows the plain title and text. Works with pushes from Clikgate and from your own server, and events carry IDs
+  only. Adds about 45 KB after R8.
+- Add `com.clikgate:clikgate-engage-guidance`: tooltips, spotlights and coach-mark tours pointed at elements you mark
+  with `clikgateAnchor("name")` (views and Jetpack Compose) or find with `ClikgateGuidance.addAnchorFinder`. Nothing
+  shows if the element isn't on screen. Adds about 31 KB after R8.
+- Clikgate Engage 1.3.0 is the same code as 1.2.0, and `clikgate-engage-blocks` 1.3.0 is unchanged. Both match the iOS
+  version.
 
 ## 1.2.0: Signed settings, ended messages stay ended
 

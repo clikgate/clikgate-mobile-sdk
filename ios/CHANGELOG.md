@@ -2,67 +2,49 @@
 
 ## 2.4.0: the rich push and guidance add-ons in the Swift package
 
-- **New products in the Swift package**, all optional: `ClikgateRichPush`, `ClikgateRichPushService` and
-  `ClikgateRichPushContent` (rich push designs: a big image, a countdown, a progress bar, a carousel, up to three
-  buttons; section 8a of `docs/ios.md`) and `ClikgateGuidance` (tooltips, spotlights and coach marks; section 7d).
-  See "Rich push add-on 1.0.0" and "Guidance add-on 1.0.0" below.
-- **The core SDK is unchanged**: the same code, the same size and the same behaviour as 2.3.0. Only the version it
-  reports (`Clikgate.sdkVersion`, the `Clikgate-SDK-Version` header) is 2.4.0. An app that doesn't add the new
-  products doesn't need to update.
+- Add optional Swift package products for rich push (`ClikgateRichPush`, `ClikgateRichPushService`,
+  `ClikgateRichPushContent`) and guidance (`ClikgateGuidance`). Setup is in `docs/ios.md`.
+- The core SDK is unchanged apart from the version it reports. Apps that don't add the new products don't need to
+  update.
 - The Clikgate pod on CocoaPods stays at 2.1.7.
 
 ## Clikgate Engage 1.3.0: room for the guidance add-on
 
-- **A small entry for the guidance add-on.** `ClikgateGuidance` hands its messages to Clikgate Engage, which checks
-  and draws them like any other in-app message: the same signature, limits, quiet screens, layout, buttons and
-  events.
-- Nothing changes for an app that doesn't add the guidance add-on. Its size is unchanged: the entry was paid for by
-  bytes given up elsewhere in the module.
-- The Question and Reveal blocks are 1.3.0 with it and otherwise unchanged.
-- In the Swift package from 2.4.0.
+- Add the entry point the guidance add-on uses to hand its messages to Engage. Nothing changes for apps without it,
+  and the size is the same.
+- Move the Question and Reveal blocks to 1.3.0, with no other changes.
+- Ships in the Swift package from 2.4.0.
 
 ## Guidance add-on 1.0.0
 
-- **New, optional.** The product `ClikgateGuidance`, an add-on to in-app messages: tooltips, spotlights and coach
-  marks that point at the views an app names (`view.clikgateAnchor = "deposit_button"`, or
-  `.clikgateAnchor("deposit_button")` in SwiftUI). Set-up: section 7d of `docs/ios.md`.
-- **Checked and drawn by Clikgate Engage.** A guidance message is an in-app message in every way but where it
-  sits: its signature, limits, quiet screens, layout, buttons and events are Engage's own. The add-on decides
-  where the bubble goes and when it leaves.
-- **An anchor that isn't on the screen shows nothing** and is reported as "anchor not found".
-- **Calls.** The list of guidance messages is asked for only after Clikgate Engage had an answer to its own list
-  call, never two at once. After a failure the add-on waits a minute, doubling to an hour (`Retry-After` up to a
-  quarter of an hour); a key the API refuses waits an hour; a failed call is never tried again by itself. Anchor
-  names are sent only by an app with a test key.
-- **Closed means closed.** A guidance message that was on the screen doesn't return until the app is started again.
-- Place names that start with `cg_g_` are the add-on's own.
-- `ClikgateMessages` gained a small entry for the add-on and gave up the same number of bytes elsewhere: its size
-  is unchanged.
-- Needs Clikgate Engage 1.3.0. In the Swift package from 2.4.0.
+- First release of `ClikgateGuidance`: tooltips, spotlights and coach marks that point at views you name with
+  `clikgateAnchor` (UIKit and SwiftUI).
+- Guidance messages go through Engage's signature check, limits, quiet screens, layout and events. Nothing shows if
+  the anchor isn't on screen (reported as "anchor not found").
+- Fetch only after Engage's own list call. After a failure, wait a minute, doubling up to an hour; a failed call is
+  never retried on its own. Anchor names are sent only with a test key.
+- A closed guidance message stays closed until the app restarts.
+- Place names starting with `cg_g_` are reserved for the add-on.
+- Needs Clikgate Engage 1.3.0. Ships in the Swift package from 2.4.0.
 
 ## Rich push add-on 1.0.0
 
-- **New, optional.** Three products in the same package: `ClikgateRichPush` (the app), `ClikgateRichPushService`
-  (a Notification Service Extension) and `ClikgateRichPushContent` (a Notification Content Extension). They draw
-  the rich pushes a team designs in Clikgate: a big image, a countdown, a progress bar, a carousel, up to three
-  buttons. An app that doesn't add them is unchanged. Set-up: section 8a of `docs/ios.md` (it needs an App Group).
-- **Signed designs only.** A design is drawn after its signature was checked against the organisation's public
-  keys built into the app; a push can only say when a countdown ends and how far a progress bar is. Anything that
-  fails shows the push as its plain title and text.
-- **Buttons, "Remind me later", answers, and clean-up** (the notification is taken down, or set to the design's
-  "done" text, once the person did what it asked for).
-- **Calls.** The app's side makes one round of calls a minute at most, waits longer after each failed call (a
-  minute, doubling to an hour; `Retry-After` up to a quarter of an hour) and follows no redirect. Pictures aren't
-  downloaded in Low Data Mode. Nothing is sent after an opt-out.
-- **Pictures.** WebP and PNG pictures are checked against the signed design; a format a notification can't attach
-  is handed over as PNG. A picture that can't be read shows the push as plain, with the reason reported.
-- A kept design older than five minutes is checked with Clikgate before it is drawn again (`If-None-Match`).
-- `ClikgateRichPushService.prepare` gives back a `ClikgateRichPushJob`; call its `expire()` from
-  `serviceExtensionTimeWillExpire()` in an extension of your own.
-- `ClikgateRichPushService` also attaches a flow push's image, so it takes the place of
-  `ClikgateNotificationService` in an app that uses both.
-- The core SDK is unchanged, in code and in size.
-- In the Swift package from 2.4.0.
+- First release: `ClikgateRichPush` (app), `ClikgateRichPushService` (Notification Service Extension) and
+  `ClikgateRichPushContent` (Notification Content Extension). They show rich pushes designed in Clikgate: big image,
+  countdown, progress bar, carousel and up to three buttons. Needs an App Group.
+- Draw a design only after its signature is checked against your organisation's keys; anything that fails shows as a
+  plain push.
+- Support buttons, "Remind me later", answers, and removing or updating the notification once the person has acted on
+  it.
+- Make at most one round of calls a minute, back off after failures, follow no redirects, skip images in Low Data Mode
+  and send nothing after an opt-out.
+- Check WebP and PNG images against the signed design, and hand over other formats as PNG.
+- Recheck a cached design older than five minutes before showing it again.
+- `ClikgateRichPushService.prepare` returns a `ClikgateRichPushJob`; call its `expire()` from
+  `serviceExtensionTimeWillExpire()` in your own extension.
+- `ClikgateRichPushService` also attaches flow push images, so it replaces `ClikgateNotificationService` in apps that
+  use both.
+- The core SDK is unchanged. Ships in the Swift package from 2.4.0.
 
 ## 2.3.0: https only, no redirects followed, advertising data in the privacy manifest
 
