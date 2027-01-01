@@ -36,7 +36,9 @@ test('the native guidance add-on is the version of the native Clikgate Engage th
 
   // CocoaPods: the guidance add-on is bundled in this package's pod (scripts/bundle_ios_sdk.py writes ios/BundledSDK;
   // its --check compares the copy with ios/Sources), on the Clikgate Engage of @clikgate/react-native-engage's pod.
-  expect(read('ios/BundledSDK/VERSION')).toMatch(/^ClikgateGuidance \d+\.\d+\.\d+\n/);
+  expect(read('ios/BundledSDK/VERSION')).toMatch(
+    /^ClikgateGuidance \d+\.\d+\.\d+\n/
+  );
   const guidancePod = read('clikgate-react-native-engage-guidance.podspec');
   expect(
     /dependency "clikgate-react-native-engage", "([\d.]+)"/.exec(
